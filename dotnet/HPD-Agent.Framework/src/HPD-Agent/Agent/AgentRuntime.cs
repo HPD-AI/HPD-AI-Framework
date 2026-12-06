@@ -287,18 +287,18 @@ public sealed partial class AgentRuntime : IAsyncDisposable
     {
         ArgumentNullException.ThrowIfNull(input);
         ThrowIfDisposed();
-        var signal = new AgentRunStartSignal();
+        var signal = new AgentRunAdmissionSignal();
         var completion = RouteAsync(
             input with
             {
-                RunStart = signal,
+                Admission = signal,
                 WhenBusy = options?.WhenBusy ?? AgentBusyBehavior.Join,
                 Scope = AgentRunScope.From(options) ?? input.Scope,
                 ResponseFormat = options?.ResponseFormat ?? input.ResponseFormat
             },
             cancellationToken);
         _ = completion.ContinueWith(
-            static (task, state) => ((AgentRunStartSignal)state!).Settle(task),
+            static (task, state) => ((AgentRunAdmissionSignal)state!).Settle(task),
             signal,
             CancellationToken.None,
             TaskContinuationOptions.ExecuteSynchronously,

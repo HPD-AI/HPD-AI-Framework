@@ -79,7 +79,7 @@ public enum AgentInputDisposition
 /// <summary>Represents the result of submitting a semantic <see cref="AgentInputEvent"/>.</summary>
 [JsonPolymorphic(TypeDiscriminatorPropertyName = "type")]
 [JsonDerivedType(typeof(AgentInputResult.Completed), "completed")]
-[JsonDerivedType(typeof(AgentInputResult.Steered), "steered")]
+[JsonDerivedType(typeof(AgentInputResult.NotRun), "notRun")]
 [JsonDerivedType(typeof(AgentInputResult.Control), "control")]
 [JsonDerivedType(typeof(AgentInputResult.AudioSession), "audioSession")]
 [JsonDerivedType(typeof(AgentInputResult.Responded), "responded")]
@@ -92,8 +92,11 @@ public abstract record AgentInputResult
         AgentTurnResult TurnResult,
         string? ThreadExecutionId) : AgentInputResult;
 
-    /// <summary>Guidance was atomically accepted by the targeted active execution.</summary>
-    public sealed record Steered(string? ThreadExecutionId) : AgentInputResult;
+    /// <summary>
+    /// The input ended at admission without a turn of its own: it joined the running turn
+    /// (<see cref="AgentAdmission.Joined"/>) or was rejected (<see cref="AgentAdmission.Rejected"/>).
+    /// </summary>
+    public sealed record NotRun(AgentAdmission Admission) : AgentInputResult;
 
     /// <summary>An immediate control was accepted or an expected race was rejected.</summary>
     public sealed record Control(
@@ -105,9 +108,6 @@ public abstract record AgentInputResult
 
     /// <summary>The outcome of a <see cref="RespondInputEvent"/>.</summary>
     public sealed record Responded(AgentRespondResult Result) : AgentInputResult;
-
-    /// <summary>The thread was busy and the run asked to be rejected rather than wait.</summary>
-    public sealed record Rejected(string? ActiveThreadExecutionId) : AgentInputResult;
 }
 
 /// <summary>Internal receipt for one tracked runtime submission.</summary>

@@ -1,4 +1,5 @@
 using System.Runtime.CompilerServices;
+using System.Text.Json.Serialization;
 
 namespace HPD.Agent;
 
@@ -13,17 +14,18 @@ public enum AgentBusyBehavior
 
     /// <summary>
     /// Wait for the thread, behind any execution of any agent, then run as a turn of its own.
-    /// <see cref="AgentRun.Started"/> reports <see cref="AgentRunStart.Queued"/> while it waits.
+    /// <see cref="AgentRun.Started"/> reports <see cref="AgentAdmission.Queued"/> while it waits.
     /// </summary>
     Queue,
 
     /// <summary>
     /// Cancel the running execution, whichever agent runs it, then run once the thread is free. The host or channel
-    /// chooses this, never a remote client: it ends another caller's turn.
+    /// chooses this, never a remote client: it ends another caller's turn. <see cref="AgentRun.Started"/> reports
+    /// <see cref="AgentAdmission.Interrupted"/> when it cancelled one.
     /// </summary>
     Interrupt,
 
-    /// <summary>Do not run. <see cref="AgentRun.Started"/> reports <see cref="AgentRunStart.Busy"/>.</summary>
+    /// <summary>Do not run. <see cref="AgentRun.Started"/> reports <see cref="AgentAdmission.Rejected"/>.</summary>
     Reject
 }
 
@@ -49,41 +51,58 @@ public sealed record AgentRunOptions
     public Microsoft.Extensions.AI.ChatResponseFormat? ResponseFormat { get; init; }
 }
 
-/// <summary>How a run started.</summary>
-public abstract record AgentRunStart
+/// <summary>How the runtime admitted a run's input.</summary>
+[JsonPolymorphic(TypeDiscriminatorPropertyName = "type")]
+[JsonDerivedType(typeof(Started), "started")]
+[JsonDerivedType(typeof(Joined), "joined")]
+[JsonDerivedType(typeof(Queued), "queued")]
+[JsonDerivedType(typeof(Interrupted), "interrupted")]
+[JsonDerivedType(typeof(Rejected), "rejected")]
+[JsonDerivedType(typeof(NoExecution), "noExecution")]
+public abstract record AgentAdmission
 {
-    private AgentRunStart() { }
+    private AgentAdmission() { }
 
     /// <summary>The run owns its thread as this execution.</summary>
-    public sealed record Started(string ThreadExecutionId, DateTimeOffset StartedAt) : AgentRunStart;
+    public sealed record Started(string ThreadExecutionId, DateTimeOffset StartedAt) : AgentAdmission;
 
-    /// <summary>The thread was busy and the run was rejected.</summary>
-    public sealed record Busy(string? ActiveThreadExecutionId) : AgentRunStart;
+    /// <summary>The message joined the running turn of this execution; the run starts no turn of its own.</summary>
+    public sealed record Joined(string ThreadExecutionId) : AgentAdmission;
 
     /// <summary>
     /// The thread is busy with an execution the run cannot join, so the run waits for it and then starts.
     /// Its own execution appears on the thread's event stream when it does.
     /// </summary>
-    public sealed record Queued(string ActiveThreadExecutionId) : AgentRunStart;
+    public sealed record Queued(string ActiveThreadExecutionId) : AgentAdmission;
+
+    /// <summary>The run cancelled the execution that held the thread and now owns it as this execution.</summary>
+    public sealed record Interrupted(
+        string CancelledThreadExecutionId,
+        string ThreadExecutionId,
+        DateTimeOffset StartedAt) : AgentAdmission;
+
+    /// <summary>The thread was busy and the run asked not to wait, so it did not run.</summary>
+    public sealed record Rejected(string? ActiveThreadExecutionId) : AgentAdmission;
 
     /// <summary>The input is a control, not work, so it starts no execution.</summary>
-    public sealed record NoExecution : AgentRunStart;
+    public sealed record NoExecution : AgentAdmission;
 }
 
 /// <summary>
-/// One run of an input. Await it for the result; <see cref="Started"/> completes as soon as the run
-/// owns its thread, is rejected as busy, or turns out to start no execution.
+/// One run of an input. Await it for the result; <see cref="Started"/> completes with the run's admission as soon
+/// as it is decided: the run owns its thread, joined the running turn, waits for the thread, was rejected, or
+/// starts no execution.
 /// </summary>
 public sealed class AgentRun
 {
-    internal AgentRun(Task<AgentRunStart> started, Task<AgentInputResult> completion)
+    internal AgentRun(Task<AgentAdmission> started, Task<AgentInputResult> completion)
     {
         Started = started;
         Completion = completion;
     }
 
-    /// <summary>Completes when the run starts. Faults or cancels when the run ends before starting.</summary>
-    public Task<AgentRunStart> Started { get; }
+    /// <summary>Completes with the run's admission. Faults or cancels when the run ends before it is admitted.</summary>
+    public Task<AgentAdmission> Started { get; }
 
     /// <summary>Completes with the run's result.</summary>
     public Task<AgentInputResult> Completion { get; }
@@ -96,30 +115,46 @@ public sealed class AgentRun
         Completion.ConfigureAwait(continueOnCapturedContext);
 }
 
-/// <summary>Reports a run's start once, from wherever in the pipeline the start is decided.</summary>
-internal sealed class AgentRunStartSignal
+/// <summary>Reports a run's admission once, from wherever in the pipeline it is decided.</summary>
+internal sealed class AgentRunAdmissionSignal
 {
-    private readonly TaskCompletionSource<AgentRunStart> _start = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    private readonly TaskCompletionSource<AgentAdmission> _admission = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    private string? _cancelledThreadExecutionId;
 
-    internal Task<AgentRunStart> Task => _start.Task;
+    internal Task<AgentAdmission> Task => _admission.Task;
+
+    /// <summary>Records the execution this run cancelled, so its start reports <see cref="AgentAdmission.Interrupted"/>.</summary>
+    internal void Interrupting(string cancelledThreadExecutionId) =>
+        _cancelledThreadExecutionId = cancelledThreadExecutionId;
 
     internal void Started(string threadExecutionId, DateTimeOffset startedAt) =>
-        _start.TrySetResult(new AgentRunStart.Started(threadExecutionId, startedAt));
+        _admission.TrySetResult(_cancelledThreadExecutionId is { } cancelled
+            ? new AgentAdmission.Interrupted(cancelled, threadExecutionId, startedAt)
+            : new AgentAdmission.Started(threadExecutionId, startedAt));
 
-    internal void Busy(string? activeThreadExecutionId) =>
-        _start.TrySetResult(new AgentRunStart.Busy(activeThreadExecutionId));
+    /// <summary>Reports a wait for the thread. An interrupting run waits only for the turn it cancelled to stop,
+    /// so it reports <see cref="AgentAdmission.Interrupted"/> when it starts instead.</summary>
+    internal void Queued(string activeThreadExecutionId)
+    {
+        if (_cancelledThreadExecutionId is null)
+            _admission.TrySetResult(new AgentAdmission.Queued(activeThreadExecutionId));
+    }
 
-    internal void Queued(string activeThreadExecutionId) =>
-        _start.TrySetResult(new AgentRunStart.Queued(activeThreadExecutionId));
+    /// <summary>Reports an admission that ends the run without a turn of its own: joined or rejected.</summary>
+    internal AgentInputResult.NotRun NotRun(AgentAdmission admission)
+    {
+        _admission.TrySetResult(admission);
+        return new AgentInputResult.NotRun(admission);
+    }
 
     /// <summary>Settles a start the pipeline never reported, from the run's outcome.</summary>
     internal void Settle(Task<AgentInputResult> completion)
     {
         if (completion.IsCanceled)
-            _start.TrySetCanceled();
+            _admission.TrySetCanceled();
         else if (completion.Exception is { } error)
-            _start.TrySetException(error.InnerExceptions);
+            _admission.TrySetException(error.InnerExceptions);
         else
-            _start.TrySetResult(new AgentRunStart.NoExecution());
+            _admission.TrySetResult(new AgentAdmission.NoExecution());
     }
 }

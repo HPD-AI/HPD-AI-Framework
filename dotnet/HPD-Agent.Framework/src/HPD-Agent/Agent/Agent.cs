@@ -1452,8 +1452,8 @@ internal sealed partial class Agent : IAsyncDisposable
     /// <summary>
     /// Adds a user message to its thread's running turn when that turn can take more input.
     /// </summary>
-    /// <returns>The joined result, or null when the message starts a turn of its own.</returns>
-    private AgentInputResult.Steered? TryJoinRunningTurn(UserMessagesInputEvent input)
+    /// <returns>The joined admission, or null when the message starts a turn of its own.</returns>
+    private AgentAdmission.Joined? TryJoinRunningTurn(UserMessagesInputEvent input)
     {
         // Reserved work and resume requests carry their own execution; they never join another turn.
         if (input.WorkIdentityAuthority == AgentWorkIdentityAuthority.CoordinatorAssigned ||
@@ -1468,7 +1468,7 @@ internal sealed partial class Agent : IAsyncDisposable
             if (activeInput is null || !CanJoin(activeInput) ||
                 !activeInput.Continuations.Writer.TryWrite(new AcceptedTurnContinuation(input.Messages, input.ClientInputId)))
                 return null;
-            return new AgentInputResult.Steered(activeInput.ThreadExecutionId);
+            return new AgentAdmission.Joined(activeInput.ThreadExecutionId);
         }
     }
 
@@ -1497,7 +1497,7 @@ internal sealed partial class Agent : IAsyncDisposable
             if (activeInput.State != ActiveRuntimeInputState.Accepting ||
                 !activeInput.Continuations.Writer.TryWrite(new AcceptedTurnContinuation(input.Messages, input.ClientInputId)))
                 return ControlResult(AgentInputDisposition.ExecutionFinishing, activeInput.ThreadExecutionId);
-            return new AgentInputResult.Steered(activeInput.ThreadExecutionId);
+            return ControlResult(AgentInputDisposition.Accepted, activeInput.ThreadExecutionId);
         }
     }
 
@@ -1534,7 +1534,7 @@ internal sealed partial class Agent : IAsyncDisposable
                 WorkIdentityAuthority = default,
                 WorkIdentityReservation = null,
                 WorkIdentityValidated = false,
-                RunStart = null
+                Admission = null
             });
         }
     }
@@ -1738,7 +1738,7 @@ internal sealed partial class Agent : IAsyncDisposable
                 ?? throw new InvalidOperationException("Coordinator-assigned work lacks its promotion reservation.");
             using var assignedScope = AgentEventRoutes.EnterExecution(
                 _eventCoordinator, input.Scope, reservation.ThreadExecutionId);
-            input.RunStart?.Started(reservation.ThreadExecutionId, DateTimeOffset.UtcNow);
+            input.Admission?.Started(reservation.ThreadExecutionId, DateTimeOffset.UtcNow);
             var finished = false;
             try
             {
@@ -1797,9 +1797,9 @@ internal sealed partial class Agent : IAsyncDisposable
                 new ThreadKey(executionSessionId, executionThreadId),
                 input.ThreadExecutionId,
                 this),
-            active => input.RunStart?.Queued(active),
+            active => input.Admission?.Queued(active),
             cancellationToken).ConfigureAwait(false);
-        input.RunStart?.Started(input.ThreadExecutionId, lease.StartedAt);
+        input.Admission?.Started(input.ThreadExecutionId, lease.StartedAt);
 
         try
         {
@@ -2479,17 +2479,17 @@ internal sealed partial class Agent : IAsyncDisposable
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(input);
-        var signal = new AgentRunStartSignal();
+        var signal = new AgentRunAdmissionSignal();
         var completion = RunCoreAsync(
             input with
             {
-                RunStart = signal,
+                Admission = signal,
                 WhenBusy = options?.WhenBusy ?? AgentBusyBehavior.Join,
                 ResponseFormat = options?.ResponseFormat ?? input.ResponseFormat
             },
             cancellationToken);
         _ = completion.ContinueWith(
-            static (task, state) => ((AgentRunStartSignal)state!).Settle(task),
+            static (task, state) => ((AgentRunAdmissionSignal)state!).Settle(task),
             signal,
             CancellationToken.None,
             TaskContinuationOptions.ExecuteSynchronously,
@@ -2550,7 +2550,7 @@ internal sealed partial class Agent : IAsyncDisposable
             if (input.WhenBusy == AgentBusyBehavior.Join &&
                 input is UserMessagesInputEvent message &&
                 TryJoinRunningTurn(message) is { } joined)
-                return joined;
+                return NotRun(input, joined);
 
             if (registration.RoutingClass == AgentInputRoutingClass.Work)
                 input = await AdmitWorkScopeAsync(input, cancellationToken).ConfigureAwait(false);
@@ -2574,7 +2574,7 @@ internal sealed partial class Agent : IAsyncDisposable
                 var (reservation, activeExecutionId) = await TryReserveThreadAsync(input, cancellationToken)
                     .ConfigureAwait(false);
                 if (reservation is null)
-                    return new AgentInputResult.Rejected(activeExecutionId);
+                    return NotRun(input, new AgentAdmission.Rejected(activeExecutionId));
                 rejectable = reservation;
                 input = AuthorizeCoordinatorAssignedWork(
                     input with { AgentId = AgentId, ThreadExecutionId = reservation.ThreadExecutionId },
@@ -2626,9 +2626,16 @@ internal sealed partial class Agent : IAsyncDisposable
         var controller = ThreadExecutionControllerRegistry.For(store);
         var thread = new ThreadKey(sessionId, threadId);
         var active = await controller.FindActiveAsync(thread, cancellationToken).ConfigureAwait(false);
-        if (active.ThreadExecutionId is { } activeExecutionId)
-            await controller.CancelAsync(thread, activeExecutionId, "interrupted", cancellationToken).ConfigureAwait(false);
+        if (active.ThreadExecutionId is not { } activeExecutionId)
+            return;
+        var cancelled = await controller.CancelAsync(thread, activeExecutionId, "interrupted", cancellationToken)
+            .ConfigureAwait(false);
+        if (cancelled.Accepted)
+            input.Admission?.Interrupting(activeExecutionId);
     }
+
+    private static AgentInputResult.NotRun NotRun(AgentInputEvent input, AgentAdmission admission) =>
+        input.Admission?.NotRun(admission) ?? new AgentInputResult.NotRun(admission);
 
     /// <summary>
     /// Reports that the input waits when its thread already runs an execution, so a caller does not wait on
@@ -2636,7 +2643,7 @@ internal sealed partial class Agent : IAsyncDisposable
     /// </summary>
     private async ValueTask ReportQueuedBehindActiveExecutionAsync(AgentInputEvent input, CancellationToken cancellationToken)
     {
-        if (input.RunStart is not { } runStart ||
+        if (input.Admission is not { } admission ||
             RuntimeOptions.SessionStore is not { } store ||
             input.SessionId is not { Length: > 0 } sessionId ||
             input.ThreadId is not { Length: > 0 } threadId)
@@ -2644,7 +2651,7 @@ internal sealed partial class Agent : IAsyncDisposable
         var active = await ThreadExecutionControllerRegistry.For(store)
             .FindActiveAsync(new ThreadKey(sessionId, threadId), cancellationToken).ConfigureAwait(false);
         if (active.ThreadExecutionId is { } activeExecutionId)
-            runStart.Queued(activeExecutionId);
+            admission.Queued(activeExecutionId);
     }
 
     /// <summary>
@@ -2667,7 +2674,6 @@ internal sealed partial class Agent : IAsyncDisposable
         if (!acquired.Acquired || acquired.Lease is not { } lease)
         {
             scope?.Dispose();
-            input.RunStart?.Busy(acquired.ActiveThreadExecutionId);
             return (null, acquired.ActiveThreadExecutionId);
         }
 
@@ -2687,7 +2693,7 @@ internal sealed partial class Agent : IAsyncDisposable
                         token).ConfigureAwait(false);
                 }
             });
-        input.RunStart?.Started(executionId, lease.StartedAt);
+        input.Admission?.Started(executionId, lease.StartedAt);
         return (reservation, null);
     }
 

@@ -44,6 +44,14 @@ namespace HPD.Agent.Hosting.Serialization;
 [JsonSerializable(typeof(ThreadExecutionCancellationDto))]
 [JsonSerializable(typeof(ThreadRuntimeStateDto))]
 [JsonSerializable(typeof(InputSubmissionDto))]
+// Each admission case is named, so it does not clash with other nested types of the same name.
+[JsonSerializable(typeof(AgentAdmission))]
+[JsonSerializable(typeof(AgentAdmission.Started), TypeInfoPropertyName = "AgentAdmissionStarted")]
+[JsonSerializable(typeof(AgentAdmission.Joined), TypeInfoPropertyName = "AgentAdmissionJoined")]
+[JsonSerializable(typeof(AgentAdmission.Queued), TypeInfoPropertyName = "AgentAdmissionQueued")]
+[JsonSerializable(typeof(AgentAdmission.Interrupted), TypeInfoPropertyName = "AgentAdmissionInterrupted")]
+[JsonSerializable(typeof(AgentAdmission.Rejected), TypeInfoPropertyName = "AgentAdmissionRejected")]
+[JsonSerializable(typeof(AgentAdmission.NoExecution), TypeInfoPropertyName = "AgentAdmissionNoExecution")]
 [JsonSerializable(typeof(ThreadForkResultDto))]
 // Thread event DTOs
 [JsonSerializable(typeof(ProviderUsageMeasurement))]

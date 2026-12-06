@@ -17,13 +17,15 @@ public sealed class MessagesJoinTheRunningTurnTests
         var sessionId = await agent.CreateSessionAsync();
 
         var first = agent.RunAsync(Message(sessionId, "first"));
-        var started = Assert.IsType<AgentRunStart.Started>(await first.Started.WaitAsync(TimeSpan.FromSeconds(10)));
+        var started = Assert.IsType<AgentAdmission.Started>(await first.Started.WaitAsync(TimeSpan.FromSeconds(10)));
         await client.WaitForCallAsync(1);
 
-        var joined = await agent.RunAsync(Message(sessionId, "joined")).Completion.WaitAsync(TimeSpan.FromSeconds(10));
+        var run = agent.RunAsync(Message(sessionId, "joined"));
 
-        var steered = Assert.IsType<AgentInputResult.Steered>(joined);
-        Assert.Equal(started.ThreadExecutionId, steered.ThreadExecutionId);
+        var joined = Assert.IsType<AgentAdmission.Joined>(await run.Started.WaitAsync(TimeSpan.FromSeconds(10)));
+        Assert.Equal(started.ThreadExecutionId, joined.ThreadExecutionId);
+        var notRun = Assert.IsType<AgentInputResult.NotRun>(await run.Completion.WaitAsync(TimeSpan.FromSeconds(10)));
+        Assert.Same(joined, notRun.Admission);
 
         client.ReleaseAll();
         await first.Completion.WaitAsync(TimeSpan.FromSeconds(10));
@@ -41,7 +43,7 @@ public sealed class MessagesJoinTheRunningTurnTests
 
         var run = agent.RunAsync(Message(sessionId, "hello"));
 
-        Assert.IsType<AgentRunStart.Started>(await run.Started.WaitAsync(TimeSpan.FromSeconds(10)));
+        Assert.IsType<AgentAdmission.Started>(await run.Started.WaitAsync(TimeSpan.FromSeconds(10)));
         await run.Completion.WaitAsync(TimeSpan.FromSeconds(10));
         Assert.Single(client.Calls);
     }
@@ -54,12 +56,12 @@ public sealed class MessagesJoinTheRunningTurnTests
         var sessionId = await agent.CreateSessionAsync();
 
         var first = agent.RunAsync(Message(sessionId, "first"));
-        var started = Assert.IsType<AgentRunStart.Started>(await first.Started.WaitAsync(TimeSpan.FromSeconds(10)));
+        var started = Assert.IsType<AgentAdmission.Started>(await first.Started.WaitAsync(TimeSpan.FromSeconds(10)));
         await client.WaitForCallAsync(1);
-        Assert.IsType<AgentInputResult.Steered>(
-            await agent.RunAsync(Message(sessionId, "one")).Completion.WaitAsync(TimeSpan.FromSeconds(10)));
-        Assert.IsType<AgentInputResult.Steered>(
-            await agent.RunAsync(Message(sessionId, "two")).Completion.WaitAsync(TimeSpan.FromSeconds(10)));
+        Assert.IsType<AgentAdmission.Joined>(
+            await agent.RunAsync(Message(sessionId, "one")).Started.WaitAsync(TimeSpan.FromSeconds(10)));
+        Assert.IsType<AgentAdmission.Joined>(
+            await agent.RunAsync(Message(sessionId, "two")).Started.WaitAsync(TimeSpan.FromSeconds(10)));
 
         // The turn is still inside its first model call, so neither message has been read.
         var cancel = await ThreadExecutionControllerRegistry.For(agent.SessionStore)

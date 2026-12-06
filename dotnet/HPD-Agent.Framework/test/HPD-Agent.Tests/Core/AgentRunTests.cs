@@ -16,7 +16,7 @@ public sealed class AgentRunTests
 
         var run = agent.RunAsync(Message(sessionId, "hello"));
 
-        var started = Assert.IsType<AgentRunStart.Started>(await run.Started.WaitAsync(TimeSpan.FromSeconds(10)));
+        var started = Assert.IsType<AgentAdmission.Started>(await run.Started.WaitAsync(TimeSpan.FromSeconds(10)));
         var completed = Assert.IsType<AgentInputResult.Completed>(await run.Completion.WaitAsync(TimeSpan.FromSeconds(10)));
         Assert.Equal(started.ThreadExecutionId, completed.ThreadExecutionId);
     }
@@ -28,17 +28,17 @@ public sealed class AgentRunTests
         await using var agent = await BuildAsync(client);
         var sessionId = await agent.CreateSessionAsync();
         var first = agent.RunAsync(Message(sessionId, "first"));
-        var firstStart = Assert.IsType<AgentRunStart.Started>(await first.Started.WaitAsync(TimeSpan.FromSeconds(10)));
+        var firstStart = Assert.IsType<AgentAdmission.Started>(await first.Started.WaitAsync(TimeSpan.FromSeconds(10)));
         await client.Entered.Task.WaitAsync(TimeSpan.FromSeconds(10));
 
         var second = agent.RunAsync(
             Compaction(sessionId),
             new AgentRunOptions { WhenBusy = AgentBusyBehavior.Reject });
 
-        var busy = Assert.IsType<AgentRunStart.Busy>(await second.Started.WaitAsync(TimeSpan.FromSeconds(10)));
+        var busy = Assert.IsType<AgentAdmission.Rejected>(await second.Started.WaitAsync(TimeSpan.FromSeconds(10)));
         Assert.Equal(firstStart.ThreadExecutionId, busy.ActiveThreadExecutionId);
-        var rejected = Assert.IsType<AgentInputResult.Rejected>(await second.Completion.WaitAsync(TimeSpan.FromSeconds(10)));
-        Assert.Equal(firstStart.ThreadExecutionId, rejected.ActiveThreadExecutionId);
+        var notRun = Assert.IsType<AgentInputResult.NotRun>(await second.Completion.WaitAsync(TimeSpan.FromSeconds(10)));
+        Assert.Same(busy, notRun.Admission);
 
         client.Release.TrySetResult();
         Assert.IsType<AgentInputResult.Completed>(await first.Completion.WaitAsync(TimeSpan.FromSeconds(10)));
@@ -51,11 +51,11 @@ public sealed class AgentRunTests
         await using var agent = await BuildAsync(client);
         var sessionId = await agent.CreateSessionAsync();
         var first = agent.RunAsync(Message(sessionId, "first"));
-        var firstStart = Assert.IsType<AgentRunStart.Started>(await first.Started.WaitAsync(TimeSpan.FromSeconds(10)));
+        var firstStart = Assert.IsType<AgentAdmission.Started>(await first.Started.WaitAsync(TimeSpan.FromSeconds(10)));
         await client.Entered.Task.WaitAsync(TimeSpan.FromSeconds(10));
 
         var second = agent.RunAsync(Compaction(sessionId));
-        var queued = Assert.IsType<AgentRunStart.Queued>(await second.Started.WaitAsync(TimeSpan.FromSeconds(10)));
+        var queued = Assert.IsType<AgentAdmission.Queued>(await second.Started.WaitAsync(TimeSpan.FromSeconds(10)));
         Assert.Equal(firstStart.ThreadExecutionId, queued.ActiveThreadExecutionId);
         await Task.Delay(100);
         Assert.False(second.Completion.IsCompleted);
@@ -75,7 +75,7 @@ public sealed class AgentRunTests
             Response = new PermissionResponseEvent("missing-request", "Permissions", "allow_once")
         });
 
-        Assert.IsType<AgentRunStart.NoExecution>(await run.Started.WaitAsync(TimeSpan.FromSeconds(10)));
+        Assert.IsType<AgentAdmission.NoExecution>(await run.Started.WaitAsync(TimeSpan.FromSeconds(10)));
         Assert.IsType<AgentInputResult.Responded>(await run);
     }
 

@@ -84,32 +84,35 @@ public sealed class AgentStreamingService : IAgentStreamingService
         if (work)
             _ = ObserveExecutionAsync(run);
 
-        AgentRunStart start;
+        AgentAdmission admission;
         try
         {
-            start = await run.Started.WaitAsync(cancellationToken).ConfigureAwait(false);
+            admission = await run.Started.WaitAsync(cancellationToken).ConfigureAwait(false);
         }
         catch (NoDefaultAgentException exception)
         {
             // A runtime with no code agents has no default agent; its inputs name their agent.
             return AgentServiceResult<InputSubmissionDto>.Validation("AgentIdRequired", exception.Message);
         }
-        var result = start is AgentRunStart.NoExecution
+        var result = admission is AgentAdmission.NoExecution
             ? await run.Completion.WaitAsync(cancellationToken).ConfigureAwait(false)
             : null;
 
-        return start switch
+        return admission switch
         {
-            AgentRunStart.Started started => AgentServiceResult<InputSubmissionDto>.Success(
+            AgentAdmission.Started started => AgentServiceResult<InputSubmissionDto>.Success(
                 new InputSubmissionDto("started", started.ThreadExecutionId, started.StartedAt)),
-            AgentRunStart.Queued queued => AgentServiceResult<InputSubmissionDto>.Success(
+            AgentAdmission.Interrupted interrupted => AgentServiceResult<InputSubmissionDto>.Success(
+                new InputSubmissionDto("started", interrupted.ThreadExecutionId, interrupted.StartedAt)),
+            AgentAdmission.Joined joined => AgentServiceResult<InputSubmissionDto>.Success(
+                new InputSubmissionDto("steered", joined.ThreadExecutionId)),
+            AgentAdmission.Queued queued => AgentServiceResult<InputSubmissionDto>.Success(
                 new InputSubmissionDto("queued", ActiveThreadExecutionId: queued.ActiveThreadExecutionId)),
-            AgentRunStart.Busy busy => AgentServiceResult<InputSubmissionDto>.ConflictWith(
+            AgentAdmission.Rejected rejected => AgentServiceResult<InputSubmissionDto>.ConflictWith(
                 "ThreadExecutionActive",
-                $"Thread '{threadId}' in session '{sessionId}' already has an active execution '{busy.ActiveThreadExecutionId}'."),
+                $"Thread '{threadId}' in session '{sessionId}' already has an active execution '{rejected.ActiveThreadExecutionId}'."),
             _ => AgentServiceResult<InputSubmissionDto>.Success(result switch
             {
-                AgentInputResult.Steered steered => new InputSubmissionDto("steered", steered.ThreadExecutionId),
                 AgentInputResult.Control control => new InputSubmissionDto(
                     ToWireDisposition(control.Disposition), control.ThreadExecutionId ?? input.ThreadExecutionId),
                 _ => new InputSubmissionDto("completed", input.ThreadExecutionId, Result: result)

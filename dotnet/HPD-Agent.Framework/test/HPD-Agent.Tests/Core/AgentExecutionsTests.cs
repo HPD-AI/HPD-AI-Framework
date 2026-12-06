@@ -71,7 +71,7 @@ public sealed class AgentExecutionsTests
         var thread = new ThreadKey(sessionId, Thread);
 
         var run = agent.RunAsync(Message(sessionId, "hello"));
-        var started = Assert.IsType<AgentRunStart.Started>(await run.Started.WaitAsync(TimeSpan.FromSeconds(10)));
+        var started = Assert.IsType<AgentAdmission.Started>(await run.Started.WaitAsync(TimeSpan.FromSeconds(10)));
 
         var live = Assert.Single((await agent.Executions.ListAsync(thread))!);
         Assert.Equal(started.ThreadExecutionId, live.ThreadExecutionId);
@@ -102,7 +102,7 @@ public sealed class AgentExecutionsTests
         var sessionId = await agent.CreateSessionAsync();
         var thread = new ThreadKey(sessionId, Thread);
         var run = agent.RunAsync(Message(sessionId, "hello"));
-        var started = Assert.IsType<AgentRunStart.Started>(await run.Started.WaitAsync(TimeSpan.FromSeconds(10)));
+        var started = Assert.IsType<AgentAdmission.Started>(await run.Started.WaitAsync(TimeSpan.FromSeconds(10)));
 
         var wait = agent.Executions.WaitForFinishAsync(thread, started.ThreadExecutionId);
         await Task.Delay(100);
@@ -122,7 +122,7 @@ public sealed class AgentExecutionsTests
         await using var agent = await BuildAsync(client);
         var sessionId = await agent.CreateSessionAsync();
         var run = agent.RunAsync(Message(sessionId, "hello"));
-        var started = Assert.IsType<AgentRunStart.Started>(await run.Started.WaitAsync(TimeSpan.FromSeconds(10)));
+        var started = Assert.IsType<AgentAdmission.Started>(await run.Started.WaitAsync(TimeSpan.FromSeconds(10)));
         await run.Completion.WaitAsync(TimeSpan.FromSeconds(10));
 
         var finished = await agent.Executions
@@ -140,7 +140,7 @@ public sealed class AgentExecutionsTests
         var sessionId = await agent.CreateSessionAsync();
         var thread = new ThreadKey(sessionId, Thread);
         var run = agent.RunAsync(Message(sessionId, "hello"));
-        var started = Assert.IsType<AgentRunStart.Started>(await run.Started.WaitAsync(TimeSpan.FromSeconds(10)));
+        var started = Assert.IsType<AgentAdmission.Started>(await run.Started.WaitAsync(TimeSpan.FromSeconds(10)));
         await client.Entered.Task.WaitAsync(TimeSpan.FromSeconds(10));
 
         var cancel = await agent.RunAsync(new CancelInputEvent
@@ -165,7 +165,7 @@ public sealed class AgentExecutionsTests
         await using var agent = await BuildAsync(client);
         var sessionId = await agent.CreateSessionAsync();
         var run = agent.RunAsync(Message(sessionId, "hello"));
-        var started = Assert.IsType<AgentRunStart.Started>(await run.Started.WaitAsync(TimeSpan.FromSeconds(10)));
+        var started = Assert.IsType<AgentAdmission.Started>(await run.Started.WaitAsync(TimeSpan.FromSeconds(10)));
         using var stop = new CancellationTokenSource(TimeSpan.FromMilliseconds(100));
 
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>

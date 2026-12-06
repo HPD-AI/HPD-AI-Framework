@@ -75,7 +75,7 @@ public sealed class RuntimeThreadConcurrencyTests
 
         var second = runtime.RunAsync(Message("go", session, "second"), new AgentRunOptions());
 
-        var start = Assert.IsType<AgentRunStart.Queued>(await second.Started.WaitAsync(TimeSpan.FromSeconds(10)));
+        var start = Assert.IsType<AgentAdmission.Queued>(await second.Started.WaitAsync(TimeSpan.FromSeconds(10)));
         Assert.False(string.IsNullOrEmpty(start.ActiveThreadExecutionId));
         client.Release.TrySetResult();
         Assert.IsType<AgentInputResult.Completed>(await second.Completion.WaitAsync(TimeSpan.FromSeconds(10)));
@@ -95,7 +95,7 @@ public sealed class RuntimeThreadConcurrencyTests
             Message("next", session, "first"),
             new AgentRunOptions { WhenBusy = AgentBusyBehavior.Queue });
 
-        Assert.IsType<AgentRunStart.Queued>(await second.Started.WaitAsync(TimeSpan.FromSeconds(10)));
+        Assert.IsType<AgentAdmission.Queued>(await second.Started.WaitAsync(TimeSpan.FromSeconds(10)));
         client.Release.TrySetResult();
         Assert.IsType<AgentInputResult.Completed>(await second.Completion.WaitAsync(TimeSpan.FromSeconds(10)));
         await first.WaitAsync(TimeSpan.FromSeconds(10));
@@ -111,10 +111,17 @@ public sealed class RuntimeThreadConcurrencyTests
         var first = runtime.RunAsync("hold", sessionId: session, agentId: "first");
         await client.FirstEntered.Task.WaitAsync(TimeSpan.FromSeconds(10));
 
+        var active = await ThreadExecutionControllerRegistry.For(runtime.SessionStore)
+            .FindActiveAsync(new ThreadKey(session, "main"));
+
         // The first turn is never released: only the interrupt can end it.
         var second = runtime.RunAsync(
             Message("now", session, "second"),
             new AgentRunOptions { WhenBusy = AgentBusyBehavior.Interrupt });
+
+        var interrupted = Assert.IsType<AgentAdmission.Interrupted>(await second.Started.WaitAsync(TimeSpan.FromSeconds(10)));
+        Assert.Equal(active.ThreadExecutionId, interrupted.CancelledThreadExecutionId);
+        Assert.NotEqual(interrupted.CancelledThreadExecutionId, interrupted.ThreadExecutionId);
 
         Assert.IsType<AgentInputResult.Completed>(await second.Completion.WaitAsync(TimeSpan.FromSeconds(10)));
         await Task.WhenAny(first).WaitAsync(TimeSpan.FromSeconds(10));
@@ -134,8 +141,8 @@ public sealed class RuntimeThreadConcurrencyTests
             Message("go", session, "second"),
             new AgentRunOptions { WhenBusy = AgentBusyBehavior.Reject });
 
-        Assert.IsType<AgentRunStart.Busy>(await second.Started.WaitAsync(TimeSpan.FromSeconds(10)));
-        Assert.IsType<AgentInputResult.Rejected>(await second.Completion.WaitAsync(TimeSpan.FromSeconds(10)));
+        Assert.IsType<AgentAdmission.Rejected>(await second.Started.WaitAsync(TimeSpan.FromSeconds(10)));
+        Assert.IsType<AgentInputResult.NotRun>(await second.Completion.WaitAsync(TimeSpan.FromSeconds(10)));
         client.Release.TrySetResult();
         await first.WaitAsync(TimeSpan.FromSeconds(10));
         Assert.Equal(1, client.Calls);

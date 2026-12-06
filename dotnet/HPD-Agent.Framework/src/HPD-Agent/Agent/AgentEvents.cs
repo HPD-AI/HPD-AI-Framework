@@ -203,7 +203,7 @@ public abstract record AgentInputEvent
     internal AgentWorkIdentityAuthority WorkIdentityAuthority { get; init; }
     internal object? WorkIdentityReservation { get; init; }
     internal bool WorkIdentityValidated { get; init; }
-    internal AgentRunStartSignal? RunStart { get; init; }
+    internal AgentRunAdmissionSignal? Admission { get; init; }
     internal AgentBusyBehavior WhenBusy { get; init; }
     internal AgentRunScope? Scope { get; init; }
     internal ChatResponseFormat? ResponseFormat { get; init; }

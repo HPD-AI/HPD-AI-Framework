@@ -63,14 +63,14 @@ public sealed class EntryPointParityTests : IClassFixture<TestWebApplicationFact
         _factory.FakeChatClient.EnqueueGatedTextResponse(gate.Task, "done");
         var session = await _agent.CreateSessionAsync();
         var first = _agent.RunAsync(Message(session, "first"));
-        var active = Assert.IsType<AgentRunStart.Started>(await first.Started.WaitAsync(TimeSpan.FromSeconds(10)));
+        var active = Assert.IsType<AgentAdmission.Started>(await first.Started.WaitAsync(TimeSpan.FromSeconds(10)));
 
         var direct = _agent.RunAsync(
             Compaction(session),
             new AgentRunOptions { WhenBusy = AgentBusyBehavior.Reject });
         var hosted = await _client.PostAsync(InputsRoute(session), Json(Compaction(session)));
 
-        var busy = Assert.IsType<AgentRunStart.Busy>(await direct.Started.WaitAsync(TimeSpan.FromSeconds(10)));
+        var busy = Assert.IsType<AgentAdmission.Rejected>(await direct.Started.WaitAsync(TimeSpan.FromSeconds(10)));
         busy.ActiveThreadExecutionId.Should().Be(active.ThreadExecutionId);
         hosted.StatusCode.Should().Be(HttpStatusCode.Accepted);
         var body = await hosted.Content.ReadAsStringAsync();

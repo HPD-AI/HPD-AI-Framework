@@ -227,7 +227,8 @@ internal sealed class InProcessThreadExecutionController(ISessionStore store) : 
         }, expectedThreadExecutionId);
         return ValueTask.FromResult(result switch
         {
-            AgentInputResult.Steered => new ThreadExecutionSteerResult(true, expectedThreadExecutionId, AgentInputDisposition.Accepted),
+            AgentInputResult.Control { Disposition: AgentInputDisposition.Accepted } =>
+                new ThreadExecutionSteerResult(true, expectedThreadExecutionId, AgentInputDisposition.Accepted),
             AgentInputResult.Control control => new ThreadExecutionSteerResult(false, control.ThreadExecutionId, control.Disposition),
             _ => new ThreadExecutionSteerResult(false, expectedThreadExecutionId, AgentInputDisposition.ActiveInputNotSteerable)
         });

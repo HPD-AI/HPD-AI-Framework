@@ -729,7 +729,6 @@ public sealed class InMemoryAgentTuiRuntime : IHpdAgentTuiRuntime, IAgentTuiSess
             var (disposition, controlExecutionId) = result switch
             {
                 AgentInputResult.Control control => (control.Disposition, control.ThreadExecutionId),
-                AgentInputResult.Steered steered => (AgentInputDisposition.Accepted, steered.ThreadExecutionId),
                 AgentInputResult.Completed completed => (AgentInputDisposition.Completed, completed.ThreadExecutionId),
                 _ => throw new InvalidOperationException($"Unsupported input result '{result.GetType().Name}'.")
             };
@@ -763,11 +762,11 @@ public sealed class InMemoryAgentTuiRuntime : IHpdAgentTuiRuntime, IAgentTuiSess
                 scopedInput,
                 new AgentRunOptions { WhenBusy = AgentBusyBehavior.Reject },
                 cancellationToken);
-            var start = await run.Started.ConfigureAwait(false);
-            if (start is not AgentRunStart.Started started)
+            var admission = await run.Started.ConfigureAwait(false);
+            if (admission is not AgentAdmission.Started started)
             {
-                throw new InvalidOperationException(start is AgentRunStart.Busy busy
-                    ? $"Thread '{scope.ThreadId}' in session '{scope.SessionId}' already has an active execution '{busy.ActiveThreadExecutionId}'."
+                throw new InvalidOperationException(admission is AgentAdmission.Rejected rejected
+                    ? $"Thread '{scope.ThreadId}' in session '{scope.SessionId}' already has an active execution '{rejected.ActiveThreadExecutionId}'."
                     : "Admitted work has no execution identity.");
             }
             var executionId = started.ThreadExecutionId;
@@ -793,8 +792,8 @@ public sealed class InMemoryAgentTuiRuntime : IHpdAgentTuiRuntime, IAgentTuiSess
         CancellationToken cancellationToken)
     {
         var run = _runtime.RunAsync(message, cancellationToken);
-        var start = await run.Started.ConfigureAwait(false);
-        if (start is AgentRunStart.Started started)
+        var admission = await run.Started.ConfigureAwait(false);
+        if (admission is AgentAdmission.Started started)
         {
             var next = new AgentTuiThreadExecution(
                 started.ThreadExecutionId, scope.AgentId, scope.SessionId, scope.ThreadId, "active", started.StartedAt);
@@ -804,7 +803,7 @@ public sealed class InMemoryAgentTuiRuntime : IHpdAgentTuiRuntime, IAgentTuiSess
             return new AgentTuiSubmitResult(AgentInputDisposition.Started, started.ThreadExecutionId, next);
         }
 
-        if (start is AgentRunStart.Queued)
+        if (admission is AgentAdmission.Queued)
         {
             // Another agent's turn holds the thread; this message runs after it, seen on the thread's events.
             _ = run.Completion.ContinueWith(static task => task.Exception, TaskScheduler.Default);
@@ -814,13 +813,12 @@ public sealed class InMemoryAgentTuiRuntime : IHpdAgentTuiRuntime, IAgentTuiSess
             return new AgentTuiSubmitResult(AgentInputDisposition.Queued, null, running);
         }
 
-        var result = await run.ConfigureAwait(false);
-        var steered = result as AgentInputResult.Steered
-            ?? throw new InvalidOperationException($"A message for a running thread returned '{result.GetType().Name}'.");
+        var joined = admission as AgentAdmission.Joined
+            ?? throw new InvalidOperationException($"A message for a running thread was admitted as '{admission.GetType().Name}'.");
         AgentTuiThreadExecution? current;
         lock (_gate)
             current = _activeExecution;
-        return new AgentTuiSubmitResult(AgentInputDisposition.Accepted, steered.ThreadExecutionId, current);
+        return new AgentTuiSubmitResult(AgentInputDisposition.Accepted, joined.ThreadExecutionId, current);
     }
 
     public Task<AgentTuiSubmitResult> CancelExecutionAsync(

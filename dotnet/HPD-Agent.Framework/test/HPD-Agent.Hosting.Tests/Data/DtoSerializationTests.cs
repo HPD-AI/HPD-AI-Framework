@@ -45,6 +45,28 @@ public class DtoSerializationTests
             .Should().NotBeNull();
     }
 
+    [Fact]
+    public void InputSubmissionResult_RoundTripsEveryAdmission()
+    {
+        AgentAdmission[] admissions =
+        [
+            new AgentAdmission.Started("e1", DateTimeOffset.UnixEpoch),
+            new AgentAdmission.Joined("e1"),
+            new AgentAdmission.Queued("e1"),
+            new AgentAdmission.Interrupted("e1", "e2", DateTimeOffset.UnixEpoch),
+            new AgentAdmission.Rejected("e1"),
+            new AgentAdmission.NoExecution()
+        ];
+        foreach (var admission in admissions)
+        {
+            var dto = new InputSubmissionDto("completed", Result: new AgentInputResult.NotRun(admission));
+            var json = JsonSerializer.Serialize(dto, HPDAgentApiJsonSerializerContext.Default.InputSubmissionDto);
+            var back = JsonSerializer.Deserialize(json, HPDAgentApiJsonSerializerContext.Default.InputSubmissionDto);
+            back!.Result.Should().BeOfType<AgentInputResult.NotRun>()
+                .Which.Admission.Should().Be(admission);
+        }
+    }
+
     #region Serialization Round-Trip Tests
 
     [Fact]

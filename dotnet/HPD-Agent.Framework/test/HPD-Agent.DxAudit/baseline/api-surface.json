@@ -1,11 +1,11 @@
 {
-  "TypeCount": 1606,
-  "MethodCount": 6279,
-  "ConstructorCount": 1035,
-  "PropertyCount": 5461,
+  "TypeCount": 1607,
+  "MethodCount": 6286,
+  "ConstructorCount": 1036,
+  "PropertyCount": 5478,
   "FieldCount": 1171,
   "EventCount": 1,
-  "Fingerprint": "b2ad4f28706aa20956c108d124e15f7e74fa18baa79e853a5587acaf7feb1915",
+  "Fingerprint": "edfb8b6725aab8494e6b111836ea454f733d891fbacc381ffc7309037d1a11ea",
   "Types": [
     {
       "FullName": "AIDescriptionAttribute",
@@ -751,6 +751,189 @@
         "System.String[]System.Nullable\u003CSystem.DateTimeOffset\u003E? StartedAt { get; init; }",
         "System.String[]System.String? AgentId { get; init; }",
         "System.String[]System.String? ThreadExecutionId { get; init; }"
+      ],
+      "Fields": [],
+      "Events": []
+    },
+    {
+      "FullName": "HPD.Agent.AgentAdmission",
+      "Attributes": [
+        "[JsonDerivedTypeAttribute(typeof(HPD.Agent.AgentAdmission\u002BInterrupted),\u0022interrupted\u0022)]",
+        "[JsonDerivedTypeAttribute(typeof(HPD.Agent.AgentAdmission\u002BJoined),\u0022joined\u0022)]",
+        "[JsonDerivedTypeAttribute(typeof(HPD.Agent.AgentAdmission\u002BNoExecution),\u0022noExecution\u0022)]",
+        "[JsonDerivedTypeAttribute(typeof(HPD.Agent.AgentAdmission\u002BQueued),\u0022queued\u0022)]",
+        "[JsonDerivedTypeAttribute(typeof(HPD.Agent.AgentAdmission\u002BRejected),\u0022rejected\u0022)]",
+        "[JsonDerivedTypeAttribute(typeof(HPD.Agent.AgentAdmission\u002BStarted),\u0022started\u0022)]",
+        "[JsonPolymorphicAttribute(TypeDiscriminatorPropertyName=\u0022type\u0022)]"
+      ],
+      "BaseType": "System.Object",
+      "Interfaces": [
+        "System.IEquatable\u003CHPD.Agent.AgentAdmission\u003E"
+      ],
+      "Constructors": [],
+      "Methods": [
+        "System.String[]System.String[]abstract HPD.Agent.AgentAdmission \u003CClone\u003E$()",
+        "System.String[]System.String[]override System.Boolean Equals(System.String[]System.Object? obj)",
+        "System.String[]System.String[]override System.Int32 GetHashCode()",
+        "System.String[]System.String[]override System.String ToString()",
+        "System.String[]System.String[]virtual System.Boolean Equals(System.String[]HPD.Agent.AgentAdmission? other)"
+      ],
+      "Properties": [],
+      "Fields": [],
+      "Events": []
+    },
+    {
+      "FullName": "HPD.Agent.AgentAdmission\u002BInterrupted",
+      "Attributes": [],
+      "BaseType": "HPD.Agent.AgentAdmission",
+      "Interfaces": [
+        "System.IEquatable\u003CHPD.Agent.AgentAdmission\u002BInterrupted\u003E",
+        "System.IEquatable\u003CHPD.Agent.AgentAdmission\u003E"
+      ],
+      "Constructors": [
+        "System.String[].ctor(System.String[]System.String CancelledThreadExecutionId,System.String[]System.String ThreadExecutionId,System.String[]System.DateTimeOffset StartedAt)"
+      ],
+      "Methods": [
+        "System.String[]System.String[]System.Boolean Equals(System.String[]HPD.Agent.AgentAdmission\u002BInterrupted? other)",
+        "System.String[]System.String[]System.Void Deconstruct(System.String[]out System.String CancelledThreadExecutionId,System.String[]out System.String ThreadExecutionId,System.String[]out System.DateTimeOffset StartedAt)",
+        "System.String[]System.String[]override System.Boolean Equals(System.String[]HPD.Agent.AgentAdmission? other)",
+        "System.String[]System.String[]override System.Boolean Equals(System.String[]System.Object? obj)",
+        "System.String[]System.String[]override System.Int32 GetHashCode()",
+        "System.String[]System.String[]override System.String ToString()",
+        "System.String[]System.String[]virtual HPD.Agent.AgentAdmission\u002BInterrupted \u003CClone\u003E$()"
+      ],
+      "Properties": [
+        "System.String[]System.DateTimeOffset StartedAt { get; init; }",
+        "System.String[]System.String CancelledThreadExecutionId { get; init; }",
+        "System.String[]System.String ThreadExecutionId { get; init; }"
+      ],
+      "Fields": [],
+      "Events": []
+    },
+    {
+      "FullName": "HPD.Agent.AgentAdmission\u002BJoined",
+      "Attributes": [],
+      "BaseType": "HPD.Agent.AgentAdmission",
+      "Interfaces": [
+        "System.IEquatable\u003CHPD.Agent.AgentAdmission\u002BJoined\u003E",
+        "System.IEquatable\u003CHPD.Agent.AgentAdmission\u003E"
+      ],
+      "Constructors": [
+        "System.String[].ctor(System.String[]System.String ThreadExecutionId)"
+      ],
+      "Methods": [
+        "System.String[]System.String[]System.Boolean Equals(System.String[]HPD.Agent.AgentAdmission\u002BJoined? other)",
+        "System.String[]System.String[]System.Void Deconstruct(System.String[]out System.String ThreadExecutionId)",
+        "System.String[]System.String[]override System.Boolean Equals(System.String[]HPD.Agent.AgentAdmission? other)",
+        "System.String[]System.String[]override System.Boolean Equals(System.String[]System.Object? obj)",
+        "System.String[]System.String[]override System.Int32 GetHashCode()",
+        "System.String[]System.String[]override System.String ToString()",
+        "System.String[]System.String[]virtual HPD.Agent.AgentAdmission\u002BJoined \u003CClone\u003E$()"
+      ],
+      "Properties": [
+        "System.String[]System.String ThreadExecutionId { get; init; }"
+      ],
+      "Fields": [],
+      "Events": []
+    },
+    {
+      "FullName": "HPD.Agent.AgentAdmission\u002BNoExecution",
+      "Attributes": [],
+      "BaseType": "HPD.Agent.AgentAdmission",
+      "Interfaces": [
+        "System.IEquatable\u003CHPD.Agent.AgentAdmission\u002BNoExecution\u003E",
+        "System.IEquatable\u003CHPD.Agent.AgentAdmission\u003E"
+      ],
+      "Constructors": [
+        "System.String[].ctor()"
+      ],
+      "Methods": [
+        "System.String[]System.String[]System.Boolean Equals(System.String[]HPD.Agent.AgentAdmission\u002BNoExecution? other)",
+        "System.String[]System.String[]override System.Boolean Equals(System.String[]HPD.Agent.AgentAdmission? other)",
+        "System.String[]System.String[]override System.Boolean Equals(System.String[]System.Object? obj)",
+        "System.String[]System.String[]override System.Int32 GetHashCode()",
+        "System.String[]System.String[]override System.String ToString()",
+        "System.String[]System.String[]virtual HPD.Agent.AgentAdmission\u002BNoExecution \u003CClone\u003E$()"
+      ],
+      "Properties": [],
+      "Fields": [],
+      "Events": []
+    },
+    {
+      "FullName": "HPD.Agent.AgentAdmission\u002BQueued",
+      "Attributes": [],
+      "BaseType": "HPD.Agent.AgentAdmission",
+      "Interfaces": [
+        "System.IEquatable\u003CHPD.Agent.AgentAdmission\u002BQueued\u003E",
+        "System.IEquatable\u003CHPD.Agent.AgentAdmission\u003E"
+      ],
+      "Constructors": [
+        "System.String[].ctor(System.String[]System.String ActiveThreadExecutionId)"
+      ],
+      "Methods": [
+        "System.String[]System.String[]System.Boolean Equals(System.String[]HPD.Agent.AgentAdmission\u002BQueued? other)",
+        "System.String[]System.String[]System.Void Deconstruct(System.String[]out System.String ActiveThreadExecutionId)",
+        "System.String[]System.String[]override System.Boolean Equals(System.String[]HPD.Agent.AgentAdmission? other)",
+        "System.String[]System.String[]override System.Boolean Equals(System.String[]System.Object? obj)",
+        "System.String[]System.String[]override System.Int32 GetHashCode()",
+        "System.String[]System.String[]override System.String ToString()",
+        "System.String[]System.String[]virtual HPD.Agent.AgentAdmission\u002BQueued \u003CClone\u003E$()"
+      ],
+      "Properties": [
+        "System.String[]System.String ActiveThreadExecutionId { get; init; }"
+      ],
+      "Fields": [],
+      "Events": []
+    },
+    {
+      "FullName": "HPD.Agent.AgentAdmission\u002BRejected",
+      "Attributes": [],
+      "BaseType": "HPD.Agent.AgentAdmission",
+      "Interfaces": [
+        "System.IEquatable\u003CHPD.Agent.AgentAdmission\u002BRejected\u003E",
+        "System.IEquatable\u003CHPD.Agent.AgentAdmission\u003E"
+      ],
+      "Constructors": [
+        "System.String[].ctor(System.String[]System.String? ActiveThreadExecutionId)"
+      ],
+      "Methods": [
+        "System.String[]System.String[]System.Boolean Equals(System.String[]HPD.Agent.AgentAdmission\u002BRejected? other)",
+        "System.String[]System.String[]System.Void Deconstruct(System.String[]out System.String? ActiveThreadExecutionId)",
+        "System.String[]System.String[]override System.Boolean Equals(System.String[]HPD.Agent.AgentAdmission? other)",
+        "System.String[]System.String[]override System.Boolean Equals(System.String[]System.Object? obj)",
+        "System.String[]System.String[]override System.Int32 GetHashCode()",
+        "System.String[]System.String[]override System.String ToString()",
+        "System.String[]System.String[]virtual HPD.Agent.AgentAdmission\u002BRejected \u003CClone\u003E$()"
+      ],
+      "Properties": [
+        "System.String[]System.String? ActiveThreadExecutionId { get; init; }"
+      ],
+      "Fields": [],
+      "Events": []
+    },
+    {
+      "FullName": "HPD.Agent.AgentAdmission\u002BStarted",
+      "Attributes": [],
+      "BaseType": "HPD.Agent.AgentAdmission",
+      "Interfaces": [
+        "System.IEquatable\u003CHPD.Agent.AgentAdmission\u002BStarted\u003E",
+        "System.IEquatable\u003CHPD.Agent.AgentAdmission\u003E"
+      ],
+      "Constructors": [
+        "System.String[].ctor(System.String[]System.String ThreadExecutionId,System.String[]System.DateTimeOffset StartedAt)"
+      ],
+      "Methods": [
+        "System.String[]System.String[]System.Boolean Equals(System.String[]HPD.Agent.AgentAdmission\u002BStarted? other)",
+        "System.String[]System.String[]System.Void Deconstruct(System.String[]out System.String ThreadExecutionId,System.String[]out System.DateTimeOffset StartedAt)",
+        "System.String[]System.String[]override System.Boolean Equals(System.String[]HPD.Agent.AgentAdmission? other)",
+        "System.String[]System.String[]override System.Boolean Equals(System.String[]System.Object? obj)",
+        "System.String[]System.String[]override System.Int32 GetHashCode()",
+        "System.String[]System.String[]override System.String ToString()",
+        "System.String[]System.String[]virtual HPD.Agent.AgentAdmission\u002BStarted \u003CClone\u003E$()"
+      ],
+      "Properties": [
+        "System.String[]System.DateTimeOffset StartedAt { get; init; }",
+        "System.String[]System.String ThreadExecutionId { get; init; }"
       ],
       "Fields": [],
       "Events": []
@@ -2175,8 +2358,8 @@
         "[JsonDerivedTypeAttribute(typeof(HPD.Agent.AgentInputResult\u002BAudioSession),\u0022audioSession\u0022)]",
         "[JsonDerivedTypeAttribute(typeof(HPD.Agent.AgentInputResult\u002BCompleted),\u0022completed\u0022)]",
         "[JsonDerivedTypeAttribute(typeof(HPD.Agent.AgentInputResult\u002BControl),\u0022control\u0022)]",
+        "[JsonDerivedTypeAttribute(typeof(HPD.Agent.AgentInputResult\u002BNotRun),\u0022notRun\u0022)]",
         "[JsonDerivedTypeAttribute(typeof(HPD.Agent.AgentInputResult\u002BResponded),\u0022responded\u0022)]",
-        "[JsonDerivedTypeAttribute(typeof(HPD.Agent.AgentInputResult\u002BSteered),\u0022steered\u0022)]",
         "[JsonPolymorphicAttribute(TypeDiscriminatorPropertyName=\u0022type\u0022)]"
       ],
       "BaseType": "System.Object",
@@ -2276,27 +2459,27 @@
       "Events": []
     },
     {
-      "FullName": "HPD.Agent.AgentInputResult\u002BRejected",
+      "FullName": "HPD.Agent.AgentInputResult\u002BNotRun",
       "Attributes": [],
       "BaseType": "HPD.Agent.AgentInputResult",
       "Interfaces": [
-        "System.IEquatable\u003CHPD.Agent.AgentInputResult\u002BRejected\u003E",
+        "System.IEquatable\u003CHPD.Agent.AgentInputResult\u002BNotRun\u003E",
         "System.IEquatable\u003CHPD.Agent.AgentInputResult\u003E"
       ],
       "Constructors": [
-        "System.String[].ctor(System.String[]System.String? ActiveThreadExecutionId)"
+        "System.String[].ctor(System.String[]HPD.Agent.AgentAdmission Admission)"
       ],
       "Methods": [
-        "System.String[]System.String[]System.Boolean Equals(System.String[]HPD.Agent.AgentInputResult\u002BRejected? other)",
-        "System.String[]System.String[]System.Void Deconstruct(System.String[]out System.String? ActiveThreadExecutionId)",
+        "System.String[]System.String[]System.Boolean Equals(System.String[]HPD.Agent.AgentInputResult\u002BNotRun? other)",
+        "System.String[]System.String[]System.Void Deconstruct(System.String[]out HPD.Agent.AgentAdmission Admission)",
         "System.String[]System.String[]override System.Boolean Equals(System.String[]HPD.Agent.AgentInputResult? other)",
         "System.String[]System.String[]override System.Boolean Equals(System.String[]System.Object? obj)",
         "System.String[]System.String[]override System.Int32 GetHashCode()",
         "System.String[]System.String[]override System.String ToString()",
-        "System.String[]System.String[]virtual HPD.Agent.AgentInputResult\u002BRejected \u003CClone\u003E$()"
+        "System.String[]System.String[]virtual HPD.Agent.AgentInputResult\u002BNotRun \u003CClone\u003E$()"
       ],
       "Properties": [
-        "System.String[]System.String? ActiveThreadExecutionId { get; init; }"
+        "System.String[]HPD.Agent.AgentAdmission Admission { get; init; }"
       ],
       "Fields": [],
       "Events": []
@@ -2323,32 +2506,6 @@
       ],
       "Properties": [
         "System.String[]HPD.Agent.AgentRespondResult Result { get; init; }"
-      ],
-      "Fields": [],
-      "Events": []
-    },
-    {
-      "FullName": "HPD.Agent.AgentInputResult\u002BSteered",
-      "Attributes": [],
-      "BaseType": "HPD.Agent.AgentInputResult",
-      "Interfaces": [
-        "System.IEquatable\u003CHPD.Agent.AgentInputResult\u002BSteered\u003E",
-        "System.IEquatable\u003CHPD.Agent.AgentInputResult\u003E"
-      ],
-      "Constructors": [
-        "System.String[].ctor(System.String[]System.String? ThreadExecutionId)"
-      ],
-      "Methods": [
-        "System.String[]System.String[]System.Boolean Equals(System.String[]HPD.Agent.AgentInputResult\u002BSteered? other)",
-        "System.String[]System.String[]System.Void Deconstruct(System.String[]out System.String? ThreadExecutionId)",
-        "System.String[]System.String[]override System.Boolean Equals(System.String[]HPD.Agent.AgentInputResult? other)",
-        "System.String[]System.String[]override System.Boolean Equals(System.String[]System.Object? obj)",
-        "System.String[]System.String[]override System.Int32 GetHashCode()",
-        "System.String[]System.String[]override System.String ToString()",
-        "System.String[]System.String[]virtual HPD.Agent.AgentInputResult\u002BSteered \u003CClone\u003E$()"
-      ],
-      "Properties": [
-        "System.String[]System.String? ThreadExecutionId { get; init; }"
       ],
       "Fields": [],
       "Events": []
@@ -3859,8 +4016,8 @@
         "System.String[]System.String[]System.Runtime.CompilerServices.TaskAwaiter\u003CHPD.Agent.AgentInputResult\u003E GetAwaiter()"
       ],
       "Properties": [
-        "System.String[]System.Threading.Tasks.Task\u003CHPD.Agent.AgentInputResult\u003E Completion { get; }",
-        "System.String[]System.Threading.Tasks.Task\u003CHPD.Agent.AgentRunStart\u003E Started { get; }"
+        "System.String[]System.Threading.Tasks.Task\u003CHPD.Agent.AgentAdmission\u003E Started { get; }",
+        "System.String[]System.Threading.Tasks.Task\u003CHPD.Agent.AgentInputResult\u003E Completion { get; }"
       ],
       "Fields": [],
       "Events": []
@@ -3961,127 +4118,6 @@
         "System.String[]Microsoft.Extensions.AI.ChatResponseFormat? ResponseFormat { get; init; }",
         "System.String[]System.Collections.Generic.IReadOnlyDictionary\u003CSystem.String,System.String\u003E? Labels { get; init; }",
         "System.String[]System.Nullable\u003CHPD.Agent.ThreadKey\u003E? EventRoot { get; init; }"
-      ],
-      "Fields": [],
-      "Events": []
-    },
-    {
-      "FullName": "HPD.Agent.AgentRunStart",
-      "Attributes": [],
-      "BaseType": "System.Object",
-      "Interfaces": [
-        "System.IEquatable\u003CHPD.Agent.AgentRunStart\u003E"
-      ],
-      "Constructors": [],
-      "Methods": [
-        "System.String[]System.String[]abstract HPD.Agent.AgentRunStart \u003CClone\u003E$()",
-        "System.String[]System.String[]override System.Boolean Equals(System.String[]System.Object? obj)",
-        "System.String[]System.String[]override System.Int32 GetHashCode()",
-        "System.String[]System.String[]override System.String ToString()",
-        "System.String[]System.String[]virtual System.Boolean Equals(System.String[]HPD.Agent.AgentRunStart? other)"
-      ],
-      "Properties": [],
-      "Fields": [],
-      "Events": []
-    },
-    {
-      "FullName": "HPD.Agent.AgentRunStart\u002BBusy",
-      "Attributes": [],
-      "BaseType": "HPD.Agent.AgentRunStart",
-      "Interfaces": [
-        "System.IEquatable\u003CHPD.Agent.AgentRunStart\u002BBusy\u003E",
-        "System.IEquatable\u003CHPD.Agent.AgentRunStart\u003E"
-      ],
-      "Constructors": [
-        "System.String[].ctor(System.String[]System.String? ActiveThreadExecutionId)"
-      ],
-      "Methods": [
-        "System.String[]System.String[]System.Boolean Equals(System.String[]HPD.Agent.AgentRunStart\u002BBusy? other)",
-        "System.String[]System.String[]System.Void Deconstruct(System.String[]out System.String? ActiveThreadExecutionId)",
-        "System.String[]System.String[]override System.Boolean Equals(System.String[]HPD.Agent.AgentRunStart? other)",
-        "System.String[]System.String[]override System.Boolean Equals(System.String[]System.Object? obj)",
-        "System.String[]System.String[]override System.Int32 GetHashCode()",
-        "System.String[]System.String[]override System.String ToString()",
-        "System.String[]System.String[]virtual HPD.Agent.AgentRunStart\u002BBusy \u003CClone\u003E$()"
-      ],
-      "Properties": [
-        "System.String[]System.String? ActiveThreadExecutionId { get; init; }"
-      ],
-      "Fields": [],
-      "Events": []
-    },
-    {
-      "FullName": "HPD.Agent.AgentRunStart\u002BNoExecution",
-      "Attributes": [],
-      "BaseType": "HPD.Agent.AgentRunStart",
-      "Interfaces": [
-        "System.IEquatable\u003CHPD.Agent.AgentRunStart\u002BNoExecution\u003E",
-        "System.IEquatable\u003CHPD.Agent.AgentRunStart\u003E"
-      ],
-      "Constructors": [
-        "System.String[].ctor()"
-      ],
-      "Methods": [
-        "System.String[]System.String[]System.Boolean Equals(System.String[]HPD.Agent.AgentRunStart\u002BNoExecution? other)",
-        "System.String[]System.String[]override System.Boolean Equals(System.String[]HPD.Agent.AgentRunStart? other)",
-        "System.String[]System.String[]override System.Boolean Equals(System.String[]System.Object? obj)",
-        "System.String[]System.String[]override System.Int32 GetHashCode()",
-        "System.String[]System.String[]override System.String ToString()",
-        "System.String[]System.String[]virtual HPD.Agent.AgentRunStart\u002BNoExecution \u003CClone\u003E$()"
-      ],
-      "Properties": [],
-      "Fields": [],
-      "Events": []
-    },
-    {
-      "FullName": "HPD.Agent.AgentRunStart\u002BQueued",
-      "Attributes": [],
-      "BaseType": "HPD.Agent.AgentRunStart",
-      "Interfaces": [
-        "System.IEquatable\u003CHPD.Agent.AgentRunStart\u002BQueued\u003E",
-        "System.IEquatable\u003CHPD.Agent.AgentRunStart\u003E"
-      ],
-      "Constructors": [
-        "System.String[].ctor(System.String[]System.String ActiveThreadExecutionId)"
-      ],
-      "Methods": [
-        "System.String[]System.String[]System.Boolean Equals(System.String[]HPD.Agent.AgentRunStart\u002BQueued? other)",
-        "System.String[]System.String[]System.Void Deconstruct(System.String[]out System.String ActiveThreadExecutionId)",
-        "System.String[]System.String[]override System.Boolean Equals(System.String[]HPD.Agent.AgentRunStart? other)",
-        "System.String[]System.String[]override System.Boolean Equals(System.String[]System.Object? obj)",
-        "System.String[]System.String[]override System.Int32 GetHashCode()",
-        "System.String[]System.String[]override System.String ToString()",
-        "System.String[]System.String[]virtual HPD.Agent.AgentRunStart\u002BQueued \u003CClone\u003E$()"
-      ],
-      "Properties": [
-        "System.String[]System.String ActiveThreadExecutionId { get; init; }"
-      ],
-      "Fields": [],
-      "Events": []
-    },
-    {
-      "FullName": "HPD.Agent.AgentRunStart\u002BStarted",
-      "Attributes": [],
-      "BaseType": "HPD.Agent.AgentRunStart",
-      "Interfaces": [
-        "System.IEquatable\u003CHPD.Agent.AgentRunStart\u002BStarted\u003E",
-        "System.IEquatable\u003CHPD.Agent.AgentRunStart\u003E"
-      ],
-      "Constructors": [
-        "System.String[].ctor(System.String[]System.String ThreadExecutionId,System.String[]System.DateTimeOffset StartedAt)"
-      ],
-      "Methods": [
-        "System.String[]System.String[]System.Boolean Equals(System.String[]HPD.Agent.AgentRunStart\u002BStarted? other)",
-        "System.String[]System.String[]System.Void Deconstruct(System.String[]out System.String ThreadExecutionId,System.String[]out System.DateTimeOffset StartedAt)",
-        "System.String[]System.String[]override System.Boolean Equals(System.String[]HPD.Agent.AgentRunStart? other)",
-        "System.String[]System.String[]override System.Boolean Equals(System.String[]System.Object? obj)",
-        "System.String[]System.String[]override System.Int32 GetHashCode()",
-        "System.String[]System.String[]override System.String ToString()",
-        "System.String[]System.String[]virtual HPD.Agent.AgentRunStart\u002BStarted \u003CClone\u003E$()"
-      ],
-      "Properties": [
-        "System.String[]System.DateTimeOffset StartedAt { get; init; }",
-        "System.String[]System.String ThreadExecutionId { get; init; }"
       ],
       "Fields": [],
       "Events": []
@@ -31218,6 +31254,13 @@
     {
       "FullName": "HPD.Agent.Serialization.AgentEventJsonContext",
       "Attributes": [
+        "[JsonSerializableAttribute(typeof(HPD.Agent.AgentAdmission))]",
+        "[JsonSerializableAttribute(typeof(HPD.Agent.AgentAdmission\u002BInterrupted),TypeInfoPropertyName=\u0022AgentAdmissionInterrupted\u0022)]",
+        "[JsonSerializableAttribute(typeof(HPD.Agent.AgentAdmission\u002BJoined),TypeInfoPropertyName=\u0022AgentAdmissionJoined\u0022)]",
+        "[JsonSerializableAttribute(typeof(HPD.Agent.AgentAdmission\u002BNoExecution),TypeInfoPropertyName=\u0022AgentAdmissionNoExecution\u0022)]",
+        "[JsonSerializableAttribute(typeof(HPD.Agent.AgentAdmission\u002BQueued),TypeInfoPropertyName=\u0022AgentAdmissionQueued\u0022)]",
+        "[JsonSerializableAttribute(typeof(HPD.Agent.AgentAdmission\u002BRejected),TypeInfoPropertyName=\u0022AgentAdmissionRejected\u0022)]",
+        "[JsonSerializableAttribute(typeof(HPD.Agent.AgentAdmission\u002BStarted),TypeInfoPropertyName=\u0022AgentAdmissionStarted\u0022)]",
         "[JsonSerializableAttribute(typeof(HPD.Agent.AgentApprovalPolicy))]",
         "[JsonSerializableAttribute(typeof(HPD.Agent.AgentCapabilitySourceRevision))]",
         "[JsonSerializableAttribute(typeof(HPD.Agent.AgentClientInheritance))]",
@@ -31227,8 +31270,8 @@
         "[JsonSerializableAttribute(typeof(HPD.Agent.AgentInputResult\u002BAudioSession))]",
         "[JsonSerializableAttribute(typeof(HPD.Agent.AgentInputResult\u002BCompleted))]",
         "[JsonSerializableAttribute(typeof(HPD.Agent.AgentInputResult\u002BControl))]",
+        "[JsonSerializableAttribute(typeof(HPD.Agent.AgentInputResult\u002BNotRun))]",
         "[JsonSerializableAttribute(typeof(HPD.Agent.AgentInputResult\u002BResponded))]",
-        "[JsonSerializableAttribute(typeof(HPD.Agent.AgentInputResult\u002BSteered))]",
         "[JsonSerializableAttribute(typeof(HPD.Agent.AgentMessagePersistence))]",
         "[JsonSerializableAttribute(typeof(HPD.Agent.AgentMessageSource))]",
         "[JsonSerializableAttribute(typeof(HPD.Agent.AgentMessageVisibility))]",
@@ -31463,6 +31506,13 @@
       ],
       "Properties": [
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.AIFunctionPermissionDeclaration\u003E AIFunctionPermissionDeclaration { get; }",
+        "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.AgentAdmission\u002BInterrupted\u003E AgentAdmissionInterrupted { get; }",
+        "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.AgentAdmission\u002BJoined\u003E AgentAdmissionJoined { get; }",
+        "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.AgentAdmission\u002BNoExecution\u003E AgentAdmissionNoExecution { get; }",
+        "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.AgentAdmission\u002BQueued\u003E AgentAdmissionQueued { get; }",
+        "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.AgentAdmission\u002BRejected\u003E AgentAdmissionRejected { get; }",
+        "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.AgentAdmission\u002BStarted\u003E AgentAdmissionStarted { get; }",
+        "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.AgentAdmission\u003E AgentAdmission { get; }",
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.AgentApprovalPolicy\u003E AgentApprovalPolicy { get; }",
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.AgentCapabilitySourceRevision\u003E AgentCapabilitySourceRevision { get; }",
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.AgentClientInheritance\u003E AgentClientInheritance { get; }",
@@ -31475,8 +31525,8 @@
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.AgentInputResult\u002BAudioSession\u003E AudioSession { get; }",
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.AgentInputResult\u002BCompleted\u003E Completed { get; }",
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.AgentInputResult\u002BControl\u003E Control { get; }",
+        "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.AgentInputResult\u002BNotRun\u003E NotRun { get; }",
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.AgentInputResult\u002BResponded\u003E Responded { get; }",
-        "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.AgentInputResult\u002BSteered\u003E Steered { get; }",
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.AgentInputResult\u003E AgentInputResult { get; }",
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.AgentInvocationMode\u003E AgentInvocationMode { get; }",
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.AgentInvocationModeHandling\u003E AgentInvocationModeHandling { get; }",
@@ -38612,6 +38662,13 @@
       "FullName": "HPDJsonContext",
       "Attributes": [
         "[EditorBrowsableAttribute(1)]",
+        "[JsonSerializableAttribute(typeof(HPD.Agent.AgentAdmission))]",
+        "[JsonSerializableAttribute(typeof(HPD.Agent.AgentAdmission\u002BInterrupted),TypeInfoPropertyName=\u0022AgentAdmissionInterrupted\u0022)]",
+        "[JsonSerializableAttribute(typeof(HPD.Agent.AgentAdmission\u002BJoined),TypeInfoPropertyName=\u0022AgentAdmissionJoined\u0022)]",
+        "[JsonSerializableAttribute(typeof(HPD.Agent.AgentAdmission\u002BNoExecution),TypeInfoPropertyName=\u0022AgentAdmissionNoExecution\u0022)]",
+        "[JsonSerializableAttribute(typeof(HPD.Agent.AgentAdmission\u002BQueued),TypeInfoPropertyName=\u0022AgentAdmissionQueued\u0022)]",
+        "[JsonSerializableAttribute(typeof(HPD.Agent.AgentAdmission\u002BRejected),TypeInfoPropertyName=\u0022AgentAdmissionRejected\u0022)]",
+        "[JsonSerializableAttribute(typeof(HPD.Agent.AgentAdmission\u002BStarted),TypeInfoPropertyName=\u0022AgentAdmissionStarted\u0022)]",
         "[JsonSerializableAttribute(typeof(HPD.Agent.AgentApprovalPolicy))]",
         "[JsonSerializableAttribute(typeof(HPD.Agent.AgentCapabilityRefreshResult))]",
         "[JsonSerializableAttribute(typeof(HPD.Agent.AgentCapabilitySourceRevision))]",
@@ -38624,7 +38681,7 @@
         "[JsonSerializableAttribute(typeof(HPD.Agent.AgentInputResult\u002BAudioSession))]",
         "[JsonSerializableAttribute(typeof(HPD.Agent.AgentInputResult\u002BCompleted))]",
         "[JsonSerializableAttribute(typeof(HPD.Agent.AgentInputResult\u002BControl))]",
-        "[JsonSerializableAttribute(typeof(HPD.Agent.AgentInputResult\u002BSteered))]",
+        "[JsonSerializableAttribute(typeof(HPD.Agent.AgentInputResult\u002BNotRun))]",
         "[JsonSerializableAttribute(typeof(HPD.Agent.AgentLeaseLeakPolicy))]",
         "[JsonSerializableAttribute(typeof(HPD.Agent.AgentMessagePersistence))]",
         "[JsonSerializableAttribute(typeof(HPD.Agent.AgentMessageSource))]",
@@ -38920,6 +38977,13 @@
       "Properties": [
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.AIFunctionPermissionDeclaration\u003E AIFunctionPermissionDeclaration { get; }",
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.ActionRetryExclusion\u003E ActionRetryExclusion { get; }",
+        "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.AgentAdmission\u002BInterrupted\u003E AgentAdmissionInterrupted { get; }",
+        "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.AgentAdmission\u002BJoined\u003E AgentAdmissionJoined { get; }",
+        "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.AgentAdmission\u002BNoExecution\u003E AgentAdmissionNoExecution { get; }",
+        "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.AgentAdmission\u002BQueued\u003E AgentAdmissionQueued { get; }",
+        "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.AgentAdmission\u002BRejected\u003E AgentAdmissionRejected { get; }",
+        "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.AgentAdmission\u002BStarted\u003E AgentAdmissionStarted { get; }",
+        "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.AgentAdmission\u003E AgentAdmission { get; }",
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.AgentApprovalPolicy\u003E AgentApprovalPolicy { get; }",
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.AgentCapabilityRefreshResult\u003E AgentCapabilityRefreshResult { get; }",
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.AgentCapabilitySourceRevision\u003E AgentCapabilitySourceRevision { get; }",
@@ -38934,8 +38998,8 @@
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.AgentInputResult\u002BAudioSession\u003E AudioSession { get; }",
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.AgentInputResult\u002BCompleted\u003E Completed { get; }",
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.AgentInputResult\u002BControl\u003E Control { get; }",
+        "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.AgentInputResult\u002BNotRun\u003E NotRun { get; }",
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.AgentInputResult\u002BResponded\u003E Responded { get; }",
-        "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.AgentInputResult\u002BSteered\u003E Steered { get; }",
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.AgentInputResult\u003E AgentInputResult { get; }",
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.AgentInvocationMode\u003E AgentInvocationMode { get; }",
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.AgentInvocationModePolicy\u003E AgentInvocationModePolicy { get; }",
