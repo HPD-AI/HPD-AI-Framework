@@ -1,11 +1,11 @@
 {
-  "TypeCount": 1621,
-  "MethodCount": 6362,
-  "ConstructorCount": 1043,
-  "PropertyCount": 5520,
-  "FieldCount": 1172,
+  "TypeCount": 1643,
+  "MethodCount": 6477,
+  "ConstructorCount": 1058,
+  "PropertyCount": 5563,
+  "FieldCount": 1174,
   "EventCount": 1,
-  "Fingerprint": "95ea98bad48298c3ce3bd6bf0673119fd322dbdc36c46f9d7263d86b27489af3",
+  "Fingerprint": "dcfd274d168cc8afd8eb05ef3f2e7c02861b39e84434489ff39391c0359066b5",
   "Types": [
     {
       "FullName": "AIDescriptionAttribute",
@@ -4244,6 +4244,8 @@
         "System.String[]HPD.Agent.AgentDefinitions Agents { get; }",
         "System.String[]HPD.Agent.AgentExecutions Executions { get; }",
         "System.String[]HPD.Agent.AgentRuntimeComposition Composition { get; }",
+        "System.String[]HPD.Agent.Channels.IAgentChannels Channels { get; }",
+        "System.String[]HPD.Agent.Channels.IChannelStore ChannelStore { get; }",
         "System.String[]HPD.Agent.ISessionStore SessionStore { get; }"
       ],
       "Fields": [],
@@ -4271,6 +4273,8 @@
         "System.String[]System.String[]HPD.Agent.AgentRuntimeBuilder ReplaceMiddleware\u003CTExisting\u003E where TExisting : HPD.Agent.Middleware.IAgentMiddleware(System.String[]HPD.Agent.Middleware.IAgentMiddleware replacement)",
         "System.String[]System.String[]HPD.Agent.AgentRuntimeBuilder WithAgentStore(System.String[]HPD.Agent.IAgentStore store)",
         "System.String[]System.String[]HPD.Agent.AgentRuntimeBuilder WithAgentStore(System.String[]System.String storagePath)",
+        "System.String[]System.String[]HPD.Agent.AgentRuntimeBuilder WithChannelStore(System.String[]HPD.Agent.Channels.IChannelStore store)",
+        "System.String[]System.String[]HPD.Agent.AgentRuntimeBuilder WithChannelStore(System.String[]System.String storagePath)",
         "System.String[]System.String[]HPD.Agent.AgentRuntimeBuilder WithContentStore(System.String[]HPD.Agent.IContentStore store)",
         "System.String[]System.String[]HPD.Agent.AgentRuntimeBuilder WithDefinitionValidationLimits(System.String[]HPD.Agent.Validation.AgentConfigValidationLimits limits)",
         "System.String[]System.String[]HPD.Agent.AgentRuntimeBuilder WithEventApplicationIdentity(System.String[]System.String applicationAssemblyIdentity)",
@@ -4343,6 +4347,7 @@
         "System.String[]System.String[]System.Threading.Tasks.Task\u003CTResponse\u003E RequestAsync\u003CTRequest,TResponse\u003E where TRequest : HPD.Agent.AgentEvent,HPD.Agent.IAgentRequestEvent\u003CTResponse\u003E where TResponse : HPD.Agent.AgentEvent,HPD.Agent.IAgentResponseEvent(System.String[]HPD.Agent.ThreadKey thread,System.String[]TRequest request,System.String[]System.Nullable\u003CSystem.TimeSpan\u003E? timeout = null,System.String[]System.Threading.CancellationToken cancellationToken = null)",
         "System.String[]System.String[]System.Threading.Tasks.ValueTask\u003CHPD.Agent.AgentEvent\u003E PublishAsync(System.String[]HPD.Agent.ThreadKey thread,System.String[]HPD.Agent.AgentEvent evt,System.String[]System.Threading.CancellationToken cancellationToken = null)",
         "System.String[]System.String[]System.Threading.Tasks.ValueTask\u003CSystem.Boolean\u003E RemoveAgentAsync(System.String[]System.String agentId)",
+        "System.String[]System.String[]System.Void AddChannelBinding(System.String[]HPD.Agent.Channels.IChannelBindingHandler handler)",
         "System.String[]System.String[]System.Void AddInput\u003CTInput\u003E where TInput : HPD.Agent.AgentInputEvent(System.String[]HPD.Agent.AgentInputRoutingClass routingClass,System.String[]HPD.Agent.IAgentInputHandler\u003CTInput\u003E handler)"
       ],
       "Properties": [
@@ -10823,6 +10828,509 @@
         "System.String[]System.Collections.Immutable.ImmutableDictionary\u003CHPD.Agent.CapabilityId,HPD.Agent.CapabilityDescriptor\u003E Descriptors { get; init; }",
         "System.String[]System.Collections.Immutable.ImmutableDictionary\u003CSystem.String,System.String\u003E Metadata { get; init; }"
       ],
+      "Fields": [],
+      "Events": []
+    },
+    {
+      "FullName": "HPD.Agent.Channels.AgentChannel",
+      "Attributes": [],
+      "BaseType": "System.Object",
+      "Interfaces": [
+        "System.IAsyncDisposable"
+      ],
+      "Constructors": [],
+      "Methods": [
+        "System.String[]System.String[]System.Threading.Tasks.ValueTask CloseAsync(System.String[]System.String reason)",
+        "System.String[]System.String[]System.Threading.Tasks.ValueTask DisposeAsync()",
+        "System.String[]System.String[]System.Threading.Tasks.ValueTask\u003CHPD.Agent.AgentAdmission\u003E SendAsync(System.String[]HPD.Agent.Channels.ChannelInput input,System.String[]System.Threading.CancellationToken cancellationToken = null)",
+        "System.String[]System.String[]System.Threading.Tasks.ValueTask\u003CHPD.Agent.Channels.ChannelResolution\u003E ResolveAsync(System.String[]HPD.Agent.Channels.ChannelInput? input,System.String[]System.Threading.CancellationToken cancellationToken = null)"
+      ],
+      "Properties": [
+        "System.String[]HPD.Agent.Channels.ChannelKey Key { get; }",
+        "System.String[]HPD.Agent.Channels.ChannelScope Scope { get; }",
+        "System.String[]System.Threading.Tasks.Task Completion { get; }"
+      ],
+      "Fields": [],
+      "Events": []
+    },
+    {
+      "FullName": "HPD.Agent.Channels.ChannelBinding",
+      "Attributes": [],
+      "BaseType": "System.Object",
+      "Interfaces": [
+        "System.IEquatable\u003CHPD.Agent.Channels.ChannelBinding\u003E"
+      ],
+      "Constructors": [],
+      "Methods": [
+        "System.String[]System.String[]abstract HPD.Agent.Channels.ChannelBinding \u003CClone\u003E$()",
+        "System.String[]System.String[]override System.Boolean Equals(System.String[]System.Object? obj)",
+        "System.String[]System.String[]override System.Int32 GetHashCode()",
+        "System.String[]System.String[]override System.String ToString()",
+        "System.String[]System.String[]virtual System.Boolean Equals(System.String[]HPD.Agent.Channels.ChannelBinding? other)"
+      ],
+      "Properties": [],
+      "Fields": [],
+      "Events": []
+    },
+    {
+      "FullName": "HPD.Agent.Channels.ChannelBinding\u002BAgent",
+      "Attributes": [],
+      "BaseType": "HPD.Agent.Channels.ChannelBinding",
+      "Interfaces": [
+        "System.IEquatable\u003CHPD.Agent.Channels.ChannelBinding\u002BAgent\u003E",
+        "System.IEquatable\u003CHPD.Agent.Channels.ChannelBinding\u003E"
+      ],
+      "Constructors": [
+        "System.String[].ctor(System.String[]System.String AgentId,System.String[]System.String ThreadId = \u0022main\u0022)"
+      ],
+      "Methods": [
+        "System.String[]System.String[]System.Boolean Equals(System.String[]HPD.Agent.Channels.ChannelBinding\u002BAgent? other)",
+        "System.String[]System.String[]System.Void Deconstruct(System.String[]out System.String AgentId,System.String[]out System.String ThreadId)",
+        "System.String[]System.String[]override System.Boolean Equals(System.String[]HPD.Agent.Channels.ChannelBinding? other)",
+        "System.String[]System.String[]override System.Boolean Equals(System.String[]System.Object? obj)",
+        "System.String[]System.String[]override System.Int32 GetHashCode()",
+        "System.String[]System.String[]override System.String ToString()",
+        "System.String[]System.String[]virtual HPD.Agent.Channels.ChannelBinding\u002BAgent \u003CClone\u003E$()"
+      ],
+      "Properties": [
+        "System.String[]System.String AgentId { get; init; }",
+        "System.String[]System.String ThreadId { get; init; }"
+      ],
+      "Fields": [],
+      "Events": []
+    },
+    {
+      "FullName": "HPD.Agent.Channels.ChannelBinding\u002BNone",
+      "Attributes": [],
+      "BaseType": "HPD.Agent.Channels.ChannelBinding",
+      "Interfaces": [
+        "System.IEquatable\u003CHPD.Agent.Channels.ChannelBinding\u002BNone\u003E",
+        "System.IEquatable\u003CHPD.Agent.Channels.ChannelBinding\u003E"
+      ],
+      "Constructors": [
+        "System.String[].ctor()"
+      ],
+      "Methods": [
+        "System.String[]System.String[]System.Boolean Equals(System.String[]HPD.Agent.Channels.ChannelBinding\u002BNone? other)",
+        "System.String[]System.String[]override System.Boolean Equals(System.String[]HPD.Agent.Channels.ChannelBinding? other)",
+        "System.String[]System.String[]override System.Boolean Equals(System.String[]System.Object? obj)",
+        "System.String[]System.String[]override System.Int32 GetHashCode()",
+        "System.String[]System.String[]override System.String ToString()",
+        "System.String[]System.String[]virtual HPD.Agent.Channels.ChannelBinding\u002BNone \u003CClone\u003E$()"
+      ],
+      "Properties": [],
+      "Fields": [],
+      "Events": []
+    },
+    {
+      "FullName": "HPD.Agent.Channels.ChannelCheckpoint",
+      "Attributes": [],
+      "BaseType": "System.Object",
+      "Interfaces": [
+        "System.IEquatable\u003CHPD.Agent.Channels.ChannelCheckpoint\u003E"
+      ],
+      "Constructors": [
+        "System.String[].ctor(System.String[]HPD.Agent.ThreadSetCursor Cursor,System.String[]System.String? AdapterState = null)"
+      ],
+      "Methods": [
+        "System.String[]System.String[]HPD.Agent.Channels.ChannelCheckpoint \u003CClone\u003E$()",
+        "System.String[]System.String[]System.Boolean Equals(System.String[]HPD.Agent.Channels.ChannelCheckpoint? other)",
+        "System.String[]System.String[]System.Void Deconstruct(System.String[]out HPD.Agent.ThreadSetCursor Cursor,System.String[]out System.String? AdapterState)",
+        "System.String[]System.String[]override System.Boolean Equals(System.String[]System.Object? obj)",
+        "System.String[]System.String[]override System.Int32 GetHashCode()",
+        "System.String[]System.String[]override System.String ToString()"
+      ],
+      "Properties": [
+        "System.String[]HPD.Agent.ThreadSetCursor Cursor { get; init; }",
+        "System.String[]System.String? AdapterState { get; init; }"
+      ],
+      "Fields": [],
+      "Events": []
+    },
+    {
+      "FullName": "HPD.Agent.Channels.ChannelInput",
+      "Attributes": [],
+      "BaseType": "System.Object",
+      "Interfaces": [
+        "System.IEquatable\u003CHPD.Agent.Channels.ChannelInput\u003E"
+      ],
+      "Constructors": [
+        "System.String[].ctor()"
+      ],
+      "Methods": [
+        "System.String[]System.String[]HPD.Agent.Channels.ChannelInput \u003CClone\u003E$()",
+        "System.String[]System.String[]System.Boolean Equals(System.String[]HPD.Agent.Channels.ChannelInput? other)",
+        "System.String[]System.String[]override System.Boolean Equals(System.String[]System.Object? obj)",
+        "System.String[]System.String[]override System.Int32 GetHashCode()",
+        "System.String[]System.String[]override System.String ToString()"
+      ],
+      "Properties": [
+        "System.String[]HPD.Agent.Channels.ChannelParticipant Sender { get; init; }",
+        "System.String[]System.Collections.Generic.IReadOnlyList\u003CMicrosoft.Extensions.AI.AIContent\u003E Contents { get; init; }",
+        "System.String[]System.Nullable\u003CHPD.Agent.AgentBusyBehavior\u003E? WhenBusy { get; init; }",
+        "System.String[]System.String? ClientInputId { get; init; }",
+        "System.String[]System.String? MessageId { get; init; }",
+        "System.String[]System.String? Text { get; init; }"
+      ],
+      "Fields": [],
+      "Events": []
+    },
+    {
+      "FullName": "HPD.Agent.Channels.ChannelKey",
+      "Attributes": [],
+      "BaseType": "System.ValueType",
+      "Interfaces": [
+        "System.IEquatable\u003CHPD.Agent.Channels.ChannelKey\u003E"
+      ],
+      "Constructors": [
+        "System.String[].ctor(System.String[]System.String kind,System.String[]System.String value)"
+      ],
+      "Methods": [
+        "System.String[]System.String[]System.Boolean Equals(System.String[]HPD.Agent.Channels.ChannelKey other)",
+        "System.String[]System.String[]override System.Boolean Equals(System.String[]System.Object obj)",
+        "System.String[]System.String[]override System.Int32 GetHashCode()",
+        "System.String[]System.String[]override System.String ToString()"
+      ],
+      "Properties": [
+        "System.String[]System.String Kind { get; }",
+        "System.String[]System.String Value { get; }"
+      ],
+      "Fields": [],
+      "Events": []
+    },
+    {
+      "FullName": "HPD.Agent.Channels.ChannelLabels",
+      "Attributes": [],
+      "BaseType": "System.Object",
+      "Interfaces": [],
+      "Constructors": [],
+      "Methods": [],
+      "Properties": [],
+      "Fields": [
+        "System.String[]const System.String Key = \u0022channel.key\u0022",
+        "System.String[]const System.String Kind = \u0022channel.kind\u0022"
+      ],
+      "Events": []
+    },
+    {
+      "FullName": "HPD.Agent.Channels.ChannelOptions",
+      "Attributes": [],
+      "BaseType": "System.Object",
+      "Interfaces": [
+        "System.IEquatable\u003CHPD.Agent.Channels.ChannelOptions\u003E"
+      ],
+      "Constructors": [
+        "System.String[].ctor()"
+      ],
+      "Methods": [
+        "System.String[]System.String[]HPD.Agent.Channels.ChannelOptions \u003CClone\u003E$()",
+        "System.String[]System.String[]System.Boolean Equals(System.String[]HPD.Agent.Channels.ChannelOptions? other)",
+        "System.String[]System.String[]override System.Boolean Equals(System.String[]System.Object? obj)",
+        "System.String[]System.String[]override System.Int32 GetHashCode()",
+        "System.String[]System.String[]override System.String ToString()"
+      ],
+      "Properties": [
+        "System.String[]HPD.Agent.Channels.ChannelBinding? Binding { get; init; }",
+        "System.String[]System.Boolean Persist { get; init; }",
+        "System.String[]System.Func\u003CHPD.Agent.Channels.ChannelKey,System.Threading.Tasks.ValueTask\u003CSystem.String\u003E\u003E? Session { get; init; }",
+        "System.String[]System.Func\u003CHPD.Agent.Channels.ChannelRouteContext,System.Threading.Tasks.ValueTask\u003CHPD.Agent.Channels.ChannelBinding\u003E\u003E? Route { get; init; }",
+        "System.String[]System.Nullable\u003CHPD.Agent.AgentBusyBehavior\u003E? WhenBusy { get; init; }"
+      ],
+      "Fields": [],
+      "Events": []
+    },
+    {
+      "FullName": "HPD.Agent.Channels.ChannelParticipant",
+      "Attributes": [],
+      "BaseType": "System.Object",
+      "Interfaces": [
+        "System.IEquatable\u003CHPD.Agent.Channels.ChannelParticipant\u003E"
+      ],
+      "Constructors": [
+        "System.String[].ctor(System.String[]System.String Id,System.String[]System.String? DisplayName = null,System.String[]System.Collections.Generic.IReadOnlyDictionary\u003CSystem.String,System.String\u003E? Claims = null)"
+      ],
+      "Methods": [
+        "System.String[]System.String[]HPD.Agent.Channels.ChannelParticipant \u003CClone\u003E$()",
+        "System.String[]System.String[]System.Boolean Equals(System.String[]HPD.Agent.Channels.ChannelParticipant? other)",
+        "System.String[]System.String[]System.Void Deconstruct(System.String[]out System.String Id,System.String[]out System.String? DisplayName,System.String[]out System.Collections.Generic.IReadOnlyDictionary\u003CSystem.String,System.String\u003E? Claims)",
+        "System.String[]System.String[]override System.Boolean Equals(System.String[]System.Object? obj)",
+        "System.String[]System.String[]override System.Int32 GetHashCode()",
+        "System.String[]System.String[]override System.String ToString()"
+      ],
+      "Properties": [
+        "System.String[]System.Collections.Generic.IReadOnlyDictionary\u003CSystem.String,System.String\u003E? Claims { get; init; }",
+        "System.String[]System.String Id { get; init; }",
+        "System.String[]System.String? DisplayName { get; init; }"
+      ],
+      "Fields": [],
+      "Events": []
+    },
+    {
+      "FullName": "HPD.Agent.Channels.ChannelResolution",
+      "Attributes": [],
+      "BaseType": "System.Object",
+      "Interfaces": [
+        "System.IEquatable\u003CHPD.Agent.Channels.ChannelResolution\u003E"
+      ],
+      "Constructors": [
+        "System.String[].ctor(System.String[]HPD.Agent.Channels.ChannelBinding Binding,System.String[]HPD.Agent.ThreadKey Thread)"
+      ],
+      "Methods": [
+        "System.String[]System.String[]HPD.Agent.Channels.ChannelResolution \u003CClone\u003E$()",
+        "System.String[]System.String[]System.Boolean Equals(System.String[]HPD.Agent.Channels.ChannelResolution? other)",
+        "System.String[]System.String[]System.Void Deconstruct(System.String[]out HPD.Agent.Channels.ChannelBinding Binding,System.String[]out HPD.Agent.ThreadKey Thread)",
+        "System.String[]System.String[]override System.Boolean Equals(System.String[]System.Object? obj)",
+        "System.String[]System.String[]override System.Int32 GetHashCode()",
+        "System.String[]System.String[]override System.String ToString()"
+      ],
+      "Properties": [
+        "System.String[]HPD.Agent.Channels.ChannelBinding Binding { get; init; }",
+        "System.String[]HPD.Agent.ThreadKey Thread { get; init; }"
+      ],
+      "Fields": [],
+      "Events": []
+    },
+    {
+      "FullName": "HPD.Agent.Channels.ChannelRouteContext",
+      "Attributes": [],
+      "BaseType": "System.Object",
+      "Interfaces": [
+        "System.IEquatable\u003CHPD.Agent.Channels.ChannelRouteContext\u003E"
+      ],
+      "Constructors": [
+        "System.String[].ctor(System.String[]HPD.Agent.Channels.ChannelKey Key,System.String[]HPD.Agent.Channels.ChannelScope Scope,System.String[]HPD.Agent.Channels.ChannelInput? Input)"
+      ],
+      "Methods": [
+        "System.String[]System.String[]HPD.Agent.Channels.ChannelRouteContext \u003CClone\u003E$()",
+        "System.String[]System.String[]System.Boolean Equals(System.String[]HPD.Agent.Channels.ChannelRouteContext? other)",
+        "System.String[]System.String[]System.Void Deconstruct(System.String[]out HPD.Agent.Channels.ChannelKey Key,System.String[]out HPD.Agent.Channels.ChannelScope Scope,System.String[]out HPD.Agent.Channels.ChannelInput? Input)",
+        "System.String[]System.String[]override System.Boolean Equals(System.String[]System.Object? obj)",
+        "System.String[]System.String[]override System.Int32 GetHashCode()",
+        "System.String[]System.String[]override System.String ToString()"
+      ],
+      "Properties": [
+        "System.String[]HPD.Agent.Channels.ChannelInput? Input { get; init; }",
+        "System.String[]HPD.Agent.Channels.ChannelKey Key { get; init; }",
+        "System.String[]HPD.Agent.Channels.ChannelScope Scope { get; init; }"
+      ],
+      "Fields": [],
+      "Events": []
+    },
+    {
+      "FullName": "HPD.Agent.Channels.ChannelScope",
+      "Attributes": [],
+      "BaseType": "System.Object",
+      "Interfaces": [
+        "System.IEquatable\u003CHPD.Agent.Channels.ChannelScope\u003E"
+      ],
+      "Constructors": [],
+      "Methods": [
+        "System.String[]System.String[]abstract HPD.Agent.Channels.ChannelScope \u003CClone\u003E$()",
+        "System.String[]System.String[]override System.Boolean Equals(System.String[]System.Object? obj)",
+        "System.String[]System.String[]override System.Int32 GetHashCode()",
+        "System.String[]System.String[]override System.String ToString()",
+        "System.String[]System.String[]virtual System.Boolean Equals(System.String[]HPD.Agent.Channels.ChannelScope? other)"
+      ],
+      "Properties": [
+        "System.String[]System.String SessionId { get; }"
+      ],
+      "Fields": [],
+      "Events": []
+    },
+    {
+      "FullName": "HPD.Agent.Channels.ChannelScope\u002BSession",
+      "Attributes": [],
+      "BaseType": "HPD.Agent.Channels.ChannelScope",
+      "Interfaces": [
+        "System.IEquatable\u003CHPD.Agent.Channels.ChannelScope\u002BSession\u003E",
+        "System.IEquatable\u003CHPD.Agent.Channels.ChannelScope\u003E"
+      ],
+      "Constructors": [
+        "System.String[].ctor(System.String[]System.String SessionId)"
+      ],
+      "Methods": [
+        "System.String[]System.String[]System.Boolean Equals(System.String[]HPD.Agent.Channels.ChannelScope\u002BSession? other)",
+        "System.String[]System.String[]System.Void Deconstruct(System.String[]out System.String SessionId)",
+        "System.String[]System.String[]override System.Boolean Equals(System.String[]HPD.Agent.Channels.ChannelScope? other)",
+        "System.String[]System.String[]override System.Boolean Equals(System.String[]System.Object? obj)",
+        "System.String[]System.String[]override System.Int32 GetHashCode()",
+        "System.String[]System.String[]override System.String ToString()",
+        "System.String[]System.String[]virtual HPD.Agent.Channels.ChannelScope\u002BSession \u003CClone\u003E$()"
+      ],
+      "Properties": [
+        "System.String[]System.String SessionId { get; }"
+      ],
+      "Fields": [],
+      "Events": []
+    },
+    {
+      "FullName": "HPD.Agent.Channels.ChannelScope\u002BThread",
+      "Attributes": [],
+      "BaseType": "HPD.Agent.Channels.ChannelScope",
+      "Interfaces": [
+        "System.IEquatable\u003CHPD.Agent.Channels.ChannelScope\u002BThread\u003E",
+        "System.IEquatable\u003CHPD.Agent.Channels.ChannelScope\u003E"
+      ],
+      "Constructors": [
+        "System.String[].ctor(System.String[]HPD.Agent.ThreadKey Key)"
+      ],
+      "Methods": [
+        "System.String[]System.String[]System.Boolean Equals(System.String[]HPD.Agent.Channels.ChannelScope\u002BThread? other)",
+        "System.String[]System.String[]System.Void Deconstruct(System.String[]out HPD.Agent.ThreadKey Key)",
+        "System.String[]System.String[]override System.Boolean Equals(System.String[]HPD.Agent.Channels.ChannelScope? other)",
+        "System.String[]System.String[]override System.Boolean Equals(System.String[]System.Object? obj)",
+        "System.String[]System.String[]override System.Int32 GetHashCode()",
+        "System.String[]System.String[]override System.String ToString()",
+        "System.String[]System.String[]virtual HPD.Agent.Channels.ChannelScope\u002BThread \u003CClone\u003E$()"
+      ],
+      "Properties": [
+        "System.String[]HPD.Agent.ThreadKey Key { get; init; }",
+        "System.String[]System.String SessionId { get; }"
+      ],
+      "Fields": [],
+      "Events": []
+    },
+    {
+      "FullName": "HPD.Agent.Channels.ChannelScopeInUseException",
+      "Attributes": [],
+      "BaseType": "System.InvalidOperationException",
+      "Interfaces": [
+        "System.Runtime.Serialization.ISerializable"
+      ],
+      "Constructors": [
+        "System.String[].ctor(System.String[]HPD.Agent.Channels.ChannelKey key,System.String[]HPD.Agent.Channels.ChannelScope scope,System.String[]HPD.Agent.Channels.ChannelKey holder)"
+      ],
+      "Methods": [],
+      "Properties": [
+        "System.String[]HPD.Agent.Channels.ChannelKey Holder { get; }",
+        "System.String[]HPD.Agent.Channels.ChannelKey Key { get; }",
+        "System.String[]HPD.Agent.Channels.ChannelScope Scope { get; }",
+        "System.String[]System.String Code { get; }"
+      ],
+      "Fields": [],
+      "Events": []
+    },
+    {
+      "FullName": "HPD.Agent.Channels.ChannelSendContext",
+      "Attributes": [],
+      "BaseType": "System.Object",
+      "Interfaces": [
+        "System.IEquatable\u003CHPD.Agent.Channels.ChannelSendContext\u003E"
+      ],
+      "Constructors": [
+        "System.String[].ctor(System.String[]System.String SessionId,System.String[]HPD.Agent.Channels.ChannelInput Input,System.String[]System.Nullable\u003CHPD.Agent.AgentBusyBehavior\u003E? WhenBusy,System.String[]HPD.Agent.AgentRunOptions RunOptions)"
+      ],
+      "Methods": [
+        "System.String[]System.String[]HPD.Agent.Channels.ChannelSendContext \u003CClone\u003E$()",
+        "System.String[]System.String[]System.Boolean Equals(System.String[]HPD.Agent.Channels.ChannelSendContext? other)",
+        "System.String[]System.String[]System.Void Deconstruct(System.String[]out System.String SessionId,System.String[]out HPD.Agent.Channels.ChannelInput Input,System.String[]out System.Nullable\u003CHPD.Agent.AgentBusyBehavior\u003E? WhenBusy,System.String[]out HPD.Agent.AgentRunOptions RunOptions)",
+        "System.String[]System.String[]override System.Boolean Equals(System.String[]System.Object? obj)",
+        "System.String[]System.String[]override System.Int32 GetHashCode()",
+        "System.String[]System.String[]override System.String ToString()"
+      ],
+      "Properties": [
+        "System.String[]HPD.Agent.AgentRunOptions RunOptions { get; init; }",
+        "System.String[]HPD.Agent.Channels.ChannelInput Input { get; init; }",
+        "System.String[]System.Nullable\u003CHPD.Agent.AgentBusyBehavior\u003E? WhenBusy { get; init; }",
+        "System.String[]System.String SessionId { get; init; }"
+      ],
+      "Fields": [],
+      "Events": []
+    },
+    {
+      "FullName": "HPD.Agent.Channels.FileChannelStore",
+      "Attributes": [],
+      "BaseType": "System.Object",
+      "Interfaces": [
+        "HPD.Agent.Channels.IChannelStore"
+      ],
+      "Constructors": [
+        "System.String[].ctor(System.String[]System.String directory)"
+      ],
+      "Methods": [
+        "System.String[]System.String[]System.Collections.Generic.IAsyncEnumerable\u003CSystem.ValueTuple\u003CHPD.Agent.Channels.ChannelKey,HPD.Agent.Channels.ChannelCheckpoint\u003E\u003E ListCheckpointsAsync(System.String[]System.Threading.CancellationToken cancellationToken = null)",
+        "System.String[]System.String[]System.Threading.Tasks.ValueTask AddAliasAsync(System.String[]HPD.Agent.Channels.ChannelKey alias,System.String[]HPD.Agent.Channels.ChannelKey key,System.String[]System.Threading.CancellationToken cancellationToken = null)",
+        "System.String[]System.String[]System.Threading.Tasks.ValueTask RemoveAsync(System.String[]HPD.Agent.Channels.ChannelKey key,System.String[]System.Threading.CancellationToken cancellationToken = null)",
+        "System.String[]System.String[]System.Threading.Tasks.ValueTask SetAsync(System.String[]HPD.Agent.Channels.ChannelKey key,System.String[]HPD.Agent.Channels.ChannelScope scope,System.String[]System.Threading.CancellationToken cancellationToken = null)",
+        "System.String[]System.String[]System.Threading.Tasks.ValueTask SetCheckpointAsync(System.String[]HPD.Agent.Channels.ChannelKey key,System.String[]HPD.Agent.Channels.ChannelCheckpoint checkpoint,System.String[]System.Threading.CancellationToken cancellationToken = null)",
+        "System.String[]System.String[]System.Threading.Tasks.ValueTask\u003CHPD.Agent.Channels.ChannelCheckpoint\u003E GetCheckpointAsync(System.String[]HPD.Agent.Channels.ChannelKey key,System.String[]System.Threading.CancellationToken cancellationToken = null)",
+        "System.String[]System.String[]System.Threading.Tasks.ValueTask\u003CHPD.Agent.Channels.ChannelScope\u003E GetAsync(System.String[]HPD.Agent.Channels.ChannelKey key,System.String[]System.Threading.CancellationToken cancellationToken = null)"
+      ],
+      "Properties": [],
+      "Fields": [],
+      "Events": []
+    },
+    {
+      "FullName": "HPD.Agent.Channels.IAgentChannels",
+      "Attributes": [],
+      "BaseType": null,
+      "Interfaces": [],
+      "Constructors": [],
+      "Methods": [
+        "System.String[]System.String[]abstract System.Boolean TryGet(System.String[]HPD.Agent.Channels.ChannelKey key,System.String[]out HPD.Agent.Channels.AgentChannel? channel)",
+        "System.String[]System.String[]abstract System.Threading.Tasks.ValueTask\u003CHPD.Agent.Channels.AgentChannel\u003E AttachAsync(System.String[]HPD.Agent.Channels.ChannelKey key,System.String[]HPD.Agent.ThreadKey thread,System.String[]HPD.Agent.Channels.ChannelOptions options,System.String[]System.Threading.CancellationToken cancellationToken = null)",
+        "System.String[]System.String[]abstract System.Threading.Tasks.ValueTask\u003CHPD.Agent.Channels.AgentChannel\u003E GetOrOpenAsync(System.String[]HPD.Agent.Channels.ChannelKey key,System.String[]HPD.Agent.Channels.ChannelOptions options,System.String[]System.Threading.CancellationToken cancellationToken = null)"
+      ],
+      "Properties": [
+        "System.String[]System.Collections.Generic.IReadOnlyList\u003CHPD.Agent.Channels.AgentChannel\u003E Open { get; }"
+      ],
+      "Fields": [],
+      "Events": []
+    },
+    {
+      "FullName": "HPD.Agent.Channels.IChannelBindingHandler",
+      "Attributes": [],
+      "BaseType": null,
+      "Interfaces": [],
+      "Constructors": [],
+      "Methods": [
+        "System.String[]System.String[]abstract System.Boolean CanHandle(System.String[]HPD.Agent.Channels.ChannelBinding binding)",
+        "System.String[]System.String[]abstract System.String GetThreadId(System.String[]HPD.Agent.Channels.ChannelBinding binding)",
+        "System.String[]System.String[]abstract System.Threading.Tasks.ValueTask\u003CHPD.Agent.AgentAdmission\u003E SendAsync(System.String[]HPD.Agent.Channels.ChannelBinding binding,System.String[]HPD.Agent.Channels.ChannelSendContext context,System.String[]System.Threading.CancellationToken cancellationToken)"
+      ],
+      "Properties": [],
+      "Fields": [],
+      "Events": []
+    },
+    {
+      "FullName": "HPD.Agent.Channels.IChannelStore",
+      "Attributes": [],
+      "BaseType": null,
+      "Interfaces": [],
+      "Constructors": [],
+      "Methods": [
+        "System.String[]System.String[]abstract System.Collections.Generic.IAsyncEnumerable\u003CSystem.ValueTuple\u003CHPD.Agent.Channels.ChannelKey,HPD.Agent.Channels.ChannelCheckpoint\u003E\u003E ListCheckpointsAsync(System.String[]System.Threading.CancellationToken cancellationToken = null)",
+        "System.String[]System.String[]abstract System.Threading.Tasks.ValueTask AddAliasAsync(System.String[]HPD.Agent.Channels.ChannelKey alias,System.String[]HPD.Agent.Channels.ChannelKey key,System.String[]System.Threading.CancellationToken cancellationToken = null)",
+        "System.String[]System.String[]abstract System.Threading.Tasks.ValueTask RemoveAsync(System.String[]HPD.Agent.Channels.ChannelKey key,System.String[]System.Threading.CancellationToken cancellationToken = null)",
+        "System.String[]System.String[]abstract System.Threading.Tasks.ValueTask SetAsync(System.String[]HPD.Agent.Channels.ChannelKey key,System.String[]HPD.Agent.Channels.ChannelScope scope,System.String[]System.Threading.CancellationToken cancellationToken = null)",
+        "System.String[]System.String[]abstract System.Threading.Tasks.ValueTask SetCheckpointAsync(System.String[]HPD.Agent.Channels.ChannelKey key,System.String[]HPD.Agent.Channels.ChannelCheckpoint checkpoint,System.String[]System.Threading.CancellationToken cancellationToken = null)",
+        "System.String[]System.String[]abstract System.Threading.Tasks.ValueTask\u003CHPD.Agent.Channels.ChannelCheckpoint\u003E GetCheckpointAsync(System.String[]HPD.Agent.Channels.ChannelKey key,System.String[]System.Threading.CancellationToken cancellationToken = null)",
+        "System.String[]System.String[]abstract System.Threading.Tasks.ValueTask\u003CHPD.Agent.Channels.ChannelScope\u003E GetAsync(System.String[]HPD.Agent.Channels.ChannelKey key,System.String[]System.Threading.CancellationToken cancellationToken = null)"
+      ],
+      "Properties": [],
+      "Fields": [],
+      "Events": []
+    },
+    {
+      "FullName": "HPD.Agent.Channels.InMemoryChannelStore",
+      "Attributes": [],
+      "BaseType": "System.Object",
+      "Interfaces": [
+        "HPD.Agent.Channels.IChannelStore"
+      ],
+      "Constructors": [
+        "System.String[].ctor()"
+      ],
+      "Methods": [
+        "System.String[]System.String[]System.Collections.Generic.IAsyncEnumerable\u003CSystem.ValueTuple\u003CHPD.Agent.Channels.ChannelKey,HPD.Agent.Channels.ChannelCheckpoint\u003E\u003E ListCheckpointsAsync(System.String[]System.Threading.CancellationToken cancellationToken = null)",
+        "System.String[]System.String[]System.Threading.Tasks.ValueTask AddAliasAsync(System.String[]HPD.Agent.Channels.ChannelKey alias,System.String[]HPD.Agent.Channels.ChannelKey key,System.String[]System.Threading.CancellationToken cancellationToken = null)",
+        "System.String[]System.String[]System.Threading.Tasks.ValueTask RemoveAsync(System.String[]HPD.Agent.Channels.ChannelKey key,System.String[]System.Threading.CancellationToken cancellationToken = null)",
+        "System.String[]System.String[]System.Threading.Tasks.ValueTask SetAsync(System.String[]HPD.Agent.Channels.ChannelKey key,System.String[]HPD.Agent.Channels.ChannelScope scope,System.String[]System.Threading.CancellationToken cancellationToken = null)",
+        "System.String[]System.String[]System.Threading.Tasks.ValueTask SetCheckpointAsync(System.String[]HPD.Agent.Channels.ChannelKey key,System.String[]HPD.Agent.Channels.ChannelCheckpoint checkpoint,System.String[]System.Threading.CancellationToken cancellationToken = null)",
+        "System.String[]System.String[]System.Threading.Tasks.ValueTask\u003CHPD.Agent.Channels.ChannelCheckpoint\u003E GetCheckpointAsync(System.String[]HPD.Agent.Channels.ChannelKey key,System.String[]System.Threading.CancellationToken cancellationToken = null)",
+        "System.String[]System.String[]System.Threading.Tasks.ValueTask\u003CHPD.Agent.Channels.ChannelScope\u003E GetAsync(System.String[]HPD.Agent.Channels.ChannelKey key,System.String[]System.Threading.CancellationToken cancellationToken = null)"
+      ],
+      "Properties": [],
       "Fields": [],
       "Events": []
     },

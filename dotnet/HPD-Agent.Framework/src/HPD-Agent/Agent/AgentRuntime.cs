@@ -128,6 +128,7 @@ public sealed partial class AgentRuntime : IAsyncDisposable
         EventComposition = composition.EventComposition;
         SessionStore = composition.SessionStore;
         SessionStoreOptions = composition.SessionStoreOptions;
+        ChannelStore = composition.ChannelStore;
         ContentStore = composition.ContentStore;
         _ownsSessionStore = composition.OwnsSessionStore;
         _ownsContentStore = composition.OwnsContentStore;
@@ -171,6 +172,7 @@ public sealed partial class AgentRuntime : IAsyncDisposable
         Agents = new AgentDefinitions(Catalog);
         Executions = new AgentExecutions(this);
         Content = new AgentContent(this);
+        ChannelRegistry = new HPD.Agent.Channels.AgentChannels(this);
     }
 
     /// <summary>
@@ -226,6 +228,18 @@ public sealed partial class AgentRuntime : IAsyncDisposable
     internal IContentStore ContentStore { get; }
 
     internal IAgentStore AgentStore => Catalog.Store;
+
+    /// <summary>Where channels keep each platform key's scope and checkpoint.</summary>
+    public HPD.Agent.Channels.IChannelStore ChannelStore { get; }
+
+    /// <summary>
+    /// The runtime's channels: conversations from outside the application, such as a platform thread or a call, each
+    /// opened from its platform key. Disposing the runtime closes every open channel first.
+    /// </summary>
+    public HPD.Agent.Channels.IAgentChannels Channels => ChannelRegistry;
+
+    /// <summary>The runtime's open channels and channel binding handlers.</summary>
+    internal HPD.Agent.Channels.AgentChannels ChannelRegistry { get; }
 
     internal AgentConfigValidationLimits? ValidationLimits { get; }
 
@@ -587,9 +601,9 @@ public sealed partial class AgentRuntime : IAsyncDisposable
     // ── Disposal ─────────────────────────────────────────────────────────────
 
     /// <summary>
-    /// Drains and disposes every agent the runtime built, then releases what the runtime owns: the shared
-    /// middleware, the transferred clients, the literal credentials, the event infrastructure, and the stores it
-    /// created.
+    /// Closes every open channel, drains and disposes every agent the runtime built, then releases what the runtime
+    /// owns: the shared middleware, the transferred clients, the literal credentials, the event infrastructure, and
+    /// the stores it created.
     /// </summary>
     public async ValueTask DisposeAsync()
     {
@@ -618,6 +632,9 @@ public sealed partial class AgentRuntime : IAsyncDisposable
             try { await cleanup().ConfigureAwait(false); }
             catch (Exception ex) { failures.Add(ex); }
         }
+
+        // Channels close first, so no channel sends while the runtime stops; their running turns drain with the agents.
+        await AttemptAsync(() => ChannelRegistry.CloseAllAsync("The runtime is shutting down.")).ConfigureAwait(false);
 
         // No waiting input starts from here on. Features stop first, while their agents still exist, and their
         // pending requests are withdrawn.

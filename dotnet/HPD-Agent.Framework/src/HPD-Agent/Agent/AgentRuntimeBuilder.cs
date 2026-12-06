@@ -58,6 +58,7 @@ public sealed partial class AgentRuntimeBuilder
     internal Func<IContentStore>? _implicitContentStoreFactory;
     private IContentStore? _contentStore;
     private IAgentStore? _agentStore;
+    private HPD.Agent.Channels.IChannelStore? _channelStore;
     private AgentConfigValidationLimits? _validationLimits;
     private ISkillStore? _skillStore;
     private JsonSerializerOptions? _toolSerializerOptions;
@@ -211,6 +212,28 @@ public sealed partial class AgentRuntimeBuilder
     {
         _agentStore = store ?? throw new ArgumentNullException(nameof(store));
         return this;
+    }
+
+    /// <summary>
+    /// Configures where channels keep which session each platform key's conversation lives in, and their
+    /// checkpoints. Without one the runtime uses an <see cref="HPD.Agent.Channels.IChannelStore"/> registered in the
+    /// services (<see cref="WithServiceProvider"/>), or keeps them in memory, so conversations start new sessions
+    /// after a restart.
+    /// </summary>
+    public AgentRuntimeBuilder WithChannelStore(HPD.Agent.Channels.IChannelStore store)
+    {
+        _channelStore = store ?? throw new ArgumentNullException(nameof(store));
+        return this;
+    }
+
+    /// <summary>
+    /// Configures a file-based channel store in <paramref name="storagePath"/>, so conversations continue in their
+    /// sessions after a restart.
+    /// </summary>
+    public AgentRuntimeBuilder WithChannelStore(string storagePath)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(storagePath);
+        return WithChannelStore(new HPD.Agent.Channels.FileChannelStore(storagePath));
     }
 
     /// <summary>Configures a file-based store of stored agents.</summary>
@@ -759,6 +782,9 @@ public sealed partial class AgentRuntimeBuilder
                 ContentStore = contentStore,
                 OwnsContentStore = ownsContentStore,
                 AgentStore = _agentStore ?? _serviceProvider?.GetService<IAgentStore>() ?? new InMemoryAgentStore(),
+                ChannelStore = _channelStore
+                    ?? _serviceProvider?.GetService<HPD.Agent.Channels.IChannelStore>()
+                    ?? new HPD.Agent.Channels.InMemoryChannelStore(),
                 ValidationLimits = _validationLimits,
                 SkillStore = _skillStore ?? _serviceProvider?.GetService<ISkillStore>(),
                 ToolSerializerOptions = _toolSerializerOptions,
@@ -1005,6 +1031,7 @@ public sealed partial class AgentRuntimeBuilder
         public required IContentStore ContentStore { get; init; }
         public bool OwnsContentStore { get; init; }
         public required IAgentStore AgentStore { get; init; }
+        public required HPD.Agent.Channels.IChannelStore ChannelStore { get; init; }
         public AgentConfigValidationLimits? ValidationLimits { get; init; }
         public ISkillStore? SkillStore { get; init; }
         public JsonSerializerOptions? ToolSerializerOptions { get; init; }

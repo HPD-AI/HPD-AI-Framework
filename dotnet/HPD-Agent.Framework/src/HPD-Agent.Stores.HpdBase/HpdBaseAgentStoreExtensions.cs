@@ -11,7 +11,7 @@ namespace HPD.Agent.Stores.HpdBase;
 /// <summary>Registration helpers for HPD Base-backed Agent stores.</summary>
 public static class HpdBaseAgentStoreExtensions
 {
-    /// <summary>Adds the Agent-definition collection to the HPD Base application graph.</summary>
+    /// <summary>Adds the agent, session and channel collections to the HPD Base application graph.</summary>
     public static HPDBaseBuilder AddHpdAgentStores(this HPDBaseBuilder builder)
     {
         ArgumentNullException.ThrowIfNull(builder);
@@ -23,7 +23,9 @@ public static class HpdBaseAgentStoreExtensions
             .AddCollection(HpdBaseThreadEventIdentity.Collection)
             .AddCollection(HpdBaseThreadExecutionStart.Collection)
             .AddCollection(HpdBaseThreadDelta.Collection)
-            .AddCollection(HpdBaseInputReceipt.Collection);
+            .AddCollection(HpdBaseInputReceipt.Collection)
+            .AddCollection(HpdBaseChannelKey.Collection)
+            .AddCollection(HpdBaseChannelScope.Collection);
     }
 
     /// <summary>Registers the HPD Base-backed <see cref="IAgentStore"/>.</summary>
@@ -46,6 +48,17 @@ public static class HpdBaseAgentStoreExtensions
                 provider.GetRequiredService<IBaseSessionFactory>(),
                 eventCodec,
                 provider.GetService<Microsoft.Extensions.Logging.ILogger<HpdBaseSessionStore>>()));
+        return services;
+    }
+
+    /// <summary>
+    /// Registers the HPD Base-backed <see cref="HPD.Agent.Channels.IChannelStore"/>, which a runtime built with these
+    /// services uses unless its builder sets another.
+    /// </summary>
+    public static IServiceCollection AddHpdBaseChannelStore(this IServiceCollection services)
+    {
+        ArgumentNullException.ThrowIfNull(services);
+        services.TryAddSingleton<HPD.Agent.Channels.IChannelStore, HpdBaseChannelStore>();
         return services;
     }
 }

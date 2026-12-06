@@ -112,6 +112,14 @@ public sealed class AgentRuntimeFeatureContext
         where TInput : AgentInputEvent =>
         _runtime.Inputs.Add(routingClass, handler);
 
+    /// <summary>
+    /// Adds a handler that runs a binding kind this feature's package defines, such as a workflow, when a channel
+    /// sends an input to it. Channels ask handlers in the order they were added and use the first that can handle
+    /// the binding.
+    /// </summary>
+    public void AddChannelBinding(Channels.IChannelBindingHandler handler) =>
+        _runtime.ChannelRegistry.AddBindingHandler(handler);
+
     /// <summary>Publishes an event on a thread, committing it first when its type is durable.</summary>
     public ValueTask<AgentEvent> PublishAsync(
         ThreadKey thread,
