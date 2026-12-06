@@ -1,32 +1,41 @@
 <script lang="ts">
   import type { AgentDefinitionDto } from "@hpd-research/hpd-agent-client";
-  import { StudioButton, StudioPanel, StudioStatusBadge } from "@hpd-research/hpd-studio-design";
+  import {
+    StudioKeyValue, StudioList, StudioListRow, StudioSection, StudioStatusBadge, StudioTabs,
+  } from "@hpd-research/hpd-studio-design";
   import { materializeAgentConfigYaml } from "./agent-config-yaml.ts";
   import { referenceFunctions, referenceName } from "./composition.ts";
-  import { chatModel, chatModelLabel, processLocalDetails } from "./definition.ts";
-  import { plural, when } from "./format.ts";
+  import { modelSummary, processLocalDetails } from "./definition.ts";
+  import { when } from "./format.ts";
   import { requireAgentStudioRuntime } from "./runtime-context.ts";
   import { harnessHref } from "./routes.ts";
 
   let { agent }: { agent: AgentDefinitionDto } = $props();
 
   const runtime = requireAgentStudioRuntime();
-  let format: "json" | "yaml" = $state("json");
+  type Format = "json" | "yaml";
+  const formats: readonly { id: Format; label: string }[] = [{ id: "json", label: "JSON" }, { id: "yaml", label: "YAML" }];
+  let format: Format = $state("json");
 
   const config = $derived(agent.config);
-  const model = $derived(chatModel(agent));
+  const stored = $derived(agent.source === "Stored");
   // Unset members are left out, as the editor writes a definition.
   const portable = $derived(prune(config) ?? {});
   const configText = $derived(format === "json" ? JSON.stringify(portable, null, 2) : materializeAgentConfigYaml(portable));
+  const functions = $derived(agent.processLocal.filter(part => part.kind === "function"));
+  const inCode = $derived(agent.processLocal.filter(part => part.kind !== "function"));
   const settings = $derived([
-    ["Chat model", chatModelLabel(model)],
-    ["Maximum iterations", config.maxAgenticIterations ?? "Framework default"],
-    ["Maximum subagent depth", config.maxSubAgentDepth ?? "Framework default"],
-    ["User questions", config.allowUserQuestions ? "Allowed" : "Off"],
-    ["Plan mode", config.planMode?.enabled === false || !config.planMode ? "Off" : "On"],
-    ["Goals", config.goals?.enabled ? "On" : "Off"],
-    ["Collapsing", config.collapsing?.enabled === false ? "Off" : "On"],
-  ] as const);
+    { label: "Model", value: modelSummary(agent) },
+    { label: "Maximum iterations", value: config.maxAgenticIterations ?? "Default" },
+    { label: "Maximum subagent depth", value: config.maxSubAgentDepth ?? "Default" },
+    { label: "Asks you questions", value: config.allowUserQuestions ? "Yes" : "No" },
+    { label: "Plan mode", value: config.planMode?.enabled === false || !config.planMode ? "Off" : "On" },
+    { label: "Goals", value: config.goals?.enabled ? "On" : "Off" },
+    { label: "Collapsing", value: config.collapsing?.enabled === false ? "Off" : "On" },
+    ...(agent.createdAt ? [{ label: "Created", value: when(agent.createdAt) }] : []),
+    ...(agent.updatedAt ? [{ label: "Updated", value: when(agent.updatedAt) }] : []),
+    ...(agent.owner ? [{ label: "Owner", value: agent.owner, code: true }] : []),
+  ]);
 
   function prune(value: unknown): unknown {
     if (Array.isArray(value)) {
@@ -42,78 +51,60 @@
   }
 </script>
 
-<div class="grid gap-4">
-  <StudioPanel title="Portable settings" description={agent.source === "Stored"
-      ? "The whole definition: it is stored as written here."
-      : "What the definition says in data. It is what a copy carries and what the API returns."}>
-      <dl class="grid grid-cols-[minmax(10rem,auto)_minmax(0,1fr)] gap-x-4 gap-y-1.5 text-body-sm">
-        {#each settings as [label, value] (label)}
-          <dt class="text-studio-muted">{label}</dt><dd class="studio-text-safe">{value}</dd>
-        {/each}
-        {#if agent.createdAt}<dt class="text-studio-muted">Created</dt><dd>{when(agent.createdAt)}</dd>{/if}
-        {#if agent.updatedAt}<dt class="text-studio-muted">Updated</dt><dd>{when(agent.updatedAt)}</dd>{/if}
-        {#if agent.owner}<dt class="text-studio-muted">Owner</dt><dd class="font-mono text-xs">{agent.owner}</dd>{/if}
-      </dl>
-      <div>
-        <p class="studio-label">Instructions</p>
-        <p class="mt-1 whitespace-pre-wrap text-body-sm text-studio-ink-soft studio-text-safe">{config.systemInstructions || "None"}</p>
-      </div>
-      <div>
-        <p class="studio-label">Tool harnesses</p>
-        <ul class="mt-1 grid gap-1 text-body-sm">
-          {#each config.toolHarnesses ?? [] as reference, index (index)}
-            {@const name = referenceName(reference)}
-            {@const functions = referenceFunctions(reference)}
-            <li>
-              <a class="font-mono text-xs hover:underline studio-text-safe" href={harnessHref(runtime.applicationId, name)}>{name}</a>
-              {#if functions.length > 0}<span class="text-xs text-studio-muted"> · {functions.join(", ")}</span>{/if}
-            </li>
-          {:else}<li class="text-studio-muted">None referenced</li>{/each}
-        </ul>
-      </div>
-      <div>
-        <p class="studio-label">Middleware</p>
-        <ul class="mt-1 grid gap-1 text-body-sm">
-          {#each config.middlewares ?? [] as reference, index (index)}
-            <li class="font-mono text-xs studio-text-safe">{referenceName(reference)}</li>
-          {:else}<li class="text-studio-muted">None declared</li>{/each}
-        </ul>
-      </div>
-    </StudioPanel>
+<div class="grid gap-10">
+  <StudioSection title="Instructions">
+    <p class="max-w-[72ch] whitespace-pre-wrap rounded-studio-sm bg-studio-panel-soft px-4 py-3 text-body text-studio-ink-soft studio-text-safe">{config.systemInstructions || "No instructions."}</p>
+  </StudioSection>
 
-  {#if agent.source === "Code"}
-    <StudioPanel title="Process-local parts" description="Live instances and delegates the application's code put on the definition. They exist only in this process: they are never stored, and a copy does not carry them.">
-      {#if agent.processLocal.length === 0}
-        <p class="text-body-sm text-studio-muted">None. Everything this agent is lives in its portable settings.</p>
-      {:else}
-        <ul class="grid gap-2 lg:grid-cols-2">
-          {#each agent.processLocal as part (part.path)}
-            <li class="rounded-studio border border-studio-line p-3">
-              <div class="flex flex-wrap items-center justify-between gap-2">
-                <span class="text-body-sm font-semibold studio-text-safe">{part.description}</span>
-                <StudioStatusBadge>{part.kind}</StudioStatusBadge>
-              </div>
-              <p class="mt-0.5 font-mono text-xs text-studio-muted studio-text-safe">{part.path}</p>
-              {#if processLocalDetails(part).length > 0}
-                <dl class="mt-2 grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-0.5 text-xs">
-                  {#each processLocalDetails(part) as [name, value] (name)}
-                    <dt class="text-studio-muted">{name}</dt><dd class="font-mono studio-text-safe">{value}</dd>
-                  {/each}
-                </dl>
-              {/if}
-            </li>
-          {/each}
-        </ul>
-        <p class="text-meta text-studio-muted">{plural(agent.processLocal.length, "part")}, described without running them.</p>
-      {/if}
-    </StudioPanel>
+  <StudioSection title="Settings" description={stored ? "Everything here is stored as written." : "What the definition says in data: what a duplicate copies and what the API returns."}>
+    <StudioKeyValue items={settings} />
+  </StudioSection>
+
+  <StudioSection title="Tools" description="What this agent can call: native functions from your code, and the harnesses its definition references.">
+    {#if functions.length === 0 && (config.toolHarnesses?.length ?? 0) === 0}
+      <p class="text-body-sm text-studio-muted">This agent has no tools.</p>
+    {:else}
+      <StudioList label="Tools">
+        {#each functions as part (part.path)}
+          <StudioListRow title={part.details.name || part.description} description={part.details.description || undefined}>
+            {#snippet badges()}<StudioStatusBadge>Function</StudioStatusBadge>{/snippet}
+          </StudioListRow>
+        {/each}
+        {#each config.toolHarnesses ?? [] as reference, index (index)}
+          {@const name = referenceName(reference)}
+          {@const selected = referenceFunctions(reference)}
+          <StudioListRow title={name} href={harnessHref(runtime.applicationId, name)}
+            description={selected.length > 0 ? `Uses ${selected.join(", ")}` : "Uses every function"}>
+            {#snippet badges()}<StudioStatusBadge tone="info">Harness</StudioStatusBadge>{/snippet}
+          </StudioListRow>
+        {/each}
+      </StudioList>
+    {/if}
+    {#if (config.middlewares?.length ?? 0) > 0}
+      <p class="text-body-sm text-studio-muted">Middleware: {(config.middlewares ?? []).map(referenceName).join(", ")}</p>
+    {/if}
+  </StudioSection>
+
+  {#if !stored && inCode.length > 0}
+    <StudioSection title="Set in code" description="Live objects your application put on this agent. They exist only in this process: they aren't stored, and a duplicate doesn't carry them.">
+      <StudioList label="Set in code">
+        {#each inCode as part (part.path)}
+          <StudioListRow title={part.details.type || part.description} description={part.details.type ? part.description : undefined}>
+            {#snippet badges()}<StudioStatusBadge>{part.kind === "client" ? "Client" : part.kind}</StudioStatusBadge>{/snippet}
+            {#snippet meta()}
+              <span class="font-mono">{part.path}</span>
+              {#each processLocalDetails(part).filter(([name]) => name !== "type") as [name, value] (name)}<span>{name}: {value}</span>{/each}
+            {/snippet}
+          </StudioListRow>
+        {/each}
+      </StudioList>
+    </StudioSection>
   {/if}
 
-  <StudioPanel title="Definition" description="The portable definition, without unset members.">
-    <div class="flex gap-2" role="group" aria-label="Format">
-      <StudioButton size="small" variant={format === "json" ? "primary" : "default"} aria-pressed={format === "json"} type="button" onclick={() => format = "json"}>JSON</StudioButton>
-      <StudioButton size="small" variant={format === "yaml" ? "primary" : "default"} aria-pressed={format === "yaml"} type="button" onclick={() => format = "yaml"}>YAML</StudioButton>
-    </div>
-    <pre class="max-h-[32rem] overflow-auto whitespace-pre-wrap rounded-studio border border-studio-line bg-studio-panel-raised p-3 font-mono text-xs studio-text-safe">{configText}</pre>
-  </StudioPanel>
+  <StudioSection title="Definition" description="The portable definition, without unset fields.">
+    {#snippet actions()}
+      <div class="w-36"><StudioTabs label="Format" items={formats} value={format} onchange={(next: Format) => (format = next)} /></div>
+    {/snippet}
+    <pre class="max-h-[32rem] overflow-auto rounded-studio-sm border border-studio-line bg-studio-panel-soft p-4 font-mono text-code text-studio-ink-soft">{configText}</pre>
+  </StudioSection>
 </div>

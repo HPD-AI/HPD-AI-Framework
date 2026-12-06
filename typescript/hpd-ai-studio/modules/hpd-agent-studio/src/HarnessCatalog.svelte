@@ -1,10 +1,10 @@
 <script lang="ts">
   import type { AgentDefinitionDto, ToolHarnessDescriptorDto } from "@hpd-research/hpd-agent-client";
-  import { StudioEmptyState, StudioNotice, StudioStatusBadge } from "@hpd-research/hpd-studio-design";
+  import { StudioEmptyState, StudioList, StudioListRow, StudioNotice, StudioPageHeader, StudioStatusBadge } from "@hpd-research/hpd-studio-design";
   import { message, plural } from "./format.ts";
   import { usedBy } from "./composition.ts";
   import { requireAgentStudioRuntime } from "./runtime-context.ts";
-  import { agentHref, harnessHref } from "./routes.ts";
+  import { harnessHref } from "./routes.ts";
 
   const runtime = requireAgentStudioRuntime();
   const client = runtime.agentClient;
@@ -35,52 +35,37 @@
   });
 </script>
 
+<StudioPageHeader title="Harnesses">
+  {#snippet meta()}{#if harnesses}<StudioStatusBadge>{harnesses.length}</StudioStatusBadge>{/if}{/snippet}
+</StudioPageHeader>
+
 {#if !client}
-  <StudioNotice tone="warning" title="Harnesses are unavailable">
-    <p>The host does not expose the agent API to Studio. Map it with <code>MapHPDAgent()</code>.</p>
+  <StudioNotice tone="warning" title="Studio can't reach the agent API">
+    <p>Map it on the host with <code>MapHPDAgent()</code>.</p>
   </StudioNotice>
 {:else if failure}
-  <StudioNotice tone="danger" title="Harnesses could not be read"><p class="studio-text-safe">{failure}</p></StudioNotice>
+  <StudioNotice tone="danger" title="Couldn't load harnesses"><p class="studio-text-safe">{failure}</p></StudioNotice>
 {:else if harnesses === null}
-  <p class="text-body-sm text-studio-muted">Reading the runtime's composition…</p>
+  <p class="text-body-sm text-studio-muted" role="status">Loading harnesses…</p>
 {:else if harnesses.length === 0}
   <StudioEmptyState title="No harnesses" description="The runtime was built without tool harnesses." />
 {:else}
-  <div class="flex flex-wrap items-end justify-between gap-3">
-    <div class="flex flex-wrap items-end gap-3">
-      <label class="grid min-w-[16rem] gap-1"><span class="studio-label">Filter</span>
-        <input class="studio-input" bind:value={search} placeholder="Harness, identity, or function" />
-      </label>
-      <label class="flex items-center gap-2 pb-2 text-body-sm"><input type="checkbox" bind:checked={onlyUsed} />Used by an agent</label>
-    </div>
-    <p class="text-body-sm text-studio-muted">{plural(harnesses.length, "harness", "harnesses")} in the runtime's composition. “Used by” counts the agents whose definition references the harness.</p>
+  <div class="flex flex-wrap items-center gap-4">
+    <input class="studio-input w-full max-w-sm" type="search" bind:value={search} placeholder="Search harnesses or functions" aria-label="Search harnesses" />
+    <label class="flex items-center gap-2 text-body-sm"><input type="checkbox" bind:checked={onlyUsed} />Used by an agent</label>
   </div>
-  <div class="grid gap-3 lg:grid-cols-2">
-    {#each filtered as harness (harness.identity)}
-      {@const users = usedBy(agents, harness.identity)}
-      <section class="studio-panel grid content-start gap-2 p-4" aria-label={harness.name}>
-        <div class="flex flex-wrap items-start justify-between gap-2">
-          <div class="min-w-0">
-            <a class="text-heading hover:underline" href={harnessHref(runtime.applicationId, harness.identity)}>{harness.name}</a>
-            <p class="font-mono text-xs text-studio-muted studio-text-safe">{harness.identity}</p>
-          </div>
-          <div class="flex flex-wrap gap-1.5">
+  {#if filtered.length === 0}
+    <StudioEmptyState title="No matching harnesses" description="Nothing matches the search." />
+  {:else}
+    <StudioList label="Harnesses">
+      {#each filtered as harness (harness.identity)}
+        <StudioListRow title={harness.name} href={harnessHref(runtime.applicationId, harness.identity)} description={harness.description ?? undefined}>
+          {#snippet badges()}
             <StudioStatusBadge>{plural(harness.functions.length, "function")}</StudioStatusBadge>
             {#if harness.functions.some(item => item.requiresApproval)}<StudioStatusBadge tone="warning">Approval</StudioStatusBadge>{/if}
-          </div>
-        </div>
-        {#if harness.description}<p class="text-body-sm text-studio-muted studio-text-safe">{harness.description}</p>{/if}
-        <p class="text-body-sm">
-          {#if users.length === 0}
-            <span class="text-studio-muted">Not used by an agent</span>
-          {:else}
-            <span class="text-studio-muted">Used by</span>
-            {#each users as agent, index (agent.id)}{index > 0 ? ", " : " "}<a class="hover:underline" href={agentHref(runtime.applicationId, agent.id)}>{agent.config.name || agent.id}</a>{/each}
-          {/if}
-        </p>
-      </section>
-    {:else}
-      <p class="text-body-sm text-studio-muted">No harness matches the filter.</p>
-    {/each}
-  </div>
+          {/snippet}
+        </StudioListRow>
+      {/each}
+    </StudioList>
+  {/if}
 {/if}

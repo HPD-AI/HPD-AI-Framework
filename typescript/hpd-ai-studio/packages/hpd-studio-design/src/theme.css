@@ -163,8 +163,8 @@
 [data-module-id] {
   --studio-accent: var(--studio-module-color);
   --studio-accent-text: color-mix(in oklch, var(--studio-module-color) 82%, black);
-  --studio-accent-soft: color-mix(in oklch, var(--studio-module-color) 9%, var(--studio-panel));
-  --studio-accent-border: color-mix(in oklch, var(--studio-module-color) 38%, var(--studio-panel));
+  --studio-accent-soft: color-mix(in oklab, var(--studio-module-color) 9%, var(--studio-panel));
+  --studio-accent-border: color-mix(in oklab, var(--studio-module-color) 38%, var(--studio-panel));
   --studio-focus-shadow: 0 0 0 3px color-mix(in oklch, var(--studio-module-color) 28%, transparent);
 }
 
@@ -173,8 +173,8 @@
 :root[data-theme="dark"],
 :root[data-theme="dark"] [data-module-id] {
   --studio-accent-text: color-mix(in oklch, var(--studio-module-color) 80%, white);
-  --studio-accent-soft: color-mix(in oklch, var(--studio-module-color) 16%, var(--studio-panel));
-  --studio-accent-border: color-mix(in oklch, var(--studio-module-color) 45%, var(--studio-panel));
+  --studio-accent-soft: color-mix(in oklab, var(--studio-module-color) 16%, var(--studio-panel));
+  --studio-accent-border: color-mix(in oklab, var(--studio-module-color) 45%, var(--studio-panel));
 }
 
 :root[data-density="compact"] {

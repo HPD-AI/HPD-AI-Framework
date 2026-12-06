@@ -1,13 +1,19 @@
 using HPD.AI.Platform;
 using HPD.AI.Platform.Studio;
+using HPD.Agent;
+using HPD.Agent.AspNetCore;
+using HPD.Agent.Providers;
 using HPD.Base;
 using HPD.Base.Studio;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
 
 var builder = WebApplication.CreateBuilder(args);
 builder.WebHost.UseUrls("https://localhost:5189");
 builder.Services.AddHPDBase(Preview.ConfigureBase);
+builder.Services.AddHPDAgentRuntime(Preview.ConfigureAgents);
+builder.Services.AddSingleton<IAuthorizationService, Preview.AllowAuthorization>();
 builder.Services.AddHPDAIPlatform()
     .AddStudioAuthentication(static _ => new Preview.Authentication())
     .AddAgentStudio()
@@ -27,10 +33,27 @@ app.Use(async (context, next) =>
 });
 app.MapGet("/", () => Results.Redirect("/studio/"));
 app.MapHPDAIPlatform();
+app.MapHPDAgent(static options => options.RoutePrefix = "/api/hpd").RequireStudioAuthorization();
 app.Run();
 
 internal static class Preview
 {
+    // Sample code agents on OpenRouter. Listing and editing work without a key; chat needs openrouter:ApiKey.
+    public static void ConfigureAgents(AgentRuntimeBuilder runtime) => runtime
+        .AddAgent("assistant", Agent("Assistant", "You are a helpful assistant. Answer questions concisely and accurately."), isDefault: true)
+        .AddAgent("poet", Agent("Poet", "You are a creative poet. Respond to all requests with beautiful poetry."))
+        .AddAgent("coder", Agent("Coder", "You are an expert programmer. Help users with coding questions and provide code examples."));
+
+    private static AgentConfig Agent(string name, string instructions) => new()
+    {
+        Name = name,
+        SystemInstructions = instructions,
+        Clients = new AgentClientsConfig
+        {
+            Chat = new ChatClientConfig { Provider = new ProviderReference { Key = "openrouter" }, ModelName = "openai/gpt-5.4-mini" },
+        },
+    };
+
     public static void ConfigureBase(HPDBaseBuilder builder)
     {
         builder.ConfigureSchema(static options => options.ApplicationId = "sample.application");
@@ -113,6 +136,15 @@ internal static class Preview
             return StudioSessionObservation.Create(1, Digest(1), "control-plane", Digest(2),
                 now, now.AddMinutes(5), Descriptor.Checksum);
         }
+    }
+
+    // Studio producers authorize through the host's ASP.NET policies; the preview allows them all.
+    public sealed class AllowAuthorization : IAuthorizationService
+    {
+        public Task<AuthorizationResult> AuthorizeAsync(System.Security.Claims.ClaimsPrincipal user, object? resource,
+            IEnumerable<IAuthorizationRequirement> requirements) => Task.FromResult(AuthorizationResult.Success());
+        public Task<AuthorizationResult> AuthorizeAsync(System.Security.Claims.ClaimsPrincipal user, object? resource,
+            string policyName) => Task.FromResult(AuthorizationResult.Success());
     }
 
     private sealed class AllowPolicy : IPolicyEvaluator

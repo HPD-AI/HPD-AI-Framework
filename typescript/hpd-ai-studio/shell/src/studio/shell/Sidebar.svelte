@@ -38,12 +38,13 @@
     const path = page ? stablePath(page) : null;
     return path ? [{ label: titleCase(area), path, area }] : [];
   }));
+  // Each section also stays current on the pages under it.
   let agentSections = $derived([
-    { label: 'Agents', pageId: 'agent.catalog' },
-    { label: 'Sessions', pageId: 'session.catalog' },
-    { label: 'Harnesses', pageId: 'harness.catalog' },
-    { label: 'Providers', pageId: 'provider.catalog' },
-    { label: 'Observability', pageId: 'observability.overview' }
+    { label: 'Agents', pageId: 'agent.catalog', under: ['agent.workspace', 'agent.creation'] },
+    { label: 'Sessions', pageId: 'session.catalog', under: ['session.detail', 'thread.detail', 'execution.detail'] },
+    { label: 'Harnesses', pageId: 'harness.catalog', under: ['harness.detail', 'aiFunction.detail'] },
+    { label: 'Providers', pageId: 'provider.catalog', under: [] },
+    { label: 'Observability', pageId: 'observability.overview', under: ['observability.metrics', 'observability.events', 'trace.catalog', 'trace.detail'] }
   ].flatMap(section => {
     const page = pages.find(item => item.moduleId === 'agents' && item.pageId === section.pageId);
     const path = page ? stablePath(page) : null;
@@ -91,7 +92,7 @@
 
 <aside class="studio-task-navigation bg-studio-nav text-studio-nav-ink">
   <button class="flex items-center gap-2.5 px-2 text-left text-inherit" type="button" onclick={() => runtime.navigate(activeHome)}>
-    <span class="flex" style="--studio-module-mark: var(--studio-brand)">{@render mark(20)}</span>
+    <span class="flex [--studio-module-mark:var(--studio-brand)]">{@render mark(20)}</span>
     <strong class="studio-truncate text-sm font-semibold tracking-tight">HPD AI Studio</strong>
   </button>
   <nav class="grid gap-0.5" aria-label="Frameworks">
@@ -108,6 +109,7 @@
             {#each activeSections as section (section.path)}
               <button class="studio-nav-item text-left" type="button" onclick={() => runtime.navigate(section.path)}
                 aria-current={activePageId === ('pageId' in section ? section.pageId : '') ||
+                  ('under' in section && section.under.includes(activePageId)) ||
                   state.route?.route.page.area === ('area' in section ? section.area : '') ? 'page' : undefined}>{section.label}</button>
             {/each}
           </div>

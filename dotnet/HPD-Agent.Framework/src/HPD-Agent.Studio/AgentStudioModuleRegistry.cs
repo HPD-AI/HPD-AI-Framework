@@ -317,17 +317,27 @@ public static class AgentStudioModuleRegistry
             StudioProtectedScopeRule.Application, requiresUnderlying);
     }
 
+    // The entry and its lazy chunks (Mermaid's diagrams) share a folder named by the entry's digest:
+    // relative imports resolve, and a rebuild gets new URLs past the immutable cache.
     private static StudioAssetManifest Asset()
     {
-        const string path = "agent/db403d8fb72955ac2f5b58787ad4c85ae238708c7cfafc95200a610e110741cc.js";
-        using Stream stream = typeof(AgentStudioModuleRegistry).Assembly
-            .GetManifestResourceStream("HPD.Agent.Studio.Assets.agent.js")
-            ?? throw new InvalidOperationException("agent.studio.assetMissing");
-        using var bytes = new MemoryStream();
-        stream.CopyTo(bytes);
-        return StudioAssetManifest.Create(path, StudioModuleNecessity.Required, StudioShellContract.Current,
-            [StudioAssetSource.Create(path, StudioAssetMediaType.JavaScriptModule,
-                bytes.GetBuffer().AsSpan(0, checked((int)bytes.Length)))]);
+        const string prefix = "HPD.Agent.Studio.Assets.";
+        System.Reflection.Assembly assembly = typeof(AgentStudioModuleRegistry).Assembly;
+        Dictionary<string, byte[]> files = assembly.GetManifestResourceNames()
+            .Where(static name => name.StartsWith(prefix, StringComparison.Ordinal))
+            .ToDictionary(static name => name[prefix.Length..], name =>
+            {
+                using Stream stream = assembly.GetManifestResourceStream(name)!;
+                using var bytes = new MemoryStream();
+                stream.CopyTo(bytes);
+                return bytes.ToArray();
+            }, StringComparer.Ordinal);
+        if (!files.TryGetValue("agent.js", out byte[]? entry))
+            throw new InvalidOperationException("agent.studio.assetMissing");
+        string folder = "agent/" + Convert.ToHexString(SHA256.HashData(entry)).ToLowerInvariant() + "/";
+        return StudioAssetManifest.Create(folder + "agent.js", StudioModuleNecessity.Required, StudioShellContract.Current,
+            files.OrderBy(static file => file.Key, StringComparer.Ordinal).Select(file => StudioAssetSource.Create(
+                folder + file.Key, StudioAssetMediaType.JavaScriptModule, file.Value)));
     }
 
     private static StudioSha256 Digest(string value) =>

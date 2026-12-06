@@ -31,6 +31,29 @@ export function chatModelLabel(value: ChatModel): string {
   return [value.provider, value.model].filter(Boolean).join(" / ");
 }
 
+/** The model an agent talks to, in words: "OpenAI · gpt-5-mini", or the provider and model a code client reports. */
+export function modelSummary(definition: AgentDefinitionDto): string {
+  const model = chatModel(definition);
+  if (model.inCode) {
+    const details = chatClientPart(definition)?.details ?? {};
+    const reported = [details.provider, details.model].filter(Boolean).join(" · ");
+    return reported ? `${reported} (client in code)` : "Chat client in code";
+  }
+  if (!model.provider && !model.model) return "No chat model";
+  return [providerName(model.provider), model.model].filter(Boolean).join(" · ");
+}
+
+/** What an agent can call: its native functions and the harnesses it references. */
+const providerNames: Readonly<Record<string, string>> = Object.freeze({
+  openai: "OpenAI", anthropic: "Anthropic", azureai: "Azure AI", bedrock: "Bedrock", googleai: "Google AI",
+  mistral: "Mistral", ollama: "Ollama", openrouter: "OpenRouter", groq: "Groq", xai: "xAI", deepseek: "DeepSeek",
+  lmstudio: "LM Studio", cohere: "Cohere", together: "Together", fireworks: "Fireworks",
+});
+
+export function providerName(key: string): string {
+  return providerNames[key.toLowerCase()] ?? key;
+}
+
 /** Labels a run by the models it called, in first-use order. */
 export function runModelsLabel(run: ThreadExecutionDto): string {
   const models = run.models

@@ -13,7 +13,7 @@
 {#if agents.length === 0}
   <p class="text-body-sm text-studio-muted">The runtime has no agents to build.</p>
 {:else}
-  <label class="grid max-w-md gap-1"><span class="studio-label">Agent</span>
+  <label class="grid max-w-md gap-1 text-body-sm text-studio-muted">Build for agent
     <select class="studio-input" bind:value>
       {#if users.length > 0}
         <optgroup label="References this harness">
