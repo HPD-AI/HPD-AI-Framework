@@ -84,7 +84,7 @@ public sealed class StoredAgentsOnlyRuntimeTests : IDisposable
         });
 
         submitted.StatusCode.Should().Be(HttpStatusCode.Accepted);
-        (await submitted.Content.ReadFromJsonAsync<InputSubmissionDto>())!.Disposition.Should().Be("started");
+        (await submitted.Content.ReadFromJsonAsync<InputSubmissionDto>())!.Admission.Should().BeOfType<AgentAdmission.Started>();
         await WaitUntilAsync(() => _chat.CapturedRequests.Count >= 1);
         _chat.CapturedRequests[0].Should().Contain(message => message.Role == ChatRole.User && message.Text == "hello");
     }

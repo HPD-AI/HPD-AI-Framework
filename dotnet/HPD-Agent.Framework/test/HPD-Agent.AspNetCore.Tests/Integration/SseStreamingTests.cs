@@ -76,7 +76,8 @@ public class SseStreamingTests : IClassFixture<TestWebApplicationFactory>
         var submission = await response.Content.ReadFromJsonAsync<InputSubmissionDto>();
 
         submission.Should().NotBeNull();
-        submission!.ThreadExecutionId.Should().NotBeNullOrWhiteSpace();
+        submission!.Admission.Should().BeOfType<AgentAdmission.Started>()
+            .Which.ThreadExecutionId.Should().NotBeNullOrWhiteSpace();
 
 
         var threadEvents = await ObserveUntilAsync(

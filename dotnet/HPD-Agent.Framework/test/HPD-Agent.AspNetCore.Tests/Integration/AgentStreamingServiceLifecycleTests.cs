@@ -54,8 +54,7 @@ public sealed class AgentStreamingServiceLifecycleTests : IClassFixture<TestWebA
         var submitted = await SubmitAgentInputAsync(sessionId, inputJson);
         submitted.StatusCode.Should().Be(HttpStatusCode.Accepted);
         var submission = await submitted.Content.ReadFromJsonAsync<InputSubmissionDto>();
-        submission!.ThreadExecutionId.Should().NotBeNullOrWhiteSpace();
-        var threadExecutionId = submission.ThreadExecutionId!;
+        var threadExecutionId = submission!.Admission.Should().BeOfType<AgentAdmission.Started>().Subject.ThreadExecutionId;
 
         var finished = await WaitUntilAsync(
             sessionId,
@@ -89,8 +88,8 @@ public sealed class AgentStreamingServiceLifecycleTests : IClassFixture<TestWebA
         {
             Messages = [new ChatMessage(ChatRole.User, "first")]
         }));
-        var started = await first.Content.ReadFromJsonAsync<InputSubmissionDto>();
-        started!.Disposition.Should().Be("started");
+        var started = (await first.Content.ReadFromJsonAsync<InputSubmissionDto>())!.Admission
+            .Should().BeOfType<AgentAdmission.Started>().Subject;
         await WaitUntilAsync(() => _factory.FakeChatClient.CapturedRequests.Count >= 1);
 
         var second = await SubmitAgentInputAsync(sessionId, InputCodec.Serialize(new UserMessagesInputEvent
@@ -98,9 +97,9 @@ public sealed class AgentStreamingServiceLifecycleTests : IClassFixture<TestWebA
             Messages = [new ChatMessage(ChatRole.User, "joined")]
         }));
         second.StatusCode.Should().Be(HttpStatusCode.Accepted);
-        var steered = await second.Content.ReadFromJsonAsync<InputSubmissionDto>();
-        steered!.Disposition.Should().Be("steered");
-        steered.ThreadExecutionId.Should().Be(started.ThreadExecutionId);
+        var joined = (await second.Content.ReadFromJsonAsync<InputSubmissionDto>())!.Admission
+            .Should().BeOfType<AgentAdmission.Joined>().Subject;
+        joined.ThreadExecutionId.Should().Be(started.ThreadExecutionId);
 
         release.SetResult();
         (await WaitForInactiveExecutionAsync(sessionId)).Should().BeTrue();
@@ -139,7 +138,10 @@ public sealed class AgentStreamingServiceLifecycleTests : IClassFixture<TestWebA
 
         submitted.StatusCode.Should().Be(HttpStatusCode.Accepted);
         var submission = await submitted.Content.ReadFromJsonAsync<InputSubmissionDto>();
-        submission!.Disposition.Should().Be("no_active_execution");
+        submission!.Admission.Should().BeOfType<AgentAdmission.NoExecution>();
+        submission.Result.Should().BeOfType<AgentInputResult.Control>()
+            .Which.Disposition.Should().Be(AgentInputDisposition.NoActiveExecution);
+        (await submitted.Content.ReadAsStringAsync()).Should().Contain("\"no_active_execution\"");
     }
 
     [Fact]
@@ -179,9 +181,8 @@ public sealed class AgentStreamingServiceLifecycleTests : IClassFixture<TestWebA
 
         submitted.StatusCode.Should().Be(HttpStatusCode.Accepted);
         var submission = await submitted.Content.ReadFromJsonAsync<InputSubmissionDto>();
-        submission!.Disposition.Should().Be("queued");
-        submission.ThreadExecutionId.Should().BeNull();
-        submission.ActiveThreadExecutionId.Should().Be(held.ThreadExecutionId);
+        submission!.Admission.Should().BeOfType<AgentAdmission.Queued>()
+            .Which.ActiveThreadExecutionId.Should().Be(held.ThreadExecutionId);
 
         await ThreadExecutionControllerRegistry.For(_host.Store)
             .ReleaseAsync(held, new ThreadExecutionTerminalResult(ThreadExecutionOutcome.Succeeded));
@@ -216,8 +217,7 @@ public sealed class AgentStreamingServiceLifecycleTests : IClassFixture<TestWebA
         submitted.StatusCode.Should().Be(HttpStatusCode.Accepted);
         var submission = await submitted.Content.ReadFromJsonAsync<InputSubmissionDto>();
 
-        submission!.Disposition.Should().Be("completed");
-        submission.ThreadExecutionId.Should().BeNull();
+        submission!.Admission.Should().BeOfType<AgentAdmission.NoExecution>();
         var audio = submission.Result.Should().BeOfType<AgentInputResult.AudioSession>().Subject;
         var rejected = audio.Result.Should().BeOfType<AudioSessionInputResult.Rejected>().Subject;
         rejected.Disposition.Should().Be(AudioSessionInputDisposition.CapabilityNotInstalled);

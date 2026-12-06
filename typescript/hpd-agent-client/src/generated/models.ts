@@ -20552,11 +20552,40 @@ export interface InlineSessionsSessionIdThreadsThreadIdExecutionsThreadExecution
 }
 
 export interface InlineSessionsSessionIdThreadsThreadIdInputsPostResponse202ApplicationJson {
-  disposition: string;
-  threadExecutionId?: string | null;
-  startedAt?: string | null;
+  admission: InlineSessionsSessionIdThreadsThreadIdInputsPostResponse202ApplicationJsonAdmissionAnyOf0 | InlineSessionsSessionIdThreadsThreadIdInputsPostResponse202ApplicationJsonAdmissionAnyOf1 | InlineSessionsSessionIdThreadsThreadIdInputsPostResponse202ApplicationJsonAdmissionAnyOf2 | InlineSessionsSessionIdThreadsThreadIdInputsPostResponse202ApplicationJsonAdmissionAnyOf3 | InlineSessionsSessionIdThreadsThreadIdInputsPostResponse202ApplicationJsonAdmissionAnyOf4 | InlineSessionsSessionIdThreadsThreadIdInputsPostResponse202ApplicationJsonAdmissionAnyOf5;
   result?: InlineSessionsSessionIdThreadsThreadIdInputsPostResponse202ApplicationJsonResultAnyOf0 | InlineSessionsSessionIdThreadsThreadIdInputsPostResponse202ApplicationJsonResultAnyOf1 | InlineSessionsSessionIdThreadsThreadIdInputsPostResponse202ApplicationJsonResultAnyOf2 | InlineSessionsSessionIdThreadsThreadIdInputsPostResponse202ApplicationJsonResultAnyOf3 | InlineSessionsSessionIdThreadsThreadIdInputsPostResponse202ApplicationJsonResultAnyOf4 | null;
-  activeThreadExecutionId?: string | null;
+}
+
+export interface InlineSessionsSessionIdThreadsThreadIdInputsPostResponse202ApplicationJsonAdmissionAnyOf0 {
+  type?: "started" | null;
+  threadExecutionId: string;
+  startedAt: string;
+}
+
+export interface InlineSessionsSessionIdThreadsThreadIdInputsPostResponse202ApplicationJsonAdmissionAnyOf1 {
+  type?: "joined" | null;
+  threadExecutionId: string;
+}
+
+export interface InlineSessionsSessionIdThreadsThreadIdInputsPostResponse202ApplicationJsonAdmissionAnyOf2 {
+  type?: "queued" | null;
+  activeThreadExecutionId: string;
+}
+
+export interface InlineSessionsSessionIdThreadsThreadIdInputsPostResponse202ApplicationJsonAdmissionAnyOf3 {
+  type?: "interrupted" | null;
+  cancelledThreadExecutionId: string;
+  threadExecutionId: string;
+  startedAt: string;
+}
+
+export interface InlineSessionsSessionIdThreadsThreadIdInputsPostResponse202ApplicationJsonAdmissionAnyOf4 {
+  type?: "rejected" | null;
+  activeThreadExecutionId: string | null;
+}
+
+export interface InlineSessionsSessionIdThreadsThreadIdInputsPostResponse202ApplicationJsonAdmissionAnyOf5 {
+  type?: "noExecution" | null;
 }
 
 export interface InlineSessionsSessionIdThreadsThreadIdInputsPostResponse202ApplicationJsonResultAnyOf0 {
@@ -20752,13 +20781,45 @@ export interface InlineSessionsSessionIdThreadsThreadIdInputsPostResponse202Appl
 }
 
 export interface InlineSessionsSessionIdThreadsThreadIdInputsPostResponse202ApplicationJsonResultAnyOf1 {
-  type?: "steered" | null;
-  threadExecutionId: string | null;
+  type?: "notRun" | null;
+  admission: InlineSessionsSessionIdThreadsThreadIdInputsPostResponse202ApplicationJsonResultAnyOf1AdmissionAnyOf0 | InlineSessionsSessionIdThreadsThreadIdInputsPostResponse202ApplicationJsonResultAnyOf1AdmissionAnyOf1 | InlineSessionsSessionIdThreadsThreadIdInputsPostResponse202ApplicationJsonResultAnyOf1AdmissionAnyOf2 | InlineSessionsSessionIdThreadsThreadIdInputsPostResponse202ApplicationJsonResultAnyOf1AdmissionAnyOf3 | InlineSessionsSessionIdThreadsThreadIdInputsPostResponse202ApplicationJsonResultAnyOf1AdmissionAnyOf4 | InlineSessionsSessionIdThreadsThreadIdInputsPostResponse202ApplicationJsonResultAnyOf1AdmissionAnyOf5;
+}
+
+export interface InlineSessionsSessionIdThreadsThreadIdInputsPostResponse202ApplicationJsonResultAnyOf1AdmissionAnyOf0 {
+  type?: "started" | null;
+  threadExecutionId: string;
+  startedAt: string;
+}
+
+export interface InlineSessionsSessionIdThreadsThreadIdInputsPostResponse202ApplicationJsonResultAnyOf1AdmissionAnyOf1 {
+  type?: "joined" | null;
+  threadExecutionId: string;
+}
+
+export interface InlineSessionsSessionIdThreadsThreadIdInputsPostResponse202ApplicationJsonResultAnyOf1AdmissionAnyOf2 {
+  type?: "queued" | null;
+  activeThreadExecutionId: string;
+}
+
+export interface InlineSessionsSessionIdThreadsThreadIdInputsPostResponse202ApplicationJsonResultAnyOf1AdmissionAnyOf3 {
+  type?: "interrupted" | null;
+  cancelledThreadExecutionId: string;
+  threadExecutionId: string;
+  startedAt: string;
+}
+
+export interface InlineSessionsSessionIdThreadsThreadIdInputsPostResponse202ApplicationJsonResultAnyOf1AdmissionAnyOf4 {
+  type?: "rejected" | null;
+  activeThreadExecutionId: string | null;
+}
+
+export interface InlineSessionsSessionIdThreadsThreadIdInputsPostResponse202ApplicationJsonResultAnyOf1AdmissionAnyOf5 {
+  type?: "noExecution" | null;
 }
 
 export interface InlineSessionsSessionIdThreadsThreadIdInputsPostResponse202ApplicationJsonResultAnyOf2 {
   type?: "control" | null;
-  disposition: number;
+  disposition: "completed" | "started" | "accepted" | "no_active_execution" | "active_execution_mismatch" | "active_input_not_steerable" | "execution_finishing" | "queued";
   threadExecutionId: string | null;
 }
 

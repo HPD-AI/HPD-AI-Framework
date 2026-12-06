@@ -58,7 +58,7 @@ internal static class AgentStudioExperimentContracts
         PN("sourceThreadId", "agent.studio.optional-text"), PN("threadId", "agent.studio.optional-text"));
     private static readonly StudioNamedTypeContract SubmitInputResult = ResultNode(
         "agent.experiment.input-submit-result",
-        PN("disposition", "agent.studio.optional-text"), PN("sessionId", "agent.studio.optional-text"),
+        PN("admission", "agent.studio.optional-text"), PN("sessionId", "agent.studio.optional-text"),
         PN("startedAt", "agent.studio.optional-text"), PN("threadExecutionId", "agent.studio.optional-text"),
         PN("threadId", "agent.studio.optional-text"));
     private static readonly StudioNamedTypeContract CancelExecutionResult = ResultNode(

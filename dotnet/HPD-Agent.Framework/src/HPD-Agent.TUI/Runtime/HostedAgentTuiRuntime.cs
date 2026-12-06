@@ -864,22 +864,47 @@ public sealed class HostedAgentTuiRuntime : IHpdAgentTuiRuntime, IAgentTuiSessio
                 await response.Content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(false),
                 cancellationToken: cancellationToken)
             .ConfigureAwait(false);
-        var disposition = ParseInputDisposition(GetRequiredString(document.RootElement, "disposition"));
-        var threadExecutionId = document.RootElement.TryGetProperty("threadExecutionId", out var executionIdElement) &&
-            executionIdElement.ValueKind == JsonValueKind.String
-            ? executionIdElement.GetString()
-            : null;
-        var startedAt = document.RootElement.TryGetProperty("startedAt", out var startedAtElement) &&
-            startedAtElement.ValueKind == JsonValueKind.String &&
-            startedAtElement.TryGetDateTimeOffset(out var parsedStartedAt)
-                ? parsedStartedAt
-                : DateTimeOffset.UtcNow;
-        var activeExecution = disposition == AgentInputDisposition.Started && threadExecutionId is not null
-            ? new AgentTuiThreadExecution(
-                threadExecutionId, scope.AgentId, scope.SessionId, scope.ThreadId, "active", startedAt)
-            : null;
+        return ReadSubmission(document.RootElement, scope);
+    }
 
-        return new AgentTuiSubmitResult(disposition, threadExecutionId, activeExecution);
+    /// <summary>Reads a hosted <c>/inputs</c> answer: the input's admission and, for a control, its result.</summary>
+    private static AgentTuiSubmitResult ReadSubmission(JsonElement root, AgentTuiRuntimeScope scope)
+    {
+        if (!root.TryGetProperty("admission", out var admission) || admission.ValueKind != JsonValueKind.Object)
+            throw new InvalidOperationException("The input submission has no admission.");
+        var type = GetRequiredString(admission, "type");
+        var executionId = GetOptionalString(admission, "threadExecutionId");
+        switch (type)
+        {
+            case "started":
+            case "interrupted":
+                if (executionId is null)
+                    throw new InvalidOperationException($"A '{type}' admission has no thread execution.");
+                var startedAt = admission.TryGetProperty("startedAt", out var startedAtElement) &&
+                    startedAtElement.TryGetDateTimeOffset(out var parsed) ? parsed : DateTimeOffset.UtcNow;
+                return new AgentTuiSubmitResult(
+                    AgentInputDisposition.Started,
+                    executionId,
+                    new AgentTuiThreadExecution(executionId, scope.AgentId, scope.SessionId, scope.ThreadId, "active", startedAt));
+            case "joined":
+                return new AgentTuiSubmitResult(AgentInputDisposition.Accepted, executionId, null);
+            case "queued":
+                return new AgentTuiSubmitResult(AgentInputDisposition.Queued, null, null);
+            case "rejected":
+                throw new InvalidOperationException(
+                    $"Thread '{scope.ThreadId}' in session '{scope.SessionId}' already has an active execution " +
+                    $"'{GetOptionalString(admission, "activeThreadExecutionId")}'.");
+            case "noExecution":
+                if (root.TryGetProperty("result", out var result) && result.ValueKind == JsonValueKind.Object &&
+                    GetOptionalString(result, "type") == "control")
+                    return new AgentTuiSubmitResult(
+                        ParseInputDisposition(GetRequiredString(result, "disposition")),
+                        GetOptionalString(result, "threadExecutionId"),
+                        null);
+                return new AgentTuiSubmitResult(AgentInputDisposition.Completed, null, null);
+            default:
+                throw new InvalidOperationException($"Unknown input admission '{type}'.");
+        }
     }
 
     public async Task<AgentTuiSubmitResult> CancelExecutionAsync(
@@ -917,7 +942,6 @@ public sealed class HostedAgentTuiRuntime : IHpdAgentTuiRuntime, IAgentTuiSessio
         "completed" => AgentInputDisposition.Completed,
         "started" => AgentInputDisposition.Started,
         "accepted" => AgentInputDisposition.Accepted,
-        "steered" => AgentInputDisposition.Accepted,
         "no_active_execution" => AgentInputDisposition.NoActiveExecution,
         "active_execution_mismatch" => AgentInputDisposition.ActiveExecutionMismatch,
         "active_input_not_steerable" => AgentInputDisposition.ActiveInputNotSteerable,

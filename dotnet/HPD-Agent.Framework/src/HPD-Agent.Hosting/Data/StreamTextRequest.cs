@@ -17,20 +17,15 @@ public sealed record StreamTextRequest(
     string? AgentId = null);
 
 /// <summary>Describes hosted admission of a semantic agent input.</summary>
-/// <param name="Disposition">
-/// <c>started</c>, <c>steered</c>, <c>queued</c> (waits behind <paramref name="ActiveThreadExecutionId"/> and starts
-/// after it; its own execution appears on the thread's event stream), or a control disposition.
+/// <param name="Admission">
+/// How the input was admitted: <c>started</c>, <c>interrupted</c>, <c>joined</c> (the running turn reads it),
+/// <c>queued</c> (it waits behind the active execution and starts after it; its own execution appears on the thread's
+/// event stream), <c>rejected</c>, or <c>noExecution</c> for a control.
 /// </param>
-/// <param name="ThreadExecutionId">The input's own execution, once it has one.</param>
-/// <param name="StartedAt">When the input's execution started.</param>
-/// <param name="Result">The result of input that completes within the request.</param>
-/// <param name="ActiveThreadExecutionId">For <c>queued</c>: the execution the input waits behind.</param>
+/// <param name="Result">For <c>noExecution</c>: the control's result, which completes within the request.</param>
 public sealed record InputSubmissionDto(
-    string Disposition,
-    string? ThreadExecutionId = null,
-    DateTimeOffset? StartedAt = null,
-    AgentInputResult? Result = null,
-    string? ActiveThreadExecutionId = null);
+    AgentAdmission Admission,
+    AgentInputResult? Result = null);
 
 public sealed record ThreadRuntimeStateDto(
     ThreadJournalCursor ObservedCursor,

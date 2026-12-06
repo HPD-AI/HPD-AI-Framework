@@ -324,10 +324,8 @@ public sealed class HostedAgentTuiRuntimeValidationTests
     {
         using var http = new HttpClient(new JsonHandler("""
             {
-              "disposition": "no_active_execution",
-              "threadExecutionId": null,
-              "startedAt": null,
-              "activeExecution": null
+              "admission": { "type": "noExecution" },
+              "result": { "type": "control", "disposition": "no_active_execution", "threadExecutionId": null }
             }
             """))
         {

@@ -5,7 +5,7 @@
   "PropertyCount": 5478,
   "FieldCount": 1171,
   "EventCount": 1,
-  "Fingerprint": "edfb8b6725aab8494e6b111836ea454f733d891fbacc381ffc7309037d1a11ea",
+  "Fingerprint": "5e2730da6e02bbcfb9acd4cf8e50274b79de87c63b33461735e50e11efe7d4f3",
   "Types": [
     {
       "FullName": "AIDescriptionAttribute",
@@ -2300,7 +2300,9 @@
     },
     {
       "FullName": "HPD.Agent.AgentInputDisposition",
-      "Attributes": [],
+      "Attributes": [
+        "[JsonConverterAttribute(typeof(System.Text.Json.Serialization.JsonStringEnumConverter\u003CHPD.Agent.AgentInputDisposition\u003E))]"
+      ],
       "BaseType": "System.Enum",
       "Interfaces": [
         "System.IComparable",

@@ -389,7 +389,7 @@ public sealed class CSharpSdkGeneratorTests
                         HttpStatusCode.OK,
                         """[{"id":"session-one","createdAt":"2026-01-01T00:00:00Z"}]""");
                 if (request.RequestUri.AbsolutePath.EndsWith("/inputs", StringComparison.Ordinal))
-                    return Json(HttpStatusCode.Accepted, """{"disposition":"started","threadExecutionId":"execution-one"}""");
+                    return Json(HttpStatusCode.Accepted, """{"admission":{"type":"started","threadExecutionId":"execution-one","startedAt":"2026-01-01T00:00:00Z"}}""");
                 if (request.RequestUri.AbsolutePath.EndsWith("/responses", StringComparison.Ordinal))
                 {
                     ResponseCalls++;

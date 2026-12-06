@@ -35,7 +35,7 @@ test('session input and observation resume from the last applied anchor event', 
         assert.equal(input.version, '1.0');
         assert.equal(input.agentId, 'assistant');
         assert.deepEqual(input.messages[0].contents, [{ $type: 'text', text: 'Hello' }]);
-        return Response.json({ disposition: 'started', threadExecutionId: 'e' });
+        return Response.json({ admission: { type: 'started', threadExecutionId: 'e', startedAt: 'now' } });
       }
       if (url.pathname.endsWith('/executions/e')) return Response.json({ status: 'succeeded', finishedAt: 'now' });
       const after = url.searchParams.get('after');
@@ -87,11 +87,11 @@ test('a message sent while the thread runs joins the running turn', async () => 
     baseUrl: 'https://example.test',
     fetch: async url => url.pathname === '/sessions'
       ? Response.json({ id: 's' })
-      : Response.json({ disposition: 'steered', threadExecutionId: 'running' }, { status: 202 }),
+      : Response.json({ admission: { type: 'joined', threadExecutionId: 'running' } }, { status: 202 }),
   });
   const { thread } = await client.sessions.create({}, { agentId: 'assistant' });
   const result = await thread.send('also check the refund');
-  assert.equal(result.status, 'steered');
+  assert.equal(result.admission.type, 'joined');
   assert.equal(result.execution.id, 'running');
 });
 
@@ -657,11 +657,11 @@ test('a message for a thread another agent is running is queued behind it', asyn
     baseUrl: 'https://example.test',
     fetch: async url => url.pathname === '/sessions'
       ? Response.json({ id: 's' })
-      : Response.json({ disposition: 'queued', activeThreadExecutionId: 'other-agent-turn' }, { status: 202 }),
+      : Response.json({ admission: { type: 'queued', activeThreadExecutionId: 'other-agent-turn' } }, { status: 202 }),
   });
   const { thread } = await client.sessions.create({}, { agentId: 'assistant' });
   const result = await thread.send('check the refund');
-  assert.equal(result.status, 'queued');
-  assert.equal(result.activeExecutionId, 'other-agent-turn');
+  assert.equal(result.admission.type, 'queued');
+  assert.equal(result.admission.activeThreadExecutionId, 'other-agent-turn');
   assert.equal(result.execution, undefined);
 });

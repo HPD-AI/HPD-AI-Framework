@@ -426,7 +426,7 @@ public sealed class HPDAgentOpenApiDocumentTests
         endpoints.MapPost(
                 "/sessions/{sessionId}/threads/{threadId}/inputs",
                 (System.Text.Json.JsonElement input) =>
-                    TypedResults.Accepted(string.Empty, new InputSubmissionDto("started")))
+                    TypedResults.Accepted(string.Empty, new InputSubmissionDto(new HPD.Agent.AgentAdmission.NoExecution())))
             .WithName("SubmitAgentInput")
             .WithSummary("Submit an agent input event to the runtime");
 

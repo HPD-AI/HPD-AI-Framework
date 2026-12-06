@@ -414,16 +414,23 @@ internal sealed class AgentStudioExperimentCommandProducer(IServiceProvider serv
                     cancellationToken).ConfigureAwait(false);
                 if (result.Status != AgentServiceStatus.Success || result.Value is null)
                     return CommandResult.Rejected;
-                InputSubmissionDto submission = result.Value;
+                var (admission, executionId, startedAt) = result.Value.Admission switch
+                {
+                    AgentAdmission.Started started => ("started", started.ThreadExecutionId, (DateTimeOffset?)started.StartedAt),
+                    AgentAdmission.Interrupted interrupted => ("interrupted", interrupted.ThreadExecutionId, interrupted.StartedAt),
+                    AgentAdmission.Joined joined => ("joined", joined.ThreadExecutionId, null),
+                    AgentAdmission.Queued => ("queued", null, null),
+                    AgentAdmission.Rejected => ("rejected", null, null),
+                    _ => ("noExecution", (string?)null, (DateTimeOffset?)null)
+                };
                 return CommandResult.Success(
-                    $"input.submit\n{sessionId}\n{threadId}\n{submission.Disposition}\n{submission.ThreadExecutionId}",
+                    $"input.submit\n{sessionId}\n{threadId}\n{admission}\n{executionId}",
                     Fields(
-                        ("disposition", writer => writer.WriteString("disposition", submission.Disposition)),
+                        ("admission", writer => writer.WriteString("admission", admission)),
                         ("sessionId", writer => writer.WriteString("sessionId", sessionId)),
                         ("startedAt", writer => WriteOptional(writer, "startedAt",
-                            submission.StartedAt is { } startedAt ? Time(startedAt) : null)),
-                        ("threadExecutionId", writer => WriteOptional(writer, "threadExecutionId",
-                            submission.ThreadExecutionId)),
+                            startedAt is { } time ? Time(time) : null)),
+                        ("threadExecutionId", writer => WriteOptional(writer, "threadExecutionId", executionId)),
                         ("threadId", writer => writer.WriteString("threadId", threadId))));
             }
             case AgentStudioExperimentContracts.CancelExecution:
@@ -604,7 +611,7 @@ internal sealed class AgentStudioExperimentCommandProducer(IServiceProvider serv
                 AgentStudioExperimentContracts.ClientToolRespond =>
                 ["message", "requestId", "status"],
             AgentStudioExperimentContracts.SubmitInput =>
-                ["disposition", "sessionId", "startedAt", "threadExecutionId", "threadId"],
+                ["admission", "sessionId", "startedAt", "threadExecutionId", "threadId"],
             AgentStudioExperimentContracts.CancelExecution =>
                 ["cancellationApplied", "sessionId", "status", "threadExecutionId", "threadId"],
             _ => [],

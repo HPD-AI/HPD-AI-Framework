@@ -55,25 +55,26 @@ public sealed record AgentTurnResult
     public TimeSpan? Duration => Finished?.Duration;
 }
 
-/// <summary>Describes how a semantic agent input was admitted or completed.</summary>
+/// <summary>Describes how a semantic agent input was admitted or completed. Serialized by its snake_case name.</summary>
+[JsonConverter(typeof(JsonStringEnumConverter<AgentInputDisposition>))]
 public enum AgentInputDisposition
 {
     /// <summary>The input ran to completion.</summary>
-    Completed,
+    [JsonStringEnumMemberName("completed")] Completed,
     /// <summary>The input started an execution.</summary>
-    Started,
+    [JsonStringEnumMemberName("started")] Started,
     /// <summary>The active execution accepted the control input.</summary>
-    Accepted,
+    [JsonStringEnumMemberName("accepted")] Accepted,
     /// <summary>No runtime input is currently active.</summary>
-    NoActiveExecution,
+    [JsonStringEnumMemberName("no_active_execution")] NoActiveExecution,
     /// <summary>The requested execution does not match the active execution.</summary>
-    ActiveExecutionMismatch,
+    [JsonStringEnumMemberName("active_execution_mismatch")] ActiveExecutionMismatch,
     /// <summary>The active input cannot accept the requested control.</summary>
-    ActiveInputNotSteerable,
+    [JsonStringEnumMemberName("active_input_not_steerable")] ActiveInputNotSteerable,
     /// <summary>The active execution has closed control-input acceptance.</summary>
-    ExecutionFinishing,
+    [JsonStringEnumMemberName("execution_finishing")] ExecutionFinishing,
     /// <summary>The input waits behind an execution it cannot join, and starts after it.</summary>
-    Queued
+    [JsonStringEnumMemberName("queued")] Queued
 }
 
 /// <summary>Represents the result of submitting a semantic <see cref="AgentInputEvent"/>.</summary>

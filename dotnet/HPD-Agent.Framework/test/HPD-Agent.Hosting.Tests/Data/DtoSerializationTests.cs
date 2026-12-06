@@ -59,10 +59,11 @@ public class DtoSerializationTests
         ];
         foreach (var admission in admissions)
         {
-            var dto = new InputSubmissionDto("completed", Result: new AgentInputResult.NotRun(admission));
+            var dto = new InputSubmissionDto(admission, new AgentInputResult.NotRun(admission));
             var json = JsonSerializer.Serialize(dto, HPDAgentApiJsonSerializerContext.Default.InputSubmissionDto);
             var back = JsonSerializer.Deserialize(json, HPDAgentApiJsonSerializerContext.Default.InputSubmissionDto);
-            back!.Result.Should().BeOfType<AgentInputResult.NotRun>()
+            back!.Admission.Should().Be(admission);
+            back.Result.Should().BeOfType<AgentInputResult.NotRun>()
                 .Which.Admission.Should().Be(admission);
         }
     }

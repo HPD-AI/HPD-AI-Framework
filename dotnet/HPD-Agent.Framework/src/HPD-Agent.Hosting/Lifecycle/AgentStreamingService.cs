@@ -97,27 +97,7 @@ public sealed class AgentStreamingService : IAgentStreamingService
         var result = admission is AgentAdmission.NoExecution
             ? await run.Completion.WaitAsync(cancellationToken).ConfigureAwait(false)
             : null;
-
-        return admission switch
-        {
-            AgentAdmission.Started started => AgentServiceResult<InputSubmissionDto>.Success(
-                new InputSubmissionDto("started", started.ThreadExecutionId, started.StartedAt)),
-            AgentAdmission.Interrupted interrupted => AgentServiceResult<InputSubmissionDto>.Success(
-                new InputSubmissionDto("started", interrupted.ThreadExecutionId, interrupted.StartedAt)),
-            AgentAdmission.Joined joined => AgentServiceResult<InputSubmissionDto>.Success(
-                new InputSubmissionDto("steered", joined.ThreadExecutionId)),
-            AgentAdmission.Queued queued => AgentServiceResult<InputSubmissionDto>.Success(
-                new InputSubmissionDto("queued", ActiveThreadExecutionId: queued.ActiveThreadExecutionId)),
-            AgentAdmission.Rejected rejected => AgentServiceResult<InputSubmissionDto>.ConflictWith(
-                "ThreadExecutionActive",
-                $"Thread '{threadId}' in session '{sessionId}' already has an active execution '{rejected.ActiveThreadExecutionId}'."),
-            _ => AgentServiceResult<InputSubmissionDto>.Success(result switch
-            {
-                AgentInputResult.Control control => new InputSubmissionDto(
-                    ToWireDisposition(control.Disposition), control.ThreadExecutionId ?? input.ThreadExecutionId),
-                _ => new InputSubmissionDto("completed", input.ThreadExecutionId, Result: result)
-            })
-        };
+        return AgentServiceResult<InputSubmissionDto>.Success(new InputSubmissionDto(admission, result));
     }
 
     private async Task ObserveExecutionAsync(AgentRun run)
@@ -132,19 +112,6 @@ public sealed class AgentStreamingService : IAgentStreamingService
             _logger?.LogDebug(ex, "Hosted thread execution ended with an exception.");
         }
     }
-
-    private static string ToWireDisposition(AgentInputDisposition disposition) => disposition switch
-    {
-        AgentInputDisposition.Completed => "completed",
-        AgentInputDisposition.Started => "started",
-        AgentInputDisposition.Accepted => "accepted",
-        AgentInputDisposition.NoActiveExecution => "no_active_execution",
-        AgentInputDisposition.ActiveExecutionMismatch => "active_execution_mismatch",
-        AgentInputDisposition.ActiveInputNotSteerable => "active_input_not_steerable",
-        AgentInputDisposition.ExecutionFinishing => "execution_finishing",
-        AgentInputDisposition.Queued => "queued",
-        _ => throw new ArgumentOutOfRangeException(nameof(disposition), disposition, null)
-    };
 
     public async Task<AgentServiceResult<ThreadRuntimeStateDto>> GetThreadStateAsync(
         string sessionId,

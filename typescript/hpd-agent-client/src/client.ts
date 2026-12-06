@@ -271,13 +271,13 @@ export interface ThreadObserveOptions extends ObserveOptions {
 }
 
 /**
- * A message joins the running turn (`steered`), starts one (`started`), or waits behind a turn it cannot join, such as
- * another agent's (`queued`), and starts after it; its execution then appears on the thread's events. It is never
- * refused for being busy.
+ * How a sent message was admitted. It joins the running turn (`joined`), starts one (`started`), or waits behind a turn
+ * it cannot join, such as another agent's (`queued`), and starts after it; its execution then appears on the thread's
+ * events. It is never refused for being busy.
  */
 export type SendResult =
-  | { status: 'started' | 'steered'; execution: Execution }
-  | { status: 'queued'; activeExecutionId: string };
+  | { admission: Extract<AgentAdmission, { type?: 'started' | 'joined' | 'interrupted' | null }>; execution: Execution }
+  | { admission: Extract<AgentAdmission, { type?: 'queued' | null }>; execution?: undefined };
 export type ThreadRuntimeState = Awaited<
   ReturnType<EndpointClient['agentRuntime']['getAgentThreadRuntimeState']>
 >;
@@ -287,6 +287,8 @@ export type ThreadContextUsage = Awaited<
 export type AdmissionResult = Awaited<
   ReturnType<EndpointClient['agentRuntime']['submitAgentInput']>
 >;
+/** How the runtime admitted an input: `started`, `interrupted`, `joined`, `queued`, `rejected` or `noExecution`. */
+export type AgentAdmission = AdmissionResult['admission'];
 export type RespondResult = Awaited<
   ReturnType<EndpointClient['agentInteractions']['respondToAgentRequest']>
 >;
@@ -419,17 +421,17 @@ export class Thread {
     const result = await this.api.agentRuntime.submitAgentInput(
       { ...this.threadScope(), input: messageInput(input, options.runConfig, agentId) },
       options);
-    const status = result.disposition;
-    if (status === 'queued' && result.activeThreadExecutionId) {
-      return { status, activeExecutionId: result.activeThreadExecutionId };
+    const admission = result.admission;
+    switch (admission.type) {
+      case 'queued':
+        return { admission };
+      case 'started':
+      case 'joined':
+      case 'interrupted':
+        return { admission, execution: new Execution(this.api, this.threadScope(), admission.threadExecutionId, agentId) };
+      default:
+        throw new HpdStreamError(`Unexpected message admission '${admission.type}'`);
     }
-    if ((status !== 'started' && status !== 'steered') || !result.threadExecutionId) {
-      throw new HpdStreamError('Unexpected message admission result');
-    }
-    return {
-      status,
-      execution: new Execution(this.api, this.threadScope(), result.threadExecutionId, agentId),
-    };
   }
 
   /** Answers a pending request. The runtime routes it to the agent that raised the request. */
