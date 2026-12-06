@@ -59,6 +59,9 @@ public sealed class AgentStreamingService : IAgentStreamingService
     {
         if (!_inputComposition.IsPublic(input.GetType()))
             return AgentServiceResult<InputSubmissionDto>.Validation("InternalInput", "This input is reserved for the internal runtime.");
+        if (_host.Runtime.GetInputRoutingClass(input.GetType()) is not { } routingClass)
+            return AgentServiceResult<InputSubmissionDto>.Validation(
+                "UnsupportedInput", $"This runtime does not handle '{input.GetType().Name}' inputs.");
 
         // Inside the runtime a user message with an execution id resumes reserved work; callers
         // outside it never name one.
@@ -75,7 +78,7 @@ public sealed class AgentStreamingService : IAgentStreamingService
         // Work outlives the request, and HTTP does not wait on a busy thread: a user message joins the
         // running turn or starts; anything that cannot do either is queued and starts after the active turn.
         // Control input completes within the request.
-        var work = AgentInputEvent.GetRoutingClass(input.GetType()) == AgentInputRoutingClass.Work;
+        var work = routingClass == AgentInputRoutingClass.Work;
         var message = input is UserMessagesInputEvent;
         var run = _host.Runtime.RunAsync(
             ApplyRouteScope(input, sessionId, threadId),

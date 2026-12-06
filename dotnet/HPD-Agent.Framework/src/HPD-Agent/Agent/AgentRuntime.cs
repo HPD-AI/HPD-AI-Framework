@@ -256,6 +256,19 @@ public sealed partial class AgentRuntime : IAsyncDisposable
     /// </summary>
     internal AgentChatOverrideRoots ClientOverrides { get; } = new();
 
+    /// <summary>The input types this runtime handles: the built-in ones and those its features add.</summary>
+    internal AgentInputRegistry Inputs { get; } = AgentInputRegistry.CreateBuiltIn();
+
+    /// <summary>
+    /// Returns how this runtime routes inputs of <paramref name="inputType"/>, or null when it does not handle them.
+    /// Features add input types with <see cref="AgentRuntimeFeatureContext.AddInput{TInput}"/>.
+    /// </summary>
+    public AgentInputRoutingClass? GetInputRoutingClass(Type inputType)
+    {
+        ArgumentNullException.ThrowIfNull(inputType);
+        return Inputs.TryGet(inputType, out var registration) ? registration.RoutingClass : null;
+    }
+
     internal AgentRuntimeCatalog Catalog { get; }
 
     /// <summary>The runtime's root event coordinator. Every agent's coordinator is its child.</summary>
@@ -434,7 +447,7 @@ public sealed partial class AgentRuntime : IAsyncDisposable
         Agent? caller,
         CancellationToken cancellationToken)
     {
-        if (AgentInputEvent.GetRoutingClass(input.GetType()) == AgentInputRoutingClass.ActiveControl &&
+        if (GetInputRoutingClass(input.GetType()) == AgentInputRoutingClass.ActiveControl &&
             input.SessionId is { Length: > 0 } controlSession && input.ThreadId is { Length: > 0 } controlThread)
         {
             var running = await ThreadExecutionControllerRegistry.For(SessionStore)
@@ -606,7 +619,9 @@ public sealed partial class AgentRuntime : IAsyncDisposable
             catch (Exception ex) { failures.Add(ex); }
         }
 
-        // Features stop first, while their agents still exist, and their pending requests are withdrawn.
+        // No waiting input starts from here on. Features stop first, while their agents still exist, and their
+        // pending requests are withdrawn.
+        _stopping.Cancel();
         _requestCancellation.Cancel();
         IReadOnlyList<IAgentRuntimeFeature> stopping;
         lock (_featureGate)
@@ -625,6 +640,7 @@ public sealed partial class AgentRuntime : IAsyncDisposable
         foreach (var middleware in SharedMiddlewares.OfType<IAgentOwnedMiddleware>().Reverse())
             await AttemptAsync(middleware.DisposeAsync).ConfigureAwait(false);
         _runtimeCancellation.Dispose();
+        _stopping.Dispose();
 
         RuntimeStructHandlerSubscription[] structSubscriptions;
         lock (_structHandlerLock)

@@ -716,8 +716,9 @@ public sealed class InMemoryAgentTuiRuntime : IHpdAgentTuiRuntime, IAgentTuiSess
         ArgumentNullException.ThrowIfNull(target);
         ArgumentNullException.ThrowIfNull(input);
         var scope = target.Scope;
-        var registration = AgentInputDispatcher.GetBuiltInRegistration(input.GetType());
-        if (registration.RoutingClass == AgentInputRoutingClass.ActiveControl)
+        var routingClass = _runtime.GetInputRoutingClass(input.GetType())
+            ?? throw new NotSupportedException($"The runtime does not handle '{input.GetType().Name}' inputs.");
+        if (routingClass == AgentInputRoutingClass.ActiveControl)
         {
             var scopedControl = input with
             {

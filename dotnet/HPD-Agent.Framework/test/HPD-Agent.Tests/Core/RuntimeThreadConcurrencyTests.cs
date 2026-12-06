@@ -148,6 +148,35 @@ public sealed class RuntimeThreadConcurrencyTests
         Assert.Equal(1, client.Calls);
     }
 
+    [Fact]
+    public async Task Shutdown_ReleasesAnInputWaitingForTheThread()
+    {
+        // Disposal drains running turns for GracefulDrainTimeout before cancelling them.
+        var client = new GatedChatClient();
+        var drain = new AgentShutdownOptions { GracefulDrainTimeout = TimeSpan.FromMilliseconds(200) };
+        var firstConfig = Config("first");
+        firstConfig.Shutdown = drain;
+        var secondConfig = Config("second");
+        secondConfig.Shutdown = drain;
+        var runtime = await new AgentRuntimeBuilder(TestChatProviderComposition.Create(client))
+            .WithEventComposition(TestEventApplication.Composition)
+            .AddAgent("first", firstConfig, isDefault: true)
+            .AddAgent("second", secondConfig)
+            .BuildAsync();
+        var session = await runtime.CreateSessionAsync();
+        var first = runtime.RunAsync("hold", sessionId: session, agentId: "first");
+        await client.FirstEntered.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        var second = runtime.RunAsync(Message("go", session, "second"), new AgentRunOptions { WhenBusy = AgentBusyBehavior.Queue });
+        Assert.IsType<AgentAdmission.Queued>(await second.Started.WaitAsync(TimeSpan.FromSeconds(10)));
+
+        await runtime.DisposeAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(10));
+
+        // The running turn is cancelled after its drain; the waiter leaves the line and never runs.
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => first.WaitAsync(TimeSpan.FromSeconds(10)));
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => second.Completion.WaitAsync(TimeSpan.FromSeconds(10)));
+        Assert.Equal(1, client.Calls);
+    }
+
     private static async Task<(GatedChatClient Client, AgentRuntime Runtime, string Session)> TwoAgentsAsync()
     {
         var client = new GatedChatClient();

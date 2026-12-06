@@ -409,7 +409,7 @@ internal sealed partial class Agent : IAsyncDisposable
             RuntimeOptions.RuntimeOwnedMiddlewares);
         _containerMiddleware = middlewares?.OfType<ContainerMiddleware>().SingleOrDefault();
         _toolHarnessExecutionMiddleware = middlewares?.OfType<ToolHarnessExecutionMiddleware>().SingleOrDefault();
-        _inputDispatcher = new AgentInputDispatcher(_middlewarePipeline);
+        _inputDispatcher = new AgentInputDispatcher(_middlewarePipeline, RuntimeOptions.Inputs);
 
         // Create event coordinator for Middleware events and human-in-the-loop
         // Direct use of HPD.Events.EventCoordinator (no wrapper)
@@ -1791,14 +1791,19 @@ internal sealed partial class Agent : IAsyncDisposable
         var controller = ThreadExecutionControllerRegistry.For(executionStore);
         using var admittedScope = AgentEventRoutes.EnterExecution(
             _eventCoordinator, input.Scope, input.ThreadExecutionId);
-        // Waits behind any execution on the thread, whichever agent runs it, and reports that it waits.
-        var lease = await controller.AcquireAsync(
-            new ThreadExecutionStartRequest(
-                new ThreadKey(executionSessionId, executionThreadId),
-                input.ThreadExecutionId,
-                this),
-            active => input.Admission?.Queued(active),
-            cancellationToken).ConfigureAwait(false);
+        // Waits behind any execution on the thread, whichever agent runs it, and reports that it waits. A runtime
+        // that begins to stop takes the input out of the line.
+        ThreadExecutionLease lease;
+        using (var waiting = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, RuntimeOptions.RuntimeStopping))
+        {
+            lease = await controller.AcquireAsync(
+                new ThreadExecutionStartRequest(
+                    new ThreadKey(executionSessionId, executionThreadId),
+                    input.ThreadExecutionId,
+                    this),
+                active => input.Admission?.Queued(active),
+                waiting.Token).ConfigureAwait(false);
+        }
         input.Admission?.Started(input.ThreadExecutionId, lease.StartedAt);
 
         try

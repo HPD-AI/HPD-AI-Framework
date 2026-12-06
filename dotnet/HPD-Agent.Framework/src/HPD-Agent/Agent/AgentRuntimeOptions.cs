@@ -48,4 +48,10 @@ internal sealed class AgentRuntimeOptions
     /// definition copied to several agents installs its client once; the runtime disposes them.
     /// </summary>
     public AgentChatOverrideRoots ClientOverrides { get; set; } = new();
+
+    /// <summary>The input types the runtime handles, shared by every agent it builds.</summary>
+    public AgentInputRegistry Inputs { get; set; } = AgentInputRegistry.CreateBuiltIn();
+
+    /// <summary>Cancelled when the runtime begins to stop: an input waiting for a busy thread leaves the line.</summary>
+    public CancellationToken RuntimeStopping { get; set; }
 }

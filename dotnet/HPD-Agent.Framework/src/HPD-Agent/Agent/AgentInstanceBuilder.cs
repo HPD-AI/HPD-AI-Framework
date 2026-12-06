@@ -288,7 +288,9 @@ internal sealed partial class AgentInstanceBuilder
             AgentStore = runtime.AgentStore,
             DefinitionValidationLimits = runtime.ValidationLimits,
             RuntimeEventOwner = runtime.EventCoordinator,
-            ClientOverrides = runtime.ClientOverrides
+            ClientOverrides = runtime.ClientOverrides,
+            Inputs = runtime.Inputs,
+            RuntimeStopping = runtime.Stopping
         };
         // An agent known by its id carries that name unless its definition names it.
         if (_config.Name == new AgentConfig().Name)

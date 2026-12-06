@@ -2,7 +2,7 @@ using Microsoft.Extensions.DependencyInjection;
 
 namespace HPD.Agent;
 
-internal sealed class RuntimeAgentInputHandler : IAgentInputHandler<RuntimeAgentInputEvent>
+internal sealed class RuntimeAgentInputHandler : IBuiltInInputHandler<RuntimeAgentInputEvent>
 {
     public async ValueTask<AgentInputResult> HandleAsync(
         RuntimeAgentInputEvent input,

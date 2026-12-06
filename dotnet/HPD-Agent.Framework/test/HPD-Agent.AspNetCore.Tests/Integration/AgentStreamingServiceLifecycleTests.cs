@@ -191,6 +191,44 @@ public sealed class AgentStreamingServiceLifecycleTests : IClassFixture<TestWebA
         await WaitUntilAsync(() => !IsExecutionActiveAsync(sessionId).GetAwaiter().GetResult());
     }
 
+    [Fact]
+    public async Task SubmitInputAsync_QueuedWorkRunsAfterTheActiveExecutionWhenTheRequestEnds()
+    {
+        _factory.FakeChatClient.Clear();
+        const string agentId = "test-agent";
+        var sessionId = await CreateSessionAsync("sc4b-session");
+        var held = await AcquireExecutionAsync(agentId, sessionId);
+        using var request = new CancellationTokenSource();
+
+        var submitted = await _client.PostAsync(
+            $"/sessions/{sessionId}/threads/{Thread}/inputs",
+            new StringContent(InputCodec.Serialize(new CompactThreadInputEvent
+            {
+                Request = new ThreadCompactionRequest
+                {
+                    Compaction = new CompactionSpecification
+                    {
+                        Point = new CompactAtCurrentHead(),
+                        Strategy = new SummarizingCompaction()
+                    }
+                }
+            }), Encoding.UTF8, "application/json"),
+            request.Token);
+
+        submitted.StatusCode.Should().Be(HttpStatusCode.Accepted);
+        (await submitted.Content.ReadFromJsonAsync<InputSubmissionDto>())!.Admission
+            .Should().BeOfType<AgentAdmission.Queued>()
+            .Which.ActiveThreadExecutionId.Should().Be(held.ThreadExecutionId);
+        // The client goes away; the runtime owns the work, not the request.
+        await request.CancelAsync();
+
+        await ThreadExecutionControllerRegistry.For(_host.Store)
+            .ReleaseAsync(held, new ThreadExecutionTerminalResult(ThreadExecutionOutcome.Succeeded));
+        var thread = new ThreadKey(sessionId, Thread);
+        await WaitUntilAsync(() => StartedExecutionsAsync(thread).GetAwaiter().GetResult() == 2);
+        await WaitUntilAsync(() => !IsExecutionActiveAsync(sessionId).GetAwaiter().GetResult());
+    }
+
     private async Task<int> StartedExecutionsAsync(ThreadKey thread)
     {
         var count = 0;

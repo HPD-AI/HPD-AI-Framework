@@ -12,24 +12,24 @@ public class AgentInputDispatchTests
     [Fact]
     public void BuiltInRegistrations_DeclareRequiredRoutingClass()
     {
-        AgentInputDispatcher.GetBuiltInRegistration(typeof(UserMessagesInputEvent)).RoutingClass
+        AgentInputRegistry.CreateBuiltIn().Get(typeof(UserMessagesInputEvent)).RoutingClass
             .Should().Be(AgentInputRoutingClass.Work);
-        AgentInputDispatcher.GetBuiltInRegistration(typeof(CompactThreadInputEvent)).RoutingClass
+        AgentInputRegistry.CreateBuiltIn().Get(typeof(CompactThreadInputEvent)).RoutingClass
             .Should().Be(AgentInputRoutingClass.Work);
-        AgentInputDispatcher.GetBuiltInRegistration(typeof(AudioSessionInputEvent)).RoutingClass
+        AgentInputRegistry.CreateBuiltIn().Get(typeof(AudioSessionInputEvent)).RoutingClass
             .Should().Be(AgentInputRoutingClass.SessionControl);
-        AgentInputDispatcher.GetBuiltInRegistration(typeof(ClientToolOperationOutcomeEvent)).RoutingClass
+        AgentInputRegistry.CreateBuiltIn().Get(typeof(ClientToolOperationOutcomeEvent)).RoutingClass
             .Should().Be(AgentInputRoutingClass.ActiveControl);
     }
 
     [Fact]
     public async Task AudioSessionInput_RejectsWhenCapabilityIsNotInstalled()
     {
-        var dispatcher = new AgentInputDispatcher(new AgentMiddlewarePipeline([]));
+        var dispatcher = new AgentInputDispatcher(new AgentMiddlewarePipeline([]), AgentInputRegistry.CreateBuiltIn());
         var input = new AudioSessionInputEvent { Command = new AudioSessionCommand.Start() };
 
         var result = await dispatcher.DispatchAsync(input,
-            AgentInputDispatcher.GetBuiltInRegistration(input.GetType()), CreateContext(), CancellationToken.None);
+            AgentInputRegistry.CreateBuiltIn().Get(input.GetType()), CreateContext(), CancellationToken.None);
 
         result.Should().BeEquivalentTo(new AgentInputResult.AudioSession(
             new AudioSessionInputResult.Rejected(AudioSessionInputDisposition.CapabilityNotInstalled,
@@ -43,11 +43,11 @@ public class AgentInputDispatchTests
         var runtime = new RecordingAudioSessionRuntime();
         capabilities.Set<IAudioSessionInputRuntime>(runtime);
         var context = CreateContext(runtimeCapabilities: capabilities);
-        var dispatcher = new AgentInputDispatcher(new AgentMiddlewarePipeline([]));
+        var dispatcher = new AgentInputDispatcher(new AgentMiddlewarePipeline([]), AgentInputRegistry.CreateBuiltIn());
         var input = new AudioSessionInputEvent { Command = new AudioSessionCommand.Start() };
 
         var result = await dispatcher.DispatchAsync(input,
-            AgentInputDispatcher.GetBuiltInRegistration(input.GetType()), context, CancellationToken.None);
+            AgentInputRegistry.CreateBuiltIn().Get(input.GetType()), context, CancellationToken.None);
 
         runtime.Seen.Should().BeSameAs(input);
         result.Should().BeEquivalentTo(new AgentInputResult.AudioSession(
@@ -82,7 +82,7 @@ public class AgentInputDispatchTests
     {
         var middleware = new ReplacingInputMiddleware(
             new UserMessagesInputEvent { Messages = [new ChatMessage(ChatRole.User, "replacement")] });
-        var dispatcher = new AgentInputDispatcher(new AgentMiddlewarePipeline([middleware]));
+        var dispatcher = new AgentInputDispatcher(new AgentMiddlewarePipeline([middleware]), AgentInputRegistry.CreateBuiltIn());
         var seen = new List<string>();
         var context = CreateContext(runMessages: input =>
         {
@@ -92,7 +92,7 @@ public class AgentInputDispatchTests
 
         await dispatcher.DispatchAsync(
             new UserMessagesInputEvent { Messages = [new ChatMessage(ChatRole.User, "original")] },
-            AgentInputDispatcher.GetBuiltInRegistration(typeof(UserMessagesInputEvent)),
+            AgentInputRegistry.CreateBuiltIn().Get(typeof(UserMessagesInputEvent)),
             context,
             CancellationToken.None);
 
@@ -105,7 +105,7 @@ public class AgentInputDispatchTests
     public async Task DispatchAsync_BeforeInput_CanCancelInput()
     {
         var middleware = new CancellingInputMiddleware();
-        var dispatcher = new AgentInputDispatcher(new AgentMiddlewarePipeline([middleware]));
+        var dispatcher = new AgentInputDispatcher(new AgentMiddlewarePipeline([middleware]), AgentInputRegistry.CreateBuiltIn());
         var runMessagesCalled = false;
         var context = CreateContext(runMessages: _ =>
         {
@@ -115,7 +115,7 @@ public class AgentInputDispatchTests
 
         await dispatcher.DispatchAsync(
             new UserMessagesInputEvent { Messages = [new ChatMessage(ChatRole.User, "skip")] },
-            AgentInputDispatcher.GetBuiltInRegistration(typeof(UserMessagesInputEvent)),
+            AgentInputRegistry.CreateBuiltIn().Get(typeof(UserMessagesInputEvent)),
             context,
             CancellationToken.None);
 
@@ -133,7 +133,7 @@ public class AgentInputDispatchTests
                 State = ClientToolOperationOutcomeState.Completed,
                 ThreadExecutionId = "execution"
             });
-        var dispatcher = new AgentInputDispatcher(new AgentMiddlewarePipeline([middleware]));
+        var dispatcher = new AgentInputDispatcher(new AgentMiddlewarePipeline([middleware]), AgentInputRegistry.CreateBuiltIn());
         var input = new UserMessagesInputEvent
         {
             Messages = [new ChatMessage(ChatRole.User, "queued")]
@@ -141,7 +141,7 @@ public class AgentInputDispatchTests
 
         var act = () => dispatcher.DispatchAsync(
             input,
-            AgentInputDispatcher.GetBuiltInRegistration(input.GetType()),
+            AgentInputRegistry.CreateBuiltIn().Get(input.GetType()),
             CreateContext(),
             CancellationToken.None).AsTask();
 
@@ -153,14 +153,14 @@ public class AgentInputDispatchTests
     public async Task DispatchAsync_AfterInput_ObservesHandlerFailure()
     {
         var middleware = new RecordingAfterInputMiddleware();
-        var dispatcher = new AgentInputDispatcher(new AgentMiddlewarePipeline([middleware]));
+        var dispatcher = new AgentInputDispatcher(new AgentMiddlewarePipeline([middleware]), AgentInputRegistry.CreateBuiltIn());
         var input = new UserMessagesInputEvent { Messages = [new ChatMessage(ChatRole.User, "fail")] };
         var context = CreateContext(runMessages: _ =>
             throw new InvalidOperationException("handler-failure"));
 
         var act = () => dispatcher.DispatchAsync(
             input,
-            AgentInputDispatcher.GetBuiltInRegistration(input.GetType()),
+            AgentInputRegistry.CreateBuiltIn().Get(input.GetType()),
             context,
             CancellationToken.None).AsTask();
 
@@ -173,7 +173,7 @@ public class AgentInputDispatchTests
     [Fact]
     public async Task DispatchAsync_ClientToolOutcomeForAnEndedOperation_ReportsNoActiveExecution()
     {
-        var dispatcher = new AgentInputDispatcher(new AgentMiddlewarePipeline([]));
+        var dispatcher = new AgentInputDispatcher(new AgentMiddlewarePipeline([]), AgentInputRegistry.CreateBuiltIn());
         var input = new ClientToolOperationOutcomeEvent
         {
             ClientOperationId = "ended-operation",
@@ -182,7 +182,7 @@ public class AgentInputDispatchTests
 
         var result = await dispatcher.DispatchAsync(
             input,
-            AgentInputDispatcher.GetBuiltInRegistration(input.GetType()),
+            AgentInputRegistry.CreateBuiltIn().Get(input.GetType()),
             CreateContext(),
             CancellationToken.None);
 
@@ -194,10 +194,10 @@ public class AgentInputDispatchTests
     public void Registration_UnknownInput_ThrowsBeforeDelivery()
     {
         var middleware = new RecordingAfterInputMiddleware();
-        var dispatcher = new AgentInputDispatcher(new AgentMiddlewarePipeline([middleware]));
+        var dispatcher = new AgentInputDispatcher(new AgentMiddlewarePipeline([middleware]), AgentInputRegistry.CreateBuiltIn());
         var input = new UnknownInputEvent();
 
-        var act = () => AgentInputDispatcher.GetBuiltInRegistration(input.GetType());
+        var act = () => AgentInputRegistry.CreateBuiltIn().Get(input.GetType());
 
         act.Should().Throw<NotSupportedException>()
             .WithMessage("*UnknownInputEvent*cannot be used as agent input*");
@@ -223,7 +223,7 @@ public class AgentInputDispatchTests
 
     private sealed record UnknownInputEvent : AgentInputEvent;
 
-    private sealed class RecordingInputHandler : IAgentInputHandler<TestInputEvent>
+    private sealed class RecordingInputHandler : IBuiltInInputHandler<TestInputEvent>
     {
         public List<string> Seen { get; } = [];
 

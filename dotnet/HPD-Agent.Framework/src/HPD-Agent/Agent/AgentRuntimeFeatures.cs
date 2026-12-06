@@ -106,6 +106,18 @@ public sealed class AgentRuntimeFeatureContext
     public ValueTask<bool> RemoveAgentAsync(string agentId) =>
         _runtime.Catalog.RemoveFeatureDefinitionAsync(agentId, _owner);
 
+    /// <summary>
+    /// Adds an input type this runtime's agents run with <paramref name="handler"/>. A work input runs as an
+    /// execution on its thread, waiting or joining as any work does; an active control acts on the thread's running
+    /// execution and starts none. Agents already built handle it too. A type the runtime already handles is refused.
+    /// To submit it over the hosted API, the type also needs a public entry in the input composition.
+    /// </summary>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="routingClass"/> is not work or active control.</exception>
+    /// <exception cref="InvalidOperationException">The runtime already handles <typeparamref name="TInput"/>.</exception>
+    public void AddInput<TInput>(AgentInputRoutingClass routingClass, IAgentInputHandler<TInput> handler)
+        where TInput : AgentInputEvent =>
+        _runtime.Inputs.Add(routingClass, handler);
+
     /// <summary>Publishes an event on a thread, committing it first when its type is durable.</summary>
     public ValueTask<AgentEvent> PublishAsync(
         ThreadKey thread,

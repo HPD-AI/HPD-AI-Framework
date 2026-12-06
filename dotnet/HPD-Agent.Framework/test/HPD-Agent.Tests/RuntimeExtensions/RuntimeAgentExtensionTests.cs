@@ -61,7 +61,7 @@ public sealed class RuntimeAgentExtensionTests
         var input = registry.CreateInput(
             descriptor.Key,
             Json("""{"percent":75,"stage":"verify"}"""));
-        var admitted = AgentInputDispatcher.GetBuiltInRegistration(typeof(RuntimeAgentInputEvent));
+        var admitted = AgentInputRegistry.CreateBuiltIn().Get(typeof(RuntimeAgentInputEvent));
         Assert.Equal(AgentInputRoutingClass.Work, admitted.RoutingClass);
         var context = new AgentInputHandlingContext
         {

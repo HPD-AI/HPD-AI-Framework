@@ -234,15 +234,6 @@ public abstract record AgentInputEvent
 
     /// <summary>Identifier of the accepted input execution assigned by the coordinating runtime.</summary>
     public string? ThreadExecutionId { get; init; }
-
-    /// <summary>Returns how the runtime routes inputs of <paramref name="inputType"/>.</summary>
-    /// <param name="inputType">A concrete agent input type.</param>
-    /// <exception cref="NotSupportedException"><paramref name="inputType"/> is not an agent input.</exception>
-    public static AgentInputRoutingClass GetRoutingClass(Type inputType)
-    {
-        ArgumentNullException.ThrowIfNull(inputType);
-        return AgentInputDispatcher.GetBuiltInRegistration(inputType).RoutingClass;
-    }
 }
 
 internal enum AgentWorkIdentityAuthority

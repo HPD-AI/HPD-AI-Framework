@@ -8,7 +8,7 @@ using static HPD.Agent.AgentInputResults;
 
 namespace HPD.Agent;
 
-internal interface IAgentInputHandler<TInput>
+internal interface IBuiltInInputHandler<TInput>
     where TInput : AgentInputEvent
 {
     ValueTask<AgentInputResult> HandleAsync(
@@ -17,7 +17,7 @@ internal interface IAgentInputHandler<TInput>
         CancellationToken cancellationToken);
 }
 
-internal interface IAgentInputHandler
+internal interface IRegisteredInputHandler
 {
     Type InputType { get; }
 
@@ -27,12 +27,12 @@ internal interface IAgentInputHandler
         CancellationToken cancellationToken);
 }
 
-internal sealed class AgentInputHandlerAdapter<TInput> : IAgentInputHandler
+internal sealed class AgentInputHandlerAdapter<TInput> : IRegisteredInputHandler
     where TInput : AgentInputEvent
 {
-    private readonly IAgentInputHandler<TInput> _handler;
+    private readonly IBuiltInInputHandler<TInput> _handler;
 
-    public AgentInputHandlerAdapter(IAgentInputHandler<TInput> handler)
+    public AgentInputHandlerAdapter(IBuiltInInputHandler<TInput> handler)
     {
         _handler = handler ?? throw new ArgumentNullException(nameof(handler));
     }
@@ -71,7 +71,7 @@ public enum AgentInputRoutingClass
 internal sealed record AgentInputHandlerRegistration(
     Type InputType,
     AgentInputRoutingClass RoutingClass,
-    IAgentInputHandler Handler);
+    IRegisteredInputHandler Handler);
 
 internal sealed class AgentInputHandlingContext
 {
@@ -102,27 +102,16 @@ internal sealed class AgentInputHandlingContext
 
 internal sealed class AgentInputDispatcher
 {
-    private static readonly IReadOnlyDictionary<Type, AgentInputHandlerRegistration> BuiltInRegistrations =
-        CreateBuiltInHandlers().ToDictionary(static registration => registration.InputType);
-    private readonly IReadOnlyDictionary<Type, AgentInputHandlerRegistration> _registrations;
+    private readonly AgentInputRegistry _registry;
     private readonly AgentMiddlewarePipeline _middleware;
 
-    public AgentInputDispatcher(AgentMiddlewarePipeline middleware)
+    public AgentInputDispatcher(AgentMiddlewarePipeline middleware, AgentInputRegistry registry)
     {
         _middleware = middleware ?? throw new ArgumentNullException(nameof(middleware));
-
-        _registrations = BuiltInRegistrations;
+        _registry = registry ?? throw new ArgumentNullException(nameof(registry));
     }
 
-    internal static AgentInputHandlerRegistration GetBuiltInRegistration(Type inputType)
-        => BuiltInRegistrations.TryGetValue(inputType, out var registration)
-            ? registration
-            : throw new NotSupportedException($"Event type {inputType.Name} cannot be used as agent input.");
-
-    internal AgentInputHandlerRegistration GetRegistration(Type inputType)
-        => _registrations.TryGetValue(inputType, out var registration)
-            ? registration
-            : throw new NotSupportedException($"Event type {inputType.Name} cannot be used as agent input.");
+    internal AgentInputHandlerRegistration GetRegistration(Type inputType) => _registry.Get(inputType);
 
     public async ValueTask<AgentInputResult> DispatchAsync(
         AgentInputEvent input,
@@ -224,7 +213,7 @@ internal sealed class AgentInputDispatcher
         }
     }
 
-    private static IEnumerable<AgentInputHandlerRegistration> CreateBuiltInHandlers()
+    internal static IEnumerable<AgentInputHandlerRegistration> CreateBuiltInHandlers()
     {
         yield return Register(AgentInputRoutingClass.Work, new UserMessagesInputHandler());
         yield return Register(AgentInputRoutingClass.Work, new CompactThreadInputHandler());
@@ -240,7 +229,7 @@ internal sealed class AgentInputDispatcher
 
     private static AgentInputHandlerRegistration Register<TInput>(
         AgentInputRoutingClass routingClass,
-        IAgentInputHandler<TInput> handler)
+        IBuiltInInputHandler<TInput> handler)
         where TInput : AgentInputEvent
     {
         var adapter = new AgentInputHandlerAdapter<TInput>(handler);
@@ -248,7 +237,7 @@ internal sealed class AgentInputDispatcher
     }
 }
 
-internal sealed class CompactThreadInputHandler : IAgentInputHandler<CompactThreadInputEvent>
+internal sealed class CompactThreadInputHandler : IBuiltInInputHandler<CompactThreadInputEvent>
 {
     public async ValueTask<AgentInputResult> HandleAsync(
         CompactThreadInputEvent input,
@@ -322,7 +311,7 @@ internal sealed class CompactThreadInputHandler : IAgentInputHandler<CompactThre
     }
 }
 
-internal sealed class UserMessagesInputHandler : IAgentInputHandler<UserMessagesInputEvent>
+internal sealed class UserMessagesInputHandler : IBuiltInInputHandler<UserMessagesInputEvent>
 {
     public async ValueTask<AgentInputResult> HandleAsync(
         UserMessagesInputEvent input,
@@ -335,7 +324,7 @@ internal sealed class UserMessagesInputHandler : IAgentInputHandler<UserMessages
     }
 }
 
-internal sealed class AgentOperationNotificationInputHandler : IAgentInputHandler<AgentOperationNotificationInputEvent>
+internal sealed class AgentOperationNotificationInputHandler : IBuiltInInputHandler<AgentOperationNotificationInputEvent>
 {
     public async ValueTask<AgentInputResult> HandleAsync(
         AgentOperationNotificationInputEvent input,
@@ -350,7 +339,7 @@ internal sealed class AgentOperationNotificationInputHandler : IAgentInputHandle
     }
 }
 
-internal sealed class RespondInputHandler : IAgentInputHandler<RespondInputEvent>
+internal sealed class RespondInputHandler : IBuiltInInputHandler<RespondInputEvent>
 {
     public async ValueTask<AgentInputResult> HandleAsync(
         RespondInputEvent input,
@@ -359,7 +348,7 @@ internal sealed class RespondInputHandler : IAgentInputHandler<RespondInputEvent
         new AgentInputResult.Responded(await context.RespondAsync(input, cancellationToken).ConfigureAwait(false));
 }
 
-internal sealed class CancelInputHandler : IAgentInputHandler<CancelInputEvent>
+internal sealed class CancelInputHandler : IBuiltInInputHandler<CancelInputEvent>
 {
     public async ValueTask<AgentInputResult> HandleAsync(
         CancelInputEvent input,
@@ -371,7 +360,7 @@ internal sealed class CancelInputHandler : IAgentInputHandler<CancelInputEvent>
 }
 
 internal sealed class ClientToolOperationOutcomeInputHandler :
-    IAgentInputHandler<ClientToolOperationOutcomeEvent>
+    IBuiltInInputHandler<ClientToolOperationOutcomeEvent>
 {
     public ValueTask<AgentInputResult> HandleAsync(
         ClientToolOperationOutcomeEvent input,
@@ -387,7 +376,7 @@ internal sealed class ClientToolOperationOutcomeInputHandler :
     }
 }
 
-internal sealed class AudioSessionInputHandler : IAgentInputHandler<AudioSessionInputEvent>
+internal sealed class AudioSessionInputHandler : IBuiltInInputHandler<AudioSessionInputEvent>
 {
     public async ValueTask<AgentInputResult> HandleAsync(
         AudioSessionInputEvent input,

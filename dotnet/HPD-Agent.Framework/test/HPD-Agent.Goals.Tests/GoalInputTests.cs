@@ -36,8 +36,8 @@ public class GoalInputTests
         };
         await new CreateGoalInputHandler().HandleAsync(input, context, default);
         Assert.True(called);
-        Assert.Equal(AgentInputRoutingClass.Work, AgentInputDispatcher.GetBuiltInRegistration(typeof(CreateGoalInputEvent)).RoutingClass);
-        Assert.Equal(AgentInputRoutingClass.Work, AgentInputDispatcher.GetBuiltInRegistration(typeof(GoalContinuationInputEvent)).RoutingClass);
+        Assert.Equal(AgentInputRoutingClass.Work, AgentInputRegistry.CreateBuiltIn().Get(typeof(CreateGoalInputEvent)).RoutingClass);
+        Assert.Equal(AgentInputRoutingClass.Work, AgentInputRegistry.CreateBuiltIn().Get(typeof(GoalContinuationInputEvent)).RoutingClass);
     }
 
     [Fact]

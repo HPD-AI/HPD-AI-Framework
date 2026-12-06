@@ -11,6 +11,12 @@ public sealed partial class AgentRuntime
     private AgentMiddlewarePipeline? _sharedPipeline;
     private readonly CancellationTokenSource _runtimeCancellation = new();
 
+    // Cancelled when disposal begins: inputs still waiting for a busy thread leave the line instead of starting once
+    // another agent's drained turn frees it. Running turns drain as their agents stop.
+    private readonly CancellationTokenSource _stopping = new();
+
+    internal CancellationToken Stopping => _stopping.Token;
+
     internal async Task StartFeaturesAsync(CancellationToken cancellationToken)
     {
         foreach (var feature in _features)
@@ -50,7 +56,9 @@ public sealed partial class AgentRuntime
                 AgentStore = AgentStore,
                 DefinitionValidationLimits = ValidationLimits,
                 RuntimeEventOwner = _eventCoordinator,
-                ClientOverrides = ClientOverrides
+                ClientOverrides = ClientOverrides,
+                Inputs = Inputs,
+                RuntimeStopping = Stopping
             },
             Services,
             _eventCoordinator,
