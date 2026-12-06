@@ -35,8 +35,8 @@ public class AgentEventRoutingBenchmark
         AgentEventRoutes.RegisterChild(_subtreeCoordinator, child, root);
         AgentEventRoutes.RegisterChild(_subtreeCoordinator, leaf, child);
         _local = _localCoordinator.CreateInbox<TextDeltaEvent>();
-        _exact = AgentEventRoutes.CreateDeliveryInbox(_exactCoordinator, root, AgentEventHierarchy.ExactThread);
-        _subtree = AgentEventRoutes.CreateDeliveryInbox(_subtreeCoordinator, root, AgentEventHierarchy.ThreadAndDescendants);
+        _exact = AgentEventRoutes.CreateDeliveryInbox(_exactCoordinator, ThreadSetScope.Thread(root, AgentEventHierarchy.ExactThread));
+        _subtree = AgentEventRoutes.CreateDeliveryInbox(_subtreeCoordinator, ThreadSetScope.Thread(root));
         _rootEvent = CreateEvent(root);
         _leafEvent = CreateEvent(leaf);
         _localRoute = AgentEventRoutes.Create(_localCoordinator, _rootEvent)!;

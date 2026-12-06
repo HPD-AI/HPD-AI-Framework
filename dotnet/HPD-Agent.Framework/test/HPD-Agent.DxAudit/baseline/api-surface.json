@@ -1,11 +1,11 @@
 {
-  "TypeCount": 1619,
-  "MethodCount": 6358,
-  "ConstructorCount": 1042,
-  "PropertyCount": 5517,
+  "TypeCount": 1621,
+  "MethodCount": 6362,
+  "ConstructorCount": 1043,
+  "PropertyCount": 5520,
   "FieldCount": 1172,
   "EventCount": 1,
-  "Fingerprint": "80677ece1210d40afaa712e7f11f08545b6af5cfe25f8f0d00cdf79ced2fca96",
+  "Fingerprint": "95ea98bad48298c3ce3bd6bf0673119fd322dbdc36c46f9d7263d86b27489af3",
   "Types": [
     {
       "FullName": "AIDescriptionAttribute",
@@ -4197,8 +4197,6 @@
         "System.String[]System.String[]HPD.Agent.AgentRun RunAsync(System.String[]HPD.Agent.AgentInputEvent input,System.String[]HPD.Agent.AgentRunOptions? options,System.String[]System.Threading.CancellationToken cancellationToken = null)",
         "System.String[]System.String[]HPD.Agent.AgentRun RunAsync(System.String[]HPD.Agent.AgentInputEvent input,System.String[]System.Threading.CancellationToken cancellationToken = null)",
         "System.String[]System.String[]HPD.Agent.ThreadSetObservation Observe(System.String[]HPD.Agent.ThreadSetScope scope)",
-        "System.String[]System.String[]HPD.Events.DeliveryInbox\u003CHPD.Agent.AgentEventDelivery\u003E Subscribe(System.String[]HPD.Agent.ThreadKey anchor,System.String[]HPD.Agent.AgentEventHierarchy hierarchy,System.String[]HPD.Events.EventInboxOptions? options = null)",
-        "System.String[]System.String[]HPD.Events.DeliveryInbox\u003CHPD.Agent.AgentEventDelivery\u003E Subscribe(System.String[]System.String sessionId,System.String[]HPD.Events.EventInboxOptions? options = null)",
         "System.String[]System.String[]HPD.Events.EventInbox\u003CTEvent\u003E Subscribe\u003CTEvent\u003E where TEvent : HPD.Agent.AgentEvent(System.String[]HPD.Agent.ThreadKey anchor,System.String[]HPD.Agent.AgentEventHierarchy hierarchy,System.String[]HPD.Events.EventInboxOptions? options = null)",
         "System.String[]System.String[]HPD.Events.EventInbox\u003CTEvent\u003E Subscribe\u003CTEvent\u003E where TEvent : HPD.Agent.AgentEvent(System.String[]HPD.Agent.ThreadKey thread,System.String[]HPD.Events.EventInboxOptions? options = null)",
         "System.String[]System.String[]HPD.Events.EventInbox\u003CTEvent\u003E Subscribe\u003CTEvent\u003E where TEvent : HPD.Agent.AgentEvent(System.String[]HPD.Events.EventInboxOptions? options = null)",
@@ -37158,12 +37156,52 @@
       ],
       "Constructors": [],
       "Methods": [
-        "System.String[]System.String[]System.Collections.Generic.IAsyncEnumerable\u003CHPD.Agent.ThreadSetDelivery\u003E ReadAsync(System.String[]HPD.Agent.ThreadSetCursor? after = null,System.String[]System.Threading.CancellationToken cancellationToken = null)",
+        "System.String[]System.String[]System.Collections.Generic.IAsyncEnumerable\u003CHPD.Agent.ThreadSetDelivery\u003E ReadAsync(System.String[]HPD.Agent.ThreadSetReadStart? from = null,System.String[]System.Threading.CancellationToken cancellationToken = null)",
         "System.String[]System.String[]System.Threading.Tasks.ValueTask DisposeAsync()"
       ],
       "Properties": [
         "System.String[]HPD.Agent.Serialization.AgentEventCodec EventCodec { get; }",
         "System.String[]HPD.Agent.ThreadSetScope Scope { get; }"
+      ],
+      "Fields": [],
+      "Events": []
+    },
+    {
+      "FullName": "HPD.Agent.ThreadSetObservationFellBehindException",
+      "Attributes": [],
+      "BaseType": "System.InvalidOperationException",
+      "Interfaces": [
+        "System.Runtime.Serialization.ISerializable"
+      ],
+      "Constructors": [
+        "System.String[].ctor(System.String[]HPD.Agent.ThreadSetCursor cursor,System.String[]System.Exception? innerException = null)"
+      ],
+      "Methods": [],
+      "Properties": [
+        "System.String[]HPD.Agent.ThreadSetCursor Cursor { get; }"
+      ],
+      "Fields": [],
+      "Events": []
+    },
+    {
+      "FullName": "HPD.Agent.ThreadSetReadStart",
+      "Attributes": [],
+      "BaseType": "System.Object",
+      "Interfaces": [
+        "System.IEquatable\u003CHPD.Agent.ThreadSetReadStart\u003E"
+      ],
+      "Constructors": [],
+      "Methods": [
+        "System.String[]System.String[]abstract HPD.Agent.ThreadSetReadStart \u003CClone\u003E$()",
+        "System.String[]System.String[]override System.Boolean Equals(System.String[]System.Object? obj)",
+        "System.String[]System.String[]override System.Int32 GetHashCode()",
+        "System.String[]System.String[]override System.String ToString()",
+        "System.String[]System.String[]static HPD.Agent.ThreadSetReadStart After(System.String[]HPD.Agent.ThreadSetCursor cursor)",
+        "System.String[]System.String[]virtual System.Boolean Equals(System.String[]HPD.Agent.ThreadSetReadStart? other)"
+      ],
+      "Properties": [
+        "System.String[]static HPD.Agent.ThreadSetReadStart Beginning { get; }",
+        "System.String[]static HPD.Agent.ThreadSetReadStart Live { get; }"
       ],
       "Fields": [],
       "Events": []

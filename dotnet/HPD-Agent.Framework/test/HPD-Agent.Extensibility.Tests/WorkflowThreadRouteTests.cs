@@ -20,23 +20,31 @@ public sealed class WorkflowThreadRouteTests : IDisposable
         .WithFileSessionStore(Sessions)
         .BuildAsync();
 
-    private static HPD.Events.EventInboxOptions Unbounded => new() { Capacity = 100_000 };
+    private static ThreadSetObservation ObserveLive(AgentRuntime runtime, ThreadKey anchor) =>
+        runtime.Observe(ThreadSetScope.Thread(anchor));
 
+    /// <summary>Reads live events until <paramref name="last"/> holds, or, with no condition, until none arrive for a while.</summary>
     private static async Task<List<AgentEventDelivery>> DrainUntilAsync(
-        HPD.Events.DeliveryInbox<AgentEventDelivery> inbox, Func<AgentEvent, bool> last)
+        ThreadSetObservation observation, Func<AgentEvent, bool>? last)
     {
         var seen = new List<AgentEventDelivery>();
-        using var timeout = new CancellationTokenSource(Wait);
-        while (await inbox.Reader.WaitToReadAsync(timeout.Token))
+        using var stop = new CancellationTokenSource(Wait);
+        await using var deliveries = observation.ReadAsync(ThreadSetReadStart.Live, stop.Token).GetAsyncEnumerator(stop.Token);
+        while (true)
         {
-            while (inbox.Reader.TryRead(out var delivery))
+            var next = deliveries.MoveNextAsync().AsTask();
+            if (last is null && await Task.WhenAny(next, Task.Delay(500, stop.Token)) != next)
             {
-                seen.Add(delivery);
-                if (last(delivery.Event))
-                    return seen;
+                await stop.CancelAsync();
+                try { await next; } catch (OperationCanceledException) { }
+                return seen;
             }
+            if (!await next)
+                return seen;
+            seen.Add(deliveries.Current.Delivery);
+            if (last?.Invoke(deliveries.Current.Delivery.Event) == true)
+                return seen;
         }
-        return seen;
     }
 
     private static async Task<List<AgentEventDelivery>> ReplayAsync(ISessionStore store, ThreadKey thread)
@@ -101,7 +109,7 @@ public sealed class WorkflowThreadRouteTests : IDisposable
             main = new ThreadKey(sessionId, "main");
             for (var turn = 0; turn < 2; turn++)
             {
-                await using var inbox = runtime.Subscribe(main, AgentEventHierarchy.ThreadAndDescendants, Unbounded);
+                await using var observation = ObserveLive(runtime, main);
                 await runtime.RunAsync(
                     "Write the report.",
                     sessionId,
@@ -109,7 +117,7 @@ public sealed class WorkflowThreadRouteTests : IDisposable
                     {
                         Security = new AgentSecurityRunConfig { Approval = AgentApprovalPolicy.AutoApprove }
                     }).WaitAsync(Wait);
-                live.AddRange(await DrainUntilAsync(inbox, evt => evt is WorkflowCompletedEvent));
+                live.AddRange(await DrainUntilAsync(observation, evt => evt is WorkflowCompletedEvent));
             }
         }
 
@@ -162,11 +170,9 @@ public sealed class WorkflowThreadRouteTests : IDisposable
         {
             var run = first.RunWorkflowAsync("post", "Write.");
             start = await run.Started;
-            await using var inbox = first.Subscribe(
-                new ThreadKey(start.SessionId, start.RootThreadId), AgentEventHierarchy.ThreadAndDescendants, Unbounded);
+            await using var observation = ObserveLive(first, new ThreadKey(start.SessionId, start.RootThreadId));
             await hanging.Called.Task.WaitAsync(Wait);
-            while (inbox.Reader.TryRead(out var delivery))
-                live.Add(delivery);
+            live.AddRange(await DrainUntilAsync(observation, last: null));
         }
 
         var root = new ThreadKey(start.SessionId, start.RootThreadId);
@@ -174,10 +180,10 @@ public sealed class WorkflowThreadRouteTests : IDisposable
         List<AgentEventDelivery> resumed;
         await using (var second = await StartPost(writer, new EchoClient(_ => "published")))
         {
-            await using var inbox = second.Subscribe(root, AgentEventHierarchy.ThreadAndDescendants, Unbounded);
+            await using var observation = ObserveLive(second, root);
             var result = await second.WorkflowRuns.ResumeAsync(start.RunId).Completion.WaitAsync(Wait);
             Assert.True(result.Success, result.Error);
-            resumed = await DrainUntilAsync(inbox, evt => evt is WorkflowCompletedEvent);
+            resumed = await DrainUntilAsync(observation, evt => evt is WorkflowCompletedEvent);
             live.AddRange(resumed);
         }
 

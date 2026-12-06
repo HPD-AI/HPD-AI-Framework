@@ -125,13 +125,74 @@ public sealed record FfiAgentOperation
     public required long Version { get; init; }
 }
 
+/// <summary>
+/// Follows a thread scope live for a native caller. A reader that falls behind is reopened after its cursor, so the
+/// events it missed are replayed from the journal instead of lost.
+/// </summary>
+internal sealed class FfiEventFollower : IAsyncDisposable
+{
+    private readonly HPD.Agent.AgentRuntime _runtime;
+    private readonly ThreadSetScope _scope;
+    private readonly object _gate = new();
+    private ThreadSetObservation _current;
+    private bool _stopped;
+
+    /// <summary>Opens the observation now: events published from here on are delivered.</summary>
+    internal FfiEventFollower(HPD.Agent.AgentRuntime runtime, ThreadSetScope scope)
+    {
+        _runtime = runtime;
+        _scope = scope;
+        _current = runtime.Observe(scope);
+    }
+
+    /// <summary>Delivers events until disposed; events already received are delivered first.</summary>
+    internal async Task RunAsync(Action<AgentEventDelivery> deliver)
+    {
+        var from = ThreadSetReadStart.Live;
+        while (true)
+        {
+            ThreadSetObservation observation;
+            lock (_gate)
+                observation = _current;
+            try
+            {
+                await foreach (var item in observation.ReadAsync(from).ConfigureAwait(false))
+                    deliver(item.Delivery);
+                return;
+            }
+            catch (ThreadSetObservationFellBehindException behind)
+            {
+                await observation.DisposeAsync().ConfigureAwait(false);
+                lock (_gate)
+                {
+                    if (_stopped)
+                        return;
+                    _current = _runtime.Observe(_scope);
+                }
+                from = ThreadSetReadStart.After(behind.Cursor);
+            }
+        }
+    }
+
+    public ValueTask DisposeAsync()
+    {
+        ThreadSetObservation current;
+        lock (_gate)
+        {
+            _stopped = true;
+            current = _current;
+        }
+        return current.DisposeAsync();
+    }
+}
+
 internal sealed class FfiEventSubscription : IDisposable
 {
     private readonly object _gate = new();
     private readonly EventDeliveryCallback _callback;
     private readonly IntPtr _userData;
     private readonly ManualResetEventSlim _quiescent = new(initialState: true);
-    private HPD.Events.DeliveryInbox<AgentEventDelivery>? _inbox;
+    private FfiEventFollower? _follower;
     private Task? _pump;
     private bool _accepting = true;
     private int _callbacks;
@@ -143,20 +204,12 @@ internal sealed class FfiEventSubscription : IDisposable
         _userData = userData;
     }
 
-    internal void Start(
-        HPD.Events.DeliveryInbox<AgentEventDelivery> inbox,
-        AgentEventCodec codec)
+    internal void Start(FfiEventFollower follower, AgentEventCodec codec)
     {
-        _inbox = inbox;
-        _pump = Task.Run(async () =>
-        {
-            await foreach (var delivery in inbox.Reader.ReadAllAsync().ConfigureAwait(false))
-            {
-                var json = $"{{\"event\":{codec.Serialize(delivery.Event)}," +
-                    $"\"route\":{JsonSerializer.Serialize(delivery.Route, HPDFFIJsonContext.Default.AgentEventRoute)}}}";
-                Invoke(json);
-            }
-        });
+        _follower = follower;
+        _pump = Task.Run(() => follower.RunAsync(delivery =>
+            Invoke($"{{\"event\":{codec.Serialize(delivery.Event)}," +
+                $"\"route\":{JsonSerializer.Serialize(delivery.Route, HPDFFIJsonContext.Default.AgentEventRoute)}}}")));
     }
 
     internal bool IsCallbackThread =>
@@ -196,9 +249,9 @@ internal sealed class FfiEventSubscription : IDisposable
                 return;
             _accepting = false;
         }
-        var inbox = Interlocked.Exchange(ref _inbox, null);
-        if (inbox is not null)
-            inbox.DisposeAsync().AsTask().GetAwaiter().GetResult();
+        var follower = Interlocked.Exchange(ref _follower, null);
+        if (follower is not null)
+            follower.DisposeAsync().AsTask().GetAwaiter().GetResult();
         Interlocked.Exchange(ref _pump, null)?.GetAwaiter().GetResult();
         _quiescent.Wait();
         _quiescent.Dispose();
@@ -1121,11 +1174,10 @@ public static partial class NativeExports
         try
         {
             var nativeSubscription = new FfiEventSubscription(callback, userData);
-            var inbox = agent.Subscribe(
-                new ThreadKey(session, thread),
-                (AgentEventHierarchy)hierarchyValue,
-                HPD.Events.EventInboxOptions.Deterministic());
-            nativeSubscription.Start(inbox, GetEventCodec(agent));
+            var follower = new FfiEventFollower(
+                agent,
+                ThreadSetScope.Thread(new ThreadKey(session, thread), (AgentEventHierarchy)hierarchyValue));
+            nativeSubscription.Start(follower, GetEventCodec(agent));
             subscription = ObjectManager.Add(nativeSubscription);
             return HpdSubscribeStatus.Ok;
         }
@@ -1184,27 +1236,23 @@ public static partial class NativeExports
             var task = Task.Run(async () =>
             {
                 var threadKey = new ThreadKey(thread.Session.Id, thread.Thread.Id);
-                await using var inbox = agent.Subscribe(
-                    threadKey,
-                    AgentEventHierarchy.ExactThread,
-                    HPD.Events.EventInboxOptions.Deterministic());
-                var consume = Task.Run(async () =>
-                {
-                    await foreach (var delivery in inbox.Reader.ReadAllAsync().ConfigureAwait(false))
+                await using var follower = new FfiEventFollower(
+                    agent,
+                    ThreadSetScope.Thread(threadKey, AgentEventHierarchy.ExactThread));
+                var consume = Task.Run(() => follower.RunAsync(delivery =>
                     {
                         var eventJson = $"{{\"event\":{GetEventCodec(agent).Serialize(delivery.Event)}," +
                             $"\"route\":{JsonSerializer.Serialize(delivery.Route, HPDFFIJsonContext.Default.AgentEventRoute)}}}";
                         var eventPtr = MarshalString(eventJson);
                         try { callback(context, eventPtr); }
                         finally { Marshal.FreeHGlobal(eventPtr); }
-                    }
-                });
+                    }));
 
                 await agent.RunAsync(new UserMessagesInputEvent { Messages = messages,
                     Session = thread?.Session,
                     Thread = thread?.Thread
                 });
-                await inbox.DisposeAsync().ConfigureAwait(false);
+                await follower.DisposeAsync().ConfigureAwait(false);
                 await consume.ConfigureAwait(false);
 
                 // Signal end of stream with null pointer

@@ -645,7 +645,7 @@ internal sealed class EventChannelRouter : IDisposable
             if (!subscriber.Matches(delivery))
                 continue;
 
-            if (!subscriber.TryPublish(delivery))
+            if (!subscriber.TryPublish(delivery) && !FaultIfOverflowing(subscriber))
                 OnSubscriberDropped();
         }
 
@@ -670,6 +670,9 @@ internal sealed class EventChannelRouter : IDisposable
                 continue;
 
             if (subscriber.TryPublish(delivery))
+                continue;
+
+            if (FaultIfOverflowing(subscriber))
                 continue;
 
             if (subscriber.Options.FullMode == BoundedChannelFullMode.Wait)
@@ -775,6 +778,17 @@ internal sealed class EventChannelRouter : IDisposable
         {
             return _subscribers.ToArray();
         }
+    }
+
+    /// <summary>Ends a full inbox that asked to fault rather than make the publisher wait or drop.</summary>
+    private bool FaultIfOverflowing(IClassEventSubscriber subscriber)
+    {
+        if (!subscriber.Options.FaultWhenFull)
+            return false;
+        var exception = new EventInboxOverflowException(subscriber.Options.Capacity);
+        subscriber.Fault(exception);
+        RemoveSubscriber(subscriber.Id);
+        return true;
     }
 
     private void RemoveSubscriber(Guid subscriberId)
@@ -1369,6 +1383,8 @@ internal sealed class EventChannelRouter : IDisposable
         ValueTask PublishAsync(RoutedEvent delivery, CancellationToken ct);
         bool IsWriter<T>(ChannelWriter<T> writer);
         void Complete();
+        /// <summary>Completes the inbox with <paramref name="exception"/>, so its reader throws it.</summary>
+        void Fault(Exception exception);
     }
 
     private sealed class EventSubscriber<TEvent> : IClassEventSubscriber
@@ -1466,6 +1482,8 @@ internal sealed class EventChannelRouter : IDisposable
             ReferenceEquals(_channel.Writer, writer);
 
         public void Complete() => _channel.Writer.TryComplete();
+
+        public void Fault(Exception exception) => _channel.Writer.TryComplete(exception);
     }
 
     private sealed class ProjectedEventSubscriber<TEvent, TDelivery> : IClassEventSubscriber
@@ -1556,7 +1574,7 @@ internal sealed class EventChannelRouter : IDisposable
         public bool IsWriter<T>(ChannelWriter<T> writer) => ReferenceEquals(_channel.Writer, writer);
         public void Complete() => _channel.Writer.TryComplete();
 
-        private void Fault(Exception exception)
+        public void Fault(Exception exception)
         {
             if (Interlocked.Exchange(ref _faulted, 1) != 0)
                 return;

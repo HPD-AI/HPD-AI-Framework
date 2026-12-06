@@ -70,7 +70,7 @@ public sealed class ThreadSetObservationTests : IDisposable
         public Watch(ThreadSetObservation observation, ThreadSetCursor? after = null)
         {
             _observation = observation;
-            _deliveries = observation.ReadAsync(after, _stop.Token).GetAsyncEnumerator(_stop.Token);
+            _deliveries = observation.ReadAsync(after is null ? null : ThreadSetReadStart.After(after), _stop.Token).GetAsyncEnumerator(_stop.Token);
         }
 
         public List<ThreadSetDelivery> Seen { get; } = [];
@@ -189,6 +189,68 @@ public sealed class ThreadSetObservationTests : IDisposable
             ReasoningDeltaEvent reasoning when typeof(T) == typeof(ReasoningDeltaEvent) => reasoning.Text,
             _ => ""
         }));
+
+    [Fact]
+    public async Task AReaderThatFallsBehind_DoesNotStallTheTurn_AndResumesFromItsCursor()
+    {
+        var client = new FakeChatClient { ChunkDelay = TimeSpan.Zero };
+        var chunks = Enumerable.Range(0, 5000).Select(index => $"{index % 10}").ToArray();
+        await using var runtime = await BuildAsync(client, new InMemorySessionStore(TestEventApplication.Codec));
+        var sessionId = await runtime.CreateSessionAsync();
+        var main = new ThreadKey(sessionId, "main");
+        await using var slow = runtime.Observe(ThreadSetScope.Session(sessionId));
+        await using var reader = slow.ReadAsync().GetAsyncEnumerator();
+
+        // The reader is live: it has read the first turn.
+        client.EnqueueTextResponse("short");
+        await runtime.RunAsync(Say(main, "hi")).Completion.WaitAsync(Wait);
+        while (await reader.MoveNextAsync().AsTask().WaitAsync(Wait) && reader.Current.Delivery.Event is not ThreadExecutionFinishedEvent)
+        {
+        }
+
+        // It stops reading while a long reply streams; the turn still finishes.
+        client.EnqueueStreamingResponse(chunks);
+        await runtime.RunAsync(Say(main, "talk a lot")).Completion.WaitAsync(Wait);
+
+        var fellBehind = await Assert.ThrowsAsync<ThreadSetObservationFellBehindException>(async () =>
+        {
+            while (await reader.MoveNextAsync())
+            {
+            }
+        });
+
+        await using var resumed = new Watch(runtime.Observe(ThreadSetScope.Session(sessionId)), fellBehind.Cursor);
+        await resumed.UntilAsync(seen => Task.FromResult(Finished(seen, main)));
+        Assert.Equal(string.Concat(chunks), Text<TextDeltaEvent>(resumed.Seen));
+        Assert.DoesNotContain(resumed.Seen, item => item.Delivery.Event is TextDeltaEvent { Text: "short" });
+    }
+
+    [Fact]
+    public async Task ReadingLive_SkipsHistory_AndReadsLaterEventsOnceWithCursorsToResumeFrom()
+    {
+        var client = new FakeChatClient();
+        await using var runtime = await BuildAsync(client, OpenStore());
+        var sessionId = await runtime.CreateSessionAsync();
+        var main = new ThreadKey(sessionId, "main");
+        client.EnqueueTextResponse("before");
+        await runtime.RunAsync(Say(main, "first")).Completion.WaitAsync(Wait);
+
+        await using var observation = runtime.Observe(ThreadSetScope.Session(sessionId));
+        client.EnqueueStreamingResponse("af", "ter");
+        await runtime.RunAsync(Say(main, "second")).Completion.WaitAsync(Wait);
+        await observation.DisposeAsync();
+        var seen = new List<ThreadSetDelivery>();
+        await foreach (var item in observation.ReadAsync(ThreadSetReadStart.Live))
+            seen.Add(item);
+
+        Assert.Equal("after", Text<TextDeltaEvent>(seen));
+        Assert.All(seen, item => Assert.True(item.IsLive));
+        Assert.Equal(1, seen.Count(item => item.Delivery.Event is ThreadExecutionFinishedEvent));
+        var committed = seen.Where(item => item.Delivery.Event.ThreadSequenceNumber > 0)
+            .Select(item => item.Delivery.Event.ThreadSequenceNumber).ToList();
+        Assert.Equal(committed.Order().Distinct(), committed);
+        Assert.Equal(committed[^1], seen[^1].Cursor[main].SequenceNumber);
+    }
 
     [Fact]
     public async Task ALiveReader_ReadsEachMessagesTextOnce_AndAReplayReadsItOnceFromTheJournal()

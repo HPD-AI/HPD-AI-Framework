@@ -72,7 +72,10 @@ public sealed class WorkflowSessionObservationTests : IDisposable
         return true;
     }
 
-    /// <summary>The one path each thread's events came with; every committed event of every thread read once, in order.</summary>
+    /// <summary>
+    /// The one path each thread's events came with; every committed event of every thread read once, in order, except
+    /// a stored delta whose message was already read live in chunks.
+    /// </summary>
     private static async Task<Dictionary<ThreadKey, IReadOnlyList<ThreadKey>>> AssertReadOnceAsync(
         ISessionStore store, string sessionId, IReadOnlyList<ThreadSetDelivery> seen)
     {
@@ -86,14 +89,32 @@ public sealed class WorkflowSessionObservationTests : IDisposable
         }
         await foreach (var thread in store.ListThreadsAsync(sessionId, new ThreadListRequest()))
         {
-            var head = (await store.GetThreadEventHeadAsync(thread.Key))!.ThreadSequenceNumber;
+            var streamed = seen
+                .Where(item => item.Delivery.Route.Origin == thread.Key && item.Delivery.Event.ThreadSequenceNumber == 0)
+                .Select(item => DeltaMessageId(item.Delivery.Event))
+                .OfType<string>()
+                .ToHashSet();
+            var expected = new List<long>();
+            await foreach (var batch in store.ReadThreadEventsAsync(thread.Key, new ThreadEventReadRequest(ThreadJournalCursor.Start)))
+            {
+                expected.AddRange(batch.Events
+                    .Where(evt => DeltaMessageId(evt) is not { } messageId || !streamed.Contains(messageId))
+                    .Select(evt => evt.ThreadSequenceNumber));
+            }
             Assert.Equal(
-                Enumerable.Range(1, (int)head).Select(sequence => (long)sequence),
+                expected,
                 seen.Where(item => item.Delivery.Route.Origin == thread.Key && item.Delivery.Event.ThreadSequenceNumber > 0)
                     .Select(item => item.Delivery.Event.ThreadSequenceNumber));
         }
         return paths;
     }
+
+    private static string? DeltaMessageId(AgentEvent evt) => evt switch
+    {
+        TextDeltaEvent text => text.MessageId,
+        ReasoningDeltaEvent reasoning => reasoning.MessageId,
+        _ => null
+    };
 
     [Fact]
     public async Task ASessionObservation_SeesAWorkflowRunsRootAndNodeThreads_LiveAndOnReplayAfterARestart()

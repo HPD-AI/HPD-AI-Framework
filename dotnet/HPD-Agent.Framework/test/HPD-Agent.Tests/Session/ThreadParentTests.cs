@@ -20,8 +20,7 @@ public sealed class ThreadParentTests
     private static async Task<List<AgentEventDelivery>> RunAndObserveAsync(
         AgentRuntime runtime, FakeChatClient client, ThreadKey anchor, ThreadKey thread)
     {
-        await using var inbox = runtime.Subscribe(
-            anchor, AgentEventHierarchy.ThreadAndDescendants, new HPD.Events.EventInboxOptions { Capacity = 10_000 });
+        var observation = runtime.Observe(ThreadSetScope.Thread(anchor));
         client.EnqueueTextResponse("hello");
         await runtime.RunAsync(new UserMessagesInputEvent
         {
@@ -29,9 +28,10 @@ public sealed class ThreadParentTests
             SessionId = thread.SessionId,
             ThreadId = thread.ThreadId
         });
+        await observation.DisposeAsync();
         var seen = new List<AgentEventDelivery>();
-        while (inbox.Reader.TryRead(out var delivery))
-            seen.Add(delivery);
+        await foreach (var item in observation.ReadAsync(ThreadSetReadStart.Live))
+            seen.Add(item.Delivery);
         return seen;
     }
 

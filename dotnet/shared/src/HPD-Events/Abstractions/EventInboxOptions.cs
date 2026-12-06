@@ -18,6 +18,13 @@ public sealed record EventInboxOptions
     /// <summary>Backpressure behavior when this inbox is full.</summary>
     public BoundedChannelFullMode FullMode { get; init; } = BoundedChannelFullMode.Wait;
 
+    /// <summary>
+    /// When true, an event that finds this inbox full ends the inbox with <see cref="EventInboxOverflowException"/>
+    /// instead of applying <see cref="FullMode"/>: the publisher never waits for this inbox and no event is silently
+    /// dropped. The reader sees the exception after the events already queued, and resumes by subscribing again.
+    /// </summary>
+    public bool FaultWhenFull { get; init; }
+
     /// <summary>Whether typed inboxes receive derived event types.</summary>
     public bool IncludeDerivedTypes { get; init; } = true;
 
@@ -64,6 +71,7 @@ public sealed record EventInboxOptions
             FullMode = FullMode,
             IncludeDerivedTypes = IncludeDerivedTypes,
             Channel = Channel,
-            OwnerScope = OwnerScope
+            OwnerScope = OwnerScope,
+            FaultWhenFull = FaultWhenFull
         };
 }

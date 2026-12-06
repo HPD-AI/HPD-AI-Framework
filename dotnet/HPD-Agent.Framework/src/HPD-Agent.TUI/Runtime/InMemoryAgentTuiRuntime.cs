@@ -622,7 +622,7 @@ public sealed class InMemoryAgentTuiRuntime : IHpdAgentTuiRuntime, IAgentTuiSess
         await using var observation = _runtime.Observe(ThreadSetScope.Thread(thread));
         // The reader's own token stops a pending read before the reader is disposed.
         using var reading = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        var deliveries = observation.ReadAsync(after, reading.Token).GetAsyncEnumerator(reading.Token);
+        var deliveries = observation.ReadAsync(ThreadSetReadStart.After(after), reading.Token).GetAsyncEnumerator(reading.Token);
         Task<bool>? next = null;
         try
         {

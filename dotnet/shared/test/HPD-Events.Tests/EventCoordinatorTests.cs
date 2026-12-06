@@ -193,6 +193,29 @@ public class EventCoordinatorTests
     }
 
     [Fact]
+    public async Task CreateInbox_FaultWhenFull_EndsTheInboxWithoutMakingThePublisherWait()
+    {
+        using var coordinator = new EventCoordinator();
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(2));
+        await using var full = coordinator.CreateInbox<TestEvent>(
+            new EventInboxOptions { Capacity = 1, FaultWhenFull = true });
+        await using var other = coordinator.CreateInbox<TestEvent>();
+
+        await coordinator.EmitAsync(new TestEvent("first")).AsTask().WaitAsync(cts.Token);
+        await coordinator.EmitAsync(new TestEvent("second")).AsTask().WaitAsync(cts.Token);
+        coordinator.Emit(new TestEvent("third"));
+
+        Assert.Equal("first", (await ReadOneAsync(full.Reader, cts.Token)).Message);
+        var overflow = await Assert.ThrowsAsync<EventInboxOverflowException>(
+            () => full.Reader.WaitToReadAsync(cts.Token).AsTask());
+        Assert.Equal(1, overflow.Capacity);
+        Assert.Equal(["first", "second", "third"],
+            [(await ReadOneAsync(other.Reader, cts.Token)).Message,
+             (await ReadOneAsync(other.Reader, cts.Token)).Message,
+             (await ReadOneAsync(other.Reader, cts.Token)).Message]);
+    }
+
+    [Fact]
     public async Task CreateInbox_DefaultsToBackpressureWait()
     {
         using var coordinator = new EventCoordinator();

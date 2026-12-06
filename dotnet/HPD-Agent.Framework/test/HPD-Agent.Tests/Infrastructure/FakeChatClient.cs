@@ -23,6 +23,9 @@ public sealed class FakeChatClient : IChatClient
     /// Gets all captured request message histories.
     /// Useful for verifying what was sent to the LLM.
     /// </summary>
+    /// <summary>The wait before each chunk of an <see cref="EnqueueStreamingResponse"/> reply.</summary>
+    public TimeSpan ChunkDelay { get; set; } = TimeSpan.FromMilliseconds(5);
+
     public IReadOnlyList<IList<ChatMessage>> CapturedRequests => _capturedRequests.AsReadOnly();
 
     /// <summary>
@@ -207,7 +210,8 @@ public sealed class FakeChatClient : IChatClient
                 // Stream multiple chunks
                 foreach (var chunk in response.TextChunks!)
                 {
-                    await Task.Delay(5, cancellationToken); // Simulate streaming delay
+                    if (ChunkDelay > TimeSpan.Zero)
+                        await Task.Delay(ChunkDelay, cancellationToken); // Simulate streaming delay
                     yield return new ChatResponseUpdate
                     {
                         Contents = [new TextContent(chunk)]

@@ -196,7 +196,8 @@ internal static class AgentEventRoutes
             EventOwnerScope.AllOwners,
             scope.CreatePolicy(),
             AgentDeliveryProjector.Instance,
-            EventInboxOptions.Deterministic());
+            // A reader that falls behind ends its own observation instead of stalling every publisher (D4).
+            EventInboxOptions.Deterministic() with { FaultWhenFull = true });
 
     private static ResolverBinding Binding(IEventCoordinator coordinator) =>
         Bindings.GetValue(coordinator, static _ => new ResolverBinding(new AgentEventLineageResolver()));

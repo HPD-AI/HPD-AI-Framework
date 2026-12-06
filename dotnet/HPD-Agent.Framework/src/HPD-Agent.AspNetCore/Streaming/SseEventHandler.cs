@@ -96,7 +96,7 @@ public static class SseEventHandler
 
         // The reader's own token stops a pending read before the reader is disposed.
         using var reading = CancellationTokenSource.CreateLinkedTokenSource(streamCancellationToken);
-        var deliveries = observation.ReadAsync(after, reading.Token).GetAsyncEnumerator(reading.Token);
+        var deliveries = observation.ReadAsync(ThreadSetReadStart.After(after), reading.Token).GetAsyncEnumerator(reading.Token);
         Task<bool>? next = null;
         try
         {
@@ -160,6 +160,12 @@ public static class SseEventHandler
         catch (OperationCanceledException) when (streamCancellationToken.IsCancellationRequested)
         {
             // The client disconnected or the host began graceful shutdown.
+        }
+        catch (ThreadSetObservationFellBehindException)
+        {
+            // The client read too slowly. Closing the connection makes it reconnect from its last applied cursor,
+            // and committed events are replayed from the journal.
+            context.Abort();
         }
         catch
         {

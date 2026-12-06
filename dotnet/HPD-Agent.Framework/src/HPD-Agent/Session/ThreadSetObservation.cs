@@ -53,6 +53,29 @@ public sealed record ThreadSetScope
         : string.Equals(path[^1].SessionId, SessionId, StringComparison.Ordinal);
 }
 
+/// <summary>Where a <see cref="ThreadSetObservation"/> starts reading.</summary>
+public abstract record ThreadSetReadStart
+{
+    private ThreadSetReadStart() { }
+
+    /// <summary>Replays every thread in scope from its first event, then follows live events.</summary>
+    public static ThreadSetReadStart Beginning { get; } = new FromCursor(ThreadSetCursor.Start);
+
+    /// <summary>
+    /// Only events published after the observation was opened; nothing is replayed. A message already streaming
+    /// when the observation was opened is read from where it was.
+    /// </summary>
+    public static ThreadSetReadStart Live { get; } = new LiveOnly();
+
+    /// <summary>Replays what follows <paramref name="cursor"/>, then follows live events.</summary>
+    public static ThreadSetReadStart After(ThreadSetCursor cursor) =>
+        new FromCursor(cursor ?? throw new ArgumentNullException(nameof(cursor)));
+
+    internal sealed record FromCursor(ThreadSetCursor Cursor) : ThreadSetReadStart;
+
+    internal sealed record LiveOnly : ThreadSetReadStart;
+}
+
 /// <summary>One event read by a <see cref="ThreadSetObservation"/>.</summary>
 /// <param name="Delivery">The event and its route.</param>
 /// <param name="IsLive">False for an event replayed from before the observation began; true for every later event.</param>
@@ -60,8 +83,8 @@ public sealed record ThreadSetScope
 public sealed record ThreadSetDelivery(AgentEventDelivery Delivery, bool IsLive, ThreadSetCursor Cursor);
 
 /// <summary>
-/// Replays a set of threads from a <see cref="ThreadSetCursor"/>, then follows their live events, as one stream with
-/// no event twice and none missed.
+/// Reads a set of threads as one stream of events with their routes and cursors: replayed from a
+/// <see cref="ThreadSetCursor"/> and then live, with no event twice and none missed, or live only.
 /// </summary>
 /// <remarks>
 /// <para>Live events are collected from the moment the observation is opened. Reading first replays each thread in
@@ -69,10 +92,15 @@ public sealed record ThreadSetDelivery(AgentEventDelivery Delivery, bool IsLive,
 /// replay are replayed too. It then reads the live events: a committed event at or before a thread's position is
 /// skipped, and one past a gap is preceded by the missing events read from the journal. Threads created later are
 /// seen from their first live event, with their earlier events read from the journal.</para>
+/// <para>Read from <see cref="ThreadSetReadStart.Live"/>, nothing is replayed or filled in: each thread is read from its
+/// first event published after the observation was opened.</para>
 /// <para>Text and reasoning are read live as uncommitted chunks. When their message ends, the journal holds them again
 /// as one stored delta; a reader that read the chunks live does not read that delta again.</para>
 /// <para>Order is kept per thread; threads are not interleaved in any promised order. Disposing stops observation
 /// without affecting execution.</para>
+/// <para>A reader that falls behind the live events does not slow execution: once its buffer is full, reading throws
+/// <see cref="ThreadSetObservationFellBehindException"/> after the events already buffered. Open a new observation and
+/// read it after the last cursor read; committed events are read again from the journal.</para>
 /// </remarks>
 public sealed class ThreadSetObservation : IAsyncDisposable
 {
@@ -93,18 +121,23 @@ public sealed class ThreadSetObservation : IAsyncDisposable
     /// <summary>The codec of the store the threads are read from.</summary>
     public AgentEventCodec EventCodec => _store.EventCodec;
 
-    /// <summary>Reads the threads after <paramref name="after"/>, then their live events, until cancelled or disposed.</summary>
-    /// <param name="after">The position to resume from; null reads every thread from its start.</param>
+    /// <summary>Reads the threads from <paramref name="from"/>, then their live events, until cancelled or disposed.</summary>
+    /// <param name="from">Where to start; null is <see cref="ThreadSetReadStart.Beginning"/>.</param>
     /// <param name="cancellationToken">Stops reading.</param>
     /// <exception cref="InvalidOperationException">The observation was already read.</exception>
     /// <exception cref="ThreadCursorConflictException">The cursor is past a thread's journal head.</exception>
+    /// <exception cref="ThreadSetObservationFellBehindException">The reader fell behind the live events.</exception>
     public IAsyncEnumerable<ThreadSetDelivery> ReadAsync(
-        ThreadSetCursor? after = null,
+        ThreadSetReadStart? from = null,
         CancellationToken cancellationToken = default)
     {
         if (Interlocked.Exchange(ref _read, 1) != 0)
             throw new InvalidOperationException("An observation can be read once.");
-        return ReadCoreAsync(after ?? ThreadSetCursor.Start, cancellationToken);
+        return (from ?? ThreadSetReadStart.Beginning) switch
+        {
+            ThreadSetReadStart.FromCursor start => ReadCoreAsync(start.Cursor, replay: true, cancellationToken),
+            _ => ReadCoreAsync(ThreadSetCursor.Start, replay: false, cancellationToken)
+        };
     }
 
     /// <summary>Stops observation without affecting execution.</summary>
@@ -112,11 +145,12 @@ public sealed class ThreadSetObservation : IAsyncDisposable
 
     private async IAsyncEnumerable<ThreadSetDelivery> ReadCoreAsync(
         ThreadSetCursor cursor,
+        bool replay,
         [EnumeratorCancellation] CancellationToken cancellationToken)
     {
         var lineage = new StoredLineage(_store);
         var replayed = new HashSet<ThreadKey>();
-        while (await ListUnreplayedAsync(lineage, replayed, cancellationToken).ConfigureAwait(false) is { Count: > 0 } threads)
+        while (replay && await ListUnreplayedAsync(lineage, replayed, cancellationToken).ConfigureAwait(false) is { Count: > 0 } threads)
         {
             foreach (var thread in threads)
             {
@@ -149,7 +183,7 @@ public sealed class ThreadSetObservation : IAsyncDisposable
         // Messages whose chunks were read live, per thread: their stored deltas are not read again.
         var streamed = new Dictionary<ThreadKey, HashSet<string>>();
         var reader = _live.Reader;
-        while (await reader.WaitToReadAsync(cancellationToken).ConfigureAwait(false))
+        while (await WaitForLiveAsync(reader, cursor, cancellationToken).ConfigureAwait(false))
         {
             while (reader.TryRead(out var delivery))
             {
@@ -167,6 +201,13 @@ public sealed class ThreadSetObservation : IAsyncDisposable
                 }
 
                 var origin = delivery.Route.Origin;
+                if (!replay && !cursor.Positions.ContainsKey(origin))
+                {
+                    // Live only: a thread is read from the first event seen of it, with nothing filled in before.
+                    cursor = cursor.With(origin, new ThreadJournalCursor(sequence));
+                    yield return new ThreadSetDelivery(delivery, IsLive: true, cursor);
+                    continue;
+                }
                 var position = cursor[origin];
                 if (sequence <= position.SequenceNumber)
                     continue;
@@ -198,6 +239,21 @@ public sealed class ThreadSetObservation : IAsyncDisposable
                 cursor = cursor.With(origin, new ThreadJournalCursor(sequence));
                 yield return new ThreadSetDelivery(delivery, IsLive: true, cursor);
             }
+        }
+    }
+
+    private static async ValueTask<bool> WaitForLiveAsync(
+        System.Threading.Channels.ChannelReader<AgentEventDelivery> reader,
+        ThreadSetCursor cursor,
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            return await reader.WaitToReadAsync(cancellationToken).ConfigureAwait(false);
+        }
+        catch (EventInboxOverflowException overflow)
+        {
+            throw new ThreadSetObservationFellBehindException(cursor, overflow);
         }
     }
 
@@ -269,4 +325,21 @@ public sealed class ThreadSetObservation : IAsyncDisposable
             return path;
         }
     }
+}
+
+/// <summary>
+/// Ends a <see cref="ThreadSetObservation"/> whose reader fell behind its live events. Execution was not slowed; open a
+/// new observation and read it after <see cref="Cursor"/>.
+/// </summary>
+public sealed class ThreadSetObservationFellBehindException : InvalidOperationException
+{
+    /// <summary>Initializes the exception with the position after the last event read.</summary>
+    public ThreadSetObservationFellBehindException(ThreadSetCursor cursor, Exception? innerException = null)
+        : base("The observation's reader fell behind its live events. Open a new observation and read it after Cursor.", innerException)
+    {
+        Cursor = cursor;
+    }
+
+    /// <summary>The position after the last event read. Resuming from it misses nothing.</summary>
+    public ThreadSetCursor Cursor { get; }
 }
