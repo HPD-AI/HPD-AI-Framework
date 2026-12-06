@@ -138,12 +138,15 @@ public sealed partial class AgentRuntime
             return Responded(AgentRespondStatus.TargetMismatch, response.RequestId,
                 "The response does not target the request's thread.");
 
-        var scoped = supplied with
-        {
-            SessionId = request.Thread.SessionId,
-            ThreadId = request.Thread.ThreadId,
-            ThreadExecutionId = request.ThreadExecutionId
-        };
+        var scoped = RespondInputEvent.WithResponder(
+            supplied with
+            {
+                SessionId = request.Thread.SessionId,
+                ThreadId = request.Thread.ThreadId,
+                ThreadExecutionId = request.ThreadExecutionId
+            },
+            input.ResponderId,
+            runLabels: null);
         var publisher = CreateRuntimePublisher();
         var result = await _eventCoordinator.RespondAsync(
             response.RequestId,

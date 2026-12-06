@@ -1,11 +1,11 @@
 {
-  "TypeCount": 1646,
-  "MethodCount": 6483,
-  "ConstructorCount": 1060,
-  "PropertyCount": 5576,
-  "FieldCount": 1174,
+  "TypeCount": 1662,
+  "MethodCount": 6577,
+  "ConstructorCount": 1072,
+  "PropertyCount": 5607,
+  "FieldCount": 1183,
   "EventCount": 1,
-  "Fingerprint": "b3bc9daedccf860cb16f3d0eb0f06d71182b34ce3136014147e6db97212bcab4",
+  "Fingerprint": "a0b181ad8a881038d67fbf5099289a941deaa77c6c1a8c30b95782b6fe15e93c",
   "Types": [
     {
       "FullName": "AIDescriptionAttribute",
@@ -4349,7 +4349,8 @@
         "System.String[]System.String[]System.Threading.Tasks.ValueTask\u003CHPD.Agent.AgentEvent\u003E PublishAsync(System.String[]HPD.Agent.ThreadKey thread,System.String[]HPD.Agent.AgentEvent evt,System.String[]System.Threading.CancellationToken cancellationToken = null)",
         "System.String[]System.String[]System.Threading.Tasks.ValueTask\u003CSystem.Boolean\u003E RemoveAgentAsync(System.String[]System.String agentId)",
         "System.String[]System.String[]System.Void AddChannelBinding(System.String[]HPD.Agent.Channels.IChannelBindingHandler handler)",
-        "System.String[]System.String[]System.Void AddInput\u003CTInput\u003E where TInput : HPD.Agent.AgentInputEvent(System.String[]HPD.Agent.AgentInputRoutingClass routingClass,System.String[]HPD.Agent.IAgentInputHandler\u003CTInput\u003E handler)"
+        "System.String[]System.String[]System.Void AddInput\u003CTInput\u003E where TInput : HPD.Agent.AgentInputEvent(System.String[]HPD.Agent.AgentInputRoutingClass routingClass,System.String[]HPD.Agent.IAgentInputHandler\u003CTInput\u003E handler)",
+        "System.String[]System.String[]System.Void AddRequestPrompt(System.String[]HPD.Agent.Channels.IChannelRequestPrompter prompter)"
       ],
       "Properties": [
         "System.String[]HPD.Agent.AgentRuntime Runtime { get; }",
@@ -10841,12 +10842,16 @@
       ],
       "Constructors": [],
       "Methods": [
+        "System.String[]System.String[]System.Collections.Generic.IAsyncEnumerable\u003CHPD.Agent.Channels.ChannelOutput\u003E ReadOutputAsync(System.String[]HPD.Agent.ThreadSetReadStart from,System.String[]System.Threading.CancellationToken cancellationToken = null)",
+        "System.String[]System.String[]System.Collections.Generic.IReadOnlyList\u003CHPD.Events.PendingRequestSnapshot\u003E GetPendingRequests()",
         "System.String[]System.String[]System.IDisposable AddCapability\u003CT\u003E where T : class(System.String[]T capability)",
         "System.String[]System.String[]System.Threading.Tasks.ValueTask CloseAsync(System.String[]System.String reason)",
         "System.String[]System.String[]System.Threading.Tasks.ValueTask DisposeAsync()",
         "System.String[]System.String[]System.Threading.Tasks.ValueTask ReplaceMessageAsync(System.String[]System.String messageId,System.String[]System.String text,System.String[]System.String reason,System.String[]System.Threading.CancellationToken cancellationToken = null)",
         "System.String[]System.String[]System.Threading.Tasks.ValueTask SayAsync(System.String[]System.String text,System.String[]System.Threading.CancellationToken cancellationToken = null)",
         "System.String[]System.String[]System.Threading.Tasks.ValueTask\u003CHPD.Agent.AgentAdmission\u003E SendAsync(System.String[]HPD.Agent.Channels.ChannelInput input,System.String[]System.Threading.CancellationToken cancellationToken = null)",
+        "System.String[]System.String[]System.Threading.Tasks.ValueTask\u003CHPD.Agent.AgentInputResult\u002BControl\u003E InterruptAsync(System.String[]System.String interruptId,System.String[]System.String? threadExecutionId = null,System.String[]System.String? reason = null,System.String[]System.Threading.CancellationToken cancellationToken = null)",
+        "System.String[]System.String[]System.Threading.Tasks.ValueTask\u003CHPD.Agent.AgentRespondResult\u003E RespondAsync(System.String[]System.String requestId,System.String[]HPD.Agent.AgentEvent response,System.String[]HPD.Agent.Channels.ChannelParticipant by,System.String[]System.Threading.CancellationToken cancellationToken = null)",
         "System.String[]System.String[]System.Threading.Tasks.ValueTask\u003CHPD.Agent.Channels.ChannelResolution\u003E ResolveAsync(System.String[]HPD.Agent.Channels.ChannelInput? input,System.String[]System.Threading.CancellationToken cancellationToken = null)"
       ],
       "Properties": [
@@ -11045,6 +11050,296 @@
       "Events": []
     },
     {
+      "FullName": "HPD.Agent.Channels.ChannelOutput",
+      "Attributes": [],
+      "BaseType": "System.Object",
+      "Interfaces": [
+        "System.IEquatable\u003CHPD.Agent.Channels.ChannelOutput\u003E"
+      ],
+      "Constructors": [],
+      "Methods": [
+        "System.String[]System.String[]System.Void Deconstruct(System.String[]out HPD.Agent.AgentEventDelivery Source)",
+        "System.String[]System.String[]abstract HPD.Agent.Channels.ChannelOutput \u003CClone\u003E$()",
+        "System.String[]System.String[]override System.Boolean Equals(System.String[]System.Object? obj)",
+        "System.String[]System.String[]override System.Int32 GetHashCode()",
+        "System.String[]System.String[]override System.String ToString()",
+        "System.String[]System.String[]virtual System.Boolean Equals(System.String[]HPD.Agent.Channels.ChannelOutput? other)"
+      ],
+      "Properties": [
+        "System.String[]HPD.Agent.AgentEventDelivery Source { get; init; }",
+        "System.String[]HPD.Agent.ThreadSetCursor Cursor { get; init; }",
+        "System.String[]System.Boolean IsLive { get; init; }"
+      ],
+      "Fields": [],
+      "Events": []
+    },
+    {
+      "FullName": "HPD.Agent.Channels.ChannelOutput\u002BOther",
+      "Attributes": [],
+      "BaseType": "HPD.Agent.Channels.ChannelOutput",
+      "Interfaces": [
+        "System.IEquatable\u003CHPD.Agent.Channels.ChannelOutput\u002BOther\u003E",
+        "System.IEquatable\u003CHPD.Agent.Channels.ChannelOutput\u003E"
+      ],
+      "Constructors": [
+        "System.String[].ctor(System.String[]HPD.Agent.AgentEventDelivery Source)"
+      ],
+      "Methods": [
+        "System.String[]System.String[]System.Boolean Equals(System.String[]HPD.Agent.Channels.ChannelOutput\u002BOther? other)",
+        "System.String[]System.String[]System.Void Deconstruct(System.String[]out HPD.Agent.AgentEventDelivery Source)",
+        "System.String[]System.String[]override System.Boolean Equals(System.String[]HPD.Agent.Channels.ChannelOutput? other)",
+        "System.String[]System.String[]override System.Boolean Equals(System.String[]System.Object? obj)",
+        "System.String[]System.String[]override System.Int32 GetHashCode()",
+        "System.String[]System.String[]override System.String ToString()",
+        "System.String[]System.String[]virtual HPD.Agent.Channels.ChannelOutput\u002BOther \u003CClone\u003E$()"
+      ],
+      "Properties": [],
+      "Fields": [],
+      "Events": []
+    },
+    {
+      "FullName": "HPD.Agent.Channels.ChannelOutput\u002BRequest",
+      "Attributes": [],
+      "BaseType": "HPD.Agent.Channels.ChannelOutput",
+      "Interfaces": [
+        "System.IEquatable\u003CHPD.Agent.Channels.ChannelOutput\u002BRequest\u003E",
+        "System.IEquatable\u003CHPD.Agent.Channels.ChannelOutput\u003E"
+      ],
+      "Constructors": [
+        "System.String[].ctor(System.String[]HPD.Agent.AgentEventDelivery Source,System.String[]System.String RequestId,System.String[]HPD.Agent.Channels.ChannelRequestPrompt? Prompt)"
+      ],
+      "Methods": [
+        "System.String[]System.String[]System.Boolean Equals(System.String[]HPD.Agent.Channels.ChannelOutput\u002BRequest? other)",
+        "System.String[]System.String[]System.Void Deconstruct(System.String[]out HPD.Agent.AgentEventDelivery Source,System.String[]out System.String RequestId,System.String[]out HPD.Agent.Channels.ChannelRequestPrompt? Prompt)",
+        "System.String[]System.String[]override System.Boolean Equals(System.String[]HPD.Agent.Channels.ChannelOutput? other)",
+        "System.String[]System.String[]override System.Boolean Equals(System.String[]System.Object? obj)",
+        "System.String[]System.String[]override System.Int32 GetHashCode()",
+        "System.String[]System.String[]override System.String ToString()",
+        "System.String[]System.String[]virtual HPD.Agent.Channels.ChannelOutput\u002BRequest \u003CClone\u003E$()"
+      ],
+      "Properties": [
+        "System.String[]HPD.Agent.Channels.ChannelRequestPrompt? Prompt { get; init; }",
+        "System.String[]System.String RequestId { get; init; }"
+      ],
+      "Fields": [],
+      "Events": []
+    },
+    {
+      "FullName": "HPD.Agent.Channels.ChannelOutput\u002BRequestClosed",
+      "Attributes": [],
+      "BaseType": "HPD.Agent.Channels.ChannelOutput",
+      "Interfaces": [
+        "System.IEquatable\u003CHPD.Agent.Channels.ChannelOutput\u002BRequestClosed\u003E",
+        "System.IEquatable\u003CHPD.Agent.Channels.ChannelOutput\u003E"
+      ],
+      "Constructors": [
+        "System.String[].ctor(System.String[]HPD.Agent.AgentEventDelivery Source,System.String[]System.String RequestId,System.String[]HPD.Agent.Channels.RequestClosedReason Reason,System.String[]System.String? ResponderId)"
+      ],
+      "Methods": [
+        "System.String[]System.String[]System.Boolean Equals(System.String[]HPD.Agent.Channels.ChannelOutput\u002BRequestClosed? other)",
+        "System.String[]System.String[]System.Void Deconstruct(System.String[]out HPD.Agent.AgentEventDelivery Source,System.String[]out System.String RequestId,System.String[]out HPD.Agent.Channels.RequestClosedReason Reason,System.String[]out System.String? ResponderId)",
+        "System.String[]System.String[]override System.Boolean Equals(System.String[]HPD.Agent.Channels.ChannelOutput? other)",
+        "System.String[]System.String[]override System.Boolean Equals(System.String[]System.Object? obj)",
+        "System.String[]System.String[]override System.Int32 GetHashCode()",
+        "System.String[]System.String[]override System.String ToString()",
+        "System.String[]System.String[]virtual HPD.Agent.Channels.ChannelOutput\u002BRequestClosed \u003CClone\u003E$()"
+      ],
+      "Properties": [
+        "System.String[]HPD.Agent.Channels.RequestClosedReason Reason { get; init; }",
+        "System.String[]System.String RequestId { get; init; }",
+        "System.String[]System.String? ResponderId { get; init; }"
+      ],
+      "Fields": [],
+      "Events": []
+    },
+    {
+      "FullName": "HPD.Agent.Channels.ChannelOutput\u002BTextCompleted",
+      "Attributes": [],
+      "BaseType": "HPD.Agent.Channels.ChannelOutput",
+      "Interfaces": [
+        "System.IEquatable\u003CHPD.Agent.Channels.ChannelOutput\u002BTextCompleted\u003E",
+        "System.IEquatable\u003CHPD.Agent.Channels.ChannelOutput\u003E"
+      ],
+      "Constructors": [
+        "System.String[].ctor(System.String[]HPD.Agent.AgentEventDelivery Source,System.String[]System.String MessageId,System.String[]System.String Text)"
+      ],
+      "Methods": [
+        "System.String[]System.String[]System.Boolean Equals(System.String[]HPD.Agent.Channels.ChannelOutput\u002BTextCompleted? other)",
+        "System.String[]System.String[]System.Void Deconstruct(System.String[]out HPD.Agent.AgentEventDelivery Source,System.String[]out System.String MessageId,System.String[]out System.String Text)",
+        "System.String[]System.String[]override System.Boolean Equals(System.String[]HPD.Agent.Channels.ChannelOutput? other)",
+        "System.String[]System.String[]override System.Boolean Equals(System.String[]System.Object? obj)",
+        "System.String[]System.String[]override System.Int32 GetHashCode()",
+        "System.String[]System.String[]override System.String ToString()",
+        "System.String[]System.String[]virtual HPD.Agent.Channels.ChannelOutput\u002BTextCompleted \u003CClone\u003E$()"
+      ],
+      "Properties": [
+        "System.String[]System.String MessageId { get; init; }",
+        "System.String[]System.String Text { get; init; }"
+      ],
+      "Fields": [],
+      "Events": []
+    },
+    {
+      "FullName": "HPD.Agent.Channels.ChannelOutput\u002BTextDelta",
+      "Attributes": [],
+      "BaseType": "HPD.Agent.Channels.ChannelOutput",
+      "Interfaces": [
+        "System.IEquatable\u003CHPD.Agent.Channels.ChannelOutput\u002BTextDelta\u003E",
+        "System.IEquatable\u003CHPD.Agent.Channels.ChannelOutput\u003E"
+      ],
+      "Constructors": [
+        "System.String[].ctor(System.String[]HPD.Agent.AgentEventDelivery Source,System.String[]System.String MessageId,System.String[]System.String Text)"
+      ],
+      "Methods": [
+        "System.String[]System.String[]System.Boolean Equals(System.String[]HPD.Agent.Channels.ChannelOutput\u002BTextDelta? other)",
+        "System.String[]System.String[]System.Void Deconstruct(System.String[]out HPD.Agent.AgentEventDelivery Source,System.String[]out System.String MessageId,System.String[]out System.String Text)",
+        "System.String[]System.String[]override System.Boolean Equals(System.String[]HPD.Agent.Channels.ChannelOutput? other)",
+        "System.String[]System.String[]override System.Boolean Equals(System.String[]System.Object? obj)",
+        "System.String[]System.String[]override System.Int32 GetHashCode()",
+        "System.String[]System.String[]override System.String ToString()",
+        "System.String[]System.String[]virtual HPD.Agent.Channels.ChannelOutput\u002BTextDelta \u003CClone\u003E$()"
+      ],
+      "Properties": [
+        "System.String[]System.String MessageId { get; init; }",
+        "System.String[]System.String Text { get; init; }"
+      ],
+      "Fields": [],
+      "Events": []
+    },
+    {
+      "FullName": "HPD.Agent.Channels.ChannelOutput\u002BTextReplaced",
+      "Attributes": [],
+      "BaseType": "HPD.Agent.Channels.ChannelOutput",
+      "Interfaces": [
+        "System.IEquatable\u003CHPD.Agent.Channels.ChannelOutput\u002BTextReplaced\u003E",
+        "System.IEquatable\u003CHPD.Agent.Channels.ChannelOutput\u003E"
+      ],
+      "Constructors": [
+        "System.String[].ctor(System.String[]HPD.Agent.AgentEventDelivery Source,System.String[]System.String MessageId,System.String[]System.String Text)"
+      ],
+      "Methods": [
+        "System.String[]System.String[]System.Boolean Equals(System.String[]HPD.Agent.Channels.ChannelOutput\u002BTextReplaced? other)",
+        "System.String[]System.String[]System.Void Deconstruct(System.String[]out HPD.Agent.AgentEventDelivery Source,System.String[]out System.String MessageId,System.String[]out System.String Text)",
+        "System.String[]System.String[]override System.Boolean Equals(System.String[]HPD.Agent.Channels.ChannelOutput? other)",
+        "System.String[]System.String[]override System.Boolean Equals(System.String[]System.Object? obj)",
+        "System.String[]System.String[]override System.Int32 GetHashCode()",
+        "System.String[]System.String[]override System.String ToString()",
+        "System.String[]System.String[]virtual HPD.Agent.Channels.ChannelOutput\u002BTextReplaced \u003CClone\u003E$()"
+      ],
+      "Properties": [
+        "System.String[]System.String MessageId { get; init; }",
+        "System.String[]System.String Text { get; init; }"
+      ],
+      "Fields": [],
+      "Events": []
+    },
+    {
+      "FullName": "HPD.Agent.Channels.ChannelOutput\u002BTextStarted",
+      "Attributes": [],
+      "BaseType": "HPD.Agent.Channels.ChannelOutput",
+      "Interfaces": [
+        "System.IEquatable\u003CHPD.Agent.Channels.ChannelOutput\u002BTextStarted\u003E",
+        "System.IEquatable\u003CHPD.Agent.Channels.ChannelOutput\u003E"
+      ],
+      "Constructors": [
+        "System.String[].ctor(System.String[]HPD.Agent.AgentEventDelivery Source,System.String[]System.String MessageId,System.String[]System.String AgentId)"
+      ],
+      "Methods": [
+        "System.String[]System.String[]System.Boolean Equals(System.String[]HPD.Agent.Channels.ChannelOutput\u002BTextStarted? other)",
+        "System.String[]System.String[]System.Void Deconstruct(System.String[]out HPD.Agent.AgentEventDelivery Source,System.String[]out System.String MessageId,System.String[]out System.String AgentId)",
+        "System.String[]System.String[]override System.Boolean Equals(System.String[]HPD.Agent.Channels.ChannelOutput? other)",
+        "System.String[]System.String[]override System.Boolean Equals(System.String[]System.Object? obj)",
+        "System.String[]System.String[]override System.Int32 GetHashCode()",
+        "System.String[]System.String[]override System.String ToString()",
+        "System.String[]System.String[]virtual HPD.Agent.Channels.ChannelOutput\u002BTextStarted \u003CClone\u003E$()"
+      ],
+      "Properties": [
+        "System.String[]System.String AgentId { get; init; }",
+        "System.String[]System.String MessageId { get; init; }"
+      ],
+      "Fields": [],
+      "Events": []
+    },
+    {
+      "FullName": "HPD.Agent.Channels.ChannelOutput\u002BTurnFailed",
+      "Attributes": [],
+      "BaseType": "HPD.Agent.Channels.ChannelOutput",
+      "Interfaces": [
+        "System.IEquatable\u003CHPD.Agent.Channels.ChannelOutput\u002BTurnFailed\u003E",
+        "System.IEquatable\u003CHPD.Agent.Channels.ChannelOutput\u003E"
+      ],
+      "Constructors": [
+        "System.String[].ctor(System.String[]HPD.Agent.AgentEventDelivery Source,System.String[]System.String SafeCode)"
+      ],
+      "Methods": [
+        "System.String[]System.String[]System.Boolean Equals(System.String[]HPD.Agent.Channels.ChannelOutput\u002BTurnFailed? other)",
+        "System.String[]System.String[]System.Void Deconstruct(System.String[]out HPD.Agent.AgentEventDelivery Source,System.String[]out System.String SafeCode)",
+        "System.String[]System.String[]override System.Boolean Equals(System.String[]HPD.Agent.Channels.ChannelOutput? other)",
+        "System.String[]System.String[]override System.Boolean Equals(System.String[]System.Object? obj)",
+        "System.String[]System.String[]override System.Int32 GetHashCode()",
+        "System.String[]System.String[]override System.String ToString()",
+        "System.String[]System.String[]virtual HPD.Agent.Channels.ChannelOutput\u002BTurnFailed \u003CClone\u003E$()"
+      ],
+      "Properties": [
+        "System.String[]System.String SafeCode { get; init; }"
+      ],
+      "Fields": [],
+      "Events": []
+    },
+    {
+      "FullName": "HPD.Agent.Channels.ChannelOutput\u002BTurnFinished",
+      "Attributes": [],
+      "BaseType": "HPD.Agent.Channels.ChannelOutput",
+      "Interfaces": [
+        "System.IEquatable\u003CHPD.Agent.Channels.ChannelOutput\u002BTurnFinished\u003E",
+        "System.IEquatable\u003CHPD.Agent.Channels.ChannelOutput\u003E"
+      ],
+      "Constructors": [
+        "System.String[].ctor(System.String[]HPD.Agent.AgentEventDelivery Source,System.String[]HPD.Agent.ThreadExecutionOutcome Outcome)"
+      ],
+      "Methods": [
+        "System.String[]System.String[]System.Boolean Equals(System.String[]HPD.Agent.Channels.ChannelOutput\u002BTurnFinished? other)",
+        "System.String[]System.String[]System.Void Deconstruct(System.String[]out HPD.Agent.AgentEventDelivery Source,System.String[]out HPD.Agent.ThreadExecutionOutcome Outcome)",
+        "System.String[]System.String[]override System.Boolean Equals(System.String[]HPD.Agent.Channels.ChannelOutput? other)",
+        "System.String[]System.String[]override System.Boolean Equals(System.String[]System.Object? obj)",
+        "System.String[]System.String[]override System.Int32 GetHashCode()",
+        "System.String[]System.String[]override System.String ToString()",
+        "System.String[]System.String[]virtual HPD.Agent.Channels.ChannelOutput\u002BTurnFinished \u003CClone\u003E$()"
+      ],
+      "Properties": [
+        "System.String[]HPD.Agent.ThreadExecutionOutcome Outcome { get; init; }"
+      ],
+      "Fields": [],
+      "Events": []
+    },
+    {
+      "FullName": "HPD.Agent.Channels.ChannelOutput\u002BTurnStarted",
+      "Attributes": [],
+      "BaseType": "HPD.Agent.Channels.ChannelOutput",
+      "Interfaces": [
+        "System.IEquatable\u003CHPD.Agent.Channels.ChannelOutput\u002BTurnStarted\u003E",
+        "System.IEquatable\u003CHPD.Agent.Channels.ChannelOutput\u003E"
+      ],
+      "Constructors": [
+        "System.String[].ctor(System.String[]HPD.Agent.AgentEventDelivery Source,System.String[]System.String AgentId,System.String[]System.Collections.Generic.IReadOnlyList\u003CHPD.Agent.AgentTurnInput\u003E Inputs)"
+      ],
+      "Methods": [
+        "System.String[]System.String[]System.Boolean Equals(System.String[]HPD.Agent.Channels.ChannelOutput\u002BTurnStarted? other)",
+        "System.String[]System.String[]System.Void Deconstruct(System.String[]out HPD.Agent.AgentEventDelivery Source,System.String[]out System.String AgentId,System.String[]out System.Collections.Generic.IReadOnlyList\u003CHPD.Agent.AgentTurnInput\u003E Inputs)",
+        "System.String[]System.String[]override System.Boolean Equals(System.String[]HPD.Agent.Channels.ChannelOutput? other)",
+        "System.String[]System.String[]override System.Boolean Equals(System.String[]System.Object? obj)",
+        "System.String[]System.String[]override System.Int32 GetHashCode()",
+        "System.String[]System.String[]override System.String ToString()",
+        "System.String[]System.String[]virtual HPD.Agent.Channels.ChannelOutput\u002BTurnStarted \u003CClone\u003E$()"
+      ],
+      "Properties": [
+        "System.String[]System.Collections.Generic.IReadOnlyList\u003CHPD.Agent.AgentTurnInput\u003E Inputs { get; init; }",
+        "System.String[]System.String AgentId { get; init; }"
+      ],
+      "Fields": [],
+      "Events": []
+    },
+    {
       "FullName": "HPD.Agent.Channels.ChannelParticipant",
       "Attributes": [],
       "BaseType": "System.Object",
@@ -11066,6 +11361,83 @@
         "System.String[]System.Collections.Generic.IReadOnlyDictionary\u003CSystem.String,System.String\u003E? Claims { get; init; }",
         "System.String[]System.String Id { get; init; }",
         "System.String[]System.String? DisplayName { get; init; }"
+      ],
+      "Fields": [],
+      "Events": []
+    },
+    {
+      "FullName": "HPD.Agent.Channels.ChannelRequestChoice",
+      "Attributes": [],
+      "BaseType": "System.Object",
+      "Interfaces": [
+        "System.IEquatable\u003CHPD.Agent.Channels.ChannelRequestChoice\u003E"
+      ],
+      "Constructors": [
+        "System.String[].ctor(System.String[]System.String Id,System.String[]System.String Label,System.String[]HPD.Agent.Channels.ChannelRequestChoiceKind Kind)"
+      ],
+      "Methods": [
+        "System.String[]System.String[]HPD.Agent.Channels.ChannelRequestChoice \u003CClone\u003E$()",
+        "System.String[]System.String[]System.Boolean Equals(System.String[]HPD.Agent.Channels.ChannelRequestChoice? other)",
+        "System.String[]System.String[]System.Void Deconstruct(System.String[]out System.String Id,System.String[]out System.String Label,System.String[]out HPD.Agent.Channels.ChannelRequestChoiceKind Kind)",
+        "System.String[]System.String[]override System.Boolean Equals(System.String[]System.Object? obj)",
+        "System.String[]System.String[]override System.Int32 GetHashCode()",
+        "System.String[]System.String[]override System.String ToString()"
+      ],
+      "Properties": [
+        "System.String[]HPD.Agent.Channels.ChannelRequestChoiceKind Kind { get; init; }",
+        "System.String[]System.String Id { get; init; }",
+        "System.String[]System.String Label { get; init; }"
+      ],
+      "Fields": [],
+      "Events": []
+    },
+    {
+      "FullName": "HPD.Agent.Channels.ChannelRequestChoiceKind",
+      "Attributes": [],
+      "BaseType": "System.Enum",
+      "Interfaces": [
+        "System.IComparable",
+        "System.IConvertible",
+        "System.IFormattable",
+        "System.ISpanFormattable"
+      ],
+      "Constructors": [],
+      "Methods": [],
+      "Properties": [],
+      "Fields": [
+        "System.String[]System.Int32 value__",
+        "System.String[]const HPD.Agent.Channels.ChannelRequestChoiceKind Approve = 0",
+        "System.String[]const HPD.Agent.Channels.ChannelRequestChoiceKind Deny = 1",
+        "System.String[]const HPD.Agent.Channels.ChannelRequestChoiceKind Other = 2"
+      ],
+      "Events": []
+    },
+    {
+      "FullName": "HPD.Agent.Channels.ChannelRequestPrompt",
+      "Attributes": [],
+      "BaseType": "System.Object",
+      "Interfaces": [
+        "System.IEquatable\u003CHPD.Agent.Channels.ChannelRequestPrompt\u003E"
+      ],
+      "Constructors": [
+        "System.String[].ctor(System.String[]System.String Title,System.String[]System.String? Text,System.String[]System.Collections.Generic.IReadOnlyList\u003CHPD.Agent.Channels.ChannelRequestChoice\u003E Choices,System.String[]System.Collections.Generic.IReadOnlyList\u003CHPD.Agent.AgentQuestion\u003E Questions,System.String[]System.Boolean Answerable)"
+      ],
+      "Methods": [
+        "System.String[]System.String[]HPD.Agent.Channels.ChannelRequestPrompt \u003CClone\u003E$()",
+        "System.String[]System.String[]System.Boolean Equals(System.String[]HPD.Agent.Channels.ChannelRequestPrompt? other)",
+        "System.String[]System.String[]System.Void Deconstruct(System.String[]out System.String Title,System.String[]out System.String? Text,System.String[]out System.Collections.Generic.IReadOnlyList\u003CHPD.Agent.Channels.ChannelRequestChoice\u003E Choices,System.String[]out System.Collections.Generic.IReadOnlyList\u003CHPD.Agent.AgentQuestion\u003E Questions,System.String[]out System.Boolean Answerable)",
+        "System.String[]System.String[]override System.Boolean Equals(System.String[]System.Object? obj)",
+        "System.String[]System.String[]override System.Int32 GetHashCode()",
+        "System.String[]System.String[]override System.String ToString()"
+      ],
+      "Properties": [
+        "System.String[]System.Boolean Answerable { get; init; }",
+        "System.String[]System.Collections.Generic.IReadOnlyList\u003CHPD.Agent.AgentQuestion\u003E Questions { get; init; }",
+        "System.String[]System.Collections.Generic.IReadOnlyList\u003CHPD.Agent.Channels.ChannelRequestChoice\u003E Choices { get; init; }",
+        "System.String[]System.Func\u003CSystem.Collections.Generic.IReadOnlyList\u003CHPD.Agent.QuestionAnswer\u003E,HPD.Agent.QuestionOutcome,HPD.Agent.AgentEvent\u003E? CreateAnswersResponse { get; init; }",
+        "System.String[]System.Func\u003CSystem.String,HPD.Agent.AgentEvent\u003E CreateChoiceResponse { get; init; }",
+        "System.String[]System.String Title { get; init; }",
+        "System.String[]System.String? Text { get; init; }"
       ],
       "Fields": [],
       "Events": []
@@ -11316,6 +11688,19 @@
       "Events": []
     },
     {
+      "FullName": "HPD.Agent.Channels.IChannelRequestPrompter",
+      "Attributes": [],
+      "BaseType": null,
+      "Interfaces": [],
+      "Constructors": [],
+      "Methods": [
+        "System.String[]System.String[]abstract HPD.Agent.Channels.ChannelRequestPrompt? CreatePrompt(System.String[]HPD.Agent.IAgentRequestEvent request)"
+      ],
+      "Properties": [],
+      "Fields": [],
+      "Events": []
+    },
+    {
       "FullName": "HPD.Agent.Channels.IChannelStore",
       "Attributes": [],
       "BaseType": null,
@@ -11355,6 +11740,28 @@
       ],
       "Properties": [],
       "Fields": [],
+      "Events": []
+    },
+    {
+      "FullName": "HPD.Agent.Channels.RequestClosedReason",
+      "Attributes": [],
+      "BaseType": "System.Enum",
+      "Interfaces": [
+        "System.IComparable",
+        "System.IConvertible",
+        "System.IFormattable",
+        "System.ISpanFormattable"
+      ],
+      "Constructors": [],
+      "Methods": [],
+      "Properties": [],
+      "Fields": [
+        "System.String[]System.Int32 value__",
+        "System.String[]const HPD.Agent.Channels.RequestClosedReason Abandoned = 3",
+        "System.String[]const HPD.Agent.Channels.RequestClosedReason Answered = 0",
+        "System.String[]const HPD.Agent.Channels.RequestClosedReason Cancelled = 2",
+        "System.String[]const HPD.Agent.Channels.RequestClosedReason Expired = 1"
+      ],
       "Events": []
     },
     {
@@ -30515,7 +30922,8 @@
         "System.String[]System.String[]virtual HPD.Agent.RespondInputEvent \u003CClone\u003E$()"
       ],
       "Properties": [
-        "System.String[]HPD.Agent.AgentEvent Response { get; init; }"
+        "System.String[]HPD.Agent.AgentEvent Response { get; init; }",
+        "System.String[]System.String? ResponderId { get; init; }"
       ],
       "Fields": [],
       "Events": []

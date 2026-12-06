@@ -290,6 +290,30 @@ public sealed class ThreadSetObservationTests : IDisposable
     }
 
     [Fact]
+    public async Task AReplayingReadOpenedMidMessage_ReadsTheMessagesWholeTextOnce()
+    {
+        var client = new FakeChatClient { ChunkDelay = TimeSpan.FromMilliseconds(100) };
+        await using var runtime = await BuildAsync(client, OpenStore());
+        var sessionId = await runtime.CreateSessionAsync();
+        var main = new ThreadKey(sessionId, "main");
+        await using var first = new Watch(runtime.Observe(ThreadSetScope.Session(sessionId)));
+        var firstReading = first.UntilAsync(seen => Task.FromResult(Finished(seen, main)));
+
+        client.EnqueueStreamingResponse("One, ", "two, ", "three, ", "four, ", "five.");
+        var run = runtime.RunAsync(Say(main, "count"));
+        await first.UntilAsync(seen => Task.FromResult(Text<TextDeltaEvent>(seen).Length > 0));
+
+        // Opened after the message started: its start is history, its early chunks are gone.
+        await using var late = new Watch(runtime.Observe(ThreadSetScope.Session(sessionId)));
+        await late.UntilAsync(seen => Task.FromResult(Finished(seen, main)));
+        await run.Completion.WaitAsync(Wait);
+        await firstReading;
+
+        Assert.Equal("One, two, three, four, five.", Text<TextDeltaEvent>(first.Seen));
+        Assert.Equal("One, two, three, four, five.", Text<TextDeltaEvent>(late.Seen));
+    }
+
+    [Fact]
     public async Task ASessionObservation_SeesEveryThread_LiveAndOnReplayAfterARestart_IncludingAThreadCreatedDuringReplay()
     {
         var client = new FakeChatClient();

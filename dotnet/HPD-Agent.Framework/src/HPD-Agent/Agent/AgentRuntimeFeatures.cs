@@ -120,6 +120,13 @@ public sealed class AgentRuntimeFeatureContext
     public void AddChannelBinding(Channels.IChannelBindingHandler handler) =>
         _runtime.ChannelRegistry.AddBindingHandler(handler);
 
+    /// <summary>
+    /// Adds a prompter that tells channels what to show for a package's request types and how to answer them. A
+    /// prompter added later is asked first, so a package can describe a core request type its own way.
+    /// </summary>
+    public void AddRequestPrompt(Channels.IChannelRequestPrompter prompter) =>
+        _runtime.ChannelRegistry.AddRequestPrompter(prompter);
+
     /// <summary>Publishes an event on a thread, committing it first when its type is durable.</summary>
     public ValueTask<AgentEvent> PublishAsync(
         ThreadKey thread,

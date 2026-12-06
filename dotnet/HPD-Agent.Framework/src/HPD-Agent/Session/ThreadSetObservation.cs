@@ -150,6 +150,10 @@ public sealed class ThreadSetObservation : IAsyncDisposable
     {
         var lineage = new StoredLineage(_store);
         var replayed = new HashSet<ThreadKey>();
+        // Messages still open whose start this read took from history, per thread. A read that opened while such a
+        // message was under way missed its early chunks: it drops the message's live chunks and reads its stored
+        // deltas, so the text arrives whole.
+        var fromHistory = new Dictionary<ThreadKey, HashSet<string>>();
         while (replay && await ListUnreplayedAsync(lineage, replayed, cancellationToken).ConfigureAwait(false) is { Count: > 0 } threads)
         {
             foreach (var thread in threads)
@@ -171,6 +175,7 @@ public sealed class ThreadSetObservation : IAsyncDisposable
                     foreach (var evt in batch.Events)
                     {
                         cursor = cursor.With(thread, new ThreadJournalCursor(evt.ThreadSequenceNumber));
+                        TrackMessage(fromHistory, thread, evt);
                         yield return new ThreadSetDelivery(
                             new AgentEventDelivery(evt, new AgentEventRoute(thread, path, evt.ThreadExecutionId)),
                             IsLive: false,
@@ -192,6 +197,8 @@ public sealed class ThreadSetObservation : IAsyncDisposable
                 {
                     if (DeltaMessageId(delivery.Event) is { } streamedId)
                     {
+                        if (fromHistory.TryGetValue(delivery.Route.Origin, out var partial) && partial.Contains(streamedId))
+                            continue;
                         if (!streamed.TryGetValue(delivery.Route.Origin, out var messages))
                             streamed[delivery.Route.Origin] = messages = new HashSet<string>(StringComparer.Ordinal);
                         messages.Add(streamedId);
@@ -227,6 +234,7 @@ public sealed class ThreadSetObservation : IAsyncDisposable
                             cursor = cursor.With(origin, new ThreadJournalCursor(evt.ThreadSequenceNumber));
                             if (messages is not null && DeltaMessageId(evt) is { } messageId && messages.Contains(messageId))
                                 continue;
+                            Forget(fromHistory, origin, evt);
                             yield return new ThreadSetDelivery(
                                 new AgentEventDelivery(evt, new AgentEventRoute(origin, path, evt.ThreadExecutionId)),
                                 IsLive: true,
@@ -237,8 +245,49 @@ public sealed class ThreadSetObservation : IAsyncDisposable
                 }
 
                 cursor = cursor.With(origin, new ThreadJournalCursor(sequence));
+                Forget(fromHistory, origin, delivery.Event);
                 yield return new ThreadSetDelivery(delivery, IsLive: true, cursor);
             }
+        }
+    }
+
+    /// <summary>Forgets a message at its end.</summary>
+    private static void Forget(Dictionary<ThreadKey, HashSet<string>> started, ThreadKey thread, AgentEvent evt)
+    {
+        if (evt is TextMessageEndEvent or ReasoningMessageEndEvent)
+            TrackMessage(started, thread, evt);
+    }
+
+    /// <summary>Remembers a message whose start is delivered, and forgets it at its end.</summary>
+    private static void TrackMessage(Dictionary<ThreadKey, HashSet<string>> started, ThreadKey thread, AgentEvent evt)
+    {
+        switch (evt)
+        {
+            case TextMessageStartEvent { MessageId: { } id }:
+                Add(id);
+                break;
+            case ReasoningMessageStartEvent { MessageId: { } id }:
+                Add(id);
+                break;
+            case TextMessageEndEvent end:
+                Remove(end.MessageId);
+                break;
+            case ReasoningMessageEndEvent end:
+                Remove(end.MessageId);
+                break;
+        }
+
+        void Add(string id)
+        {
+            if (!started.TryGetValue(thread, out var messages))
+                started[thread] = messages = new HashSet<string>(StringComparer.Ordinal);
+            messages.Add(id);
+        }
+
+        void Remove(string id)
+        {
+            if (started.TryGetValue(thread, out var messages))
+                messages.Remove(id);
         }
     }
 

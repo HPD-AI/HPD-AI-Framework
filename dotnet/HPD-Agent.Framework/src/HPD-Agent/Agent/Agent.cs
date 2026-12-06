@@ -3198,7 +3198,8 @@ internal sealed partial class Agent : IAsyncDisposable
         var owner = holders.LastOrDefault(agent => !ReferenceEquals(agent, this))
             ?? holders.FirstOrDefault()
             ?? this;
-        return await owner.CompleteRequestResponseAsync(response, input.Response, cancellationToken).ConfigureAwait(false);
+        return await owner.CompleteRequestResponseAsync(response, input.Response, cancellationToken, input.ResponderId)
+            .ConfigureAwait(false);
     }
 
     private bool HasPendingRequest(string requestId)
@@ -3264,7 +3265,8 @@ internal sealed partial class Agent : IAsyncDisposable
     private async ValueTask<AgentRespondResult> CompleteRequestResponseAsync(
         IAgentResponseEvent response,
         HPD.Events.Event responseEvent,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        string? responderId = null)
     {
         var coordinator = GetActiveEventCoordinator();
         var pending = coordinator.GetPendingRequests().FirstOrDefault(p =>
@@ -3276,10 +3278,13 @@ internal sealed partial class Agent : IAsyncDisposable
                 (supplied.ThreadExecutionId is not null && supplied.ThreadExecutionId != source.ThreadExecutionId))
                 return new AgentRespondResult(AgentRespondStatus.TargetMismatch, response.RequestId,
                     "The response does not target the request's owning execution.");
-            responseEvent = supplied with
-            {
-                SessionId = source.SessionId, ThreadId = source.ThreadId, ThreadExecutionId = source.ThreadExecutionId
-            };
+            responseEvent = RespondInputEvent.WithResponder(
+                supplied with
+                {
+                    SessionId = source.SessionId, ThreadId = source.ThreadId, ThreadExecutionId = source.ThreadExecutionId
+                },
+                responderId,
+                source.Labels);
         }
         if (pending?.Request is PermissionRequestEvent permissionRequest && responseEvent is PermissionResponseEvent permissionResponse)
         {

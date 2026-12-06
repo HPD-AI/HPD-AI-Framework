@@ -17,7 +17,7 @@ namespace HPD.Agent.Channels;
 /// A channel keeps the options it was opened with until it closes. To change them, close it and open it again.
 /// </para>
 /// </remarks>
-public sealed class AgentChannel : IAsyncDisposable
+public sealed partial class AgentChannel : IAsyncDisposable
 {
     private const string MainThreadId = "main";
 
@@ -223,7 +223,7 @@ public sealed class AgentChannel : IAsyncDisposable
 
     /// <summary>
     /// Closes the channel: it leaves <see cref="IAgentChannels.Open"/>, refuses further sends, and
-    /// <see cref="Completion"/> completes. Turns already running keep running. With
+    /// <see cref="Completion"/> completes. Every <see cref="ReadOutputAsync"/> ends. Turns already running keep running. With
     /// <see cref="ChannelOptions.Persist"/> false the key is removed from the channel store, so the next open starts a
     /// new session. Closing again does nothing.
     /// </summary>
@@ -239,6 +239,7 @@ public sealed class AgentChannel : IAsyncDisposable
         }
         try
         {
+            EndReads();
             await _owner.CloseAsync(this, removeKey: !_options.Persist).ConfigureAwait(false);
         }
         finally

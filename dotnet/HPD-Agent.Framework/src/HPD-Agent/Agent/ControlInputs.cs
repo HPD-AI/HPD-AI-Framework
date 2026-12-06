@@ -13,8 +13,38 @@ namespace HPD.Agent;
 /// </remarks>
 public sealed record RespondInputEvent : AgentInputEvent
 {
+    // The label that keeps ResponderId on the stored response.
+    internal const string ResponderLabel = "request.responder";
+
     /// <summary>Gets the response event; it must implement <see cref="IAgentResponseEvent"/>.</summary>
     public required AgentEvent Response { get; init; }
+
+    /// <summary>
+    /// Gets who answered, such as a channel participant's ID. It is used when <see cref="Response"/> names no
+    /// responder of its own, and it is stored with the response, so it reads the same live and after a restart.
+    /// </summary>
+    public string? ResponderId { get; init; }
+
+    /// <summary>
+    /// Stores <paramref name="responderId"/> on <paramref name="response"/> as a label, unless the response names a
+    /// responder of its own. A response with no labels of its own takes <paramref name="runLabels"/> too, as it would
+    /// have when committed.
+    /// </summary>
+    internal static AgentEvent WithResponder(
+        AgentEvent response,
+        string? responderId,
+        IReadOnlyDictionary<string, string>? runLabels)
+    {
+        if (string.IsNullOrWhiteSpace(responderId) ||
+            response is HPD.Events.IResponseEvent { ResponderId: { Length: > 0 } })
+            return response;
+        var labels = new Dictionary<string, string>(response.Labels ?? runLabels ?? new Dictionary<string, string>(),
+            StringComparer.Ordinal)
+        {
+            [ResponderLabel] = responderId
+        };
+        return response with { Labels = labels };
+    }
 }
 
 /// <summary>

@@ -104,6 +104,71 @@ public sealed class ParentQuestionRoundTripTests
     }
 
     [Fact]
+    public async Task QuestionAnsweredThroughAChannel_ReachesTheChild()
+    {
+        var store = new InMemorySessionStore(CoreAgentEventComposition.Instance.Codec);
+        var models = new ModelRouter();
+        var childKey = new ThreadKey("session", "child");
+        var ada = new Channels.ChannelParticipant("U1", "Ada");
+        AgentRuntime parent = null!;
+        Channels.AgentChannel channel = null!;
+        AgentRespondResult? answered = null;
+        models["worker"] = new ScriptedClient(step => step switch
+        {
+            0 => Call("Parent", "ask", """{"request":{"action":"ask","questions":[{"id":"choice","text":"Which environment?"}]}}"""),
+            _ => Call("Parent", "complete", """{"request":{"action":"complete","report":"Verified staging result"}}""")
+        });
+        var parentClient = new ScriptedClient(step =>
+        {
+            if (step == 0) return Call("StartChild", "start", "{}");
+            if (step == 1)
+            {
+                // The channel sees the child's question in its session and answers it as a person would.
+                var request = Assert.IsType<ParentQuestionRequestEvent>(Assert.Single(channel.GetPendingRequests()).Request);
+                var prompt = parent.ChannelRegistry.CreatePrompt(request)!;
+                var answer = prompt.CreateAnswersResponse!(
+                    [new QuestionAnswer("choice", [], "staging")], QuestionOutcome.Answered);
+                answered = channel.RespondAsync(request.RequestId, answer, ada).AsTask().GetAwaiter().GetResult();
+                return Call("WaitChild", "wait", "{}");
+            }
+            return new(ChatRole.Assistant, "Done.");
+        });
+        var definition = new AgentConfig { Name = "parent" }.WithChatClient(parentClient)
+            .WithNativeFunction(Control("StartChild", "continue", """{"child":"worker-1","input":"Do work"}"""))
+            .WithNativeFunction(Control("WaitChild", "wait", """{"children":["worker-1"],"mode":"all","timeoutSeconds":5}"""));
+        await using var runtime = parent = await new AgentRuntimeBuilder(Composition(models))
+            .WithSessionStore(store)
+            .WithEventComposition(CoreAgentEventComposition.Instance)
+            .AddAgent("parent", definition)
+            .BuildAsync();
+        await runtime.CreateSessionAsync("session");
+        await runtime.Agents.CreateAsync("worker", Worker("worker"));
+        await store.AppendThreadEventsAsync(childKey,
+            [new ThreadCreatedEvent(null, null, null, null, DateTime.UtcNow, "session", "main")]);
+        await new SubAgentChildRegistry(store).RegisterAsync(new("session", "main"), new SubAgentChildReference
+        {
+            LocalId = new("worker-1"), RoleName = "worker", CapabilityId = CapabilityId.Create("test:worker"),
+            ChildAgentId = "worker", ChildThread = childKey, CreationContext = SubAgentCreationContext.Fresh,
+            CreationInvocationId = "seed", ParentToolCallId = "seed", CreatedAt = DateTimeOffset.UtcNow
+        });
+        channel = await runtime.Channels.GetOrOpenAsync(new("slack", "T1/C1/1"), new Channels.ChannelOptions
+        {
+            Session = _ => ValueTask.FromResult<string?>("session")
+        });
+
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+        await runtime.RunAsync("Delegate", sessionId: "session", threadId: "main", cancellationToken: timeout.Token);
+
+        Assert.Equal(AgentRespondStatus.Accepted, answered?.Status);
+        var history = (await store.CollectThreadEventsAsync(childKey))!;
+        var response = Assert.Single(history.OfType<QuestionResponseEvent>());
+        Assert.Equal("staging", Assert.Single(response.Answers).CustomText);
+        Assert.Equal(ada.Id, Channels.ChannelResponder.Of(response));
+        Assert.Single(history.OfType<SubAgentResultSubmittedEvent>());
+        Assert.Empty(channel.GetPendingRequests());
+    }
+
+    [Fact]
     public async Task NestedQuestionsResumeEachOriginalExecutionThroughImmediateParent()
     {
         var store = new InMemorySessionStore(CoreAgentEventComposition.Instance.Codec);

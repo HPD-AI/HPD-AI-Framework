@@ -57,6 +57,8 @@ internal sealed class AgentChannels : IAgentChannels
     private readonly Dictionary<ChannelScope, AgentChannel> _byScope = [];
     private readonly Dictionary<ChannelKey, AgentChannel> _byKey = [];
     private IReadOnlyList<IChannelBindingHandler> _bindingHandlers = [];
+    // Core's prompter is asked last, so a package can describe a core request type its own way.
+    private IReadOnlyList<IChannelRequestPrompter> _requestPrompters = [new CoreRequestPrompter()];
     private bool _closing;
 
     internal AgentChannels(AgentRuntime runtime) => _runtime = runtime;
@@ -127,6 +129,25 @@ internal sealed class AgentChannels : IAgentChannels
         ArgumentNullException.ThrowIfNull(handler);
         lock (_gate)
             _bindingHandlers = [.. _bindingHandlers, handler];
+    }
+
+    /// <summary>Adds a prompter for requests of the types it knows. Later prompters are asked first.</summary>
+    internal void AddRequestPrompter(IChannelRequestPrompter prompter)
+    {
+        ArgumentNullException.ThrowIfNull(prompter);
+        lock (_gate)
+            _requestPrompters = [prompter, .. _requestPrompters];
+    }
+
+    /// <summary>The prompt of the first prompter that knows <paramref name="request"/>; null when none does.</summary>
+    internal ChannelRequestPrompt? CreatePrompt(IAgentRequestEvent request)
+    {
+        foreach (var prompter in Volatile.Read(ref _requestPrompters))
+        {
+            if (prompter.CreatePrompt(request) is { } prompt)
+                return prompt;
+        }
+        return null;
     }
 
     /// <summary>The first registered handler that runs <paramref name="binding"/>.</summary>
