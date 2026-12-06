@@ -13,4 +13,10 @@ public class SessionStoreOptions
     /// Default: false (manual save).
     /// </summary>
     public bool PersistAfterTurn { get; set; } = false;
+
+    /// <summary>
+    /// How long each session remembers the <c>ClientInputId</c>s it received, so a retried input is admitted as
+    /// <see cref="AgentAdmission.Duplicate"/> instead of running twice. Default: seven days, at most 10,000 per session.
+    /// </summary>
+    public InputReceiptRetention InputReceipts { get; set; } = InputReceiptRetention.Default;
 }

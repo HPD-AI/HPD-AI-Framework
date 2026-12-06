@@ -287,7 +287,7 @@ export type ThreadContextUsage = Awaited<
 export type AdmissionResult = Awaited<
   ReturnType<EndpointClient['agentRuntime']['submitAgentInput']>
 >;
-/** How the runtime admitted an input: `started`, `interrupted`, `joined`, `queued`, `rejected` or `noExecution`. */
+/** How the runtime admitted an input: `started`, `interrupted`, `joined`, `queued`, `rejected`, `duplicate` (a `clientInputId` the session already received) or `noExecution`. */
 export type AgentAdmission = AdmissionResult['admission'];
 export type RespondResult = Awaited<
   ReturnType<EndpointClient['agentInteractions']['respondToAgentRequest']>

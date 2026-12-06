@@ -201,6 +201,9 @@ public sealed class SubAgentControlRaceTests
         public IAsyncEnumerable<ThreadExecutionStart> ListExecutionStartsAsync(
             ThreadExecutionQuery query, CancellationToken cancellationToken = default) =>
             inner.ListExecutionStartsAsync(query, cancellationToken);
+        public ValueTask<InputReceiptRecording> RecordInputReceiptAsync(
+            string sessionId, InputReceipt receipt, InputReceiptRetention retention, CancellationToken cancellationToken = default) =>
+            inner.RecordInputReceiptAsync(sessionId, receipt, retention, cancellationToken);
         public ValueTask<ThreadEventHead?> GetThreadEventHeadAsync(
             ThreadKey thread, CancellationToken cancellationToken = default) =>
             inner.GetThreadEventHeadAsync(thread, cancellationToken);

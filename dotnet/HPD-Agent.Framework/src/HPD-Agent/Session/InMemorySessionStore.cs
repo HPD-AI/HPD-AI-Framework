@@ -14,6 +14,7 @@ public sealed class InMemorySessionStore : ISessionStore, IThreadDeltaStore
     private const int SegmentCapacity = 256;
 
     private readonly ConcurrentDictionary<string, Session> _sessions = new();
+    private readonly ConcurrentDictionary<string, InputReceiptLog> _receipts = new(StringComparer.Ordinal);
     private readonly ConcurrentDictionary<ThreadKey, ThreadJournal> _threads = new();
     private readonly ConcurrentDictionary<(ThreadKey Thread, string MessageId, Type Kind), List<AgentEvent>> _pendingDeltas = new();
 
@@ -123,6 +124,7 @@ public sealed class InMemorySessionStore : ISessionStore, IThreadDeltaStore
     {
         cancellationToken.ThrowIfCancellationRequested();
         _sessions.TryRemove(sessionId, out _);
+        _receipts.TryRemove(sessionId, out _);
 
         foreach (var (key, journal) in _threads.Where(pair => pair.Key.SessionId == sessionId))
         {
@@ -294,6 +296,20 @@ public sealed class InMemorySessionStore : ISessionStore, IThreadDeltaStore
         var key = new ThreadKey(sessionId, threadId);
         if (_threads.TryRemove(key, out var journal))
             await journal.MarkDeletedAsync(cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <inheritdoc />
+    public ValueTask<InputReceiptRecording> RecordInputReceiptAsync(
+        string sessionId,
+        InputReceipt receipt,
+        InputReceiptRetention retention,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(sessionId);
+        cancellationToken.ThrowIfCancellationRequested();
+        var log = _receipts.GetOrAdd(sessionId, static _ => new InputReceiptLog());
+        lock (log)
+            return ValueTask.FromResult(log.Record(receipt, retention));
     }
 
     public async Task<int> DeleteInactiveSessionsAsync(

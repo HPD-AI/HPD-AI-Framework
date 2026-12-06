@@ -890,6 +890,9 @@ public sealed class HostedAgentTuiRuntime : IHpdAgentTuiRuntime, IAgentTuiSessio
                 return new AgentTuiSubmitResult(AgentInputDisposition.Accepted, executionId, null);
             case "queued":
                 return new AgentTuiSubmitResult(AgentInputDisposition.Queued, null, null);
+            case "duplicate":
+                throw new InvalidOperationException(
+                    $"The session already received input '{GetOptionalString(admission, "clientInputId")}'.");
             case "rejected":
                 throw new InvalidOperationException(
                     $"Thread '{scope.ThreadId}' in session '{scope.SessionId}' already has an active execution " +

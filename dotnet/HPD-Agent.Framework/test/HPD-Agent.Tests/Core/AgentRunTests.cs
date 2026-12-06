@@ -79,6 +79,68 @@ public sealed class AgentRunTests
         Assert.IsType<AgentInputResult.Responded>(await run);
     }
 
+    [Fact]
+    public async Task RepeatedClientInputId_IsADuplicateAndDoesNotRun()
+    {
+        var client = new GatedChatClient();
+        client.Release.TrySetResult();
+        await using var agent = await BuildAsync(client);
+        var sessionId = await agent.CreateSessionAsync();
+        Assert.IsType<AgentInputResult.Completed>(await agent.RunAsync(Message(sessionId, "hello", "input-1")));
+
+        // A retry on another thread of the same session is the same input.
+        var retry = agent.RunAsync(Message(sessionId, "hello", "input-1", threadId: "side"));
+
+        var duplicate = Assert.IsType<AgentAdmission.Duplicate>(await retry.Started.WaitAsync(TimeSpan.FromSeconds(10)));
+        Assert.Equal("input-1", duplicate.ClientInputId);
+        var notRun = Assert.IsType<AgentInputResult.NotRun>(await retry.Completion.WaitAsync(TimeSpan.FromSeconds(10)));
+        Assert.Same(duplicate, notRun.Admission);
+        Assert.IsType<AgentAdmission.Started>(await agent.RunAsync(Message(sessionId, "hello", "input-2")).Started);
+    }
+
+    [Fact]
+    public async Task RepeatedClientInputId_IsNotJoinedIntoTheRunningTurn()
+    {
+        var client = new GatedChatClient();
+        await using var agent = await BuildAsync(client);
+        var sessionId = await agent.CreateSessionAsync();
+        var first = agent.RunAsync(Message(sessionId, "first", "input-1"));
+        Assert.IsType<AgentAdmission.Started>(await first.Started.WaitAsync(TimeSpan.FromSeconds(10)));
+        await client.Entered.Task.WaitAsync(TimeSpan.FromSeconds(10));
+
+        var retry = agent.RunAsync(Message(sessionId, "first", "input-1"));
+
+        Assert.IsType<AgentAdmission.Duplicate>(await retry.Started.WaitAsync(TimeSpan.FromSeconds(10)));
+        client.Release.TrySetResult();
+        Assert.IsType<AgentInputResult.Completed>(await first.Completion.WaitAsync(TimeSpan.FromSeconds(10)));
+    }
+
+    [Fact]
+    public async Task RepeatedClientInputId_IsADuplicateAfterARestart()
+    {
+        var directory = Path.Combine(Path.GetTempPath(), $"hpd-agent-receipts-{Guid.NewGuid():N}");
+        try
+        {
+            var client = new GatedChatClient();
+            client.Release.TrySetResult();
+            string sessionId;
+            await using (var agent = await BuildAsync(client, new FileSessionStore(directory, TestEventApplication.Codec)))
+            {
+                sessionId = await agent.CreateSessionAsync();
+                Assert.IsType<AgentInputResult.Completed>(await agent.RunAsync(Message(sessionId, "hello", "input-1")));
+            }
+
+            await using var restarted = await BuildAsync(client, new FileSessionStore(directory, TestEventApplication.Codec));
+            Assert.IsType<AgentAdmission.Duplicate>(
+                await restarted.RunAsync(Message(sessionId, "hello", "input-1")).Started.WaitAsync(TimeSpan.FromSeconds(10)));
+        }
+        finally
+        {
+            if (Directory.Exists(directory))
+                Directory.Delete(directory, true);
+        }
+    }
+
     // A message joins the running turn; compaction is work that waits for it or is rejected.
     private static CompactThreadInputEvent Compaction(string sessionId) => new()
     {
@@ -94,15 +156,20 @@ public sealed class AgentRunTests
         }
     };
 
-    private static UserMessagesInputEvent Message(string sessionId, string text) => new()
+    private static UserMessagesInputEvent Message(
+        string sessionId,
+        string text,
+        string? clientInputId = null,
+        string threadId = "main") => new()
     {
         SessionId = sessionId,
-        ThreadId = "main",
+        ThreadId = threadId,
+        ClientInputId = clientInputId,
         Messages = [new ChatMessage(ChatRole.User, text)]
     };
 
-    private static Task<AgentRuntime> BuildAsync(IChatClient client) =>
-        new AgentRuntimeBuilder()
+    private static Task<AgentRuntime> BuildAsync(IChatClient client, ISessionStore? store = null) =>
+        (store is null ? new AgentRuntimeBuilder() : new AgentRuntimeBuilder().WithSessionStore(store))
             .WithEventComposition(TestEventApplication.Composition)
             .AddAgent("agent-run-test", new AgentConfig { Name = "agent-run-test", Compaction = new CompactionConfig() }
                 .WithChatClient(client))

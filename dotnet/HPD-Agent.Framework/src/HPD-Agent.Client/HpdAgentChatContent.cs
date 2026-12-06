@@ -93,7 +93,7 @@ public sealed class HpdAgentInputSubmissionResult
 
 /// <summary>
 /// How the runtime admitted an input: <c>started</c>, <c>interrupted</c>, <c>joined</c>, <c>queued</c>,
-/// <c>rejected</c> or <c>noExecution</c>.
+/// <c>rejected</c>, <c>duplicate</c> or <c>noExecution</c>.
 /// </summary>
 public sealed class HpdAgentAdmission
 {
@@ -115,6 +115,10 @@ public sealed class HpdAgentAdmission
     [JsonPropertyName("cancelledThreadExecutionId")]
     public string? CancelledThreadExecutionId { get; init; }
 
+    /// <summary>For <c>duplicate</c>: the client input id the session already received.</summary>
+    [JsonPropertyName("clientInputId")]
+    public string? ClientInputId { get; init; }
+
     /// <summary>Gets whether the input started an execution of its own, interrupting another or not.</summary>
     public bool IsStarted => Type is "started" or "interrupted";
 
@@ -123,4 +127,7 @@ public sealed class HpdAgentAdmission
 
     /// <summary>Gets whether the input waits behind the active execution and starts after it.</summary>
     public bool IsQueued => Type == "queued";
+
+    /// <summary>Gets whether the session already received this input, so it did nothing.</summary>
+    public bool IsDuplicate => Type == "duplicate";
 }

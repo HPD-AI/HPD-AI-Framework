@@ -20,7 +20,8 @@ public sealed record StreamTextRequest(
 /// <param name="Admission">
 /// How the input was admitted: <c>started</c>, <c>interrupted</c>, <c>joined</c> (the running turn reads it),
 /// <c>queued</c> (it waits behind the active execution and starts after it; its own execution appears on the thread's
-/// event stream), <c>rejected</c>, or <c>noExecution</c> for a control.
+/// event stream), <c>rejected</c>, <c>duplicate</c> (the session already received its <c>clientInputId</c>), or
+/// <c>noExecution</c> for a control.
 /// </param>
 /// <param name="Result">For <c>noExecution</c>: the control's result, which completes within the request.</param>
 public sealed record InputSubmissionDto(

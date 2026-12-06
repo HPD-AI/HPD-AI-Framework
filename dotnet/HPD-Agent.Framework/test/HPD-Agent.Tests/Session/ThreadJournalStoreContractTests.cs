@@ -505,6 +505,73 @@ public sealed class ThreadJournalStoreContractTests
         }
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task InputReceipts_ReturnTheFirstReceiptForARepeatedKeyAndFollowDeletion(bool fileStore)
+    {
+        await WithStoreAsync(fileStore, async store =>
+        {
+            var t0 = new DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.Zero);
+            var retention = new InputReceiptRetention(TimeSpan.FromHours(1), 100);
+
+            var first = await store.RecordInputReceiptAsync("session-a", new InputReceipt("k1", t0), retention);
+            var repeat = await store.RecordInputReceiptAsync("session-a", new InputReceipt("k1", t0.AddMinutes(5)), retention);
+            var otherSession = await store.RecordInputReceiptAsync("session-b", new InputReceipt("k1", t0.AddMinutes(5)), retention);
+
+            Assert.True(first.Recorded);
+            Assert.False(repeat.Recorded);
+            Assert.Equal(t0, repeat.Receipt.ReceivedAt);
+            Assert.True(otherSession.Recorded);
+
+            await store.DeleteSessionAsync("session-a");
+            Assert.True((await store.RecordInputReceiptAsync("session-a", new InputReceipt("k1", t0.AddMinutes(6)), retention)).Recorded);
+        });
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task InputReceipts_ForgetKeysOutsideTheWindowAndPastTheCap(bool fileStore)
+    {
+        await WithStoreAsync(fileStore, async store =>
+        {
+            var t0 = new DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.Zero);
+            var retention = new InputReceiptRetention(TimeSpan.FromHours(1), 2);
+
+            await store.RecordInputReceiptAsync("s", new InputReceipt("old", t0), retention);
+            Assert.True((await store.RecordInputReceiptAsync("s", new InputReceipt("old", t0.AddHours(2)), retention)).Recorded);
+
+            await store.RecordInputReceiptAsync("s", new InputReceipt("a", t0.AddHours(2).AddMinutes(1)), retention);
+            await store.RecordInputReceiptAsync("s", new InputReceipt("b", t0.AddHours(2).AddMinutes(2)), retention);
+            Assert.True((await store.RecordInputReceiptAsync("s", new InputReceipt("old", t0.AddHours(2).AddMinutes(3)), retention)).Recorded);
+            Assert.False((await store.RecordInputReceiptAsync("s", new InputReceipt("b", t0.AddHours(2).AddMinutes(4)), retention)).Recorded);
+        });
+    }
+
+    [Fact]
+    public async Task FileStore_KeepsInputReceiptsAcrossRestarts()
+    {
+        var directory = Path.Combine(Path.GetTempPath(), $"hpd-file-receipts-{Guid.NewGuid():N}");
+        try
+        {
+            var t0 = new DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.Zero);
+            var first = new FileSessionStore(directory, HPD.Agent.Tests.TestEventApplication.Codec);
+            await first.RecordInputReceiptAsync("s", new InputReceipt("k1", t0), InputReceiptRetention.Default);
+
+            var reopened = new FileSessionStore(directory, HPD.Agent.Tests.TestEventApplication.Codec);
+            var repeat = await reopened.RecordInputReceiptAsync("s", new InputReceipt("k1", t0.AddMinutes(1)), InputReceiptRetention.Default);
+
+            Assert.False(repeat.Recorded);
+            Assert.Equal(t0, repeat.Receipt.ReceivedAt);
+        }
+        finally
+        {
+            if (Directory.Exists(directory))
+                Directory.Delete(directory, true);
+        }
+    }
+
     private static async Task WithStoreAsync(bool fileStore, Func<ISessionStore, Task> test)
     {
         if (!fileStore)

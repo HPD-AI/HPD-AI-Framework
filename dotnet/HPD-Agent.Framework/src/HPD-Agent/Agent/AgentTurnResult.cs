@@ -95,7 +95,8 @@ public abstract record AgentInputResult
 
     /// <summary>
     /// The input ended at admission without a turn of its own: it joined the running turn
-    /// (<see cref="AgentAdmission.Joined"/>) or was rejected (<see cref="AgentAdmission.Rejected"/>).
+    /// (<see cref="AgentAdmission.Joined"/>), was rejected (<see cref="AgentAdmission.Rejected"/>), or repeated an input
+    /// the session already received (<see cref="AgentAdmission.Duplicate"/>).
     /// </summary>
     public sealed record NotRun(AgentAdmission Admission) : AgentInputResult;
 

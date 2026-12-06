@@ -1,7 +1,7 @@
 {
   "irVersion": "1.0",
   "generatorVersion": "0.1.0",
-  "sourceOpenApiSha256": "sha256:907c532727f7d5686a3fa6542b209128c4a384963de1d6bf2798b601e4626916",
+  "sourceOpenApiSha256": "sha256:8f5bff0ae927b601be9091e33fd523efc056a898094fc1585a0f294907f0b1cc",
   "eventDigest": "f196e56022a7093b7af218f8f8f4867c3df3ebd18541e0d1e2cde20b9fe3aba7",
   "inputDigest": "sha256:5e75f5775601a8c434a5317c837556ad677ad2dac92723a999f3819364b0d2b0",
   "api": {
@@ -175893,6 +175893,11 @@
                   "kind": "reference",
                   "nullable": false,
                   "reference": "#/components/schemas/Inline_sessions__sessionId__threads__threadId__inputs_post_Response_202_application_json_admission_anyOf_5"
+                },
+                {
+                  "kind": "reference",
+                  "nullable": false,
+                  "reference": "#/components/schemas/Inline_sessions__sessionId__threads__threadId__inputs_post_Response_202_application_json_admission_anyOf_6"
                 }
               ],
               "annotations": {
@@ -175904,6 +175909,7 @@
                     "queued": "#/components/schemas/AgentAdmissionQueued",
                     "interrupted": "#/components/schemas/AgentAdmissionInterrupted",
                     "rejected": "#/components/schemas/AgentAdmissionRejected",
+                    "duplicate": "#/components/schemas/AgentAdmissionDuplicate",
                     "noExecution": "#/components/schemas/AgentAdmissionNoExecution"
                   }
                 }
@@ -176165,6 +176171,39 @@
     },
     {
       "componentId": "Inline_sessions__sessionId__threads__threadId__inputs_post_Response_202_application_json_admission_anyOf_5",
+      "schema": {
+        "kind": "object",
+        "nullable": false,
+        "properties": [
+          {
+            "name": "type",
+            "required": false,
+            "type": {
+              "kind": "enum",
+              "nullable": true,
+              "enumValues": [
+                "duplicate"
+              ]
+            }
+          },
+          {
+            "name": "clientInputId",
+            "required": true,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": false
+            }
+          }
+        ],
+        "requiredProperties": [
+          "clientInputId"
+        ],
+        "objectModel": true
+      }
+    },
+    {
+      "componentId": "Inline_sessions__sessionId__threads__threadId__inputs_post_Response_202_application_json_admission_anyOf_6",
       "schema": {
         "kind": "object",
         "nullable": false,
@@ -177946,6 +177985,11 @@
                   "kind": "reference",
                   "nullable": false,
                   "reference": "#/components/schemas/Inline_sessions__sessionId__threads__threadId__inputs_post_Response_202_application_json_result_anyOf_1_admission_anyOf_5"
+                },
+                {
+                  "kind": "reference",
+                  "nullable": false,
+                  "reference": "#/components/schemas/Inline_sessions__sessionId__threads__threadId__inputs_post_Response_202_application_json_result_anyOf_1_admission_anyOf_6"
                 }
               ],
               "annotations": {
@@ -177957,6 +178001,7 @@
                     "queued": "#/components/schemas/AgentAdmissionQueued",
                     "interrupted": "#/components/schemas/AgentAdmissionInterrupted",
                     "rejected": "#/components/schemas/AgentAdmissionRejected",
+                    "duplicate": "#/components/schemas/AgentAdmissionDuplicate",
                     "noExecution": "#/components/schemas/AgentAdmissionNoExecution"
                   }
                 }
@@ -178169,6 +178214,39 @@
     },
     {
       "componentId": "Inline_sessions__sessionId__threads__threadId__inputs_post_Response_202_application_json_result_anyOf_1_admission_anyOf_5",
+      "schema": {
+        "kind": "object",
+        "nullable": false,
+        "properties": [
+          {
+            "name": "type",
+            "required": false,
+            "type": {
+              "kind": "enum",
+              "nullable": true,
+              "enumValues": [
+                "duplicate"
+              ]
+            }
+          },
+          {
+            "name": "clientInputId",
+            "required": true,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": false
+            }
+          }
+        ],
+        "requiredProperties": [
+          "clientInputId"
+        ],
+        "objectModel": true
+      }
+    },
+    {
+      "componentId": "Inline_sessions__sessionId__threads__threadId__inputs_post_Response_202_application_json_result_anyOf_1_admission_anyOf_6",
       "schema": {
         "kind": "object",
         "nullable": false,

@@ -426,6 +426,7 @@ public sealed class PermissionAdmissionLifecycleTests
         public ValueTask<ThreadDescriptor?> GetThreadAsync(ThreadKey key, CancellationToken ct = default) => inner.GetThreadAsync(key, ct);
         public IAsyncEnumerable<ThreadDescriptor> ListThreadsAsync(string id, ThreadListRequest request, CancellationToken ct = default) => inner.ListThreadsAsync(id, request, ct);
         public IAsyncEnumerable<ThreadExecutionStart> ListExecutionStartsAsync(ThreadExecutionQuery query, CancellationToken ct = default) => inner.ListExecutionStartsAsync(query, ct);
+        public ValueTask<InputReceiptRecording> RecordInputReceiptAsync(string sessionId, InputReceipt receipt, InputReceiptRetention retention, CancellationToken ct = default) => inner.RecordInputReceiptAsync(sessionId, receipt, retention, ct);
         public ValueTask<ThreadEventHead?> GetThreadEventHeadAsync(ThreadKey key, CancellationToken ct = default) => inner.GetThreadEventHeadAsync(key, ct);
         public IAsyncEnumerable<ThreadEventBatch> ReadThreadEventsAsync(ThreadKey key, ThreadEventReadRequest request, CancellationToken ct = default) => inner.ReadThreadEventsAsync(key, request, ct);
         public IAsyncEnumerable<ThreadEventBatch> ObserveThreadEventsAsync(ThreadKey key, ThreadJournalCursor cursor, ThreadObservationOptions options, CancellationToken ct = default) => inner.ObserveThreadEventsAsync(key, cursor, options, ct);

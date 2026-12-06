@@ -16,5 +16,6 @@ namespace HPD.Agent.Stores.HpdBase;
 [JsonSerializable(typeof(HpdBaseThreadEventIdentity))]
 [JsonSerializable(typeof(HpdBaseThreadExecutionStart))]
 [JsonSerializable(typeof(HpdBaseThreadDelta))]
+[JsonSerializable(typeof(HpdBaseInputReceipt))]
 [JsonSerializable(typeof(string[]))]
 internal sealed partial class HpdAgentStoreJsonContext : JsonSerializerContext;

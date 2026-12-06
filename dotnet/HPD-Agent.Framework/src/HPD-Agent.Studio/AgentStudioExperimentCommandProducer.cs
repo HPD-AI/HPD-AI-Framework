@@ -421,6 +421,7 @@ internal sealed class AgentStudioExperimentCommandProducer(IServiceProvider serv
                     AgentAdmission.Joined joined => ("joined", joined.ThreadExecutionId, null),
                     AgentAdmission.Queued => ("queued", null, null),
                     AgentAdmission.Rejected => ("rejected", null, null),
+                    AgentAdmission.Duplicate => ("duplicate", null, null),
                     _ => ("noExecution", (string?)null, (DateTimeOffset?)null)
                 };
                 return CommandResult.Success(

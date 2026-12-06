@@ -22,7 +22,8 @@ public static class HpdBaseAgentStoreExtensions
             .AddCollection(HpdBaseThreadEventBlock.Collection)
             .AddCollection(HpdBaseThreadEventIdentity.Collection)
             .AddCollection(HpdBaseThreadExecutionStart.Collection)
-            .AddCollection(HpdBaseThreadDelta.Collection);
+            .AddCollection(HpdBaseThreadDelta.Collection)
+            .AddCollection(HpdBaseInputReceipt.Collection);
     }
 
     /// <summary>Registers the HPD Base-backed <see cref="IAgentStore"/>.</summary>

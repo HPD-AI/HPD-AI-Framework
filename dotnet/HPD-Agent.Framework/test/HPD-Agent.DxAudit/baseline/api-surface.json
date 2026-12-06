@@ -1,11 +1,11 @@
 {
-  "TypeCount": 1607,
-  "MethodCount": 6286,
-  "ConstructorCount": 1036,
-  "PropertyCount": 5478,
+  "TypeCount": 1611,
+  "MethodCount": 6313,
+  "ConstructorCount": 1040,
+  "PropertyCount": 5489,
   "FieldCount": 1171,
   "EventCount": 1,
-  "Fingerprint": "5e2730da6e02bbcfb9acd4cf8e50274b79de87c63b33461735e50e11efe7d4f3",
+  "Fingerprint": "f0f085d740def66edb19b8211957a3e78afdbfd8ab0a17e0fa7a4bb80488e22f",
   "Types": [
     {
       "FullName": "AIDescriptionAttribute",
@@ -758,6 +758,7 @@
     {
       "FullName": "HPD.Agent.AgentAdmission",
       "Attributes": [
+        "[JsonDerivedTypeAttribute(typeof(HPD.Agent.AgentAdmission\u002BDuplicate),\u0022duplicate\u0022)]",
         "[JsonDerivedTypeAttribute(typeof(HPD.Agent.AgentAdmission\u002BInterrupted),\u0022interrupted\u0022)]",
         "[JsonDerivedTypeAttribute(typeof(HPD.Agent.AgentAdmission\u002BJoined),\u0022joined\u0022)]",
         "[JsonDerivedTypeAttribute(typeof(HPD.Agent.AgentAdmission\u002BNoExecution),\u0022noExecution\u0022)]",
@@ -779,6 +780,32 @@
         "System.String[]System.String[]virtual System.Boolean Equals(System.String[]HPD.Agent.AgentAdmission? other)"
       ],
       "Properties": [],
+      "Fields": [],
+      "Events": []
+    },
+    {
+      "FullName": "HPD.Agent.AgentAdmission\u002BDuplicate",
+      "Attributes": [],
+      "BaseType": "HPD.Agent.AgentAdmission",
+      "Interfaces": [
+        "System.IEquatable\u003CHPD.Agent.AgentAdmission\u002BDuplicate\u003E",
+        "System.IEquatable\u003CHPD.Agent.AgentAdmission\u003E"
+      ],
+      "Constructors": [
+        "System.String[].ctor(System.String[]System.String ClientInputId)"
+      ],
+      "Methods": [
+        "System.String[]System.String[]System.Boolean Equals(System.String[]HPD.Agent.AgentAdmission\u002BDuplicate? other)",
+        "System.String[]System.String[]System.Void Deconstruct(System.String[]out System.String ClientInputId)",
+        "System.String[]System.String[]override System.Boolean Equals(System.String[]HPD.Agent.AgentAdmission? other)",
+        "System.String[]System.String[]override System.Boolean Equals(System.String[]System.Object? obj)",
+        "System.String[]System.String[]override System.Int32 GetHashCode()",
+        "System.String[]System.String[]override System.String ToString()",
+        "System.String[]System.String[]virtual HPD.Agent.AgentAdmission\u002BDuplicate \u003CClone\u003E$()"
+      ],
+      "Properties": [
+        "System.String[]System.String ClientInputId { get; init; }"
+      ],
       "Fields": [],
       "Events": []
     },
@@ -15318,6 +15345,7 @@
         "System.String[]System.String[]System.Threading.Tasks.Task\u003CSystem.Int32\u003E DeleteInactiveSessionsAsync(System.String[]System.TimeSpan inactivityThreshold,System.String[]System.Boolean dryRun = false,System.String[]System.Threading.CancellationToken cancellationToken = null)",
         "System.String[]System.String[]System.Threading.Tasks.ValueTask RecoverThreadDeltasAsync(System.String[]HPD.Agent.ThreadKey thread,System.String[]System.Threading.CancellationToken cancellationToken = null)",
         "System.String[]System.String[]System.Threading.Tasks.ValueTask StageThreadDeltaAsync(System.String[]HPD.Agent.ThreadKey thread,System.String[]HPD.Agent.AgentEvent delta,System.String[]System.Threading.CancellationToken cancellationToken = null)",
+        "System.String[]System.String[]System.Threading.Tasks.ValueTask\u003CHPD.Agent.InputReceiptRecording\u003E RecordInputReceiptAsync(System.String[]System.String sessionId,System.String[]HPD.Agent.InputReceipt receipt,System.String[]HPD.Agent.InputReceiptRetention retention,System.String[]System.Threading.CancellationToken cancellationToken = null)",
         "System.String[]System.String[]System.Threading.Tasks.ValueTask\u003CHPD.Agent.ThreadDescriptor\u003E GetThreadAsync(System.String[]HPD.Agent.ThreadKey thread,System.String[]System.Threading.CancellationToken cancellationToken = null)",
         "System.String[]System.String[]System.Threading.Tasks.ValueTask\u003CHPD.Agent.ThreadEventAppendResult\u003E AppendThreadEventsAsync(System.String[]HPD.Agent.ThreadKey thread,System.String[]System.Collections.Generic.IReadOnlyList\u003CHPD.Agent.AgentEvent\u003E events,System.String[]HPD.Agent.ThreadAppendCondition condition = null,System.String[]System.Threading.CancellationToken cancellationToken = null)",
         "System.String[]System.String[]System.Threading.Tasks.ValueTask\u003CHPD.Agent.ThreadEventAppendResult\u003E FinalizeThreadDeltasAsync(System.String[]HPD.Agent.ThreadKey thread,System.String[]HPD.Agent.AgentEvent messageEnd,System.String[]System.Threading.CancellationToken cancellationToken = null)",
@@ -18120,6 +18148,7 @@
         "System.String[]System.String[]abstract System.Threading.Tasks.Task\u003CHPD.Agent.Session\u003E LoadSessionAsync(System.String[]System.String sessionId,System.String[]System.Threading.CancellationToken cancellationToken = null)",
         "System.String[]System.String[]abstract System.Threading.Tasks.Task\u003CSystem.Collections.Generic.List\u003CSystem.String\u003E\u003E ListSessionIdsAsync(System.String[]System.Threading.CancellationToken cancellationToken = null)",
         "System.String[]System.String[]abstract System.Threading.Tasks.Task\u003CSystem.Int32\u003E DeleteInactiveSessionsAsync(System.String[]System.TimeSpan inactivityThreshold,System.String[]System.Boolean dryRun = false,System.String[]System.Threading.CancellationToken cancellationToken = null)",
+        "System.String[]System.String[]abstract System.Threading.Tasks.ValueTask\u003CHPD.Agent.InputReceiptRecording\u003E RecordInputReceiptAsync(System.String[]System.String sessionId,System.String[]HPD.Agent.InputReceipt receipt,System.String[]HPD.Agent.InputReceiptRetention retention,System.String[]System.Threading.CancellationToken cancellationToken = null)",
         "System.String[]System.String[]abstract System.Threading.Tasks.ValueTask\u003CHPD.Agent.ThreadDescriptor\u003E GetThreadAsync(System.String[]HPD.Agent.ThreadKey thread,System.String[]System.Threading.CancellationToken cancellationToken = null)",
         "System.String[]System.String[]abstract System.Threading.Tasks.ValueTask\u003CHPD.Agent.ThreadEventAppendResult\u003E AppendThreadEventsAsync(System.String[]HPD.Agent.ThreadKey thread,System.String[]System.Collections.Generic.IReadOnlyList\u003CHPD.Agent.AgentEvent\u003E events,System.String[]HPD.Agent.ThreadAppendCondition condition = null,System.String[]System.Threading.CancellationToken cancellationToken = null)",
         "System.String[]System.String[]abstract System.Threading.Tasks.ValueTask\u003CHPD.Agent.ThreadEventHead\u003E GetThreadEventHeadAsync(System.String[]HPD.Agent.ThreadKey thread,System.String[]System.Threading.CancellationToken cancellationToken = null)",
@@ -18418,6 +18447,7 @@
         "System.String[]System.String[]System.Threading.Tasks.Task\u003CSystem.Int32\u003E DeleteInactiveSessionsAsync(System.String[]System.TimeSpan inactivityThreshold,System.String[]System.Boolean dryRun = false,System.String[]System.Threading.CancellationToken cancellationToken = null)",
         "System.String[]System.String[]System.Threading.Tasks.ValueTask RecoverThreadDeltasAsync(System.String[]HPD.Agent.ThreadKey thread,System.String[]System.Threading.CancellationToken cancellationToken = null)",
         "System.String[]System.String[]System.Threading.Tasks.ValueTask StageThreadDeltaAsync(System.String[]HPD.Agent.ThreadKey thread,System.String[]HPD.Agent.AgentEvent delta,System.String[]System.Threading.CancellationToken cancellationToken = null)",
+        "System.String[]System.String[]System.Threading.Tasks.ValueTask\u003CHPD.Agent.InputReceiptRecording\u003E RecordInputReceiptAsync(System.String[]System.String sessionId,System.String[]HPD.Agent.InputReceipt receipt,System.String[]HPD.Agent.InputReceiptRetention retention,System.String[]System.Threading.CancellationToken cancellationToken = null)",
         "System.String[]System.String[]System.Threading.Tasks.ValueTask\u003CHPD.Agent.ThreadDescriptor\u003E GetThreadAsync(System.String[]HPD.Agent.ThreadKey thread,System.String[]System.Threading.CancellationToken cancellationToken = null)",
         "System.String[]System.String[]System.Threading.Tasks.ValueTask\u003CHPD.Agent.ThreadEventAppendResult\u003E AppendThreadEventsAsync(System.String[]HPD.Agent.ThreadKey thread,System.String[]System.Collections.Generic.IReadOnlyList\u003CHPD.Agent.AgentEvent\u003E events,System.String[]HPD.Agent.ThreadAppendCondition condition = null,System.String[]System.Threading.CancellationToken cancellationToken = null)",
         "System.String[]System.String[]System.Threading.Tasks.ValueTask\u003CHPD.Agent.ThreadEventAppendResult\u003E FinalizeThreadDeltasAsync(System.String[]HPD.Agent.ThreadKey thread,System.String[]HPD.Agent.AgentEvent messageEnd,System.String[]System.Threading.CancellationToken cancellationToken = null)",
@@ -18470,6 +18500,81 @@
         "System.String[]System.String[]virtual HPD.Agent.InheritThreadForkCompaction \u003CClone\u003E$()"
       ],
       "Properties": [],
+      "Fields": [],
+      "Events": []
+    },
+    {
+      "FullName": "HPD.Agent.InputReceipt",
+      "Attributes": [],
+      "BaseType": "System.Object",
+      "Interfaces": [
+        "System.IEquatable\u003CHPD.Agent.InputReceipt\u003E"
+      ],
+      "Constructors": [
+        "System.String[].ctor(System.String[]System.String Key,System.String[]System.DateTimeOffset ReceivedAt)"
+      ],
+      "Methods": [
+        "System.String[]System.String[]HPD.Agent.InputReceipt \u003CClone\u003E$()",
+        "System.String[]System.String[]System.Boolean Equals(System.String[]HPD.Agent.InputReceipt? other)",
+        "System.String[]System.String[]System.Void Deconstruct(System.String[]out System.String Key,System.String[]out System.DateTimeOffset ReceivedAt)",
+        "System.String[]System.String[]override System.Boolean Equals(System.String[]System.Object? obj)",
+        "System.String[]System.String[]override System.Int32 GetHashCode()",
+        "System.String[]System.String[]override System.String ToString()"
+      ],
+      "Properties": [
+        "System.String[]System.DateTimeOffset ReceivedAt { get; init; }",
+        "System.String[]System.String Key { get; init; }"
+      ],
+      "Fields": [],
+      "Events": []
+    },
+    {
+      "FullName": "HPD.Agent.InputReceiptRecording",
+      "Attributes": [],
+      "BaseType": "System.ValueType",
+      "Interfaces": [
+        "System.IEquatable\u003CHPD.Agent.InputReceiptRecording\u003E"
+      ],
+      "Constructors": [
+        "System.String[].ctor(System.String[]System.Boolean Recorded,System.String[]HPD.Agent.InputReceipt Receipt)"
+      ],
+      "Methods": [
+        "System.String[]System.String[]System.Boolean Equals(System.String[]HPD.Agent.InputReceiptRecording other)",
+        "System.String[]System.String[]System.Void Deconstruct(System.String[]out System.Boolean Recorded,System.String[]out HPD.Agent.InputReceipt Receipt)",
+        "System.String[]System.String[]override System.Boolean Equals(System.String[]System.Object obj)",
+        "System.String[]System.String[]override System.Int32 GetHashCode()",
+        "System.String[]System.String[]override System.String ToString()"
+      ],
+      "Properties": [
+        "System.String[]HPD.Agent.InputReceipt Receipt { get; init; }",
+        "System.String[]System.Boolean Recorded { get; init; }"
+      ],
+      "Fields": [],
+      "Events": []
+    },
+    {
+      "FullName": "HPD.Agent.InputReceiptRetention",
+      "Attributes": [],
+      "BaseType": "System.Object",
+      "Interfaces": [
+        "System.IEquatable\u003CHPD.Agent.InputReceiptRetention\u003E"
+      ],
+      "Constructors": [
+        "System.String[].ctor(System.String[]System.TimeSpan Window,System.String[]System.Int32 MaxPerSession)"
+      ],
+      "Methods": [
+        "System.String[]System.String[]HPD.Agent.InputReceiptRetention \u003CClone\u003E$()",
+        "System.String[]System.String[]System.Boolean Equals(System.String[]HPD.Agent.InputReceiptRetention? other)",
+        "System.String[]System.String[]System.Void Deconstruct(System.String[]out System.TimeSpan Window,System.String[]out System.Int32 MaxPerSession)",
+        "System.String[]System.String[]override System.Boolean Equals(System.String[]System.Object? obj)",
+        "System.String[]System.String[]override System.Int32 GetHashCode()",
+        "System.String[]System.String[]override System.String ToString()"
+      ],
+      "Properties": [
+        "System.String[]System.Int32 MaxPerSession { get; init; }",
+        "System.String[]System.TimeSpan Window { get; init; }",
+        "System.String[]static HPD.Agent.InputReceiptRetention Default { get; }"
+      ],
       "Fields": [],
       "Events": []
     },
@@ -31257,6 +31362,7 @@
       "FullName": "HPD.Agent.Serialization.AgentEventJsonContext",
       "Attributes": [
         "[JsonSerializableAttribute(typeof(HPD.Agent.AgentAdmission))]",
+        "[JsonSerializableAttribute(typeof(HPD.Agent.AgentAdmission\u002BDuplicate),TypeInfoPropertyName=\u0022AgentAdmissionDuplicate\u0022)]",
         "[JsonSerializableAttribute(typeof(HPD.Agent.AgentAdmission\u002BInterrupted),TypeInfoPropertyName=\u0022AgentAdmissionInterrupted\u0022)]",
         "[JsonSerializableAttribute(typeof(HPD.Agent.AgentAdmission\u002BJoined),TypeInfoPropertyName=\u0022AgentAdmissionJoined\u0022)]",
         "[JsonSerializableAttribute(typeof(HPD.Agent.AgentAdmission\u002BNoExecution),TypeInfoPropertyName=\u0022AgentAdmissionNoExecution\u0022)]",
@@ -31508,6 +31614,7 @@
       ],
       "Properties": [
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.AIFunctionPermissionDeclaration\u003E AIFunctionPermissionDeclaration { get; }",
+        "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.AgentAdmission\u002BDuplicate\u003E AgentAdmissionDuplicate { get; }",
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.AgentAdmission\u002BInterrupted\u003E AgentAdmissionInterrupted { get; }",
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.AgentAdmission\u002BJoined\u003E AgentAdmissionJoined { get; }",
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.AgentAdmission\u002BNoExecution\u003E AgentAdmissionNoExecution { get; }",
@@ -32859,6 +32966,7 @@
       ],
       "Methods": [],
       "Properties": [
+        "System.String[]HPD.Agent.InputReceiptRetention InputReceipts { get; set; }",
         "System.String[]System.Boolean PersistAfterTurn { get; set; }"
       ],
       "Fields": [],
@@ -38665,6 +38773,7 @@
       "Attributes": [
         "[EditorBrowsableAttribute(1)]",
         "[JsonSerializableAttribute(typeof(HPD.Agent.AgentAdmission))]",
+        "[JsonSerializableAttribute(typeof(HPD.Agent.AgentAdmission\u002BDuplicate),TypeInfoPropertyName=\u0022AgentAdmissionDuplicate\u0022)]",
         "[JsonSerializableAttribute(typeof(HPD.Agent.AgentAdmission\u002BInterrupted),TypeInfoPropertyName=\u0022AgentAdmissionInterrupted\u0022)]",
         "[JsonSerializableAttribute(typeof(HPD.Agent.AgentAdmission\u002BJoined),TypeInfoPropertyName=\u0022AgentAdmissionJoined\u0022)]",
         "[JsonSerializableAttribute(typeof(HPD.Agent.AgentAdmission\u002BNoExecution),TypeInfoPropertyName=\u0022AgentAdmissionNoExecution\u0022)]",
@@ -38979,6 +39088,7 @@
       "Properties": [
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.AIFunctionPermissionDeclaration\u003E AIFunctionPermissionDeclaration { get; }",
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.ActionRetryExclusion\u003E ActionRetryExclusion { get; }",
+        "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.AgentAdmission\u002BDuplicate\u003E AgentAdmissionDuplicate { get; }",
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.AgentAdmission\u002BInterrupted\u003E AgentAdmissionInterrupted { get; }",
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.AgentAdmission\u002BJoined\u003E AgentAdmissionJoined { get; }",
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.AgentAdmission\u002BNoExecution\u003E AgentAdmissionNoExecution { get; }",

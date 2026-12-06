@@ -2546,6 +2546,13 @@ internal sealed partial class Agent : IAsyncDisposable
         {
             var registration = _inputDispatcher.GetRegistration(input.GetType());
 
+            // A repeat of an input the session already received does nothing. Checked before the join, so a
+            // retried webhook is not joined into the running turn as a second copy.
+            if (registration.RoutingClass == AgentInputRoutingClass.Work &&
+                input.WorkIdentityAuthority != AgentWorkIdentityAuthority.CoordinatorAssigned &&
+                await FindDuplicateAsync(input, cancellationToken).ConfigureAwait(false) is { } duplicate)
+                return NotRun(input, duplicate);
+
             // Only Join adds a message to the running turn; Queue, Interrupt and Reject want a turn of their own.
             if (input.WhenBusy == AgentBusyBehavior.Join &&
                 input is UserMessagesInputEvent message &&
@@ -2633,6 +2640,30 @@ internal sealed partial class Agent : IAsyncDisposable
         if (cancelled.Accepted)
             input.Admission?.Interrupting(activeExecutionId);
     }
+
+    /// <summary>
+    /// Records the input's <c>ClientInputId</c> for its session, or reports it as a duplicate when the session already
+    /// holds it. Inputs without a client input id, or without a session yet (admission creates one), are never
+    /// duplicates. Framework resubmissions do not pass through here.
+    /// </summary>
+    private async ValueTask<AgentAdmission.Duplicate?> FindDuplicateAsync(
+        AgentInputEvent input,
+        CancellationToken cancellationToken)
+    {
+        if (input.ClientInputId is not { Length: > 0 } clientInputId ||
+            RuntimeOptions.SessionStore is not { } store ||
+            (input.SessionId ?? (input as UserMessagesInputEvent)?.Session?.Id) is not { Length: > 0 } sessionId)
+            return null;
+        var recording = await store.RecordInputReceiptAsync(
+                sessionId,
+                new InputReceipt(ClientInputReceiptPrefix + clientInputId, DateTimeOffset.UtcNow),
+                RuntimeOptions.SessionStoreOptions?.InputReceipts ?? InputReceiptRetention.Default,
+                cancellationToken)
+            .ConfigureAwait(false);
+        return recording.Recorded ? null : new AgentAdmission.Duplicate(clientInputId);
+    }
+
+    private const string ClientInputReceiptPrefix = "client-input:";
 
     private static AgentInputResult.NotRun NotRun(AgentInputEvent input, AgentAdmission admission) =>
         input.Admission?.NotRun(admission) ?? new AgentInputResult.NotRun(admission);

@@ -135,6 +135,7 @@ namespace HPD.Agent;
 [JsonSerializable(typeof(float))]
 [JsonSerializable(typeof(bool))]
 [JsonSerializable(typeof(string))]
+[JsonSerializable(typeof(InputReceipt[]))]
 
 internal partial class SessionJsonContext : JsonSerializerContext
 {

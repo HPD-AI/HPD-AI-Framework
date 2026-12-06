@@ -58,6 +58,7 @@ public sealed record AgentRunOptions
 [JsonDerivedType(typeof(Queued), "queued")]
 [JsonDerivedType(typeof(Interrupted), "interrupted")]
 [JsonDerivedType(typeof(Rejected), "rejected")]
+[JsonDerivedType(typeof(Duplicate), "duplicate")]
 [JsonDerivedType(typeof(NoExecution), "noExecution")]
 public abstract record AgentAdmission
 {
@@ -83,6 +84,12 @@ public abstract record AgentAdmission
 
     /// <summary>The thread was busy and the run asked not to wait, so it did not run.</summary>
     public sealed record Rejected(string? ActiveThreadExecutionId) : AgentAdmission;
+
+    /// <summary>
+    /// The session already received an input with this <c>ClientInputId</c> inside its retention window, such as a
+    /// retried webhook, so the run did nothing.
+    /// </summary>
+    public sealed record Duplicate(string ClientInputId) : AgentAdmission;
 
     /// <summary>The input is a control, not work, so it starts no execution.</summary>
     public sealed record NoExecution : AgentAdmission;
@@ -140,7 +147,7 @@ internal sealed class AgentRunAdmissionSignal
             _admission.TrySetResult(new AgentAdmission.Queued(activeThreadExecutionId));
     }
 
-    /// <summary>Reports an admission that ends the run without a turn of its own: joined or rejected.</summary>
+    /// <summary>Reports an admission that ends the run without a turn of its own: joined, rejected or a duplicate.</summary>
     internal AgentInputResult.NotRun NotRun(AgentAdmission admission)
     {
         _admission.TrySetResult(admission);

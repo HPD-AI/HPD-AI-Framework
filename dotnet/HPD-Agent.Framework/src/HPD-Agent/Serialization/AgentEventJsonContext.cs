@@ -192,6 +192,7 @@ namespace HPD.Agent.Serialization;
 [JsonSerializable(typeof(AgentAdmission.Queued), TypeInfoPropertyName = "AgentAdmissionQueued")]
 [JsonSerializable(typeof(AgentAdmission.Interrupted), TypeInfoPropertyName = "AgentAdmissionInterrupted")]
 [JsonSerializable(typeof(AgentAdmission.Rejected), TypeInfoPropertyName = "AgentAdmissionRejected")]
+[JsonSerializable(typeof(AgentAdmission.Duplicate), TypeInfoPropertyName = "AgentAdmissionDuplicate")]
 [JsonSerializable(typeof(AgentAdmission.NoExecution), TypeInfoPropertyName = "AgentAdmissionNoExecution")]
 [JsonSerializable(typeof(AgentInputResult.Control))]
 [JsonSerializable(typeof(AgentInputResult.AudioSession))]
