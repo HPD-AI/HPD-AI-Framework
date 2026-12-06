@@ -162,34 +162,60 @@ public sealed record ChannelRouteContext(ChannelKey Key, ChannelScope Scope, Cha
 /// <param name="Thread">The conversation thread the binding answers on.</param>
 public sealed record ChannelResolution(ChannelBinding Binding, ThreadKey Thread);
 
-/// <summary>How a channel opens and who answers its inputs.</summary>
+/// <summary>
+/// How a channel opens and who answers its inputs. <see cref="Session"/> applies only on a key's first open, when the
+/// key is stored; <see cref="Binding"/>, <see cref="Route"/> and <see cref="WhenBusy"/> apply on every send;
+/// <see cref="Persist"/> applies when the channel closes.
+/// </summary>
+/// <remarks>
+/// <para>
+/// Options are never stored. An open channel keeps the options it was opened with until it closes; the next open of
+/// its key uses the options passed to that open. The shared middleware's <c>OnChannelOpenedAsync</c> runs once per
+/// key, when the open that stores the key creates its record.
+/// </para>
+/// <para>
+/// To move existing conversations: who answers is not stored, so a changed <see cref="Binding"/> or
+/// <see cref="Route"/> answers an existing conversation from the next open of its key, and a <see cref="Route"/>
+/// whose lookup changes re-routes an open channel at once. A key's session is stored, so a changed
+/// <see cref="Session"/> does not move it. To give a key a new session, or run <c>OnChannelOpenedAsync</c> for it
+/// again, close its channel and remove the key with <see cref="IChannelStore.RemoveAsync"/> on
+/// <see cref="AgentRuntime.ChannelStore"/>, which also removes its aliases and checkpoint. The next open chooses its
+/// session again; the old session is kept.
+/// </para>
+/// </remarks>
 public sealed record ChannelOptions
 {
     /// <summary>
     /// Who answers each input, read on every send. Null, with no <see cref="Route"/>: the runtime's default agent on
-    /// thread <c>main</c>. Changing it changes who answers the next input of an existing conversation.
+    /// thread <c>main</c>. A changed binding answers an existing conversation from the next open of its key.
     /// </summary>
     public ChannelBinding? Binding { get; init; }
 
     /// <summary>
-    /// Chooses who answers on every send, instead of <see cref="Binding"/>: routing by lookup. It runs on every send,
-    /// so cache a slow lookup.
+    /// Chooses who answers on every send, and for output sent without an input, instead of <see cref="Binding"/>:
+    /// routing by lookup. It runs that often, so cache a slow lookup; a lookup that changes re-routes an open channel
+    /// at once. Return <see cref="ChannelBinding.None"/>, never null, for an input nobody answers.
     /// </summary>
     public Func<ChannelRouteContext, ValueTask<ChannelBinding>>? Route { get; init; }
 
     /// <summary>
-    /// The session for a key's first open only, such as the session of a caller's earlier calls. Null, or a function
-    /// that returns null: a new session. Later opens reuse the stored session; remove the key from the
-    /// <see cref="IChannelStore"/> to choose again.
+    /// The session for a key's first open only, when the key is stored, such as the session of a caller's earlier
+    /// calls. Null, or a function that returns null: a new session. Later opens, also after a restart, reuse the stored
+    /// session; to choose again, remove the key (see the remarks). <c>AttachAsync</c> does not use it: it stores the
+    /// thread it is given.
     /// </summary>
     public Func<ChannelKey, ValueTask<string?>>? Session { get; init; }
 
-    /// <summary>What an input does when its thread is busy. Null uses the answering agent's default.</summary>
+    /// <summary>
+    /// What an input does when its thread is busy, read on every send; <see cref="ChannelInput.WhenBusy"/> overrides it
+    /// for one input. Null uses the answering agent's default.
+    /// </summary>
     public AgentBusyBehavior? WhenBusy { get; init; }
 
     /// <summary>
-    /// True (the default) keeps the key's entry after the channel closes, so the conversation continues later in the
-    /// same session. False removes it, so the next open starts a new session.
+    /// What closing the channel, or a fault that ends it, does to the key's entry. True (the default) keeps it, so the
+    /// conversation continues later in the same session. False removes the key with its aliases and checkpoint, so the
+    /// next open starts a new session and runs <c>OnChannelOpenedAsync</c> again.
     /// </summary>
     public bool Persist { get; init; } = true;
 }

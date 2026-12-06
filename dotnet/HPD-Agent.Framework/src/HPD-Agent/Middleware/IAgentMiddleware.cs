@@ -96,8 +96,10 @@ public interface IAgentMiddleware
     /// <remarks>
     /// Only the runtime's shared middleware (<c>AgentRuntimeBuilder.WithMiddleware</c>) gets it: no agent has been
     /// chosen yet. Input sent meanwhile waits for it to return, up to
-    /// <c>AgentRuntimeBuilder.WithChannelOpenedTimeout</c>, then proceeds while it keeps running. An exception goes
-    /// to <see cref="OnErrorAsync"/> with <see cref="ErrorSource.Channel"/> and the channel proceeds.
+    /// <c>AgentRuntimeBuilder.WithChannelOpenedTimeout</c>, then proceeds while it keeps running, and a warning is
+    /// logged. Only input waits: output the adapter writes meanwhile, such as its own <c>SayAsync</c>, can land before
+    /// the hook's greeting. An exception goes to <see cref="OnErrorAsync"/> with <see cref="ErrorSource.Channel"/> and
+    /// the channel proceeds.
     /// </remarks>
     Task OnChannelOpenedAsync(
         ChannelOpenedContext context,

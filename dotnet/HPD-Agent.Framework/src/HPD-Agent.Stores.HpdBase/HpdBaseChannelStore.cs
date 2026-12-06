@@ -74,11 +74,13 @@ public sealed class HpdBaseChannelStore : IChannelStore
             if (stored is not null)
             {
                 if (IsAlias(stored.Value))
-                    throw new InvalidOperationException($"Channel key '{key}' is an alias; set the key it aliases.");
+                    throw new InvalidOperationException(
+                        $"Channel key '{key}' is an alias of '{AliasTarget(stored.Value)}'. Set the scope on " +
+                        $"'{AliasTarget(stored.Value)}', or remove the alias with RemoveAsync first.");
                 if (ToScope(stored.Value) == scope)
                     return;
                 throw new InvalidOperationException(
-                    $"Channel key '{key}' already uses another scope. Remove the key from the channel store to choose again.");
+                    $"Channel key '{key}' already uses another scope. Remove the key with RemoveAsync to choose again.");
             }
 
             // The session record first: a key set in the session after this read fails the batch below.
@@ -124,7 +126,9 @@ public sealed class HpdBaseChannelStore : IChannelStore
         for (var attempt = 0; attempt < Attempts; attempt++)
         {
             var target = await ResolveAsync(key, cancellationToken).ConfigureAwait(false)
-                ?? throw new InvalidOperationException($"Channel key '{key}' is not stored; open it before adding an alias.");
+                ?? throw new InvalidOperationException(
+                    $"Channel key '{key}' is not stored. Open it with AgentRuntime.Channels.GetOrOpenAsync or " +
+                    "AttachAsync before adding an alias.");
             var targetKey = new ChannelKey(target.Value.Kind, target.Value.Value);
 
             var existing = await GetRecordAsync(HpdBaseChannelKey.Collection, KeyRecordId(alias), cancellationToken)
@@ -132,11 +136,15 @@ public sealed class HpdBaseChannelStore : IChannelStore
             if (existing is not null)
             {
                 if (!IsAlias(existing.Value))
-                    throw new InvalidOperationException($"Channel key '{alias}' is a key of its own and cannot be an alias.");
+                    throw new InvalidOperationException(
+                        $"Channel key '{alias}' is a key of its own and cannot be an alias. Use another alias key, " +
+                        $"or remove '{alias}' with RemoveAsync first.");
                 var existingTarget = AliasTarget(existing.Value);
                 if (existingTarget == targetKey)
                     return;
-                throw new InvalidOperationException($"Channel key '{alias}' already aliases '{existingTarget}'.");
+                throw new InvalidOperationException(
+                    $"Channel key '{alias}' already aliases '{existingTarget}'. Remove the alias with RemoveAsync " +
+                    $"first to point it at '{targetKey}'.");
             }
 
             // Rewriting the key at its revision makes the alias fail if the key is removed or changed meanwhile.
@@ -239,7 +247,9 @@ public sealed class HpdBaseChannelStore : IChannelStore
         for (var attempt = 0; attempt < Attempts; attempt++)
         {
             var target = await ResolveAsync(key, cancellationToken).ConfigureAwait(false)
-                ?? throw new InvalidOperationException($"Channel key '{key}' is not stored; open it before saving a checkpoint.");
+                ?? throw new InvalidOperationException(
+                    $"Channel key '{key}' is not stored. Open it with AgentRuntime.Channels.GetOrOpenAsync or " +
+                    "AttachAsync before saving a checkpoint.");
             var updated = target.Value with
             {
                 Cursor = checkpoint.Cursor.ToString(),
@@ -402,13 +412,17 @@ public sealed class HpdBaseChannelStore : IChannelStore
     {
         ChannelScope.Session session => (session.SessionId, null),
         ChannelScope.Thread thread => (thread.Key.SessionId, thread.Key.ThreadId),
-        _ => throw new ArgumentException($"Channel scope '{scope.GetType().Name}' cannot be stored.", nameof(scope))
+        _ => throw new ArgumentException(
+            $"Channel scope '{scope.GetType().Name}' cannot be stored. Use ChannelScope.Session or " +
+            "ChannelScope.Thread.", nameof(scope))
     };
 
     private static ChannelScope ToScope(HpdBaseChannelKey record)
     {
         var sessionId = record.SessionId
-            ?? throw new InvalidDataException($"Channel key '{record.Kind}:{record.Value}' is stored without a session.");
+            ?? throw new InvalidDataException(
+                $"Channel key '{record.Kind}:{record.Value}' is stored without a session. Remove the key with " +
+                "RemoveAsync; its next open stores it again.");
         return record.ThreadId is null
             ? new ChannelScope.Session(sessionId)
             : new ChannelScope.Thread(new ThreadKey(sessionId, record.ThreadId));
@@ -436,7 +450,9 @@ public sealed class HpdBaseChannelStore : IChannelStore
         ChannelScope.Session session => RecordId.Create(HashKey("channel-scope", "session:" + Prefixed(session.SessionId))),
         ChannelScope.Thread thread => RecordId.Create(HashKey(
             "channel-scope", "thread:" + Prefixed(thread.Key.SessionId) + thread.Key.ThreadId)),
-        _ => throw new ArgumentException($"Channel scope '{scope.GetType().Name}' cannot be stored.", nameof(scope))
+        _ => throw new ArgumentException(
+            $"Channel scope '{scope.GetType().Name}' cannot be stored. Use ChannelScope.Session or " +
+            "ChannelScope.Thread.", nameof(scope))
     };
 
     private static RecordId SessionRecordId(string sessionId) =>

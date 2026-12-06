@@ -292,6 +292,22 @@ public sealed class AgentChannelTests
     }
 
     [Fact]
+    public async Task ARouteThatReturnsNull_SaysToReturnNone()
+    {
+        await using var runtime = await BuildAsync(new ChannelClient());
+        var channel = await runtime.Channels.GetOrOpenAsync(Slack, new ChannelOptions
+        {
+            Route = _ => ValueTask.FromResult<ChannelBinding>(null!)
+        });
+
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(async () =>
+            await channel.SendAsync(new ChannelInput { Sender = Ada, Text = "hi" }));
+
+        Assert.Contains("ChannelOptions.Route", error.Message);
+        Assert.Contains("ChannelBinding.None", error.Message);
+    }
+
+    [Fact]
     public async Task Route_RunsOnEverySend_AndCanHandTheThreadToAnotherAgent()
     {
         await using var runtime = await BuildAsync(new ChannelClient());

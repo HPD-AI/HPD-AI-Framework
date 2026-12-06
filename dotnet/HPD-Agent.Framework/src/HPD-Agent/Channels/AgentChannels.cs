@@ -1,4 +1,5 @@
 using System.Diagnostics.CodeAnalysis;
+using Microsoft.Extensions.Logging;
 
 namespace HPD.Agent.Channels;
 
@@ -233,7 +234,9 @@ internal sealed class AgentChannels : IAgentChannels
             .ToList();
         await hooksEnded.ConfigureAwait(false);
         if (failures.Count > 0)
-            throw new AggregateException("Closing the runtime's channels failed.", failures);
+            throw new AggregateException(
+                "Closing the runtime's channels failed; each inner exception is one channel's failure.",
+                failures);
     }
 
     // The hooks never fault: each is the continuation that releases its channel's input.
@@ -306,14 +309,24 @@ internal sealed class AgentChannels : IAgentChannels
     }
 
     // Runs the hook in the background, so the open returns and the hook can use the channel. Input is released when
-    // the hook returns or the runtime's time limit passes, whichever is first; the hook keeps running after the limit.
+    // the hook returns or the runtime's time limit passes, whichever is first; the hook keeps running after the limit,
+    // and a limit that releases input is logged.
     private void StartOpened(AgentChannel channel, TaskCompletionSource opened)
     {
         var limit = _runtime.ChannelOpenedTimeout;
         if (limit == TimeSpan.Zero)
             opened.TrySetResult();
         var timeout = limit == Timeout.InfiniteTimeSpan ? null : new CancellationTokenSource(limit);
-        var expired = timeout?.Token.Register(static state => ((TaskCompletionSource)state!).TrySetResult(), opened);
+        var expired = timeout?.Token.Register(() =>
+        {
+            if (opened.TrySetResult())
+                _runtime.LoggerFactory?.CreateLogger<AgentChannels>().LogWarning(
+                    "OnChannelOpenedAsync for channel '{ChannelKey}' is still running after {ChannelOpenedTimeout}; the " +
+                    "channel's input proceeds while it keeps running, so its greeting can land after the first reply. " +
+                    "Raise the limit with AgentRuntimeBuilder.WithChannelOpenedTimeout.",
+                    channel.Key.ToString(),
+                    limit);
+        });
         // Under the gate, so the hook is listed before it can remove itself; one that already ended is not listed.
         lock (_gate)
         {

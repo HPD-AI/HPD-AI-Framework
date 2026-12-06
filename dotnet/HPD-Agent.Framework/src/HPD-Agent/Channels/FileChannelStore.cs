@@ -81,7 +81,9 @@ public sealed class FileChannelStore : IChannelStore
         if (alias is not null)
         {
             if (await ReadKeyAsync(AliasTarget(alias), cancellationToken).ConfigureAwait(false) is not null)
-                throw new InvalidOperationException($"Channel key '{key}' is an alias; set the key it aliases.");
+                throw new InvalidOperationException(
+                    $"Channel key '{key}' is an alias of '{AliasTarget(alias)}'. Set the scope on " +
+                    $"'{AliasTarget(alias)}', or remove the alias with RemoveAsync first.");
             File.Delete(AliasPath(key));
         }
 
@@ -91,7 +93,7 @@ public sealed class FileChannelStore : IChannelStore
             if (stored.Scope == scopeRecord)
                 return;
             throw new InvalidOperationException(
-                $"Channel key '{key}' already uses another scope. Remove the key from the channel store to choose again.");
+                $"Channel key '{key}' already uses another scope. Remove the key with RemoveAsync to choose again.");
         }
 
         if (await FindHolderAsync(scopeRecord, cancellationToken).ConfigureAwait(false) is { } holder)
@@ -119,9 +121,13 @@ public sealed class FileChannelStore : IChannelStore
 
         var target = await ResolveAsync(key, cancellationToken).ConfigureAwait(false);
         if (await ReadKeyAsync(target, cancellationToken).ConfigureAwait(false) is null)
-            throw new InvalidOperationException($"Channel key '{key}' is not stored; open it before adding an alias.");
+            throw new InvalidOperationException(
+                $"Channel key '{key}' is not stored. Open it with AgentRuntime.Channels.GetOrOpenAsync or " +
+                "AttachAsync before adding an alias.");
         if (await ReadKeyAsync(alias, cancellationToken).ConfigureAwait(false) is not null)
-            throw new InvalidOperationException($"Channel key '{alias}' is a key of its own and cannot be an alias.");
+            throw new InvalidOperationException(
+                $"Channel key '{alias}' is a key of its own and cannot be an alias. Use another alias key, or remove " +
+                $"'{alias}' with RemoveAsync first.");
 
         var existing = await ReadAliasAsync(alias, cancellationToken).ConfigureAwait(false);
         if (existing is not null)
@@ -130,7 +136,9 @@ public sealed class FileChannelStore : IChannelStore
             if (existingTarget == target)
                 return;
             if (await ReadKeyAsync(existingTarget, cancellationToken).ConfigureAwait(false) is not null)
-                throw new InvalidOperationException($"Channel key '{alias}' already aliases '{existingTarget}'.");
+                throw new InvalidOperationException(
+                    $"Channel key '{alias}' already aliases '{existingTarget}'. Remove the alias with RemoveAsync " +
+                    $"first to point it at '{target}'.");
         }
 
         await WriteAsync(
@@ -193,7 +201,9 @@ public sealed class FileChannelStore : IChannelStore
 
         var target = await ResolveAsync(key, cancellationToken).ConfigureAwait(false);
         var stored = await ReadKeyAsync(target, cancellationToken).ConfigureAwait(false)
-            ?? throw new InvalidOperationException($"Channel key '{key}' is not stored; open it before saving a checkpoint.");
+            ?? throw new InvalidOperationException(
+                $"Channel key '{key}' is not stored. Open it with AgentRuntime.Channels.GetOrOpenAsync or " +
+                "AttachAsync before saving a checkpoint.");
         await WriteAsync(
             KeyPath(target),
             stored with { Checkpoint = new FileChannelStoreCheckpointRecord(checkpoint.Cursor.ToString(), checkpoint.AdapterState) },
@@ -402,7 +412,9 @@ public sealed class FileChannelStore : IChannelStore
     {
         ChannelScope.Session session => new FileChannelStoreScopeRecord(session.SessionId, null),
         ChannelScope.Thread thread => new FileChannelStoreScopeRecord(thread.Key.SessionId, thread.Key.ThreadId),
-        _ => throw new ArgumentException($"Channel scope '{scope.GetType().Name}' cannot be stored.", nameof(scope))
+        _ => throw new ArgumentException(
+            $"Channel scope '{scope.GetType().Name}' cannot be stored. Use ChannelScope.Session or " +
+            "ChannelScope.Thread.", nameof(scope))
     };
 
     private static ChannelScope ToScope(FileChannelStoreScopeRecord scope) => scope.ThreadId is null

@@ -124,8 +124,9 @@ public sealed class ParentQuestionRoundTripTests
             if (step == 1)
             {
                 // The channel sees the child's question in its session and answers it as a person would.
-                var request = Assert.IsType<ParentQuestionRequestEvent>(Assert.Single(channel.GetPendingRequests()).Request);
-                var prompt = parent.ChannelRegistry.CreatePrompt(request)!;
+                var pending = Assert.Single(channel.GetPendingRequests());
+                var request = Assert.IsType<ParentQuestionRequestEvent>(pending.Snapshot.Request);
+                var prompt = pending.Prompt!;
                 var answer = prompt.CreateAnswersResponse!(
                     [new QuestionAnswer("choice", [], "staging")], QuestionOutcome.Answered);
                 answered = channel.RespondAsync(request.RequestId, answer, ada).AsTask().GetAwaiter().GetResult();

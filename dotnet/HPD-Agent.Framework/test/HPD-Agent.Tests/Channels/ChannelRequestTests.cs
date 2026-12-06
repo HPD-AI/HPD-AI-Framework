@@ -28,8 +28,10 @@ public sealed class ChannelRequestTests
         var channel = await runtime.Channels.GetOrOpenAsync(Slack, new ChannelOptions());
 
         Assert.IsType<AgentAdmission.Started>(await channel.SendAsync(new ChannelInput { Sender = Ada, Text = "erase it" }));
-        var request = Assert.IsType<PermissionRequestEvent>(Assert.Single(await PendingAsync(channel, 1)).Request);
-        var prompt = Prompt(runtime, request);
+        var pending = Assert.Single(await PendingAsync(channel, 1));
+        var request = Assert.IsType<PermissionRequestEvent>(pending.Snapshot.Request);
+        Assert.Equal(request.PermissionId, pending.RequestId);
+        var prompt = Assert.IsType<ChannelRequestPrompt>(pending.Prompt);
 
         Assert.Equal("Erase", prompt.Title);
         Assert.True(prompt.Answerable);
@@ -86,8 +88,7 @@ public sealed class ChannelRequestTests
 
         var asked = feature.Context.RequestAsync<UserQuestionRequestEvent, QuestionResponseEvent>(
             main, new UserQuestionRequestEvent("q1", "AskUser", questions));
-        var request = Assert.IsType<UserQuestionRequestEvent>(Assert.Single(await PendingAsync(channel, 1)).Request);
-        var prompt = Prompt(runtime, request);
+        var prompt = Assert.Single(await PendingAsync(channel, 1)).Prompt!;
 
         Assert.Equal("Question for you", prompt.Title);
         Assert.Equal(questions, prompt.Questions);
@@ -100,8 +101,9 @@ public sealed class ChannelRequestTests
 
         var dismissed = feature.Context.RequestAsync<UserQuestionRequestEvent, QuestionResponseEvent>(
             main, new UserQuestionRequestEvent("q2", "AskUser", questions));
-        var second = Assert.Single(await PendingAsync(channel, 1)).Request;
-        Assert.True((await channel.RespondAsync("q2", Prompt(runtime, second).CreateChoiceResponse("dismiss"), Ada)).Accepted);
+        var second = Assert.Single(await PendingAsync(channel, 1));
+        Assert.Equal("q2", second.RequestId);
+        Assert.True((await channel.RespondAsync("q2", second.Prompt!.CreateChoiceResponse("dismiss"), Ada)).Accepted);
         var ended = await dismissed.WaitAsync(Wait);
         Assert.Equal(QuestionOutcome.Dismissed, ended.Outcome);
         Assert.Empty(ended.Answers);
@@ -118,7 +120,7 @@ public sealed class ChannelRequestTests
 
         var asked = feature.Context.RequestAsync<ParentQuestionRequestEvent, QuestionResponseEvent>(
             main, new ParentQuestionRequestEvent("pq1", "Parent", main, questions));
-        var prompt = Prompt(runtime, Assert.Single(await PendingAsync(channel, 1)).Request);
+        var prompt = Assert.Single(await PendingAsync(channel, 1)).Prompt!;
 
         Assert.Equal("Question from a subagent", prompt.Title);
         Assert.Equal(questions, prompt.Questions);
@@ -137,7 +139,7 @@ public sealed class ChannelRequestTests
 
         var invoked = feature.Context.RequestAsync<ClientToolInvokeRequestEvent, ClientToolInvokeOutcomeEvent>(
             main, ClientToolRequest("t1", target: null));
-        var prompt = Prompt(runtime, Assert.Single(await PendingAsync(channel, 1)).Request);
+        var prompt = Assert.Single(await PendingAsync(channel, 1)).Prompt!;
 
         Assert.Equal("OpenFile", prompt.Title);
         Assert.Equal("Opens a file in the editor.", prompt.Text);
@@ -164,7 +166,7 @@ public sealed class ChannelRequestTests
 
         var invoked = feature.Context.RequestAsync<ClientToolInvokeRequestEvent, ClientToolInvokeOutcomeEvent>(
             main, ClientToolRequest("t1", new ResponderTarget { ResponderId = "browser-a" }), cancellationToken: withdraw.Token);
-        var prompt = Prompt(runtime, Assert.Single(await PendingAsync(channel, 1)).Request);
+        var prompt = Assert.Single(await PendingAsync(channel, 1)).Prompt!;
 
         Assert.False(prompt.Answerable);
         Assert.Empty(prompt.Choices);
@@ -209,6 +211,31 @@ public sealed class ChannelRequestTests
         Assert.Null(runtime.ChannelRegistry.CreatePrompt(new UnknownRequest("u1")));
     }
 
+    [Fact]
+    public async Task ARequestOpenedBeforeTheChannel_IsPendingWithItsPrompt_WhoseChoiceAnswersIt()
+    {
+        var feature = new RequestFeature();
+        await using var runtime = await BuildAsync(new ChannelClient(), feature);
+        var session = await runtime.CreateSessionAsync();
+        var thread = new ThreadKey(session, await runtime.CreateThreadAsync(session, "app"));
+        var invoked = feature.Context.RequestAsync<ClientToolInvokeRequestEvent, ClientToolInvokeOutcomeEvent>(
+            thread, ClientToolRequest("t1", target: null));
+        await WaitUntilAsync(() => runtime.GetPendingRequests(session).Count == 1);
+
+        // The adapter attaches after the request was raised, so no reader saw it as output.
+        var channel = await runtime.Channels.AttachAsync(Slack, thread, new ChannelOptions());
+        var pending = Assert.Single(channel.GetPendingRequests());
+
+        Assert.Equal("t1", pending.RequestId);
+        Assert.IsType<ClientToolInvokeRequestEvent>(pending.Snapshot.Request);
+        var prompt = Assert.IsType<ChannelRequestPrompt>(pending.Prompt);
+        Assert.Equal("OpenFile", prompt.Title);
+        var decline = Assert.Single(prompt.Choices);
+        Assert.True((await channel.RespondAsync(pending.RequestId, prompt.CreateChoiceResponse(decline.Id), Ada)).Accepted);
+        Assert.Equal(ClientToolInvokeOutcomeKind.Rejected, (await invoked.WaitAsync(Wait)).Outcome);
+        Assert.Empty(channel.GetPendingRequests());
+    }
+
     // ── Scope ────────────────────────────────────────────────────────────────
 
     [Fact]
@@ -229,7 +256,7 @@ public sealed class ChannelRequestTests
         await WaitUntilAsync(() => runtime.GetPendingRequests(session).Count == 2);
 
         var pending = Assert.Single(channel.GetPendingRequests());
-        Assert.Equal("mine", ((IAgentRequestEvent)pending.Request).RequestId);
+        Assert.Equal("mine", pending.RequestId);
         var dismiss = new QuestionResponseEvent("theirs", "AskUser", QuestionOutcome.Dismissed, []);
         var result = await channel.RespondAsync("theirs", dismiss, Ada);
         Assert.Equal(AgentRespondStatus.NotFound, result.Status);
@@ -364,7 +391,7 @@ public sealed class ChannelRequestTests
             Target = target
         };
 
-    private static async Task<IReadOnlyList<PendingRequestSnapshot>> PendingAsync(AgentChannel channel, int count)
+    private static async Task<IReadOnlyList<ChannelPendingRequest>> PendingAsync(AgentChannel channel, int count)
     {
         await WaitUntilAsync(() => channel.GetPendingRequests().Count >= count);
         return channel.GetPendingRequests();

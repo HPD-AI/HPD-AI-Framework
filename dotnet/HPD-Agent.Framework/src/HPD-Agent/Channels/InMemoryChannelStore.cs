@@ -40,13 +40,15 @@ public sealed class InMemoryChannelStore : IChannelStore
         lock (_gate)
         {
             if (_aliases.ContainsKey(key))
-                throw new InvalidOperationException($"Channel key '{key}' is an alias; set the key it aliases.");
+                throw new InvalidOperationException(
+                    $"Channel key '{key}' is an alias of '{_aliases[key]}'. Set the scope on '{_aliases[key]}', or " +
+                    "remove the alias with RemoveAsync first.");
             if (_scopes.TryGetValue(key, out var stored))
             {
                 if (stored == scope)
                     return ValueTask.CompletedTask;
                 throw new InvalidOperationException(
-                    $"Channel key '{key}' already uses another scope. Remove the key from the channel store to choose again.");
+                    $"Channel key '{key}' already uses another scope. Remove the key with RemoveAsync to choose again.");
             }
             if (FindHolder(scope) is { } holder)
                 throw new ChannelScopeInUseException(key, scope, holder.Key, holder.Scope);
@@ -69,11 +71,17 @@ public sealed class InMemoryChannelStore : IChannelStore
         {
             var target = Resolve(key);
             if (!_scopes.ContainsKey(target))
-                throw new InvalidOperationException($"Channel key '{key}' is not stored; open it before adding an alias.");
+                throw new InvalidOperationException(
+                    $"Channel key '{key}' is not stored. Open it with AgentRuntime.Channels.GetOrOpenAsync or " +
+                    "AttachAsync before adding an alias.");
             if (_scopes.ContainsKey(alias))
-                throw new InvalidOperationException($"Channel key '{alias}' is a key of its own and cannot be an alias.");
+                throw new InvalidOperationException(
+                    $"Channel key '{alias}' is a key of its own and cannot be an alias. Use another alias key, or " +
+                    $"remove '{alias}' with RemoveAsync first.");
             if (_aliases.TryGetValue(alias, out var existing) && existing != target)
-                throw new InvalidOperationException($"Channel key '{alias}' already aliases '{existing}'.");
+                throw new InvalidOperationException(
+                    $"Channel key '{alias}' already aliases '{existing}'. Remove the alias with RemoveAsync first to " +
+                    $"point it at '{target}'.");
             _aliases[alias] = target;
         }
         return ValueTask.CompletedTask;
@@ -114,7 +122,9 @@ public sealed class InMemoryChannelStore : IChannelStore
         {
             var target = Resolve(key);
             if (!_scopes.ContainsKey(target))
-                throw new InvalidOperationException($"Channel key '{key}' is not stored; open it before saving a checkpoint.");
+                throw new InvalidOperationException(
+                    $"Channel key '{key}' is not stored. Open it with AgentRuntime.Channels.GetOrOpenAsync or " +
+                    "AttachAsync before saving a checkpoint.");
             _checkpoints[target] = checkpoint;
         }
         return ValueTask.CompletedTask;

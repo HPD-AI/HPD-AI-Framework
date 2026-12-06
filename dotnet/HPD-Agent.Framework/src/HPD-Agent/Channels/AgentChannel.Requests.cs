@@ -48,10 +48,9 @@ public sealed partial class AgentChannel
                 "prompt of the request you answer.",
                 nameof(response));
 
-        var pending = GetPendingRequests().FirstOrDefault(snapshot =>
-            snapshot.Request is IAgentRequestEvent request &&
-            string.Equals(request.RequestId, requestId, StringComparison.Ordinal));
-        if (pending?.Request is not AgentEvent request)
+        var pending = GetPendingRequests().FirstOrDefault(pending =>
+            string.Equals(pending.RequestId, requestId, StringComparison.Ordinal));
+        if (pending?.Snapshot.Request is not AgentEvent request)
             return new AgentRespondResult(
                 AgentRespondStatus.NotFound,
                 requestId,
@@ -74,15 +73,23 @@ public sealed partial class AgentChannel
 
     /// <summary>
     /// The requests pending in the channel's conversation: on any thread of its session, or, for a channel attached
-    /// to a thread, on that thread and the threads beneath it, such as a subagent's.
+    /// to a thread, on that thread and the threads beneath it, such as a subagent's. Each comes with the prompt a
+    /// reader gets in <see cref="ChannelOutput.Request"/>, so an adapter that attaches or resumes can show it and answer
+    /// it with <see cref="RespondAsync"/>.
     /// </summary>
     /// <exception cref="ObjectDisposedException">The channel is closed.</exception>
-    public IReadOnlyList<PendingRequestSnapshot> GetPendingRequests()
+    public IReadOnlyList<ChannelPendingRequest> GetPendingRequests()
     {
         ThrowIfClosed();
-        return Scope is ChannelScope.Thread attached
+        var pending = Scope is ChannelScope.Thread attached
             ? _runtime.GetPendingRequests(attached.Key, AgentEventHierarchy.ThreadAndDescendants)
             : _runtime.GetPendingRequests(Scope.SessionId);
+        return pending
+            .Select(snapshot => new ChannelPendingRequest(
+                snapshot.Session.RequestId,
+                snapshot,
+                snapshot.Request is IAgentRequestEvent request ? _owner.CreatePrompt(request) : null))
+            .ToArray();
     }
 
     /// <summary>

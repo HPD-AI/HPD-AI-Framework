@@ -239,8 +239,8 @@ public sealed partial class AgentRuntimeBuilder
 
     /// <summary>
     /// Sets how long input sent to a new channel waits for the shared middleware's
-    /// <see cref="IAgentMiddleware.OnChannelOpenedAsync"/> (default 5 seconds). After it, input proceeds and the hook
-    /// keeps running. <see cref="TimeSpan.Zero"/> never holds input.
+    /// <see cref="IAgentMiddleware.OnChannelOpenedAsync"/> (default 5 seconds). After it, input proceeds, the hook
+    /// keeps running, and a warning is logged. <see cref="TimeSpan.Zero"/> never holds input.
     /// </summary>
     public AgentRuntimeBuilder WithChannelOpenedTimeout(TimeSpan timeout)
     {

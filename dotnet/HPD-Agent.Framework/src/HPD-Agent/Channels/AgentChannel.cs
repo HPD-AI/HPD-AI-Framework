@@ -110,7 +110,10 @@ public sealed partial class AgentChannel : IAsyncDisposable
         ArgumentNullException.ThrowIfNull(input);
         ArgumentNullException.ThrowIfNull(input.Sender);
         if (input.Text is null && input.Contents.Count == 0)
-            throw new ArgumentException("A channel input needs Text or Contents.", nameof(input));
+            throw new ArgumentException(
+                "A channel input needs Text or Contents. Set ChannelInput.Text, or put the attachments in " +
+                "ChannelInput.Contents.",
+                nameof(input));
         // A new channel's input waits for the shared middleware's OnChannelOpenedAsync, up to the runtime's limit.
         await WaitUntilOpenedAsync(cancellationToken).ConfigureAwait(false);
         var resolution = await ResolveAsync(input, cancellationToken).ConfigureAwait(false);
@@ -355,7 +358,8 @@ public sealed partial class AgentChannel : IAsyncDisposable
     {
         if (string.IsNullOrWhiteSpace(agentId))
             throw new InvalidOperationException(
-                $"The agent binding of channel '{Key}' names no agent. Name the agent that answers.");
+                $"The agent binding of channel '{Key}' names no agent. Set ChannelBinding.Agent's AgentId to an agent " +
+                "registered with AgentRuntimeBuilder.AddAgent or saved in the agent store.");
         return RunAsync(
             send,
             new UserMessagesInputEvent
@@ -390,7 +394,7 @@ public sealed partial class AgentChannel : IAsyncDisposable
         if (Scope is ChannelScope.Thread attached && thread != attached.Key)
             throw new ArgumentException(
                 $"Channel '{Key}' is attached to thread '{attached.Key.ThreadId}', so its inputs run there, not on " +
-                $"'{thread.ThreadId}'.",
+                $"'{thread.ThreadId}'. Set ThreadId to '{attached.Key.ThreadId}'.",
                 nameof(input));
         if (Scope is ChannelScope.Session)
             await EnsureThreadAsync(thread, cancellationToken).ConfigureAwait(false);

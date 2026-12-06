@@ -8031,14 +8031,27 @@ internal sealed partial class Agent : IAsyncDisposable
         return result;
     }
 
+    // A copy belongs to the new thread, not to the channel whose conversation it copies: a channel's labels would make
+    // a fork of its conversation read as that conversation again.
     private static AgentEvent CloneEventForThread(AgentEvent evt, string sessionId, string threadId) =>
         evt with
         {
             EventId = Guid.NewGuid().ToString("N"),
             SessionId = sessionId,
             ThreadId = threadId,
-            ThreadSequenceNumber = 0
+            ThreadSequenceNumber = 0,
+            Labels = WithoutChannelLabels(evt.Labels)
         };
+
+    private static IReadOnlyDictionary<string, string>? WithoutChannelLabels(IReadOnlyDictionary<string, string>? labels)
+    {
+        if (labels is null || (!labels.ContainsKey(Channels.ChannelLabels.Key) && !labels.ContainsKey(Channels.ChannelLabels.Kind)))
+            return labels;
+        var kept = labels
+            .Where(static label => label.Key is not (Channels.ChannelLabels.Key or Channels.ChannelLabels.Kind))
+            .ToDictionary(static label => label.Key, static label => label.Value, StringComparer.Ordinal);
+        return kept.Count == 0 ? null : kept;
+    }
 
     private static async ValueTask<long?> ResolveForkCopyThroughSequenceAsync(
         ISessionStore store,

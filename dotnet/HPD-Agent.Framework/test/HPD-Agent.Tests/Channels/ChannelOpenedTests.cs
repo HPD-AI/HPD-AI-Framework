@@ -2,6 +2,7 @@ using HPD.Agent.Channels;
 using HPD.Agent.Middleware;
 using HPD.Agent.Tests.Infrastructure;
 using Microsoft.Extensions.AI;
+using Microsoft.Extensions.Logging;
 
 namespace HPD.Agent.Tests.Channels;
 
@@ -166,7 +167,9 @@ public sealed class ChannelOpenedTests : IDisposable
         var gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var probe = new OpenedProbe { OnOpened = (_, ct) => gate.Task.WaitAsync(ct) };
         var client = new FakeChatClient();
+        var logs = new WarningLog();
         await using var runtime = await BuildAsync(client, builder => builder
+            .WithLogging(logs)
             .WithMiddleware(probe)
             .WithChannelOpenedTimeout(TimeSpan.FromMilliseconds(200)));
         var channel = await runtime.Channels.GetOrOpenAsync(Slack, new ChannelOptions());
@@ -178,8 +181,26 @@ public sealed class ChannelOpenedTests : IDisposable
 
         Assert.Equal(1, probe.Calls);
         Assert.False(probe.Returned.IsCompleted);
+        var warning = await logs.First.WaitAsync(Wait);
+        Assert.Contains("slack:T1/C1/1712.55", warning);
+        Assert.Contains("WithChannelOpenedTimeout", warning);
         gate.SetResult();
         await probe.Returned.WaitAsync(Wait);
+    }
+
+    [Fact]
+    public async Task AHookWithinTheLimit_LogsNoWarning()
+    {
+        var probe = new OpenedProbe();
+        var client = new FakeChatClient();
+        var logs = new WarningLog();
+        await using var runtime = await BuildAsync(client, builder => builder.WithLogging(logs).WithMiddleware(probe));
+
+        var channel = await runtime.Channels.GetOrOpenAsync(Slack, new ChannelOptions());
+        await probe.NextAsync();
+        await SendAndFinishAsync(client, channel, "hi");
+
+        Assert.Empty(logs.Warnings);
     }
 
     [Fact]
@@ -274,6 +295,50 @@ public sealed class ChannelOpenedTests : IDisposable
                 break;
         }
         return read;
+    }
+
+    /// <summary>Records the warnings the channels log about <c>OnChannelOpenedAsync</c>.</summary>
+    private sealed class WarningLog : ILoggerFactory, ILogger
+    {
+        private readonly TaskCompletionSource<string> _first = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private readonly List<string> _warnings = [];
+
+        /// <summary>The first warning's message.</summary>
+        public Task<string> First => _first.Task;
+
+        public IReadOnlyList<string> Warnings
+        {
+            get
+            {
+                lock (_warnings)
+                    return _warnings.ToArray();
+            }
+        }
+
+        public ILogger CreateLogger(string categoryName) => this;
+
+        public void AddProvider(ILoggerProvider provider) { }
+
+        public void Dispose() { }
+
+        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+
+        public bool IsEnabled(LogLevel logLevel) => true;
+
+        public void Log<TState>(
+            LogLevel logLevel,
+            EventId eventId,
+            TState state,
+            Exception? exception,
+            Func<TState, Exception?, string> formatter)
+        {
+            var message = formatter(state, exception);
+            if (logLevel != LogLevel.Warning || !message.Contains("OnChannelOpenedAsync", StringComparison.Ordinal))
+                return;
+            lock (_warnings)
+                _warnings.Add(message);
+            _first.TrySetResult(message);
+        }
     }
 
     /// <summary>Records each <c>OnChannelOpenedAsync</c> and error, and runs <see cref="OnOpened"/>.</summary>

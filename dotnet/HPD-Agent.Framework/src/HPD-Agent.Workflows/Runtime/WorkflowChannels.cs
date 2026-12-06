@@ -96,7 +96,9 @@ internal sealed class WorkflowBindingHandler : IChannelBindingHandler
     {
         var workflow = (WorkflowBinding)binding;
         if (string.IsNullOrWhiteSpace(workflow.WorkflowId))
-            throw new InvalidOperationException("A workflow binding names no workflow. Name the workflow that answers.");
+            throw new InvalidOperationException(
+                "A workflow binding names no workflow. Set WorkflowBinding's WorkflowId to a workflow registered with " +
+                "AddWorkflow or saved in the workflow store.");
         return context.RunAsync(
             new WorkflowReplyInputEvent
             {

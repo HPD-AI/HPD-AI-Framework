@@ -1,3 +1,5 @@
+using HPD.Events;
+
 namespace HPD.Agent.Channels;
 
 /// <summary>
@@ -24,6 +26,18 @@ public sealed record ChannelRequestPrompt(
     /// <summary>Builds the response for answers to <see cref="Questions"/>; null when the request has none.</summary>
     public Func<IReadOnlyList<QuestionAnswer>, QuestionOutcome, AgentEvent>? CreateAnswersResponse { get; init; }
 }
+
+/// <summary>A request pending in a channel's conversation, from <see cref="AgentChannel.GetPendingRequests"/>.</summary>
+/// <param name="RequestId">The request; answer it with <see cref="AgentChannel.RespondAsync"/>.</param>
+/// <param name="Snapshot">The pending request: its event, its request session and where it was raised.</param>
+/// <param name="Prompt">
+/// What to show and how to answer, as in <see cref="ChannelOutput.Request"/>; null when no registered prompter knows
+/// the request's type.
+/// </param>
+public sealed record ChannelPendingRequest(
+    string RequestId,
+    PendingRequestSnapshot Snapshot,
+    ChannelRequestPrompt? Prompt);
 
 /// <summary>One choice a request offers.</summary>
 /// <param name="Id">The choice's ID, passed to <see cref="ChannelRequestPrompt.CreateChoiceResponse"/>.</param>
