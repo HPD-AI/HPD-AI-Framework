@@ -257,7 +257,8 @@ public class AgentEndpointsTests : IClassFixture<TestWebApplicationFactory>
         var updateRequest = new UpdateAgentRequest(new AgentConfigUpdate
         {
             Name = "After Update",
-            MaxAgenticIterations = 20
+            MaxAgenticIterations = 20,
+            WhenBusy = AgentBusyBehavior.Queue
         });
 
         var response = await _client.PatchAsJsonAsync($"/agents/{created.Id}", updateRequest);
@@ -265,6 +266,7 @@ public class AgentEndpointsTests : IClassFixture<TestWebApplicationFactory>
         response.StatusCode.Should().Be(HttpStatusCode.OK, await response.Content.ReadAsStringAsync());
         var dto = await response.Content.ReadFromJsonAsync<AgentDefinitionDto>();
         dto!.Config.MaxAgenticIterations.Should().Be(20);
+        dto.Config.WhenBusy.Should().Be(AgentBusyBehavior.Queue);
         dto.Config.Name.Should().Be("After Update");
         dto.Config.SystemInstructions.Should().Be(created.Config.SystemInstructions);
         dto.Config.Clients.Chat!.ModelName.Should().Be("test-model");

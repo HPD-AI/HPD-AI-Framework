@@ -2489,7 +2489,7 @@ internal sealed partial class Agent : IAsyncDisposable
             input with
             {
                 Admission = signal,
-                WhenBusy = options?.WhenBusy ?? AgentBusyBehavior.Join,
+                WhenBusy = options?.WhenBusy,
                 ResponseFormat = options?.ResponseFormat ?? input.ResponseFormat
             },
             cancellationToken);
@@ -2550,6 +2550,8 @@ internal sealed partial class Agent : IAsyncDisposable
         try
         {
             var registration = _inputDispatcher.GetRegistration(input.GetType());
+            // A call that does not choose uses this agent's default.
+            var whenBusy = input.WhenBusy ?? Config?.WhenBusy ?? AgentBusyBehavior.Join;
 
             // A repeat of an input the session already received does nothing. Checked before the join, so a
             // retried webhook is not joined into the running turn as a second copy.
@@ -2559,7 +2561,7 @@ internal sealed partial class Agent : IAsyncDisposable
                 return NotRun(input, duplicate);
 
             // Only Join adds a message to the running turn; Queue, Interrupt and Reject want a turn of their own.
-            if (input.WhenBusy == AgentBusyBehavior.Join &&
+            if (whenBusy == AgentBusyBehavior.Join &&
                 input is UserMessagesInputEvent message &&
                 TryJoinRunningTurn(message) is { } joined)
                 return NotRun(input, joined);
@@ -2570,15 +2572,15 @@ internal sealed partial class Agent : IAsyncDisposable
             if (registration.RoutingClass == AgentInputRoutingClass.Work &&
                 input.WorkIdentityAuthority != AgentWorkIdentityAuthority.CoordinatorAssigned)
             {
-                if (input.WhenBusy == AgentBusyBehavior.Interrupt)
+                if (whenBusy == AgentBusyBehavior.Interrupt)
                     await InterruptActiveExecutionAsync(input, cancellationToken).ConfigureAwait(false);
-                else if (input.WhenBusy != AgentBusyBehavior.Reject)
+                else if (whenBusy != AgentBusyBehavior.Reject)
                     await ReportQueuedBehindActiveExecutionAsync(input, cancellationToken).ConfigureAwait(false);
             }
 
             CoordinatorWorkReservation? rejectable = null;
             if (registration.RoutingClass == AgentInputRoutingClass.Work &&
-                input.WhenBusy == AgentBusyBehavior.Reject &&
+                whenBusy == AgentBusyBehavior.Reject &&
                 input.WorkIdentityAuthority != AgentWorkIdentityAuthority.CoordinatorAssigned)
             {
                 if (!string.IsNullOrWhiteSpace(input.ThreadExecutionId))

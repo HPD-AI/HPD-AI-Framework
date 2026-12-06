@@ -2,10 +2,10 @@
   "TypeCount": 1613,
   "MethodCount": 6316,
   "ConstructorCount": 1040,
-  "PropertyCount": 5494,
+  "PropertyCount": 5496,
   "FieldCount": 1171,
   "EventCount": 1,
-  "Fingerprint": "6bf02b33f2f4b4c6666a5b7e0aebd5acc8566fb4c45d649a26b87cebcaceabb9",
+  "Fingerprint": "ca7946d493dec8563a1b1c99baf03630a1cf0b8a666fe35c52ffaa25e59ca67c",
   "Types": [
     {
       "FullName": "AIDescriptionAttribute",
@@ -1490,6 +1490,7 @@
         "System.String[]System.String[]System.Void SetClientConfig(System.String[]HPD.Agent.Providers.ProviderClientFamily family,System.String[]HPD.Agent.ProviderClientConfig? config)"
       ],
       "Properties": [
+        "System.String[]HPD.Agent.AgentBusyBehavior WhenBusy { get; set; }",
         "System.String[]HPD.Agent.AgentClientsConfig Clients { get; set; }",
         "System.String[]HPD.Agent.AgentMessagesConfig Messages { get; set; }",
         "System.String[]HPD.Agent.AgentOperationRetentionPolicy OperationRetention { get; set; }",
@@ -4160,9 +4161,9 @@
         "System.String[]System.String[]override System.String ToString()"
       ],
       "Properties": [
-        "System.String[]HPD.Agent.AgentBusyBehavior WhenBusy { get; init; }",
         "System.String[]Microsoft.Extensions.AI.ChatResponseFormat? ResponseFormat { get; init; }",
         "System.String[]System.Collections.Generic.IReadOnlyDictionary\u003CSystem.String,System.String\u003E? Labels { get; init; }",
+        "System.String[]System.Nullable\u003CHPD.Agent.AgentBusyBehavior\u003E? WhenBusy { get; init; }",
         "System.String[]System.Nullable\u003CHPD.Agent.ThreadKey\u003E? EventRoot { get; init; }"
       ],
       "Fields": [],
@@ -39130,6 +39131,7 @@
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.AgentAdmission\u002BStarted\u003E AgentAdmissionStarted { get; }",
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.AgentAdmission\u003E AgentAdmission { get; }",
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.AgentApprovalPolicy\u003E AgentApprovalPolicy { get; }",
+        "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.AgentBusyBehavior\u003E AgentBusyBehavior { get; }",
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.AgentCapabilityRefreshResult\u003E AgentCapabilityRefreshResult { get; }",
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.AgentCapabilitySourceRevision\u003E AgentCapabilitySourceRevision { get; }",
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.AgentClientInheritance\u003E AgentClientInheritance { get; }",

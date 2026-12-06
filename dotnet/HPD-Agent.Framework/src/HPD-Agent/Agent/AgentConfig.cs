@@ -97,6 +97,12 @@ public class AgentConfig
     public AgentOperationRetentionPolicy OperationRetention { get; set; } = new();
 
     /// <summary>
+    /// What input to this agent does when its thread is busy, unless the call sets <see cref="AgentRunOptions.WhenBusy"/>.
+    /// Defaults to <see cref="AgentBusyBehavior.Join"/>.
+    /// </summary>
+    public AgentBusyBehavior WhenBusy { get; set; } = AgentBusyBehavior.Join;
+
+    /// <summary>
     /// Configuration for provider-created client families.
     /// </summary>
     public AgentClientsConfig Clients { get; set; } = new();

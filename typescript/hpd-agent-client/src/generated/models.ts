@@ -337,6 +337,7 @@ export interface AgentConfig {
   maxSubAgentDepth?: number | null;
   shutdown?: AgentShutdownOptions | null;
   operationRetention?: AgentOperationRetentionPolicy | null;
+  whenBusy?: number | null;
   clients?: AgentClientsConfig | null;
   providerProfiles?: Array<AgentProviderBackendProfile> | null;
   providerDefaults?: Array<AgentProviderFamilyDefault> | null;
@@ -370,6 +371,7 @@ export interface AgentConfigUpdate {
   systemInstructions?: string | null;
   maxAgenticIterations?: number | null;
   maxSubAgentDepth?: number | null;
+  whenBusy?: null | number;
   shutdown?: AgentShutdownOptions | null;
   operationRetention?: AgentOperationRetentionPolicy | null;
   clients?: AgentClientsConfig | null;

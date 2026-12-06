@@ -19,6 +19,7 @@ public sealed class AgentConfigUpdate
     public string SystemInstructions { get; init; } = null!;
     public int? MaxAgenticIterations { get; init; }
     public int? MaxSubAgentDepth { get; init; }
+    public AgentBusyBehavior? WhenBusy { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public AgentShutdownOptions Shutdown { get; init; } = null!;
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
@@ -112,6 +113,7 @@ public sealed class AgentConfigUpdate
             SystemInstructions = config.SystemInstructions,
             MaxAgenticIterations = config.MaxAgenticIterations,
             MaxSubAgentDepth = config.MaxSubAgentDepth,
+            WhenBusy = config.WhenBusy,
             Shutdown = config.Shutdown,
             OperationRetention = config.OperationRetention,
             Clients = config.Clients,
@@ -180,6 +182,8 @@ public sealed class AgentConfigUpdate
             config.MaxAgenticIterations = maxAgenticIterations;
         if (MaxSubAgentDepth is { } maxSubAgentDepth)
             config.MaxSubAgentDepth = maxSubAgentDepth;
+        if (WhenBusy is { } whenBusy)
+            config.WhenBusy = whenBusy;
         if (Shutdown is not null) config.Shutdown = Shutdown;
         if (OperationRetention is not null) config.OperationRetention = OperationRetention;
         if (Clients is not null) config.Clients = Clients;

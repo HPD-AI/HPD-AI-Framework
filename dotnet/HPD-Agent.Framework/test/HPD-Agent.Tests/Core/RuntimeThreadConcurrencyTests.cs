@@ -149,6 +149,45 @@ public sealed class RuntimeThreadConcurrencyTests
     }
 
     [Fact]
+    public async Task AgentDefault_AppliesWhenTheCallDoesNotChoose()
+    {
+        // The first agent queues by default, so its own follow-up does not join the running turn.
+        var (client, runtime, session) = await TwoAgentsAsync(firstWhenBusy: AgentBusyBehavior.Queue);
+        await using var _ = runtime;
+        var first = runtime.RunAsync("hold", sessionId: session, agentId: "first");
+        await client.FirstEntered.Task.WaitAsync(TimeSpan.FromSeconds(10));
+
+        var second = runtime.RunAsync(Message("next", session, "first"), options: null);
+
+        Assert.IsType<AgentAdmission.Queued>(await second.Started.WaitAsync(TimeSpan.FromSeconds(10)));
+        client.Release.TrySetResult();
+        Assert.IsType<AgentInputResult.Completed>(await second.Completion.WaitAsync(TimeSpan.FromSeconds(10)));
+        await first.WaitAsync(TimeSpan.FromSeconds(10));
+        Assert.Equal(2, client.Calls);
+    }
+
+    [Fact]
+    public async Task CallChoice_OverridesTheAgentDefault()
+    {
+        var (client, runtime, session) = await TwoAgentsAsync(secondWhenBusy: AgentBusyBehavior.Reject);
+        await using var _ = runtime;
+        var first = runtime.RunAsync("hold", sessionId: session, agentId: "first");
+        await client.FirstEntered.Task.WaitAsync(TimeSpan.FromSeconds(10));
+
+        var rejected = runtime.RunAsync(Message("go", session, "second"), options: null);
+        var queued = runtime.RunAsync(
+            Message("go", session, "second"),
+            new AgentRunOptions { WhenBusy = AgentBusyBehavior.Queue });
+
+        Assert.IsType<AgentAdmission.Rejected>(await rejected.Started.WaitAsync(TimeSpan.FromSeconds(10)));
+        Assert.IsType<AgentAdmission.Queued>(await queued.Started.WaitAsync(TimeSpan.FromSeconds(10)));
+        client.Release.TrySetResult();
+        Assert.IsType<AgentInputResult.Completed>(await queued.Completion.WaitAsync(TimeSpan.FromSeconds(10)));
+        await first.WaitAsync(TimeSpan.FromSeconds(10));
+        Assert.Equal(2, client.Calls);
+    }
+
+    [Fact]
     public async Task Shutdown_ReleasesAnInputWaitingForTheThread()
     {
         // Disposal drains running turns for GracefulDrainTimeout before cancelling them.
@@ -177,13 +216,19 @@ public sealed class RuntimeThreadConcurrencyTests
         Assert.Equal(1, client.Calls);
     }
 
-    private static async Task<(GatedChatClient Client, AgentRuntime Runtime, string Session)> TwoAgentsAsync()
+    private static async Task<(GatedChatClient Client, AgentRuntime Runtime, string Session)> TwoAgentsAsync(
+        AgentBusyBehavior firstWhenBusy = AgentBusyBehavior.Join,
+        AgentBusyBehavior secondWhenBusy = AgentBusyBehavior.Join)
     {
         var client = new GatedChatClient();
+        var firstConfig = Config("first");
+        firstConfig.WhenBusy = firstWhenBusy;
+        var secondConfig = Config("second");
+        secondConfig.WhenBusy = secondWhenBusy;
         var runtime = await new AgentRuntimeBuilder(TestChatProviderComposition.Create(client))
             .WithEventComposition(TestEventApplication.Composition)
-            .AddAgent("first", Config("first"), isDefault: true)
-            .AddAgent("second", Config("second"))
+            .AddAgent("first", firstConfig, isDefault: true)
+            .AddAgent("second", secondConfig)
             .BuildAsync();
         return (client, runtime, await runtime.CreateSessionAsync());
     }

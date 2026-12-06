@@ -1,7 +1,7 @@
 {
   "irVersion": "1.0",
   "generatorVersion": "0.1.0",
-  "sourceOpenApiSha256": "sha256:8f5bff0ae927b601be9091e33fd523efc056a898094fc1585a0f294907f0b1cc",
+  "sourceOpenApiSha256": "sha256:c5453ee9b70b21fb75d26688c41f608d2855742e394f2ca77db606e94bde13a6",
   "eventDigest": "f196e56022a7093b7af218f8f8f4867c3df3ebd18541e0d1e2cde20b9fe3aba7",
   "inputDigest": "sha256:5e75f5775601a8c434a5317c837556ad677ad2dac92723a999f3819364b0d2b0",
   "api": {
@@ -2018,6 +2018,14 @@
       }
     },
     {
+      "componentId": "AgentBusyBehavior",
+      "schema": {
+        "kind": "primitive",
+        "primitive": "integer",
+        "nullable": false
+      }
+    },
+    {
       "componentId": "AgentCapabilitiesDto",
       "schema": {
         "kind": "object",
@@ -2351,6 +2359,15 @@
               "kind": "reference",
               "nullable": true,
               "reference": "#/components/schemas/AgentOperationRetentionPolicy"
+            }
+          },
+          {
+            "name": "whenBusy",
+            "required": false,
+            "type": {
+              "kind": "reference",
+              "nullable": true,
+              "reference": "#/components/schemas/AgentBusyBehavior"
             }
           },
           {
@@ -2803,6 +2820,27 @@
               "annotations": {
                 "pattern": "^-?(?:0|[1-9]\\d*)$"
               }
+            }
+          },
+          {
+            "name": "whenBusy",
+            "required": false,
+            "type": {
+              "kind": "union",
+              "nullable": true,
+              "composition": "oneOf",
+              "branches": [
+                {
+                  "kind": "primitive",
+                  "primitive": "null",
+                  "nullable": false
+                },
+                {
+                  "kind": "reference",
+                  "nullable": false,
+                  "reference": "#/components/schemas/AgentBusyBehavior"
+                }
+              ]
             }
           },
           {

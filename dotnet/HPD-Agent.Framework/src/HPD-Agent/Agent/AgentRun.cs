@@ -32,8 +32,11 @@ public enum AgentBusyBehavior
 /// <summary>Options for one <see cref="Agent.RunAsync(AgentInputEvent, AgentRunOptions?, CancellationToken)"/> call.</summary>
 public sealed record AgentRunOptions
 {
-    /// <summary>What the run does when its thread is busy. Defaults to <see cref="AgentBusyBehavior.Join"/>.</summary>
-    public AgentBusyBehavior WhenBusy { get; init; } = AgentBusyBehavior.Join;
+    /// <summary>
+    /// What the run does when its thread is busy. Null uses the agent's <see cref="AgentConfig.WhenBusy"/>, which
+    /// defaults to <see cref="AgentBusyBehavior.Join"/>.
+    /// </summary>
+    public AgentBusyBehavior? WhenBusy { get; init; }
 
     /// <summary>
     /// A thread this run's events are also routed beneath, so observing it and its descendants sees them. Pending

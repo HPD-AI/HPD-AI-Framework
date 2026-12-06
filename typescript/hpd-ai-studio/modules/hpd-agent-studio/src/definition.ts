@@ -58,17 +58,17 @@ export function processLocalDetails(part: ProcessLocalPartDto): readonly (readon
 }
 
 const updatable: readonly (keyof AgentConfig & keyof AgentConfigUpdate)[] = Object.freeze([
-  "name", "systemInstructions", "maxAgenticIterations", "maxSubAgentDepth",
+  "name", "systemInstructions", "maxAgenticIterations", "maxSubAgentDepth", "whenBusy",
   "shutdown", "operationRetention", "clients", "providerProfiles", "providerDefaults", "validation",
   "errorHandling", "resilience", "privacy", "compaction", "goals", "planMode", "permissions",
   "enableParentCommunication", "allowUserQuestions", "agenticLoop", "messages", "toolSelection", "collapsing",
-  "skills", "toolOutputs", "toolHarnesses", "mcp", "middlewares", "observability", "backgroundResponses", "audio",
+  "skills", "toolOutputs", "toolHarnesses", "mcp", "middlewares", "observability", "audio",
   "imageHandling", "includeReasoningInModelHistory", "coalesceDeltas",
 ]);
 
 const clearable: readonly string[] = Object.freeze([
   "validation", "errorHandling", "resilience", "privacy", "compaction", "goals", "planMode", "permissions",
-  "enableParentCommunication", "agenticLoop", "toolSelection", "mcp", "observability", "backgroundResponses", "audio",
+  "enableParentCommunication", "agenticLoop", "toolSelection", "mcp", "observability", "audio",
   "imageHandling",
 ]);
 
