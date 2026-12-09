@@ -69,8 +69,6 @@ public sealed class AgentConfigUpdate
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public ObservabilityConfig Observability { get; init; } = null!;
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-    public AudioConfig Audio { get; init; } = null!;
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public VoiceConfig Voice { get; init; } = null!;
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public Middleware.Image.ImageHandlingConfig ImageHandling { get; init; } = null!;
@@ -106,7 +104,6 @@ public sealed class AgentConfigUpdate
         AddClear(clear, "toolSelection", config.ToolSelection);
         AddClear(clear, "mcp", config.Mcp);
         AddClear(clear, "observability", config.Observability);
-        AddClear(clear, "audio", config.Audio);
         AddClear(clear, "voice", config.Voice);
         AddClear(clear, "imageHandling", config.ImageHandling);
 
@@ -142,7 +139,6 @@ public sealed class AgentConfigUpdate
             Mcp = config.Mcp!,
             Middlewares = config.Middlewares,
             Observability = config.Observability!,
-            Audio = config.Audio!,
             Voice = config.Voice!,
             ImageHandling = config.ImageHandling!,
             IncludeReasoningInModelHistory = config.IncludeReasoningInModelHistory,
@@ -172,7 +168,6 @@ public sealed class AgentConfigUpdate
                 case "toolSelection": config.ToolSelection = null; break;
                 case "mcp": config.Mcp = null; break;
                 case "observability": config.Observability = null; break;
-                case "audio": config.Audio = null; break;
                 case "voice": config.Voice = null; break;
                 case "imageHandling": config.ImageHandling = null; break;
                 default:
@@ -216,7 +211,6 @@ public sealed class AgentConfigUpdate
         if (Mcp is not null) config.Mcp = Mcp;
         if (Middlewares is not null) config.Middlewares = Middlewares;
         if (Observability is not null) config.Observability = Observability;
-        if (Audio is not null) config.Audio = Audio;
         if (Voice is not null) config.Voice = Voice;
         if (ImageHandling is not null) config.ImageHandling = ImageHandling;
         if (IncludeReasoningInModelHistory is { } includeReasoning)

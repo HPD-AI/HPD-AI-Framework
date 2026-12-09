@@ -93,7 +93,7 @@ public class OutboundSpeechTests
         var client = new FakeTextToSpeechClient { StreamingFailure = refusal, ErrorHandler = new PaidPlanHandler() };
         var events = new RecordingEvents();
         await using var speech = Speech(
-            TextToSpeechSynthesizer.Create(client, null, new VoiceOutputConfig(), CallId), new FakePlayer(), events);
+            TextToSpeechSynthesizer.Create(client, null, CallId), new FakePlayer(), events);
 
         await Outputs.SayAsync(speech, "m1", "Hello there.");
         await WaitForAsync(events, "m1", "Failed");
@@ -114,7 +114,7 @@ public class OutboundSpeechTests
         var client = new FakeTextToSpeechClient { StreamingFailure = refusal };
         var events = new RecordingEvents();
         await using var speech = Speech(
-            TextToSpeechSynthesizer.Create(client, null, new VoiceOutputConfig(), CallId), new FakePlayer(), events);
+            TextToSpeechSynthesizer.Create(client, null, CallId), new FakePlayer(), events);
 
         await Outputs.SayAsync(speech, "m1", "Hello there.");
         await WaitForAsync(events, "m1", "Failed");
@@ -148,7 +148,7 @@ public class OutboundSpeechTests
     {
         var client = new FakeTextToSpeechClient { Warmable = true };
         var output = new VoiceOutputConfig();
-        await using var speech = Speech(TextToSpeechSynthesizer.Create(client, null, output, CallId), new FakePlayer(), new RecordingEvents());
+        await using var speech = Speech(TextToSpeechSynthesizer.Create(client, null, CallId), new FakePlayer(), new RecordingEvents());
 
         await WaitUntilAsync(() => Volatile.Read(ref client.Warmups) == 1, "the connection is warmed");
         // Used a moment ago: speech starting again does not warm it again.
@@ -373,7 +373,7 @@ public class OutboundSpeechTests
             var player = new CallAudioPlayer(call);
             await using var speech = new OutboundSpeech(
                 call.Id, events, new VoiceOutputConfig(),
-                TextToSpeechSynthesizer.Create(client, null, new VoiceOutputConfig(), call.Id),
+                TextToSpeechSynthesizer.Create(client, null, call.Id),
                 player, () => call.Playback.Played);
 
             // Paused between messages: the next one is queued, and its playback waits.
@@ -625,7 +625,7 @@ public class OutboundSpeechTests
             var events = new RecordingEvents();
             await using var speech = new OutboundSpeech(
                 call.Id, events, new VoiceOutputConfig(),
-                TextToSpeechSynthesizer.Create(client, null, new VoiceOutputConfig(), call.Id),
+                TextToSpeechSynthesizer.Create(client, null, call.Id),
                 new CallAudioPlayer(call), () => call.Playback.Played);
 
             await Outputs.SayAsync(speech, "short", "Hello caller, this is a short test.");

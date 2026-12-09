@@ -1,5 +1,3 @@
-using HPD.Agent.Audio.Output;
-
 namespace HPD.Agent.Voice.Providers;
 
 /// <summary>
@@ -96,9 +94,6 @@ public sealed record PushTextToSpeechStreamRequest
     /// <summary>The speaking-rate multiplier, or <see langword="null"/> for the provider default.</summary>
     public float? Speed { get; init; }
 
-    /// <summary>How generated text is grouped before it is pushed, or <see langword="null"/> for the default.</summary>
-    public TextToSpeechPacingOptions? PacingOptions { get; init; }
-
     /// <summary>How the provider aggregates pushed text before synthesizing it.</summary>
     public PushTextInputAggregationMode InputAggregationMode { get; init; } =
         PushTextInputAggregationMode.ProviderDefault;
@@ -138,4 +133,23 @@ public sealed record PushTextToSpeechAudioUpdate
 
     /// <summary>The model that produced the audio, when the provider reports it.</summary>
     public string? ModelId { get; init; }
+}
+
+/// <summary>How a push-text speech provider groups pushed text before it synthesizes it.</summary>
+public enum PushTextInputAggregationMode
+{
+    /// <summary>The provider's own setting.</summary>
+    ProviderDefault = 0,
+
+    /// <summary>Each pushed piece as it arrives.</summary>
+    RawDelta = 1,
+
+    /// <summary>Whole sentences.</summary>
+    Sentence = 2,
+
+    /// <summary>Token by token.</summary>
+    Token = 3,
+
+    /// <summary>Only when the caller flushes.</summary>
+    ManualFlush = 4
 }

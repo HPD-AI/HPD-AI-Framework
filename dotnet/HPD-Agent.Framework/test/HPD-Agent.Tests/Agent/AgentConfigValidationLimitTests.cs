@@ -24,9 +24,7 @@ public sealed class AgentConfigValidationLimitTests
                 MaximumRetries = 10,
                 MaximumConsecutiveCalls = 100,
                 MaximumConsecutiveErrors = 100,
-                MaximumTotalErrors = 1_000,
-                MaximumAudioComponentInstanceLength = 128,
-                MaximumAudioSchemaLength = 256
+                MaximumTotalErrors = 1_000
             });
 
         Assert.Contains(errors, error => error.Contains("host limit of 100", StringComparison.Ordinal));
@@ -35,8 +33,6 @@ public sealed class AgentConfigValidationLimitTests
         Assert.Contains(errors, error => error.Contains("circuitBreaker.maxConsecutiveCalls exceeds host limit of 100", StringComparison.Ordinal));
         Assert.Contains(errors, error => error.Contains("consecutiveErrors.maxConsecutiveErrors exceeds host limit of 100", StringComparison.Ordinal));
         Assert.Contains(errors, error => error.Contains("totalErrors.maxTotalErrors exceeds host limit of 1000", StringComparison.Ordinal));
-        Assert.Contains(errors, error => error.Contains("ComponentInstance exceeds host limit of 128", StringComparison.Ordinal));
-        Assert.Contains(errors, error => error.Contains("Schema exceeds host limit of 256", StringComparison.Ordinal));
     }
 
     [Fact]
@@ -119,16 +115,6 @@ public sealed class AgentConfigValidationLimitTests
         Privacy = new PrivacyConfig
         {
             PII = new PIIProtectionPolicy()
-        },
-        Audio = new AudioConfig
-        {
-            Transport = new AudioTransportConfig
-            {
-                ComponentInstance = new string('C', 200),
-                Endpoint = "https://example.test/audio",
-                Schema = new string('S', 400),
-                Version = 1
-            }
         }
     };
 }

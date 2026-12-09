@@ -145,6 +145,7 @@ public sealed class ReadAloudMiddleware : IAgentMiddleware
         StoredContentReferenceContent stored => stored.MediaType.StartsWith("audio/", StringComparison.OrdinalIgnoreCase),
         UriContent uri => uri.HasTopLevelMediaType("audio"),
         HostedFileContent hosted => hosted.HasTopLevelMediaType("audio"),
+        TextContent text => text.AdditionalProperties?.ContainsKey(AudioContent.TranscribedFromPropertyKey) == true,
         _ => false
     });
 

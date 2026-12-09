@@ -29,22 +29,6 @@
       <HpdCandidateRole>runtime-library-candidate</HpdCandidateRole>
       <HpdReviewStatus>unreviewed</HpdReviewStatus>
     </HpdFrameworkComponent>
-    <HpdFrameworkComponent Include="../HPD-Agent.Framework/src/HPD-Agent.Audio/HPD-Agent.Audio/HPD-Agent.Audio.csproj">
-      <HpdCandidateRole>runtime-library-candidate</HpdCandidateRole>
-      <HpdReviewStatus>unreviewed</HpdReviewStatus>
-    </HpdFrameworkComponent>
-    <HpdFrameworkComponent Include="../HPD-Agent.Framework/src/HPD-Agent.Audio/HPD-Agent.Audio.LiveKit/HPD-Agent.Audio.LiveKit/HPD-Agent.Audio.LiveKit.csproj">
-      <HpdCandidateRole>runtime-library-candidate</HpdCandidateRole>
-      <HpdReviewStatus>unreviewed</HpdReviewStatus>
-    </HpdFrameworkComponent>
-    <HpdFrameworkComponent Include="../HPD-Agent.Framework/src/HPD-Agent.Audio/HPD-Agent.Audio.LiveKit/HPD-Agent.Audio.LiveKit.NativeAssets/HPD-Agent.Audio.LiveKit.NativeAssets.csproj">
-      <HpdCandidateRole>runtime-library-candidate</HpdCandidateRole>
-      <HpdReviewStatus>unreviewed</HpdReviewStatus>
-    </HpdFrameworkComponent>
-    <HpdFrameworkComponent Include="../HPD-Agent.Framework/src/HPD-Agent.Audio/HPD-Agent.Audio.LiveKit/HPD-Agent.Audio.LiveKit.SourceGenerator/HPD-Agent.Audio.LiveKit.SourceGenerator.csproj">
-      <HpdCandidateRole>source-generator-candidate</HpdCandidateRole>
-      <HpdReviewStatus>unreviewed</HpdReviewStatus>
-    </HpdFrameworkComponent>
     <HpdFrameworkComponent Include="../HPD-Agent.Framework/src/HPD-Agent.Bots/HPD-Agent.Bots.Abstractions/HPD-Agent.Bots.Abstractions.csproj">
       <HpdCandidateRole>runtime-library-candidate</HpdCandidateRole>
       <HpdReviewStatus>unreviewed</HpdReviewStatus>

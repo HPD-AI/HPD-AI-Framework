@@ -135,7 +135,7 @@ public sealed class RealtimeProviderProtocolParticipantV1Tests
     public async Task RunAsync_ConvertsUploadedMp3ToPcmBeforeSessionSetupAndSending()
     {
         var mp3 = await AudioContent.FromFileAsync(FindRepoFile(
-            ["test", "HPD-Agent.AudioCli", "freesound_community-how-are-you-doing-today-103598.mp3"]));
+            ["test", "HPD-Agent.Tests", "Content", "Fixtures", "freesound_community-how-are-you-doing-today-103598.mp3"]));
         var session = new FakeRealtimeSession();
         session.ServerMessages.Enqueue(ResponseDone("resp-mp3"));
         var executor = new RealtimeProviderProtocolParticipantV1();

@@ -27,10 +27,4 @@ public sealed record AgentConfigValidationLimits
 
     /// <summary>Gets the maximum accepted total errors.</summary>
     public int? MaximumTotalErrors { get; init; }
-
-    /// <summary>Gets the maximum accepted audio component-instance length.</summary>
-    public int? MaximumAudioComponentInstanceLength { get; init; }
-
-    /// <summary>Gets the maximum accepted audio schema-name length.</summary>
-    public int? MaximumAudioSchemaLength { get; init; }
 }

@@ -302,6 +302,31 @@ public sealed class DefaultPipelineTests
         Assert.Equal(runMode is ReadAloudMode.Always ? 1 : 0, captured.Length);
     }
 
+    [Fact]
+    public async Task ReadAloud_WhenInputWasAudio_ReadsTheAnswerToAnUploadedFileTheAgentTranscribed()
+    {
+        var provider = new VoiceFakeProvider();
+        var chat = new ScriptedChatClient { Reply = "Hello." };
+        await using var runtime = await new AgentRuntimeBuilder(VoiceFakeProvider.Composition(provider))
+            .AddAgent(AgentId, Agent(chat).WithVoice(voice => voice with
+            {
+                ReadAloud = ReadAloudMode.WhenInputWasAudio,
+                Uploads = new VoiceUploadsConfig { Handling = UploadedAudioHandling.TranscribeOnly }
+            }), isDefault: true)
+            .AddVoice()
+            .BuildAsync();
+        var thread = new ThreadKey(await runtime.CreateSessionAsync(), "main");
+
+        await runtime.RunAsync(new UserMessagesInputEvent
+        {
+            SessionId = thread.SessionId,
+            ThreadId = thread.ThreadId,
+            Messages = [new ChatMessage(ChatRole.User, [new DataContent(new byte[] { 1, 2, 3, 4 }, "audio/mpeg")])]
+        });
+
+        Assert.Single((await Journal(runtime, thread)).OfType<SpeechOutputArtifactCapturedEvent>());
+    }
+
     private static AgentConfig Agent(IChatClient chat)
     {
         var config = new AgentConfig { Name = AgentId }.WithChatClient(chat);
@@ -588,7 +613,7 @@ internal sealed class FakeStreamingSpeechToText : ISpeechToTextClient, IStreamin
         serviceType == typeof(IStreamingSpeechToTextParticipantFactory) ? this : null;
 
     public Task<SpeechToTextResponse> GetTextAsync(Stream audioSpeechStream, SpeechToTextOptions? options = null, CancellationToken cancellationToken = default) =>
-        throw new NotSupportedException();
+        Task.FromResult(new SpeechToTextResponse("hello"));
 
     public IAsyncEnumerable<SpeechToTextResponseUpdate> GetStreamingTextAsync(Stream audioSpeechStream, SpeechToTextOptions? options = null, CancellationToken cancellationToken = default) =>
         throw new NotSupportedException();

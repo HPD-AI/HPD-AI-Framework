@@ -2,9 +2,6 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 using Microsoft.Extensions.AI;
 using HPD.Agent;
-using HPD.Agent.Audio;
-using HPD.Agent.Audio.Output;
-using HPD.Agent.Audio.Policies;
 using HPD.Agent.FFI;
 using HPD.Agent.MCP;
 using HPD.Agent.Middleware;
@@ -58,32 +55,11 @@ namespace HPD.Agent.FFI;
 
 // --- Agent configuration types ---
 [JsonSerializable(typeof(AgentConfig))]
-[JsonSerializable(typeof(AudioConfig))]
 [JsonSerializable(typeof(VoiceConfig))]
-[JsonSerializable(typeof(AudioInputMode))]
-[JsonSerializable(typeof(AudioOutputMode))]
-[JsonSerializable(typeof(AudioPolicySet))]
-[JsonSerializable(typeof(InputMediaPolicy))]
-[JsonSerializable(typeof(InputMediaHandlingMode))]
-[JsonSerializable(typeof(InputMediaDisposition))]
-[JsonSerializable(typeof(TraceCapturePolicy))]
-[JsonSerializable(typeof(PrivacyPolicy))]
-[JsonSerializable(typeof(ThreadProjectionPolicy))]
-[JsonSerializable(typeof(AssistantOutputSynthesisMode))]
-[JsonSerializable(typeof(AssistantAudioArtifactCapturePolicy))]
 [JsonSerializable(typeof(ToolOutputConfig))]
 [JsonSerializable(typeof(ToolOutputRunPolicy))]
 [JsonSerializable(typeof(ToolOutputFailureMode))]
 [JsonSerializable(typeof(ContentRetrievalLimits))]
-[JsonSerializable(typeof(TextToSpeechPacingOptions))]
-[JsonSerializable(typeof(TextToSpeechFirstSegmentOptions))]
-[JsonSerializable(typeof(TextToSpeechContinuationOptions))]
-[JsonSerializable(typeof(TextToSpeechBoundaryOptions))]
-[JsonSerializable(typeof(TextToSpeechFilteringOptions))]
-[JsonSerializable(typeof(TextToSpeechPacingMode))]
-[JsonSerializable(typeof(TextToSpeechEmojiPolicy))]
-[JsonSerializable(typeof(ProgressiveTextToSpeechRouteMode))]
-[JsonSerializable(typeof(PushTextInputAggregationMode))]
 [JsonSerializable(typeof(ProviderClientConfig))]
 [JsonSerializable(typeof(ProviderReference))]
 [JsonSerializable(typeof(ProviderAuthentication))]
@@ -145,7 +121,6 @@ namespace HPD.Agent.FFI;
 [JsonSerializable(typeof(CompactionRunPolicy))]
 [JsonSerializable(typeof(ThreadCompactionRequest))]
 [JsonSerializable(typeof(ThreadContextUsage))]
-[JsonSerializable(typeof(AudioRunConfig))]
 [JsonSerializable(typeof(VoiceRunConfig))]
 
 // --- Reasoning contracts shared by HPD and Microsoft.Extensions.AI ---

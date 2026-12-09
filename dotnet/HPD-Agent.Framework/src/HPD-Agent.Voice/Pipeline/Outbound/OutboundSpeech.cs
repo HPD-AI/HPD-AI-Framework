@@ -155,7 +155,7 @@ internal sealed class OutboundSpeech : IOutboundSpeech
         }
         var config = setup.Clients!.GetResolvedConfig(ProviderClientFamily.TextToSpeech) as TextToSpeechClientConfig
             ?? setup.Agent?.Clients.TextToSpeech;
-        var synthesizer = TextToSpeechSynthesizer.Create(client, config, setup.Voice.Output, setup.Call.Id, logger);
+        var synthesizer = TextToSpeechSynthesizer.Create(client, config, setup.Call.Id, logger);
         var call = setup.Call;
         return new OutboundSpeech(
             call.Id, setup.Events, setup.Voice.Output, synthesizer, setup.Player ?? new CallAudioPlayer(call), () => call.Playback.Played,
@@ -187,7 +187,7 @@ internal sealed class OutboundSpeech : IOutboundSpeech
             ?? setup.Agent?.Clients.TextToSpeech;
         try
         {
-            return TextToSpeechSynthesizer.Create(client, config, setup.Voice.Output, setup.Call.Id, logger);
+            return TextToSpeechSynthesizer.Create(client, config, setup.Call.Id, logger);
         }
         catch (SpeechAudioFormatException exception)
         {

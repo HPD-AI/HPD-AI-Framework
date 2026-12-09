@@ -1,8 +1,5 @@
 using System.Text.Json.Serialization;
 using HPD.Agent;
-using HPD.Agent.Audio;
-using HPD.Agent.Audio.Output;
-using HPD.Agent.Audio.Policies;
 using HPD.Agent.ClientTools;
 using HPD.Agent.Hosting.Data;
 using HPD.Agent.Middleware;
@@ -132,7 +129,6 @@ namespace HPD.Agent.Hosting.Serialization;
 [JsonSerializable(typeof(ProviderDisconnectResult))]
 [JsonSerializable(typeof(ProviderRevocationResult))]
 [JsonSerializable(typeof(ProviderClientConfig))]
-[JsonSerializable(typeof(AudioRunConfig))]
 [JsonSerializable(typeof(VoiceRunConfig))]
 [JsonSerializable(typeof(VoiceConfig))]
 [JsonSerializable(typeof(ChatClientConfig))]
@@ -199,19 +195,6 @@ namespace HPD.Agent.Hosting.Serialization;
 [JsonSerializable(typeof(ClientToolProviderToolBinding))]
 [JsonSerializable(typeof(ClientToolProviderInvocationRequest))]
 [JsonSerializable(typeof(ClientToolProviderOperationDescriptor))]
-[JsonSerializable(typeof(AudioInputMode))]
-[JsonSerializable(typeof(AudioOutputMode))]
-[JsonSerializable(typeof(AssistantOutputSynthesisMode))]
-[JsonSerializable(typeof(AssistantAudioArtifactCapturePolicy))]
-[JsonSerializable(typeof(TextToSpeechPacingOptions))]
-[JsonSerializable(typeof(TextToSpeechFirstSegmentOptions))]
-[JsonSerializable(typeof(TextToSpeechContinuationOptions))]
-[JsonSerializable(typeof(TextToSpeechBoundaryOptions))]
-[JsonSerializable(typeof(TextToSpeechFilteringOptions))]
-[JsonSerializable(typeof(TextToSpeechPacingMode))]
-[JsonSerializable(typeof(TextToSpeechEmojiPolicy))]
-[JsonSerializable(typeof(ProgressiveTextToSpeechRouteMode))]
-[JsonSerializable(typeof(PushTextInputAggregationMode))]
 // Note: Agent input/output events are covered by AgentEventJsonContext.
 [JsonSerializable(typeof(AgentRespondResult))]
 [JsonSerializable(typeof(ClientToolContentDto))]

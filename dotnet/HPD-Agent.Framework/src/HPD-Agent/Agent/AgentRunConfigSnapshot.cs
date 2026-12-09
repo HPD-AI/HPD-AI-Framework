@@ -27,7 +27,6 @@ internal static class AgentRunConfigSnapshot
         nameof(AgentRunConfig.RuntimeMiddleware),
         nameof(AgentRunConfig.FeatureRunConfigs),
         nameof(AgentRunConfig.UploadStrategy),
-        nameof(AgentRunConfig.Audio),
         nameof(AgentRunConfig.Voice),
         nameof(AgentRunConfig.Compaction),
         nameof(AgentRunConfig.Goals),
@@ -104,7 +103,6 @@ internal static class AgentRunConfigSnapshot
             RuntimeMiddleware = core.RuntimeMiddleware,
             FeatureRunConfigs = core.FeatureRunConfigs,
             UploadStrategy = core.UploadStrategy,
-            Audio = core.Audio,
             Voice = core.Voice,
             Compaction = core.Compaction,
             Goals = core.Goals,
@@ -155,7 +153,6 @@ internal static class AgentRunConfigSnapshot
         FeatureRunConfigs = source.FeatureRunConfigs?.ToArray(),
         RuntimeMiddleware = source.RuntimeMiddleware?.ToArray(),
         UploadStrategy = source.UploadStrategy,
-        Audio = CloneAudio(source.Audio),
         Voice = source.Voice,
         Compaction = CloneCompaction(source.Compaction, composition),
         Goals = source.Goals?.Snapshot(),
@@ -286,26 +283,6 @@ internal static class AgentRunConfigSnapshot
                 $"The evaluation configuration could not be captured: {exception.Message}");
         }
     }
-
-    internal static AudioRunConfig? CloneAudio(AudioRunConfig? source) => source is null ? null : new AudioRunConfig
-    {
-        Enabled = source.Enabled,
-        InputMode = source.InputMode,
-        OutputMode = source.OutputMode,
-        AssistantOutputMode = source.AssistantOutputMode,
-        Pacing = source.Pacing is null ? null : source.Pacing with
-        {
-            First = source.Pacing.First with { },
-            Continuation = source.Pacing.Continuation with { },
-            Boundaries = source.Pacing.Boundaries with { },
-            Filtering = source.Pacing.Filtering with { }
-        },
-        ProgressiveRouteMode = source.ProgressiveRouteMode,
-        PushTextAggregationMode = source.PushTextAggregationMode,
-        ArtifactCapturePolicy = source.ArtifactCapturePolicy,
-        ContentType = source.ContentType,
-        EnablePlayback = source.EnablePlayback
-    };
 
     internal static CompactionRunPolicy? CloneCompaction(
         CompactionRunPolicy? source,

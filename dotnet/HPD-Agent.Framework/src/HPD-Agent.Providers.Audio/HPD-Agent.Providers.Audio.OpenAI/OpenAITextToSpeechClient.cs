@@ -6,7 +6,6 @@ using System.ClientModel.Primitives;
 using System.Runtime.CompilerServices;
 using System.Text.Json;
 using HPD.Agent.Voice.Providers;
-using HPD.Agent.Audio.Output;
 using HPD.Agent.ErrorHandling;
 using Microsoft.Extensions.AI;
 using OpenAI.Audio;

@@ -88,7 +88,6 @@ internal static class RunConfigData
             Workspace = from.Workspace,
             Streaming = from.Streaming,
             UploadStrategy = from.UploadStrategy,
-            Audio = from.Audio,
             Voice = from.Voice,
             Compaction = from.Compaction,
             Goals = from.Goals,

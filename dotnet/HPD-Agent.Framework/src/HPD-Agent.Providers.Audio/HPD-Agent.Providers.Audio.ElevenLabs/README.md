@@ -1,11 +1,11 @@
 # HPD-Agent.Providers.Audio.ElevenLabs
 
-ElevenLabs speech-to-text and text-to-speech adapters for `HPD-Agent.Audio`.
+ElevenLabs speech-to-text and text-to-speech adapters for `HPD-Agent.Voice`, the audio package.
 
 ## Install
 
 ```bash
-dotnet add package HPD-Agent.Audio
+dotnet add package HPD-Agent.Voice
 dotnet add package HPD-Agent.Providers.Audio.ElevenLabs
 ```
 
@@ -18,7 +18,6 @@ accept a `ReadOnlySpan<char>` for runtime-only literal keys.
 
 ```csharp
 using HPD.Agent;
-using HPD.Agent.Audio;
 using HPD.Agent.Providers.Audio.ElevenLabs;
 
 var definition = new AgentConfig()
@@ -26,17 +25,15 @@ var definition = new AgentConfig()
     .WithElevenLabsSpeechToText(
         model: "scribe_v1",
         language: "en")
-    .WithAudio(audio =>
-    {
-        audio.InputMode = AudioInputMode.BatchSpeechToText;
-        audio.OutputMode = AudioOutputMode.TextOnly;
-    });
+    .WithVoice();
 
 await using var runtime = await new AgentRuntimeBuilder()
-    .WithContentStore(contentStore)
     .AddAgent("assistant", definition)
+    .AddVoice()
     .BuildAsync();
 ```
+
+The speech-to-text client transcribes callers on voice calls.
 
 The default batch model is `scribe_v1`. `scribe_v2` and
 `scribe_v2_realtime` are also advertised. Use `ElevenLabsSttOptions` for
@@ -50,11 +47,7 @@ detection settings.
     model: "eleven_turbo_v2_5",
     voice: voiceId,
     outputFormat: "mp3_44100_128")
-.WithAudio(audio =>
-{
-    audio.OutputMode = AudioOutputMode.TextToSpeech;
-    audio.AssistantOutputMode = AssistantOutputSynthesisMode.FinalText;
-})
+.WithVoice(voice => voice with { ReadAloud = ReadAloudMode.Always })
 ```
 
 The default model is `eleven_turbo_v2_5`. Other supported model IDs include
@@ -68,5 +61,4 @@ the source of truth for transport-specific behavior.
 
 ## Related documentation
 
-- [HPD-Agent.Audio](../../HPD-Agent.Audio/HPD-Agent.Audio/README.md)
 - [HPD-Agent error handling](../../HPD-Agent/ErrorHandling/README.md)

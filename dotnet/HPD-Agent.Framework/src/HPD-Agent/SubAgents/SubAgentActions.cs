@@ -176,7 +176,6 @@ internal static class SubAgentRunConfigurations
         merged.UploadStrategy = exact.UploadStrategy != UploadStrategy.Auto
             ? exact.UploadStrategy
             : merged.UploadStrategy;
-        merged.Audio = exact.Audio ?? merged.Audio;
         merged.Voice = VoiceRunConfig.Layer(merged.Voice, exact.Voice);
         merged.FeatureRunConfigs = exact.FeatureRunConfigs ?? merged.FeatureRunConfigs;
         merged.Compaction = exact.Compaction ?? merged.Compaction;

@@ -1,6 +1,5 @@
 #pragma warning disable MEAI001 // Microsoft.Extensions.AI text-to-speech contracts are experimental.
 using System.Runtime.CompilerServices;
-using HPD.Agent.Audio.Output;
 using HPD.Agent.ErrorHandling;
 using HPD.Agent.Voice.Providers;
 using HPD.Audio.Primitives;
@@ -50,7 +49,6 @@ internal sealed class TextToSpeechSynthesizer : ISpeechSynthesizer
     private readonly SpeechAudioFormat? _format;
     private readonly string _callId;
     private readonly string _providerKey;
-    private readonly TextToSpeechPacingOptions _pacing;
     private readonly ILogger _logger;
 
     private TextToSpeechSynthesizer(
@@ -62,7 +60,6 @@ internal sealed class TextToSpeechSynthesizer : ISpeechSynthesizer
         int sampleRate,
         string callId,
         string providerKey,
-        TextToSpeechPacingOptions pacing,
         ILogger logger)
     {
         _client = client;
@@ -73,7 +70,6 @@ internal sealed class TextToSpeechSynthesizer : ISpeechSynthesizer
         SampleRate = sampleRate;
         _callId = callId;
         _providerKey = providerKey;
-        _pacing = pacing;
         _logger = logger;
         Path = push is not null
             ? SpeechSynthesisPath.PushText
@@ -90,19 +86,16 @@ internal sealed class TextToSpeechSynthesizer : ISpeechSynthesizer
     /// <summary>Builds the call's synthesizer and checks that a call can play the provider's output format.</summary>
     /// <param name="client">The agent's text-to-speech client.</param>
     /// <param name="config">The agent's <see cref="AgentClientsConfig.TextToSpeech"/>: model, voice, language, format, speed.</param>
-    /// <param name="output">How reply text is cut, for the push-text pacing.</param>
     /// <param name="callId">The call.</param>
     /// <param name="logger">Logs fallbacks.</param>
     /// <exception cref="SpeechAudioFormatException">The output format cannot be played on a call.</exception>
     public static TextToSpeechSynthesizer Create(
         ITextToSpeechClient client,
         TextToSpeechClientConfig? config,
-        VoiceOutputConfig output,
         string callId,
         ILogger? logger = null)
     {
         ArgumentNullException.ThrowIfNull(client);
-        ArgumentNullException.ThrowIfNull(output);
         var profile = client.GetService(typeof(TextToSpeechCapabilityProfile)) as TextToSpeechCapabilityProfile
             ?? new TextToSpeechCapabilityProfile();
         var push = profile.SupportsPushTextAudioStreaming
@@ -148,25 +141,8 @@ internal sealed class TextToSpeechSynthesizer : ISpeechSynthesizer
             Pitch = config?.Pitch,
             Volume = config?.Volume
         };
-        var pacing = new TextToSpeechPacingOptions
-        {
-            Mode = output.Chunking == VoiceTextChunking.Phrase ? TextToSpeechPacingMode.Phrase : TextToSpeechPacingMode.Sentence,
-            First = new TextToSpeechFirstSegmentOptions
-            {
-                // Pieces come cut at their end marks, with no minimum (D20 (d)).
-                MinCharacters = 1,
-                MaxCharacters = output.MaxChunkCharacters
-            },
-            Continuation = new TextToSpeechContinuationOptions
-            {
-                MaxCharacters = output.MaxChunkCharacters,
-                AllowPhraseBoundaries = output.Chunking == VoiceTextChunking.Phrase
-            },
-            // The pieces pushed are already stripped.
-            Filtering = new TextToSpeechFilteringOptions { Enabled = false }
-        };
         return new TextToSpeechSynthesizer(
-            client, profile, push, options, format, rate, callId, provider, pacing, logger ?? NullLogger.Instance);
+            client, profile, push, options, format, rate, callId, provider, logger ?? NullLogger.Instance);
     }
 
     // What a bare "pcm" means per provider.
@@ -384,8 +360,7 @@ internal sealed class TextToSpeechSynthesizer : ISpeechSynthesizer
                     VoiceId = _options.VoiceId,
                     Language = _options.Language,
                     OutputFormat = _options.AudioFormat,
-                    Speed = _options.Speed,
-                    PacingOptions = _pacing
+                    Speed = _options.Speed
                 },
                 cancellationToken).ConfigureAwait(false);
         }
@@ -498,7 +473,7 @@ internal sealed class TextToSpeechSynthesizer : ISpeechSynthesizer
     {
         var fallback = new TextToSpeechSynthesizer(
             _client, _profile with { SupportsCompletedTextAudioStreaming = false }, null, _options, _format, SampleRate,
-            _callId, _providerKey, _pacing, _logger);
+            _callId, _providerKey, _logger);
         return fallback.CompletedAsync(pieces.Replay(), cancellationToken);
     }
 

@@ -1,11 +1,11 @@
 {
-  "TypeCount": 1694,
-  "MethodCount": 6682,
-  "ConstructorCount": 1089,
-  "PropertyCount": 5711,
-  "FieldCount": 1206,
+  "TypeCount": 1626,
+  "MethodCount": 6400,
+  "ConstructorCount": 1042,
+  "PropertyCount": 5442,
+  "FieldCount": 1111,
   "EventCount": 1,
-  "Fingerprint": "a080eef7766790f8436ec79163b4b3900fadc326e1885e9cb4585988afb229b6",
+  "Fingerprint": "fa5940a7eb444aab4afba2fd6d3edec667bc15b6d8ab05a065c2c8857645cd60",
   "Types": [
     {
       "FullName": "AIDescriptionAttribute",
@@ -1488,7 +1488,6 @@
         "System.String[]HPD.Agent.AgentPermissionsConfig? Permissions { get; set; }",
         "System.String[]HPD.Agent.AgentShutdownOptions Shutdown { get; set; }",
         "System.String[]HPD.Agent.AgenticLoopConfig? AgenticLoop { get; set; }",
-        "System.String[]HPD.Agent.AudioConfig? Audio { get; set; }",
         "System.String[]HPD.Agent.CollapsingConfig Collapsing { get; set; }",
         "System.String[]HPD.Agent.CompactionConfig? Compaction { get; set; }",
         "System.String[]HPD.Agent.ErrorHandlingConfig? ErrorHandling { get; set; }",
@@ -2410,7 +2409,6 @@
     {
       "FullName": "HPD.Agent.AgentInputResult",
       "Attributes": [
-        "[JsonDerivedTypeAttribute(typeof(HPD.Agent.AgentInputResult\u002BAudioSession),\u0022audioSession\u0022)]",
         "[JsonDerivedTypeAttribute(typeof(HPD.Agent.AgentInputResult\u002BCompleted),\u0022completed\u0022)]",
         "[JsonDerivedTypeAttribute(typeof(HPD.Agent.AgentInputResult\u002BControl),\u0022control\u0022)]",
         "[JsonDerivedTypeAttribute(typeof(HPD.Agent.AgentInputResult\u002BNotRun),\u0022notRun\u0022)]",
@@ -2430,32 +2428,6 @@
         "System.String[]System.String[]virtual System.Boolean Equals(System.String[]HPD.Agent.AgentInputResult? other)"
       ],
       "Properties": [],
-      "Fields": [],
-      "Events": []
-    },
-    {
-      "FullName": "HPD.Agent.AgentInputResult\u002BAudioSession",
-      "Attributes": [],
-      "BaseType": "HPD.Agent.AgentInputResult",
-      "Interfaces": [
-        "System.IEquatable\u003CHPD.Agent.AgentInputResult\u002BAudioSession\u003E",
-        "System.IEquatable\u003CHPD.Agent.AgentInputResult\u003E"
-      ],
-      "Constructors": [
-        "System.String[].ctor(System.String[]HPD.Agent.AudioSessionInputResult Result)"
-      ],
-      "Methods": [
-        "System.String[]System.String[]System.Boolean Equals(System.String[]HPD.Agent.AgentInputResult\u002BAudioSession? other)",
-        "System.String[]System.String[]System.Void Deconstruct(System.String[]out HPD.Agent.AudioSessionInputResult Result)",
-        "System.String[]System.String[]override System.Boolean Equals(System.String[]HPD.Agent.AgentInputResult? other)",
-        "System.String[]System.String[]override System.Boolean Equals(System.String[]System.Object? obj)",
-        "System.String[]System.String[]override System.Int32 GetHashCode()",
-        "System.String[]System.String[]override System.String ToString()",
-        "System.String[]System.String[]virtual HPD.Agent.AgentInputResult\u002BAudioSession \u003CClone\u003E$()"
-      ],
-      "Properties": [
-        "System.String[]HPD.Agent.AudioSessionInputResult Result { get; init; }"
-      ],
       "Fields": [],
       "Events": []
     },
@@ -2580,8 +2552,7 @@
       "Properties": [],
       "Fields": [
         "System.String[]System.Int32 value__",
-        "System.String[]const HPD.Agent.AgentInputRoutingClass ActiveControl = 2",
-        "System.String[]const HPD.Agent.AgentInputRoutingClass SessionControl = 1",
+        "System.String[]const HPD.Agent.AgentInputRoutingClass ActiveControl = 1",
         "System.String[]const HPD.Agent.AgentInputRoutingClass Work = 0"
       ],
       "Events": []
@@ -4124,7 +4095,6 @@
         "System.String[]HPD.Agent.AgentSecurityRunConfig Security { get; set; }",
         "System.String[]HPD.Agent.AgentToolsRunConfig? Tools { get; set; }",
         "System.String[]HPD.Agent.AgentWorkspaceReference? Workspace { get; set; }",
-        "System.String[]HPD.Agent.AudioRunConfig? Audio { get; set; }",
         "System.String[]HPD.Agent.CollapsingRunPolicy? Collapsing { get; set; }",
         "System.String[]HPD.Agent.CompactionRunPolicy? Compaction { get; set; }",
         "System.String[]HPD.Agent.Goals.GoalRunConfig? Goals { get; set; }",
@@ -5223,474 +5193,6 @@
       "Events": []
     },
     {
-      "FullName": "HPD.Agent.Audio.AssistantAudioArtifactCapturePolicy",
-      "Attributes": [],
-      "BaseType": "System.Enum",
-      "Interfaces": [
-        "System.IComparable",
-        "System.IConvertible",
-        "System.IFormattable",
-        "System.ISpanFormattable"
-      ],
-      "Constructors": [],
-      "Methods": [],
-      "Properties": [],
-      "Fields": [
-        "System.String[]System.Int32 value__",
-        "System.String[]const HPD.Agent.Audio.AssistantAudioArtifactCapturePolicy ContentStoreArtifact = 0",
-        "System.String[]const HPD.Agent.Audio.AssistantAudioArtifactCapturePolicy DigestOnly = 3",
-        "System.String[]const HPD.Agent.Audio.AssistantAudioArtifactCapturePolicy Disabled = 1",
-        "System.String[]const HPD.Agent.Audio.AssistantAudioArtifactCapturePolicy MetadataOnly = 2"
-      ],
-      "Events": []
-    },
-    {
-      "FullName": "HPD.Agent.Audio.AssistantOutputSynthesisMode",
-      "Attributes": [],
-      "BaseType": "System.Enum",
-      "Interfaces": [
-        "System.IComparable",
-        "System.IConvertible",
-        "System.IFormattable",
-        "System.ISpanFormattable"
-      ],
-      "Constructors": [],
-      "Methods": [],
-      "Properties": [],
-      "Fields": [
-        "System.String[]System.Int32 value__",
-        "System.String[]const HPD.Agent.Audio.AssistantOutputSynthesisMode Disabled = 0",
-        "System.String[]const HPD.Agent.Audio.AssistantOutputSynthesisMode FinalText = 1",
-        "System.String[]const HPD.Agent.Audio.AssistantOutputSynthesisMode Progressive = 2",
-        "System.String[]const HPD.Agent.Audio.AssistantOutputSynthesisMode ProgressiveWithFinalFallback = 3"
-      ],
-      "Events": []
-    },
-    {
-      "FullName": "HPD.Agent.Audio.Output.ProgressiveTextToSpeechRouteMode",
-      "Attributes": [],
-      "BaseType": "System.Enum",
-      "Interfaces": [
-        "System.IComparable",
-        "System.IConvertible",
-        "System.IFormattable",
-        "System.ISpanFormattable"
-      ],
-      "Constructors": [],
-      "Methods": [],
-      "Properties": [],
-      "Fields": [
-        "System.String[]System.Int32 value__",
-        "System.String[]const HPD.Agent.Audio.Output.ProgressiveTextToSpeechRouteMode Auto = 0",
-        "System.String[]const HPD.Agent.Audio.Output.ProgressiveTextToSpeechRouteMode ForcePushText = 2",
-        "System.String[]const HPD.Agent.Audio.Output.ProgressiveTextToSpeechRouteMode ForceSegment = 1"
-      ],
-      "Events": []
-    },
-    {
-      "FullName": "HPD.Agent.Audio.Output.PushTextInputAggregationMode",
-      "Attributes": [],
-      "BaseType": "System.Enum",
-      "Interfaces": [
-        "System.IComparable",
-        "System.IConvertible",
-        "System.IFormattable",
-        "System.ISpanFormattable"
-      ],
-      "Constructors": [],
-      "Methods": [],
-      "Properties": [],
-      "Fields": [
-        "System.String[]System.Int32 value__",
-        "System.String[]const HPD.Agent.Audio.Output.PushTextInputAggregationMode ManualFlush = 4",
-        "System.String[]const HPD.Agent.Audio.Output.PushTextInputAggregationMode ProviderDefault = 0",
-        "System.String[]const HPD.Agent.Audio.Output.PushTextInputAggregationMode RawDelta = 1",
-        "System.String[]const HPD.Agent.Audio.Output.PushTextInputAggregationMode Sentence = 2",
-        "System.String[]const HPD.Agent.Audio.Output.PushTextInputAggregationMode Token = 3"
-      ],
-      "Events": []
-    },
-    {
-      "FullName": "HPD.Agent.Audio.Output.TextToSpeechBoundaryOptions",
-      "Attributes": [],
-      "BaseType": "System.Object",
-      "Interfaces": [
-        "System.IEquatable\u003CHPD.Agent.Audio.Output.TextToSpeechBoundaryOptions\u003E"
-      ],
-      "Constructors": [
-        "System.String[].ctor()"
-      ],
-      "Methods": [
-        "System.String[]System.String[]HPD.Agent.Audio.Output.TextToSpeechBoundaryOptions \u003CClone\u003E$()",
-        "System.String[]System.String[]System.Boolean Equals(System.String[]HPD.Agent.Audio.Output.TextToSpeechBoundaryOptions? other)",
-        "System.String[]System.String[]override System.Boolean Equals(System.String[]System.Object? obj)",
-        "System.String[]System.String[]override System.Int32 GetHashCode()",
-        "System.String[]System.String[]override System.String ToString()"
-      ],
-      "Properties": [
-        "System.String[]System.Boolean ProtectAbbreviations { get; init; }",
-        "System.String[]System.Boolean ProtectDecimals { get; init; }",
-        "System.String[]System.Boolean ProtectEllipses { get; init; }",
-        "System.String[]System.Boolean ProtectInitials { get; init; }",
-        "System.String[]System.Boolean ProtectUrls { get; init; }",
-        "System.String[]System.Boolean RequireLookahead { get; init; }"
-      ],
-      "Fields": [],
-      "Events": []
-    },
-    {
-      "FullName": "HPD.Agent.Audio.Output.TextToSpeechContinuationOptions",
-      "Attributes": [],
-      "BaseType": "System.Object",
-      "Interfaces": [
-        "System.IEquatable\u003CHPD.Agent.Audio.Output.TextToSpeechContinuationOptions\u003E"
-      ],
-      "Constructors": [
-        "System.String[].ctor()"
-      ],
-      "Methods": [
-        "System.String[]System.String[]HPD.Agent.Audio.Output.TextToSpeechContinuationOptions \u003CClone\u003E$()",
-        "System.String[]System.String[]System.Boolean Equals(System.String[]HPD.Agent.Audio.Output.TextToSpeechContinuationOptions? other)",
-        "System.String[]System.String[]override System.Boolean Equals(System.String[]System.Object? obj)",
-        "System.String[]System.String[]override System.Int32 GetHashCode()",
-        "System.String[]System.String[]override System.String ToString()"
-      ],
-      "Properties": [
-        "System.String[]System.Boolean AllowPhraseBoundaries { get; init; }",
-        "System.String[]System.Boolean PreferSentenceBoundaries { get; init; }",
-        "System.String[]System.Int32 MaxCharacters { get; init; }",
-        "System.String[]System.Int32 MaxInFlightSynthesisRequests { get; init; }"
-      ],
-      "Fields": [],
-      "Events": []
-    },
-    {
-      "FullName": "HPD.Agent.Audio.Output.TextToSpeechEmojiPolicy",
-      "Attributes": [],
-      "BaseType": "System.Enum",
-      "Interfaces": [
-        "System.IComparable",
-        "System.IConvertible",
-        "System.IFormattable",
-        "System.ISpanFormattable"
-      ],
-      "Constructors": [],
-      "Methods": [],
-      "Properties": [],
-      "Fields": [
-        "System.String[]System.Int32 value__",
-        "System.String[]const HPD.Agent.Audio.Output.TextToSpeechEmojiPolicy Keep = 1",
-        "System.String[]const HPD.Agent.Audio.Output.TextToSpeechEmojiPolicy Remove = 0",
-        "System.String[]const HPD.Agent.Audio.Output.TextToSpeechEmojiPolicy Verbalize = 2"
-      ],
-      "Events": []
-    },
-    {
-      "FullName": "HPD.Agent.Audio.Output.TextToSpeechFilteringOptions",
-      "Attributes": [],
-      "BaseType": "System.Object",
-      "Interfaces": [
-        "System.IEquatable\u003CHPD.Agent.Audio.Output.TextToSpeechFilteringOptions\u003E"
-      ],
-      "Constructors": [
-        "System.String[].ctor()"
-      ],
-      "Methods": [
-        "System.String[]System.String[]HPD.Agent.Audio.Output.TextToSpeechFilteringOptions \u003CClone\u003E$()",
-        "System.String[]System.String[]System.Boolean Equals(System.String[]HPD.Agent.Audio.Output.TextToSpeechFilteringOptions? other)",
-        "System.String[]System.String[]override System.Boolean Equals(System.String[]System.Object? obj)",
-        "System.String[]System.String[]override System.Int32 GetHashCode()",
-        "System.String[]System.String[]override System.String ToString()"
-      ],
-      "Properties": [
-        "System.String[]HPD.Agent.Audio.Output.TextToSpeechEmojiPolicy EmojiPolicy { get; init; }",
-        "System.String[]System.Boolean CollapseRepeatedPunctuation { get; init; }",
-        "System.String[]System.Boolean Enabled { get; init; }",
-        "System.String[]System.Boolean NormalizeWhitespace { get; init; }",
-        "System.String[]System.Boolean RemoveCodeBlocks { get; init; }",
-        "System.String[]System.Boolean RemoveMarkdownTables { get; init; }",
-        "System.String[]System.Boolean SimplifyLinks { get; init; }",
-        "System.String[]System.Boolean StripMarkdownFormatting { get; init; }"
-      ],
-      "Fields": [],
-      "Events": []
-    },
-    {
-      "FullName": "HPD.Agent.Audio.Output.TextToSpeechFirstSegmentOptions",
-      "Attributes": [],
-      "BaseType": "System.Object",
-      "Interfaces": [
-        "System.IEquatable\u003CHPD.Agent.Audio.Output.TextToSpeechFirstSegmentOptions\u003E"
-      ],
-      "Constructors": [
-        "System.String[].ctor()"
-      ],
-      "Methods": [
-        "System.String[]System.String[]HPD.Agent.Audio.Output.TextToSpeechFirstSegmentOptions \u003CClone\u003E$()",
-        "System.String[]System.String[]System.Boolean Equals(System.String[]HPD.Agent.Audio.Output.TextToSpeechFirstSegmentOptions? other)",
-        "System.String[]System.String[]override System.Boolean Equals(System.String[]System.Object? obj)",
-        "System.String[]System.String[]override System.Int32 GetHashCode()",
-        "System.String[]System.String[]override System.String ToString()"
-      ],
-      "Properties": [
-        "System.String[]System.Boolean EmitFirstSafeSentenceImmediately { get; init; }",
-        "System.String[]System.Int32 MaxCharacters { get; init; }",
-        "System.String[]System.Int32 MinCharacters { get; init; }"
-      ],
-      "Fields": [],
-      "Events": []
-    },
-    {
-      "FullName": "HPD.Agent.Audio.Output.TextToSpeechPacingMode",
-      "Attributes": [],
-      "BaseType": "System.Enum",
-      "Interfaces": [
-        "System.IComparable",
-        "System.IConvertible",
-        "System.IFormattable",
-        "System.ISpanFormattable"
-      ],
-      "Constructors": [],
-      "Methods": [],
-      "Properties": [],
-      "Fields": [
-        "System.String[]System.Int32 value__",
-        "System.String[]const HPD.Agent.Audio.Output.TextToSpeechPacingMode Manual = 3",
-        "System.String[]const HPD.Agent.Audio.Output.TextToSpeechPacingMode Phrase = 1",
-        "System.String[]const HPD.Agent.Audio.Output.TextToSpeechPacingMode Sentence = 0",
-        "System.String[]const HPD.Agent.Audio.Output.TextToSpeechPacingMode TokenBatch = 2"
-      ],
-      "Events": []
-    },
-    {
-      "FullName": "HPD.Agent.Audio.Output.TextToSpeechPacingOptions",
-      "Attributes": [],
-      "BaseType": "System.Object",
-      "Interfaces": [
-        "System.IEquatable\u003CHPD.Agent.Audio.Output.TextToSpeechPacingOptions\u003E"
-      ],
-      "Constructors": [
-        "System.String[].ctor()"
-      ],
-      "Methods": [
-        "System.String[]System.String[]HPD.Agent.Audio.Output.TextToSpeechPacingOptions \u003CClone\u003E$()",
-        "System.String[]System.String[]System.Boolean Equals(System.String[]HPD.Agent.Audio.Output.TextToSpeechPacingOptions? other)",
-        "System.String[]System.String[]override System.Boolean Equals(System.String[]System.Object? obj)",
-        "System.String[]System.String[]override System.Int32 GetHashCode()",
-        "System.String[]System.String[]override System.String ToString()"
-      ],
-      "Properties": [
-        "System.String[]HPD.Agent.Audio.Output.TextToSpeechBoundaryOptions Boundaries { get; init; }",
-        "System.String[]HPD.Agent.Audio.Output.TextToSpeechContinuationOptions Continuation { get; init; }",
-        "System.String[]HPD.Agent.Audio.Output.TextToSpeechFilteringOptions Filtering { get; init; }",
-        "System.String[]HPD.Agent.Audio.Output.TextToSpeechFirstSegmentOptions First { get; init; }",
-        "System.String[]HPD.Agent.Audio.Output.TextToSpeechPacingMode Mode { get; init; }"
-      ],
-      "Fields": [],
-      "Events": []
-    },
-    {
-      "FullName": "HPD.Agent.Audio.Policies.AudioPolicySet",
-      "Attributes": [],
-      "BaseType": "System.Object",
-      "Interfaces": [
-        "System.IEquatable\u003CHPD.Agent.Audio.Policies.AudioPolicySet\u003E"
-      ],
-      "Constructors": [
-        "System.String[].ctor()"
-      ],
-      "Methods": [
-        "System.String[]System.String[]HPD.Agent.Audio.Policies.AudioPolicySet \u003CClone\u003E$()",
-        "System.String[]System.String[]System.Boolean Equals(System.String[]HPD.Agent.Audio.Policies.AudioPolicySet? other)",
-        "System.String[]System.String[]override System.Boolean Equals(System.String[]System.Object? obj)",
-        "System.String[]System.String[]override System.Int32 GetHashCode()",
-        "System.String[]System.String[]override System.String ToString()"
-      ],
-      "Properties": [
-        "System.String[]HPD.Agent.Audio.Policies.InputMediaPolicy InputMedia { get; init; }",
-        "System.String[]HPD.Agent.Audio.Policies.PrivacyPolicy Privacy { get; init; }",
-        "System.String[]HPD.Agent.Audio.Policies.ThreadProjectionPolicy ThreadProjection { get; init; }",
-        "System.String[]HPD.Agent.Audio.Policies.TraceCapturePolicy Trace { get; init; }"
-      ],
-      "Fields": [],
-      "Events": []
-    },
-    {
-      "FullName": "HPD.Agent.Audio.Policies.InputMediaDisposition",
-      "Attributes": [],
-      "BaseType": "System.Enum",
-      "Interfaces": [
-        "System.IComparable",
-        "System.IConvertible",
-        "System.IFormattable",
-        "System.ISpanFormattable"
-      ],
-      "Constructors": [],
-      "Methods": [],
-      "Properties": [],
-      "Fields": [
-        "System.String[]System.Int32 value__",
-        "System.String[]const HPD.Agent.Audio.Policies.InputMediaDisposition Failed = 6",
-        "System.String[]const HPD.Agent.Audio.Policies.InputMediaDisposition Received = 0",
-        "System.String[]const HPD.Agent.Audio.Policies.InputMediaDisposition ReferenceOnly = 4",
-        "System.String[]const HPD.Agent.Audio.Policies.InputMediaDisposition RejectedByPolicy = 5",
-        "System.String[]const HPD.Agent.Audio.Policies.InputMediaDisposition StoredAsArtifact = 1",
-        "System.String[]const HPD.Agent.Audio.Policies.InputMediaDisposition Transcribed = 2"
-      ],
-      "Events": []
-    },
-    {
-      "FullName": "HPD.Agent.Audio.Policies.InputMediaHandlingMode",
-      "Attributes": [],
-      "BaseType": "System.Enum",
-      "Interfaces": [
-        "System.IComparable",
-        "System.IConvertible",
-        "System.IFormattable",
-        "System.ISpanFormattable"
-      ],
-      "Constructors": [],
-      "Methods": [],
-      "Properties": [],
-      "Fields": [
-        "System.String[]System.Int32 value__",
-        "System.String[]const HPD.Agent.Audio.Policies.InputMediaHandlingMode ReferenceOnly = 3",
-        "System.String[]const HPD.Agent.Audio.Policies.InputMediaHandlingMode Reject = 4",
-        "System.String[]const HPD.Agent.Audio.Policies.InputMediaHandlingMode RouteByProviderCapability = 2",
-        "System.String[]const HPD.Agent.Audio.Policies.InputMediaHandlingMode TranscribeOnly = 0"
-      ],
-      "Events": []
-    },
-    {
-      "FullName": "HPD.Agent.Audio.Policies.InputMediaPolicy",
-      "Attributes": [],
-      "BaseType": "System.Object",
-      "Interfaces": [
-        "System.IEquatable\u003CHPD.Agent.Audio.Policies.InputMediaPolicy\u003E"
-      ],
-      "Constructors": [
-        "System.String[].ctor()"
-      ],
-      "Methods": [
-        "System.String[]System.String[]HPD.Agent.Audio.Policies.InputMediaPolicy \u003CClone\u003E$()",
-        "System.String[]System.String[]System.Boolean Equals(System.String[]HPD.Agent.Audio.Policies.InputMediaPolicy? other)",
-        "System.String[]System.String[]override System.Boolean Equals(System.String[]System.Object? obj)",
-        "System.String[]System.String[]override System.Int32 GetHashCode()",
-        "System.String[]System.String[]override System.String ToString()"
-      ],
-      "Properties": [
-        "System.String[]HPD.Agent.Audio.Policies.InputMediaHandlingMode HandlingMode { get; init; }",
-        "System.String[]System.Boolean AllowBatchTranscription { get; init; }",
-        "System.String[]System.Boolean AllowDerivedTextPersistence { get; init; }",
-        "System.String[]System.Boolean AllowDigestCapture { get; init; }",
-        "System.String[]System.Boolean RetainInputMediaArtifact { get; init; }"
-      ],
-      "Fields": [],
-      "Events": []
-    },
-    {
-      "FullName": "HPD.Agent.Audio.Policies.PrivacyPolicy",
-      "Attributes": [],
-      "BaseType": "System.Object",
-      "Interfaces": [
-        "System.IEquatable\u003CHPD.Agent.Audio.Policies.PrivacyPolicy\u003E"
-      ],
-      "Constructors": [
-        "System.String[].ctor()"
-      ],
-      "Methods": [
-        "System.String[]System.String[]HPD.Agent.Audio.Policies.PrivacyPolicy \u003CClone\u003E$()",
-        "System.String[]System.String[]System.Boolean Equals(System.String[]HPD.Agent.Audio.Policies.PrivacyPolicy? other)",
-        "System.String[]System.String[]override System.Boolean Equals(System.String[]System.Object? obj)",
-        "System.String[]System.String[]override System.Int32 GetHashCode()",
-        "System.String[]System.String[]override System.String ToString()"
-      ],
-      "Properties": [
-        "System.String[]System.Boolean AllowMetadataOnlyReplay { get; init; }",
-        "System.String[]System.Boolean AllowTranscriptReplay { get; init; }",
-        "System.String[]System.Boolean RedactRawAudioByDefault { get; init; }"
-      ],
-      "Fields": [],
-      "Events": []
-    },
-    {
-      "FullName": "HPD.Agent.Audio.Policies.ThreadProjectionPolicy",
-      "Attributes": [],
-      "BaseType": "System.Object",
-      "Interfaces": [
-        "System.IEquatable\u003CHPD.Agent.Audio.Policies.ThreadProjectionPolicy\u003E"
-      ],
-      "Constructors": [
-        "System.String[].ctor()"
-      ],
-      "Methods": [
-        "System.String[]System.String[]HPD.Agent.Audio.Policies.ThreadProjectionPolicy \u003CClone\u003E$()",
-        "System.String[]System.String[]System.Boolean Equals(System.String[]HPD.Agent.Audio.Policies.ThreadProjectionPolicy? other)",
-        "System.String[]System.String[]override System.Boolean Equals(System.String[]System.Object? obj)",
-        "System.String[]System.String[]override System.Int32 GetHashCode()",
-        "System.String[]System.String[]override System.String ToString()"
-      ],
-      "Properties": [
-        "System.String[]System.Boolean ProjectCommittedAssistantOutputs { get; init; }",
-        "System.String[]System.Boolean ProjectCommittedUserTurns { get; init; }",
-        "System.String[]System.Boolean ProjectInputContentMetadata { get; init; }",
-        "System.String[]System.Boolean ProjectRawInputMedia { get; init; }"
-      ],
-      "Fields": [],
-      "Events": []
-    },
-    {
-      "FullName": "HPD.Agent.Audio.Policies.TraceCapturePolicy",
-      "Attributes": [],
-      "BaseType": "System.Object",
-      "Interfaces": [
-        "System.IEquatable\u003CHPD.Agent.Audio.Policies.TraceCapturePolicy\u003E"
-      ],
-      "Constructors": [
-        "System.String[].ctor()"
-      ],
-      "Methods": [
-        "System.String[]System.String[]HPD.Agent.Audio.Policies.TraceCapturePolicy \u003CClone\u003E$()",
-        "System.String[]System.String[]System.Boolean Equals(System.String[]HPD.Agent.Audio.Policies.TraceCapturePolicy? other)",
-        "System.String[]System.String[]override System.Boolean Equals(System.String[]System.Object? obj)",
-        "System.String[]System.String[]override System.Int32 GetHashCode()",
-        "System.String[]System.String[]override System.String ToString()"
-      ],
-      "Properties": [
-        "System.String[]System.Boolean CaptureProviderPayloads { get; init; }",
-        "System.String[]System.Boolean CaptureRawMedia { get; init; }",
-        "System.String[]System.Boolean CaptureStructEventSamples { get; init; }",
-        "System.String[]System.Boolean CaptureTraceRecords { get; init; }"
-      ],
-      "Fields": [],
-      "Events": []
-    },
-    {
-      "FullName": "HPD.Agent.AudioConfig",
-      "Attributes": [],
-      "BaseType": "System.Object",
-      "Interfaces": [],
-      "Constructors": [
-        "System.String[].ctor()"
-      ],
-      "Methods": [],
-      "Properties": [
-        "System.String[]HPD.Agent.Audio.AssistantAudioArtifactCapturePolicy ArtifactCapturePolicy { get; set; }",
-        "System.String[]HPD.Agent.Audio.AssistantOutputSynthesisMode AssistantOutputMode { get; set; }",
-        "System.String[]HPD.Agent.Audio.Output.ProgressiveTextToSpeechRouteMode ProgressiveRouteMode { get; set; }",
-        "System.String[]HPD.Agent.Audio.Output.PushTextInputAggregationMode PushTextAggregationMode { get; set; }",
-        "System.String[]HPD.Agent.Audio.Output.TextToSpeechPacingOptions? Pacing { get; set; }",
-        "System.String[]HPD.Agent.Audio.Policies.AudioPolicySet? Policy { get; set; }",
-        "System.String[]HPD.Agent.AudioInputMode InputMode { get; set; }",
-        "System.String[]HPD.Agent.AudioOutputMode OutputMode { get; set; }",
-        "System.String[]HPD.Agent.AudioTransportConfig? Transport { get; set; }",
-        "System.String[]System.Boolean EnablePlayback { get; set; }",
-        "System.String[]System.Boolean Enabled { get; set; }"
-      ],
-      "Fields": [],
-      "Events": []
-    },
-    {
       "FullName": "HPD.Agent.AudioContent",
       "Attributes": [],
       "BaseType": "Microsoft.Extensions.AI.DataContent",
@@ -5722,1010 +5224,9 @@
         "System.String[]const System.Int32 DefaultRealtimeInputSampleRate = 24000",
         "System.String[]const System.String PcmMediaType = \u0022audio/pcm\u0022",
         "System.String[]const System.String PcmaMediaType = \u0022audio/pcma\u0022",
-        "System.String[]const System.String PcmuMediaType = \u0022audio/pcmu\u0022"
+        "System.String[]const System.String PcmuMediaType = \u0022audio/pcmu\u0022",
+        "System.String[]const System.String TranscribedFromPropertyKey = \u0022hpd.transcribedFrom\u0022"
       ],
-      "Events": []
-    },
-    {
-      "FullName": "HPD.Agent.AudioInputMode",
-      "Attributes": [],
-      "BaseType": "System.Enum",
-      "Interfaces": [
-        "System.IComparable",
-        "System.IConvertible",
-        "System.IFormattable",
-        "System.ISpanFormattable"
-      ],
-      "Constructors": [],
-      "Methods": [],
-      "Properties": [],
-      "Fields": [
-        "System.String[]System.Int32 value__",
-        "System.String[]const HPD.Agent.AudioInputMode Auto = 0",
-        "System.String[]const HPD.Agent.AudioInputMode BatchSpeechToText = 2",
-        "System.String[]const HPD.Agent.AudioInputMode None = 1",
-        "System.String[]const HPD.Agent.AudioInputMode ProviderRealtime = 3",
-        "System.String[]const HPD.Agent.AudioInputMode ReferenceOnly = 4",
-        "System.String[]const HPD.Agent.AudioInputMode Reject = 5",
-        "System.String[]const HPD.Agent.AudioInputMode StreamingSpeechToText = 6"
-      ],
-      "Events": []
-    },
-    {
-      "FullName": "HPD.Agent.AudioOutputMode",
-      "Attributes": [],
-      "BaseType": "System.Enum",
-      "Interfaces": [
-        "System.IComparable",
-        "System.IConvertible",
-        "System.IFormattable",
-        "System.ISpanFormattable"
-      ],
-      "Constructors": [],
-      "Methods": [],
-      "Properties": [],
-      "Fields": [
-        "System.String[]System.Int32 value__",
-        "System.String[]const HPD.Agent.AudioOutputMode Auto = 0",
-        "System.String[]const HPD.Agent.AudioOutputMode None = 1",
-        "System.String[]const HPD.Agent.AudioOutputMode ProviderRealtimeAudio = 4",
-        "System.String[]const HPD.Agent.AudioOutputMode TextOnly = 2",
-        "System.String[]const HPD.Agent.AudioOutputMode TextToSpeech = 3"
-      ],
-      "Events": []
-    },
-    {
-      "FullName": "HPD.Agent.AudioRunConfig",
-      "Attributes": [],
-      "BaseType": "System.Object",
-      "Interfaces": [],
-      "Constructors": [
-        "System.String[].ctor()"
-      ],
-      "Methods": [],
-      "Properties": [
-        "System.String[]HPD.Agent.Audio.Output.TextToSpeechPacingOptions? Pacing { get; set; }",
-        "System.String[]System.Nullable\u003CHPD.Agent.Audio.AssistantAudioArtifactCapturePolicy\u003E? ArtifactCapturePolicy { get; set; }",
-        "System.String[]System.Nullable\u003CHPD.Agent.Audio.AssistantOutputSynthesisMode\u003E? AssistantOutputMode { get; set; }",
-        "System.String[]System.Nullable\u003CHPD.Agent.Audio.Output.ProgressiveTextToSpeechRouteMode\u003E? ProgressiveRouteMode { get; set; }",
-        "System.String[]System.Nullable\u003CHPD.Agent.Audio.Output.PushTextInputAggregationMode\u003E? PushTextAggregationMode { get; set; }",
-        "System.String[]System.Nullable\u003CHPD.Agent.AudioInputMode\u003E? InputMode { get; set; }",
-        "System.String[]System.Nullable\u003CHPD.Agent.AudioOutputMode\u003E? OutputMode { get; set; }",
-        "System.String[]System.Nullable\u003CSystem.Boolean\u003E? EnablePlayback { get; set; }",
-        "System.String[]System.Nullable\u003CSystem.Boolean\u003E? Enabled { get; set; }",
-        "System.String[]System.String? ContentType { get; set; }"
-      ],
-      "Fields": [],
-      "Events": []
-    },
-    {
-      "FullName": "HPD.Agent.AudioSemanticAdmissionResult",
-      "Attributes": [],
-      "BaseType": "System.Object",
-      "Interfaces": [
-        "System.IEquatable\u003CHPD.Agent.AudioSemanticAdmissionResult\u003E"
-      ],
-      "Constructors": [],
-      "Methods": [
-        "System.String[]System.String[]abstract HPD.Agent.AudioSemanticAdmissionResult \u003CClone\u003E$()",
-        "System.String[]System.String[]override System.Boolean Equals(System.String[]System.Object? obj)",
-        "System.String[]System.String[]override System.Int32 GetHashCode()",
-        "System.String[]System.String[]override System.String ToString()",
-        "System.String[]System.String[]virtual System.Boolean Equals(System.String[]HPD.Agent.AudioSemanticAdmissionResult? other)"
-      ],
-      "Properties": [],
-      "Fields": [],
-      "Events": []
-    },
-    {
-      "FullName": "HPD.Agent.AudioSemanticAdmissionResult\u002BAccepted",
-      "Attributes": [],
-      "BaseType": "HPD.Agent.AudioSemanticAdmissionResult",
-      "Interfaces": [
-        "System.IEquatable\u003CHPD.Agent.AudioSemanticAdmissionResult\u002BAccepted\u003E",
-        "System.IEquatable\u003CHPD.Agent.AudioSemanticAdmissionResult\u003E"
-      ],
-      "Constructors": [
-        "System.String[].ctor(System.String[]System.String OperationId)"
-      ],
-      "Methods": [
-        "System.String[]System.String[]System.Boolean Equals(System.String[]HPD.Agent.AudioSemanticAdmissionResult\u002BAccepted? other)",
-        "System.String[]System.String[]System.Void Deconstruct(System.String[]out System.String OperationId)",
-        "System.String[]System.String[]override System.Boolean Equals(System.String[]HPD.Agent.AudioSemanticAdmissionResult? other)",
-        "System.String[]System.String[]override System.Boolean Equals(System.String[]System.Object? obj)",
-        "System.String[]System.String[]override System.Int32 GetHashCode()",
-        "System.String[]System.String[]override System.String ToString()",
-        "System.String[]System.String[]virtual HPD.Agent.AudioSemanticAdmissionResult\u002BAccepted \u003CClone\u003E$()"
-      ],
-      "Properties": [
-        "System.String[]System.String OperationId { get; init; }"
-      ],
-      "Fields": [],
-      "Events": []
-    },
-    {
-      "FullName": "HPD.Agent.AudioSemanticAdmissionResult\u002BAlreadyAccepted",
-      "Attributes": [],
-      "BaseType": "HPD.Agent.AudioSemanticAdmissionResult",
-      "Interfaces": [
-        "System.IEquatable\u003CHPD.Agent.AudioSemanticAdmissionResult\u002BAlreadyAccepted\u003E",
-        "System.IEquatable\u003CHPD.Agent.AudioSemanticAdmissionResult\u003E"
-      ],
-      "Constructors": [
-        "System.String[].ctor(System.String[]System.String OperationId)"
-      ],
-      "Methods": [
-        "System.String[]System.String[]System.Boolean Equals(System.String[]HPD.Agent.AudioSemanticAdmissionResult\u002BAlreadyAccepted? other)",
-        "System.String[]System.String[]System.Void Deconstruct(System.String[]out System.String OperationId)",
-        "System.String[]System.String[]override System.Boolean Equals(System.String[]HPD.Agent.AudioSemanticAdmissionResult? other)",
-        "System.String[]System.String[]override System.Boolean Equals(System.String[]System.Object? obj)",
-        "System.String[]System.String[]override System.Int32 GetHashCode()",
-        "System.String[]System.String[]override System.String ToString()",
-        "System.String[]System.String[]virtual HPD.Agent.AudioSemanticAdmissionResult\u002BAlreadyAccepted \u003CClone\u003E$()"
-      ],
-      "Properties": [
-        "System.String[]System.String OperationId { get; init; }"
-      ],
-      "Fields": [],
-      "Events": []
-    },
-    {
-      "FullName": "HPD.Agent.AudioSemanticAdmissionResult\u002BConflict",
-      "Attributes": [],
-      "BaseType": "HPD.Agent.AudioSemanticAdmissionResult",
-      "Interfaces": [
-        "System.IEquatable\u003CHPD.Agent.AudioSemanticAdmissionResult\u002BConflict\u003E",
-        "System.IEquatable\u003CHPD.Agent.AudioSemanticAdmissionResult\u003E"
-      ],
-      "Constructors": [
-        "System.String[].ctor(System.String[]System.String SafeCode)"
-      ],
-      "Methods": [
-        "System.String[]System.String[]System.Boolean Equals(System.String[]HPD.Agent.AudioSemanticAdmissionResult\u002BConflict? other)",
-        "System.String[]System.String[]System.Void Deconstruct(System.String[]out System.String SafeCode)",
-        "System.String[]System.String[]override System.Boolean Equals(System.String[]HPD.Agent.AudioSemanticAdmissionResult? other)",
-        "System.String[]System.String[]override System.Boolean Equals(System.String[]System.Object? obj)",
-        "System.String[]System.String[]override System.Int32 GetHashCode()",
-        "System.String[]System.String[]override System.String ToString()",
-        "System.String[]System.String[]virtual HPD.Agent.AudioSemanticAdmissionResult\u002BConflict \u003CClone\u003E$()"
-      ],
-      "Properties": [
-        "System.String[]System.String SafeCode { get; init; }"
-      ],
-      "Fields": [],
-      "Events": []
-    },
-    {
-      "FullName": "HPD.Agent.AudioSemanticAdmissionResult\u002BOutcomeUnknown",
-      "Attributes": [],
-      "BaseType": "HPD.Agent.AudioSemanticAdmissionResult",
-      "Interfaces": [
-        "System.IEquatable\u003CHPD.Agent.AudioSemanticAdmissionResult\u002BOutcomeUnknown\u003E",
-        "System.IEquatable\u003CHPD.Agent.AudioSemanticAdmissionResult\u003E"
-      ],
-      "Constructors": [
-        "System.String[].ctor(System.String[]System.String SafeCode)"
-      ],
-      "Methods": [
-        "System.String[]System.String[]System.Boolean Equals(System.String[]HPD.Agent.AudioSemanticAdmissionResult\u002BOutcomeUnknown? other)",
-        "System.String[]System.String[]System.Void Deconstruct(System.String[]out System.String SafeCode)",
-        "System.String[]System.String[]override System.Boolean Equals(System.String[]HPD.Agent.AudioSemanticAdmissionResult? other)",
-        "System.String[]System.String[]override System.Boolean Equals(System.String[]System.Object? obj)",
-        "System.String[]System.String[]override System.Int32 GetHashCode()",
-        "System.String[]System.String[]override System.String ToString()",
-        "System.String[]System.String[]virtual HPD.Agent.AudioSemanticAdmissionResult\u002BOutcomeUnknown \u003CClone\u003E$()"
-      ],
-      "Properties": [
-        "System.String[]System.String SafeCode { get; init; }"
-      ],
-      "Fields": [],
-      "Events": []
-    },
-    {
-      "FullName": "HPD.Agent.AudioSemanticAdmissionResult\u002BWithdrawn",
-      "Attributes": [],
-      "BaseType": "HPD.Agent.AudioSemanticAdmissionResult",
-      "Interfaces": [
-        "System.IEquatable\u003CHPD.Agent.AudioSemanticAdmissionResult\u002BWithdrawn\u003E",
-        "System.IEquatable\u003CHPD.Agent.AudioSemanticAdmissionResult\u003E"
-      ],
-      "Constructors": [
-        "System.String[].ctor(System.String[]System.String OperationId)"
-      ],
-      "Methods": [
-        "System.String[]System.String[]System.Boolean Equals(System.String[]HPD.Agent.AudioSemanticAdmissionResult\u002BWithdrawn? other)",
-        "System.String[]System.String[]System.Void Deconstruct(System.String[]out System.String OperationId)",
-        "System.String[]System.String[]override System.Boolean Equals(System.String[]HPD.Agent.AudioSemanticAdmissionResult? other)",
-        "System.String[]System.String[]override System.Boolean Equals(System.String[]System.Object? obj)",
-        "System.String[]System.String[]override System.Int32 GetHashCode()",
-        "System.String[]System.String[]override System.String ToString()",
-        "System.String[]System.String[]virtual HPD.Agent.AudioSemanticAdmissionResult\u002BWithdrawn \u003CClone\u003E$()"
-      ],
-      "Properties": [
-        "System.String[]System.String OperationId { get; init; }"
-      ],
-      "Fields": [],
-      "Events": []
-    },
-    {
-      "FullName": "HPD.Agent.AudioSessionCommand",
-      "Attributes": [
-        "[JsonDerivedTypeAttribute(typeof(HPD.Agent.AudioSessionCommand\u002BCommitInputTurn),\u0022commitInputTurn\u0022)]",
-        "[JsonDerivedTypeAttribute(typeof(HPD.Agent.AudioSessionCommand\u002BInterruptOutput),\u0022interruptOutput\u0022)]",
-        "[JsonDerivedTypeAttribute(typeof(HPD.Agent.AudioSessionCommand\u002BSetInputEnabled),\u0022setInputEnabled\u0022)]",
-        "[JsonDerivedTypeAttribute(typeof(HPD.Agent.AudioSessionCommand\u002BSetOutputEnabled),\u0022setOutputEnabled\u0022)]",
-        "[JsonDerivedTypeAttribute(typeof(HPD.Agent.AudioSessionCommand\u002BStart),\u0022start\u0022)]",
-        "[JsonDerivedTypeAttribute(typeof(HPD.Agent.AudioSessionCommand\u002BStop),\u0022stop\u0022)]",
-        "[JsonDerivedTypeAttribute(typeof(HPD.Agent.AudioSessionCommand\u002BUpdate),\u0022update\u0022)]",
-        "[JsonPolymorphicAttribute(TypeDiscriminatorPropertyName=\u0022type\u0022)]"
-      ],
-      "BaseType": "System.Object",
-      "Interfaces": [
-        "System.IEquatable\u003CHPD.Agent.AudioSessionCommand\u003E"
-      ],
-      "Constructors": [],
-      "Methods": [
-        "System.String[]System.String[]abstract HPD.Agent.AudioSessionCommand \u003CClone\u003E$()",
-        "System.String[]System.String[]override System.Boolean Equals(System.String[]System.Object? obj)",
-        "System.String[]System.String[]override System.Int32 GetHashCode()",
-        "System.String[]System.String[]override System.String ToString()",
-        "System.String[]System.String[]virtual System.Boolean Equals(System.String[]HPD.Agent.AudioSessionCommand? other)"
-      ],
-      "Properties": [],
-      "Fields": [],
-      "Events": []
-    },
-    {
-      "FullName": "HPD.Agent.AudioSessionCommand\u002BCommitInputTurn",
-      "Attributes": [],
-      "BaseType": "HPD.Agent.AudioSessionCommand",
-      "Interfaces": [
-        "System.IEquatable\u003CHPD.Agent.AudioSessionCommand\u002BCommitInputTurn\u003E",
-        "System.IEquatable\u003CHPD.Agent.AudioSessionCommand\u003E"
-      ],
-      "Constructors": [
-        "System.String[].ctor(System.String[]System.String AudioSessionId,System.String[]System.String CandidateId,System.String[]System.Int64 ExpectedRevision)"
-      ],
-      "Methods": [
-        "System.String[]System.String[]System.Boolean Equals(System.String[]HPD.Agent.AudioSessionCommand\u002BCommitInputTurn? other)",
-        "System.String[]System.String[]System.Void Deconstruct(System.String[]out System.String AudioSessionId,System.String[]out System.String CandidateId,System.String[]out System.Int64 ExpectedRevision)",
-        "System.String[]System.String[]override System.Boolean Equals(System.String[]HPD.Agent.AudioSessionCommand? other)",
-        "System.String[]System.String[]override System.Boolean Equals(System.String[]System.Object? obj)",
-        "System.String[]System.String[]override System.Int32 GetHashCode()",
-        "System.String[]System.String[]override System.String ToString()",
-        "System.String[]System.String[]virtual HPD.Agent.AudioSessionCommand\u002BCommitInputTurn \u003CClone\u003E$()"
-      ],
-      "Properties": [
-        "System.String[]System.Int64 ExpectedRevision { get; init; }",
-        "System.String[]System.String AudioSessionId { get; init; }",
-        "System.String[]System.String CandidateId { get; init; }"
-      ],
-      "Fields": [],
-      "Events": []
-    },
-    {
-      "FullName": "HPD.Agent.AudioSessionCommand\u002BInterruptOutput",
-      "Attributes": [],
-      "BaseType": "HPD.Agent.AudioSessionCommand",
-      "Interfaces": [
-        "System.IEquatable\u003CHPD.Agent.AudioSessionCommand\u002BInterruptOutput\u003E",
-        "System.IEquatable\u003CHPD.Agent.AudioSessionCommand\u003E"
-      ],
-      "Constructors": [
-        "System.String[].ctor(System.String[]System.String AudioSessionId,System.String[]System.Int64 ExpectedRevision,System.String[]System.String OperationId)"
-      ],
-      "Methods": [
-        "System.String[]System.String[]System.Boolean Equals(System.String[]HPD.Agent.AudioSessionCommand\u002BInterruptOutput? other)",
-        "System.String[]System.String[]System.Void Deconstruct(System.String[]out System.String AudioSessionId,System.String[]out System.Int64 ExpectedRevision,System.String[]out System.String OperationId)",
-        "System.String[]System.String[]override System.Boolean Equals(System.String[]HPD.Agent.AudioSessionCommand? other)",
-        "System.String[]System.String[]override System.Boolean Equals(System.String[]System.Object? obj)",
-        "System.String[]System.String[]override System.Int32 GetHashCode()",
-        "System.String[]System.String[]override System.String ToString()",
-        "System.String[]System.String[]virtual HPD.Agent.AudioSessionCommand\u002BInterruptOutput \u003CClone\u003E$()"
-      ],
-      "Properties": [
-        "System.String[]System.Int64 ExpectedRevision { get; init; }",
-        "System.String[]System.String AudioSessionId { get; init; }",
-        "System.String[]System.String OperationId { get; init; }"
-      ],
-      "Fields": [],
-      "Events": []
-    },
-    {
-      "FullName": "HPD.Agent.AudioSessionCommand\u002BSetInputEnabled",
-      "Attributes": [],
-      "BaseType": "HPD.Agent.AudioSessionCommand",
-      "Interfaces": [
-        "System.IEquatable\u003CHPD.Agent.AudioSessionCommand\u002BSetInputEnabled\u003E",
-        "System.IEquatable\u003CHPD.Agent.AudioSessionCommand\u003E"
-      ],
-      "Constructors": [
-        "System.String[].ctor(System.String[]System.String AudioSessionId,System.String[]System.Boolean Enabled)"
-      ],
-      "Methods": [
-        "System.String[]System.String[]System.Boolean Equals(System.String[]HPD.Agent.AudioSessionCommand\u002BSetInputEnabled? other)",
-        "System.String[]System.String[]System.Void Deconstruct(System.String[]out System.String AudioSessionId,System.String[]out System.Boolean Enabled)",
-        "System.String[]System.String[]override System.Boolean Equals(System.String[]HPD.Agent.AudioSessionCommand? other)",
-        "System.String[]System.String[]override System.Boolean Equals(System.String[]System.Object? obj)",
-        "System.String[]System.String[]override System.Int32 GetHashCode()",
-        "System.String[]System.String[]override System.String ToString()",
-        "System.String[]System.String[]virtual HPD.Agent.AudioSessionCommand\u002BSetInputEnabled \u003CClone\u003E$()"
-      ],
-      "Properties": [
-        "System.String[]System.Boolean Enabled { get; init; }",
-        "System.String[]System.String AudioSessionId { get; init; }"
-      ],
-      "Fields": [],
-      "Events": []
-    },
-    {
-      "FullName": "HPD.Agent.AudioSessionCommand\u002BSetOutputEnabled",
-      "Attributes": [],
-      "BaseType": "HPD.Agent.AudioSessionCommand",
-      "Interfaces": [
-        "System.IEquatable\u003CHPD.Agent.AudioSessionCommand\u002BSetOutputEnabled\u003E",
-        "System.IEquatable\u003CHPD.Agent.AudioSessionCommand\u003E"
-      ],
-      "Constructors": [
-        "System.String[].ctor(System.String[]System.String AudioSessionId,System.String[]System.Boolean Enabled)"
-      ],
-      "Methods": [
-        "System.String[]System.String[]System.Boolean Equals(System.String[]HPD.Agent.AudioSessionCommand\u002BSetOutputEnabled? other)",
-        "System.String[]System.String[]System.Void Deconstruct(System.String[]out System.String AudioSessionId,System.String[]out System.Boolean Enabled)",
-        "System.String[]System.String[]override System.Boolean Equals(System.String[]HPD.Agent.AudioSessionCommand? other)",
-        "System.String[]System.String[]override System.Boolean Equals(System.String[]System.Object? obj)",
-        "System.String[]System.String[]override System.Int32 GetHashCode()",
-        "System.String[]System.String[]override System.String ToString()",
-        "System.String[]System.String[]virtual HPD.Agent.AudioSessionCommand\u002BSetOutputEnabled \u003CClone\u003E$()"
-      ],
-      "Properties": [
-        "System.String[]System.Boolean Enabled { get; init; }",
-        "System.String[]System.String AudioSessionId { get; init; }"
-      ],
-      "Fields": [],
-      "Events": []
-    },
-    {
-      "FullName": "HPD.Agent.AudioSessionCommand\u002BStart",
-      "Attributes": [],
-      "BaseType": "HPD.Agent.AudioSessionCommand",
-      "Interfaces": [
-        "System.IEquatable\u003CHPD.Agent.AudioSessionCommand\u002BStart\u003E",
-        "System.IEquatable\u003CHPD.Agent.AudioSessionCommand\u003E"
-      ],
-      "Constructors": [
-        "System.String[].ctor(System.String[]HPD.Agent.AudioSessionStartBindings? Bindings = null)"
-      ],
-      "Methods": [
-        "System.String[]System.String[]System.Boolean Equals(System.String[]HPD.Agent.AudioSessionCommand\u002BStart? other)",
-        "System.String[]System.String[]System.Void Deconstruct(System.String[]out HPD.Agent.AudioSessionStartBindings? Bindings)",
-        "System.String[]System.String[]override System.Boolean Equals(System.String[]HPD.Agent.AudioSessionCommand? other)",
-        "System.String[]System.String[]override System.Boolean Equals(System.String[]System.Object? obj)",
-        "System.String[]System.String[]override System.Int32 GetHashCode()",
-        "System.String[]System.String[]override System.String ToString()",
-        "System.String[]System.String[]virtual HPD.Agent.AudioSessionCommand\u002BStart \u003CClone\u003E$()"
-      ],
-      "Properties": [
-        "System.String[]HPD.Agent.AudioSessionStartBindings? Bindings { get; init; }"
-      ],
-      "Fields": [],
-      "Events": []
-    },
-    {
-      "FullName": "HPD.Agent.AudioSessionCommand\u002BStop",
-      "Attributes": [],
-      "BaseType": "HPD.Agent.AudioSessionCommand",
-      "Interfaces": [
-        "System.IEquatable\u003CHPD.Agent.AudioSessionCommand\u002BStop\u003E",
-        "System.IEquatable\u003CHPD.Agent.AudioSessionCommand\u003E"
-      ],
-      "Constructors": [
-        "System.String[].ctor(System.String[]System.String AudioSessionId,System.String[]HPD.Agent.AudioSessionStopReason Reason = UserRequested)"
-      ],
-      "Methods": [
-        "System.String[]System.String[]System.Boolean Equals(System.String[]HPD.Agent.AudioSessionCommand\u002BStop? other)",
-        "System.String[]System.String[]System.Void Deconstruct(System.String[]out System.String AudioSessionId,System.String[]out HPD.Agent.AudioSessionStopReason Reason)",
-        "System.String[]System.String[]override System.Boolean Equals(System.String[]HPD.Agent.AudioSessionCommand? other)",
-        "System.String[]System.String[]override System.Boolean Equals(System.String[]System.Object? obj)",
-        "System.String[]System.String[]override System.Int32 GetHashCode()",
-        "System.String[]System.String[]override System.String ToString()",
-        "System.String[]System.String[]virtual HPD.Agent.AudioSessionCommand\u002BStop \u003CClone\u003E$()"
-      ],
-      "Properties": [
-        "System.String[]HPD.Agent.AudioSessionStopReason Reason { get; init; }",
-        "System.String[]System.String AudioSessionId { get; init; }"
-      ],
-      "Fields": [],
-      "Events": []
-    },
-    {
-      "FullName": "HPD.Agent.AudioSessionCommand\u002BUpdate",
-      "Attributes": [],
-      "BaseType": "HPD.Agent.AudioSessionCommand",
-      "Interfaces": [
-        "System.IEquatable\u003CHPD.Agent.AudioSessionCommand\u002BUpdate\u003E",
-        "System.IEquatable\u003CHPD.Agent.AudioSessionCommand\u003E"
-      ],
-      "Constructors": [
-        "System.String[].ctor(System.String[]System.String AudioSessionId,System.String[]System.Int64 ExpectedRevision,System.String[]HPD.Agent.AudioSessionConfigPatch Patch)"
-      ],
-      "Methods": [
-        "System.String[]System.String[]System.Boolean Equals(System.String[]HPD.Agent.AudioSessionCommand\u002BUpdate? other)",
-        "System.String[]System.String[]System.Void Deconstruct(System.String[]out System.String AudioSessionId,System.String[]out System.Int64 ExpectedRevision,System.String[]out HPD.Agent.AudioSessionConfigPatch Patch)",
-        "System.String[]System.String[]override System.Boolean Equals(System.String[]HPD.Agent.AudioSessionCommand? other)",
-        "System.String[]System.String[]override System.Boolean Equals(System.String[]System.Object? obj)",
-        "System.String[]System.String[]override System.Int32 GetHashCode()",
-        "System.String[]System.String[]override System.String ToString()",
-        "System.String[]System.String[]virtual HPD.Agent.AudioSessionCommand\u002BUpdate \u003CClone\u003E$()"
-      ],
-      "Properties": [
-        "System.String[]HPD.Agent.AudioSessionConfigPatch Patch { get; init; }",
-        "System.String[]System.Int64 ExpectedRevision { get; init; }",
-        "System.String[]System.String AudioSessionId { get; init; }"
-      ],
-      "Fields": [],
-      "Events": []
-    },
-    {
-      "FullName": "HPD.Agent.AudioSessionConfigPatch",
-      "Attributes": [],
-      "BaseType": "System.Object",
-      "Interfaces": [
-        "System.IEquatable\u003CHPD.Agent.AudioSessionConfigPatch\u003E"
-      ],
-      "Constructors": [
-        "System.String[].ctor()"
-      ],
-      "Methods": [
-        "System.String[]System.String[]HPD.Agent.AudioSessionConfigPatch \u003CClone\u003E$()",
-        "System.String[]System.String[]System.Boolean Equals(System.String[]HPD.Agent.AudioSessionConfigPatch? other)",
-        "System.String[]System.String[]override System.Boolean Equals(System.String[]System.Object? obj)",
-        "System.String[]System.String[]override System.Int32 GetHashCode()",
-        "System.String[]System.String[]override System.String ToString()"
-      ],
-      "Properties": [
-        "System.String[]System.Collections.Generic.IReadOnlyList\u003CHPD.Agent.AudioSessionStartBinding\u003E Bindings { get; init; }"
-      ],
-      "Fields": [],
-      "Events": []
-    },
-    {
-      "FullName": "HPD.Agent.AudioSessionInputDisposition",
-      "Attributes": [
-        "[JsonConverterAttribute(typeof(System.Text.Json.Serialization.JsonStringEnumConverter\u003CHPD.Agent.AudioSessionInputDisposition\u003E))]"
-      ],
-      "BaseType": "System.Enum",
-      "Interfaces": [
-        "System.IComparable",
-        "System.IConvertible",
-        "System.IFormattable",
-        "System.ISpanFormattable"
-      ],
-      "Constructors": [],
-      "Methods": [],
-      "Properties": [],
-      "Fields": [
-        "System.String[]System.Int32 value__",
-        "System.String[]const HPD.Agent.AudioSessionInputDisposition CandidateNotFound = 4",
-        "System.String[]const HPD.Agent.AudioSessionInputDisposition CapabilityNotInstalled = 1",
-        "System.String[]const HPD.Agent.AudioSessionInputDisposition Refused = 7",
-        "System.String[]const HPD.Agent.AudioSessionInputDisposition RevisionConflict = 0",
-        "System.String[]const HPD.Agent.AudioSessionInputDisposition ScopeMismatch = 3",
-        "System.String[]const HPD.Agent.AudioSessionInputDisposition SessionNotFound = 2",
-        "System.String[]const HPD.Agent.AudioSessionInputDisposition Unauthorized = 5",
-        "System.String[]const HPD.Agent.AudioSessionInputDisposition Unsupported = 6"
-      ],
-      "Events": []
-    },
-    {
-      "FullName": "HPD.Agent.AudioSessionInputEvent",
-      "Attributes": [
-        "[AgentInputAttribute]"
-      ],
-      "BaseType": "HPD.Agent.AgentInputEvent",
-      "Interfaces": [
-        "System.IEquatable\u003CHPD.Agent.AgentInputEvent\u003E",
-        "System.IEquatable\u003CHPD.Agent.AudioSessionInputEvent\u003E"
-      ],
-      "Constructors": [
-        "System.String[].ctor()"
-      ],
-      "Methods": [
-        "System.String[]System.String[]System.Boolean Equals(System.String[]HPD.Agent.AudioSessionInputEvent? other)",
-        "System.String[]System.String[]override System.Boolean Equals(System.String[]HPD.Agent.AgentInputEvent? other)",
-        "System.String[]System.String[]override System.Boolean Equals(System.String[]System.Object? obj)",
-        "System.String[]System.String[]override System.Int32 GetHashCode()",
-        "System.String[]System.String[]override System.String ToString()",
-        "System.String[]System.String[]virtual HPD.Agent.AudioSessionInputEvent \u003CClone\u003E$()"
-      ],
-      "Properties": [
-        "System.String[]HPD.Agent.AudioSessionCommand Command { get; init; }"
-      ],
-      "Fields": [],
-      "Events": []
-    },
-    {
-      "FullName": "HPD.Agent.AudioSessionInputResult",
-      "Attributes": [
-        "[JsonDerivedTypeAttribute(typeof(HPD.Agent.AudioSessionInputResult\u002BInputStateChanged),\u0022inputStateChanged\u0022)]",
-        "[JsonDerivedTypeAttribute(typeof(HPD.Agent.AudioSessionInputResult\u002BInputTurnCommitted),\u0022inputTurnCommitted\u0022)]",
-        "[JsonDerivedTypeAttribute(typeof(HPD.Agent.AudioSessionInputResult\u002BInputTurnDiscarded),\u0022inputTurnDiscarded\u0022)]",
-        "[JsonDerivedTypeAttribute(typeof(HPD.Agent.AudioSessionInputResult\u002BOutcomeUnknown),\u0022outcomeUnknown\u0022)]",
-        "[JsonDerivedTypeAttribute(typeof(HPD.Agent.AudioSessionInputResult\u002BOutputAlreadyIdle),\u0022outputAlreadyIdle\u0022)]",
-        "[JsonDerivedTypeAttribute(typeof(HPD.Agent.AudioSessionInputResult\u002BOutputInterrupted),\u0022outputInterrupted\u0022)]",
-        "[JsonDerivedTypeAttribute(typeof(HPD.Agent.AudioSessionInputResult\u002BOutputInterruptionUnknown),\u0022outputInterruptionUnknown\u0022)]",
-        "[JsonDerivedTypeAttribute(typeof(HPD.Agent.AudioSessionInputResult\u002BOutputStateChanged),\u0022outputStateChanged\u0022)]",
-        "[JsonDerivedTypeAttribute(typeof(HPD.Agent.AudioSessionInputResult\u002BRejected),\u0022rejected\u0022)]",
-        "[JsonDerivedTypeAttribute(typeof(HPD.Agent.AudioSessionInputResult\u002BStarted),\u0022started\u0022)]",
-        "[JsonDerivedTypeAttribute(typeof(HPD.Agent.AudioSessionInputResult\u002BStopped),\u0022stopped\u0022)]",
-        "[JsonDerivedTypeAttribute(typeof(HPD.Agent.AudioSessionInputResult\u002BUpdateEvaluated),\u0022updateEvaluated\u0022)]",
-        "[JsonPolymorphicAttribute(TypeDiscriminatorPropertyName=\u0022type\u0022)]"
-      ],
-      "BaseType": "System.Object",
-      "Interfaces": [
-        "System.IEquatable\u003CHPD.Agent.AudioSessionInputResult\u003E"
-      ],
-      "Constructors": [],
-      "Methods": [
-        "System.String[]System.String[]abstract HPD.Agent.AudioSessionInputResult \u003CClone\u003E$()",
-        "System.String[]System.String[]override System.Boolean Equals(System.String[]System.Object? obj)",
-        "System.String[]System.String[]override System.Int32 GetHashCode()",
-        "System.String[]System.String[]override System.String ToString()",
-        "System.String[]System.String[]virtual System.Boolean Equals(System.String[]HPD.Agent.AudioSessionInputResult? other)"
-      ],
-      "Properties": [],
-      "Fields": [],
-      "Events": []
-    },
-    {
-      "FullName": "HPD.Agent.AudioSessionInputResult\u002BInputStateChanged",
-      "Attributes": [],
-      "BaseType": "HPD.Agent.AudioSessionInputResult",
-      "Interfaces": [
-        "System.IEquatable\u003CHPD.Agent.AudioSessionInputResult\u002BInputStateChanged\u003E",
-        "System.IEquatable\u003CHPD.Agent.AudioSessionInputResult\u003E"
-      ],
-      "Constructors": [
-        "System.String[].ctor(System.String[]System.String AudioSessionId,System.String[]System.Int64 Revision,System.String[]System.Boolean Enabled)"
-      ],
-      "Methods": [
-        "System.String[]System.String[]System.Boolean Equals(System.String[]HPD.Agent.AudioSessionInputResult\u002BInputStateChanged? other)",
-        "System.String[]System.String[]System.Void Deconstruct(System.String[]out System.String AudioSessionId,System.String[]out System.Int64 Revision,System.String[]out System.Boolean Enabled)",
-        "System.String[]System.String[]override System.Boolean Equals(System.String[]HPD.Agent.AudioSessionInputResult? other)",
-        "System.String[]System.String[]override System.Boolean Equals(System.String[]System.Object? obj)",
-        "System.String[]System.String[]override System.Int32 GetHashCode()",
-        "System.String[]System.String[]override System.String ToString()",
-        "System.String[]System.String[]virtual HPD.Agent.AudioSessionInputResult\u002BInputStateChanged \u003CClone\u003E$()"
-      ],
-      "Properties": [
-        "System.String[]System.Boolean Enabled { get; init; }",
-        "System.String[]System.Int64 Revision { get; init; }",
-        "System.String[]System.String AudioSessionId { get; init; }"
-      ],
-      "Fields": [],
-      "Events": []
-    },
-    {
-      "FullName": "HPD.Agent.AudioSessionInputResult\u002BInputTurnCommitted",
-      "Attributes": [],
-      "BaseType": "HPD.Agent.AudioSessionInputResult",
-      "Interfaces": [
-        "System.IEquatable\u003CHPD.Agent.AudioSessionInputResult\u002BInputTurnCommitted\u003E",
-        "System.IEquatable\u003CHPD.Agent.AudioSessionInputResult\u003E"
-      ],
-      "Constructors": [
-        "System.String[].ctor(System.String[]System.String AudioSessionId,System.String[]System.String CandidateId,System.String[]System.Int64 Revision)"
-      ],
-      "Methods": [
-        "System.String[]System.String[]System.Boolean Equals(System.String[]HPD.Agent.AudioSessionInputResult\u002BInputTurnCommitted? other)",
-        "System.String[]System.String[]System.Void Deconstruct(System.String[]out System.String AudioSessionId,System.String[]out System.String CandidateId,System.String[]out System.Int64 Revision)",
-        "System.String[]System.String[]override System.Boolean Equals(System.String[]HPD.Agent.AudioSessionInputResult? other)",
-        "System.String[]System.String[]override System.Boolean Equals(System.String[]System.Object? obj)",
-        "System.String[]System.String[]override System.Int32 GetHashCode()",
-        "System.String[]System.String[]override System.String ToString()",
-        "System.String[]System.String[]virtual HPD.Agent.AudioSessionInputResult\u002BInputTurnCommitted \u003CClone\u003E$()"
-      ],
-      "Properties": [
-        "System.String[]System.Int64 Revision { get; init; }",
-        "System.String[]System.String AudioSessionId { get; init; }",
-        "System.String[]System.String CandidateId { get; init; }"
-      ],
-      "Fields": [],
-      "Events": []
-    },
-    {
-      "FullName": "HPD.Agent.AudioSessionInputResult\u002BInputTurnDiscarded",
-      "Attributes": [],
-      "BaseType": "HPD.Agent.AudioSessionInputResult",
-      "Interfaces": [
-        "System.IEquatable\u003CHPD.Agent.AudioSessionInputResult\u002BInputTurnDiscarded\u003E",
-        "System.IEquatable\u003CHPD.Agent.AudioSessionInputResult\u003E"
-      ],
-      "Constructors": [
-        "System.String[].ctor(System.String[]System.String AudioSessionId,System.String[]System.String CandidateId,System.String[]System.Int64 Revision,System.String[]System.String SafeCode)"
-      ],
-      "Methods": [
-        "System.String[]System.String[]System.Boolean Equals(System.String[]HPD.Agent.AudioSessionInputResult\u002BInputTurnDiscarded? other)",
-        "System.String[]System.String[]System.Void Deconstruct(System.String[]out System.String AudioSessionId,System.String[]out System.String CandidateId,System.String[]out System.Int64 Revision,System.String[]out System.String SafeCode)",
-        "System.String[]System.String[]override System.Boolean Equals(System.String[]HPD.Agent.AudioSessionInputResult? other)",
-        "System.String[]System.String[]override System.Boolean Equals(System.String[]System.Object? obj)",
-        "System.String[]System.String[]override System.Int32 GetHashCode()",
-        "System.String[]System.String[]override System.String ToString()",
-        "System.String[]System.String[]virtual HPD.Agent.AudioSessionInputResult\u002BInputTurnDiscarded \u003CClone\u003E$()"
-      ],
-      "Properties": [
-        "System.String[]System.Int64 Revision { get; init; }",
-        "System.String[]System.String AudioSessionId { get; init; }",
-        "System.String[]System.String CandidateId { get; init; }",
-        "System.String[]System.String SafeCode { get; init; }"
-      ],
-      "Fields": [],
-      "Events": []
-    },
-    {
-      "FullName": "HPD.Agent.AudioSessionInputResult\u002BOutcomeUnknown",
-      "Attributes": [],
-      "BaseType": "HPD.Agent.AudioSessionInputResult",
-      "Interfaces": [
-        "System.IEquatable\u003CHPD.Agent.AudioSessionInputResult\u002BOutcomeUnknown\u003E",
-        "System.IEquatable\u003CHPD.Agent.AudioSessionInputResult\u003E"
-      ],
-      "Constructors": [
-        "System.String[].ctor(System.String[]System.String OperationId,System.String[]System.String? AudioSessionId = null,System.String[]System.Nullable\u003CSystem.Int64\u003E? CurrentRevision = null)"
-      ],
-      "Methods": [
-        "System.String[]System.String[]System.Boolean Equals(System.String[]HPD.Agent.AudioSessionInputResult\u002BOutcomeUnknown? other)",
-        "System.String[]System.String[]System.Void Deconstruct(System.String[]out System.String OperationId,System.String[]out System.String? AudioSessionId,System.String[]out System.Nullable\u003CSystem.Int64\u003E? CurrentRevision)",
-        "System.String[]System.String[]override System.Boolean Equals(System.String[]HPD.Agent.AudioSessionInputResult? other)",
-        "System.String[]System.String[]override System.Boolean Equals(System.String[]System.Object? obj)",
-        "System.String[]System.String[]override System.Int32 GetHashCode()",
-        "System.String[]System.String[]override System.String ToString()",
-        "System.String[]System.String[]virtual HPD.Agent.AudioSessionInputResult\u002BOutcomeUnknown \u003CClone\u003E$()"
-      ],
-      "Properties": [
-        "System.String[]System.Nullable\u003CSystem.Int64\u003E? CurrentRevision { get; init; }",
-        "System.String[]System.String OperationId { get; init; }",
-        "System.String[]System.String? AudioSessionId { get; init; }"
-      ],
-      "Fields": [],
-      "Events": []
-    },
-    {
-      "FullName": "HPD.Agent.AudioSessionInputResult\u002BOutputAlreadyIdle",
-      "Attributes": [],
-      "BaseType": "HPD.Agent.AudioSessionInputResult",
-      "Interfaces": [
-        "System.IEquatable\u003CHPD.Agent.AudioSessionInputResult\u002BOutputAlreadyIdle\u003E",
-        "System.IEquatable\u003CHPD.Agent.AudioSessionInputResult\u003E"
-      ],
-      "Constructors": [
-        "System.String[].ctor(System.String[]System.String AudioSessionId,System.String[]System.Int64 Revision,System.String[]System.String OperationId)"
-      ],
-      "Methods": [
-        "System.String[]System.String[]System.Boolean Equals(System.String[]HPD.Agent.AudioSessionInputResult\u002BOutputAlreadyIdle? other)",
-        "System.String[]System.String[]System.Void Deconstruct(System.String[]out System.String AudioSessionId,System.String[]out System.Int64 Revision,System.String[]out System.String OperationId)",
-        "System.String[]System.String[]override System.Boolean Equals(System.String[]HPD.Agent.AudioSessionInputResult? other)",
-        "System.String[]System.String[]override System.Boolean Equals(System.String[]System.Object? obj)",
-        "System.String[]System.String[]override System.Int32 GetHashCode()",
-        "System.String[]System.String[]override System.String ToString()",
-        "System.String[]System.String[]virtual HPD.Agent.AudioSessionInputResult\u002BOutputAlreadyIdle \u003CClone\u003E$()"
-      ],
-      "Properties": [
-        "System.String[]System.Int64 Revision { get; init; }",
-        "System.String[]System.String AudioSessionId { get; init; }",
-        "System.String[]System.String OperationId { get; init; }"
-      ],
-      "Fields": [],
-      "Events": []
-    },
-    {
-      "FullName": "HPD.Agent.AudioSessionInputResult\u002BOutputInterrupted",
-      "Attributes": [],
-      "BaseType": "HPD.Agent.AudioSessionInputResult",
-      "Interfaces": [
-        "System.IEquatable\u003CHPD.Agent.AudioSessionInputResult\u002BOutputInterrupted\u003E",
-        "System.IEquatable\u003CHPD.Agent.AudioSessionInputResult\u003E"
-      ],
-      "Constructors": [
-        "System.String[].ctor(System.String[]System.String AudioSessionId,System.String[]System.Int64 Revision,System.String[]System.String OperationId)"
-      ],
-      "Methods": [
-        "System.String[]System.String[]System.Boolean Equals(System.String[]HPD.Agent.AudioSessionInputResult\u002BOutputInterrupted? other)",
-        "System.String[]System.String[]System.Void Deconstruct(System.String[]out System.String AudioSessionId,System.String[]out System.Int64 Revision,System.String[]out System.String OperationId)",
-        "System.String[]System.String[]override System.Boolean Equals(System.String[]HPD.Agent.AudioSessionInputResult? other)",
-        "System.String[]System.String[]override System.Boolean Equals(System.String[]System.Object? obj)",
-        "System.String[]System.String[]override System.Int32 GetHashCode()",
-        "System.String[]System.String[]override System.String ToString()",
-        "System.String[]System.String[]virtual HPD.Agent.AudioSessionInputResult\u002BOutputInterrupted \u003CClone\u003E$()"
-      ],
-      "Properties": [
-        "System.String[]System.Int64 Revision { get; init; }",
-        "System.String[]System.String AudioSessionId { get; init; }",
-        "System.String[]System.String OperationId { get; init; }"
-      ],
-      "Fields": [],
-      "Events": []
-    },
-    {
-      "FullName": "HPD.Agent.AudioSessionInputResult\u002BOutputInterruptionUnknown",
-      "Attributes": [],
-      "BaseType": "HPD.Agent.AudioSessionInputResult",
-      "Interfaces": [
-        "System.IEquatable\u003CHPD.Agent.AudioSessionInputResult\u002BOutputInterruptionUnknown\u003E",
-        "System.IEquatable\u003CHPD.Agent.AudioSessionInputResult\u003E"
-      ],
-      "Constructors": [
-        "System.String[].ctor(System.String[]System.String AudioSessionId,System.String[]System.Int64 Revision,System.String[]System.String OperationId,System.String[]System.String SafeCode)"
-      ],
-      "Methods": [
-        "System.String[]System.String[]System.Boolean Equals(System.String[]HPD.Agent.AudioSessionInputResult\u002BOutputInterruptionUnknown? other)",
-        "System.String[]System.String[]System.Void Deconstruct(System.String[]out System.String AudioSessionId,System.String[]out System.Int64 Revision,System.String[]out System.String OperationId,System.String[]out System.String SafeCode)",
-        "System.String[]System.String[]override System.Boolean Equals(System.String[]HPD.Agent.AudioSessionInputResult? other)",
-        "System.String[]System.String[]override System.Boolean Equals(System.String[]System.Object? obj)",
-        "System.String[]System.String[]override System.Int32 GetHashCode()",
-        "System.String[]System.String[]override System.String ToString()",
-        "System.String[]System.String[]virtual HPD.Agent.AudioSessionInputResult\u002BOutputInterruptionUnknown \u003CClone\u003E$()"
-      ],
-      "Properties": [
-        "System.String[]System.Int64 Revision { get; init; }",
-        "System.String[]System.String AudioSessionId { get; init; }",
-        "System.String[]System.String OperationId { get; init; }",
-        "System.String[]System.String SafeCode { get; init; }"
-      ],
-      "Fields": [],
-      "Events": []
-    },
-    {
-      "FullName": "HPD.Agent.AudioSessionInputResult\u002BOutputStateChanged",
-      "Attributes": [],
-      "BaseType": "HPD.Agent.AudioSessionInputResult",
-      "Interfaces": [
-        "System.IEquatable\u003CHPD.Agent.AudioSessionInputResult\u002BOutputStateChanged\u003E",
-        "System.IEquatable\u003CHPD.Agent.AudioSessionInputResult\u003E"
-      ],
-      "Constructors": [
-        "System.String[].ctor(System.String[]System.String AudioSessionId,System.String[]System.Int64 Revision,System.String[]System.Boolean Enabled)"
-      ],
-      "Methods": [
-        "System.String[]System.String[]System.Boolean Equals(System.String[]HPD.Agent.AudioSessionInputResult\u002BOutputStateChanged? other)",
-        "System.String[]System.String[]System.Void Deconstruct(System.String[]out System.String AudioSessionId,System.String[]out System.Int64 Revision,System.String[]out System.Boolean Enabled)",
-        "System.String[]System.String[]override System.Boolean Equals(System.String[]HPD.Agent.AudioSessionInputResult? other)",
-        "System.String[]System.String[]override System.Boolean Equals(System.String[]System.Object? obj)",
-        "System.String[]System.String[]override System.Int32 GetHashCode()",
-        "System.String[]System.String[]override System.String ToString()",
-        "System.String[]System.String[]virtual HPD.Agent.AudioSessionInputResult\u002BOutputStateChanged \u003CClone\u003E$()"
-      ],
-      "Properties": [
-        "System.String[]System.Boolean Enabled { get; init; }",
-        "System.String[]System.Int64 Revision { get; init; }",
-        "System.String[]System.String AudioSessionId { get; init; }"
-      ],
-      "Fields": [],
-      "Events": []
-    },
-    {
-      "FullName": "HPD.Agent.AudioSessionInputResult\u002BRejected",
-      "Attributes": [],
-      "BaseType": "HPD.Agent.AudioSessionInputResult",
-      "Interfaces": [
-        "System.IEquatable\u003CHPD.Agent.AudioSessionInputResult\u002BRejected\u003E",
-        "System.IEquatable\u003CHPD.Agent.AudioSessionInputResult\u003E"
-      ],
-      "Constructors": [
-        "System.String[].ctor(System.String[]HPD.Agent.AudioSessionInputDisposition Disposition,System.String[]System.String SafeCode,System.String[]System.Nullable\u003CSystem.Int64\u003E? CurrentRevision = null)"
-      ],
-      "Methods": [
-        "System.String[]System.String[]System.Boolean Equals(System.String[]HPD.Agent.AudioSessionInputResult\u002BRejected? other)",
-        "System.String[]System.String[]System.Void Deconstruct(System.String[]out HPD.Agent.AudioSessionInputDisposition Disposition,System.String[]out System.String SafeCode,System.String[]out System.Nullable\u003CSystem.Int64\u003E? CurrentRevision)",
-        "System.String[]System.String[]override System.Boolean Equals(System.String[]HPD.Agent.AudioSessionInputResult? other)",
-        "System.String[]System.String[]override System.Boolean Equals(System.String[]System.Object? obj)",
-        "System.String[]System.String[]override System.Int32 GetHashCode()",
-        "System.String[]System.String[]override System.String ToString()",
-        "System.String[]System.String[]virtual HPD.Agent.AudioSessionInputResult\u002BRejected \u003CClone\u003E$()"
-      ],
-      "Properties": [
-        "System.String[]HPD.Agent.AudioSessionInputDisposition Disposition { get; init; }",
-        "System.String[]System.Nullable\u003CSystem.Int64\u003E? CurrentRevision { get; init; }",
-        "System.String[]System.String SafeCode { get; init; }"
-      ],
-      "Fields": [],
-      "Events": []
-    },
-    {
-      "FullName": "HPD.Agent.AudioSessionInputResult\u002BStarted",
-      "Attributes": [],
-      "BaseType": "HPD.Agent.AudioSessionInputResult",
-      "Interfaces": [
-        "System.IEquatable\u003CHPD.Agent.AudioSessionInputResult\u002BStarted\u003E",
-        "System.IEquatable\u003CHPD.Agent.AudioSessionInputResult\u003E"
-      ],
-      "Constructors": [
-        "System.String[].ctor(System.String[]System.String AudioSessionId,System.String[]System.Int64 Revision)"
-      ],
-      "Methods": [
-        "System.String[]System.String[]System.Boolean Equals(System.String[]HPD.Agent.AudioSessionInputResult\u002BStarted? other)",
-        "System.String[]System.String[]System.Void Deconstruct(System.String[]out System.String AudioSessionId,System.String[]out System.Int64 Revision)",
-        "System.String[]System.String[]override System.Boolean Equals(System.String[]HPD.Agent.AudioSessionInputResult? other)",
-        "System.String[]System.String[]override System.Boolean Equals(System.String[]System.Object? obj)",
-        "System.String[]System.String[]override System.Int32 GetHashCode()",
-        "System.String[]System.String[]override System.String ToString()",
-        "System.String[]System.String[]virtual HPD.Agent.AudioSessionInputResult\u002BStarted \u003CClone\u003E$()"
-      ],
-      "Properties": [
-        "System.String[]System.Int64 Revision { get; init; }",
-        "System.String[]System.String AudioSessionId { get; init; }"
-      ],
-      "Fields": [],
-      "Events": []
-    },
-    {
-      "FullName": "HPD.Agent.AudioSessionInputResult\u002BStopped",
-      "Attributes": [],
-      "BaseType": "HPD.Agent.AudioSessionInputResult",
-      "Interfaces": [
-        "System.IEquatable\u003CHPD.Agent.AudioSessionInputResult\u002BStopped\u003E",
-        "System.IEquatable\u003CHPD.Agent.AudioSessionInputResult\u003E"
-      ],
-      "Constructors": [
-        "System.String[].ctor(System.String[]System.String AudioSessionId,System.String[]System.Int64 Revision)"
-      ],
-      "Methods": [
-        "System.String[]System.String[]System.Boolean Equals(System.String[]HPD.Agent.AudioSessionInputResult\u002BStopped? other)",
-        "System.String[]System.String[]System.Void Deconstruct(System.String[]out System.String AudioSessionId,System.String[]out System.Int64 Revision)",
-        "System.String[]System.String[]override System.Boolean Equals(System.String[]HPD.Agent.AudioSessionInputResult? other)",
-        "System.String[]System.String[]override System.Boolean Equals(System.String[]System.Object? obj)",
-        "System.String[]System.String[]override System.Int32 GetHashCode()",
-        "System.String[]System.String[]override System.String ToString()",
-        "System.String[]System.String[]virtual HPD.Agent.AudioSessionInputResult\u002BStopped \u003CClone\u003E$()"
-      ],
-      "Properties": [
-        "System.String[]System.Int64 Revision { get; init; }",
-        "System.String[]System.String AudioSessionId { get; init; }"
-      ],
-      "Fields": [],
-      "Events": []
-    },
-    {
-      "FullName": "HPD.Agent.AudioSessionInputResult\u002BUpdateEvaluated",
-      "Attributes": [],
-      "BaseType": "HPD.Agent.AudioSessionInputResult",
-      "Interfaces": [
-        "System.IEquatable\u003CHPD.Agent.AudioSessionInputResult\u002BUpdateEvaluated\u003E",
-        "System.IEquatable\u003CHPD.Agent.AudioSessionInputResult\u003E"
-      ],
-      "Constructors": [
-        "System.String[].ctor(System.String[]System.String AudioSessionId,System.String[]System.Int64 PreviousRevision,System.String[]System.Int64 CurrentRevision,System.String[]HPD.Agent.AudioSessionUpdateDisposition Disposition)"
-      ],
-      "Methods": [
-        "System.String[]System.String[]System.Boolean Equals(System.String[]HPD.Agent.AudioSessionInputResult\u002BUpdateEvaluated? other)",
-        "System.String[]System.String[]System.Void Deconstruct(System.String[]out System.String AudioSessionId,System.String[]out System.Int64 PreviousRevision,System.String[]out System.Int64 CurrentRevision,System.String[]out HPD.Agent.AudioSessionUpdateDisposition Disposition)",
-        "System.String[]System.String[]override System.Boolean Equals(System.String[]HPD.Agent.AudioSessionInputResult? other)",
-        "System.String[]System.String[]override System.Boolean Equals(System.String[]System.Object? obj)",
-        "System.String[]System.String[]override System.Int32 GetHashCode()",
-        "System.String[]System.String[]override System.String ToString()",
-        "System.String[]System.String[]virtual HPD.Agent.AudioSessionInputResult\u002BUpdateEvaluated \u003CClone\u003E$()"
-      ],
-      "Properties": [
-        "System.String[]HPD.Agent.AudioSessionUpdateDisposition Disposition { get; init; }",
-        "System.String[]System.Int64 CurrentRevision { get; init; }",
-        "System.String[]System.Int64 PreviousRevision { get; init; }",
-        "System.String[]System.String AudioSessionId { get; init; }"
-      ],
-      "Fields": [],
-      "Events": []
-    },
-    {
-      "FullName": "HPD.Agent.AudioSessionStartBinding",
-      "Attributes": [],
-      "BaseType": "System.Object",
-      "Interfaces": [
-        "System.IEquatable\u003CHPD.Agent.AudioSessionStartBinding\u003E"
-      ],
-      "Constructors": [
-        "System.String[].ctor()"
-      ],
-      "Methods": [
-        "System.String[]System.String[]HPD.Agent.AudioSessionStartBinding \u003CClone\u003E$()",
-        "System.String[]System.String[]System.Boolean Equals(System.String[]HPD.Agent.AudioSessionStartBinding? other)",
-        "System.String[]System.String[]override System.Boolean Equals(System.String[]System.Object? obj)",
-        "System.String[]System.String[]override System.Int32 GetHashCode()",
-        "System.String[]System.String[]override System.String ToString()"
-      ],
-      "Properties": [
-        "System.String[]System.String ComponentInstance { get; init; }",
-        "System.String[]System.String Schema { get; init; }",
-        "System.String[]System.Text.Json.JsonElement Value { get; init; }",
-        "System.String[]System.UInt32 Version { get; init; }"
-      ],
-      "Fields": [],
-      "Events": []
-    },
-    {
-      "FullName": "HPD.Agent.AudioSessionStartBindings",
-      "Attributes": [],
-      "BaseType": "System.Object",
-      "Interfaces": [
-        "System.IEquatable\u003CHPD.Agent.AudioSessionStartBindings\u003E"
-      ],
-      "Constructors": [
-        "System.String[].ctor()"
-      ],
-      "Methods": [
-        "System.String[]System.String[]HPD.Agent.AudioSessionStartBindings \u003CClone\u003E$()",
-        "System.String[]System.String[]System.Boolean Equals(System.String[]HPD.Agent.AudioSessionStartBindings? other)",
-        "System.String[]System.String[]override System.Boolean Equals(System.String[]System.Object? obj)",
-        "System.String[]System.String[]override System.Int32 GetHashCode()",
-        "System.String[]System.String[]override System.String ToString()"
-      ],
-      "Properties": [
-        "System.String[]System.Collections.Generic.IReadOnlyList\u003CHPD.Agent.AudioSessionStartBinding\u003E Bindings { get; init; }"
-      ],
-      "Fields": [],
-      "Events": []
-    },
-    {
-      "FullName": "HPD.Agent.AudioSessionStopReason",
-      "Attributes": [
-        "[JsonConverterAttribute(typeof(System.Text.Json.Serialization.JsonStringEnumConverter\u003CHPD.Agent.AudioSessionStopReason\u003E))]"
-      ],
-      "BaseType": "System.Enum",
-      "Interfaces": [
-        "System.IComparable",
-        "System.IConvertible",
-        "System.IFormattable",
-        "System.ISpanFormattable"
-      ],
-      "Constructors": [],
-      "Methods": [],
-      "Properties": [],
-      "Fields": [
-        "System.String[]System.Int32 value__",
-        "System.String[]const HPD.Agent.AudioSessionStopReason HostShutdown = 3",
-        "System.String[]const HPD.Agent.AudioSessionStopReason PolicyRevoked = 2",
-        "System.String[]const HPD.Agent.AudioSessionStopReason TransportEnded = 1",
-        "System.String[]const HPD.Agent.AudioSessionStopReason UserRequested = 0"
-      ],
-      "Events": []
-    },
-    {
-      "FullName": "HPD.Agent.AudioSessionUpdateDisposition",
-      "Attributes": [
-        "[JsonConverterAttribute(typeof(System.Text.Json.Serialization.JsonStringEnumConverter\u003CHPD.Agent.AudioSessionUpdateDisposition\u003E))]"
-      ],
-      "BaseType": "System.Enum",
-      "Interfaces": [
-        "System.IComparable",
-        "System.IConvertible",
-        "System.IFormattable",
-        "System.ISpanFormattable"
-      ],
-      "Constructors": [],
-      "Methods": [],
-      "Properties": [],
-      "Fields": [
-        "System.String[]System.Int32 value__",
-        "System.String[]const HPD.Agent.AudioSessionUpdateDisposition Applied = 1",
-        "System.String[]const HPD.Agent.AudioSessionUpdateDisposition Unchanged = 0"
-      ],
-      "Events": []
-    },
-    {
-      "FullName": "HPD.Agent.AudioTransportConfig",
-      "Attributes": [],
-      "BaseType": "System.Object",
-      "Interfaces": [],
-      "Constructors": [
-        "System.String[].ctor()"
-      ],
-      "Methods": [],
-      "Properties": [
-        "System.String[]System.Nullable\u003CSystem.Text.Json.JsonElement\u003E? ProviderConfig { get; set; }",
-        "System.String[]System.String ComponentInstance { get; set; }",
-        "System.String[]System.String Endpoint { get; set; }",
-        "System.String[]System.String Schema { get; set; }",
-        "System.String[]System.UInt32 Version { get; set; }"
-      ],
-      "Fields": [],
       "Events": []
     },
     {
@@ -25349,7 +23850,6 @@
       "Methods": [],
       "Properties": [],
       "Fields": [
-        "System.String[]const System.String Audio = \u0022audio\u0022",
         "System.String[]const System.String CapabilitySource = \u0022capabilitySource\u0022",
         "System.String[]const System.String ChatOptions = \u0022chatOptions\u0022",
         "System.String[]const System.String Client = \u0022client\u0022",
@@ -31369,300 +29869,6 @@
       "Events": []
     },
     {
-      "FullName": "HPD.Agent.Runtime.IRuntimeParticipantV1",
-      "Attributes": [],
-      "BaseType": null,
-      "Interfaces": [
-        "System.IAsyncDisposable"
-      ],
-      "Constructors": [],
-      "Methods": [
-        "System.String[]System.String[]abstract System.Threading.Tasks.ValueTask\u003CHPD.Agent.Runtime.RuntimeParticipantPrepareResultV1\u003E PrepareAsync(System.String[]HPD.Agent.Runtime.RuntimeParticipantContextV1 context,System.String[]System.Threading.CancellationToken cancellationToken)",
-        "System.String[]System.String[]abstract System.Threading.Tasks.ValueTask\u003CHPD.Agent.Runtime.RuntimeParticipantResultV1\u003E DrainAsync(System.String[]HPD.Agent.Runtime.RuntimeDrainIntentV1 intent,System.String[]System.Threading.CancellationToken cancellationToken)",
-        "System.String[]System.String[]abstract System.Threading.Tasks.ValueTask\u003CHPD.Agent.Runtime.RuntimeParticipantResultV1\u003E StartAsync(System.String[]HPD.Agent.Runtime.RuntimePreparedHandleV1 handle,System.String[]System.Threading.CancellationToken cancellationToken)",
-        "System.String[]System.String[]abstract System.Threading.Tasks.ValueTask\u003CHPD.Agent.Runtime.RuntimeParticipantResultV1\u003E TerminateAsync(System.String[]HPD.Agent.Runtime.RuntimeTerminationCauseV1 cause,System.String[]System.Threading.CancellationToken cancellationToken)"
-      ],
-      "Properties": [
-        "System.String[]HPD.Agent.Runtime.RuntimeParticipantDescriptorV1 Descriptor { get; }"
-      ],
-      "Fields": [],
-      "Events": []
-    },
-    {
-      "FullName": "HPD.Agent.Runtime.RuntimeDrainIntentV1",
-      "Attributes": [],
-      "BaseType": "System.Enum",
-      "Interfaces": [
-        "System.IComparable",
-        "System.IConvertible",
-        "System.IFormattable",
-        "System.ISpanFormattable"
-      ],
-      "Constructors": [],
-      "Methods": [],
-      "Properties": [],
-      "Fields": [
-        "System.String[]System.UInt16 value__",
-        "System.String[]const HPD.Agent.Runtime.RuntimeDrainIntentV1 Forced = 2",
-        "System.String[]const HPD.Agent.Runtime.RuntimeDrainIntentV1 Graceful = 1"
-      ],
-      "Events": []
-    },
-    {
-      "FullName": "HPD.Agent.Runtime.RuntimeParticipantAdmissionV1",
-      "Attributes": [],
-      "BaseType": "System.ValueType",
-      "Interfaces": [
-        "System.IEquatable\u003CHPD.Agent.Runtime.RuntimeParticipantAdmissionV1\u003E"
-      ],
-      "Constructors": [
-        "System.String[].ctor(System.String[]HPD.Agent.Authority.BoundedAscii descriptorId,System.String[]HPD.Agent.Runtime.RuntimeParticipantContextV1 context)"
-      ],
-      "Methods": [
-        "System.String[]System.String[]System.Boolean Equals(System.String[]HPD.Agent.Runtime.RuntimeParticipantAdmissionV1 other)",
-        "System.String[]System.String[]override System.Boolean Equals(System.String[]System.Object obj)",
-        "System.String[]System.String[]override System.Int32 GetHashCode()",
-        "System.String[]System.String[]override System.String ToString()"
-      ],
-      "Properties": [
-        "System.String[]HPD.Agent.Authority.BoundedAscii DescriptorId { get; }",
-        "System.String[]HPD.Agent.Runtime.RuntimeParticipantContextV1 Context { get; }",
-        "System.String[]System.Boolean IsValid { get; }"
-      ],
-      "Fields": [],
-      "Events": []
-    },
-    {
-      "FullName": "HPD.Agent.Runtime.RuntimeParticipantContextV1",
-      "Attributes": [],
-      "BaseType": "System.ValueType",
-      "Interfaces": [
-        "System.IEquatable\u003CHPD.Agent.Runtime.RuntimeParticipantContextV1\u003E"
-      ],
-      "Constructors": [
-        "System.String[].ctor(System.String[]HPD.Agent.Authority.ParticipantId participantId,System.String[]HPD.Agent.Authority.ExpectedAuthorityVectorV1 authority)"
-      ],
-      "Methods": [
-        "System.String[]System.String[]System.Boolean Equals(System.String[]HPD.Agent.Runtime.RuntimeParticipantContextV1 other)",
-        "System.String[]System.String[]override System.Boolean Equals(System.String[]System.Object obj)",
-        "System.String[]System.String[]override System.Int32 GetHashCode()",
-        "System.String[]System.String[]override System.String ToString()"
-      ],
-      "Properties": [
-        "System.String[]HPD.Agent.Authority.ExpectedAuthorityVectorV1 Authority { get; }",
-        "System.String[]HPD.Agent.Authority.ParticipantId ParticipantId { get; }",
-        "System.String[]System.Boolean IsValid { get; }"
-      ],
-      "Fields": [],
-      "Events": []
-    },
-    {
-      "FullName": "HPD.Agent.Runtime.RuntimeParticipantCoordinatorStateV1",
-      "Attributes": [],
-      "BaseType": "System.Enum",
-      "Interfaces": [
-        "System.IComparable",
-        "System.IConvertible",
-        "System.IFormattable",
-        "System.ISpanFormattable"
-      ],
-      "Constructors": [],
-      "Methods": [],
-      "Properties": [],
-      "Fields": [
-        "System.String[]System.UInt16 value__",
-        "System.String[]const HPD.Agent.Runtime.RuntimeParticipantCoordinatorStateV1 Completed = 6",
-        "System.String[]const HPD.Agent.Runtime.RuntimeParticipantCoordinatorStateV1 Created = 1",
-        "System.String[]const HPD.Agent.Runtime.RuntimeParticipantCoordinatorStateV1 Draining = 4",
-        "System.String[]const HPD.Agent.Runtime.RuntimeParticipantCoordinatorStateV1 Prepared = 2",
-        "System.String[]const HPD.Agent.Runtime.RuntimeParticipantCoordinatorStateV1 Quarantined = 7",
-        "System.String[]const HPD.Agent.Runtime.RuntimeParticipantCoordinatorStateV1 Started = 3",
-        "System.String[]const HPD.Agent.Runtime.RuntimeParticipantCoordinatorStateV1 Terminating = 5"
-      ],
-      "Events": []
-    },
-    {
-      "FullName": "HPD.Agent.Runtime.RuntimeParticipantCoordinatorV1",
-      "Attributes": [],
-      "BaseType": "System.Object",
-      "Interfaces": [
-        "System.IAsyncDisposable"
-      ],
-      "Constructors": [
-        "System.String[].ctor(System.String[]HPD.Agent.Runtime.RuntimeParticipantPlanV1 plan,System.String[]System.Collections.Generic.IEnumerable\u003CHPD.Agent.Runtime.IRuntimeParticipantV1\u003E participants)"
-      ],
-      "Methods": [
-        "System.String[]System.String[]System.Threading.Tasks.ValueTask DisposeAsync()",
-        "System.String[]System.String[]System.Threading.Tasks.ValueTask\u003CHPD.Agent.Runtime.RuntimeParticipantResultV1\u003E DrainAsync(System.String[]HPD.Agent.Runtime.RuntimeDrainIntentV1 intent,System.String[]System.Threading.CancellationToken cancellationToken = null)",
-        "System.String[]System.String[]System.Threading.Tasks.ValueTask\u003CHPD.Agent.Runtime.RuntimeParticipantResultV1\u003E PrepareAsync(System.String[]System.Collections.Generic.IEnumerable\u003CHPD.Agent.Runtime.RuntimeParticipantAdmissionV1\u003E admissions,System.String[]System.Threading.CancellationToken cancellationToken = null)",
-        "System.String[]System.String[]System.Threading.Tasks.ValueTask\u003CHPD.Agent.Runtime.RuntimeParticipantResultV1\u003E StartAsync(System.String[]System.Threading.CancellationToken cancellationToken = null)",
-        "System.String[]System.String[]System.Threading.Tasks.ValueTask\u003CHPD.Agent.Runtime.RuntimeParticipantResultV1\u003E TerminateAsync(System.String[]HPD.Agent.Runtime.RuntimeTerminationCauseV1 cause,System.String[]System.Threading.CancellationToken cancellationToken = null)"
-      ],
-      "Properties": [
-        "System.String[]HPD.Agent.Runtime.RuntimeParticipantCoordinatorStateV1 State { get; }"
-      ],
-      "Fields": [],
-      "Events": []
-    },
-    {
-      "FullName": "HPD.Agent.Runtime.RuntimeParticipantDescriptorV1",
-      "Attributes": [],
-      "BaseType": "System.Object",
-      "Interfaces": [],
-      "Constructors": [
-        "System.String[].ctor(System.String[]HPD.Agent.Authority.BoundedAscii id,System.String[]HPD.Agent.Authority.BoundedAscii owner,System.String[]HPD.Agent.Authority.BoundedAscii seam,System.String[]System.Collections.Generic.IEnumerable\u003CHPD.Agent.Authority.BoundedAscii\u003E dependencies,System.String[]HPD.Agent.Authority.AuthorityAxisId generationFence,System.String[]HPD.Agent.Authority.DurationNs maxPrepare,System.String[]HPD.Agent.Authority.DurationNs maxStart,System.String[]HPD.Agent.Authority.DurationNs maxDrain,System.String[]HPD.Agent.Authority.DurationNs maxTerminate,System.String[]System.Collections.Generic.IEnumerable\u003CHPD.Agent.Authority.BoundedAscii\u003E capacityDimensions)"
-      ],
-      "Methods": [],
-      "Properties": [
-        "System.String[]HPD.Agent.Authority.AuthorityAxisId GenerationFence { get; }",
-        "System.String[]HPD.Agent.Authority.BoundedAscii Id { get; }",
-        "System.String[]HPD.Agent.Authority.BoundedAscii Owner { get; }",
-        "System.String[]HPD.Agent.Authority.BoundedAscii Seam { get; }",
-        "System.String[]HPD.Agent.Authority.DurationNs MaxDrain { get; }",
-        "System.String[]HPD.Agent.Authority.DurationNs MaxPrepare { get; }",
-        "System.String[]HPD.Agent.Authority.DurationNs MaxStart { get; }",
-        "System.String[]HPD.Agent.Authority.DurationNs MaxTerminate { get; }",
-        "System.String[]System.Collections.Generic.IReadOnlyList\u003CHPD.Agent.Authority.BoundedAscii\u003E CapacityDimensions { get; }",
-        "System.String[]System.Collections.Generic.IReadOnlyList\u003CHPD.Agent.Authority.BoundedAscii\u003E Dependencies { get; }"
-      ],
-      "Fields": [
-        "System.String[]const System.Int32 MaximumRelatedItems = 32"
-      ],
-      "Events": []
-    },
-    {
-      "FullName": "HPD.Agent.Runtime.RuntimeParticipantDispositionV1",
-      "Attributes": [],
-      "BaseType": "System.Enum",
-      "Interfaces": [
-        "System.IComparable",
-        "System.IConvertible",
-        "System.IFormattable",
-        "System.ISpanFormattable"
-      ],
-      "Constructors": [],
-      "Methods": [],
-      "Properties": [],
-      "Fields": [
-        "System.String[]System.UInt16 value__",
-        "System.String[]const HPD.Agent.Runtime.RuntimeParticipantDispositionV1 Cancelled = 5",
-        "System.String[]const HPD.Agent.Runtime.RuntimeParticipantDispositionV1 Failed = 3",
-        "System.String[]const HPD.Agent.Runtime.RuntimeParticipantDispositionV1 Refused = 2",
-        "System.String[]const HPD.Agent.Runtime.RuntimeParticipantDispositionV1 Succeeded = 1",
-        "System.String[]const HPD.Agent.Runtime.RuntimeParticipantDispositionV1 TimedOut = 4"
-      ],
-      "Events": []
-    },
-    {
-      "FullName": "HPD.Agent.Runtime.RuntimeParticipantPlanV1",
-      "Attributes": [],
-      "BaseType": "System.Object",
-      "Interfaces": [],
-      "Constructors": [],
-      "Methods": [
-        "System.String[]System.String[]static HPD.Agent.Runtime.RuntimeParticipantPlanV1 Compile(System.String[]System.Collections.Generic.IEnumerable\u003CHPD.Agent.Runtime.RuntimeParticipantDescriptorV1\u003E descriptors)"
-      ],
-      "Properties": [
-        "System.String[]System.Collections.Generic.IReadOnlyList\u003CHPD.Agent.Runtime.RuntimeParticipantDescriptorV1\u003E OrderedDescriptors { get; }"
-      ],
-      "Fields": [
-        "System.String[]const System.Int32 MaximumParticipants = 64"
-      ],
-      "Events": []
-    },
-    {
-      "FullName": "HPD.Agent.Runtime.RuntimeParticipantPrepareResultV1",
-      "Attributes": [],
-      "BaseType": "System.ValueType",
-      "Interfaces": [
-        "System.IEquatable\u003CHPD.Agent.Runtime.RuntimeParticipantPrepareResultV1\u003E"
-      ],
-      "Constructors": [
-        "System.String[].ctor(System.String[]HPD.Agent.Runtime.RuntimeParticipantDispositionV1 disposition,System.String[]HPD.Agent.Authority.BoundedAscii code,System.String[]HPD.Agent.Runtime.RuntimePreparedHandleV1? handle)"
-      ],
-      "Methods": [
-        "System.String[]System.String[]System.Boolean Equals(System.String[]HPD.Agent.Runtime.RuntimeParticipantPrepareResultV1 other)",
-        "System.String[]System.String[]override System.Boolean Equals(System.String[]System.Object obj)",
-        "System.String[]System.String[]override System.Int32 GetHashCode()",
-        "System.String[]System.String[]override System.String ToString()"
-      ],
-      "Properties": [
-        "System.String[]HPD.Agent.Authority.BoundedAscii Code { get; }",
-        "System.String[]HPD.Agent.Runtime.RuntimeParticipantDispositionV1 Disposition { get; }",
-        "System.String[]HPD.Agent.Runtime.RuntimePreparedHandleV1? Handle { get; }",
-        "System.String[]System.Boolean IsSuccess { get; }",
-        "System.String[]System.Boolean IsValid { get; }"
-      ],
-      "Fields": [],
-      "Events": []
-    },
-    {
-      "FullName": "HPD.Agent.Runtime.RuntimeParticipantResultV1",
-      "Attributes": [],
-      "BaseType": "System.ValueType",
-      "Interfaces": [
-        "System.IEquatable\u003CHPD.Agent.Runtime.RuntimeParticipantResultV1\u003E"
-      ],
-      "Constructors": [
-        "System.String[].ctor(System.String[]HPD.Agent.Runtime.RuntimeParticipantDispositionV1 disposition,System.String[]HPD.Agent.Authority.BoundedAscii code)"
-      ],
-      "Methods": [
-        "System.String[]System.String[]System.Boolean Equals(System.String[]HPD.Agent.Runtime.RuntimeParticipantResultV1 other)",
-        "System.String[]System.String[]override System.Boolean Equals(System.String[]System.Object obj)",
-        "System.String[]System.String[]override System.Int32 GetHashCode()",
-        "System.String[]System.String[]override System.String ToString()"
-      ],
-      "Properties": [
-        "System.String[]HPD.Agent.Authority.BoundedAscii Code { get; }",
-        "System.String[]HPD.Agent.Runtime.RuntimeParticipantDispositionV1 Disposition { get; }",
-        "System.String[]System.Boolean IsSuccess { get; }",
-        "System.String[]System.Boolean IsValid { get; }"
-      ],
-      "Fields": [],
-      "Events": []
-    },
-    {
-      "FullName": "HPD.Agent.Runtime.RuntimePreparedHandleV1",
-      "Attributes": [],
-      "BaseType": "System.Object",
-      "Interfaces": [],
-      "Constructors": [
-        "System.String[].ctor(System.String[]HPD.Agent.Authority.BoundedAscii descriptorId,System.String[]HPD.Agent.Runtime.RuntimeParticipantContextV1 context)"
-      ],
-      "Methods": [],
-      "Properties": [
-        "System.String[]HPD.Agent.Authority.BoundedAscii DescriptorId { get; }",
-        "System.String[]HPD.Agent.Runtime.RuntimeParticipantContextV1 Context { get; }"
-      ],
-      "Fields": [],
-      "Events": []
-    },
-    {
-      "FullName": "HPD.Agent.Runtime.RuntimeTerminationCauseV1",
-      "Attributes": [],
-      "BaseType": "System.Enum",
-      "Interfaces": [
-        "System.IComparable",
-        "System.IConvertible",
-        "System.IFormattable",
-        "System.ISpanFormattable"
-      ],
-      "Constructors": [],
-      "Methods": [],
-      "Properties": [],
-      "Fields": [
-        "System.String[]System.UInt16 value__",
-        "System.String[]const HPD.Agent.Runtime.RuntimeTerminationCauseV1 Cancelled = 5",
-        "System.String[]const HPD.Agent.Runtime.RuntimeTerminationCauseV1 DrainFailed = 4",
-        "System.String[]const HPD.Agent.Runtime.RuntimeTerminationCauseV1 HostFault = 7",
-        "System.String[]const HPD.Agent.Runtime.RuntimeTerminationCauseV1 PrepareFailed = 2",
-        "System.String[]const HPD.Agent.Runtime.RuntimeTerminationCauseV1 Requested = 1",
-        "System.String[]const HPD.Agent.Runtime.RuntimeTerminationCauseV1 StartFailed = 3",
-        "System.String[]const HPD.Agent.Runtime.RuntimeTerminationCauseV1 TimedOut = 6"
-      ],
-      "Events": []
-    },
-    {
       "FullName": "HPD.Agent.RuntimeAgentConfiguration",
       "Attributes": [],
       "BaseType": "HPD.Agent.SubAgentConfigurationSource",
@@ -32778,7 +30984,6 @@
         "[JsonSerializableAttribute(typeof(HPD.Agent.AgentClientsConfig))]",
         "[JsonSerializableAttribute(typeof(HPD.Agent.AgentIdSubAgentTarget))]",
         "[JsonSerializableAttribute(typeof(HPD.Agent.AgentInputResult))]",
-        "[JsonSerializableAttribute(typeof(HPD.Agent.AgentInputResult\u002BAudioSession))]",
         "[JsonSerializableAttribute(typeof(HPD.Agent.AgentInputResult\u002BCompleted))]",
         "[JsonSerializableAttribute(typeof(HPD.Agent.AgentInputResult\u002BControl))]",
         "[JsonSerializableAttribute(typeof(HPD.Agent.AgentInputResult\u002BNotRun))]",
@@ -32802,41 +31007,6 @@
         "[JsonSerializableAttribute(typeof(HPD.Agent.AgentTurnCapabilityIdentity))]",
         "[JsonSerializableAttribute(typeof(HPD.Agent.AgentTurnInput))]",
         "[JsonSerializableAttribute(typeof(HPD.Agent.AllSubAgentTarget))]",
-        "[JsonSerializableAttribute(typeof(HPD.Agent.Audio.AssistantAudioArtifactCapturePolicy))]",
-        "[JsonSerializableAttribute(typeof(HPD.Agent.Audio.AssistantOutputSynthesisMode))]",
-        "[JsonSerializableAttribute(typeof(HPD.Agent.Audio.Output.ProgressiveTextToSpeechRouteMode))]",
-        "[JsonSerializableAttribute(typeof(HPD.Agent.Audio.Output.PushTextInputAggregationMode))]",
-        "[JsonSerializableAttribute(typeof(HPD.Agent.Audio.Output.TextToSpeechBoundaryOptions))]",
-        "[JsonSerializableAttribute(typeof(HPD.Agent.Audio.Output.TextToSpeechContinuationOptions))]",
-        "[JsonSerializableAttribute(typeof(HPD.Agent.Audio.Output.TextToSpeechEmojiPolicy))]",
-        "[JsonSerializableAttribute(typeof(HPD.Agent.Audio.Output.TextToSpeechFilteringOptions))]",
-        "[JsonSerializableAttribute(typeof(HPD.Agent.Audio.Output.TextToSpeechFirstSegmentOptions))]",
-        "[JsonSerializableAttribute(typeof(HPD.Agent.Audio.Output.TextToSpeechPacingMode))]",
-        "[JsonSerializableAttribute(typeof(HPD.Agent.Audio.Output.TextToSpeechPacingOptions))]",
-        "[JsonSerializableAttribute(typeof(HPD.Agent.Audio.Policies.AudioPolicySet))]",
-        "[JsonSerializableAttribute(typeof(HPD.Agent.Audio.Policies.InputMediaDisposition))]",
-        "[JsonSerializableAttribute(typeof(HPD.Agent.Audio.Policies.InputMediaHandlingMode))]",
-        "[JsonSerializableAttribute(typeof(HPD.Agent.Audio.Policies.InputMediaPolicy))]",
-        "[JsonSerializableAttribute(typeof(HPD.Agent.Audio.Policies.PrivacyPolicy))]",
-        "[JsonSerializableAttribute(typeof(HPD.Agent.Audio.Policies.ThreadProjectionPolicy))]",
-        "[JsonSerializableAttribute(typeof(HPD.Agent.Audio.Policies.TraceCapturePolicy))]",
-        "[JsonSerializableAttribute(typeof(HPD.Agent.AudioConfig))]",
-        "[JsonSerializableAttribute(typeof(HPD.Agent.AudioInputMode))]",
-        "[JsonSerializableAttribute(typeof(HPD.Agent.AudioOutputMode))]",
-        "[JsonSerializableAttribute(typeof(HPD.Agent.AudioRunConfig))]",
-        "[JsonSerializableAttribute(typeof(HPD.Agent.AudioSessionCommand))]",
-        "[JsonSerializableAttribute(typeof(HPD.Agent.AudioSessionCommand\u002BCommitInputTurn))]",
-        "[JsonSerializableAttribute(typeof(HPD.Agent.AudioSessionCommand\u002BInterruptOutput))]",
-        "[JsonSerializableAttribute(typeof(HPD.Agent.AudioSessionCommand\u002BSetInputEnabled))]",
-        "[JsonSerializableAttribute(typeof(HPD.Agent.AudioSessionCommand\u002BSetOutputEnabled))]",
-        "[JsonSerializableAttribute(typeof(HPD.Agent.AudioSessionCommand\u002BStart))]",
-        "[JsonSerializableAttribute(typeof(HPD.Agent.AudioSessionCommand\u002BStop))]",
-        "[JsonSerializableAttribute(typeof(HPD.Agent.AudioSessionCommand\u002BUpdate))]",
-        "[JsonSerializableAttribute(typeof(HPD.Agent.AudioSessionInputEvent))]",
-        "[JsonSerializableAttribute(typeof(HPD.Agent.AudioSessionInputResult))]",
-        "[JsonSerializableAttribute(typeof(HPD.Agent.AudioSessionInputResult))]",
-        "[JsonSerializableAttribute(typeof(HPD.Agent.AudioSessionStartBinding))]",
-        "[JsonSerializableAttribute(typeof(HPD.Agent.AudioSessionStartBindings))]",
         "[JsonSerializableAttribute(typeof(HPD.Agent.AuthorityAttemptValuationProvenance))]",
         "[JsonSerializableAttribute(typeof(HPD.Agent.AutomaticCompactionPolicy))]",
         "[JsonSerializableAttribute(typeof(HPD.Agent.BoundedSubAgentClientPropagation))]",
@@ -33038,7 +31208,6 @@
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.AgentExecutionAddress\u003E AgentExecutionAddress { get; }",
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.AgentIdSubAgentTarget\u003E AgentIdSubAgentTarget { get; }",
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.AgentInputDisposition\u003E AgentInputDisposition { get; }",
-        "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.AgentInputResult\u002BAudioSession\u003E AudioSession { get; }",
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.AgentInputResult\u002BCompleted\u003E Completed { get; }",
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.AgentInputResult\u002BControl\u003E Control { get; }",
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.AgentInputResult\u002BNotRun\u003E NotRun { get; }",
@@ -33083,57 +31252,6 @@
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.AgentTurnResult\u003E AgentTurnResult { get; }",
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.AgentWorkspaceReference\u003E AgentWorkspaceReference { get; }",
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.AllSubAgentTarget\u003E AllSubAgentTarget { get; }",
-        "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.Audio.AssistantAudioArtifactCapturePolicy\u003E AssistantAudioArtifactCapturePolicy { get; }",
-        "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.Audio.AssistantOutputSynthesisMode\u003E AssistantOutputSynthesisMode { get; }",
-        "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.Audio.Output.ProgressiveTextToSpeechRouteMode\u003E ProgressiveTextToSpeechRouteMode { get; }",
-        "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.Audio.Output.PushTextInputAggregationMode\u003E PushTextInputAggregationMode { get; }",
-        "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.Audio.Output.TextToSpeechBoundaryOptions\u003E TextToSpeechBoundaryOptions { get; }",
-        "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.Audio.Output.TextToSpeechContinuationOptions\u003E TextToSpeechContinuationOptions { get; }",
-        "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.Audio.Output.TextToSpeechEmojiPolicy\u003E TextToSpeechEmojiPolicy { get; }",
-        "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.Audio.Output.TextToSpeechFilteringOptions\u003E TextToSpeechFilteringOptions { get; }",
-        "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.Audio.Output.TextToSpeechFirstSegmentOptions\u003E TextToSpeechFirstSegmentOptions { get; }",
-        "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.Audio.Output.TextToSpeechPacingMode\u003E TextToSpeechPacingMode { get; }",
-        "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.Audio.Output.TextToSpeechPacingOptions\u003E TextToSpeechPacingOptions { get; }",
-        "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.Audio.Policies.AudioPolicySet\u003E AudioPolicySet { get; }",
-        "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.Audio.Policies.InputMediaDisposition\u003E InputMediaDisposition { get; }",
-        "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.Audio.Policies.InputMediaHandlingMode\u003E InputMediaHandlingMode { get; }",
-        "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.Audio.Policies.InputMediaPolicy\u003E InputMediaPolicy { get; }",
-        "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.Audio.Policies.PrivacyPolicy\u003E PrivacyPolicy { get; }",
-        "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.Audio.Policies.ThreadProjectionPolicy\u003E ThreadProjectionPolicy { get; }",
-        "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.Audio.Policies.TraceCapturePolicy\u003E TraceCapturePolicy { get; }",
-        "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.AudioConfig\u003E AudioConfig { get; }",
-        "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.AudioInputMode\u003E AudioInputMode { get; }",
-        "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.AudioOutputMode\u003E AudioOutputMode { get; }",
-        "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.AudioRunConfig\u003E AudioRunConfig { get; }",
-        "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.AudioSessionCommand\u002BCommitInputTurn\u003E CommitInputTurn { get; }",
-        "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.AudioSessionCommand\u002BInterruptOutput\u003E InterruptOutput { get; }",
-        "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.AudioSessionCommand\u002BSetInputEnabled\u003E SetInputEnabled { get; }",
-        "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.AudioSessionCommand\u002BSetOutputEnabled\u003E SetOutputEnabled { get; }",
-        "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.AudioSessionCommand\u002BStart\u003E Start { get; }",
-        "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.AudioSessionCommand\u002BStop\u003E Stop { get; }",
-        "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.AudioSessionCommand\u002BUpdate\u003E Update { get; }",
-        "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.AudioSessionCommand\u003E AudioSessionCommand { get; }",
-        "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.AudioSessionConfigPatch\u003E AudioSessionConfigPatch { get; }",
-        "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.AudioSessionInputDisposition\u003E AudioSessionInputDisposition { get; }",
-        "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.AudioSessionInputEvent\u003E AudioSessionInputEvent { get; }",
-        "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.AudioSessionInputResult\u002BInputStateChanged\u003E InputStateChanged { get; }",
-        "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.AudioSessionInputResult\u002BInputTurnCommitted\u003E InputTurnCommitted { get; }",
-        "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.AudioSessionInputResult\u002BInputTurnDiscarded\u003E InputTurnDiscarded { get; }",
-        "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.AudioSessionInputResult\u002BOutcomeUnknown\u003E OutcomeUnknown { get; }",
-        "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.AudioSessionInputResult\u002BOutputAlreadyIdle\u003E OutputAlreadyIdle { get; }",
-        "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.AudioSessionInputResult\u002BOutputInterrupted\u003E OutputInterrupted { get; }",
-        "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.AudioSessionInputResult\u002BOutputInterruptionUnknown\u003E OutputInterruptionUnknown { get; }",
-        "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.AudioSessionInputResult\u002BOutputStateChanged\u003E OutputStateChanged { get; }",
-        "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.AudioSessionInputResult\u002BRejected\u003E Rejected { get; }",
-        "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.AudioSessionInputResult\u002BStarted\u003E Started { get; }",
-        "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.AudioSessionInputResult\u002BStopped\u003E Stopped { get; }",
-        "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.AudioSessionInputResult\u002BUpdateEvaluated\u003E UpdateEvaluated { get; }",
-        "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.AudioSessionInputResult\u003E AudioSessionInputResult { get; }",
-        "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.AudioSessionStartBinding\u003E AudioSessionStartBinding { get; }",
-        "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.AudioSessionStartBindings\u003E AudioSessionStartBindings { get; }",
-        "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.AudioSessionStopReason\u003E AudioSessionStopReason { get; }",
-        "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.AudioSessionUpdateDisposition\u003E AudioSessionUpdateDisposition { get; }",
-        "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.AudioTransportConfig\u003E AudioTransportConfig { get; }",
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.AuthorityAttemptValuationProvenance\u003E AuthorityAttemptValuationProvenance { get; }",
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.AutomaticCompactionPolicy\u003E AutomaticCompactionPolicy { get; }",
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.BoundedSubAgentClientPropagation\u003E BoundedSubAgentClientPropagation { get; }",
@@ -33330,6 +31448,7 @@
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.ToolResultPayload\u003E ToolResultPayload { get; }",
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.TurnCountCompactionTrigger\u003E TurnCountCompactionTrigger { get; }",
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.UnboundedSubAgentClientPropagation\u003E UnboundedSubAgentClientPropagation { get; }",
+        "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.UploadedAudioHandling\u003E UploadedAudioHandling { get; }",
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.UserMessagesInputEvent\u003E UserMessagesInputEvent { get; }",
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.VoiceActivityClientConfig\u003E VoiceActivityClientConfig { get; }",
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.VoiceApprovals\u003E VoiceApprovals { get; }",
@@ -33343,6 +31462,7 @@
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.VoiceTranscriptCommits\u003E VoiceTranscriptCommits { get; }",
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.VoiceTranscriptTiming\u003E VoiceTranscriptTiming { get; }",
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.VoiceTurnConfig\u003E VoiceTurnConfig { get; }",
+        "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.VoiceUploadsConfig\u003E VoiceUploadsConfig { get; }",
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Events.EventChannel\u003E EventChannel { get; }",
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Events.EventDirection\u003E EventDirection { get; }",
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Events.EventKind\u003E EventKind { get; }",
@@ -33401,7 +31521,6 @@
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CSystem.Collections.Generic.IReadOnlyList\u003CHPD.Agent.AgentOperationNotification\u003E\u003E IReadOnlyListAgentOperationNotification { get; }",
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CSystem.Collections.Generic.IReadOnlyList\u003CHPD.Agent.AgentToolCallResult\u003E\u003E IReadOnlyListAgentToolCallResult { get; }",
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CSystem.Collections.Generic.IReadOnlyList\u003CHPD.Agent.AgentTurnInput\u003E\u003E IReadOnlyListAgentTurnInput { get; }",
-        "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CSystem.Collections.Generic.IReadOnlyList\u003CHPD.Agent.AudioSessionStartBinding\u003E\u003E IReadOnlyListAudioSessionStartBinding { get; }",
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CSystem.Collections.Generic.IReadOnlyList\u003CHPD.Agent.ClientTools.ClientSkillDefinition\u003E\u003E IReadOnlyListClientSkillDefinition { get; }",
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CSystem.Collections.Generic.IReadOnlyList\u003CHPD.Agent.ClientTools.ClientSkillReference\u003E\u003E IReadOnlyListClientSkillReference { get; }",
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CSystem.Collections.Generic.IReadOnlyList\u003CHPD.Agent.ClientTools.ClientToolDefinition\u003E\u003E IReadOnlyListClientToolDefinition { get; }",
@@ -33447,12 +31566,6 @@
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CSystem.Nullable\u003CHPD.Agent.AgentInvocationMode\u003E\u003E NullableAgentInvocationMode { get; }",
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CSystem.Nullable\u003CHPD.Agent.AgentInvocationModePolicy\u003E\u003E NullableAgentInvocationModePolicy { get; }",
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CSystem.Nullable\u003CHPD.Agent.AgentModelTransportMode\u003E\u003E NullableAgentModelTransportMode { get; }",
-        "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CSystem.Nullable\u003CHPD.Agent.Audio.AssistantAudioArtifactCapturePolicy\u003E\u003E NullableAssistantAudioArtifactCapturePolicy { get; }",
-        "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CSystem.Nullable\u003CHPD.Agent.Audio.AssistantOutputSynthesisMode\u003E\u003E NullableAssistantOutputSynthesisMode { get; }",
-        "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CSystem.Nullable\u003CHPD.Agent.Audio.Output.ProgressiveTextToSpeechRouteMode\u003E\u003E NullableProgressiveTextToSpeechRouteMode { get; }",
-        "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CSystem.Nullable\u003CHPD.Agent.Audio.Output.PushTextInputAggregationMode\u003E\u003E NullablePushTextInputAggregationMode { get; }",
-        "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CSystem.Nullable\u003CHPD.Agent.AudioInputMode\u003E\u003E NullableAudioInputMode { get; }",
-        "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CSystem.Nullable\u003CHPD.Agent.AudioOutputMode\u003E\u003E NullableAudioOutputMode { get; }",
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CSystem.Nullable\u003CHPD.Agent.ContainerRecoveryHistoryMode\u003E\u003E NullableContainerRecoveryHistoryMode { get; }",
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CSystem.Nullable\u003CHPD.Agent.Goals.GoalToolAccess\u003E\u003E NullableGoalToolAccess { get; }",
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CSystem.Nullable\u003CHPD.Agent.ProviderUsageValuationAuthorityKind\u003E\u003E NullableProviderUsageValuationAuthorityKind { get; }",
@@ -33480,7 +31593,6 @@
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CSystem.String[]\u003E StringArray { get; }",
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CSystem.Text.Json.JsonElement\u003E JsonElement { get; }",
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CSystem.TimeSpan\u003E TimeSpan { get; }",
-        "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CSystem.UInt32\u003E UInt32 { get; }",
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CSystem.Uri\u003E Uri { get; }",
         "System.String[]static HPD.Agent.Serialization.AgentEventJsonContext Default { get; }"
       ],
@@ -39894,6 +38006,43 @@
       "Events": []
     },
     {
+      "FullName": "HPD.Agent.UploadedAudioHandling",
+      "Attributes": [
+        "[JsonConverterAttribute(typeof(HPD.Agent.UploadedAudioHandlingJsonConverter))]"
+      ],
+      "BaseType": "System.Enum",
+      "Interfaces": [
+        "System.IComparable",
+        "System.IConvertible",
+        "System.IFormattable",
+        "System.ISpanFormattable"
+      ],
+      "Constructors": [],
+      "Methods": [],
+      "Properties": [],
+      "Fields": [
+        "System.String[]System.Int32 value__",
+        "System.String[]const HPD.Agent.UploadedAudioHandling ReferenceOnly = 2",
+        "System.String[]const HPD.Agent.UploadedAudioHandling Reject = 3",
+        "System.String[]const HPD.Agent.UploadedAudioHandling RouteByModel = 0",
+        "System.String[]const HPD.Agent.UploadedAudioHandling TranscribeOnly = 1"
+      ],
+      "Events": []
+    },
+    {
+      "FullName": "HPD.Agent.UploadedAudioHandlingJsonConverter",
+      "Attributes": [],
+      "BaseType": "System.Text.Json.Serialization.JsonStringEnumConverter\u003CHPD.Agent.UploadedAudioHandling\u003E",
+      "Interfaces": [],
+      "Constructors": [
+        "System.String[].ctor()"
+      ],
+      "Methods": [],
+      "Properties": [],
+      "Fields": [],
+      "Events": []
+    },
+    {
       "FullName": "HPD.Agent.UsageUpdateSemantics",
       "Attributes": [],
       "BaseType": "System.Enum",
@@ -40176,8 +38325,6 @@
       "Properties": [
         "System.String[]System.Nullable\u003CSystem.Int32\u003E? MaximumAgentNameLength { get; init; }",
         "System.String[]System.Nullable\u003CSystem.Int32\u003E? MaximumAgenticIterations { get; init; }",
-        "System.String[]System.Nullable\u003CSystem.Int32\u003E? MaximumAudioComponentInstanceLength { get; init; }",
-        "System.String[]System.Nullable\u003CSystem.Int32\u003E? MaximumAudioSchemaLength { get; init; }",
         "System.String[]System.Nullable\u003CSystem.Int32\u003E? MaximumConsecutiveCalls { get; init; }",
         "System.String[]System.Nullable\u003CSystem.Int32\u003E? MaximumConsecutiveErrors { get; init; }",
         "System.String[]System.Nullable\u003CSystem.Int32\u003E? MaximumRetries { get; init; }",
@@ -40414,6 +38561,7 @@
         "System.String[]HPD.Agent.VoiceOutputConfig Output { get; init; }",
         "System.String[]HPD.Agent.VoiceRecordingConfig Recording { get; init; }",
         "System.String[]HPD.Agent.VoiceTurnConfig Turn { get; init; }",
+        "System.String[]HPD.Agent.VoiceUploadsConfig Uploads { get; init; }",
         "System.String[]System.Boolean Enabled { get; init; }",
         "System.String[]System.String? Greeting { get; init; }",
         "System.String[]System.TimeSpan ApprovalTimeout { get; init; }",
@@ -40521,6 +38669,7 @@
         "System.String[]HPD.Agent.VoiceOutputConfig? Output { get; init; }",
         "System.String[]HPD.Agent.VoiceRecordingConfig? Recording { get; init; }",
         "System.String[]HPD.Agent.VoiceTurnConfig? Turn { get; init; }",
+        "System.String[]HPD.Agent.VoiceUploadsConfig? Uploads { get; init; }",
         "System.String[]System.Nullable\u003CHPD.Agent.ReadAloudMode\u003E? ReadAloud { get; init; }",
         "System.String[]System.Nullable\u003CHPD.Agent.VoiceApprovals\u003E? Approvals { get; init; }",
         "System.String[]System.Nullable\u003CSystem.Boolean\u003E? Enabled { get; init; }"
@@ -40664,6 +38813,31 @@
       "Events": []
     },
     {
+      "FullName": "HPD.Agent.VoiceUploadsConfig",
+      "Attributes": [],
+      "BaseType": "System.Object",
+      "Interfaces": [
+        "System.IEquatable\u003CHPD.Agent.VoiceUploadsConfig\u003E"
+      ],
+      "Constructors": [
+        "System.String[].ctor()"
+      ],
+      "Methods": [
+        "System.String[]System.String[]HPD.Agent.VoiceUploadsConfig \u003CClone\u003E$()",
+        "System.String[]System.String[]System.Boolean Equals(System.String[]HPD.Agent.VoiceUploadsConfig? other)",
+        "System.String[]System.String[]override System.Boolean Equals(System.String[]System.Object? obj)",
+        "System.String[]System.String[]override System.Int32 GetHashCode()",
+        "System.String[]System.String[]override System.String ToString()"
+      ],
+      "Properties": [
+        "System.String[]HPD.Agent.UploadedAudioHandling Handling { get; init; }",
+        "System.String[]System.Boolean AllowTranscription { get; init; }",
+        "System.String[]System.Nullable\u003CSystem.Boolean\u003E? ModelTakesAudio { get; init; }"
+      ],
+      "Fields": [],
+      "Events": []
+    },
+    {
       "FullName": "HPD.Agent.WorkflowAttribute",
       "Attributes": [
         "[AttributeUsageAttribute(64,AllowMultiple=false,Inherited=false)]"
@@ -40727,7 +38901,6 @@
         "[JsonSerializableAttribute(typeof(HPD.Agent.AgentExecutionAddress))]",
         "[JsonSerializableAttribute(typeof(HPD.Agent.AgentIdSubAgentTarget))]",
         "[JsonSerializableAttribute(typeof(HPD.Agent.AgentInputResult))]",
-        "[JsonSerializableAttribute(typeof(HPD.Agent.AgentInputResult\u002BAudioSession))]",
         "[JsonSerializableAttribute(typeof(HPD.Agent.AgentInputResult\u002BCompleted))]",
         "[JsonSerializableAttribute(typeof(HPD.Agent.AgentInputResult\u002BControl))]",
         "[JsonSerializableAttribute(typeof(HPD.Agent.AgentInputResult\u002BNotRun))]",
@@ -40762,30 +38935,7 @@
         "[JsonSerializableAttribute(typeof(HPD.Agent.AgentTurnInput))]",
         "[JsonSerializableAttribute(typeof(HPD.Agent.AllSubAgentTarget))]",
         "[JsonSerializableAttribute(typeof(HPD.Agent.ApplyThreadForkCompaction))]",
-        "[JsonSerializableAttribute(typeof(HPD.Agent.Audio.AssistantAudioArtifactCapturePolicy))]",
-        "[JsonSerializableAttribute(typeof(HPD.Agent.Audio.AssistantOutputSynthesisMode))]",
-        "[JsonSerializableAttribute(typeof(HPD.Agent.Audio.Output.ProgressiveTextToSpeechRouteMode))]",
-        "[JsonSerializableAttribute(typeof(HPD.Agent.Audio.Output.PushTextInputAggregationMode))]",
-        "[JsonSerializableAttribute(typeof(HPD.Agent.Audio.Output.TextToSpeechBoundaryOptions))]",
-        "[JsonSerializableAttribute(typeof(HPD.Agent.Audio.Output.TextToSpeechContinuationOptions))]",
-        "[JsonSerializableAttribute(typeof(HPD.Agent.Audio.Output.TextToSpeechEmojiPolicy))]",
-        "[JsonSerializableAttribute(typeof(HPD.Agent.Audio.Output.TextToSpeechFilteringOptions))]",
-        "[JsonSerializableAttribute(typeof(HPD.Agent.Audio.Output.TextToSpeechFirstSegmentOptions))]",
-        "[JsonSerializableAttribute(typeof(HPD.Agent.Audio.Output.TextToSpeechPacingMode))]",
-        "[JsonSerializableAttribute(typeof(HPD.Agent.Audio.Output.TextToSpeechPacingOptions))]",
-        "[JsonSerializableAttribute(typeof(HPD.Agent.Audio.Policies.AudioPolicySet))]",
-        "[JsonSerializableAttribute(typeof(HPD.Agent.Audio.Policies.InputMediaDisposition))]",
-        "[JsonSerializableAttribute(typeof(HPD.Agent.Audio.Policies.InputMediaHandlingMode))]",
-        "[JsonSerializableAttribute(typeof(HPD.Agent.Audio.Policies.InputMediaPolicy))]",
-        "[JsonSerializableAttribute(typeof(HPD.Agent.Audio.Policies.PrivacyPolicy))]",
-        "[JsonSerializableAttribute(typeof(HPD.Agent.Audio.Policies.ThreadProjectionPolicy))]",
-        "[JsonSerializableAttribute(typeof(HPD.Agent.Audio.Policies.TraceCapturePolicy))]",
-        "[JsonSerializableAttribute(typeof(HPD.Agent.AudioConfig))]",
         "[JsonSerializableAttribute(typeof(HPD.Agent.AudioContent))]",
-        "[JsonSerializableAttribute(typeof(HPD.Agent.AudioInputMode))]",
-        "[JsonSerializableAttribute(typeof(HPD.Agent.AudioOutputMode))]",
-        "[JsonSerializableAttribute(typeof(HPD.Agent.AudioRunConfig))]",
-        "[JsonSerializableAttribute(typeof(HPD.Agent.AudioSessionInputResult))]",
         "[JsonSerializableAttribute(typeof(HPD.Agent.AutomaticCompactionPolicy))]",
         "[JsonSerializableAttribute(typeof(HPD.Agent.BoundedSubAgentClientPropagation))]",
         "[JsonSerializableAttribute(typeof(HPD.Agent.ChatClientConfig))]",
@@ -41050,7 +39200,6 @@
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.AgentExecutionAddress\u003E AgentExecutionAddress { get; }",
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.AgentIdSubAgentTarget\u003E AgentIdSubAgentTarget { get; }",
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.AgentInputDisposition\u003E AgentInputDisposition { get; }",
-        "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.AgentInputResult\u002BAudioSession\u003E AudioSession { get; }",
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.AgentInputResult\u002BCompleted\u003E Completed { get; }",
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.AgentInputResult\u002BControl\u003E Control { get; }",
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.AgentInputResult\u002BNotRun\u003E NotRun { get; }",
@@ -41102,45 +39251,7 @@
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.AgenticLoopConfig\u003E AgenticLoopConfig { get; }",
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.AllSubAgentTarget\u003E AllSubAgentTarget { get; }",
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.ApplyThreadForkCompaction\u003E ApplyThreadForkCompaction { get; }",
-        "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.Audio.AssistantAudioArtifactCapturePolicy\u003E AssistantAudioArtifactCapturePolicy { get; }",
-        "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.Audio.AssistantOutputSynthesisMode\u003E AssistantOutputSynthesisMode { get; }",
-        "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.Audio.Output.ProgressiveTextToSpeechRouteMode\u003E ProgressiveTextToSpeechRouteMode { get; }",
-        "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.Audio.Output.PushTextInputAggregationMode\u003E PushTextInputAggregationMode { get; }",
-        "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.Audio.Output.TextToSpeechBoundaryOptions\u003E TextToSpeechBoundaryOptions { get; }",
-        "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.Audio.Output.TextToSpeechContinuationOptions\u003E TextToSpeechContinuationOptions { get; }",
-        "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.Audio.Output.TextToSpeechEmojiPolicy\u003E TextToSpeechEmojiPolicy { get; }",
-        "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.Audio.Output.TextToSpeechFilteringOptions\u003E TextToSpeechFilteringOptions { get; }",
-        "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.Audio.Output.TextToSpeechFirstSegmentOptions\u003E TextToSpeechFirstSegmentOptions { get; }",
-        "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.Audio.Output.TextToSpeechPacingMode\u003E TextToSpeechPacingMode { get; }",
-        "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.Audio.Output.TextToSpeechPacingOptions\u003E TextToSpeechPacingOptions { get; }",
-        "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.Audio.Policies.AudioPolicySet\u003E AudioPolicySet { get; }",
-        "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.Audio.Policies.InputMediaDisposition\u003E InputMediaDisposition { get; }",
-        "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.Audio.Policies.InputMediaHandlingMode\u003E InputMediaHandlingMode { get; }",
-        "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.Audio.Policies.InputMediaPolicy\u003E InputMediaPolicy { get; }",
-        "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.Audio.Policies.PrivacyPolicy\u003E PrivacyPolicy { get; }",
-        "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.Audio.Policies.ThreadProjectionPolicy\u003E ThreadProjectionPolicy { get; }",
-        "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.Audio.Policies.TraceCapturePolicy\u003E TraceCapturePolicy { get; }",
-        "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.AudioConfig\u003E AudioConfig { get; }",
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.AudioContent\u003E AudioContent { get; }",
-        "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.AudioInputMode\u003E AudioInputMode { get; }",
-        "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.AudioOutputMode\u003E AudioOutputMode { get; }",
-        "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.AudioRunConfig\u003E AudioRunConfig { get; }",
-        "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.AudioSessionInputDisposition\u003E AudioSessionInputDisposition { get; }",
-        "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.AudioSessionInputResult\u002BInputStateChanged\u003E InputStateChanged { get; }",
-        "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.AudioSessionInputResult\u002BInputTurnCommitted\u003E InputTurnCommitted { get; }",
-        "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.AudioSessionInputResult\u002BInputTurnDiscarded\u003E InputTurnDiscarded { get; }",
-        "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.AudioSessionInputResult\u002BOutcomeUnknown\u003E OutcomeUnknown { get; }",
-        "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.AudioSessionInputResult\u002BOutputAlreadyIdle\u003E OutputAlreadyIdle { get; }",
-        "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.AudioSessionInputResult\u002BOutputInterrupted\u003E OutputInterrupted { get; }",
-        "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.AudioSessionInputResult\u002BOutputInterruptionUnknown\u003E OutputInterruptionUnknown { get; }",
-        "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.AudioSessionInputResult\u002BOutputStateChanged\u003E OutputStateChanged { get; }",
-        "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.AudioSessionInputResult\u002BRejected\u003E Rejected { get; }",
-        "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.AudioSessionInputResult\u002BStarted\u003E Started { get; }",
-        "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.AudioSessionInputResult\u002BStopped\u003E Stopped { get; }",
-        "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.AudioSessionInputResult\u002BUpdateEvaluated\u003E UpdateEvaluated { get; }",
-        "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.AudioSessionInputResult\u003E AudioSessionInputResult { get; }",
-        "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.AudioSessionUpdateDisposition\u003E AudioSessionUpdateDisposition { get; }",
-        "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.AudioTransportConfig\u003E AudioTransportConfig { get; }",
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.AutomaticCompactionPolicy\u003E AutomaticCompactionPolicy { get; }",
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.BoundedSubAgentClientPropagation\u003E BoundedSubAgentClientPropagation { get; }",
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.ChatClientConfig\u003E ChatClientConfig { get; }",
@@ -41384,6 +39495,7 @@
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.TotalErrorPolicy\u003E TotalErrorPolicy { get; }",
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.TurnCountCompactionTrigger\u003E TurnCountCompactionTrigger { get; }",
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.UnboundedSubAgentClientPropagation\u003E UnboundedSubAgentClientPropagation { get; }",
+        "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.UploadedAudioHandling\u003E UploadedAudioHandling { get; }",
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.ValidationConfig\u003E ValidationConfig { get; }",
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.ValidationError\u003E ValidationError { get; }",
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.ValidationErrorResponse\u003E ValidationErrorResponse { get; }",
@@ -41400,6 +39512,7 @@
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.VoiceTranscriptCommits\u003E VoiceTranscriptCommits { get; }",
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.VoiceTranscriptTiming\u003E VoiceTranscriptTiming { get; }",
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.VoiceTurnConfig\u003E VoiceTurnConfig { get; }",
+        "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.VoiceUploadsConfig\u003E VoiceUploadsConfig { get; }",
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Events.EventChannel\u003E EventChannel { get; }",
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Events.EventDirection\u003E EventDirection { get; }",
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Events.EventKind\u003E EventKind { get; }",
@@ -41519,12 +39632,6 @@
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CSystem.Nullable\u003CHPD.Agent.AgentOperationKind\u003E\u003E NullableAgentOperationKind { get; }",
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CSystem.Nullable\u003CHPD.Agent.AgentOperationObservationStatus\u003E\u003E NullableAgentOperationObservationStatus { get; }",
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CSystem.Nullable\u003CHPD.Agent.AgentOperationProviderStatus\u003E\u003E NullableAgentOperationProviderStatus { get; }",
-        "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CSystem.Nullable\u003CHPD.Agent.Audio.AssistantAudioArtifactCapturePolicy\u003E\u003E NullableAssistantAudioArtifactCapturePolicy { get; }",
-        "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CSystem.Nullable\u003CHPD.Agent.Audio.AssistantOutputSynthesisMode\u003E\u003E NullableAssistantOutputSynthesisMode { get; }",
-        "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CSystem.Nullable\u003CHPD.Agent.Audio.Output.ProgressiveTextToSpeechRouteMode\u003E\u003E NullableProgressiveTextToSpeechRouteMode { get; }",
-        "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CSystem.Nullable\u003CHPD.Agent.Audio.Output.PushTextInputAggregationMode\u003E\u003E NullablePushTextInputAggregationMode { get; }",
-        "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CSystem.Nullable\u003CHPD.Agent.AudioInputMode\u003E\u003E NullableAudioInputMode { get; }",
-        "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CSystem.Nullable\u003CHPD.Agent.AudioOutputMode\u003E\u003E NullableAudioOutputMode { get; }",
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CSystem.Nullable\u003CHPD.Agent.ContainerRecoveryHistoryMode\u003E\u003E NullableContainerRecoveryHistoryMode { get; }",
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CSystem.Nullable\u003CHPD.Agent.Goals.GoalToolAccess\u003E\u003E NullableGoalToolAccess { get; }",
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CSystem.Nullable\u003CHPD.Agent.ReadAloudMode\u003E\u003E NullableReadAloudMode { get; }",
@@ -41553,7 +39660,6 @@
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CSystem.Text.Json.Nodes.JsonObject\u003E JsonObject { get; }",
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CSystem.Text.Json.Nodes.JsonValue\u003E JsonValue { get; }",
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CSystem.TimeSpan\u003E TimeSpan { get; }",
-        "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CSystem.UInt32\u003E UInt32 { get; }",
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CSystem.Uri\u003E Uri { get; }",
         "System.String[]static HPDJsonContext Default { get; }"
       ],

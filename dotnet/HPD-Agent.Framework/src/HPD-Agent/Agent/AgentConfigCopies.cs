@@ -63,7 +63,6 @@ internal static class AgentConfigCopies
         copy.Functions = [.. source.Functions ?? []];
         copy.CapabilitySources = [.. source.CapabilitySources ?? []];
         copy.McpOptions = source.McpOptions;
-        copy.AudioRuntimeParts = source.AudioRuntimeParts;
 
         if (source.Resilience is { } resilience && copy.Resilience is { } resilienceCopy)
         {
@@ -123,7 +122,6 @@ internal static class AgentConfigCopies
         copy.Functions = [];
         copy.CapabilitySources = [];
         copy.McpOptions = null;
-        copy.AudioRuntimeParts = null;
         foreach (var reference in copy.ToolHarnesses)
         {
             reference.Instance = null;
@@ -197,9 +195,6 @@ internal static class AgentConfigCopies
         if (config.McpOptions is { } mcpOptions)
             yield return ProcessLocalDescriptions.PackageValue(
                 "mcpOptions", ProcessLocalPartKinds.McpOptions, "MCP runtime policy", mcpOptions);
-        if (config.AudioRuntimeParts is { } audio)
-            yield return ProcessLocalDescriptions.PackageValue(
-                "audioRuntimeParts", ProcessLocalPartKinds.Audio, "Audio runtime parts", audio);
 
         var harnesses = config.ToolHarnesses ?? [];
         for (var index = 0; index < harnesses.Count; index++)

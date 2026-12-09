@@ -84,7 +84,7 @@ public sealed class RealtimeAgentAudioTests : AgentTestBase
     public async Task UploadedMp3_OnARealtimeAgent_IsConvertedToPcmAndSent()
     {
         var mp3 = await File.ReadAllBytesAsync(FindRepoFile(
-            ["test", "HPD-Agent.AudioCli", "freesound_community-how-are-you-doing-today-103598.mp3"]));
+            ["test", "HPD-Agent.Tests", "Content", "Fixtures", "freesound_community-how-are-you-doing-today-103598.mp3"]));
         var session = new ScriptedSession(
             new OutputTextAudioRealtimeServerMessage(RealtimeServerMessageType.OutputTextDelta)
             {

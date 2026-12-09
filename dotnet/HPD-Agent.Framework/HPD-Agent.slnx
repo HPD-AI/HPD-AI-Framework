@@ -25,6 +25,7 @@
     <Project Path="test/HPD-Agent.Evaluations.AotSmoke/HPD-Agent.Evaluations.AotSmoke.csproj" />
     <Project Path="test/HPD-Agent.EventComposition.AotSmoke/HPD-Agent.EventComposition.AotSmoke.csproj" />
     <Project Path="test/HPD-Agent.Goals.AotSmoke/HPD-Agent.Goals.AotSmoke.csproj" />
+    <Project Path="test/HPD-Agent.Voice.SileroAotSmoke/HPD-Agent.Voice.SileroAotSmoke.csproj" />
     <Project Path="test/HPD-Agent.ProviderAuthentication.AotSmoke/HPD-Agent.ProviderAuthentication.AotSmoke.csproj" />
     <Project Path="test/HPD-Agent.Skills.AotSmoke/HPD-Agent.Skills.AotSmoke.csproj" />
     <Project Path="test/HPD-Agent.ToolHarness.AotFixture/HPD-Agent.ToolHarness.AotFixture.csproj" />
@@ -91,10 +92,6 @@
     <Project Path="src/HPD-Agent.Bots/HPD-Agent.Bots.SourceGenerator/HPD-Agent.Bots.SourceGenerator.csproj" />
   </Folder>
   <Folder Name="/Audio/">
-    <Project Path="src/HPD-Agent.Audio/HPD-Agent.Audio/HPD-Agent.Audio.csproj" />
-    <Project Path="src/HPD-Agent.Audio/HPD-Agent.Audio.LiveKit/HPD-Agent.Audio.LiveKit/HPD-Agent.Audio.LiveKit.csproj" />
-    <Project Path="src/HPD-Agent.Audio/HPD-Agent.Audio.LiveKit/HPD-Agent.Audio.LiveKit.NativeAssets/HPD-Agent.Audio.LiveKit.NativeAssets.csproj" />
-    <Project Path="src/HPD-Agent.Audio/HPD-Agent.Audio.LiveKit/HPD-Agent.Audio.LiveKit.SourceGenerator/HPD-Agent.Audio.LiveKit.SourceGenerator.csproj" />
     <Project Path="src/HPD-Agent.Providers.Audio/HPD-Agent.Providers.Audio.OpenAI/HPD-Agent.Providers.Audio.OpenAI.csproj" />
     <Project Path="src/HPD-Agent.Providers.Audio/HPD-Agent.Providers.Audio.ElevenLabs/HPD-Agent.Providers.Audio.ElevenLabs.csproj" />
     <Project Path="src/HPD-Agent.Providers.Audio/HPD-Agent.Providers.Audio.Silero/HPD-Agent.Providers.Audio.Silero.csproj" />
@@ -154,9 +151,6 @@
     <Project Path="test/HPD-Agent.ToolHarness.Runtime.Tests/HPD-Agent.ToolHarness.Runtime.Tests.csproj" />
     <Project Path="test/HPD-Agent.Authority.Tests/HPD-Agent.Authority.Tests.csproj" />
     <Project Path="test/HPD-Agent.ProviderCatalog.Tests/HPD-Agent.ProviderCatalog.Tests.csproj" />
-    <Project Path="test/HPD-Agent.LiveAudio.Contracts.Tests/HPD-Agent.LiveAudio.Contracts.Tests.csproj" />
-    <Project Path="test/HPD-Agent.Audio.LiveKit.SourceGenerator.Tests/HPD-Agent.Audio.LiveKit.SourceGenerator.Tests.csproj" />
-    <Project Path="test/HPD-Agent.Audio.VoiceActivity.AotSmoke/HPD-Agent.Audio.VoiceActivity.AotSmoke.csproj" />
     <Project Path="../HPD-Extract.Framework/test/HPD-Extract.Tests/HPD-Extract.Tests.csproj" />
     <Project Path="../HPD-Extract.Framework/test/HPD-Extract.Pdf.Tests/HPD-Extract.Pdf.Tests.csproj" />
     <Project Path="test/HPD-Agent.Workflows.AspNetCore.Tests/HPD-Agent.Workflows.AspNetCore.Tests.csproj" />
@@ -174,7 +168,6 @@
     <Project Path="test/HPD-Agent.Studio.Tests/HPD-Agent.Studio.Tests.csproj" />
     <Project Path="test/HPD-Agent.Bots.Tests/HPD-Agent.Bots.Tests.csproj" />
     <Project Path="test/HPD-Agent.Voice.Tests/HPD-Agent.Voice.Tests.csproj" />
-    <Project Path="test/HPD.Agent.Audio.Tests/HPD.Agent.Audio.Tests.csproj" />
     <Project Path="../HPD-Environment.Framework/test/HPD-Environment.Contracts.Tests/HPD-Environment.Contracts.Tests.csproj" />
     <Project Path="../HPD-Environment.Framework/test/HPD-Environment.Runtime.Tests/HPD-Environment.Runtime.Tests.csproj" />
     <Project Path="../HPD-Environment.Framework/test/HPD-Environment.Virtualization.Apple.Tests/HPD-Environment.Virtualization.Apple.Tests.csproj" />
@@ -188,8 +181,6 @@
     <Project Path="test/HPD-Agent.ModelsDev.Tests/HPD-Agent.ModelsDev.Tests.csproj" />
     <Project Path="test/HPD-Agent.DevApp/HPD-Agent.DevApp.csproj" />
     <Project Path="test/HPD-Agent.CodingCli/HPD-Agent.CodingCli.csproj" />
-    <Project Path="test/HPD-Agent.AudioCli/HPD-Agent.AudioCli.csproj" />
-    <Project Path="test/HPD-Agent.Audio.VoiceActivity.CompositionExample/HPD-Agent.Audio.VoiceActivity.CompositionExample.csproj" />
     <Project Path="test/HPD-Agent.TUI.Console/HPD-Agent.TUI.Console.csproj" />
   </Folder>
 </Solution>

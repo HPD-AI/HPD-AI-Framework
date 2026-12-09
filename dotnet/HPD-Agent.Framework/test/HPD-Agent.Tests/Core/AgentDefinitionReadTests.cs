@@ -1,6 +1,5 @@
 #pragma warning disable MEAI001
 using System.Reflection;
-using HPD.Agent.Audio;
 using HPD.Agent.MCP;
 using HPD.Agent.Middleware.Image;
 using HPD.Agent.Providers;
@@ -34,8 +33,6 @@ public sealed class AgentDefinitionReadTests
                 CapabilitySourceRefreshFailurePolicy.RetainLastKnownGood))),
         ["AgentConfig.McpOptions"] = ("mcpOptions", ProcessLocalPartKinds.McpOptions,
             config => config.WithMcpOptions(static options => options.FailOnServerError = false)),
-        ["AgentConfig.AudioRuntimeParts"] = ("audioRuntimeParts", ProcessLocalPartKinds.Audio,
-            config => config.WithAudioRuntimeAttachment(static options => options.Enabled = true)),
         ["ChatClientConfig.Override"] = ("clients.Chat.override", ProcessLocalPartKinds.Client,
             config => config.EnsureChatClientConfig().Override = ClientOverride<IChatClient>.Borrow(new FakeChatClient())),
         ["ChatClientConfig.Middleware"] = ("clients.Chat.middleware[0]", ProcessLocalPartKinds.ClientMiddleware,
@@ -202,7 +199,6 @@ public sealed class AgentDefinitionReadTests
         Assert.Equal("support.", Part(definition, "toolHarnesses[1].skillStores[0]").Details["idPrefix"]);
         Assert.Equal("false", Part(definition, "mcpOptions").Details["failOnServerError"]);
         Assert.Contains("httpClientFactory", Part(definition, "mcpOptions").Details.Keys);
-        Assert.Contains("providerRouteResolver", Part(definition, "audioRuntimeParts").Details.Keys);
         Assert.Equal("function", Part(definition, "resilience.functionRetryStrategy").Details["appliesTo"]);
         Assert.Equal("model", Part(definition, "resilience.modelRetryStrategy").Details["appliesTo"]);
     }
@@ -414,11 +410,6 @@ public sealed class AgentDefinitionReadTests
                         Interlocked.Increment(ref _invocations);
                         throw new InvalidOperationException("invoked");
                     };
-                })
-                .WithAudioRuntimeAttachment(options => options.ProviderRouteResolver = _ =>
-                {
-                    Interlocked.Increment(ref _invocations);
-                    throw new InvalidOperationException("invoked");
                 })
                 .WithToolHarness(_harness)
                 .WithFunctionRetryStrategy(Retry)

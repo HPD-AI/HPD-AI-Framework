@@ -20,7 +20,6 @@ namespace HPD.Agent;
 /// Plain serializable data: the <c>voice</c> section of an agent definition, readable without the voice package. Unknown
 /// fields are refused. A missing section means every default below.
 /// </para>
-/// <para>Transitional name: it becomes <c>AudioConfig</c> on <c>AgentConfig.Audio</c> when the old audio package is removed.</para>
 /// </remarks>
 public sealed record VoiceConfig
 {
@@ -69,6 +68,12 @@ public sealed record VoiceConfig
     public VoiceRecordingConfig Recording { get; init; } = new();
 
     /// <summary>
+    /// What a run does with an audio file sent in a user message (not a call): give it to the model, or a transcript of
+    /// it, or a note that it was sent, or refuse it. Applies whatever <see cref="Enabled"/> says.
+    /// </summary>
+    public VoiceUploadsConfig Uploads { get; init; } = new();
+
+    /// <summary>
     /// This configuration with a run's overrides applied: every member <paramref name="run"/> sets replaces this one's.
     /// </summary>
     /// <param name="run">The run's overrides; null returns this configuration.</param>
@@ -83,7 +88,8 @@ public sealed record VoiceConfig
             BargeIn = run.BargeIn ?? BargeIn,
             Turn = run.Turn ?? Turn,
             Output = run.Output ?? Output,
-            Recording = run.Recording ?? Recording
+            Recording = run.Recording ?? Recording,
+            Uploads = run.Uploads ?? Uploads
         };
 
     /// <summary>The problems with these settings, each naming its member under <paramref name="path"/>.</summary>
@@ -99,7 +105,7 @@ public sealed record VoiceConfig
             yield return $"{path}.ApprovalTimeout must be positive.";
         if (!Enum.IsDefined(ReadAloud))
             yield return $"{path}.ReadAloud is not one of Off, Always or WhenInputWasAudio.";
-        foreach (var error in VoiceSections.Validate(path, BargeIn, Turn, Output, Recording))
+        foreach (var error in VoiceSections.Validate(path, BargeIn, Turn, Output, Recording, Uploads))
             yield return error;
     }
 }
@@ -109,7 +115,6 @@ public sealed record VoiceConfig
 /// keeps the agent's value; a set section replaces the agent's whole section. There is no override of the greeting, its
 /// redial window or the approval time limit: they apply to calls, which take no run configuration.
 /// </summary>
-/// <remarks>Transitional name: it becomes <c>AudioRunConfig</c> when the old audio package is removed.</remarks>
 public sealed record VoiceRunConfig
 {
     /// <summary>Overrides <see cref="VoiceConfig.Enabled"/>.</summary>
@@ -133,6 +138,9 @@ public sealed record VoiceRunConfig
     /// <summary>Replaces <see cref="VoiceConfig.Recording"/>.</summary>
     public VoiceRecordingConfig? Recording { get; init; }
 
+    /// <summary>Overrides <see cref="VoiceConfig.Uploads"/>.</summary>
+    public VoiceUploadsConfig? Uploads { get; init; }
+
     /// <summary>
     /// <paramref name="lower"/> with <paramref name="higher"/> laid over it, member by member: what the higher layer
     /// sets wins. Used when run configurations are layered.
@@ -152,7 +160,8 @@ public sealed record VoiceRunConfig
             BargeIn = higher.BargeIn ?? lower.BargeIn,
             Turn = higher.Turn ?? lower.Turn,
             Output = higher.Output ?? lower.Output,
-            Recording = higher.Recording ?? lower.Recording
+            Recording = higher.Recording ?? lower.Recording,
+            Uploads = higher.Uploads ?? lower.Uploads
         };
     }
 
@@ -163,7 +172,7 @@ public sealed record VoiceRunConfig
             yield return $"{path}.Approvals is not one of Off, Speech or SpeechOrDtmf.";
         if (ReadAloud is { } readAloud && !Enum.IsDefined(readAloud))
             yield return $"{path}.ReadAloud is not one of Off, Always or WhenInputWasAudio.";
-        foreach (var error in VoiceSections.Validate(path, BargeIn, Turn, Output, Recording))
+        foreach (var error in VoiceSections.Validate(path, BargeIn, Turn, Output, Recording, Uploads))
             yield return error;
     }
 }
@@ -176,7 +185,8 @@ internal static class VoiceSections
         VoiceBargeInConfig? bargeIn,
         VoiceTurnConfig? turn,
         VoiceOutputConfig? output,
-        VoiceRecordingConfig? recording)
+        VoiceRecordingConfig? recording,
+        VoiceUploadsConfig? uploads)
     {
         if (bargeIn is not null)
         {
@@ -221,6 +231,8 @@ internal static class VoiceSections
                 yield return $"{path}.Output.MaxChunkCharacters must be at least 1.";
         }
         _ = recording; // Every value of its members is valid.
+        if (uploads is not null && !Enum.IsDefined(uploads.Handling))
+            yield return $"{path}.Uploads.Handling is not one of RouteByModel, TranscribeOnly, ReferenceOnly or Reject.";
     }
 }
 
@@ -460,6 +472,59 @@ public sealed record VoiceRecordingConfig
     /// what the caller heard, when its playback ends. Read-aloud audio is always stored. Default: false.
     /// </summary>
     public bool ReplyAudio { get; init; }
+}
+
+/// <summary>
+/// What a run does with an audio file in a user message: a voice note, an MP3 or WAV upload (not a call). A run on a
+/// input-media policy, with no mapping of its fields.
+/// </summary>
+public sealed record VoiceUploadsConfig
+{
+    /// <summary>How the file is handled. Default: <see cref="UploadedAudioHandling.RouteByModel"/>.</summary>
+    public UploadedAudioHandling Handling { get; init; } = UploadedAudioHandling.RouteByModel;
+
+    /// <summary>
+    /// Whether the agent may transcribe the file with its speech-to-text client (<see cref="AgentClientsConfig.SpeechToText"/>).
+    /// False makes <see cref="UploadedAudioHandling.TranscribeOnly"/> refuse the file, and
+    /// <see cref="UploadedAudioHandling.RouteByModel"/> refuse it when the model does not take audio. Default: true.
+    /// </summary>
+    public bool AllowTranscription { get; init; } = true;
+
+    /// <summary>
+    /// Whether the chat model takes audio input, for <see cref="UploadedAudioHandling.RouteByModel"/>. Null (the
+    /// default) reads it from the runtime's model catalog (<see cref="AgentRuntimeBuilder.WithProviderModelCatalog"/>):
+    /// a model listed with an <c>audio</c> input modality takes the file; a model listed without one is given the
+    /// transcript. A model the catalog does not list is given the transcript when the agent has a speech-to-text
+    /// client, and the file otherwise.
+    /// </summary>
+    public bool? ModelTakesAudio { get; init; }
+}
+
+/// <summary>What a run does with an audio file in a user message (<see cref="VoiceUploadsConfig.Handling"/>).</summary>
+[JsonConverter(typeof(UploadedAudioHandlingJsonConverter))]
+public enum UploadedAudioHandling
+{
+    /// <summary>
+    /// The model gets the file when it takes audio, and otherwise a transcript made with the agent's speech-to-text
+    /// client. A model that does not take audio, with no speech-to-text client, refuses the run with a clear error.
+    /// </summary>
+    RouteByModel = 0,
+
+    /// <summary>The model always gets a transcript, never the file. With no speech-to-text client the run is refused.</summary>
+    TranscribeOnly = 1,
+
+    /// <summary>The model gets a note that an audio file was sent (its name, type and size), not the file or a transcript.</summary>
+    ReferenceOnly = 2,
+
+    /// <summary>A user message with an audio file is refused: the run fails before the model is called.</summary>
+    Reject = 3
+}
+
+/// <summary>Reads and writes <see cref="UploadedAudioHandling"/> as its camel-case name and refuses numbers.</summary>
+public sealed class UploadedAudioHandlingJsonConverter : JsonStringEnumConverter<UploadedAudioHandling>
+{
+    /// <summary>Creates the converter.</summary>
+    public UploadedAudioHandlingJsonConverter() : base(JsonNamingPolicy.CamelCase, allowIntegerValues: false) { }
 }
 
 /// <summary>Reads and writes <see cref="VoiceApprovals"/> as its camel-case name and refuses numbers.</summary>

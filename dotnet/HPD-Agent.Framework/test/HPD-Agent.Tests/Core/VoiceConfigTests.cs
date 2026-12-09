@@ -152,6 +152,15 @@ public sealed class VoiceConfigTests
         Assert.ThrowsAny<JsonException>(() => HpdAgentConfigSerializer.Deserialize(json));
     }
 
+    [Theory]
+    [InlineData("""{ "name": "a", "audio": { "enabled": true } }""")]
+    [InlineData("""{ "name": "a", "audio": { "inputMode": "batchSpeechToText", "outputMode": "textToSpeech" } }""")]
+    public void Json_RefusesTheRemovedAudioSection(string json)
+    {
+        // D8: the old audio section is gone with no mapping of its fields; it is an unknown field like any other.
+        Assert.ThrowsAny<JsonException>(() => HpdAgentConfigSerializer.Deserialize(json));
+    }
+
     [Fact]
     public void Json_RefusesAGreetingOnARun()
     {

@@ -374,7 +374,6 @@ export interface AgentConfig {
   mcp?: null | AgentMcpConfig;
   middlewares?: Array<MiddlewareReference> | null;
   observability?: null | ObservabilityConfig;
-  audio?: null | AudioConfig;
   voice?: null | VoiceConfig;
   imageHandling?: null | ImageHandlingConfig;
   includeReasoningInModelHistory?: boolean | null;
@@ -412,7 +411,6 @@ export interface AgentConfigUpdate {
   mcp?: AgentMcpConfig | null;
   middlewares?: Array<MiddlewareReference> | null;
   observability?: ObservabilityConfig | null;
-  audio?: AudioConfig | null;
   voice?: VoiceConfig | null;
   imageHandling?: ImageHandlingConfig | null;
   includeReasoningInModelHistory?: boolean | null;
@@ -501,7 +499,6 @@ export interface AgentRunConfig {
   workspace?: null | AgentWorkspaceReference;
   streaming?: null | StreamingRunConfig;
   uploadStrategy?: number | null;
-  audio?: null | AudioRunConfig;
   voice?: null | VoiceRunConfig;
   compaction?: null | CompactionRunPolicy;
   goals?: null | GoalRunConfig;
@@ -550,48 +547,6 @@ export interface AnonymousProviderAuthentication {
 export interface ApiKeyProviderAuthentication {
   secretKey: string;
   type: "api-key";
-}
-
-export interface AudioConfig {
-  enabled?: boolean | null;
-  inputMode?: number | null;
-  outputMode?: number | null;
-  transport?: null | AudioTransportConfig;
-  policy?: null | AudioPolicySet;
-  assistantOutputMode?: number | null;
-  pacing?: null | TextToSpeechPacingOptions;
-  progressiveRouteMode?: number | null;
-  pushTextAggregationMode?: number | null;
-  artifactCapturePolicy?: number | null;
-  enablePlayback?: boolean | null;
-}
-
-export interface AudioPolicySet {
-  inputMedia?: InputMediaPolicy | null;
-  trace?: TraceCapturePolicy | null;
-  privacy?: PrivacyPolicy | null;
-  threadProjection?: ThreadProjectionPolicy | null;
-}
-
-export interface AudioRunConfig {
-  enabled?: boolean | null;
-  inputMode?: number | null;
-  outputMode?: number | null;
-  assistantOutputMode?: number | null;
-  pacing?: InlineAudioRunConfigPacing | null;
-  progressiveRouteMode?: number | null;
-  pushTextAggregationMode?: number | null;
-  artifactCapturePolicy?: number | null;
-  contentType?: string | null;
-  enablePlayback?: boolean | null;
-}
-
-export interface AudioTransportConfig {
-  componentInstance: string;
-  endpoint: string;
-  schema?: string | null;
-  version?: number | null;
-  providerConfig?: null | unknown;
 }
 
 export interface AutomaticCompactionPolicy {
@@ -1582,18 +1537,6 @@ export interface HPDAgentAssistantAudioDeltaEvent {
   canInterrupt?: boolean | null;
   timestamp?: string | null;
   exchangeTimestampNs?: number | null;
-}
-
-export interface HPDAgentAudioSessionInputEvent {
-  type: "AUDIO_SESSION_INPUT";
-  command: InlineHPDAgentAudioSessionInputEventCommandAnyOf0 | InlineHPDAgentAudioSessionInputEventCommandAnyOf1 | InlineHPDAgentAudioSessionInputEventCommandAnyOf2 | InlineHPDAgentAudioSessionInputEventCommandAnyOf3 | InlineHPDAgentAudioSessionInputEventCommandAnyOf4 | InlineHPDAgentAudioSessionInputEventCommandAnyOf5 | InlineHPDAgentAudioSessionInputEventCommandAnyOf6;
-  clientInputId?: string | null;
-  sessionId?: string | null;
-  threadId?: string | null;
-  agentId?: string | null;
-  runConfig?: AgentRunConfig | null;
-  subAgentRunConfigs?: Array<InlineSubAgentRunConfigCollectionItem> | null;
-  threadExecutionId?: string | null;
 }
 
 export interface HPDAgentCircuitBreakerTriggeredEvent {
@@ -5353,47 +5296,6 @@ export interface InlineAgentToolsRunConfigClientInputContextItem {
   valueText?: string | null;
 }
 
-export interface InlineAudioRunConfigPacing {
-  mode?: number | null;
-  first?: InlineAudioRunConfigPacingFirst | null;
-  continuation?: InlineAudioRunConfigPacingContinuation | null;
-  boundaries?: InlineAudioRunConfigPacingBoundaries | null;
-  filtering?: InlineAudioRunConfigPacingFiltering | null;
-}
-
-export interface InlineAudioRunConfigPacingBoundaries {
-  requireLookahead?: boolean | null;
-  protectDecimals?: boolean | null;
-  protectAbbreviations?: boolean | null;
-  protectInitials?: boolean | null;
-  protectUrls?: boolean | null;
-  protectEllipses?: boolean | null;
-}
-
-export interface InlineAudioRunConfigPacingContinuation {
-  maxCharacters?: number | null;
-  preferSentenceBoundaries?: boolean | null;
-  allowPhraseBoundaries?: boolean | null;
-  maxInFlightSynthesisRequests?: number | null;
-}
-
-export interface InlineAudioRunConfigPacingFiltering {
-  enabled?: boolean | null;
-  removeCodeBlocks?: boolean | null;
-  removeMarkdownTables?: boolean | null;
-  stripMarkdownFormatting?: boolean | null;
-  simplifyLinks?: boolean | null;
-  normalizeWhitespace?: boolean | null;
-  collapseRepeatedPunctuation?: boolean | null;
-  emojiPolicy?: number | null;
-}
-
-export interface InlineAudioRunConfigPacingFirst {
-  minCharacters?: number | null;
-  maxCharacters?: number | null;
-  emitFirstSafeSentenceImmediately?: boolean | null;
-}
-
 export interface InlineAutomaticCompactionPolicyCompaction {
   point: InlineAutomaticCompactionPolicyCompactionPointAnyOf0 | InlineAutomaticCompactionPolicyCompactionPointAnyOf1 | InlineAutomaticCompactionPolicyCompactionPointAnyOf2;
   preservation?: InlineAutomaticCompactionPolicyCompactionPreservationAnyOf0 | InlineAutomaticCompactionPolicyCompactionPreservationAnyOf1 | InlineAutomaticCompactionPolicyCompactionPreservationAnyOf2 | null;
@@ -6077,72 +5979,6 @@ export interface InlineHPDAgentAgentTurnFinishedEventUsage {
   cachedInputTokenCount?: number | null;
   reasoningTokenCount?: number | null;
   additionalCounts?: Record<string, number> | null;
-}
-
-export interface InlineHPDAgentAudioSessionInputEventCommandAnyOf0 {
-  type?: "start" | null;
-  bindings?: InlineHPDAgentAudioSessionInputEventCommandAnyOf0Bindings | null;
-}
-
-export interface InlineHPDAgentAudioSessionInputEventCommandAnyOf0Bindings {
-  bindings?: Array<InlineHPDAgentAudioSessionInputEventCommandAnyOf0BindingsBindingsItem> | null;
-}
-
-export interface InlineHPDAgentAudioSessionInputEventCommandAnyOf0BindingsBindingsItem {
-  componentInstance: string;
-  schema: string;
-  version: number;
-  value: unknown;
-}
-
-export interface InlineHPDAgentAudioSessionInputEventCommandAnyOf1 {
-  type?: "update" | null;
-  audioSessionId: string;
-  expectedRevision: number;
-  patch: InlineHPDAgentAudioSessionInputEventCommandAnyOf1Patch;
-}
-
-export interface InlineHPDAgentAudioSessionInputEventCommandAnyOf1Patch {
-  bindings?: Array<InlineHPDAgentAudioSessionInputEventCommandAnyOf1PatchBindingsItem> | null;
-}
-
-export interface InlineHPDAgentAudioSessionInputEventCommandAnyOf1PatchBindingsItem {
-  componentInstance: string;
-  schema: string;
-  version: number;
-  value: unknown;
-}
-
-export interface InlineHPDAgentAudioSessionInputEventCommandAnyOf2 {
-  type?: "commitInputTurn" | null;
-  audioSessionId: string;
-  candidateId: string;
-  expectedRevision: number;
-}
-
-export interface InlineHPDAgentAudioSessionInputEventCommandAnyOf3 {
-  type?: "setInputEnabled" | null;
-  audioSessionId: string;
-  enabled: boolean;
-}
-
-export interface InlineHPDAgentAudioSessionInputEventCommandAnyOf4 {
-  type?: "setOutputEnabled" | null;
-  audioSessionId: string;
-  enabled: boolean;
-}
-
-export interface InlineHPDAgentAudioSessionInputEventCommandAnyOf5 {
-  type?: "interruptOutput" | null;
-  audioSessionId: string;
-  expectedRevision: number;
-  operationId: string;
-}
-
-export interface InlineHPDAgentAudioSessionInputEventCommandAnyOf6 {
-  type?: "stop" | null;
-  audioSessionId: string;
-  reason?: "UserRequested" | "TransportEnded" | "PolicyRevoked" | "HostShutdown" | null;
 }
 
 export interface InlineHPDAgentClientToolsClientToolInvokeOutcomeEventAugmentation {
@@ -18998,66 +18834,11 @@ export interface InlineSubAgentRunConfigCollectionItem {
   workspace?: InlineSubAgentRunConfigCollectionItemWorkspace | null;
   streaming?: InlineSubAgentRunConfigCollectionItemStreaming | null;
   uploadStrategy?: number | null;
-  audio?: InlineSubAgentRunConfigCollectionItemAudio | null;
   voice?: InlineSubAgentRunConfigCollectionItemVoice | null;
   compaction?: InlineSubAgentRunConfigCollectionItemCompaction | null;
   goals?: InlineSubAgentRunConfigCollectionItemGoals | null;
   collapsing?: InlineSubAgentRunConfigCollectionItemCollapsing | null;
   structuredOutput?: InlineSubAgentRunConfigCollectionItemStructuredOutput | null;
-}
-
-export interface InlineSubAgentRunConfigCollectionItemAudio {
-  enabled?: boolean | null;
-  inputMode?: number | null;
-  outputMode?: number | null;
-  assistantOutputMode?: number | null;
-  pacing?: InlineSubAgentRunConfigCollectionItemAudioPacing | null;
-  progressiveRouteMode?: number | null;
-  pushTextAggregationMode?: number | null;
-  artifactCapturePolicy?: number | null;
-  contentType?: string | null;
-  enablePlayback?: boolean | null;
-}
-
-export interface InlineSubAgentRunConfigCollectionItemAudioPacing {
-  mode?: number | null;
-  first?: InlineSubAgentRunConfigCollectionItemAudioPacingFirst | null;
-  continuation?: InlineSubAgentRunConfigCollectionItemAudioPacingContinuation | null;
-  boundaries?: InlineSubAgentRunConfigCollectionItemAudioPacingBoundaries | null;
-  filtering?: InlineSubAgentRunConfigCollectionItemAudioPacingFiltering | null;
-}
-
-export interface InlineSubAgentRunConfigCollectionItemAudioPacingBoundaries {
-  requireLookahead?: boolean | null;
-  protectDecimals?: boolean | null;
-  protectAbbreviations?: boolean | null;
-  protectInitials?: boolean | null;
-  protectUrls?: boolean | null;
-  protectEllipses?: boolean | null;
-}
-
-export interface InlineSubAgentRunConfigCollectionItemAudioPacingContinuation {
-  maxCharacters?: number | null;
-  preferSentenceBoundaries?: boolean | null;
-  allowPhraseBoundaries?: boolean | null;
-  maxInFlightSynthesisRequests?: number | null;
-}
-
-export interface InlineSubAgentRunConfigCollectionItemAudioPacingFiltering {
-  enabled?: boolean | null;
-  removeCodeBlocks?: boolean | null;
-  removeMarkdownTables?: boolean | null;
-  stripMarkdownFormatting?: boolean | null;
-  simplifyLinks?: boolean | null;
-  normalizeWhitespace?: boolean | null;
-  collapseRepeatedPunctuation?: boolean | null;
-  emojiPolicy?: number | null;
-}
-
-export interface InlineSubAgentRunConfigCollectionItemAudioPacingFirst {
-  minCharacters?: number | null;
-  maxCharacters?: number | null;
-  emitFirstSafeSentenceImmediately?: boolean | null;
 }
 
 export interface InlineSubAgentRunConfigCollectionItemClientInheritance {
@@ -20214,6 +19995,7 @@ export interface InlineSubAgentRunConfigCollectionItemVoice {
   turn?: InlineSubAgentRunConfigCollectionItemVoiceTurn | null;
   output?: InlineSubAgentRunConfigCollectionItemVoiceOutput | null;
   recording?: InlineSubAgentRunConfigCollectionItemVoiceRecording | null;
+  uploads?: InlineSubAgentRunConfigCollectionItemVoiceUploads | null;
 }
 
 export interface InlineSubAgentRunConfigCollectionItemVoiceBargeIn {
@@ -20252,6 +20034,12 @@ export interface InlineSubAgentRunConfigCollectionItemVoiceTurnPreemptive {
   maxAttempts?: number | null;
   maxSpeechDuration?: string | null;
   timeout?: string | null;
+}
+
+export interface InlineSubAgentRunConfigCollectionItemVoiceUploads {
+  handling?: "routeByModel" | "transcribeOnly" | "referenceOnly" | "reject" | null;
+  allowTranscription?: boolean | null;
+  modelTakesAudio?: boolean | null;
 }
 
 export interface InlineSubAgentRunConfigCollectionItemWorkspace {
@@ -20343,39 +20131,6 @@ export interface InlineTextToSpeechClientConfigProviderAuthenticationAnyOf3 {
   type: "anonymous";
 }
 
-export interface InlineTextToSpeechPacingOptionsBoundaries {
-  requireLookahead?: boolean | null;
-  protectDecimals?: boolean | null;
-  protectAbbreviations?: boolean | null;
-  protectInitials?: boolean | null;
-  protectUrls?: boolean | null;
-  protectEllipses?: boolean | null;
-}
-
-export interface InlineTextToSpeechPacingOptionsContinuation {
-  maxCharacters?: number | null;
-  preferSentenceBoundaries?: boolean | null;
-  allowPhraseBoundaries?: boolean | null;
-  maxInFlightSynthesisRequests?: number | null;
-}
-
-export interface InlineTextToSpeechPacingOptionsFiltering {
-  enabled?: boolean | null;
-  removeCodeBlocks?: boolean | null;
-  removeMarkdownTables?: boolean | null;
-  stripMarkdownFormatting?: boolean | null;
-  simplifyLinks?: boolean | null;
-  normalizeWhitespace?: boolean | null;
-  collapseRepeatedPunctuation?: boolean | null;
-  emojiPolicy?: number | null;
-}
-
-export interface InlineTextToSpeechPacingOptionsFirst {
-  minCharacters?: number | null;
-  maxCharacters?: number | null;
-  emitFirstSafeSentenceImmediately?: boolean | null;
-}
-
 export interface InlineToolHarnessReferenceOneOf1 {
   name: string;
   functions?: Array<string> | null;
@@ -20461,6 +20216,12 @@ export interface InlineVoiceRunConfigTurnPreemptive {
   maxAttempts?: number | null;
   maxSpeechDuration?: string | null;
   timeout?: string | null;
+}
+
+export interface InlineVoiceRunConfigUploads {
+  handling?: "routeByModel" | "transcribeOnly" | "referenceOnly" | "reject" | null;
+  allowTranscription?: boolean | null;
+  modelTakesAudio?: boolean | null;
 }
 
 export interface InlineVoiceTurnConfigPreemptive {
@@ -20702,7 +20463,7 @@ export interface InlineSessionsSessionIdThreadsThreadIdExecutionsThreadExecution
 
 export interface InlineSessionsSessionIdThreadsThreadIdInputsPostResponse202ApplicationJson {
   admission: InlineSessionsSessionIdThreadsThreadIdInputsPostResponse202ApplicationJsonAdmissionAnyOf0 | InlineSessionsSessionIdThreadsThreadIdInputsPostResponse202ApplicationJsonAdmissionAnyOf1 | InlineSessionsSessionIdThreadsThreadIdInputsPostResponse202ApplicationJsonAdmissionAnyOf2 | InlineSessionsSessionIdThreadsThreadIdInputsPostResponse202ApplicationJsonAdmissionAnyOf3 | InlineSessionsSessionIdThreadsThreadIdInputsPostResponse202ApplicationJsonAdmissionAnyOf4 | InlineSessionsSessionIdThreadsThreadIdInputsPostResponse202ApplicationJsonAdmissionAnyOf5 | InlineSessionsSessionIdThreadsThreadIdInputsPostResponse202ApplicationJsonAdmissionAnyOf6;
-  result?: InlineSessionsSessionIdThreadsThreadIdInputsPostResponse202ApplicationJsonResultAnyOf0 | InlineSessionsSessionIdThreadsThreadIdInputsPostResponse202ApplicationJsonResultAnyOf1 | InlineSessionsSessionIdThreadsThreadIdInputsPostResponse202ApplicationJsonResultAnyOf2 | InlineSessionsSessionIdThreadsThreadIdInputsPostResponse202ApplicationJsonResultAnyOf3 | InlineSessionsSessionIdThreadsThreadIdInputsPostResponse202ApplicationJsonResultAnyOf4 | null;
+  result?: InlineSessionsSessionIdThreadsThreadIdInputsPostResponse202ApplicationJsonResultAnyOf0 | InlineSessionsSessionIdThreadsThreadIdInputsPostResponse202ApplicationJsonResultAnyOf1 | InlineSessionsSessionIdThreadsThreadIdInputsPostResponse202ApplicationJsonResultAnyOf2 | InlineSessionsSessionIdThreadsThreadIdInputsPostResponse202ApplicationJsonResultAnyOf3 | null;
 }
 
 export interface InlineSessionsSessionIdThreadsThreadIdInputsPostResponse202ApplicationJsonAdmissionAnyOf0 {
@@ -20983,101 +20744,11 @@ export interface InlineSessionsSessionIdThreadsThreadIdInputsPostResponse202Appl
 }
 
 export interface InlineSessionsSessionIdThreadsThreadIdInputsPostResponse202ApplicationJsonResultAnyOf3 {
-  type?: "audioSession" | null;
-  result: InlineSessionsSessionIdThreadsThreadIdInputsPostResponse202ApplicationJsonResultAnyOf3ResultAnyOf0 | InlineSessionsSessionIdThreadsThreadIdInputsPostResponse202ApplicationJsonResultAnyOf3ResultAnyOf1 | InlineSessionsSessionIdThreadsThreadIdInputsPostResponse202ApplicationJsonResultAnyOf3ResultAnyOf2 | InlineSessionsSessionIdThreadsThreadIdInputsPostResponse202ApplicationJsonResultAnyOf3ResultAnyOf3 | InlineSessionsSessionIdThreadsThreadIdInputsPostResponse202ApplicationJsonResultAnyOf3ResultAnyOf4 | InlineSessionsSessionIdThreadsThreadIdInputsPostResponse202ApplicationJsonResultAnyOf3ResultAnyOf5 | InlineSessionsSessionIdThreadsThreadIdInputsPostResponse202ApplicationJsonResultAnyOf3ResultAnyOf6 | InlineSessionsSessionIdThreadsThreadIdInputsPostResponse202ApplicationJsonResultAnyOf3ResultAnyOf7 | InlineSessionsSessionIdThreadsThreadIdInputsPostResponse202ApplicationJsonResultAnyOf3ResultAnyOf8 | InlineSessionsSessionIdThreadsThreadIdInputsPostResponse202ApplicationJsonResultAnyOf3ResultAnyOf9 | InlineSessionsSessionIdThreadsThreadIdInputsPostResponse202ApplicationJsonResultAnyOf3ResultAnyOf10 | InlineSessionsSessionIdThreadsThreadIdInputsPostResponse202ApplicationJsonResultAnyOf3ResultAnyOf11;
-}
-
-export interface InlineSessionsSessionIdThreadsThreadIdInputsPostResponse202ApplicationJsonResultAnyOf3ResultAnyOf0 {
-  type?: "started" | null;
-  audioSessionId: string;
-  revision: number;
-}
-
-export interface InlineSessionsSessionIdThreadsThreadIdInputsPostResponse202ApplicationJsonResultAnyOf3ResultAnyOf1 {
-  type?: "updateEvaluated" | null;
-  audioSessionId: string;
-  previousRevision: number;
-  currentRevision: number;
-  disposition: "Unchanged" | "Applied";
-}
-
-export interface InlineSessionsSessionIdThreadsThreadIdInputsPostResponse202ApplicationJsonResultAnyOf3ResultAnyOf10 {
-  type?: "rejected" | null;
-  disposition: "RevisionConflict" | "CapabilityNotInstalled" | "SessionNotFound" | "ScopeMismatch" | "CandidateNotFound" | "Unauthorized" | "Unsupported" | "Refused";
-  safeCode: string;
-  currentRevision?: number | null;
-}
-
-export interface InlineSessionsSessionIdThreadsThreadIdInputsPostResponse202ApplicationJsonResultAnyOf3ResultAnyOf11 {
-  type?: "outcomeUnknown" | null;
-  operationId: string;
-  audioSessionId?: string | null;
-  currentRevision?: number | null;
-}
-
-export interface InlineSessionsSessionIdThreadsThreadIdInputsPostResponse202ApplicationJsonResultAnyOf3ResultAnyOf2 {
-  type?: "inputTurnCommitted" | null;
-  audioSessionId: string;
-  candidateId: string;
-  revision: number;
-}
-
-export interface InlineSessionsSessionIdThreadsThreadIdInputsPostResponse202ApplicationJsonResultAnyOf3ResultAnyOf3 {
-  type?: "inputTurnDiscarded" | null;
-  audioSessionId: string;
-  candidateId: string;
-  revision: number;
-  safeCode: string;
-}
-
-export interface InlineSessionsSessionIdThreadsThreadIdInputsPostResponse202ApplicationJsonResultAnyOf3ResultAnyOf4 {
-  type?: "inputStateChanged" | null;
-  audioSessionId: string;
-  revision: number;
-  enabled: boolean;
-}
-
-export interface InlineSessionsSessionIdThreadsThreadIdInputsPostResponse202ApplicationJsonResultAnyOf3ResultAnyOf5 {
-  type?: "outputStateChanged" | null;
-  audioSessionId: string;
-  revision: number;
-  enabled: boolean;
-}
-
-export interface InlineSessionsSessionIdThreadsThreadIdInputsPostResponse202ApplicationJsonResultAnyOf3ResultAnyOf6 {
-  type?: "outputInterrupted" | null;
-  audioSessionId: string;
-  revision: number;
-  operationId: string;
-}
-
-export interface InlineSessionsSessionIdThreadsThreadIdInputsPostResponse202ApplicationJsonResultAnyOf3ResultAnyOf7 {
-  type?: "outputAlreadyIdle" | null;
-  audioSessionId: string;
-  revision: number;
-  operationId: string;
-}
-
-export interface InlineSessionsSessionIdThreadsThreadIdInputsPostResponse202ApplicationJsonResultAnyOf3ResultAnyOf8 {
-  type?: "outputInterruptionUnknown" | null;
-  audioSessionId: string;
-  revision: number;
-  operationId: string;
-  safeCode: string;
-}
-
-export interface InlineSessionsSessionIdThreadsThreadIdInputsPostResponse202ApplicationJsonResultAnyOf3ResultAnyOf9 {
-  type?: "stopped" | null;
-  audioSessionId: string;
-  revision: number;
-}
-
-export interface InlineSessionsSessionIdThreadsThreadIdInputsPostResponse202ApplicationJsonResultAnyOf4 {
   type?: "responded" | null;
-  result: InlineSessionsSessionIdThreadsThreadIdInputsPostResponse202ApplicationJsonResultAnyOf4Result;
+  result: InlineSessionsSessionIdThreadsThreadIdInputsPostResponse202ApplicationJsonResultAnyOf3Result;
 }
 
-export interface InlineSessionsSessionIdThreadsThreadIdInputsPostResponse202ApplicationJsonResultAnyOf4Result {
+export interface InlineSessionsSessionIdThreadsThreadIdInputsPostResponse202ApplicationJsonResultAnyOf3Result {
   status: number;
   requestId: string;
   message?: string | null;
@@ -21242,14 +20913,6 @@ export interface InputCatalogEntryDto {
   contractName: string;
   moduleId: string;
   isPublic: boolean;
-}
-
-export interface InputMediaPolicy {
-  handlingMode?: number | null;
-  allowBatchTranscription?: boolean | null;
-  retainInputMediaArtifact?: boolean | null;
-  allowDerivedTextPersistence?: boolean | null;
-  allowDigestCapture?: boolean | null;
 }
 
 export interface InputTokenCompactionTrigger {
@@ -21453,12 +21116,6 @@ export interface PreviousTokenBudgetLimit {
 
 export interface PrivacyConfig {
   pii?: null | PIIProtectionPolicy;
-}
-
-export interface PrivacyPolicy {
-  redactRawAudioByDefault?: boolean | null;
-  allowMetadataOnlyReplay?: boolean | null;
-  allowTranscriptReplay?: boolean | null;
 }
 
 export interface ProblemDetails {
@@ -21795,15 +21452,6 @@ export interface SystemInstructionsRunConfig {
   append?: string | null;
 }
 
-export interface TextToSpeechBoundaryOptions {
-  requireLookahead?: boolean | null;
-  protectDecimals?: boolean | null;
-  protectAbbreviations?: boolean | null;
-  protectInitials?: boolean | null;
-  protectUrls?: boolean | null;
-  protectEllipses?: boolean | null;
-}
-
 export interface TextToSpeechClientConfig {
   voiceId?: string | null;
   language?: string | null;
@@ -21815,38 +21463,6 @@ export interface TextToSpeechClientConfig {
   modelName?: string | null;
   endpoint?: string | null;
   customHeaders?: Record<string, string> | null;
-}
-
-export interface TextToSpeechContinuationOptions {
-  maxCharacters?: number | null;
-  preferSentenceBoundaries?: boolean | null;
-  allowPhraseBoundaries?: boolean | null;
-  maxInFlightSynthesisRequests?: number | null;
-}
-
-export interface TextToSpeechFilteringOptions {
-  enabled?: boolean | null;
-  removeCodeBlocks?: boolean | null;
-  removeMarkdownTables?: boolean | null;
-  stripMarkdownFormatting?: boolean | null;
-  simplifyLinks?: boolean | null;
-  normalizeWhitespace?: boolean | null;
-  collapseRepeatedPunctuation?: boolean | null;
-  emojiPolicy?: number | null;
-}
-
-export interface TextToSpeechFirstSegmentOptions {
-  minCharacters?: number | null;
-  maxCharacters?: number | null;
-  emitFirstSafeSentenceImmediately?: boolean | null;
-}
-
-export interface TextToSpeechPacingOptions {
-  mode?: number | null;
-  first?: InlineTextToSpeechPacingOptionsFirst | null;
-  continuation?: InlineTextToSpeechPacingOptionsContinuation | null;
-  boundaries?: InlineTextToSpeechPacingOptionsBoundaries | null;
-  filtering?: InlineTextToSpeechPacingOptionsFiltering | null;
 }
 
 export interface ThreadComparisonResult {
@@ -21967,13 +21583,6 @@ export interface ThreadGraphDto {
   forkGroups: Array<ThreadForkGroupDto>;
 }
 
-export interface ThreadProjectionPolicy {
-  projectCommittedUserTurns?: boolean | null;
-  projectCommittedAssistantOutputs?: boolean | null;
-  projectInputContentMetadata?: boolean | null;
-  projectRawInputMedia?: boolean | null;
-}
-
 export interface ToolCallContentBase {
   callId: string;
   annotations?: Array<AIAnnotation> | null;
@@ -22081,13 +21690,6 @@ export interface TotalErrorPolicy {
   terminationMessageTemplate?: string | null;
 }
 
-export interface TraceCapturePolicy {
-  captureTraceRecords?: boolean | null;
-  captureStructEventSamples?: boolean | null;
-  captureRawMedia?: boolean | null;
-  captureProviderPayloads?: boolean | null;
-}
-
 export interface TurnCountCompactionTrigger {
   turns: number;
 }
@@ -22150,6 +21752,7 @@ export interface VoiceConfig {
   turn?: VoiceTurnConfig | null;
   output?: VoiceOutputConfig | null;
   recording?: VoiceRecordingConfig | null;
+  uploads?: VoiceUploadsConfig | null;
 }
 
 export interface VoiceOutputConfig {
@@ -22179,6 +21782,7 @@ export interface VoiceRunConfig {
   turn?: InlineVoiceRunConfigTurn | null;
   output?: InlineVoiceRunConfigOutput | null;
   recording?: InlineVoiceRunConfigRecording | null;
+  uploads?: InlineVoiceRunConfigUploads | null;
 }
 
 export interface VoiceTurnConfig {
@@ -22190,6 +21794,12 @@ export interface VoiceTurnConfig {
   commitTimeout?: string | null;
   ignoreBackchannels?: boolean | null;
   preemptive?: InlineVoiceTurnConfigPreemptive | null;
+}
+
+export interface VoiceUploadsConfig {
+  handling?: "routeByModel" | "transcribeOnly" | "referenceOnly" | "reject" | null;
+  allowTranscription?: boolean | null;
+  modelTakesAudio?: boolean | null;
 }
 
 export interface WriteScoreRequest {

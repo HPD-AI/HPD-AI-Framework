@@ -65,9 +65,21 @@ A `Chat` run with no chat client but a realtime client fails with `transport.cha
 
 The generated TypeScript `transport` is `"chat" | "realtime"`.
 
-### HPD-Agent.Voice (in progress)
+### HPD-Agent.Audio removed; HPD-Agent.Voice is the audio package
 
-New packages `HPD-Agent.Voice` and `HPD-Agent.Voice.AspNetCore` answer phone and browser calls with a runtime's agents. They are transitional: they ship beside `HPD-Agent.Audio`, which is unchanged, and take its name when it is removed.
+**Breaking.** No aliases, no mapping of old fields, no legacy event decoder.
+
+- Deleted packages: `HPD-Agent.Audio`, `HPD-Agent.Audio.LiveKit` (with its native assets and source generator), and the repository's browser and telephony leaves. `HPD-Agent.Voice` and `HPD-Agent.Voice.AspNetCore` are the audio packages; the provider packages (`HPD-Agent.Providers.Audio.OpenAI`, `.ElevenLabs`, `.Silero`, `.SmartTurn`) build on them.
+- Removed from core: `AgentConfig.Audio` (`AudioConfig`, the `audio` JSON key), `AgentRunConfig.Audio` (`AudioRunConfig`), `WithAudio`, `WithAudioRuntimeAttachment`, `AudioInputMode`, `AudioOutputMode`, `AudioTransportConfig`, the audio policy, pacing and assistant-output types (`HPD.Agent.Audio`, `.Output`, `.Policies`), and the `MaximumAudio*` validation limits. A definition with an `audio` section is refused as an unknown field. `VoiceConfig` (`voice`) is the one audio configuration.
+- Removed inputs: `AudioSessionInputEvent` (`AUDIO_SESSION_INPUT`), its handler, `AgentInputResult.AudioSession` (`"audioSession"`), and the `SessionControl` routing class; `AgentInputRoutingClass.ActiveControl` is now `1`.
+- Removed events: the 17 `AssistantAudio*` output and playback events. Stored journals holding them are not decoded. The three `UserAudioTranscript*` events stay.
+- Removed: the core runtime-participant coordinator (`RuntimeParticipant*V1`), and the `GraphExecutableFactoryCatalog` and `LiveAudioParticipantCatalog` generators (HPDA005 to HPDA007 are removed rules).
+- `PushTextInputAggregationMode` moves to `HPD.Agent.Voice.Providers`; `PushTextToSpeechStreamRequest.PacingOptions` is removed (no provider read it).
+- New: `VoiceConfig.Uploads` (`VoiceUploadsConfig`, also on `VoiceRunConfig`) decides what a run does with an audio file in a user message, in core: `Handling` (`RouteByModel`, the default: the file when the chat model takes audio, else a transcript from the agent's speech-to-text client; `TranscribeOnly`; `ReferenceOnly`; `Reject`), `AllowTranscription`, and `ModelTakesAudio` (else read from the model catalog). Refusals are `AgentRunConfigurationException`s with codes `uploaded_audio.*`. A realtime run still gets the file as audio. `AudioContent.TranscribedFromPropertyKey` marks a transcript, and `ReadAloud = WhenInputWasAudio` counts it as audio input.
+
+### HPD-Agent.Voice
+
+`HPD-Agent.Voice` and `HPD-Agent.Voice.AspNetCore` answer phone and browser calls with a runtime's agents.
 
 - `AgentConfig.Voice` (`VoiceConfig`, set with `WithVoice`) holds how an agent behaves on a call: greeting, approvals, read-aloud, barge-in, end of turn, output chunking and recording. `AgentRunConfig.Voice` (`VoiceRunConfig`) overrides it for one run, without the greeting. Both are in agent JSON as `voice`, refuse unknown fields, and write enums as names. Hosted `PATCH /agents/{agentId}` takes `voice`.
 - `AddVoice` answers calls on the runtime: each caller has one channel, keyed `("call", caller)`, on the default agent unless `VoiceOptions.Binding`, `Route` or `Session` say otherwise, and the caller's speech interrupts a running turn. `AddWebRtcCalls` and `AddSipCalls` add routes on a call host the runtime owns, `AnswerCallAsync` answers a call from any host, and `DialAsync` places a call.

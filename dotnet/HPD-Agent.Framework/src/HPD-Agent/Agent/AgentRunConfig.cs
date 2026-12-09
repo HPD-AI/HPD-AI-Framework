@@ -5,8 +5,6 @@ using System;
 using System.Collections.Generic;
 using System.Text.Json;
 using System.Text.Json.Serialization;
-using HPD.Agent.Audio;
-using HPD.Agent.Audio.Output;
 using Microsoft.Extensions.AI;
 using HPD.Agent.Middleware;
 using HPD.Agent.Permissions;
@@ -265,16 +263,6 @@ public partial class AgentRunConfig
     /// </remarks>
     public UploadStrategy UploadStrategy { get; set; } = UploadStrategy.Auto;
 
-    #region Audio
-
-    /// <summary>
-    /// Per-run overrides for HPD-owned audio behavior. Provider switching stays in
-    /// <see cref="Clients"/> using the SpeechToText, TextToSpeech, and Realtime families.
-    /// </summary>
-    public AudioRunConfig? Audio { get; set; }
-
-    #endregion
-
     #region Voice
 
     /// <summary>
@@ -376,29 +364,6 @@ public interface IAgentRunEvaluationConfig
     IAgentRunEvaluationConfig Snapshot();
 }
 
-public sealed class AudioRunConfig
-{
-    public bool? Enabled { get; set; }
-
-    public AudioInputMode? InputMode { get; set; }
-
-    public AudioOutputMode? OutputMode { get; set; }
-
-    public AssistantOutputSynthesisMode? AssistantOutputMode { get; set; }
-
-    public TextToSpeechPacingOptions? Pacing { get; set; }
-
-    public ProgressiveTextToSpeechRouteMode? ProgressiveRouteMode { get; set; }
-
-    public PushTextInputAggregationMode? PushTextAggregationMode { get; set; }
-
-    public AssistantAudioArtifactCapturePolicy? ArtifactCapturePolicy { get; set; }
-
-    /// <summary>Gets or sets the preferred audio media type for this run.</summary>
-    public string? ContentType { get; set; }
-
-    public bool? EnablePlayback { get; set; }
-}
 
 /// <summary>
 /// Chat-specific run options (JSON-serializable).

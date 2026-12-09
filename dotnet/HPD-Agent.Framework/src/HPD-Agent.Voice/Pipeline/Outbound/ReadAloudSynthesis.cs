@@ -33,7 +33,7 @@ internal static class ReadAloudSynthesis
         TextToSpeechSynthesizer synthesizer;
         try
         {
-            synthesizer = TextToSpeechSynthesizer.Create(client, config, output, "read-aloud:" + messageId, logger);
+            synthesizer = TextToSpeechSynthesizer.Create(client, config, "read-aloud:" + messageId, logger);
         }
         catch (SpeechAudioFormatException)
         {

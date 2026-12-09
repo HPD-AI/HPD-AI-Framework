@@ -9,7 +9,6 @@ using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using HPD.Agent.Voice.Providers;
-using HPD.Agent.Audio.Output;
 
 namespace HPD.Agent.Providers.Audio.ElevenLabs;
 

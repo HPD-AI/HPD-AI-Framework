@@ -61,9 +61,6 @@ public enum AgentInputRoutingClass
     /// <summary>The input is work: it starts an execution on its thread, or queues behind the active one.</summary>
     Work,
 
-    /// <summary>The input controls the session, such as an audio session; it starts no execution.</summary>
-    SessionControl,
-
     /// <summary>The input controls the thread's active execution, such as a cancel or a client tool outcome; it starts no execution.</summary>
     ActiveControl
 }
@@ -261,7 +258,6 @@ internal sealed class AgentInputDispatcher
         yield return Register(AgentInputRoutingClass.Work, new RuntimeAgentInputHandler());
         yield return Register(AgentInputRoutingClass.Work, new SayInputHandler());
         yield return Register(AgentInputRoutingClass.Work, new ReplaceMessageInputHandler());
-        yield return Register(AgentInputRoutingClass.SessionControl, new AudioSessionInputHandler());
         yield return Register(AgentInputRoutingClass.ActiveControl, new ClientToolOperationOutcomeInputHandler());
         yield return Register(AgentInputRoutingClass.ActiveControl, new RespondInputHandler());
         yield return Register(AgentInputRoutingClass.ActiveControl, new CancelInputHandler());
@@ -413,70 +409,6 @@ internal sealed class ClientToolOperationOutcomeInputHandler :
             : AgentInputDisposition.NoActiveExecution;
         return ValueTask.FromResult<AgentInputResult>(
             new AgentInputResult.Control(disposition, input.ThreadExecutionId));
-    }
-}
-
-internal sealed class AudioSessionInputHandler : IBuiltInInputHandler<AudioSessionInputEvent>
-{
-    public async ValueTask<AgentInputResult> HandleAsync(
-        AudioSessionInputEvent input,
-        AgentInputHandlingContext context,
-        CancellationToken cancellationToken)
-    {
-        if (input.ThreadExecutionId is not null)
-        {
-            return new AgentInputResult.AudioSession(new AudioSessionInputResult.Rejected(
-                AudioSessionInputDisposition.ScopeMismatch,
-                "thread-execution-id-forbidden"));
-        }
-
-        if (!context.RuntimeCapabilities.TryGet<IAudioSessionInputRuntime>(out var runtime))
-        {
-            return new AgentInputResult.AudioSession(new AudioSessionInputResult.Rejected(
-                AudioSessionInputDisposition.CapabilityNotInstalled,
-                "audio-capability-not-installed"));
-        }
-
-        var result = await runtime.ExecuteAsync(input, context.ClientSet, cancellationToken).ConfigureAwait(false);
-        if (result is AudioSessionInputResult.InputTurnCommitted committed &&
-            committed.TryTakeAdmittedMessage() is { } message)
-        {
-            var accepted = await runtime.AcceptSemanticAsync(
-                committed.AudioSessionId, committed.CandidateId, cancellationToken).ConfigureAwait(false);
-            if (accepted is AudioSemanticAdmissionResult.Conflict conflict)
-            {
-                return new AgentInputResult.AudioSession(new AudioSessionInputResult.InputTurnDiscarded(
-                    committed.AudioSessionId, committed.CandidateId, committed.Revision, conflict.SafeCode));
-            }
-            if (accepted is AudioSemanticAdmissionResult.OutcomeUnknown unknown)
-            {
-                return new AgentInputResult.AudioSession(new AudioSessionInputResult.OutcomeUnknown(
-                    committed.DurableSemanticOperationId ?? unknown.SafeCode,
-                    committed.AudioSessionId,
-                    committed.Revision));
-            }
-
-            try
-            {
-                await context.RunMessagesAsync(input, new UserMessagesInputEvent
-                {
-                    AgentId = input.AgentId,
-                    SessionId = input.SessionId,
-                    ThreadId = input.ThreadId,
-                    ClientInputId = committed.DurableSemanticOperationId,
-                    Messages = [message]
-                }, null, context.EventCoordinator, cancellationToken).ConfigureAwait(false);
-                await runtime.AcknowledgeSemanticAsync(
-                    committed.AudioSessionId, committed.CandidateId, CancellationToken.None).ConfigureAwait(false);
-            }
-            catch
-            {
-                await runtime.WithdrawSemanticAsync(
-                    committed.AudioSessionId, committed.CandidateId, CancellationToken.None).ConfigureAwait(false);
-                throw;
-            }
-        }
-        return new AgentInputResult.AudioSession(result);
     }
 }
 

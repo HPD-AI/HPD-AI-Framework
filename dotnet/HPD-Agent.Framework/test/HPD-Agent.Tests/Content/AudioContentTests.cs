@@ -371,10 +371,8 @@ public class AudioContentTests
     [Fact]
     public async Task ToRealtimeInputAudio_ConvertsMp3ToRealtimePcm()
     {
-        var path = FindRepoFile(
-            "test",
-            "HPD-Agent.AudioCli",
-            "freesound_community-how-are-you-doing-today-103598.mp3");
+        var path = Path.Combine(
+            AppContext.BaseDirectory, "Content", "Fixtures", "freesound_community-how-are-you-doing-today-103598.mp3");
         var content = await AudioContent.FromFileAsync(path);
 
         var realtime = content.ToRealtimeInputAudio();
@@ -451,23 +449,5 @@ public class AudioContentTests
         }
 
         return stream.ToArray();
-    }
-
-    private static string FindRepoFile(params string[] relativeParts)
-    {
-        var current = new DirectoryInfo(AppContext.BaseDirectory);
-        while (current is not null)
-        {
-            var candidate = Path.Combine([current.FullName, .. relativeParts]);
-            if (File.Exists(candidate))
-            {
-                return candidate;
-            }
-
-            current = current.Parent;
-        }
-
-        throw new FileNotFoundException(
-            $"Could not find repo file '{Path.Combine(relativeParts)}' from '{AppContext.BaseDirectory}'.");
     }
 }

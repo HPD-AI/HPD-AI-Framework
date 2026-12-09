@@ -32,7 +32,7 @@ public class SpeechSynthesisTests
             Profile = new TextToSpeechCapabilityProfile { SupportsPushTextAudioStreaming = true, SupportsCancellationAfterAudio = true }
         };
         var synthesizer = TextToSpeechSynthesizer.Create(
-            client, new TextToSpeechClientConfig { VoiceId = "v1", ModelName = "flash" }, Output, "call-1");
+            client, new TextToSpeechClientConfig { VoiceId = "v1", ModelName = "flash" }, "call-1");
 
         Assert.Equal(SpeechSynthesisPath.PushText, synthesizer.Path);
         var audio = await RunAsync(synthesizer, "First one. Second one.");
@@ -61,7 +61,7 @@ public class SpeechSynthesisTests
         var client = new FakeTextToSpeechClient { Profile = new TextToSpeechCapabilityProfile { SupportsCompletedTextAudioStreaming = true } };
         var first = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         client.Holds["One."] = first;
-        var synthesizer = TextToSpeechSynthesizer.Create(client, null, Output, "call");
+        var synthesizer = TextToSpeechSynthesizer.Create(client, null, "call");
 
         var running = RunAsync(synthesizer, "One. Two. Three.");
         await VoiceTestRuntime.WaitUntilAsync(() => client.Streamed.Count == 2, "the next piece starts while the first is held");
@@ -82,7 +82,7 @@ public class SpeechSynthesisTests
         var client = new FakeTextToSpeechClient { Profile = new TextToSpeechCapabilityProfile { SupportsCompletedTextAudioStreaming = true } };
         client.Holds["One."] = new TaskCompletionSource();
         client.Holds["Two."] = new TaskCompletionSource();
-        var synthesizer = TextToSpeechSynthesizer.Create(client, null, Output, "call");
+        var synthesizer = TextToSpeechSynthesizer.Create(client, null, "call");
         using var cut = new CancellationTokenSource();
 
         var running = Task.Run(async () =>
@@ -110,8 +110,8 @@ public class SpeechSynthesisTests
         };
         var whole = new FakeTextToSpeechClient();
 
-        var streamingSynthesizer = TextToSpeechSynthesizer.Create(streaming, null, Output, "call");
-        var wholeSynthesizer = TextToSpeechSynthesizer.Create(whole, null, Output, "call");
+        var streamingSynthesizer = TextToSpeechSynthesizer.Create(streaming, null, "call");
+        var wholeSynthesizer = TextToSpeechSynthesizer.Create(whole, null, "call");
 
         Assert.Equal(SpeechSynthesisPath.CompletedTextStreaming, streamingSynthesizer.Path);
         Assert.Equal(SpeechSynthesisPath.CompletedText, wholeSynthesizer.Path);
@@ -136,7 +136,7 @@ public class SpeechSynthesisTests
             FailStreaming = true,
             Profile = new TextToSpeechCapabilityProfile { SupportsCompletedTextAudioStreaming = true }
         };
-        var audio = await RunAsync(TextToSpeechSynthesizer.Create(client, null, Output, "call"), "Only one.");
+        var audio = await RunAsync(TextToSpeechSynthesizer.Create(client, null, "call"), "Only one.");
 
         Assert.Equal(["Only one."], client.Whole);
         Assert.InRange(Duration(audio).TotalMilliseconds, 89, 91);
@@ -153,7 +153,7 @@ public class SpeechSynthesisTests
             Push = push,
             Profile = new TextToSpeechCapabilityProfile { SupportsPushTextAudioStreaming = true }
         };
-        var audio = await RunAsync(TextToSpeechSynthesizer.Create(client, null, Output, "call"), "First one. Second one.");
+        var audio = await RunAsync(TextToSpeechSynthesizer.Create(client, null, "call"), "First one. Second one.");
 
         Assert.Equal(["First one.", "Second one."], client.Whole);
         Assert.Equal([0, 1], audio.Select(a => a.FirstChunk).Distinct());
@@ -172,7 +172,7 @@ public class SpeechSynthesisTests
         };
 
         await Assert.ThrowsAsync<InvalidOperationException>(() =>
-            RunAsync(TextToSpeechSynthesizer.Create(client, null, Output, "call"), "First one. Second one."));
+            RunAsync(TextToSpeechSynthesizer.Create(client, null, "call"), "First one. Second one."));
         Assert.Empty(client.Whole);
         // The profile says the stream cannot be cancelled once audio started, so it is only dropped.
         Assert.Equal(0, push.Cancels);
@@ -188,7 +188,7 @@ public class SpeechSynthesisTests
     public void TheOutputFormat_IsChosenForTheCall(string provider, string? configured, string? requested, int rate)
     {
         var client = new FakeTextToSpeechClient { Provider = provider };
-        var synthesizer = TextToSpeechSynthesizer.Create(client, new TextToSpeechClientConfig { AudioFormat = configured }, Output, "call");
+        var synthesizer = TextToSpeechSynthesizer.Create(client, new TextToSpeechClientConfig { AudioFormat = configured }, "call");
 
         Assert.Equal(requested, synthesizer.OutputFormat);
         Assert.Equal(rate, synthesizer.SampleRate);
@@ -201,7 +201,7 @@ public class SpeechSynthesisTests
         {
             Profile = new TextToSpeechCapabilityProfile { PreferredStreamingFormats = ["mp3_44100_128", "pcm_16000"] }
         };
-        var synthesizer = TextToSpeechSynthesizer.Create(client, null, Output, "call");
+        var synthesizer = TextToSpeechSynthesizer.Create(client, null, "call");
 
         Assert.Equal("pcm_16000", synthesizer.OutputFormat);
         Assert.Equal(16000, synthesizer.SampleRate);
@@ -214,7 +214,7 @@ public class SpeechSynthesisTests
     public void AnUnplayableConfiguredFormat_FailsWhenTheLegStarts(string format)
     {
         var exception = Assert.Throws<SpeechAudioFormatException>(() =>
-            TextToSpeechSynthesizer.Create(new FakeTextToSpeechClient(), new TextToSpeechClientConfig { AudioFormat = format }, Output, "call-9"));
+            TextToSpeechSynthesizer.Create(new FakeTextToSpeechClient(), new TextToSpeechClientConfig { AudioFormat = format }, "call-9"));
         Assert.Contains(format, exception.Message);
         Assert.Contains("Clients.TextToSpeech.AudioFormat", exception.Message);
     }
@@ -224,7 +224,7 @@ public class SpeechSynthesisTests
     {
         var client = new FakeTextToSpeechClient { MediaType = "audio/mpeg" };
         var exception = await Assert.ThrowsAsync<SpeechAudioFormatException>(() =>
-            RunAsync(TextToSpeechSynthesizer.Create(client, null, Output, "call"), "Hello there."));
+            RunAsync(TextToSpeechSynthesizer.Create(client, null, "call"), "Hello there."));
         Assert.Contains("audio/mpeg", exception.Message);
     }
 
@@ -233,7 +233,7 @@ public class SpeechSynthesisTests
     {
         // 22.05 kHz is not a rate a call plays: it goes to 24 kHz.
         var client = new FakeTextToSpeechClient { SampleRate = 22050, MediaType = "audio/pcm;rate=22050" };
-        var synthesizer = TextToSpeechSynthesizer.Create(client, new TextToSpeechClientConfig { AudioFormat = "pcm_22050" }, Output, "call");
+        var synthesizer = TextToSpeechSynthesizer.Create(client, new TextToSpeechClientConfig { AudioFormat = "pcm_22050" }, "call");
         var audio = await RunAsync(synthesizer, "A sentence of some length.");
 
         Assert.All(audio, item =>

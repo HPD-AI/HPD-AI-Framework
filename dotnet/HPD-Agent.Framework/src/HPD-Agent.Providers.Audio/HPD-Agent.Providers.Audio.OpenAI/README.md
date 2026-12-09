@@ -1,12 +1,12 @@
 # HPD-Agent.Providers.Audio.OpenAI
 
 OpenAI speech-to-text, text-to-speech, and realtime adapters for
-`HPD-Agent.Audio`.
+`HPD-Agent.Voice`, the audio package.
 
 ## Install
 
 ```bash
-dotnet add package HPD-Agent.Audio
+dotnet add package HPD-Agent.Voice
 dotnet add package HPD-Agent.Providers.Audio.OpenAI
 dotnet add package HPD-Agent.Providers.OpenAI
 ```
@@ -31,23 +31,20 @@ configuration.
 
 ```csharp
 using HPD.Agent;
-using HPD.Agent.Audio;
 using HPD.Agent.Providers.Audio.OpenAI;
 
 var definition = new AgentConfig()
     .WithChatClient(chatClient)
     .WithOpenAISpeechToText("gpt-4o-transcribe")
-    .WithAudio(audio =>
-    {
-        audio.InputMode = AudioInputMode.BatchSpeechToText;
-        audio.OutputMode = AudioOutputMode.TextOnly;
-    });
+    .WithVoice();
 
 await using var runtime = await new AgentRuntimeBuilder()
-    .WithContentStore(contentStore)
     .AddAgent("assistant", definition)
+    .AddVoice()
     .BuildAsync();
 ```
+
+The speech-to-text client transcribes callers on voice calls.
 
 Supported audio models include `whisper-1`, `gpt-4o-transcribe`,
 `gpt-4o-mini-transcribe`, and `gpt-transcribe`. Use `OpenAISttOptions` for
@@ -60,11 +57,7 @@ response format, prompt, temperature, timestamps, and logprobs.
     model: "gpt-4o-mini-tts",
     voice: "alloy",
     outputFormat: "mp3")
-.WithAudio(audio =>
-{
-    audio.OutputMode = AudioOutputMode.TextToSpeech;
-    audio.AssistantOutputMode = AssistantOutputSynthesisMode.FinalText;
-})
+.WithVoice(voice => voice with { ReadAloud = ReadAloudMode.Always })
 ```
 
 Supported TTS models are `tts-1`, `tts-1-hd`, and `gpt-4o-mini-tts`. The OpenAI
@@ -76,11 +69,6 @@ incremental text input.
 ```csharp
 .WithOpenAIRealtime("gpt-realtime")
 .WithTransport(AgentModelTransportMode.Realtime)
-.WithAudio(audio =>
-{
-    audio.InputMode = AudioInputMode.ProviderRealtime;
-    audio.OutputMode = AudioOutputMode.ProviderRealtimeAudio;
-})
 ```
 
 `WithOpenAIRealtime` adds the realtime client but does not select the
@@ -92,5 +80,4 @@ error code.
 
 ## Related documentation
 
-- [HPD-Agent.Audio](../../HPD-Agent.Audio/HPD-Agent.Audio/README.md)
 - [HPD-Agent error handling](../../HPD-Agent/ErrorHandling/README.md)

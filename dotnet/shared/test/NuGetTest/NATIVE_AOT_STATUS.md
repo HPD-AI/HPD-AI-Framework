@@ -56,7 +56,7 @@ The HPD-Agent framework depends on several packages that are not Native AOT comp
 
 The HPD-Agent framework has `<PublishAot>true</PublishAot>` in its project file (HPD-Agent.csproj:11) with warnings suppressed:
 ```xml
-<NoWarn>HPDAUDIO001;MEAI001;IL2026;IL3050;CS8600;CS8601;CS8602;CS8604;CS0628</NoWarn>
+<NoWarn>MEAI001;IL2026;IL3050;CS8600;CS8601;CS8602;CS8604;CS0628</NoWarn>
 ```
 
 This indicates the team is aware of AOT limitations and has chosen to:

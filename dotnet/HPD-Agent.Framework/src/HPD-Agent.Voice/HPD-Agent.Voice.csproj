@@ -9,7 +9,7 @@
     <IsAotCompatible>true</IsAotCompatible>
     <TreatWarningsAsErrors>false</TreatWarningsAsErrors>
 
-    <!-- Package metadata. Transitional name: this package becomes HPD-Agent.Audio when the old one is removed. -->
+    <!-- Package metadata. -->
     <PackageId>HPD-Agent.Voice</PackageId>
     <Description>Phone and browser calls to agents on the HPD agent runtime: one channel per caller, call hooks, and the call's speech pipeline.</Description>
     <PackageTags>ai;agent;voice;calls;telephony;webrtc;sip</PackageTags>

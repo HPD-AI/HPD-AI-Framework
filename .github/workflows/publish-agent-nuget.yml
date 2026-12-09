@@ -213,7 +213,8 @@ jobs:
           PROJECTS=(
             # Core
             "dotnet/HPD-Agent.Framework/src/HPD-Agent/HPD-Agent.csproj"
-            "dotnet/HPD-Agent.Framework/src/HPD-Agent.Audio/HPD-Agent.Audio/HPD-Agent.Audio.csproj"
+            "dotnet/HPD-Agent.Framework/src/HPD-Agent.Voice/HPD-Agent.Voice.csproj"
+            "dotnet/HPD-Agent.Framework/src/HPD-Agent.Voice.AspNetCore/HPD-Agent.Voice.AspNetCore.csproj"
             "dotnet/HPD-Agent.Framework/src/HPD-Agent.FFI/HPD-Agent.FFI.csproj"
             "dotnet/HPD-Agent.Framework/src/HPD-Agent.MCP/HPD-Agent.MCP.csproj"
             "dotnet/HPD-Agent.Framework/src/HPD-Agent.Hosting/HPD-Agent.Hosting.csproj"
@@ -230,8 +231,6 @@ jobs:
             "dotnet/HPD-Agent.Framework/src/HPD-Agent.OpenApi/HPD-Agent.OpenApi.csproj"
             "dotnet/HPD-Agent.Framework/src/HPD-Agent.TUI/HPD-Agent.TUI.csproj"
             "dotnet/HPD-Agent.Framework/src/HPD-Agent.ModelsDev/HPD-Agent.ModelsDev.csproj"
-            "dotnet/HPD-Agent.Framework/src/HPD-Agent.Audio/HPD-Agent.Audio.LiveKit/HPD-Agent.Audio.LiveKit/HPD-Agent.Audio.LiveKit.csproj"
-            "dotnet/HPD-Agent.Framework/src/HPD-Agent.Audio/HPD-Agent.Audio.LiveKit/HPD-Agent.Audio.LiveKit.NativeAssets/HPD-Agent.Audio.LiveKit.NativeAssets.csproj"
             # Bots
             "dotnet/HPD-Agent.Framework/src/HPD-Agent.Bots/HPD-Agent.Bots.Abstractions/HPD-Agent.Bots.Abstractions.csproj"
             "dotnet/HPD-Agent.Framework/src/HPD-Agent.Bots/HPD-Agent.Bots.AspNetCore/HPD-Agent.Bots.AspNetCore.csproj"
@@ -382,18 +381,6 @@ jobs:
               exit 1
             fi
           done
-
-      - name: Validate LiveKit package contents
-        run: |
-          LIVEKIT_PACKAGE="$(ls ./nupkg/HPD-Agent.Audio.LiveKit.*.nupkg | grep -v NativeAssets | head -n 1)"
-          LIVEKIT_NATIVE_PACKAGE="$(ls ./nupkg/HPD-Agent.Audio.LiveKit.NativeAssets.*.nupkg | head -n 1)"
-
-          for TFM in net10.0 net11.0; do
-            unzip -l "$LIVEKIT_PACKAGE" | grep -q "lib/$TFM/HPD-Agent.Audio.LiveKit.dll"
-          done
-          unzip -l "$LIVEKIT_NATIVE_PACKAGE" | grep -q "runtimes/osx-arm64/native/liblivekit_ffi.dylib"
-          unzip -p "$LIVEKIT_PACKAGE" '*.nuspec' | grep -qi 'dependency id="HPD-Agent.Audio.LiveKit.NativeAssets"'
-          unzip -p "$LIVEKIT_PACKAGE" '*.nuspec' | grep -qi 'dependency id="HPD-Agent.Audio"'
 
       - name: Validate coding package contents
         run: |

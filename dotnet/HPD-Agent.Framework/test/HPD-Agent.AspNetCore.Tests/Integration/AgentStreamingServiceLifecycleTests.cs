@@ -238,33 +238,6 @@ public sealed class AgentStreamingServiceLifecycleTests : IClassFixture<TestWebA
     }
 
     [Fact]
-    public async Task SubmitInputAsync_ExecutesSessionControlDirectlyWithoutReservingWorkSlot()
-    {
-        _factory.FakeChatClient.Clear();
-        const string agentId = "test-agent";
-        var sessionId = await CreateSessionAsync("sc5-session");
-
-        var input = new AudioSessionInputEvent
-        {
-            ClientInputId = "audio-start-1",
-            Command = new AudioSessionCommand.Start()
-        };
-        var inputJson = InputCodec.Serialize(input);
-        var submitted = await SubmitAgentInputAsync(sessionId, inputJson);
-
-        submitted.StatusCode.Should().Be(HttpStatusCode.Accepted);
-        var submission = await submitted.Content.ReadFromJsonAsync<InputSubmissionDto>();
-
-        submission!.Admission.Should().BeOfType<AgentAdmission.NoExecution>();
-        var audio = submission.Result.Should().BeOfType<AgentInputResult.AudioSession>().Subject;
-        var rejected = audio.Result.Should().BeOfType<AudioSessionInputResult.Rejected>().Subject;
-        rejected.Disposition.Should().Be(AudioSessionInputDisposition.CapabilityNotInstalled);
-
-        (await IsExecutionActiveAsync(sessionId)).Should().BeFalse(
-            "a session-control input must execute directly without acquiring the thread");
-    }
-
-    [Fact]
     public async Task ObserveThreadEvents_SubscribesBeforeRuntimeConstruction_AndReceivesLiveEventsOverSse()
     {
         _factory.FakeChatClient.Clear();

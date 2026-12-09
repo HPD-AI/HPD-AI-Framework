@@ -38,26 +38,6 @@
       "review_status": "unreviewed"
     },
     {
-      "project": "../HPD-Agent.Framework/src/HPD-Agent.Audio/HPD-Agent.Audio/HPD-Agent.Audio.csproj",
-      "candidate_role": "runtime-library-candidate",
-      "review_status": "unreviewed"
-    },
-    {
-      "project": "../HPD-Agent.Framework/src/HPD-Agent.Audio/HPD-Agent.Audio.LiveKit/HPD-Agent.Audio.LiveKit/HPD-Agent.Audio.LiveKit.csproj",
-      "candidate_role": "runtime-library-candidate",
-      "review_status": "unreviewed"
-    },
-    {
-      "project": "../HPD-Agent.Framework/src/HPD-Agent.Audio/HPD-Agent.Audio.LiveKit/HPD-Agent.Audio.LiveKit.NativeAssets/HPD-Agent.Audio.LiveKit.NativeAssets.csproj",
-      "candidate_role": "runtime-library-candidate",
-      "review_status": "unreviewed"
-    },
-    {
-      "project": "../HPD-Agent.Framework/src/HPD-Agent.Audio/HPD-Agent.Audio.LiveKit/HPD-Agent.Audio.LiveKit.SourceGenerator/HPD-Agent.Audio.LiveKit.SourceGenerator.csproj",
-      "candidate_role": "source-generator-candidate",
-      "review_status": "unreviewed"
-    },
-    {
       "project": "../HPD-Agent.Framework/src/HPD-Agent.Bots/HPD-Agent.Bots.Abstractions/HPD-Agent.Bots.Abstractions.csproj",
       "candidate_role": "runtime-library-candidate",
       "review_status": "unreviewed"

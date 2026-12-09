@@ -285,30 +285,28 @@ upstream HPD Base packages currently target `net10.0`:
 - `HPD-Agent.Stores.HpdBase`
 - `HPD-Agent.Evaluations.HpdBase`
 
-Analyzer packages target `netstandard2.0`. `HPD-Agent.Audio.LiveKit` targets
-`net10.0` and `net11.0`. Its companion native-assets package targets
-`net8.0` and currently supplies the execution-qualified `osx-arm64` LiveKit FFI
-artifact. Unsupported runtime identifiers fail closed.
+Analyzer packages target `netstandard2.0`.
 
 ## Audio
 
-Install `HPD-Agent.Audio` plus one or more audio provider packages when the
-agent accepts speech, returns synthesized speech, or uses a retained realtime
-transport:
+`HPD-Agent.Voice` is the audio package. Install it plus one or more audio
+provider packages when the agent takes calls, reads replies aloud, or uses a
+realtime model:
 
 ```bash
-dotnet add package HPD-Agent.Audio
+dotnet add package HPD-Agent.Voice
 dotnet add package HPD-Agent.Providers.Audio.OpenAI
 dotnet add package HPD-Agent.Providers.Audio.ElevenLabs
 ```
 
-Audio input and output are opt-in through `WithAudio(...)` after the relevant
-STT, TTS, or realtime provider has been configured. Assistant audio emits
-artifact, stream, playback, interruption, and failure events. Realtime user
-transcription emits delta, completion, and structured failure events.
-
-See the [audio integration guide](../HPD-Agent.Audio/HPD-Agent.Audio/README.md)
-for batch STT, TTS, realtime, playback, artifact, and diagnostic examples.
+`AgentConfig.Voice` (set with `WithVoice`, JSON key `voice`) holds how the
+agent behaves on a call: greeting, read-aloud, barge-in, end of turn and
+output. `AddVoice` on the runtime builder answers callers; `AddWebRtcCalls`,
+`AddSipCalls` or `AddVoiceCalls` (ASP.NET) add the call routes. Uploaded audio
+on a run is sent to a realtime model as audio, or transcribed by the agent's
+speech-to-text client. Realtime user transcription emits the
+`UserAudioTranscriptDelta`, `UserAudioTranscriptCompleted` and
+`UserAudioTranscriptFailed` events.
 
 ## Event composition
 

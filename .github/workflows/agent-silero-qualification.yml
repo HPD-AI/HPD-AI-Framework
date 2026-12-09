@@ -6,10 +6,9 @@ on:
     paths:
       - 'dotnet/HPD-Agent.Framework/eng/fetch-silero-vad-v6.2.cs'
       - 'dotnet/HPD-Agent.Framework/eng/qualify-silero-vad.cs'
-      - 'dotnet/HPD-Agent.Framework/eng/verify-voice-activity-architecture.cs'
       - 'dotnet/HPD-Agent.Framework/src/HPD-Agent.Providers.Audio/HPD-Agent.Providers.Audio.Silero/**'
-      - 'dotnet/HPD-Agent.Framework/test/HPD-Agent.Audio.VoiceActivity.AotSmoke/**'
-      - 'dotnet/HPD-Agent.Framework/test/HPD.Agent.Audio.Tests/**'
+      - 'dotnet/HPD-Agent.Framework/test/HPD-Agent.Voice.SileroAotSmoke/**'
+      - 'dotnet/HPD-Agent.Framework/test/HPD-Agent.Voice.Tests/ConfiguredDetectorTests.cs'
       - '.github/workflows/agent-silero-qualification.yml'
 
 permissions:

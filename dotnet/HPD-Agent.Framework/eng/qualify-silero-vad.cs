@@ -11,8 +11,8 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.RegularExpressions;
 
-// Silero VAD qualification gate: architecture guard, corpus tests, warnings-as-errors
-// provider build, NativeAOT publish, and the million-window soak.
+// Silero VAD qualification gate: the agent's configured-Silero tests, the Silero corpus tests,
+// warnings-as-errors provider build, NativeAOT publish, and the million-window soak.
 //
 // Port of eng/qualify-silero-vad.sh. Success lines are stable so CI can grep them.
 const string Commit = "be95df9152c0d7618fa1edfeb296fc3dae32376f";
@@ -38,34 +38,34 @@ try
 {
     var modelPath = await FetchQualificationInputsAsync(root);
 
-    var tests = Path.Combine(root, "test", "HPD.Agent.Audio.Tests", "HPD.Agent.Audio.Tests.csproj");
+    var tests = Path.Combine(root, "test", "HPD-Agent.Voice.Tests", "HPD-Agent.Voice.Tests.csproj");
+    var corpusTests = Path.GetFullPath(Path.Combine(
+        root, "..", "shared", "test", "HPD-RealtimeMedia", "HPD.Audio.VoiceActivity.Tests", "HPD.Audio.VoiceActivity.Tests.csproj"));
     var provider = Path.Combine(
         root, "src", "HPD-Agent.Providers.Audio", "HPD-Agent.Providers.Audio.Silero", "HPD-Agent.Providers.Audio.Silero.csproj");
     var smoke = Path.Combine(
-        root, "test", "HPD-Agent.Audio.VoiceActivity.AotSmoke", "HPD-Agent.Audio.VoiceActivity.AotSmoke.csproj");
-
-    await RunAsync(
-        ["run", "--file", Path.Combine(root, "eng", "verify-voice-activity-architecture.cs")],
-        Path.Combine(work, "architecture.log"),
-        environment: null,
-        root);
-    Console.WriteLine("voice-activity-architecture=pass");
+        root, "test", "HPD-Agent.Voice.SileroAotSmoke", "HPD-Agent.Voice.SileroAotSmoke.csproj");
 
     foreach (var framework in new[] { "net10.0", "net11.0" })
     {
         var environment = new Dictionary<string, string> { ["HPD_SILERO_VAD_MODEL_PATH"] = modelPath };
-        var testLog = Path.Combine(work, $"test-{framework}.log");
-        await RunAsync(
-            ["test", tests, "-f", framework, "--filter", "FullyQualifiedName~AudioProviderV9ContractTests", "-v:q"],
-            testLog,
-            environment,
-            root);
+        var executed = 0;
+        foreach (var (project, filter, name) in new[]
+        {
+            (tests, "FullyQualifiedName~ConfiguredDetectorTests", "agent"),
+            (corpusTests, "FullyQualifiedName~SileroVoiceActivityTests", "corpus")
+        })
+        {
+            var testLog = Path.Combine(work, $"test-{name}-{framework}.log");
+            await RunAsync(["test", project, "-f", framework, "--filter", filter, "-v:q"], testLog, environment, root);
 
-        // `dotnet test` exits 0 when a filter matches nothing, so an exit code alone previously
-        // let this gate report success while running no tests at all. Demand real evidence.
-        var executed = CountExecutedTests(await File.ReadAllLinesAsync(testLog));
-        if (executed == 0)
-            throw new InvalidOperationException($"The {framework} provider-contract filter matched no tests.");
+            // `dotnet test` exits 0 when a filter matches nothing, so an exit code alone previously
+            // let this gate report success while running no tests at all. Demand real evidence.
+            var count = CountExecutedTests(await File.ReadAllLinesAsync(testLog));
+            if (count == 0)
+                throw new InvalidOperationException($"The {framework} {name} Silero filter matched no tests.");
+            executed += count;
+        }
 
         Console.WriteLine($"silero-tests-{framework}=pass tests={executed}");
     }
@@ -84,7 +84,7 @@ try
         root);
 
     var executable = Path.Combine(
-        work, "publish", "HPD-Agent.Audio.VoiceActivity.AotSmoke" + (runtimeIdentifier.StartsWith("win-", StringComparison.Ordinal) ? ".exe" : string.Empty));
+        work, "publish", "HPD-Agent.Voice.SileroAotSmoke" + (runtimeIdentifier.StartsWith("win-", StringComparison.Ordinal) ? ".exe" : string.Empty));
     var aotRunLog = Path.Combine(work, "aot-run.log");
     await RunAsync(
         [executable],
@@ -105,6 +105,7 @@ try
         Console.WriteLine(line);
 
     Console.WriteLine($"silero-native-aot-{runtimeIdentifier}=pass");
+
     return 0;
 }
 catch (Exception exception)

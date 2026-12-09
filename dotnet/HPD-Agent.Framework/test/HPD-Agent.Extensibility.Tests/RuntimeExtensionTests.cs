@@ -87,7 +87,7 @@ public sealed class RuntimeExtensionTests
     }
 
     [Fact]
-    public async Task AddInput_RefusesATypeTheRuntimeHandlesAndSessionControl()
+    public async Task AddInput_RefusesATypeTheRuntimeHandlesAndAnUnknownClass()
     {
         var builder = Builder();
         var feature = builder.GetOrAddFeature(() => new ProbeFeature());
@@ -99,7 +99,7 @@ public sealed class RuntimeExtensionTests
         Assert.Throws<InvalidOperationException>(() =>
             feature.Context.AddInput<UserMessagesInputEvent>(AgentInputRoutingClass.Work, new MessagesHandler()));
         Assert.Throws<ArgumentOutOfRangeException>(() =>
-            feature.Context.AddInput(AgentInputRoutingClass.SessionControl, new ProbeControlHandler()));
+            feature.Context.AddInput((AgentInputRoutingClass)99, new ProbeControlHandler()));
         Assert.Null(runtime.GetInputRoutingClass(typeof(ProbeControlInput)));
         Assert.Equal(AgentInputRoutingClass.ActiveControl, runtime.GetInputRoutingClass(typeof(CancelInputEvent)));
     }

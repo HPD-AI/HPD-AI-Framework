@@ -75,7 +75,7 @@ public sealed class HPDAgentOpenApiDocumentTests
         Assert.Contains("409", input.Responses.Keys);
         Assert.Contains("application/json", input.RequestBody!.Content!.Keys);
         Assert.Equal(
-            7,
+            6,
             Assert.IsType<OpenApiSchema>(
                 input.RequestBody.Content["application/json"].Schema).OneOf!.Count);
         Assert.Contains("AgentRunConfig", document.Components!.Schemas!.Keys);

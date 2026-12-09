@@ -82,7 +82,6 @@ public enum AgentInputDisposition
 [JsonDerivedType(typeof(AgentInputResult.Completed), "completed")]
 [JsonDerivedType(typeof(AgentInputResult.NotRun), "notRun")]
 [JsonDerivedType(typeof(AgentInputResult.Control), "control")]
-[JsonDerivedType(typeof(AgentInputResult.AudioSession), "audioSession")]
 [JsonDerivedType(typeof(AgentInputResult.Responded), "responded")]
 public abstract record AgentInputResult
 {
@@ -104,9 +103,6 @@ public abstract record AgentInputResult
     public sealed record Control(
         AgentInputDisposition Disposition,
         string? ThreadExecutionId) : AgentInputResult;
-
-    /// <summary>One exact Audio-session command reached a closed terminal result.</summary>
-    public sealed record AudioSession(AudioSessionInputResult Result) : AgentInputResult;
 
     /// <summary>The outcome of a <see cref="RespondInputEvent"/>.</summary>
     public sealed record Responded(AgentRespondResult Result) : AgentInputResult;

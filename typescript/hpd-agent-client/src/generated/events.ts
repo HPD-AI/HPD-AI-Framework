@@ -17,7 +17,6 @@ import type {
   HPDAgentAgentTurnFinishedEvent,
   HPDAgentAgentTurnStartedEvent,
   HPDAgentAssistantAudioDeltaEvent,
-  HPDAgentAudioSessionInputEvent,
   HPDAgentCircuitBreakerTriggeredEvent,
   HPDAgentClientToolsClientToolInvokeOutcomeEvent,
   HPDAgentClientToolsClientToolInvokeRequestEvent,
@@ -292,7 +291,6 @@ export type HpdAgentEvent =
 
 export type HpdAgentInputEvent =
   | HPDAgentAgentOperationNotificationInputEvent
-  | HPDAgentAudioSessionInputEvent
   | HPDAgentClientToolsClientToolOperationOutcomeEvent
   | HPDAgentCompactThreadInputEvent
   | HPDAgentGoalsCreateGoalInputEvent

@@ -48,7 +48,6 @@ public partial class AgentRunConfig
             result.UploadStrategy = layer.UploadStrategy;
         if (layer.FeatureRunConfigs is { Count: > 0 } features)
             result.FeatureRunConfigs = [.. result.FeatureRunConfigs ?? [], .. features];
-        result.Audio = layer.Audio ?? result.Audio;
         result.Voice = VoiceRunConfig.Layer(result.Voice, layer.Voice);
         result.Compaction = layer.Compaction ?? result.Compaction;
         result.Goals = layer.Goals ?? result.Goals;
