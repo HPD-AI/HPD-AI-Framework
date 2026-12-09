@@ -6,27 +6,18 @@ using Microsoft.Extensions.AI;
 namespace HPD.Agent.Tests.Core;
 
 /// <summary>
-/// An audio file in a user message (not a call), handled as <see cref="VoiceConfig.Uploads"/> says: the model gets the
-/// file, a transcript from the agent's speech-to-text client, or a note; or the run is refused.
+/// An audio file in a user message (not a call), handled as <see cref="VoiceConfig.Uploads"/> says: a chat model gets a
+/// transcript from the agent's speech-to-text client by default, a note, or the file when the agent says the model
+/// takes audio; or the run is refused.
 /// </summary>
 public sealed class UploadedAudioTests
 {
     private static readonly byte[] Mp3 = [0xFF, 0xFB, 0x90, 0x64, 0x00, 0x01, 0x02, 0x03];
 
     [Fact]
-    public async Task RouteByModel_AModelThatTakesAudio_GetsTheFile()
+    public async Task Transcribe_IsTheDefault_AndTheChatModelGetsTheTranscript_NeverTheFile()
     {
-        var (chat, stt) = await RunAsync(new VoiceUploadsConfig { ModelTakesAudio = true }, withSpeechToText: true);
-
-        var audio = Assert.IsAssignableFrom<DataContent>(Assert.Single(UserContents(chat), IsAudio));
-        Assert.Equal(Mp3, audio.Data.ToArray());
-        Assert.Equal(0, stt!.Calls);
-    }
-
-    [Fact]
-    public async Task RouteByModel_AModelThatDoesNotTakeAudio_GetsTheTranscript()
-    {
-        var (chat, stt) = await RunAsync(new VoiceUploadsConfig { ModelTakesAudio = false }, withSpeechToText: true);
+        var (chat, stt) = await RunAsync(new VoiceUploadsConfig(), withSpeechToText: true);
 
         var contents = UserContents(chat);
         Assert.DoesNotContain(contents, IsAudio);
@@ -39,43 +30,40 @@ public sealed class UploadedAudioTests
     }
 
     [Fact]
-    public async Task RouteByModel_TheModelCatalog_SaysWhetherTheModelTakesAudio()
+    public async Task AChatModel_WithNoSpeechToText_RefusesTheRunWithAClearError()
     {
-        var (withAudio, sttA) = await RunAsync(new VoiceUploadsConfig(), withSpeechToText: true, catalogModel: ("audio-model", "audio"));
-        Assert.Contains(UserContents(withAudio), IsAudio);
-        Assert.Equal(0, sttA!.Calls);
+        var chat = new FakeChatClient();
+        var error = await RunExpectingErrorAsync(new VoiceUploadsConfig(), chat, withSpeechToText: false);
 
-        var (textOnly, sttB) = await RunAsync(new VoiceUploadsConfig(), withSpeechToText: true, catalogModel: ("audio-model", "text"));
-        Assert.DoesNotContain(UserContents(textOnly), IsAudio);
-        Assert.Equal(1, sttB!.Calls);
+        Assert.Contains("no speech-to-text client", error);
+        Assert.Empty(chat.CapturedRequests);
     }
 
     [Fact]
-    public async Task RouteByModel_AModelTheCatalogDoesNotList_GetsTheFile_WhenThereIsNoSpeechToText()
+    public async Task SendToModel_GivesTheFileItself_AndNeedsNoSpeechToText()
     {
-        var (chat, _) = await RunAsync(new VoiceUploadsConfig(), withSpeechToText: false);
+        var (chat, _) = await RunAsync(
+            new VoiceUploadsConfig { Handling = UploadedAudioHandling.SendToModel }, withSpeechToText: false);
 
-        Assert.Contains(UserContents(chat), IsAudio);
+        var audio = Assert.IsAssignableFrom<DataContent>(Assert.Single(UserContents(chat), IsAudio));
+        Assert.Equal(Mp3, audio.Data.ToArray());
     }
 
     [Fact]
-    public async Task TranscribeOnly_GivesTheTranscript_EvenToAModelThatTakesAudio()
+    public async Task SendToModel_DoesNotTranscribe_EvenWithASpeechToTextClient()
     {
         var (chat, stt) = await RunAsync(
-            new VoiceUploadsConfig { Handling = UploadedAudioHandling.TranscribeOnly, ModelTakesAudio = true },
-            withSpeechToText: true);
+            new VoiceUploadsConfig { Handling = UploadedAudioHandling.SendToModel }, withSpeechToText: true);
 
-        Assert.DoesNotContain(UserContents(chat), IsAudio);
-        Assert.Contains(UserContents(chat).OfType<TextContent>(), text => text.Text.Contains("book a table"));
-        Assert.Equal(1, stt!.Calls);
+        Assert.Contains(UserContents(chat), IsAudio);
+        Assert.Equal(0, stt!.Calls);
     }
 
     [Fact]
     public async Task ReferenceOnly_GivesANote_NotTheFileOrATranscript()
     {
         var (chat, stt) = await RunAsync(
-            new VoiceUploadsConfig { Handling = UploadedAudioHandling.ReferenceOnly, ModelTakesAudio = true },
-            withSpeechToText: true);
+            new VoiceUploadsConfig { Handling = UploadedAudioHandling.ReferenceOnly }, withSpeechToText: true);
 
         var contents = UserContents(chat);
         Assert.DoesNotContain(contents, IsAudio);
@@ -97,26 +85,6 @@ public sealed class UploadedAudioTests
     }
 
     [Fact]
-    public async Task ATextOnlyModel_WithNoSpeechToText_RefusesTheRunWithAClearError()
-    {
-        var chat = new FakeChatClient();
-        var error = await RunExpectingErrorAsync(new VoiceUploadsConfig { ModelTakesAudio = false }, chat, withSpeechToText: false);
-
-        Assert.Contains("no speech-to-text client", error);
-        Assert.Empty(chat.CapturedRequests);
-    }
-
-    [Fact]
-    public async Task TranscriptionNotAllowed_RefusesAFileTheModelDoesNotTake()
-    {
-        var chat = new FakeChatClient();
-        var error = await RunExpectingErrorAsync(
-            new VoiceUploadsConfig { ModelTakesAudio = false, AllowTranscription = false }, chat, withSpeechToText: true);
-
-        Assert.Contains("AllowTranscription is false", error);
-    }
-
-    [Fact]
     public async Task ARunOverride_ReplacesTheAgentsUploadSettings()
     {
         var chat = new FakeChatClient();
@@ -131,7 +99,7 @@ public sealed class UploadedAudioTests
                 Messages = [Message()],
                 RunConfig = new AgentRunConfig
                 {
-                    Voice = new VoiceRunConfig { Uploads = new VoiceUploadsConfig { ModelTakesAudio = true } }
+                    Voice = new VoiceRunConfig { Uploads = new VoiceUploadsConfig { Handling = UploadedAudioHandling.Transcribe } }
                 }
             });
         }
@@ -140,54 +108,33 @@ public sealed class UploadedAudioTests
             await agent.DisposeAsync();
         }
 
-        Assert.Contains(UserContents(chat), IsAudio);
+        Assert.DoesNotContain(UserContents(chat), IsAudio);
+        Assert.Equal(1, stt.Calls);
     }
 
     [Fact]
-    public void Json_ReadsTheUploadsSection_AndRefusesAnUnknownHandling()
+    public void Json_ReadsTheUploadsSection_AndRefusesTheRemovedSettings()
     {
         var voice = HpdAgentConfigSerializer.Deserialize(
-            """{ "name": "a", "voice": { "uploads": { "handling": "transcribeOnly", "modelTakesAudio": false } } }""")!.Voice!;
-        Assert.Equal(UploadedAudioHandling.TranscribeOnly, voice.Uploads.Handling);
-        Assert.False(voice.Uploads.ModelTakesAudio);
-        Assert.True(voice.Uploads.AllowTranscription);
+            """{ "name": "a", "voice": { "uploads": { "handling": "referenceOnly" } } }""")!.Voice!;
+        Assert.Equal(UploadedAudioHandling.ReferenceOnly, voice.Uploads.Handling);
+        Assert.Equal(UploadedAudioHandling.SendToModel, HpdAgentConfigSerializer.Deserialize(
+            """{ "name": "a", "voice": { "uploads": { "handling": "sendToModel" } } }""")!.Voice!.Uploads.Handling);
 
         Assert.ThrowsAny<System.Text.Json.JsonException>(() => HpdAgentConfigSerializer.Deserialize(
-            """{ "name": "a", "voice": { "uploads": { "handling": "routeByProviderCapability" } } }"""));
+            """{ "name": "a", "voice": { "uploads": { "handling": "routeByModel" } } }"""));
+        Assert.ThrowsAny<System.Text.Json.JsonException>(() => HpdAgentConfigSerializer.Deserialize(
+            """{ "name": "a", "voice": { "uploads": { "handling": "transcribeOnly" } } }"""));
     }
 
     private static async Task<(FakeChatClient Chat, RecordingSpeechToText? Stt)> RunAsync(
         VoiceUploadsConfig uploads,
-        bool withSpeechToText,
-        (string Model, string Modality)? catalogModel = null)
+        bool withSpeechToText)
     {
         var chat = new FakeChatClient();
         chat.EnqueueTextResponse("ok");
         var stt = withSpeechToText ? new RecordingSpeechToText() : null;
-        var config = Config(uploads, stt);
-        AgentRuntime agent;
-        if (catalogModel is { } listed)
-        {
-            config.Clients.Chat = new ChatClientConfig
-            {
-                Provider = new ProviderReference { Key = "anthropic" },
-                ModelName = listed.Model,
-                Override = ClientOverride<IChatClient>.Borrow(chat, "anthropic", "platform", "anthropic/chat")
-            };
-            agent = await new AgentRuntimeBuilder()
-                .WithEventComposition(TestEventComposition.Current)
-                .WithProviderModelCatalog(new OneModelCatalog("anthropic", new ProviderModelDescriptor(listed.Model)
-                {
-                    InputModalities = [listed.Modality]
-                }))
-                .AddAgent("uploads", config, isDefault: true)
-                .BuildAsync();
-        }
-        else
-        {
-            agent = TestAgentFactory.Create(config, chat);
-        }
-
+        var agent = TestAgentFactory.Create(Config(uploads, stt), chat);
         try
         {
             await agent.RunAsync(new UserMessagesInputEvent { Messages = [Message()] });
@@ -274,13 +221,5 @@ public sealed class UploadedAudioTests
         public object? GetService(Type serviceType, object? serviceKey = null) => null;
 
         public void Dispose() { }
-    }
-
-    private sealed class OneModelCatalog(string providerKey, ProviderModelDescriptor model) : IProviderModelCatalog
-    {
-        public ValueTask<IReadOnlyDictionary<string, IReadOnlyList<ProviderModelDescriptor>>> GetModelsAsync(
-            IReadOnlyList<string> providerKeys, CancellationToken cancellationToken = default) =>
-            ValueTask.FromResult<IReadOnlyDictionary<string, IReadOnlyList<ProviderModelDescriptor>>>(
-                new Dictionary<string, IReadOnlyList<ProviderModelDescriptor>> { [providerKey] = [model] });
     }
 }

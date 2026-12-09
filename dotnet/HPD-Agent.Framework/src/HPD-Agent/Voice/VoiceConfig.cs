@@ -232,7 +232,7 @@ internal static class VoiceSections
         }
         _ = recording; // Every value of its members is valid.
         if (uploads is not null && !Enum.IsDefined(uploads.Handling))
-            yield return $"{path}.Uploads.Handling is not one of RouteByModel, TranscribeOnly, ReferenceOnly or Reject.";
+            yield return $"{path}.Uploads.Handling is not one of Transcribe, ReferenceOnly, Reject or SendToModel.";
     }
 }
 
@@ -475,49 +475,41 @@ public sealed record VoiceRecordingConfig
 }
 
 /// <summary>
-/// What a run does with an audio file in a user message: a voice note, an MP3 or WAV upload (not a call). A run on a
-/// input-media policy, with no mapping of its fields.
+/// What a run does with an audio file in a user message: a voice note, an MP3 or WAV upload (not a call).
 /// </summary>
+/// <remarks>
+/// A chat model is assumed not to hear audio, so by default it is given a transcript. For a chat model that takes audio
+/// input (for example <c>gpt-4o-audio-preview</c>, Gemini or Voxtral), set <see cref="UploadedAudioHandling.SendToModel"/>.
+/// A run on a realtime model (<see cref="AgentModelTransportMode.Realtime"/>) is always given the file, because the
+/// realtime model hears audio, and these settings do not apply to it.
+/// </remarks>
 public sealed record VoiceUploadsConfig
 {
-    /// <summary>How the file is handled. Default: <see cref="UploadedAudioHandling.RouteByModel"/>.</summary>
-    public UploadedAudioHandling Handling { get; init; } = UploadedAudioHandling.RouteByModel;
-
-    /// <summary>
-    /// Whether the agent may transcribe the file with its speech-to-text client (<see cref="AgentClientsConfig.SpeechToText"/>).
-    /// False makes <see cref="UploadedAudioHandling.TranscribeOnly"/> refuse the file, and
-    /// <see cref="UploadedAudioHandling.RouteByModel"/> refuse it when the model does not take audio. Default: true.
-    /// </summary>
-    public bool AllowTranscription { get; init; } = true;
-
-    /// <summary>
-    /// Whether the chat model takes audio input, for <see cref="UploadedAudioHandling.RouteByModel"/>. Null (the
-    /// default) reads it from the runtime's model catalog (<see cref="AgentRuntimeBuilder.WithProviderModelCatalog"/>):
-    /// a model listed with an <c>audio</c> input modality takes the file; a model listed without one is given the
-    /// transcript. A model the catalog does not list is given the transcript when the agent has a speech-to-text
-    /// client, and the file otherwise.
-    /// </summary>
-    public bool? ModelTakesAudio { get; init; }
+    /// <summary>How the file is handled. Default: <see cref="UploadedAudioHandling.Transcribe"/>.</summary>
+    public UploadedAudioHandling Handling { get; init; } = UploadedAudioHandling.Transcribe;
 }
 
-/// <summary>What a run does with an audio file in a user message (<see cref="VoiceUploadsConfig.Handling"/>).</summary>
+/// <summary>What a run on a chat model does with an audio file in a user message (<see cref="VoiceUploadsConfig.Handling"/>).</summary>
 [JsonConverter(typeof(UploadedAudioHandlingJsonConverter))]
 public enum UploadedAudioHandling
 {
     /// <summary>
-    /// The model gets the file when it takes audio, and otherwise a transcript made with the agent's speech-to-text
-    /// client. A model that does not take audio, with no speech-to-text client, refuses the run with a clear error.
+    /// The model gets a transcript made with the agent's speech-to-text client
+    /// (<see cref="AgentClientsConfig.SpeechToText"/>). With no speech-to-text client the run is refused with a clear error.
     /// </summary>
-    RouteByModel = 0,
-
-    /// <summary>The model always gets a transcript, never the file. With no speech-to-text client the run is refused.</summary>
-    TranscribeOnly = 1,
+    Transcribe = 0,
 
     /// <summary>The model gets a note that an audio file was sent (its name, type and size), not the file or a transcript.</summary>
-    ReferenceOnly = 2,
+    ReferenceOnly = 1,
 
     /// <summary>A user message with an audio file is refused: the run fails before the model is called.</summary>
-    Reject = 3
+    Reject = 2,
+
+    /// <summary>
+    /// The model gets the file itself, for a chat model that takes audio input. Nothing checks that it does: a model
+    /// that does not take audio fails with the provider's error. No speech-to-text client is needed.
+    /// </summary>
+    SendToModel = 3
 }
 
 /// <summary>Reads and writes <see cref="UploadedAudioHandling"/> as its camel-case name and refuses numbers.</summary>

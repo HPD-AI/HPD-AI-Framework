@@ -1,7 +1,7 @@
 {
   "irVersion": "1.0",
   "generatorVersion": "0.1.0",
-  "sourceOpenApiSha256": "sha256:c188b9dba440c952a6e01b0cd3b6c3d66a7cc4c1614ec9dcece1729497fd9af9",
+  "sourceOpenApiSha256": "sha256:c665c667b00abf24b797c24d54a6a344b01c3b252471e43ed68826bbab29c8f2",
   "eventDigest": "ae14345a0dbbe37f648dd5dc2894484c6519f2b1be9629a9642be3ee9ad1c215",
   "inputDigest": "sha256:09bafb663650c22255fdae3cdcbe85596a174e8c344bda688b7d2f4129759046",
   "api": {
@@ -171115,29 +171115,11 @@
               "kind": "enum",
               "nullable": true,
               "enumValues": [
-                "routeByModel",
-                "transcribeOnly",
+                "transcribe",
                 "referenceOnly",
-                "reject"
+                "reject",
+                "sendToModel"
               ]
-            }
-          },
-          {
-            "name": "allowTranscription",
-            "required": false,
-            "type": {
-              "kind": "primitive",
-              "primitive": "boolean",
-              "nullable": true
-            }
-          },
-          {
-            "name": "modelTakesAudio",
-            "required": false,
-            "type": {
-              "kind": "primitive",
-              "primitive": "boolean",
-              "nullable": true
             }
           }
         ],
@@ -172585,29 +172567,11 @@
               "kind": "enum",
               "nullable": true,
               "enumValues": [
-                "routeByModel",
-                "transcribeOnly",
+                "transcribe",
                 "referenceOnly",
-                "reject"
+                "reject",
+                "sendToModel"
               ]
-            }
-          },
-          {
-            "name": "allowTranscription",
-            "required": false,
-            "type": {
-              "kind": "primitive",
-              "primitive": "boolean",
-              "nullable": true
-            }
-          },
-          {
-            "name": "modelTakesAudio",
-            "required": false,
-            "type": {
-              "kind": "primitive",
-              "primitive": "boolean",
-              "nullable": true
             }
           }
         ],
@@ -186678,29 +186642,11 @@
               "kind": "enum",
               "nullable": true,
               "enumValues": [
-                "routeByModel",
-                "transcribeOnly",
+                "transcribe",
                 "referenceOnly",
-                "reject"
+                "reject",
+                "sendToModel"
               ]
-            }
-          },
-          {
-            "name": "allowTranscription",
-            "required": false,
-            "type": {
-              "kind": "primitive",
-              "primitive": "boolean",
-              "nullable": true
-            }
-          },
-          {
-            "name": "modelTakesAudio",
-            "required": false,
-            "type": {
-              "kind": "primitive",
-              "primitive": "boolean",
-              "nullable": true
             }
           }
         ],

@@ -2,15 +2,15 @@
 // Copyright 2026 Einstein Essibu
 // SPDX-License-Identifier: FSL-1.1-ALv2
 
-using HPD.Agent.Providers;
 using Microsoft.Extensions.AI;
 
 namespace HPD.Agent.Middleware;
 
 /// <summary>
 /// Applies <see cref="VoiceConfig.Uploads"/> to the audio files in a turn's user messages, before they are stored or
-/// sent: the model gets the file, a transcript made with the agent's speech-to-text client, or a note that a file was
-/// sent; or the run is refused. A run on a realtime model is left alone: the realtime model takes the audio itself.
+/// sent. A chat model gets a transcript made with the agent's speech-to-text client (the default), a note that a file
+/// was sent, or the file itself when the agent says its model takes audio; or the run is refused. A run on a realtime
+/// model is left alone: the realtime model hears the audio itself.
 /// </summary>
 /// <remarks>
 /// Built in, ahead of <see cref="ContentLifecycleMiddleware"/>, so a file the model is not given is never stored as the
@@ -19,11 +19,6 @@ namespace HPD.Agent.Middleware;
 /// </remarks>
 internal sealed class UploadedAudioMiddleware : IAgentMiddleware
 {
-    private readonly IReadOnlyList<ProviderDescriptor> _providers;
-
-    /// <param name="providers">The runtime's providers, whose catalog models say which chat models take audio.</param>
-    public UploadedAudioMiddleware(IReadOnlyList<ProviderDescriptor> providers) => _providers = providers;
-
     /// <inheritdoc />
     public async Task BeforeMessageTurnAsync(BeforeMessageTurnContext context, CancellationToken cancellationToken)
     {
@@ -48,18 +43,11 @@ internal sealed class UploadedAudioMiddleware : IAgentMiddleware
         }
 
         var handling = uploads.Handling;
+        if (handling == UploadedAudioHandling.SendToModel)
+            return;
         if (handling == UploadedAudioHandling.Reject)
             throw Refused("uploaded_audio.rejected",
                 "The message has an audio file, and this agent refuses audio files (Voice.Uploads.Handling is Reject).");
-
-        if (handling == UploadedAudioHandling.RouteByModel)
-        {
-            var takesAudio = uploads.ModelTakesAudio ?? ChatModelTakesAudio(context);
-            if (takesAudio is null)
-                takesAudio = !uploads.AllowTranscription || await SpeechToTextAsync().ConfigureAwait(false) is null;
-            if (takesAudio == true)
-                return;
-        }
 
         for (var index = 0; index < context.UserInputMessages.Count; index++)
         {
@@ -76,7 +64,7 @@ internal sealed class UploadedAudioMiddleware : IAgentMiddleware
                 }
                 contents.Add(handling == UploadedAudioHandling.ReferenceOnly
                     ? Reference(content)
-                    : await TranscribeAsync(content, uploads, SpeechToTextAsync, cancellationToken).ConfigureAwait(false));
+                    : await TranscribeAsync(content, SpeechToTextAsync, cancellationToken).ConfigureAwait(false));
             }
             context.UserInputMessages[index] = new ChatMessage(message.Role, contents)
             {
@@ -91,21 +79,17 @@ internal sealed class UploadedAudioMiddleware : IAgentMiddleware
 
     private static async Task<AIContent> TranscribeAsync(
         AIContent content,
-        VoiceUploadsConfig uploads,
         Func<ValueTask<ISpeechToTextClient?>> speechToText,
         CancellationToken cancellationToken)
     {
-        if (!uploads.AllowTranscription)
-            throw Refused("uploaded_audio.transcription_not_allowed",
-                "The message has an audio file the model does not take, and Voice.Uploads.AllowTranscription is false.");
         if (content is not DataContent data)
             throw Refused("uploaded_audio.not_transcribable",
-                $"The message has an audio file by reference ({MediaTypeOf(content)}) that the model does not take; " +
-                "only an audio file sent with its bytes can be transcribed.");
+                $"The message has an audio file by reference ({MediaTypeOf(content)}); a chat model does not take audio, " +
+                "and only an audio file sent with its bytes can be transcribed.");
         var client = await speechToText().ConfigureAwait(false)
             ?? throw Refused("uploaded_audio.no_speech_to_text",
-                "The message has an audio file the model does not take, and the agent has no speech-to-text client to " +
-                "transcribe it. Set Clients.SpeechToText, use a model that takes audio, or set Voice.Uploads.Handling.");
+                "The message has an audio file, and this agent has no speech-to-text client to transcribe it for its chat " +
+                "model. Set Clients.SpeechToText, set Voice.Uploads.Handling to SendToModel for a model that takes audio, or use the realtime transport.");
 
         using var stream = new MemoryStream(data.Data.ToArray(), writable: false);
         var response = await client.GetTextAsync(stream, new SpeechToTextOptions(), cancellationToken).ConfigureAwait(false);
@@ -128,19 +112,6 @@ internal sealed class UploadedAudioMiddleware : IAgentMiddleware
         };
         var size = content is DataContent data ? $", {data.Data.Length} bytes" : string.Empty;
         return new TextContent($"[Audio file{name} ({MediaTypeOf(content)}{size}) was sent; it is not available to you]");
-    }
-
-    /// <summary>Whether the catalog lists the run's chat model with audio input; null when it does not list the model.</summary>
-    private bool? ChatModelTakesAudio(BeforeMessageTurnContext context)
-    {
-        var chat = context.ClientSet?.GetResolvedConfig(ProviderClientFamily.Chat) ?? context.AgentConfig?.Clients.Chat;
-        if (chat?.Provider?.Key is not { } providerKey || chat.ModelName is not { } modelName)
-            return null;
-        var provider = _providers.FirstOrDefault(provider =>
-            string.Equals(provider.Key, providerKey, StringComparison.OrdinalIgnoreCase) ||
-            provider.Aliases.Contains(providerKey, StringComparer.OrdinalIgnoreCase));
-        var model = provider?.Models.FirstOrDefault(model => string.Equals(model.Id, modelName, StringComparison.Ordinal));
-        return model?.InputModalities.Contains("audio", StringComparer.OrdinalIgnoreCase);
     }
 
     private static bool IsAudio(AIContent content) => content switch

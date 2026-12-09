@@ -2,10 +2,10 @@
   "TypeCount": 1626,
   "MethodCount": 6400,
   "ConstructorCount": 1042,
-  "PropertyCount": 5442,
+  "PropertyCount": 5440,
   "FieldCount": 1111,
   "EventCount": 1,
-  "Fingerprint": "fa5940a7eb444aab4afba2fd6d3edec667bc15b6d8ab05a065c2c8857645cd60",
+  "Fingerprint": "1399b7fab5dda7397b42c43c0c0aa804ccfacda0214374bda13ff4a26a1516ba",
   "Types": [
     {
       "FullName": "AIDescriptionAttribute",
@@ -38022,10 +38022,10 @@
       "Properties": [],
       "Fields": [
         "System.String[]System.Int32 value__",
-        "System.String[]const HPD.Agent.UploadedAudioHandling ReferenceOnly = 2",
-        "System.String[]const HPD.Agent.UploadedAudioHandling Reject = 3",
-        "System.String[]const HPD.Agent.UploadedAudioHandling RouteByModel = 0",
-        "System.String[]const HPD.Agent.UploadedAudioHandling TranscribeOnly = 1"
+        "System.String[]const HPD.Agent.UploadedAudioHandling ReferenceOnly = 1",
+        "System.String[]const HPD.Agent.UploadedAudioHandling Reject = 2",
+        "System.String[]const HPD.Agent.UploadedAudioHandling SendToModel = 3",
+        "System.String[]const HPD.Agent.UploadedAudioHandling Transcribe = 0"
       ],
       "Events": []
     },
@@ -38830,9 +38830,7 @@
         "System.String[]System.String[]override System.String ToString()"
       ],
       "Properties": [
-        "System.String[]HPD.Agent.UploadedAudioHandling Handling { get; init; }",
-        "System.String[]System.Boolean AllowTranscription { get; init; }",
-        "System.String[]System.Nullable\u003CSystem.Boolean\u003E? ModelTakesAudio { get; init; }"
+        "System.String[]HPD.Agent.UploadedAudioHandling Handling { get; init; }"
       ],
       "Fields": [],
       "Events": []

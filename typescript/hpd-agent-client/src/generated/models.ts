@@ -20037,9 +20037,7 @@ export interface InlineSubAgentRunConfigCollectionItemVoiceTurnPreemptive {
 }
 
 export interface InlineSubAgentRunConfigCollectionItemVoiceUploads {
-  handling?: "routeByModel" | "transcribeOnly" | "referenceOnly" | "reject" | null;
-  allowTranscription?: boolean | null;
-  modelTakesAudio?: boolean | null;
+  handling?: "transcribe" | "referenceOnly" | "reject" | "sendToModel" | null;
 }
 
 export interface InlineSubAgentRunConfigCollectionItemWorkspace {
@@ -20219,9 +20217,7 @@ export interface InlineVoiceRunConfigTurnPreemptive {
 }
 
 export interface InlineVoiceRunConfigUploads {
-  handling?: "routeByModel" | "transcribeOnly" | "referenceOnly" | "reject" | null;
-  allowTranscription?: boolean | null;
-  modelTakesAudio?: boolean | null;
+  handling?: "transcribe" | "referenceOnly" | "reject" | "sendToModel" | null;
 }
 
 export interface InlineVoiceTurnConfigPreemptive {
@@ -21797,9 +21793,7 @@ export interface VoiceTurnConfig {
 }
 
 export interface VoiceUploadsConfig {
-  handling?: "routeByModel" | "transcribeOnly" | "referenceOnly" | "reject" | null;
-  allowTranscription?: boolean | null;
-  modelTakesAudio?: boolean | null;
+  handling?: "transcribe" | "referenceOnly" | "reject" | "sendToModel" | null;
 }
 
 export interface WriteScoreRequest {

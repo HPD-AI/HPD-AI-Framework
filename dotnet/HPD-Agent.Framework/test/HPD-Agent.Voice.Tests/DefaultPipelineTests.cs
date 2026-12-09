@@ -311,7 +311,7 @@ public sealed class DefaultPipelineTests
             .AddAgent(AgentId, Agent(chat).WithVoice(voice => voice with
             {
                 ReadAloud = ReadAloudMode.WhenInputWasAudio,
-                Uploads = new VoiceUploadsConfig { Handling = UploadedAudioHandling.TranscribeOnly }
+                Uploads = new VoiceUploadsConfig { Handling = UploadedAudioHandling.Transcribe }
             }), isDefault: true)
             .AddVoice()
             .BuildAsync();

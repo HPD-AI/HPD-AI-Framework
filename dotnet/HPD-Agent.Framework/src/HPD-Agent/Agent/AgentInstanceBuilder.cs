@@ -1557,7 +1557,7 @@ internal sealed partial class AgentInstanceBuilder
             .ToImmutableHashSet(StringComparer.OrdinalIgnoreCase);
 
         // Uploaded audio files: the file, a transcript, a note or a refusal (Voice.Uploads), before they are stored.
-        _middlewares.Add(new Middleware.UploadedAudioMiddleware(_runtime.Composition.Providers));
+        _middlewares.Add(new Middleware.UploadedAudioMiddleware());
 
         // One content lifecycle owns attachment publication and provider-boundary materialization.
         _middlewares.Add(new Middleware.ContentLifecycleMiddleware(_contentStore));
