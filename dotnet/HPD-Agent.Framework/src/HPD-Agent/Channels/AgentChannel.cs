@@ -249,6 +249,25 @@ public sealed partial class AgentChannel : IAsyncDisposable
         }
     }
 
+    /// <summary>
+    /// Waits for the hold <see cref="HoldInputUntil"/> set to be released; a closed channel releases it at once.
+    /// </summary>
+    internal async Task WaitForOpenedAsync(CancellationToken cancellationToken)
+    {
+        var opened = Volatile.Read(ref _opened);
+        if (opened.IsCompleted || _reads.IsCancellationRequested)
+            return;
+        using var waiting = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, _reads.Token);
+        try
+        {
+            await opened.WaitAsync(waiting.Token).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+        {
+            // The channel closed.
+        }
+    }
+
     /// <summary>The capability of type <typeparamref name="T"/>, or null when the channel has none.</summary>
     internal T? GetCapability<T>() where T : class
     {

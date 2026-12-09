@@ -162,7 +162,6 @@ public class ContentLifecycleMiddlewareTests
             new AgentRunConfig { UploadStrategy = UploadStrategy.Hosted },
             new AgentClientSet
             {
-                HostedFiles = hostedClient,
                 ResolvedConfigs = new Dictionary<ProviderClientFamily, ProviderClientConfig>
                 {
                     [ProviderClientFamily.HostedFiles] = new HostedFilesClientConfig
@@ -173,7 +172,7 @@ public class ContentLifecycleMiddlewareTests
                     }
                 },
                 ExecutionIdentities = HostedExecutionIdentities()
-            });
+            }.WithClient(ProviderClientFamily.HostedFiles, hostedClient));
 
         await middleware.BeforeMessageTurnAsync(context, CancellationToken.None);
 
@@ -265,11 +264,10 @@ public class ContentLifecycleMiddlewareTests
         return context.AsBeforeMessageTurn([userMessage], new List<ChatMessage>(), runConfig ?? new AgentRunConfig());
     }
 
-    private static AgentClientSet CreateHostedClientSet(IHostedFileClient hostedClient) => new()
+    private static AgentClientSet CreateHostedClientSet(IHostedFileClient hostedClient) => new AgentClientSet
     {
-        HostedFiles = hostedClient,
         ExecutionIdentities = HostedExecutionIdentities()
-    };
+    }.WithClient(ProviderClientFamily.HostedFiles, hostedClient);
 
     private static IReadOnlyDictionary<ProviderClientFamily, ProviderClientExecutionIdentity> HostedExecutionIdentities() =>
         new Dictionary<ProviderClientFamily, ProviderClientExecutionIdentity>

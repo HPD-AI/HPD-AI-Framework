@@ -466,11 +466,13 @@ internal static class ThreadEventFactory
         string? toolharnessName,
         ToolCallType? callType,
         int iteration,
-        string? name = null) =>
+        string? name = null,
+        bool isError = false) =>
         Scope(sessionId, threadId, new ToolCallResultEvent(callId, result, toolharnessName, callType, name)
         {
             EventFlowId = messageTurnId,
-            MessageId = messageId
+            MessageId = messageId,
+            IsError = isError
         });
 
     public static AgentEvent ToolCallCompleted(

@@ -146,36 +146,32 @@ public static class ManagedLiveKitAgentConfigExtensions
             ISpeechToTextClient? borrowedClient,
             CancellationToken cancellationToken)
         {
-            var services = builder.ServiceProvider ?? throw new InvalidOperationException(
-                "Build the Agent before opening a managed LiveKit Audio session.");
-            ProviderClientConstruction<ISpeechToTextClient> construction;
             if (borrowedClient is not null)
             {
-                construction = new ProviderClientConstruction<ISpeechToTextClient>
+                return new ProviderClientConstruction<ISpeechToTextClient>
                 {
                     Client = borrowedClient,
                     Owner = BorrowedClientOwner.Instance
                 };
             }
-            else
+
+            // The session opens after the build, so the agent the builder made resolves its own client: the
+            // definition's override or provider, its middleware, its client cache and its credentials.
+            var agent = builder.BuiltAgent ?? throw new InvalidOperationException(
+                "Build the Agent before opening a managed LiveKit Audio session.");
+            var clients = agent.AcquireClients(null);
+            try
             {
-                var composition = services.GetService<ProviderComposition>() ?? ProviderCompositionHost.Current
-                    ?? throw new InvalidOperationException("The generated provider composition is unavailable.");
-                var runtime = services.GetService<ProviderFamilyClientRuntime>() ??
-                    new ProviderFamilyClientRuntime(composition, builder.ProviderRegistry, services);
-                construction = await runtime.CreateAsync<ISpeechToTextClient>(
-                    builder.Config,
-                    ProviderClientFamily.SpeechToText,
-                    source: ProviderSelectionSource.BuilderLocal,
-                    cancellationToken: cancellationToken).ConfigureAwait(false);
+                var client = await clients.GetSpeechToTextAsync(cancellationToken).ConfigureAwait(false)
+                    ?? throw new InvalidOperationException(
+                        "A managed LiveKit Audio session needs a speech-to-text client: configure Clients.SpeechToText.");
+                return new ProviderClientConstruction<ISpeechToTextClient> { Client = client, Owner = clients };
             }
-            var client = construction.Client;
-            var middleware = builder.Config.Clients.SpeechToText?.Middleware;
-            if (middleware is not null)
-                for (var index = middleware.Count - 1; index >= 0; index--)
-                    client = middleware[index](client, services) ?? throw new InvalidOperationException(
-                        "Speech-to-text client middleware returned null.");
-            return construction with { Client = client };
+            catch
+            {
+                await clients.DisposeAsync().ConfigureAwait(false);
+                throw;
+            }
         }
 
         private sealed class BorrowedClientOwner : IAsyncDisposable

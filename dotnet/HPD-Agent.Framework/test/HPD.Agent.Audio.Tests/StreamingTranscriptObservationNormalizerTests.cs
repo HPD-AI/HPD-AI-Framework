@@ -1,6 +1,7 @@
 using HPD.Agent.Audio.Endpointing;
 using HPD.Agent.Audio.Providers;
 using HPD.Agent.Authority;
+using HPD.Agent.Voice.Providers;
 
 namespace HPD.Agent.Audio.Tests;
 

@@ -71,6 +71,8 @@ public sealed class AgentConfigUpdate
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public AudioConfig Audio { get; init; } = null!;
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public VoiceConfig Voice { get; init; } = null!;
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public Middleware.Image.ImageHandlingConfig ImageHandling { get; init; } = null!;
     public bool? IncludeReasoningInModelHistory { get; init; }
     public bool? CoalesceDeltas { get; init; }
@@ -80,7 +82,7 @@ public sealed class AgentConfigUpdate
     /// Supported names are <c>validation</c>, <c>errorHandling</c>,
     /// <c>resilience</c>, <c>privacy</c>, <c>compaction</c>, <c>goals</c>, <c>planMode</c>,
     /// <c>permissions</c>, <c>enableParentCommunication</c>, <c>agenticLoop</c>, <c>toolSelection</c>,
-    /// <c>mcp</c>, <c>observability</c>, <c>backgroundResponses</c>, <c>audio</c>, and <c>imageHandling</c>.
+    /// <c>mcp</c>, <c>observability</c>, <c>backgroundResponses</c>, <c>audio</c>, <c>voice</c>, and <c>imageHandling</c>.
     /// </summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public List<string> Clear { get; init; } = null!;
@@ -105,6 +107,7 @@ public sealed class AgentConfigUpdate
         AddClear(clear, "mcp", config.Mcp);
         AddClear(clear, "observability", config.Observability);
         AddClear(clear, "audio", config.Audio);
+        AddClear(clear, "voice", config.Voice);
         AddClear(clear, "imageHandling", config.ImageHandling);
 
         return new AgentConfigUpdate
@@ -140,6 +143,7 @@ public sealed class AgentConfigUpdate
             Middlewares = config.Middlewares,
             Observability = config.Observability!,
             Audio = config.Audio!,
+            Voice = config.Voice!,
             ImageHandling = config.ImageHandling!,
             IncludeReasoningInModelHistory = config.IncludeReasoningInModelHistory,
             CoalesceDeltas = config.CoalesceDeltas,
@@ -169,6 +173,7 @@ public sealed class AgentConfigUpdate
                 case "mcp": config.Mcp = null; break;
                 case "observability": config.Observability = null; break;
                 case "audio": config.Audio = null; break;
+                case "voice": config.Voice = null; break;
                 case "imageHandling": config.ImageHandling = null; break;
                 default:
                     errors.Add($"clear contains unsupported or non-nullable field '{field}'.");
@@ -212,6 +217,7 @@ public sealed class AgentConfigUpdate
         if (Middlewares is not null) config.Middlewares = Middlewares;
         if (Observability is not null) config.Observability = Observability;
         if (Audio is not null) config.Audio = Audio;
+        if (Voice is not null) config.Voice = Voice;
         if (ImageHandling is not null) config.ImageHandling = ImageHandling;
         if (IncludeReasoningInModelHistory is { } includeReasoning)
             config.IncludeReasoningInModelHistory = includeReasoning;

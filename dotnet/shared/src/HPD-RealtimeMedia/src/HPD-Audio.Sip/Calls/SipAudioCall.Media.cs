@@ -14,8 +14,13 @@ public sealed partial class SipAudioCall
     /// <summary>
     /// Holds the call: a re-INVITE (an UPDATE while the dialog is early) offering <c>sendonly</c>, <c>inactive</c>, or
     /// <c>sendonly</c> with <c>c=0.0.0.0</c> (<see cref="SipAudioCallOptions.HoldStyle"/>); <c>inactive</c> when the peer
-    /// already holds this side. While held, the application's outbound audio is dropped (the media session's idle fill keeps
-    /// the RTP flowing for NATs and PBX timers) and the media timeout is suspended. Does nothing when already held.
+    /// already holds this side. While held, the application's outbound audio is not sent (the media session's idle fill keeps
+    /// the RTP flowing for NATs and PBX timers) and the media timeout is suspended. Running playbacks
+    /// (<see cref="AudioCall.PlayAsync(HPD.Audio.Primitives.IAudioSource, CancellationToken)"/>) pause as with
+    /// <see cref="AudioCall.PauseOutboundAudioAsync"/>, their unplayed audio kept, and a playback started while held waits;
+    /// <see cref="ResumeAsync"/> lets them go on. This pause is separate from the application's own: playback goes on once
+    /// neither holds it. Frames written straight to <see cref="AudioCall.OutboundAudio"/> while held are dropped. Does
+    /// nothing when already held.
     /// </summary>
     /// <param name="cancellationToken">Cancels the pending re-INVITE (CANCEL); the call then stays as it was.</param>
     /// <exception cref="AudioCallException">
@@ -25,7 +30,11 @@ public sealed partial class SipAudioCall
     /// </exception>
     public ValueTask HoldAsync(CancellationToken cancellationToken = default) => ChangeHoldAsync(held: true, cancellationToken);
 
-    /// <summary>Resumes a call this side held: a re-INVITE offering <c>sendrecv</c>; the outbound audio flows again. Does nothing when not held.</summary>
+    /// <summary>
+    /// Resumes a call this side held: a re-INVITE offering <c>sendrecv</c>; the outbound audio flows again, and playbacks the
+    /// hold paused go on, unless the application paused them too (<see cref="AudioCall.PauseOutboundAudioAsync"/>). Does
+    /// nothing when not held.
+    /// </summary>
     /// <param name="cancellationToken">Cancels the pending re-INVITE (CANCEL); the call then stays held.</param>
     /// <exception cref="AudioCallException">
     /// The peer refused the re-INVITE: <see cref="AudioCallFailure.RenegotiationRejected"/>, and the call stays held; the call
@@ -77,10 +86,20 @@ public sealed partial class SipAudioCall
             {
                 case SipModifyOutcomeKind.Accepted:
                     SetLocalHold(held);
-                    await descriptions.RunMediaAsync(() =>
+                    await descriptions.RunMediaAsync(async () =>
                     {
-                        ApplyOutboundHold(held);
-                        return Task.CompletedTask;
+                        if (held)
+                        {
+                            // The application's playbacks pause before their audio would be dropped: what they queued is
+                            // taken back, nothing counts as heard while held, and they go on from there on resume.
+                            await PauseOutboundAudioForCallKindAsync().ConfigureAwait(false);
+                            ApplyOutboundHold(held: true);
+                        }
+                        else
+                        {
+                            ApplyOutboundHold(held: false);
+                            ResumeOutboundAudioForCallKind();
+                        }
                     }).ConfigureAwait(false);
                     break;
                 case SipModifyOutcomeKind.Rejected:

@@ -1,10 +1,5 @@
 namespace HPD.Agent.Audio;
 
-public readonly record struct AudioSessionId(string Value)
-{
-    public override string ToString() => Value;
-}
-
 public readonly record struct AudioTurnId(string Value)
 {
     public override string ToString() => Value;
@@ -50,17 +45,7 @@ public readonly record struct EndpointEvidenceId(string Value)
     public override string ToString() => Value;
 }
 
-public readonly record struct OutputFlowId(string Value)
-{
-    public override string ToString() => Value;
-}
-
 public readonly record struct OutputSegmentId(string Value)
-{
-    public override string ToString() => Value;
-}
-
-public readonly record struct ResponseId(string Value)
 {
     public override string ToString() => Value;
 }

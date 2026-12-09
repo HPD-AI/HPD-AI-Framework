@@ -193,11 +193,9 @@ public sealed class AgentContext
     /// Enables middleware to access registered services for HttpClient pooling,
     /// logging, caching, and other infrastructure concerns.
     /// </para>
-    /// <para><b>Example - Audio Provider with HttpClient:</b></para>
+    /// <para><b>Example - HttpClient:</b></para>
     /// <code>
     /// var httpClient = context.Services?.GetService(typeof(HttpClient)) as HttpClient;
-    /// var runtime = context.Services?.GetService(typeof(ProviderFamilyClientRuntime));
-    /// // The family-neutral runtime constructs every provider family asynchronously.
     /// </code>
     /// </remarks>
     public IServiceProvider? Services => _services;

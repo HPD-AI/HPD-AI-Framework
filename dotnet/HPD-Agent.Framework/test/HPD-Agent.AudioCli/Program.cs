@@ -14,6 +14,7 @@ using HPD.Agent.Providers;
 using HPD.Agent.Providers.Audio.ElevenLabs;
 using HPD.Agent.Providers.Audio.OpenAI;
 using Microsoft.Extensions.AI;
+using HPD.Agent.Voice.Providers;
 
 #pragma warning disable MEAI001
 
@@ -683,7 +684,7 @@ for (var turnIndex = 0; turnIndex < audioPaths.Count; turnIndex++)
                 {
                     Transport = realtimeRequested
                         ? AgentModelTransportMode.Realtime
-                        : AgentModelTransportMode.Auto,
+                        : null,
                     Realtime = realtimeTranscriptionOptions is null
                         ? null
                         : new RealtimeClientConfig
@@ -773,7 +774,7 @@ for (var textTurnIndex = 0; textTurnIndex < textOnlyTurns.Count; textTurnIndex++
                 {
                     Transport = realtimeRequested
                         ? AgentModelTransportMode.Realtime
-                        : AgentModelTransportMode.Auto,
+                        : null,
                     Realtime = realtimeTranscriptionOptions is null
                         ? null
                         : new RealtimeClientConfig

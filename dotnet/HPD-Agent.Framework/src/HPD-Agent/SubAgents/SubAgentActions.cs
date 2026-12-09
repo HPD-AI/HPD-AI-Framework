@@ -177,6 +177,7 @@ internal static class SubAgentRunConfigurations
             ? exact.UploadStrategy
             : merged.UploadStrategy;
         merged.Audio = exact.Audio ?? merged.Audio;
+        merged.Voice = VoiceRunConfig.Layer(merged.Voice, exact.Voice);
         merged.FeatureRunConfigs = exact.FeatureRunConfigs ?? merged.FeatureRunConfigs;
         merged.Compaction = exact.Compaction ?? merged.Compaction;
         merged.Goals = exact.Goals ?? merged.Goals;
@@ -251,9 +252,7 @@ internal static class SubAgentRunConfigurations
     private static AgentClientsConfig MergeClients(AgentClientsConfig shared, AgentClientsConfig exact)
     {
         var result = SubAgentClientSelections.CloneClients(shared);
-        result.Transport = exact.Transport != AgentModelTransportMode.Auto
-            ? exact.Transport
-            : shared.Transport;
+        result.Transport = exact.Transport ?? shared.Transport;
         foreach (var family in Enum.GetValues<ProviderClientFamily>())
         {
             var overlay = exact.GetFamilyConfig(family);

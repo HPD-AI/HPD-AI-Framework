@@ -133,6 +133,8 @@ namespace HPD.Agent.Hosting.Serialization;
 [JsonSerializable(typeof(ProviderRevocationResult))]
 [JsonSerializable(typeof(ProviderClientConfig))]
 [JsonSerializable(typeof(AudioRunConfig))]
+[JsonSerializable(typeof(VoiceRunConfig))]
+[JsonSerializable(typeof(VoiceConfig))]
 [JsonSerializable(typeof(ChatClientConfig))]
 [JsonSerializable(typeof(RealtimeClientConfig))]
 [JsonSerializable(typeof(ImageGenerationClientConfig))]

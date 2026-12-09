@@ -4,6 +4,7 @@ using HPD.Agent.Audio.Policies;
 using HPD.Agent.Audio.Runtime.Transports;
 using HPD.Agent.Audio.Transports;
 using HPD.Agent.Authority;
+using HPD.Agent.Voice.Providers;
 
 namespace HPD.Agent.LiveAudio.Contracts.Tests;
 

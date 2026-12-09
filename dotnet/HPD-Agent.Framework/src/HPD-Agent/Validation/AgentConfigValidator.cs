@@ -102,6 +102,8 @@ public static class AgentConfigValidator
         else
             errors.AddRange(config.ToolOutputs.Validate("ToolOutputs"));
         ValidateAudio(config, hostLimits, errors);
+        if (config.Voice is { } voice)
+            errors.AddRange(voice.Validate("Voice"));
         ValidateMcp(config, errors);
 
         return errors;

@@ -6,6 +6,19 @@ using HPD.Audio.Primitives;
 
 namespace HPD.Audio.Calls;
 
+/// <summary>Who holds a pause of a call's outbound playbacks; the playbacks resume once none does.</summary>
+[Flags]
+internal enum PlaybackPauseOwners
+{
+    None = 0,
+
+    /// <summary><see cref="AudioCall.PauseOutboundAudioAsync"/>, ended by <see cref="AudioCall.ResumeOutboundAudio"/> or a clear.</summary>
+    Application = 1,
+
+    /// <summary>The call kind's own pause, such as a SIP call this side holds.</summary>
+    CallKind = 2
+}
+
 /// <summary>
 /// What a call's listener has heard of its outbound audio (<see cref="AudioCall.Playback"/>): how much has played, how
 /// much is still queued, marks that say when a point in the audio has played, and the changes as they happen.
@@ -46,6 +59,13 @@ public sealed class AudioCallPlayback
     private long droppedEvents;
     private long clears;
     private AudioPlaybackClear lastClear;
+    private PlaybackPauseOwners pauseOwners;
+    private Task<AudioPlaybackPause>? pausing;
+    private AudioPlaybackPause pausePoint;
+    private int pauseClears;
+    private bool pauseCutReported;
+    private AudioPlaybackClear pauseCut;
+    private long heldToDiscard;
 
     internal AudioCallPlayback() => countDropped = _ => Interlocked.Increment(ref droppedEvents);
 
@@ -75,6 +95,22 @@ public sealed class AudioCallPlayback
 
     /// <summary>Gets how the call knows what has played; <see cref="AudioPlaybackAccuracy.Sent"/> while it has no outbound path.</summary>
     public AudioPlaybackAccuracy Accuracy => Volatile.Read(ref tracker)?.PlaybackAccuracy ?? AudioPlaybackAccuracy.Sent;
+
+    /// <summary>
+    /// Gets a value indicating whether the outbound playbacks are paused (<see cref="AudioCall.PauseOutboundAudioAsync"/>, or
+    /// the call kind's own pause, such as a SIP call this side holds): they write nothing until the pause ends, and a
+    /// playback started meanwhile waits too.
+    /// </summary>
+    public bool IsPaused
+    {
+        get
+        {
+            lock (gate)
+            {
+                return pauseOwners != PlaybackPauseOwners.None;
+            }
+        }
+    }
 
     /// <summary>Gets how many events <see cref="ReadEventsAsync"/> readers lost because they fell behind.</summary>
     public long DroppedEvents => Interlocked.Read(ref droppedEvents);
@@ -301,6 +337,19 @@ public sealed class AudioCallPlayback
         {
             stopping = [.. runs];
             before = clears;
+
+            // A clear ends the application's pause with the playbacks it held; their held audio is discarded with the rest.
+            pauseOwners &= ~PlaybackPauseOwners.Application;
+            if (pauseOwners == PlaybackPauseOwners.None && pausing is null)
+            {
+                pausePoint = default;
+            }
+
+            heldToDiscard = 0;
+            foreach (PlaybackRun run in stopping)
+            {
+                heldToDiscard += run.HeldTicks;
+            }
         }
 
         foreach (PlaybackRun run in stopping)
@@ -316,6 +365,11 @@ public sealed class AudioCallPlayback
         catch
         {
             // The clear did not happen (cancelled, or the path failed): the stopped playbacks end where they stand.
+            lock (gate)
+            {
+                heldToDiscard = 0;
+            }
+
             var standing = new AudioPlaybackClear(Played, TimeSpan.Zero);
             foreach (PlaybackRun run in stopping)
             {
@@ -339,7 +393,7 @@ public sealed class AudioCallPlayback
             cut = new AudioPlaybackClear(TimeSpan.FromTicks(played), TimeSpan.FromTicks(Math.Max(0, writtenBefore - played)));
             lock (gate)
             {
-                ReportClearLocked(cut);
+                cut = ReportClearLocked(cut);
             }
         }
 
@@ -358,6 +412,11 @@ public sealed class AudioCallPlayback
         lock (gate)
         {
             runs.Add(run);
+            if (pauseOwners != PlaybackPauseOwners.None)
+            {
+                // Started during a pause: it waits for the pause to end, with nothing held.
+                run.RequestPause();
+            }
         }
 
         return run;
@@ -368,9 +427,229 @@ public sealed class AudioCallPlayback
         lock (gate)
         {
             runs.Remove(run);
+
+            // The application's pause holds playbacks; once none is left it has nothing to hold.
+            if (runs.Count == 0 && pausing is null)
+            {
+                pauseOwners &= ~PlaybackPauseOwners.Application;
+                if (pauseOwners == PlaybackPauseOwners.None)
+                {
+                    pausePoint = default;
+                }
+            }
         }
 
         run.Dispose();
+    }
+
+    /// <summary>
+    /// Pauses the running playbacks for <paramref name="owner"/>: they stop writing, <paramref name="path"/> drops what
+    /// they queued, and each keeps the audio of its own that had not played, to send again on resume. With the pause
+    /// already in effect it returns that pause's point. The application's pause with nothing playing does nothing.
+    /// </summary>
+    internal async Task<AudioPlaybackPause> PauseAsync(IClearableAudioSink? path, PlaybackPauseOwners owner, CancellationToken cancellationToken)
+    {
+        PlaybackRun[] targets;
+        TaskCompletionSource<AudioPlaybackPause> pause;
+        Task<AudioPlaybackPause>? join = null;
+        lock (gate)
+        {
+            if (pauseOwners != PlaybackPauseOwners.None)
+            {
+                // Already paused, or pausing: this owner holds the same pause.
+                pauseOwners |= owner;
+                if (pausing is null)
+                {
+                    return pausePoint;
+                }
+
+                join = pausing;
+                targets = [];
+                pause = null!;
+            }
+            else if (ended || (owner == PlaybackPauseOwners.Application && runs.Count == 0))
+            {
+                targets = [];
+                pause = null!;
+            }
+            else
+            {
+                pauseOwners = owner;
+                targets = [.. runs];
+                pause = new TaskCompletionSource<AudioPlaybackPause>(TaskCreationOptions.RunContinuationsAsynchronously);
+                pausing = pause.Task;
+            }
+        }
+
+        if (join is not null)
+        {
+            return await join.ConfigureAwait(false);
+        }
+
+        if (pause is null)
+        {
+            // Nothing playing (or the call ended): nothing pauses.
+            return new AudioPlaybackPause(Played, TimeSpan.Zero, Paused: false);
+        }
+
+        AudioPlaybackPause point;
+        try
+        {
+            point = await PauseCoreAsync(path, targets, cancellationToken).ConfigureAwait(false);
+        }
+        catch (Exception exception)
+        {
+            // The path failed in a way the pause cannot account for: no pause is left in effect, and the playbacks go on.
+            lock (gate)
+            {
+                pausing = null;
+                pauseOwners = PlaybackPauseOwners.None;
+                ResumeRunsLocked();
+            }
+
+            pause.TrySetException(exception);
+            _ = pause.Task.Exception;
+            throw;
+        }
+
+        pause.TrySetResult(point);
+        return point;
+    }
+
+    /// <summary>
+    /// Ends <paramref name="owner"/>'s pause. Once no owner holds the pause the playbacks resume: each sends the audio it
+    /// held first and goes on, the timeline continuing from the pause point.
+    /// </summary>
+    /// <returns>True when <paramref name="owner"/> held the pause.</returns>
+    internal bool Resume(PlaybackPauseOwners owner)
+    {
+        lock (gate)
+        {
+            if ((pauseOwners & owner) == 0)
+            {
+                return false;
+            }
+
+            pauseOwners &= ~owner;
+            if (pauseOwners == PlaybackPauseOwners.None && pausing is null)
+            {
+                ResumeRunsLocked();
+            }
+
+            return true;
+        }
+    }
+
+    private async Task<AudioPlaybackPause> PauseCoreAsync(IClearableAudioSink? path, PlaybackRun[] targets, CancellationToken cancellationToken)
+    {
+        // The playbacks stop writing first, so nothing they write lands behind the clear.
+        foreach (PlaybackRun run in targets)
+        {
+            await run.RequestPause().ConfigureAwait(false);
+        }
+
+        // Only a path that tracks its own playback can say what of the queue had not played. A path that counts audio
+        // as played once handed over is not cleared: what it queued plays out, and the pause falls at its end.
+        IAudioPlaybackTracker? current = Volatile.Read(ref tracker);
+        AudioPlaybackClear cut;
+        Read(out long playedBefore, out long writtenBefore);
+        if (targets.Length == 0 || path is null || current is null || current is ForwardedPlaybackTracker)
+        {
+            cut = new AudioPlaybackClear(TimeSpan.FromTicks(current is null ? playedBefore : writtenBefore), TimeSpan.Zero);
+        }
+        else
+        {
+            lock (gate)
+            {
+                pauseClears++;
+                pauseCutReported = false;
+            }
+
+            bool cleared = true;
+            bool reported;
+            try
+            {
+                await path.ClearAsync(cancellationToken).ConfigureAwait(false);
+            }
+            catch (Exception exception) when (exception is OperationCanceledException or InvalidOperationException or ObjectDisposedException)
+            {
+                // The clear did not happen: what was queued still plays, and the playbacks pause after it.
+                cleared = false;
+            }
+            finally
+            {
+                lock (gate)
+                {
+                    pauseClears--;
+                }
+            }
+
+            lock (gate)
+            {
+                reported = pauseCutReported;
+                cut = pauseCut;
+            }
+
+            if (!cleared)
+            {
+                cut = new AudioPlaybackClear(TimeSpan.FromTicks(writtenBefore), TimeSpan.Zero);
+            }
+            else if (!reported)
+            {
+                Read(out long played, out _);
+                cut = new AudioPlaybackClear(TimeSpan.FromTicks(played), TimeSpan.FromTicks(Math.Max(0, writtenBefore - played)));
+            }
+        }
+
+        lock (gate)
+        {
+            // Each playback holds what of its own audio had not played, from the queue the clear dropped.
+            long remaining = cut.Discarded.Ticks;
+            long held = 0;
+            foreach (PlaybackRun run in targets)
+            {
+                long played = Math.Clamp(cut.PlayedAt.Ticks - run.StartTicks, 0, Math.Max(0, run.WrittenTicks));
+                long unplayed = Math.Max(0, run.WrittenTicks - played);
+                long keep = Math.Min(Math.Min(unplayed, remaining), PlaybackRun.MaxHeldTicks);
+                if (run.Hold(keep))
+                {
+                    remaining -= keep;
+                    held += keep;
+                }
+            }
+
+            pausePoint = new AudioPlaybackPause(cut.PlayedAt, TimeSpan.FromTicks(held), Paused: true);
+            PublishLocked(new AudioPlaybackEvent { Kind = AudioPlaybackEventKind.Paused, Position = cut.PlayedAt });
+            pausing = null;
+            if (runs.Count == 0)
+            {
+                pauseOwners &= ~PlaybackPauseOwners.Application;
+            }
+
+            if (pauseOwners == PlaybackPauseOwners.None)
+            {
+                // Resumed, or cleared, while the pause was being made.
+                ResumeRunsLocked();
+            }
+
+            return pausePoint;
+        }
+    }
+
+    private void ResumeRunsLocked()
+    {
+        bool any = false;
+        foreach (PlaybackRun run in runs)
+        {
+            any |= run.Resume();
+        }
+
+        if (any || pausePoint.Paused)
+        {
+            PublishLocked(new AudioPlaybackEvent { Kind = AudioPlaybackEventKind.Resumed, Position = TimeSpan.FromTicks(Math.Max(playedTicks, pausePoint.PausedAt.Ticks)) });
+        }
+
+        pausePoint = default;
     }
 
     /// <summary>The call ended: pending marks resolve as <see cref="AudioPlaybackMarkOutcome.CallEnded"/> and readers end.</summary>
@@ -475,7 +754,15 @@ public sealed class AudioCallPlayback
 
             AdvanceLocked(playedAt);
             cut = new AudioPlaybackClear(TimeSpan.FromTicks(playedTicks), discarded < TimeSpan.Zero ? TimeSpan.Zero : discarded);
-            ReportClearLocked(cut);
+            if (pauseClears > 0)
+            {
+                // A pause's own clear: the playbacks stay, paused, and their marks stay pending for the resent audio.
+                pauseCut = cut;
+                pauseCutReported = true;
+                return;
+            }
+
+            cut = ReportClearLocked(cut);
             stopping = [.. runs];
         }
 
@@ -498,13 +785,21 @@ public sealed class AudioCallPlayback
         ResolvePlayedLocked();
     }
 
-    private void ReportClearLocked(AudioPlaybackClear cut)
+    private AudioPlaybackClear ReportClearLocked(AudioPlaybackClear cut)
     {
+        if (heldToDiscard > 0)
+        {
+            // Paused playbacks held this audio back from the path; the clear discards it too.
+            cut = cut with { Discarded = cut.Discarded + TimeSpan.FromTicks(heldToDiscard) };
+            heldToDiscard = 0;
+        }
+
         ResolvePlayedLocked();
         ResolveAllLocked(AudioPlaybackMarkOutcome.Cleared);
         lastClear = cut;
         clears++;
         PublishLocked(new AudioPlaybackEvent { Kind = AudioPlaybackEventKind.Cleared, Position = cut.PlayedAt, Clear = cut });
+        return cut;
     }
 
     private void ResolvePlayedLocked()
@@ -542,23 +837,200 @@ public sealed class AudioCallPlayback
         }
     }
 
-    /// <summary>One <see cref="AudioCall.PlayAsync(IAudioSource, CancellationToken)"/> in progress: what stops it, and the cut of the clear that did.</summary>
+    /// <summary>
+    /// One <see cref="AudioCall.PlayAsync(IAudioSource, CancellationToken)"/> in progress: what stops it, the cut of the
+    /// clear that did, and its pause: whether it may write, the audio it holds to send again, and the signal to go on.
+    /// </summary>
     internal sealed class PlaybackRun : IDisposable
     {
+        /// <summary>The most audio a paused playback holds to send again: far more than the outbound path ever queues.</summary>
+        public static readonly long MaxHeldTicks = TimeSpan.FromSeconds(1).Ticks;
+
         private readonly CancellationTokenSource stop;
         private readonly object cutGate = new();
+        private readonly object pauseGate = new();
+        private readonly List<CancellationTokenSource> retiredWakes = [];
         private TaskCompletionSource<AudioPlaybackClear>? cut;
+        private CancellationTokenSource wake;
+        private TaskCompletionSource? idle;
+        private TaskCompletionSource? resumed;
+        private bool paused;
+        private bool writing;
+        private bool disposed;
+        private long heldTicks;
+        private long writtenTicks;
+        private long pauses;
 
-        public PlaybackRun(CancellationToken cancellationToken, CancellationToken ended) =>
+        public PlaybackRun(CancellationToken cancellationToken, CancellationToken ended)
+        {
             stop = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, ended);
+            wake = CancellationTokenSource.CreateLinkedTokenSource(stop.Token);
+        }
 
         public CancellationToken Token => stop.Token;
+
+        /// <summary>Gets a token that fires when the playback ends or pauses: its waits for the schedule and the drain use it.</summary>
+        public CancellationToken WakeToken
+        {
+            get
+            {
+                lock (pauseGate)
+                {
+                    return disposed ? stop.Token : wake.Token;
+                }
+            }
+        }
+
+        /// <summary>Gets or sets where the playback started on the call's timeline.</summary>
+        public long StartTicks { get; set; }
+
+        /// <summary>Gets the playback's audio written to the outbound path, less what a pause holds.</summary>
+        public long WrittenTicks => Interlocked.Read(ref writtenTicks);
+
+        /// <summary>Gets the audio a pause holds for the playback to send again.</summary>
+        public long HeldTicks
+        {
+            get
+            {
+                lock (pauseGate)
+                {
+                    return heldTicks;
+                }
+            }
+        }
+
+        /// <summary>Gets how many times the playback has paused; the playback waits out each, even one already resumed.</summary>
+        public long Pauses => Interlocked.Read(ref pauses);
 
         /// <summary>Gets a value indicating whether a clear stopped the playback.</summary>
         public bool Cleared => Volatile.Read(ref cut) is not null;
 
         /// <summary>Gets the clear's cut once it is known.</summary>
         public Task<AudioPlaybackClear> Cut => Volatile.Read(ref cut)?.Task ?? Task.FromResult(default(AudioPlaybackClear));
+
+        public void AddWritten(TimeSpan duration) => Interlocked.Add(ref writtenTicks, duration.Ticks);
+
+        /// <summary>Starts a write unless the playback is paused; <see cref="EndWrite"/> follows a true result.</summary>
+        public bool BeginWrite()
+        {
+            lock (pauseGate)
+            {
+                if (paused)
+                {
+                    return false;
+                }
+
+                writing = true;
+                return true;
+            }
+        }
+
+        public void EndWrite()
+        {
+            TaskCompletionSource? done;
+            lock (pauseGate)
+            {
+                writing = false;
+                done = idle;
+                idle = null;
+            }
+
+            done?.TrySetResult();
+        }
+
+        /// <summary>Pauses the playback: it writes nothing more, and the task completes once a write in progress is done.</summary>
+        public Task RequestPause()
+        {
+            CancellationTokenSource? interrupt = null;
+            Task done = Task.CompletedTask;
+            lock (pauseGate)
+            {
+                if (disposed)
+                {
+                    return done;
+                }
+
+                if (!paused)
+                {
+                    paused = true;
+                    Interlocked.Increment(ref pauses);
+                    resumed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                    interrupt = wake;
+                }
+
+                if (writing)
+                {
+                    idle ??= new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                    done = idle.Task;
+                }
+            }
+
+            if (interrupt is not null)
+            {
+                // Callbacks run off this thread, never under the caller's lock.
+                _ = interrupt.CancelAsync();
+            }
+
+            return done;
+        }
+
+        /// <summary>Holds <paramref name="ticks"/> of the playback's written audio to send again; false once it ended.</summary>
+        public bool Hold(long ticks)
+        {
+            lock (pauseGate)
+            {
+                if (disposed || !paused)
+                {
+                    return false;
+                }
+
+                heldTicks += ticks;
+                Interlocked.Add(ref writtenTicks, -ticks);
+                return true;
+            }
+        }
+
+        /// <summary>Takes the held audio, once the playback resumed, to send it again.</summary>
+        public long TakeHeld()
+        {
+            lock (pauseGate)
+            {
+                long held = heldTicks;
+                heldTicks = 0;
+                return held;
+            }
+        }
+
+        /// <summary>Waits until the pause ends; throws <see cref="OperationCanceledException"/> when the playback stops meanwhile.</summary>
+        public Task WaitResumedAsync()
+        {
+            lock (pauseGate)
+            {
+                return (resumed?.Task ?? Task.CompletedTask).WaitAsync(stop.Token);
+            }
+        }
+
+        /// <summary>Lets the playback go on; false when it was not paused.</summary>
+        public bool Resume()
+        {
+            TaskCompletionSource? go;
+            lock (pauseGate)
+            {
+                if (!paused || disposed)
+                {
+                    return false;
+                }
+
+                paused = false;
+                retiredWakes.Add(wake);
+                wake = CancellationTokenSource.CreateLinkedTokenSource(stop.Token);
+                go = resumed;
+                resumed = null;
+            }
+
+            go?.TrySetResult();
+            return true;
+        }
 
         public void MarkCleared()
         {
@@ -584,7 +1056,26 @@ public sealed class AudioCallPlayback
 
         public void SetCut(AudioPlaybackClear value) => Volatile.Read(ref cut)?.TrySetResult(value);
 
-        public void Dispose() => stop.Dispose();
+        public void Dispose()
+        {
+            TaskCompletionSource? done;
+            lock (pauseGate)
+            {
+                disposed = true;
+                done = idle;
+                idle = null;
+            }
+
+            // A pause waiting for this playback to stop writing goes on.
+            done?.TrySetResult();
+            wake.Dispose();
+            foreach (CancellationTokenSource retired in retiredWakes)
+            {
+                retired.Dispose();
+            }
+
+            stop.Dispose();
+        }
     }
 
     /// <summary>The observer handed to one attached tracker; it goes stale when the tracker is replaced or the call ends.</summary>

@@ -109,6 +109,32 @@ public class AgentDefinitionServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task UpdateAgent_SetsAndClearsVoice()
+    {
+        (await _definitions.CreateAgentAsync(new CreateAgentRequest("stored", Portable("Stored")))).Status
+            .Should().Be(AgentServiceStatus.Success);
+
+        var set = await _definitions.UpdateAgentAsync("stored", new UpdateAgentRequest(new AgentConfigUpdate
+        {
+            Voice = new VoiceConfig { Greeting = "Hi, this is Acme.", ReadAloud = ReadAloudMode.Always }
+        }));
+
+        set.Status.Should().Be(AgentServiceStatus.Success);
+        set.Value!.Config.Voice!.Greeting.Should().Be("Hi, this is Acme.");
+        set.Value.Config.Voice.ReadAloud.Should().Be(ReadAloudMode.Always);
+
+        var cleared = await _definitions.UpdateAgentAsync("stored", new UpdateAgentRequest(new AgentConfigUpdate
+        {
+            Clear = ["voice"]
+        }));
+
+        cleared.Status.Should().Be(AgentServiceStatus.Success);
+        cleared.Value!.Config.Voice.Should().BeNull();
+        AgentConfigUpdate.From(set.Value.Config).Clear.Should().NotContain("voice");
+        AgentConfigUpdate.From(cleared.Value.Config).Clear.Should().Contain("voice");
+    }
+
+    [Fact]
     public async Task ReadingACodeAgent_MapsItsPortablePartAndProcessLocalParts()
     {
         await using var host = new HPDAgentHost(await new AgentRuntimeBuilder(TestChatProviderComposition.Create(new FakeChatClient()))

@@ -5,40 +5,50 @@ using Microsoft.Extensions.AI;
 namespace HPD.Agent;
 
 /// <summary>
-/// Resolved client-family instances for an agent build.
+/// The provider clients of one agent for one run, or for one caller outside a run
+/// (<see cref="AgentRuntime.AcquireClientsAsync"/>). Each client is resolved the first time it is asked for, the way
+/// the agent's runs resolve it: the run's selection, then the agent's client object, then the agent's provider
+/// configuration and defaults, with the family's middleware, the agent's client cache and its credentials.
 /// </summary>
+/// <remarks>
+/// The set is the lease on what it resolved: disposing it releases the clients it holds. A client it returned must not
+/// be used after the set is disposed.
+/// </remarks>
 public sealed class AgentClientSet : IAsyncDisposable
 {
     private readonly object _lifetimeGate = new();
-    private IReadOnlySet<object>? _ownedClients;
+    private readonly object _resolveGate = new();
+    private readonly Dictionary<ProviderClientFamily, Task<object?>> _resolved = [];
+    private readonly Dictionary<ProviderClientFamily, object> _fixedClients = [];
+    private readonly CancellationTokenSource _resolveCancellation = new();
     private IReadOnlyList<IAsyncDisposable>? _leases;
+    private AgentClientSetSource? _source;
+    private Action<AgentClientSet>? _onDisposed;
+    private bool _disposeFixedClients;
+    private bool _resolveClosed;
     private int _borrowCount;
     private bool _disposeRequested;
     private bool _disposed;
-    private AgentClientFamilyResolutionSource? _familyResolver;
-    private readonly object _componentGate = new();
-    private readonly Dictionary<ProviderClientFamily, Task<ComponentSelection>> _components = [];
-    private bool _componentsClosed;
-    public IChatClient? Chat { get; init; }
-    public ITextToSpeechClient? TextToSpeech { get; init; }
-    public ISpeechToTextClient? SpeechToText { get; init; }
-    public IRealtimeClient? Realtime { get; init; }
-    public IImageGenerator? ImageGenerator { get; init; }
-    public IEmbeddingGenerator? EmbeddingGenerator { get; init; }
-    public IHostedFileClient? HostedFiles { get; init; }
-    public IReadOnlyDictionary<ProviderClientFamily, ProviderClientConfig> ResolvedConfigs { get; init; }
+
+    internal AgentClientSet()
+    {
+    }
+
+    /// <summary>The configuration each resolved family was selected from.</summary>
+    public IReadOnlyDictionary<ProviderClientFamily, ProviderClientConfig> ResolvedConfigs { get; internal init; }
         = new Dictionary<ProviderClientFamily, ProviderClientConfig>();
+
     /// <summary>Gets safe identities for the runtime clients that actually won family selection.</summary>
-    public IReadOnlyDictionary<ProviderClientFamily, ProviderClientExecutionIdentity> ExecutionIdentities { get; init; }
+    public IReadOnlyDictionary<ProviderClientFamily, ProviderClientExecutionIdentity> ExecutionIdentities { get; internal init; }
         = new Dictionary<ProviderClientFamily, ProviderClientExecutionIdentity>();
 
-    public static AgentClientSet Empty { get; } = new();
-
-    public static AgentClientSet ForChat(
-        IChatClient? chat,
+    /// <summary>A set holding exactly <paramref name="chat"/>, which it disposes with itself.</summary>
+    internal static AgentClientSet ForChat(
+        IChatClient chat,
         ProviderClientConfig? chatConfig = null,
         ProviderClientExecutionIdentity? executionIdentity = null)
     {
+        ArgumentNullException.ThrowIfNull(chat);
         var configs = chatConfig == null
             ? new Dictionary<ProviderClientFamily, ProviderClientConfig>()
             : new Dictionary<ProviderClientFamily, ProviderClientConfig>
@@ -46,9 +56,8 @@ public sealed class AgentClientSet : IAsyncDisposable
                 [ProviderClientFamily.Chat] = chatConfig
             };
 
-        return new AgentClientSet
+        var set = new AgentClientSet
         {
-            Chat = chat,
             ResolvedConfigs = configs,
             ExecutionIdentities = executionIdentity is null
                 ? new Dictionary<ProviderClientFamily, ProviderClientExecutionIdentity>()
@@ -63,101 +72,175 @@ public sealed class AgentClientSet : IAsyncDisposable
                         executionIdentity.UsageSemanticsKey)
                 }
         };
+        set._fixedClients[ProviderClientFamily.Chat] = chat;
+        set._disposeFixedClients = true;
+        return set;
     }
 
+    /// <summary>Gets the configuration the family was selected from, once the family has been resolved.</summary>
     public ProviderClientConfig? GetResolvedConfig(ProviderClientFamily family)
         => ResolvedConfigs.TryGetValue(family, out var config) ? config : null;
 
-    /// <summary>Gets the safe selected-client identity for a family when available.</summary>
+    /// <summary>Gets the safe selected-client identity for a family once the family has been resolved.</summary>
     public ProviderClientExecutionIdentity? GetExecutionIdentity(ProviderClientFamily family)
         => ExecutionIdentities.TryGetValue(family, out var identity) ? identity : null;
 
-    internal void SetOwnedClients(IReadOnlySet<object> ownedClients)
-        => _ownedClients = ownedClients;
+    /// <summary>Sets a client the set answers for <paramref name="family"/> without resolving it. Not disposed by the set.</summary>
+    internal AgentClientSet WithClient(ProviderClientFamily family, object client)
+    {
+        ArgumentNullException.ThrowIfNull(client);
+        _fixedClients[family] = client;
+        return this;
+    }
 
     internal void SetLeases(IReadOnlyList<IAsyncDisposable> leases)
         => _leases = leases;
 
-    internal void SetFamilyResolver(
-        Func<ProviderClientFamily, CancellationToken, ValueTask<object?>> resolver)
-        => _familyResolver = new AgentClientFamilyResolutionSource(resolver);
+    /// <summary>Runs <paramref name="onDisposed"/> once the set has released its clients.</summary>
+    internal void SetOnDisposed(Action<AgentClientSet> onDisposed)
+        => _onDisposed = onDisposed;
 
+    /// <summary>
+    /// Releases the set's clients now, without waiting for borrowed leases: the agent that owns the clients is going
+    /// away. Later calls fail with <see cref="ObjectDisposedException"/>.
+    /// </summary>
+    internal async ValueTask ForceDisposeAsync()
+    {
+        lock (_lifetimeGate)
+        {
+            if (_disposed)
+                return;
+            _disposeRequested = true;
+            _disposed = true;
+        }
+        await DisposeCoreAsync().ConfigureAwait(false);
+    }
+
+    internal void SetSource(AgentClientSetSource source)
+        => _source = source ?? throw new ArgumentNullException(nameof(source));
+
+    /// <summary>
+    /// Resolves <paramref name="family"/> once; later calls return the same client. Null when the agent has no client
+    /// for the family.
+    /// </summary>
+    /// <remarks>
+    /// The resolve runs on the set's own token, so one caller cancelling stops only its own wait. A resolve that
+    /// failed or was cancelled is forgotten, so the next caller tries again.
+    /// </remarks>
     internal async ValueTask<TClient?> ResolveFamilyAsync<TClient>(
         ProviderClientFamily family,
         CancellationToken cancellationToken = default)
         where TClient : class
     {
+        Task<object?> task;
         lock (_lifetimeGate)
             ObjectDisposedException.ThrowIf(_disposed || _disposeRequested && _borrowCount == 0, this);
-        var existing = GetFamilyClient(family);
-        if (existing is not null)
-            return existing as TClient ?? throw new InvalidOperationException(
-                $"Resolved family '{family}' does not implement '{typeof(TClient).Name}'.");
-        if (_familyResolver is null)
-            return null;
-        var resolved = await _familyResolver.ResolveAsync(family, cancellationToken).ConfigureAwait(false);
+        lock (_resolveGate)
+        {
+            ObjectDisposedException.ThrowIf(_resolveClosed, this);
+            if (!_resolved.TryGetValue(family, out task!) || task.IsFaulted || task.IsCanceled)
+            {
+                task = _fixedClients.TryGetValue(family, out var fixedClient)
+                    ? Task.FromResult<object?>(fixedClient)
+                    : _source is null
+                        ? Task.FromResult<object?>(null)
+                        : ResolveFromSourceAsync<TClient>(_source, family, _resolveCancellation.Token);
+                _resolved[family] = task;
+            }
+        }
+        object? resolved;
+        try
+        {
+            resolved = await task.WaitAsync(cancellationToken).ConfigureAwait(false);
+        }
+        catch when (task.IsFaulted || task.IsCanceled)
+        {
+            lock (_resolveGate)
+            {
+                if (!_resolveClosed
+                    && _resolved.TryGetValue(family, out var current)
+                    && ReferenceEquals(current, task))
+                    _resolved.Remove(family);
+            }
+            throw;
+        }
         return resolved as TClient ?? (resolved is null ? null : throw new InvalidOperationException(
             $"Resolved family '{family}' does not implement '{typeof(TClient).Name}'."));
     }
 
-    /// <summary>Acquires the run-selected text-to-speech client at its consumption boundary.</summary>
+    private static async Task<object?> ResolveFromSourceAsync<TClient>(
+        AgentClientSetSource source,
+        ProviderClientFamily family,
+        CancellationToken cancellationToken)
+        where TClient : class
+    {
+        return await source.ResolveAsync<TClient>(family, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Gets the agent's chat client: the run's selection, then the agent's client object, then its provider
+    /// configuration.
+    /// </summary>
+    /// <exception cref="ClientSetupException">The agent has no chat client.</exception>
+    public async ValueTask<IChatClient> GetChatAsync(CancellationToken cancellationToken = default) =>
+        await AcquireSelectedFamilyAsync<IChatClient>(ProviderClientFamily.Chat, cancellationToken).ConfigureAwait(false)
+            ?? throw new ClientSetupException(new ClientSetupDiagnostic
+            {
+                Code = "ProviderDefaultRequired",
+                Path = "clients.chat",
+                Family = ProviderClientFamily.Chat,
+                Message = "The agent has no chat client."
+            });
+
+    /// <summary>Gets the agent's text-to-speech client, or null when it has none.</summary>
     public ValueTask<ITextToSpeechClient?> GetTextToSpeechAsync(CancellationToken cancellationToken = default) =>
         AcquireSelectedFamilyAsync<ITextToSpeechClient>(ProviderClientFamily.TextToSpeech, cancellationToken);
 
-    /// <summary>Acquires the run-selected speech-to-text client at its consumption boundary.</summary>
+    /// <summary>Gets the agent's speech-to-text client, or null when it has none.</summary>
     public ValueTask<ISpeechToTextClient?> GetSpeechToTextAsync(CancellationToken cancellationToken = default) =>
         AcquireSelectedFamilyAsync<ISpeechToTextClient>(ProviderClientFamily.SpeechToText, cancellationToken);
 
-    /// <summary>Acquires the run-selected realtime client at its consumption boundary.</summary>
+    /// <summary>Gets the agent's realtime client, or null when it has none.</summary>
     public ValueTask<IRealtimeClient?> GetRealtimeAsync(CancellationToken cancellationToken = default) =>
         AcquireSelectedFamilyAsync<IRealtimeClient>(ProviderClientFamily.Realtime, cancellationToken);
 
-    /// <summary>Acquires the run-selected image-generation client at its consumption boundary.</summary>
+    /// <summary>Gets the agent's image-generation client, or null when it has none.</summary>
     public ValueTask<IImageGenerator?> GetImageGeneratorAsync(CancellationToken cancellationToken = default) =>
         AcquireSelectedFamilyAsync<IImageGenerator>(ProviderClientFamily.ImageGeneration, cancellationToken);
 
-    /// <summary>Acquires the run-selected embedding client at its consumption boundary.</summary>
+    /// <summary>Gets the agent's embedding client, or null when it has none.</summary>
     public ValueTask<IEmbeddingGenerator?> GetEmbeddingGeneratorAsync(CancellationToken cancellationToken = default) =>
         AcquireSelectedFamilyAsync<IEmbeddingGenerator>(ProviderClientFamily.Embeddings, cancellationToken);
 
-    /// <summary>Acquires the run-selected hosted-file client at its consumption boundary.</summary>
+    /// <summary>Gets the agent's hosted-file client, or null when it has none.</summary>
     public ValueTask<IHostedFileClient?> GetHostedFilesAsync(CancellationToken cancellationToken = default) =>
         AcquireSelectedFamilyAsync<IHostedFileClient>(ProviderClientFamily.HostedFiles, cancellationToken);
 
     /// <summary>
-    /// Acquires a voice-activity or end-of-turn component under the run's durable family policy.
-    /// The returned component remains owned by this execution-scoped client set.
+    /// Gets the agent's voice-activity component (<see cref="AgentClientsConfig.VoiceActivity"/>), or null when it has
+    /// none. Its contract belongs to the provider package, so the caller names it.
     /// </summary>
-    /// <typeparam name="TComponent">The leaf provider's component contract.</typeparam>
-    /// <param name="family">VoiceActivityDetection or EndOfTurnDetection.</param>
-    /// <param name="identity">Safe explicit identity of the child-owned component plan.</param>
-    /// <param name="ownFactory">Constructs the complete child-owned component plan.</param>
-    /// <param name="cancellationToken">Cancels component acquisition.</param>
-    public async ValueTask<TComponent> GetProviderComponentAsync<TComponent>(
-        ProviderClientFamily family,
-        ProviderClientExecutionIdentity identity,
-        Func<CancellationToken, ValueTask<ProviderClientConstruction<TComponent>>> ownFactory,
-        CancellationToken cancellationToken = default)
-        where TComponent : class
-    {
-        if (family is not (ProviderClientFamily.VoiceActivityDetection or ProviderClientFamily.EndOfTurnDetection))
-            throw new ArgumentOutOfRangeException(nameof(family));
-        ArgumentNullException.ThrowIfNull(identity);
-        ArgumentNullException.ThrowIfNull(ownFactory);
-        Task<ComponentSelection> task;
-        lock (_componentGate)
-        {
-            ObjectDisposedException.ThrowIf(_componentsClosed, this);
-            if (!_components.TryGetValue(family, out task!))
-            {
-                task = ResolveComponentAsync(family, identity, ownFactory, cancellationToken);
-                _components.Add(family, task);
-            }
-        }
-        var selection = await task.ConfigureAwait(false);
-        return selection.Client as TComponent ?? throw new InvalidOperationException(
-            $"Resolved component family '{family}' does not implement '{typeof(TComponent).Name}'.");
-    }
+    /// <typeparam name="TComponent">The contract the provider's factory creates.</typeparam>
+    /// <remarks>
+    /// A provider whose component holds per-session state gets a component of its own for this set; one that is
+    /// reusable is shared through the agent's client cache.
+    /// </remarks>
+    public ValueTask<TComponent?> GetVoiceActivityAsync<TComponent>(CancellationToken cancellationToken = default)
+        where TComponent : class =>
+        AcquireSelectedFamilyAsync<TComponent>(ProviderClientFamily.VoiceActivityDetection, cancellationToken);
+
+    /// <summary>
+    /// Gets the agent's end-of-turn component (<see cref="AgentClientsConfig.EndOfTurn"/>), or null when it has none.
+    /// Its contract belongs to the provider package, so the caller names it.
+    /// </summary>
+    /// <typeparam name="TComponent">The contract the provider's factory creates.</typeparam>
+    /// <remarks>
+    /// A provider whose component holds per-session state gets a component of its own for this set; one that is
+    /// reusable is shared through the agent's client cache.
+    /// </remarks>
+    public ValueTask<TComponent?> GetEndOfTurnAsync<TComponent>(CancellationToken cancellationToken = default)
+        where TComponent : class =>
+        AcquireSelectedFamilyAsync<TComponent>(ProviderClientFamily.EndOfTurnDetection, cancellationToken);
 
     private async ValueTask<TClient?> AcquireSelectedFamilyAsync<TClient>(
         ProviderClientFamily family,
@@ -173,18 +256,6 @@ public sealed class AgentClientSet : IAsyncDisposable
         return client;
     }
 
-    private object? GetFamilyClient(ProviderClientFamily family) => family switch
-    {
-        ProviderClientFamily.Chat => Chat,
-        ProviderClientFamily.TextToSpeech => TextToSpeech,
-        ProviderClientFamily.SpeechToText => SpeechToText,
-        ProviderClientFamily.Realtime => Realtime,
-        ProviderClientFamily.ImageGeneration => ImageGenerator,
-        ProviderClientFamily.Embeddings => EmbeddingGenerator,
-        ProviderClientFamily.HostedFiles => HostedFiles,
-        _ => null
-    };
-
     internal IAsyncDisposable AcquireBorrowedLease()
     {
         lock (_lifetimeGate)
@@ -195,6 +266,7 @@ public sealed class AgentClientSet : IAsyncDisposable
         }
     }
 
+    /// <summary>Releases every client the set resolved.</summary>
     public async ValueTask DisposeAsync()
     {
         var dispose = false;
@@ -231,64 +303,50 @@ public sealed class AgentClientSet : IAsyncDisposable
 
     private async ValueTask DisposeCoreAsync()
     {
-        if (_familyResolver is not null)
-            await _familyResolver.CloseAndDrainAsync().ConfigureAwait(false);
-        Task<ComponentSelection>[] componentTasks;
-        lock (_componentGate)
+        Task<object?>[] admitted;
+        lock (_resolveGate)
         {
-            _componentsClosed = true;
-            componentTasks = _components.Values.ToArray();
+            _resolveClosed = true;
+            admitted = _resolved.Values.ToArray();
         }
-        try { await Task.WhenAll(componentTasks).ConfigureAwait(false); }
+        _resolveCancellation.Cancel();
+        try { await Task.WhenAll(admitted).ConfigureAwait(false); }
         catch { }
-        foreach (var task in componentTasks)
-            if (task.Status == TaskStatus.RanToCompletion)
-                await task.Result.Owner.DisposeAsync().ConfigureAwait(false);
-        var disposed = new HashSet<object>(ReferenceEqualityComparer.Instance);
+        _resolveCancellation.Dispose();
 
-        await DisposeOnceAsync(Chat, disposed, _ownedClients).ConfigureAwait(false);
-        await DisposeOnceAsync(TextToSpeech, disposed, _ownedClients).ConfigureAwait(false);
-        await DisposeOnceAsync(SpeechToText, disposed, _ownedClients).ConfigureAwait(false);
-        await DisposeOnceAsync(Realtime, disposed, _ownedClients).ConfigureAwait(false);
-        await DisposeOnceAsync(ImageGenerator, disposed, _ownedClients).ConfigureAwait(false);
-        await DisposeOnceAsync(EmbeddingGenerator, disposed, _ownedClients).ConfigureAwait(false);
-        await DisposeOnceAsync(HostedFiles, disposed, _ownedClients).ConfigureAwait(false);
-
-        if (_leases is not null)
+        if (_disposeFixedClients)
         {
-            for (var index = _leases.Count - 1; index >= 0; index--)
-                await _leases[index].DisposeAsync().ConfigureAwait(false);
+            var disposed = new HashSet<object>(ReferenceEqualityComparer.Instance);
+            foreach (var client in _fixedClients.Values)
+            {
+                if (!disposed.Add(client))
+                    continue;
+                if (client is IAsyncDisposable asyncDisposable)
+                    await asyncDisposable.DisposeAsync().ConfigureAwait(false);
+                else if (client is IDisposable disposable)
+                    disposable.Dispose();
+            }
         }
-    }
 
-    private async Task<ComponentSelection> ResolveComponentAsync<TComponent>(
-        ProviderClientFamily family,
-        ProviderClientExecutionIdentity identity,
-        Func<CancellationToken, ValueTask<ProviderClientConstruction<TComponent>>> ownFactory,
-        CancellationToken cancellationToken)
-        where TComponent : class
-    {
-        return await CreateOwnAsync().ConfigureAwait(false);
-
-        async Task<ComponentSelection> CreateOwnAsync()
+        try
         {
-            var created = await ownFactory(cancellationToken).ConfigureAwait(false);
-            var safeIdentity = ProviderClientExecutionIdentity.CreateSafe(
-                identity.ProviderKey, identity.BackendKey, family, identity.ModelName,
-                identity.OperationAdapterKey, identity.UsageSemanticsKey);
-            return new ComponentSelection(created.Client, created.Owner, safeIdentity);
+            if (_leases is not null)
+            {
+                IAsyncDisposable[] leases;
+                lock (_leases)
+                {
+                    leases = _leases.ToArray();
+                    if (_leases is List<IAsyncDisposable> list)
+                        list.Clear();
+                }
+                for (var index = leases.Length - 1; index >= 0; index--)
+                    await leases[index].DisposeAsync().ConfigureAwait(false);
+            }
         }
-    }
-
-    private sealed record ComponentSelection(
-        object Client,
-        IAsyncDisposable Owner,
-        ProviderClientExecutionIdentity Identity);
-
-    private sealed class NoopAsyncDisposable : IAsyncDisposable
-    {
-        internal static NoopAsyncDisposable Instance { get; } = new();
-        public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+        finally
+        {
+            Interlocked.Exchange(ref _onDisposed, null)?.Invoke(this);
+        }
     }
 
     private sealed class BorrowedLease(AgentClientSet owner) : IAsyncDisposable
@@ -297,56 +355,13 @@ public sealed class AgentClientSet : IAsyncDisposable
         public ValueTask DisposeAsync() =>
             Interlocked.Exchange(ref _owner, null)?.ReleaseBorrowedLeaseAsync() ?? ValueTask.CompletedTask;
     }
+}
 
-    private static async ValueTask DisposeOnceAsync(
-        object? value,
-        HashSet<object> disposed,
-        IReadOnlySet<object>? ownedClients)
-    {
-        if (value is null ||
-            (ownedClients is not null && !ownedClients.Contains(value)) ||
-            !disposed.Add(value))
-            return;
-        if (value is IAsyncDisposable asyncDisposable)
-            await asyncDisposable.DisposeAsync().ConfigureAwait(false);
-        else if (value is IDisposable disposable)
-            disposable.Dispose();
-    }
-
-    private sealed class AgentClientFamilyResolutionSource(
-        Func<ProviderClientFamily, CancellationToken, ValueTask<object?>> resolver)
-    {
-        private readonly object _gate = new();
-        private readonly Dictionary<ProviderClientFamily, Task<object?>> _resolved = [];
-        private bool _closed;
-
-        internal ValueTask<object?> ResolveAsync(
-            ProviderClientFamily family,
-            CancellationToken cancellationToken)
-        {
-            lock (_gate)
-            {
-                ObjectDisposedException.ThrowIf(_closed, this);
-                if (!_resolved.TryGetValue(family, out var task))
-                {
-                    task = resolver(family, cancellationToken).AsTask();
-                    _resolved.Add(family, task);
-                }
-                return new ValueTask<object?>(task);
-            }
-        }
-
-        internal async ValueTask CloseAndDrainAsync()
-        {
-            Task<object?>[] admitted;
-            lock (_gate)
-            {
-                if (_closed) return;
-                _closed = true;
-                admitted = _resolved.Values.ToArray();
-            }
-            try { await Task.WhenAll(admitted).ConfigureAwait(false); }
-            catch { }
-        }
-    }
+/// <summary>Resolves the families of one <see cref="AgentClientSet"/>.</summary>
+internal abstract class AgentClientSetSource
+{
+    internal abstract ValueTask<object?> ResolveAsync<TClient>(
+        ProviderClientFamily family,
+        CancellationToken cancellationToken)
+        where TClient : class;
 }

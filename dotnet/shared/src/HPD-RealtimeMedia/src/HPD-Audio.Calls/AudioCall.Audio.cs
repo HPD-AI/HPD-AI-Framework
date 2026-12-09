@@ -102,6 +102,11 @@ public abstract partial class AudioCall
     /// clear writes its own lead at once again.
     /// </para>
     /// <para>
+    /// <see cref="PauseOutboundAudioAsync"/> stops the playback without ending it: the audio it queued and had not played
+    /// is taken back, and on <see cref="ResumeOutboundAudio"/> it is written again first, with the lead, and the playback
+    /// goes on. A playback started while paused waits for the pause to end. The source is not read while paused.
+    /// </para>
+    /// <para>
     /// The result says how the playback ended and how much of its audio played, on the call's
     /// <see cref="AudioCallPlayback.Accuracy"/>: <see cref="AudioPlaybackOutcome.Completed"/> once all of it played,
     /// <see cref="AudioPlaybackOutcome.Cleared"/> when a clear cut it off (up to the cut),
@@ -181,7 +186,7 @@ public abstract partial class AudioCall
         AudioCallPlayback.PlaybackRun run = playback.BeginRun(cancellationToken, endedSource.Token);
         CancellationToken token = run.Token;
         TimeSpan start = playback.Written;
-        long written = 0;
+        run.StartTicks = start.Ticks;
         try
         {
             using var converter = new PlaybackConverter(output);
@@ -189,6 +194,10 @@ public abstract partial class AudioCall
             int inputChunk = source is null ? Math.Max(samplesFormat.SampleRate / 50, 1) * samplesFormat.ChannelCount : 0;
             int offset = 0;
             bool sourceDone = false;
+
+            // The pacing schedule: frames written since it started, and real time since then (less any restart).
+            long scheduled = 0;
+            long pausesSeen = 0;
             TimeSpan scheduleOffset = TimeSpan.Zero;
             long started = clock.GetTimestamp();
             while (true)
@@ -225,65 +234,117 @@ public abstract partial class AudioCall
                     }
                 }
 
+                // Each pause, even one already over, is waited out and its held audio put back first.
+                if (run.Pauses != pausesSeen)
+                {
+                    pausesSeen = run.Pauses;
+                    await WaitOutPauseAsync(run, converter, sourceDone).ConfigureAwait(false);
+                    scheduled = 0;
+                    scheduleOffset = TimeSpan.Zero;
+                    started = clock.GetTimestamp();
+                    continue;
+                }
+
                 if (!converter.HasFrame)
                 {
+                    // Returns once what was written has gone out. A clear meanwhile ends the wait early; a pause
+                    // interrupts it, and the audio the pause took back is sent again before the wait resumes.
+                    try
+                    {
+                        await sink.FlushAsync(run.WakeToken).ConfigureAwait(false);
+                    }
+                    catch (OperationCanceledException) when (!token.IsCancellationRequested)
+                    {
+                        continue;
+                    }
+
+                    if (run.Pauses != pausesSeen)
+                    {
+                        // Paused during the drain: what the pause held is sent again before the drain is waited for.
+                        continue;
+                    }
+
                     break;
                 }
 
                 // Write when the frame is due on the schedule and the outbound path has room.
-                while (true)
+                bool due = false;
+                while (!due)
                 {
                     // Frame n is due once real time reaches its start less the lead: the first LeadFrames at once.
                     TimeSpan elapsed = clock.GetElapsedTime(started) - scheduleOffset;
-                    long due = (elapsed.Ticks / PlayFrameDuration.Ticks) + LeadFrames;
-                    if (due - written > MaxCatchUpFrames + LeadFrames - 1)
+                    long dueFrames = (elapsed.Ticks / PlayFrameDuration.Ticks) + LeadFrames;
+                    if (dueFrames - scheduled > MaxCatchUpFrames + LeadFrames - 1)
                     {
                         // Far behind (a stalled source or outbound path): start the schedule again from now, lead and all.
-                        scheduleOffset += elapsed - TimeSpan.FromTicks(written * PlayFrameDuration.Ticks);
-                        due = written + LeadFrames;
+                        scheduleOffset += elapsed - TimeSpan.FromTicks(scheduled * PlayFrameDuration.Ticks);
+                        dueFrames = scheduled + LeadFrames;
                     }
 
-                    if (written < due && QueuedDuration(sink) < MaxPlayQueue)
+                    if (scheduled < dueFrames && QueuedDuration(sink) < MaxPlayQueue)
                     {
+                        due = true;
                         break;
                     }
 
-                    await timer.WaitForNextTickAsync(token).ConfigureAwait(false);
+                    try
+                    {
+                        await timer.WaitForNextTickAsync(run.WakeToken).ConfigureAwait(false);
+                    }
+                    catch (OperationCanceledException) when (!token.IsCancellationRequested)
+                    {
+                        // The wake token fired: a pause.
+                        break;
+                    }
                 }
 
-                await sink.WriteAsync(converter.TakeFrame(), token).ConfigureAwait(false);
-                written++;
+                // A pause between the schedule and the write: nothing is written, and the frame stays for the resume.
+                if (!due || !run.BeginWrite())
+                {
+                    continue;
+                }
+
+                try
+                {
+                    // Counted before the write ends, so a pause waiting for it holds this frame too.
+                    await sink.WriteAsync(converter.TakeFrame(), token).ConfigureAwait(false);
+                    run.AddWritten(PlayFrameDuration);
+                }
+                finally
+                {
+                    run.EndWrite();
+                }
+
+                scheduled++;
                 if (run.Cleared)
                 {
-                    return await ClearedAsync(run, start, written).ConfigureAwait(false);
+                    return await ClearedAsync(run, start).ConfigureAwait(false);
                 }
             }
 
-            // Returns once what was written has gone out. A clear meanwhile ends the wait early.
-            await sink.FlushAsync(token).ConfigureAwait(false);
             if (run.Cleared)
             {
-                return await ClearedAsync(run, start, written).ConfigureAwait(false);
+                return await ClearedAsync(run, start).ConfigureAwait(false);
             }
 
-            return new AudioPlaybackResult(WrittenDuration(written), AudioPlaybackOutcome.Completed);
+            return new AudioPlaybackResult(TimeSpan.FromTicks(run.WrittenTicks), AudioPlaybackOutcome.Completed);
         }
         catch (OperationCanceledException) when (run.Cleared)
         {
-            return await ClearedAsync(run, start, written).ConfigureAwait(false);
+            return await ClearedAsync(run, start).ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested && IsEnded)
         {
-            return new AudioPlaybackResult(PlayedSince(start, written), AudioPlaybackOutcome.CallEnded);
+            return new AudioPlaybackResult(PlayedSince(start, run), AudioPlaybackOutcome.CallEnded);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
-            return new AudioPlaybackResult(PlayedSince(start, written), AudioPlaybackOutcome.Canceled);
+            return new AudioPlaybackResult(PlayedSince(start, run), AudioPlaybackOutcome.Canceled);
         }
         catch (Exception exception) when (exception is InvalidOperationException or ObjectDisposedException or AudioStreamException &&
                                           exception is not AudioCallException && IsEnded)
         {
-            return new AudioPlaybackResult(PlayedSince(start, written), AudioPlaybackOutcome.CallEnded);
+            return new AudioPlaybackResult(PlayedSince(start, run), AudioPlaybackOutcome.CallEnded);
         }
         finally
         {
@@ -291,20 +352,29 @@ public abstract partial class AudioCall
         }
     }
 
-    private static TimeSpan WrittenDuration(long frames) => TimeSpan.FromTicks(frames * PlayFrameDuration.Ticks);
-
-    // How much of this playback's audio has played: the timeline past where it started, at most what it wrote.
-    private TimeSpan PlayedSince(TimeSpan start, long frames) => Clamp(playback.Played - start, frames);
-
-    private static async Task<AudioPlaybackResult> ClearedAsync(AudioCallPlayback.PlaybackRun run, TimeSpan start, long frames)
+    // Waits for the pause to end, then puts the audio the pause took back from the outbound path ahead of the rest.
+    private static async Task WaitOutPauseAsync(AudioCallPlayback.PlaybackRun run, PlaybackConverter converter, bool sourceDone)
     {
-        AudioPlaybackClear cut = await run.Cut.ConfigureAwait(false);
-        return new AudioPlaybackResult(Clamp(cut.PlayedAt - start, frames), AudioPlaybackOutcome.Cleared);
+        await run.WaitResumedAsync().ConfigureAwait(false);
+        long held = run.TakeHeld();
+        if (held > 0)
+        {
+            converter.Requeue(TimeSpan.FromTicks(held), sourceDone);
+        }
     }
 
-    private static TimeSpan Clamp(TimeSpan played, long frames)
+    // How much of this playback's audio has played: the timeline past where it started, at most what it wrote.
+    private TimeSpan PlayedSince(TimeSpan start, AudioCallPlayback.PlaybackRun run) => Clamp(playback.Played - start, run.WrittenTicks);
+
+    private static async Task<AudioPlaybackResult> ClearedAsync(AudioCallPlayback.PlaybackRun run, TimeSpan start)
     {
-        TimeSpan most = WrittenDuration(frames);
+        AudioPlaybackClear cut = await run.Cut.ConfigureAwait(false);
+        return new AudioPlaybackResult(Clamp(cut.PlayedAt - start, run.WrittenTicks), AudioPlaybackOutcome.Cleared);
+    }
+
+    private static TimeSpan Clamp(TimeSpan played, long writtenTicks)
+    {
+        TimeSpan most = TimeSpan.FromTicks(Math.Max(0, writtenTicks));
         return played < TimeSpan.Zero ? TimeSpan.Zero : played > most ? most : played;
     }
 
@@ -324,6 +394,9 @@ public abstract partial class AudioCall
         private byte[] mixed = [];
         private byte[] resampled = [];
         private byte[] surround = [];
+        private byte[] history = [];
+        private int historyEnd;
+        private int historyBytes;
         private int pendingBytes;
         private AudioFormat? input;
         private AudioResampler? resampler;
@@ -475,12 +548,13 @@ public abstract partial class AudioCall
             }
         }
 
-        /// <summary>Takes the next whole frame; it stays valid until the next call.</summary>
+        /// <summary>Takes the next whole frame; it stays valid until the next call. The last second taken is kept for <see cref="Requeue"/>.</summary>
         public AudioFrame TakeFrame()
         {
             pending.AsSpan(0, frameBytes).CopyTo(frame);
             pending.AsSpan(frameBytes, pendingBytes - frameBytes).CopyTo(pending);
             pendingBytes -= frameBytes;
+            Remember(frame.AsSpan(0, frameBytes));
             return new AudioFrame
             {
                 Data = frame.AsMemory(0, frameBytes),
@@ -489,10 +563,83 @@ public abstract partial class AudioCall
             };
         }
 
+        /// <summary>
+        /// Puts the last <paramref name="duration"/> of the frames taken back ahead of what is pending, to be taken again:
+        /// the audio a pause took back from the outbound path. At most the last second is kept. Once the input has
+        /// finished (<paramref name="finished"/>) the result is padded to whole frames again.
+        /// </summary>
+        /// <returns>How much audio was put back.</returns>
+        public TimeSpan Requeue(TimeSpan duration, bool finished)
+        {
+            int sampleFrameBytes = output.ChannelCount * sizeof(short);
+            long sampleFrames = (long)Math.Round(duration.Ticks * (double)output.SampleRate / TimeSpan.TicksPerSecond);
+            int bytes = (int)Math.Min(sampleFrames * sampleFrameBytes, historyBytes);
+            bytes -= bytes % sampleFrameBytes;
+            if (bytes <= 0)
+            {
+                return TimeSpan.Zero;
+            }
+
+            EnsurePending(bytes);
+            pending.AsSpan(0, pendingBytes).CopyTo(pending.AsSpan(bytes));
+
+            // The newest bytes of the ring, oldest first.
+            int begin = historyEnd - bytes;
+            if (begin >= 0)
+            {
+                history.AsSpan(begin, bytes).CopyTo(pending);
+            }
+            else
+            {
+                int wrapped = -begin;
+                history.AsSpan(history.Length - wrapped, wrapped).CopyTo(pending);
+                history.AsSpan(0, historyEnd).CopyTo(pending.AsSpan(wrapped));
+            }
+
+            // Taken again, they are remembered again.
+            historyEnd = begin >= 0 ? begin : history.Length + begin;
+            historyBytes -= bytes;
+            pendingBytes += bytes;
+            if (finished)
+            {
+                int partial = pendingBytes % frameBytes;
+                if (partial != 0)
+                {
+                    int padding = frameBytes - partial;
+                    EnsurePending(padding);
+                    pending.AsSpan(pendingBytes, padding).Clear();
+                    pendingBytes += padding;
+                }
+            }
+
+            return TimeSpan.FromTicks(bytes / sampleFrameBytes * TimeSpan.TicksPerSecond / output.SampleRate);
+        }
+
+        // Keeps the last second of the frames taken, in a ring rented on first use.
+        private void Remember(ReadOnlySpan<byte> taken)
+        {
+            if (history.Length == 0)
+            {
+                history = ArrayPool<byte>.Shared.Rent(frameBytes * 50);
+            }
+
+            int capacity = history.Length;
+            int first = Math.Min(taken.Length, capacity - historyEnd);
+            taken[..first].CopyTo(history.AsSpan(historyEnd));
+            taken[first..].CopyTo(history);
+            historyEnd = (historyEnd + taken.Length) % capacity;
+            historyBytes = Math.Min(capacity, historyBytes + taken.Length);
+        }
+
         public void Dispose()
         {
             ArrayPool<byte>.Shared.Return(pending);
             ArrayPool<byte>.Shared.Return(frame);
+            if (history.Length > 0)
+            {
+                ArrayPool<byte>.Shared.Return(history);
+            }
+
             if (mixed.Length > 0)
             {
                 ArrayPool<byte>.Shared.Return(mixed);
@@ -508,7 +655,7 @@ public abstract partial class AudioCall
                 ArrayPool<byte>.Shared.Return(surround);
             }
 
-            pending = frame = mixed = resampled = surround = [];
+            pending = frame = mixed = resampled = surround = history = [];
         }
 
         private void AppendResampled(ReadOnlySpan<byte> data)

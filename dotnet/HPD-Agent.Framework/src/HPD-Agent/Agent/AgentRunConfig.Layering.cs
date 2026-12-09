@@ -49,6 +49,7 @@ public partial class AgentRunConfig
         if (layer.FeatureRunConfigs is { Count: > 0 } features)
             result.FeatureRunConfigs = [.. result.FeatureRunConfigs ?? [], .. features];
         result.Audio = layer.Audio ?? result.Audio;
+        result.Voice = VoiceRunConfig.Layer(result.Voice, layer.Voice);
         result.Compaction = layer.Compaction ?? result.Compaction;
         result.Goals = layer.Goals ?? result.Goals;
         result.Collapsing = layer.Collapsing ?? result.Collapsing;
@@ -61,8 +62,7 @@ public partial class AgentRunConfig
 
     private static AgentClientsConfig LayerClients(AgentClientsConfig lower, AgentClientsConfig higher)
     {
-        if (higher.Transport != AgentModelTransportMode.Auto)
-            lower.Transport = higher.Transport;
+        lower.Transport = higher.Transport ?? lower.Transport;
         foreach (var family in Enum.GetValues<ProviderClientFamily>())
         {
             if (higher.GetFamilyConfig(family) is not { } overlay)

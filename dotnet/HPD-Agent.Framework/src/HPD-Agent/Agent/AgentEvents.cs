@@ -1025,6 +1025,28 @@ public sealed record UserAudioTranscriptFailedEvent(
     public ErrorHandling.ErrorCategory? Category => Error?.Category;
 }
 
+/// <summary>
+/// A piece of the speech a realtime model produced for an assistant message, passed through live so a call can play
+/// it. Live only: never written to the thread's history, where the message's text is its transcript.
+/// </summary>
+/// <param name="MessageId">The assistant message the speech belongs to.</param>
+/// <param name="Audio">The audio bytes, in <paramref name="MediaType"/>; empty on the final piece.</param>
+/// <param name="MediaType">
+/// The audio's media type, such as <c>audio/pcm;rate=24000</c> (16-bit little-endian mono), or null when the provider
+/// does not say.
+/// </param>
+/// <param name="ResponseId">The provider's response the audio belongs to, when it says.</param>
+/// <param name="IsFinal">True on the last piece of the response's audio.</param>
+[HPD.Agent.Serialization.EventType("ASSISTANT_AUDIO_DELTA")]
+public sealed record AssistantAudioDeltaEvent(
+    string MessageId,
+    byte[] Audio,
+    string? MediaType = null,
+    string? ResponseId = null,
+    bool IsFinal = false) : AgentEvent
+{
+    public override EventChannel Channel { get; init; } = EventChannel.Streaming;
+}
 
 #endregion
 
@@ -1139,6 +1161,13 @@ public record ToolCallResultEvent(
     public override HPD.Events.EventKind Kind { get; init; } = HPD.Events.EventKind.Lifecycle;
 
     public string? MessageId { get; init; }
+
+    /// <summary>
+    /// True when the function threw. <see cref="Result"/> then holds the error text the model was given, so a client
+    /// can show the call as failed instead of guessing from that text. False for every other result, including a call
+    /// that was denied permission or skipped by middleware: those ran no function.
+    /// </summary>
+    public bool IsError { get; init; }
 }
 
 /// <summary>

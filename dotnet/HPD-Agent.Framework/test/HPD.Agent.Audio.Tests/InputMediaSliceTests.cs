@@ -10,6 +10,7 @@ using HPD.Agent.Audio.Runtime.Providers;
 using HPD.Agent.Audio.Runtime.Scenarios;
 using HPD.Agent.Audio.Runtime.Trace;
 using HPD.Agent.Audio.Trace;
+using HPD.Agent.Voice.Providers;
 using HPD.Agent.Audio.Turns;
 using Microsoft.Extensions.AI;
 

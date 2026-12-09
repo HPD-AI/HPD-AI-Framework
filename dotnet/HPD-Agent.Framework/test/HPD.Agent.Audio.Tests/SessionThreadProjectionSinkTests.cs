@@ -4,6 +4,7 @@ using HPD.Agent.Audio.Output;
 using HPD.Agent.Audio.AgentIntegration.Thread;
 using HPD.Agent.Audio.Ledger;
 using Microsoft.Extensions.AI;
+using HPD.Agent.Voice.Providers;
 
 namespace HPD.Agent.Audio.Tests;
 

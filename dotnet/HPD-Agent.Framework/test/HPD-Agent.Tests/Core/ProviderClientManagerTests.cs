@@ -57,8 +57,7 @@ public sealed class ProviderClientManagerTests
 
         var firstLease = await manager.AcquireAsync(Key, Factory);
         var firstClient = firstLease.Client;
-        var runClients = new AgentClientSet { TextToSpeech = firstClient };
-        runClients.SetOwnedClients(new HashSet<object>(ReferenceEqualityComparer.Instance));
+        var runClients = new AgentClientSet().WithClient(ProviderClientFamily.TextToSpeech, firstClient);
         runClients.SetLeases([firstLease]);
 
         await runClients.DisposeAsync();

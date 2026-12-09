@@ -2,6 +2,7 @@ using System.Collections.Concurrent;
 using System.Runtime.CompilerServices;
 using System.Threading.Channels;
 using HPD.Agent.Audio.Output;
+using HPD.Agent.Voice.Providers;
 
 namespace HPD.Agent.Audio.LiveKit;
 

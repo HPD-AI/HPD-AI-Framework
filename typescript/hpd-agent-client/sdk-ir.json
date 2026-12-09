@@ -1,8 +1,8 @@
 {
   "irVersion": "1.0",
   "generatorVersion": "0.1.0",
-  "sourceOpenApiSha256": "sha256:037119c52763cd841ca7836c5de9f38734ae88156d168bea9e0611e996d795c5",
-  "eventDigest": "0193dff3346ce08c23bd4d60a1ca7cb42636788aaee3c9da874a59b1cf3df47e",
+  "sourceOpenApiSha256": "sha256:9b9eafc3d86c5aed9454047929abe889d3dbe15ffe99e56997442cd2e9373602",
+  "eventDigest": "ae14345a0dbbe37f648dd5dc2894484c6519f2b1be9629a9642be3ee9ad1c215",
   "inputDigest": "sha256:5e75f5775601a8c434a5317c837556ad677ad2dac92723a999f3819364b0d2b0",
   "api": {
     "title": "HPD Agent API",
@@ -2182,9 +2182,12 @@
             "name": "transport",
             "required": false,
             "type": {
-              "kind": "primitive",
-              "primitive": "integer",
-              "nullable": true
+              "kind": "enum",
+              "nullable": true,
+              "enumValues": [
+                "chat",
+                "realtime"
+              ]
             }
           },
           {
@@ -2730,6 +2733,27 @@
             }
           },
           {
+            "name": "voice",
+            "required": false,
+            "type": {
+              "kind": "union",
+              "nullable": true,
+              "composition": "oneOf",
+              "branches": [
+                {
+                  "kind": "primitive",
+                  "primitive": "null",
+                  "nullable": false
+                },
+                {
+                  "kind": "reference",
+                  "nullable": false,
+                  "reference": "#/components/schemas/VoiceConfig"
+                }
+              ]
+            }
+          },
+          {
             "name": "imageHandling",
             "required": false,
             "type": {
@@ -3083,6 +3107,15 @@
               "kind": "reference",
               "nullable": true,
               "reference": "#/components/schemas/AudioConfig"
+            }
+          },
+          {
+            "name": "voice",
+            "required": false,
+            "type": {
+              "kind": "reference",
+              "nullable": true,
+              "reference": "#/components/schemas/VoiceConfig"
             }
           },
           {
@@ -3901,6 +3934,27 @@
                   "kind": "reference",
                   "nullable": false,
                   "reference": "#/components/schemas/AudioRunConfig"
+                }
+              ]
+            }
+          },
+          {
+            "name": "voice",
+            "required": false,
+            "type": {
+              "kind": "union",
+              "nullable": true,
+              "composition": "anyOf",
+              "branches": [
+                {
+                  "kind": "primitive",
+                  "primitive": "null",
+                  "nullable": false
+                },
+                {
+                  "kind": "reference",
+                  "nullable": false,
+                  "reference": "#/components/schemas/VoiceRunConfig"
                 }
               ]
             }
@@ -13494,6 +13548,255 @@
           "x-hpd-event-discriminator": "AGENT_TURN_STARTED",
           "x-hpd-event-durability": "LiveOnly",
           "x-hpd-event-family": "turn",
+          "x-hpd-event-module": "hpd.agent.core",
+          "x-hpd-event-requires-durable": false
+        }
+      }
+    },
+    {
+      "componentId": "HPD.Agent.AssistantAudioDeltaEvent",
+      "schema": {
+        "kind": "object",
+        "nullable": false,
+        "properties": [
+          {
+            "name": "messageId",
+            "required": true,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": false
+            }
+          },
+          {
+            "name": "audio",
+            "required": true,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "format": "byte",
+              "nullable": false
+            }
+          },
+          {
+            "name": "mediaType",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": true
+            }
+          },
+          {
+            "name": "responseId",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": true
+            }
+          },
+          {
+            "name": "isFinal",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "boolean",
+              "nullable": true,
+              "annotations": {
+                "default": false
+              }
+            }
+          },
+          {
+            "name": "channel",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "integer",
+              "nullable": true
+            }
+          },
+          {
+            "name": "eventId",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": true
+            }
+          },
+          {
+            "name": "threadSequenceNumber",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "integer",
+              "format": "int64",
+              "nullable": true,
+              "annotations": {
+                "pattern": "^-?(?:0|[1-9]\\d*)$"
+              }
+            }
+          },
+          {
+            "name": "sessionId",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": true
+            }
+          },
+          {
+            "name": "threadId",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": true
+            }
+          },
+          {
+            "name": "threadExecutionId",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": true
+            }
+          },
+          {
+            "name": "metadata",
+            "required": false,
+            "type": {
+              "kind": "reference",
+              "nullable": true,
+              "reference": "#/components/schemas/AgentMetadata"
+            }
+          },
+          {
+            "name": "labels",
+            "required": false,
+            "type": {
+              "kind": "map",
+              "nullable": true,
+              "valueType": {
+                "kind": "primitive",
+                "primitive": "string",
+                "nullable": false
+              },
+              "objectModel": true
+            }
+          },
+          {
+            "name": "traceId",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": true
+            }
+          },
+          {
+            "name": "spanId",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": true
+            }
+          },
+          {
+            "name": "parentSpanId",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": true
+            }
+          },
+          {
+            "name": "kind",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "integer",
+              "nullable": true
+            }
+          },
+          {
+            "name": "direction",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "integer",
+              "nullable": true
+            }
+          },
+          {
+            "name": "eventFlowId",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": true
+            }
+          },
+          {
+            "name": "canInterrupt",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "boolean",
+              "nullable": true
+            }
+          },
+          {
+            "name": "timestamp",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "format": "date-time",
+              "nullable": true
+            }
+          },
+          {
+            "name": "exchangeTimestampNs",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "integer",
+              "format": "int64",
+              "nullable": true,
+              "annotations": {
+                "pattern": "^-?(?:0|[1-9]\\d*)$"
+              }
+            }
+          },
+          {
+            "name": "type",
+            "required": true,
+            "type": {
+              "kind": "enum",
+              "nullable": false,
+              "enumValues": [
+                "ASSISTANT_AUDIO_DELTA"
+              ]
+            }
+          }
+        ],
+        "requiredProperties": [
+          "audio",
+          "messageId",
+          "type"
+        ],
+        "objectModel": true,
+        "annotations": {
+          "x-hpd-event-contract-digest": "d61acfe6658fb18c3b609f41b28c8c0b78e58b4b1d978c12307fb87492b66fd6",
+          "x-hpd-event-discriminator": "ASSISTANT_AUDIO_DELTA",
+          "x-hpd-event-durability": "LiveOnly",
           "x-hpd-event-module": "hpd.agent.core",
           "x-hpd-event-requires-durable": false
         }
@@ -41465,6 +41768,15 @@
             }
           },
           {
+            "name": "isError",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "boolean",
+              "nullable": true
+            }
+          },
+          {
             "name": "eventId",
             "required": false,
             "type": {
@@ -41641,7 +41953,7 @@
         ],
         "objectModel": true,
         "annotations": {
-          "x-hpd-event-contract-digest": "2fde3f1e4cb9cfb8d5c7576aae29ff09110a74a6ae079ab1cda018ab3a1afbc4",
+          "x-hpd-event-contract-digest": "0204b65982a786986e52ce7b7e8e1c2ee0c0ce4429183a9df2a25beabe9ea18e",
           "x-hpd-event-discriminator": "TOOL_CALL_RESULT",
           "x-hpd-event-durability": "Durable",
           "x-hpd-event-family": "tool",
@@ -162569,6 +162881,15 @@
             }
           },
           {
+            "name": "voice",
+            "required": false,
+            "type": {
+              "kind": "reference",
+              "nullable": true,
+              "reference": "#/components/schemas/Inline_SubAgentRunConfigCollection_Item_voice"
+            }
+          },
+          {
             "name": "compaction",
             "required": false,
             "type": {
@@ -163188,9 +163509,12 @@
             "name": "transport",
             "required": false,
             "type": {
-              "kind": "primitive",
-              "primitive": "integer",
-              "nullable": true
+              "kind": "enum",
+              "nullable": true,
+              "enumValues": [
+                "chat",
+                "realtime"
+              ]
             }
           },
           {
@@ -172183,6 +172507,393 @@
       }
     },
     {
+      "componentId": "Inline_SubAgentRunConfigCollection_Item_voice",
+      "schema": {
+        "kind": "object",
+        "nullable": true,
+        "properties": [
+          {
+            "name": "enabled",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "boolean",
+              "nullable": true
+            }
+          },
+          {
+            "name": "approvals",
+            "required": false,
+            "type": {
+              "kind": "enum",
+              "nullable": true,
+              "enumValues": [
+                "off",
+                "speech",
+                "speechOrDtmf"
+              ]
+            }
+          },
+          {
+            "name": "readAloud",
+            "required": false,
+            "type": {
+              "kind": "enum",
+              "nullable": true,
+              "enumValues": [
+                "off",
+                "always",
+                "whenInputWasAudio"
+              ]
+            }
+          },
+          {
+            "name": "bargeIn",
+            "required": false,
+            "type": {
+              "kind": "reference",
+              "nullable": true,
+              "reference": "#/components/schemas/Inline_SubAgentRunConfigCollection_Item_voice_bargeIn"
+            }
+          },
+          {
+            "name": "turn",
+            "required": false,
+            "type": {
+              "kind": "reference",
+              "nullable": true,
+              "reference": "#/components/schemas/Inline_SubAgentRunConfigCollection_Item_voice_turn"
+            }
+          },
+          {
+            "name": "output",
+            "required": false,
+            "type": {
+              "kind": "reference",
+              "nullable": true,
+              "reference": "#/components/schemas/Inline_SubAgentRunConfigCollection_Item_voice_output"
+            }
+          },
+          {
+            "name": "recording",
+            "required": false,
+            "type": {
+              "kind": "reference",
+              "nullable": true,
+              "reference": "#/components/schemas/Inline_SubAgentRunConfigCollection_Item_voice_recording"
+            }
+          }
+        ],
+        "objectModel": true
+      }
+    },
+    {
+      "componentId": "Inline_SubAgentRunConfigCollection_Item_voice_bargeIn",
+      "schema": {
+        "kind": "object",
+        "nullable": true,
+        "properties": [
+          {
+            "name": "enabled",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "boolean",
+              "nullable": true
+            }
+          },
+          {
+            "name": "minSpeech",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": true,
+              "annotations": {
+                "pattern": "^-?(\\d\u002B\\.)?\\d{2}:\\d{2}:\\d{2}(\\.\\d{1,7})?$"
+              }
+            }
+          },
+          {
+            "name": "minWords",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "integer",
+              "format": "int32",
+              "nullable": true,
+              "annotations": {
+                "pattern": "^-?(?:0|[1-9]\\d*)$"
+              }
+            }
+          },
+          {
+            "name": "resumeAfterFalseInterruption",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "boolean",
+              "nullable": true
+            }
+          },
+          {
+            "name": "falseInterruptionTimeout",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": true,
+              "annotations": {
+                "pattern": "^-?(\\d\u002B\\.)?\\d{2}:\\d{2}:\\d{2}(\\.\\d{1,7})?$"
+              }
+            }
+          }
+        ],
+        "objectModel": true
+      }
+    },
+    {
+      "componentId": "Inline_SubAgentRunConfigCollection_Item_voice_output",
+      "schema": {
+        "kind": "object",
+        "nullable": true,
+        "properties": [
+          {
+            "name": "chunking",
+            "required": false,
+            "type": {
+              "kind": "enum",
+              "nullable": true,
+              "enumValues": [
+                "sentence",
+                "phrase"
+              ]
+            }
+          },
+          {
+            "name": "transcriptTiming",
+            "required": false,
+            "type": {
+              "kind": "enum",
+              "nullable": true,
+              "enumValues": [
+                "spoken",
+                "generated"
+              ]
+            }
+          },
+          {
+            "name": "maxChunkCharacters",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "integer",
+              "format": "int32",
+              "nullable": true,
+              "annotations": {
+                "pattern": "^-?(?:0|[1-9]\\d*)$"
+              }
+            }
+          },
+          {
+            "name": "stripMarkdown",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "boolean",
+              "nullable": true
+            }
+          }
+        ],
+        "objectModel": true
+      }
+    },
+    {
+      "componentId": "Inline_SubAgentRunConfigCollection_Item_voice_recording",
+      "schema": {
+        "kind": "object",
+        "nullable": true,
+        "properties": [
+          {
+            "name": "callAudio",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "boolean",
+              "nullable": true
+            }
+          },
+          {
+            "name": "replyAudio",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "boolean",
+              "nullable": true
+            }
+          }
+        ],
+        "objectModel": true
+      }
+    },
+    {
+      "componentId": "Inline_SubAgentRunConfigCollection_Item_voice_turn",
+      "schema": {
+        "kind": "object",
+        "nullable": true,
+        "properties": [
+          {
+            "name": "completeSilence",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": true,
+              "annotations": {
+                "pattern": "^-?(\\d\u002B\\.)?\\d{2}:\\d{2}:\\d{2}(\\.\\d{1,7})?$"
+              }
+            }
+          },
+          {
+            "name": "incompleteSilence",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": true,
+              "annotations": {
+                "pattern": "^-?(\\d\u002B\\.)?\\d{2}:\\d{2}:\\d{2}(\\.\\d{1,7})?$"
+              }
+            }
+          },
+          {
+            "name": "completeThreshold",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "number",
+              "format": "double",
+              "nullable": true,
+              "annotations": {
+                "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d\u002B)?(?:[eE][\u002B-]?\\d\u002B)?$"
+              }
+            }
+          },
+          {
+            "name": "transcriptWait",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": true,
+              "annotations": {
+                "pattern": "^-?(\\d\u002B\\.)?\\d{2}:\\d{2}:\\d{2}(\\.\\d{1,7})?$"
+              }
+            }
+          },
+          {
+            "name": "commits",
+            "required": false,
+            "type": {
+              "kind": "enum",
+              "nullable": true,
+              "enumValues": [
+                "local",
+                "provider"
+              ]
+            }
+          },
+          {
+            "name": "commitTimeout",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": true,
+              "annotations": {
+                "pattern": "^-?(\\d\u002B\\.)?\\d{2}:\\d{2}:\\d{2}(\\.\\d{1,7})?$"
+              }
+            }
+          },
+          {
+            "name": "ignoreBackchannels",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "boolean",
+              "nullable": true
+            }
+          },
+          {
+            "name": "preemptive",
+            "required": false,
+            "type": {
+              "kind": "reference",
+              "nullable": true,
+              "reference": "#/components/schemas/Inline_SubAgentRunConfigCollection_Item_voice_turn_preemptive"
+            }
+          }
+        ],
+        "objectModel": true
+      }
+    },
+    {
+      "componentId": "Inline_SubAgentRunConfigCollection_Item_voice_turn_preemptive",
+      "schema": {
+        "kind": "object",
+        "nullable": false,
+        "properties": [
+          {
+            "name": "enabled",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "boolean",
+              "nullable": true
+            }
+          },
+          {
+            "name": "maxAttempts",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "integer",
+              "format": "int32",
+              "nullable": true,
+              "annotations": {
+                "pattern": "^-?(?:0|[1-9]\\d*)$"
+              }
+            }
+          },
+          {
+            "name": "maxSpeechDuration",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": true,
+              "annotations": {
+                "pattern": "^-?(\\d\u002B\\.)?\\d{2}:\\d{2}:\\d{2}(\\.\\d{1,7})?$"
+              }
+            }
+          },
+          {
+            "name": "timeout",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": true,
+              "annotations": {
+                "pattern": "^-?(\\d\u002B\\.)?\\d{2}:\\d{2}:\\d{2}(\\.\\d{1,7})?$"
+              }
+            }
+          }
+        ],
+        "objectModel": true
+      }
+    },
+    {
       "componentId": "Inline_SubAgentRunConfigCollection_Item_workspace",
       "schema": {
         "kind": "object",
@@ -173550,6 +174261,368 @@
       }
     },
     {
+      "componentId": "Inline_VoiceRunConfig_bargeIn",
+      "schema": {
+        "kind": "object",
+        "nullable": true,
+        "properties": [
+          {
+            "name": "enabled",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "boolean",
+              "nullable": true
+            }
+          },
+          {
+            "name": "minSpeech",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": true,
+              "annotations": {
+                "pattern": "^-?(\\d\u002B\\.)?\\d{2}:\\d{2}:\\d{2}(\\.\\d{1,7})?$"
+              }
+            }
+          },
+          {
+            "name": "minWords",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "integer",
+              "format": "int32",
+              "nullable": true,
+              "annotations": {
+                "pattern": "^-?(?:0|[1-9]\\d*)$"
+              }
+            }
+          },
+          {
+            "name": "resumeAfterFalseInterruption",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "boolean",
+              "nullable": true
+            }
+          },
+          {
+            "name": "falseInterruptionTimeout",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": true,
+              "annotations": {
+                "pattern": "^-?(\\d\u002B\\.)?\\d{2}:\\d{2}:\\d{2}(\\.\\d{1,7})?$"
+              }
+            }
+          }
+        ],
+        "objectModel": true
+      }
+    },
+    {
+      "componentId": "Inline_VoiceRunConfig_output",
+      "schema": {
+        "kind": "object",
+        "nullable": true,
+        "properties": [
+          {
+            "name": "chunking",
+            "required": false,
+            "type": {
+              "kind": "enum",
+              "nullable": true,
+              "enumValues": [
+                "sentence",
+                "phrase"
+              ]
+            }
+          },
+          {
+            "name": "transcriptTiming",
+            "required": false,
+            "type": {
+              "kind": "enum",
+              "nullable": true,
+              "enumValues": [
+                "spoken",
+                "generated"
+              ]
+            }
+          },
+          {
+            "name": "maxChunkCharacters",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "integer",
+              "format": "int32",
+              "nullable": true,
+              "annotations": {
+                "pattern": "^-?(?:0|[1-9]\\d*)$"
+              }
+            }
+          },
+          {
+            "name": "stripMarkdown",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "boolean",
+              "nullable": true
+            }
+          }
+        ],
+        "objectModel": true
+      }
+    },
+    {
+      "componentId": "Inline_VoiceRunConfig_recording",
+      "schema": {
+        "kind": "object",
+        "nullable": true,
+        "properties": [
+          {
+            "name": "callAudio",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "boolean",
+              "nullable": true
+            }
+          },
+          {
+            "name": "replyAudio",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "boolean",
+              "nullable": true
+            }
+          }
+        ],
+        "objectModel": true
+      }
+    },
+    {
+      "componentId": "Inline_VoiceRunConfig_turn",
+      "schema": {
+        "kind": "object",
+        "nullable": true,
+        "properties": [
+          {
+            "name": "completeSilence",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": true,
+              "annotations": {
+                "pattern": "^-?(\\d\u002B\\.)?\\d{2}:\\d{2}:\\d{2}(\\.\\d{1,7})?$"
+              }
+            }
+          },
+          {
+            "name": "incompleteSilence",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": true,
+              "annotations": {
+                "pattern": "^-?(\\d\u002B\\.)?\\d{2}:\\d{2}:\\d{2}(\\.\\d{1,7})?$"
+              }
+            }
+          },
+          {
+            "name": "completeThreshold",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "number",
+              "format": "double",
+              "nullable": true,
+              "annotations": {
+                "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d\u002B)?(?:[eE][\u002B-]?\\d\u002B)?$"
+              }
+            }
+          },
+          {
+            "name": "transcriptWait",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": true,
+              "annotations": {
+                "pattern": "^-?(\\d\u002B\\.)?\\d{2}:\\d{2}:\\d{2}(\\.\\d{1,7})?$"
+              }
+            }
+          },
+          {
+            "name": "commits",
+            "required": false,
+            "type": {
+              "kind": "enum",
+              "nullable": true,
+              "enumValues": [
+                "local",
+                "provider"
+              ]
+            }
+          },
+          {
+            "name": "commitTimeout",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": true,
+              "annotations": {
+                "pattern": "^-?(\\d\u002B\\.)?\\d{2}:\\d{2}:\\d{2}(\\.\\d{1,7})?$"
+              }
+            }
+          },
+          {
+            "name": "ignoreBackchannels",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "boolean",
+              "nullable": true
+            }
+          },
+          {
+            "name": "preemptive",
+            "required": false,
+            "type": {
+              "kind": "reference",
+              "nullable": true,
+              "reference": "#/components/schemas/Inline_VoiceRunConfig_turn_preemptive"
+            }
+          }
+        ],
+        "objectModel": true
+      }
+    },
+    {
+      "componentId": "Inline_VoiceRunConfig_turn_preemptive",
+      "schema": {
+        "kind": "object",
+        "nullable": false,
+        "properties": [
+          {
+            "name": "enabled",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "boolean",
+              "nullable": true
+            }
+          },
+          {
+            "name": "maxAttempts",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "integer",
+              "format": "int32",
+              "nullable": true,
+              "annotations": {
+                "pattern": "^-?(?:0|[1-9]\\d*)$"
+              }
+            }
+          },
+          {
+            "name": "maxSpeechDuration",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": true,
+              "annotations": {
+                "pattern": "^-?(\\d\u002B\\.)?\\d{2}:\\d{2}:\\d{2}(\\.\\d{1,7})?$"
+              }
+            }
+          },
+          {
+            "name": "timeout",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": true,
+              "annotations": {
+                "pattern": "^-?(\\d\u002B\\.)?\\d{2}:\\d{2}:\\d{2}(\\.\\d{1,7})?$"
+              }
+            }
+          }
+        ],
+        "objectModel": true
+      }
+    },
+    {
+      "componentId": "Inline_VoiceTurnConfig_preemptive",
+      "schema": {
+        "kind": "object",
+        "nullable": false,
+        "properties": [
+          {
+            "name": "enabled",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "boolean",
+              "nullable": true
+            }
+          },
+          {
+            "name": "maxAttempts",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "integer",
+              "format": "int32",
+              "nullable": true,
+              "annotations": {
+                "pattern": "^-?(?:0|[1-9]\\d*)$"
+              }
+            }
+          },
+          {
+            "name": "maxSpeechDuration",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": true,
+              "annotations": {
+                "pattern": "^-?(\\d\u002B\\.)?\\d{2}:\\d{2}:\\d{2}(\\.\\d{1,7})?$"
+              }
+            }
+          },
+          {
+            "name": "timeout",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": true,
+              "annotations": {
+                "pattern": "^-?(\\d\u002B\\.)?\\d{2}:\\d{2}:\\d{2}(\\.\\d{1,7})?$"
+              }
+            }
+          }
+        ],
+        "objectModel": true
+      }
+    },
+    {
       "componentId": "Inline_clientToolHarnessDefinition_skills_Item",
       "schema": {
         "kind": "object",
@@ -174810,6 +175883,11 @@
                   "kind": "reference",
                   "nullable": false,
                   "reference": "#/components/schemas/HPD.Agent.AgentTurnStartedEvent"
+                },
+                {
+                  "kind": "reference",
+                  "nullable": false,
+                  "reference": "#/components/schemas/HPD.Agent.AssistantAudioDeltaEvent"
                 },
                 {
                   "kind": "reference",
@@ -183185,6 +184263,18 @@
       }
     },
     {
+      "componentId": "ReadAloudMode",
+      "schema": {
+        "kind": "enum",
+        "nullable": false,
+        "enumValues": [
+          "off",
+          "always",
+          "whenInputWasAudio"
+        ]
+      }
+    },
+    {
       "componentId": "RealtimeAudioFormatRunConfig",
       "schema": {
         "kind": "object",
@@ -188341,6 +189431,511 @@
       }
     },
     {
+      "componentId": "VoiceApprovals",
+      "schema": {
+        "kind": "enum",
+        "nullable": false,
+        "enumValues": [
+          "off",
+          "speech",
+          "speechOrDtmf"
+        ]
+      }
+    },
+    {
+      "componentId": "VoiceBargeInConfig",
+      "schema": {
+        "kind": "object",
+        "nullable": false,
+        "properties": [
+          {
+            "name": "enabled",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "boolean",
+              "nullable": true
+            }
+          },
+          {
+            "name": "minSpeech",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": true,
+              "annotations": {
+                "pattern": "^-?(\\d\u002B\\.)?\\d{2}:\\d{2}:\\d{2}(\\.\\d{1,7})?$"
+              }
+            }
+          },
+          {
+            "name": "minWords",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "integer",
+              "format": "int32",
+              "nullable": true,
+              "annotations": {
+                "pattern": "^-?(?:0|[1-9]\\d*)$"
+              }
+            }
+          },
+          {
+            "name": "resumeAfterFalseInterruption",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "boolean",
+              "nullable": true
+            }
+          },
+          {
+            "name": "falseInterruptionTimeout",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": true,
+              "annotations": {
+                "pattern": "^-?(\\d\u002B\\.)?\\d{2}:\\d{2}:\\d{2}(\\.\\d{1,7})?$"
+              }
+            }
+          }
+        ],
+        "objectModel": true
+      }
+    },
+    {
+      "componentId": "VoiceConfig",
+      "schema": {
+        "kind": "object",
+        "nullable": true,
+        "properties": [
+          {
+            "name": "enabled",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "boolean",
+              "nullable": true
+            }
+          },
+          {
+            "name": "greeting",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": true
+            }
+          },
+          {
+            "name": "greetingRedialWindow",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": true,
+              "annotations": {
+                "pattern": "^-?(\\d\u002B\\.)?\\d{2}:\\d{2}:\\d{2}(\\.\\d{1,7})?$"
+              }
+            }
+          },
+          {
+            "name": "approvals",
+            "required": false,
+            "type": {
+              "kind": "reference",
+              "nullable": true,
+              "reference": "#/components/schemas/VoiceApprovals"
+            }
+          },
+          {
+            "name": "approvalTimeout",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": true,
+              "annotations": {
+                "pattern": "^-?(\\d\u002B\\.)?\\d{2}:\\d{2}:\\d{2}(\\.\\d{1,7})?$"
+              }
+            }
+          },
+          {
+            "name": "readAloud",
+            "required": false,
+            "type": {
+              "kind": "reference",
+              "nullable": true,
+              "reference": "#/components/schemas/ReadAloudMode"
+            }
+          },
+          {
+            "name": "bargeIn",
+            "required": false,
+            "type": {
+              "kind": "reference",
+              "nullable": true,
+              "reference": "#/components/schemas/VoiceBargeInConfig"
+            }
+          },
+          {
+            "name": "turn",
+            "required": false,
+            "type": {
+              "kind": "reference",
+              "nullable": true,
+              "reference": "#/components/schemas/VoiceTurnConfig"
+            }
+          },
+          {
+            "name": "output",
+            "required": false,
+            "type": {
+              "kind": "reference",
+              "nullable": true,
+              "reference": "#/components/schemas/VoiceOutputConfig"
+            }
+          },
+          {
+            "name": "recording",
+            "required": false,
+            "type": {
+              "kind": "reference",
+              "nullable": true,
+              "reference": "#/components/schemas/VoiceRecordingConfig"
+            }
+          }
+        ],
+        "objectModel": true
+      }
+    },
+    {
+      "componentId": "VoiceOutputConfig",
+      "schema": {
+        "kind": "object",
+        "nullable": false,
+        "properties": [
+          {
+            "name": "chunking",
+            "required": false,
+            "type": {
+              "kind": "enum",
+              "nullable": true,
+              "enumValues": [
+                "sentence",
+                "phrase"
+              ]
+            }
+          },
+          {
+            "name": "transcriptTiming",
+            "required": false,
+            "type": {
+              "kind": "enum",
+              "nullable": true,
+              "enumValues": [
+                "spoken",
+                "generated"
+              ]
+            }
+          },
+          {
+            "name": "maxChunkCharacters",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "integer",
+              "format": "int32",
+              "nullable": true,
+              "annotations": {
+                "pattern": "^-?(?:0|[1-9]\\d*)$"
+              }
+            }
+          },
+          {
+            "name": "stripMarkdown",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "boolean",
+              "nullable": true
+            }
+          }
+        ],
+        "objectModel": true
+      }
+    },
+    {
+      "componentId": "VoicePreemptiveConfig",
+      "schema": {
+        "kind": "object",
+        "nullable": false,
+        "properties": [
+          {
+            "name": "enabled",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "boolean",
+              "nullable": true
+            }
+          },
+          {
+            "name": "maxAttempts",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "integer",
+              "format": "int32",
+              "nullable": true,
+              "annotations": {
+                "pattern": "^-?(?:0|[1-9]\\d*)$"
+              }
+            }
+          },
+          {
+            "name": "maxSpeechDuration",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": true,
+              "annotations": {
+                "pattern": "^-?(\\d\u002B\\.)?\\d{2}:\\d{2}:\\d{2}(\\.\\d{1,7})?$"
+              }
+            }
+          },
+          {
+            "name": "timeout",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": true,
+              "annotations": {
+                "pattern": "^-?(\\d\u002B\\.)?\\d{2}:\\d{2}:\\d{2}(\\.\\d{1,7})?$"
+              }
+            }
+          }
+        ],
+        "objectModel": true
+      }
+    },
+    {
+      "componentId": "VoiceRecordingConfig",
+      "schema": {
+        "kind": "object",
+        "nullable": false,
+        "properties": [
+          {
+            "name": "callAudio",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "boolean",
+              "nullable": true
+            }
+          },
+          {
+            "name": "replyAudio",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "boolean",
+              "nullable": true
+            }
+          }
+        ],
+        "objectModel": true
+      }
+    },
+    {
+      "componentId": "VoiceRunConfig",
+      "schema": {
+        "kind": "object",
+        "nullable": false,
+        "properties": [
+          {
+            "name": "enabled",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "boolean",
+              "nullable": true
+            }
+          },
+          {
+            "name": "approvals",
+            "required": false,
+            "type": {
+              "kind": "enum",
+              "nullable": true,
+              "enumValues": [
+                "off",
+                "speech",
+                "speechOrDtmf"
+              ]
+            }
+          },
+          {
+            "name": "readAloud",
+            "required": false,
+            "type": {
+              "kind": "enum",
+              "nullable": true,
+              "enumValues": [
+                "off",
+                "always",
+                "whenInputWasAudio"
+              ]
+            }
+          },
+          {
+            "name": "bargeIn",
+            "required": false,
+            "type": {
+              "kind": "reference",
+              "nullable": true,
+              "reference": "#/components/schemas/Inline_VoiceRunConfig_bargeIn"
+            }
+          },
+          {
+            "name": "turn",
+            "required": false,
+            "type": {
+              "kind": "reference",
+              "nullable": true,
+              "reference": "#/components/schemas/Inline_VoiceRunConfig_turn"
+            }
+          },
+          {
+            "name": "output",
+            "required": false,
+            "type": {
+              "kind": "reference",
+              "nullable": true,
+              "reference": "#/components/schemas/Inline_VoiceRunConfig_output"
+            }
+          },
+          {
+            "name": "recording",
+            "required": false,
+            "type": {
+              "kind": "reference",
+              "nullable": true,
+              "reference": "#/components/schemas/Inline_VoiceRunConfig_recording"
+            }
+          }
+        ],
+        "objectModel": true
+      }
+    },
+    {
+      "componentId": "VoiceTurnConfig",
+      "schema": {
+        "kind": "object",
+        "nullable": false,
+        "properties": [
+          {
+            "name": "completeSilence",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": true,
+              "annotations": {
+                "pattern": "^-?(\\d\u002B\\.)?\\d{2}:\\d{2}:\\d{2}(\\.\\d{1,7})?$"
+              }
+            }
+          },
+          {
+            "name": "incompleteSilence",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": true,
+              "annotations": {
+                "pattern": "^-?(\\d\u002B\\.)?\\d{2}:\\d{2}:\\d{2}(\\.\\d{1,7})?$"
+              }
+            }
+          },
+          {
+            "name": "completeThreshold",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "number",
+              "format": "double",
+              "nullable": true,
+              "annotations": {
+                "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d\u002B)?(?:[eE][\u002B-]?\\d\u002B)?$"
+              }
+            }
+          },
+          {
+            "name": "transcriptWait",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": true,
+              "annotations": {
+                "pattern": "^-?(\\d\u002B\\.)?\\d{2}:\\d{2}:\\d{2}(\\.\\d{1,7})?$"
+              }
+            }
+          },
+          {
+            "name": "commits",
+            "required": false,
+            "type": {
+              "kind": "enum",
+              "nullable": true,
+              "enumValues": [
+                "local",
+                "provider"
+              ]
+            }
+          },
+          {
+            "name": "commitTimeout",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": true,
+              "annotations": {
+                "pattern": "^-?(\\d\u002B\\.)?\\d{2}:\\d{2}:\\d{2}(\\.\\d{1,7})?$"
+              }
+            }
+          },
+          {
+            "name": "ignoreBackchannels",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "boolean",
+              "nullable": true
+            }
+          },
+          {
+            "name": "preemptive",
+            "required": false,
+            "type": {
+              "kind": "reference",
+              "nullable": true,
+              "reference": "#/components/schemas/Inline_VoiceTurnConfig_preemptive"
+            }
+          }
+        ],
+        "objectModel": true
+      }
+    },
+    {
       "componentId": "WriteScoreRequest",
       "schema": {
         "kind": "object",
@@ -191749,6 +193344,15 @@
             "kind": "reference",
             "nullable": false,
             "reference": "#/components/schemas/HPD.Agent.AgentTurnStartedEvent"
+          }
+        },
+        {
+          "componentId": "HPD.Agent.AssistantAudioDeltaEvent",
+          "discriminator": "ASSISTANT_AUDIO_DELTA",
+          "type": {
+            "kind": "reference",
+            "nullable": false,
+            "reference": "#/components/schemas/HPD.Agent.AssistantAudioDeltaEvent"
           }
         },
         {

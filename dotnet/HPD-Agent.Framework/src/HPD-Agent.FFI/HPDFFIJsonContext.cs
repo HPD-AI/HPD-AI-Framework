@@ -59,6 +59,7 @@ namespace HPD.Agent.FFI;
 // --- Agent configuration types ---
 [JsonSerializable(typeof(AgentConfig))]
 [JsonSerializable(typeof(AudioConfig))]
+[JsonSerializable(typeof(VoiceConfig))]
 [JsonSerializable(typeof(AudioInputMode))]
 [JsonSerializable(typeof(AudioOutputMode))]
 [JsonSerializable(typeof(AudioPolicySet))]
@@ -145,6 +146,7 @@ namespace HPD.Agent.FFI;
 [JsonSerializable(typeof(ThreadCompactionRequest))]
 [JsonSerializable(typeof(ThreadContextUsage))]
 [JsonSerializable(typeof(AudioRunConfig))]
+[JsonSerializable(typeof(VoiceRunConfig))]
 
 // --- Reasoning contracts shared by HPD and Microsoft.Extensions.AI ---
 [JsonSerializable(typeof(HPD.Agent.ReasoningOptions), TypeInfoPropertyName = "HpdReasoningOptions")]

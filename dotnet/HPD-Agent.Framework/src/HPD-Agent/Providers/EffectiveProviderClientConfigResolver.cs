@@ -9,11 +9,18 @@ namespace HPD.Agent.Providers;
 internal sealed class EffectiveProviderClientConfigResolver
 {
     private readonly ProviderComposition _composition;
+    private readonly IProviderAuthenticationDefaults? _defaults;
 
     /// <summary>Initializes the authoritative provider-client resolver.</summary>
     /// <param name="composition">The immutable generated provider composition.</param>
-    public EffectiveProviderClientConfigResolver(ProviderComposition composition) =>
+    /// <param name="defaults">The host's default authentication per backend, consulted before the declared default.</param>
+    public EffectiveProviderClientConfigResolver(
+        ProviderComposition composition,
+        IProviderAuthenticationDefaults? defaults = null)
+    {
         _composition = composition ?? throw new ArgumentNullException(nameof(composition));
+        _defaults = defaults;
+    }
 
     internal ProviderComposition Composition => _composition;
 
@@ -433,6 +440,11 @@ internal sealed class EffectiveProviderClientConfigResolver
                     $"Authentication '{GetKind(authentication)}' is not supported by '{providerKey}/{backendKey}' for '{family}'.", providerKey);
             return authentication;
         }
+
+        // The host's default comes before the backend's declared one, when the backend supports its kind here.
+        if (_defaults?.GetDefault(providerKey, backendKey) is { } hostDefault &&
+            supported.Any(item => item.Kind == GetKind(hostDefault)))
+            return hostDefault;
 
         var selected = supported.SingleOrDefault(static item => item.IsDefault)
             ?? throw Error("AuthenticationSelectionRequired", $"clients.{family}.provider.authentication",

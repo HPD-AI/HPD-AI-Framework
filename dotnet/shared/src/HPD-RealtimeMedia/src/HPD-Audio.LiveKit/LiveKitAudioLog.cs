@@ -128,11 +128,11 @@ internal static partial class LiveKitAudioLog
     public static partial void CallReleaseFailed(ILogger logger, string callId, Exception exception);
 
     [LoggerMessage(EventId = 5527, EventName = "LiveKitCallOutboundPaused", Level = LogLevel.Debug,
-        Message = "Call {CallId}: the room's media is down; outbound audio is dropped and counted until it is back.")]
+        Message = "Call {CallId}: the room's media is down; playbacks are paused, and other outbound audio is dropped and counted, until it is back.")]
     public static partial void CallOutboundPaused(ILogger logger, string callId);
 
     [LoggerMessage(EventId = 5528, EventName = "LiveKitCallOutboundResumed", Level = LogLevel.Information,
-        Message = "Call {CallId}: outbound audio flows again; {DroppedMilliseconds:F0} ms ({DroppedFrames} frames) written meanwhile were dropped and are reported as not played.")]
+        Message = "Call {CallId}: outbound audio flows again and paused playbacks go on; {DroppedMilliseconds:F0} ms ({DroppedFrames} frames) written straight to the call meanwhile were dropped and are reported as not played.")]
     public static partial void CallOutboundResumed(ILogger logger, string callId, double droppedMilliseconds, long droppedFrames);
 
     [LoggerMessage(EventId = 5529, EventName = "LiveKitCallTrackRepublished", Level = LogLevel.Information,

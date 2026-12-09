@@ -89,6 +89,7 @@ internal static class RunConfigData
             Streaming = from.Streaming,
             UploadStrategy = from.UploadStrategy,
             Audio = from.Audio,
+            Voice = from.Voice,
             Compaction = from.Compaction,
             Goals = from.Goals,
             Collapsing = from.Collapsing,

@@ -31,8 +31,8 @@ public sealed partial class FunctionExecutionContext
             ?? throw new KeyNotFoundException($"Agent definition '{agentId}' was not found.");
         inheritance ??= new AgentClientInheritance();
 
+        // The agent's transport is its own (its definition, then the runtime default), never the caller's.
         var definition = new AgentConfig();
-        definition.Clients.Transport = child.Clients.Transport;
         var effective = inheritance;
         var lending = new List<ProviderClientFamily>();
         foreach (var family in Enum.GetValues<ProviderClientFamily>())
@@ -62,7 +62,7 @@ public sealed partial class FunctionExecutionContext
         var clients = SubAgentRuntime.ResolveChildClients(
             definition, new SubAgentRunConfig { Clients = requested, ClientInheritance = effective }, this);
         foreach (var family in lending)
-            LendClientObject(family, clients);
+            await LendClientObjectAsync(family, clients, cancellationToken).ConfigureAwait(false);
         return clients;
     }
 
@@ -81,42 +81,59 @@ public sealed partial class FunctionExecutionContext
         return callers is not null && SubAgentClientSelections.HasRuntimeOverride(callers);
     }
 
-    private void LendClientObject(ProviderClientFamily family, AgentClientsConfig clients)
+    private async ValueTask LendClientObjectAsync(
+        ProviderClientFamily family,
+        AgentClientsConfig clients,
+        CancellationToken cancellationToken)
     {
 #pragma warning disable MEAI001
+        if (family == ProviderClientFamily.Chat)
+        {
+            if (GetParentChatClient() is { } chat)
+            {
+                // The lent object keeps the identity the caller's turn runs it under.
+                var chatIdentity = GetEffectiveChatClientHandle()?.ExecutionIdentity;
+                Set<ChatClientConfig>(config => config.Override = ClientOverride<IChatClient>.Borrow(
+                    chat, chatIdentity?.ProviderKey, chatIdentity?.BackendKey, chatIdentity?.OperationAdapterKey));
+            }
+            return;
+        }
+        if (ClientSet is not { } set)
+            return;
         switch (family)
         {
-            case ProviderClientFamily.Chat when GetParentChatClient() is { } chat:
-                // The lent object keeps the identity the caller's turn runs it under.
-                var identity = GetEffectiveChatClientHandle()?.ExecutionIdentity;
-                Set<ChatClientConfig>(config => config.Override = ClientOverride<IChatClient>.Borrow(
-                    chat, identity?.ProviderKey, identity?.BackendKey, identity?.OperationAdapterKey));
+            case ProviderClientFamily.Realtime:
+                if (await set.ResolveFamilyAsync<IRealtimeClient>(family, cancellationToken).ConfigureAwait(false) is { } realtime)
+                    Set<RealtimeClientConfig>(config => config.Override = Borrow(realtime, set.GetExecutionIdentity(family)));
                 break;
-            case ProviderClientFamily.Realtime when ClientSet?.Realtime is { } realtime:
-                Set<RealtimeClientConfig>(config => config.Override = ClientOverride<IRealtimeClient>.Borrow(realtime));
+            case ProviderClientFamily.ImageGeneration:
+                if (await set.ResolveFamilyAsync<IImageGenerator>(family, cancellationToken).ConfigureAwait(false) is { } images)
+                    Set<ImageGenerationClientConfig>(config => config.Override = Borrow(images, set.GetExecutionIdentity(family)));
                 break;
-            case ProviderClientFamily.ImageGeneration when ClientSet?.ImageGenerator is { } images:
-                Set<ImageGenerationClientConfig>(
-                    config => config.Override = ClientOverride<IImageGenerator>.Borrow(images));
+            case ProviderClientFamily.Embeddings:
+                if (await set.ResolveFamilyAsync<IEmbeddingGenerator>(family, cancellationToken).ConfigureAwait(false) is { } embeddings)
+                    Set<EmbeddingsClientConfig>(config => config.Override = Borrow(embeddings, set.GetExecutionIdentity(family)));
                 break;
-            case ProviderClientFamily.Embeddings when ClientSet?.EmbeddingGenerator is { } embeddings:
-                Set<EmbeddingsClientConfig>(
-                    config => config.Override = ClientOverride<IEmbeddingGenerator>.Borrow(embeddings));
+            case ProviderClientFamily.TextToSpeech:
+                if (await set.ResolveFamilyAsync<ITextToSpeechClient>(family, cancellationToken).ConfigureAwait(false) is { } speech)
+                    Set<TextToSpeechClientConfig>(config => config.Override = Borrow(speech, set.GetExecutionIdentity(family)));
                 break;
-            case ProviderClientFamily.TextToSpeech when ClientSet?.TextToSpeech is { } speech:
-                Set<TextToSpeechClientConfig>(
-                    config => config.Override = ClientOverride<ITextToSpeechClient>.Borrow(speech));
+            case ProviderClientFamily.SpeechToText:
+                if (await set.ResolveFamilyAsync<ISpeechToTextClient>(family, cancellationToken).ConfigureAwait(false) is { } transcription)
+                    Set<SpeechToTextClientConfig>(config => config.Override = Borrow(transcription, set.GetExecutionIdentity(family)));
                 break;
-            case ProviderClientFamily.SpeechToText when ClientSet?.SpeechToText is { } transcription:
-                Set<SpeechToTextClientConfig>(
-                    config => config.Override = ClientOverride<ISpeechToTextClient>.Borrow(transcription));
-                break;
-            case ProviderClientFamily.HostedFiles when ClientSet?.HostedFiles is { } files:
-                Set<HostedFilesClientConfig>(
-                    config => config.Override = ClientOverride<IHostedFileClient>.Borrow(files));
+            case ProviderClientFamily.HostedFiles:
+                if (await set.ResolveFamilyAsync<IHostedFileClient>(family, cancellationToken).ConfigureAwait(false) is { } files)
+                    Set<HostedFilesClientConfig>(config => config.Override = Borrow(files, set.GetExecutionIdentity(family)));
                 break;
         }
 #pragma warning restore MEAI001
+
+        // The lent object keeps the identity the caller resolved it under.
+        static ClientOverride<TClient> Borrow<TClient>(TClient client, ProviderClientExecutionIdentity? identity)
+            where TClient : class =>
+            ClientOverride<TClient>.Borrow(
+                client, identity?.ProviderKey, identity?.BackendKey, identity?.OperationAdapterKey);
 
         void Set<TConfig>(Action<TConfig> lend) where TConfig : ProviderClientConfig, new()
         {

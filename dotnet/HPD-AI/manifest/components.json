@@ -368,6 +368,11 @@
       "review_status": "unreviewed"
     },
     {
+      "project": "../HPD-Agent.Framework/src/HPD-Agent.Providers.Audio/HPD-Agent.Providers.Audio.SmartTurn/HPD-Agent.Providers.Audio.SmartTurn.csproj",
+      "candidate_role": "runtime-library-candidate",
+      "review_status": "unreviewed"
+    },
+    {
       "project": "../HPD-Agent.Framework/src/HPD-Agent.PythonGenerator/HPD-Agent.PythonGenerator.csproj",
       "candidate_role": "build-tool-candidate",
       "review_status": "unreviewed"
@@ -405,6 +410,16 @@
     {
       "project": "../HPD-Agent.Framework/src/HPD-Agent.TypeScriptGenerator/HPD-Agent.TypeScriptGenerator.csproj",
       "candidate_role": "build-tool-candidate",
+      "review_status": "unreviewed"
+    },
+    {
+      "project": "../HPD-Agent.Framework/src/HPD-Agent.Voice/HPD-Agent.Voice.csproj",
+      "candidate_role": "runtime-library-candidate",
+      "review_status": "unreviewed"
+    },
+    {
+      "project": "../HPD-Agent.Framework/src/HPD-Agent.Voice.AspNetCore/HPD-Agent.Voice.AspNetCore.csproj",
+      "candidate_role": "runtime-library-candidate",
       "review_status": "unreviewed"
     },
     {

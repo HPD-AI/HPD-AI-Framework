@@ -117,6 +117,9 @@ public sealed partial class AgentRuntime : IAsyncDisposable
         return (TFeature)await pending.WaitAsync(cancellationToken).ConfigureAwait(false);
     }
 
+    /// <summary>Replies prepared ahead of their turns (<see cref="Channels.AgentChannel.PrepareReplyAsync"/>), one per thread.</summary>
+    internal ReplySpeculations ReplySpeculations { get; }
+
     internal AgentRuntime(AgentRuntimeBuilder.Composition composition)
     {
         ArgumentNullException.ThrowIfNull(composition);
@@ -130,6 +133,7 @@ public sealed partial class AgentRuntime : IAsyncDisposable
         SessionStoreOptions = composition.SessionStoreOptions;
         ChannelStore = composition.ChannelStore;
         ChannelOpenedTimeout = composition.ChannelOpenedTimeout;
+        DefaultTransport = composition.DefaultTransport;
         ContentStore = composition.ContentStore;
         _ownsSessionStore = composition.OwnsSessionStore;
         _ownsContentStore = composition.OwnsContentStore;
@@ -143,6 +147,7 @@ public sealed partial class AgentRuntime : IAsyncDisposable
         Logging = composition.Logging;
         SensitiveLogging = composition.SensitiveLogging;
         _logger = LoggerFactory?.CreateLogger<AgentRuntime>();
+        ReplySpeculations = new ReplySpeculations(_logger);
 
         Catalog = new AgentRuntimeCatalog(composition.AgentStore, BuildAgentAsync, ValidationLimits, Composition)
         {
@@ -244,6 +249,9 @@ public sealed partial class AgentRuntime : IAsyncDisposable
 
     /// <summary>How long a new channel's input waits for the shared middleware's <c>OnChannelOpenedAsync</c>.</summary>
     internal TimeSpan ChannelOpenedTimeout { get; }
+
+    /// <summary>The transport of runs whose run configuration and agent set none; null means Chat.</summary>
+    internal AgentModelTransportMode? DefaultTransport { get; }
 
     internal AgentConfigValidationLimits? ValidationLimits { get; }
 
@@ -480,6 +488,29 @@ public sealed partial class AgentRuntime : IAsyncDisposable
             return await Catalog.GetOrBuildAsync(targetId, cancellationToken).ConfigureAwait(false);
         }
         return caller ?? await GetAgentAsync(null, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Gets the provider clients of <paramref name="agentId"/> for work outside a run, such as a call or a session
+    /// that needs the agent's speech clients. Builds the agent on first use. Each client resolves the first time it
+    /// is asked for, exactly as the agent's runs resolve it: <paramref name="run"/>'s selection, then the agent's
+    /// client objects, then its provider configuration and defaults, with the family's middleware, the agent's client
+    /// cache and its credentials.
+    /// </summary>
+    /// <param name="agentId">A code, stored or feature agent this runtime knows.</param>
+    /// <param name="run">Clients chosen for this use, as a run would choose them. Null uses the agent's own.</param>
+    /// <param name="cancellationToken">Cancels building the agent.</param>
+    /// <returns>The clients, which the caller disposes to release them.</returns>
+    /// <exception cref="KeyNotFoundException">The runtime does not know the agent.</exception>
+    public async ValueTask<AgentClientSet> AcquireClientsAsync(
+        string agentId,
+        AgentRunConfig? run = null,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(agentId);
+        ThrowIfDisposed();
+        var agent = await Catalog.GetOrBuildAsync(agentId, cancellationToken).ConfigureAwait(false);
+        return agent.AcquireClients(run);
     }
 
     /// <summary>

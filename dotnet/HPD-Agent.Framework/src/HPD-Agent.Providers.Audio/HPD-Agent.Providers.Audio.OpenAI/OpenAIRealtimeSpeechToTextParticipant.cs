@@ -4,7 +4,7 @@ using System.Security.Cryptography;
 using System.Text.Json;
 using System.Text;
 using System.Buffers.Binary;
-using HPD.Agent.Audio.Providers;
+using HPD.Agent.Voice.Providers;
 
 namespace HPD.Agent.Providers.Audio.OpenAI;
 
@@ -41,6 +41,8 @@ internal sealed class OpenAIRealtimeSpeechToTextParticipant : IStreamingSpeechTo
     private readonly IReadOnlyDictionary<string, string>? _headers;
     private readonly Func<IOpenAIRealtimeSttSocket> _socketFactory;
     private readonly TimeSpan _shutdownTimeout;
+    private TimeSpan _commitTimeout;
+    private readonly TimeProvider _time;
     private readonly SemaphoreSlim _sendGate = new(1, 1);
     private readonly object _lifecycleSync = new();
     private readonly object _correlationSync = new();
@@ -52,22 +54,47 @@ internal sealed class OpenAIRealtimeSpeechToTextParticipant : IStreamingSpeechTo
     private ulong _commitSequence;
     private ulong _observationSequence;
     private int _readerClaimed;
+    private const int MaximumItems = 16;
     private readonly Dictionary<string, StringBuilder> _partials = new(StringComparer.Ordinal);
     private bool _disposed;
     private long _resampleWeight;
     private long _weightedSampleSum;
-    private PendingProviderCommit? _pendingCommit;
+    private bool _audioSinceCommit;
+    // Commits sent and not yet acknowledged by input_audio_buffer.committed, in send order (OpenAI acknowledges in order).
+    private readonly Queue<PendingProviderCommit> _unacknowledged = new();
+    // Committed items whose transcript is still owed: item id → the HPD commit's operation id (null for a server commit).
+    private readonly Dictionary<string, OwedItem> _items = new(StringComparer.Ordinal);
+    // Items whose transcript did not come within the commit timeout: no longer counted against the limit, still matched
+    // when their transcript arrives late. The oldest are forgotten past ExpiredItems.
+    private readonly Dictionary<string, string?> _expired = new(StringComparer.Ordinal);
+    private readonly Queue<string> _expiredOrder = new();
+    private const int ExpiredItems = 64;
 
-    private sealed class PendingProviderCommit(string operationId, ulong dispatchSequence)
-    {
-        internal string OperationId { get; } = operationId;
-        internal ulong DispatchSequence { get; } = dispatchSequence;
-        internal string? ItemId { get; set; }
-    }
+    private sealed record PendingProviderCommit(string OperationId, ulong DispatchSequence, string EventId, long SentAt);
+
+    private sealed record OwedItem(string? OperationId, long SentAt);
+
+    /// <summary>
+    /// The default for how long a commit's transcript is owed before the commit stops counting against the 16 in flight:
+    /// the speech-to-text leg's own commit timeout.
+    /// </summary>
+    internal static readonly TimeSpan DefaultCommitTimeout = TimeSpan.FromSeconds(5);
+
+    /// <summary>
+    /// The default server voice activity detection sent for
+    /// <see cref="StreamingSpeechToTextCommitStrategy.ProviderVoiceActivityDetection"/> (the LiveKit Agents defaults);
+    /// <see cref="OpenAISttOptions.ServerVadThreshold"/> and its siblings override them.
+    /// </summary>
+    internal const double ServerVadThreshold = 0.5;
+    internal const int ServerVadPrefixPaddingMs = 600;
+    internal const int ServerVadSilenceDurationMs = 350;
+
+    private bool ServerCommits => _request?.CommitStrategy == StreamingSpeechToTextCommitStrategy.ProviderVoiceActivityDetection;
 
     internal OpenAIRealtimeSpeechToTextParticipant(string apiKey, Uri endpoint,
         OpenAISttOptions options, IReadOnlyDictionary<string, string>? headers = null,
-        Func<IOpenAIRealtimeSttSocket>? socketFactory = null, TimeSpan? shutdownTimeout = null)
+        Func<IOpenAIRealtimeSttSocket>? socketFactory = null, TimeSpan? shutdownTimeout = null,
+        TimeSpan? commitTimeout = null, TimeProvider? timeProvider = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(apiKey);
         _apiKey = apiKey;
@@ -77,6 +104,9 @@ internal sealed class OpenAIRealtimeSpeechToTextParticipant : IStreamingSpeechTo
         _socketFactory = socketFactory ?? (() => new ClientWebSocketOpenAIRealtimeSttSocket());
         _shutdownTimeout = shutdownTimeout ?? TimeSpan.FromSeconds(5);
         if (_shutdownTimeout <= TimeSpan.Zero) throw new ArgumentOutOfRangeException(nameof(shutdownTimeout));
+        _commitTimeout = commitTimeout ?? DefaultCommitTimeout;
+        if (_commitTimeout <= TimeSpan.Zero) throw new ArgumentOutOfRangeException(nameof(commitTimeout));
+        _time = timeProvider ?? TimeProvider.System;
     }
 
     public StreamingSpeechToTextParticipantState State
@@ -90,6 +120,12 @@ internal sealed class OpenAIRealtimeSpeechToTextParticipant : IStreamingSpeechTo
         ArgumentNullException.ThrowIfNull(request);
         ValidateConnectRequest(request);
         ValidateOptions();
+        if (request.CommitTimeout is { } commitTimeout)
+        {
+            if (commitTimeout <= TimeSpan.Zero)
+                throw new ArgumentOutOfRangeException(nameof(request), "The commit timeout must be positive.");
+            _commitTimeout = commitTimeout;
+        }
         lock (_lifecycleSync)
         {
             if (_state != StreamingSpeechToTextParticipantState.Created)
@@ -152,6 +188,7 @@ internal sealed class OpenAIRealtimeSpeechToTextParticipant : IStreamingSpeechTo
                     writer.WriteEndObject();
                 }, cancellationToken).ConfigureAwait(false);
             _audioSequence = chunk.Sequence;
+            _audioSinceCommit = true;
         }
         finally { _sendGate.Release(); }
     }
@@ -169,13 +206,27 @@ internal sealed class OpenAIRealtimeSpeechToTextParticipant : IStreamingSpeechTo
             throw new InvalidOperationException("The retained STT outbound capacity is occupied.");
         try
         {
+            // Nothing written since the last commit: OpenAI would answer input_audio_buffer_commit_empty, so send nothing.
+            if (!_audioSinceCommit)
+                return new()
+                {
+                    OperationId = request.OperationId,
+                    ProviderSessionEpoch = ProviderSessionEpoch,
+                    DispatchSequence = 0,
+                    Outcome = StreamingSpeechToTextCommitDispatchOutcome.Empty
+                };
             PendingProviderCommit pending;
             lock (_correlationSync)
             {
-                if (_pendingCommit is not null)
-                    throw new InvalidOperationException("OpenAI retained STT permits exactly one unacknowledged commit.");
-                pending = new PendingProviderCommit(request.OperationId, checked(_commitSequence + 1));
-                _pendingCommit = pending;
+                // A commit whose transcript never came (lost by the provider) stops counting after the commit timeout,
+                // so lost transcripts do not use up the limit for the rest of the session.
+                ExpireLocked();
+                if (LiveUnacknowledgedLocked() + _items.Count >= MaximumItems)
+                    throw new InvalidOperationException("OpenAI retained STT has too many commits awaiting their transcripts.");
+                var sequence = checked(_commitSequence + 1);
+                pending = new PendingProviderCommit(
+                    request.OperationId, sequence, $"hpd-commit-{ProviderSessionEpoch}-{sequence}", _time.GetTimestamp());
+                _unacknowledged.Enqueue(pending);
             }
             var tail = FlushResampler();
             if (tail.Length > 0)
@@ -186,13 +237,15 @@ internal sealed class OpenAIRealtimeSpeechToTextParticipant : IStreamingSpeechTo
                     writer.WriteBase64String("audio", tail);
                     writer.WriteEndObject();
                 }, cancellationToken).ConfigureAwait(false);
-            await SendAsync(static writer =>
+            await SendAsync(writer =>
             {
                 writer.WriteStartObject();
+                writer.WriteString("event_id", pending.EventId);
                 writer.WriteString("type", "input_audio_buffer.commit");
                 writer.WriteEndObject();
             }, cancellationToken).ConfigureAwait(false);
             _commitSequence = pending.DispatchSequence;
+            _audioSinceCommit = false;
             return new()
             {
                 OperationId = request.OperationId,
@@ -325,7 +378,17 @@ internal sealed class OpenAIRealtimeSpeechToTextParticipant : IStreamingSpeechTo
             else writer.WriteString("language", request.LanguageCode);
         }
         if (!string.IsNullOrWhiteSpace(_options.RealtimeDelay)) writer.WriteString("delay", _options.RealtimeDelay);
-        writer.WriteEndObject(); writer.WriteNull("turn_detection"); writer.WriteEndObject();
+        writer.WriteEndObject();
+        if (request.CommitStrategy == StreamingSpeechToTextCommitStrategy.ProviderVoiceActivityDetection)
+        {
+            writer.WriteStartObject("turn_detection"); writer.WriteString("type", "server_vad");
+            writer.WriteNumber("threshold", _options.ServerVadThreshold ?? ServerVadThreshold);
+            writer.WriteNumber("prefix_padding_ms", _options.ServerVadPrefixPaddingMilliseconds ?? ServerVadPrefixPaddingMs);
+            writer.WriteNumber("silence_duration_ms", _options.ServerVadSilenceDurationMilliseconds ?? ServerVadSilenceDurationMs);
+            writer.WriteEndObject();
+        }
+        else writer.WriteNull("turn_detection");
+        writer.WriteEndObject();
         writer.WriteEndObject(); writer.WriteEndObject(); writer.WriteEndObject();
     }, cancellationToken, 65_536).ConfigureAwait(false);
 
@@ -357,16 +420,10 @@ internal sealed class OpenAIRealtimeSpeechToTextParticipant : IStreamingSpeechTo
             var type = String(root, "type") ?? "unknown";
             return type switch
             {
-                "conversation.item.input_audio_transcription.delta" =>
-                    Observation(StreamingSpeechToTextObservationKind.PartialTranscript, type) with
-                    { Text = AppendDelta(root) },
-                "conversation.item.input_audio_transcription.completed" =>
-                    Observation(StreamingSpeechToTextObservationKind.CommittedTranscript, type) with
-                    { Text = Complete(root), LanguageCode = FirstLanguage(root) },
-                "conversation.item.input_audio_transcription.failed" or "error" =>
-                    Observation(StreamingSpeechToTextObservationKind.Error, type) with
-                    { SafeCode = "openai-realtime-transcription-failed",
-                      Detail = Bound(NestedString(root, "error", "message")), EvidenceSha256 = Digest(payload.Span) },
+                "conversation.item.input_audio_transcription.delta" => Delta(root, type),
+                "conversation.item.input_audio_transcription.completed" => Completed(root, type, payload.Span),
+                "conversation.item.input_audio_transcription.failed" => ItemFailed(root, type, payload.Span),
+                "error" => ProviderError(root, type, payload.Span),
                 "input_audio_buffer.committed" => BindCommittedItem(root, payload.Span),
                 "session.created" or "session.updated" or "rate_limits.updated" or
                     "input_audio_buffer.cleared" or "input_audio_buffer.speech_started" or
@@ -389,14 +446,113 @@ internal sealed class OpenAIRealtimeSpeechToTextParticipant : IStreamingSpeechTo
         Sequence = checked(++_observationSequence), Kind = kind, ProviderEventType = eventType
     };
 
-    private string AppendDelta(JsonElement root)
+    private StreamingSpeechToTextObservation Delta(JsonElement root, string type)
     {
-        var itemId = RequireCorrelatedItem(root);
+        var itemId = RequireItem(root);
+        var text = AppendDelta(itemId, root);
+        string? operationId;
+        lock (_correlationSync)
+            operationId = _items.TryGetValue(itemId, out var owed) ? owed.OperationId
+                : _expired.TryGetValue(itemId, out var late) ? late : null;
+        return Observation(StreamingSpeechToTextObservationKind.PartialTranscript, type) with
+        { Text = text, CommitOperationId = operationId };
+    }
+
+    private StreamingSpeechToTextObservation Completed(JsonElement root, string type, ReadOnlySpan<byte> payload)
+    {
+        var itemId = RequireItem(root);
+        var transcript = String(root, "transcript") ??
+            throw new InvalidDataException("OpenAI transcription completion omitted transcript text.");
+        if (!TryTakeItem(itemId, out var operationId))
+            return CorrelationError(type, payload);
+        _partials.Remove(itemId);
+        return Observation(StreamingSpeechToTextObservationKind.CommittedTranscript, type) with
+        { Text = transcript, LanguageCode = FirstLanguage(root), CommitOperationId = operationId };
+    }
+
+    // One item's transcription failed: the commit is answered, and the session goes on (LiveKit logs it and continues).
+    private StreamingSpeechToTextObservation ItemFailed(JsonElement root, string type, ReadOnlySpan<byte> payload)
+    {
+        var itemId = String(root, "item_id");
+        string? operationId = null;
+        if (itemId is not null)
+        {
+            TryTakeItem(itemId, out operationId);
+            _partials.Remove(itemId);
+        }
+        return Observation(StreamingSpeechToTextObservationKind.Error, type) with
+        {
+            SafeCode = TranscriptionFailedCode, CommitOperationId = operationId,
+            Detail = Bound(NestedString(root, "error", "message")), EvidenceSha256 = Digest(payload)
+        };
+    }
+
+    // input_audio_buffer_commit_empty answers the commit that caused it with an empty transcript; other errors are errors.
+    private StreamingSpeechToTextObservation? ProviderError(JsonElement root, string type, ReadOnlySpan<byte> payload)
+    {
+        var code = NestedString(root, "error", "code");
+        if (code == CommitEmptyCode)
+        {
+            var eventId = NestedString(root, "error", "event_id");
+            PendingProviderCommit? empty = null;
+            lock (_correlationSync)
+            {
+                if (eventId is not null && _unacknowledged.TryPeek(out var head) && head.EventId == eventId)
+                    empty = _unacknowledged.Dequeue();
+                else if (eventId is not null && _unacknowledged.Any(pending => pending.EventId == eventId))
+                {
+                    var kept = _unacknowledged.Where(pending => pending.EventId != eventId).ToArray();
+                    empty = _unacknowledged.First(pending => pending.EventId == eventId);
+                    _unacknowledged.Clear();
+                    foreach (var pending in kept) _unacknowledged.Enqueue(pending);
+                }
+            }
+            // Not ours (or already answered): harmless, nothing to report.
+            return empty is null ? null : Observation(StreamingSpeechToTextObservationKind.CommittedTranscript, CommitEmptyCode) with
+            { Text = string.Empty, CommitOperationId = empty.OperationId };
+        }
+        return Observation(StreamingSpeechToTextObservationKind.Error, type) with
+        {
+            SafeCode = code is { Length: > 0 and <= 64 } && code.All(static c => char.IsAsciiLetterOrDigit(c) || c is '_' or '-' or '.')
+                ? code
+                : "openai-realtime-error",
+            Detail = Bound(NestedString(root, "error", "message")), EvidenceSha256 = Digest(payload)
+        };
+    }
+
+    /// <summary>The safe code of an item whose transcription failed (the session goes on).</summary>
+    internal const string TranscriptionFailedCode = "openai-realtime-transcription-failed";
+
+    /// <summary>OpenAI's error code for a commit with no (or too little) audio.</summary>
+    internal const string CommitEmptyCode = "input_audio_buffer_commit_empty";
+
+    private bool TryTakeItem(string itemId, out string? operationId)
+    {
+        lock (_correlationSync)
+        {
+            if (_items.Remove(itemId, out var owed))
+            {
+                operationId = owed.OperationId;
+                return true;
+            }
+            // A transcript later than the commit timeout still names its commit; the leg drops it if its turn went.
+            if (_expired.Remove(itemId, out operationId))
+                return true;
+        }
+        operationId = null;
+        // A server commit's transcript may follow an item this participant did not see bound; a manual one may not.
+        return ServerCommits;
+    }
+
+    private string AppendDelta(string itemId, JsonElement root)
+    {
         var delta = String(root, "delta");
         if (delta is null)
             throw new InvalidDataException("OpenAI transcription delta omitted text.");
         if (!_partials.TryGetValue(itemId, out var text))
         {
+            if (_partials.Count >= 8)
+                DropAbandonedPartials();
             if (_partials.Count >= 8)
                 throw new InvalidDataException("OpenAI transcription item residence exceeded its bound.");
             text = new StringBuilder();
@@ -408,45 +564,96 @@ internal sealed class OpenAIRealtimeSpeechToTextParticipant : IStreamingSpeechTo
         return text.ToString();
     }
 
-    private string? Complete(JsonElement root)
-    {
-        var itemId = RequireCorrelatedItem(root);
-        var transcript = String(root, "transcript") ??
-            throw new InvalidDataException("OpenAI transcription completion omitted transcript text.");
-        lock (_correlationSync)
-        {
-            if (_pendingCommit?.ItemId != itemId)
-                throw new InvalidDataException("OpenAI transcription completion lost exact commit correlation.");
-            _pendingCommit = null;
-        }
-        _partials.Remove(itemId);
-        return transcript;
-    }
-
+    // Binds a committed item to the oldest commit sent; under server turn detection the server commits on its own.
     private StreamingSpeechToTextObservation? BindCommittedItem(JsonElement root, ReadOnlySpan<byte> payload)
     {
         var itemId = String(root, "item_id");
+        if (string.IsNullOrWhiteSpace(itemId))
+            return CorrelationError("input_audio_buffer.committed", payload);
         lock (_correlationSync)
         {
-            if (_pendingCommit is null || _pendingCommit.ItemId is not null || string.IsNullOrWhiteSpace(itemId))
+            ExpireLocked();
+            if (_items.ContainsKey(itemId) || _items.Count >= MaximumItems)
                 return CorrelationError("input_audio_buffer.committed", payload);
-            _pendingCommit.ItemId = itemId;
+            if (_unacknowledged.TryDequeue(out var pending))
+            {
+                if (Expired(pending.SentAt))
+                    RememberExpiredLocked(itemId, pending.OperationId);
+                else
+                    _items.Add(itemId, new OwedItem(pending.OperationId, pending.SentAt));
+            }
+            else if (ServerCommits)
+                _items.Add(itemId, new OwedItem(null, _time.GetTimestamp()));
+            else
+                return CorrelationError("input_audio_buffer.committed", payload);
         }
         return null;
     }
 
-    private string RequireCorrelatedItem(JsonElement root)
+    private bool Expired(long sentAt) => _time.GetElapsedTime(sentAt) >= _commitTimeout;
+
+    // Commits sent within the commit timeout and not yet acknowledged. Older ones stay queued, so a late acknowledgement
+    // still binds to the commit it answers (OpenAI acknowledges in order), but no longer count against the limit.
+    private int LiveUnacknowledgedLocked()
+    {
+        var live = 0;
+        foreach (var pending in _unacknowledged)
+            if (!Expired(pending.SentAt))
+                live++;
+        return live;
+    }
+
+    // Moves items whose transcript is overdue out of the owed set, and drops unacknowledged commits that are both overdue
+    // and beyond what the queue may hold.
+    private void ExpireLocked()
+    {
+        List<string>? overdue = null;
+        foreach (var (itemId, owed) in _items)
+            if (Expired(owed.SentAt))
+                (overdue ??= []).Add(itemId);
+        if (overdue is not null)
+            foreach (var itemId in overdue)
+            {
+                _items.Remove(itemId, out var owed);
+                RememberExpiredLocked(itemId, owed!.OperationId);
+            }
+        while (_unacknowledged.Count > MaximumItems + ExpiredItems && _unacknowledged.TryPeek(out var head) && Expired(head.SentAt))
+            _unacknowledged.Dequeue();
+    }
+
+    private void RememberExpiredLocked(string itemId, string? operationId)
+    {
+        if (!_expired.TryAdd(itemId, operationId))
+            return;
+        _expiredOrder.Enqueue(itemId);
+        while (_expiredOrder.Count > ExpiredItems)
+            _expired.Remove(_expiredOrder.Dequeue());
+    }
+
+    // Partial text of items no longer owed (expired and forgotten, or answered); reader thread only, as _partials is.
+    private void DropAbandonedPartials()
+    {
+        List<string>? abandoned = null;
+        lock (_correlationSync)
+        {
+            foreach (var itemId in _partials.Keys)
+                if (!_items.ContainsKey(itemId) && !_expired.ContainsKey(itemId))
+                    (abandoned ??= []).Add(itemId);
+        }
+        if (abandoned is not null)
+            foreach (var itemId in abandoned)
+                _partials.Remove(itemId);
+    }
+
+    private static string RequireItem(JsonElement root)
     {
         var itemId = String(root, "item_id");
+        if (string.IsNullOrWhiteSpace(itemId))
+            throw new InvalidDataException("OpenAI transcription event omitted its item.");
         if (!root.TryGetProperty("content_index", out var index) || index.ValueKind != JsonValueKind.Number ||
             !index.TryGetInt32(out var contentIndex) || contentIndex != 0)
             throw new InvalidDataException("OpenAI transcription event has an unsupported content index.");
-        lock (_correlationSync)
-        {
-            if (_pendingCommit?.ItemId is null || !string.Equals(_pendingCommit.ItemId, itemId, StringComparison.Ordinal))
-                throw new InvalidDataException("OpenAI transcription event does not match the acknowledged commit item.");
-        }
-        return itemId!;
+        return itemId;
     }
 
     private StreamingSpeechToTextObservation CorrelationError(string eventType, ReadOnlySpan<byte> payload) =>
@@ -459,7 +666,10 @@ internal sealed class OpenAIRealtimeSpeechToTextParticipant : IStreamingSpeechTo
         builder.Scheme = builder.Scheme == Uri.UriSchemeHttps ? "wss" :
             builder.Scheme == Uri.UriSchemeHttp ? "ws" : builder.Scheme;
         builder.Path = builder.Path.TrimEnd('/') + "/realtime";
-        builder.Query = $"model={Uri.EscapeDataString(modelId)}";
+        // A transcription session is opened by intent; the model goes in the session's
+        // audio.input.transcription.model (session.update). "?model=" opens a conversation session,
+        // which refuses transcription models.
+        builder.Query = "intent=transcription";
         return builder.Uri;
     }
 
@@ -469,8 +679,11 @@ internal sealed class OpenAIRealtimeSpeechToTextParticipant : IStreamingSpeechTo
         if (request.ModelId is not ("gpt-live-transcribe" or "gpt-transcribe"))
             throw new NotSupportedException(
                 "OpenAI retained STT requires gpt-live-transcribe or gpt-transcribe.");
-        if (request.CommitStrategy != StreamingSpeechToTextCommitStrategy.Manual)
-            throw new NotSupportedException("OpenAI retained STT currently requires HPD manual commit authority.");
+        // Server turn detection exists for gpt-transcribe only; the realtime-only models reject turn_detection.
+        if (request.CommitStrategy == StreamingSpeechToTextCommitStrategy.ProviderVoiceActivityDetection &&
+            request.ModelId != "gpt-transcribe")
+            throw new NotSupportedException(
+                $"OpenAI {request.ModelId} has no provider turn detection; use manual commit (gpt-transcribe has both).");
         if (request.AudioFormat.SampleRateHz is < 8_000 or > 192_000 || request.AudioFormat.ChannelCount != 1 ||
             request.AudioFormat.BitsPerSample != 16 ||
             !string.Equals(request.AudioFormat.Encoding, "pcm", StringComparison.OrdinalIgnoreCase))
@@ -491,6 +704,8 @@ internal sealed class OpenAIRealtimeSpeechToTextParticipant : IStreamingSpeechTo
             throw new ArgumentOutOfRangeException(nameof(_options), "OpenAI realtime keywords are invalid or unbounded.");
         if (_options.RealtimeDelay is { } delay && delay is not ("minimal" or "low" or "medium" or "high" or "xhigh"))
             throw new ArgumentOutOfRangeException(nameof(_options), "OpenAI realtime delay is unsupported.");
+        if (OpenAISttOptions.ValidateServerVad(_options) is { } vadError)
+            throw new ArgumentOutOfRangeException(nameof(_options), vadError);
     }
 
     private void ValidateUpdatedSession(JsonElement root, StreamingSpeechToTextConnectRequest request)
@@ -503,7 +718,9 @@ internal sealed class OpenAIRealtimeSpeechToTextParticipant : IStreamingSpeechTo
             !TryNested(input, out var transcription, "transcription") ||
             String(transcription, "model") != request.ModelId ||
             !input.TryGetProperty("turn_detection", out var turnDetection) ||
-            turnDetection.ValueKind != JsonValueKind.Null)
+            (request.CommitStrategy == StreamingSpeechToTextCommitStrategy.ProviderVoiceActivityDetection
+                ? turnDetection.ValueKind != JsonValueKind.Object || String(turnDetection, "type") != "server_vad"
+                : turnDetection.ValueKind != JsonValueKind.Null))
             throw new InvalidDataException("OpenAI did not acknowledge the requested retained transcription session.");
         if (!string.IsNullOrWhiteSpace(request.LanguageCode))
         {

@@ -184,6 +184,18 @@ public sealed class ElevenLabsAudioProvider : IProvider,
             AddRangeError(errors, options.Style, "style");
         }
 
+        if (config.Family == ProviderClientFamily.SpeechToText && ReadSttOptions(config) is { } sttOptions)
+        {
+            // Null keeps ElevenLabs' server defaults; they apply when the provider commits (Voice.Turn.Commits = Provider).
+            AddRangeError(errors, sttOptions.VadThreshold, "vadThreshold");
+            if (sttOptions.VadSilenceThresholdSeconds is { } silence && (double.IsNaN(silence) || silence <= 0))
+                errors.Add(new ProviderValidationIssue("provider.configuration_invalid", "providerOptions", "ElevenLabs vadSilenceThresholdSeconds must be positive."));
+            if (sttOptions.MinSpeechDurationMilliseconds is <= 0)
+                errors.Add(new ProviderValidationIssue("provider.configuration_invalid", "providerOptions", "ElevenLabs minSpeechDurationMilliseconds must be positive."));
+            if (sttOptions.MinSilenceDurationMilliseconds is <= 0)
+                errors.Add(new ProviderValidationIssue("provider.configuration_invalid", "providerOptions", "ElevenLabs minSilenceDurationMilliseconds must be positive."));
+        }
+
         return errors.Count == 0
             ? ProviderValidationResult.Success()
             : ProviderValidationResult.Failure(errors.ToArray());

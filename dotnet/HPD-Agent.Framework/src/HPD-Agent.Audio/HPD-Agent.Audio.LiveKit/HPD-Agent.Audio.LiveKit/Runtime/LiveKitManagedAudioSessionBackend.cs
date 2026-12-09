@@ -7,6 +7,7 @@ using System.Text.Json;
 using HPD.Agent.Audio.LiveKit.Generated;
 using HPD.Agent.Audio.Output;
 using HPD.Audio.Primitives;
+using HPD.Agent.Voice.Providers;
 
 namespace HPD.Agent.Audio.LiveKit;
 

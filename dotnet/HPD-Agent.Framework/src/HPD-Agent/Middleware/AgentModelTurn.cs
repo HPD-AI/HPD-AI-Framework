@@ -48,6 +48,12 @@ public sealed record AgentModelTurnRequest
 
     public HPD.Events.Struct.IStructEventHub? StructEvents { get; init; }
 
+    /// <summary>
+    /// The realtime session of the live call the turn answers, from the channel's capabilities; null outside a call and
+    /// on the chat transport.
+    /// </summary>
+    internal RealtimeCallSession? CallSession { get; init; }
+
     public AgentModelTurnRequest Override(
         IChatClient? chatModel = null,
         IRealtimeClient? realtimeModel = null,

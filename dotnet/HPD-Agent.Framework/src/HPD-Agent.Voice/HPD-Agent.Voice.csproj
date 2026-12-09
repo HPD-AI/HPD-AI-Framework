@@ -1,0 +1,57 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <HpdAgentEventPrecompileRequireAnalyzer>false</HpdAgentEventPrecompileRequireAnalyzer>
+    <!-- Inherits TargetFrameworks from Directory.Build.props: net11.0;net10.0 -->
+    <RootNamespace>HPD.Agent.Voice</RootNamespace>
+    <AssemblyName>HPD-Agent.Voice</AssemblyName>
+    <IsPackable>true</IsPackable>
+    <IsAotCompatible>true</IsAotCompatible>
+    <TreatWarningsAsErrors>false</TreatWarningsAsErrors>
+
+    <!-- Package metadata. Transitional name: this package becomes HPD-Agent.Audio when the old one is removed. -->
+    <PackageId>HPD-Agent.Voice</PackageId>
+    <Description>Phone and browser calls to agents on the HPD agent runtime: one channel per caller, call hooks, and the call's speech pipeline.</Description>
+    <PackageTags>ai;agent;voice;calls;telephony;webrtc;sip</PackageTags>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="HPD-Agent.Voice.Tests" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../HPD-Agent/HPD-Agent.csproj" />
+    <ProjectReference Include="../../../shared/src/HPD-RealtimeMedia/src/HPD-Audio.Calls/HPD-Audio.Calls.csproj" Condition="'$(UsePublishedHpdDependencies)' != 'true'" />
+    <ProjectReference Include="../../../shared/src/HPD-RealtimeMedia/src/HPD-Audio.WebRTC/HPD-Audio.WebRTC.csproj" Condition="'$(UsePublishedHpdDependencies)' != 'true'" />
+    <ProjectReference Include="../../../shared/src/HPD-RealtimeMedia/src/HPD-Audio.Sip/HPD-Audio.Sip.csproj" Condition="'$(UsePublishedHpdDependencies)' != 'true'" />
+    <ProjectReference Include="../../../shared/src/HPD-RealtimeMedia/src/HPD-Audio.Bridging/HPD-Audio.Bridging.csproj" Condition="'$(UsePublishedHpdDependencies)' != 'true'" />
+    <PackageReference Include="HPD-Audio.Calls" Version="$(HPDRealtimeMediaVersion)" Condition="'$(UsePublishedHpdDependencies)' == 'true'" />
+    <PackageReference Include="HPD-Audio.WebRTC" Version="$(HPDRealtimeMediaVersion)" Condition="'$(UsePublishedHpdDependencies)' == 'true'" />
+    <PackageReference Include="HPD-Audio.Sip" Version="$(HPDRealtimeMediaVersion)" Condition="'$(UsePublishedHpdDependencies)' == 'true'" />
+    <PackageReference Include="HPD-Audio.Bridging" Version="$(HPDRealtimeMediaVersion)" Condition="'$(UsePublishedHpdDependencies)' == 'true'" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Extensions.DependencyInjection.Abstractions" Version="10.0.13" />
+  </ItemGroup>
+
+  <!--
+    Inbound audio and end of turn (tracker items 2 and 3): resampling for the pump, the energy VAD and endpointer, and the
+    Silero and Smart Turn detectors used directly until Phase 6 adds the provider adapters (WithSileroVoiceActivity,
+    WithSmartTurnEndOfTurn). The two detector packages bring ONNX Runtime and copy their models to hpd-models/.
+  -->
+  <ItemGroup>
+    <ProjectReference Include="../../../shared/src/HPD-RealtimeMedia/src/HPD-Audio.Resampling/HPD-Audio.Resampling.csproj" Condition="'$(UsePublishedHpdDependencies)' != 'true'" />
+    <ProjectReference Include="../../../shared/src/HPD-RealtimeMedia/src/HPD-Audio.VoiceActivity/HPD-Audio.VoiceActivity.csproj" Condition="'$(UsePublishedHpdDependencies)' != 'true'" />
+    <ProjectReference Include="../../../shared/src/HPD-RealtimeMedia/src/HPD-Audio.VoiceActivity.Silero/HPD-Audio.VoiceActivity.Silero.csproj" Condition="'$(UsePublishedHpdDependencies)' != 'true'" />
+    <ProjectReference Include="../../../shared/src/HPD-RealtimeMedia/src/HPD-Audio.TurnDetection.SmartTurn/HPD-Audio.TurnDetection.SmartTurn.csproj" Condition="'$(UsePublishedHpdDependencies)' != 'true'" />
+    <PackageReference Include="HPD-Audio.Resampling" Version="$(HPDRealtimeMediaVersion)" Condition="'$(UsePublishedHpdDependencies)' == 'true'" />
+    <PackageReference Include="HPD-Audio.VoiceActivity" Version="$(HPDRealtimeMediaVersion)" Condition="'$(UsePublishedHpdDependencies)' == 'true'" />
+    <PackageReference Include="HPD-Audio.VoiceActivity.Silero" Version="$(HPDRealtimeMediaVersion)" Condition="'$(UsePublishedHpdDependencies)' == 'true'" />
+    <PackageReference Include="HPD-Audio.TurnDetection.SmartTurn" Version="$(HPDRealtimeMediaVersion)" Condition="'$(UsePublishedHpdDependencies)' == 'true'" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../HPD-Agent.SourceGenerator/HPD-Agent.SourceGenerator.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" />
+  </ItemGroup>
+</Project>

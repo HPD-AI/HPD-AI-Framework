@@ -207,8 +207,8 @@ public sealed class LiveKitRuntimeB4Tests
         var capture = new ScriptedCapture();
         await using var endpoint = new LiveKitOutboundAudioSink(Format(), capture);
         IAudioOutputSink adapter = new LiveKitAudioOutputSinkAdapter(endpoint);
-        var flowId = new HPD.Agent.Audio.OutputFlowId("flow");
-        var responseId = new HPD.Agent.Audio.ResponseId("response");
+        var flowId = new HPD.Agent.Voice.Providers.OutputFlowId("flow");
+        var responseId = new HPD.Agent.Voice.Providers.ResponseId("response");
         var segmentId = new HPD.Agent.Audio.OutputSegmentId("segment");
         var start = await adapter.StartAsync(new OutputAudioStream
         {
@@ -241,8 +241,8 @@ public sealed class LiveKitRuntimeB4Tests
         var capture = new ScriptedCapture();
         await using var endpoint = new LiveKitOutboundAudioSink(Format(), capture);
         IAudioOutputSink adapter = new LiveKitAudioOutputSinkAdapter(endpoint);
-        var flowId = new HPD.Agent.Audio.OutputFlowId("flow-completed");
-        var responseId = new HPD.Agent.Audio.ResponseId("response-completed");
+        var flowId = new HPD.Agent.Voice.Providers.OutputFlowId("flow-completed");
+        var responseId = new HPD.Agent.Voice.Providers.ResponseId("response-completed");
         var segmentId = new HPD.Agent.Audio.OutputSegmentId("segment-completed");
         await adapter.StartAsync(new OutputAudioStream
         {
@@ -291,8 +291,8 @@ public sealed class LiveKitRuntimeB4Tests
         var capture = new ScriptedCapture();
         await using var endpoint = new LiveKitOutboundAudioSink(Format(), capture);
         IAudioOutputSink adapter = new LiveKitAudioOutputSinkAdapter(endpoint);
-        var firstFlow = new HPD.Agent.Audio.OutputFlowId("flow-interrupted");
-        var responseId = new HPD.Agent.Audio.ResponseId("response-interrupted");
+        var firstFlow = new HPD.Agent.Voice.Providers.OutputFlowId("flow-interrupted");
+        var responseId = new HPD.Agent.Voice.Providers.ResponseId("response-interrupted");
         var segmentId = new HPD.Agent.Audio.OutputSegmentId("segment-interrupted");
         await adapter.StartAsync(new OutputAudioStream
         {
@@ -310,11 +310,11 @@ public sealed class LiveKitRuntimeB4Tests
             events.Add(playbackEvent);
         Assert.Contains(events, item => item is OutputPlaybackInterruptedEvent);
 
-        var nextFlow = new HPD.Agent.Audio.OutputFlowId("flow-next");
+        var nextFlow = new HPD.Agent.Voice.Providers.OutputFlowId("flow-next");
         var started = await adapter.StartAsync(new OutputAudioStream
         {
             OutputFlowId = nextFlow,
-            ResponseId = new HPD.Agent.Audio.ResponseId("response-next"),
+            ResponseId = new HPD.Agent.Voice.Providers.ResponseId("response-next"),
             SegmentId = new HPD.Agent.Audio.OutputSegmentId("segment-next"),
             IsFinalSegment = true,
             MediaType = "audio/pcm",
@@ -338,8 +338,8 @@ public sealed class LiveKitRuntimeB4Tests
     {
         var inner = new RecordingOutputSink();
         var gated = new LiveKitManagedAudioSession.GatedAudioOutputSink(inner, static () => true);
-        var flowId = new HPD.Agent.Audio.OutputFlowId("stale-flow");
-        var responseId = new HPD.Agent.Audio.ResponseId("stale-response");
+        var flowId = new HPD.Agent.Voice.Providers.OutputFlowId("stale-flow");
+        var responseId = new HPD.Agent.Voice.Providers.ResponseId("stale-response");
         var segmentId = new HPD.Agent.Audio.OutputSegmentId("stale-segment");
         await gated.StartAsync(new OutputAudioStream
         {
@@ -491,7 +491,7 @@ public sealed class LiveKitRuntimeB4Tests
             ValueTask.CompletedTask;
 
         public async IAsyncEnumerable<OutputPlaybackEvent> ReadPlaybackEventsAsync(
-            HPD.Agent.Audio.OutputFlowId outputFlowId,
+            HPD.Agent.Voice.Providers.OutputFlowId outputFlowId,
             [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken cancellationToken = default)
         {
             await Task.CompletedTask;
@@ -499,19 +499,19 @@ public sealed class LiveKitRuntimeB4Tests
         }
 
         public ValueTask<OutputPlaybackBoundary> InterruptAsync(
-            HPD.Agent.Audio.OutputFlowId outputFlowId,
+            HPD.Agent.Voice.Providers.OutputFlowId outputFlowId,
             CancellationToken cancellationToken = default)
         {
             Interrupts++;
             return ValueTask.FromResult(new OutputPlaybackBoundary
             {
                 OutputFlowId = outputFlowId,
-                ResponseId = new HPD.Agent.Audio.ResponseId("interrupted"),
+                ResponseId = new HPD.Agent.Voice.Providers.ResponseId("interrupted"),
                 PlayedTextLength = 0
             });
         }
 
-        public ValueTask FlushAsync(HPD.Agent.Audio.OutputFlowId outputFlowId, CancellationToken cancellationToken = default) =>
+        public ValueTask FlushAsync(HPD.Agent.Voice.Providers.OutputFlowId outputFlowId, CancellationToken cancellationToken = default) =>
             ValueTask.CompletedTask;
     }
 

@@ -47,7 +47,7 @@ internal sealed partial class Agent : IAsyncDisposable
     private readonly ProviderClientManager<IImageGenerator> _imageGeneratorManager = new();
     private readonly ProviderClientManager<IEmbeddingGenerator> _embeddingGeneratorManager = new();
     private readonly ProviderClientManager<IHostedFileClient> _hostedFileClientManager = new();
-    private readonly AgentClientSet? _clientSet;
+    private readonly AgentClientSet _clientSet;
     private readonly string _name;
     private readonly ChatClientMetadata _metadata;
     // OpenTelemetry Activity Source for telemetry
@@ -380,7 +380,6 @@ internal sealed partial class Agent : IAsyncDisposable
         Providers.IProviderRegistry? providerRegistry = null,
         IReadOnlyDictionary<string, MiddlewareStateFactory>? stateFactories = null,
         IReadOnlyList<HttpClient>? ownedHttpClients = null,
-        AgentClientSet? clientSet = null,
         IAsyncDisposable? agentResourceOwner = null,
         AgentRuntimeOptions? runtimeOptions = null,
         IReadOnlyList<Func<IChatClient, IServiceProvider?, IChatClient>>? derivedChatClientMiddleware = null)
@@ -400,7 +399,6 @@ internal sealed partial class Agent : IAsyncDisposable
             throw new InvalidOperationException("Agent runtime event composition must be resolved before Agent construction.");
         if (RuntimeOptions.SessionStore is null)
             throw new InvalidOperationException("Agent session store must be resolved before Agent construction.");
-        _clientSet = clientSet;
         _agentResources = agentResourceOwner as AgentResourceRegistry ?? new AgentResourceRegistry([]);
         _chatClientResolver = new AgentChatClientResolver(
             providerRegistry,
@@ -408,6 +406,8 @@ internal sealed partial class Agent : IAsyncDisposable
             RuntimeOptions.ClientOverrides,
             ownsOverrideRoots: false);
         _defaultChatClientHandle = _chatClientResolver.InstallDefinitionDefault(config);
+        // The agent's own clients, for work outside a run: resolved from the definition alone, held until disposal.
+        _clientSet = CreateClientSet(new AgentRunConfig());
         _serverFunctions = (config.Functions ?? []).Cast<AITool>().ToList();
         _providerProfileIndex = _chatClientResolver.Composition is null
             ? null
@@ -3433,6 +3433,7 @@ internal sealed partial class Agent : IAsyncDisposable
 
         ValidateCommunicationRunConfig(runConfig);
         ApplyCommunicationDefaults(runConfig);
+        ApplyTransportDefault(runConfig);
         runConfig.HarnessConfiguration = _harnessConfigurations.Capture(
             runConfig.Harnesses,
             runConfig.HarnessOverrideLayers,
@@ -3477,6 +3478,7 @@ internal sealed partial class Agent : IAsyncDisposable
         var captured = AgentRunConfigSnapshot.Capture(runConfig, _chatClientResolver.Composition) ?? new AgentRunConfig();
         ValidateCommunicationRunConfig(captured);
         ApplyCommunicationDefaults(captured);
+        ApplyTransportDefault(captured);
         captured.HarnessConfiguration = _harnessConfigurations.Capture(
             captured.Harnesses,
             captured.HarnessOverrideLayers,
@@ -3484,6 +3486,10 @@ internal sealed partial class Agent : IAsyncDisposable
             captured.Middlewares);
         return captured;
     }
+
+    /// <summary>Records the transport the run resolves, so middleware reading the run's clients sees what runs.</summary>
+    private void ApplyTransportDefault(AgentRunConfig runConfig)
+        => runConfig.Clients.Transport = ResolveTransportMode(runConfig);
 
     private void ApplyCommunicationDefaults(AgentRunConfig runConfig)
     {
@@ -3720,25 +3726,34 @@ internal sealed partial class Agent : IAsyncDisposable
             errorScope.Source = ErrorSource.ModelCall;
             if (ResolveModelTransport(effectiveRunConfig) is Middleware.AgentModelTransport.Chat)
             {
-                chatClientLease = await _chatClientResolver.ResolveAsync(
-                    new AgentChatClientResolutionRequest
-                    {
-                        AgentConfig = Config ?? throw new InvalidOperationException("Agent configuration is not available."),
-                        RunConfig = effectiveRunConfig,
-                        BuilderDefault = _defaultChatClientHandle,
-                        ParentResolved = inheritedChatClient,
-                        ParentInheritance = inheritedChatMode
-                    },
-                    effectiveCancellationToken).ConfigureAwait(false);
+                try
+                {
+                    chatClientLease = await _chatClientResolver.ResolveAsync(
+                        new AgentChatClientResolutionRequest
+                        {
+                            AgentConfig = Config ?? throw new InvalidOperationException("Agent configuration is not available."),
+                            RunConfig = effectiveRunConfig,
+                            BuilderDefault = _defaultChatClientHandle,
+                            ParentResolved = inheritedChatClient,
+                            ParentInheritance = inheritedChatMode
+                        },
+                        effectiveCancellationToken).ConfigureAwait(false);
+                }
+                catch (ClientSetupException exception) when (
+                    exception.Diagnostic.Code == "ProviderDefaultRequired" &&
+                    exception.Diagnostic.Family == ProviderClientFamily.Chat &&
+                    HasRealtimeClientConfigured(effectiveRunConfig))
+                {
+                    throw ClientSetupException.ForChatTransportWithoutChatClient(exception);
+                }
                 if (chatClientLease.Handle.ExecutionIdentity is null)
                     throw new AgentRunConfigurationException(
                         "subagent_provider_attribution_missing",
                         "clients.chat",
                         "The selected chat client must declare a safe provider/backend/adapter execution identity.");
             }
-            runClientSet = await ResolveRunClientSetV9Async(effectiveRunConfig, effectiveCancellationToken)
-                .ConfigureAwait(false);
-            var effectiveClientSet = runClientSet ?? _clientSet;
+            runClientSet = CreateClientSet(effectiveRunConfig);
+            var effectiveClientSet = runClientSet;
             errorScope.Source = ErrorSource.MessageTurn;
 
             // OBSERVABILITY: Start telemetry and logging
@@ -3881,7 +3896,13 @@ internal sealed partial class Agent : IAsyncDisposable
                 effectiveCancellationToken,
                 (sourceInput as UserMessagesInputEvent)?.JoinedInputs).ConfigureAwait(false);
 
-            var realtimeTranscriptTargetMessageId = ResolveRealtimeTranscriptTargetMessageId(turnHistory);
+            // A live call's realtime session, when the turn answers a call. A transcript goes to the user message whose
+            // commit created its provider item (the session matches them); one whose item is not known yet goes to
+            // this turn's committed or uploaded-audio message.
+            var realtimeCallSession = agentContext.Channel?.GetCapability<RealtimeCallSession>();
+            var realtimeTranscriptTargetMessageId = ResolveRealtimeTranscriptTargetMessageId(turnHistory)
+                ?? turnHistory.FirstOrDefault(message => realtimeCallSession?.IsCommittedTurn(message.MessageId) == true)
+                    ?.MessageId;
 
             // Shared reference architecture: No sync needed!
             // state.CurrentMessages already sees middleware changes via MessagesRef
@@ -4186,10 +4207,7 @@ internal sealed partial class Agent : IAsyncDisposable
                         }
 
                         if (selectedTransport is Middleware.AgentModelTransport.Realtime && realtimeModel is null)
-                        {
-                            throw new InvalidOperationException(
-                                "No realtime model is configured for this agent run. Configure Clients.Realtime on AgentConfig or AgentRunConfig.");
-                        }
+                            throw ClientSetupException.ForRealtimeTransportWithoutRealtimeClient();
 
                         var modelMessages = ProjectMessagesForModelHistory(
                             messagesToSend,
@@ -4211,7 +4229,10 @@ internal sealed partial class Agent : IAsyncDisposable
                             StructEvents = GetActiveStructEvents(),
                             Session = agentContext.Session,
                             ContentStore = _contentStore,
-                            ClientSet = effectiveClientSet
+                            ClientSet = effectiveClientSet,
+                            CallSession = selectedTransport is Middleware.AgentModelTransport.Realtime
+                                ? realtimeCallSession
+                                : null
                         };
 
                         var modelTurnExecutor = selectedTransport is Middleware.AgentModelTransport.Realtime
@@ -4293,7 +4314,6 @@ internal sealed partial class Agent : IAsyncDisposable
                                 Middleware.AgentResponseLifecycleUpdate lifecycle
                                     when lifecycle.State is Middleware.AgentModelResponseState.Completed =>
                                     new ChatResponseUpdate { FinishReason = ChatFinishReason.Stop },
-                                Middleware.AgentAudioDeltaUpdate => null,
                                 Middleware.AgentUsageUpdate usage when usage.Usage is not null =>
                                     new ChatResponseUpdate
                                     {
@@ -4343,8 +4363,15 @@ internal sealed partial class Agent : IAsyncDisposable
                             var transcriptionAttempts = new Dictionary<string, (string OperationId, UsageDetails? Usage)>(StringComparer.Ordinal);
                             string? attemptModelId = selectedIdentity.ModelName;
                             string? attemptResponseId = null;
-                            await using var attemptEnumerator = modelTurnExecutor
-                                .RunAsync(request, attemptCancellationToken)
+                            // A reply prepared ahead of this turn (D20 (b)) answers the turn's first model call when the
+                            // request is the one it sent; otherwise it is dropped here and the model is called.
+                            var prepared = attemptNumber == 1 && state.Iteration == 0 && thread is not null &&
+                                newInputMessages.Count > 0 && request.Transport is Middleware.AgentModelTransport.Chat
+                                    ? Runtime.ReplySpeculations.TakeFor(
+                                        new ThreadKey(thread.SessionId, thread.Id), newInputMessages, request, selectedIdentity)
+                                    : null;
+                            await using var attemptEnumerator = (prepared?.ReadAsync(attemptCancellationToken)
+                                    ?? modelTurnExecutor.RunAsync(request, attemptCancellationToken))
                                 .GetAsyncEnumerator(attemptCancellationToken);
                             while (true)
                             {
@@ -4468,7 +4495,8 @@ internal sealed partial class Agent : IAsyncDisposable
                                 effectiveCancellationToken))
                             {
                                 if (modelUpdate is AgentInputTranscriptUpdate transcriptUpdate &&
-                                    realtimeTranscriptTargetMessageId is { } transcriptMessageId)
+                                    (realtimeCallSession?.GetItemMessageId(transcriptUpdate.ItemId)
+                                        ?? realtimeTranscriptTargetMessageId) is { } transcriptMessageId)
                                 {
                                     var transcriptEvent = CreateRealtimeTranscriptEvent(
                                         transcriptUpdate,
@@ -4503,6 +4531,19 @@ internal sealed partial class Agent : IAsyncDisposable
                                         }
                                     }
 
+                                    continue;
+                                }
+
+                                if (modelUpdate is Middleware.AgentAudioDeltaUpdate audioUpdate)
+                                {
+                                    // Spoken output passes through live only; the message's text is its transcript.
+                                    yield return new AssistantAudioDeltaEvent(
+                                        assistantMessageId,
+                                        audioUpdate.Audio.ToArray(),
+                                        audioUpdate.MediaType,
+                                        audioUpdate.ResponseId,
+                                        audioUpdate.IsFinal)
+                                    { TraceId = traceId };
                                     continue;
                                 }
 
@@ -4627,7 +4668,8 @@ internal sealed partial class Agent : IAsyncDisposable
                                 effectiveCancellationToken))
                             {
                                 if (modelUpdate is AgentInputTranscriptUpdate transcriptUpdate &&
-                                    realtimeTranscriptTargetMessageId is { } transcriptMessageId)
+                                    (realtimeCallSession?.GetItemMessageId(transcriptUpdate.ItemId)
+                                        ?? realtimeTranscriptTargetMessageId) is { } transcriptMessageId)
                                 {
                                     var transcriptEvent = CreateRealtimeTranscriptEvent(
                                         transcriptUpdate,
@@ -4662,6 +4704,19 @@ internal sealed partial class Agent : IAsyncDisposable
                                         }
                                     }
 
+                                    continue;
+                                }
+
+                                if (modelUpdate is Middleware.AgentAudioDeltaUpdate audioUpdate)
+                                {
+                                    // Spoken output passes through live only; the message's text is its transcript.
+                                    yield return new AssistantAudioDeltaEvent(
+                                        assistantMessageId,
+                                        audioUpdate.Audio.ToArray(),
+                                        audioUpdate.MediaType,
+                                        audioUpdate.ResponseId,
+                                        audioUpdate.IsFinal)
+                                    { TraceId = traceId };
                                     continue;
                                 }
 
@@ -5027,7 +5082,7 @@ internal sealed partial class Agent : IAsyncDisposable
                                 }
 
                                 yield return new ToolCallResultEvent(result.CallId, resultPayload, toolharnessName, callType, toolRequest.Name)
-                                { TraceId = traceId, MessageId = toolResultMessage.MessageId };
+                                { TraceId = traceId, MessageId = toolResultMessage.MessageId, IsError = result.Exception is not null };
                             }
                         }
                         // Shared reference: state.CurrentMessages already sees the changes via MessagesRef
@@ -5549,8 +5604,8 @@ internal sealed partial class Agent : IAsyncDisposable
         }
         foreach (var source in _capabilitySources)
             await AttemptAsync(source.DisposeAsync).ConfigureAwait(false);
-        if (_clientSet != null)
-            await AttemptAsync(_clientSet.DisposeAsync).ConfigureAwait(false);
+        await AttemptAsync(ReleaseExternalClientSetsAsync).ConfigureAwait(false);
+        await AttemptAsync(_clientSet.DisposeAsync).ConfigureAwait(false);
         await AttemptAsync(_chatClientResolver.DisposeAsync).ConfigureAwait(false);
         await AttemptAsync(_textToSpeechClientManager.DisposeAsync).ConfigureAwait(false);
         await AttemptAsync(_speechToTextClientManager.DisposeAsync).ConfigureAwait(false);
@@ -5558,6 +5613,7 @@ internal sealed partial class Agent : IAsyncDisposable
         await AttemptAsync(_imageGeneratorManager.DisposeAsync).ConfigureAwait(false);
         await AttemptAsync(_embeddingGeneratorManager.DisposeAsync).ConfigureAwait(false);
         await AttemptAsync(_hostedFileClientManager.DisposeAsync).ConfigureAwait(false);
+        await AttemptAsync(DisposeComponentManagersAsync).ConfigureAwait(false);
         await AttemptAsync(_realtimeProviderProtocolParticipant.DisposeAsync).ConfigureAwait(false);
         if (_ownedHttpClients != null)
             foreach (var client in _ownedHttpClients)
@@ -5899,10 +5955,7 @@ internal sealed partial class Agent : IAsyncDisposable
         }
 
         // Resolve chat options from AgentRunConfig and apply system instruction overrides.
-        var baseDefaultOptions =
-            (Config?.ResolveClientConfig(Providers.ProviderClientFamily.Chat) as ChatClientConfig)?.ToMicrosoftChatOptions();
-        var chatOptions = options?.Clients.Chat?.MergeWith(baseDefaultOptions) ?? baseDefaultOptions;
-        chatOptions = ApplySystemInstructionOverrides(chatOptions, options);
+        var chatOptions = ResolveTurnChatOptions(options);
         var errorScope = new TurnErrorScope(options ?? new AgentRunConfig());
 
         // Prepare turn
@@ -7037,13 +7090,29 @@ internal sealed partial class Agent : IAsyncDisposable
     }
 
 
-    private static Middleware.AgentModelTransport ResolveModelTransport(AgentRunConfig runConfig)
-        => runConfig.Clients.Transport switch
+    private Middleware.AgentModelTransport ResolveModelTransport(AgentRunConfig runConfig)
+        => ResolveTransportMode(runConfig) switch
         {
-            AgentModelTransportMode.Chat or AgentModelTransportMode.Auto => Middleware.AgentModelTransport.Chat,
+            AgentModelTransportMode.Chat => Middleware.AgentModelTransport.Chat,
             AgentModelTransportMode.Realtime => Middleware.AgentModelTransport.Realtime,
-            _ => throw new InvalidOperationException($"Unsupported model transport '{runConfig.Clients.Transport}'.")
+            var unsupported => throw new InvalidOperationException($"Unsupported model transport '{unsupported}'.")
         };
+
+    /// <summary>
+    /// The transport of a run: the run's, then the agent's, then the runtime default, then
+    /// <see cref="AgentModelTransportMode.Chat"/>. A configured realtime client never selects realtime by itself.
+    /// </summary>
+    private AgentModelTransportMode ResolveTransportMode(AgentRunConfig runConfig)
+        => runConfig.Clients.Transport
+            ?? Config?.Clients.Transport
+            ?? RuntimeOptions.DefaultTransport
+            ?? AgentModelTransportMode.Chat;
+
+    /// <summary>Whether a realtime client is configured for the run, through the run, the agent, or the builder.</summary>
+    private bool HasRealtimeClientConfigured(AgentRunConfig runConfig)
+        => runConfig.Clients.Realtime is not null ||
+            Config?.Clients.Realtime is not null ||
+            Config?.ProviderDefaults.Any(static value => value.Family == ProviderClientFamily.Realtime) == true;
 
     /// <summary>
     /// Resolves system instructions considering AgentRunConfig overrides.

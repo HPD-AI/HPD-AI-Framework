@@ -83,6 +83,8 @@ namespace HPD.Agent.Serialization;
 [JsonSerializable(typeof(ThreadContextUsage))]
 [JsonSerializable(typeof(AudioRunConfig))]
 [JsonSerializable(typeof(AudioConfig))]
+[JsonSerializable(typeof(VoiceRunConfig))]
+[JsonSerializable(typeof(VoiceConfig))]
 [JsonSerializable(typeof(AudioInputMode))]
 [JsonSerializable(typeof(AudioOutputMode))]
 [JsonSerializable(typeof(AudioPolicySet))]

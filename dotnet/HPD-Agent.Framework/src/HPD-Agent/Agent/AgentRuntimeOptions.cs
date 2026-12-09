@@ -57,4 +57,10 @@ internal sealed class AgentRuntimeOptions
 
     /// <summary>The runtime's open channels, where a run finds the channel that started it.</summary>
     public Channels.AgentChannels? Channels { get; set; }
+
+    /// <summary>
+    /// The transport of a run whose run configuration and agent definition set none
+    /// (<see cref="AgentRuntimeBuilder.WithDefaultTransport"/>); null means <see cref="AgentModelTransportMode.Chat"/>.
+    /// </summary>
+    public AgentModelTransportMode? DefaultTransport { get; set; }
 }

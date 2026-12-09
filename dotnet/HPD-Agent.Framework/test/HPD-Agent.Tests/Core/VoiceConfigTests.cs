@@ -1,0 +1,313 @@
+using System.Text.Json;
+using HPD.Agent.Serialization;
+using HPD.Agent.Validation;
+
+namespace HPD.Agent.Tests.Core;
+
+/// <summary>How voice behaviour is written, read, layered and checked.</summary>
+public sealed class VoiceConfigTests
+{
+    [Fact]
+    public void Voice_IsUnsetByDefault_AndHasItsDefaultsWhenAdded()
+    {
+        Assert.Null(new AgentConfig().Voice);
+        Assert.Null(new AgentRunConfig().Voice);
+
+        var voice = new AgentConfig().WithVoice().Voice!;
+
+        Assert.True(voice.Enabled);
+        Assert.Null(voice.Greeting);
+        Assert.Equal(VoiceApprovals.SpeechOrDtmf, voice.Approvals);
+        Assert.Equal(ReadAloudMode.Off, voice.ReadAloud);
+        Assert.True(voice.BargeIn.Enabled);
+        Assert.Equal(VoiceTextChunking.Sentence, voice.Output.Chunking);
+        Assert.False(voice.Recording.CallAudio);
+    }
+
+    [Fact]
+    public void TurnAndBargeIn_DefaultToTheReferenceTimings()
+    {
+        var voice = new AgentConfig().WithVoice().Voice!;
+
+        Assert.Equal(TimeSpan.FromSeconds(1), voice.Turn.TranscriptWait);
+        Assert.Equal(VoiceTranscriptCommits.Local, voice.Turn.Commits);
+        Assert.Equal(TimeSpan.FromSeconds(5), voice.Turn.CommitTimeout);
+        Assert.Equal(0, voice.BargeIn.MinWords);
+        Assert.True(voice.BargeIn.ResumeAfterFalseInterruption);
+        Assert.Equal(TimeSpan.FromSeconds(2), voice.BargeIn.FalseInterruptionTimeout);
+        Assert.True(voice.Turn.Preemptive.Enabled);
+        Assert.Equal(3, voice.Turn.Preemptive.MaxAttempts);
+        Assert.Equal(TimeSpan.FromSeconds(10), voice.Turn.Preemptive.MaxSpeechDuration);
+        Assert.Equal(TimeSpan.FromSeconds(5), voice.Turn.Preemptive.Timeout);
+        Assert.Equal(VoiceTranscriptTiming.Spoken, voice.Output.TranscriptTiming);
+    }
+
+    [Fact]
+    public void Json_RoundTripsThePreemptiveSettings_AndAPartialSectionKeepsTheRestsDefaults()
+    {
+        var config = new AgentConfig { Name = "a" }.WithVoice(v => v with
+        {
+            Turn = new VoiceTurnConfig
+            {
+                Preemptive = new VoicePreemptiveConfig { Enabled = false, MaxAttempts = 2, MaxSpeechDuration = TimeSpan.FromSeconds(4) }
+            }
+        });
+
+        var json = HpdAgentConfigSerializer.Serialize(config);
+        Assert.Contains("\"preemptive\"", json, StringComparison.Ordinal);
+        Assert.Contains("\"maxSpeechDuration\"", json, StringComparison.Ordinal);
+        Assert.Equal(config.Voice, HpdAgentConfigSerializer.Deserialize(json)!.Voice);
+
+        var timing = HpdAgentConfigSerializer.Serialize(new AgentConfig { Name = "a" }.WithVoice(v => v with
+        {
+            Output = new VoiceOutputConfig { TranscriptTiming = VoiceTranscriptTiming.Generated }
+        }));
+        Assert.Contains("\"transcriptTiming\": \"generated\"", timing.Replace("\":\"", "\": \""), StringComparison.Ordinal);
+        Assert.Equal(VoiceTranscriptTiming.Generated, HpdAgentConfigSerializer.Deserialize(timing)!.Voice!.Output.TranscriptTiming);
+
+        var partial = HpdAgentConfigSerializer.Deserialize(
+            """{ "name": "a", "voice": { "turn": { "preemptive": { "maxAttempts": 1 } } } }""")!;
+        Assert.Equal(new VoicePreemptiveConfig { MaxAttempts = 1 }, partial.Voice!.Turn.Preemptive);
+    }
+
+    [Fact]
+    public void Json_RoundTripsTheTranscriptWaitAndBargeInSettings()
+    {
+        var config = new AgentConfig { Name = "a" }.WithVoice(v => v with
+        {
+            BargeIn = new VoiceBargeInConfig
+            {
+                MinWords = 2,
+                ResumeAfterFalseInterruption = false,
+                FalseInterruptionTimeout = TimeSpan.FromMilliseconds(1500)
+            },
+            Turn = new VoiceTurnConfig { TranscriptWait = TimeSpan.FromMilliseconds(800) }
+        });
+
+        var json = HpdAgentConfigSerializer.Serialize(config);
+        var read = HpdAgentConfigSerializer.Deserialize(json)!;
+
+        Assert.Contains("\"minWords\"", json, StringComparison.Ordinal);
+        Assert.Contains("\"resumeAfterFalseInterruption\"", json, StringComparison.Ordinal);
+        Assert.Contains("\"falseInterruptionTimeout\"", json, StringComparison.Ordinal);
+        Assert.Contains("\"transcriptWait\"", json, StringComparison.Ordinal);
+        Assert.Equal(config.Voice, read.Voice);
+    }
+
+    [Fact]
+    public void WithVoice_ChangesTheCurrentSettings()
+    {
+        var config = new AgentConfig()
+            .WithVoice(v => v with { Greeting = "Hi." })
+            .WithVoice(v => v with { ReadAloud = ReadAloudMode.Always });
+
+        Assert.Equal("Hi.", config.Voice!.Greeting);
+        Assert.Equal(ReadAloudMode.Always, config.Voice.ReadAloud);
+        Assert.Throws<InvalidOperationException>(() => new AgentConfig().WithVoice(_ => null!));
+    }
+
+    [Fact]
+    public void Json_RoundTripsTheAgentSection_WithNamedEnums()
+    {
+        var config = new AgentConfig { Name = "a" }.WithVoice(v => v with
+        {
+            Greeting = "Hi, this is Acme.",
+            Approvals = VoiceApprovals.Speech,
+            ReadAloud = ReadAloudMode.WhenInputWasAudio,
+            BargeIn = new VoiceBargeInConfig { MinSpeech = TimeSpan.FromMilliseconds(450) },
+            Turn = new VoiceTurnConfig { CompleteThreshold = 0.7 },
+            Output = new VoiceOutputConfig { Chunking = VoiceTextChunking.Phrase },
+            Recording = new VoiceRecordingConfig { CallAudio = true }
+        });
+
+        var json = HpdAgentConfigSerializer.Serialize(config);
+        var read = HpdAgentConfigSerializer.Deserialize(json)!;
+
+        Assert.Contains("\"voice\"", json, StringComparison.Ordinal);
+        Assert.Contains("\"whenInputWasAudio\"", json, StringComparison.Ordinal);
+        Assert.Contains("\"phrase\"", json, StringComparison.Ordinal);
+        Assert.Equal(config.Voice, read.Voice);
+    }
+
+    [Fact]
+    public void Json_RoundTripsTheRunOverride_AndOmitsWhatIsUnset()
+    {
+        var run = new AgentRunConfig { Voice = new VoiceRunConfig { ReadAloud = ReadAloudMode.Always } };
+
+        var json = HpdAgentConfigSerializer.Serialize(run);
+        var read = HpdAgentConfigSerializer.DeserializeRunConfig(json)!;
+
+        Assert.Equal(run.Voice, read.Voice);
+        Assert.DoesNotContain("approvals", json, StringComparison.Ordinal);
+        Assert.DoesNotContain("voice", HpdAgentConfigSerializer.Serialize(new AgentRunConfig()), StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("""{ "name": "a", "voice": { "greting": "Hi" } }""")]
+    [InlineData("""{ "name": "a", "voice": { "turn": { "silence": "00:00:01" } } }""")]
+    [InlineData("""{ "name": "a", "voice": { "readAloud": 1 } }""")]
+    [InlineData("""{ "name": "a", "voice": { "approvals": "sometimes" } }""")]
+    public void Json_RefusesUnknownFieldsAndValues(string json)
+    {
+        Assert.ThrowsAny<JsonException>(() => HpdAgentConfigSerializer.Deserialize(json));
+    }
+
+    [Fact]
+    public void Json_RefusesAGreetingOnARun()
+    {
+        Assert.ThrowsAny<JsonException>(() =>
+            HpdAgentConfigSerializer.DeserializeRunConfig("""{ "voice": { "greeting": "Hi" } }"""));
+    }
+
+    [Fact]
+    public void RunOverride_LayersMemberByMember_AndAppliesToTheAgentSettings()
+    {
+        var lower = new AgentRunConfig { Voice = new VoiceRunConfig { ReadAloud = ReadAloudMode.Always, Enabled = false } };
+        var higher = new AgentRunConfig { Voice = new VoiceRunConfig { Enabled = true, Approvals = VoiceApprovals.Off } };
+
+        var layered = AgentRunConfig.Layer(lower, higher).Voice!;
+        var effective = new VoiceConfig { Greeting = "Hi." }.With(layered);
+
+        Assert.Equal(ReadAloudMode.Always, layered.ReadAloud);
+        Assert.True(layered.Enabled);
+        Assert.Equal(VoiceApprovals.Off, layered.Approvals);
+        Assert.Equal("Hi.", effective.Greeting);
+        Assert.Equal(ReadAloudMode.Always, effective.ReadAloud);
+        Assert.Equal(VoiceApprovals.Off, effective.Approvals);
+        Assert.Null(AgentRunConfig.Layer(new AgentRunConfig(), new AgentRunConfig()).Voice);
+    }
+
+    [Fact]
+    public void Validator_AllowsAZeroFalseInterruptionTimeout_WhenResumeIsOff()
+    {
+        var config = new AgentConfig { Name = "a" }.WithVoice(v => v with
+        {
+            BargeIn = new VoiceBargeInConfig
+            {
+                ResumeAfterFalseInterruption = false,
+                FalseInterruptionTimeout = TimeSpan.Zero
+            }
+        });
+
+        Assert.DoesNotContain(AgentConfigValidator.Validate(config), error => error.Contains("Voice", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void Validator_NamesEachBadVoiceSetting()
+    {
+        var config = new AgentConfig { Name = "a" }.WithVoice(v => v with
+        {
+            Greeting = " ",
+            BargeIn = new VoiceBargeInConfig { MinWords = -1, FalseInterruptionTimeout = TimeSpan.Zero },
+            Turn = new VoiceTurnConfig
+            {
+                CompleteThreshold = 2,
+                IncompleteSilence = TimeSpan.FromMilliseconds(100),
+                TranscriptWait = TimeSpan.FromMilliseconds(-1),
+                Commits = (VoiceTranscriptCommits)7,
+                CommitTimeout = TimeSpan.Zero,
+                Preemptive = new VoicePreemptiveConfig { MaxAttempts = 0, MaxSpeechDuration = TimeSpan.Zero, Timeout = TimeSpan.Zero }
+            },
+            Output = new VoiceOutputConfig { MaxChunkCharacters = 0 }
+        });
+
+        var errors = AgentConfigValidator.Validate(config);
+
+        Assert.Contains(errors, error => error.Contains("Voice.Greeting", StringComparison.Ordinal));
+        Assert.Contains(errors, error => error.Contains("Voice.Turn.CompleteThreshold", StringComparison.Ordinal));
+        Assert.Contains(errors, error => error.Contains("Voice.Turn.IncompleteSilence", StringComparison.Ordinal));
+        Assert.Contains(errors, error => error.Contains("Voice.Turn.TranscriptWait", StringComparison.Ordinal));
+        Assert.Contains(errors, error => error.Contains("Voice.Turn.Commits", StringComparison.Ordinal));
+        Assert.Contains(errors, error => error.Contains("Voice.Turn.CommitTimeout", StringComparison.Ordinal));
+        Assert.Contains(errors, error => error.Contains("Voice.BargeIn.MinWords", StringComparison.Ordinal));
+        Assert.Contains(errors, error => error.Contains("Voice.BargeIn.FalseInterruptionTimeout", StringComparison.Ordinal));
+        Assert.Contains(errors, error => error.Contains("Voice.Output.MaxChunkCharacters", StringComparison.Ordinal));
+        Assert.Contains(errors, error => error.Contains("Voice.Turn.Preemptive.MaxAttempts", StringComparison.Ordinal));
+        Assert.Contains(errors, error => error.Contains("Voice.Turn.Preemptive.MaxSpeechDuration", StringComparison.Ordinal));
+        Assert.Contains(errors, error => error.Contains("Voice.Turn.Preemptive.Timeout", StringComparison.Ordinal));
+        Assert.DoesNotContain(
+            AgentConfigValidator.Validate(new AgentConfig { Name = "a" }.WithVoice()),
+            error => error.Contains("Voice", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void GreetingRedialWindowAndApprovalTimeout_HaveDefaults_RoundTrip_AndAreChecked()
+    {
+        var voice = new AgentConfig().WithVoice().Voice!;
+        Assert.Equal(TimeSpan.FromMinutes(2), voice.GreetingRedialWindow);
+        Assert.Equal(TimeSpan.FromSeconds(15), voice.ApprovalTimeout);
+
+        var config = new AgentConfig { Name = "a" }.WithVoice(v => v with
+        {
+            GreetingRedialWindow = TimeSpan.FromSeconds(30),
+            ApprovalTimeout = TimeSpan.FromSeconds(8)
+        });
+        var json = HpdAgentConfigSerializer.Serialize(config);
+        var read = HpdAgentConfigSerializer.Deserialize(json)!.Voice!;
+
+        Assert.Contains("\"greetingRedialWindow\"", json, StringComparison.Ordinal);
+        Assert.Contains("\"approvalTimeout\"", json, StringComparison.Ordinal);
+        Assert.Equal(TimeSpan.FromSeconds(30), read.GreetingRedialWindow);
+        Assert.Equal(TimeSpan.FromSeconds(8), read.ApprovalTimeout);
+
+        var bad = new AgentConfig { Name = "a" }.WithVoice(v => v with
+        {
+            GreetingRedialWindow = TimeSpan.FromSeconds(-1),
+            ApprovalTimeout = TimeSpan.Zero
+        });
+        var errors = AgentConfigValidator.Validate(bad);
+        Assert.Contains(errors, error => error.Contains("Voice.GreetingRedialWindow", StringComparison.Ordinal));
+        Assert.Contains(errors, error => error.Contains("Voice.ApprovalTimeout", StringComparison.Ordinal));
+        Assert.DoesNotContain(
+            AgentConfigValidator.Validate(new AgentConfig { Name = "a" }.WithVoice(v => v with { GreetingRedialWindow = TimeSpan.Zero })),
+            error => error.Contains("Voice", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void RunSnapshot_RefusesBadVoiceOverrides()
+    {
+        var run = new AgentRunConfig { Voice = new VoiceRunConfig { Turn = new VoiceTurnConfig { CompleteThreshold = -1 } } };
+
+        var error = Assert.Throws<InvalidOperationException>(() => AgentRunConfigSnapshot.Capture(run, null));
+        Assert.Contains("Voice.Turn.CompleteThreshold", error.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Json_RoundTripsTheCommitSettings_WithANamedEnum()
+    {
+        var config = new AgentConfig { Name = "a" }.WithVoice(v => v with
+        {
+            Turn = new VoiceTurnConfig
+            {
+                Commits = VoiceTranscriptCommits.Provider,
+                CommitTimeout = TimeSpan.FromSeconds(3)
+            }
+        });
+
+        var json = HpdAgentConfigSerializer.Serialize(config);
+        var read = HpdAgentConfigSerializer.Deserialize(json)!;
+
+        Assert.Matches("\"commits\":\\s*\"provider\"", json);
+        Assert.Contains("\"commitTimeout\"", json, StringComparison.Ordinal);
+        Assert.Equal(config.Voice, read.Voice);
+        Assert.Throws<JsonException>(() => JsonSerializer.Deserialize<VoiceTranscriptCommits>("1"));
+    }
+
+    [Fact]
+    public void RunOverride_ReplacesTheTurnSection_IncludingTheCommitSettings()
+    {
+        var agent = new VoiceConfig();
+        var run = VoiceRunConfig.Layer(
+            new VoiceRunConfig { Turn = new VoiceTurnConfig { CommitTimeout = TimeSpan.FromSeconds(2) } },
+            new VoiceRunConfig { Turn = new VoiceTurnConfig { Commits = VoiceTranscriptCommits.Provider } });
+
+        var effective = agent.With(run);
+
+        Assert.Equal(VoiceTranscriptCommits.Provider, effective.Turn.Commits);
+        Assert.Equal(TimeSpan.FromSeconds(5), effective.Turn.CommitTimeout);
+        var error = Assert.Throws<InvalidOperationException>(() => AgentRunConfigSnapshot.Capture(
+            new AgentRunConfig { Voice = new VoiceRunConfig { Turn = new VoiceTurnConfig { CommitTimeout = TimeSpan.Zero } } },
+            null));
+        Assert.Contains("Voice.Turn.CommitTimeout", error.Message, StringComparison.Ordinal);
+    }
+}

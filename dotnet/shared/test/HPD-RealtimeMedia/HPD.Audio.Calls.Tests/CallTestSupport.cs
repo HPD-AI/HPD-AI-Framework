@@ -61,6 +61,12 @@ internal sealed class TestCall : AudioCall
 
     public bool WriteInbound(in AudioFrameView frame) => InboundFrameSink is { } sink && sink.TryWrite(frame);
 
+    /// <summary>Pauses the playbacks as the call kind itself does (a SIP hold).</summary>
+    public ValueTask<AudioPlaybackPause> PauseForCallKindAsync() => PauseOutboundAudioForCallKindAsync();
+
+    /// <summary>Ends the call kind's own pause.</summary>
+    public bool ResumeForCallKind() => ResumeOutboundAudioForCallKind();
+
     protected override ValueTask OnClosingAsync()
     {
         ClosedMedia = true;

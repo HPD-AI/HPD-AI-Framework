@@ -19,21 +19,26 @@ internal sealed record RealtimeProviderProtocolSnapshotV1(
     int SubmittedUserMessageCount);
 
 /// <summary>
-/// Owns one S5 realtime provider protocol session and projects transport-neutral model updates.
+/// Drives realtime provider sessions for the agent's realtime model turns and projects transport-neutral model updates.
 /// </summary>
+/// <remarks>
+/// A turn of a live call runs on the call's <see cref="RealtimeCallSession"/> (<see cref="AgentModelTurnRequest.CallSession"/>),
+/// which the call opens, streams audio into and closes. Any other realtime turn runs on this executor's own session,
+/// opened on the agent's first realtime turn and closed with the agent.
+/// </remarks>
 internal sealed class RealtimeProviderProtocolParticipantV1 : IAgentInteractiveModelTurnExecutor, IAsyncDisposable
 {
     private static readonly TimeSpan InputTranscriptDrainTimeout = TimeSpan.FromSeconds(2);
+    private static readonly TimeSpan AbandonedResponseDrainTimeout = TimeSpan.FromSeconds(5);
 
-    private IRealtimeClientSession? _session;
-    private bool _responseRequested;
-    private readonly HashSet<string> _submittedUserMessageKeys = new(StringComparer.Ordinal);
+    // The session of realtime turns outside a call.
+    private readonly RealtimeProviderSessionState _state = new();
     private ulong _revision;
     private RealtimeProviderProtocolPhaseV1 _phase = RealtimeProviderProtocolPhaseV1.Created;
 
     public AgentModelTransport Transport => AgentModelTransport.Realtime;
 
-    internal RealtimeProviderProtocolSnapshotV1 Snapshot => new(_revision, _phase, _submittedUserMessageKeys.Count);
+    internal RealtimeProviderProtocolSnapshotV1 Snapshot => new(_revision, _phase, _state.SubmittedUserMessageKeys.Count);
 
     public async IAsyncEnumerable<AgentModelUpdate> RunAsync(
         AgentModelTurnRequest request,
@@ -52,45 +57,85 @@ internal sealed class RealtimeProviderProtocolParticipantV1 : IAgentInteractiveM
                 "No realtime model is configured for this agent run. Configure a realtime provider/model or pass a realtime client in AgentClientSet.");
         }
 
-        if (_session is null)
+        var call = request.CallSession;
+        var state = call?.State ?? _state;
+
+        // Uploaded audio is converted (MP3 and WAV to PCM) before the session is set up and before anything is sent.
+        var (newUserMessages, newUserMessageKeys) = CollectNewUserMessages(request, state);
+        var realtimeAudioInputs = CollectRealtimeAudioInputs(newUserMessages);
+        var responseItems = CollectNewUserMessageItems(newUserMessages);
+        var callTurns = call is null ? 0 : newUserMessages.Count(message => call.IsCommittedTurn(message.MessageId));
+        var pendingInputTranscripts = request.RunConfig?.Clients.Realtime?.Transcription is not null
+            ? realtimeAudioInputs.Count + callTurns
+            : 0;
+
+        if (state.Session is null)
         {
-            _session = await request.RealtimeModel.CreateSessionAsync(
-                    CreateSessionOptions(request),
-                    cancellationToken)
-                .ConfigureAwait(false);
+            var options = CreateSessionOptions(request, call, realtimeAudioInputs);
+            if (call is not null)
+            {
+                await call.OpenAsync(request.RealtimeModel, options, cancellationToken).ConfigureAwait(false);
+            }
+            else
+            {
+                state.Session = await request.RealtimeModel.CreateSessionAsync(options, cancellationToken)
+                    .ConfigureAwait(false);
+            }
             MoveTo(RealtimeProviderProtocolPhaseV1.SessionOpen);
         }
 
-        var newUserMessages = CollectNewUserMessages(request);
-        var realtimeAudioInputs = CollectRealtimeAudioInputs(newUserMessages);
-        var responseItems = CollectNewUserMessageItems(newUserMessages);
-        var pendingInputTranscripts = request.RunConfig?.Clients.Realtime?.Transcription is not null
-            ? realtimeAudioInputs.Count
-            : 0;
+        var session = state.Session!;
+        var outputMediaType = call?.MediaType ?? FormatMediaType(session.Options?.OutputAudioFormat);
 
-        if (!_responseRequested)
+        if (!state.ResponseRequested)
         {
+            if (state.ResponseAbandoned)
+            {
+                // A cancelled turn left its response running, and a provider takes one response at a time.
+                await foreach (var update in DrainAbandonedResponseAsync(state, call, session, cancellationToken)
+                    .ConfigureAwait(false))
+                {
+                    if (update.Stage is AgentInputTranscriptStage.Final or AgentInputTranscriptStage.Failed &&
+                        pendingInputTranscripts > 0)
+                    {
+                        pendingInputTranscripts--;
+                    }
+                    yield return update;
+                }
+            }
+
             await SendRealtimeAudioInputsAsync(
+                    state,
+                    call,
+                    FindAudioMessageId(newUserMessages),
                     realtimeAudioInputs,
                     cancellationToken)
                 .ConfigureAwait(false);
 
-            await _session.SendAsync(
+            foreach (var item in responseItems)
+            {
+                if (!string.IsNullOrEmpty(item.Id))
+                    state.SubmittedItemIds.Add(item.Id);
+            }
+
+            await state.SendAsync(
                     CreateResponseMessage(request, responseItems),
                     cancellationToken)
                 .ConfigureAwait(false);
 
-            _responseRequested = true;
+            state.ResponseRequested = true;
             MoveTo(RealtimeProviderProtocolPhaseV1.ResponsePending);
         }
 
+        state.SubmittedUserMessageKeys.UnionWith(newUserMessageKeys);
+
+        var terminalResponseSeen = false;
         try
         {
             using var streamCancellation = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-            await using var enumerator = _session
+            await using var enumerator = session
                 .GetStreamingResponseAsync(streamCancellation.Token)
                 .GetAsyncEnumerator(streamCancellation.Token);
-            var terminalResponseSeen = false;
 
             while (true)
             {
@@ -112,8 +157,10 @@ internal sealed class RealtimeProviderProtocolParticipantV1 : IAgentInteractiveM
                 }
 
                 var message = enumerator.Current;
+                if (ObserveCallMessage(call, state, message))
+                    continue;
                 var shouldReturnControl = false;
-                foreach (var update in MapServerMessage(message))
+                foreach (var update in MapServerMessage(message, outputMediaType))
                 {
                     cancellationToken.ThrowIfCancellationRequested();
                     yield return update;
@@ -158,14 +205,19 @@ internal sealed class RealtimeProviderProtocolParticipantV1 : IAgentInteractiveM
 
                 if (shouldReturnControl)
                 {
-                    _responseRequested = false;
+                    state.ResponseRequested = false;
                     yield break;
                 }
             }
         }
         finally
         {
-            _responseRequested = false;
+            if (!terminalResponseSeen && cancellationToken.IsCancellationRequested)
+            {
+                state.ResponseAbandoned = true;
+            }
+
+            state.ResponseRequested = false;
             if (_phase != RealtimeProviderProtocolPhaseV1.Disposed)
             {
                 MoveTo(RealtimeProviderProtocolPhaseV1.SessionOpen);
@@ -179,7 +231,8 @@ internal sealed class RealtimeProviderProtocolParticipantV1 : IAgentInteractiveM
         CancellationToken cancellationToken = default)
     {
         ThrowIfDisposed();
-        if (_session is null)
+        var state = request.CallSession?.State ?? _state;
+        if (state.Session is null)
         {
             throw new InvalidOperationException(
                 "Cannot submit realtime tool results before the realtime session has been opened by RunAsync.");
@@ -188,29 +241,28 @@ internal sealed class RealtimeProviderProtocolParticipantV1 : IAgentInteractiveM
         foreach (var result in results)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            await _session.SendAsync(
+            await state.SendAsync(
                     new CreateConversationItemRealtimeClientMessage(
                         new RealtimeConversationItem([result])),
                     cancellationToken)
                 .ConfigureAwait(false);
         }
 
-        await _session.SendAsync(
+        await state.SendAsync(
                 CreateResponseMessage(request),
                 cancellationToken)
             .ConfigureAwait(false);
-        _responseRequested = true;
+        state.ResponseRequested = true;
         MoveTo(RealtimeProviderProtocolPhaseV1.ResponsePending);
     }
 
     public async ValueTask DisposeAsync()
     {
-        if (_session is not null)
+        // A call's session belongs to the call, which closes it; only this executor's own session is closed here.
+        if (_state.Session is { } session)
         {
-            await _session.DisposeAsync().ConfigureAwait(false);
-            _session = null;
-            _responseRequested = false;
-            _submittedUserMessageKeys.Clear();
+            _state.Reset();
+            await session.DisposeAsync().ConfigureAwait(false);
         }
         MoveTo(RealtimeProviderProtocolPhaseV1.Disposed);
     }
@@ -228,9 +280,59 @@ internal sealed class RealtimeProviderProtocolParticipantV1 : IAgentInteractiveM
         _revision++;
     }
 
-    private IReadOnlyList<ChatMessage> CollectNewUserMessages(AgentModelTurnRequest request)
+    // Reads the abandoned response to its end, keeping only the caller's transcripts. A response that does not end
+    // within a few seconds fails the turn and stays abandoned, so the next turn waits for it again: asking for another
+    // response while it runs would collide with it.
+    private static async IAsyncEnumerable<AgentInputTranscriptUpdate> DrainAbandonedResponseAsync(
+        RealtimeProviderSessionState state,
+        RealtimeCallSession? call,
+        IRealtimeClientSession session,
+        [EnumeratorCancellation] CancellationToken cancellationToken)
+    {
+        using var drain = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        drain.CancelAfter(AbandonedResponseDrainTimeout);
+        await using var enumerator = session.GetStreamingResponseAsync(drain.Token).GetAsyncEnumerator(drain.Token);
+        while (true)
+        {
+            bool hasMessage;
+            try
+            {
+                hasMessage = await enumerator.MoveNextAsync().ConfigureAwait(false);
+            }
+            catch (OperationCanceledException exception) when (!cancellationToken.IsCancellationRequested)
+            {
+                throw new RealtimeResponseStillRunningException(AbandonedResponseDrainTimeout, exception);
+            }
+
+            if (!hasMessage)
+                break;
+
+            var message = enumerator.Current;
+            if (ObserveCallMessage(call, state, message))
+                continue;
+            if (message is InputAudioTranscriptionRealtimeServerMessage transcription)
+            {
+                yield return MapInputTranscription(transcription);
+                continue;
+            }
+
+            if (message is ErrorRealtimeServerMessage ||
+                message is ResponseCreatedRealtimeServerMessage { Type: var type } &&
+                type == RealtimeServerMessageType.ResponseDone)
+            {
+                break;
+            }
+        }
+
+        state.ResponseAbandoned = false;
+    }
+
+    private static (IReadOnlyList<ChatMessage> Messages, IReadOnlyList<string> Keys) CollectNewUserMessages(
+        AgentModelTurnRequest request,
+        RealtimeProviderSessionState state)
     {
         var messages = new List<ChatMessage>();
+        var keys = new List<string>();
         foreach (var message in request.Messages)
         {
             if (!string.Equals(message.Role.Value, ChatRole.User.Value, StringComparison.Ordinal))
@@ -239,15 +341,16 @@ internal sealed class RealtimeProviderProtocolParticipantV1 : IAgentInteractiveM
             }
 
             var key = CreateUserMessageKey(message);
-            if (!_submittedUserMessageKeys.Add(key))
+            if (state.SubmittedUserMessageKeys.Contains(key) || keys.Contains(key, StringComparer.Ordinal))
             {
                 continue;
             }
 
+            keys.Add(key);
             messages.Add(message);
         }
 
-        return messages;
+        return (messages, keys);
     }
 
     private static IReadOnlyList<RealtimeConversationItem> CollectNewUserMessageItems(
@@ -266,10 +369,10 @@ internal sealed class RealtimeProviderProtocolParticipantV1 : IAgentInteractiveM
         return items;
     }
 
-    private static IReadOnlyList<DataContent> CollectRealtimeAudioInputs(
+    private static IReadOnlyList<AudioContent> CollectRealtimeAudioInputs(
         IReadOnlyList<ChatMessage> messages)
     {
-        var inputs = new List<DataContent>();
+        var inputs = new List<AudioContent>();
         foreach (var content in messages.SelectMany(message => message.Contents))
         {
             if (content is not DataContent data || !AudioContent.IsAudioMediaType(data.MediaType))
@@ -283,11 +386,53 @@ internal sealed class RealtimeProviderProtocolParticipantV1 : IAgentInteractiveM
         return inputs;
     }
 
-    private async Task SendRealtimeAudioInputsAsync(
-        IReadOnlyList<DataContent> audioInputs,
+    /// <summary>
+    /// Matches the provider's input items to the call's commits: the user item a commit created arrives in commit
+    /// order, so it answers the oldest unanswered commit, and its transcripts go to that commit's user message. A
+    /// rejected commit (empty) gets no item.
+    /// </summary>
+    /// <returns>True when <paramref name="message"/> was the provider rejecting one of the call's commits.</returns>
+    private static bool ObserveCallMessage(
+        RealtimeCallSession? call,
+        RealtimeProviderSessionState state,
+        RealtimeServerMessage message)
+    {
+        if (call is null)
+            return false;
+        if (message is ResponseOutputItemRealtimeServerMessage
+            {
+                Item: { Id: { Length: > 0 } itemId } item
+            } itemMessage &&
+            (itemMessage.Type == RealtimeServerMessageType.ConversationItemAdded ||
+             itemMessage.Type == RealtimeServerMessageType.ConversationItemDone) &&
+            item.Role == ChatRole.User &&
+            !state.SubmittedItemIds.Contains(itemId))
+        {
+            call.AcknowledgeCommittedItem(itemId);
+            return false;
+        }
+        return message is ErrorRealtimeServerMessage error && call.RejectCommit(error.OriginatingMessageId);
+    }
+
+    private static string? FindAudioMessageId(IReadOnlyList<ChatMessage> messages)
+    {
+        foreach (var message in messages)
+        {
+            if (message.Contents.Any(content =>
+                    content is DataContent data && AudioContent.IsAudioMediaType(data.MediaType)))
+                return message.MessageId;
+        }
+        return null;
+    }
+
+    private static async Task SendRealtimeAudioInputsAsync(
+        RealtimeProviderSessionState state,
+        RealtimeCallSession? call,
+        string? audioMessageId,
+        IReadOnlyList<AudioContent> audioInputs,
         CancellationToken cancellationToken)
     {
-        if (_session is null || audioInputs.Count == 0)
+        if (audioInputs.Count == 0)
         {
             return;
         }
@@ -295,34 +440,71 @@ internal sealed class RealtimeProviderProtocolParticipantV1 : IAgentInteractiveM
         foreach (var audioInput in audioInputs)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            await _session.SendAsync(
-                    new InputAudioBufferAppendRealtimeClientMessage(audioInput),
+            await state.SendAsync(
+                    new InputAudioBufferAppendRealtimeClientMessage(
+                        new DataContent(
+                            audioInput.Data,
+                            AudioContent.GetRealtimeInputAudioFormatMediaType(audioInput.MediaType)!)
+                        {
+                            Name = audioInput.Name
+                        }),
                     cancellationToken)
                 .ConfigureAwait(false);
         }
 
-        await _session.SendAsync(
-                new InputAudioBufferCommitRealtimeClientMessage(),
-                cancellationToken)
-            .ConfigureAwait(false);
+        var commit = new InputAudioBufferCommitRealtimeClientMessage
+        {
+            MessageId = RealtimeCallSession.CreateCommitEventId()
+        };
+        // Recorded even without a message ID, so the item it creates does not answer one of the call's commits.
+        call?.RecordCommit(commit.MessageId!, audioMessageId ?? string.Empty);
+        await state.SendAsync(commit, cancellationToken).ConfigureAwait(false);
     }
 
-    private static RealtimeSessionOptions CreateSessionOptions(AgentModelTurnRequest request)
+    private static RealtimeSessionOptions CreateSessionOptions(
+        AgentModelTurnRequest request,
+        RealtimeCallSession? call,
+        IReadOnlyList<AudioContent> audioInputs)
     {
-        var inputAudioFormat = request.Messages.Any(ContainsRealtimeAudioInput)
-            ? ResolveRealtimeInputAudioFormat(request)
-            : null;
+        if (call is not null)
+        {
+            // A call streams PCM both ways, and the call decides when the caller's turn ended.
+            var callFormat = new RealtimeAudioFormat(AudioContent.PcmMediaType, call.SampleRate);
+            return new RealtimeSessionOptions
+            {
+                SessionKind = RealtimeSessionKind.Conversation,
+                Instructions = request.Options.Instructions,
+                InputAudioFormat = callFormat,
+                OutputAudioFormat = callFormat,
+                VoiceActivityDetection = new VoiceActivityDetectionOptions { Enabled = false },
+                TranscriptionOptions = CreateTranscriptionOptions(request.RunConfig?.Clients.Realtime?.Transcription),
+                ToolMode = request.Options.ToolMode,
+                Tools = request.Options.Tools?.ToArray()
+            };
+        }
 
+        var firstAudio = audioInputs.Count > 0 ? audioInputs[0] : null;
         return new RealtimeSessionOptions
         {
             SessionKind = RealtimeSessionKind.Conversation,
             Instructions = request.Options.Instructions,
-            InputAudioFormat = inputAudioFormat,
+            InputAudioFormat = firstAudio is null
+                ? null
+                : new RealtimeAudioFormat(
+                    AudioContent.GetRealtimeInputAudioFormatMediaType(firstAudio.MediaType)!,
+                    AudioContent.GetSampleRate(firstAudio.MediaType) ?? AudioContent.DefaultRealtimeInputSampleRate),
             TranscriptionOptions = CreateTranscriptionOptions(request.RunConfig?.Clients.Realtime?.Transcription),
             ToolMode = request.Options.ToolMode,
             Tools = request.Options.Tools?.ToArray()
         };
     }
+
+    private static string? FormatMediaType(RealtimeAudioFormat? format)
+        => format is null
+            ? null
+            : format.SampleRate > 0
+                ? $"{format.MediaType};rate={format.SampleRate}"
+                : format.MediaType;
 
     private static TranscriptionOptions? CreateTranscriptionOptions(RealtimeTranscriptionRunConfig? config)
         => config is null
@@ -345,11 +527,14 @@ internal sealed class RealtimeProviderProtocolParticipantV1 : IAgentInteractiveM
             Tools = request.Options.Tools
         };
 
+    // The message's content for the provider: no audio (it goes through the input buffer) and no empty text, such as
+    // the empty text of a call turn whose content is the committed audio.
     private static RealtimeConversationItem ToConversationItem(ChatMessage message)
     {
         var contents = message.Contents.Count > 0
             ? message.Contents
                 .Where(content => !AudioContent.IsAudioMediaType((content as DataContent)?.MediaType))
+                .Where(content => content is not TextContent text || !string.IsNullOrWhiteSpace(text.Text))
                 .ToList()
             : [];
 
@@ -359,39 +544,11 @@ internal sealed class RealtimeProviderProtocolParticipantV1 : IAgentInteractiveM
             role: message.Role);
     }
 
-    private static bool ContainsRealtimeAudioInput(ChatMessage message)
-        => message.Contents
-            .OfType<DataContent>()
-            .Any(content => AudioContent.IsAudioMediaType(content.MediaType));
-
-    private static DataContent PrepareRealtimeAudioInput(DataContent content)
+    // Uploaded audio as realtime input: PCM, PCMU and PCMA as they are, MP3 and WAV decoded to 24 kHz PCM.
+    private static AudioContent PrepareRealtimeAudioInput(DataContent content)
     {
-        var normalizedMediaType = AudioContent.GetRealtimeInputAudioFormatMediaType(content.MediaType);
-        if (normalizedMediaType is null)
-        {
-            throw new NotSupportedException(
-                $"Native realtime input currently requires audio/pcm, audio/pcmu, or audio/pcma content. " +
-                $"Received '{content.MediaType ?? "<unknown>"}'. Decode or transcode submitted audio before using realtime transport.");
-        }
-
-        return new DataContent(content.Data, normalizedMediaType)
-        {
-            Name = content.Name
-        };
-    }
-
-    private static RealtimeAudioFormat ResolveRealtimeInputAudioFormat(AgentModelTurnRequest request)
-    {
-        var firstAudio = request.Messages
-            .SelectMany(message => message.Contents)
-            .OfType<DataContent>()
-            .FirstOrDefault(content => AudioContent.IsAudioMediaType(content.MediaType));
-        var mediaType = AudioContent.GetRealtimeInputAudioFormatMediaType(firstAudio?.MediaType)
-            ?? AudioContent.PcmMediaType;
-        var sampleRate = AudioContent.GetSampleRate(firstAudio?.MediaType)
-            ?? AudioContent.DefaultRealtimeInputSampleRate;
-
-        return new RealtimeAudioFormat(mediaType, sampleRate);
+        var audio = content as AudioContent ?? AudioContent.FromDataContent(content);
+        return audio.ToRealtimeInputAudio();
     }
 
     private static string CreateUserMessageKey(ChatMessage message)
@@ -424,7 +581,7 @@ internal sealed class RealtimeProviderProtocolParticipantV1 : IAgentInteractiveM
         return builder.ToString();
     }
 
-    private static IEnumerable<AgentModelUpdate> MapServerMessage(RealtimeServerMessage message)
+    private static IEnumerable<AgentModelUpdate> MapServerMessage(RealtimeServerMessage message, string? outputMediaType)
     {
         if (message is InputAudioTranscriptionRealtimeServerMessage transcription)
         {
@@ -434,7 +591,7 @@ internal sealed class RealtimeProviderProtocolParticipantV1 : IAgentInteractiveM
 
         if (message is OutputTextAudioRealtimeServerMessage output)
         {
-            foreach (var update in MapOutput(output))
+            foreach (var update in MapOutput(output, outputMediaType))
             {
                 yield return update;
             }
@@ -507,7 +664,9 @@ internal sealed class RealtimeProviderProtocolParticipantV1 : IAgentInteractiveM
             ErrorDetails = ToErrorDetails(message.Error)
         };
 
-    private static IEnumerable<AgentModelUpdate> MapOutput(OutputTextAudioRealtimeServerMessage message)
+    private static IEnumerable<AgentModelUpdate> MapOutput(
+        OutputTextAudioRealtimeServerMessage message,
+        string? outputMediaType)
     {
         if (message.Type == RealtimeServerMessageType.OutputTextDelta ||
             message.Type == RealtimeServerMessageType.OutputAudioTranscriptionDelta)
@@ -537,7 +696,7 @@ internal sealed class RealtimeProviderProtocolParticipantV1 : IAgentInteractiveM
 
             yield return new AgentAudioDeltaUpdate(
                 bytes,
-                MediaType: null,
+                outputMediaType,
                 message.ResponseId,
                 IsFinal: message.Type == RealtimeServerMessageType.OutputAudioDone);
         }
@@ -638,3 +797,14 @@ internal sealed class RealtimeProviderProtocolParticipantV1 : IAgentInteractiveM
         return ErrorHandling.ErrorCategory.Unknown;
     }
 }
+
+/// <summary>
+/// A realtime turn was cancelled while its response was running, and that response did not end within the time the
+/// next turn waited for it. No new response was requested, because a provider runs one response at a time; the next
+/// turn waits for it again.
+/// </summary>
+internal sealed class RealtimeResponseStillRunningException(TimeSpan waited, Exception? inner = null)
+    : InvalidOperationException(
+        $"The realtime response of a cancelled turn did not end within {waited.TotalSeconds:0.#} s; " +
+        "no new response was requested.",
+        inner);

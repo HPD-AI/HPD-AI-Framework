@@ -228,6 +228,12 @@ public class LoggingEventObserver
 
 
             // Errors
+            // A cancelled turn (interrupted, superseded by a newer input, or stopped by its caller) ends with this event
+            // and its cancellation provenance; it is not an error.
+            case MessageTurnErrorEvent { Cancellation: { } cancellation } e:
+                _logger.LogInformation("Agent turn {MessageTurnId} cancelled ({Cause}: {Reason}).",
+                    e.MessageTurnId, cancellation.Cause, cancellation.Reason);
+                break;
             case MessageTurnErrorEvent e:
                 _logger.LogError((e as IErrorEvent)?.Exception, "Agent error: {Message}", e.ErrorMessage);
                 break;

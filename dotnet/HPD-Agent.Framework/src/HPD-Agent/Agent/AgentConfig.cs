@@ -318,6 +318,13 @@ public class AgentConfig
     public AudioConfig? Audio { get; set; }
 
     /// <summary>
+    /// How the agent behaves by voice, on calls and when replies are read aloud: the <c>voice</c> section. Null means
+    /// the defaults. Set it with <see cref="AgentConfigVoiceExtensions.WithVoice"/>; providers and the voice itself are
+    /// in <see cref="Clients"/>.
+    /// </summary>
+    public VoiceConfig? Voice { get; set; }
+
+    /// <summary>
     /// How the agent processes images in user input. The agent's image middleware is derived from it when the
     /// agent is built; without it, images pass through to the model unchanged.
     /// </summary>
@@ -426,8 +433,12 @@ public class ProviderClientConfig
 /// </summary>
 public class AgentClientsConfig
 {
-    /// <summary>Gets or sets the model transport that drives the agent turn.</summary>
-    public AgentModelTransportMode Transport { get; set; } = AgentModelTransportMode.Auto;
+    /// <summary>
+    /// Gets or sets the model transport that drives the agent turn, or null to leave it to the next layer: a run's
+    /// setting comes before the agent's, the agent's before the runtime default, and <see cref="AgentModelTransportMode.Chat"/>
+    /// applies when none is set.
+    /// </summary>
+    public AgentModelTransportMode? Transport { get; set; }
 
     /// <summary>Gets or sets Chat client selection and defaults.</summary>
     public ChatClientConfig? Chat { get; set; }

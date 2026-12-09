@@ -91,10 +91,13 @@ public enum AudioPlaybackOutcome
     /// <summary>The whole source played.</summary>
     Completed,
 
-    /// <summary>A clear (<see cref="AudioCall.ClearOutboundAudioAsync"/>, such as a barge-in) cut the playback off.</summary>
+    /// <summary>
+    /// A clear (<see cref="AudioCall.ClearOutboundAudioAsync"/>, such as a barge-in) cut the playback off; a clear while
+    /// the playback is paused cuts it at the pause point.
+    /// </summary>
     Cleared,
 
-    /// <summary>The call ended while the audio played.</summary>
+    /// <summary>The call ended while the audio played, or while it was paused (then it played up to the pause point).</summary>
     CallEnded,
 
     /// <summary>The caller's cancellation token stopped the playback; what was queued still plays unless cleared.</summary>
@@ -114,13 +117,37 @@ public enum AudioPlaybackEventKind
     Cleared,
 
     /// <summary>Everything written has played and the audio stopped.</summary>
-    Drained
+    Drained,
+
+    /// <summary>
+    /// The outbound audio paused (<see cref="AudioCall.PauseOutboundAudioAsync"/>): the playbacks stopped and the queued
+    /// audio was taken back to be sent on resume; <see cref="AudioPlaybackEvent.Position"/> is the pause point.
+    /// </summary>
+    Paused,
+
+    /// <summary>The outbound audio resumed (<see cref="AudioCall.ResumeOutboundAudio"/>) from <see cref="AudioPlaybackEvent.Position"/>.</summary>
+    Resumed
 }
 
 /// <summary>Where a clear cut the outbound audio off, on the playback timeline (<see cref="AudioCallPlayback.Played"/>).</summary>
 /// <param name="PlayedAt">The audio that had played when the clear took effect.</param>
 /// <param name="Discarded">The audio written but dropped, which the listener never hears.</param>
 public readonly record struct AudioPlaybackClear(TimeSpan PlayedAt, TimeSpan Discarded);
+
+/// <summary>Where a pause (<see cref="AudioCall.PauseOutboundAudioAsync"/>) stopped the outbound audio, on the playback timeline.</summary>
+/// <param name="PausedAt">
+/// The audio that had played when the pause took effect (<see cref="AudioCallPlayback.Played"/>, per the call's
+/// <see cref="AudioCallPlayback.Accuracy"/>): the listener heard the playbacks up to here, and they go on from here on resume.
+/// </param>
+/// <param name="Held">
+/// The audio the playbacks had written that had not played: taken back from the outbound path and the carrier, and sent
+/// again first on resume, so none of it is lost.
+/// </param>
+/// <param name="Paused">
+/// True when a playback was running or a pause was already in effect; false when nothing was playing, so nothing paused
+/// (<see cref="PausedAt"/> is then the played position and <see cref="Held"/> is zero).
+/// </param>
+public readonly record struct AudioPlaybackPause(TimeSpan PausedAt, TimeSpan Held, bool Paused);
 
 /// <summary>How far a <see cref="AudioCall.PlayAsync(Primitives.IAudioSource, CancellationToken)"/> got.</summary>
 /// <param name="Played">How much of the playback's own audio played, per the call's <see cref="AudioCallPlayback.Accuracy"/>.</param>
@@ -135,7 +162,7 @@ public readonly record struct AudioPlaybackEvent
 
     /// <summary>
     /// Gets where on the playback timeline it happened: where audio started, the mark's position, where the clear cut the
-    /// audio (<see cref="AudioPlaybackClear.PlayedAt"/>), or where the audio drained.
+    /// audio (<see cref="AudioPlaybackClear.PlayedAt"/>), where the audio drained, the pause point, or where it resumed.
     /// </summary>
     public TimeSpan Position { get; init; }
 

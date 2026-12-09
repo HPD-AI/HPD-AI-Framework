@@ -117,6 +117,14 @@ HPD.Agent.UserAudioTranscriptDeltaEvent
 HPD.Agent.UserAudioTranscriptFailedEvent
 HPD.Agent.UserMessageEvent
 HPD.Agent.UserQuestionRequestEvent
+HPD.Agent.Voice.CallBridgeEndedEvent
+HPD.Agent.Voice.CallBridgedEvent
+HPD.Agent.Voice.CallEndedEvent
+HPD.Agent.Voice.CallFailedEvent
+HPD.Agent.Voice.CallRecordingCapturedEvent
+HPD.Agent.Voice.CallStartedEvent
+HPD.Agent.Voice.CallTransferredEvent
+HPD.Agent.Voice.SpeechOutputArtifactCapturedEvent
 HPD.Agent.Workflows.WorkflowAgentCompletedEvent
 HPD.Agent.Workflows.WorkflowAgentStartedEvent
 HPD.Agent.Workflows.WorkflowApprovalRequestedEvent

@@ -28,6 +28,7 @@ internal static class AgentRunConfigSnapshot
         nameof(AgentRunConfig.FeatureRunConfigs),
         nameof(AgentRunConfig.UploadStrategy),
         nameof(AgentRunConfig.Audio),
+        nameof(AgentRunConfig.Voice),
         nameof(AgentRunConfig.Compaction),
         nameof(AgentRunConfig.Goals),
         nameof(AgentRunConfig.AllowUserQuestions),
@@ -48,6 +49,9 @@ internal static class AgentRunConfigSnapshot
         var toolOutputErrors = source.ToolOutputs?.Validate("ToolOutputs").ToArray() ?? [];
         if (toolOutputErrors.Length > 0)
             throw new InvalidOperationException(string.Join(" ", toolOutputErrors));
+        var voiceErrors = source.Voice?.Validate("Voice").ToArray() ?? [];
+        if (voiceErrors.Length > 0)
+            throw new InvalidOperationException(string.Join(" ", voiceErrors));
         var snapshot = CloneCore(source, composition);
         snapshot.Clients = CloneClients(source.Clients);
         SnapshotProviderPayloads(snapshot.Clients, composition);
@@ -101,6 +105,7 @@ internal static class AgentRunConfigSnapshot
             FeatureRunConfigs = core.FeatureRunConfigs,
             UploadStrategy = core.UploadStrategy,
             Audio = core.Audio,
+            Voice = core.Voice,
             Compaction = core.Compaction,
             Goals = core.Goals,
             AllowUserQuestions = core.AllowUserQuestions,
@@ -151,6 +156,7 @@ internal static class AgentRunConfigSnapshot
         RuntimeMiddleware = source.RuntimeMiddleware?.ToArray(),
         UploadStrategy = source.UploadStrategy,
         Audio = CloneAudio(source.Audio),
+        Voice = source.Voice,
         Compaction = CloneCompaction(source.Compaction, composition),
         Goals = source.Goals?.Snapshot(),
         AllowUserQuestions = source.AllowUserQuestions,

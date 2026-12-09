@@ -64,13 +64,19 @@ public sealed record SileroVoiceActivityOptions
 /// <remarks>
 /// Loading checks the file's digest and the model's inputs and outputs, then runs one inference at
 /// each rate so the first frame of a call is not slow. Disposing the model while detectors are open
-/// releases the ONNX session when the last detector is disposed. The methods are thread-safe.
+/// releases the ONNX session when the last detector is disposed. <see cref="Shared"/> gives the
+/// process's one model for a set of options, which every caller with the same options uses. The
+/// methods are thread-safe.
 /// </remarks>
 public sealed class SileroVoiceActivityModel : IDisposable
 {
+    private static readonly object SharedGate = new();
+    private static readonly Dictionary<(string Path, string? Sha256, int Threads), SileroVoiceActivityModel> SharedModels = [];
+
     private readonly object gate = new();
     private int leases;
     private bool disposeRequested;
+    private bool shared;
 
     /// <summary>Loads the model.</summary>
     /// <param name="options">The settings, or null for the defaults.</param>
@@ -91,6 +97,7 @@ public sealed class SileroVoiceActivityModel : IDisposable
         }
 
         ModelPath = Path.GetFullPath(options.ModelPath ?? SileroModelArtifact.DefaultModelPath);
+        IntraOpThreads = options.IntraOpThreads;
         if (!File.Exists(ModelPath))
         {
             throw new FileNotFoundException(MissingModelMessage(ModelPath, options.ModelPath is null), ModelPath);
@@ -133,7 +140,38 @@ public sealed class SileroVoiceActivityModel : IDisposable
     /// <summary>Gets the full path of the loaded model file.</summary>
     public string ModelPath { get; }
 
+    /// <summary>Gets the number of threads ONNX Runtime uses inside one inference.</summary>
+    public int IntraOpThreads { get; }
+
     internal InferenceSession Session { get; }
+
+    /// <summary>
+    /// Gets the process's model for <paramref name="options"/>, loading it the first time: every caller with the same
+    /// model file, digest and thread count gets the same model, so it loads once however many streams use it.
+    /// </summary>
+    /// <remarks>
+    /// The shared model lives as long as the process; disposing it does nothing. A load that fails is not kept, so a
+    /// later call tries again (for example once the file is in place).
+    /// </remarks>
+    /// <param name="options">The settings, or null for the defaults (the shipped model).</param>
+    /// <exception cref="FileNotFoundException">There is no model file at the path; the message says where to get it.</exception>
+    /// <exception cref="InvalidDataException">The file's digest or length differs, or it is not the streaming Silero model.</exception>
+    /// <exception cref="ArgumentOutOfRangeException"><see cref="SileroVoiceActivityOptions.IntraOpThreads"/> is out of range.</exception>
+    public static SileroVoiceActivityModel Shared(SileroVoiceActivityOptions? options = null)
+    {
+        options ??= new SileroVoiceActivityOptions();
+        var key = (Path.GetFullPath(options.ModelPath ?? SileroModelArtifact.DefaultModelPath), options.ModelSha256, options.IntraOpThreads);
+        lock (SharedGate)
+        {
+            if (!SharedModels.TryGetValue(key, out SileroVoiceActivityModel? model))
+            {
+                model = new SileroVoiceActivityModel(options) { shared = true };
+                SharedModels[key] = model;
+            }
+
+            return model;
+        }
+    }
 
     internal int[] SampleRateDimensions { get; }
 
@@ -152,11 +190,12 @@ public sealed class SileroVoiceActivityModel : IDisposable
     }
 
     /// <inheritdoc />
+    /// <remarks>Does nothing on the process's shared model (<see cref="Shared"/>).</remarks>
     public void Dispose()
     {
         lock (gate)
         {
-            if (disposeRequested)
+            if (disposeRequested || shared)
             {
                 return;
             }
@@ -265,6 +304,9 @@ public sealed class SileroVoiceActivityDetector : IVoiceActivityDetector
 
     /// <inheritdoc />
     public int FrameSize { get; }
+
+    /// <summary>Gets the model the detector runs.</summary>
+    public SileroVoiceActivityModel Model => model;
 
     /// <inheritdoc />
     /// <exception cref="OnnxRuntimeException">Inference failed.</exception>

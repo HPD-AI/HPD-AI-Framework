@@ -67,13 +67,18 @@ public sealed record SmartTurnOptions
 /// <para>
 /// Detection runs synchronously on the calling thread (feature extraction and one inference, tens of
 /// milliseconds on a CPU core) and is serialized per instance; the returned task is already complete.
-/// <see cref="EndOfTurnResult.Eager"/> is always false.
+/// <see cref="EndOfTurnResult.Eager"/> is always false. <see cref="Shared"/> gives the process's one
+/// detector for a set of options, which every caller with the same options uses.
 /// </para>
 /// </remarks>
 public sealed class SmartTurnDetector : IEndOfTurnDetector, IDisposable
 {
     private const string PreferredInputName = "input_features";
 
+    private static readonly object SharedGate = new();
+    private static readonly Dictionary<(string Path, string? Sha256, int Threads), SmartTurnDetector> SharedDetectors = [];
+
+    private bool shared;
     private readonly object gate = new();
     private readonly InferenceSession session;
     private readonly string inputName;
@@ -100,6 +105,7 @@ public sealed class SmartTurnDetector : IEndOfTurnDetector, IDisposable
         }
 
         ModelPath = Path.GetFullPath(options.ModelPath ?? SmartTurnModelArtifact.DefaultModelPath);
+        IntraOpThreads = options.IntraOpThreads;
         if (!File.Exists(ModelPath))
         {
             throw new FileNotFoundException(MissingModelMessage(ModelPath, options.ModelPath is null), ModelPath);
@@ -137,6 +143,37 @@ public sealed class SmartTurnDetector : IEndOfTurnDetector, IDisposable
     /// <summary>Gets the full path of the loaded model file.</summary>
     public string ModelPath { get; }
 
+    /// <summary>Gets the number of threads ONNX Runtime uses inside one inference.</summary>
+    public int IntraOpThreads { get; }
+
+    /// <summary>
+    /// Gets the process's detector for <paramref name="options"/>, loading its model the first time: every caller with
+    /// the same model file, digest and thread count gets the same detector, which serializes their detections.
+    /// </summary>
+    /// <remarks>
+    /// The shared detector lives as long as the process; disposing it does nothing. A load that fails is not kept, so a
+    /// later call tries again (for example once the file is in place).
+    /// </remarks>
+    /// <param name="options">The settings, or null for the defaults (the shipped model).</param>
+    /// <exception cref="FileNotFoundException">There is no model file at the path; the message says where to get it.</exception>
+    /// <exception cref="InvalidDataException">The file's digest differs, or the model's input is not <c>[batch, 80, 800]</c> floats.</exception>
+    /// <exception cref="ArgumentOutOfRangeException"><see cref="SmartTurnOptions.IntraOpThreads"/> is out of range.</exception>
+    public static SmartTurnDetector Shared(SmartTurnOptions? options = null)
+    {
+        options ??= new SmartTurnOptions();
+        var key = (Path.GetFullPath(options.ModelPath ?? SmartTurnModelArtifact.DefaultModelPath), options.ModelSha256, options.IntraOpThreads);
+        lock (SharedGate)
+        {
+            if (!SharedDetectors.TryGetValue(key, out SmartTurnDetector? detector))
+            {
+                detector = new SmartTurnDetector(options) { shared = true };
+                SharedDetectors[key] = detector;
+            }
+
+            return detector;
+        }
+    }
+
     /// <inheritdoc />
     /// <exception cref="ArgumentException">The request has no audio.</exception>
     /// <exception cref="InvalidDataException">The model's output is not a probability.</exception>
@@ -167,11 +204,12 @@ public sealed class SmartTurnDetector : IEndOfTurnDetector, IDisposable
     }
 
     /// <inheritdoc />
+    /// <remarks>Does nothing on the process's shared detector (<see cref="Shared"/>).</remarks>
     public void Dispose()
     {
         lock (gate)
         {
-            if (disposed)
+            if (disposed || shared)
             {
                 return;
             }

@@ -16,24 +16,31 @@ using HPD.Agent.StructuredOutput;
 namespace HPD.Agent;
 
 /// <summary>
-/// Selects the model transport used for an agent run.
+/// Selects the model transport used for an agent run. A run uses the first one set: the run's
+/// <see cref="AgentClientsConfig.Transport"/>, the agent's, the runtime default
+/// (<see cref="AgentRuntimeBuilder.WithDefaultTransport"/>), then <see cref="Chat"/>. A configured realtime client
+/// does not select <see cref="Realtime"/> by itself.
 /// </summary>
+/// <remarks>JSON writes the names <c>"chat"</c> and <c>"realtime"</c>; any other value, numbers included, is refused.</remarks>
+[JsonConverter(typeof(AgentModelTransportModeJsonConverter))]
 public enum AgentModelTransportMode
 {
     /// <summary>
-    /// Use the agent's default model transport.
-    /// </summary>
-    Auto = 0,
-
-    /// <summary>
     /// Use the normal chat client model turn.
     /// </summary>
-    Chat = 1,
+    Chat = 0,
 
     /// <summary>
     /// Use the native realtime client model turn.
     /// </summary>
-    Realtime = 2
+    Realtime = 1
+}
+
+/// <summary>Reads and writes <see cref="AgentModelTransportMode"/> as its camel-case name and refuses numbers.</summary>
+public sealed class AgentModelTransportModeJsonConverter : JsonStringEnumConverter<AgentModelTransportMode>
+{
+    /// <summary>Creates the closed string converter.</summary>
+    public AgentModelTransportModeJsonConverter() : base(JsonNamingPolicy.CamelCase, allowIntegerValues: false) { }
 }
 
 /// <summary>Controls approval middleware for an agent run.</summary>
@@ -265,6 +272,16 @@ public partial class AgentRunConfig
     /// <see cref="Clients"/> using the SpeechToText, TextToSpeech, and Realtime families.
     /// </summary>
     public AudioRunConfig? Audio { get; set; }
+
+    #endregion
+
+    #region Voice
+
+    /// <summary>
+    /// This run's overrides of the agent's <see cref="AgentConfig.Voice"/>, such as reading one answer aloud. Null keeps
+    /// the agent's settings. Providers and the voice are overridden through <see cref="Clients"/>.
+    /// </summary>
+    public VoiceRunConfig? Voice { get; set; }
 
     #endregion
 

@@ -848,6 +848,245 @@ public sealed class RealtimeAgentModelTurnTests : AgentTestBase
         Assert.Contains("timed out", ReadStringResult(result), StringComparison.OrdinalIgnoreCase);
     }
 
+    [Fact]
+    public async Task Transport_RunSettingComesBeforeAgentAndRuntimeDefault()
+    {
+        var session = RealtimeAnswer("From the run.");
+        var definition = TransportDefinition(session, chat: null).WithTransport(AgentModelTransportMode.Chat);
+        var (runtime, spy) = await CreateTransportRuntimeAsync(definition, AgentModelTransportMode.Chat);
+
+        try
+        {
+            await runtime.RunAsync(
+                "Hello.",
+                runConfig: new AgentRunConfig
+                {
+                    Clients = new AgentClientsConfig { Transport = AgentModelTransportMode.Realtime }
+                },
+                cancellationToken: TestCancellationToken);
+        }
+        finally
+        {
+            await runtime.DisposeAsync();
+        }
+
+        Assert.Equal(AgentModelTransport.Realtime, spy.Transport);
+    }
+
+    [Fact]
+    public async Task Transport_RunChatComesBeforeAgentRealtime()
+    {
+        var chat = new FakeChatClient();
+        chat.EnqueueTextResponse("From chat.");
+        var definition = TransportDefinition(RealtimeAnswer("unused"), chat)
+            .WithTransport(AgentModelTransportMode.Realtime);
+        var (runtime, spy) = await CreateTransportRuntimeAsync(definition, runtimeDefault: null);
+
+        try
+        {
+            var result = await runtime.RunAsync(
+                "Hello.",
+                runConfig: new AgentRunConfig
+                {
+                    Clients = new AgentClientsConfig { Transport = AgentModelTransportMode.Chat }
+                },
+                cancellationToken: TestCancellationToken);
+            Assert.Equal("From chat.", result.Text);
+        }
+        finally
+        {
+            await runtime.DisposeAsync();
+        }
+
+        Assert.Equal(AgentModelTransport.Chat, spy.Transport);
+    }
+
+    [Fact]
+    public async Task Transport_AgentSettingComesBeforeRuntimeDefault()
+    {
+        var chat = new FakeChatClient();
+        chat.EnqueueTextResponse("From chat.");
+        var definition = TransportDefinition(RealtimeAnswer("unused"), chat)
+            .WithTransport(AgentModelTransportMode.Chat);
+        var (runtime, spy) = await CreateTransportRuntimeAsync(definition, AgentModelTransportMode.Realtime);
+
+        try
+        {
+            var result = await runtime.RunAsync("Hello.", cancellationToken: TestCancellationToken);
+            Assert.Equal("From chat.", result.Text);
+        }
+        finally
+        {
+            await runtime.DisposeAsync();
+        }
+
+        Assert.Equal(AgentModelTransport.Chat, spy.Transport);
+    }
+
+    [Fact]
+    public async Task Transport_AgentRealtimeComesBeforeRuntimeDefaultChat()
+    {
+        var session = RealtimeAnswer("From the agent.");
+        var chat = new FakeChatClient();
+        var definition = TransportDefinition(session, chat).WithTransport(AgentModelTransportMode.Realtime);
+        var (runtime, spy) = await CreateTransportRuntimeAsync(definition, AgentModelTransportMode.Chat);
+
+        try
+        {
+            await runtime.RunAsync("Hello.", cancellationToken: TestCancellationToken);
+        }
+        finally
+        {
+            await runtime.DisposeAsync();
+        }
+
+        Assert.Equal(AgentModelTransport.Realtime, spy.Transport);
+        Assert.Empty(chat.CapturedRequests);
+    }
+
+    [Fact]
+    public async Task Transport_RuntimeDefaultAppliesToAnAgentThatSetsNone()
+    {
+        var session = RealtimeAnswer("From the runtime default.");
+        var chat = new FakeChatClient();
+        var definition = TransportDefinition(session, chat);
+        var (runtime, spy) = await CreateTransportRuntimeAsync(definition, AgentModelTransportMode.Realtime);
+
+        try
+        {
+            await runtime.RunAsync("Hello.", cancellationToken: TestCancellationToken);
+        }
+        finally
+        {
+            await runtime.DisposeAsync();
+        }
+
+        Assert.Equal(AgentModelTransport.Realtime, spy.Transport);
+        Assert.Empty(chat.CapturedRequests);
+        Assert.NotEmpty(session.Sent);
+    }
+
+    [Fact]
+    public async Task Transport_IsChatWhenNothingSetsIt_EvenWithARealtimeClient()
+    {
+        var session = RealtimeAnswer("unused");
+        var chat = new FakeChatClient();
+        chat.EnqueueTextResponse("From chat.");
+        var (runtime, spy) = await CreateTransportRuntimeAsync(TransportDefinition(session, chat), runtimeDefault: null);
+
+        try
+        {
+            var result = await runtime.RunAsync("Hello.", cancellationToken: TestCancellationToken);
+            Assert.Equal("From chat.", result.Text);
+        }
+        finally
+        {
+            await runtime.DisposeAsync();
+        }
+
+        Assert.Equal(AgentModelTransport.Chat, spy.Transport);
+        Assert.Empty(session.Sent);
+    }
+
+    [Fact]
+    public async Task Transport_ChatWithoutChatClientButWithRealtimeClient_DiagnosticSaysToSelectRealtime()
+    {
+        var (runtime, _) = await CreateTransportRuntimeAsync(
+            TransportDefinition(RealtimeAnswer("unused"), chat: null), runtimeDefault: null);
+        var events = new List<MessageTurnErrorEvent>();
+        using var subscription = runtime.Subscribe<MessageTurnErrorEvent>(events.Add);
+        ClientSetupException exception;
+
+        try
+        {
+            exception = await Assert.ThrowsAsync<ClientSetupException>(async () =>
+                await runtime.RunAsync("Hello.", cancellationToken: TestCancellationToken));
+        }
+        finally
+        {
+            await runtime.DisposeAsync();
+        }
+
+        Assert.Equal("transport.chat_client_required", exception.Diagnostic.Code);
+        Assert.Equal(ProviderClientFamily.Chat, exception.Diagnostic.Family);
+        Assert.Equal("clients.transport", exception.Diagnostic.Path);
+        Assert.Contains("transport is Chat", exception.Diagnostic.Message, StringComparison.Ordinal);
+        Assert.Contains("WithTransport(AgentModelTransportMode.Realtime)", exception.Diagnostic.Guidance, StringComparison.Ordinal);
+        Assert.Contains("clients.transport: realtime", exception.Diagnostic.Guidance, StringComparison.Ordinal);
+        Assert.Contains("WithDefaultTransport", exception.Diagnostic.Guidance, StringComparison.Ordinal);
+        Assert.Equal(exception.Diagnostic, Assert.Single(events).ClientSetup);
+    }
+
+    [Fact]
+    public async Task Transport_RealtimeWithoutRealtimeClient_DiagnosticSaysARealtimeClientIsNeeded()
+    {
+        var chat = new FakeChatClient();
+        var definition = new AgentConfig { Name = "transport-agent" }
+            .WithTransport(AgentModelTransportMode.Realtime);
+        definition.Clients.Chat = new ChatClientConfig
+        {
+            Override = ClientOverride<IChatClient>.Borrow(chat, "test", "local", "test.chat")
+        };
+        var (runtime, _) = await CreateTransportRuntimeAsync(definition, runtimeDefault: null);
+        var events = new List<MessageTurnErrorEvent>();
+        using var subscription = runtime.Subscribe<MessageTurnErrorEvent>(events.Add);
+        ClientSetupException exception;
+
+        try
+        {
+            exception = await Assert.ThrowsAsync<ClientSetupException>(async () =>
+                await runtime.RunAsync("Hello.", cancellationToken: TestCancellationToken));
+        }
+        finally
+        {
+            await runtime.DisposeAsync();
+        }
+
+        Assert.Equal("transport.realtime_client_required", exception.Diagnostic.Code);
+        Assert.Equal(ProviderClientFamily.Realtime, exception.Diagnostic.Family);
+        Assert.Equal("clients.realtime", exception.Diagnostic.Path);
+        Assert.Contains("transport is Realtime", exception.Diagnostic.Message, StringComparison.Ordinal);
+        Assert.Contains("realtime client", exception.Diagnostic.Guidance, StringComparison.Ordinal);
+        Assert.Equal(exception.Diagnostic, Assert.Single(events).ClientSetup);
+        Assert.Empty(chat.CapturedRequests);
+    }
+
+    private static ScriptedRealtimeSession RealtimeAnswer(string text) =>
+        new([[TextDelta("resp-transport", text), TextDone("resp-transport")]]);
+
+    /// <summary>An agent with a realtime client, an optional chat client, and no transport.</summary>
+    private static AgentConfig TransportDefinition(ScriptedRealtimeSession session, FakeChatClient? chat)
+    {
+        var config = new AgentConfig { Name = "transport-agent" };
+        if (chat is not null)
+        {
+            config.Clients.Chat = new ChatClientConfig
+            {
+                Override = ClientOverride<IChatClient>.Borrow(chat, "test", "local", "test.chat")
+            };
+        }
+
+        config.Clients.Realtime = new RealtimeClientConfig
+        {
+            Override = ClientOverride<IRealtimeClient>.Borrow(
+                new FakeRealtimeClient(session), "test", "local", "test.realtime")
+        };
+        return config;
+    }
+
+    private static async Task<(AgentRuntime Runtime, ModelTurnSpyMiddleware Spy)> CreateTransportRuntimeAsync(
+        AgentConfig definition,
+        AgentModelTransportMode? runtimeDefault)
+    {
+        var spy = new ModelTurnSpyMiddleware();
+        var builder = new AgentRuntimeBuilder()
+            .WithEventComposition(HPD.Agent.Tests.TestEventApplication.Composition)
+            .WithMiddleware(spy);
+        if (runtimeDefault is { } transport)
+            builder.WithDefaultTransport(transport);
+        return (await builder.AddAgent(definition.Name, definition).BuildAsync(), spy);
+    }
+
     private static AgentRunConfig CreateRealtimeMathRunConfig(
         ScriptedRealtimeSession session,
         bool? coalesceDeltas = null,

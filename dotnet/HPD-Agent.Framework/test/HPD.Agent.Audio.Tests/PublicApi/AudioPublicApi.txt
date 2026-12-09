@@ -31,7 +31,6 @@ HPD.Agent.Audio.AudioExtensionData
 HPD.Agent.Audio.AudioRuntimeAttachmentOptions
 HPD.Agent.Audio.AudioSemanticEventRef
 HPD.Agent.Audio.AudioSessionBindingAttribute
-HPD.Agent.Audio.AudioSessionId
 HPD.Agent.Audio.AudioTurnId
 HPD.Agent.Audio.EndpointEvidenceId
 HPD.Agent.Audio.Graph.AudioGraphFrame
@@ -197,8 +196,6 @@ HPD.Agent.Audio.Media.RealtimeMediaFrameRef
 HPD.Agent.Audio.Output.DecodedOutputAudioFrame
 HPD.Agent.Audio.Output.EncodedOutputAudioData
 HPD.Agent.Audio.Output.IAudioOutputSink
-HPD.Agent.Audio.Output.IPushTextToSpeechStream
-HPD.Agent.Audio.Output.IPushTextToSpeechStreamFactory
 HPD.Agent.Audio.Output.ITtsPacer
 HPD.Agent.Audio.Output.OutputAlignmentPrecision
 HPD.Agent.Audio.Output.OutputAudioArtifact
@@ -231,16 +228,11 @@ HPD.Agent.Audio.Output.OutputSegment
 HPD.Agent.Audio.Output.OutputSinkStartDisposition
 HPD.Agent.Audio.Output.OutputSinkStartResult
 HPD.Agent.Audio.Output.OutputTextSegment
-HPD.Agent.Audio.Output.PushTextToSpeechAudioUpdate
-HPD.Agent.Audio.Output.PushTextToSpeechInput
-HPD.Agent.Audio.Output.PushTextToSpeechStreamRequest
 HPD.Agent.Audio.Output.TextToSpeechAlignment
 HPD.Agent.Audio.Output.TextToSpeechAlignmentSpan
-HPD.Agent.Audio.Output.TextToSpeechCapabilityProfile
 HPD.Agent.Audio.Output.TextToSpeechPacingContext
 HPD.Agent.Audio.Output.TextToSpeechSegment
 HPD.Agent.Audio.Output.TextToSpeechSegmentKind
-HPD.Agent.Audio.OutputFlowId
 HPD.Agent.Audio.OutputSegmentId
 HPD.Agent.Audio.ProviderContracts.EndOfTurn.EndOfTurnDetectionRequest
 HPD.Agent.Audio.ProviderContracts.EndOfTurn.EndOfTurnDetectionResult
@@ -311,7 +303,6 @@ HPD.Agent.Audio.Providers.ProviderRouteDecisionKind
 HPD.Agent.Audio.Providers.ProviderRouteEpoch
 HPD.Agent.Audio.Providers.ProviderRouteRequest
 HPD.Agent.Audio.Providers.ProviderRouteState
-HPD.Agent.Audio.ResponseId
 HPD.Agent.Audio.Sessions.IRealtimeAudioSession
 HPD.Agent.Audio.Sessions.RealtimeAudioSessionOptions
 HPD.Agent.Audio.Sessions.RealtimeAudioSessionSnapshot

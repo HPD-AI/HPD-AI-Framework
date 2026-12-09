@@ -141,9 +141,9 @@ public sealed class OpenAIAudioProvider : IProvider,
                 {
                     ["SupportsAudio"] = true,
                     ["SupportsCompletedTextSynthesis"] = true,
-                    ["SupportsCompletedTextAudioStreaming"] = false,
+                    ["SupportsCompletedTextAudioStreaming"] = true,
                     ["SupportsPushTextAudioStreaming"] = false,
-                    ["PreferredStreamingFormats"] = Array.Empty<string>(),
+                    ["PreferredStreamingFormats"] = new[] { "pcm" },
                     ["DefaultVoiceId"] = DefaultTextToSpeechVoice
                 }
             },
@@ -195,6 +195,13 @@ public sealed class OpenAIAudioProvider : IProvider,
             {
                 errors.Add(new ProviderValidationIssue("provider.configuration_invalid", "providerConfig", $"OpenAI {config.Family} does not define provider client configuration; use portable family fields and ProviderOptions."));
             }
+        }
+
+        if (config.Family == ProviderClientFamily.SpeechToText && !config.FamilyOperation.CanonicalPayload.IsEmpty &&
+            JsonSerializer.Deserialize(config.FamilyOperation.CanonicalPayload.AsSpan(), OpenAISttJsonContext.Default.OpenAISttOptions) is { } sttOptions &&
+            OpenAISttOptions.ValidateServerVad(sttOptions) is { } vadError)
+        {
+            errors.Add(new ProviderValidationIssue("provider.configuration_invalid", "providerOptions", vadError));
         }
 
         return errors.Count == 0

@@ -14,6 +14,7 @@ using HPD.Agent.Serialization;
 using HPD.Events.Core;
 using HPD.Events.Struct;
 using Microsoft.Extensions.AI;
+using HPD.Agent.Voice.Providers;
 
 namespace HPD.Agent.Audio.Tests;
 

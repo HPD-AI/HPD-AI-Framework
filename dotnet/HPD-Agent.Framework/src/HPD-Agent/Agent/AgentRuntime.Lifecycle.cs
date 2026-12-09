@@ -59,7 +59,8 @@ public sealed partial class AgentRuntime
                 ClientOverrides = ClientOverrides,
                 Inputs = Inputs,
                 RuntimeStopping = Stopping,
-                Channels = ChannelRegistry
+                Channels = ChannelRegistry,
+                DefaultTransport = DefaultTransport
             },
             Services,
             _eventCoordinator,
@@ -124,20 +125,34 @@ public sealed partial class AgentRuntime
                 failure,
                 "OnChannelOpenedAsync failed for channel '{ChannelKey}'; the channel proceeds.",
                 channel.Key.ToString());
-            try
-            {
-                await MiddlewareErrorRouter.ReportAsync(
-                    CreateRuntimeErrorContext(runtimeContext, Stopping),
-                    pipeline,
-                    failure,
-                    ErrorSource.Channel,
-                    Stopping,
-                    runtimeContext.RunConfig).ConfigureAwait(false);
-            }
-            catch (Exception exception)
-            {
-                _logger?.LogError(exception, "Reporting an OnChannelOpenedAsync failure to OnErrorAsync failed.");
-            }
+            await ReportSharedErrorAsync(failure, ErrorSource.Channel, "OnChannelOpenedAsync").ConfigureAwait(false);
+        }
+    }
+
+    /// <summary>
+    /// Gives a failure to the shared middleware's <c>OnErrorAsync</c> as coming from <paramref name="source"/>. A failure
+    /// of the report itself is logged; nothing is thrown. A runtime without shared middleware does nothing.
+    /// </summary>
+    /// <param name="failure">What failed.</param>
+    /// <param name="source">Where it failed.</param>
+    /// <param name="hook">The hook that failed, for the log.</param>
+    internal async Task ReportSharedErrorAsync(Exception failure, ErrorSource source, string hook)
+    {
+        if (_sharedPipeline is not { } pipeline || _sharedRuntimeContext is not { } runtimeContext)
+            return;
+        try
+        {
+            await MiddlewareErrorRouter.ReportAsync(
+                CreateRuntimeErrorContext(runtimeContext, Stopping),
+                pipeline,
+                failure,
+                source,
+                Stopping,
+                runtimeContext.RunConfig).ConfigureAwait(false);
+        }
+        catch (Exception exception)
+        {
+            _logger?.LogError(exception, "Reporting a {Hook} failure to OnErrorAsync failed.", hook);
         }
     }
 

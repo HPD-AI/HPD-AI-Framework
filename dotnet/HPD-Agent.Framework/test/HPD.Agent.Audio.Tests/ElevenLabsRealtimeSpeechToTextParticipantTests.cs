@@ -3,6 +3,7 @@ using System.Text.Json;
 using System.Threading.Channels;
 using HPD.Agent.Audio.Providers;
 using HPD.Agent.Providers.Audio.ElevenLabs;
+using HPD.Agent.Voice.Providers;
 
 namespace HPD.Agent.Audio.Tests;
 
@@ -67,12 +68,12 @@ public sealed class ElevenLabsRealtimeSpeechToTextParticipantTests
         Assert.Equal<ulong>(1, firstCommit.DispatchSequence);
         Assert.Equal<ulong>(2, secondCommit.DispatchSequence);
         Assert.Equal(StreamingSpeechToTextCommitDispatchOutcome.DispatchedOutcomeUnknown, firstCommit.Outcome);
-        Assert.Equal(4, socket.Sent.Count);
+        Assert.Equal(6, socket.Sent.Count); // each short commit is padded with silence first (D16)
 
         using var audio1 = JsonDocument.Parse(socket.Sent[0]);
-        using var commit1 = JsonDocument.Parse(socket.Sent[1]);
-        using var audio2 = JsonDocument.Parse(socket.Sent[2]);
-        using var commit2 = JsonDocument.Parse(socket.Sent[3]);
+        using var commit1 = JsonDocument.Parse(socket.Sent[2]);
+        using var audio2 = JsonDocument.Parse(socket.Sent[3]);
+        using var commit2 = JsonDocument.Parse(socket.Sent[5]);
         Assert.Equal("prior context", audio1.RootElement.GetProperty("previous_text").GetString());
         Assert.False(audio2.RootElement.TryGetProperty("previous_text", out _));
         Assert.False(audio1.RootElement.GetProperty("commit").GetBoolean());
@@ -162,7 +163,84 @@ public sealed class ElevenLabsRealtimeSpeechToTextParticipantTests
         }
 
         Assert.Equal(1, socket.ConnectCount);
-        Assert.Equal(200, socket.Sent.Count);
+        Assert.Equal(300, socket.Sent.Count); // audio, silence padding, commit
+    }
+
+    [Fact]
+    public async Task ACommitWithNoAudioSinceTheLast_IsSkipped_AndAShortOneIsPaddedTo300Milliseconds()
+    {
+        var socket = new ScriptedSocket();
+        socket.EnqueueJson(new { message_type = "session_started", session_id = "sess-1" });
+        await using var participant = CreateParticipant(socket);
+        await participant.ConnectAsync(Request());
+
+        var skipped = await participant.CommitAsync(new() { OperationId = "nothing" });
+        Assert.Equal(StreamingSpeechToTextCommitDispatchOutcome.Empty, skipped.Outcome);
+        Assert.Empty(socket.Sent);
+
+        // 100 ms at 16 kHz: padded with 200 ms (3,200 samples) of silence.
+        await participant.WriteAudioAsync(new StreamingSpeechToTextAudioChunk(1, new byte[3_200]));
+        var padded = await participant.CommitAsync(new() { OperationId = "short" });
+        Assert.Equal(3_200, padded.PaddingSamples); // the leg's clock counts it
+        using (var padding = JsonDocument.Parse(socket.Sent[1]))
+        {
+            Assert.False(padding.RootElement.GetProperty("commit").GetBoolean());
+            var silence = Convert.FromBase64String(padding.RootElement.GetProperty("audio_base_64").GetString()!);
+            Assert.Equal(6_400, silence.Length);
+            Assert.All(silence, b => Assert.Equal(0, b));
+        }
+
+        // 400 ms: no padding; and right after a commit, nothing to commit again.
+        await participant.WriteAudioAsync(new StreamingSpeechToTextAudioChunk(2, new byte[12_800]));
+        var sentBefore = socket.Sent.Count;
+        Assert.Equal(0, (await participant.CommitAsync(new() { OperationId = "long" })).PaddingSamples);
+        Assert.Equal(sentBefore + 1, socket.Sent.Count);
+        Assert.Equal(StreamingSpeechToTextCommitDispatchOutcome.Empty,
+            (await participant.CommitAsync(new() { OperationId = "again" })).Outcome);
+    }
+
+    [Fact]
+    public async Task CommittedTranscripts_NameTheCommitTheyAnswer_InBothCopies()
+    {
+        var socket = new ScriptedSocket();
+        socket.EnqueueJson(new { message_type = "session_started", session_id = "sess-1" });
+        await using var participant = CreateParticipant(socket);
+        await participant.ConnectAsync(Request() with { IncludeTimestamps = true });
+        await participant.WriteAudioAsync(new StreamingSpeechToTextAudioChunk(1, new byte[9_600]));
+        await participant.CommitAsync(new() { OperationId = "c1" });
+        await participant.WriteAudioAsync(new StreamingSpeechToTextAudioChunk(2, new byte[9_600]));
+        await participant.CommitAsync(new() { OperationId = "c2" });
+
+        socket.EnqueueJson(new { message_type = "partial_transcript", text = "hel" });
+        socket.EnqueueJson(new { message_type = "committed_transcript", text = "hello" });
+        socket.EnqueueJson(new { message_type = "committed_transcript", text = "there" });
+        socket.EnqueueJson(new { message_type = "committed_transcript_with_timestamps", text = "hello" });
+        socket.EnqueueJson(new { message_type = "committed_transcript_with_timestamps", text = "there" });
+        socket.EnqueueClose();
+        var observations = new List<StreamingSpeechToTextObservation>();
+        await foreach (var observation in participant.ReadObservationsAsync())
+            observations.Add(observation);
+
+        Assert.Equal([null, "c1", "c2", "c1", "c2", null], observations.Select(o => o.CommitOperationId));
+    }
+
+    [Fact]
+    public async Task ProviderVad_CommittedTranscripts_NameNoCommit()
+    {
+        var socket = new ScriptedSocket();
+        socket.EnqueueJson(new { message_type = "session_started", session_id = "sess-vad" });
+        socket.EnqueueJson(new { message_type = "committed_transcript", text = "hello" });
+        socket.EnqueueClose();
+        await using var participant = CreateParticipant(socket);
+        await participant.ConnectAsync(Request() with
+        {
+            CommitStrategy = StreamingSpeechToTextCommitStrategy.ProviderVoiceActivityDetection
+        });
+
+        await using var reader = participant.ReadObservationsAsync().GetAsyncEnumerator();
+        Assert.True(await reader.MoveNextAsync());
+        Assert.Null(reader.Current.CommitOperationId);
+        Assert.Contains("commit_strategy=vad", socket.Uri!.Query);
     }
 
     [Fact]

@@ -1,5 +1,6 @@
 using System.Runtime.CompilerServices;
 using HPD.Agent.Audio.Output;
+using HPD.Agent.Voice.Providers;
 
 namespace HPD.Agent.Audio.Tests;
 

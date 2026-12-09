@@ -109,7 +109,7 @@ public sealed class RealtimeProviderProtocolParticipantV1Tests
     }
 
     [Fact]
-    public async Task RunAsync_RejectsEncodedInputAudioForNativeRealtime()
+    public async Task RunAsync_RejectsInputAudioItCannotConvert()
     {
         var session = new FakeRealtimeSession();
         var executor = new RealtimeProviderProtocolParticipantV1();
@@ -119,15 +119,60 @@ public sealed class RealtimeProviderProtocolParticipantV1Tests
                 new ChatMessage(
                     ChatRole.User,
                     [
-                        new AudioContent(new byte[] { 1, 2, 3 }, MimeTypeRegistry.AudioMpeg)
+                        AudioContent.Ogg(new byte[] { 1, 2, 3 })
                     ])
             ]);
 
         var error = await Assert.ThrowsAsync<NotSupportedException>(
             () => ReadUpdatesAsync(executor.RunAsync(request)));
 
-        Assert.Contains("requires audio/pcm", error.Message);
+        Assert.Contains("supports input audio/mpeg", error.Message);
+        Assert.Null(session.Options);
         Assert.Empty(session.Sent);
+    }
+
+    [Fact]
+    public async Task RunAsync_ConvertsUploadedMp3ToPcmBeforeSessionSetupAndSending()
+    {
+        var mp3 = await AudioContent.FromFileAsync(FindRepoFile(
+            ["test", "HPD-Agent.AudioCli", "freesound_community-how-are-you-doing-today-103598.mp3"]));
+        var session = new FakeRealtimeSession();
+        session.ServerMessages.Enqueue(ResponseDone("resp-mp3"));
+        var executor = new RealtimeProviderProtocolParticipantV1();
+        var request = CreateRequest(
+            session,
+            [
+                new ChatMessage(ChatRole.User, [new DataContent(mp3.Data, MimeTypeRegistry.AudioMpeg) { Name = mp3.Name }])
+                {
+                    MessageId = "uploaded-mp3"
+                }
+            ]);
+
+        _ = await ReadUpdatesAsync(executor.RunAsync(request));
+
+        Assert.NotNull(session.Options?.InputAudioFormat);
+        Assert.Equal("audio/pcm", session.Options.InputAudioFormat.MediaType);
+        Assert.Equal(24000, session.Options.InputAudioFormat.SampleRate);
+        var append = Assert.IsType<InputAudioBufferAppendRealtimeClientMessage>(session.Sent[0]);
+        Assert.Equal("audio/pcm", append.Content.MediaType);
+        Assert.True(append.Content.Data.Length > mp3.Data.Length);
+        Assert.IsType<InputAudioBufferCommitRealtimeClientMessage>(session.Sent[1]);
+        Assert.IsType<CreateResponseRealtimeClientMessage>(session.Sent[2]);
+    }
+
+    // Found from this source file, so it works wherever the build output goes.
+    private static string FindRepoFile(string[] relativeParts, [CallerFilePath] string sourceFile = "")
+    {
+        var current = new DirectoryInfo(Path.GetDirectoryName(sourceFile)!);
+        while (current is not null)
+        {
+            var candidate = Path.Combine([current.FullName, .. relativeParts]);
+            if (File.Exists(candidate))
+                return candidate;
+            current = current.Parent;
+        }
+
+        throw new FileNotFoundException($"Could not find repo file '{Path.Combine(relativeParts)}'.");
     }
 
     [Fact]

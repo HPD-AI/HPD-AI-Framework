@@ -288,12 +288,13 @@ internal sealed class AudioRuntimeAttachment : IAgentMiddleware
             return;
         }
 
-        var outputOptions = ResolveAssistantOutputOptions(options, context.Services, context.ClientSet, context.ContentStore);
         var preparedOutput = options.PreparedOutputResolver?.Invoke(context.SessionId ?? context.ConversationId);
         if (preparedOutput is null)
         {
             return;
         }
+        var outputOptions = await ResolveAssistantOutputOptionsAsync(
+            options, context.Services, context.ClientSet, context.ContentStore, cancellationToken).ConfigureAwait(false);
         var outputOperation = OperationId.Create();
         var outputBytes = System.Text.Encoding.UTF8.GetBytes(text);
         var activation = preparedOutput.Activate(
@@ -367,7 +368,8 @@ internal sealed class AudioRuntimeAttachment : IAgentMiddleware
         var threadRef = new ThreadRef(request.State.AgentName, sessionId.Value, "main");
         var responseId = new ResponseId($"response-{Guid.NewGuid():N}");
         var outputFlowId = new OutputFlowId($"output-{Guid.NewGuid():N}");
-        var outputOptions = ResolveAssistantOutputOptions(options, null, request.ClientSet, request.ContentStore);
+        var outputOptions = await ResolveAssistantOutputOptionsAsync(
+            options, null, request.ClientSet, request.ContentStore, cancellationToken).ConfigureAwait(false);
         var authorityOperation = OperationId.Create();
         IAudioOutputSink? outputSink = options.AssistantAudioOutputSink;
         var descriptor = System.Text.Encoding.UTF8.GetBytes(
@@ -544,15 +546,20 @@ internal sealed class AudioRuntimeAttachment : IAgentMiddleware
         }
     }
 
-    private AssistantTextToSpeechOutputOptions? ResolveAssistantOutputOptions(
+    private static async ValueTask<AssistantTextToSpeechOutputOptions?> ResolveAssistantOutputOptionsAsync(
         AudioRuntimeAttachmentOptions options,
         IServiceProvider? services,
         AgentClientSet? clientSet,
-        IContentStore? contentStore)
+        IContentStore? contentStore,
+        CancellationToken cancellationToken)
     {
+        // The agent's text-to-speech client, resolved as a run resolves it: a provider named in the definition
+        // (WithElevenLabsTextToSpeech, ...) as well as a client object.
         var client = options.AssistantOutputTextToSpeechClient
             ?? options.AssistantOutputTextToSpeechClientFactory?.Invoke(services)
-            ?? clientSet?.TextToSpeech;
+            ?? (clientSet is null
+                ? null
+                : await clientSet.GetTextToSpeechAsync(cancellationToken).ConfigureAwait(false));
         if (client is null)
         {
             return null;

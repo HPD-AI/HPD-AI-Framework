@@ -1,0 +1,21 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <RootNamespace>HPD.Agent.Providers.Audio.SmartTurn</RootNamespace>
+    <AssemblyName>HPD.Agent.Providers.Audio.SmartTurn</AssemblyName>
+    <IsPackable>true</IsPackable>
+    <PackageId>HPD-Agent.Providers.Audio.SmartTurn</PackageId>
+    <Description>Pipecat Smart Turn v3 as an HPD agent's end-of-turn provider, over HPD-Audio.TurnDetection.SmartTurn (model shipped).</Description>
+    <PackageTags>ai;agent;audio;smart-turn;turn-detection</PackageTags>
+    <IsAotCompatible>true</IsAotCompatible>
+    <TreatWarningsAsErrors>false</TreatWarningsAsErrors>
+    <OutputType>Library</OutputType>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../../HPD-Agent/HPD-Agent.csproj" />
+    <ProjectReference Include="../../../../shared/src/HPD-RealtimeMedia/src/HPD-Audio.TurnDetection.SmartTurn/HPD-Audio.TurnDetection.SmartTurn.csproj" Condition="'$(UsePublishedHpdDependencies)' != 'true'" />
+    <PackageReference Include="HPD-Audio.TurnDetection.SmartTurn" Version="$(HPDRealtimeMediaVersion)" Condition="'$(UsePublishedHpdDependencies)' == 'true'" />
+  </ItemGroup>
+
+</Project>

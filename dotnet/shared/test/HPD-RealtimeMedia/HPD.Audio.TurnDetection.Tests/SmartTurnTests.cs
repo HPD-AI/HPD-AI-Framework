@@ -155,6 +155,34 @@ public sealed class SmartTurnTests : IDisposable
     }
 
     [Fact]
+    public async Task The_shared_detector_loads_once_per_settings_and_outlives_dispose()
+    {
+        string copy = Path.Combine(directory, SmartTurnModelArtifact.FileName);
+        File.Copy(SmartTurnModelArtifact.DefaultModelPath, copy);
+
+        SmartTurnDetector shipped = SmartTurnDetector.Shared();
+        Assert.Same(shipped, SmartTurnDetector.Shared(new SmartTurnOptions { ModelPath = SmartTurnModelArtifact.DefaultModelPath }));
+        SmartTurnDetector copied = SmartTurnDetector.Shared(new SmartTurnOptions { ModelPath = copy, IntraOpThreads = 2 });
+        Assert.NotSame(shipped, copied);
+        Assert.Equal(copy, copied.ModelPath);
+        Assert.Equal(2, copied.IntraOpThreads);
+
+        shipped.Dispose();
+        EndOfTurnResult result = await shipped.DetectAsync(new EndOfTurnRequest { Audio = new float[16_000] }, CancellationToken.None);
+        Assert.InRange(result.Probability, 0, 1);
+    }
+
+    [Fact]
+    public void A_shared_detector_that_fails_to_load_is_tried_again()
+    {
+        string path = Path.Combine(directory, "late.onnx");
+        Assert.Throws<FileNotFoundException>(() => SmartTurnDetector.Shared(new SmartTurnOptions { ModelPath = path }));
+
+        File.Copy(SmartTurnModelArtifact.DefaultModelPath, path);
+        Assert.Equal(path, SmartTurnDetector.Shared(new SmartTurnOptions { ModelPath = path }).ModelPath);
+    }
+
+    [Fact]
     public void Bad_settings_and_files_are_refused()
     {
         string path = Path.Combine(directory, "model.onnx");

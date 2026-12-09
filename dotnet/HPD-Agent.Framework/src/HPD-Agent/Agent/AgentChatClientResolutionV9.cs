@@ -101,16 +101,9 @@ internal sealed class AgentChatClientHandle
                 declared.ModelName, declared.OperationAdapterKey, declared.UsageSemanticsKey);
         if (value.HostOwnedIdentity)
             return CreateHostOwnedExecutionIdentity(config);
-        var provider = value.ProviderKey ?? config?.Provider?.Key;
-        var backend = value.BackendKey ?? config?.Provider?.Backend;
         var usage = client.GetService(typeof(ProviderStreamingUsageSemanticsDeclaration))
             as ProviderStreamingUsageSemanticsDeclaration;
-        var adapter = value.OperationAdapterKey ?? usage?.AdapterId;
-        if (string.IsNullOrWhiteSpace(provider) || string.IsNullOrWhiteSpace(backend) || string.IsNullOrWhiteSpace(adapter))
-            return null;
-        return ProviderClientExecutionIdentity.CreateSafe(
-            provider, backend, ProviderClientFamily.Chat, config?.ModelName,
-            adapter, usage?.AdapterId ?? provider);
+        return value.CreateExecutionIdentity(ProviderClientFamily.Chat, config, usage?.AdapterId);
     }
 
     /// <summary>
@@ -359,7 +352,7 @@ internal sealed class AgentChatClientResolver : IAsyncDisposable
             Family = ProviderClientFamily.Chat,
             Message = "Provider client resolution requires a generated provider composition."
         });
-        var effective = new EffectiveProviderClientConfigResolver(composition)
+        var effective = new EffectiveProviderClientConfigResolver(composition, _services?.GetService<IProviderAuthenticationDefaults>())
             .Resolve(agent, ProviderClientFamily.Chat, runClients,
                 AgentProviderProfileIndex.Create(agent, composition));
         var provider = composition.Runtime.GetFactory(
@@ -629,7 +622,27 @@ internal sealed class AgentChatOverrideRoots : IAsyncDisposable
     private readonly object _gate = new();
     private readonly Dictionary<ClientOverride<IChatClient>.Transferred, AgentChatClientLease> _roots =
         new(ReferenceEqualityComparer.Instance);
+    private readonly Dictionary<object, IAsyncDisposable> _familyRoots = new(ReferenceEqualityComparer.Instance);
     private bool _disposed;
+
+    /// <summary>
+    /// Installs an agent-lifetime transfer of a family other than chat on first use and returns its client. The
+    /// owner is released when the roots are disposed; every client set borrows the client.
+    /// </summary>
+    internal TClient InstallFamily<TClient>(ClientOverride<TClient>.Transferred transfer) where TClient : class
+    {
+        ArgumentNullException.ThrowIfNull(transfer);
+        lock (_gate)
+        {
+            ObjectDisposedException.ThrowIf(_disposed, this);
+            if (_familyRoots.ContainsKey(transfer))
+                return transfer.Client;
+            if (!transfer.TryConsume())
+                throw new InvalidOperationException("A transferred client override can be installed exactly once.");
+            _familyRoots.Add(transfer, transfer.Owner);
+            return transfer.Client;
+        }
+    }
 
     /// <summary>Installs <paramref name="transfer"/> on first use and returns its handle.</summary>
     internal AgentChatClientHandle Install(
@@ -655,6 +668,7 @@ internal sealed class AgentChatOverrideRoots : IAsyncDisposable
     public async ValueTask DisposeAsync()
     {
         AgentChatClientLease[] roots;
+        IAsyncDisposable[] familyRoots;
         lock (_gate)
         {
             if (_disposed)
@@ -662,9 +676,16 @@ internal sealed class AgentChatOverrideRoots : IAsyncDisposable
             _disposed = true;
             roots = _roots.Values.ToArray();
             _roots.Clear();
+            familyRoots = _familyRoots.Values.ToArray();
+            _familyRoots.Clear();
         }
         List<Exception>? failures = null;
         foreach (var root in roots)
+        {
+            try { await root.DisposeAsync().ConfigureAwait(false); }
+            catch (Exception exception) { (failures ??= []).Add(exception); }
+        }
+        foreach (var root in familyRoots)
         {
             try { await root.DisposeAsync().ConfigureAwait(false); }
             catch (Exception exception) { (failures ??= []).Add(exception); }

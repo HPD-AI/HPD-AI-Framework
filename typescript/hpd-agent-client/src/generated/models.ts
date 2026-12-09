@@ -46,6 +46,20 @@ export const ClientToolProviderReadiness = {
 } as const;
 export type ClientToolProviderReadiness = typeof ClientToolProviderReadiness[keyof typeof ClientToolProviderReadiness] | (string & {});
 
+export const ReadAloudMode = {
+  off: "off",
+  always: "always",
+  whenInputWasAudio: "whenInputWasAudio",
+} as const;
+export type ReadAloudMode = typeof ReadAloudMode[keyof typeof ReadAloudMode] | (string & {});
+
+export const VoiceApprovals = {
+  off: "off",
+  speech: "speech",
+  speechOrDtmf: "speechOrDtmf",
+} as const;
+export type VoiceApprovals = typeof VoiceApprovals[keyof typeof VoiceApprovals] | (string & {});
+
 export type AIAnnotation = AIAnnotationCitationAnnotation | AIAnnotationBase;
 
 export type AIContent = AIContentDataContent | AIContentErrorContent | AIContentFunctionCallContent | AIContentFunctionResultContent | AIContentHostedFileContent | AIContentHostedVectorStoreContent | AIContentTextContent | AIContentTextReasoningContent | AIContentUriContent | AIContentUsageContent | AIContentToolCallContent | AIContentToolResultContent | AIContentInputRequestContent | AIContentInputResponseContent | AIContentToolApprovalRequestContent | AIContentToolApprovalResponseContent | AIContentMcpServerToolCallContent | AIContentMcpServerToolResultContent | AIContentImageGenerationToolCallContent | AIContentImageGenerationToolResultContent | AIContentCodeInterpreterToolCallContent | AIContentCodeInterpreterToolResultContent | AIContentWebSearchToolCallContent | AIContentWebSearchToolResultContent | AIContentBase;
@@ -317,7 +331,7 @@ export interface AgentClientInput {
 }
 
 export interface AgentClientsConfig {
-  transport?: number | null;
+  transport?: "chat" | "realtime" | null;
   chat?: InlineAgentClientsConfigChat | null;
   textToSpeech?: InlineAgentClientsConfigTextToSpeech | null;
   speechToText?: InlineAgentClientsConfigSpeechToText | null;
@@ -361,6 +375,7 @@ export interface AgentConfig {
   middlewares?: Array<MiddlewareReference> | null;
   observability?: null | ObservabilityConfig;
   audio?: null | AudioConfig;
+  voice?: null | VoiceConfig;
   imageHandling?: null | ImageHandlingConfig;
   includeReasoningInModelHistory?: boolean | null;
   coalesceDeltas?: boolean | null;
@@ -398,6 +413,7 @@ export interface AgentConfigUpdate {
   middlewares?: Array<MiddlewareReference> | null;
   observability?: ObservabilityConfig | null;
   audio?: AudioConfig | null;
+  voice?: VoiceConfig | null;
   imageHandling?: ImageHandlingConfig | null;
   includeReasoningInModelHistory?: boolean | null;
   coalesceDeltas?: boolean | null;
@@ -486,6 +502,7 @@ export interface AgentRunConfig {
   streaming?: null | StreamingRunConfig;
   uploadStrategy?: number | null;
   audio?: null | AudioRunConfig;
+  voice?: null | VoiceRunConfig;
   compaction?: null | CompactionRunPolicy;
   goals?: null | GoalRunConfig;
   collapsing?: null | CollapsingRunPolicy;
@@ -1534,6 +1551,32 @@ export interface HPDAgentAgentTurnStartedEvent {
   spanId?: string | null;
   parentSpanId?: string | null;
   channel?: number | null;
+  direction?: number | null;
+  eventFlowId?: string | null;
+  canInterrupt?: boolean | null;
+  timestamp?: string | null;
+  exchangeTimestampNs?: number | null;
+}
+
+export interface HPDAgentAssistantAudioDeltaEvent {
+  type: "ASSISTANT_AUDIO_DELTA";
+  messageId: string;
+  audio: string;
+  mediaType?: string | null;
+  responseId?: string | null;
+  isFinal?: boolean | null;
+  channel?: number | null;
+  eventId?: string | null;
+  threadSequenceNumber?: number | null;
+  sessionId?: string | null;
+  threadId?: string | null;
+  threadExecutionId?: string | null;
+  metadata?: AgentMetadata | null;
+  labels?: Record<string, string> | null;
+  traceId?: string | null;
+  spanId?: string | null;
+  parentSpanId?: string | null;
+  kind?: number | null;
   direction?: number | null;
   eventFlowId?: string | null;
   canInterrupt?: boolean | null;
@@ -4418,6 +4461,7 @@ export interface HPDAgentToolCallResultEvent {
   name?: string | null;
   kind?: number | null;
   messageId?: string | null;
+  isError?: boolean | null;
   eventId?: string | null;
   threadSequenceNumber?: number | null;
   sessionId?: string | null;
@@ -18955,6 +18999,7 @@ export interface InlineSubAgentRunConfigCollectionItem {
   streaming?: InlineSubAgentRunConfigCollectionItemStreaming | null;
   uploadStrategy?: number | null;
   audio?: InlineSubAgentRunConfigCollectionItemAudio | null;
+  voice?: InlineSubAgentRunConfigCollectionItemVoice | null;
   compaction?: InlineSubAgentRunConfigCollectionItemCompaction | null;
   goals?: InlineSubAgentRunConfigCollectionItemGoals | null;
   collapsing?: InlineSubAgentRunConfigCollectionItemCollapsing | null;
@@ -19041,7 +19086,7 @@ export interface InlineSubAgentRunConfigCollectionItemClientPropagationAnyOf2 {
 }
 
 export interface InlineSubAgentRunConfigCollectionItemClients {
-  transport?: number | null;
+  transport?: "chat" | "realtime" | null;
   chat?: InlineSubAgentRunConfigCollectionItemClientsChat | null;
   textToSpeech?: InlineSubAgentRunConfigCollectionItemClientsTextToSpeech | null;
   speechToText?: InlineSubAgentRunConfigCollectionItemClientsSpeechToText | null;
@@ -20161,6 +20206,54 @@ export interface InlineSubAgentRunConfigCollectionItemToolsClientInputContextIte
   valueText?: string | null;
 }
 
+export interface InlineSubAgentRunConfigCollectionItemVoice {
+  enabled?: boolean | null;
+  approvals?: "off" | "speech" | "speechOrDtmf" | null;
+  readAloud?: "off" | "always" | "whenInputWasAudio" | null;
+  bargeIn?: InlineSubAgentRunConfigCollectionItemVoiceBargeIn | null;
+  turn?: InlineSubAgentRunConfigCollectionItemVoiceTurn | null;
+  output?: InlineSubAgentRunConfigCollectionItemVoiceOutput | null;
+  recording?: InlineSubAgentRunConfigCollectionItemVoiceRecording | null;
+}
+
+export interface InlineSubAgentRunConfigCollectionItemVoiceBargeIn {
+  enabled?: boolean | null;
+  minSpeech?: string | null;
+  minWords?: number | null;
+  resumeAfterFalseInterruption?: boolean | null;
+  falseInterruptionTimeout?: string | null;
+}
+
+export interface InlineSubAgentRunConfigCollectionItemVoiceOutput {
+  chunking?: "sentence" | "phrase" | null;
+  transcriptTiming?: "spoken" | "generated" | null;
+  maxChunkCharacters?: number | null;
+  stripMarkdown?: boolean | null;
+}
+
+export interface InlineSubAgentRunConfigCollectionItemVoiceRecording {
+  callAudio?: boolean | null;
+  replyAudio?: boolean | null;
+}
+
+export interface InlineSubAgentRunConfigCollectionItemVoiceTurn {
+  completeSilence?: string | null;
+  incompleteSilence?: string | null;
+  completeThreshold?: number | null;
+  transcriptWait?: string | null;
+  commits?: "local" | "provider" | null;
+  commitTimeout?: string | null;
+  ignoreBackchannels?: boolean | null;
+  preemptive?: InlineSubAgentRunConfigCollectionItemVoiceTurnPreemptive | null;
+}
+
+export interface InlineSubAgentRunConfigCollectionItemVoiceTurnPreemptive {
+  enabled?: boolean | null;
+  maxAttempts?: number | null;
+  maxSpeechDuration?: string | null;
+  timeout?: string | null;
+}
+
 export interface InlineSubAgentRunConfigCollectionItemWorkspace {
   id: string;
 }
@@ -20332,6 +20425,51 @@ export interface InlineVoiceActivityClientConfigProviderAuthenticationAnyOf3 {
   type: "anonymous";
 }
 
+export interface InlineVoiceRunConfigBargeIn {
+  enabled?: boolean | null;
+  minSpeech?: string | null;
+  minWords?: number | null;
+  resumeAfterFalseInterruption?: boolean | null;
+  falseInterruptionTimeout?: string | null;
+}
+
+export interface InlineVoiceRunConfigOutput {
+  chunking?: "sentence" | "phrase" | null;
+  transcriptTiming?: "spoken" | "generated" | null;
+  maxChunkCharacters?: number | null;
+  stripMarkdown?: boolean | null;
+}
+
+export interface InlineVoiceRunConfigRecording {
+  callAudio?: boolean | null;
+  replyAudio?: boolean | null;
+}
+
+export interface InlineVoiceRunConfigTurn {
+  completeSilence?: string | null;
+  incompleteSilence?: string | null;
+  completeThreshold?: number | null;
+  transcriptWait?: string | null;
+  commits?: "local" | "provider" | null;
+  commitTimeout?: string | null;
+  ignoreBackchannels?: boolean | null;
+  preemptive?: InlineVoiceRunConfigTurnPreemptive | null;
+}
+
+export interface InlineVoiceRunConfigTurnPreemptive {
+  enabled?: boolean | null;
+  maxAttempts?: number | null;
+  maxSpeechDuration?: string | null;
+  timeout?: string | null;
+}
+
+export interface InlineVoiceTurnConfigPreemptive {
+  enabled?: boolean | null;
+  maxAttempts?: number | null;
+  maxSpeechDuration?: string | null;
+  timeout?: string | null;
+}
+
 export interface InlineClientToolHarnessDefinitionSkillsItem {
   name: string;
   description: string;
@@ -20487,7 +20625,7 @@ export interface InlineSessionsSessionIdThreadsThreadIdEventsGetResponse200TextE
 }
 
 export interface InlineSessionsSessionIdThreadsThreadIdEventsGetResponse200TextEventStreamData {
-  event: HPDAgentAgentCapabilityRefreshPublishedEvent | HPDAgentAgentCapabilityRefreshRejectedEvent | HPDAgentAgentCapabilityRefreshStartedEvent | HPDAgentAgentCompletionEvent | HPDAgentAgentDecisionEvent | HPDAgentAgentOperationNotificationDeliveredEvent | HPDAgentAgentOperationNotificationQueuedEvent | HPDAgentAgentOperationNotificationSuppressedEvent | HPDAgentAgentOperationRegisteredEvent | HPDAgentAgentOperationTombstonedEvent | HPDAgentAgentOperationTransitionedEvent | HPDAgentAgentRequestTerminatedEvent | HPDAgentAgentTurnCapabilitiesPinnedEvent | HPDAgentAgentTurnFinishedEvent | HPDAgentAgentTurnStartedEvent | HPDAgentCircuitBreakerTriggeredEvent | HPDAgentClientToolsClientToolInvokeOutcomeEvent | HPDAgentClientToolsClientToolInvokeRequestEvent | HPDAgentCollapsedToolsVisibleEvent | HPDAgentCollapsingStateEvent | HPDAgentCompactionEvent | HPDAgentContainerExpandedEvent | HPDAgentContentAddedEvent | HPDAgentContentCaptureFinalizedEvent | HPDAgentContentReadEvent | HPDAgentMiddlewareContentReferenceResolutionFailedEvent | HPDAgentMiddlewareContentReferenceResolvedEvent | HPDAgentContentScopeCleanedEvent | HPDAgentMiddlewareContentUploadedEvent | HPDAgentMiddlewareContentUploadFailedEvent | HPDAgentDeltaSendingActivatedEvent | HPDAgentDocumentProcessedEvent | HPDAgentEventDroppedEvent | HPDAgentFunctionInvocationAuditedEvent | HPDAgentFunctionRetryEvent | HPDAgentGoalsGoalAwaitingInputEvent | HPDAgentGoalsGoalBlockedEvent | HPDAgentGoalsGoalBlockerRejectedEvent | HPDAgentGoalsGoalBlockerReportedEvent | HPDAgentGoalsGoalClearedEvent | HPDAgentGoalsGoalCompletedEvent | HPDAgentGoalsGoalCompletionProposedEvent | HPDAgentGoalsGoalCompletionRejectedEvent | HPDAgentGoalsGoalContinuationScheduledEvent | HPDAgentGoalsGoalContinuationSkippedEvent | HPDAgentGoalsGoalContinuationStartedEvent | HPDAgentGoalsGoalEditedEvent | HPDAgentGoalsGoalFaultedEvent | HPDAgentGoalsGoalPausedEvent | HPDAgentGoalsGoalProgressAccountedEvent | HPDAgentGoalsGoalResumedEvent | HPDAgentGoalsGoalStartedEvent | HPDAgentGoalsGoalUpdatedEvent | HPDAgentGoalsGoalUsageLimitedEvent | HPDAgentMiddlewareHostedFileUploadedEvent | HPDAgentMiddlewareHostedFileUploadFailedEvent | HPDAgentInternalMessagePreparedEvent | HPDAgentInternalParallelToolExecutionEvent | HPDAgentInterruptionHandledEvent | HPDAgentIterationStartEvent | HPDAgentMaxConsecutiveErrorsExceededEvent | HPDAgentMessageTurnErrorEvent | HPDAgentMessageTurnFinishedEvent | HPDAgentMessageTurnStartedEvent | HPDAgentMiddlewareErrorEvent | HPDAgentMiddlewareStateChangedEvent | HPDAgentMiddlewareStateSnapshotEvent | HPDAgentModelCallRetryEvent | HPDAgentNestedAgentInvokedEvent | HPDAgentOperationExecutionOwnerCleanupFailedEvent | HPDAgentParentQuestionRequestEvent | HPDAgentPermissionEvaluatedEvent | HPDAgentPermissionRequestEvent | HPDAgentPermissionResolvedEvent | HPDAgentPermissionResponseEvent | HPDAgentPIIDetectedEvent | HPDAgentPlanUpdatedEvent | HPDAgentProviderOperationUsageEvent | HPDAgentProviderValuationObservationEvent | HPDAgentQuestionResponseEvent | HPDAgentReasoningDeltaEvent | HPDAgentReasoningMessageEndEvent | HPDAgentReasoningMessageStartEvent | HPDAgentRequestEventProcessedEvent | HPDAgentRuntimeAgentDurableEvent | HPDAgentRuntimeAgentLiveEvent | HPDAgentSkillActivatedEvent | HPDAgentSkillActivationFailedEvent | HPDAgentSkillActivationStartedEvent | HPDAgentSkillResourceReadCompletedEvent | HPDAgentSkillResourceReadFailedEvent | HPDAgentSkillResourceReadStartedEvent | HPDAgentSkillScriptCompletedEvent | HPDAgentSkillScriptFailedEvent | HPDAgentSkillScriptStartedEvent | HPDAgentSkillScriptTimedOutEvent | HPDAgentStateSnapshotEvent | HPDAgentStructuredOutputCompleteEvent | HPDAgentStructuredOutputErrorEvent | HPDAgentStructuredOutputPartialEvent | HPDAgentStructuredOutputStartEvent | HPDAgentSubAgentChildRegisteredEvent | HPDAgentSubAgentContextReceivedEvent | HPDAgentSubAgentCreationAdvancedEvent | HPDAgentSubAgentCreationReservedEvent | HPDAgentSubAgentInvocationCancelledEvent | HPDAgentSubAgentInvocationCompletedEvent | HPDAgentSubAgentInvocationFailedEvent | HPDAgentSubAgentInvocationStartedEvent | HPDAgentSubAgentParentOperationEvent | HPDAgentSubAgentQuestionRaisedEvent | HPDAgentSubAgentResultSubmittedEvent | HPDAgentTextDeltaEvent | HPDAgentTextMessageEndEvent | HPDAgentTextMessageStartEvent | HPDAgentThreadCreatedEvent | HPDAgentThreadExecutionFinishedEvent | HPDAgentThreadExecutionStartedEvent | HPDAgentThreadForkOperationChangedEvent | HPDAgentThreadHistoryCompactionCheckpointEvent | HPDAgentThreadMessageReplacedEvent | HPDAgentThreadMiddlewareStateCommittedEvent | HPDAgentThreadUpdatedEvent | HPDAgentToolBodyOperationCommittedFailureEvent | HPDAgentToolCallArgsEvent | HPDAgentToolCallEndEvent | HPDAgentToolCallResultEvent | HPDAgentToolCallStartEvent | HPDAgentToolOutputProjectedEvent | HPDAgentToolOutputProjectionFailedEvent | HPDAgentTotalErrorThresholdExceededEvent | HPDAgentUserAudioTranscriptCompletedEvent | HPDAgentUserAudioTranscriptDeltaEvent | HPDAgentUserAudioTranscriptFailedEvent | HPDAgentUserMessageEvent | HPDAgentUserQuestionRequestEvent;
+  event: HPDAgentAgentCapabilityRefreshPublishedEvent | HPDAgentAgentCapabilityRefreshRejectedEvent | HPDAgentAgentCapabilityRefreshStartedEvent | HPDAgentAgentCompletionEvent | HPDAgentAgentDecisionEvent | HPDAgentAgentOperationNotificationDeliveredEvent | HPDAgentAgentOperationNotificationQueuedEvent | HPDAgentAgentOperationNotificationSuppressedEvent | HPDAgentAgentOperationRegisteredEvent | HPDAgentAgentOperationTombstonedEvent | HPDAgentAgentOperationTransitionedEvent | HPDAgentAgentRequestTerminatedEvent | HPDAgentAgentTurnCapabilitiesPinnedEvent | HPDAgentAgentTurnFinishedEvent | HPDAgentAgentTurnStartedEvent | HPDAgentAssistantAudioDeltaEvent | HPDAgentCircuitBreakerTriggeredEvent | HPDAgentClientToolsClientToolInvokeOutcomeEvent | HPDAgentClientToolsClientToolInvokeRequestEvent | HPDAgentCollapsedToolsVisibleEvent | HPDAgentCollapsingStateEvent | HPDAgentCompactionEvent | HPDAgentContainerExpandedEvent | HPDAgentContentAddedEvent | HPDAgentContentCaptureFinalizedEvent | HPDAgentContentReadEvent | HPDAgentMiddlewareContentReferenceResolutionFailedEvent | HPDAgentMiddlewareContentReferenceResolvedEvent | HPDAgentContentScopeCleanedEvent | HPDAgentMiddlewareContentUploadedEvent | HPDAgentMiddlewareContentUploadFailedEvent | HPDAgentDeltaSendingActivatedEvent | HPDAgentDocumentProcessedEvent | HPDAgentEventDroppedEvent | HPDAgentFunctionInvocationAuditedEvent | HPDAgentFunctionRetryEvent | HPDAgentGoalsGoalAwaitingInputEvent | HPDAgentGoalsGoalBlockedEvent | HPDAgentGoalsGoalBlockerRejectedEvent | HPDAgentGoalsGoalBlockerReportedEvent | HPDAgentGoalsGoalClearedEvent | HPDAgentGoalsGoalCompletedEvent | HPDAgentGoalsGoalCompletionProposedEvent | HPDAgentGoalsGoalCompletionRejectedEvent | HPDAgentGoalsGoalContinuationScheduledEvent | HPDAgentGoalsGoalContinuationSkippedEvent | HPDAgentGoalsGoalContinuationStartedEvent | HPDAgentGoalsGoalEditedEvent | HPDAgentGoalsGoalFaultedEvent | HPDAgentGoalsGoalPausedEvent | HPDAgentGoalsGoalProgressAccountedEvent | HPDAgentGoalsGoalResumedEvent | HPDAgentGoalsGoalStartedEvent | HPDAgentGoalsGoalUpdatedEvent | HPDAgentGoalsGoalUsageLimitedEvent | HPDAgentMiddlewareHostedFileUploadedEvent | HPDAgentMiddlewareHostedFileUploadFailedEvent | HPDAgentInternalMessagePreparedEvent | HPDAgentInternalParallelToolExecutionEvent | HPDAgentInterruptionHandledEvent | HPDAgentIterationStartEvent | HPDAgentMaxConsecutiveErrorsExceededEvent | HPDAgentMessageTurnErrorEvent | HPDAgentMessageTurnFinishedEvent | HPDAgentMessageTurnStartedEvent | HPDAgentMiddlewareErrorEvent | HPDAgentMiddlewareStateChangedEvent | HPDAgentMiddlewareStateSnapshotEvent | HPDAgentModelCallRetryEvent | HPDAgentNestedAgentInvokedEvent | HPDAgentOperationExecutionOwnerCleanupFailedEvent | HPDAgentParentQuestionRequestEvent | HPDAgentPermissionEvaluatedEvent | HPDAgentPermissionRequestEvent | HPDAgentPermissionResolvedEvent | HPDAgentPermissionResponseEvent | HPDAgentPIIDetectedEvent | HPDAgentPlanUpdatedEvent | HPDAgentProviderOperationUsageEvent | HPDAgentProviderValuationObservationEvent | HPDAgentQuestionResponseEvent | HPDAgentReasoningDeltaEvent | HPDAgentReasoningMessageEndEvent | HPDAgentReasoningMessageStartEvent | HPDAgentRequestEventProcessedEvent | HPDAgentRuntimeAgentDurableEvent | HPDAgentRuntimeAgentLiveEvent | HPDAgentSkillActivatedEvent | HPDAgentSkillActivationFailedEvent | HPDAgentSkillActivationStartedEvent | HPDAgentSkillResourceReadCompletedEvent | HPDAgentSkillResourceReadFailedEvent | HPDAgentSkillResourceReadStartedEvent | HPDAgentSkillScriptCompletedEvent | HPDAgentSkillScriptFailedEvent | HPDAgentSkillScriptStartedEvent | HPDAgentSkillScriptTimedOutEvent | HPDAgentStateSnapshotEvent | HPDAgentStructuredOutputCompleteEvent | HPDAgentStructuredOutputErrorEvent | HPDAgentStructuredOutputPartialEvent | HPDAgentStructuredOutputStartEvent | HPDAgentSubAgentChildRegisteredEvent | HPDAgentSubAgentContextReceivedEvent | HPDAgentSubAgentCreationAdvancedEvent | HPDAgentSubAgentCreationReservedEvent | HPDAgentSubAgentInvocationCancelledEvent | HPDAgentSubAgentInvocationCompletedEvent | HPDAgentSubAgentInvocationFailedEvent | HPDAgentSubAgentInvocationStartedEvent | HPDAgentSubAgentParentOperationEvent | HPDAgentSubAgentQuestionRaisedEvent | HPDAgentSubAgentResultSubmittedEvent | HPDAgentTextDeltaEvent | HPDAgentTextMessageEndEvent | HPDAgentTextMessageStartEvent | HPDAgentThreadCreatedEvent | HPDAgentThreadExecutionFinishedEvent | HPDAgentThreadExecutionStartedEvent | HPDAgentThreadForkOperationChangedEvent | HPDAgentThreadHistoryCompactionCheckpointEvent | HPDAgentThreadMessageReplacedEvent | HPDAgentThreadMiddlewareStateCommittedEvent | HPDAgentThreadUpdatedEvent | HPDAgentToolBodyOperationCommittedFailureEvent | HPDAgentToolCallArgsEvent | HPDAgentToolCallEndEvent | HPDAgentToolCallResultEvent | HPDAgentToolCallStartEvent | HPDAgentToolOutputProjectedEvent | HPDAgentToolOutputProjectionFailedEvent | HPDAgentTotalErrorThresholdExceededEvent | HPDAgentUserAudioTranscriptCompletedEvent | HPDAgentUserAudioTranscriptDeltaEvent | HPDAgentUserAudioTranscriptFailedEvent | HPDAgentUserMessageEvent | HPDAgentUserQuestionRequestEvent;
   route: InlineSessionsSessionIdThreadsThreadIdEventsGetResponse200TextEventStreamDataRoute;
 }
 
@@ -21991,6 +22129,67 @@ export interface VoiceActivityClientConfig {
   modelName?: string | null;
   endpoint?: string | null;
   customHeaders?: Record<string, string> | null;
+}
+
+export interface VoiceBargeInConfig {
+  enabled?: boolean | null;
+  minSpeech?: string | null;
+  minWords?: number | null;
+  resumeAfterFalseInterruption?: boolean | null;
+  falseInterruptionTimeout?: string | null;
+}
+
+export interface VoiceConfig {
+  enabled?: boolean | null;
+  greeting?: string | null;
+  greetingRedialWindow?: string | null;
+  approvals?: VoiceApprovals | null;
+  approvalTimeout?: string | null;
+  readAloud?: ReadAloudMode | null;
+  bargeIn?: VoiceBargeInConfig | null;
+  turn?: VoiceTurnConfig | null;
+  output?: VoiceOutputConfig | null;
+  recording?: VoiceRecordingConfig | null;
+}
+
+export interface VoiceOutputConfig {
+  chunking?: "sentence" | "phrase" | null;
+  transcriptTiming?: "spoken" | "generated" | null;
+  maxChunkCharacters?: number | null;
+  stripMarkdown?: boolean | null;
+}
+
+export interface VoicePreemptiveConfig {
+  enabled?: boolean | null;
+  maxAttempts?: number | null;
+  maxSpeechDuration?: string | null;
+  timeout?: string | null;
+}
+
+export interface VoiceRecordingConfig {
+  callAudio?: boolean | null;
+  replyAudio?: boolean | null;
+}
+
+export interface VoiceRunConfig {
+  enabled?: boolean | null;
+  approvals?: "off" | "speech" | "speechOrDtmf" | null;
+  readAloud?: "off" | "always" | "whenInputWasAudio" | null;
+  bargeIn?: InlineVoiceRunConfigBargeIn | null;
+  turn?: InlineVoiceRunConfigTurn | null;
+  output?: InlineVoiceRunConfigOutput | null;
+  recording?: InlineVoiceRunConfigRecording | null;
+}
+
+export interface VoiceTurnConfig {
+  completeSilence?: string | null;
+  incompleteSilence?: string | null;
+  completeThreshold?: number | null;
+  transcriptWait?: string | null;
+  commits?: "local" | "provider" | null;
+  commitTimeout?: string | null;
+  ignoreBackchannels?: boolean | null;
+  preemptive?: InlineVoiceTurnConfigPreemptive | null;
 }
 
 export interface WriteScoreRequest {

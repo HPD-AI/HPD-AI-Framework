@@ -7,7 +7,7 @@ namespace HPD.Agent.Providers;
 /// Constructs any of the nine provider client families through the uniform asynchronous
 /// authentication, validation, and ownership contract.
 /// </summary>
-public sealed class ProviderFamilyClientRuntime
+internal sealed class ProviderFamilyClientRuntime
 {
     private readonly ProviderComposition _composition;
     private readonly IProviderRegistry _providers;
@@ -50,7 +50,7 @@ public sealed class ProviderFamilyClientRuntime
         AgentConfig agentConfig, ProviderClientFamily family, AgentClientsConfig? runClients)
         where TClient : class
     {
-        var effective = new EffectiveProviderClientConfigResolver(_composition)
+        var effective = new EffectiveProviderClientConfigResolver(_composition, _services.GetService<IProviderAuthenticationDefaults>())
             .Resolve(agentConfig, family, runClients);
         var providerKey = effective.Provider.Backend.ProviderKey;
         var provider = _composition.Runtime.GetFactory(

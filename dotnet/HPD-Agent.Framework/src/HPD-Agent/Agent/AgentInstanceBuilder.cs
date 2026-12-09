@@ -30,7 +30,6 @@ namespace HPD.Agent;
 /// Dependencies needed for agent construction
 /// </summary>
 internal record AgentBuildDependencies(
-    AgentClientSet ClientSet,
     ChatOptions? MergedOptions,
     ErrorHandling.IProviderErrorHandler ErrorHandler,
     /// <summary>
@@ -291,7 +290,8 @@ internal sealed partial class AgentInstanceBuilder
             ClientOverrides = runtime.ClientOverrides,
             Inputs = runtime.Inputs,
             RuntimeStopping = runtime.Stopping,
-            Channels = runtime.ChannelRegistry
+            Channels = runtime.ChannelRegistry,
+            DefaultTransport = runtime.DefaultTransport
         };
         // An agent known by its id carries that name unless its definition names it.
         if (_config.Name == new AgentConfig().Name)
@@ -1703,7 +1703,6 @@ internal sealed partial class AgentInstanceBuilder
             _providerRegistry,
             _stateFactories,
             buildData.OwnedHttpClients,
-            buildData.ClientSet,
             agentResources,
             _runtimeOptions,
             _derivedChatClientMiddleware);
@@ -1718,8 +1717,12 @@ internal sealed partial class AgentInstanceBuilder
         agent.SetHarnessConfigurationCatalog(_harnessConfigurationCatalog ?? new(_builtAgentToken));
         agent.SetHarnessOwnerLifetime(_harnessOwnerLifetime);
         agent.SetSubAgentDeclarationCatalog(_subAgentDeclarationCatalog);
+        BuiltAgent = agent;
         return agent;
     }
+
+    /// <summary>The agent this builder built, once built. A part applied during the build reaches it afterwards.</summary>
+    internal Agent? BuiltAgent { get; private set; }
 
     private void ActivateRegisteredFeatures()
     {
@@ -2357,61 +2360,6 @@ internal sealed partial class AgentInstanceBuilder
 
     private static AgentClientsConfig? CreateRunClientOverrides(AgentRunConfig? options) => options?.Clients;
 
-    private AgentClientSet CreateAuxiliaryClientSet()
-    {
-        var resolvedConfigs = new Dictionary<ProviderClientFamily, ProviderClientConfig>();
-        var identities = new Dictionary<ProviderClientFamily, ProviderClientExecutionIdentity>();
-        var clients = _config?.Clients ?? new AgentClientsConfig();
-        var textToSpeech = CaptureOverride(ProviderClientFamily.TextToSpeech, clients.TextToSpeech, clients.TextToSpeech?.Override, resolvedConfigs, identities);
-        var speechToText = CaptureOverride(ProviderClientFamily.SpeechToText, clients.SpeechToText, clients.SpeechToText?.Override, resolvedConfigs, identities);
-        var realtime = CaptureOverride(ProviderClientFamily.Realtime, clients.Realtime, clients.Realtime?.Override, resolvedConfigs, identities);
-        var imageGenerator = CaptureOverride(ProviderClientFamily.ImageGeneration, clients.ImageGeneration, clients.ImageGeneration?.Override, resolvedConfigs, identities);
-        var embeddingGenerator = CaptureOverride(ProviderClientFamily.Embeddings, clients.Embeddings, clients.Embeddings?.Override, resolvedConfigs, identities);
-        var hostedFiles = CaptureOverride(ProviderClientFamily.HostedFiles, clients.HostedFiles, clients.HostedFiles?.Override, resolvedConfigs, identities);
-
-        var clientSet = new AgentClientSet
-        {
-            TextToSpeech = textToSpeech,
-            SpeechToText = speechToText,
-            Realtime = realtime,
-            ImageGenerator = imageGenerator,
-            EmbeddingGenerator = embeddingGenerator,
-            HostedFiles = hostedFiles,
-            ResolvedConfigs = resolvedConfigs,
-            ExecutionIdentities = identities
-        };
-        // Override clients follow their ClientOverride ownership; a definition copied to other agents
-        // shares them, so no agent's client set disposes them.
-        clientSet.SetOwnedClients(new HashSet<object>(ReferenceEqualityComparer.Instance));
-        return clientSet;
-    }
-
-    private static TClient? CaptureOverride<TClient>(
-        ProviderClientFamily family,
-        ProviderClientConfig? config,
-        ClientOverride<TClient>? clientOverride,
-        Dictionary<ProviderClientFamily, ProviderClientConfig> resolvedConfigs,
-        Dictionary<ProviderClientFamily, ProviderClientExecutionIdentity> identities)
-        where TClient : class
-    {
-        if (clientOverride is null)
-            return null;
-
-        if (config is not null)
-            resolvedConfigs[family] = ProviderClientConfigSnapshot.Clone(config);
-        if (!string.IsNullOrWhiteSpace(clientOverride.ProviderKey) &&
-            !string.IsNullOrWhiteSpace(clientOverride.BackendKey) &&
-            !string.IsNullOrWhiteSpace(clientOverride.OperationAdapterKey))
-            identities[family] = ProviderClientExecutionIdentity.CreateSafe(
-                clientOverride.ProviderKey,
-                clientOverride.BackendKey,
-                family,
-                config?.ModelName,
-                clientOverride.OperationAdapterKey,
-                clientOverride.ProviderKey);
-        return clientOverride.Client;
-    }
-
     /// <summary>
     /// Builds all dependencies needed for agent construction.
     /// </summary>
@@ -2427,7 +2375,6 @@ internal sealed partial class AgentInstanceBuilder
         AgentConfigValidator.ValidateAndThrow(_config, _runtimeOptions.DefinitionValidationLimits, _runtime.Composition);
         var runtimeToolBuild = await BuildToolOptionsAsync(cancellationToken).ConfigureAwait(false);
         return new AgentBuildDependencies(
-            CreateAuxiliaryClientSet(),
             runtimeToolBuild.MergedOptions,
             ResolveSelectedProviderErrorHandler(),
             OwnedHttpClients: runtimeToolBuild.OwnedHttpClients);

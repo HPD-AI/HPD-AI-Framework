@@ -9,6 +9,7 @@ using HPD.Agent.Audio.Runtime.Ledger;
 using HPD.Agent.Audio.Runtime.Output;
 using HPD.Agent.Audio.Runtime.Trace;
 using HPD.Agent.Audio.Trace;
+using HPD.Agent.Voice.Providers;
 
 namespace HPD.Agent.Audio.Tests;
 

@@ -36,6 +36,8 @@
     <Project Path="src/HPD-Agent.AspNetCore.OpenApi/HPD-Agent.AspNetCore.OpenApi.csproj" />
     <Project Path="src/HPD-Agent.Client/HPD-Agent.Client.csproj" />
     <Project Path="src/HPD-Agent.Workflows.AspNetCore/HPD-Agent.Workflows.AspNetCore.csproj" />
+    <Project Path="src/HPD-Agent.Voice/HPD-Agent.Voice.csproj" />
+    <Project Path="src/HPD-Agent.Voice.AspNetCore/HPD-Agent.Voice.AspNetCore.csproj" />
     <Project Path="src/HPD-Agent.Workflows.HpdBase/HPD-Agent.Workflows.HpdBase.csproj" />
     <Project Path="src/HPD-Agent.Studio/HPD-Agent.Studio.csproj" />
     <Project Path="src/HPD-Agent.OpenApi/HPD-Agent.OpenApi.csproj" />
@@ -96,6 +98,7 @@
     <Project Path="src/HPD-Agent.Providers.Audio/HPD-Agent.Providers.Audio.OpenAI/HPD-Agent.Providers.Audio.OpenAI.csproj" />
     <Project Path="src/HPD-Agent.Providers.Audio/HPD-Agent.Providers.Audio.ElevenLabs/HPD-Agent.Providers.Audio.ElevenLabs.csproj" />
     <Project Path="src/HPD-Agent.Providers.Audio/HPD-Agent.Providers.Audio.Silero/HPD-Agent.Providers.Audio.Silero.csproj" />
+    <Project Path="src/HPD-Agent.Providers.Audio/HPD-Agent.Providers.Audio.SmartTurn/HPD-Agent.Providers.Audio.SmartTurn.csproj" />
   </Folder>
   <Folder Name="/ToolHarnesses/">
     <Project Path="src/HPD-Agent.Harness/HPD-Agent.Harness.FileSystem/HPD-Agent.Harness.FileSystem.csproj" />
@@ -170,6 +173,7 @@
     <Project Path="test/HPD-Agent.Hosting.Tests/HPD-Agent.Hosting.Tests.csproj" />
     <Project Path="test/HPD-Agent.Studio.Tests/HPD-Agent.Studio.Tests.csproj" />
     <Project Path="test/HPD-Agent.Bots.Tests/HPD-Agent.Bots.Tests.csproj" />
+    <Project Path="test/HPD-Agent.Voice.Tests/HPD-Agent.Voice.Tests.csproj" />
     <Project Path="test/HPD.Agent.Audio.Tests/HPD.Agent.Audio.Tests.csproj" />
     <Project Path="../HPD-Environment.Framework/test/HPD-Environment.Contracts.Tests/HPD-Environment.Contracts.Tests.csproj" />
     <Project Path="../HPD-Environment.Framework/test/HPD-Environment.Runtime.Tests/HPD-Environment.Runtime.Tests.csproj" />

@@ -2,6 +2,7 @@ using HPD.Agent.Audio;
 using HPD.Agent.Audio.Output;
 using HPD.Agent.Audio.Runtime;
 using HPD.Agent.Audio.Runtime.Output;
+using HPD.Agent.Voice.Providers;
 
 namespace HPD.Agent.Audio.Tests;
 

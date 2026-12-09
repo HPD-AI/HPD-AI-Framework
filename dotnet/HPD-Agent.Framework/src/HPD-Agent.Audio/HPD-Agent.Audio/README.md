@@ -12,8 +12,8 @@ dotnet add package HPD-Agent.Providers.Audio.OpenAI
 dotnet add package HPD-Agent.Providers.Audio.ElevenLabs
 ```
 
-Install only the provider packages used by the application. Local voice activity
-is available through `HPD-Agent.Providers.Audio.Silero`.
+Install only the provider packages used by the application. `HPD-Agent.Providers.Audio.Silero`
+now gives voice activity to calls (`HPD-Agent.Voice`), not to this package.
 
 ## Package map
 
@@ -22,7 +22,7 @@ is available through `HPD-Agent.Providers.Audio.Silero`.
 | `HPD-Agent.Audio` | Runtime contracts, orchestration, events, output sinks | Supported |
 | `HPD-Agent.Providers.Audio.OpenAI` | Batch/realtime STT, TTS, realtime model audio | Supported |
 | `HPD-Agent.Providers.Audio.ElevenLabs` | STT and TTS | Supported |
-| `HPD-Agent.Providers.Audio.Silero` | Local PCM16 voice activity | Supported on qualified RIDs |
+| `HPD-Agent.Providers.Audio.Silero` | Voice activity for calls (`HPD-Agent.Voice`) | Not used by this package |
 | `HPD-Agent.Audio.LiveKit` | Managed LiveKit room transport | Supported on `osx-arm64` |
 | Browser Web Audio qualification | Virtual browser playout/capture checks | Private diagnostic |
 | SIP/PBX telephony qualification | Asterisk/PCMU RTP checks | Private diagnostic |
@@ -101,6 +101,7 @@ to require a content store or a caller-owned input-content resolver.
 
 ```csharp
 .WithOpenAIRealtime("gpt-realtime")
+.WithTransport(AgentModelTransportMode.Realtime)
 .WithAudio(audio =>
 {
     audio.InputMode = AudioInputMode.ProviderRealtime;
@@ -108,7 +109,9 @@ to require a content store or a caller-owned input-content resolver.
 })
 ```
 
-Realtime runs use `AgentModelTransportMode.Realtime`. Subscribe to
+Realtime runs use `AgentModelTransportMode.Realtime`, set on the run, the agent
+(`WithTransport`), or the runtime (`WithDefaultTransport`). A configured realtime
+client does not select it; without a transport, runs use Chat. Subscribe to
 `UserAudioTranscriptDeltaEvent`, `UserAudioTranscriptCompletedEvent`, and
 `UserAudioTranscriptFailedEvent` for input diagnostics.
 

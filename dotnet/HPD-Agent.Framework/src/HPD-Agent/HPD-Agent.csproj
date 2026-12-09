@@ -49,6 +49,15 @@
 
   </ItemGroup>
 
+  <!-- The System.Text.Json source generator that ships with net10.0 sets init-only properties through the object
+       initializer of a "parameterized constructor", passing default(T) for every member the JSON leaves out: a partial
+       section of a record with init defaults (VoiceConfig, CompactionRunPolicy, ToolOutputConfig, ...) loses all its
+       defaults. The 11.0 generator sets them through UnsafeAccessor setters and keeps the defaults, as on net11.0. The
+       package also brings that generator to every project that references this one (buildTransitive). -->
+  <ItemGroup Condition="'$(TargetFramework)' == 'net10.0'">
+    <PackageReference Include="System.Text.Json" Version="11.0.1" />
+  </ItemGroup>
+
   <ItemGroup>
     <ProjectReference Include="../HPD-Agent.SourceGenerator/HPD-Agent.SourceGenerator.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" GlobalPropertiesToRemove="PublishAot;SelfContained;RuntimeIdentifier" AdditionalProperties="PublishAot=false;SelfContained=false;RuntimeIdentifier=" />
     <!-- The precompiler is invoked by a nested build task. This non-compiling

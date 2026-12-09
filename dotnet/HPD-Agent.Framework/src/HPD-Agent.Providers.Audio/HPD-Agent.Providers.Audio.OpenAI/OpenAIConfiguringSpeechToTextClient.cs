@@ -4,7 +4,7 @@
 
 using Microsoft.Extensions.AI;
 using OpenAI.Audio;
-using HPD.Agent.Audio.Providers;
+using HPD.Agent.Voice.Providers;
 
 namespace HPD.Agent.Providers.Audio.OpenAI;
 

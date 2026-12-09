@@ -534,13 +534,77 @@ public abstract partial class AudioCall : IAsyncDisposable
     /// <remarks>
     /// On a carrier the call also tells the carrier to drop the audio it buffered; <see cref="AudioPlaybackClear.PlayedAt"/>
     /// is then the last position the carrier confirmed plus the time since, at most what was sent. On RTP it is the exact
-    /// position sent. Completes at once, with nothing discarded, when the call does not send or keeps no queue.
+    /// position sent. Completes at once, with nothing discarded, when the call does not send or keeps no queue. While the
+    /// playbacks are paused (<see cref="PauseOutboundAudioAsync"/>) the clear ends them at the pause point, counts the audio
+    /// they kept as discarded, and ends the application's pause.
     /// </remarks>
     /// <param name="cancellationToken">Stops waiting for the clear.</param>
     public ValueTask<AudioPlaybackClear> ClearOutboundAudioAsync(CancellationToken cancellationToken = default) =>
         Volatile.Read(ref outbound) is { } proxy
             ? playback.ClearAsync(proxy, cancellationToken)
             : new ValueTask<AudioPlaybackClear>(new AudioPlaybackClear(playback.Played, TimeSpan.Zero));
+
+    /// <summary>
+    /// Pauses the running playbacks (<see cref="PlayAsync(IAudioSource, CancellationToken)"/>) and returns where the pause
+    /// fell on the playback timeline (<see cref="Playback"/>): they stop writing, the outbound path (and a carrier's buffer)
+    /// drops what they queued, and each keeps the audio of its own that had not played, so nothing is lost. The running
+    /// playbacks stay open, paused, until <see cref="ResumeOutboundAudio"/> sends the kept audio first and goes on with the
+    /// same playback; the timeline stays continuous, so what played is still exact.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// While paused: <see cref="ClearOutboundAudioAsync"/> ends the playbacks as <see cref="AudioPlaybackOutcome.Cleared"/>
+    /// at the pause point and discards the kept audio; the call ending ends them as <see cref="AudioPlaybackOutcome.CallEnded"/>
+    /// with the pause point as what played; a playback's own cancellation ends it as <see cref="AudioPlaybackOutcome.Canceled"/>
+    /// the same way. A <see cref="PlayAsync(IAudioSource, CancellationToken)"/> started while paused starts paused: it writes
+    /// nothing until the pause ends, and a clear ends it at once. Marks placed in the paused audio stay pending and are
+    /// reached when the audio plays after the resume. Frames written straight to <see cref="OutboundAudio"/> are not paused.
+    /// <see cref="AudioCallPlayback.IsPaused"/> says whether a pause is in effect, and <see cref="AudioCallPlayback.ReadEventsAsync"/>
+    /// reports <see cref="AudioPlaybackEventKind.Paused"/> and <see cref="AudioPlaybackEventKind.Resumed"/>.
+    /// </para>
+    /// <para>
+    /// The pause point is as exact as the call's <see cref="AudioCallPlayback.Accuracy"/>: on RTP (WebRTC, SIP) and LiveKit
+    /// it is what was sent and the kept audio is exactly what was not; on a carrier with marks it is the carrier's
+    /// confirmed position plus the time since, and the carrier is told to drop its buffer. A carrier that cannot clear
+    /// plays what it buffered, which counts as played. A call kind whose outbound path does not track playback counts
+    /// audio as played once handed over: its queue is not cleared, it plays out, and the pause falls after it.
+    /// </para>
+    /// <para>
+    /// Idempotent: pausing while paused returns the pause in effect. With nothing playing it does nothing and returns
+    /// <see cref="AudioPlaybackPause.Paused"/> false with the played position. A SIP call this side holds pauses its
+    /// playbacks the same way, independently of this pause: playback resumes once neither holds it.
+    /// </para>
+    /// </remarks>
+    /// <param name="cancellationToken">Stops waiting for the outbound path to clear; the playbacks then pause after what was already queued.</param>
+    public ValueTask<AudioPlaybackPause> PauseOutboundAudioAsync(CancellationToken cancellationToken = default) =>
+        new(playback.PauseAsync(Volatile.Read(ref outbound), PlaybackPauseOwners.Application, cancellationToken));
+
+    /// <summary>
+    /// Ends the pause <see cref="PauseOutboundAudioAsync"/> made: each paused playback sends the audio it kept, then goes on
+    /// reading its source, paced as at its start (its first 100 ms at once). Does nothing when not paused.
+    /// </summary>
+    /// <remarks>
+    /// It is synchronous because there is nothing to wait for: the paused playbacks do the sending on their own schedule,
+    /// and any failure surfaces from their <see cref="PlayAsync(IAudioSource, CancellationToken)"/>. Called while the pause
+    /// is still clearing, the playbacks resume as soon as it has. While the call kind holds its own pause (a held SIP call)
+    /// they wait for that too.
+    /// </remarks>
+    /// <returns>True when a pause by <see cref="PauseOutboundAudioAsync"/> was in effect and has ended.</returns>
+    public bool ResumeOutboundAudio() => playback.Resume(PlaybackPauseOwners.Application);
+
+    /// <summary>
+    /// Pauses the outbound playbacks for the call kind itself, as <see cref="PauseOutboundAudioAsync"/> does, such as
+    /// while the call kind's media does not carry the application's audio (a SIP hold). The call kind's pause is separate
+    /// from the application's: the playbacks go on once neither holds them. Unlike the application's pause it holds even
+    /// with nothing playing, so a playback started meanwhile waits.
+    /// </summary>
+    /// <param name="cancellationToken">Stops waiting for the outbound path to clear.</param>
+    protected ValueTask<AudioPlaybackPause> PauseOutboundAudioForCallKindAsync(CancellationToken cancellationToken = default) =>
+        new(playback.PauseAsync(Volatile.Read(ref outbound), PlaybackPauseOwners.CallKind, cancellationToken));
+
+    /// <summary>Ends the call kind's pause (<see cref="PauseOutboundAudioForCallKindAsync"/>).</summary>
+    /// <returns>True when the call kind's pause was in effect.</returns>
+    protected bool ResumeOutboundAudioForCallKind() => playback.Resume(PlaybackPauseOwners.CallKind);
 
     /// <summary>Waits until the call has connected, or throws an <see cref="AudioCallException"/> saying why it could not.</summary>
     public Task WaitForConnectedAsync(CancellationToken cancellationToken = default) =>

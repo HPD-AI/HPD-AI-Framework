@@ -1,0 +1,338 @@
+using System.Collections.Concurrent;
+using System.Runtime.CompilerServices;
+using HPD.Agent.Channels;
+using HPD.Agent.Middleware;
+using HPD.Agent.Voice.Pipeline;
+using HPD.Audio.Calls;
+using HPD.Audio.Primitives;
+using Microsoft.Extensions.AI;
+using Pipe = System.Threading.Channels;
+
+namespace HPD.Agent.Voice.Tests;
+
+/// <summary>A connected call the test hangs up.</summary>
+internal sealed class FakeCall : AudioCall
+{
+    private static readonly AudioFormat Pcm16k = new() { SampleFormat = AudioSampleFormat.Pcm16, SampleRate = 16000, ChannelCount = 1 };
+
+    public FakeCall(string from, string? id = null, AudioCallDirection direction = AudioCallDirection.Inbound)
+        : base(
+            id ?? "call-" + Guid.NewGuid().ToString("N"),
+            direction,
+            new AudioCallIdentity(
+                "test",
+                direction == AudioCallDirection.Inbound ? new AudioCallParty { Number = from } : new AudioCallParty { Number = "+10000000000" },
+                direction == AudioCallDirection.Inbound ? new AudioCallParty { Number = "+10000000000" } : new AudioCallParty { Number = from }),
+            new FakeCallOptions())
+    {
+        CreateAudioEndpoints(Pcm16k, canReceive: true, canSend: true);
+        SetConnected();
+    }
+
+    public override AudioCallStatistics Statistics => new(0, 0, null);
+
+    /// <summary>The caller presses a key.</summary>
+    public void Press(DtmfDigit digit) => PublishDtmf(new DtmfEvent(digit, DtmfSource.Rfc4733, DateTimeOffset.UtcNow, null));
+
+    protected override ValueTask OnClosingAsync() => ValueTask.CompletedTask;
+
+    private sealed record FakeCallOptions : AudioCallOptions;
+}
+
+internal static class VoiceTestRuntime
+{
+    public const string AgentId = "voice-agent";
+
+    public static readonly TimeSpan Wait = TimeSpan.FromSeconds(30);
+
+    public static async Task<AgentRuntime> BuildAsync(
+        IChatClient? client = null,
+        Action<VoiceOptions>? voice = null,
+        IVoicePipeline? pipeline = null,
+        Func<VoiceConfig, VoiceConfig>? agentVoice = null,
+        params IAgentMiddleware[] middleware)
+    {
+        var agent = new AgentConfig { Name = AgentId }.WithChatClient(client ?? new ScriptedChatClient());
+        if (agentVoice is not null)
+            agent = agent.WithVoice(agentVoice);
+        var builder = new AgentRuntimeBuilder()
+            .AddAgent(AgentId, agent, isDefault: true)
+            .AddVoice(voice);
+        foreach (var item in middleware)
+            builder.WithMiddleware(item);
+        var runtime = await builder.BuildAsync();
+        if (pipeline is not null)
+            runtime.GetFeature<VoiceFeature>().Pipeline = pipeline;
+        return runtime;
+    }
+
+    public static async Task WaitUntilAsync(Func<bool> condition, string because)
+    {
+        using var timeout = new CancellationTokenSource(Wait);
+        try
+        {
+            while (!condition())
+                await Task.Delay(10, timeout.Token);
+        }
+        catch (OperationCanceledException)
+        {
+            throw new TimeoutException($"Timed out waiting until {because}.");
+        }
+    }
+
+    public static AgentChannel OpenChannel(AgentRuntime runtime, string caller) =>
+        runtime.Channels.TryGet(new ChannelKey("call", caller), out var channel)
+            ? channel
+            : throw new InvalidOperationException($"No open channel for {caller}.");
+}
+
+/// <summary>Answers every request with <see cref="Reply"/>.</summary>
+internal sealed class ScriptedChatClient : IChatClient
+{
+    public string Reply { get; init; } = "Hello";
+
+    public ConcurrentQueue<IReadOnlyList<ChatMessage>> Requests { get; } = new();
+
+    public Task<ChatResponse> GetResponseAsync(
+        IEnumerable<ChatMessage> messages, ChatOptions? options = null, CancellationToken cancellationToken = default)
+    {
+        Requests.Enqueue([.. messages]);
+        return Task.FromResult(new ChatResponse(new ChatMessage(ChatRole.Assistant, Reply)));
+    }
+
+    public async IAsyncEnumerable<ChatResponseUpdate> GetStreamingResponseAsync(
+        IEnumerable<ChatMessage> messages,
+        ChatOptions? options = null,
+        [EnumeratorCancellation] CancellationToken cancellationToken = default)
+    {
+        Requests.Enqueue([.. messages]);
+        await Task.Yield();
+        yield return new ChatResponseUpdate(ChatRole.Assistant, Reply);
+    }
+
+    public object? GetService(Type serviceType, object? serviceKey = null) =>
+        serviceType == typeof(ChatClientMetadata) ? new ChatClientMetadata("scripted", null, "scripted") : null;
+
+    public void Dispose() { }
+}
+
+/// <summary>Records call hooks, optionally throwing from the start hook, and the errors the runtime reports.</summary>
+internal sealed class RecordingCallMiddleware(string name, bool throwOnStart = false) : IVoiceCallMiddleware
+{
+    private readonly object _gate = new();
+    private readonly List<string> _log = [];
+
+    public ConcurrentQueue<CallStartedContext> Started { get; } = new();
+
+    public ConcurrentQueue<CallEndedContext> Ended { get; } = new();
+
+    public ConcurrentQueue<ErrorContext> Errors { get; } = new();
+
+    public IReadOnlyList<string> Log
+    {
+        get { lock (_gate) return [.. _log]; }
+    }
+
+    public string? Say { get; init; }
+
+    public async Task OnCallStartedAsync(CallStartedContext context, CancellationToken cancellationToken)
+    {
+        lock (_gate) _log.Add($"{name}:started");
+        Started.Enqueue(context);
+        if (throwOnStart)
+            throw new InvalidOperationException($"{name} failed");
+        if (Say is not null)
+            await context.SayAsync(Say, cancellationToken);
+    }
+
+    public Task OnCallEndedAsync(CallEndedContext context, CancellationToken cancellationToken)
+    {
+        lock (_gate) _log.Add($"{name}:ended");
+        Ended.Enqueue(context);
+        return Task.CompletedTask;
+    }
+
+    public Task OnErrorAsync(ErrorContext context, CancellationToken cancellationToken)
+    {
+        Errors.Enqueue(context);
+        return Task.CompletedTask;
+    }
+}
+
+/// <summary>
+/// A pipeline of fakes: the pump hands each consumer a reader the test feeds through <see cref="Say"/>, STT turns each
+/// line into a final transcript and publishes the core transcript events, the reducer commits on every final transcript,
+/// and outbound speech records what it is given.
+/// </summary>
+internal sealed class FakePipeline : IVoicePipeline
+{
+    private readonly Pipe.Channel<string> _lines = Pipe.Channel.CreateUnbounded<string>();
+
+    public FakeOutboundSpeech Outbound { get; } = new();
+
+    public ConcurrentQueue<VoiceCallSetup> Setups { get; } = new();
+
+    public void Say(string line) => _lines.Writer.TryWrite(line);
+
+    /// <summary>The pumps created, one per call: they count pauses and resumes (a bridge).</summary>
+    public ConcurrentQueue<FakePump> Pumps { get; } = new();
+
+    public ValueTask<IInboundAudioPump?> CreatePumpAsync(VoiceCallSetup call, CancellationToken cancellationToken)
+    {
+        Setups.Enqueue(call);
+        var pump = new FakePump();
+        Pumps.Enqueue(pump);
+        return ValueTask.FromResult<IInboundAudioPump?>(pump);
+    }
+
+    public ValueTask<ITurnEvidenceSource?> CreateTurnEvidenceAsync(VoiceCallSetup call, CancellationToken cancellationToken) =>
+        ValueTask.FromResult<ITurnEvidenceSource?>(null);
+
+    public ValueTask<IEndOfTurnReducer?> CreateReducerAsync(VoiceCallSetup call, CancellationToken cancellationToken) =>
+        ValueTask.FromResult<IEndOfTurnReducer?>(new CommitOnFinal());
+
+    public ValueTask<ISpeechToTextLeg?> CreateSpeechToTextAsync(VoiceCallSetup call, CancellationToken cancellationToken) =>
+        ValueTask.FromResult<ISpeechToTextLeg?>(new LineStt(_lines.Reader));
+
+    public ValueTask<IOutboundSpeech?> CreateOutboundSpeechAsync(VoiceCallSetup call, CancellationToken cancellationToken) =>
+        ValueTask.FromResult<IOutboundSpeech?>(Outbound);
+
+    public ValueTask<IRealtimeCallLeg?> CreateRealtimeAsync(VoiceCallSetup call, CancellationToken cancellationToken) =>
+        ValueTask.FromResult<IRealtimeCallLeg?>(null);
+
+    internal sealed class FakePump : IInboundAudioPump
+    {
+        public int Pauses;
+
+        public int Resumes;
+
+        public Pipe.ChannelReader<InboundAudioFrame> Subscribe(string consumer, int capacity) =>
+            Pipe.Channel.CreateBounded<InboundAudioFrame>(capacity).Reader;
+
+        public ValueTask PauseAsync(CancellationToken cancellationToken)
+        {
+            Interlocked.Increment(ref Pauses);
+            return ValueTask.CompletedTask;
+        }
+
+        public void Resume() => Interlocked.Increment(ref Resumes);
+
+        public async Task RunAsync(CancellationToken cancellationToken) =>
+            await Task.Delay(Timeout.Infinite, cancellationToken);
+
+        public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+    }
+
+    private sealed class LineStt(Pipe.ChannelReader<string> lines) : ISpeechToTextLeg
+    {
+        public async IAsyncEnumerable<CallerTranscript> TranscribeAsync(
+            Pipe.ChannelReader<InboundAudioFrame> audio,
+            IVoiceEventSink events,
+            [EnumeratorCancellation] CancellationToken cancellationToken)
+        {
+            var position = TimeSpan.Zero;
+            await foreach (var line in lines.ReadAllAsync(cancellationToken))
+            {
+                var messageId = "msg-" + Guid.NewGuid().ToString("N");
+                position += TimeSpan.FromSeconds(1);
+                await events.PublishAsync(new UserAudioTranscriptCompletedEvent(line, messageId), cancellationToken);
+                yield return new CallerTranscript(messageId, line, IsFinal: true, position);
+            }
+        }
+
+        public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+    }
+
+    private sealed class CommitOnFinal : IEndOfTurnReducer
+    {
+        public EndOfTurnDecision Reduce(TurnEvidence evidence) =>
+            evidence is TurnEvidence.Transcript { Text.IsFinal: true } ? EndOfTurnDecision.Commit : EndOfTurnDecision.Wait;
+
+        public void Reset() { }
+    }
+}
+
+internal sealed class FakeOutboundSpeech : IOutboundSpeech, IPlaybackTracker
+{
+    public ConcurrentQueue<ChannelOutput> Outputs { get; } = new();
+
+    public int Interrupts;
+
+    public int Pauses;
+
+    public int Resumes;
+
+    /// <summary>Whether the session sees speech playing; an interrupt stops it.</summary>
+    public bool Speaking { get; set; }
+
+    /// <summary>Whether the speech is paused; an interrupt or a resume ends it.</summary>
+    public bool Paused { get; set; }
+
+    /// <summary>What an interrupt cuts while <see cref="Speaking"/>; null for nothing.</summary>
+    public SpeechCut? Cut { get; set; }
+
+    public IPlaybackTracker Tracker => this;
+
+    public bool IsSpeaking => Speaking;
+
+    public bool IsPaused => Paused;
+
+    public ValueTask<bool> PauseAsync(CancellationToken cancellationToken)
+    {
+        if (!Speaking)
+            return ValueTask.FromResult(false);
+        Interlocked.Increment(ref Pauses);
+        Paused = true;
+        return ValueTask.FromResult(true);
+    }
+
+    public ValueTask<bool> ResumeAsync(CancellationToken cancellationToken)
+    {
+        if (!Paused)
+            return ValueTask.FromResult(false);
+        Interlocked.Increment(ref Resumes);
+        Paused = false;
+        return ValueTask.FromResult(true);
+    }
+
+    public string? PlayingMessageId => null;
+
+    public ValueTask OnOutputAsync(ChannelOutput output, CancellationToken cancellationToken)
+    {
+        Outputs.Enqueue(output);
+        return ValueTask.CompletedTask;
+    }
+
+    public ValueTask<SpeechCut?> InterruptAsync(CancellationToken cancellationToken)
+    {
+        Interlocked.Increment(ref Interrupts);
+        var cut = Speaking ? Cut : null;
+        Speaking = false;
+        Paused = false;
+        return ValueTask.FromResult(cut);
+    }
+
+    public bool TryGetHeard(string messageId, [System.Diagnostics.CodeAnalysis.NotNullWhen(true)] out HeardText? heard)
+    {
+        heard = null;
+        return false;
+    }
+
+    public ConcurrentQueue<string> Announcements { get; } = new();
+
+    public int AnnouncementsStopped;
+
+    public Task AnnounceAsync(string text, CancellationToken cancellationToken)
+    {
+        Announcements.Enqueue(text);
+        return Task.CompletedTask;
+    }
+
+    public ValueTask StopAnnouncementsAsync(CancellationToken cancellationToken)
+    {
+        Interlocked.Increment(ref AnnouncementsStopped);
+        return ValueTask.CompletedTask;
+    }
+
+    public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+}

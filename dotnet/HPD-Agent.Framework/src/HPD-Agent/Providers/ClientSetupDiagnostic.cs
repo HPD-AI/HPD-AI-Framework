@@ -84,6 +84,37 @@ public sealed class ClientSetupException : AgentRunConfigurationException, IClie
         Guidance = guidance
     });
 
+    /// <summary>
+    /// The run's transport is Chat and no chat client is configured, while a realtime client is. Realtime is never
+    /// chosen because a realtime client is configured, so the diagnostic says how to select it.
+    /// </summary>
+    internal static ClientSetupException ForChatTransportWithoutChatClient(ClientSetupException missingChat) => new(
+        new ClientSetupDiagnostic
+        {
+            Code = "transport.chat_client_required",
+            Path = "clients.transport",
+            Family = ProviderClientFamily.Chat,
+            Message = "The run's transport is Chat, but no chat client is configured. A realtime client is " +
+                "configured; a configured client does not select the transport.",
+            Guidance = "To run on the realtime client, set the transport to Realtime: WithTransport(" +
+                "AgentModelTransportMode.Realtime) on the agent, clients.transport: realtime in the agent or run " +
+                "configuration, or WithDefaultTransport(AgentModelTransportMode.Realtime) on the runtime. To run on " +
+                "chat, configure a chat client.",
+            Issues = missingChat.Diagnostic.Issues
+        },
+        missingChat);
+
+    /// <summary>The run's transport is Realtime and no realtime client is configured.</summary>
+    internal static ClientSetupException ForRealtimeTransportWithoutRealtimeClient() => new(new ClientSetupDiagnostic
+    {
+        Code = "transport.realtime_client_required",
+        Path = "clients.realtime",
+        Family = ProviderClientFamily.Realtime,
+        Message = "The run's transport is Realtime, but no realtime client is configured.",
+        Guidance = "Configure a realtime client (clients.realtime) on the agent or for the run, or set the " +
+            "transport to Chat."
+    });
+
     private static string? GuidanceFor(string code) => code switch
     {
         "provider.model_required" =>

@@ -1,6 +1,7 @@
 #nullable enable
 
 using HPD.Audio.Calls;
+using HPD.Audio.Primitives;
 using HPD.Media.Sip;
 
 namespace HPD.Audio.Sip.Tests.Calls;
@@ -160,5 +161,66 @@ public sealed class SipCallHoldTests
         ulong[] versions = peer.Handler.OffersReceived.Select(offer => SdpEdits.OriginVersion(offer.Sdp)).ToArray();
         Assert.Equal([initial, initial + 1, initial + 1], versions);
         await call.HangUpAsync();
+    }
+
+    [Fact]
+    public async Task Hold_PausesTheRunningPlayback_NothingCountsAsHeardWhileHeld_AndResumeFinishesItWhole()
+    {
+        await using CallStack a = await CallStack.StartAsync("a");
+        await using CallStack b = await CallStack.StartAsync("b");
+        (SipAudioCall holder, SipAudioCall held) = await CallKit.ConnectAsync(a, b);
+        AudioFormat format = holder.OutboundAudio.PreferredFormat!.Value;
+        TimeSpan before = holder.Playback.Played;
+        Task<AudioPlaybackResult> playing = holder.PlayAsync(AudioSources.Tone(700, format, TimeSpan.FromSeconds(1.5)));
+        await Task.Delay(400);
+
+        await holder.HoldAsync();
+        Assert.True(holder.Playback.IsPaused);
+        TimeSpan atHold = holder.Playback.Played;
+        Assert.InRange(atHold - before, TimeSpan.FromMilliseconds(100), TimeSpan.FromMilliseconds(1200));
+        await Task.Delay(500);
+        Assert.Equal(atHold, holder.Playback.Played);
+        Assert.False(playing.IsCompleted);
+
+        // The application's resume does not end the hold's pause; the application pausing too joins it.
+        Assert.False(holder.ResumeOutboundAudio());
+        Assert.Equal(atHold, (await holder.PauseOutboundAudioAsync()).PausedAt);
+        Assert.True(holder.ResumeOutboundAudio());
+        Assert.True(holder.Playback.IsPaused);
+
+        await holder.ResumeAsync();
+        AudioPlaybackResult result = await playing.WithTimeout();
+
+        Assert.Equal(new AudioPlaybackResult(TimeSpan.FromSeconds(1.5), AudioPlaybackOutcome.Completed), result);
+        Assert.Equal(before + TimeSpan.FromSeconds(1.5), holder.Playback.Played);
+        Assert.False(holder.Playback.IsPaused);
+        await holder.HangUpAsync();
+    }
+
+    [Fact]
+    public async Task PlaybackStartedWhileHeld_WaitsForTheResume_AndHangUpWhileHeldEndsAtThePausePoint()
+    {
+        await using CallStack a = await CallStack.StartAsync("a");
+        await using CallStack b = await CallStack.StartAsync("b");
+        (SipAudioCall holder, SipAudioCall held) = await CallKit.ConnectAsync(a, b);
+        AudioFormat format = holder.OutboundAudio.PreferredFormat!.Value;
+        await holder.HoldAsync();
+        TimeSpan atHold = holder.Playback.Played;
+
+        Task<AudioPlaybackResult> waiting = holder.PlayAsync(AudioSources.Tone(700, format, TimeSpan.FromMilliseconds(300)));
+        await Task.Delay(400);
+        Assert.False(waiting.IsCompleted);
+        Assert.Equal(atHold, holder.Playback.Played);
+
+        await holder.ResumeAsync();
+        Assert.Equal(new AudioPlaybackResult(TimeSpan.FromMilliseconds(300), AudioPlaybackOutcome.Completed), await waiting.WithTimeout());
+
+        Task<AudioPlaybackResult> cut = holder.PlayAsync(AudioSources.Tone(700, format, TimeSpan.FromSeconds(2)));
+        await Task.Delay(300);
+        await holder.HoldAsync();
+        TimeSpan played = holder.Playback.Played - atHold - TimeSpan.FromMilliseconds(300);
+        await holder.HangUpAsync();
+
+        Assert.Equal(new AudioPlaybackResult(played, AudioPlaybackOutcome.CallEnded), await cut.WithTimeout());
     }
 }

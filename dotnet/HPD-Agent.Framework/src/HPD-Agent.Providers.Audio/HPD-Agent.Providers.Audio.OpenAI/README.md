@@ -75,6 +75,7 @@ incremental text input.
 
 ```csharp
 .WithOpenAIRealtime("gpt-realtime")
+.WithTransport(AgentModelTransportMode.Realtime)
 .WithAudio(audio =>
 {
     audio.InputMode = AudioInputMode.ProviderRealtime;
@@ -82,7 +83,9 @@ incremental text input.
 })
 ```
 
-The default realtime model is `gpt-realtime`. Realtime failures and user input
+`WithOpenAIRealtime` adds the realtime client but does not select the
+transport; runs use Chat unless the run, the agent (`WithTransport`), or the
+runtime (`WithDefaultTransport`) selects Realtime. The default realtime model is `gpt-realtime`. Realtime failures and user input
 transcripts are observable through `AgentEvent` subscriptions. Input transcript
 failures include structured `ProviderErrorInfo` when the provider supplies an
 error code.

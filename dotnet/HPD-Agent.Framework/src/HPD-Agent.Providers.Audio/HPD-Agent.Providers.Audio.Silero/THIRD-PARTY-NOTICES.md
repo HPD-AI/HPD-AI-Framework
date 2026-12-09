@@ -2,8 +2,8 @@
 
 ## Silero VAD 6.2
 
-This package interoperates with the Silero VAD model. The model is not bundled;
-it is provisioned explicitly by the host and verified by SHA-256 before use.
+This package runs the Silero VAD model through HPD-Audio.VoiceActivity.Silero, which ships the model
+and verifies it by SHA-256 before use.
 
 Copyright (c) 2020-present Silero Team
 

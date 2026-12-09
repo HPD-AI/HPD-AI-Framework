@@ -72,7 +72,9 @@ public static class AgentConfigExtensions
     }
 
     /// <summary>
-    /// Configures OpenAI as the realtime audio provider.
+    /// Configures OpenAI as the realtime audio provider. This adds the realtime client but does not select the
+    /// transport: set <see cref="AgentModelTransportMode.Realtime"/> with <c>WithTransport</c>, on the run, or as the
+    /// runtime default for runs to use it.
     /// </summary>
     /// <returns>The same definition.</returns>
     public static AgentConfig WithOpenAIRealtime(

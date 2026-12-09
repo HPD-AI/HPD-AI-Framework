@@ -8,6 +8,7 @@ using HPD.Agent.Audio.Runtime.Scenarios;
 using HPD.Agent.Audio.Turns;
 using HPD.Agent.Providers.Audio.Meai;
 using Microsoft.Extensions.AI;
+using HPD.Agent.Voice.Providers;
 
 namespace HPD.Agent.Audio.Tests;
 

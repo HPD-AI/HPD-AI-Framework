@@ -115,6 +115,45 @@ public sealed class AudioProviderV9ContractTests
     }
 
     [Fact]
+    public async Task ProviderTurnDetectionTuning_OutOfRange_IsRefusedWhenTheClientIsBuilt()
+    {
+        var composition = Assert.IsType<ProviderComposition>(ProviderCompositionHost.Current);
+        var credentials = new ProviderAuthenticationCoordinator(
+            new ExplicitSecretResolver(new Dictionary<string, string>
+            {
+                ["openai:ApiKey"] = "sk-test",
+                ["elevenlabs:ApiKey"] = "el-test"
+            }));
+        using var services = new ServiceCollection()
+            .AddSingleton<IProviderCredentialSource>(credentials)
+            .BuildServiceProvider();
+        var runtime = new ProviderFamilyClientRuntime(composition, new ProviderRegistry(composition), services);
+
+        var openAi = new AgentConfig().WithOpenAISpeechToText(
+            "gpt-transcribe", configure: options => options.ServerVadThreshold = 1.2);
+        var elevenLabs = new AgentConfig().WithElevenLabsSpeechToText(
+            "scribe-test", configureOptions: options => options.MinSilenceDurationMilliseconds = 0);
+        var valid = new AgentConfig().WithElevenLabsSpeechToText(
+            "scribe-test", configureOptions: options =>
+            {
+                options.VadSilenceThresholdSeconds = 0.5;
+                options.VadThreshold = 0.4;
+                options.MinSpeechDurationMilliseconds = 100;
+                options.MinSilenceDurationMilliseconds = 100;
+            });
+
+        var openAiError = await Assert.ThrowsAsync<ClientSetupException>(
+            () => runtime.CreateAsync<ISpeechToTextClient>(openAi, ProviderClientFamily.SpeechToText).AsTask());
+        Assert.Contains("serverVadThreshold", openAiError.Message, StringComparison.Ordinal);
+        var elevenLabsError = await Assert.ThrowsAsync<ClientSetupException>(
+            () => runtime.CreateAsync<ISpeechToTextClient>(elevenLabs, ProviderClientFamily.SpeechToText).AsTask());
+        Assert.Contains("minSilenceDurationMilliseconds", elevenLabsError.Message, StringComparison.Ordinal);
+        var built = await runtime.CreateAsync<ISpeechToTextClient>(valid, ProviderClientFamily.SpeechToText);
+        await using var owner = built.Owner;
+        Assert.NotNull(built.Client);
+    }
+
+    [Fact]
     public void AudioProviders_ExposeOnlyUniformAsyncFamilyFactories()
     {
         var openAi = new OpenAIAudioProvider();
@@ -126,7 +165,7 @@ public sealed class AudioProviderV9ContractTests
         Assert.IsAssignableFrom<IProviderClientFactory<IRealtimeClient>>(openAi);
         Assert.IsAssignableFrom<IProviderClientFactory<ISpeechToTextClient>>(elevenLabs);
         Assert.IsAssignableFrom<IProviderClientFactory<ITextToSpeechClient>>(elevenLabs);
-        Assert.IsAssignableFrom<IProviderClientFactory<VoiceActivitySourceProduct>>(silero);
+        Assert.IsAssignableFrom<IProviderClientFactory<global::HPD.Audio.VoiceActivity.IVoiceActivityDetector>>(silero);
         Assert.Equal(ProviderFamilyLifetime.StatefulPerAudioSession,
             silero.GetMetadata().Families[ProviderClientFamily.VoiceActivityDetection].Lifetime);
     }

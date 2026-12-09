@@ -40,7 +40,7 @@ if (encoded.Length == 0)
     throw new InvalidOperationException("The generated payload is empty.");
 
 var provider = new SmokeProvider();
-var product = await CreateProductAsync(provider,
+var product = await CreateProductAsync<SmokeProvider, VoiceActivitySourceProduct>(provider,
     new ProviderClientConfig { Provider = new ProviderReference { Key = provider.ProviderKey }, ModelName = "native-vad" },
     new ProviderComponentLifetimeContext(AudioSessionId: "native-audio",
         Lifetime: ProviderFamilyLifetime.StatefulPerAudioSession));
@@ -50,21 +50,18 @@ if (product is not VoiceActivitySourceProduct.BorrowedSynchronous)
 var sileroModel = System.Environment.GetEnvironmentVariable("HPD_SILERO_VAD_MODEL_PATH");
 if (!string.IsNullOrWhiteSpace(sileroModel))
 {
-    using var silero = new SileroAudioProvider();
-    var sileroProduct = await CreateProductAsync(silero,
+    var silero = new SileroAudioProvider();
+    var detector = await CreateProductAsync<SileroAudioProvider, HPD.Audio.VoiceActivity.IVoiceActivityDetector>(silero,
         new ProviderClientConfig
         {
             Provider = new ProviderReference { Key = SileroAudioProvider.Key },
-            ModelName = "silero-vad-6.2",
+            ModelName = SileroAudioProvider.DefaultModel,
             ProviderConfig = new SileroVadOptions { ModelPath = sileroModel }
         },
         new ProviderComponentLifetimeContext(AudioSessionId: "native-silero",
-            Lifetime: ProviderFamilyLifetime.StatefulPerAudioSession));
-    var source = ((VoiceActivitySourceProduct.BorrowedSynchronous)sileroProduct).Source;
-    var bytes = new byte[1_024];
-    var graph = HPD.Agent.Authority.GraphGenerationId.Create();
-    var clock = HPD.Agent.Authority.ClockDomainId.Create();
-    var boot = HPD.Agent.Authority.BootId.Create();
+            Lifetime: ProviderFamilyLifetime.StatefulPerAudioSession),
+        disposeOwner: false);
+    var frame = new float[detector.FrameSize];
     var soakText = System.Environment.GetEnvironmentVariable("HPD_SILERO_SOAK_WINDOWS");
     var soakWindows = string.IsNullOrWhiteSpace(soakText) ? 1 : int.Parse(soakText, System.Globalization.CultureInfo.InvariantCulture);
     if (soakWindows is < 1 or > 1_000_000)
@@ -72,29 +69,28 @@ if (!string.IsNullOrWhiteSpace(sileroModel))
     var soakStarted = System.Diagnostics.Stopwatch.GetTimestamp();
     for (var index = 1; index <= soakWindows; index++)
     {
-        var outcome = source.Observe(new VoiceActivityBorrowedWindow(bytes,
-            new VoiceActivityInputFormat(VoiceActivitySampleEncoding.SignedPcm16, 16_000, 1),
-            new VoiceActivityMediaExtent(graph, (long)(index - 1) * 512, (long)index * 512, true),
-            new HPD.Agent.Authority.MonotonicStampV1(clock, boot, (ulong)index)));
-        if (outcome is not VoiceActivitySourceOutcome.Observed)
-            throw new InvalidOperationException("The real Silero ONNX source did not execute under NativeAOT.");
+        var probability = detector.Detect(frame);
+        if (probability is < 0 or > 1)
+            throw new InvalidOperationException("The real Silero ONNX detector did not execute under NativeAOT.");
     }
     var soakElapsed = System.Diagnostics.Stopwatch.GetElapsedTime(soakStarted);
     if (soakWindows > 1)
         Console.WriteLine($"silero-soak-windows={soakWindows} elapsed-ms={soakElapsed.TotalMilliseconds:F0} " +
             $"windows-per-second={soakWindows / soakElapsed.TotalSeconds:F0}");
-    (source as IDisposable)?.Dispose();
+    detector.Dispose();
 }
 
 Console.WriteLine("voice-activity-aot=pass");
 
 // Binds one voice-activity provider the way ProviderFamilyClientRuntime does, without the
 // provider-composition and credential plumbing this NativeAOT smoke does not exercise.
-static async Task<VoiceActivitySourceProduct> CreateProductAsync<TProvider>(
+static async Task<TProduct> CreateProductAsync<TProvider, TProduct>(
     TProvider provider,
     ProviderClientConfig configuration,
-    ProviderComponentLifetimeContext lifetime)
-    where TProvider : IProviderClientFactory<VoiceActivitySourceProduct>
+    ProviderComponentLifetimeContext lifetime,
+    bool disposeOwner = true)
+    where TProvider : IProviderClientFactory<TProduct>
+    where TProduct : class
 {
     var emptyPayload = new ProviderPayloadSnapshot
     {
@@ -180,9 +176,9 @@ static async Task<VoiceActivitySourceProduct> CreateProductAsync<TProvider>(
         Services = new SmokeRuntimeServices()
     });
 
-    // Both providers construct the product from a host they own themselves and hand back an
-    // empty owner, so releasing it here cannot outlive the returned source.
-    await construction.Owner.DisposeAsync();
+    // The smoke provider hands back an empty owner; Silero's owner is its detector, which the caller disposes.
+    if (disposeOwner)
+        await construction.Owner.DisposeAsync();
     return construction.Client;
 }
 
