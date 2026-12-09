@@ -146,6 +146,18 @@ public interface ISessionStore
         ThreadExecutionQuery query,
         CancellationToken cancellationToken = default);
 
+    /// <summary>
+    /// Records that the session received an input with this key, unless it already holds a receipt for the key;
+    /// then returns that first receipt and records nothing. Atomic per session and key. Receipts older than
+    /// <paramref name="retention"/>'s window, and the oldest past its cap, are dropped. Deleting the session deletes
+    /// its receipts.
+    /// </summary>
+    ValueTask<InputReceiptRecording> RecordInputReceiptAsync(
+        string sessionId,
+        InputReceipt receipt,
+        InputReceiptRetention retention,
+        CancellationToken cancellationToken = default);
+
     // ═══════════════════════════════════════════════════════════════════
     // CLEANUP
     // ═══════════════════════════════════════════════════════════════════

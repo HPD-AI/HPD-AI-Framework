@@ -104,4 +104,13 @@ internal static class BotDiagnostics
         category:           Category,
         defaultSeverity:    DiagnosticSeverity.Error,
         isEnabledByDefault: true);
+
+    /// <summary>HPDA012: [HpdPermissionHandler] method has the wrong signature, or its class does not implement IBotChannelRenderer.</summary>
+    public static readonly DiagnosticDescriptor PermissionHandlerWrongSignature = new(
+        id:                 "HPDA012",
+        title:              "[HpdPermissionHandler] method has wrong signature",
+        messageFormat:      "Method '{0}' decorated with [HpdPermissionHandler] must be 'private/internal ValueTask<string?>(BotRequest request, CancellationToken cancellationToken)', and bot class '{1}' must implement IBotChannelRenderer",
+        category:           Category,
+        defaultSeverity:    DiagnosticSeverity.Error,
+        isEnabledByDefault: true);
 }

@@ -200,6 +200,39 @@ public sealed class LiveKitCallTests
     }
 
     [Fact]
+    public async Task PlayAsync_PausedAndResumed_KeepsTheSentTimelineContinuous_AndFinishesWhole()
+    {
+        await using CallsHarness harness = CallsHarness.Create();
+        ScriptedSfu sfu = await harness.JoinAsync(FakeRoom.Join(0, 0, FakeRoom.Participant("PA_b", "bob")));
+        LiveKitAudioCall call = await harness.CallAsync("bob");
+        await call.WaitForConnectedAsync().WaitAsync(CallsHarness.Timeout);
+        var capture = new Media.Capture();
+        await using HPD.Audio.Rtp.RtpAudioSession sfuHears = await Media.StartAsync(sfu.TransceiverOf(call.PublishedTrack!.Mid), capture);
+        AudioFormat format = call.OutboundAudio.PreferredFormat!.Value;
+        TimeSpan before = call.Playback.Played;
+
+        Task<AudioPlaybackResult> playing = call.PlayAsync(AudioSources.Tone(900, format, TimeSpan.FromSeconds(1)));
+        await Task.Delay(300);
+        AudioPlaybackPause pause = await call.PauseOutboundAudioAsync();
+
+        // LiveKit tracks what was sent: the pause point is the sent position, and the unsent queue is held.
+        Assert.Equal(AudioPlaybackAccuracy.Sent, call.Playback.Accuracy);
+        Assert.True(pause.Paused);
+        Assert.InRange(pause.PausedAt - before, TimeSpan.FromMilliseconds(50), TimeSpan.FromMilliseconds(800));
+        Assert.True(pause.Held <= TimeSpan.FromMilliseconds(220), $"{pause.Held} held; playback keeps at most 200 ms queued.");
+        await Task.Delay(300);
+        Assert.Equal(pause.PausedAt, call.Playback.Played);
+        Assert.False(playing.IsCompleted);
+
+        Assert.True(call.ResumeOutboundAudio());
+        AudioPlaybackResult result = await playing.WaitAsync(CallsHarness.Timeout);
+
+        Assert.Equal(new AudioPlaybackResult(TimeSpan.FromSeconds(1), AudioPlaybackOutcome.Completed), result);
+        Assert.Equal(before + TimeSpan.FromSeconds(1), call.Playback.Played);
+        await CallsHarness.EventuallyAsync(() => capture.Peak > 1000, $"The call's audio did not reach the SFU (peak {capture.Peak}).");
+    }
+
+    [Fact]
     public async Task HostAtMaxCalls_RefusesTheParticipant_WhoStaysRefusedUntilTheyLeaveAndRejoin()
     {
         await using CallsHarness harness = CallsHarness.Create(host: h => h with { MaxCalls = 1 });

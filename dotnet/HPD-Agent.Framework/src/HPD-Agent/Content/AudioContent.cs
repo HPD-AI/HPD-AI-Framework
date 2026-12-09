@@ -17,9 +17,8 @@ namespace HPD.Agent;
 /// </summary>
 /// <remarks>
 /// <para>
-/// AudioContent can flow through HPD Audio runtime integration as finite input media.
-/// New audio runtime integrations preserve audio identity before transcription. Legacy
-/// transcription middleware may still choose to transcribe audio for compatibility.
+/// An audio file in a user message is handled as <see cref="VoiceConfig.Uploads"/> says: given to the
+/// model, replaced by a transcript, replaced by a note, or refused.
 /// </para>
 /// <para>
 /// <b>Supported Formats:</b> MP3, WAV, OGG, FLAC, WebM, M4A
@@ -28,7 +27,7 @@ namespace HPD.Agent;
 /// <b>Middleware Behavior:</b>
 /// <list type="bullet">
 /// <item>ContentLifecycleMiddleware: Uploads to IContentStore with kind=upload metadata</item>
-/// <item>Audio runtime integration: Detects input audio before upload and preserves input-content identity</item>
+/// <item>Uploaded-audio handling (<see cref="VoiceConfig.Uploads"/>) runs first and decides what the model gets</item>
 /// </list>
 /// </para>
 /// </remarks>
@@ -187,6 +186,12 @@ public class AudioContent : DataContent
             Name = ReplaceExtension(Name, ".pcm")
         };
     }
+
+    /// <summary>
+    /// The <see cref="AIContent.AdditionalProperties"/> key on the text that replaced an uploaded audio file the agent
+    /// transcribed (<see cref="VoiceUploadsConfig"/>). Its value is the file's media type.
+    /// </summary>
+    public const string TranscribedFromPropertyKey = "hpd.transcribedFrom";
 
     public static bool IsAudioMediaType(string? mediaType)
         => !string.IsNullOrWhiteSpace(mediaType) &&

@@ -35,9 +35,14 @@ public sealed partial class AgentRuntime
     /// <param name="description">Optional description.</param>
     /// <param name="tags">Optional tags.</param>
     /// <param name="metadata">Optional metadata; entries with a null value are ignored.</param>
+    /// <param name="parent">
+    /// Optional thread the new thread sits beneath. It is stored with the thread, so the thread's events are routed
+    /// beneath the parent live and on replay, as a subagent's thread is beneath its caller's. The parent must exist;
+    /// it may be in another session.
+    /// </param>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>The created thread ID.</returns>
-    /// <exception cref="SessionNotFoundException">The session does not exist.</exception>
+    /// <exception cref="SessionNotFoundException">The session or the parent thread does not exist.</exception>
     /// <exception cref="ThreadExistsException">The session already has a thread with this ID.</exception>
     public async Task<string> CreateThreadAsync(
         string sessionId,
@@ -46,6 +51,7 @@ public sealed partial class AgentRuntime
         string? description = null,
         IReadOnlyList<string>? tags = null,
         IReadOnlyDictionary<string, object?>? metadata = null,
+        ThreadKey? parent = null,
         CancellationToken cancellationToken = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(sessionId);
@@ -57,10 +63,17 @@ public sealed partial class AgentRuntime
                 description,
                 tags,
                 metadata,
+                parent,
                 cancellationToken)
             .ConfigureAwait(false);
+        if (parent is not null)
+            await LoadThreadLineageAsync(new ThreadKey(sessionId, thread.Id), cancellationToken).ConfigureAwait(false);
         return thread.Id;
     }
+
+    /// <summary>Routes the thread's live events beneath its stored parents, as replay does.</summary>
+    internal ValueTask LoadThreadLineageAsync(ThreadKey thread, CancellationToken cancellationToken) =>
+        AgentEventRoutes.LoadStoredLineageAsync(_eventCoordinator, SessionStore, thread, cancellationToken);
 
     /// <summary>
     /// Restores an existing thread into an agent's runtime scope without starting a run. Active Goals of the thread
@@ -278,6 +291,7 @@ public sealed partial class AgentRuntime
                     }
                 }
                 await store.DeleteThreadAsync(sessionId, member.Id, cancellationToken).ConfigureAwait(false);
+                AgentEventRoutes.Forget(_eventCoordinator, new ThreadKey(sessionId, member.Id));
             }
             await DeleteThreadContentAsync(sessionId, subtree.Select(static member => member.Id), cancellationToken)
                 .ConfigureAwait(false);
@@ -316,6 +330,8 @@ public sealed partial class AgentRuntime
         var threads = await store.CollectThreadDescriptorsAsync(sessionId, cancellationToken: cancellationToken)
             .ConfigureAwait(false);
         await store.DeleteSessionAsync(sessionId, cancellationToken).ConfigureAwait(false);
+        foreach (var thread in threads)
+            AgentEventRoutes.Forget(_eventCoordinator, thread.Key);
         if (ContentStore is IContentStoreLifecycle lifecycle)
         {
             await DeleteThreadContentAsync(sessionId, threads.Select(static thread => thread.Key.ThreadId), cancellationToken)

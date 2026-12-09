@@ -75,7 +75,7 @@ public sealed class HPDAgentOpenApiDocumentTests
         Assert.Contains("409", input.Responses.Keys);
         Assert.Contains("application/json", input.RequestBody!.Content!.Keys);
         Assert.Equal(
-            7,
+            6,
             Assert.IsType<OpenApiSchema>(
                 input.RequestBody.Content["application/json"].Schema).OneOf!.Count);
         Assert.Contains("AgentRunConfig", document.Components!.Schemas!.Keys);
@@ -426,7 +426,7 @@ public sealed class HPDAgentOpenApiDocumentTests
         endpoints.MapPost(
                 "/sessions/{sessionId}/threads/{threadId}/inputs",
                 (System.Text.Json.JsonElement input) =>
-                    TypedResults.Accepted(string.Empty, new InputSubmissionDto("started")))
+                    TypedResults.Accepted(string.Empty, new InputSubmissionDto(new HPD.Agent.AgentAdmission.NoExecution())))
             .WithName("SubmitAgentInput")
             .WithSummary("Submit an agent input event to the runtime");
 

@@ -2,7 +2,15 @@ using Telegram.Bot.Types.Enums;
 
 namespace HPD.Agent.Bots.Telegram;
 
-public sealed class TelegramBotConfig
+/// <summary>
+/// Configuration for <see cref="TelegramBot"/>.
+/// </summary>
+/// <remarks>
+/// Who answers is set by the inherited <see cref="BotChannelConfig.Binding"/> (or
+/// <see cref="BotChannelConfig.Route"/>); with neither, the runtime's default agent answers. Each chat, or forum topic
+/// of a chat, is one conversation, keyed <c>telegram</c> / <c>{chat_id}:{message_thread_id}</c>.
+/// </remarks>
+public sealed class TelegramBotConfig : BotChannelConfig
 {
     public string? BotToken { get; set; }
 
@@ -12,13 +20,9 @@ public sealed class TelegramBotConfig
 
     public string? ApiBaseUrl { get; set; }
 
-    public string? AgentId { get; set; }
-
     public TelegramBotMode Mode { get; set; } = TelegramBotMode.Auto;
 
     public TelegramLongPollingConfig? LongPolling { get; set; }
-
-    public int? StreamingDebounceMs { get; set; }
 
     internal string ResolveBotToken()
         => FirstNonWhiteSpace(BotToken, System.Environment.GetEnvironmentVariable("TELEGRAM_BOT_TOKEN"))
@@ -34,10 +38,6 @@ public sealed class TelegramBotConfig
 
     internal string? ResolveUserName()
         => FirstNonWhiteSpace(UserName, System.Environment.GetEnvironmentVariable("TELEGRAM_BOT_USERNAME"));
-
-    internal string ResolveAgentId()
-        => FirstNonWhiteSpace(AgentId)
-            ?? throw new InvalidOperationException("TelegramBotConfig.AgentId is required.");
 
     private static string? FirstNonWhiteSpace(params string?[] values)
     {

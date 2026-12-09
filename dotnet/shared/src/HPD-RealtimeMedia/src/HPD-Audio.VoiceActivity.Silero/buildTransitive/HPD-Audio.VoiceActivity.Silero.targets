@@ -1,0 +1,9 @@
+<Project>
+  <!-- Copies the model shipped in the package to hpd-models/ in the consumer's output, where SileroModelArtifact.DefaultModelPath finds it. -->
+  <ItemGroup Condition="Exists('$(MSBuildThisFileDirectory)../models/silero_vad.onnx')">
+    <None Include="$(MSBuildThisFileDirectory)../models/silero_vad.onnx"
+          Link="hpd-models/silero_vad.onnx"
+          CopyToOutputDirectory="PreserveNewest"
+          Visible="false" />
+  </ItemGroup>
+</Project>

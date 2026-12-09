@@ -525,7 +525,7 @@ public sealed class GoSdkGenerator
         )
 
         type cursor struct {
-        	Sequence int64 `json:"sequence"`
+        	Value string `json:"value"`
         }
 
         type fixtureMessage struct {
@@ -584,7 +584,7 @@ public sealed class GoSdkGenerator
         }
 
         func runSse(item fixture) {
-        	state := sdk.NewHpdSseState(sdk.HpdSseAppliedCursor{Sequence: item.InitialCursor.Sequence})
+        	state := sdk.NewHpdSseState(sdk.HpdSseAppliedCursor{Value: item.InitialCursor.Value})
         	if item.ExpectedError != "" {
         		var streamErr error
         		for _, value := range item.Messages {
@@ -610,7 +610,7 @@ public sealed class GoSdkGenerator
         		}
         	}
         	if item.ExpectedCursor != nil {
-        		expected := sdk.HpdSseAppliedCursor{Sequence: item.ExpectedCursor.Sequence}
+        		expected := sdk.HpdSseAppliedCursor{Value: item.ExpectedCursor.Value}
         		if state.Cursor() != expected { panic(fmt.Sprintf("%s: %v", item.Name, state.Cursor())) }
         	}
         }
@@ -744,6 +744,7 @@ public sealed class GoSdkGenerator
         	"bufio"
         	"bytes"
         	"context"
+        	"encoding/base64"
         	"encoding/json"
         	"fmt"
         	"io"
@@ -956,36 +957,137 @@ public sealed class GoSdkGenerator
         	return handler(invocation)
         }
 
-        type HpdSseAppliedCursor struct { Sequence int64 }
+        // HpdSseAppliedCursor is the id of the last applied committed SSE event, sent back verbatim to resume.
+        // It is the observed thread's journal sequence number while only that thread has a position, otherwise an
+        // opaque token holding a position per thread.
+        type HpdSseAppliedCursor struct { Value string }
 
-        func (c HpdSseAppliedCursor) String() string { return strconv.FormatInt(c.Sequence, 10) }
+        // InitialHpdSseAppliedCursor begins at the start of the journal.
+        var InitialHpdSseAppliedCursor = HpdSseAppliedCursor{Value: "0"}
+
+        func (c HpdSseAppliedCursor) String() string {
+        	if c.Value == "" { return "0" }
+        	return c.Value
+        }
+
+        // Valid reports whether the cursor is a sequence number or a cursor token.
+        func (c HpdSseAppliedCursor) Valid() bool {
+        	if _, ok := readCursorSequence(c.String()); ok { return true }
+        	return decodeThreadPositions(c.String()) != nil
+        }
 
         type HpdSseMessage struct { Event string; ID *string; Data json.RawMessage }
 
         type HpdStreamError struct { Message string }
         func (e *HpdStreamError) Error() string { return e.Message }
 
+        type hpdThreadKey struct { SessionID, ThreadID string }
+
+        // HpdSseState compares committed events per origin thread, read from the delivery's route.origin; an event
+        // at or before its thread's applied position is a duplicate.
         type HpdSseState struct {
         	mu sync.Mutex
         	cursor HpdSseAppliedCursor
+        	positions map[hpdThreadKey]int64
+        	observedThreadPosition *int64
         }
 
-        func NewHpdSseState(cursor HpdSseAppliedCursor) *HpdSseState { return &HpdSseState{cursor: cursor} }
+        func NewHpdSseState(cursor HpdSseAppliedCursor) *HpdSseState {
+        	cursor = HpdSseAppliedCursor{Value: cursor.String()}
+        	state := &HpdSseState{cursor: cursor, positions: map[hpdThreadKey]int64{}}
+        	if sequence, ok := readCursorSequence(cursor.Value); ok {
+        		state.observedThreadPosition = &sequence
+        	} else {
+        		for thread, position := range decodeThreadPositions(cursor.Value) { state.positions[thread] = position }
+        	}
+        	return state
+        }
+
         func (s *HpdSseState) Cursor() HpdSseAppliedCursor { s.mu.Lock(); defer s.mu.Unlock(); return s.cursor }
 
         func (s *HpdSseState) Apply(message HpdSseMessage, sequence *int64) (string, error) {
+        	if message.ID == nil { return "live", nil }
+        	id := *message.ID
+        	origin := readOrigin(message.Data)
+        	var position int64
+        	var positions map[hpdThreadKey]int64
+        	if plain, ok := readCursorSequence(id); ok {
+        		position = plain
+        	} else {
+        		positions = decodeThreadPositions(id)
+        		if positions == nil { return "", &HpdStreamError{Message: "invalid event cursor " + id} }
+        		own, ok := positions[origin]
+        		if !ok { return "", &HpdStreamError{Message: "event cursor " + id + " did not match the event's thread"} }
+        		position = own
+        	}
+        	if sequence != nil && *sequence != position {
+        		return "", &HpdStreamError{Message: fmt.Sprintf("event sequence %d did not match cursor %s", *sequence, id)}
+        	}
         	s.mu.Lock()
         	defer s.mu.Unlock()
-        	if message.ID == nil { return "live", nil }
-        	cursorSequence, err := strconv.ParseInt(*message.ID, 10, 64)
-        	if err != nil || cursorSequence < 0 { return "", &HpdStreamError{Message: "invalid event cursor " + *message.ID} }
-        	if sequence != nil && *sequence != cursorSequence {
-        		return "", &HpdStreamError{Message: fmt.Sprintf("event sequence %d did not match cursor %s", *sequence, *message.ID)}
+        	applied, known := s.positions[origin]
+        	if !known && positions == nil && s.observedThreadPosition != nil {
+        		// A plain number is the observed thread's position, so it is this event's thread.
+        		applied = *s.observedThreadPosition
         	}
-        	incoming := HpdSseAppliedCursor{Sequence: cursorSequence}
-        	if incoming.Sequence <= s.cursor.Sequence { return "duplicate", nil }
-        	s.cursor = incoming
+        	if position <= applied { return "duplicate", nil }
+        	s.observedThreadPosition = nil
+        	if positions == nil {
+        		s.positions[origin] = position
+        	} else {
+        		s.positions = positions
+        	}
+        	s.cursor = HpdSseAppliedCursor{Value: id}
         	return "committed", nil
+        }
+
+        func readCursorSequence(value string) (int64, bool) {
+        	if value == "" { return 0, false }
+        	for _, character := range value { if character < '0' || character > '9' { return 0, false } }
+        	sequence, err := strconv.ParseInt(value, 10, 64)
+        	return sequence, err == nil
+        }
+
+        // decodeThreadPositions reads a cursor token: the unpadded base64url of a JSON array of
+        // [sessionId, threadId, sequence]. It returns nil when the value is not one.
+        func decodeThreadPositions(value string) map[hpdThreadKey]int64 {
+        	if value == "" { return nil }
+        	payload, err := base64.RawURLEncoding.DecodeString(value)
+        	if err != nil { return nil }
+        	var entries []json.RawMessage
+        	if json.Unmarshal(payload, &entries) != nil || entries == nil { return nil }
+        	positions := make(map[hpdThreadKey]int64, len(entries))
+        	for _, raw := range entries {
+        		var entry []json.RawMessage
+        		if json.Unmarshal(raw, &entry) != nil || len(entry) != 3 || !isJSONString(entry[0]) || !isJSONString(entry[1]) { return nil }
+        		var thread hpdThreadKey
+        		var sequence int64
+        		if json.Unmarshal(entry[0], &thread.SessionID) != nil || json.Unmarshal(entry[1], &thread.ThreadID) != nil ||
+        			json.Unmarshal(entry[2], &sequence) != nil || sequence <= 0 {
+        			return nil
+        		}
+        		if _, duplicate := positions[thread]; duplicate { return nil }
+        		positions[thread] = sequence
+        	}
+        	return positions
+        }
+
+        func isJSONString(value json.RawMessage) bool { return len(value) > 0 && value[0] == '"' }
+
+        func readOrigin(data json.RawMessage) hpdThreadKey {
+        	var envelope struct {
+        		Route *struct {
+        			Origin *struct {
+        				SessionID *string `json:"sessionId"`
+        				ThreadID  *string `json:"threadId"`
+        			} `json:"origin"`
+        		} `json:"route"`
+        	}
+        	if json.Unmarshal(data, &envelope) != nil || envelope.Route == nil || envelope.Route.Origin == nil ||
+        		envelope.Route.Origin.SessionID == nil || envelope.Route.Origin.ThreadID == nil {
+        		return hpdThreadKey{}
+        	}
+        	return hpdThreadKey{SessionID: *envelope.Route.Origin.SessionID, ThreadID: *envelope.Route.Origin.ThreadID}
         }
 
         func (t *Transport) StreamSSE(ctx context.Context, method, path string, query url.Values, lastEventID string) (<-chan HpdSseMessage, error) {

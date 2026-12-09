@@ -20,6 +20,12 @@ public interface IAgentCompositionService
 
     /// <summary>The inputs the runtime's agents accept, with their compatibility digest.</summary>
     InputCatalogDto GetInputs();
+
+    /// <summary>
+    /// Where the runtime's secret chain finds <paramref name="secretName"/>: <c>saved</c> (a host secret store),
+    /// <c>environment</c>, <c>configuration</c> or <c>other</c>; null when nothing provides it. Never the value.
+    /// </summary>
+    ValueTask<string?> GetSecretSourceAsync(string secretName, CancellationToken cancellationToken = default);
 }
 
 /// <summary>Maps <see cref="AgentRuntime.Composition"/> to the wire contract.</summary>
@@ -112,5 +118,17 @@ public sealed class AgentCompositionService : IAgentCompositionService
                     entry.IsPublic))
                 .ToList(),
             inputs.Digest);
+    }
+
+    public async ValueTask<string?> GetSecretSourceAsync(string secretName, CancellationToken cancellationToken = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(secretName);
+        var resolved = await _host.Runtime.SecretResolver.ResolveAsync(secretName, cancellationToken).ConfigureAwait(false);
+        if (resolved is not { } secret) return null;
+        var source = secret.Source;
+        return source.StartsWith("secret-store:", StringComparison.Ordinal) ? "saved"
+            : source.StartsWith("env:", StringComparison.Ordinal) ? "environment"
+            : source.StartsWith("config:", StringComparison.Ordinal) ? "configuration"
+            : "other";
     }
 }

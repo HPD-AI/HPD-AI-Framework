@@ -391,9 +391,11 @@ internal sealed class HPDAgentOpenApiOperationTransformer : IOpenApiOperationTra
                 cancellationToken: cancellationToken)
             .ConfigureAwait(false);
         operation.Description =
-            "Replays committed journal facts, then remains attached for live events. " +
-            "Each committed SSE event has an id holding its journal sequence number. Reconnect with " +
-            "the after query parameter or Last-Event-ID header. Agent event payloads " +
+            "Replays the committed events of every selected thread, child threads included, then remains " +
+            "attached for live events. Each committed SSE event has an id: the anchor thread's journal sequence " +
+            "number while only that thread has a position, otherwise an opaque token holding a position per " +
+            "observed thread. Reconnect with it in the after query parameter or Last-Event-ID header. " +
+            "Agent event payloads " +
             "are typed from the application's generated event composition; the catalog " +
             "operation provides the corresponding compatibility digest.";
 
@@ -419,7 +421,7 @@ internal sealed class HPDAgentOpenApiOperationTransformer : IOpenApiOperationTra
                 Name = "after",
                 In = ParameterLocation.Query,
                 Required = false,
-                Description = "Sequence number of the last applied committed event.",
+                Description = "The id of the last applied committed event.",
                 Schema = StringSchema()
             });
         EnsureParameter(
@@ -429,7 +431,7 @@ internal sealed class HPDAgentOpenApiOperationTransformer : IOpenApiOperationTra
                 Name = "Last-Event-ID",
                 In = ParameterLocation.Header,
                 Required = false,
-                Description = "Sequence number of the last applied committed event.",
+                Description = "The id of the last applied committed event.",
                 Schema = StringSchema()
             });
 
@@ -449,7 +451,7 @@ internal sealed class HPDAgentOpenApiOperationTransformer : IOpenApiOperationTra
             Required = new HashSet<string> { "event", "data" },
             Properties = new Dictionary<string, IOpenApiSchema>
             {
-                ["id"] = StringSchema("Journal sequence number when the event is committed to the anchor thread."),
+                ["id"] = StringSchema("Cursor after this event, present when the event is committed: the anchor's journal sequence number, or an opaque token when other threads have positions."),
                 ["event"] = new OpenApiSchema
                 {
                     Type = JsonSchemaType.String,

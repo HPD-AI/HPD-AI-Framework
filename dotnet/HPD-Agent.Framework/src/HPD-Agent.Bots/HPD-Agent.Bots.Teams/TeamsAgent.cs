@@ -77,7 +77,7 @@ public sealed class TeamsAgent : AgentApplication
             throw new InvalidOperationException("Teams proactive DM creation requires a tenant ID.");
 
         var builder = CreateConversationOptionsBuilder
-            .Create(_bot.Config.AppId, Channels.Msteams, serviceUrl)
+            .Create(_bot.Config.AppId, Microsoft.Agents.Core.Models.Channels.Msteams, serviceUrl)
             .WithUser(userId, userName ?? string.Empty)
             .WithTenantId(tenantId)
             .IsGroup(false)
@@ -98,6 +98,10 @@ public sealed class TeamsAgent : AgentApplication
         return TeamsThreadId.FormatRaw(conversationId, conversation.Reference.ServiceUrl ?? serviceUrl);
     }
 
+    /// <summary>
+    /// A proactive continuation (from the SDK's proactive endpoints) re-opens the conversation, so that its output is
+    /// posted to it again, such as after a restart.
+    /// </summary>
     [ContinueConversation]
     public Task OnContinueConversationAsync(
         ITurnContext turnContext,

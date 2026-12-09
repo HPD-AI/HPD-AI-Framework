@@ -189,7 +189,17 @@ internal sealed record WhatsAppOutboundTextBody(
     [property: JsonPropertyName("text")] string Text);
 
 internal sealed record WhatsAppOutboundAction(
-    [property: JsonPropertyName("buttons")] WhatsAppOutboundButton[] Buttons);
+    [property: JsonPropertyName("buttons"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] WhatsAppOutboundButton[]? Buttons,
+    [property: JsonPropertyName("button"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Button = null,
+    [property: JsonPropertyName("sections"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] WhatsAppOutboundSection[]? Sections = null);
+
+/// <summary>A list message's section of rows.</summary>
+internal sealed record WhatsAppOutboundSection(
+    [property: JsonPropertyName("rows")] WhatsAppListRow[] Rows);
+
+internal sealed record WhatsAppListRow(
+    [property: JsonPropertyName("id")] string Id,
+    [property: JsonPropertyName("title")] string Title);
 
 internal sealed record WhatsAppOutboundButton(
     [property: JsonPropertyName("type")] string Type,

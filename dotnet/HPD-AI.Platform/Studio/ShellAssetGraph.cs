@@ -28,10 +28,16 @@ public sealed class StudioShellAssetGraph
             _indexTemplate.Contains("<script>", StringComparison.OrdinalIgnoreCase))
             throw new InvalidOperationException("The embedded Studio entry document is invalid.");
 
+        const string fontPrefix = ResourcePrefix + "assets.fonts.";
         StudioShellAsset[] assets =
         [
             Create(assembly, "assets/hpd-studio-shell.css", "text/css; charset=utf-8"),
             Create(assembly, "assets/hpd-studio-shell.js", "text/javascript; charset=utf-8"),
+            // The shell stylesheet's fonts (KaTeX's, for math), each by its fixed file name, in a stable order.
+            .. assembly.GetManifestResourceNames()
+                .Where(static name => name.StartsWith(fontPrefix, StringComparison.Ordinal) && name.EndsWith(".woff2", StringComparison.Ordinal))
+                .Order(StringComparer.Ordinal)
+                .Select(name => CreateFont(assembly, name, "assets/fonts/" + name[fontPrefix.Length..])),
         ];
         _assets = assets.ToImmutableDictionary(static value => value.Path, StringComparer.Ordinal);
         EntryTemplateDigest = StudioSha256.Compute(Encoding.UTF8.GetBytes(_indexTemplate));
@@ -74,6 +80,17 @@ public sealed class StudioShellAssetGraph
     {
         byte[] content = ReadRequired(assembly, ResourcePrefix + path.Replace('/', '.'));
         return new(path, contentType, content, StudioSha256.Compute(content));
+    }
+
+    private static StudioShellAsset CreateFont(Assembly assembly, string resourceName, string path)
+    {
+        // Font names are KaTeX's own; anything else in the folder is refused rather than served.
+        string file = path["assets/fonts/".Length..];
+        if (file.Length == 0 || file.Any(static value => !(char.IsAsciiLetterOrDigit(value) || value is '_' or '-' or '.')) ||
+            file.Count(static value => value == '.') != 1)
+            throw new InvalidOperationException($"The embedded Studio shell font '{file}' has an unsupported name.");
+        byte[] content = ReadRequired(assembly, resourceName);
+        return new(path, "font/woff2", content, StudioSha256.Compute(content));
     }
 
     private static byte[] ReadRequired(Assembly assembly, string name)

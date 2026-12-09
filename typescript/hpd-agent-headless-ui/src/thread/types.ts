@@ -94,7 +94,8 @@ export interface Message {
   placement: MessagePlacement;
 }
 
-export type ToolCallStatus = 'pending' | 'executing' | 'complete' | 'error';
+/** `cancelled`: the run ended (stopped, or failed elsewhere) before this call finished. */
+export type ToolCallStatus = 'pending' | 'executing' | 'complete' | 'error' | 'cancelled';
 
 export interface ToolCall {
   callId: string;
@@ -181,7 +182,7 @@ export interface ThreadToolGroup {
   id: string;
   label: string;
   summary: string;
-  status: 'active' | 'complete' | 'error';
+  status: 'active' | 'complete' | 'error' | 'cancelled';
   tools: ToolCall[];
   openByDefault: boolean;
 }

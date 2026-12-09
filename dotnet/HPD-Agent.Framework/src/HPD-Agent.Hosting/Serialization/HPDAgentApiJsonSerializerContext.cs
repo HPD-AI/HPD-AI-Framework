@@ -1,8 +1,5 @@
 using System.Text.Json.Serialization;
 using HPD.Agent;
-using HPD.Agent.Audio;
-using HPD.Agent.Audio.Output;
-using HPD.Agent.Audio.Policies;
 using HPD.Agent.ClientTools;
 using HPD.Agent.Hosting.Data;
 using HPD.Agent.Middleware;
@@ -44,6 +41,15 @@ namespace HPD.Agent.Hosting.Serialization;
 [JsonSerializable(typeof(ThreadExecutionCancellationDto))]
 [JsonSerializable(typeof(ThreadRuntimeStateDto))]
 [JsonSerializable(typeof(InputSubmissionDto))]
+// Each admission case is named, so it does not clash with other nested types of the same name.
+[JsonSerializable(typeof(AgentAdmission))]
+[JsonSerializable(typeof(AgentAdmission.Started), TypeInfoPropertyName = "AgentAdmissionStarted")]
+[JsonSerializable(typeof(AgentAdmission.Joined), TypeInfoPropertyName = "AgentAdmissionJoined")]
+[JsonSerializable(typeof(AgentAdmission.Queued), TypeInfoPropertyName = "AgentAdmissionQueued")]
+[JsonSerializable(typeof(AgentAdmission.Interrupted), TypeInfoPropertyName = "AgentAdmissionInterrupted")]
+[JsonSerializable(typeof(AgentAdmission.Rejected), TypeInfoPropertyName = "AgentAdmissionRejected")]
+[JsonSerializable(typeof(AgentAdmission.Duplicate), TypeInfoPropertyName = "AgentAdmissionDuplicate")]
+[JsonSerializable(typeof(AgentAdmission.NoExecution), TypeInfoPropertyName = "AgentAdmissionNoExecution")]
 [JsonSerializable(typeof(ThreadForkResultDto))]
 // Thread event DTOs
 [JsonSerializable(typeof(ProviderUsageMeasurement))]
@@ -109,10 +115,9 @@ namespace HPD.Agent.Hosting.Serialization;
 [JsonSerializable(typeof(OAuthProviderAuthentication))]
 [JsonSerializable(typeof(ExternalIdentityProviderAuthentication))]
 [JsonSerializable(typeof(AnonymousProviderAuthentication))]
-[JsonSerializable(typeof(ProviderAccountOperationRequest))]
-[JsonSerializable(typeof(BeginProviderAuthorizationHostRequest))]
-[JsonSerializable(typeof(CompleteProviderAuthorizationRequest))]
-[JsonSerializable(typeof(ProviderDeviceAuthorizationOperationRequest))]
+[JsonSerializable(typeof(ProviderAccountRequest))]
+[JsonSerializable(typeof(ProviderSignInMethodDto))]
+[JsonSerializable(typeof(ProviderAccountDto))]
 [JsonSerializable(typeof(ProviderAuthorizationChallenge))]
 [JsonSerializable(typeof(BrowserAuthorizationChallenge))]
 [JsonSerializable(typeof(DeviceAuthorizationChallenge))]
@@ -124,7 +129,8 @@ namespace HPD.Agent.Hosting.Serialization;
 [JsonSerializable(typeof(ProviderDisconnectResult))]
 [JsonSerializable(typeof(ProviderRevocationResult))]
 [JsonSerializable(typeof(ProviderClientConfig))]
-[JsonSerializable(typeof(AudioRunConfig))]
+[JsonSerializable(typeof(VoiceRunConfig))]
+[JsonSerializable(typeof(VoiceConfig))]
 [JsonSerializable(typeof(ChatClientConfig))]
 [JsonSerializable(typeof(RealtimeClientConfig))]
 [JsonSerializable(typeof(ImageGenerationClientConfig))]
@@ -189,19 +195,6 @@ namespace HPD.Agent.Hosting.Serialization;
 [JsonSerializable(typeof(ClientToolProviderToolBinding))]
 [JsonSerializable(typeof(ClientToolProviderInvocationRequest))]
 [JsonSerializable(typeof(ClientToolProviderOperationDescriptor))]
-[JsonSerializable(typeof(AudioInputMode))]
-[JsonSerializable(typeof(AudioOutputMode))]
-[JsonSerializable(typeof(AssistantOutputSynthesisMode))]
-[JsonSerializable(typeof(AssistantAudioArtifactCapturePolicy))]
-[JsonSerializable(typeof(TextToSpeechPacingOptions))]
-[JsonSerializable(typeof(TextToSpeechFirstSegmentOptions))]
-[JsonSerializable(typeof(TextToSpeechContinuationOptions))]
-[JsonSerializable(typeof(TextToSpeechBoundaryOptions))]
-[JsonSerializable(typeof(TextToSpeechFilteringOptions))]
-[JsonSerializable(typeof(TextToSpeechPacingMode))]
-[JsonSerializable(typeof(TextToSpeechEmojiPolicy))]
-[JsonSerializable(typeof(ProgressiveTextToSpeechRouteMode))]
-[JsonSerializable(typeof(PushTextInputAggregationMode))]
 // Note: Agent input/output events are covered by AgentEventJsonContext.
 [JsonSerializable(typeof(AgentRespondResult))]
 [JsonSerializable(typeof(ClientToolContentDto))]

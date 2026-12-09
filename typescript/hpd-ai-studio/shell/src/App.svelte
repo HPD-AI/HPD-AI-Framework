@@ -21,9 +21,20 @@
     graph: 'HPD Graph Studio',
     gateway: 'HPD Gateway Studio'
   } as Readonly<Record<string, string>>)[currentModuleId] ?? 'HPD Studio'));
+  // Studio renews its authority every half minute by building the route's runtime again, whose resource stays null
+  // until it is read again. Pages keep the resource they had for the same route meanwhile: a page that renders only
+  // with a resource would otherwise unmount and lose what the user typed.
+  let kept: { route: string; resource: StudioPageProps['resource'] } | null = null;
+  function routeResource(): StudioPageProps['resource'] {
+    if (!currentRoute) return null;
+    const route = `${currentRoute.route.page.moduleId}:${currentRoute.route.page.pageId}:${JSON.stringify(currentRoute.route.match.parameters)}`;
+    const resource = currentRoute.runtime.resource;
+    if (resource) { kept = { route, resource }; return resource; }
+    return kept?.route === route ? kept.resource : null;
+  }
   let pageProps = $derived.by((): StudioPageProps | null => currentRoute ? Object.freeze({
     page: currentRoute.route.page,
-    route: currentRoute.route.match, resource: currentRoute.runtime.resource,
+    route: currentRoute.route.match, resource: routeResource(),
     observation: currentRoute.runtime.snapshot(), navigation: currentRoute.runtime.navigation, commands: currentRoute.runtime.commands
   }) : null);
   let observationState = $derived((pageProps?.observation as { state?: string } | undefined)?.state ?? '');
@@ -38,15 +49,32 @@
     });
     return () => { unsubscribe(); void runtime.dispose(); };
   });
+  // Below the sidebar breakpoint the navigation is a drawer.
+  let navigationOpen = $state(false);
+  let workspaceLabel = $derived(documentTitle.replace(/^HPD /, ''));
   $effect(() => { const pageId = shellState.route?.route.page.pageId ?? ''; if (!pageId || pageId === focusedPageId) return;
-    focusedPageId = pageId; queueMicrotask(() => document.getElementById('studio-main')?.focus()); });
+    focusedPageId = pageId; navigationOpen = false; queueMicrotask(() => document.getElementById('studio-main')?.focus()); });
   $effect(() => { document.title = documentTitle; });
 </script>
 
-{#key revision}
-<div class="studio-shell-layout bg-studio-bg text-studio-ink">
+<div class="studio-shell-layout bg-studio-bg text-studio-ink" data-navigation={shellState.kind === 'ready' ? 'present' : 'absent'}>
   <a class="studio-skip-link" href="#studio-main">Skip to workspace</a>
-  {#if shellState.kind === 'ready'}<Sidebar {runtime} state={shellState} />{/if}
+  {#if shellState.kind === 'ready'}
+    <header class="studio-shell-topbar">
+      <button class="studio-button studio-button-ghost studio-button-sm" type="button" aria-controls="shell-navigation"
+        aria-expanded={navigationOpen} onclick={() => (navigationOpen = true)}>
+        <span aria-hidden="true">☰</span><span class="sr-only">Open navigation</span>
+      </button>
+      <span class="studio-truncate text-body font-semibold">{workspaceLabel}</span>
+    </header>
+    {#if navigationOpen}
+      <button class="studio-shell-backdrop" type="button" aria-label="Close navigation" onclick={() => (navigationOpen = false)}></button>
+    {/if}
+    <div id="shell-navigation" class="studio-shell-navigation" data-open={navigationOpen}
+      onkeydown={event => { if (event.key === 'Escape') navigationOpen = false; }} role="presentation">
+      <Sidebar {runtime} state={shellState} />
+    </div>
+  {/if}
   <section id="studio-main" tabindex="-1" class="studio-shell-main"
     data-module-id={currentModuleId}
     data-page-id={currentPage?.pageId ?? ''}
@@ -85,26 +113,94 @@
     {/if}
   </section>
 </div>
-{/key}
 
 <style>
+  /* Narrow: one column, a top bar, and the sidebar as a drawer. */
   .studio-shell-layout {
     display: grid;
-    grid-template-columns: minmax(10rem, 12.5rem) minmax(0, 1fr);
-    grid-template-rows: minmax(0, 1fr);
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr);
     min-block-size: 100dvh;
   }
 
+  .studio-shell-layout[data-navigation="absent"] { grid-template-rows: minmax(0, 1fr); }
+
+  .studio-shell-topbar {
+    position: sticky;
+    z-index: 30;
+    inset-block-start: 0;
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    border-block-end: 1px solid var(--color-studio-nav-line);
+    background: var(--color-studio-nav);
+    padding: 0.5rem 0.75rem;
+  }
+
+  .studio-shell-navigation {
+    position: fixed;
+    z-index: 50;
+    inset-block: 0;
+    inset-inline-start: 0;
+    display: flex;
+    inline-size: min(17rem, 86vw);
+    border-inline-end: 1px solid var(--color-studio-nav-line);
+    background: var(--color-studio-nav);
+    transform: translateX(-100%);
+    visibility: hidden;
+    transition: transform var(--duration-studio-standard) ease, visibility var(--duration-studio-standard);
+  }
+
+  .studio-shell-navigation[data-open="true"] {
+    transform: none;
+    visibility: visible;
+    box-shadow: 0 1rem 3rem color-mix(in oklch, var(--studio-text) 18%, transparent);
+  }
+
+  .studio-shell-navigation > :global(*) { flex: 1; }
+
+  .studio-shell-backdrop {
+    position: fixed;
+    z-index: 40;
+    inset: 0;
+    border: 0;
+    background: color-mix(in oklch, var(--studio-text) 28%, transparent);
+  }
+
+  /* The work surface: pages sit on it, and query its width rather than the window's. */
   .studio-shell-main {
     display: grid;
-    min-block-size: 100dvh;
     min-inline-size: 0;
+    align-content: start;
+    background: var(--color-studio-panel);
+    container-type: inline-size;
   }
 
-  @media (min-width: 64rem) {
-    .studio-shell-layout {
-      grid-template-columns: var(--spacing-studio-sidebar) minmax(0, 1fr);
+  /* Wide: the sidebar is always there, beside the work surface. */
+  @media (min-width: 48rem) {
+    .studio-shell-layout,
+    .studio-shell-layout[data-navigation="absent"] {
+      grid-template-columns: clamp(12.5rem, 22vw, var(--spacing-studio-sidebar)) minmax(0, 1fr);
       grid-template-rows: minmax(0, 1fr);
     }
+
+    .studio-shell-layout[data-navigation="absent"] { grid-template-columns: minmax(0, 1fr); }
+
+    .studio-shell-topbar,
+    .studio-shell-backdrop { display: none; }
+
+    .studio-shell-navigation {
+      position: sticky;
+      inset-block-start: 0;
+      align-self: start;
+      block-size: 100dvh;
+      inline-size: auto;
+      transform: none;
+      visibility: visible;
+      box-shadow: none;
+      transition: none;
+    }
+
+    .studio-shell-main { min-block-size: 100dvh; }
   }
 </style>

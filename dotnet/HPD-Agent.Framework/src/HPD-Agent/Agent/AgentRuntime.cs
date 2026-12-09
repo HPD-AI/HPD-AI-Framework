@@ -117,9 +117,8 @@ public sealed partial class AgentRuntime : IAsyncDisposable
         return (TFeature)await pending.WaitAsync(cancellationToken).ConfigureAwait(false);
     }
 
-    /// <summary>Delivers events of <paramref name="child"/> beneath <paramref name="parent"/> as well.</summary>
-    internal void LinkThread(ThreadKey child, ThreadKey parent) =>
-        AgentEventRoutes.RegisterChild(_eventCoordinator, child, parent);
+    /// <summary>Replies prepared ahead of their turns (<see cref="Channels.AgentChannel.PrepareReplyAsync"/>), one per thread.</summary>
+    internal ReplySpeculations ReplySpeculations { get; }
 
     internal AgentRuntime(AgentRuntimeBuilder.Composition composition)
     {
@@ -132,6 +131,9 @@ public sealed partial class AgentRuntime : IAsyncDisposable
         EventComposition = composition.EventComposition;
         SessionStore = composition.SessionStore;
         SessionStoreOptions = composition.SessionStoreOptions;
+        ChannelStore = composition.ChannelStore;
+        ChannelOpenedTimeout = composition.ChannelOpenedTimeout;
+        DefaultTransport = composition.DefaultTransport;
         ContentStore = composition.ContentStore;
         _ownsSessionStore = composition.OwnsSessionStore;
         _ownsContentStore = composition.OwnsContentStore;
@@ -145,6 +147,7 @@ public sealed partial class AgentRuntime : IAsyncDisposable
         Logging = composition.Logging;
         SensitiveLogging = composition.SensitiveLogging;
         _logger = LoggerFactory?.CreateLogger<AgentRuntime>();
+        ReplySpeculations = new ReplySpeculations(_logger);
 
         Catalog = new AgentRuntimeCatalog(composition.AgentStore, BuildAgentAsync, ValidationLimits, Composition)
         {
@@ -175,6 +178,7 @@ public sealed partial class AgentRuntime : IAsyncDisposable
         Agents = new AgentDefinitions(Catalog);
         Executions = new AgentExecutions(this);
         Content = new AgentContent(this);
+        ChannelRegistry = new HPD.Agent.Channels.AgentChannels(this);
     }
 
     /// <summary>
@@ -231,6 +235,24 @@ public sealed partial class AgentRuntime : IAsyncDisposable
 
     internal IAgentStore AgentStore => Catalog.Store;
 
+    /// <summary>Where channels keep each platform key's scope and checkpoint.</summary>
+    public HPD.Agent.Channels.IChannelStore ChannelStore { get; }
+
+    /// <summary>
+    /// The runtime's channels: conversations from outside the application, such as a platform thread or a call, each
+    /// opened from its platform key. Disposing the runtime closes every open channel first.
+    /// </summary>
+    public HPD.Agent.Channels.IAgentChannels Channels => ChannelRegistry;
+
+    /// <summary>The runtime's open channels and channel binding handlers.</summary>
+    internal HPD.Agent.Channels.AgentChannels ChannelRegistry { get; }
+
+    /// <summary>How long a new channel's input waits for the shared middleware's <c>OnChannelOpenedAsync</c>.</summary>
+    internal TimeSpan ChannelOpenedTimeout { get; }
+
+    /// <summary>The transport of runs whose run configuration and agent set none; null means Chat.</summary>
+    internal AgentModelTransportMode? DefaultTransport { get; }
+
     internal AgentConfigValidationLimits? ValidationLimits { get; }
 
     internal ISkillStore? SkillStore { get; }
@@ -255,6 +277,19 @@ public sealed partial class AgentRuntime : IAsyncDisposable
     /// code definition copied to several agents installs its client once; the runtime disposes them.
     /// </summary>
     internal AgentChatOverrideRoots ClientOverrides { get; } = new();
+
+    /// <summary>The input types this runtime handles: the built-in ones and those its features add.</summary>
+    internal AgentInputRegistry Inputs { get; } = AgentInputRegistry.CreateBuiltIn();
+
+    /// <summary>
+    /// Returns how this runtime routes inputs of <paramref name="inputType"/>, or null when it does not handle them.
+    /// Features add input types with <see cref="AgentRuntimeFeatureContext.AddInput{TInput}"/>.
+    /// </summary>
+    public AgentInputRoutingClass? GetInputRoutingClass(Type inputType)
+    {
+        ArgumentNullException.ThrowIfNull(inputType);
+        return Inputs.TryGet(inputType, out var registration) ? registration.RoutingClass : null;
+    }
 
     internal AgentRuntimeCatalog Catalog { get; }
 
@@ -287,18 +322,18 @@ public sealed partial class AgentRuntime : IAsyncDisposable
     {
         ArgumentNullException.ThrowIfNull(input);
         ThrowIfDisposed();
-        var signal = new AgentRunStartSignal();
+        var signal = new AgentRunAdmissionSignal();
         var completion = RouteAsync(
             input with
             {
-                RunStart = signal,
-                WhenBusy = options?.WhenBusy ?? AgentBusyBehavior.Wait,
+                Admission = signal,
+                WhenBusy = options?.WhenBusy,
                 Scope = AgentRunScope.From(options) ?? input.Scope,
                 ResponseFormat = options?.ResponseFormat ?? input.ResponseFormat
             },
             cancellationToken);
         _ = completion.ContinueWith(
-            static (task, state) => ((AgentRunStartSignal)state!).Settle(task),
+            static (task, state) => ((AgentRunAdmissionSignal)state!).Settle(task),
             signal,
             CancellationToken.None,
             TaskContinuationOptions.ExecuteSynchronously,
@@ -406,7 +441,7 @@ public sealed partial class AgentRuntime : IAsyncDisposable
         return RunStructuredAsync<T>(
             input with
             {
-                WhenBusy = options?.WhenBusy ?? AgentBusyBehavior.Wait,
+                WhenBusy = options?.WhenBusy,
                 Scope = AgentRunScope.From(options) ?? input.Scope
             },
             cancellationToken);
@@ -434,7 +469,11 @@ public sealed partial class AgentRuntime : IAsyncDisposable
         Agent? caller,
         CancellationToken cancellationToken)
     {
-        if (AgentInputEvent.GetRoutingClass(input.GetType()) == AgentInputRoutingClass.ActiveControl &&
+        // A thread stored beneath a parent, perhaps by an earlier process, routes its events beneath it live too.
+        // Every run resolves its agent here, whether it came through the runtime or straight to an agent.
+        if (input.SessionId is { Length: > 0 } sessionId && input.ThreadId is { Length: > 0 } threadId)
+            await LoadThreadLineageAsync(new ThreadKey(sessionId, threadId), cancellationToken).ConfigureAwait(false);
+        if (GetInputRoutingClass(input.GetType()) == AgentInputRoutingClass.ActiveControl &&
             input.SessionId is { Length: > 0 } controlSession && input.ThreadId is { Length: > 0 } controlThread)
         {
             var running = await ThreadExecutionControllerRegistry.For(SessionStore)
@@ -449,6 +488,29 @@ public sealed partial class AgentRuntime : IAsyncDisposable
             return await Catalog.GetOrBuildAsync(targetId, cancellationToken).ConfigureAwait(false);
         }
         return caller ?? await GetAgentAsync(null, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Gets the provider clients of <paramref name="agentId"/> for work outside a run, such as a call or a session
+    /// that needs the agent's speech clients. Builds the agent on first use. Each client resolves the first time it
+    /// is asked for, exactly as the agent's runs resolve it: <paramref name="run"/>'s selection, then the agent's
+    /// client objects, then its provider configuration and defaults, with the family's middleware, the agent's client
+    /// cache and its credentials.
+    /// </summary>
+    /// <param name="agentId">A code, stored or feature agent this runtime knows.</param>
+    /// <param name="run">Clients chosen for this use, as a run would choose them. Null uses the agent's own.</param>
+    /// <param name="cancellationToken">Cancels building the agent.</param>
+    /// <returns>The clients, which the caller disposes to release them.</returns>
+    /// <exception cref="KeyNotFoundException">The runtime does not know the agent.</exception>
+    public async ValueTask<AgentClientSet> AcquireClientsAsync(
+        string agentId,
+        AgentRunConfig? run = null,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(agentId);
+        ThrowIfDisposed();
+        var agent = await Catalog.GetOrBuildAsync(agentId, cancellationToken).ConfigureAwait(false);
+        return agent.AcquireClients(run);
     }
 
     /// <summary>
@@ -574,9 +636,9 @@ public sealed partial class AgentRuntime : IAsyncDisposable
     // ── Disposal ─────────────────────────────────────────────────────────────
 
     /// <summary>
-    /// Drains and disposes every agent the runtime built, then releases what the runtime owns: the shared
-    /// middleware, the transferred clients, the literal credentials, the event infrastructure, and the stores it
-    /// created.
+    /// Closes every open channel, drains and disposes every agent the runtime built, then releases what the runtime
+    /// owns: the shared middleware, the transferred clients, the literal credentials, the event infrastructure, and
+    /// the stores it created.
     /// </summary>
     public async ValueTask DisposeAsync()
     {
@@ -606,7 +668,18 @@ public sealed partial class AgentRuntime : IAsyncDisposable
             catch (Exception ex) { failures.Add(ex); }
         }
 
-        // Features stop first, while their agents still exist, and their pending requests are withdrawn.
+        // Channels close first, so no channel sends while the runtime stops. Their turns run for the agents' graceful
+        // drain time (the longest one of the agents built), then those still running are cancelled.
+        var channelDrain = Catalog.LiveAgents
+            .Select(static agent => agent.Config?.Shutdown.GracefulDrainTimeout)
+            .OfType<TimeSpan>()
+            .DefaultIfEmpty(new AgentShutdownOptions().GracefulDrainTimeout)
+            .Max();
+        await AttemptAsync(() => ChannelRegistry.CloseAllAsync("the runtime is shutting down", channelDrain)).ConfigureAwait(false);
+
+        // No waiting input starts from here on. Features stop first, while their agents still exist, and their
+        // pending requests are withdrawn.
+        _stopping.Cancel();
         _requestCancellation.Cancel();
         IReadOnlyList<IAgentRuntimeFeature> stopping;
         lock (_featureGate)
@@ -625,6 +698,7 @@ public sealed partial class AgentRuntime : IAsyncDisposable
         foreach (var middleware in SharedMiddlewares.OfType<IAgentOwnedMiddleware>().Reverse())
             await AttemptAsync(middleware.DisposeAsync).ConfigureAwait(false);
         _runtimeCancellation.Dispose();
+        _stopping.Dispose();
 
         RuntimeStructHandlerSubscription[] structSubscriptions;
         lock (_structHandlerLock)

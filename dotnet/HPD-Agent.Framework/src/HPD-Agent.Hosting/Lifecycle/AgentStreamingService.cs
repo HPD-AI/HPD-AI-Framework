@@ -22,33 +22,28 @@ public sealed class AgentStreamingService : IAgentStreamingService
     }
 
     /// <inheritdoc />
-    public async Task<AgentServiceResult<ThreadEventObservationLease>> ObserveThreadEventsAsync(
+    public async Task<AgentServiceResult<ThreadSetObservation>> ObserveThreadEventsAsync(
         ThreadKey anchor,
         AgentEventHierarchy hierarchy = AgentEventHierarchy.ExactThread,
         CancellationToken cancellationToken = default)
     {
         if (string.IsNullOrWhiteSpace(anchor.SessionId) || string.IsNullOrWhiteSpace(anchor.ThreadId))
-            return AgentServiceResult<ThreadEventObservationLease>.Validation(
+            return AgentServiceResult<ThreadSetObservation>.Validation(
                 "InvalidThreadKey",
                 "A complete non-empty session/thread key is required.");
         if (hierarchy is < AgentEventHierarchy.ExactThread or > AgentEventHierarchy.ThreadAndDescendants)
-            return AgentServiceResult<ThreadEventObservationLease>.Validation(
+            return AgentServiceResult<ThreadSetObservation>.Validation(
                 "InvalidEventHierarchy",
                 $"Unknown agent event hierarchy value '{(int)hierarchy}'.");
 
         if (await _host.Store.LoadSessionAsync(anchor.SessionId, cancellationToken) == null)
-            return AgentServiceResult<ThreadEventObservationLease>.NotFound;
+            return AgentServiceResult<ThreadSetObservation>.NotFound;
 
         if (await _host.Store.GetThreadAsync(anchor, cancellationToken).ConfigureAwait(false) == null)
-            return AgentServiceResult<ThreadEventObservationLease>.NotFound;
+            return AgentServiceResult<ThreadSetObservation>.NotFound;
 
-        // Every agent in the runtime publishes under the default agent's events.
-        var liveEvents = _host.Runtime.Subscribe(
-            anchor,
-            hierarchy,
-            HPD.Events.EventInboxOptions.Deterministic());
-        return AgentServiceResult<ThreadEventObservationLease>.Success(
-            new ThreadEventObservationLease(_host.Store, anchor, hierarchy, liveEvents));
+        return AgentServiceResult<ThreadSetObservation>.Success(
+            _host.Runtime.Observe(ThreadSetScope.Thread(anchor, hierarchy)));
     }
 
     public async Task<AgentServiceResult<InputSubmissionDto>> SubmitInputAsync(
@@ -59,6 +54,9 @@ public sealed class AgentStreamingService : IAgentStreamingService
     {
         if (!_inputComposition.IsPublic(input.GetType()))
             return AgentServiceResult<InputSubmissionDto>.Validation("InternalInput", "This input is reserved for the internal runtime.");
+        if (_host.Runtime.GetInputRoutingClass(input.GetType()) is not { } routingClass)
+            return AgentServiceResult<InputSubmissionDto>.Validation(
+                "UnsupportedInput", $"This runtime does not handle '{input.GetType().Name}' inputs.");
 
         // Inside the runtime a user message with an execution id resumes reserved work; callers
         // outside it never name one.
@@ -72,47 +70,32 @@ public sealed class AgentStreamingService : IAgentStreamingService
         if (route.Status != AgentServiceStatus.Success)
             return new AgentServiceResult<InputSubmissionDto>(route.Status, default, route.ErrorCode, route.ErrorMessage, route.ErrorMessages);
 
-        // Work outlives the request, and HTTP does not wait on a busy thread: a user message joins
-        // the running turn or starts the next one, and other work on a busy thread is a conflict.
+        // Work outlives the request, and HTTP does not wait on a busy thread: a user message joins the
+        // running turn or starts; anything that cannot do either is queued and starts after the active turn.
         // Control input completes within the request.
-        var work = AgentInputEvent.GetRoutingClass(input.GetType()) == AgentInputRoutingClass.Work;
+        var work = routingClass == AgentInputRoutingClass.Work;
         var message = input is UserMessagesInputEvent;
         var run = _host.Runtime.RunAsync(
             ApplyRouteScope(input, sessionId, threadId),
-            work && !message ? new AgentRunOptions { WhenBusy = AgentBusyBehavior.Reject } : null,
+            work && !message ? new AgentRunOptions { WhenBusy = AgentBusyBehavior.Queue } : null,
             work ? CancellationToken.None : cancellationToken);
         if (work)
             _ = ObserveExecutionAsync(run);
 
-        AgentRunStart start;
+        AgentAdmission admission;
         try
         {
-            start = await run.Started.WaitAsync(cancellationToken).ConfigureAwait(false);
+            admission = await run.Started.WaitAsync(cancellationToken).ConfigureAwait(false);
         }
         catch (NoDefaultAgentException exception)
         {
             // A runtime with no code agents has no default agent; its inputs name their agent.
             return AgentServiceResult<InputSubmissionDto>.Validation("AgentIdRequired", exception.Message);
         }
-        var result = start is AgentRunStart.NoExecution
+        var result = admission is AgentAdmission.NoExecution
             ? await run.Completion.WaitAsync(cancellationToken).ConfigureAwait(false)
             : null;
-
-        return start switch
-        {
-            AgentRunStart.Started started => AgentServiceResult<InputSubmissionDto>.Success(
-                new InputSubmissionDto("started", started.ThreadExecutionId, started.StartedAt)),
-            AgentRunStart.Busy busy => AgentServiceResult<InputSubmissionDto>.ConflictWith(
-                "ThreadExecutionActive",
-                $"Thread '{threadId}' in session '{sessionId}' already has an active execution '{busy.ActiveThreadExecutionId}'."),
-            _ => AgentServiceResult<InputSubmissionDto>.Success(result switch
-            {
-                AgentInputResult.Steered steered => new InputSubmissionDto("steered", steered.ThreadExecutionId),
-                AgentInputResult.Control control => new InputSubmissionDto(
-                    ToWireDisposition(control.Disposition), control.ThreadExecutionId ?? input.ThreadExecutionId),
-                _ => new InputSubmissionDto("completed", input.ThreadExecutionId, Result: result)
-            })
-        };
+        return AgentServiceResult<InputSubmissionDto>.Success(new InputSubmissionDto(admission, result));
     }
 
     private async Task ObserveExecutionAsync(AgentRun run)
@@ -127,18 +110,6 @@ public sealed class AgentStreamingService : IAgentStreamingService
             _logger?.LogDebug(ex, "Hosted thread execution ended with an exception.");
         }
     }
-
-    private static string ToWireDisposition(AgentInputDisposition disposition) => disposition switch
-    {
-        AgentInputDisposition.Completed => "completed",
-        AgentInputDisposition.Started => "started",
-        AgentInputDisposition.Accepted => "accepted",
-        AgentInputDisposition.NoActiveExecution => "no_active_execution",
-        AgentInputDisposition.ActiveExecutionMismatch => "active_execution_mismatch",
-        AgentInputDisposition.ActiveInputNotSteerable => "active_input_not_steerable",
-        AgentInputDisposition.ExecutionFinishing => "execution_finishing",
-        _ => throw new ArgumentOutOfRangeException(nameof(disposition), disposition, null)
-    };
 
     public async Task<AgentServiceResult<ThreadRuntimeStateDto>> GetThreadStateAsync(
         string sessionId,

@@ -110,6 +110,23 @@ public sealed class SlackApiClient(
         return await PostAndGetTsAsync("chat.postMessage", body, null, ct);
     }
 
+    /// <summary>
+    /// Posts a message with blocks and the plain-text fallback Slack shows in notifications.
+    /// An empty <paramref name="threadTs"/> posts to the channel itself.
+    /// </summary>
+    /// <returns>The posted message's <c>ts</c>.</returns>
+    public async Task<string> PostMessageAsync(
+        string channel, string threadTs, string fallbackText,
+        IReadOnlyList<SlackBlock> blocks, CancellationToken ct)
+    {
+        var body = JsonBody(
+            ("channel", JsonValue.Create(channel)),
+            ("thread_ts", StringOrNull(threadTs)),
+            ("text", JsonValue.Create(fallbackText)),
+            ("blocks", BlocksNode(blocks)));
+        return await PostAndGetTsAsync("chat.postMessage", body, null, ct);
+    }
+
     public Task UpdateMessageAsync(string channel, string ts, string text, CancellationToken ct)
     {
         var body = JsonBody(
@@ -231,6 +248,19 @@ public sealed class SlackApiClient(
         return doc!.RootElement.GetProperty("view").GetProperty("id").GetString()!;
     }
 
+    /// <summary>Opens a modal built by the adapter, such as the form that answers an agent's questions.</summary>
+    /// <returns>The view's ID.</returns>
+    public async Task<string> OpenModalAsync(string triggerId, SlackModalView view, CancellationToken ct)
+    {
+        var body = JsonBody(
+            ("trigger_id", JsonValue.Create(triggerId)),
+            ("view", ModalViewNode(view)));
+        using var response = await PostJsonAsync("views.open", body, null, ct);
+        using var doc = await ReadJsonDocumentAsync(response.Content, ct);
+        ThrowIfSlackError(response, doc);
+        return doc.RootElement.GetProperty("view").GetProperty("id").GetString()!;
+    }
+
     public async Task<string> UpdateModalAsync(string viewId, SlackView view, CancellationToken ct)
     {
         var body = JsonBody(
@@ -267,20 +297,16 @@ public sealed class SlackApiClient(
         return PostAsync("chat.appendStream", body, null, ct);
     }
 
+    /// <summary>Ends a native stream, appending <paramref name="markdownText"/> when it is not null and <paramref name="blocks"/> when given.</summary>
     public Task StopStreamAsync(
-        string channelId, string ts, string markdownText,
+        string channelId, string ts, string? markdownText,
         IReadOnlyList<SlackBlock>? blocks, CancellationToken ct)
     {
-        var body = blocks is not null
-            ? JsonBody(
-                ("channel_id", JsonValue.Create(channelId)),
-                ("ts", JsonValue.Create(ts)),
-                ("markdown_text", JsonValue.Create(markdownText)),
-                ("blocks", BlocksNode(blocks)))
-            : JsonBody(
-                ("channel_id", JsonValue.Create(channelId)),
-                ("ts", JsonValue.Create(ts)),
-                ("markdown_text", JsonValue.Create(markdownText)));
+        var body = JsonBody(
+            ("channel_id", JsonValue.Create(channelId)),
+            ("ts", JsonValue.Create(ts)),
+            ("markdown_text", StringOrNull(markdownText)),
+            ("blocks", BlocksNode(blocks)));
         return PostAsync("chat.stopStream", body, null, ct);
     }
 
@@ -385,6 +411,37 @@ public sealed class SlackApiClient(
             ("channel_id", JsonValue.Create(channelId)),
             ("thread_ts", StringOrNull(threadTs)));
         await PostAsync("files.completeUploadExternal", completeBody, null, ct);
+    }
+
+    // ── File downloads ─────────────────────────────────────────────────────────
+
+    /// <summary>
+    /// Downloads a file shared in a message from its <c>url_private_download</c>, with the bot token.
+    /// </summary>
+    /// <param name="url">The file's private download URL.</param>
+    /// <param name="maxBytes">The largest file to download; a larger one is not read.</param>
+    /// <param name="ct">Cancels the download.</param>
+    /// <returns>The file's bytes; null when it is larger than <paramref name="maxBytes"/>.</returns>
+    public async Task<byte[]?> DownloadFileAsync(string url, long maxBytes, CancellationToken ct)
+    {
+        using var http = await CreateAuthenticatedClientAsync(null, ct);
+        using var response = await http.GetAsync(url, HttpCompletionOption.ResponseHeadersRead, ct);
+        response.EnsureSuccessStatusCode();
+        if (response.Content.Headers.ContentLength is { } length && length > maxBytes)
+            return null;
+
+        await using var stream = await response.Content.ReadAsStreamAsync(ct);
+        using var buffer = new MemoryStream();
+        var chunk = new byte[81920];
+        int read;
+        while ((read = await stream.ReadAsync(chunk, ct)) > 0)
+        {
+            if (buffer.Length + read > maxBytes)
+                return null;
+            buffer.Write(chunk, 0, read);
+        }
+
+        return buffer.ToArray();
     }
 
     // ── Thread history ─────────────────────────────────────────────────────────
@@ -605,10 +662,26 @@ public sealed class SlackApiClient(
     private static JsonValue? StringOrNull(string? value)
         => string.IsNullOrEmpty(value) ? null : JsonValue.Create(value);
 
+    // Each block is written as its own type: SlackBlock has no type discriminator, so writing the array as
+    // SlackBlock[] would drop every property but type and block_id.
     private static JsonNode? BlocksNode(IReadOnlyList<SlackBlock>? blocks)
-        => blocks is null
-            ? null
-            : JsonSerializer.SerializeToNode(blocks.ToArray(), SlackBotJsonContext.Default.SlackBlockArray);
+    {
+        if (blocks is null)
+            return null;
+
+        var array = new JsonArray();
+        foreach (var block in blocks)
+            array.Add(JsonSerializer.SerializeToNode(block, SlackBotJsonContext.Default.GetTypeInfo(block.GetType())!));
+
+        return array;
+    }
+
+    private static JsonNode? ModalViewNode(SlackModalView view)
+    {
+        var node = JsonSerializer.SerializeToNode(view, SlackBotJsonContext.Default.SlackModalView)!.AsObject();
+        node["blocks"] = BlocksNode(view.Blocks);
+        return node;
+    }
 
     private static JsonNode? ViewNode(SlackView? view)
         => view is null

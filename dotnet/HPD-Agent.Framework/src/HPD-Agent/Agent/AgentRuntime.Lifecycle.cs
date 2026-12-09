@@ -11,6 +11,12 @@ public sealed partial class AgentRuntime
     private AgentMiddlewarePipeline? _sharedPipeline;
     private readonly CancellationTokenSource _runtimeCancellation = new();
 
+    // Cancelled when disposal begins: inputs still waiting for a busy thread leave the line instead of starting once
+    // another agent's drained turn frees it. Running turns drain as their agents stop.
+    private readonly CancellationTokenSource _stopping = new();
+
+    internal CancellationToken Stopping => _stopping.Token;
+
     internal async Task StartFeaturesAsync(CancellationToken cancellationToken)
     {
         foreach (var feature in _features)
@@ -50,7 +56,11 @@ public sealed partial class AgentRuntime
                 AgentStore = AgentStore,
                 DefinitionValidationLimits = ValidationLimits,
                 RuntimeEventOwner = _eventCoordinator,
-                ClientOverrides = ClientOverrides
+                ClientOverrides = ClientOverrides,
+                Inputs = Inputs,
+                RuntimeStopping = Stopping,
+                Channels = ChannelRegistry,
+                DefaultTransport = DefaultTransport
             },
             Services,
             _eventCoordinator,
@@ -88,6 +98,61 @@ public sealed partial class AgentRuntime
             var failures = new List<Exception>();
             await StopSharedMiddlewareAsync(failures, RuntimeStopReason.Faulted, exception).ConfigureAwait(false);
             throw;
+        }
+    }
+
+    /// <summary>
+    /// Runs the shared middleware's <c>OnChannelOpenedAsync</c> for a channel whose key was just stored. Each failure
+    /// goes to their <c>OnErrorAsync</c> with <see cref="ErrorSource.Channel"/> and is logged; none is thrown.
+    /// </summary>
+    internal async Task RunChannelOpenedAsync(HPD.Agent.Channels.AgentChannel channel)
+    {
+        if (_sharedPipeline is not { } pipeline || _sharedRuntimeContext is not { } runtimeContext)
+            return;
+        IReadOnlyList<Exception> failures;
+        try
+        {
+            failures = await pipeline.ExecuteOnChannelOpenedAsync(new ChannelOpenedContext(channel, Services), Stopping)
+                .ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (Stopping.IsCancellationRequested)
+        {
+            return;
+        }
+        foreach (var failure in failures)
+        {
+            _logger?.LogError(
+                failure,
+                "OnChannelOpenedAsync failed for channel '{ChannelKey}'; the channel proceeds.",
+                channel.Key.ToString());
+            await ReportSharedErrorAsync(failure, ErrorSource.Channel, "OnChannelOpenedAsync").ConfigureAwait(false);
+        }
+    }
+
+    /// <summary>
+    /// Gives a failure to the shared middleware's <c>OnErrorAsync</c> as coming from <paramref name="source"/>. A failure
+    /// of the report itself is logged; nothing is thrown. A runtime without shared middleware does nothing.
+    /// </summary>
+    /// <param name="failure">What failed.</param>
+    /// <param name="source">Where it failed.</param>
+    /// <param name="hook">The hook that failed, for the log.</param>
+    internal async Task ReportSharedErrorAsync(Exception failure, ErrorSource source, string hook)
+    {
+        if (_sharedPipeline is not { } pipeline || _sharedRuntimeContext is not { } runtimeContext)
+            return;
+        try
+        {
+            await MiddlewareErrorRouter.ReportAsync(
+                CreateRuntimeErrorContext(runtimeContext, Stopping),
+                pipeline,
+                failure,
+                source,
+                Stopping,
+                runtimeContext.RunConfig).ConfigureAwait(false);
+        }
+        catch (Exception exception)
+        {
+            _logger?.LogError(exception, "Reporting a {Hook} failure to OnErrorAsync failed.", hook);
         }
     }
 

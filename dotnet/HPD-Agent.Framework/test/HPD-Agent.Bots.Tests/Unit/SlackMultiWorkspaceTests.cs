@@ -35,14 +35,13 @@ public class SlackMultiWorkspaceTests
     }
 
     [Fact]
-    public void ThreadId_MultipleTeams_SeparateByTeamId()
+    public void ConversationKey_MultipleTeams_SeparateByTeamId()
     {
-        // Same channel in different teams should have different session keys
-        var t1Key = SlackThreadId.Format("C123", "1234.0");
-        var t2Key = SlackThreadId.Format("C123", "1234.0");
+        // The same channel and thread in two workspaces are two conversations.
+        var t1Key = new SlackConversation("T1", "C123", "1234.0").Key;
+        var t2Key = new SlackConversation("T2", "C123", "1234.0").Key;
 
-        // Both use same format -- team discrimination happens at resolver level
-        t1Key.Should().Be(t2Key);  // Format is the same, team_id is in bot payload
+        t1Key.Should().NotBe(t2Key);
     }
 
     [Fact]

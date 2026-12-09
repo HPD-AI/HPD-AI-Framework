@@ -28,11 +28,20 @@ public abstract class ClientOverride<TClient> where TClient : class
 
     /// <summary>Gets the runtime client.</summary>
     public TClient Client { get; }
-    /// <summary>Gets the optional provider identity used for capability validation.</summary>
+    /// <summary>
+    /// Gets the optional provider identity used for capability validation and usage attribution. When null, the
+    /// family configuration's provider is used when it selects one with a backend, otherwise <c>host</c>.
+    /// </summary>
     public string? ProviderKey { get; }
-    /// <summary>Gets the optional backend identity used for capability validation.</summary>
+    /// <summary>
+    /// Gets the optional backend identity. When null, the family configuration's backend is used when it selects the
+    /// same provider, otherwise <c>custom</c>.
+    /// </summary>
     public string? BackendKey { get; }
-    /// <summary>Gets the optional generated operation-adapter identity.</summary>
+    /// <summary>
+    /// Gets the optional generated operation-adapter identity. When null, the client's declared usage adapter is used,
+    /// otherwise <c>{provider}/{backend}/{family}</c>.
+    /// </summary>
     public string? OperationAdapterKey { get; }
 
     /// <summary>
@@ -41,6 +50,44 @@ public abstract class ClientOverride<TClient> where TClient : class
     /// <c>host/custom</c> identity.
     /// </summary>
     internal bool HostOwnedIdentity { get; private init; }
+
+    /// <summary>
+    /// The execution identity of this override for <paramref name="family"/>. Identity the override leaves out is
+    /// derived: the provider and backend from <paramref name="config"/> when it selects them (otherwise <c>host</c> and
+    /// <c>custom</c>), the operation adapter from <paramref name="usageAdapter"/> or the provider, backend and family.
+    /// </summary>
+    internal ProviderClientExecutionIdentity CreateExecutionIdentity(
+        ProviderClientFamily family,
+        ProviderClientConfig? config,
+        string? usageAdapter = null)
+    {
+        var configuredProvider = Blank(config?.Provider?.Key);
+        var configuredBackend = Blank(config?.Provider?.Backend);
+        string provider;
+        string backend;
+        if (Blank(ProviderKey) is { } declared)
+        {
+            provider = declared;
+            backend = Blank(BackendKey)
+                ?? (string.Equals(declared, configuredProvider, StringComparison.OrdinalIgnoreCase) ? configuredBackend : null)
+                ?? "custom";
+        }
+        else if (configuredProvider is not null && (Blank(BackendKey) ?? configuredBackend) is { } selected)
+        {
+            provider = configuredProvider;
+            backend = selected;
+        }
+        else
+        {
+            provider = "host";
+            backend = Blank(BackendKey) ?? "custom";
+        }
+        var adapter = Blank(OperationAdapterKey) ?? Blank(usageAdapter) ?? $"{provider}/{backend}/{family}";
+        return ProviderClientExecutionIdentity.CreateSafe(
+            provider, backend, family, config?.ModelName, adapter, Blank(usageAdapter) ?? provider);
+
+        static string? Blank(string? value) => string.IsNullOrWhiteSpace(value) ? null : value;
+    }
 
     /// <summary>A client whose lifetime remains owned by the caller.</summary>
     public sealed class Borrowed : ClientOverride<TClient>
@@ -71,6 +118,10 @@ public abstract class ClientOverride<TClient> where TClient : class
     }
 
     /// <summary>Creates a borrowed runtime override.</summary>
+    /// <param name="client">The client; its lifetime stays the caller's.</param>
+    /// <param name="providerKey">The provider the client stands for; optional (see <see cref="ProviderKey"/>).</param>
+    /// <param name="backendKey">The provider's backend; optional (see <see cref="BackendKey"/>).</param>
+    /// <param name="operationAdapterKey">The operation adapter; optional (see <see cref="OperationAdapterKey"/>).</param>
     public static ClientOverride<TClient> Borrow(
         TClient client,
         string? providerKey = null,
@@ -88,6 +139,12 @@ public abstract class ClientOverride<TClient> where TClient : class
         new Transferred(client, owner, lifetime, null, null, null) { HostOwnedIdentity = true };
 
     /// <summary>Creates an unconsumed single-transfer runtime override.</summary>
+    /// <param name="client">The client.</param>
+    /// <param name="owner">Disposed when the runtime boundary named by <paramref name="lifetime"/> ends.</param>
+    /// <param name="lifetime">The runtime boundary that owns the client.</param>
+    /// <param name="providerKey">The provider the client stands for; optional (see <see cref="ProviderKey"/>).</param>
+    /// <param name="backendKey">The provider's backend; optional (see <see cref="BackendKey"/>).</param>
+    /// <param name="operationAdapterKey">The operation adapter; optional (see <see cref="OperationAdapterKey"/>).</param>
     public static ClientOverride<TClient> Transfer(
         TClient client,
         IAsyncDisposable owner,

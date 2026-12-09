@@ -62,7 +62,9 @@ internal static class ThreadMessageEventConverter
                 case TextContent text:
                     if (string.Equals(role, ChatRole.User.Value, StringComparison.OrdinalIgnoreCase))
                     {
-                        if (!string.IsNullOrEmpty(text.Text))
+                        // A user message with no content at all is still recorded, in its place, so a transcript can
+                        // fill it later: the turn of a realtime call, whose content is the caller's audio.
+                        if (!string.IsNullOrEmpty(text.Text) || IsEmptyMessage(message))
                         {
                             events.Add(ThreadEventFactory.UserMessage(
                                 sessionId,
@@ -70,7 +72,9 @@ internal static class ThreadMessageEventConverter
                                 messageTurnId,
                                 messageId,
                                 text.Text,
-                                iteration));
+                                iteration,
+                                message.AuthorName,
+                                message.GetAuthorId()));
                         }
                         break;
                     }
@@ -154,7 +158,8 @@ internal static class ThreadMessageEventConverter
                         ToolResultPayload.FromResult(result.Result),
                         null,
                         null,
-                        iteration));
+                        iteration,
+                        isError: result.Exception is not null));
                     break;
 
                 default:
@@ -170,6 +175,9 @@ internal static class ThreadMessageEventConverter
 
         return events;
     }
+
+    private static bool IsEmptyMessage(ChatMessage message) =>
+        message.Contents.All(static content => content is TextContent { Text: null or "" });
 
     public static List<AIContent> CoalesceTextContents(List<AIContent> contents)
     {

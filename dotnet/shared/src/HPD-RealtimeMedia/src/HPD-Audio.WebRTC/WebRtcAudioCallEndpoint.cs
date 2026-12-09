@@ -164,7 +164,31 @@ public sealed class WebRtcAudioCallEndpoint : IAsyncDisposable
     /// The offer was rejected, named an unknown call (<see cref="AudioCallFailure.UnknownCall"/>), or the host is full
     /// (<see cref="AudioCallFailure.Busy"/>); or the endpoint or its host is stopped (<see cref="AudioCallFailure.InvalidState"/>).
     /// </exception>
-    public async Task<WebRtcOfferResponse> HandleOfferAsync(WebRtcOfferRequest request, AudioCallParty? caller = null, CancellationToken cancellationToken = default)
+    public Task<WebRtcOfferResponse> HandleOfferAsync(WebRtcOfferRequest request, AudioCallParty? caller = null, CancellationToken cancellationToken = default) =>
+        HandleAsync(request, caller, handler: null, cancellationToken);
+
+    /// <summary>
+    /// Answers a new call that <paramref name="handler"/> runs instead of the host's handler, or renegotiates an existing
+    /// call; see <see cref="HandleOfferAsync(WebRtcOfferRequest, AudioCallParty?, CancellationToken)"/>. Use it when the
+    /// signaling request says how its call is handled, such as which conversation it joins.
+    /// </summary>
+    /// <remarks>
+    /// A renegotiation keeps the running call and its handler. A restart ends the running call and admits a new one that
+    /// <paramref name="handler"/> runs.
+    /// </remarks>
+    /// <param name="request">The offer.</param>
+    /// <param name="caller">The caller, as for the other overload, or null.</param>
+    /// <param name="handler">Handles the new call; started when the host would start its own handler.</param>
+    /// <param name="cancellationToken">A token that cancels answering.</param>
+    /// <returns>The answer, with the call's id.</returns>
+    /// <exception cref="AudioCallException">As for the other overload.</exception>
+    public Task<WebRtcOfferResponse> HandleOfferAsync(WebRtcOfferRequest request, AudioCallParty? caller, AudioCallHandler handler, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(handler);
+        return HandleAsync(request, caller, handler, cancellationToken);
+    }
+
+    private async Task<WebRtcOfferResponse> HandleAsync(WebRtcOfferRequest request, AudioCallParty? caller, AudioCallHandler? handler, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(request);
         // The contract makes `type` optional: a missing or empty type is an offer.
@@ -187,7 +211,7 @@ public sealed class WebRtcAudioCallEndpoint : IAsyncDisposable
         try
         {
             using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, stopping.Token);
-            return await AnswerAsync(request, caller, linked.Token).ConfigureAwait(false);
+            return await AnswerAsync(request, caller, handler, linked.Token).ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (stopping.IsCancellationRequested && !cancellationToken.IsCancellationRequested)
         {
@@ -311,7 +335,7 @@ public sealed class WebRtcAudioCallEndpoint : IAsyncDisposable
         WebRtcLog.EndpointStopped(logger, running);
     }
 
-    private async Task<WebRtcOfferResponse> AnswerAsync(WebRtcOfferRequest request, AudioCallParty? caller, CancellationToken cancellationToken)
+    private async Task<WebRtcOfferResponse> AnswerAsync(WebRtcOfferRequest request, AudioCallParty? caller, AudioCallHandler? handler, CancellationToken cancellationToken)
     {
         if (request.PcId is { } id && TryGetCall(id, out WebRtcAudioCall? existing))
         {
@@ -338,6 +362,7 @@ public sealed class WebRtcAudioCallEndpoint : IAsyncDisposable
             pcId,
             WebRtcAudioCall.RouteName,
             ct => WebRtcAudioCall.AnswerAsync(request.Sdp, options, pcId, from: caller, to: null, ct),
+            handler,
             cancellationToken).ConfigureAwait(false);
 
         bool stopped;

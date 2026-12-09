@@ -47,6 +47,12 @@ public sealed class AgentRuntimeFeatureContext
     public ISessionStore SessionStore => _runtime.SessionStore;
 
     /// <summary>
+    /// The runtime's content store, where runs keep attachments and artifacts: a feature stores what it produces outside
+    /// runs there, such as a call recording, in the conversation's session scope.
+    /// </summary>
+    public IContentStore ContentStore => _runtime.ContentStore;
+
+    /// <summary>
     /// Adds or replaces an agent definition this feature owns. It runs like any agent, is left out of
     /// <see cref="AgentRuntime.Agents"/>, and only this feature changes it. An id that a code agent, a stored agent,
     /// or another feature already uses is refused.
@@ -59,10 +65,15 @@ public sealed class AgentRuntimeFeatureContext
         _runtime.Catalog.SetFeatureDefinitionAsync(agentId, config, _owner, sourceDirectory, cancellationToken);
 
     /// <summary>
-    /// Delivers the events of <paramref name="child"/> to observers of <paramref name="parent"/> too, as a subagent's
-    /// thread is beneath its caller's. A thread has one parent for the life of the runtime.
+    /// Gets the provider clients of <paramref name="agentId"/> for work outside a run; see
+    /// <see cref="AgentRuntime.AcquireClientsAsync"/>. The caller disposes the set to release them.
     /// </summary>
-    public void LinkThread(ThreadKey child, ThreadKey parent) => _runtime.LinkThread(child, parent);
+    /// <exception cref="KeyNotFoundException">The runtime does not know the agent.</exception>
+    public ValueTask<AgentClientSet> AcquireClientsAsync(
+        string agentId,
+        AgentRunConfig? run = null,
+        CancellationToken cancellationToken = default) =>
+        _runtime.AcquireClientsAsync(agentId, run, cancellationToken);
 
     /// <summary>
     /// Reads an agent definition written as JSON, binding its provider settings as the runtime's own files are.
@@ -105,6 +116,83 @@ public sealed class AgentRuntimeFeatureContext
     /// </summary>
     public ValueTask<bool> RemoveAgentAsync(string agentId) =>
         _runtime.Catalog.RemoveFeatureDefinitionAsync(agentId, _owner);
+
+    /// <summary>
+    /// Adds an input type this runtime's agents run with <paramref name="handler"/>. A work input runs as an
+    /// execution on its thread, waiting or joining as any work does; an active control acts on the thread's running
+    /// execution and starts none. Agents already built handle it too. A type the runtime already handles is refused.
+    /// To submit it over the hosted API, the type also needs a public entry in the input composition.
+    /// </summary>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="routingClass"/> is not work or active control.</exception>
+    /// <exception cref="InvalidOperationException">The runtime already handles <typeparamref name="TInput"/>.</exception>
+    public void AddInput<TInput>(AgentInputRoutingClass routingClass, IAgentInputHandler<TInput> handler)
+        where TInput : AgentInputEvent =>
+        _runtime.Inputs.Add(routingClass, handler);
+
+    /// <summary>
+    /// Adds a handler that runs a binding kind this feature's package defines, such as a workflow, when a channel
+    /// sends an input to it. Channels ask handlers in the order they were added and use the first that can handle
+    /// the binding.
+    /// </summary>
+    public void AddChannelBinding(Channels.IChannelBindingHandler handler) =>
+        _runtime.ChannelRegistry.AddBindingHandler(handler);
+
+    /// <summary>
+    /// Adds a prompter that tells channels what to show for a package's request types and how to answer them. A
+    /// prompter added later is asked first, so a package can describe a core request type its own way.
+    /// </summary>
+    public void AddRequestPrompt(Channels.IChannelRequestPrompter prompter) =>
+        _runtime.ChannelRegistry.AddRequestPrompter(prompter);
+
+    /// <summary>
+    /// The runtime's shared middleware, added with <see cref="AgentRuntimeBuilder.WithMiddleware"/>, in the order added.
+    /// A package finds here the middleware that implement its own hook interfaces, such as call hooks, and runs those
+    /// hooks itself.
+    /// </summary>
+    public IReadOnlyList<Middleware.IAgentMiddleware> SharedMiddleware => _runtime.SharedMiddlewares;
+
+    /// <summary>
+    /// Gives a failure in one of the package's own hooks to the shared middleware's <c>OnErrorAsync</c>, with
+    /// <paramref name="source"/>, as the runtime does for its own hooks. A failure of the report is logged; this never
+    /// throws.
+    /// </summary>
+    /// <param name="failure">What failed.</param>
+    /// <param name="source">Where it failed, such as <see cref="Middleware.ErrorSource.Channel"/> for a channel's hooks.</param>
+    /// <param name="hook">The hook's name, such as <c>OnCallStartedAsync</c>, for the log.</param>
+    public Task ReportErrorAsync(Exception failure, Middleware.ErrorSource source, string hook)
+    {
+        ArgumentNullException.ThrowIfNull(failure);
+        ArgumentException.ThrowIfNullOrWhiteSpace(hook);
+        return _runtime.ReportSharedErrorAsync(failure, source, hook);
+    }
+
+    /// <summary>
+    /// Waits until the shared middleware's <c>OnChannelOpenedAsync</c> for <paramref name="channel"/> has returned, or
+    /// until the runtime's time limit for it (<see cref="AgentRuntimeBuilder.WithChannelOpenedTimeout"/>) passed: the
+    /// moment the channel's input is released. Completes at once for a channel whose open did not store its key, and
+    /// when the channel closes.
+    /// </summary>
+    /// <param name="channel">A channel of this runtime.</param>
+    /// <param name="cancellationToken">Stops waiting.</param>
+    public Task WaitForChannelOpenedAsync(Channels.AgentChannel channel, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(channel);
+        return channel.WaitForOpenedAsync(cancellationToken);
+    }
+
+    /// <summary>
+    /// The model transport a run of <paramref name="agent"/> uses, as agents resolve it: <paramref name="run"/>'s
+    /// (<see cref="AgentClientsConfig.Transport"/>), then the agent's, then the runtime default
+    /// (<see cref="AgentRuntimeBuilder.WithDefaultTransport"/>), then <see cref="AgentModelTransportMode.Chat"/>. A
+    /// configured realtime client never selects realtime by itself.
+    /// </summary>
+    /// <param name="agent">The agent's configuration; null when none is known, so only the run and the default apply.</param>
+    /// <param name="run">The run's configuration, when there is one.</param>
+    public AgentModelTransportMode ResolveTransport(AgentConfig? agent, AgentRunConfig? run = null) =>
+        run?.Clients.Transport
+            ?? agent?.Clients.Transport
+            ?? _runtime.DefaultTransport
+            ?? AgentModelTransportMode.Chat;
 
     /// <summary>Publishes an event on a thread, committing it first when its type is durable.</summary>
     public ValueTask<AgentEvent> PublishAsync(

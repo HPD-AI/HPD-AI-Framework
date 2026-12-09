@@ -24,7 +24,15 @@ public sealed class ProviderAuthenticationStrategyRegistry : IProviderAuthentica
                     nameof(strategies));
         }
         _strategies = entries;
+        Descriptors = [.. entries
+            .OrderBy(static entry => entry.Key.ProviderKey, StringComparer.Ordinal)
+            .ThenBy(static entry => entry.Key.BackendKey, StringComparer.Ordinal)
+            .ThenBy(static entry => entry.Key.Kind)
+            .Select(static entry => entry.Value.Descriptor)];
     }
+
+    /// <inheritdoc />
+    public IReadOnlyList<ProviderAuthenticationStrategyDescriptor> Descriptors { get; }
 
     /// <inheritdoc />
     public IProviderAuthenticationStrategy? Find(

@@ -18,7 +18,7 @@ internal sealed record BotInfo(
     StreamingInfo? Streaming,
     IReadOnlyList<string> WebhookMethods,
     IReadOnlyList<HandlerInfo> Handlers,
-    bool HasPermissionHandler,
+    string? PermissionHandlerMethodName, // the [HpdPermissionHandler] method, when valid
     string? SocketTransportTypeFqn,   // null if no [HpdSocketTransport]
     string? SocketConfigProperty,     // e.g. "AppToken"
     string? PreDispatchMethodName,
@@ -26,7 +26,7 @@ internal sealed record BotInfo(
 
 internal sealed record StreamingInfo(
     string Strategy,
-    int DebounceMs);
+    int EditIntervalMs);
 
 internal sealed record HandlerInfo(
     string MethodName,
@@ -68,6 +68,7 @@ public sealed class BotSourceGenerator : IIncrementalGenerator
     private const string HpdBotPreDispatchAttribute       = "HPD.Agent.Bots.HpdBotPreDispatchAttribute";
     private const string HpdBotEnvelopeExtractorAttribute     = "HPD.Agent.Bots.HpdBotEnvelopeExtractorAttribute";
     private const string ThreadIdAttribute             = "HPD.Agent.Bots.ThreadIdAttribute";
+    private const string BotChannelRendererFqn         = "HPD.Agent.Bots.IBotChannelRenderer";
 
     /// <inheritdoc />
     public void Initialize(IncrementalGeneratorInitializationContext context)
@@ -167,6 +168,7 @@ public sealed class BotSourceGenerator : IIncrementalGenerator
 
         // ── Emit ──────────────────────────────────────────────────────────────
         RegistrationGenerator.Generate(context, adapters);
+        RequestRenderingGenerator.Generate(context, adapters);
         DispatchGenerator.Generate(context, adapters);
         RegistryGenerator.Generate(context, adapters);
         JsonContextGenerator.Generate(context, payloads);
@@ -212,15 +214,15 @@ public sealed class BotSourceGenerator : IIncrementalGenerator
         {
             var sa       = streamingAttrs[0];
             var strategy = ResolveStreamingStrategyName(sa.ConstructorArguments.FirstOrDefault().Value);
-            var debounce = (int)(sa.NamedArguments.FirstOrDefault(n => n.Key == "DebounceMs").Value.Value ?? 500);
-            streaming    = new StreamingInfo(strategy, debounce);
+            var interval = (int)(sa.NamedArguments.FirstOrDefault(n => n.Key == "EditIntervalMs").Value.Value ?? 500);
+            streaming    = new StreamingInfo(strategy, interval);
         }
 
         var webhookMethods = ResolveWebhookMethods(context, node, symbol);
 
         // Read [HpdBotEventHandler] methods — HPD-A002: must be private or internal
         var handlers                = new List<HandlerInfo>();
-        var permissionHandlers      = 0;
+        var permissionHandlers      = new List<IMethodSymbol>();
         var preDispatchMethods      = new List<IMethodSymbol>();
         var bodyExtractorMethods    = new List<IMethodSymbol>();
         string? preDispatchMethod   = null;
@@ -231,7 +233,7 @@ public sealed class BotSourceGenerator : IIncrementalGenerator
             // Permission handler count — HPD-A004
             var hasPermAttr = member.GetAttributes()
                 .Any(a => a.AttributeClass?.ToDisplayString() == HpdPermissionHandlerAttribute);
-            if (hasPermAttr) permissionHandlers++;
+            if (hasPermAttr) permissionHandlers.Add(member);
 
             // Detect [HpdBotPreDispatch] — HPDA009 validates the complete hook contract.
             if (member.GetAttributes().Any(a => a.AttributeClass?.ToDisplayString() == HpdBotPreDispatchAttribute))
@@ -279,12 +281,28 @@ public sealed class BotSourceGenerator : IIncrementalGenerator
         }
 
         // HPD-A004
-        if (permissionHandlers > 1)
+        string? permissionHandlerMethod = null;
+        if (permissionHandlers.Count > 1)
         {
             context.ReportDiagnostic(Diagnostic.Create(
                 BotDiagnostics.DuplicatePermissionHandler,
                 node.GetLocation(),
                 symbol.Name));
+        }
+        else if (permissionHandlers.Count == 1)
+        {
+            // HPDA012: the method renders requests for IBotChannelRenderer, which the class must implement.
+            var method = permissionHandlers[0];
+            if (IsValidPermissionHandler(method) && ImplementsBotChannelRenderer(symbol))
+            {
+                permissionHandlerMethod = method.Name;
+            }
+            else
+            {
+                var loc = method.Locations.FirstOrDefault() ?? node.GetLocation();
+                context.ReportDiagnostic(Diagnostic.Create(
+                    BotDiagnostics.PermissionHandlerWrongSignature, loc, method.Name, symbol.Name));
+            }
         }
 
         if (preDispatchMethods.Count > 1)
@@ -360,7 +378,7 @@ public sealed class BotSourceGenerator : IIncrementalGenerator
             Streaming:              streaming,
             WebhookMethods:         webhookMethods,
             Handlers:               handlers,
-            HasPermissionHandler:   permissionHandlers >= 1,
+            PermissionHandlerMethodName: permissionHandlerMethod,
             SocketTransportTypeFqn: socketTransportTypeFqn,
             SocketConfigProperty:   socketConfigProperty,
             PreDispatchMethodName:  preDispatchMethod,
@@ -440,6 +458,24 @@ public sealed class BotSourceGenerator : IIncrementalGenerator
                && IsByteArray(method.Parameters[1].Type)
                && IsStringByteArrayTuple(method.ReturnType);
     }
+
+    // private/internal ValueTask<string?> Method(BotRequest request, CancellationToken cancellationToken)
+    private static bool IsValidPermissionHandler(IMethodSymbol method)
+    {
+        if (!IsPrivateOrInternal(method) || method.IsStatic || method.Parameters.Length != 2 ||
+            method.Parameters[0].Type.ToDisplayString() != "HPD.Agent.Bots.BotRequest" ||
+            method.Parameters[1].Type.ToDisplayString() != "System.Threading.CancellationToken")
+        {
+            return false;
+        }
+
+        return method.ReturnType is INamedTypeSymbol { Name: "ValueTask", TypeArguments.Length: 1 } returns &&
+               returns.ContainingNamespace.ToDisplayString() == "System.Threading.Tasks" &&
+               returns.TypeArguments[0].SpecialType == SpecialType.System_String;
+    }
+
+    private static bool ImplementsBotChannelRenderer(INamedTypeSymbol symbol) =>
+        symbol.AllInterfaces.Any(i => i.ToDisplayString() == BotChannelRendererFqn);
 
     private static bool IsPrivateOrInternal(IMethodSymbol method) =>
         method.DeclaredAccessibility == Accessibility.Private ||

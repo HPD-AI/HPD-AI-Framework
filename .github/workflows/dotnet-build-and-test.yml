@@ -189,16 +189,6 @@ jobs:
         --api-only
         --strict
 
-    - name: Smoke-test audio application composition
-      if: (matrix.os != 'macos-latest' || !inputs.skip_macos_verification) && (matrix.os != 'windows-latest' || !inputs.skip_windows_verification)
-      run: >
-        dotnet run
-        --project dotnet/HPD-Agent.Framework/test/HPD-Agent.AudioCli/HPD-Agent.AudioCli.csproj
-        -c ${{ matrix.configuration }}
-        --no-build
-        --
-        --help
-
     - name: Report skipped tests
       if: inputs.skip_tests && (matrix.os != 'macos-latest' || !inputs.skip_macos_verification) && (matrix.os != 'windows-latest' || !inputs.skip_windows_verification)
       run: echo "::warning::Tests were explicitly skipped for this emergency release; build, API, and package verification still ran."
@@ -424,17 +414,16 @@ jobs:
             echo "⊘ HPD-Agent.Framework package not found (checking if packable...)"
           fi
 
-          if dotnet add package HPD-Agent.Audio 2>/dev/null &&
-             dotnet add package HPD-Agent.Providers.Audio.OpenAI 2>/dev/null &&
-             dotnet add package HPD-Agent.Audio.LiveKit 2>/dev/null; then
+          if dotnet add package HPD-Agent.Voice 2>/dev/null &&
+             dotnet add package HPD-Agent.Providers.Audio.OpenAI 2>/dev/null; then
             if dotnet build -f $framework --nologo -v q 2>&1 | tail -1; then
-              echo "✓ Audio and LiveKit packages installed and built on $framework"
+              echo "✓ Voice packages installed and built on $framework"
             else
-              echo "Audio package build failed on $framework"
+              echo "Voice package build failed on $framework"
               INSTALL_FAILED=true
             fi
           else
-            echo "Audio package installation failed on $framework"
+            echo "Voice package installation failed on $framework"
             INSTALL_FAILED=true
           fi
 

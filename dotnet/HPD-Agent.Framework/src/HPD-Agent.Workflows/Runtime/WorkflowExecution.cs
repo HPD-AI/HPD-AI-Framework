@@ -33,8 +33,14 @@ internal sealed class WorkflowExecution(
 {
     private const string Answer = "answer";
 
-    /// <summary>The thread of the tool call that runs this workflow, when one does.</summary>
+    /// <summary>The thread of the tool call or channel input that runs this workflow, when one does.</summary>
     public ThreadKey? Parent { get; init; }
+
+    /// <summary>
+    /// The labels of the channel whose turn runs this workflow (<c>channel.kind</c> and <c>channel.key</c>), which the
+    /// run's events and its node turns carry; null when no channel's turn runs it.
+    /// </summary>
+    public IReadOnlyDictionary<string, string>? ChannelLabels { get; init; }
 
     /// <summary>The tool call that runs this workflow, whose agent the nodes can borrow clients from.</summary>
     public FunctionExecutionContext? Caller { get; init; }
@@ -86,12 +92,12 @@ internal sealed class WorkflowExecution(
             throw new KeyNotFoundException($"Session '{sessionId}' not found.");
         }
 
+        // The run root sits beneath the thread that started the run; a resumed root keeps the parent it was stored with.
         var rootId = resumed?.Saved.RootThreadId ?? await context.Runtime.CreateThreadAsync(
-                sessionId, $"wfrun.{workflow.Id}.{_runId}", $"{workflow.Id} run", cancellationToken: cancellationToken)
+                sessionId, $"wfrun.{workflow.Id}.{_runId}", $"{workflow.Id} run", parent: Parent,
+                cancellationToken: cancellationToken)
             .ConfigureAwait(false);
         _root = new ThreadKey(sessionId, rootId);
-        if (Parent is { } parent)
-            context.LinkThread(_root, parent);
         if (resumed is not null)
         {
             await FindTemporaryThreadsAsync(cancellationToken).ConfigureAwait(false);
@@ -118,6 +124,8 @@ internal sealed class WorkflowExecution(
         string? output = null;
         var outputs = new Dictionary<string, string>(StringComparer.Ordinal);
         GraphContext? graphContext = null;
+        // Tool calls in the run's node turns find the run, and how deep it is, by the run label.
+        feature.Enter(_runId, Depth, _root);
         try
         {
             await PublishAsync(new WorkflowStartedEvent
@@ -172,6 +180,7 @@ internal sealed class WorkflowExecution(
         }
         finally
         {
+            feature.Leave(_runId);
             // A run the runtime stopped is left as it is, to be resumed. Any other ending is final.
             var kept = Record is not null && outcome == WorkflowOutcome.Cancelled &&
                        (_runtimeStopping || feature.IsStopping);
@@ -244,33 +253,22 @@ internal sealed class WorkflowExecution(
                 },
                 cancellationToken).ConfigureAwait(false);
 
-            var turn = feature.ThreadTurns.GetOrAdd(new ThreadKey(_root.SessionId, threadId), _ => new SemaphoreSlim(1, 1));
-            await turn.WaitAsync(cancellationToken).ConfigureAwait(false);
-            feature.Enter(new ThreadKey(_root.SessionId, threadId), Depth, _root);
             var shape = AnswerShape.For(plan.Output);
-            AgentInputResult result;
-            try
-            {
-                result = await context.Runtime.RunAsync(
-                    new UserMessagesInputEvent
-                    {
-                        SessionId = _root.SessionId,
-                        ThreadId = threadId,
-                        AgentId = plan.AgentId,
-                        Messages = [new ChatMessage(ChatRole.User, message)],
-                        RunConfig = await RunConfigAsync(plan, shape, cancellationToken).ConfigureAwait(false),
-                        // The most specific list wins: what the run was given, then the node's, then the workflow's.
-                        SubAgentRunConfigs = runSettings.Nodes[plan.NodeId].SubAgents ??
-                                             plan.SubAgentRuns ?? workflow.SubAgentRuns
-                    },
-                    new AgentRunOptions { EventRoot = _root, Labels = labels, ResponseFormat = shape.ResponseFormat },
-                    cancellationToken).ConfigureAwait(false);
-            }
-            finally
-            {
-                feature.Leave(new ThreadKey(_root.SessionId, threadId));
-                turn.Release();
-            }
+            // A node thread another run is using makes this turn wait for it.
+            var result = await context.Runtime.RunAsync(
+                new UserMessagesInputEvent
+                {
+                    SessionId = _root.SessionId,
+                    ThreadId = threadId,
+                    AgentId = plan.AgentId,
+                    Messages = [new ChatMessage(ChatRole.User, message)],
+                    RunConfig = await RunConfigAsync(plan, shape, cancellationToken).ConfigureAwait(false),
+                    // The most specific list wins: what the run was given, then the node's, then the workflow's.
+                    SubAgentRunConfigs = runSettings.Nodes[plan.NodeId].SubAgents ??
+                                         plan.SubAgentRuns ?? workflow.SubAgentRuns
+                },
+                new AgentRunOptions { WhenBusy = AgentBusyBehavior.Queue, Labels = labels, ResponseFormat = shape.ResponseFormat },
+                cancellationToken).ConfigureAwait(false);
 
             if (result is not AgentInputResult.Completed completed)
             {
@@ -405,6 +403,7 @@ internal sealed class WorkflowExecution(
         };
         if (scope.Items.Length > 0)
             labels["workflow.item"] = scope.Items;
+        AddChannelLabels(labels);
         return labels;
     }
 
@@ -496,7 +495,8 @@ internal sealed class WorkflowExecution(
         CancellationToken cancellationToken)
     {
         // Nodes running at the same time may share a thread, so it is created once.
-        // Each item of a map has threads of its own.
+        // Each item of a map has threads of its own. A thread sits beneath the run root that created it, so a reused
+        // thread stays beneath the first run's root.
         var threadName = scope.Items.Length == 0 ? plan.ThreadName : $"{plan.ThreadName}.{scope.Items}";
         var threadId = await _creating.GetOrAdd(threadName, name => new Lazy<Task<string>>(async () =>
         {
@@ -509,7 +509,8 @@ internal sealed class WorkflowExecution(
                 try
                 {
                     await context.Runtime.CreateThreadAsync(
-                            _root.SessionId, id, $"{workflow.Id}: {name}", cancellationToken: cancellationToken)
+                            _root.SessionId, id, $"{workflow.Id}: {name}", parent: _root,
+                            cancellationToken: cancellationToken)
                         .ConfigureAwait(false);
                 }
                 catch (Exception) when (!cancellationToken.IsCancellationRequested)
@@ -578,7 +579,6 @@ internal sealed class WorkflowExecution(
     {
         foreach (var (name, threadId) in _threads)
         {
-            feature.ThreadTurns.TryRemove(new ThreadKey(_root.SessionId, threadId), out _);
             if (!workflow.Agents.Values.Any(plan =>
                     plan.Retention == ThreadRetention.DeleteAfterRun &&
                     (plan.ThreadName == name || name.StartsWith(plan.ThreadName + ".", StringComparison.Ordinal))))
@@ -701,20 +701,26 @@ internal sealed class WorkflowExecution(
 
     // Every event says which run it belongs to; those of a node have already said which node, too.
     private async ValueTask PublishAsync(AgentEvent evt, CancellationToken cancellationToken) =>
-        await context.PublishAsync(
-                _root,
-                evt.Labels is null
-                    ? evt with
-                    {
-                        Labels = new Dictionary<string, string>
-                        {
-                            ["workflow.id"] = workflow.Id,
-                            ["workflow.run"] = _runId
-                        }
-                    }
-                    : evt,
-                cancellationToken)
+        await context.PublishAsync(_root, evt.Labels is null ? evt with { Labels = RunLabels() } : evt, cancellationToken)
             .ConfigureAwait(false);
+
+    private Dictionary<string, string> RunLabels()
+    {
+        var labels = new Dictionary<string, string>
+        {
+            ["workflow.id"] = workflow.Id,
+            ["workflow.run"] = _runId
+        };
+        AddChannelLabels(labels);
+        return labels;
+    }
+
+    // A run that answers a channel's turn says so on its events and node turns, as that turn's own events do.
+    private void AddChannelLabels(Dictionary<string, string> labels)
+    {
+        foreach (var (key, value) in ChannelLabels ?? new Dictionary<string, string>())
+            labels[key] = value;
+    }
 
     private Dictionary<string, string> ReadOutputs(GraphContext graph)
     {

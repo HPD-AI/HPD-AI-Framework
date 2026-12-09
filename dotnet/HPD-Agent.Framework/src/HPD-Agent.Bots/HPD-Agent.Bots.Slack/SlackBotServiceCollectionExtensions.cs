@@ -22,7 +22,7 @@ public static partial class SlackBotServiceCollectionExtensions
         ArgumentNullException.ThrowIfNull(configure);
 
         // Call the generated half: registers SlackBotConfig options,
-        // SlackBot singleton, and PlatformSessionMapper.
+        // the SlackBot singleton and its streaming options.
         services.AddSlackBot(configure);
 
         // ── Default ISecretResolver chain ────────────────────────────────────────

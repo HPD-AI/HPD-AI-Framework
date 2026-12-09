@@ -5,6 +5,7 @@ using HPD.Agent.Bots.Cards;
 using HPD.Agent.Bots.Discord;
 using HPD.Agent.Bots.Discord.Gateway;
 using HPD.Agent.Bots.Discord.Payloads;
+using HPD.Agent.Bots.Tests.TestInfrastructure;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
@@ -418,6 +419,7 @@ public class DiscordBotTests
             BotToken = "bot-token",
             PublicKey = publicKey ?? new string('a', 64),
         }),
+        TestHosts.Unstarted(),
         api: api);
 
     private static DiscordApiClient CreateApiClient(FakeHttpMessageHandler handler)

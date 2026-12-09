@@ -4,12 +4,15 @@ namespace HPD.Agent.Bots.WhatsApp;
 /// Configuration for the WhatsApp Cloud API bot.
 /// </summary>
 /// <remarks>
-/// WhatsApp Cloud API only allows free-form outbound messages inside the
+/// <para>Who answers is set by the inherited <see cref="BotChannelConfig.Binding"/> (or
+/// <see cref="BotChannelConfig.Route"/>); with neither, the runtime's default agent answers. Each chat with a WhatsApp
+/// user is one conversation, keyed <c>whatsapp</c> / <c>{phone_number_id}:{wa_id}</c>.</para>
+/// <para>WhatsApp Cloud API only allows free-form outbound messages inside the
 /// 24-hour customer-service window, unless the message is an approved template.
 /// This bot does not enforce that policy locally; Meta rejects out-of-window
-/// sends at the Graph API boundary.
+/// sends at the Graph API boundary.</para>
 /// </remarks>
-public sealed class WhatsAppBotConfig
+public sealed class WhatsAppBotConfig : BotChannelConfig
 {
     /// <summary>
     /// Meta access token used for WhatsApp Cloud API calls. Falls back to
@@ -54,11 +57,6 @@ public sealed class WhatsAppBotConfig
     /// </summary>
     public string UserName { get; set; } = "whatsapp-bot";
 
-    /// <summary>
-    /// HPD agent ID for inbound WhatsApp messages.
-    /// </summary>
-    public string? AgentId { get; set; }
-
     internal string ResolveAccessToken()
         => FirstNonWhiteSpace(AccessToken, System.Environment.GetEnvironmentVariable("WHATSAPP_ACCESS_TOKEN"))
             ?? throw new InvalidOperationException(
@@ -82,10 +80,6 @@ public sealed class WhatsAppBotConfig
     internal string ResolveUserName()
         => FirstNonWhiteSpace(UserName, System.Environment.GetEnvironmentVariable("WHATSAPP_BOT_USERNAME"))
             ?? "whatsapp-bot";
-
-    internal string ResolveAgentId()
-        => FirstNonWhiteSpace(AgentId)
-            ?? throw new InvalidOperationException("WhatsAppBotConfig.AgentId is required.");
 
     internal string ResolveApiUrl()
         => (FirstNonWhiteSpace(ApiUrl, System.Environment.GetEnvironmentVariable("WHATSAPP_API_URL"))

@@ -21,7 +21,7 @@ public sealed class RealtimeProviderProtocolParticipantV1Tests
         Assert.Equal(RealtimeProviderProtocolPhaseV1.Created, participant.Snapshot.Phase);
         _ = await ReadUpdatesAsync(participant.RunAsync(CreateRequest(session)));
         Assert.Equal(RealtimeProviderProtocolPhaseV1.SessionOpen, participant.Snapshot.Phase);
-        Assert.Equal(1, participant.Snapshot.SubmittedUserMessageCount);
+        Assert.Equal(1, participant.Snapshot.SeenMessageCount);
         await participant.DisposeAsync();
         Assert.Equal(RealtimeProviderProtocolPhaseV1.Disposed, participant.Snapshot.Phase);
         await Assert.ThrowsAsync<ObjectDisposedException>(async () =>
@@ -42,15 +42,20 @@ public sealed class RealtimeProviderProtocolParticipantV1Tests
 
         var updates = await ReadUpdatesAsync(executor.RunAsync(request));
 
+        // The message joins the session's conversation; the response request carries no input, so it answers that.
         Assert.Collection(
             session.Sent,
             message =>
             {
-                var createResponse = Assert.IsType<CreateResponseRealtimeClientMessage>(message);
-                Assert.Equal("Be precise.", createResponse.Instructions);
-                var item = Assert.Single(createResponse.Items!);
+                var item = Assert.IsType<CreateConversationItemRealtimeClientMessage>(message).Item!;
                 Assert.Equal(ChatRole.User, item.Role);
                 Assert.Equal("Use math.", Assert.Single(item.Contents.OfType<TextContent>()).Text);
+            },
+            message =>
+            {
+                var createResponse = Assert.IsType<CreateResponseRealtimeClientMessage>(message);
+                Assert.Equal("Be precise.", createResponse.Instructions);
+                Assert.Null(createResponse.Items);
             });
 
         var lifecycle = Assert.IsType<AgentResponseLifecycleUpdate>(Assert.Single(updates));
@@ -59,7 +64,7 @@ public sealed class RealtimeProviderProtocolParticipantV1Tests
     }
 
     [Fact]
-    public async Task RunAsync_SendsCompatibleAudioThroughInputBufferAndTextThroughResponseItems()
+    public async Task RunAsync_SendsCompatibleAudioThroughInputBufferAndTextAsAConversationItem()
     {
         var session = new FakeRealtimeSession();
         session.ServerMessages.Enqueue(new ResponseCreatedRealtimeServerMessage(RealtimeServerMessageType.ResponseDone)
@@ -91,25 +96,25 @@ public sealed class RealtimeProviderProtocolParticipantV1Tests
             session.Sent,
             message =>
             {
-                var append = Assert.IsType<InputAudioBufferAppendRealtimeClientMessage>(message);
-                Assert.Equal("audio/pcm", append.Content.MediaType);
-                Assert.Equal([1, 2, 3, 4], append.Content.Data.ToArray());
-            },
-            message => Assert.IsType<InputAudioBufferCommitRealtimeClientMessage>(message),
-            message =>
-            {
-                var createResponse = Assert.IsType<CreateResponseRealtimeClientMessage>(message);
-                var item = Assert.Single(createResponse.Items!);
+                var item = Assert.IsType<CreateConversationItemRealtimeClientMessage>(message).Item!;
                 Assert.Equal("audio-user-1", item.Id);
                 Assert.Equal(ChatRole.User, item.Role);
                 Assert.Equal("Please answer this audio.", Assert.Single(item.Contents.OfType<TextContent>()).Text);
                 Assert.Empty(item.Contents.OfType<AudioContent>());
                 Assert.Empty(item.Contents.OfType<DataContent>());
-            });
+            },
+            message =>
+            {
+                var append = Assert.IsType<InputAudioBufferAppendRealtimeClientMessage>(message);
+                Assert.Equal("audio/pcm", append.Content.MediaType);
+                Assert.Equal([1, 2, 3, 4], append.Content.Data.ToArray());
+            },
+            message => Assert.IsType<InputAudioBufferCommitRealtimeClientMessage>(message),
+            message => Assert.Null(Assert.IsType<CreateResponseRealtimeClientMessage>(message).Items));
     }
 
     [Fact]
-    public async Task RunAsync_RejectsEncodedInputAudioForNativeRealtime()
+    public async Task RunAsync_RejectsInputAudioItCannotConvert()
     {
         var session = new FakeRealtimeSession();
         var executor = new RealtimeProviderProtocolParticipantV1();
@@ -119,15 +124,60 @@ public sealed class RealtimeProviderProtocolParticipantV1Tests
                 new ChatMessage(
                     ChatRole.User,
                     [
-                        new AudioContent(new byte[] { 1, 2, 3 }, MimeTypeRegistry.AudioMpeg)
+                        AudioContent.Ogg(new byte[] { 1, 2, 3 })
                     ])
             ]);
 
         var error = await Assert.ThrowsAsync<NotSupportedException>(
             () => ReadUpdatesAsync(executor.RunAsync(request)));
 
-        Assert.Contains("requires audio/pcm", error.Message);
+        Assert.Contains("supports input audio/mpeg", error.Message);
+        Assert.Null(session.Options);
         Assert.Empty(session.Sent);
+    }
+
+    [Fact]
+    public async Task RunAsync_ConvertsUploadedMp3ToPcmBeforeSessionSetupAndSending()
+    {
+        var mp3 = await AudioContent.FromFileAsync(FindRepoFile(
+            ["test", "HPD-Agent.Tests", "Content", "Fixtures", "freesound_community-how-are-you-doing-today-103598.mp3"]));
+        var session = new FakeRealtimeSession();
+        session.ServerMessages.Enqueue(ResponseDone("resp-mp3"));
+        var executor = new RealtimeProviderProtocolParticipantV1();
+        var request = CreateRequest(
+            session,
+            [
+                new ChatMessage(ChatRole.User, [new DataContent(mp3.Data, MimeTypeRegistry.AudioMpeg) { Name = mp3.Name }])
+                {
+                    MessageId = "uploaded-mp3"
+                }
+            ]);
+
+        _ = await ReadUpdatesAsync(executor.RunAsync(request));
+
+        Assert.NotNull(session.Options?.InputAudioFormat);
+        Assert.Equal("audio/pcm", session.Options.InputAudioFormat.MediaType);
+        Assert.Equal(24000, session.Options.InputAudioFormat.SampleRate);
+        var append = Assert.IsType<InputAudioBufferAppendRealtimeClientMessage>(session.Sent[0]);
+        Assert.Equal("audio/pcm", append.Content.MediaType);
+        Assert.True(append.Content.Data.Length > mp3.Data.Length);
+        Assert.IsType<InputAudioBufferCommitRealtimeClientMessage>(session.Sent[1]);
+        Assert.IsType<CreateResponseRealtimeClientMessage>(session.Sent[2]);
+    }
+
+    // Found from this source file, so it works wherever the build output goes.
+    private static string FindRepoFile(string[] relativeParts, [CallerFilePath] string sourceFile = "")
+    {
+        var current = new DirectoryInfo(Path.GetDirectoryName(sourceFile)!);
+        while (current is not null)
+        {
+            var candidate = Path.Combine([current.FullName, .. relativeParts]);
+            if (File.Exists(candidate))
+                return candidate;
+            current = current.Parent;
+        }
+
+        throw new FileNotFoundException($"Could not find repo file '{Path.Combine(relativeParts)}'.");
     }
 
     [Fact]
@@ -387,19 +437,54 @@ public sealed class RealtimeProviderProtocolParticipantV1Tests
     }
 
     [Fact]
-    public async Task RunAsync_FinalToolCall_ReturnsControlWithoutWaitingForProviderCompletion()
+    public async Task RunAsync_FinalToolCall_ReadsTheResponseToItsEnd()
     {
+        // A provider runs one response at a time: the turn returns only once the response with the tool call ended, so
+        // the tool results' response is asked for after it, and no event of it is left for the next read.
         var session = new HangingAfterToolRealtimeSession();
         var executor = new RealtimeProviderProtocolParticipantV1();
         var request = CreateRequest(session);
 
-        var updates = await ReadUpdatesAsync(executor.RunAsync(request))
-            .WaitAsync(TimeSpan.FromSeconds(2));
+        var reading = ReadUpdatesAsync(executor.RunAsync(request));
+        await Task.Delay(200);
+        Assert.False(reading.IsCompleted);
+        Assert.True(session.ContinuationReached);
 
-        var tool = Assert.IsType<AgentToolCallUpdate>(Assert.Single(updates));
+        session.EndResponse();
+        var updates = await reading.WaitAsync(TimeSpan.FromSeconds(5));
+        var tool = Assert.IsType<AgentToolCallUpdate>(updates[0]);
         Assert.True(tool.IsFinal);
         Assert.Equal("call-add", tool.Call.CallId);
-        Assert.False(session.ContinuationReached);
+        var done = Assert.IsType<AgentResponseLifecycleUpdate>(updates[^1]);
+        Assert.Equal(AgentModelResponseState.Completed, done.State);
+    }
+
+    [Fact]
+    public async Task ToolResults_TheirResponseIsReadByTheNextRun_NotTheEndOfTheToolCallsResponse()
+    {
+        // The tool call's response ends after its call; the tool results' response then speaks. Reading the first to its
+        // end keeps the second's text in the run that asked for it (no response is left running under the next turn).
+        var session = new FakeRealtimeSession();
+        session.ServerMessages.Enqueue(ToolCallDone("resp-tool", "call-add"));
+        session.ServerMessages.Enqueue(ResponseDone("resp-tool"));
+        var executor = new RealtimeProviderProtocolParticipantV1();
+        var request = CreateRequest(session);
+
+        var first = await ReadUpdatesAsync(executor.RunAsync(request));
+        Assert.Single(first.OfType<AgentToolCallUpdate>());
+        Assert.Empty(session.ServerMessages);
+
+        await executor.SubmitToolResultsAsync([new FunctionResultContent("call-add", 5)], request);
+        session.ServerMessages.Enqueue(new OutputTextAudioRealtimeServerMessage(RealtimeServerMessageType.OutputTextDelta)
+        {
+            ResponseId = "resp-answer",
+            Text = "It is 5."
+        });
+        session.ServerMessages.Enqueue(ResponseDone("resp-answer"));
+
+        var second = await ReadUpdatesAsync(executor.RunAsync(request));
+        Assert.Equal("It is 5.", Assert.Single(second.OfType<AgentTextDeltaUpdate>()).Text);
+        Assert.Equal("resp-answer", Assert.Single(second.OfType<AgentResponseLifecycleUpdate>()).ResponseId);
     }
 
     [Fact]
@@ -438,7 +523,7 @@ public sealed class RealtimeProviderProtocolParticipantV1Tests
     }
 
     [Fact]
-    public async Task RunAsync_ExistingSession_SendsOnlyNewUserMessages()
+    public async Task RunAsync_ExistingSession_SendsOnlyMessagesItHasNotSeen()
     {
         var session = new FakeRealtimeSession();
         session.ServerMessages.Enqueue(new ResponseCreatedRealtimeServerMessage(RealtimeServerMessageType.ResponseDone)
@@ -456,9 +541,11 @@ public sealed class RealtimeProviderProtocolParticipantV1Tests
         {
             MessageId = "user-1"
         };
-        var request = CreateRequest(session, [firstUser]);
+        // The first turn's reply is the assistant message assistant-1, whose tool call's result goes to the session.
+        var request = CreateRequest(session, [firstUser]) with { ReplyMessageId = "assistant-1" };
 
         _ = await ReadUpdatesAsync(executor.RunAsync(request));
+        await executor.SubmitToolResultsAsync([new FunctionResultContent("call-add", 5)], request, requestResponse: false);
         session.Sent.Clear();
 
         var priorAssistant = new ChatMessage(
@@ -494,10 +581,33 @@ public sealed class RealtimeProviderProtocolParticipantV1Tests
             .OfType<CreateResponseRealtimeClientMessage>()
             .ToList();
 
-        var sentResponse = Assert.Single(sentResponseRequests);
-        var sentItem = Assert.Single(sentResponse.Items!);
+        // The session made the reply and was sent the result and the first message: only the new question goes.
+        Assert.Null(Assert.Single(sentResponseRequests).Items);
+        var sentItem = Assert.Single(session.Sent.OfType<CreateConversationItemRealtimeClientMessage>()).Item!;
         Assert.Equal(ChatRole.User, sentItem.Role);
         Assert.Equal("Now add 10 and 7.", Assert.Single(sentItem.Contents.OfType<TextContent>()).Text);
+    }
+
+    [Fact]
+    public async Task RunAsync_AnotherConversation_GetsASessionOfItsOwn_AndTheSameConversationKeepsIt()
+    {
+        var session = new FakeRealtimeSession();
+        for (var i = 0; i < 3; i++)
+            session.ServerMessages.Enqueue(ResponseDone($"resp-{i}"));
+        var executor = new RealtimeProviderProtocolParticipantV1();
+        var first = new ChatMessage(ChatRole.User, "Thread A.") { MessageId = "a-1" };
+
+        _ = await ReadUpdatesAsync(executor.RunAsync(CreateRequest(session, [first]) with { ReplyMessageId = "a-2" }));
+        _ = await ReadUpdatesAsync(executor.RunAsync(CreateRequest(session,
+            [first, new(ChatRole.Assistant, "Reply A.") { MessageId = "a-2" }, new(ChatRole.User, "More A.") { MessageId = "a-3" }])));
+        Assert.Equal(0, session.Disposals);
+
+        // A request sharing no message with the session is another conversation: a new session, given all of it.
+        session.Sent.Clear();
+        _ = await ReadUpdatesAsync(executor.RunAsync(CreateRequest(session, [new(ChatRole.User, "Thread B.") { MessageId = "b-1" }])));
+        Assert.Equal(1, session.Disposals);
+        var item = Assert.Single(session.Sent.OfType<CreateConversationItemRealtimeClientMessage>()).Item!;
+        Assert.Equal("Thread B.", Assert.Single(item.Contents.OfType<TextContent>()).Text);
     }
 
     [Fact]
@@ -530,12 +640,14 @@ public sealed class RealtimeProviderProtocolParticipantV1Tests
     {
         var session = new FakeRealtimeSession();
         session.ServerMessages.Enqueue(ToolCallDone("resp-add-1", "call-add-1"));
+        session.ServerMessages.Enqueue(ResponseDone("resp-add-1"));
         session.ServerMessages.Enqueue(ToolCallDone("resp-add-2", "call-add-2"));
+        session.ServerMessages.Enqueue(ResponseDone("resp-add-2"));
         var executor = new RealtimeProviderProtocolParticipantV1();
         var request = CreateRequest(session);
 
         var firstUpdates = await ReadUpdatesAsync(executor.RunAsync(request));
-        var firstTool = Assert.IsType<AgentToolCallUpdate>(Assert.Single(firstUpdates));
+        var firstTool = Assert.Single(firstUpdates.OfType<AgentToolCallUpdate>());
         Assert.Equal("call-add-1", firstTool.Call.CallId);
         Assert.Equal(1, session.Sent.OfType<CreateResponseRealtimeClientMessage>().Count());
 
@@ -546,7 +658,7 @@ public sealed class RealtimeProviderProtocolParticipantV1Tests
 
         var sentCountBeforeSecondRun = session.Sent.Count;
         var secondUpdates = await ReadUpdatesAsync(executor.RunAsync(request));
-        var secondTool = Assert.IsType<AgentToolCallUpdate>(Assert.Single(secondUpdates));
+        var secondTool = Assert.Single(secondUpdates.OfType<AgentToolCallUpdate>());
         Assert.Equal("call-add-2", secondTool.Call.CallId);
         Assert.Equal(sentCountBeforeSecondRun, session.Sent.Count);
 
@@ -684,8 +796,13 @@ public sealed class RealtimeProviderProtocolParticipantV1Tests
         public object? GetService(Type serviceType, object? serviceKey = null)
             => serviceType.IsInstanceOfType(this) ? this : null;
 
+        public int Disposals { get; private set; }
+
         public ValueTask DisposeAsync()
-            => ValueTask.CompletedTask;
+        {
+            Disposals++;
+            return ValueTask.CompletedTask;
+        }
     }
 
     private sealed class HangingAfterToolRealtimeSession : IRealtimeClientSession
@@ -721,8 +838,17 @@ public sealed class RealtimeProviderProtocolParticipantV1Tests
             };
 
             ContinuationReached = true;
-            await Task.Delay(TimeSpan.FromMinutes(5), cancellationToken);
+            await _ended.Task.WaitAsync(TimeSpan.FromMinutes(5), cancellationToken);
+            yield return new ResponseCreatedRealtimeServerMessage(RealtimeServerMessageType.ResponseDone)
+            {
+                ResponseId = "resp-tool",
+                Status = RealtimeResponseStatus.Completed
+            };
         }
+
+        private readonly TaskCompletionSource _ended = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public void EndResponse() => _ended.TrySetResult();
 
         public object? GetService(Type serviceType, object? serviceKey = null)
             => serviceType.IsInstanceOfType(this) ? this : null;

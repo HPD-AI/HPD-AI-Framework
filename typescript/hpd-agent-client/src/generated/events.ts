@@ -16,7 +16,7 @@ import type {
   HPDAgentAgentTurnCapabilitiesPinnedEvent,
   HPDAgentAgentTurnFinishedEvent,
   HPDAgentAgentTurnStartedEvent,
-  HPDAgentAudioSessionInputEvent,
+  HPDAgentAssistantAudioDeltaEvent,
   HPDAgentCircuitBreakerTriggeredEvent,
   HPDAgentClientToolsClientToolInvokeOutcomeEvent,
   HPDAgentClientToolsClientToolInvokeRequestEvent,
@@ -166,6 +166,7 @@ export type HpdAgentEvent =
   | HPDAgentAgentTurnCapabilitiesPinnedEvent
   | HPDAgentAgentTurnFinishedEvent
   | HPDAgentAgentTurnStartedEvent
+  | HPDAgentAssistantAudioDeltaEvent
   | HPDAgentCircuitBreakerTriggeredEvent
   | HPDAgentClientToolsClientToolInvokeOutcomeEvent
   | HPDAgentClientToolsClientToolInvokeRequestEvent
@@ -290,7 +291,6 @@ export type HpdAgentEvent =
 
 export type HpdAgentInputEvent =
   | HPDAgentAgentOperationNotificationInputEvent
-  | HPDAgentAudioSessionInputEvent
   | HPDAgentClientToolsClientToolOperationOutcomeEvent
   | HPDAgentCompactThreadInputEvent
   | HPDAgentGoalsCreateGoalInputEvent
@@ -313,6 +313,7 @@ export const EventTypes = {
   AGENT_TURN_CAPABILITIES_PINNED: "AGENT_TURN_CAPABILITIES_PINNED",
   AGENT_TURN_FINISHED: "AGENT_TURN_FINISHED",
   AGENT_TURN_STARTED: "AGENT_TURN_STARTED",
+  ASSISTANT_AUDIO_DELTA: "ASSISTANT_AUDIO_DELTA",
   CIRCUIT_BREAKER_TRIGGERED: "CIRCUIT_BREAKER_TRIGGERED",
   CLIENT_TOOL_INVOKE_OUTCOME: "CLIENT_TOOL_INVOKE_OUTCOME",
   CLIENT_TOOL_INVOKE_REQUEST: "CLIENT_TOOL_INVOKE_REQUEST",

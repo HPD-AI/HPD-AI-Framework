@@ -36,8 +36,9 @@ namespace HPD.Audio.Sip;
 /// <para>
 /// <b>Hold and transfer.</b> <see cref="HoldAsync"/> and <see cref="ResumeAsync"/> re-offer the media
 /// (<see cref="SipAudioCallOptions.HoldStyle"/>); the peer's hold is reported by <see cref="IsRemoteHold"/> and
-/// <see cref="ReadHoldChangesAsync"/>. Outbound audio stops while this side holds, and the media timeout is suspended
-/// while either side holds. <see cref="TransferAsync(string, SipTransferOptions?, CancellationToken)"/> transfers blind with
+/// <see cref="ReadHoldChangesAsync"/>. Outbound audio stops while this side holds: running playbacks pause, their unplayed
+/// audio kept, and go on when the hold ends, so nothing sent during the hold is lost or counted as heard. The media timeout
+/// is suspended while either side holds. <see cref="TransferAsync(string, SipTransferOptions?, CancellationToken)"/> transfers blind with
 /// REFER and <see cref="TransferAsync(SipAudioCall, SipTransferOptions?, CancellationToken)"/> attended with Replaces.
 /// </para>
 /// <para>

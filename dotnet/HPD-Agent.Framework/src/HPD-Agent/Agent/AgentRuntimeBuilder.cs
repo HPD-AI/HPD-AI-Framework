@@ -58,6 +58,9 @@ public sealed partial class AgentRuntimeBuilder
     internal Func<IContentStore>? _implicitContentStoreFactory;
     private IContentStore? _contentStore;
     private IAgentStore? _agentStore;
+    private HPD.Agent.Channels.IChannelStore? _channelStore;
+    private TimeSpan _channelOpenedTimeout = TimeSpan.FromSeconds(5);
+    private AgentModelTransportMode? _defaultTransport;
     private AgentConfigValidationLimits? _validationLimits;
     private ISkillStore? _skillStore;
     private JsonSerializerOptions? _toolSerializerOptions;
@@ -210,6 +213,59 @@ public sealed partial class AgentRuntimeBuilder
     public AgentRuntimeBuilder WithAgentStore(IAgentStore store)
     {
         _agentStore = store ?? throw new ArgumentNullException(nameof(store));
+        return this;
+    }
+
+    /// <summary>
+    /// Configures where channels keep which session each platform key's conversation lives in, and their
+    /// checkpoints. Without one the runtime uses an <see cref="HPD.Agent.Channels.IChannelStore"/> registered in the
+    /// services (<see cref="WithServiceProvider"/>), or keeps them in memory, so conversations start new sessions
+    /// after a restart.
+    /// </summary>
+    public AgentRuntimeBuilder WithChannelStore(HPD.Agent.Channels.IChannelStore store)
+    {
+        _channelStore = store ?? throw new ArgumentNullException(nameof(store));
+        return this;
+    }
+
+    /// <summary>
+    /// Configures a file-based channel store in <paramref name="storagePath"/>, so conversations continue in their
+    /// sessions after a restart.
+    /// </summary>
+    public AgentRuntimeBuilder WithChannelStore(string storagePath)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(storagePath);
+        return WithChannelStore(new HPD.Agent.Channels.FileChannelStore(storagePath));
+    }
+
+    /// <summary>
+    /// Sets how long input sent to a new channel waits for the shared middleware's
+    /// <see cref="IAgentMiddleware.OnChannelOpenedAsync"/> (default 5 seconds). After it, input proceeds, the hook
+    /// keeps running, and a warning is logged. <see cref="TimeSpan.Zero"/> never holds input.
+    /// </summary>
+    public AgentRuntimeBuilder WithChannelOpenedTimeout(TimeSpan timeout)
+    {
+        if ((timeout < TimeSpan.Zero && timeout != Timeout.InfiniteTimeSpan) || timeout.TotalMilliseconds > int.MaxValue)
+            throw new ArgumentOutOfRangeException(
+                nameof(timeout),
+                "Set the channel opened timeout to zero or more and at most 24 days, or to Timeout.InfiniteTimeSpan " +
+                "to always wait for the hook.");
+        _channelOpenedTimeout = timeout;
+        return this;
+    }
+
+    /// <summary>
+    /// Sets the model transport of every agent's runs that choose none. A run uses the first transport set: its
+    /// run configuration's (<see cref="AgentClientsConfig.Transport"/>), its agent definition's
+    /// (<see cref="AgentConfigExtensions.WithTransport"/>), this default, then
+    /// <see cref="AgentModelTransportMode.Chat"/>. Subagents resolve their own transport the same way and do not
+    /// inherit their parent's.
+    /// </summary>
+    public AgentRuntimeBuilder WithDefaultTransport(AgentModelTransportMode transport)
+    {
+        if (!Enum.IsDefined(transport))
+            throw new ArgumentOutOfRangeException(nameof(transport), transport, "Choose Chat or Realtime.");
+        _defaultTransport = transport;
         return this;
     }
 
@@ -759,6 +815,11 @@ public sealed partial class AgentRuntimeBuilder
                 ContentStore = contentStore,
                 OwnsContentStore = ownsContentStore,
                 AgentStore = _agentStore ?? _serviceProvider?.GetService<IAgentStore>() ?? new InMemoryAgentStore(),
+                ChannelStore = _channelStore
+                    ?? _serviceProvider?.GetService<HPD.Agent.Channels.IChannelStore>()
+                    ?? new HPD.Agent.Channels.InMemoryChannelStore(),
+                ChannelOpenedTimeout = _channelOpenedTimeout,
+                DefaultTransport = _defaultTransport,
                 ValidationLimits = _validationLimits,
                 SkillStore = _skillStore ?? _serviceProvider?.GetService<ISkillStore>(),
                 ToolSerializerOptions = _toolSerializerOptions,
@@ -1005,6 +1066,9 @@ public sealed partial class AgentRuntimeBuilder
         public required IContentStore ContentStore { get; init; }
         public bool OwnsContentStore { get; init; }
         public required IAgentStore AgentStore { get; init; }
+        public required HPD.Agent.Channels.IChannelStore ChannelStore { get; init; }
+        public TimeSpan ChannelOpenedTimeout { get; init; } = TimeSpan.FromSeconds(5);
+        public AgentModelTransportMode? DefaultTransport { get; init; }
         public AgentConfigValidationLimits? ValidationLimits { get; init; }
         public ISkillStore? SkillStore { get; init; }
         public JsonSerializerOptions? ToolSerializerOptions { get; init; }

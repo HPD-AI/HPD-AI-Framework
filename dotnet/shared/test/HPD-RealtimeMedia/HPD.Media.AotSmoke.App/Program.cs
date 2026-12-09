@@ -85,6 +85,7 @@ SipCallSmoke.Run();
 SmokeDtmfTones();
 SmokeComfortNoise();
 SmokeResampler();
+DetectorSmoke.Run();
 SmokeWebRtcAudioCall();
 SmokeRfc4733Calls();
 SmokeCarrierCall();

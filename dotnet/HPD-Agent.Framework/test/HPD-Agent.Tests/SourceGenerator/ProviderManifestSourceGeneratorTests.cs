@@ -168,7 +168,7 @@ public sealed class ProviderManifestSourceGeneratorTests
         Assert.Contains("internal static class GeneratedProviderComposition", generated);
         Assert.Contains("global::SampleManifest.Fragment", generated);
         Assert.Contains("ProviderComposition.Create", generated);
-        Assert.Contains("ProviderCatalogV1 AuthorityCatalog", generated);
+        Assert.DoesNotContain("AuthorityCatalog", generated);
         Assert.Contains("AddHpdGeneratedProviders", generated);
         Assert.Contains("internal static class HpdGeneratedProviderServiceCollectionExtensions", generated);
         Assert.Contains("[ModuleInitializer]", generated);

@@ -4,6 +4,7 @@ using HPD.Agent.Bots.Cards;
 using HPD.Agent.Bots.Contracts;
 using HPD.Agent.Bots.Streaming;
 using HPD.Agent.Bots.Telegram;
+using HPD.Agent.Bots.Tests.TestInfrastructure;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
@@ -613,7 +614,7 @@ public class TelegramBotTests
         provider.GetRequiredService<TelegramFormatConverter>().Should().NotBeNull();
         provider.GetRequiredService<IOptionsMonitor<BotStreamingOptions>>()
             .Get("telegram")
-            .Strategy.Should().Be(StreamingStrategy.PostAndEdit);
+            .EditInterval.Should().Be(TimeSpan.FromMilliseconds(500));
     }
 
     [Fact]
@@ -640,7 +641,7 @@ public class TelegramBotTests
             BotToken = "123456:TEST",
             SecretToken = secretToken,
             UserName = "hpd_bot",
-        }), bot: bot);
+        }), TestHosts.Unstarted(), bot: bot);
 
     private static async Task<DefaultHttpContext> ExecuteWebhookAsync(
         TelegramBotAdapter bot,

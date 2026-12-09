@@ -17,7 +17,7 @@ internal sealed record GoalContinuationInputEvent : AgentInputEvent
     public required long Generation { get; init; }
 }
 
-internal sealed class CreateGoalInputHandler : IAgentInputHandler<CreateGoalInputEvent>
+internal sealed class CreateGoalInputHandler : IBuiltInInputHandler<CreateGoalInputEvent>
 {
     public async ValueTask<AgentInputResult> HandleAsync(CreateGoalInputEvent input,
         AgentInputHandlingContext context, CancellationToken cancellationToken)
@@ -25,20 +25,14 @@ internal sealed class CreateGoalInputHandler : IAgentInputHandler<CreateGoalInpu
         if (context.Config.Goals is not { Enabled: true } config)
             throw new InvalidOperationException("goals_not_enabled");
         GoalTransitions.ValidateObjective(input.Objective, config.MaximumObjectiveLength);
-        var turn = await context.RunMessagesAsync(input, Payload(input, [new(ChatRole.User, input.Objective)]),
+        var turn = await context.RunMessagesAsync(input, TurnMessagesInput.For(input, [new(ChatRole.User, input.Objective)]),
             context.ActiveInput, context.EventCoordinator, cancellationToken).ConfigureAwait(false);
         return new AgentInputResult.Completed(turn, input.ThreadExecutionId);
     }
 
-    internal static UserMessagesInputEvent Payload(AgentInputEvent input, IReadOnlyList<ChatMessage> messages) => new()
-    {
-        Messages = messages, SessionId = input.SessionId, ThreadId = input.ThreadId, AgentId = input.AgentId,
-        ClientInputId = input.ClientInputId, ThreadExecutionId = input.ThreadExecutionId,
-        RunConfig = input.RunConfig, SubAgentRunConfigs = input.SubAgentRunConfigs
-    };
 }
 
-internal sealed class GoalContinuationInputHandler : IAgentInputHandler<GoalContinuationInputEvent>
+internal sealed class GoalContinuationInputHandler : IBuiltInInputHandler<GoalContinuationInputEvent>
 {
     public async ValueTask<AgentInputResult> HandleAsync(GoalContinuationInputEvent input,
         AgentInputHandlingContext context, CancellationToken cancellationToken)
@@ -64,7 +58,7 @@ internal sealed class GoalContinuationInputHandler : IAgentInputHandler<GoalCont
             }
             catch (ThreadAppendConflictException) { }
         }
-        var turn = await context.RunMessagesAsync(input, CreateGoalInputHandler.Payload(input, []),
+        var turn = await context.RunMessagesAsync(input, TurnMessagesInput.For(input, []),
             context.ActiveInput, context.EventCoordinator, cancellationToken).ConfigureAwait(false);
         return new AgentInputResult.Completed(turn, input.ThreadExecutionId);
     }

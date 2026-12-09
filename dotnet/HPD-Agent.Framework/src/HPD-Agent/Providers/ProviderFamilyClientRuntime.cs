@@ -7,7 +7,7 @@ namespace HPD.Agent.Providers;
 /// Constructs any of the nine provider client families through the uniform asynchronous
 /// authentication, validation, and ownership contract.
 /// </summary>
-public sealed class ProviderFamilyClientRuntime
+internal sealed class ProviderFamilyClientRuntime
 {
     private readonly ProviderComposition _composition;
     private readonly IProviderRegistry _providers;
@@ -26,6 +26,60 @@ public sealed class ProviderFamilyClientRuntime
         _providers = providers ?? throw new ArgumentNullException(nameof(providers));
         _services = services ?? throw new ArgumentNullException(nameof(services));
     }
+
+    /// <summary>The trust boundary this runtime's credentials are authorized in; the same for every client it builds.</summary>
+    public ProviderAuthorizationScope AuthorizationScope =>
+        _services.GetService<ProviderAuthorizationScope>()
+            ?? new ProviderAuthorizationScope { TrustDomainId = "local-process" };
+
+    /// <summary>
+    /// The credential request a client built from <paramref name="agentConfig"/> makes, without validating the
+    /// configuration, acquiring a credential or contacting the provider. A host signs an account in with this request
+    /// so the stored authorization is the one that client finds.
+    /// </summary>
+    public ProviderCredentialRequest CreateCredentialRequest<TClient>(AgentConfig agentConfig, ProviderClientFamily family)
+        where TClient : class
+    {
+        ArgumentNullException.ThrowIfNull(agentConfig);
+        var (effective, _, factory) = Resolve<TClient>(agentConfig, family, null);
+        return CredentialRequest(effective, family, factory,
+            new ProviderClientBindingDescriptor { EffectiveConfig = effective });
+    }
+
+    private (EffectiveProviderClientConfig Effective, IProvider Provider, IProviderClientFactory<TClient> Factory) Resolve<TClient>(
+        AgentConfig agentConfig, ProviderClientFamily family, AgentClientsConfig? runClients)
+        where TClient : class
+    {
+        var effective = new EffectiveProviderClientConfigResolver(_composition, _services.GetService<IProviderAuthenticationDefaults>())
+            .Resolve(agentConfig, family, runClients);
+        var providerKey = effective.Provider.Backend.ProviderKey;
+        var provider = _composition.Runtime.GetFactory(
+            providerKey, effective.Provider.Backend.BackendKey, family).Factory();
+        var factory = provider is CompositeProvider composite
+            ? composite.GetTypedFamilyProvider<IProviderClientFactory<TClient>>(family)
+            : provider as IProviderClientFactory<TClient>
+                ?? throw ClientSetupException.ForConfiguration(
+                    effective,
+                    "provider.family_unavailable",
+                    $"clients.{family}",
+                    $"Provider '{providerKey}' does not implement the async factory for family '{family}'.");
+        return (effective, provider, factory);
+    }
+
+    private ProviderCredentialRequest CredentialRequest<TClient>(
+        EffectiveProviderClientConfig effective,
+        ProviderClientFamily family,
+        IProviderClientFactory<TClient> factory,
+        ProviderClientBindingDescriptor bindingDescriptor)
+        where TClient : class => new()
+        {
+            ProviderKey = effective.Provider.Backend.ProviderKey,
+            BackendKey = effective.Provider.Backend.BackendKey,
+            Family = family,
+            Authentication = effective.Provider.Authentication.Configuration,
+            AuthorizationScope = AuthorizationScope,
+            Audience = factory.ResolveCredentialAudience(bindingDescriptor)
+        };
 
     /// <summary>Resolves and constructs one owned provider-family client asynchronously.</summary>
     /// <typeparam name="TClient">The exact client or leaf-package product contract.</typeparam>
@@ -46,25 +100,13 @@ public sealed class ProviderFamilyClientRuntime
         where TClient : class
     {
         ArgumentNullException.ThrowIfNull(agentConfig);
-        var effective = new EffectiveProviderClientConfigResolver(_composition)
-            .Resolve(agentConfig, family, runClients);
+        var (effective, provider, factory) = Resolve<TClient>(agentConfig, family, runClients);
         var providerKey = effective.Provider.Backend.ProviderKey;
-        var provider = _composition.Runtime.GetFactory(
-            providerKey, effective.Provider.Backend.BackendKey, family).Factory();
-        var factory = provider is CompositeProvider composite
-            ? composite.GetTypedFamilyProvider<IProviderClientFactory<TClient>>(family)
-            : provider as IProviderClientFactory<TClient>
-                ?? throw ClientSetupException.ForConfiguration(
-                    effective,
-                    "provider.family_unavailable",
-                    $"clients.{family}",
-                    $"Provider '{providerKey}' does not implement the async factory for family '{family}'.");
         var validation = provider.ValidateConfiguration(effective);
         if (!validation.IsValid)
             throw ClientSetupException.FromValidation(validation, effective);
 
-        var scope = _services.GetService<ProviderAuthorizationScope>()
-            ?? new ProviderAuthorizationScope { TrustDomainId = "local-process" };
+        var scope = AuthorizationScope;
         var runSelection = runClients?.GetFamilyConfig(family);
         var runAuthentication = runSelection?.Provider?.Authentication;
         if (source is not ProviderSelectionSource.BuilderLocal &&
@@ -105,15 +147,8 @@ public sealed class ProviderFamilyClientRuntime
         {
             EffectiveConfig = effective
         };
-        var plan = await credentialSource.PrepareAsync(new ProviderCredentialRequest
-        {
-            ProviderKey = providerKey,
-            BackendKey = effective.Provider.Backend.BackendKey,
-            Family = family,
-            Authentication = effective.Provider.Authentication.Configuration,
-            AuthorizationScope = scope,
-            Audience = factory.ResolveCredentialAudience(bindingDescriptor)
-        }, cancellationToken).ConfigureAwait(false);
+        var plan = await credentialSource.PrepareAsync(
+            CredentialRequest(effective, family, factory, bindingDescriptor), cancellationToken).ConfigureAwait(false);
         var binding = factory.ResolveCredentialBinding(bindingDescriptor);
         IProviderCredentialLease? credential = null;
         try

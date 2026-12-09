@@ -151,22 +151,22 @@ public class AttributeTests
     }
 
     [Fact]
-    public void HpdStreamingAttribute_DefaultDebounceMs_Is500()
+    public void HpdStreamingAttribute_DefaultEditIntervalMs_Is500()
     {
         var attr = new HpdStreamingAttribute(StreamingStrategy.PostAndEdit);
 
-        attr.DebounceMs.Should().Be(500);
+        attr.EditIntervalMs.Should().Be(500);
     }
 
     [Fact]
-    public void HpdStreamingAttribute_CustomDebounceMs()
+    public void HpdStreamingAttribute_CustomEditIntervalMs()
     {
         var attr = new HpdStreamingAttribute(StreamingStrategy.BufferAndPost)
         {
-            DebounceMs = 250,
+            EditIntervalMs = 250,
         };
 
-        attr.DebounceMs.Should().Be(250);
+        attr.EditIntervalMs.Should().Be(250);
     }
 
     [Fact]

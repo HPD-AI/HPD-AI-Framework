@@ -51,6 +51,13 @@ public sealed class ModelsDevModel
 
     [JsonPropertyName("status")]
     public string? Status { get; init; }
+
+    /// <summary>
+    /// What the model is for when it is not a chat model: <c>embedding</c>, <c>image</c>, <c>speech</c>,
+    /// <c>transcription</c>, <c>reranking</c>, <c>video</c> or <c>realtime</c>. Null (or <c>chat</c>) for chat models.
+    /// </summary>
+    [JsonPropertyName("type")]
+    public string? Type { get; init; }
 }
 
 public sealed class ModelsDevCost

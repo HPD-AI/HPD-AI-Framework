@@ -6,6 +6,7 @@ export {
   createMarkdownTextRenderers,
   normalizeMermaidOptions,
 } from './props.js';
+export { repairStreamingMarkdown } from './streaming-repair.js';
 export type {
   MarkdownCodeSnippetProps,
   MarkdownKatexSnippetProps,

@@ -36,7 +36,7 @@ public class InputCancellationTests
     {
         using var coordinator = new EventCoordinator();
         var recorder = new Recorder(true);
-        var dispatcher = new AgentInputDispatcher(new AgentMiddlewarePipeline([recorder]));
+        var dispatcher = new AgentInputDispatcher(new AgentMiddlewarePipeline([recorder]), AgentInputRegistry.CreateBuiltIn());
         var context = new AgentInputHandlingContext
         {
             AgentName = "test", Config = new(), EventCoordinator = coordinator,
@@ -44,7 +44,7 @@ public class InputCancellationTests
             RunMessagesAsync = (_, _, _, _, _) => throw new Xunit.Sdk.XunitException("Cancelled input must not dispatch")
         };
         await dispatcher.DispatchAsync(new UserMessagesInputEvent(),
-            AgentInputDispatcher.GetBuiltInRegistration(typeof(UserMessagesInputEvent)), context, default);
+            AgentInputRegistry.CreateBuiltIn().Get(typeof(UserMessagesInputEvent)), context, default);
         Assert.True(recorder.After!.Cancelled);
         Assert.Equal(new AgentInputCancellation(AgentInputCancellationCause.Middleware,
             "user decision required", "input_middleware"), recorder.After.Cancellation);

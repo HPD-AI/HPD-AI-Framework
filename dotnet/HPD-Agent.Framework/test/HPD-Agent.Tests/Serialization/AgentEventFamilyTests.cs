@@ -12,6 +12,7 @@ public sealed class AgentEventFamilyTests
         typeof(InterruptionHandledEvent),
         typeof(PlanUpdatedEvent),
         typeof(PIIDetectedEvent),
+        typeof(AssistantAudioDeltaEvent),
         typeof(HPD.Agent.RuntimeAgentLiveEvent),
         typeof(HPD.Agent.RuntimeAgentDurableEvent)
     ];

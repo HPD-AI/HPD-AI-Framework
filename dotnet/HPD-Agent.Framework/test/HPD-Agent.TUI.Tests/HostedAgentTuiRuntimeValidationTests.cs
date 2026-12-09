@@ -324,10 +324,8 @@ public sealed class HostedAgentTuiRuntimeValidationTests
     {
         using var http = new HttpClient(new JsonHandler("""
             {
-              "disposition": "no_active_execution",
-              "threadExecutionId": null,
-              "startedAt": null,
-              "activeExecution": null
+              "admission": { "type": "noExecution" },
+              "result": { "type": "control", "disposition": "no_active_execution", "threadExecutionId": null }
             }
             """))
         {
@@ -386,7 +384,7 @@ public sealed class HostedAgentTuiRuntimeValidationTests
 
         await foreach (var batch in runtime.ObserveAsync(
             new DirectAgentTuiExecutionTarget(new AgentTuiRuntimeScope("agent", "session", "main")),
-            after: ThreadJournalCursor.Start,
+            after: ThreadSetCursor.Start,
             initialObservedCursor: new ThreadJournalCursor(2),
             cancellationToken: timeout.Token))
         {
@@ -434,7 +432,7 @@ public sealed class HostedAgentTuiRuntimeValidationTests
 
         await foreach (var batch in runtime.ObserveAsync(
             new DirectAgentTuiExecutionTarget(new AgentTuiRuntimeScope("agent", "session", "main")),
-            after: new ThreadJournalCursor(4),
+            after: Main(4),
             initialObservedCursor: new ThreadJournalCursor(4),
             cancellationToken: timeout.Token))
         {
@@ -444,9 +442,9 @@ public sealed class HostedAgentTuiRuntimeValidationTests
         }
 
         batches[0].Events.Should().ContainSingle().Which.Should().BeEquivalentTo(live);
-        batches[0].LastCursor.Should().Be(new ThreadJournalCursor(4));
+        batches[0].Cursor.Should().Be(Main(4));
         batches[1].Events.Should().ContainSingle().Which.Should().BeEquivalentTo(committed);
-        batches[1].LastCursor.Should().Be(new ThreadJournalCursor(5));
+        batches[1].Cursor.Should().Be(Main(5));
         handler.Requests.Should().Equal("?after=4&hierarchy=threadAndDescendants", "?after=4&hierarchy=threadAndDescendants");
     }
 
@@ -483,7 +481,7 @@ public sealed class HostedAgentTuiRuntimeValidationTests
 
         await foreach (var batch in runtime.ObserveAsync(
             new DirectAgentTuiExecutionTarget(new AgentTuiRuntimeScope("agent", "session", "main")),
-            after: new ThreadJournalCursor(5),
+            after: Main(5),
             initialObservedCursor: new ThreadJournalCursor(5),
             cancellationToken: timeout.Token))
         {
@@ -492,8 +490,8 @@ public sealed class HostedAgentTuiRuntimeValidationTests
                 break;
         }
 
-        batches[0].LastCursor.Should().Be(new ThreadJournalCursor(6));
-        batches[1].LastCursor.Should().Be(new ThreadJournalCursor(7));
+        batches[0].Cursor.Should().Be(Main(6));
+        batches[1].Cursor.Should().Be(Main(7));
         handler.Requests.Should().Equal("?after=5&hierarchy=threadAndDescendants", "?after=6&hierarchy=threadAndDescendants");
     }
 
@@ -531,6 +529,9 @@ public sealed class HostedAgentTuiRuntimeValidationTests
             CancellationToken cancellationToken)
             => Task.FromResult(response);
     }
+
+    private static ThreadSetCursor Main(long sequence) =>
+        ThreadSetCursor.Start.With(new ThreadKey("session", "main"), new ThreadJournalCursor(sequence));
 
     private sealed class SequentialSseHandler(params AgentEvent[] events) : HttpMessageHandler
     {

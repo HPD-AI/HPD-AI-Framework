@@ -1,8 +1,8 @@
 {
   "Version": "1.0",
-  "Digest": "f196e56022a7093b7af218f8f8f4867c3df3ebd18541e0d1e2cde20b9fe3aba7",
-  "BehaviorDigest": "aee51efbc941717e56cf34b76cdedf61cfa83af95429dcbcaec6aec0ee915e6d",
-  "EventCount": 136,
+  "Digest": "ae14345a0dbbe37f648dd5dc2894484c6519f2b1be9629a9642be3ee9ad1c215",
+  "BehaviorDigest": "589bc5b2f84a38b582d0cf90b80702ce5626d7865e18fa44349e80b77fafac0e",
+  "EventCount": 137,
   "Events": [
     {
       "Discriminator": "AGENT_CAPABILITY_REFRESH_PUBLISHED",
@@ -105,6 +105,13 @@
     {
       "Discriminator": "AGENT_TURN_STARTED",
       "ContractDigest": "23c7d83c9f911bfa7e04a224801624a042c1b3659d267c6517c09dbbafd49085",
+      "Durability": "LiveOnly",
+      "RequiresDurable": false,
+      "ModuleId": "hpd.agent.core"
+    },
+    {
+      "Discriminator": "ASSISTANT_AUDIO_DELTA",
+      "ContractDigest": "d61acfe6658fb18c3b609f41b28c8c0b78e58b4b1d978c12307fb87492b66fd6",
       "Durability": "LiveOnly",
       "RequiresDurable": false,
       "ModuleId": "hpd.agent.core"
@@ -825,7 +832,7 @@
     },
     {
       "Discriminator": "THREAD_EXECUTION_STARTED",
-      "ContractDigest": "3970eee675aa6d9c12ba4e5a1a371506b833b28738041485f021d82e32b194da",
+      "ContractDigest": "3fceeb04dadb7aabe87496b75aea9030646eef3e176bd31f2d9f8c96d60c8172",
       "Durability": "Durable",
       "RequiresDurable": true,
       "ModuleId": "hpd.agent.core"
@@ -888,7 +895,7 @@
     },
     {
       "Discriminator": "TOOL_CALL_RESULT",
-      "ContractDigest": "2fde3f1e4cb9cfb8d5c7576aae29ff09110a74a6ae079ab1cda018ab3a1afbc4",
+      "ContractDigest": "0204b65982a786986e52ce7b7e8e1c2ee0c0ce4429183a9df2a25beabe9ea18e",
       "Durability": "Durable",
       "RequiresDurable": true,
       "ModuleId": "hpd.agent.core"
@@ -944,7 +951,7 @@
     },
     {
       "Discriminator": "USER_MESSAGE",
-      "ContractDigest": "c5c2cb09a3a172a6ea8ae8229c9ede8534c1098fb6f9c190a29fe02372503ff2",
+      "ContractDigest": "edb5a0ccd9d0ac54c65e431d4665b89551b97f79c30372a83bc7a04b080dd98a",
       "Durability": "Durable",
       "RequiresDurable": true,
       "ModuleId": "hpd.agent.core"

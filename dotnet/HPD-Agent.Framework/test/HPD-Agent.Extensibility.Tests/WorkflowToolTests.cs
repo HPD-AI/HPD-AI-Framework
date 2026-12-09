@@ -344,6 +344,95 @@ public sealed class WorkflowToolTests
         // The caller's turn is over; the worker, which has no model, still borrowed the caller's.
         Assert.Equal("borrowed answer", completed.Output);
     }
+
+    [Fact]
+    public async Task TwoRunsQueuedOnOneNodeThread_EachNestTheirToolWorkflowBeneathTheirOwnRoot()
+    {
+        var worker = new CallsOnceClient("Inner");
+        await using var runtime = await new AgentRuntimeBuilder()
+            .WithEventApplicationIdentity(typeof(WorkflowToolTests).Assembly.GetName().Name!)
+            .WithPermissions()
+            .AddAgent("worker", new AgentConfig { Name = "worker" }
+                .WithChatClient(worker)
+                .WithToolHarness<InnerHarness>(), isDefault: true)
+            .AddAgent("helper", new AgentConfig { Name = "helper" }.WithChatClient(ContentClient.Text("helped")))
+            .AddWorkflow("inner", AgentWorkflow.Create("inner").AddAgent("help", "helper").Start("help"))
+            // Every run of "outer" uses the same node thread, so a second run's turn waits for the first.
+            .AddWorkflow("outer", AgentWorkflow.Create("outer")
+                .AddAgent("work", "worker", node => node.UseOwnThread(ThreadRetention.Reuse))
+                .Start("work"))
+            .BuildAsync();
+        var sessionId = await runtime.CreateSessionAsync();
+
+        WorkflowRunConfig[] approve =
+            [new WorkflowRunConfig { Security = new AgentSecurityRunConfig { Approval = AgentApprovalPolicy.AutoApprove } }];
+
+        var first = runtime.RunWorkflowAsync("outer", "one", sessionId, approve);
+        var second = runtime.RunWorkflowAsync("outer", "two", sessionId, approve);
+        var roots = new[] { (await first.Started.WaitAsync(Wait)).RootThreadId, (await second.Started.WaitAsync(Wait)).RootThreadId };
+        // The first turn holds the node thread while the second run's turn is queued behind it.
+        await worker.FirstCall.WaitAsync(Wait);
+        await Task.Delay(100);
+        worker.Release();
+        var results = await Task.WhenAll(first.Completion, second.Completion).WaitAsync(Wait);
+
+        Assert.All(results, result => Assert.True(result.Success, result.Error));
+        var innerRoots = new List<ThreadDescriptor>();
+        await foreach (var thread in runtime.SessionStore.ListThreadsAsync(sessionId, new ThreadListRequest()))
+        {
+            if (thread.Key.ThreadId.StartsWith("wfrun.inner.", StringComparison.Ordinal))
+                innerRoots.Add(thread);
+        }
+        Assert.Equal(2, innerRoots.Count);
+        Assert.Equal(roots.Order(), innerRoots.Select(thread => thread.Parent?.ThreadId).Order());
+    }
+}
+
+public sealed class InnerHarness
+{
+    [Workflow("Asks the helper.")]
+    public static WorkflowRef Inner() => WorkflowRef.FromId("inner");
+}
+
+/// <summary>
+/// Calls the tool once per turn, then answers. Its first call waits for <see cref="Release"/>.
+/// </summary>
+public sealed class CallsOnceClient(string tool) : IChatClient
+{
+    private readonly TaskCompletionSource _firstCall = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    private readonly TaskCompletionSource _release = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    private int _calls;
+
+    public Task FirstCall => _firstCall.Task;
+
+    public void Release() => _release.TrySetResult();
+
+    public void Dispose() { }
+
+    public object? GetService(Type serviceType, object? serviceKey = null) =>
+        serviceType == typeof(ChatClientMetadata) ? new ChatClientMetadata("once", null, "model") : null;
+
+    public Task<ChatResponse> GetResponseAsync(IEnumerable<ChatMessage> messages, ChatOptions? options = null,
+        CancellationToken cancellationToken = default) => throw new NotSupportedException();
+
+    public async IAsyncEnumerable<ChatResponseUpdate> GetStreamingResponseAsync(IEnumerable<ChatMessage> messages,
+        ChatOptions? options = null,
+        [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken cancellationToken = default)
+    {
+        var number = Interlocked.Increment(ref _calls);
+        if (number == 1)
+        {
+            _firstCall.TrySetResult();
+            await _release.Task.WaitAsync(cancellationToken);
+        }
+        var answered = messages.Last().Contents.OfType<FunctionResultContent>().Any();
+        yield return new ChatResponseUpdate(
+            ChatRole.Assistant,
+            answered
+                ? [new TextContent("worked")]
+                : [new FunctionCallContent($"call-{number}", tool, new Dictionary<string, object?> { ["input"] = "help" })])
+            { MessageId = Guid.NewGuid().ToString("N"), FinishReason = ChatFinishReason.Stop };
+    }
 }
 
 public sealed class WaitForGate(Task gate) : HPD.Graph.Abstractions.Handlers.IGraphNodeHandler<HPD.Graph.Core.Context.GraphContext>

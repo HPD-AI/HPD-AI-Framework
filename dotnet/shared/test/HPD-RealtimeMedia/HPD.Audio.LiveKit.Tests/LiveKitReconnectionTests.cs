@@ -131,4 +131,74 @@ public sealed class LiveKitReconnectionTests
         await stopReading.CancelAsync();
         await reading;
     }
+    [Fact]
+    public async Task Rejoin_PausesARunningPlayback_NothingCountsAsPlayedMeanwhile_AndItFinishesWholeOnTheNewTrack()
+    {
+        await using CallsHarness harness = CallsHarness.Create();
+        ScriptedSfu sfu = await harness.JoinAsync(FakeRoom.Join(0, 0, FakeRoom.Participant("PA_b", "bob", tracks: FakeRoom.AudioTrack("TR_bob"))));
+        LiveKitAudioCall bob = await harness.CallAsync("bob");
+        await bob.WaitForConnectedAsync().WaitAsync(CallsHarness.Timeout);
+        AudioFormat format = bob.OutboundAudio.PreferredFormat!.Value;
+        TimeSpan before = bob.Playback.Played;
+        Task<AudioPlaybackResult> playing = bob.PlayAsync(AudioSources.Tone(700, format, TimeSpan.FromSeconds(1)));
+        await Task.Delay(200);
+
+        // A full reconnect: the room's media is down until the track is published again.
+        await sfu.SendAsync(new SignalResponse { Leave = new LeaveRequest { Action = LeaveRequest.Types.Action.Reconnect, Reason = DisconnectReason.StateMismatch, CanReconnect = true } });
+        FakeSignalSession rejoin = await harness.Server.AcceptAsync(CallsHarness.Timeout);
+        await using var replacement = new ScriptedSfu(rejoin) { HoldPublishes = true, Room = sfu.Room };
+        replacement.Start();
+        JoinResponse join = FakeRoom.Join(0, 0, FakeRoom.Participant("PA_b", "bob", tracks: FakeRoom.AudioTrack("TR_bob")));
+        join.Participant = FakeRoom.Participant("PA_local2", FakeRoom.LocalIdentity);
+        await rejoin.SendAsync(new SignalResponse { Join = join });
+        await CallsHarness.EventuallyAsync(() => bob.Playback.IsPaused, "The playback did not pause while the media was down.");
+
+        // Paused, not dropped: the timeline stands still, the playback stays open, and nothing reaches the gap.
+        TimeSpan pausedAt = bob.Playback.Played;
+        Assert.InRange(pausedAt - before, TimeSpan.Zero, TimeSpan.FromMilliseconds(900));
+        await Task.Delay(1200);
+        Assert.Equal(pausedAt, bob.Playback.Played);
+        Assert.False(playing.IsCompleted);
+        Assert.Equal(TimeSpan.Zero, bob.OutboundAudioDropped);
+
+        replacement.ReleasePublish(bob.Cid);
+        await CallsHarness.EventuallyAsync(() => bob.State == AudioCallState.Connected, "The call did not connect again.");
+        var heard = new Media.Capture();
+        await using RtpAudioSession receiving = await Media.StartAsync(replacement.TransceiverOf(bob.PublishedTrack!.Mid), heard);
+        AudioPlaybackResult result = await playing.WaitAsync(CallsHarness.Timeout);
+
+        Assert.Equal(new AudioPlaybackResult(TimeSpan.FromSeconds(1), AudioPlaybackOutcome.Completed), result);
+        Assert.Equal(before + TimeSpan.FromSeconds(1), bob.Playback.Played);
+        Assert.False(bob.Playback.IsPaused);
+        Assert.Equal(TimeSpan.Zero, bob.OutboundAudioDropped);
+    }
+
+    [Fact]
+    public async Task HangUpWhileTheMediaIsDown_EndsAPlayback_WithOnlyWhatWasSentAsPlayed()
+    {
+        await using CallsHarness harness = CallsHarness.Create();
+        ScriptedSfu sfu = await harness.JoinAsync(FakeRoom.Join(0, 0, FakeRoom.Participant("PA_b", "bob", tracks: FakeRoom.AudioTrack("TR_bob"))));
+        LiveKitAudioCall bob = await harness.CallAsync("bob");
+        await bob.WaitForConnectedAsync().WaitAsync(CallsHarness.Timeout);
+        AudioFormat format = bob.OutboundAudio.PreferredFormat!.Value;
+        Task<AudioPlaybackResult> playing = bob.PlayAsync(AudioSources.Tone(700, format, TimeSpan.FromSeconds(2)));
+        await Task.Delay(200);
+
+        await sfu.SendAsync(new SignalResponse { Leave = new LeaveRequest { Action = LeaveRequest.Types.Action.Reconnect, Reason = DisconnectReason.StateMismatch, CanReconnect = true } });
+        FakeSignalSession rejoin = await harness.Server.AcceptAsync(CallsHarness.Timeout);
+        await using var replacement = new ScriptedSfu(rejoin) { HoldPublishes = true, Room = sfu.Room };
+        replacement.Start();
+        JoinResponse join = FakeRoom.Join(0, 0, FakeRoom.Participant("PA_b", "bob", tracks: FakeRoom.AudioTrack("TR_bob")));
+        join.Participant = FakeRoom.Participant("PA_local2", FakeRoom.LocalIdentity);
+        await rejoin.SendAsync(new SignalResponse { Join = join });
+        await CallsHarness.EventuallyAsync(() => bob.Playback.IsPaused, "The playback did not pause while the media was down.");
+        TimeSpan pausedAt = bob.Playback.Played;
+        await Task.Delay(500);
+        await bob.HangUpAsync();
+        AudioPlaybackResult result = await playing.WaitAsync(CallsHarness.Timeout);
+
+        Assert.Equal(AudioPlaybackOutcome.CallEnded, result.Outcome);
+        Assert.True(result.Played < TimeSpan.FromSeconds(1), $"{result.Played} counted as played across a gap.");
+        Assert.Equal(pausedAt, bob.Playback.Played);
+    }
 }

@@ -1,7 +1,8 @@
 // Copyright 2026 Einstein Essibu
 // SPDX-License-Identifier: FSL-1.1-ALv2
 
-using HPD.Agent.Audio.Output;
+
+using HPD.Agent.Voice.Providers;
 
 namespace HPD.Agent.Providers.Audio.ElevenLabs;
 

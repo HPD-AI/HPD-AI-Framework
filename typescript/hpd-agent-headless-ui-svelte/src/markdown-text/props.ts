@@ -14,6 +14,7 @@ import type {
   MarkdownRepairOptions,
 } from './types.js';
 import type { Message } from '@hpd-research/hpd-agent-headless-ui';
+import { repairStreamingMarkdown } from './streaming-repair.js';
 
 export function createMarkdownTextModel(input: {
   message?: Message;
@@ -25,10 +26,10 @@ export function createMarkdownTextModel(input: {
 }): MarkdownTextModel {
   const rawSource = input.text ?? input.message?.content ?? '';
   const preprocessed = input.preprocess ? input.preprocess(rawSource) : rawSource;
-  const source = shouldRepairMarkdown(input.streamingRepair)
+  const streaming = input.streaming ?? input.message?.streaming ?? false;
+  const source = streaming && shouldRepairMarkdown(input.streamingRepair)
     ? repairStreamingMarkdown(preprocessed)
     : preprocessed;
-  const streaming = input.streaming ?? input.message?.streaming ?? false;
   const mermaid = normalizeMermaidOptions(input.features?.mermaid);
   const mermaidEnabled = mermaid.enabled && (!streaming || mermaid.renderWhileStreaming);
 
@@ -83,7 +84,7 @@ export function normalizeMermaidOptions(value: MarkdownTextFeatures['mermaid']):
   if (value === true) {
     return {
       enabled: true,
-      renderWhileStreaming: false,
+      renderWhileStreaming: true,
       lightTheme: 'default',
       darkTheme: 'dark',
     };
@@ -100,7 +101,7 @@ export function normalizeMermaidOptions(value: MarkdownTextFeatures['mermaid']):
 
   return {
     enabled: value.enabled ?? true,
-    renderWhileStreaming: value.renderWhileStreaming ?? false,
+    renderWhileStreaming: value.renderWhileStreaming ?? true,
     lightTheme: value.lightTheme ?? 'default',
     darkTheme: value.darkTheme ?? 'dark',
   };
@@ -110,8 +111,10 @@ function normalizeKatexOptions(value: MarkdownTextFeatures['katex']): {
   enabled: boolean;
   options: Exclude<MarkdownTextFeatures['katex'], boolean | undefined>;
 } {
+  // Models write inline math as `$x$`, so `true` reads single dollars too. The rule needs a boundary after the closing
+  // dollar, so prices like "$5 and $10" stay text. Pass options to choose otherwise.
   if (value === true) {
-    return { enabled: true, options: {} };
+    return { enabled: true, options: { singleDollarInline: true } };
   }
 
   if (!value) {
@@ -121,10 +124,7 @@ function normalizeKatexOptions(value: MarkdownTextFeatures['katex']): {
   return { enabled: true, options: value };
 }
 
+/** On unless turned off: a streaming reply would otherwise show the syntax it has not closed yet. */
 function shouldRepairMarkdown(value: boolean | MarkdownRepairOptions | undefined): boolean {
-  return value === true || (typeof value === 'object' && value.enabled === true);
-}
-
-function repairStreamingMarkdown(source: string): string {
-  return source;
+  return value !== false && !(typeof value === 'object' && value.enabled === false);
 }

@@ -2,9 +2,6 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 using System.ComponentModel;
 using HPD.Agent;
-using HPD.Agent.Audio;
-using HPD.Agent.Audio.Output;
-using HPD.Agent.Audio.Policies;
 using HPD.Agent.ClientTools;
 using HPD.Agent.Middleware;
 using HPD.Agent.Planning;
@@ -67,27 +64,7 @@ using Microsoft.Extensions.AI;
 [JsonSerializable(typeof(AgentMessageSource))]
 [JsonSerializable(typeof(AgentMessageVisibility))]
 [JsonSerializable(typeof(AgentMessagePersistence))]
-[JsonSerializable(typeof(AudioConfig))]
-[JsonSerializable(typeof(AudioInputMode))]
-[JsonSerializable(typeof(AudioOutputMode))]
-[JsonSerializable(typeof(AudioPolicySet))]
-[JsonSerializable(typeof(InputMediaPolicy))]
-[JsonSerializable(typeof(InputMediaHandlingMode))]
-[JsonSerializable(typeof(InputMediaDisposition))]
-[JsonSerializable(typeof(TraceCapturePolicy))]
-[JsonSerializable(typeof(PrivacyPolicy))]
-[JsonSerializable(typeof(ThreadProjectionPolicy))]
-[JsonSerializable(typeof(AssistantOutputSynthesisMode))]
-[JsonSerializable(typeof(AssistantAudioArtifactCapturePolicy))]
-[JsonSerializable(typeof(TextToSpeechPacingOptions))]
-[JsonSerializable(typeof(TextToSpeechFirstSegmentOptions))]
-[JsonSerializable(typeof(TextToSpeechContinuationOptions))]
-[JsonSerializable(typeof(TextToSpeechBoundaryOptions))]
-[JsonSerializable(typeof(TextToSpeechFilteringOptions))]
-[JsonSerializable(typeof(TextToSpeechPacingMode))]
-[JsonSerializable(typeof(TextToSpeechEmojiPolicy))]
-[JsonSerializable(typeof(ProgressiveTextToSpeechRouteMode))]
-[JsonSerializable(typeof(PushTextInputAggregationMode))]
+[JsonSerializable(typeof(VoiceConfig))]
 [JsonSerializable(typeof(AgentClientsConfig))]
 [JsonSerializable(typeof(AgentProviderBackendProfile))]
 [JsonSerializable(typeof(AgentProviderFamilyDefault))]
@@ -178,7 +155,7 @@ using Microsoft.Extensions.AI;
 [JsonSerializable(typeof(CompactionStrategyDescriptor))]
 [JsonSerializable(typeof(CompactionRunPolicy))]
 [JsonSerializable(typeof(ThreadContextUsage))]
-[JsonSerializable(typeof(AudioRunConfig))]
+[JsonSerializable(typeof(VoiceRunConfig))]
 [JsonSerializable(typeof(ChatClientConfig))]
 [JsonSerializable(typeof(RealtimeClientConfig))]
 [JsonSerializable(typeof(ImageGenerationClientConfig))]
@@ -297,12 +274,20 @@ using Microsoft.Extensions.AI;
 
 // --- Background Responses types ---
 [JsonSerializable(typeof(ThreadExecutionError))]
+[JsonSerializable(typeof(AgentTurnInput))]
+[JsonSerializable(typeof(IReadOnlyList<AgentTurnInput>))]
 [JsonSerializable(typeof(AgentInputResult))]
 [JsonSerializable(typeof(AgentInputResult.Completed))]
-[JsonSerializable(typeof(AgentInputResult.Steered))]
+[JsonSerializable(typeof(AgentInputResult.NotRun))]
+[JsonSerializable(typeof(AgentAdmission))]
+[JsonSerializable(typeof(AgentAdmission.Started), TypeInfoPropertyName = "AgentAdmissionStarted")]
+[JsonSerializable(typeof(AgentAdmission.Joined), TypeInfoPropertyName = "AgentAdmissionJoined")]
+[JsonSerializable(typeof(AgentAdmission.Queued), TypeInfoPropertyName = "AgentAdmissionQueued")]
+[JsonSerializable(typeof(AgentAdmission.Interrupted), TypeInfoPropertyName = "AgentAdmissionInterrupted")]
+[JsonSerializable(typeof(AgentAdmission.Rejected), TypeInfoPropertyName = "AgentAdmissionRejected")]
+[JsonSerializable(typeof(AgentAdmission.Duplicate), TypeInfoPropertyName = "AgentAdmissionDuplicate")]
+[JsonSerializable(typeof(AgentAdmission.NoExecution), TypeInfoPropertyName = "AgentAdmissionNoExecution")]
 [JsonSerializable(typeof(AgentInputResult.Control))]
-[JsonSerializable(typeof(AgentInputResult.AudioSession))]
-[JsonSerializable(typeof(AudioSessionInputResult))]
 [JsonSerializable(typeof(FunctionInvocationSnapshot))]
 [JsonSerializable(typeof(ToolInvocationInfo))]
 

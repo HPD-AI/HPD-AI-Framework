@@ -201,6 +201,44 @@ public sealed class RtpPlaybackProgressTests
     }
 
     [Fact]
+    public async Task PlayAsync_PausedAndResumed_SendsEverySampleOnce_AndTheTimelineStaysContinuous()
+    {
+        var heard = new HeardSamples();
+        await using var call = new PlaybackRtpCall();
+        await using var pair = await Pair.StartAsync(paced: true, codec: RtpAudioCodec.L16(8000), peerHears: heard);
+        call.Attach(pair.Sender);
+        call.Open();
+        short[] ramp = new short[8000];
+        for (int i = 0; i < ramp.Length; i++)
+        {
+            ramp[i] = (short)(i + 1);
+        }
+
+        Task<AudioPlaybackResult> playing = call.PlayAsync(ramp, Pcm8k);
+        await Task.Delay(300);
+        AudioPlaybackPause pause = await call.PauseOutboundAudioAsync();
+
+        // Sent accuracy: the pause falls on a sent packet, and what had not been sent is held, at most the 200 ms queue.
+        Assert.True(pause.Paused);
+        Assert.InRange(pause.PausedAt, TimeSpan.FromMilliseconds(100), TimeSpan.FromMilliseconds(600));
+        Assert.InRange(pause.Held, Frame, TimeSpan.FromMilliseconds(220));
+        Assert.Equal(0, pause.PausedAt.Ticks % Frame.Ticks);
+        await Task.Delay(300);
+        Assert.Equal(pause.PausedAt, call.Playback.Played);
+        Assert.Equal(pause.PausedAt, Frame * pair.Peer.ReceivedRtpPackets);
+        Assert.False(playing.IsCompleted);
+
+        Assert.True(call.ResumeOutboundAudio());
+        AudioPlaybackResult result = await playing.WaitAsync(Timeout);
+
+        Assert.Equal(new AudioPlaybackResult(TimeSpan.FromSeconds(1), AudioPlaybackOutcome.Completed), result);
+        Assert.Equal(TimeSpan.FromSeconds(1), call.Playback.Played);
+        await WaitUntilAsync(() => pair.Peer.ReceivedRtpPackets == 50);
+        await WaitUntilAsync(() => heard.Count >= ramp.Length);
+        Assert.Equal(ramp, heard.Samples());
+    }
+
+    [Fact]
     public async Task ReplacementSession_ContinuesTheTimeline_AndClearsTheMarksLeftOnTheOldOne()
     {
         await using var call = new PlaybackRtpCall();
@@ -267,6 +305,47 @@ public sealed class RtpPlaybackProgressTests
         Assert.Equal(Frame * 5, await drained.Task.WaitAsync(Timeout));
         await call.HangUpAsync();
         await reading.WaitAsync(Timeout);
+    }
+
+    /// <summary>The peer's decoded audio, without the concealment and silence its jitter buffer adds over the pause.</summary>
+    private sealed class HeardSamples : IAudioFrameViewSink
+    {
+        private readonly List<short> samples = [];
+
+        public int Count
+        {
+            get
+            {
+                lock (samples)
+                {
+                    return samples.Count;
+                }
+            }
+        }
+
+        public short[] Samples()
+        {
+            lock (samples)
+            {
+                return [.. samples];
+            }
+        }
+
+        public bool TryWrite(in AudioFrameView frame)
+        {
+            ReadOnlySpan<short> pcm = System.Runtime.InteropServices.MemoryMarshal.Cast<byte, short>(frame.Data);
+            if (frame.RecoveryKind != AudioRecoveryKind.None || !pcm.ContainsAnyExcept((short)0))
+            {
+                return true;
+            }
+
+            lock (samples)
+            {
+                samples.AddRange(pcm.ToArray());
+            }
+
+            return true;
+        }
     }
 
     private static async Task AssertSentMatchesReceivedAsync(Pair pair)
@@ -338,7 +417,7 @@ public sealed class RtpPlaybackProgressTests
 
         public IAudioPlaybackTracker Tracker => Assert.IsAssignableFrom<IAudioPlaybackTracker>(Sender.OutboundAudio);
 
-        public static async Task<Pair> StartAsync(bool paced, RtpIdleFill idleFill = RtpIdleFill.None, RtpAudioCodec? codec = null)
+        public static async Task<Pair> StartAsync(bool paced, RtpIdleFill idleFill = RtpIdleFill.None, RtpAudioCodec? codec = null, IAudioFrameViewSink? peerHears = null)
         {
             codec ??= RtpAudioCodec.Pcmu();
             var left = new Socket(AddressFamily.InterNetwork, SocketType.Dgram, ProtocolType.Udp);
@@ -364,7 +443,8 @@ public sealed class RtpPlaybackProgressTests
                 RtcpInterval = TimeSpan.FromMilliseconds(500),
                 Pacing = sender && paced ? new RtpPacingOptions() : null,
                 IdleFill = sender ? idleFill : RtpIdleFill.None,
-                SendPacketTime = TimeSpan.FromMilliseconds(20)
+                SendPacketTime = TimeSpan.FromMilliseconds(20),
+                InboundAudioSink = sender ? null : peerHears
             };
 
             RtpAudioSession sender = await RtpAudioSession.StartAsync(Options(leftPath, sender: true)).AsTask().WaitAsync(Timeout);

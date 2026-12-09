@@ -386,6 +386,41 @@ public sealed class FileSessionStore : ISessionStore, IThreadDeltaStore
         }
     }
 
+    /// <inheritdoc />
+    public async ValueTask<InputReceiptRecording> RecordInputReceiptAsync(
+        string sessionId,
+        InputReceipt receipt,
+        InputReceiptRetention retention,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(sessionId);
+        var gate = _sessionGates.GetOrAdd(sessionId, static _ => new SemaphoreSlim(1, 1));
+        await gate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            var path = GetInputReceiptsPath(sessionId);
+            InputReceipt[] stored = [];
+            if (File.Exists(path))
+            {
+                await using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read, 16 * 1024, true);
+                stored = await JsonSerializer.DeserializeAsync(stream, SessionJsonContext.Combined.InputReceiptArray, cancellationToken)
+                    .ConfigureAwait(false) ?? [];
+            }
+            var log = new InputReceiptLog(stored);
+            var recording = log.Record(receipt, retention);
+            if (recording.Recorded)
+            {
+                var json = JsonSerializer.Serialize(log.Receipts.ToArray(), SessionJsonContext.Combined.InputReceiptArray);
+                await WriteAtomicallyAsync(path, json, cancellationToken).ConfigureAwait(false);
+            }
+            return recording;
+        }
+        finally
+        {
+            gate.Release();
+        }
+    }
+
     public ValueTask<ThreadEventAppendResult> AppendThreadEventsAsync(
         ThreadKey thread,
         IReadOnlyList<AgentEvent> events,
@@ -567,6 +602,7 @@ public sealed class FileSessionStore : ISessionStore, IThreadDeltaStore
     private string GetSessionPath(string sessionId) =>
         Path.Combine(GetSessionsPath(), StoragePathSegment.ValidateSegment(sessionId, nameof(sessionId)));
     private string GetSessionMetadataPath(string sessionId) => Path.Combine(GetSessionPath(sessionId), "session.meta.json");
+    private string GetInputReceiptsPath(string sessionId) => Path.Combine(GetSessionPath(sessionId), "input-receipts.json");
     private string GetThreadsPath(string sessionId) => Path.Combine(GetSessionPath(sessionId), "threads");
 
     private string GetThreadPath(ThreadKey key) =>

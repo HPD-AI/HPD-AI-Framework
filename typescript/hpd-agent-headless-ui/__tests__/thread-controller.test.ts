@@ -12,7 +12,7 @@ type TestAgentClient = AgentClient & {
       path: Array<{ sessionId: string; threadId: string }>;
     };
     phase: 'replay' | 'live';
-    cursor?: { sequence: number };
+    cursor?: { value: string };
   }) => Promise<void>;
 };
 
@@ -566,7 +566,7 @@ describe('createThreadController', () => {
         path: [{ sessionId: 's1', threadId: 'main' }],
       },
       phase: 'live',
-      cursor: { sequence: 7 },
+      cursor: { value: '7' },
     });
 
     expect(controller.projection.getSnapshot().extensions.analysis).toEqual({

@@ -2,7 +2,7 @@
   import type { Snippet } from 'svelte';
   import type { HTMLButtonAttributes } from 'svelte/elements';
 
-  type Variant = 'default' | 'primary' | 'danger';
+  type Variant = 'default' | 'secondary' | 'primary' | 'danger' | 'ghost';
   type Size = 'default' | 'small';
   interface Props extends HTMLButtonAttributes {
     variant?: Variant;
@@ -23,8 +23,10 @@
 
   const variantClass: Readonly<Record<Variant, string>> = Object.freeze({
     default: '',
+    secondary: '',
     primary: 'studio-button-primary',
-    danger: 'studio-button-danger'
+    danger: 'studio-button-danger',
+    ghost: 'studio-button-ghost'
   });
   const classes = $derived([
     'studio-button',

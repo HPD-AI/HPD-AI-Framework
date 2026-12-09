@@ -6,7 +6,10 @@ using HPD.Agent;
 using HPD.Agent.ClientTools;
 using HPD.Agent.Hosting.Data;
 using HPD.Agent.Hosting.Lifecycle;
+using HPD.Agent.ModelsDev;
 using HPD.Agent.Permissions;
+using HPD.Agent.Providers;
+using HPD.Agent.Secrets;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.AI;
 
@@ -48,6 +51,10 @@ public sealed class DefaultAgentStudioInspectionAuthority(IServiceProvider servi
                 await TracesAsync(applicationId, null, ParseTraceFilter(query), cancellationToken).ConfigureAwait(false),
             "trace.get" when segments is ["traces", var traceId] =>
                 await TracesAsync(applicationId, traceId, null, cancellationToken).ConfigureAwait(false),
+            "provider.credentials.list" when segments is ["provider-credentials"] =>
+                await ProviderCredentialsAsync(cancellationToken).ConfigureAwait(false),
+            "provider.models.list" when segments is ["providers", var providerKey, "models"] =>
+                await ProviderModelsAsync(providerKey, cancellationToken).ConfigureAwait(false),
             _ => null,
         };
     }
@@ -92,6 +99,154 @@ public sealed class DefaultAgentStudioInspectionAuthority(IServiceProvider servi
                 WriteTimestamp(writer, "createdAt", value.CreatedAt);
                 writer.WriteString("lastActivity", value.LastActivity);
                 writer.WriteString("resourceToken", StudioResourceRouteToken.Encode(new StudioAgentSessionResource(applicationId, value.Id)));
+                writer.WriteEndObject();
+            }
+            writer.WriteEndArray();
+            writer.WriteEndObject();
+        });
+    }
+
+    /// <summary>
+    /// Where each provider's secrets come from (saved in Studio, environment, configuration, other, or missing), how
+    /// each provider signs accounts in, and the accounts signed in; each provider's backends and how they
+    /// authenticate; further keys saved beside a declared one; connection names; and the runtime default per backend.
+    /// Never a key or token. Provider names and models come from the agent API's composition read.
+    /// </summary>
+    private async ValueTask<StudioFrameworkSurfaceResponse?> ProviderCredentialsAsync(CancellationToken cancellationToken)
+    {
+        if (services.GetService<HPDAgentHost>() is not { IsStarted: true } host ||
+            services.GetService<IAgentCompositionService>() is not { } composition) return null;
+        IReadOnlyList<ProviderDescriptor> descriptors = host.Runtime.Composition.Providers;
+        IReadOnlyList<string> saved = services.GetService<ISecretStore>() is { } secretStore
+            ? await secretStore.ListAsync(cancellationToken).ConfigureAwait(false)
+            : [];
+        var providers = new List<(string Key, List<(string Name, string Source)> Secrets)>();
+        foreach (ProviderDescriptorDto provider in composition.ListProviders().OrderBy(static item => item.Key, StringComparer.Ordinal))
+        {
+            var secrets = new List<(string, string)>();
+            foreach (string name in provider.SecretNames.Order(StringComparer.Ordinal))
+                secrets.Add((name, await composition.GetSecretSourceAsync(name, cancellationToken).ConfigureAwait(false) ?? "missing"));
+            // Further keys saved under a declared name (openai:ApiKey_team_billing).
+            foreach (string name in saved.Order(StringComparer.Ordinal))
+                if (AgentStudioProviderConnections.KeyOwner([(provider.Key, provider.SecretNames)], name) is { } owner &&
+                    !StringComparer.OrdinalIgnoreCase.Equals(owner.DeclaredName, name))
+                    secrets.Add((owner.SecretName, await composition.GetSecretSourceAsync(name, cancellationToken).ConfigureAwait(false) ?? "missing"));
+            providers.Add((provider.Key, secrets));
+        }
+        ProviderConnectionCatalogSnapshot? catalog = services.GetService<IProviderConnectionCatalog>() is { } connections
+            ? await connections.ReadAsync(cancellationToken).ConfigureAwait(false)
+            : null;
+        bool canSave = services.GetService<ISecretStore>() is not null;
+        IProviderAccountManagementService? signIn = services.GetService<IProviderAccountManagementService>();
+        IReadOnlyList<ProviderSignInMethodDto> methods = signIn?.ListSignInMethods() ?? [];
+        IReadOnlyList<ProviderAccountDto> accounts = signIn is null
+            ? []
+            : await signIn.ListAccountsAsync(cancellationToken).ConfigureAwait(false);
+        return Json(writer =>
+        {
+            writer.WriteStartObject();
+            writer.WriteString("state", "current");
+            writer.WriteBoolean("canSave", canSave);
+            writer.WriteBoolean("canManage", catalog is not null);
+            writer.WriteStartArray("providers");
+            foreach ((string key, List<(string Name, string Source)> secrets) in providers)
+            {
+                writer.WriteStartObject();
+                writer.WriteString("key", key);
+                writer.WriteStartArray("backends");
+                foreach (ProviderBackendSummary backend in descriptors
+                             .FirstOrDefault(value => StringComparer.Ordinal.Equals(value.Key, key))?.Backends ?? [])
+                {
+                    writer.WriteStartObject();
+                    writer.WriteString("key", backend.Key);
+                    writer.WriteBoolean("isDefault", backend.IsDefault);
+                    writer.WriteStartArray("families");
+                    foreach (ProviderClientFamily family in backend.Families) writer.WriteStringValue(family.ToString());
+                    writer.WriteEndArray();
+                    writer.WriteStartArray("authentication");
+                    foreach (ProviderBackendAuthentication authentication in backend.Authentication)
+                    {
+                        writer.WriteStartObject();
+                        writer.WriteString("kind", authentication.Kind switch
+                        {
+                            ProviderAuthenticationKind.ApiKey => "apiKey",
+                            ProviderAuthenticationKind.OAuth => "oauth",
+                            ProviderAuthenticationKind.ExternalIdentity => "externalIdentity",
+                            _ => "anonymous",
+                        });
+                        writer.WriteBoolean("isDefault", authentication.IsDefault);
+                        WriteNullableString(writer, "secretName", authentication.DefaultSecretKey);
+                        writer.WriteEndObject();
+                    }
+                    writer.WriteEndArray();
+                    writer.WriteEndObject();
+                }
+                writer.WriteEndArray();
+                writer.WriteStartArray("secrets");
+                foreach ((string name, string source) in secrets)
+                {
+                    writer.WriteStartObject();
+                    writer.WriteString("name", name);
+                    writer.WriteString("source", source);
+                    writer.WriteEndObject();
+                }
+                writer.WriteEndArray();
+                writer.WriteStartArray("signIn");
+                foreach (ProviderSignInMethodDto method in methods.Where(value => StringComparer.Ordinal.Equals(value.ProviderKey, key)))
+                {
+                    writer.WriteStartObject();
+                    writer.WriteString("backendKey", method.BackendKey);
+                    writer.WriteStartArray("flows");
+                    foreach (string flow in method.Flows)
+                        writer.WriteStringValue(flow switch
+                        {
+                            nameof(ProviderAuthorizationFlow.AuthorizationCodePkce) => "browser",
+                            nameof(ProviderAuthorizationFlow.DeviceAuthorization) => "device",
+                            _ => flow,
+                        });
+                    writer.WriteEndArray();
+                    writer.WriteBoolean("revokesOnSignOut", method.SupportsRevocation);
+                    writer.WriteEndObject();
+                }
+                writer.WriteEndArray();
+                writer.WriteEndObject();
+            }
+            writer.WriteEndArray();
+            writer.WriteStartArray("accounts");
+            foreach (ProviderAccountDto account in accounts)
+            {
+                writer.WriteStartObject();
+                writer.WriteString("accountId", account.AccountId);
+                writer.WriteString("backendKey", account.BackendKey);
+                WriteNullableString(writer, "expiresAt", account.ExpiresAt?.ToString("O", System.Globalization.CultureInfo.InvariantCulture));
+                writer.WriteString("providerKey", account.ProviderKey);
+                writer.WriteString("status", account.Status);
+                writer.WriteEndObject();
+            }
+            writer.WriteEndArray();
+            writer.WriteStartArray("connections");
+            foreach ((string id, ProviderConnectionMetadata metadata) in (catalog?.Connections ?? new Dictionary<string, ProviderConnectionMetadata>())
+                         .OrderBy(static item => item.Key, StringComparer.Ordinal))
+            {
+                writer.WriteStartObject();
+                writer.WriteString("connectionId", id);
+                writer.WriteString("createdAt", metadata.CreatedAt.ToString("O", System.Globalization.CultureInfo.InvariantCulture));
+                WriteNullableString(writer, "displayName", metadata.DisplayName);
+                writer.WriteEndObject();
+            }
+            writer.WriteEndArray();
+            writer.WriteStartArray("defaults");
+            foreach ((string target, ProviderAuthentication authentication) in (catalog?.Defaults ?? new Dictionary<string, ProviderAuthentication>())
+                         .OrderBy(static item => item.Key, StringComparer.Ordinal))
+            {
+                int separator = target.IndexOf('/');
+                if (separator <= 0) continue;
+                string providerKey = target[..separator], backendKey = target[(separator + 1)..];
+                if (ProviderConnectionIds.For(providerKey, backendKey, authentication) is not { } connectionId) continue;
+                writer.WriteStartObject();
+                writer.WriteString("backendKey", backendKey);
+                writer.WriteString("connectionId", connectionId);
+                writer.WriteString("providerKey", providerKey);
                 writer.WriteEndObject();
             }
             writer.WriteEndArray();
@@ -1559,6 +1714,78 @@ public sealed class DefaultAgentStudioInspectionAuthority(IServiceProvider servi
     private bool FunctionExists(StudioAIFunctionResource resource) =>
         ComposedHarness(resource.HarnessId)?.Functions.Any(value =>
             StringComparer.Ordinal.Equals(value.Name, resource.FunctionId)) == true;
+
+    /// <summary>
+    /// The models.dev models of one provider in the runtime's composition, with what each supports, its limits and
+    /// its price per million tokens. <c>state</c> is <c>unmapped</c> when models.dev has no such provider and
+    /// <c>unavailable</c> when the catalog can't be read (no network and no cache).
+    /// </summary>
+    private async ValueTask<StudioFrameworkSurfaceResponse?> ProviderModelsAsync(string providerKey, CancellationToken cancellationToken)
+    {
+        if (services.GetService<HPDAgentHost>() is not { IsStarted: true } ||
+            services.GetService<IAgentCompositionService>() is not { } composition ||
+            composition.ListProviders().FirstOrDefault(value => StringComparer.Ordinal.Equals(value.Key, providerKey)) is null ||
+            services.GetService<IModelsDevCatalog>() is not { } catalog) return null;
+        string? catalogProviderId = ModelsDevProviderMappings.Default.ToModelsDevProviderId(providerKey);
+        ModelsDevCatalogSnapshot? snapshot = null;
+        if (catalogProviderId is not null)
+        {
+            try { snapshot = await catalog.GetSnapshotAsync(cancellationToken: cancellationToken).ConfigureAwait(false); }
+            catch (Exception exception) when (exception is HttpRequestException or InvalidOperationException or JsonException or IOException or TaskCanceledException
+                && !cancellationToken.IsCancellationRequested) { }
+        }
+        ModelsDevProvider? provider = null;
+        if (snapshot is not null && catalogProviderId is not null) snapshot.Database.Providers.TryGetValue(catalogProviderId, out provider);
+        return Json(writer =>
+        {
+            writer.WriteStartObject();
+            writer.WriteString("state", catalogProviderId is null || (snapshot is not null && provider is null) ? "unmapped"
+                : snapshot is null ? "unavailable" : "current");
+            writer.WriteString("providerKey", providerKey);
+            WriteNullableString(writer, "catalogProviderId", catalogProviderId);
+            WriteNullableString(writer, "retrievedAt", snapshot?.RetrievedAt.ToString("O", System.Globalization.CultureInfo.InvariantCulture));
+            WriteNullableString(writer, "origin", snapshot?.Origin.ToString());
+            writer.WriteStartArray("models");
+            foreach ((string id, ModelsDevModel model) in (provider?.Models ?? []).OrderBy(static value => value.Key, StringComparer.Ordinal))
+            {
+                writer.WriteStartObject();
+                writer.WriteString("id", id);
+                WriteNullableString(writer, "name", model.Name);
+                WriteNullableString(writer, "family", model.Family);
+                WriteNullableNumber(writer, "contextWindow", model.Limit?.Context);
+                WriteNullableNumber(writer, "maxOutputTokens", model.Limit?.Output);
+                writer.WriteBoolean("toolCalls", model.ToolCall);
+                writer.WriteBoolean("reasoning", model.Reasoning);
+                writer.WriteBoolean("temperature", model.Temperature);
+                writer.WriteBoolean("attachments", model.Attachment);
+                writer.WriteBoolean("openWeights", model.OpenWeights);
+                writer.WriteStartArray("inputModalities");
+                foreach (string modality in model.Modalities?.Input ?? []) writer.WriteStringValue(modality);
+                writer.WriteEndArray();
+                if (model.Cost is { } cost)
+                {
+                    writer.WriteStartObject("cost");
+                    writer.WriteNumber("input", cost.Input);
+                    writer.WriteNumber("output", cost.Output);
+                    WriteNullableDecimal(writer, "cacheRead", cost.CacheRead);
+                    writer.WriteEndObject();
+                }
+                else writer.WriteNull("cost");
+                WriteNullableString(writer, "releaseDate", model.ReleaseDate);
+                WriteNullableString(writer, "status", model.Status);
+                WriteNullableString(writer, "type", model.Type);
+                writer.WriteEndObject();
+            }
+            writer.WriteEndArray();
+            writer.WriteEndObject();
+        });
+    }
+
+    private static void WriteNullableDecimal(Utf8JsonWriter writer, string name, decimal? value)
+    {
+        if (value is { } number) writer.WriteNumber(name, number);
+        else writer.WriteNull(name);
+    }
 
     private static void WriteNullableString(Utf8JsonWriter writer, string name, string? value)
     {

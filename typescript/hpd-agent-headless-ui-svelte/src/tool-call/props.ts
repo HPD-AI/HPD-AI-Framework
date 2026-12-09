@@ -201,6 +201,7 @@ export function getToolCallStatusLabel(status: ToolCall['status']): string {
   if (status === 'pending') return 'pending';
   if (status === 'executing') return 'running';
   if (status === 'complete') return 'complete';
+  if (status === 'cancelled') return 'stopped';
   return 'error';
 }
 

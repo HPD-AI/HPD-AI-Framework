@@ -10,7 +10,7 @@
     <IsPackable>false</IsPackable>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
-    <NoWarn>$(NoWarn);CS1591;HPDAUDIO001;MEAI001;IL2026;IL3050</NoWarn>
+    <NoWarn>$(NoWarn);CS1591;MEAI001;IL2026;IL3050</NoWarn>
   </PropertyGroup>
 
   <ItemGroup>

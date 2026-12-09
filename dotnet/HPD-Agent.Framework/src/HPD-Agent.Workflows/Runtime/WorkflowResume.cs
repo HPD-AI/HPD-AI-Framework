@@ -351,7 +351,7 @@ internal sealed partial class WorkflowFeature
             var known = await KnownIdsAsync(record.GraphId, runConfigs, cancellationToken).ConfigureAwait(false);
             return await Start(
                     lease.Workflow, saved.Input, sessionId, runConfigs,
-                    [WorkflowSelector.Registered(record.GraphId)], known, tool: null, caller: null, cancellationToken,
+                    [WorkflowSelector.Registered(record.GraphId)], known, turn: null, caller: null, cancellationToken,
                     new RunRecord(runId, Store) { Resumed = (sessionId, saved) })
                 .ForwardAsync(started)
                 .ConfigureAwait(false);

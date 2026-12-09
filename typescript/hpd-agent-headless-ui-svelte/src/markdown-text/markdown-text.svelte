@@ -3,7 +3,6 @@
 <script lang="ts">
   import SvelteMarkdown from '@humanspeak/svelte-markdown';
   import { KatexRenderer, MermaidRenderer } from '@humanspeak/svelte-markdown/extensions';
-  import 'katex/dist/katex.min.css';
   import {
     createMarkdownTextElementProps,
     createMarkdownTextExtensions,
@@ -11,6 +10,8 @@
     createMarkdownTextRenderers,
     normalizeMermaidOptions,
   } from './props.js';
+  import { keepKatexLayout } from './katex-layout.js';
+  import { keepMermaidSize } from './mermaid-size.js';
   import type {
     MarkdownKatexSnippetProps,
     MarkdownMermaidSnippetProps,
@@ -61,10 +62,10 @@
 {#if child}
   {@render child({ model, props: elementProps })}
 {:else}
-  <div {...elementProps}>
+  <div {...elementProps} use:keepMermaidSize use:keepKatexLayout>
     <SvelteMarkdown
       source={model.source}
-      streaming={model.streaming && !model.mermaidEnabled}
+      streaming={model.streaming}
       extensions={markdownExtensions}
       renderers={markdownRenderers}
       {options}

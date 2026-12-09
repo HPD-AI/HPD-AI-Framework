@@ -5,7 +5,7 @@
     <AssemblyName>HPD.Agent.Providers.Audio.Silero</AssemblyName>
     <IsPackable>true</IsPackable>
     <PackageId>HPD-Agent.Providers.Audio.Silero</PackageId>
-    <Description>Silero voice activity detection provider adapter for HPD Agent audio.</Description>
+    <Description>Silero VAD as an HPD agent's voice activity provider, over HPD-Audio.VoiceActivity.Silero (model shipped).</Description>
     <PackageTags>ai;agent;audio;silero;vad</PackageTags>
     <IsAotCompatible>true</IsAotCompatible>
     <TreatWarningsAsErrors>false</TreatWarningsAsErrors>
@@ -13,10 +13,9 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <PackageReference Include="Microsoft.ML.OnnxRuntime" Version="1.31.0" />
-    <ProjectReference Include="../../HPD-Agent.Audio/HPD-Agent.Audio/HPD-Agent.Audio.csproj" />
     <ProjectReference Include="../../HPD-Agent/HPD-Agent.csproj" />
-    <InternalsVisibleTo Include="HPD.Agent.Audio.Tests" />
+    <ProjectReference Include="../../../../shared/src/HPD-RealtimeMedia/src/HPD-Audio.VoiceActivity.Silero/HPD-Audio.VoiceActivity.Silero.csproj" Condition="'$(UsePublishedHpdDependencies)' != 'true'" />
+    <PackageReference Include="HPD-Audio.VoiceActivity.Silero" Version="$(HPDRealtimeMediaVersion)" Condition="'$(UsePublishedHpdDependencies)' == 'true'" />
   </ItemGroup>
 
   <ItemGroup>

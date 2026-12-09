@@ -172,9 +172,9 @@ public static class SessionStoreQueryExtensions
 
     /// <summary>
     /// Reads a thread's committed events with the route each was published on: the thread it came from
-    /// and the path from the root thread to it. Replay yields the same <see cref="AgentEventDelivery"/>
-    /// a live <see cref="Agent.Subscribe(ThreadKey, AgentEventHierarchy, HPD.Events.EventInboxOptions?)"/>
-    /// inbox does, so a reader can replay history and then switch to live events.
+    /// and the path from the root thread to it, the same <see cref="AgentEventDelivery"/> a live
+    /// <see cref="ThreadSetObservation"/> reads. To replay and then follow live events, use
+    /// <see cref="AgentRuntime.Observe(ThreadSetScope)"/>.
     /// </summary>
     /// <param name="store">The session store.</param>
     /// <param name="thread">The thread to read.</param>

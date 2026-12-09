@@ -13,35 +13,6 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  authority-recovery-chaos:
-    runs-on: ubuntu-24.04
-    defaults:
-      run:
-        working-directory: dotnet/HPD-Agent.Framework
-    steps:
-      - uses: actions/checkout@v5
-      - uses: actions/setup-dotnet@v5
-        with:
-          dotnet-version: |
-            10.0.x
-            11.0.x
-      - name: Repeat crash, ambiguity, recovery, and fencing cases
-        shell: bash
-        run: |
-          set -euo pipefail
-          log="${RUNNER_TEMP}/authority-recovery-chaos.log"
-          filter='FullyQualifiedName~FileAuthorityJournalV1Tests|FullyQualifiedName~AuthorityJournalPortV1Tests|FullyQualifiedName~CapacityAdmissionCoordinatorV1Tests|FullyQualifiedName~SessionLifecycleAdmissionCoordinatorV1Tests|FullyQualifiedName~SessionLifecycleSnapshotReaderV1Tests'
-          for tfm in net10.0 net11.0; do
-            for pass in $(seq 1 10); do
-              dotnet test test/HPD-Agent.Tests/HPD-Agent.Tests.csproj -c Release -f "$tfm" --filter "$filter" -m:1 /nodeReuse:false >>"$log" 2>&1 || { tail -120 "$log"; exit 1; }
-              printf 'PASS %s recovery-chaos %s\n' "$tfm" "$pass" >>"$log"
-            done
-          done
-      - uses: actions/upload-artifact@v4
-        with:
-          name: hpd-authority-recovery-chaos
-          path: ${{ runner.temp }}/authority-recovery-chaos.log
-
   fuzz-privacy-performance:
     runs-on: ubuntu-24.04
     defaults:
@@ -60,7 +31,7 @@ jobs:
           set -euo pipefail
           log="${RUNNER_TEMP}/fuzz-privacy-performance.log"
           for tfm in net10.0 net11.0; do
-            dotnet test test/HPD-Agent.Tests/HPD-Agent.Tests.csproj -c Release -f "$tfm" --filter 'FullyQualifiedName~PrivacyCopyLifecycleV1Tests|FullyQualifiedName~PerformanceBaselineTests' -m:1 /nodeReuse:false >>"$log" 2>&1 || { tail -120 "$log"; exit 1; }
+            dotnet test test/HPD-Agent.Tests/HPD-Agent.Tests.csproj -c Release -f "$tfm" --filter 'FullyQualifiedName~PerformanceBaselineTests' -m:1 /nodeReuse:false >>"$log" 2>&1 || { tail -120 "$log"; exit 1; }
             printf 'PASS %s fuzz-privacy-performance\n' "$tfm" >>"$log"
           done
       - uses: actions/upload-artifact@v4

@@ -39,6 +39,12 @@ public sealed class OpenAIAudioProvider : IProvider,
     public const string DefaultTextToSpeechOutputFormat = "mp3";
     public const string DefaultRealtimeModel = "gpt-realtime";
 
+    /// <summary>
+    /// The model that transcribes a realtime session's input audio when transcription is asked for with no model (a
+    /// call's session always transcribes the caller).
+    /// </summary>
+    public const string DefaultRealtimeInputTranscriptionModel = DefaultRealtimeSpeechToTextModel;
+
     public string ProviderKey => Key;
 
     public string DisplayName => "OpenAI Audio";
@@ -95,7 +101,7 @@ public sealed class OpenAIAudioProvider : IProvider,
         var modelName = FirstNonWhiteSpace(config.ModelName, DefaultRealtimeModel)!;
         var realtimeClient = CreateOpenAIRealtimeClient(context, providerConfig);
 
-        IRealtimeClient client = new OpenAIRealtimeClient(realtimeClient, modelName);
+        IRealtimeClient client = new OpenAIRealtimeTranscriptionDefaults(new OpenAIRealtimeClient(realtimeClient, modelName));
         return Construct(client);
     }
 
@@ -141,9 +147,9 @@ public sealed class OpenAIAudioProvider : IProvider,
                 {
                     ["SupportsAudio"] = true,
                     ["SupportsCompletedTextSynthesis"] = true,
-                    ["SupportsCompletedTextAudioStreaming"] = false,
+                    ["SupportsCompletedTextAudioStreaming"] = true,
                     ["SupportsPushTextAudioStreaming"] = false,
-                    ["PreferredStreamingFormats"] = Array.Empty<string>(),
+                    ["PreferredStreamingFormats"] = new[] { "pcm" },
                     ["DefaultVoiceId"] = DefaultTextToSpeechVoice
                 }
             },
@@ -195,6 +201,13 @@ public sealed class OpenAIAudioProvider : IProvider,
             {
                 errors.Add(new ProviderValidationIssue("provider.configuration_invalid", "providerConfig", $"OpenAI {config.Family} does not define provider client configuration; use portable family fields and ProviderOptions."));
             }
+        }
+
+        if (config.Family == ProviderClientFamily.SpeechToText && !config.FamilyOperation.CanonicalPayload.IsEmpty &&
+            JsonSerializer.Deserialize(config.FamilyOperation.CanonicalPayload.AsSpan(), OpenAISttJsonContext.Default.OpenAISttOptions) is { } sttOptions &&
+            OpenAISttOptions.ValidateServerVad(sttOptions) is { } vadError)
+        {
+            errors.Add(new ProviderValidationIssue("provider.configuration_invalid", "providerOptions", vadError));
         }
 
         return errors.Count == 0

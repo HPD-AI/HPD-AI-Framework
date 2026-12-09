@@ -136,8 +136,19 @@ public static class WorkflowRuntimeExtensions
     }
 }
 
-/// <summary>The thread a tool-run workflow goes beneath, and how many workflow tools deep it is.</summary>
-internal sealed record ToolLineage(ThreadKey Parent, int Depth);
+/// <summary>
+/// The turn a workflow run belongs to and ends with: a workflow tool's call, or a channel input a workflow answers.
+/// Such a run is not kept to resume.
+/// </summary>
+/// <param name="Parent">The thread the run root goes beneath.</param>
+/// <param name="Depth">How many workflow tools deep the run is; 0 for a run that answers a channel.</param>
+/// <param name="ByTool">Whether a tool call runs the workflow, rather than its name.</param>
+/// <param name="ChannelLabels">The channel labels of the turn, which the run's events and node turns carry.</param>
+internal sealed record TurnLineage(
+    ThreadKey Parent,
+    int Depth,
+    bool ByTool,
+    IReadOnlyDictionary<string, string>? ChannelLabels);
 
 /// <summary>The workflows of one runtime and their running executions.</summary>
 internal sealed partial class WorkflowFeature : IAgentRuntimeFeature
@@ -156,9 +167,9 @@ internal sealed partial class WorkflowFeature : IAgentRuntimeFeature
     // The workflows of [Workflow] tools, each defined once, the first time it is called.
     private readonly ConcurrentDictionary<string, Task<CompiledWorkflow>> _tools = new(StringComparer.Ordinal);
 
-    // The running node threads: how many workflow tools deep each is, so that a workflow cannot call itself forever,
-    // and the root thread of its run.
-    private readonly ConcurrentDictionary<ThreadKey, (int Depth, ThreadKey Root)> _nodes = new();
+    // The running workflow runs by run id: how many workflow tools deep each is, so that a workflow cannot call itself
+    // forever, and its root thread. Node turns find their run by the workflow.run label they carry.
+    private readonly ConcurrentDictionary<string, (int Depth, ThreadKey Root)> _runs = new(StringComparer.Ordinal);
 
     private const int MaxToolDepth = 4;
 
@@ -193,26 +204,25 @@ internal sealed partial class WorkflowFeature : IAgentRuntimeFeature
         return await pending.WaitAsync(cancellationToken).ConfigureAwait(false);
     }
 
-    // A node thread belongs to its run only for as long as each turn, so what a run started from one needs is taken
-    // at once: how deep it is, and the root to go beneath, which keeps the whole chain visible to whoever started the
-    // first.
-    public ToolLineage LineageOf(ThreadKey caller)
+    // A tool call inside a node's turn, or inside a child agent of one, belongs to the run its labels name, whichever
+    // run holds the node thread. What a run started from it needs is taken at once: how deep it is, the root to go
+    // beneath, which keeps the whole chain visible to whoever started the first, and the channel the call answers.
+    public TurnLineage LineageOf(ThreadKey caller, IReadOnlyDictionary<string, string>? labels)
     {
-        var lineage = _nodes.TryGetValue(caller, out var node)
-            ? new ToolLineage(node.Root, node.Depth + 1)
-            : new ToolLineage(caller, 1);
+        var channel = WorkflowChannels.LabelsOf(labels);
+        var lineage = labels?.TryGetValue("workflow.run", out var runId) == true &&
+                      _runs.TryGetValue(runId, out var run)
+            ? new TurnLineage(run.Root, run.Depth + 1, ByTool: true, channel)
+            : new TurnLineage(caller, 1, ByTool: true, channel);
         return lineage.Depth <= MaxToolDepth
             ? lineage
             : throw new InvalidOperationException(
                 $"Workflows called as tools cannot go more than {MaxToolDepth} deep.");
     }
 
-    public void Enter(ThreadKey nodeThread, int depth, ThreadKey root) => _nodes[nodeThread] = (depth, root);
+    public void Enter(string runId, int depth, ThreadKey root) => _runs[runId] = (depth, root);
 
-    public void Leave(ThreadKey nodeThread) => _nodes.TryRemove(nodeThread, out _);
-
-    /// <summary>One turn at a time on each thread, across all runs.</summary>
-    public ConcurrentDictionary<ThreadKey, SemaphoreSlim> ThreadTurns { get; } = new();
+    public void Leave(string runId) => _runs.TryRemove(runId, out _);
 
     public AgentRuntimeBuilder Add(
         AgentRuntimeBuilder builder,
@@ -254,17 +264,24 @@ internal sealed partial class WorkflowFeature : IAgentRuntimeFeature
                 .CreateAsync(id, graph, inline, directories, handlers, context, cancellationToken, runs)
                 .ConfigureAwait(false);
         }
+
+        // Channels can answer with a workflow, and ask for its approvals.
+        context.AddInput(AgentInputRoutingClass.Work, new WorkflowReplyHandler(this));
+        context.AddChannelBinding(new WorkflowBindingHandler());
+        context.AddRequestPrompt(new WorkflowRequestPrompter());
     }
 
     private HashSet<string> HandlerNames() =>
         _handlers.Select(handler => handler.HandlerName).ToHashSet(StringComparer.Ordinal);
 
+    /// <param name="turn">The turn the run answers and ends with, when one does.</param>
     public WorkflowRun Run(
         string workflowId,
         string input,
         string? sessionId,
         IReadOnlyList<WorkflowRunConfig>? runConfigs,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        TurnLineage? turn = null)
     {
         WorkflowSelector[] selectors = [WorkflowSelector.Registered(workflowId)];
         var registered = _workflows.Keys.Where(AgentNodes.IsName).ToHashSet(StringComparer.Ordinal);
@@ -273,7 +290,7 @@ internal sealed partial class WorkflowFeature : IAgentRuntimeFeature
             (runConfigs ?? []).All(config => config.Workflow.Id is not { } id || registered.Contains(id)))
         {
             return Start(
-                workflow, input, sessionId, runConfigs, selectors, registered, tool: null, caller: null,
+                workflow, input, sessionId, runConfigs, selectors, registered, turn, caller: null,
                 cancellationToken);
         }
 
@@ -290,7 +307,7 @@ internal sealed partial class WorkflowFeature : IAgentRuntimeFeature
                     var known = await KnownIdsAsync(workflowId, runConfigs, linked.Token).ConfigureAwait(false);
                     linked.Token.ThrowIfCancellationRequested();
                     return await Start(
-                            lease.Workflow, input, sessionId, runConfigs, selectors, known, tool: null, caller: null,
+                            lease.Workflow, input, sessionId, runConfigs, selectors, known, turn, caller: null,
                             linked.Token)
                         .ForwardAsync(started)
                         .ConfigureAwait(false);
@@ -311,7 +328,7 @@ internal sealed partial class WorkflowFeature : IAgentRuntimeFeature
             TaskScheduler.Default);
     }
 
-    /// <param name="tool">Where a tool call runs the workflow from, when one does.</param>
+    /// <param name="turn">The tool call or channel input the run answers and ends with, when one does.</param>
     public WorkflowRun Start(
         CompiledWorkflow workflow,
         string input,
@@ -319,7 +336,7 @@ internal sealed partial class WorkflowFeature : IAgentRuntimeFeature
         IReadOnlyList<IAgentFeatureRunConfig>? runConfigs,
         IReadOnlyCollection<WorkflowSelector> selectors,
         IReadOnlySet<string> known,
-        ToolLineage? tool,
+        TurnLineage? turn,
         FunctionExecutionContext? caller,
         CancellationToken cancellationToken,
         RunRecord? record = null)
@@ -328,16 +345,18 @@ internal sealed partial class WorkflowFeature : IAgentRuntimeFeature
         lock (_gate)
         {
             ObjectDisposedException.ThrowIf(_disposed, context.Runtime);
-            var settings = WorkflowRunSettings.Capture(workflow, runConfigs, selectors, known, direct: tool is null);
-            // A tool's workflow ends with the turn that called it, so only a workflow run by name is kept to resume.
-            if (record is null && tool is null)
+            var settings = WorkflowRunSettings.Capture(
+                workflow, runConfigs, selectors, known, direct: turn is not { ByTool: true });
+            // A run that answers a turn ends with that turn, so only a workflow run on its own is kept to resume.
+            if (record is null && turn is null)
                 record = new RunRecord(Guid.NewGuid().ToString("N"), Store);
             var execution = new WorkflowExecution(this, context, workflow, settings, _handlers, _conditions)
             {
                 Record = record,
-                Parent = tool?.Parent,
+                Parent = turn?.Parent,
                 Caller = caller,
-                Depth = tool?.Depth ?? 0
+                Depth = turn?.Depth ?? 0,
+                ChannelLabels = turn?.ChannelLabels
             };
             var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, _disposing.Token);
             if (record is not null)

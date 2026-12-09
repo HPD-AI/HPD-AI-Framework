@@ -1103,10 +1103,8 @@ internal static class SubAgentRuntime
         ThreadExecutionLease? lease = null;
         reservation.BindPromotion(async token =>
         {
-            var acquired = await controller.TryAcquireAsync(new(thread, executionId, agent), token).ConfigureAwait(false);
-            lease = acquired.Lease;
-            if (!acquired.Acquired || lease is null)
-                throw new InvalidOperationException($"thread_execution_busy:{acquired.ActiveThreadExecutionId}");
+            // Waits behind any execution on the child thread, whichever agent runs it.
+            lease = await controller.AcquireAsync(new(thread, executionId, agent), cancellationToken: token).ConfigureAwait(false);
         }, async (outcome, error, token) =>
         {
             if (lease is not null)
@@ -1634,16 +1632,13 @@ internal static class SubAgentRuntime
         FunctionExecutionContext context)
     {
         var composition = context.ProviderComposition;
-        var resolver = composition is null ? null : new EffectiveProviderClientConfigResolver(composition);
+        var resolver = composition is null ? null : new EffectiveProviderClientConfigResolver(composition,
+            context.Services?.GetService(typeof(IProviderAuthenticationDefaults)) as IProviderAuthenticationDefaults);
         var clients = new AgentClientsConfig
         {
-            Transport = childRun?.Clients.Transport is { } explicitTransport and not AgentModelTransportMode.Auto
-                ? explicitTransport
-                : childConfig?.Clients.Transport is { } childTransport and not AgentModelTransportMode.Auto
-                    ? childTransport
-                    : context.RunConfig?.Clients.Transport is { } runTransport and not AgentModelTransportMode.Auto
-                        ? runTransport
-                        : context.ParentConfig?.Clients.Transport ?? AgentModelTransportMode.Auto
+            // The transport is the child's own: its run selection here, then its definition and the runtime
+            // default when its run starts. The parent's transport is never inherited.
+            Transport = childRun?.Clients.Transport
         };
         foreach (var family in Enum.GetValues<ProviderClientFamily>())
         {

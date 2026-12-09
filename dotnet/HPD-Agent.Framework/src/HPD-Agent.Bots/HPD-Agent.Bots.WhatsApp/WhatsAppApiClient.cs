@@ -49,14 +49,19 @@ public sealed class WhatsAppApiClient
                 to,
                 "interactive",
                 new WhatsAppOutboundInteractive(
-                    "button",
+                    interactive.ListButton is null ? "button" : "list",
                     new WhatsAppOutboundTextBody(interactive.Body),
-                    new WhatsAppOutboundAction(
-                        interactive.Buttons
-                            .Select(button => new WhatsAppOutboundButton(
-                                "reply",
-                                new WhatsAppReply(button.Id, button.Title)))
-                            .ToArray()),
+                    interactive.ListButton is { } listButton
+                        ? new WhatsAppOutboundAction(
+                            null,
+                            listButton,
+                            [new WhatsAppOutboundSection([.. interactive.Buttons.Select(row => new WhatsAppListRow(row.Id, row.Title))])])
+                        : new WhatsAppOutboundAction(
+                            interactive.Buttons
+                                .Select(button => new WhatsAppOutboundButton(
+                                    "reply",
+                                    new WhatsAppReply(button.Id, button.Title)))
+                                .ToArray()),
                     string.IsNullOrWhiteSpace(interactive.Header)
                         ? null
                         : new WhatsAppOutboundHeader("text", interactive.Header),

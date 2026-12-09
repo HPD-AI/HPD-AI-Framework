@@ -8,7 +8,7 @@ public static partial class WhatsAppBotServiceCollectionExtensions
     /// <summary>
     /// Registers the WhatsApp bot plus its supporting Cloud API services. Calls the
     /// generated single-parameter overload for options, bot registration, streaming
-    /// options, registry entries, and session mapping.
+    /// options and registry entries.
     /// </summary>
     public static IServiceCollection AddWhatsappBot(
         this IServiceCollection services,

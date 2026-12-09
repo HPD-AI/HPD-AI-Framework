@@ -3,15 +3,15 @@ export function installResources<T extends Record<string, any>>(spies: T) {
   const thread = (sessionId: string, threadId: string) => ({
     observe: async ({ after, signal, onEvent }: any) => {
       // Number deliveries the way the real stream does, so rehydration can see the journal head.
-      let sequence = after.sequence;
+      let sequence = Number(after.value);
       const subscription = spies.onAny?.((event: any) => {
         sequence = typeof event?.threadSequenceNumber === 'number' ? event.threadSequenceNumber : sequence + 1;
-        return onEvent({ event, cursor: { sequence } });
+        return onEvent({ event, cursor: { value: String(sequence) } });
       });
       await spies.start?.({
         sessionId,
         threadId,
-        after: { sequenceNumber: after.sequence },
+        after: { sequenceNumber: Number(after.value) },
         signal,
       });
       let close!: () => void;

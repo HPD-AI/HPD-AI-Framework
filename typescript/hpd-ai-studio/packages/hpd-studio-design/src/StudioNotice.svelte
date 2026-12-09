@@ -20,6 +20,6 @@
 </script>
 
 <div class={classes} {role}>
-  {#if title}<strong class="block">{title}</strong>{/if}
-  <div class="text-body-sm">{@render children?.()}</div>
+  {#if title}<strong class="block text-body font-semibold">{title}</strong>{/if}
+  <div class="mt-0.5 text-body-sm text-studio-ink-soft">{@render children?.()}</div>
 </div>

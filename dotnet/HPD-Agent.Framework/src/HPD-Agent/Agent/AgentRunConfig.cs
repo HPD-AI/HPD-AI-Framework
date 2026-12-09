@@ -5,8 +5,6 @@ using System;
 using System.Collections.Generic;
 using System.Text.Json;
 using System.Text.Json.Serialization;
-using HPD.Agent.Audio;
-using HPD.Agent.Audio.Output;
 using Microsoft.Extensions.AI;
 using HPD.Agent.Middleware;
 using HPD.Agent.Permissions;
@@ -16,24 +14,31 @@ using HPD.Agent.StructuredOutput;
 namespace HPD.Agent;
 
 /// <summary>
-/// Selects the model transport used for an agent run.
+/// Selects the model transport used for an agent run. A run uses the first one set: the run's
+/// <see cref="AgentClientsConfig.Transport"/>, the agent's, the runtime default
+/// (<see cref="AgentRuntimeBuilder.WithDefaultTransport"/>), then <see cref="Chat"/>. A configured realtime client
+/// does not select <see cref="Realtime"/> by itself.
 /// </summary>
+/// <remarks>JSON writes the names <c>"chat"</c> and <c>"realtime"</c>; any other value, numbers included, is refused.</remarks>
+[JsonConverter(typeof(AgentModelTransportModeJsonConverter))]
 public enum AgentModelTransportMode
 {
     /// <summary>
-    /// Use the agent's default model transport.
-    /// </summary>
-    Auto = 0,
-
-    /// <summary>
     /// Use the normal chat client model turn.
     /// </summary>
-    Chat = 1,
+    Chat = 0,
 
     /// <summary>
     /// Use the native realtime client model turn.
     /// </summary>
-    Realtime = 2
+    Realtime = 1
+}
+
+/// <summary>Reads and writes <see cref="AgentModelTransportMode"/> as its camel-case name and refuses numbers.</summary>
+public sealed class AgentModelTransportModeJsonConverter : JsonStringEnumConverter<AgentModelTransportMode>
+{
+    /// <summary>Creates the closed string converter.</summary>
+    public AgentModelTransportModeJsonConverter() : base(JsonNamingPolicy.CamelCase, allowIntegerValues: false) { }
 }
 
 /// <summary>Controls approval middleware for an agent run.</summary>
@@ -258,13 +263,13 @@ public partial class AgentRunConfig
     /// </remarks>
     public UploadStrategy UploadStrategy { get; set; } = UploadStrategy.Auto;
 
-    #region Audio
+    #region Voice
 
     /// <summary>
-    /// Per-run overrides for HPD-owned audio behavior. Provider switching stays in
-    /// <see cref="Clients"/> using the SpeechToText, TextToSpeech, and Realtime families.
+    /// This run's overrides of the agent's <see cref="AgentConfig.Voice"/>, such as reading one answer aloud. Null keeps
+    /// the agent's settings. Providers and the voice are overridden through <see cref="Clients"/>.
     /// </summary>
-    public AudioRunConfig? Audio { get; set; }
+    public VoiceRunConfig? Voice { get; set; }
 
     #endregion
 
@@ -359,29 +364,6 @@ public interface IAgentRunEvaluationConfig
     IAgentRunEvaluationConfig Snapshot();
 }
 
-public sealed class AudioRunConfig
-{
-    public bool? Enabled { get; set; }
-
-    public AudioInputMode? InputMode { get; set; }
-
-    public AudioOutputMode? OutputMode { get; set; }
-
-    public AssistantOutputSynthesisMode? AssistantOutputMode { get; set; }
-
-    public TextToSpeechPacingOptions? Pacing { get; set; }
-
-    public ProgressiveTextToSpeechRouteMode? ProgressiveRouteMode { get; set; }
-
-    public PushTextInputAggregationMode? PushTextAggregationMode { get; set; }
-
-    public AssistantAudioArtifactCapturePolicy? ArtifactCapturePolicy { get; set; }
-
-    /// <summary>Gets or sets the preferred audio media type for this run.</summary>
-    public string? ContentType { get; set; }
-
-    public bool? EnablePlayback { get; set; }
-}
 
 /// <summary>
 /// Chat-specific run options (JSON-serializable).

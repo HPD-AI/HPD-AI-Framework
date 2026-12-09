@@ -6,14 +6,13 @@ using System.Net.Http.Headers;
 using System.Runtime.CompilerServices;
 using System.Text;
 using System.Text.Json;
-using HPD.Agent.Audio;
-using HPD.Agent.Audio.Output;
+using HPD.Agent.Voice.Providers;
 using HPD.Agent.ErrorHandling;
 using Microsoft.Extensions.AI;
 
 namespace HPD.Agent.Providers.Audio.ElevenLabs;
 
-public sealed class ElevenLabsTextToSpeechClient : ITextToSpeechClient
+public sealed class ElevenLabsTextToSpeechClient : ITextToSpeechClient, ISpeechConnectionWarmup
 {
     private readonly HttpClient _httpClient;
     private readonly bool _ownsHttpClient;
@@ -115,10 +114,34 @@ public sealed class ElevenLabsTextToSpeechClient : ITextToSpeechClient
         };
     }
 
+    /// <summary>
+    /// Opens the HTTP connection the client's requests use (its pooled <see cref="HttpClient"/>), with a request to the API
+    /// root that costs nothing. Push-text streams open one WebSocket per message, which a warm-up cannot keep. Failures
+    /// are ignored.
+    /// </summary>
+    public async ValueTask WarmUpAsync(CancellationToken cancellationToken)
+    {
+        if (_disposed)
+            return;
+        try
+        {
+            using var request = new HttpRequestMessage(HttpMethod.Head, _baseUri);
+            using var response = await _httpClient.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken)
+                .ConfigureAwait(false);
+        }
+        catch (Exception exception) when (exception is not OutOfMemoryException)
+        {
+            // The next request connects as usual.
+        }
+    }
+
     public object? GetService(Type serviceType, object? serviceKey = null)
     {
         if (serviceType == typeof(IProviderErrorHandler))
             return new ElevenLabsErrorHandler();
+
+        if (serviceType == typeof(ISpeechConnectionWarmup))
+            return this;
 
         if (serviceType == typeof(HttpClient))
             return _httpClient;

@@ -1,6 +1,5 @@
 using FluentAssertions;
 using HPD.Agent;
-using HPD.Agent.Bots.Session;
 using HPD.Agent.Bots.Teams;
 using HPD.Agent.Bots.Tests.TestInfrastructure;
 using HPD.Agent.Hosting.Lifecycle;
@@ -87,7 +86,8 @@ public class TeamsBotInteractionTests
             Values = new Dictionary<string, string>
             {
                 ["actionId"] = "hpd.permission.select",
-                ["permissionId"] = "permission-1"
+                ["requestId"] = "permission-1",
+                ["choiceId"] = "allow"
             }
         }, CancellationToken.None);
 
@@ -131,15 +131,13 @@ public class TeamsBotInteractionTests
 
     private static HPD.Agent.Bots.Teams.TeamsBot CreateBot(HPDAgentHost host)
     {
-        var mapper = new PlatformSessionMapper(host);
         var options = Options.Create(new TeamsBotConfig
         {
             AppId = "app-id",
             AppPassword = "secret",
-            AgentId = "teams-test-agent"
         });
 
-        return new HPD.Agent.Bots.Teams.TeamsBot(options, host, mapper);
+        return new HPD.Agent.Bots.Teams.TeamsBot(options, host);
     }
 
     private static Task<AgentRuntime> CreateRuntimeAsync(IChatClient chatClient)
@@ -208,6 +206,12 @@ public class TeamsBotInteractionTests
 
         public string? ActivityName { get; init; }
 
+        public string? ActivityId { get; init; }
+
+        public string? FromId { get; init; } = "user-1";
+
+        public string? FromName { get; init; } = "Ada";
+
         public string? ReplyToId { get; init; }
 
         public string? TenantId { get; init; }
@@ -220,10 +224,19 @@ public class TeamsBotInteractionTests
 
         public void QueueTextChunk(string text) { }
 
-        public Task CompleteCardAsync(TeamsAdaptiveCard card, CancellationToken ct) => Task.CompletedTask;
+        public Task SendTextAsync(string text, CancellationToken ct) => Task.CompletedTask;
 
         public Task SendCardAsync(TeamsAdaptiveCard card, CancellationToken ct) => Task.CompletedTask;
 
         public Task EndStreamAsync(CancellationToken ct) => Task.CompletedTask;
+
+        public ITeamsConversationHandle Proactive(string appId) => new NoHandle();
+
+        private sealed class NoHandle : ITeamsConversationHandle
+        {
+            public Task SendTextAsync(string text, CancellationToken ct) => Task.CompletedTask;
+
+            public Task SendCardAsync(TeamsAdaptiveCard card, CancellationToken ct) => Task.CompletedTask;
+        }
     }
 }

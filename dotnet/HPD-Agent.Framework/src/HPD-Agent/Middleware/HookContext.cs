@@ -63,6 +63,12 @@ public abstract class HookContext : IConfigContext
     public string? ThreadExecutionId => Base.ThreadExecutionId;
 
     /// <summary>
+    /// The channel the run answers: its key, scope, sender and capabilities. Null when no channel started the run.
+    /// A child agent run during a channel turn sees its parent's channel.
+    /// </summary>
+    public Channels.IChannelContext? Channel => Base.Channel;
+
+    /// <summary>
     /// Agent configuration for middleware that needs agent-level client-family defaults.
     /// </summary>
     public AgentConfig? AgentConfig => Base.AgentConfig;
@@ -293,6 +299,18 @@ public abstract class HookContext : IConfigContext
         where TRequest : AgentEvent, IAgentRequestEvent<TResponse>
         where TResponse : AgentEvent, IAgentResponseEvent
         => Base.RequestAsync<TRequest, TResponse>(request, timeout);
+
+    /// <summary>
+    /// Adds <paramref name="text"/> as an assistant message to the running execution, without a model call. It is
+    /// committed with the execution, before any model reply that follows. Returns when staged.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">The hook runs outside an execution.</exception>
+    public ValueTask SayAsync(string text, CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        (Base.SaidOutput ?? ExecutionSaidOutput.CreateClosed()).Stage(text);
+        return ValueTask.CompletedTask;
+    }
 
     /// <summary>
     /// Submits runtime control input, such as an interruption request, to the active agent runtime.

@@ -3,9 +3,6 @@ using System;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using HPD.Agent.Serialization;
-using HPD.Agent.Audio;
-using HPD.Agent.Audio.Output;
-using HPD.Agent.Audio.Policies;
 using Microsoft.Extensions.AI;
 using HPD.Agent;
 using HPD.Agent.Providers;
@@ -65,16 +62,6 @@ public class AgentConfig
     [JsonIgnore]
     internal object? McpOptions { get; set; }
 
-    /// <summary>
-    /// Code-supplied Audio runtime parts (the Audio package's runtime attachment options: sinks, session control
-    /// authorities, and live transport credentials). Set by the Audio package's <c>WithAudioRuntimeAttachment</c>
-    /// and transport methods; the agent's Audio attachment is derived from them and from <see cref="Audio"/> when it
-    /// is built. Supplying them does not change the definition's Audio settings.
-    /// </summary>
-    [ProcessLocal]
-    [JsonIgnore]
-    internal object? AudioRuntimeParts { get; set; }
-
     /// <summary>Permission decisions that belong to this agent.</summary>
     public AgentPermissionsConfig? Permissions { get; set; }
 
@@ -95,6 +82,12 @@ public class AgentConfig
 
     /// <summary>Gets or sets operation snapshot, tombstone, and replay-protection retention.</summary>
     public AgentOperationRetentionPolicy OperationRetention { get; set; } = new();
+
+    /// <summary>
+    /// What input to this agent does when its thread is busy, unless the call sets <see cref="AgentRunOptions.WhenBusy"/>.
+    /// Defaults to <see cref="AgentBusyBehavior.Join"/>.
+    /// </summary>
+    public AgentBusyBehavior WhenBusy { get; set; } = AgentBusyBehavior.Join;
 
     /// <summary>
     /// Configuration for provider-created client families.
@@ -306,10 +299,11 @@ public class AgentConfig
     public ObservabilityConfig? Observability { get; set; }
 
     /// <summary>
-    /// Configuration for audio providers (TTS/STT/VAD).
-    /// Enables voice interaction capabilities for the agent.
+    /// How the agent behaves by voice, on calls and when replies are read aloud: the <c>voice</c> section. Null means
+    /// the defaults. Set it with <see cref="AgentConfigVoiceExtensions.WithVoice"/>; providers and the voice itself are
+    /// in <see cref="Clients"/>.
     /// </summary>
-    public AudioConfig? Audio { get; set; }
+    public VoiceConfig? Voice { get; set; }
 
     /// <summary>
     /// How the agent processes images in user input. The agent's image middleware is derived from it when the
@@ -420,8 +414,12 @@ public class ProviderClientConfig
 /// </summary>
 public class AgentClientsConfig
 {
-    /// <summary>Gets or sets the model transport that drives the agent turn.</summary>
-    public AgentModelTransportMode Transport { get; set; } = AgentModelTransportMode.Auto;
+    /// <summary>
+    /// Gets or sets the model transport that drives the agent turn, or null to leave it to the next layer: a run's
+    /// setting comes before the agent's, the agent's before the runtime default, and <see cref="AgentModelTransportMode.Chat"/>
+    /// applies when none is set.
+    /// </summary>
+    public AgentModelTransportMode? Transport { get; set; }
 
     /// <summary>Gets or sets Chat client selection and defaults.</summary>
     public ChatClientConfig? Chat { get; set; }
@@ -1064,71 +1062,5 @@ public class AgentMessagesConfig
     }
 }
 
-/// <summary>
-/// Serializable agent-level defaults for HPD-owned audio behavior.
-/// </summary>
-public sealed class AudioConfig
-{
-    public bool Enabled { get; set; } = true;
-
-    public AudioInputMode InputMode { get; set; } = AudioInputMode.Auto;
-
-    public AudioOutputMode OutputMode { get; set; } = AudioOutputMode.Auto;
-
-    /// <summary>Gets or sets the retained provider-neutral live transport selection.</summary>
-    public AudioTransportConfig? Transport { get; set; }
-
-    public AudioPolicySet? Policy { get; set; }
-
-    public AssistantOutputSynthesisMode AssistantOutputMode { get; set; } =
-        AssistantOutputSynthesisMode.Disabled;
-
-    public TextToSpeechPacingOptions? Pacing { get; set; }
-
-    public ProgressiveTextToSpeechRouteMode ProgressiveRouteMode { get; set; } =
-        ProgressiveTextToSpeechRouteMode.Auto;
-
-    public PushTextInputAggregationMode PushTextAggregationMode { get; set; } =
-        PushTextInputAggregationMode.ProviderDefault;
-
-    public AssistantAudioArtifactCapturePolicy ArtifactCapturePolicy { get; set; } =
-        AssistantAudioArtifactCapturePolicy.ContentStoreArtifact;
-
-    public bool EnablePlayback { get; set; }
-}
-
-public enum AudioInputMode
-{
-    Auto = 0,
-    None = 1,
-    BatchSpeechToText = 2,
-    ProviderRealtime = 3,
-    ReferenceOnly = 4,
-    Reject = 5,
-    StreamingSpeechToText = 6
-}
-
-/// <summary>Serializable selection and non-secret configuration for a live Audio transport.</summary>
-public sealed class AudioTransportConfig
-{
-    public required string ComponentInstance { get; set; }
-
-    public required string Endpoint { get; set; }
-
-    public string Schema { get; set; } = "hpd.audio.transport.config";
-
-    public uint Version { get; set; } = 1;
-
-    public JsonElement? ProviderConfig { get; set; }
-}
-
-public enum AudioOutputMode
-{
-    Auto = 0,
-    None = 1,
-    TextOnly = 2,
-    TextToSpeech = 3,
-    ProviderRealtimeAudio = 4
-}
 
 #endregion

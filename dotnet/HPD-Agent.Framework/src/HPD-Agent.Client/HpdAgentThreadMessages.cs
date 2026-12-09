@@ -21,6 +21,7 @@ public sealed record HpdAgentThreadMessage(
     string Timestamp,
     IReadOnlyList<HpdAgentThreadToolCall> ToolCalls,
     string? AuthorName,
+    string? AuthorId,
     Dictionary<string, JsonElement>? AdditionalProperties,
     string? Source,
     string? Visibility,
@@ -153,6 +154,9 @@ public static class HpdAgentThreadMessageProjector
 
     private static void ApplyPolicy(MessageState state, JsonElement item)
     {
+        state.AuthorName ??= ReadString(item, "authorName");
+        state.AuthorId ??= ReadString(item, "authorId") ??
+            ReadAdditionalString(state, "hpd.message.authorId");
         state.Source = ReadString(item, "source") ??
             ReadAdditionalString(state, "hpd.message.source") ??
             state.Source;
@@ -272,6 +276,7 @@ public static class HpdAgentThreadMessageProjector
                 call.ResultText,
                 call.InformationalOnly)).ToArray(),
             state.AuthorName,
+            state.AuthorId,
             state.AdditionalProperties,
             state.Source,
             state.Visibility,
@@ -333,7 +338,8 @@ public static class HpdAgentThreadMessageProjector
         public string Id { get; } = id;
         public string Role { get; set; } = role;
         public string Timestamp { get; } = timestamp;
-        public string? AuthorName { get; } = authorName;
+        public string? AuthorName { get; set; } = authorName;
+        public string? AuthorId { get; set; }
         public List<JsonElement> Contents { get; } = [];
         public Dictionary<string, JsonElement>? AdditionalProperties { get; set; }
         public string? Source { get; set; }

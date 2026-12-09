@@ -14,7 +14,7 @@ import {
   type StudioPageId,
   type StudioPageMounter
 } from "@hpd-research/hpd-studio-core";
-import { mount, unmount } from "svelte";
+import { mountStudioPage } from "./page-mount.svelte.ts";
 import AgentCreatePage from "./AgentCreatePage.svelte";
 import AgentStudioPage from "./AgentStudioPage.svelte";
 import { AgentClient } from "@hpd-research/hpd-agent-client";
@@ -47,6 +47,8 @@ const operations: readonly StudioOperation[] = Object.freeze([
   operation("execution.list", "sessions/{sessionId}/threads/{threadId}/executions"),
   operation("metrics.query", "observability/metrics"),
   operation("observability.summary", "observability/summary"),
+  operation("provider.credentials.list", "provider-credentials"),
+  operation("provider.models.list", "providers/{providerKey}/models"),
   operation("session.get", "sessions/{sessionId}"),
   operation("session.list", "sessions"),
   operation("thread.get", "sessions/{sessionId}/threads/{threadId}"),
@@ -119,24 +121,10 @@ const pageComponents = Object.freeze(Object.fromEntries(pageIds.map(id => {
   return [pageId, binding] as const;
 }))) as Readonly<Record<StudioPageId, StudioPageComponentBinding>>;
 
+// Mounted once per page: prop updates go to the live instance instead of re-creating it.
 function mountAgentPage(component: StudioPageComponent,
   context: Parameters<StudioPageMounter>[0]): ReturnType<StudioPageMounter> {
-  let dispose = render(context.props);
-  return Object.freeze({
-    update(props: Parameters<StudioPageMounter>[0]['props']): void {
-      dispose();
-      dispose = render(props);
-    },
-    destroy(): void {
-      dispose();
-      dispose = (): void => {};
-    }
-  });
-
-  function render(props: Parameters<StudioPageMounter>[0]["props"]): () => void {
-    const instance = mount(component, { target: context.target, props });
-    return () => { void unmount(instance); };
-  }
+  return mountStudioPage(component, context.target, context.props);
 }
 
 const clientSlots = Object.freeze([Object.freeze({
@@ -207,7 +195,10 @@ export const studioFrameworkClientActivators = Object.freeze([Object.freeze({
         read("event.get", `events/${encodeURIComponent(eventId)}`, signal),
       listTraces: (query: Readonly<Record<string, string>> = {}, signal?: AbortSignal) =>
         read("trace.list", withQuery("traces", query), signal),
-      getTrace: (traceId: string, signal?: AbortSignal) => read("trace.get", `traces/${encodeURIComponent(traceId)}`, signal)
+      getTrace: (traceId: string, signal?: AbortSignal) => read("trace.get", `traces/${encodeURIComponent(traceId)}`, signal),
+      listProviderCredentials: (signal?: AbortSignal) => read("provider.credentials.list", "provider-credentials", signal),
+      listProviderModels: (providerKey: string, signal?: AbortSignal) =>
+        read("provider.models.list", `providers/${encodeURIComponent(providerKey)}/models`, signal)
     });
     async function preview(operation: string, path: string, value: unknown, signal = context.signal): Promise<unknown> {
       const response = await context.transport.execute({
@@ -305,6 +296,7 @@ function previewOperation(operationId: string, relativePathTemplate: string): St
 function isAgentClient(value: object): value is AgentStudioClient {
   const candidate = value as Record<string, unknown>;
   return ["listSessions", "getSession", "listThreads", "getThread", "listExecutions",
-    "getExecution", "observabilitySummary", "queryMetrics", "listEvents", "getEventPayload", "listTraces", "getTrace"]
+    "getExecution", "observabilitySummary", "queryMetrics", "listEvents", "getEventPayload", "listTraces", "getTrace",
+    "listProviderCredentials", "listProviderModels"]
     .every(name => typeof candidate[name] === "function");
 }

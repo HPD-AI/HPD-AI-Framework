@@ -26,6 +26,12 @@ public sealed class RealtimeMediaDependencyDagTests
             ["HPD.Audio.Sip"] = ["HPD.Audio.Calls", "HPD.Audio.Primitives", "HPD.Audio.Rtp", "HPD.Media.Rtp.Audio", "HPD.Media.Sdes", "HPD.Media.Sdp", "HPD.Media.Sip", "HPD.Media.Srtp", "HPD.Media.Transport"],
             // LiveKit calls: rooms and calls on the room client, RTP sessions on its streams; codecs and DTLS come through options.
             ["HPD.Audio.LiveKit"] = ["HPD.Audio.Calls", "HPD.Audio.Codecs", "HPD.Audio.Primitives", "HPD.Audio.Rtp", "HPD.Media.LiveKit", "HPD.Media.Rtp.Audio", "HPD.Media.Rtp.Audio.Sdp", "HPD.Media.Sdp", "HPD.Media.Srtp", "HPD.Media.Transport", "HPD.Media.WebRTC"],
+            // Detectors: voice activity reads frames through the primitives and the resampler; the end-of-turn contract stands
+            // alone; each model package adds ONNX Runtime on top of its base package only.
+            ["HPD.Audio.VoiceActivity"] = ["HPD.Audio.Primitives", "HPD.Audio.Resampling"],
+            ["HPD.Audio.VoiceActivity.Silero"] = ["HPD.Audio.VoiceActivity"],
+            ["HPD.Audio.TurnDetection"] = [],
+            ["HPD.Audio.TurnDetection.SmartTurn"] = ["HPD.Audio.TurnDetection"],
             ["HPD.Audio.WebRTC"] = ["HPD.Audio.Calls", "HPD.Audio.Primitives", "HPD.Audio.Rtp", "HPD.Media.Rtp.Audio", "HPD.Media.Sdp", "HPD.Media.Srtp", "HPD.Media.Transport", "HPD.Media.WebRTC"],
             ["HPD.RealtimeMedia"] = ["HPD.Audio.Bridging", "HPD.Audio.Carriers", "HPD.Audio.Carriers.Twilio", "HPD.Audio.Codecs.Opus", "HPD.Audio.Codecs.Opus.Native", "HPD.Audio.LiveKit", "HPD.Audio.Sip", "HPD.Audio.WebRTC", "HPD.Media.Dtls.BouncyCastle"],
             ["HPD.Audio.Codecs.Opus.Native"] = [],
@@ -110,6 +116,11 @@ public sealed class RealtimeMediaDependencyDagTests
             name.StartsWith("HPD.Media.Rtp", StringComparison.Ordinal) || name.StartsWith("HPD.Media.Rtcp", StringComparison.Ordinal) ||
             name.StartsWith("HPD.Audio.", StringComparison.Ordinal) ||
             name is "HPD.Media.Sdp" or "HPD.Media.Sdes" or "HPD.Media.Srtp" or "HPD.Media.WebRTC" or "HPD.Media.Dtls.BouncyCastle" or "HPD.Media.Stun");
+        // Detectors know nothing of calls, codecs, transports or each other's models.
+        AssertNoTransitiveReference(projects, "HPD.Audio.VoiceActivity", name => name is not ("HPD.Audio.Primitives" or "HPD.Audio.Resampling" or "HPD.Buffers"));
+        AssertNoTransitiveReference(projects, "HPD.Audio.VoiceActivity.Silero", name => name is not ("HPD.Audio.VoiceActivity" or "HPD.Audio.Primitives" or "HPD.Audio.Resampling" or "HPD.Buffers"));
+        AssertNoTransitiveReference(projects, "HPD.Audio.TurnDetection", _ => true);
+        AssertNoTransitiveReference(projects, "HPD.Audio.TurnDetection.SmartTurn", name => name != "HPD.Audio.TurnDetection");
         // LiveKit protocol support has no audio types; codecs come from the audio layer above it.
         AssertNoTransitiveReference(projects, "HPD.Media.LiveKit", name => name.StartsWith("HPD.Audio.", StringComparison.Ordinal) || name.Contains("Opus", StringComparison.Ordinal));
         // DTLS and SRTP come through the peer connection's options, so the room client carries no TLS or SRTP implementation.
@@ -132,6 +143,18 @@ public sealed class RealtimeMediaDependencyDagTests
                 ((string?)reference.Attribute("Include"))?.StartsWith("Microsoft.AspNetCore", StringComparison.Ordinal) == true);
             Assert.DoesNotContain(document.Descendants("PackageReference"), reference =>
                 ((string?)reference.Attribute("Include"))?.StartsWith("Microsoft.AspNetCore", StringComparison.Ordinal) == true);
+        }
+    }
+
+    [Fact]
+    public void DetectorBasePackages_HaveNoPackageReferences()
+    {
+        // The base detector packages carry no native dependency; ONNX Runtime comes only with a model package.
+        DirectoryInfo sourceRoot = FindSourceRoot();
+        foreach (string project in new[] { "HPD-Audio.VoiceActivity", "HPD-Audio.TurnDetection" })
+        {
+            XDocument document = XDocument.Load(Path.Combine(sourceRoot.FullName, project, project + ".csproj"));
+            Assert.Empty(document.Descendants("PackageReference"));
         }
     }
 

@@ -105,6 +105,7 @@ public sealed partial class FunctionExecutionContext : IConfigContext
     private readonly FunctionContentOutputs _outputs;
     private readonly string? _threadForkedFrom;
     private readonly AgentEventComposition? _eventComposition;
+    private readonly ExecutionSaidOutput? _saidOutput;
 
     internal FunctionExecutionContext(
         HookContext hookContext,
@@ -156,6 +157,9 @@ public sealed partial class FunctionExecutionContext : IConfigContext
         _contentRetrievalBudget = request.ExecutionContext?.ContentRetrievalBudget ?? new();
         _outputs = new FunctionContentOutputs();
         _threadForkedFrom = hookContext.Thread?.ForkedFrom;
+        _saidOutput = hookContext.Base.SaidOutput;
+        Channel = hookContext.Channel;
+        Labels = AgentEventRoutes.ScopeOf(hookContext.Base.EventCoordinator, hookContext.ThreadExecutionId)?.Labels;
     }
 
     private FunctionExecutionContext(FunctionExecutionContext source)
@@ -188,6 +192,9 @@ public sealed partial class FunctionExecutionContext : IConfigContext
         _outputs = source._outputs;
         _threadForkedFrom = source._threadForkedFrom;
         _eventComposition = source._eventComposition;
+        _saidOutput = source._saidOutput;
+        Channel = source.Channel;
+        Labels = source.Labels;
     }
 
     /// <summary>Gets the captured targeted configuration for direct subagents invoked during this input.</summary>
@@ -292,6 +299,30 @@ public sealed partial class FunctionExecutionContext : IConfigContext
     public T? GetAgentResource<T>() where T : class =>
         _agentResources.TryGetValue(typeof(T), out var resource) ? (T)resource : null;
     internal ContentRetrievalBudget ContentRetrievalBudget => _contentRetrievalBudget;
+
+    /// <summary>
+    /// The channel the run answers: its key, scope, sender and capabilities. Null when no channel started the run.
+    /// A child agent run during a channel turn sees its parent's channel.
+    /// </summary>
+    public Channels.IChannelContext? Channel { get; }
+
+    /// <summary>
+    /// The labels of the run that called this function (<see cref="AgentRunOptions.Labels"/>), which a child agent
+    /// inherits from its parent's run. Null when the run has none.
+    /// </summary>
+    public IReadOnlyDictionary<string, string>? Labels { get; }
+
+    /// <summary>
+    /// Adds <paramref name="text"/> as an assistant message to the execution that called this function, without a
+    /// model call. It is committed before the model reply that follows the call. Returns when staged.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">The execution has ended, or the function runs outside one.</exception>
+    public ValueTask SayAsync(string text, CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        (_saidOutput ?? ExecutionSaidOutput.CreateClosed()).Stage(text);
+        return ValueTask.CompletedTask;
+    }
 
     /// <summary>Gets the capture surface owned by this function invocation.</summary>
     public FunctionContentOutputs Outputs => _outputs;

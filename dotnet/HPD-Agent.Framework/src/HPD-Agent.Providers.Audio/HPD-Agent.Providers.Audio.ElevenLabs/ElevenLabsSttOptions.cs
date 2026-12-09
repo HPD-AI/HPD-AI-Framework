@@ -27,13 +27,16 @@ public sealed class ElevenLabsSttOptions : global::HPD.Agent.ISpeechToTextProvid
     public string[]? Keyterms { get; set; }
     /// <summary>Gets or sets no-verbatim recognition mode.</summary>
     public bool? NoVerbatim { get; set; }
-    /// <summary>Gets or sets server VAD silence threshold in seconds.</summary>
+    /// <summary>
+    /// Gets or sets the server VAD silence, in seconds, after which ElevenLabs commits, when the provider commits
+    /// (<c>Voice.Turn.Commits</c> is <c>Provider</c>). Null keeps the server default (1.5 s). Must be positive.
+    /// </summary>
     public double? VadSilenceThresholdSeconds { get; set; }
-    /// <summary>Gets or sets server VAD activation threshold.</summary>
+    /// <summary>Gets or sets the server VAD speech threshold, from 0 to 1, when the provider commits. Null keeps the server default.</summary>
     public double? VadThreshold { get; set; }
-    /// <summary>Gets or sets minimum speech duration in milliseconds.</summary>
+    /// <summary>Gets or sets the server VAD's shortest speech, in milliseconds, when the provider commits. Null keeps the server default. Must be positive.</summary>
     public int? MinSpeechDurationMilliseconds { get; set; }
-    /// <summary>Gets or sets minimum silence duration in milliseconds.</summary>
+    /// <summary>Gets or sets the server VAD's shortest silence, in milliseconds, when the provider commits. Null keeps the server default. Must be positive.</summary>
     public int? MinSilenceDurationMilliseconds { get; set; }
     /// <summary>Gets or sets provider-side logging.</summary>
     public bool? EnableLogging { get; set; }

@@ -145,6 +145,14 @@ public interface IProviderAuthorizationStore
         ProviderAuthorizationIdentity identity,
         string expectedRevision,
         CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// The identities of the authorizations held for exactly <paramref name="scope"/>'s trust domain, tenant and principal,
+    /// so a host can show which accounts are signed in. Identities carry no secrets.
+    /// </summary>
+    ValueTask<IReadOnlyList<ProviderAuthorizationIdentity>> ListAsync(
+        ProviderAuthorizationScope scope,
+        CancellationToken cancellationToken = default);
 }
 
 /// <summary>Groups one stable authorization store with the protector for its envelopes.</summary>

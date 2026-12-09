@@ -23,7 +23,7 @@ public sealed class AgentStudioModuleRegistryTests
             module.Pages.Select(static value => value.PageId));
         // Agents, the composition, and providers are read with the public agent client, not Studio operations.
         foreach (string pageId in new[] { "agent.catalog", "agent.creation", "agent.workspace", "harness.catalog",
-                     "harness.detail", "aiFunction.detail", "provider.catalog" })
+                     "harness.detail", "aiFunction.detail" })
             Assert.Empty(module.Pages.Single(value => value.PageId == pageId).RequiredEndpointIds);
         Assert.Empty(module.Pages.Single(value => value.PageId == "agent.creation").Presentation.Sections
             .SelectMany(static value => value.CommandIds));
@@ -37,11 +37,26 @@ public sealed class AgentStudioModuleRegistryTests
             module.Resources.Select(static value => value.Kind));
         Assert.Equal(6, module.Links.Length);
         Assert.Equal(StudioFrameworkClientProtocol.FrameworkGeneratedContractV1, module.Clients.Single().Protocol);
-        Assert.Equal(10, module.Commands.Length);
+        // The Providers page reads where each key comes from, and saves or deletes keys, through Studio.
+        StudioPageRegistration providers = module.Pages.Single(value => value.PageId == "provider.catalog");
+        Assert.Equal(["provider.credentials.list", "provider.models.list"], providers.RequiredEndpointIds.ToArray());
+        Assert.Equal(["agent.provider.connection.make-default", "agent.provider.connection.rename",
+                "agent.provider.connection.test", "agent.provider.key.delete", "agent.provider.key.save", "agent.provider.signin.begin",
+                "agent.provider.signin.cancel", "agent.provider.signin.complete", "agent.provider.signin.poll",
+                "agent.provider.signout"],
+            providers.Presentation.Sections.SelectMany(static value => value.CommandIds));
+        Assert.Equal(20, module.Commands.Length);
+        // The shell gets fresh authentication only for destructive commands, so only they may require it.
+        Assert.All(module.Commands, command => Assert.Equal(command.ActionClass >= StudioActionClass.Destructive,
+            command.FreshAuthentication is not null));
         Assert.Equal(
             ["agent.client-tool.respond",
              "agent.execution.cancel", "agent.input.submit",
-             "agent.permission.respond", "agent.question.respond", "agent.session.create",
+             "agent.permission.respond", "agent.provider.connection.make-default", "agent.provider.connection.rename",
+             "agent.provider.connection.test", "agent.provider.key.delete", "agent.provider.key.save",
+             "agent.provider.signin.begin", "agent.provider.signin.cancel", "agent.provider.signin.complete",
+             "agent.provider.signin.poll", "agent.provider.signout",
+             "agent.question.respond", "agent.session.create",
              "agent.session.delete", "agent.thread.create", "agent.thread.delete", "agent.thread.fork"],
             module.Commands.Select(static value => value.CommandId));
         Assert.Equal(StudioActionClass.Routine,
@@ -60,12 +75,23 @@ public sealed class AgentStudioModuleRegistryTests
             module.Commands.Single(value => value.CommandId == "agent.session.delete").ActionClass);
         Assert.Equal(StudioActionClass.Destructive,
             module.Commands.Single(value => value.CommandId == "agent.thread.delete").ActionClass);
+        Assert.Equal(StudioActionClass.OperationalTransition,
+            module.Commands.Single(value => value.CommandId == "agent.provider.key.save").ActionClass);
+        Assert.Equal(StudioActionClass.Destructive,
+            module.Commands.Single(value => value.CommandId == "agent.provider.key.delete").ActionClass);
+        // A runtime default changes which credential agents use; renaming and testing change nothing they use.
+        Assert.Equal(StudioActionClass.OperationalTransition,
+            module.Commands.Single(value => value.CommandId == "agent.provider.connection.make-default").ActionClass);
+        Assert.Equal(StudioActionClass.Routine,
+            module.Commands.Single(value => value.CommandId == "agent.provider.connection.rename").ActionClass);
+        Assert.Equal(StudioActionClass.Routine,
+            module.Commands.Single(value => value.CommandId == "agent.provider.connection.test").ActionClass);
         Assert.Equal(module.Pages.Select(static value => value.PageId), module.Frontend.Components.Select(static value => value.PageId));
 
         using ServiceProvider runtimeServices = new ServiceCollection().BuildServiceProvider();
         StudioModuleRuntimeContribution runtime = new AgentStudioRuntimeContributionFactory(
             runtimeServices, new Inspection()).Create(module);
-        Assert.Equal(29, runtime.Producers.Length);
+        Assert.Equal(49, runtime.Producers.Length);
         Assert.Contains(runtime.Methods, value =>
             value.RegisteredMethodId == "agent.studio.resolve.application" &&
             value.Kind == StudioMethodKind.Resolve);

@@ -26,3 +26,10 @@ HPDAG1005 | HPD.Permissions | Error | Removed typed presentation contracts
 HPDAG1006 | HPD.Permissions | Error | Removed custom permission event-pair contracts
 HPDSKILL016 | HPD.Agent.Skills | Error | Removed unsupported skill activation lifetimes
 HPDAEVT008 | HPD.Agent.Serialization | Error | Event family validation
+HPDA005 | HPD.Audio | Error | Removed audio participant catalog (HPD-Agent.Audio deleted)
+HPDA006 | HPD.Audio | Error | Removed audio participant catalog (HPD-Agent.Audio deleted)
+HPDA007 | HPD.Audio | Error | Removed audio participant catalog (HPD-Agent.Audio deleted)
+HPDA001 | HPD.Authority | Error | Removed authority ID manifest (HPD.Agent.Authority deleted)
+HPDA002 | HPD.Authority | Error | Removed authority schema ledger (HPD.Agent.Authority deleted)
+HPDA003 | HPD.Authority | Error | Removed capacity dimension manifest (HPD.Agent.Authority deleted)
+HPDA004 | HPD.Authority | Error | Removed capacity governance manifest (HPD.Agent.Authority deleted)

@@ -1,0 +1,63 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <HpdAgentApplication>true</HpdAgentApplication>
+    <HpdAgentEventPrecompileRequireAnalyzer>false</HpdAgentEventPrecompileRequireAnalyzer>
+    <TargetFrameworks>net11.0;net10.0</TargetFrameworks>
+    <RootNamespace>HPD.Agent.Voice.Tests</RootNamespace>
+    <AssemblyName>HPD-Agent.Voice.Tests</AssemblyName>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <IsPackable>false</IsPackable>
+    <NoWarn>$(NoWarn);MEAI001</NoWarn>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="18.11.0" />
+    <PackageReference Include="xunit" Version="2.9.3" />
+    <PackageReference Include="xunit.runner.visualstudio" Version="3.1.5" />
+  </ItemGroup>
+  <ItemGroup>
+    <Using Include="Xunit" />
+  </ItemGroup>
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../src/HPD-Agent/HPD-Agent.csproj" />
+    <ProjectReference Include="../../src/HPD-Agent.Voice/HPD-Agent.Voice.csproj" />
+    <ProjectReference Include="../../src/HPD-Agent.Voice.AspNetCore/HPD-Agent.Voice.AspNetCore.csproj" />
+    <ProjectReference Include="../../src/HPD-Agent.AspNetCore/HPD-Agent.AspNetCore.csproj" />
+    <ProjectReference Include="../../src/HPD-Agent.Providers.Audio/HPD-Agent.Providers.Audio.ElevenLabs/HPD-Agent.Providers.Audio.ElevenLabs.csproj" />
+    <ProjectReference Include="../../src/HPD-Agent.Providers.Audio/HPD-Agent.Providers.Audio.OpenAI/HPD-Agent.Providers.Audio.OpenAI.csproj" />
+    <ProjectReference Include="../../src/HPD-Agent.Providers/HPD-Agent.Providers.OpenAI/HPD-Agent.Providers.OpenAI.csproj" />
+    <ProjectReference Include="../../src/HPD-Agent.Providers.Audio/HPD-Agent.Providers.Audio.Silero/HPD-Agent.Providers.Audio.Silero.csproj" />
+    <ProjectReference Include="../../src/HPD-Agent.Providers.Audio/HPD-Agent.Providers.Audio.SmartTurn/HPD-Agent.Providers.Audio.SmartTurn.csproj" />
+    <ProjectReference Include="../../src/HPD-Agent.SourceGenerator/HPD-Agent.SourceGenerator.csproj"
+                      OutputItemType="Analyzer"
+                      ReferenceOutputAssembly="false" />
+    <ProjectReference Include="../../src/HPD-Agent.EventPrecompiler/HPD-Agent.EventPrecompiler.csproj"
+                      ReferenceOutputAssembly="false" />
+  </ItemGroup>
+  <!--
+    The route tests (CallRouteTests) drive Twilio and LiveKit through RealtimeMedia's own fakes: Twilio's media socket and
+    REST API, and the in-process LiveKit signal server and SFU. LiveKit calls publish Opus, so those tests need libopus.
+  -->
+  <PropertyGroup>
+    <RealtimeMediaTests>../../../shared/test/HPD-RealtimeMedia</RealtimeMediaTests>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../../shared/src/HPD-RealtimeMedia/src/HPD-RealtimeMedia/HPD-RealtimeMedia.csproj" />
+    <ProjectReference Include="../../../shared/src/HPD-RealtimeMedia/src/HPD-Media.Dtls.BouncyCastle/HPD-Media.Dtls.BouncyCastle.csproj" />
+    <ProjectReference Include="../../../shared/src/HPD-RealtimeMedia/src/HPD-Media.Srtp/HPD-Media.Srtp.csproj" />
+    <Compile Include="$(RealtimeMediaTests)/HPD.Audio.Carriers.Twilio.Tests/Shared/FakeTwilio.cs" Link="RealtimeMedia/FakeTwilio.cs" />
+    <Compile Include="$(RealtimeMediaTests)/HPD.Audio.Carriers.Twilio.Tests/Shared/FakeTwilioApi.cs" Link="RealtimeMedia/FakeTwilioApi.cs" />
+    <Compile Include="$(RealtimeMediaTests)/HPD.Audio.Carriers.Twilio.Tests/Shared/LoopbackStream.cs" Link="RealtimeMedia/LoopbackStream.cs" />
+    <Compile Include="$(RealtimeMediaTests)/HPD.Audio.Carriers.Twilio.Tests/Shared/TestAudio.cs" Link="RealtimeMedia/TestAudio.cs" />
+    <Compile Include="$(RealtimeMediaTests)/HPD.Media.LiveKit.Tests/Fakes/FakeLiveKitServer.cs" Link="RealtimeMedia/FakeLiveKitServer.cs" />
+    <Compile Include="$(RealtimeMediaTests)/HPD.Media.LiveKit.Tests/Fakes/FakeRoom.cs" Link="RealtimeMedia/FakeRoom.cs" />
+    <Compile Include="$(RealtimeMediaTests)/HPD.Media.LiveKit.Tests/Fakes/RoomHarness.cs" Link="RealtimeMedia/RoomHarness.cs" />
+    <Compile Include="$(RealtimeMediaTests)/HPD.Media.LiveKit.Tests/Fakes/FakeTwirpServer.cs" Link="RealtimeMedia/FakeTwirpServer.cs" />
+    <Compile Include="$(RealtimeMediaTests)/HPD.Audio.LiveKit.Tests/CallsHarness.cs" Link="RealtimeMedia/CallsHarness.cs" />
+    <Compile Include="$(RealtimeMediaTests)/HPD.Audio.LiveKit.Tests/LogCapture.cs" Link="RealtimeMedia/LogCapture.cs" />
+  </ItemGroup>
+
+</Project>

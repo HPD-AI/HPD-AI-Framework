@@ -128,13 +128,23 @@ internal sealed class CallsHarness : IAsyncDisposable
     public async Task<ScriptedSfu> JoinAsync(JoinResponse? join = null, LiveKitJoinOptions? options = null, Action<ScriptedSfu>? setup = null)
     {
         join ??= FakeRoom.Join();
-        ValueTask<LiveKitRoom> joining = Rooms.JoinAsync(join.Room!.Name, options);
-        FakeSignalSession session = await Server.AcceptAsync();
+        Task<LiveKitRoom> joining = Rooms.JoinAsync(join.Room!.Name, options).AsTask();
+        Task<FakeSignalSession> accepting = Server.AcceptAsync();
+
+        // A join that fails before it connects (no Opus, a bad token) fails the test with its own reason, not as a
+        // signal connection that never arrived.
+        if (await Task.WhenAny(accepting, joining) == joining && !accepting.IsCompleted)
+        {
+            await joining;
+            throw new InvalidOperationException("The room joined without connecting to the signal server.");
+        }
+
+        FakeSignalSession session = await accepting;
         var sfu = new ScriptedSfu(session);
         setup?.Invoke(sfu);
         sfu.Start();
         await session.SendAsync(new SignalResponse { Join = join });
-        sfu.Room = await joining.AsTask().WaitAsync(Timeout);
+        sfu.Room = await joining.WaitAsync(Timeout);
         lock (sfus)
         {
             sfus.Add(sfu);

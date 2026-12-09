@@ -227,6 +227,24 @@ public static class AgentConfigExtensions
         return config;
     }
 
+    /// <summary>
+    /// Sets the model transport of the agent's runs. A run's own <see cref="AgentClientsConfig.Transport"/> comes
+    /// first; without either, the runtime default (<see cref="AgentRuntimeBuilder.WithDefaultTransport"/>) applies,
+    /// then <see cref="AgentModelTransportMode.Chat"/>.
+    /// </summary>
+    /// <param name="config">The definition.</param>
+    /// <param name="transport">The transport: <see cref="AgentModelTransportMode.Realtime"/> runs on the agent's
+    /// realtime client, which a configured realtime client does not select by itself.</param>
+    /// <returns>The same definition.</returns>
+    public static AgentConfig WithTransport(this AgentConfig config, AgentModelTransportMode transport)
+    {
+        ArgumentNullException.ThrowIfNull(config);
+        if (!Enum.IsDefined(transport))
+            throw new ArgumentOutOfRangeException(nameof(transport), transport, "Choose Chat or Realtime.");
+        config.Clients.Transport = transport;
+        return config;
+    }
+
     /// <summary>Adds Microsoft's <see cref="DistributedCachingChatClient"/> to the agent's chat-client wrappers.</summary>
     /// <param name="config">The definition.</param>
     /// <param name="storage">
@@ -464,6 +482,33 @@ public static class AgentConfigMemoryExtensions
         var compaction = config.Compaction ?? new CompactionConfig();
         configure?.Invoke(compaction);
         config.Compaction = compaction;
+        return config;
+    }
+}
+
+/// <summary>Methods that write how an agent behaves by voice.</summary>
+public static class AgentConfigVoiceExtensions
+{
+    /// <summary>
+    /// Sets how the agent behaves by voice (<see cref="AgentConfig.Voice"/>): greeting, approvals, read-aloud, barge-in,
+    /// end of turn, output chunking and recording. Providers and the voice itself are set with each provider's own
+    /// <c>With&lt;Provider&gt;</c> methods.
+    /// </summary>
+    /// <param name="config">The definition.</param>
+    /// <param name="configure">
+    /// Receives the current settings (the defaults when none are set) and returns the settings to use, typically
+    /// <c>v =&gt; v with { Greeting = "Hi, this is Acme support." }</c>. Null keeps them as they are.
+    /// </param>
+    /// <returns>The same definition.</returns>
+    /// <exception cref="InvalidOperationException"><paramref name="configure"/> returned null.</exception>
+    public static AgentConfig WithVoice(this AgentConfig config, Func<VoiceConfig, VoiceConfig>? configure = null)
+    {
+        ArgumentNullException.ThrowIfNull(config);
+        var voice = config.Voice ?? new VoiceConfig();
+        config.Voice = configure is null
+            ? voice
+            : configure(voice) ?? throw new InvalidOperationException(
+                "The WithVoice callback returned null. Return the settings to use, such as v => v with { ... }.");
         return config;
     }
 }

@@ -11,11 +11,16 @@ internal abstract record WhatsAppCardResult
     public sealed record Text(string Body) : WhatsAppCardResult;
 }
 
+/// <summary>
+/// An interactive message: up to three reply buttons, or, with <paramref name="ListButton"/>, a list message whose
+/// button opens up to ten rows.
+/// </summary>
 internal sealed record WhatsAppInteractiveMessage(
     string Body,
     IReadOnlyList<WhatsAppInteractiveButton> Buttons,
     string? Header = null,
-    string? Footer = null);
+    string? Footer = null,
+    string? ListButton = null);
 
 internal sealed record WhatsAppInteractiveButton(
     string Id,

@@ -23,6 +23,10 @@
     <Project Path="src/HPD-Audio.Sip/HPD-Audio.Sip.csproj" />
     <Project Path="src/HPD-Audio.WebRTC/HPD-Audio.WebRTC.csproj" />
     <Project Path="src/HPD-Audio.LiveKit/HPD-Audio.LiveKit.csproj" />
+    <Project Path="src/HPD-Audio.VoiceActivity/HPD-Audio.VoiceActivity.csproj" />
+    <Project Path="src/HPD-Audio.VoiceActivity.Silero/HPD-Audio.VoiceActivity.Silero.csproj" />
+    <Project Path="src/HPD-Audio.TurnDetection/HPD-Audio.TurnDetection.csproj" />
+    <Project Path="src/HPD-Audio.TurnDetection.SmartTurn/HPD-Audio.TurnDetection.SmartTurn.csproj" />
     <Project Path="src/HPD-RealtimeMedia/HPD-RealtimeMedia.csproj" />
     <Project Path="src/HPD-RealtimeMedia.Hosting/HPD-RealtimeMedia.Hosting.csproj" />
     <Project Path="src/HPD-RealtimeMedia.AspNetCore/HPD-RealtimeMedia.AspNetCore.csproj" />
@@ -77,6 +81,8 @@
     <Project Path="../../test/HPD-RealtimeMedia/HPD.Audio.Bridging.Tests/HPD.Audio.Bridging.Tests.csproj" />
     <Project Path="../../test/HPD-RealtimeMedia/HPD.Audio.Sip.Tests/HPD.Audio.Sip.Tests.csproj" />
     <Project Path="../../test/HPD-RealtimeMedia/HPD.Audio.LiveKit.Tests/HPD.Audio.LiveKit.Tests.csproj" />
+    <Project Path="../../test/HPD-RealtimeMedia/HPD.Audio.VoiceActivity.Tests/HPD.Audio.VoiceActivity.Tests.csproj" />
+    <Project Path="../../test/HPD-RealtimeMedia/HPD.Audio.TurnDetection.Tests/HPD.Audio.TurnDetection.Tests.csproj" />
   </Folder>
   <Folder Name="/Tests/Media/">
     <Project Path="../../test/HPD-RealtimeMedia/HPD.Media.Architecture.Tests/HPD.Media.Architecture.Tests.csproj" />

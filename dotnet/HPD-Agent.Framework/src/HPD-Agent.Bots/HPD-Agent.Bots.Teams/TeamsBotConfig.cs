@@ -5,7 +5,12 @@ namespace HPD.Agent.Bots.Teams;
 /// <summary>
 /// Configuration for the Microsoft Teams bot bridge.
 /// </summary>
-public sealed class TeamsBotConfig
+/// <remarks>
+/// Who answers is set by the inherited <see cref="BotChannelConfig.Binding"/> (or
+/// <see cref="BotChannelConfig.Route"/>); with neither, the runtime's default agent answers. Each Teams conversation is
+/// one conversation, keyed <c>teams</c> / <c>{conversation id}</c>.
+/// </remarks>
+public sealed class TeamsBotConfig : BotChannelConfig
 {
     /// <summary>
     /// Microsoft app/client ID for the Teams bot.
@@ -65,18 +70,6 @@ public sealed class TeamsBotConfig
         get;
         set => field = string.IsNullOrWhiteSpace(value) ? null : value.Trim();
     }
-
-    /// <summary>
-    /// HPD agent ID to route inbound Teams messages to.
-    /// </summary>
-    public string? AgentId
-    {
-        get;
-        set => field = string.IsNullOrWhiteSpace(value) ? null : value.Trim();
-    }
-
-    internal string ResolveAgentId()
-        => AgentId ?? throw new InvalidOperationException("TeamsBotConfig.AgentId is required.");
 
     /// <summary>
     /// Validates configuration values that span multiple properties.

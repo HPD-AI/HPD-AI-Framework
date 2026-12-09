@@ -84,6 +84,29 @@ public interface IAgentMiddleware
         => Task.CompletedTask;
 
     //
+    // CHANNEL LEVEL (once per channel key)
+    //
+
+    /// <summary>
+    /// Called once when a channel key's record is created, on its first open, before any input is admitted. Not
+    /// called again when the key reopens, resumes or the runtime restarts; with <c>ChannelOptions.Persist</c> false,
+    /// closing removes the record, so the next open calls it again.
+    /// Use for: onboarding, greetings, loading what the conversation needs.
+    /// </summary>
+    /// <remarks>
+    /// Only the runtime's shared middleware (<c>AgentRuntimeBuilder.WithMiddleware</c>) gets it: no agent has been
+    /// chosen yet. Input sent meanwhile waits for it to return, up to
+    /// <c>AgentRuntimeBuilder.WithChannelOpenedTimeout</c>, then proceeds while it keeps running, and a warning is
+    /// logged. Only input waits: output the adapter writes meanwhile, such as its own <c>SayAsync</c>, can land before
+    /// the hook's greeting. An exception goes to <see cref="OnErrorAsync"/> with <see cref="ErrorSource.Channel"/> and
+    /// the channel proceeds.
+    /// </remarks>
+    Task OnChannelOpenedAsync(
+        ChannelOpenedContext context,
+        CancellationToken cancellationToken)
+        => Task.CompletedTask;
+
+    //
     // INPUT LEVEL (once per AgentInputEvent)
     //
 
@@ -373,7 +396,7 @@ public interface IAgentMiddleware
 
     /// <summary>
     /// Called once when a model, function, iteration, message-turn, input, runtime,
-    /// or thread-fork operation fails.
+    /// channel, or thread-fork operation fails.
     /// </summary>
     /// <remarks>
     /// <para><b>Execution Order:</b></para>

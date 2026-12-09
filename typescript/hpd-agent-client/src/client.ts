@@ -270,8 +270,14 @@ export interface ThreadObserveOptions extends ObserveOptions {
   };
 }
 
-/** A message joins the running turn (`steered`) or starts one (`started`); it is never refused for being busy. */
-export type SendResult = { status: 'started' | 'steered'; execution: Execution };
+/**
+ * How a sent message was admitted. It joins the running turn (`joined`), starts one (`started`), or waits behind a turn
+ * it cannot join, such as another agent's (`queued`), and starts after it; its execution then appears on the thread's
+ * events. It is never refused for being busy.
+ */
+export type SendResult =
+  | { admission: Extract<AgentAdmission, { type?: 'started' | 'joined' | 'interrupted' | null }>; execution: Execution }
+  | { admission: Extract<AgentAdmission, { type?: 'queued' | null }>; execution?: undefined };
 export type ThreadRuntimeState = Awaited<
   ReturnType<EndpointClient['agentRuntime']['getAgentThreadRuntimeState']>
 >;
@@ -281,6 +287,8 @@ export type ThreadContextUsage = Awaited<
 export type AdmissionResult = Awaited<
   ReturnType<EndpointClient['agentRuntime']['submitAgentInput']>
 >;
+/** How the runtime admitted an input: `started`, `interrupted`, `joined`, `queued`, `rejected`, `duplicate` (a `clientInputId` the session already received) or `noExecution`. */
+export type AgentAdmission = AdmissionResult['admission'];
 export type RespondResult = Awaited<
   ReturnType<EndpointClient['agentInteractions']['respondToAgentRequest']>
 >;
@@ -289,7 +297,11 @@ export type ExecutionCancellationResult = Awaited<
 >;
 
 export type ScopeOptions = RequestOptions & { agentId?: string };
-export type SendOptions = ScopeOptions & { runConfig?: AgentRunConfig };
+export type SendOptions = ScopeOptions & {
+  runConfig?: AgentRunConfig;
+  /** Names this input. A queued input's execution lists it in `inputs` on `THREAD_EXECUTION_STARTED`. */
+  clientInputId?: string;
+};
 export type ThreadDeleteOptions = RequestOptions & { recursive?: boolean };
 export type ThreadHistoryOptions = RequestOptions;
 export type ForkOptions =
@@ -310,12 +322,17 @@ type UserMessageContent = NonNullable<
   >[number]
 >;
 
-function messageInput(input: string | readonly MessageContent[], runConfig?: AgentRunConfig, agentId?: string):
-  Extract<HpdAgentInputEvent, { type: 'USER_MESSAGES_INPUT' }> & { version: '1.0' } {
+function messageInput(
+  input: string | readonly MessageContent[],
+  runConfig?: AgentRunConfig,
+  agentId?: string,
+  clientInputId?: string,
+): Extract<HpdAgentInputEvent, { type: 'USER_MESSAGES_INPUT' }> & { version: '1.0' } {
   return {
     version: '1.0',
     type: 'USER_MESSAGES_INPUT',
     ...(agentId ? { agentId } : {}),
+    ...(clientInputId ? { clientInputId } : {}),
     runConfig,
     messages: [{
       role: 'user' as const,
@@ -360,7 +377,7 @@ export class Thread {
   async observe(options: ThreadObserveOptions = {}) {
     options.signal?.throwIfAborted();
     const scope = this.threadScope();
-    const cursor = options.after ?? { sequence: 0 };
+    const cursor = options.after ?? { value: '0' };
     const tools = options.clientTools;
     return observeThread(this.api.agentEvents, scope, cursor, tools === undefined ? options : {
       ...options,
@@ -411,16 +428,19 @@ export class Thread {
   async send(input: string | readonly MessageContent[], options: SendOptions = {}): Promise<SendResult> {
     const agentId = options.agentId ?? this.agentId;
     const result = await this.api.agentRuntime.submitAgentInput(
-      { ...this.threadScope(), input: messageInput(input, options.runConfig, agentId) },
+      { ...this.threadScope(), input: messageInput(input, options.runConfig, agentId, options.clientInputId) },
       options);
-    const status = result.disposition;
-    if ((status !== 'started' && status !== 'steered') || !result.threadExecutionId) {
-      throw new HpdStreamError('Unexpected message admission result');
+    const admission = result.admission;
+    switch (admission.type) {
+      case 'queued':
+        return { admission };
+      case 'started':
+      case 'joined':
+      case 'interrupted':
+        return { admission, execution: new Execution(this.api, this.threadScope(), admission.threadExecutionId, agentId) };
+      default:
+        throw new HpdStreamError(`Unexpected message admission '${admission.type}'`);
     }
-    return {
-      status,
-      execution: new Execution(this.api, this.threadScope(), result.threadExecutionId, agentId),
-    };
   }
 
   /** Answers a pending request. The runtime routes it to the agent that raised the request. */
@@ -461,8 +481,9 @@ export class Thread {
     if (sequence == null || !Number.isSafeInteger(sequence) || sequence < 0) {
       throw new HpdStreamError('Runtime state did not provide a valid journal head');
     }
-    const head = { sequence };
-    if (head.sequence === 0) {
+    // History observes the exact thread, whose cursor is the thread's own sequence number.
+    const head = { value: String(sequence) };
+    if (sequence === 0) {
       return { messages: [], appliedCursor: Object.freeze({ ...head }) };
     }
 
@@ -473,11 +494,11 @@ export class Thread {
     });
     const observation = await this.observe({
       ...options,
-      after: { sequence: 0 },
+      after: { value: '0' },
       onEvent: delivery => {
         projection.project(delivery.event);
-        const cursor = delivery.cursor;
-        if (cursor !== undefined && cursor.sequence >= head.sequence) {
+        const position: unknown = (delivery.event as unknown as Record<string, unknown>).threadSequenceNumber;
+        if (delivery.cursor !== undefined && typeof position === 'number' && position >= sequence) {
           settle();
         }
       },

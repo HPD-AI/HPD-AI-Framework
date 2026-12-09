@@ -73,6 +73,8 @@ type MockClient = {
   listThreads: ReturnType<typeof vi.fn>;
   getThread: ReturnType<typeof vi.fn>;
   stream?: ReturnType<typeof vi.fn>;
+  /** Admits each prompt as queued behind another agent's execution, which then finishes before the prompt's runs. */
+  queued?: boolean;
 };
 
 function makeMockClient(overrides: Partial<MockClient> = {}) {
@@ -80,7 +82,7 @@ function makeMockClient(overrides: Partial<MockClient> = {}) {
   let rejectObservation!: (error: unknown) => void;
   const listThreads = overrides.listThreads ?? vi.fn(async () => [{ id: 'hpd-thread-1' }]);
   const getThread = overrides.getThread ?? vi.fn(async () => ({ messages: [] }));
-  const emit = async (event: any, cursor?: { sequence: number }) => {
+  const emit = async (event: any, cursor?: { value: string }) => {
     const delivery = { event, cursor };
     await options.handlers?.[event.type]?.(delivery);
     await options.onEvent?.(delivery);
@@ -101,15 +103,25 @@ function makeMockClient(overrides: Partial<MockClient> = {}) {
       if (!options.handlers) {
         let sequence = 0;
         for (const message of (await getThread()).messages) {
-          await emit({ type: 'TEXT_MESSAGE_START', messageId: message.id, role: message.role },
-            { sequence: ++sequence });
-          await emit({ type: 'TEXT_DELTA', messageId: message.id, text: message.contents[0].text },
-            { sequence: ++sequence });
+          await emit({ type: 'TEXT_MESSAGE_START', messageId: message.id, role: message.role, threadSequenceNumber: ++sequence },
+            { value: String(sequence) });
+          await emit({ type: 'TEXT_DELTA', messageId: message.id, text: message.contents[0].text, threadSequenceNumber: ++sequence },
+            { value: String(sequence) });
         }
       }
       return { done, close: vi.fn(async () => {}) };
     }),
-    send: vi.fn(async (text: string, { runConfig }: any) => {
+    send: vi.fn(async (text: string, { runConfig, clientInputId }: any) => {
+      if (overrides.queued) {
+        await emit({ type: 'THREAD_EXECUTION_FINISHED', threadExecutionId: 'other', outcome: 'Succeeded' });
+        await emit({ type: 'THREAD_EXECUTION_STARTED', threadExecutionId: 'not-mine', agentId: 'a',
+          inputs: [{ clientInputId: 'someone-else' }] });
+        await emit({ type: 'THREAD_EXECUTION_STARTED', threadExecutionId: 'q', agentId: 'test-agent',
+          inputs: [{ clientInputId }] });
+        await emit({ type: 'THREAD_EXECUTION_FINISHED', threadExecutionId: 'not-mine', outcome: 'Failed' });
+        await emit({ type: 'THREAD_EXECUTION_FINISHED', threadExecutionId: 'q', outcome: 'Succeeded' });
+        return { admission: { type: 'queued', activeThreadExecutionId: 'other' } };
+      }
       if (overrides.stream) {
         void Promise.resolve(overrides.stream('hpd-sess-1', 'hpd-thread-1', [{ role: 'user', content: text }], {
           onEvent: emit,
@@ -121,6 +133,7 @@ function makeMockClient(overrides: Partial<MockClient> = {}) {
       return { status: 'started', execution: { id: 'e', cancel: vi.fn(async () => {}) } };
     }),
     respond: vi.fn(async () => ({ accepted: true })),
+    executions: { get: vi.fn(async (id: string) => ({ id, cancel: vi.fn(async () => {}) })) },
   };
   const session = { id: 'hpd-sess-1', threads: { list: listThreads, get: vi.fn(async () => thread) } };
   const sessions = {
@@ -305,6 +318,21 @@ describe('createBridge — session/prompt', () => {
 
     const runCall = client.thread.send.mock.calls[0];
     expect(runCall[1].runConfig.tools.clientInput.resetClientState).toBe(true);
+  });
+
+  it('follows a queued prompt to the execution whose inputs name it', async () => {
+    const { send, waitFor, client } = makeBridge({ queued: true });
+    send(sessionNewMsg(2));
+    await waitFor(1);
+
+    send(promptMsg(4, 'hpd-sess-1'));
+    const msgs = await waitFor(2) as any[];
+
+    const sent = client.thread.send.mock.calls[0][1];
+    expect(typeof sent.clientInputId).toBe('string');
+    expect(client.thread.executions.get).toHaveBeenCalledWith('q');
+    expect(msgs[1].id).toBe(4);
+    expect(msgs[1].result.stopReason).toBe('end_turn');
   });
 
   it('responds with end_turn when onComplete fires', async () => {

@@ -222,6 +222,48 @@ public sealed partial record HpdBaseThreadExecutionStart
     public required DateTimeOffset StartedAt { get; init; }
 }
 
+/// <summary>A key one session received, such as a <c>ClientInputId</c>, kept to recognize a repeat.</summary>
+[BaseCollection(
+    "hpd.agent.input-receipts",
+    typeof(HpdAgentStoreJsonContext),
+    Name = "HPD Agent input receipts")]
+public sealed partial record HpdBaseInputReceipt
+{
+    [BaseField(
+        "input-receipt.session-id",
+        Operators = BaseFieldOperator.Equal | BaseFieldOperator.Order,
+        Presence = BaseFieldPresence.Required,
+        Nullability = BaseFieldNullability.NonNullable,
+        MinimumUtf8Bytes = 1,
+        MaximumUtf8Bytes = 512)]
+    public required string SessionId { get; init; }
+
+    [BaseField(
+        "input-receipt.key",
+        Operators = BaseFieldOperator.Equal,
+        Presence = BaseFieldPresence.Required,
+        Nullability = BaseFieldNullability.NonNullable,
+        MinimumUtf8Bytes = 1,
+        MaximumUtf8Bytes = 1024)]
+    public required string Key { get; init; }
+
+    [BaseField(
+        "input-receipt.received-at",
+        Operators = BaseFieldOperator.Equal | BaseFieldOperator.Order,
+        Presence = BaseFieldPresence.Required,
+        Nullability = BaseFieldNullability.NonNullable)]
+    [JsonConverter(typeof(BaseUtcDateTimeJsonConverter))]
+    public required DateTimeOffset ReceivedAt { get; init; }
+
+    [BaseField(
+        "input-receipt.result",
+        Operators = BaseFieldOperator.None,
+        Presence = BaseFieldPresence.Optional,
+        Nullability = BaseFieldNullability.NonNullable,
+        MaximumUtf8Bytes = 1024)]
+    public string? Result { get; init; }
+}
+
 [BaseCollection(
     "hpd.agent.thread-deltas",
     typeof(HpdAgentStoreJsonContext),

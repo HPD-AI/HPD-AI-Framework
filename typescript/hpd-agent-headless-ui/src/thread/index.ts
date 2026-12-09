@@ -8,6 +8,21 @@ export {
   ThreadRevisionError,
 } from './thread-revisions.js';
 export { loadThreadSnapshot } from './load-thread-snapshot.js';
+export { createToolGroup, createToolGroupPart, groupToolParts, isBlankDraft } from './tool-groups.js';
+export type { ToolGroupOptions } from './tool-groups.js';
+export {
+  THREAD_USAGE_EXTENSION_KEY,
+  addUsage,
+  createThreadUsageExtension,
+  estimateUsageCost,
+  getThreadUsage,
+  getThreadUsageTotal,
+  getTurnUsage,
+  usageTokens,
+} from './usage.js';
+export { THREAD_EVENT_LOG_EXTENSION_KEY, createThreadEventLogExtension, getThreadEventLog } from './event-log.js';
+export type { ThreadEventLogEntry, ThreadEventLogOptions, ThreadEventLogState } from './event-log.js';
+export type { ModelTokenPrice, ThreadModelUsage, ThreadTurnUsage, ThreadUsageState, ThreadUsageTotal, UsageCost } from './usage.js';
 export { eventBelongsToScope, withThreadScope } from './scope.js';
 export {
   canSubmitText,
@@ -24,6 +39,7 @@ export {
   getParentThreadId,
   getPendingRuntimeRequests,
   getTextSubmissionState,
+  getThreadActivityPhase,
   getThreadContextUsage,
   getThreadBranchChoiceControlLabel,
   getThreadBranchChoiceControlsByTimelineItem,
@@ -48,5 +64,6 @@ export type {
   MessageStatus,
   TextSubmissionBlockedReason,
   TextSubmissionState,
+  ThreadActivityPhase,
   ThreadTimelineOptions,
 } from './selectors.js';

@@ -45,6 +45,104 @@ public sealed class RuntimeExtensionTests
         Assert.Equal("broken feature", error.Message);
     }
 
+    // ── Input types ──────────────────────────────────────────────────────────
+
+    [Fact]
+    public async Task FeatureWorkInput_RunsAsAnExecutionAndCanRunATurn()
+    {
+        var builder = Builder();
+        var feature = builder.GetOrAddFeature(() => new ProbeFeature());
+        builder.AddAgent("writer", Agent("writer", new FixedClient("done")));
+        await using var runtime = await builder.BuildAsync();
+        // Added after the agent was built: agents read the runtime's inputs, not a copy.
+        _ = await runtime.RunAsync("warm up", agentId: "writer");
+        var handler = new ProbeWorkHandler();
+        feature.Context.AddInput(AgentInputRoutingClass.Work, handler);
+        var session = await runtime.CreateSessionAsync();
+
+        var run = runtime.RunAsync(new ProbeWorkInput { SessionId = session, ThreadId = "main", AgentId = "writer", Text = "do it" });
+
+        Assert.IsType<AgentAdmission.Started>(await run.Started.WaitAsync(Wait));
+        var completed = Assert.IsType<AgentInputResult.Completed>(await run.Completion.WaitAsync(Wait));
+        Assert.Equal("done", completed.TurnResult.Text);
+        Assert.Equal("writer", handler.AgentId);
+        Assert.Equal(AgentInputRoutingClass.Work, runtime.GetInputRoutingClass(typeof(ProbeWorkInput)));
+    }
+
+    [Fact]
+    public async Task FeatureControlInput_StartsNoExecutionAndRunsNoTurn()
+    {
+        var builder = Builder();
+        var feature = builder.GetOrAddFeature(() => new ProbeFeature());
+        builder.AddAgent("writer", Agent("writer", new FixedClient("done")));
+        await using var runtime = await builder.BuildAsync();
+        feature.Context.AddInput(AgentInputRoutingClass.ActiveControl, new ProbeControlHandler());
+        var session = await runtime.CreateSessionAsync();
+
+        var run = runtime.RunAsync(new ProbeControlInput { SessionId = session, ThreadId = "main", AgentId = "writer" });
+
+        Assert.IsType<AgentAdmission.NoExecution>(await run.Started.WaitAsync(Wait));
+        var control = Assert.IsType<AgentInputResult.Control>(await run.Completion.WaitAsync(Wait));
+        Assert.Equal(AgentInputDisposition.NoActiveExecution, control.Disposition);
+    }
+
+    [Fact]
+    public async Task AddInput_RefusesATypeTheRuntimeHandlesAndAnUnknownClass()
+    {
+        var builder = Builder();
+        var feature = builder.GetOrAddFeature(() => new ProbeFeature());
+        await using var runtime = await builder.BuildAsync();
+        feature.Context.AddInput(AgentInputRoutingClass.Work, new ProbeWorkHandler());
+
+        Assert.Throws<InvalidOperationException>(() =>
+            feature.Context.AddInput(AgentInputRoutingClass.Work, new ProbeWorkHandler()));
+        Assert.Throws<InvalidOperationException>(() =>
+            feature.Context.AddInput<UserMessagesInputEvent>(AgentInputRoutingClass.Work, new MessagesHandler()));
+        Assert.Throws<ArgumentOutOfRangeException>(() =>
+            feature.Context.AddInput((AgentInputRoutingClass)99, new ProbeControlHandler()));
+        Assert.Null(runtime.GetInputRoutingClass(typeof(ProbeControlInput)));
+        Assert.Equal(AgentInputRoutingClass.ActiveControl, runtime.GetInputRoutingClass(typeof(CancelInputEvent)));
+    }
+
+    private sealed record ProbeWorkInput : AgentInputEvent
+    {
+        public required string Text { get; init; }
+    }
+
+    private sealed record ProbeControlInput : AgentInputEvent;
+
+    private sealed class ProbeWorkHandler : IAgentInputHandler<ProbeWorkInput>
+    {
+        public string? AgentId { get; private set; }
+
+        public async ValueTask<AgentInputResult> HandleAsync(
+            ProbeWorkInput input, AgentInputContext context, CancellationToken cancellationToken)
+        {
+            AgentId = context.AgentId;
+            var turn = await context.RunMessagesAsync(
+                [new Microsoft.Extensions.AI.ChatMessage(Microsoft.Extensions.AI.ChatRole.User, input.Text)],
+                cancellationToken);
+            return new AgentInputResult.Completed(turn, input.ThreadExecutionId);
+        }
+    }
+
+    private sealed class ProbeControlHandler : IAgentInputHandler<ProbeControlInput>
+    {
+        public async ValueTask<AgentInputResult> HandleAsync(
+            ProbeControlInput input, AgentInputContext context, CancellationToken cancellationToken)
+        {
+            await Assert.ThrowsAsync<InvalidOperationException>(() => context.RunMessagesAsync([], cancellationToken));
+            return new AgentInputResult.Control(AgentInputDisposition.NoActiveExecution, null);
+        }
+    }
+
+    private sealed class MessagesHandler : IAgentInputHandler<UserMessagesInputEvent>
+    {
+        public ValueTask<AgentInputResult> HandleAsync(
+            UserMessagesInputEvent input, AgentInputContext context, CancellationToken cancellationToken) =>
+            throw new NotSupportedException();
+    }
+
     // ── Owned definitions ────────────────────────────────────────────────────
 
     [Fact]

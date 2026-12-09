@@ -47,9 +47,6 @@ public static class ProcessLocalPartKinds
     /// <summary>The MCP runtime policy with its live providers (<c>mcpOptions</c>).</summary>
     public const string McpOptions = "mcpOptions";
 
-    /// <summary>The Audio runtime parts: attachment options and a live transport (<c>audioRuntimeParts</c>).</summary>
-    public const string Audio = "audio";
-
     /// <summary>A harness instance used instead of activating the harness (<c>toolHarnesses[i].instance</c>).</summary>
     public const string HarnessInstance = "harnessInstance";
 

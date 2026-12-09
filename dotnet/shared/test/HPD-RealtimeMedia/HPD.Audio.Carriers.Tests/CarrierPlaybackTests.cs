@@ -3,6 +3,8 @@
 using System.Diagnostics;
 using System.Net.WebSockets;
 using HPD.Audio.Calls;
+using HPD.Audio.Codecs;
+using HPD.Audio.Codecs.G711;
 using HPD.Audio.Primitives;
 using Xunit.Abstractions;
 
@@ -174,6 +176,57 @@ public sealed class CarrierPlaybackTests(ITestOutputHelper output)
         Assert.True(lags.Min() >= -5, $"Played ran {-lags.Min():F1} ms ahead of the carrier.");
         Assert.True(Percentile(0.95) <= 260, $"p95 lag {Percentile(0.95):F1} ms.");
         Assert.Equal(TimeSpan.FromSeconds(4), harness.Call.Playback.Played);
+    }
+
+    [Fact]
+    public async Task PlayAsync_PausedAndResumed_ClearsTheCarrier_AndResendsFromThePausePoint()
+    {
+        await using Harness harness = await Harness.StartAsync();
+        var format = new AudioFormat { SampleFormat = AudioSampleFormat.Pcm16, SampleRate = 8000, ChannelCount = 1 };
+        var random = new Random(18);
+        short[] audio = new short[8000 * 2];
+        for (int i = 0; i < audio.Length; i++)
+        {
+            audio[i] = (short)random.Next(-8000, 8000);
+        }
+
+        Task<AudioPlaybackResult> playing = harness.Call.PlayAsync(audio, format);
+        await Task.Delay(600);
+        TimeSpan truth = Received(harness.Peer) - harness.Peer.Buffered;
+        AudioPlaybackPause pause = await harness.Call.PauseOutboundAudioAsync();
+
+        // Carrier-confirmed: the pause point is the confirmed position plus the time since, and the carrier dropped the rest.
+        output.WriteLine($"Paused at {pause.PausedAt.TotalMilliseconds:F1} ms (carrier played {truth.TotalMilliseconds:F1} ms), holding {pause.Held.TotalMilliseconds:F1} ms.");
+        Assert.True(pause.Paused);
+        Assert.InRange((pause.PausedAt - truth).TotalMilliseconds, -60, 60);
+        Assert.InRange(pause.Held, TimeSpan.FromTicks(1), TimeSpan.FromMilliseconds(300));
+        await TestAudio.WaitUntilAsync(() => harness.Peer.Clears.Length == 1);
+        int clearedAt = harness.Peer.Clears[0].MediaIndex;
+        int receivedAtClear = 0;
+        for (int i = 0; i < clearedAt; i++)
+        {
+            receivedAtClear += harness.Peer.Length(i);
+        }
+
+        await Task.Delay(300);
+        Assert.Equal(clearedAt, harness.Peer.MediaCount);
+        Assert.Equal(pause.PausedAt, harness.Call.Playback.Played);
+
+        Assert.True(harness.Call.ResumeOutboundAudio());
+        AudioPlaybackResult result = await playing.WaitAsync(Timeout);
+
+        // The pause fell inside a frame, so the resent audio is framed anew and its last frame is padded with silence.
+        Assert.Equal(AudioPlaybackOutcome.Completed, result.Outcome);
+        Assert.InRange(result.Played, TimeSpan.FromSeconds(2), TimeSpan.FromSeconds(2) + Frame);
+        Assert.Equal(result.Played, harness.Call.Playback.Played);
+
+        // After the clear the carrier receives the audio from the pause point on: once, and all of it.
+        short[] received = harness.Peer.ReceivedAudio();
+        int pausedAt = (int)Math.Round(pause.PausedAt.Ticks * 8000.0 / TimeSpan.TicksPerSecond);
+        int padding = (int)((result.Played - TimeSpan.FromSeconds(2)).Ticks * 8000 / TimeSpan.TicksPerSecond);
+        Assert.Equal(audio.Length - pausedAt + padding, received.Length - receivedAtClear);
+        short[] expected = [.. audio.Skip(pausedAt).Select(sample => G711Codec.DecodeSample(G711Codec.EncodeSample(sample, AudioEncoding.Pcmu), AudioEncoding.Pcmu))];
+        Assert.Equal(expected, received.AsSpan(receivedAtClear, expected.Length).ToArray());
     }
 
     [Fact]

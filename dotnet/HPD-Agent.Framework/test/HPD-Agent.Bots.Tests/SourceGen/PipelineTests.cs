@@ -165,7 +165,7 @@ public class PipelineTests
             using HPD.Agent.Bots;
             namespace Test;
             [HpdBot("slack")]
-            [HpdStreaming(StreamingStrategy.PostAndEdit, DebounceMs = 200)]
+            [HpdStreaming(StreamingStrategy.PostAndEdit, EditIntervalMs = 200)]
             public partial class SlackBot { }
             """;
 
@@ -210,7 +210,7 @@ public class PipelineTests
     // ── Permission handler detection ──────────────────────────────────
 
     [Fact]
-    public void Pipeline_PermissionHandler_DoesNotCauseErrors()
+    public void Pipeline_PermissionHandler_ImplementsRenderRequestAsync()
     {
         var source = """
             using HPD.Agent.Bots;
@@ -218,16 +218,35 @@ public class PipelineTests
             using System.Threading.Tasks;
             namespace Test;
             [HpdBot("slack")]
-            public partial class SlackBot
+            public partial class SlackBot : IBotChannelRenderer
             {
                 [HpdPermissionHandler]
-                private Task HandlePerm(CancellationToken ct) => Task.CompletedTask;
+                private ValueTask<string?> ShowRequestAsync(BotRequest request, CancellationToken ct) => new((string?)null);
             }
             """;
 
         var result = SourceGenHelper.RunGenerator(source, out _);
+        var requests = SourceGenHelper.GetGeneratedFile(result, "SlackBotRequests.g.cs");
 
         result.Diagnostics.Should().NotContain(d => d.Id.StartsWith("HPDA"));
+        requests.Should().NotBeNull();
+        requests!.Should().Contain("ValueTask<string?> IBotChannelRenderer.RenderRequestAsync(BotRequest request, CancellationToken cancellationToken)");
+        requests.Should().Contain("ShowRequestAsync(request, cancellationToken)");
+    }
+
+    [Fact]
+    public void Pipeline_NoPermissionHandler_GeneratesNoRequestRenderer()
+    {
+        var source = """
+            using HPD.Agent.Bots;
+            namespace Test;
+            [HpdBot("slack")]
+            public partial class SlackBot { }
+            """;
+
+        var result = SourceGenHelper.RunGenerator(source, out _);
+
+        SourceGenHelper.GetGeneratedFileNames(result).Should().NotContain("SlackBotRequests.g.cs");
     }
 
     // ── PayloadInfo extraction ────────────────────────────────────────

@@ -93,6 +93,48 @@ public sealed class HpdBaseSessionStoreTests
     }
 
     [Fact]
+    public async Task SessionStore_RemembersInputReceiptsWithinRetentionAcrossRestart()
+    {
+        string database = TemporaryDatabase();
+        var t0 = new DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.Zero);
+        var retention = new InputReceiptRetention(TimeSpan.FromHours(1), 2);
+        try
+        {
+            await using (ServiceProvider first = await CreateProviderAsync(database))
+            {
+                ISessionStore store = first.GetRequiredService<ISessionStore>();
+                (await store.RecordInputReceiptAsync("s", new InputReceipt("k1", t0, "Accepted"), retention)).Recorded.Should().BeTrue();
+                InputReceiptRecording repeat = await store.RecordInputReceiptAsync("s", new InputReceipt("k1", t0.AddMinutes(1)), retention);
+                repeat.Recorded.Should().BeFalse();
+                repeat.Receipt.ReceivedAt.Should().Be(t0);
+                repeat.Receipt.Result.Should().Be("Accepted");
+                (await store.RecordInputReceiptAsync("other", new InputReceipt("k1", t0), retention)).Recorded.Should().BeTrue();
+            }
+
+            await using ServiceProvider restarted = await CreateProviderAsync(database);
+            ISessionStore reopened = restarted.GetRequiredService<ISessionStore>();
+            InputReceiptRecording afterRestart = await reopened.RecordInputReceiptAsync("s", new InputReceipt("k1", t0.AddMinutes(2)), retention);
+            afterRestart.Recorded.Should().BeFalse();
+            afterRestart.Receipt.Result.Should().Be("Accepted");
+
+            // Outside the window the key is new again.
+            (await reopened.RecordInputReceiptAsync("s", new InputReceipt("k1", t0.AddHours(2)), retention)).Recorded.Should().BeTrue();
+
+            // Past the cap the oldest goes first.
+            await reopened.RecordInputReceiptAsync("s", new InputReceipt("a", t0.AddHours(2).AddMinutes(1)), retention);
+            await reopened.RecordInputReceiptAsync("s", new InputReceipt("b", t0.AddHours(2).AddMinutes(2)), retention);
+            (await reopened.RecordInputReceiptAsync("s", new InputReceipt("k1", t0.AddHours(2).AddMinutes(3)), retention)).Recorded.Should().BeTrue();
+
+            await reopened.DeleteSessionAsync("other");
+            (await reopened.RecordInputReceiptAsync("other", new InputReceipt("k1", t0.AddMinutes(3)), retention)).Recorded.Should().BeTrue();
+        }
+        finally
+        {
+            ClearDatabase(database);
+        }
+    }
+
+    [Fact]
     public async Task SessionStore_ListsOneAgentsExecutionStartsAndFollowsDeletion()
     {
         string database = TemporaryDatabase();

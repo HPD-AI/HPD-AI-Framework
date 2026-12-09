@@ -67,6 +67,36 @@ public sealed class WebRtcAudioCallRouteTests
     }
 
     [Fact]
+    public async Task Endpoint_AnOfferWithItsOwnHandler_RunsItInsteadOfTheHosts_WithTheCaller()
+    {
+        var alice = new AudioCallParty { UserId = "alice" };
+        var hostRan = 0;
+        var own = new TaskCompletionSource<AudioCall>(TaskCreationOptions.RunContinuationsAsynchronously);
+        await using var host = new AudioCallHost((_, ct) =>
+        {
+            Interlocked.Increment(ref hostRan);
+            return Task.Delay(System.Threading.Timeout.Infinite, ct);
+        });
+        await using var endpoint = new WebRtcAudioCallEndpoint(host, Options);
+        await using WebRtcAudioCall client = await WebRtcAudioCall.OfferAsync(Options);
+
+        WebRtcOfferResponse response = await endpoint.HandleOfferAsync(
+            new WebRtcOfferRequest { Sdp = client.LocalDescription },
+            alice,
+            (call, ct) =>
+            {
+                own.TrySetResult(call);
+                return Task.Delay(System.Threading.Timeout.Infinite, ct);
+            });
+        await client.AcceptAnswerAsync(response.Sdp);
+
+        AudioCall handled = await own.Task.WaitAsync(Timeout);
+        Assert.Equal(response.PcId, handled.Id);
+        Assert.Same(alice, handled.From);
+        Assert.Equal(0, Volatile.Read(ref hostRan));
+    }
+
+    [Fact]
     public async Task Endpoint_WithoutACallerBothPartiesAreNull()
     {
         await using var host = new AudioCallHost((_, ct) => Task.Delay(System.Threading.Timeout.Infinite, ct));

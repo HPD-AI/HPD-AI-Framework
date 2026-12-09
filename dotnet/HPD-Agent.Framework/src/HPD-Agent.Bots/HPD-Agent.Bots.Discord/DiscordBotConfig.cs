@@ -5,7 +5,13 @@ namespace HPD.Agent.Bots.Discord;
 /// <summary>
 /// Configuration for <see cref="DiscordBot"/>.
 /// </summary>
-public class DiscordBotConfig
+/// <remarks>
+/// Who answers is set by the inherited <see cref="BotChannelConfig.Binding"/> (or
+/// <see cref="BotChannelConfig.Route"/>); with neither, the runtime's default agent answers. Each thread, direct
+/// message, or channel used through slash commands is one conversation, keyed <c>discord</c> /
+/// <c>{guild}:{channel}:{thread}</c>.
+/// </remarks>
+public class DiscordBotConfig : BotChannelConfig
 {
     /// <summary>
     /// Discord application public key, stored as a 64-character hex string.
@@ -46,24 +52,15 @@ public class DiscordBotConfig
     public IReadOnlyList<string> MentionRoleIds { get; set; } = [];
 
     /// <summary>
-    /// HPD agent ID to route inbound messages to.
-    /// </summary>
-    public string? AgentId { get; set; }
-
-    internal string ResolveAgentId()
-        => FirstNonWhiteSpace(AgentId)
-            ?? throw new InvalidOperationException("DiscordBotConfig.AgentId is required.");
-
-    /// <summary>
-    /// Overrides the generated streaming debounce interval when set.
-    /// When <c>null</c>, the value from <see cref="HpdStreamingAttribute"/> is used.
-    /// </summary>
-    public int? StreamingDebounceMs { get; set; }
-
-    /// <summary>
     /// Bot token used by the optional Gateway listener. When null, Gateway mode is disabled.
     /// </summary>
     public string? GatewayToken { get; set; }
+
+    /// <summary>
+    /// The largest attachment of a message that is downloaded and given to the agent. A larger one is named in the
+    /// message's text instead. Default: 20 MB.
+    /// </summary>
+    public long MaxAttachmentBytes { get; set; } = 20 * 1024 * 1024;
 
     /// <summary>
     /// Absolute URL of this app's Discord webhook endpoint. Gateway mode forwards
@@ -75,15 +72,4 @@ public class DiscordBotConfig
     /// How long a Gateway session runs before reconnecting.
     /// </summary>
     public TimeSpan GatewaySessionDuration { get; set; } = TimeSpan.FromMinutes(10);
-
-    private static string? FirstNonWhiteSpace(params string?[] values)
-    {
-        foreach (var value in values)
-        {
-            if (!string.IsNullOrWhiteSpace(value))
-                return value.Trim();
-        }
-
-        return null;
-    }
 }

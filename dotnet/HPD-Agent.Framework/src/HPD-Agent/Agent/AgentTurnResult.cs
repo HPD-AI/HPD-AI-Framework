@@ -55,31 +55,33 @@ public sealed record AgentTurnResult
     public TimeSpan? Duration => Finished?.Duration;
 }
 
-/// <summary>Describes how a semantic agent input was admitted or completed.</summary>
+/// <summary>Describes how a semantic agent input was admitted or completed. Serialized by its snake_case name.</summary>
+[JsonConverter(typeof(JsonStringEnumConverter<AgentInputDisposition>))]
 public enum AgentInputDisposition
 {
     /// <summary>The input ran to completion.</summary>
-    Completed,
+    [JsonStringEnumMemberName("completed")] Completed,
     /// <summary>The input started an execution.</summary>
-    Started,
+    [JsonStringEnumMemberName("started")] Started,
     /// <summary>The active execution accepted the control input.</summary>
-    Accepted,
+    [JsonStringEnumMemberName("accepted")] Accepted,
     /// <summary>No runtime input is currently active.</summary>
-    NoActiveExecution,
+    [JsonStringEnumMemberName("no_active_execution")] NoActiveExecution,
     /// <summary>The requested execution does not match the active execution.</summary>
-    ActiveExecutionMismatch,
+    [JsonStringEnumMemberName("active_execution_mismatch")] ActiveExecutionMismatch,
     /// <summary>The active input cannot accept the requested control.</summary>
-    ActiveInputNotSteerable,
+    [JsonStringEnumMemberName("active_input_not_steerable")] ActiveInputNotSteerable,
     /// <summary>The active execution has closed control-input acceptance.</summary>
-    ExecutionFinishing
+    [JsonStringEnumMemberName("execution_finishing")] ExecutionFinishing,
+    /// <summary>The input waits behind an execution it cannot join, and starts after it.</summary>
+    [JsonStringEnumMemberName("queued")] Queued
 }
 
 /// <summary>Represents the result of submitting a semantic <see cref="AgentInputEvent"/>.</summary>
 [JsonPolymorphic(TypeDiscriminatorPropertyName = "type")]
 [JsonDerivedType(typeof(AgentInputResult.Completed), "completed")]
-[JsonDerivedType(typeof(AgentInputResult.Steered), "steered")]
+[JsonDerivedType(typeof(AgentInputResult.NotRun), "notRun")]
 [JsonDerivedType(typeof(AgentInputResult.Control), "control")]
-[JsonDerivedType(typeof(AgentInputResult.AudioSession), "audioSession")]
 [JsonDerivedType(typeof(AgentInputResult.Responded), "responded")]
 public abstract record AgentInputResult
 {
@@ -90,22 +92,20 @@ public abstract record AgentInputResult
         AgentTurnResult TurnResult,
         string? ThreadExecutionId) : AgentInputResult;
 
-    /// <summary>Guidance was atomically accepted by the targeted active execution.</summary>
-    public sealed record Steered(string? ThreadExecutionId) : AgentInputResult;
+    /// <summary>
+    /// The input ended at admission without a turn of its own: it joined the running turn
+    /// (<see cref="AgentAdmission.Joined"/>), was rejected (<see cref="AgentAdmission.Rejected"/>), or repeated an input
+    /// the session already received (<see cref="AgentAdmission.Duplicate"/>).
+    /// </summary>
+    public sealed record NotRun(AgentAdmission Admission) : AgentInputResult;
 
     /// <summary>An immediate control was accepted or an expected race was rejected.</summary>
     public sealed record Control(
         AgentInputDisposition Disposition,
         string? ThreadExecutionId) : AgentInputResult;
 
-    /// <summary>One exact Audio-session command reached a closed terminal result.</summary>
-    public sealed record AudioSession(AudioSessionInputResult Result) : AgentInputResult;
-
     /// <summary>The outcome of a <see cref="RespondInputEvent"/>.</summary>
     public sealed record Responded(AgentRespondResult Result) : AgentInputResult;
-
-    /// <summary>The thread was busy and the run asked to be rejected rather than wait.</summary>
-    public sealed record Rejected(string? ActiveThreadExecutionId) : AgentInputResult;
 }
 
 /// <summary>Internal receipt for one tracked runtime submission.</summary>

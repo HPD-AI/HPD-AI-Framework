@@ -498,4 +498,7 @@ public interface IProviderAuthenticationStrategyRegistry
         string providerKey,
         string backendKey,
         ProviderAuthenticationKind kind);
+
+    /// <summary>Every registered strategy's metadata, ordered by provider, backend and kind.</summary>
+    IReadOnlyList<ProviderAuthenticationStrategyDescriptor> Descriptors { get; }
 }

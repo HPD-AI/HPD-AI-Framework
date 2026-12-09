@@ -177,13 +177,13 @@ public class BotDiagnosticsTests
             using System.Threading.Tasks;
             namespace Test;
             [HpdBot("test")]
-            public partial class MyBot
+            public partial class MyBot : IBotChannelRenderer
             {
                 [HpdPermissionHandler]
-                private Task HandlePermissionA(CancellationToken ct) => Task.CompletedTask;
+                private ValueTask<string?> HandlePermissionA(BotRequest request, CancellationToken ct) => new((string?)null);
 
                 [HpdPermissionHandler]
-                private Task HandlePermissionB(CancellationToken ct) => Task.CompletedTask;
+                private ValueTask<string?> HandlePermissionB(BotRequest request, CancellationToken ct) => new((string?)null);
             }
             """;
 
@@ -201,16 +201,64 @@ public class BotDiagnosticsTests
             using System.Threading.Tasks;
             namespace Test;
             [HpdBot("test")]
-            public partial class MyBot
+            public partial class MyBot : IBotChannelRenderer
             {
                 [HpdPermissionHandler]
-                private Task HandlePermission(CancellationToken ct) => Task.CompletedTask;
+                private ValueTask<string?> HandlePermission(BotRequest request, CancellationToken ct) => new((string?)null);
             }
             """;
 
         var diagnostics = SourceGenHelper.GetDiagnostics(source);
 
-        diagnostics.Should().NotContain(d => d.Id == "HPDA004");
+        diagnostics.Should().NotContain(d => d.Id == "HPDA004" || d.Id == "HPDA012");
+    }
+
+    // ── HPDA012: [HpdPermissionHandler] with the wrong signature ─────
+
+    [Theory]
+    [InlineData("private Task HandlePermission(CancellationToken ct) => Task.CompletedTask;")]
+    [InlineData("public ValueTask<string?> HandlePermission(BotRequest request, CancellationToken ct) => new((string?)null);")]
+    [InlineData("private static ValueTask<string?> HandlePermission(BotRequest request, CancellationToken ct) => new((string?)null);")]
+    [InlineData("private Task<string?> HandlePermission(BotRequest request, CancellationToken ct) => Task.FromResult<string?>(null);")]
+    public void HPDA012_WrongSignature_EmitsError(string method)
+    {
+        var source = $$"""
+            using HPD.Agent.Bots;
+            using System.Threading;
+            using System.Threading.Tasks;
+            namespace Test;
+            [HpdBot("test")]
+            public partial class MyBot : IBotChannelRenderer
+            {
+                [HpdPermissionHandler]
+                {{method}}
+            }
+            """;
+
+        var diagnostics = SourceGenHelper.GetDiagnostics(source);
+
+        diagnostics.Should().Contain(d => d.Id == "HPDA012" && d.Severity == DiagnosticSeverity.Error);
+    }
+
+    [Fact]
+    public void HPDA012_ClassNotARenderer_EmitsError()
+    {
+        var source = """
+            using HPD.Agent.Bots;
+            using System.Threading;
+            using System.Threading.Tasks;
+            namespace Test;
+            [HpdBot("test")]
+            public partial class MyBot
+            {
+                [HpdPermissionHandler]
+                private ValueTask<string?> HandlePermission(BotRequest request, CancellationToken ct) => new((string?)null);
+            }
+            """;
+
+        var diagnostics = SourceGenHelper.GetDiagnostics(source);
+
+        diagnostics.Should().Contain(d => d.Id == "HPDA012");
     }
 
     [Fact]

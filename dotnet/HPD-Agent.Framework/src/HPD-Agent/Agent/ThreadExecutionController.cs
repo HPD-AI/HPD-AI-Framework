@@ -4,11 +4,15 @@ using Microsoft.Extensions.AI;
 
 namespace HPD.Agent;
 
-/// <summary>Requests exclusive in-process ownership of one durable thread execution.</summary>
+/// <summary>
+/// Requests exclusive in-process ownership of one durable thread execution. <paramref name="Inputs"/> are the inputs
+/// its turn answers, recorded on its started event.
+/// </summary>
 internal sealed record ThreadExecutionStartRequest(
     ThreadKey Thread,
     string ThreadExecutionId,
-    Agent Agent);
+    Agent Agent,
+    IReadOnlyList<AgentTurnInput>? Inputs = null);
 
 /// <summary>Represents an acquired exclusive thread execution.</summary>
 internal sealed record ThreadExecutionLease(
@@ -70,9 +74,20 @@ public sealed record ThreadExecutionObservation(
 /// <summary>Owns one active execution per durable <see cref="ThreadKey"/>.</summary>
 internal interface IThreadExecutionController
 {
-    /// <summary>Attempts to acquire exclusive execution authority.</summary>
+    /// <summary>Attempts to acquire exclusive execution authority, without waiting.</summary>
     ValueTask<ThreadExecutionLeaseResult> TryAcquireAsync(
         ThreadExecutionStartRequest request,
+        CancellationToken cancellationToken = default);
+    /// <summary>
+    /// Acquires exclusive execution authority, waiting while another execution holds the thread.
+    /// Waiters are served in arrival order per thread, whichever agent they belong to.
+    /// </summary>
+    /// <param name="request">The execution that wants the thread.</param>
+    /// <param name="waiting">Called once, with the active execution's ID, when the request has to wait.</param>
+    /// <param name="cancellationToken">Cancels the wait; a cancelled waiter leaves the line.</param>
+    ValueTask<ThreadExecutionLease> AcquireAsync(
+        ThreadExecutionStartRequest request,
+        Action<string>? waiting = null,
         CancellationToken cancellationToken = default);
     /// <summary>Finds the active execution without acquiring it.</summary>
     ValueTask<ActiveThreadExecutionLookup> FindActiveAsync(
@@ -116,7 +131,12 @@ internal static class ThreadExecutionControllerRegistry
 internal sealed class InProcessThreadExecutionController(ISessionStore store) : IThreadExecutionController
 {
     private readonly ISessionStore _store = store;
+    // Written only under _gate; read without it.
     private readonly ConcurrentDictionary<ThreadKey, ThreadExecutionLease> _active = new();
+    // Waiters per thread, in arrival order. A thread has waiters only while it has an active lease:
+    // releasing a lease hands the thread straight to the first waiter, so no caller can slip in between.
+    private readonly Dictionary<ThreadKey, LinkedList<LeaseWaiter>> _waiters = new();
+    private readonly object _gate = new();
     private long _fence;
 
     public async ValueTask<ThreadExecutionLeaseResult> TryAcquireAsync(
@@ -125,29 +145,62 @@ internal sealed class InProcessThreadExecutionController(ISessionStore store) : 
     {
         cancellationToken.ThrowIfCancellationRequested();
         ArgumentNullException.ThrowIfNull(request);
-        var lease = new ThreadExecutionLease(
-            request.Thread,
-            request.ThreadExecutionId,
-            request.Agent,
-            Interlocked.Increment(ref _fence));
-        if (_active.TryAdd(request.Thread, lease))
+        ThreadExecutionLease lease;
+        lock (_gate)
         {
-            try
+            if (_active.TryGetValue(request.Thread, out var current))
+                return new ThreadExecutionLeaseResult(false, null, current.ThreadExecutionId);
+            lease = NewLease(request);
+            _active[request.Thread] = lease;
+        }
+        await StartAsync(request, lease, cancellationToken).ConfigureAwait(false);
+        return new ThreadExecutionLeaseResult(true, lease, null);
+    }
+
+    public async ValueTask<ThreadExecutionLease> AcquireAsync(
+        ThreadExecutionStartRequest request,
+        Action<string>? waiting = null,
+        CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        ArgumentNullException.ThrowIfNull(request);
+        ThreadExecutionLease? lease = null;
+        LeaseWaiter? waiter = null;
+        string? activeExecutionId = null;
+        lock (_gate)
+        {
+            if (_active.TryGetValue(request.Thread, out var current))
             {
-                await EnsureStartedAsync(request, cancellationToken).ConfigureAwait(false);
-                return new ThreadExecutionLeaseResult(true, lease, null);
+                waiter = new LeaseWaiter(request);
+                if (!_waiters.TryGetValue(request.Thread, out var line))
+                    _waiters[request.Thread] = line = new LinkedList<LeaseWaiter>();
+                waiter.Node = line.AddLast(waiter);
+                activeExecutionId = current.ThreadExecutionId;
             }
-            catch
+            else
             {
-                _active.TryRemove(new KeyValuePair<ThreadKey, ThreadExecutionLease>(request.Thread, lease));
-                throw;
+                lease = NewLease(request);
+                _active[request.Thread] = lease;
             }
         }
-        var current = _active.GetValueOrDefault(request.Thread);
-        return new ThreadExecutionLeaseResult(
-            false,
-            null,
-            current?.ThreadExecutionId);
+
+        if (waiter is not null)
+        {
+            waiting?.Invoke(activeExecutionId!);
+            using (cancellationToken.Register(() => LeaveLine(waiter)))
+            {
+                lease = await waiter.Lease.Task.ConfigureAwait(false);
+            }
+            if (cancellationToken.IsCancellationRequested)
+            {
+                // Handed the thread as the wait was cancelled: pass it on, unstarted.
+                Vacate(lease);
+                cancellationToken.ThrowIfCancellationRequested();
+            }
+        }
+
+        await StartAsync(request, lease!, cancellationToken).ConfigureAwait(false);
+        return lease!;
     }
 
     public ValueTask<ActiveThreadExecutionLookup> FindActiveAsync(
@@ -178,7 +231,8 @@ internal sealed class InProcessThreadExecutionController(ISessionStore store) : 
         }, expectedThreadExecutionId);
         return ValueTask.FromResult(result switch
         {
-            AgentInputResult.Steered => new ThreadExecutionSteerResult(true, expectedThreadExecutionId, AgentInputDisposition.Accepted),
+            AgentInputResult.Control { Disposition: AgentInputDisposition.Accepted } =>
+                new ThreadExecutionSteerResult(true, expectedThreadExecutionId, AgentInputDisposition.Accepted),
             AgentInputResult.Control control => new ThreadExecutionSteerResult(false, control.ThreadExecutionId, control.Disposition),
             _ => new ThreadExecutionSteerResult(false, expectedThreadExecutionId, AgentInputDisposition.ActiveInputNotSteerable)
         });
@@ -216,9 +270,77 @@ internal sealed class InProcessThreadExecutionController(ISessionStore store) : 
             }
             finally
             {
-                _active.TryRemove(new KeyValuePair<ThreadKey, ThreadExecutionLease>(lease.Thread, current));
+                Vacate(current);
             }
         }
+    }
+
+    private ThreadExecutionLease NewLease(ThreadExecutionStartRequest request) =>
+        new(request.Thread, request.ThreadExecutionId, request.Agent, Interlocked.Increment(ref _fence));
+
+    private async ValueTask StartAsync(
+        ThreadExecutionStartRequest request,
+        ThreadExecutionLease lease,
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            await EnsureStartedAsync(request, cancellationToken).ConfigureAwait(false);
+        }
+        catch
+        {
+            Vacate(lease);
+            throw;
+        }
+    }
+
+    /// <summary>Ends the lease and hands the thread to the first waiter still in line.</summary>
+    private void Vacate(ThreadExecutionLease lease)
+    {
+        lock (_gate)
+        {
+            if (!_active.TryGetValue(lease.Thread, out var current) || current.Fence != lease.Fence)
+                return;
+            _active.TryRemove(lease.Thread, out _);
+            if (!_waiters.TryGetValue(lease.Thread, out var line))
+                return;
+            while (line.First is { } first)
+            {
+                line.RemoveFirst();
+                var next = first.Value;
+                next.Node = null;
+                var handed = NewLease(next.Request);
+                _active[lease.Thread] = handed;
+                if (next.Lease.TrySetResult(handed))
+                    break;
+                _active.TryRemove(lease.Thread, out _);
+            }
+            if (line.Count == 0)
+                _waiters.Remove(lease.Thread);
+        }
+    }
+
+    private void LeaveLine(LeaseWaiter waiter)
+    {
+        lock (_gate)
+        {
+            if (waiter.Node is not { } node || !waiter.Lease.TrySetCanceled())
+                return;
+            var line = node.List!;
+            line.Remove(node);
+            waiter.Node = null;
+            if (line.Count == 0)
+                _waiters.Remove(waiter.Request.Thread);
+        }
+    }
+
+    private sealed class LeaseWaiter(ThreadExecutionStartRequest request)
+    {
+        public ThreadExecutionStartRequest Request { get; } = request;
+        public TaskCompletionSource<ThreadExecutionLease> Lease { get; } =
+            new(TaskCreationOptions.RunContinuationsAsynchronously);
+        // Guarded by the controller's gate.
+        public LinkedListNode<LeaseWaiter>? Node { get; set; }
     }
 
     public async IAsyncEnumerable<ThreadExecutionObservation> ObserveAsync(
@@ -286,7 +408,8 @@ internal sealed class InProcessThreadExecutionController(ISessionStore store) : 
                         request.ThreadExecutionId, request.Agent.AgentId, DateTimeOffset.UtcNow)
                     {
                         SessionId = request.Thread.SessionId,
-                        ThreadId = request.Thread.ThreadId
+                        ThreadId = request.Thread.ThreadId,
+                        Inputs = request.Inputs ?? []
                     }],
                     new ThreadAppendCondition(head.Cursor),
                     cancellationToken).ConfigureAwait(false);

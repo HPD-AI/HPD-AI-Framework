@@ -1,0 +1,45 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <RootNamespace>HPD.Audio.TurnDetection.SmartTurn</RootNamespace>
+    <AssemblyName>HPD.Audio.TurnDetection.SmartTurn</AssemblyName>
+    <IsPackable>true</IsPackable>
+    <PackageId>HPD-Audio.TurnDetection.SmartTurn</PackageId>
+    <Description>Pipecat Smart Turn v3 end-of-turn detection for HPD-Audio.TurnDetection over ONNX Runtime: Whisper log-mel features of the last 8 s of 16 kHz audio to a turn-finished probability.</Description>
+    <PackageTags>hpd;audio;turn-detection;end-of-turn;smart-turn;onnx;realtime-media</PackageTags>
+    <IsAotCompatible>true</IsAotCompatible>
+    <EnableTrimAnalyzer>true</EnableTrimAnalyzer>
+    <EnableSingleFileAnalyzer>true</EnableSingleFileAnalyzer>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- The version the HPD-Agent.Providers.Audio.Silero provider references. -->
+    <PackageReference Include="Microsoft.ML.OnnxRuntime" Version="1.31.0" />
+    <ProjectReference Include="..\HPD-Audio.TurnDetection\HPD-Audio.TurnDetection.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="HPD.Audio.TurnDetection.Tests" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <None Include="THIRD-PARTY-NOTICES.md" Pack="true" PackagePath="" />
+    <None Include="models/LICENSE" Pack="true" PackagePath="models/" />
+    <None Include="buildTransitive/HPD-Audio.TurnDetection.SmartTurn.targets" Pack="true" PackagePath="buildTransitive/" />
+  </ItemGroup>
+
+  <!--
+    The shipped model (proposal 3.2 row 8), pinned by SmartTurnModelArtifact.Sha256, with its license in
+    models/LICENSE. It is packed under models/ and copied to hpd-models/ in the output of this project,
+    of projects that reference it, and (through buildTransitive) of package consumers, where
+    SmartTurnModelArtifact.DefaultModelPath finds it.
+  -->
+  <ItemGroup Condition="Exists('models/smart-turn-v3.2-cpu.onnx')">
+    <None Include="models/smart-turn-v3.2-cpu.onnx"
+          Pack="true"
+          PackagePath="models/"
+          Link="hpd-models/smart-turn-v3.2-cpu.onnx"
+          CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+</Project>

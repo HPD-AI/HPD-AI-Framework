@@ -192,7 +192,26 @@ public sealed partial class AudioCallHost : IAsyncDisposable
     /// <exception cref="AudioCallException">The host is full (<see cref="AudioCallFailure.Busy"/>) or already runs or creates a call with the id (<see cref="AudioCallFailure.InvalidState"/>).</exception>
     /// <exception cref="ObjectDisposedException">The host is disposed.</exception>
     /// <exception cref="InvalidOperationException">The created call has another id; it is disposed.</exception>
-    public async Task<TCall> AdmitAsync<TCall>(string id, string route, Func<CancellationToken, Task<TCall>> create, CancellationToken cancellationToken = default)
+    public Task<TCall> AdmitAsync<TCall>(string id, string route, Func<CancellationToken, Task<TCall>> create, CancellationToken cancellationToken = default)
+        where TCall : AudioCall =>
+        AdmitAsync(id, route, create, handler: null, cancellationToken);
+
+    /// <summary>
+    /// Creates a call and runs <paramref name="handler"/> for it instead of the host's handler, for a front end whose
+    /// request says how this one call is handled; see <see cref="AdmitAsync{TCall}(string, string, Func{CancellationToken, Task{TCall}}, CancellationToken)"/>.
+    /// </summary>
+    /// <param name="id">The call id; <paramref name="create"/> must create a call with it.</param>
+    /// <param name="route">The route the call arrives on (<see cref="AudioCall.Route"/>).</param>
+    /// <param name="create">Creates the call.</param>
+    /// <param name="handler">
+    /// Handles this call, started as the host's handler would be (<see cref="AudioCallHostOptions.HandlerStart"/>), with no
+    /// per-call scope; null for the host's handler.
+    /// </param>
+    /// <param name="cancellationToken">A token passed to <paramref name="create"/>.</param>
+    /// <exception cref="AudioCallException">The host is full (<see cref="AudioCallFailure.Busy"/>) or already runs or creates a call with the id (<see cref="AudioCallFailure.InvalidState"/>).</exception>
+    /// <exception cref="ObjectDisposedException">The host is disposed.</exception>
+    /// <exception cref="InvalidOperationException">The created call has another id; it is disposed.</exception>
+    public async Task<TCall> AdmitAsync<TCall>(string id, string route, Func<CancellationToken, Task<TCall>> create, AudioCallHandler? handler, CancellationToken cancellationToken = default)
         where TCall : AudioCall
     {
         ArgumentException.ThrowIfNullOrEmpty(id);
@@ -242,7 +261,7 @@ public sealed partial class AudioCallHost : IAsyncDisposable
             throw;
         }
 
-        var running = new Running(call, admittedAt);
+        var running = new Running(call, admittedAt) { Handler = handler };
         StartSetup(running);
         metrics.ActiveCalls.Add(1, running.RouteTag, running.DirectionTag);
         metrics.AdmittedCalls.Add(1, running.RouteTag, running.DirectionTag);
@@ -402,7 +421,7 @@ public sealed partial class AudioCallHost : IAsyncDisposable
             AudioCallHandler handler;
             try
             {
-                (handler, handlerScope) = handlers(call);
+                (handler, handlerScope) = running.Handler is { } own ? (own, null) : handlers(call);
             }
             catch (Exception exception)
             {
@@ -568,6 +587,9 @@ public sealed partial class AudioCallHost : IAsyncDisposable
         public Task<bool> Connected { get; set; } = Task.FromResult(false);
 
         public Task Run { get; set; } = Task.CompletedTask;
+
+        /// <summary>The handler the front end gave this call, or null for the host's.</summary>
+        public AudioCallHandler? Handler { get; init; }
     }
 
     /// <summary>The log scope of one call: <c>CallId</c>, <c>Route</c>, and <c>Direction</c>.</summary>

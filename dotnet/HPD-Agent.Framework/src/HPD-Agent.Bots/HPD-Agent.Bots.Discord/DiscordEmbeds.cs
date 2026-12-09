@@ -49,7 +49,33 @@ public record DiscordButton(
 public record DiscordMessagePayload(
     [property: JsonPropertyName("content")] string? Content = null,
     [property: JsonPropertyName("embeds")] List<DiscordEmbed>? Embeds = null,
-    [property: JsonPropertyName("components")] List<DiscordActionRow>? Components = null);
+    [property: JsonPropertyName("components")] List<DiscordActionRow>? Components = null,
+    [property: JsonPropertyName("flags"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? Flags = null);
+
+/// <summary>An interaction response that opens a modal (type 9).</summary>
+public record DiscordModalResponse(
+    [property: JsonPropertyName("type")] int Type,
+    [property: JsonPropertyName("data")] DiscordModal Data);
+
+/// <summary>A modal: a title and up to five rows of one text input each.</summary>
+public record DiscordModal(
+    [property: JsonPropertyName("custom_id")] string CustomId,
+    [property: JsonPropertyName("title")] string Title,
+    [property: JsonPropertyName("components")] List<DiscordModalRow> Components);
+
+/// <summary>A modal row (type 1) holding one text input.</summary>
+public record DiscordModalRow(
+    [property: JsonPropertyName("type")] int Type,
+    [property: JsonPropertyName("components")] List<DiscordTextInput> Components);
+
+/// <summary>A text input (type 4): style 1 is one line, 2 is a paragraph.</summary>
+public record DiscordTextInput(
+    [property: JsonPropertyName("type")] int Type,
+    [property: JsonPropertyName("custom_id")] string CustomId,
+    [property: JsonPropertyName("style")] int Style,
+    [property: JsonPropertyName("label")] string Label,
+    [property: JsonPropertyName("placeholder"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Placeholder = null,
+    [property: JsonPropertyName("required")] bool Required = false);
 
 public record DiscordInteractionResponse(
     [property: JsonPropertyName("type")] int Type,

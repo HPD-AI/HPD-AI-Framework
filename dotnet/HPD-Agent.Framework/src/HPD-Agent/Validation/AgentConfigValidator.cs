@@ -101,7 +101,8 @@ public static class AgentConfigValidator
             errors.Add("ToolOutputs is required.");
         else
             errors.AddRange(config.ToolOutputs.Validate("ToolOutputs"));
-        ValidateAudio(config, hostLimits, errors);
+        if (config.Voice is { } voice)
+            errors.AddRange(voice.Validate("Voice"));
         ValidateMcp(config, errors);
 
         return errors;
@@ -123,10 +124,6 @@ public static class AgentConfigValidator
             errors.Add("ValidationLimits.MaximumConsecutiveErrors must be positive.");
         if (limits.MaximumTotalErrors is < 1)
             errors.Add("ValidationLimits.MaximumTotalErrors must be positive.");
-        if (limits.MaximumAudioComponentInstanceLength is < 1)
-            errors.Add("ValidationLimits.MaximumAudioComponentInstanceLength must be positive.");
-        if (limits.MaximumAudioSchemaLength is < 1)
-            errors.Add("ValidationLimits.MaximumAudioSchemaLength must be positive.");
     }
 
     private static void ValidateMcp(AgentConfig config, List<string> errors)
@@ -154,33 +151,6 @@ public static class AgentConfigValidator
             if (string.IsNullOrWhiteSpace(manifest.Path))
                 errors.Add($"{manifest.SourcePath ?? "mcp.manifests"}.path: An MCP manifest path is required.");
         }
-    }
-
-    private static void ValidateAudio(
-        AgentConfig config,
-        AgentConfigValidationLimits? hostLimits,
-        List<string> errors)
-    {
-        var audio = config.Audio;
-        if (audio is null) return;
-        if (!Enum.IsDefined(audio.InputMode)) errors.Add("Audio InputMode is invalid.");
-        if (!Enum.IsDefined(audio.OutputMode)) errors.Add("Audio OutputMode is invalid.");
-        if (audio.InputMode == AudioInputMode.StreamingSpeechToText &&
-            config.Clients.SpeechToText is null)
-            errors.Add("Streaming Audio input requires a speech-to-text client configuration.");
-        if (audio.Transport is not { } transport) return;
-        if (string.IsNullOrWhiteSpace(transport.ComponentInstance))
-            errors.Add("Audio transport ComponentInstance must not be empty.");
-        else if (hostLimits?.MaximumAudioComponentInstanceLength is { } componentLimit &&
-                 transport.ComponentInstance.Length > componentLimit)
-            errors.Add($"Audio transport ComponentInstance exceeds host limit of {componentLimit} characters.");
-        if (string.IsNullOrWhiteSpace(transport.Schema) || transport.Version == 0)
-            errors.Add("Audio transport schema identity is invalid.");
-        else if (hostLimits?.MaximumAudioSchemaLength is { } schemaLimit &&
-                 transport.Schema.Length > schemaLimit)
-            errors.Add($"Audio transport Schema exceeds host limit of {schemaLimit} characters.");
-        if (!Uri.TryCreate(transport.Endpoint, UriKind.Absolute, out _))
-            errors.Add("Audio transport Endpoint must be an absolute URI.");
     }
 
     private static void ValidateOperations(AgentConfig config, List<string> errors)

@@ -12,9 +12,10 @@ public interface IHpdAgentTuiRuntime
         AgentTuiExecutionTarget target,
         CancellationToken cancellationToken = default);
 
+    /// <summary>Replays the target thread and its descendants after <paramref name="after"/>, then follows their live events.</summary>
     IAsyncEnumerable<AgentTuiEventBatch> ObserveAsync(
         AgentTuiExecutionTarget target,
-        ThreadJournalCursor after,
+        ThreadSetCursor after,
         ThreadJournalCursor initialObservedCursor,
         CancellationToken cancellationToken = default);
 

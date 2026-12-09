@@ -24,18 +24,19 @@ async function loadThreadEvents(
 
   const accept = (
     event: AgentEvent,
-    cursor?: Readonly<{ sequence: number }>,
+    cursor?: Readonly<{ value: string }>,
   ) => {
     events.push(event);
+    // The exact thread's SSE cursor is its journal sequence number.
     const reached = cursor !== undefined
-      ? cursor.sequence >= observedCursor.sequenceNumber
+      ? Number(cursor.value) >= observedCursor.sequenceNumber
       : typeof event.threadSequenceNumber === 'number'
         && event.threadSequenceNumber >= observedCursor.sequenceNumber;
     if (reached) settle();
   };
 
   const observation = await thread.observe({
-    after: { sequence: 0 },
+    after: { value: '0' },
     onEvent: delivery => accept(delivery.event, delivery.cursor),
     onUnknownEvent: delivery => accept(delivery.event as AgentEvent, delivery.cursor),
   });

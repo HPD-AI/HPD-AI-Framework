@@ -203,11 +203,16 @@ public abstract record AgentInputEvent
     internal AgentWorkIdentityAuthority WorkIdentityAuthority { get; init; }
     internal object? WorkIdentityReservation { get; init; }
     internal bool WorkIdentityValidated { get; init; }
-    internal AgentRunStartSignal? RunStart { get; init; }
-    internal AgentBusyBehavior WhenBusy { get; init; }
+    internal AgentRunAdmissionSignal? Admission { get; init; }
+    internal AgentBusyBehavior? WhenBusy { get; init; }
     internal AgentRunScope? Scope { get; init; }
     internal ChatResponseFormat? ResponseFormat { get; init; }
-    /// <summary>Client-owned correlation identifier for reconciling submitted input with admitted transcript messages.</summary>
+    /// <summary>
+    /// Client-owned identifier for one input. It reconciles submitted input with admitted transcript messages, and
+    /// makes a retry safe: work that repeats a <c>ClientInputId</c> the session already received is admitted as
+    /// <see cref="AgentAdmission.Duplicate"/>, and a repeated <see cref="CancelInputEvent"/> answers with the first
+    /// cancel's disposition. The session store keeps them for <see cref="SessionStoreOptions.InputReceipts"/>.
+    /// </summary>
     public string? ClientInputId { get; init; }
 
     /// <summary>Session scope for the input event.</summary>
@@ -230,14 +235,14 @@ public abstract record AgentInputEvent
     /// <summary>Identifier of the accepted input execution assigned by the coordinating runtime.</summary>
     public string? ThreadExecutionId { get; init; }
 
-    /// <summary>Returns how the runtime routes inputs of <paramref name="inputType"/>.</summary>
-    /// <param name="inputType">A concrete agent input type.</param>
-    /// <exception cref="NotSupportedException"><paramref name="inputType"/> is not an agent input.</exception>
-    public static AgentInputRoutingClass GetRoutingClass(Type inputType)
-    {
-        ArgumentNullException.ThrowIfNull(inputType);
-        return AgentInputDispatcher.GetBuiltInRegistration(inputType).RoutingClass;
-    }
+    /// <summary>
+    /// The user messages this input adds to its thread; none by default. Admission refuses one whose caller-set
+    /// <c>MessageId</c> the thread already holds with <see cref="ThreadMessageExistsException"/>, after a repeated
+    /// <see cref="ClientInputId"/> is admitted as a duplicate, and the execution's
+    /// <see cref="ThreadExecutionStartedEvent.Inputs"/> names their author. An input type a package adds that writes
+    /// user messages with <see cref="AgentInputContext.CommitMessagesAsync"/> returns them here.
+    /// </summary>
+    protected internal virtual IReadOnlyList<ChatMessage> UserMessages => [];
 }
 
 internal enum AgentWorkIdentityAuthority
@@ -313,9 +318,23 @@ public sealed record ThreadExecutionStartedEvent : AgentThreadEvent
     /// <summary>Gets when the runtime accepted the execution.</summary>
     public DateTimeOffset StartedAt { get; init; }
 
+    /// <summary>
+    /// Gets the inputs the execution's turn answers, one per input in the order they were sent, with who sent each.
+    /// </summary>
+    public IReadOnlyList<AgentTurnInput> Inputs { get; init; } = [];
+
     public override HPD.Events.EventKind Kind { get; init; } = HPD.Events.EventKind.Lifecycle;
     public override EventChannel Channel { get; init; } = EventChannel.Control;
 }
+
+/// <summary>An input a turn answers, and who sent it.</summary>
+/// <param name="ClientInputId">The input's client input ID, when it has one.</param>
+/// <param name="AuthorId">The stable ID of the input's author, when known.</param>
+/// <param name="AuthorName">The display name of the input's author, when known.</param>
+public sealed record AgentTurnInput(
+    string? ClientInputId,
+    string? AuthorId = null,
+    string? AuthorName = null);
 
 /// <summary>
 /// Describes the terminal outcome of a thread input execution.
@@ -458,6 +477,16 @@ public sealed record UserMessagesInputEvent : AgentInputEvent
 {
     /// <summary>Messages to add for this turn. Empty means resume the scoped thread.</summary>
     public IReadOnlyList<ChatMessage> Messages { get; init; } = Array.Empty<ChatMessage>();
+
+    /// <inheritdoc />
+    protected internal override IReadOnlyList<ChatMessage> UserMessages => Messages;
+
+    /// <summary>
+    /// For a follow-up turn of messages an ended turn accepted but never read: each joined input, in the order it
+    /// joined. The turn answers every one of them.
+    /// </summary>
+    [JsonIgnore]
+    internal IReadOnlyList<AcceptedTurnContinuation>? JoinedInputs { get; init; }
 
     /// <summary>Process-local session scope for in-memory integrations.</summary>
     [JsonIgnore]
@@ -926,16 +955,23 @@ public sealed record ThreadMessageReplacedEvent(
 /// facts needed to render the user bubble; never the AgentInputEvent (RunConfig,
 /// ClientInputId, etc.). Consumers that render a user bubble MUST handle this
 /// type; consumers that only render agent output may ignore it.
+/// <see cref="AuthorName"/> and <see cref="AuthorId"/> name who sent the message, when set.
 /// </summary>
 [HPD.Agent.Serialization.DurableEvent(Required = true)]
 [HPD.Agent.Serialization.EventType("USER_MESSAGE")]
-public sealed record UserMessageEvent(string Text, string MessageId) : AgentTextEvent
+public sealed record UserMessageEvent(
+    string Text,
+    string MessageId,
+    string? AuthorName = null,
+    string? AuthorId = null) : AgentTextEvent
 {
     public override EventChannel Channel { get; init; } = EventChannel.Streaming;
 }
 
 /// <summary>
-/// Emitted when a realtime provider produces a user input transcript update.
+/// Emitted when a user's audio input has a new partial transcript (from a realtime provider, or a call's speech to
+/// text). <c>Text</c> is the message's transcript so far, from its start, not an increment: a reader shows
+/// the latest one.
 /// </summary>
 [HPD.Agent.Serialization.DurableEvent(Required = true)]
 [HPD.Agent.Serialization.EventType("USER_AUDIO_TRANSCRIPT_DELTA")]
@@ -991,6 +1027,28 @@ public sealed record UserAudioTranscriptFailedEvent(
     public ErrorHandling.ErrorCategory? Category => Error?.Category;
 }
 
+/// <summary>
+/// A piece of the speech a realtime model produced for an assistant message, passed through live so a call can play
+/// it. Live only: never written to the thread's history, where the message's text is its transcript.
+/// </summary>
+/// <param name="MessageId">The assistant message the speech belongs to.</param>
+/// <param name="Audio">The audio bytes, in <paramref name="MediaType"/>; empty on the final piece.</param>
+/// <param name="MediaType">
+/// The audio's media type, such as <c>audio/pcm;rate=24000</c> (16-bit little-endian mono), or null when the provider
+/// does not say.
+/// </param>
+/// <param name="ResponseId">The provider's response the audio belongs to, when it says.</param>
+/// <param name="IsFinal">True on the last piece of the response's audio.</param>
+[HPD.Agent.Serialization.EventType("ASSISTANT_AUDIO_DELTA")]
+public sealed record AssistantAudioDeltaEvent(
+    string MessageId,
+    byte[] Audio,
+    string? MediaType = null,
+    string? ResponseId = null,
+    bool IsFinal = false) : AgentEvent
+{
+    public override EventChannel Channel { get; init; } = EventChannel.Streaming;
+}
 
 #endregion
 
@@ -1105,6 +1163,13 @@ public record ToolCallResultEvent(
     public override HPD.Events.EventKind Kind { get; init; } = HPD.Events.EventKind.Lifecycle;
 
     public string? MessageId { get; init; }
+
+    /// <summary>
+    /// True when the function threw. <see cref="Result"/> then holds the error text the model was given, so a client
+    /// can show the call as failed instead of guessing from that text. False for every other result, including a call
+    /// that was denied permission or skipped by middleware: those ran no function.
+    /// </summary>
+    public bool IsError { get; init; }
 }
 
 /// <summary>

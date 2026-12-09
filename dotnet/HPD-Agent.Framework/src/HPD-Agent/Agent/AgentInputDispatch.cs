@@ -8,7 +8,7 @@ using static HPD.Agent.AgentInputResults;
 
 namespace HPD.Agent;
 
-internal interface IAgentInputHandler<TInput>
+internal interface IBuiltInInputHandler<TInput>
     where TInput : AgentInputEvent
 {
     ValueTask<AgentInputResult> HandleAsync(
@@ -17,7 +17,7 @@ internal interface IAgentInputHandler<TInput>
         CancellationToken cancellationToken);
 }
 
-internal interface IAgentInputHandler
+internal interface IRegisteredInputHandler
 {
     Type InputType { get; }
 
@@ -27,12 +27,12 @@ internal interface IAgentInputHandler
         CancellationToken cancellationToken);
 }
 
-internal sealed class AgentInputHandlerAdapter<TInput> : IAgentInputHandler
+internal sealed class AgentInputHandlerAdapter<TInput> : IRegisteredInputHandler
     where TInput : AgentInputEvent
 {
-    private readonly IAgentInputHandler<TInput> _handler;
+    private readonly IBuiltInInputHandler<TInput> _handler;
 
-    public AgentInputHandlerAdapter(IAgentInputHandler<TInput> handler)
+    public AgentInputHandlerAdapter(IBuiltInInputHandler<TInput> handler)
     {
         _handler = handler ?? throw new ArgumentNullException(nameof(handler));
     }
@@ -61,9 +61,6 @@ public enum AgentInputRoutingClass
     /// <summary>The input is work: it starts an execution on its thread, or queues behind the active one.</summary>
     Work,
 
-    /// <summary>The input controls the session, such as an audio session; it starts no execution.</summary>
-    SessionControl,
-
     /// <summary>The input controls the thread's active execution, such as a cancel or a client tool outcome; it starts no execution.</summary>
     ActiveControl
 }
@@ -71,7 +68,7 @@ public enum AgentInputRoutingClass
 internal sealed record AgentInputHandlerRegistration(
     Type InputType,
     AgentInputRoutingClass RoutingClass,
-    IAgentInputHandler Handler);
+    IRegisteredInputHandler Handler);
 
 internal sealed class AgentInputHandlingContext
 {
@@ -98,31 +95,31 @@ internal sealed class AgentInputHandlingContext
         = (_, _) => throw new NotSupportedException("This input context does not answer requests.");
     public Func<CancelInputEvent, CancellationToken, ValueTask<AgentInputDisposition>> CancelAsync { get; init; }
         = (_, _) => throw new NotSupportedException("This input context does not cancel work.");
+
+    /// <summary>Text said in this input's execution and not yet committed.</summary>
+    public ExecutionSaidOutput SaidOutput { get; init; } = new();
+
+    /// <summary>Commits said messages to the input's thread as part of its execution.</summary>
+    public Func<AgentInputEvent, IReadOnlyList<ChatMessage>, CancellationToken, ValueTask> CommitSaidAsync { get; init; }
+        = (_, _, _) => throw new NotSupportedException("This input context does not commit said text.");
+
+    /// <summary>Replaces a committed message of the input's thread as part of its execution.</summary>
+    public Func<ReplaceMessageInputEvent, CancellationToken, ValueTask> ReplaceMessageAsync { get; init; }
+        = (_, _) => throw new NotSupportedException("This input context does not replace messages.");
 }
 
 internal sealed class AgentInputDispatcher
 {
-    private static readonly IReadOnlyDictionary<Type, AgentInputHandlerRegistration> BuiltInRegistrations =
-        CreateBuiltInHandlers().ToDictionary(static registration => registration.InputType);
-    private readonly IReadOnlyDictionary<Type, AgentInputHandlerRegistration> _registrations;
+    private readonly AgentInputRegistry _registry;
     private readonly AgentMiddlewarePipeline _middleware;
 
-    public AgentInputDispatcher(AgentMiddlewarePipeline middleware)
+    public AgentInputDispatcher(AgentMiddlewarePipeline middleware, AgentInputRegistry registry)
     {
         _middleware = middleware ?? throw new ArgumentNullException(nameof(middleware));
-
-        _registrations = BuiltInRegistrations;
+        _registry = registry ?? throw new ArgumentNullException(nameof(registry));
     }
 
-    internal static AgentInputHandlerRegistration GetBuiltInRegistration(Type inputType)
-        => BuiltInRegistrations.TryGetValue(inputType, out var registration)
-            ? registration
-            : throw new NotSupportedException($"Event type {inputType.Name} cannot be used as agent input.");
-
-    internal AgentInputHandlerRegistration GetRegistration(Type inputType)
-        => _registrations.TryGetValue(inputType, out var registration)
-            ? registration
-            : throw new NotSupportedException($"Event type {inputType.Name} cannot be used as agent input.");
+    internal AgentInputHandlerRegistration GetRegistration(Type inputType) => _registry.Get(inputType);
 
     public async ValueTask<AgentInputResult> DispatchAsync(
         AgentInputEvent input,
@@ -134,6 +131,9 @@ internal sealed class AgentInputDispatcher
         ArgumentNullException.ThrowIfNull(context);
 
         var startedAt = DateTimeOffset.UtcNow;
+        // Only work runs an execution that owns its thread; a control input has nothing to say into.
+        if (admittedRegistration.RoutingClass != AgentInputRoutingClass.Work)
+            context.SaidOutput.Close();
         var before = new BeforeInputContext(input, context);
         try
         {
@@ -150,6 +150,8 @@ internal sealed class AgentInputDispatcher
             var cancelledResult = new AgentInputResult.Completed(
                 AgentTurnResult.Empty,
                 input.ThreadExecutionId);
+            // What the hooks said is the cancelled input's only output, and is still committed.
+            await CommitSaidAsync(before.Input, context, cancellationToken).ConfigureAwait(false);
             await _middleware.ExecuteAfterInputAsync(
                     new AfterInputContext(
                         before.Input,
@@ -161,6 +163,8 @@ internal sealed class AgentInputDispatcher
                         new AgentInputCancellation(AgentInputCancellationCause.Middleware, before.CancelReason, "input_middleware")),
                     CancellationToken.None)
                 .ConfigureAwait(false);
+            await CommitSaidAsync(before.Input, context, CancellationToken.None).ConfigureAwait(false);
+            context.SaidOutput.Close();
             return cancelledResult;
         }
 
@@ -176,6 +180,8 @@ internal sealed class AgentInputDispatcher
                     $"with '{effectiveInput.GetType().Name}' ({effectiveRegistration.RoutingClass}).");
 
             result = await effectiveRegistration.Handler.HandleAsync(effectiveInput, context, cancellationToken).ConfigureAwait(false);
+            // Work without a turn, such as compaction, commits what its input hooks said here.
+            await CommitSaidAsync(effectiveInput, context, cancellationToken).ConfigureAwait(false);
             return result;
         }
         catch (Exception ex)
@@ -211,6 +217,8 @@ internal sealed class AgentInputDispatcher
                             : null),
                     CancellationToken.None)
                     .ConfigureAwait(false);
+                if (error is null)
+                    await CommitSaidAsync(effectiveInput, context, CancellationToken.None).ConfigureAwait(false);
             }
             catch (Exception ex)
             {
@@ -221,10 +229,26 @@ internal sealed class AgentInputDispatcher
                     CancellationToken.None).ConfigureAwait(false);
                 throw;
             }
+            finally
+            {
+                // A failed execution drops what was said and not yet committed.
+                context.SaidOutput.Close();
+            }
         }
     }
 
-    private static IEnumerable<AgentInputHandlerRegistration> CreateBuiltInHandlers()
+    /// <summary>Commits the text said so far in the input's execution, if any.</summary>
+    internal static async ValueTask CommitSaidAsync(
+        AgentInputEvent input,
+        AgentInputHandlingContext context,
+        CancellationToken cancellationToken)
+    {
+        var said = context.SaidOutput.Take();
+        if (said.Count > 0)
+            await context.CommitSaidAsync(input, said, cancellationToken).ConfigureAwait(false);
+    }
+
+    internal static IEnumerable<AgentInputHandlerRegistration> CreateBuiltInHandlers()
     {
         yield return Register(AgentInputRoutingClass.Work, new UserMessagesInputHandler());
         yield return Register(AgentInputRoutingClass.Work, new CompactThreadInputHandler());
@@ -232,7 +256,8 @@ internal sealed class AgentInputDispatcher
         yield return Register(AgentInputRoutingClass.Work, new Goals.GoalContinuationInputHandler());
         yield return Register(AgentInputRoutingClass.Work, new AgentOperationNotificationInputHandler());
         yield return Register(AgentInputRoutingClass.Work, new RuntimeAgentInputHandler());
-        yield return Register(AgentInputRoutingClass.SessionControl, new AudioSessionInputHandler());
+        yield return Register(AgentInputRoutingClass.Work, new SayInputHandler());
+        yield return Register(AgentInputRoutingClass.Work, new ReplaceMessageInputHandler());
         yield return Register(AgentInputRoutingClass.ActiveControl, new ClientToolOperationOutcomeInputHandler());
         yield return Register(AgentInputRoutingClass.ActiveControl, new RespondInputHandler());
         yield return Register(AgentInputRoutingClass.ActiveControl, new CancelInputHandler());
@@ -240,7 +265,7 @@ internal sealed class AgentInputDispatcher
 
     private static AgentInputHandlerRegistration Register<TInput>(
         AgentInputRoutingClass routingClass,
-        IAgentInputHandler<TInput> handler)
+        IBuiltInInputHandler<TInput> handler)
         where TInput : AgentInputEvent
     {
         var adapter = new AgentInputHandlerAdapter<TInput>(handler);
@@ -248,7 +273,7 @@ internal sealed class AgentInputDispatcher
     }
 }
 
-internal sealed class CompactThreadInputHandler : IAgentInputHandler<CompactThreadInputEvent>
+internal sealed class CompactThreadInputHandler : IBuiltInInputHandler<CompactThreadInputEvent>
 {
     public async ValueTask<AgentInputResult> HandleAsync(
         CompactThreadInputEvent input,
@@ -322,7 +347,7 @@ internal sealed class CompactThreadInputHandler : IAgentInputHandler<CompactThre
     }
 }
 
-internal sealed class UserMessagesInputHandler : IAgentInputHandler<UserMessagesInputEvent>
+internal sealed class UserMessagesInputHandler : IBuiltInInputHandler<UserMessagesInputEvent>
 {
     public async ValueTask<AgentInputResult> HandleAsync(
         UserMessagesInputEvent input,
@@ -335,7 +360,7 @@ internal sealed class UserMessagesInputHandler : IAgentInputHandler<UserMessages
     }
 }
 
-internal sealed class AgentOperationNotificationInputHandler : IAgentInputHandler<AgentOperationNotificationInputEvent>
+internal sealed class AgentOperationNotificationInputHandler : IBuiltInInputHandler<AgentOperationNotificationInputEvent>
 {
     public async ValueTask<AgentInputResult> HandleAsync(
         AgentOperationNotificationInputEvent input,
@@ -350,7 +375,7 @@ internal sealed class AgentOperationNotificationInputHandler : IAgentInputHandle
     }
 }
 
-internal sealed class RespondInputHandler : IAgentInputHandler<RespondInputEvent>
+internal sealed class RespondInputHandler : IBuiltInInputHandler<RespondInputEvent>
 {
     public async ValueTask<AgentInputResult> HandleAsync(
         RespondInputEvent input,
@@ -359,7 +384,7 @@ internal sealed class RespondInputHandler : IAgentInputHandler<RespondInputEvent
         new AgentInputResult.Responded(await context.RespondAsync(input, cancellationToken).ConfigureAwait(false));
 }
 
-internal sealed class CancelInputHandler : IAgentInputHandler<CancelInputEvent>
+internal sealed class CancelInputHandler : IBuiltInInputHandler<CancelInputEvent>
 {
     public async ValueTask<AgentInputResult> HandleAsync(
         CancelInputEvent input,
@@ -371,7 +396,7 @@ internal sealed class CancelInputHandler : IAgentInputHandler<CancelInputEvent>
 }
 
 internal sealed class ClientToolOperationOutcomeInputHandler :
-    IAgentInputHandler<ClientToolOperationOutcomeEvent>
+    IBuiltInInputHandler<ClientToolOperationOutcomeEvent>
 {
     public ValueTask<AgentInputResult> HandleAsync(
         ClientToolOperationOutcomeEvent input,
@@ -384,70 +409,6 @@ internal sealed class ClientToolOperationOutcomeInputHandler :
             : AgentInputDisposition.NoActiveExecution;
         return ValueTask.FromResult<AgentInputResult>(
             new AgentInputResult.Control(disposition, input.ThreadExecutionId));
-    }
-}
-
-internal sealed class AudioSessionInputHandler : IAgentInputHandler<AudioSessionInputEvent>
-{
-    public async ValueTask<AgentInputResult> HandleAsync(
-        AudioSessionInputEvent input,
-        AgentInputHandlingContext context,
-        CancellationToken cancellationToken)
-    {
-        if (input.ThreadExecutionId is not null)
-        {
-            return new AgentInputResult.AudioSession(new AudioSessionInputResult.Rejected(
-                AudioSessionInputDisposition.ScopeMismatch,
-                "thread-execution-id-forbidden"));
-        }
-
-        if (!context.RuntimeCapabilities.TryGet<IAudioSessionInputRuntime>(out var runtime))
-        {
-            return new AgentInputResult.AudioSession(new AudioSessionInputResult.Rejected(
-                AudioSessionInputDisposition.CapabilityNotInstalled,
-                "audio-capability-not-installed"));
-        }
-
-        var result = await runtime.ExecuteAsync(input, context.ClientSet, cancellationToken).ConfigureAwait(false);
-        if (result is AudioSessionInputResult.InputTurnCommitted committed &&
-            committed.TryTakeAdmittedMessage() is { } message)
-        {
-            var accepted = await runtime.AcceptSemanticAsync(
-                committed.AudioSessionId, committed.CandidateId, cancellationToken).ConfigureAwait(false);
-            if (accepted is AudioSemanticAdmissionResult.Conflict conflict)
-            {
-                return new AgentInputResult.AudioSession(new AudioSessionInputResult.InputTurnDiscarded(
-                    committed.AudioSessionId, committed.CandidateId, committed.Revision, conflict.SafeCode));
-            }
-            if (accepted is AudioSemanticAdmissionResult.OutcomeUnknown unknown)
-            {
-                return new AgentInputResult.AudioSession(new AudioSessionInputResult.OutcomeUnknown(
-                    committed.DurableSemanticOperationId ?? unknown.SafeCode,
-                    committed.AudioSessionId,
-                    committed.Revision));
-            }
-
-            try
-            {
-                await context.RunMessagesAsync(input, new UserMessagesInputEvent
-                {
-                    AgentId = input.AgentId,
-                    SessionId = input.SessionId,
-                    ThreadId = input.ThreadId,
-                    ClientInputId = committed.DurableSemanticOperationId,
-                    Messages = [message]
-                }, null, context.EventCoordinator, cancellationToken).ConfigureAwait(false);
-                await runtime.AcknowledgeSemanticAsync(
-                    committed.AudioSessionId, committed.CandidateId, CancellationToken.None).ConfigureAwait(false);
-            }
-            catch
-            {
-                await runtime.WithdrawSemanticAsync(
-                    committed.AudioSessionId, committed.CandidateId, CancellationToken.None).ConfigureAwait(false);
-                throw;
-            }
-        }
-        return new AgentInputResult.AudioSession(result);
     }
 }
 

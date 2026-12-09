@@ -15,6 +15,11 @@ namespace HPD.Agent.Stores.HpdBase;
 public sealed class HpdBaseSessionStore : ISessionStore, IThreadDeltaStore
 {
     private const int PageSize = 250;
+
+    // Records written per session since its receipts were last held to the cap. HPD Base has no count,
+    // so the cap is swept every tenth of it rather than on every write.
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, int> _receiptsSinceCapSweep =
+        new(StringComparer.Ordinal);
     private const int AppendAttempts = 25;
     private const int MaximumAtomicAppendEvents = 98;
     private static readonly TimeSpan ObservationPollInterval = TimeSpan.FromMilliseconds(200);
@@ -294,6 +299,111 @@ public sealed class HpdBaseSessionStore : ISessionStore, IThreadDeltaStore
         foreach (ThreadKey thread in threads)
             await DeleteThreadAsync(thread.SessionId, thread.ThreadId, cancellationToken)
                 .ConfigureAwait(false);
+
+        var receipts = new List<RecordId>();
+        await foreach (BaseRecord<HpdBaseInputReceipt> record in QueryRecordPagesAsync(
+                           HpdBaseInputReceipt.Collection,
+                           query => query
+                               .Where(HpdBaseInputReceipt.Fields.SessionId, sessionId)
+                               .OrderBy(HpdBaseInputReceipt.Fields.ReceivedAt)
+                               .Take(PageSize),
+                           cancellationToken).ConfigureAwait(false))
+        {
+            receipts.Add(record.Id);
+        }
+        await DeleteInputReceiptsAsync(receipts, cancellationToken).ConfigureAwait(false);
+        _receiptsSinceCapSweep.TryRemove(sessionId, out _);
+    }
+
+    /// <inheritdoc />
+    /// <remarks>
+    /// The window is enforced on every write. The cap is swept every tenth of it in writes, so a session may hold
+    /// up to a tenth more receipts than the cap between sweeps.
+    /// </remarks>
+    public async ValueTask<InputReceiptRecording> RecordInputReceiptAsync(
+        string sessionId,
+        InputReceipt receipt,
+        InputReceiptRetention retention,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(sessionId);
+        ArgumentNullException.ThrowIfNull(receipt);
+        ArgumentException.ThrowIfNullOrWhiteSpace(receipt.Key);
+        ArgumentNullException.ThrowIfNull(retention);
+        retention.Validate();
+        var id = InputReceiptRecordId(sessionId, receipt.Key);
+        var value = new HpdBaseInputReceipt { SessionId = sessionId, Key = receipt.Key, ReceivedAt = receipt.ReceivedAt, Result = receipt.Result };
+        var cutoff = receipt.ReceivedAt - retention.Window;
+        var collection = _session.Collection(HpdBaseInputReceipt.Collection);
+
+        BaseResult<BaseRecord<HpdBaseInputReceipt>> created =
+            await collection.CreateAsync(id, value, cancellationToken).ConfigureAwait(false);
+        if (!created.TryGetValue(out _))
+        {
+            if (created is not BaseFailure<BaseRecord<HpdBaseInputReceipt>> { Status: OperationStatus.Conflict })
+                created.RequireValue();
+            var existing = await GetRecordAsync(HpdBaseInputReceipt.Collection, id, cancellationToken).ConfigureAwait(false);
+            if (existing is not null && existing.Value.ReceivedAt >= cutoff)
+                return new InputReceiptRecording(false, new InputReceipt(existing.Value.Key, existing.Value.ReceivedAt, existing.Value.Result));
+
+            // The first receipt is past the window: take its place, unless another writer does first.
+            BaseResult<BaseRecord<HpdBaseInputReceipt>> replaced = existing is null
+                ? await collection.CreateAsync(id, value, cancellationToken).ConfigureAwait(false)
+                : await collection.ReplaceAsync(id, value, existing.Revision, cancellationToken).ConfigureAwait(false);
+            if (!replaced.TryGetValue(out _))
+            {
+                var winner = await GetRecordAsync(HpdBaseInputReceipt.Collection, id, cancellationToken).ConfigureAwait(false)
+                    ?? throw new InvalidOperationException($"Input receipt '{receipt.Key}' vanished while it was being recorded.");
+                return new InputReceiptRecording(false, new InputReceipt(winner.Value.Key, winner.Value.ReceivedAt, winner.Value.Result));
+            }
+        }
+
+        await PruneInputReceiptsAsync(sessionId, cutoff, retention, cancellationToken).ConfigureAwait(false);
+        return new InputReceiptRecording(true, receipt);
+    }
+
+    private async ValueTask PruneInputReceiptsAsync(
+        string sessionId,
+        DateTimeOffset cutoff,
+        InputReceiptRetention retention,
+        CancellationToken cancellationToken)
+    {
+        var expired = new List<RecordId>();
+        BasePage<BaseRecord<HpdBaseInputReceipt>> page = (await _session.Collection(HpdBaseInputReceipt.Collection).Query()
+                .Where(HpdBaseInputReceipt.Fields.SessionId, sessionId)
+                .Where(HpdBaseInputReceipt.Fields.ReceivedAt.LessThan(cutoff))
+                .OrderBy(HpdBaseInputReceipt.Fields.ReceivedAt)
+                .Take(PageSize)
+                .PageAsync(cancellationToken).ConfigureAwait(false))
+            .RequireValue();
+        expired.AddRange(page.Items.Select(static record => record.Id));
+        await DeleteInputReceiptsAsync(expired, cancellationToken).ConfigureAwait(false);
+
+        var written = _receiptsSinceCapSweep.AddOrUpdate(sessionId, 1, static (_, count) => count + 1);
+        if (written < Math.Max(1, retention.MaxPerSession / 10))
+            return;
+        _receiptsSinceCapSweep[sessionId] = 0;
+        var kept = 0;
+        var beyondCap = new List<RecordId>();
+        await foreach (BaseRecord<HpdBaseInputReceipt> record in QueryRecordPagesAsync(
+                           HpdBaseInputReceipt.Collection,
+                           query => query
+                               .Where(HpdBaseInputReceipt.Fields.SessionId, sessionId)
+                               .OrderByDescending(HpdBaseInputReceipt.Fields.ReceivedAt)
+                               .Take(PageSize),
+                           cancellationToken).ConfigureAwait(false))
+        {
+            if (++kept > retention.MaxPerSession)
+                beyondCap.Add(record.Id);
+        }
+        await DeleteInputReceiptsAsync(beyondCap, cancellationToken).ConfigureAwait(false);
+    }
+
+    private async ValueTask DeleteInputReceiptsAsync(IEnumerable<RecordId> ids, CancellationToken cancellationToken)
+    {
+        BaseCollectionSession<HpdBaseInputReceipt> collection = _session.Collection(HpdBaseInputReceipt.Collection);
+        foreach (RecordId id in ids)
+            await collection.DeleteAsync(id, cancellationToken: cancellationToken).ConfigureAwait(false);
     }
 
     /// <inheritdoc />
@@ -1326,6 +1436,9 @@ public sealed class HpdBaseSessionStore : ISessionStore, IThreadDeltaStore
         RecordId.Create(HashKey(
             "thread-execution-start",
             $"{thread.SessionId}\0{thread.ThreadId}\0{threadExecutionId}"));
+
+    private static RecordId InputReceiptRecordId(string sessionId, string key) =>
+        RecordId.Create(HashKey("input-receipt", $"{sessionId}\0{key}"));
 
     private static string HashKey(string kind, string value) =>
         kind + "_" + Convert.ToHexString(

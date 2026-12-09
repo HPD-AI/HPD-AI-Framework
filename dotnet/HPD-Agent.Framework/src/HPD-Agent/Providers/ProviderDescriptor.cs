@@ -20,6 +20,12 @@ public sealed record ProviderDescriptor(
     IReadOnlyList<string> SecretNames,
     IReadOnlyList<ProviderModelDescriptor> Models)
 {
+    /// <summary>
+    /// The provider's backends: each API surface it can call (for example <c>platform</c> and <c>codex</c>), with
+    /// the client families it builds and how it authenticates. The default backend comes first.
+    /// </summary>
+    public IReadOnlyList<ProviderBackendSummary> Backends { get; init; } = [];
+
     internal static ProviderDescriptor From(IProviderDescriptor descriptor, IReadOnlyList<ProviderModelDescriptor> models)
     {
         var families = descriptor.Families.Keys
@@ -41,10 +47,51 @@ public sealed record ProviderDescriptor(
             .Distinct(StringComparer.OrdinalIgnoreCase)
             .Order(StringComparer.Ordinal)
             .ToArray();
+        var backends = descriptor.Backends.Values
+            .OrderByDescending(static backend => backend.IsDefault)
+            .ThenBy(static backend => backend.BackendKey, StringComparer.Ordinal)
+            .Select(static backend => new ProviderBackendSummary(
+                backend.BackendKey,
+                backend.IsDefault,
+                backend.Families.Keys.Order().ToArray(),
+                backend.Authentication
+                    .Select(static authentication => new ProviderBackendAuthentication(
+                        authentication.Kind,
+                        authentication.IsDefault,
+                        authentication.IsInteractive,
+                        string.IsNullOrWhiteSpace(authentication.DefaultSecretKey) ? null : authentication.DefaultSecretKey))
+                    .DistinctBy(static authentication => authentication.Kind)
+                    .ToArray()))
+            .ToArray();
         return new ProviderDescriptor(
-            descriptor.ProviderKey, descriptor.DisplayName, aliases, families, descriptor.DocumentationUri, secrets, models);
+            descriptor.ProviderKey, descriptor.DisplayName, aliases, families, descriptor.DocumentationUri, secrets, models)
+        {
+            Backends = backends
+        };
     }
 }
+
+/// <summary>One API surface of a provider.</summary>
+/// <param name="Key">The canonical backend key, for example <c>platform</c> or <c>codex</c>.</param>
+/// <param name="IsDefault">Whether an agent that names only the provider uses this backend.</param>
+/// <param name="Families">The client families this backend builds.</param>
+/// <param name="Authentication">The ways this backend authenticates, one per kind.</param>
+public sealed record ProviderBackendSummary(
+    string Key,
+    bool IsDefault,
+    IReadOnlyList<ProviderClientFamily> Families,
+    IReadOnlyList<ProviderBackendAuthentication> Authentication);
+
+/// <summary>One way a backend authenticates.</summary>
+/// <param name="Kind">API key, OAuth account, host identity or none.</param>
+/// <param name="IsDefault">Whether this kind is used when an agent names none.</param>
+/// <param name="IsInteractive">Whether it needs a person to sign in.</param>
+/// <param name="DefaultSecretKey">For an API key, the secret name read by default.</param>
+public sealed record ProviderBackendAuthentication(
+    ProviderAuthenticationKind Kind,
+    bool IsDefault,
+    bool IsInteractive,
+    string? DefaultSecretKey);
 
 /// <summary>One model a provider offers, as a model catalog describes it.</summary>
 /// <param name="Id">The model id a definition names in <c>clients.{family}.modelName</c>.</param>

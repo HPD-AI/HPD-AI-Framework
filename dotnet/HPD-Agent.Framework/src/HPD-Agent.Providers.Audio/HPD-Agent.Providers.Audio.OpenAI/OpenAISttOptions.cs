@@ -36,4 +36,37 @@ public sealed class OpenAISttOptions : global::HPD.Agent.ISpeechToTextProviderOp
     /// <summary>Gets or sets the retained transcription delay: minimal, low, medium, high, or xhigh.</summary>
     [JsonPropertyName("realtimeDelay")]
     public string? RealtimeDelay { get; set; }
+
+    /// <summary>
+    /// The server turn detection's speech threshold, from 0 to 1, when the provider commits (<c>Voice.Turn.Commits</c>
+    /// is <c>Provider</c>, on <c>gpt-transcribe</c>). Null uses 0.5.
+    /// </summary>
+    [JsonPropertyName("serverVadThreshold")]
+    public double? ServerVadThreshold { get; set; }
+
+    /// <summary>
+    /// The audio before detected speech that the server's turn detection keeps, in milliseconds, when the provider
+    /// commits. Null uses 600.
+    /// </summary>
+    [JsonPropertyName("serverVadPrefixPaddingMilliseconds")]
+    public int? ServerVadPrefixPaddingMilliseconds { get; set; }
+
+    /// <summary>
+    /// The silence, in milliseconds, after which the server's turn detection commits, when the provider commits. Null
+    /// uses 350.
+    /// </summary>
+    [JsonPropertyName("serverVadSilenceDurationMilliseconds")]
+    public int? ServerVadSilenceDurationMilliseconds { get; set; }
+
+    /// <summary>The problem with the server turn-detection settings, or null when they are valid.</summary>
+    internal static string? ValidateServerVad(OpenAISttOptions options)
+    {
+        if (options.ServerVadThreshold is { } threshold && (double.IsNaN(threshold) || threshold is < 0 or > 1))
+            return "OpenAI serverVadThreshold must be from 0 to 1.";
+        if (options.ServerVadPrefixPaddingMilliseconds is < 0)
+            return "OpenAI serverVadPrefixPaddingMilliseconds must not be negative.";
+        if (options.ServerVadSilenceDurationMilliseconds is <= 0)
+            return "OpenAI serverVadSilenceDurationMilliseconds must be positive.";
+        return null;
+    }
 }

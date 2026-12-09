@@ -193,11 +193,9 @@ public sealed class AgentContext
     /// Enables middleware to access registered services for HttpClient pooling,
     /// logging, caching, and other infrastructure concerns.
     /// </para>
-    /// <para><b>Example - Audio Provider with HttpClient:</b></para>
+    /// <para><b>Example - HttpClient:</b></para>
     /// <code>
     /// var httpClient = context.Services?.GetService(typeof(HttpClient)) as HttpClient;
-    /// var runtime = context.Services?.GetService(typeof(ProviderFamilyClientRuntime));
-    /// // The family-neutral runtime constructs every provider family asynchronously.
     /// </code>
     /// </remarks>
     public IServiceProvider? Services => _services;
@@ -605,9 +603,11 @@ public sealed class AgentContext
         IReadOnlyList<SubAgentRunConfig>? subAgentRunConfigs = null,
         ToolHarnessExecutionScope? toolHarnessExecutionScope = null,
         IReadOnlyDictionary<Type, object>? agentResources = null,
-        AgentInputEvent? sourceInput = null)
+        AgentInputEvent? sourceInput = null,
+        ExecutionSaidOutput? saidOutput = null)
     {
         AgentName = agentName ?? throw new ArgumentNullException(nameof(agentName));
+        SaidOutput = saidOutput;
         ConversationId = conversationId;
         TraceId = traceId;
         ThreadExecutionId = threadExecutionId;
@@ -659,6 +659,13 @@ public sealed class AgentContext
     /// </summary>
     /// <summary>The original typed semantic input, when supplied by the dispatcher.</summary>
     public AgentInputEvent? SourceInput { get; }
+
+    /// <summary>Text said in the running execution, or null when the context belongs to none.</summary>
+    internal ExecutionSaidOutput? SaidOutput { get; }
+
+    /// <summary>The channel the execution's run answers, or null when no channel started it.</summary>
+    internal Channels.IChannelContext? Channel =>
+        Channels.RunChannelContext.Of(_runtimeOptions, _events, ThreadExecutionId, SaidOutput);
 
     internal BeforeMessageTurnContext AsBeforeMessageTurn(
         IReadOnlyList<ChatMessage> inputMessages,

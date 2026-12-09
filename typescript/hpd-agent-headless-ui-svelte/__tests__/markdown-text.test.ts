@@ -60,15 +60,16 @@ describe('MarkdownText', () => {
     target.remove();
   });
 
-  it('does not enable Mermaid extensions while streaming by default', () => {
+  it('draws finished Mermaid diagrams while streaming by default', () => {
     const model = createMarkdownTextModel({
       features: { mermaid: true },
       streaming: true,
       text: '```mermaid\ngraph TD\n  A --> B\n```',
     });
 
-    expect(model.mermaidEnabled).toBe(false);
-    expect(createMarkdownTextExtensions({ mermaid: true }, true)).toHaveLength(0);
+    expect(model.mermaidEnabled).toBe(true);
+    expect(createMarkdownTextExtensions({ mermaid: true }, true)).toHaveLength(1);
+    expect(createMarkdownTextExtensions({ mermaid: { renderWhileStreaming: false } }, true)).toHaveLength(0);
     expect(createMarkdownTextExtensions({ mermaid: true }, false)).toHaveLength(1);
   });
 

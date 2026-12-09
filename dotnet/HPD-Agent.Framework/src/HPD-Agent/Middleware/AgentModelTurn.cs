@@ -48,6 +48,18 @@ public sealed record AgentModelTurnRequest
 
     public HPD.Events.Struct.IStructEventHub? StructEvents { get; init; }
 
+    /// <summary>
+    /// The realtime session of the live call the turn answers, from the channel's capabilities; null outside a call and
+    /// on the chat transport.
+    /// </summary>
+    internal RealtimeCallSession? CallSession { get; init; }
+
+    /// <summary>
+    /// The ID of the assistant message this turn's reply becomes. A realtime session holds its own replies, so it does
+    /// not send that message back on a later turn.
+    /// </summary>
+    internal string? ReplyMessageId { get; init; }
+
     public AgentModelTurnRequest Override(
         IChatClient? chatModel = null,
         IRealtimeClient? realtimeModel = null,
@@ -208,4 +220,15 @@ public interface IAgentInteractiveModelTurnExecutor : IAgentModelTurnExecutor
         IReadOnlyList<FunctionResultContent> results,
         AgentModelTurnRequest request,
         CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Gives the model the tool results; with <paramref name="requestResponse"/> false it is not asked for a response,
+    /// because the turn ends here (a denied permission terminated it), as a chat turn ends with no reply.
+    /// </summary>
+    ValueTask SubmitToolResultsAsync(
+        IReadOnlyList<FunctionResultContent> results,
+        AgentModelTurnRequest request,
+        bool requestResponse,
+        CancellationToken cancellationToken = default)
+        => requestResponse ? SubmitToolResultsAsync(results, request, cancellationToken) : ValueTask.CompletedTask;
 }

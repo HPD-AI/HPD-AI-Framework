@@ -75,6 +75,42 @@ internal static class AgentEventRoutes
     }
 
     /// <summary>
+    /// Routes a thread beneath its stored parent, and each ancestor beneath its own, so live events follow the same
+    /// path replay reads from the store. Each thread is read once; a thread not yet stored is read again next time.
+    /// </summary>
+    internal static async ValueTask LoadStoredLineageAsync(
+        IEventCoordinator coordinator,
+        ISessionStore store,
+        ThreadKey thread,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(coordinator);
+        ArgumentNullException.ThrowIfNull(store);
+        Validate(thread, nameof(thread));
+        var resolver = GetResolver(coordinator);
+        var current = thread;
+        while (!resolver.IsKnown(current))
+        {
+            if (await store.GetThreadAsync(current, cancellationToken).ConfigureAwait(false) is not { } descriptor)
+                return;
+            if (descriptor.Parent is not { } parent)
+            {
+                resolver.MarkKnown(current);
+                return;
+            }
+            resolver.RegisterChild(current, parent);
+            current = parent;
+        }
+    }
+
+    /// <summary>Drops what live routing knows of a deleted thread, so a new thread with its ID starts fresh.</summary>
+    internal static void Forget(IEventCoordinator coordinator, ThreadKey thread)
+    {
+        ArgumentNullException.ThrowIfNull(coordinator);
+        GetResolver(coordinator).Forget(thread);
+    }
+
+    /// <summary>
     /// Applies a run's scope to one of its executions until the returned registration is disposed. The registration
     /// is shared by every agent of one runtime, so events from any of them follow it.
     /// </summary>
@@ -152,16 +188,16 @@ internal static class AgentEventRoutes
         return new AgentEventRouteDescriptor(origin, [.. reversed], evt.ThreadExecutionId);
     }
 
+    /// <summary>A lossless inbox of the scope's live events, for an observation that replays first.</summary>
     internal static DeliveryInbox<AgentEventDelivery> CreateDeliveryInbox(
         HPD.Events.Core.EventCoordinator coordinator,
-        ThreadKey anchor,
-        AgentEventHierarchy hierarchy,
-        EventInboxOptions? options = null) =>
+        ThreadSetScope scope) =>
         coordinator.CreateProjectedDeliveryInbox<AgentEvent, AgentEventDelivery>(
             EventOwnerScope.AllOwners,
-            new AgentHierarchyDeliveryPolicy(anchor, hierarchy),
+            scope.CreatePolicy(),
             AgentDeliveryProjector.Instance,
-            options);
+            // A reader that falls behind ends its own observation instead of stalling every publisher (D4).
+            EventInboxOptions.Deterministic() with { FaultWhenFull = true });
 
     private static ResolverBinding Binding(IEventCoordinator coordinator) =>
         Bindings.GetValue(coordinator, static _ => new ResolverBinding(new AgentEventLineageResolver()));
@@ -192,6 +228,7 @@ internal sealed class AgentEventLineageResolver
 {
     private readonly object _gate = new();
     private readonly Dictionary<ThreadKey, ThreadKey> _parents = [];
+    private readonly HashSet<ThreadKey> _roots = [];
     private readonly System.Collections.Concurrent.ConcurrentDictionary<string, AgentRunScope> _scopes =
         new(StringComparer.Ordinal);
 
@@ -232,6 +269,29 @@ internal sealed class AgentEventLineageResolver
         }
     }
 
+    /// <summary>Whether the thread's parent, or that it has none, is already known.</summary>
+    internal bool IsKnown(ThreadKey thread)
+    {
+        lock (_gate)
+            return _parents.ContainsKey(thread) || _roots.Contains(thread);
+    }
+
+    /// <summary>Records that the thread has no parent.</summary>
+    internal void MarkKnown(ThreadKey thread)
+    {
+        lock (_gate)
+            _roots.Add(thread);
+    }
+
+    internal void Forget(ThreadKey thread)
+    {
+        lock (_gate)
+        {
+            _parents.Remove(thread);
+            _roots.Remove(thread);
+        }
+    }
+
     internal ImmutableArray<ThreadKey> Resolve(ThreadKey origin)
     {
         lock (_gate)
@@ -255,14 +315,24 @@ internal sealed class AgentEventLineageResolver
 internal sealed class AgentHierarchyDeliveryPolicy(ThreadKey anchor, AgentEventHierarchy hierarchy)
     : IEventDeliveryPolicy
 {
-    public bool Includes(in EventDeliveryContext context)
+    public bool Includes(in EventDeliveryContext context) =>
+        context.Route is AgentEventRouteDescriptor route && Includes(route.Path, anchor, hierarchy);
+
+    /// <summary>Whether a thread with this root-to-origin path is in the hierarchy selected beneath the anchor.</summary>
+    internal static bool Includes(IReadOnlyList<ThreadKey> path, ThreadKey anchor, AgentEventHierarchy hierarchy)
     {
-        if (context.Route is not AgentEventRouteDescriptor route)
-            return false;
-        var index = route.Path.IndexOf(anchor);
+        var index = -1;
+        for (var i = 0; i < path.Count; i++)
+        {
+            if (path[i] == anchor)
+            {
+                index = i;
+                break;
+            }
+        }
         if (index < 0)
             return false;
-        var depth = route.Path.Length - index - 1;
+        var depth = path.Count - index - 1;
         return hierarchy switch
         {
             AgentEventHierarchy.ExactThread => depth == 0,
@@ -273,6 +343,14 @@ internal sealed class AgentHierarchyDeliveryPolicy(ThreadKey anchor, AgentEventH
             _ => throw new ArgumentOutOfRangeException(nameof(hierarchy), hierarchy, "Unknown agent event hierarchy.")
         };
     }
+}
+
+/// <summary>Includes every event that comes from a thread of one session.</summary>
+internal sealed class AgentSessionDeliveryPolicy(string sessionId) : IEventDeliveryPolicy
+{
+    public bool Includes(in EventDeliveryContext context) =>
+        context.Route is AgentEventRouteDescriptor route &&
+        string.Equals(route.Origin.SessionId, sessionId, StringComparison.Ordinal);
 }
 
 internal sealed class AgentDeliveryProjector : IEventDeliveryProjector<AgentEvent, AgentEventDelivery>

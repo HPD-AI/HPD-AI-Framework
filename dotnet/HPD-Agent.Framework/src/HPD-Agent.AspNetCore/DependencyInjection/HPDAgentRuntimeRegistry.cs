@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using HPD.Agent.Hosting.Data;
 using HPD.Agent.Hosting.Lifecycle;
+using HPD.Agent.Secrets;
 using HPD.Agent.Serialization;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -45,7 +46,8 @@ internal sealed class HPDAgentRuntimeRegistry : IAsyncDisposable
             new AgentMiddlewareResponseService(host),
             new AgentStreamingService(host, inputComposition: composition.Inputs),
             new AgentCapabilityService(host),
-            new AgentCompositionService(host));
+            new AgentCompositionService(host),
+            new ProviderAccountManagementService(host));
         return new HPDHostedAgentRuntime(host, services, composition.Events, composition.Inputs);
     }
 
@@ -60,6 +62,9 @@ internal sealed class HPDAgentRuntimeRegistry : IAsyncDisposable
             .WithEventComposition(composition.Events)
             .WithInputComposition(composition.Inputs)
             .WithServiceProvider(_serviceProvider);
+        // Secrets saved through the host (AddProviderCredentialStore) resolve like any other secret.
+        if (_serviceProvider.GetService<ISecretStore>() is { } savedSecrets)
+            builder.AddSecretResolver(savedSecrets);
         registration.Configure(_serviceProvider, builder);
         return await builder.BuildAsync(cancellationToken).ConfigureAwait(false);
     }

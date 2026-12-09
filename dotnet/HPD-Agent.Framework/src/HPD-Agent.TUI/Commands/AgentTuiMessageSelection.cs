@@ -33,15 +33,19 @@ internal static class AgentTuiMessageSelection
         var events = new List<AgentEvent>();
         if (threadState.ObservedCursor.SequenceNumber > 0)
         {
+            var thread = new ThreadKey(context.Scope.SessionId, context.Scope.ThreadId);
             await foreach (var batch in context.Runtime.ObserveAsync(
                     context.Target,
-                    ThreadJournalCursor.Start,
+                    ThreadSetCursor.Start,
                     threadState.ObservedCursor,
                     cancellationToken)
                 .ConfigureAwait(false))
             {
-                events.AddRange(batch.Events.Where(evt => evt.ThreadSequenceNumber <= threadState.ObservedCursor.SequenceNumber));
-                if (batch.LastCursor.SequenceNumber >= threadState.ObservedCursor.SequenceNumber)
+                events.AddRange(batch.Events.Where(evt =>
+                    StringComparer.Ordinal.Equals(evt.SessionId, thread.SessionId) &&
+                    StringComparer.Ordinal.Equals(evt.ThreadId, thread.ThreadId) &&
+                    evt.ThreadSequenceNumber <= threadState.ObservedCursor.SequenceNumber));
+                if (batch.Cursor[thread].SequenceNumber >= threadState.ObservedCursor.SequenceNumber)
                     break;
             }
         }

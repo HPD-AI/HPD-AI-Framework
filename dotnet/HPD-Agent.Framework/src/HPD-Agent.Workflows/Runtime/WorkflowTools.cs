@@ -97,7 +97,7 @@ public static class WorkflowTools
         var feature = await runtime.GetOrAddFeatureAsync(() => new WorkflowFeature(), cancellationToken)
             .ConfigureAwait(false);
         // Taken now: a background run starts after the turn that asked for it may have ended.
-        var lineage = feature.LineageOf(new ThreadKey(sessionId, threadId));
+        var lineage = feature.LineageOf(new ThreadKey(sessionId, threadId), context.Labels);
         var overrides = context.RunConfig.FeatureRunConfigs;
         // A broken definition fails the call itself, even when the workflow would run in the background.
         var lease = await resolve(feature, cancellationToken).ConfigureAwait(false);

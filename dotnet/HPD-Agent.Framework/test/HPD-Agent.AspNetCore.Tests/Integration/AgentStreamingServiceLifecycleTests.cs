@@ -54,8 +54,7 @@ public sealed class AgentStreamingServiceLifecycleTests : IClassFixture<TestWebA
         var submitted = await SubmitAgentInputAsync(sessionId, inputJson);
         submitted.StatusCode.Should().Be(HttpStatusCode.Accepted);
         var submission = await submitted.Content.ReadFromJsonAsync<InputSubmissionDto>();
-        submission!.ThreadExecutionId.Should().NotBeNullOrWhiteSpace();
-        var threadExecutionId = submission.ThreadExecutionId!;
+        var threadExecutionId = submission!.Admission.Should().BeOfType<AgentAdmission.Started>().Subject.ThreadExecutionId;
 
         var finished = await WaitUntilAsync(
             sessionId,
@@ -89,8 +88,8 @@ public sealed class AgentStreamingServiceLifecycleTests : IClassFixture<TestWebA
         {
             Messages = [new ChatMessage(ChatRole.User, "first")]
         }));
-        var started = await first.Content.ReadFromJsonAsync<InputSubmissionDto>();
-        started!.Disposition.Should().Be("started");
+        var started = (await first.Content.ReadFromJsonAsync<InputSubmissionDto>())!.Admission
+            .Should().BeOfType<AgentAdmission.Started>().Subject;
         await WaitUntilAsync(() => _factory.FakeChatClient.CapturedRequests.Count >= 1);
 
         var second = await SubmitAgentInputAsync(sessionId, InputCodec.Serialize(new UserMessagesInputEvent
@@ -98,9 +97,9 @@ public sealed class AgentStreamingServiceLifecycleTests : IClassFixture<TestWebA
             Messages = [new ChatMessage(ChatRole.User, "joined")]
         }));
         second.StatusCode.Should().Be(HttpStatusCode.Accepted);
-        var steered = await second.Content.ReadFromJsonAsync<InputSubmissionDto>();
-        steered!.Disposition.Should().Be("steered");
-        steered.ThreadExecutionId.Should().Be(started.ThreadExecutionId);
+        var joined = (await second.Content.ReadFromJsonAsync<InputSubmissionDto>())!.Admission
+            .Should().BeOfType<AgentAdmission.Joined>().Subject;
+        joined.ThreadExecutionId.Should().Be(started.ThreadExecutionId);
 
         release.SetResult();
         (await WaitForInactiveExecutionAsync(sessionId)).Should().BeTrue();
@@ -139,7 +138,10 @@ public sealed class AgentStreamingServiceLifecycleTests : IClassFixture<TestWebA
 
         submitted.StatusCode.Should().Be(HttpStatusCode.Accepted);
         var submission = await submitted.Content.ReadFromJsonAsync<InputSubmissionDto>();
-        submission!.Disposition.Should().Be("no_active_execution");
+        submission!.Admission.Should().BeOfType<AgentAdmission.NoExecution>();
+        submission.Result.Should().BeOfType<AgentInputResult.Control>()
+            .Which.Disposition.Should().Be(AgentInputDisposition.NoActiveExecution);
+        (await submitted.Content.ReadAsStringAsync()).Should().Contain("\"no_active_execution\"");
     }
 
     [Fact]
@@ -162,50 +164,77 @@ public sealed class AgentStreamingServiceLifecycleTests : IClassFixture<TestWebA
     }
 
     [Fact]
-    public async Task SubmitInputAsync_MessageConflictsWithExecutionHeldOutsideThisRuntime()
+    public async Task SubmitInputAsync_MessageIsQueuedBehindAnExecutionItCannotJoin()
     {
         _factory.FakeChatClient.Clear();
+        _factory.FakeChatClient.EnqueueTextResponse("after the other execution");
         const string agentId = "test-agent";
         var sessionId = await CreateSessionAsync("sc4-session");
 
-        // A lease taken directly on the controller is not a turn this runtime can join or wait for.
-        await AcquireExecutionAsync(agentId, sessionId);
+        // A lease taken directly on the controller is not a turn this runtime's agent can join.
+        var held = await AcquireExecutionAsync(agentId, sessionId);
 
         var submitted = await SubmitAgentInputAsync(sessionId, InputCodec.Serialize(new UserMessagesInputEvent
         {
             Messages = [new ChatMessage(ChatRole.User, "hello")]
         }));
 
-        submitted.StatusCode.Should().Be(HttpStatusCode.Conflict);
-        (await submitted.Content.ReadAsStringAsync()).Should().Contain("ThreadExecutionActive");
+        submitted.StatusCode.Should().Be(HttpStatusCode.Accepted);
+        var submission = await submitted.Content.ReadFromJsonAsync<InputSubmissionDto>();
+        submission!.Admission.Should().BeOfType<AgentAdmission.Queued>()
+            .Which.ActiveThreadExecutionId.Should().Be(held.ThreadExecutionId);
+
+        await ThreadExecutionControllerRegistry.For(_host.Store)
+            .ReleaseAsync(held, new ThreadExecutionTerminalResult(ThreadExecutionOutcome.Succeeded));
+        var thread = new ThreadKey(sessionId, Thread);
+        await WaitUntilAsync(() => StartedExecutionsAsync(thread).GetAwaiter().GetResult() == 2);
+        await WaitUntilAsync(() => !IsExecutionActiveAsync(sessionId).GetAwaiter().GetResult());
     }
 
     [Fact]
-    public async Task SubmitInputAsync_ExecutesSessionControlDirectlyWithoutReservingWorkSlot()
+    public async Task SubmitInputAsync_QueuedWorkRunsAfterTheActiveExecutionWhenTheRequestEnds()
     {
         _factory.FakeChatClient.Clear();
         const string agentId = "test-agent";
-        var sessionId = await CreateSessionAsync("sc5-session");
+        var sessionId = await CreateSessionAsync("sc4b-session");
+        var held = await AcquireExecutionAsync(agentId, sessionId);
+        using var request = new CancellationTokenSource();
 
-        var input = new AudioSessionInputEvent
-        {
-            ClientInputId = "audio-start-1",
-            Command = new AudioSessionCommand.Start()
-        };
-        var inputJson = InputCodec.Serialize(input);
-        var submitted = await SubmitAgentInputAsync(sessionId, inputJson);
+        var submitted = await _client.PostAsync(
+            $"/sessions/{sessionId}/threads/{Thread}/inputs",
+            new StringContent(InputCodec.Serialize(new CompactThreadInputEvent
+            {
+                Request = new ThreadCompactionRequest
+                {
+                    Compaction = new CompactionSpecification
+                    {
+                        Point = new CompactAtCurrentHead(),
+                        Strategy = new SummarizingCompaction()
+                    }
+                }
+            }), Encoding.UTF8, "application/json"),
+            request.Token);
 
         submitted.StatusCode.Should().Be(HttpStatusCode.Accepted);
-        var submission = await submitted.Content.ReadFromJsonAsync<InputSubmissionDto>();
+        (await submitted.Content.ReadFromJsonAsync<InputSubmissionDto>())!.Admission
+            .Should().BeOfType<AgentAdmission.Queued>()
+            .Which.ActiveThreadExecutionId.Should().Be(held.ThreadExecutionId);
+        // The client goes away; the runtime owns the work, not the request.
+        await request.CancelAsync();
 
-        submission!.Disposition.Should().Be("completed");
-        submission.ThreadExecutionId.Should().BeNull();
-        var audio = submission.Result.Should().BeOfType<AgentInputResult.AudioSession>().Subject;
-        var rejected = audio.Result.Should().BeOfType<AudioSessionInputResult.Rejected>().Subject;
-        rejected.Disposition.Should().Be(AudioSessionInputDisposition.CapabilityNotInstalled);
+        await ThreadExecutionControllerRegistry.For(_host.Store)
+            .ReleaseAsync(held, new ThreadExecutionTerminalResult(ThreadExecutionOutcome.Succeeded));
+        var thread = new ThreadKey(sessionId, Thread);
+        await WaitUntilAsync(() => StartedExecutionsAsync(thread).GetAwaiter().GetResult() == 2);
+        await WaitUntilAsync(() => !IsExecutionActiveAsync(sessionId).GetAwaiter().GetResult());
+    }
 
-        (await IsExecutionActiveAsync(sessionId)).Should().BeFalse(
-            "a session-control input must execute directly without acquiring the thread");
+    private async Task<int> StartedExecutionsAsync(ThreadKey thread)
+    {
+        var count = 0;
+        await foreach (var batch in _host.Store.ReadThreadEventsAsync(thread, new ThreadEventReadRequest(ThreadJournalCursor.Start)))
+            count += batch.Events.OfType<ThreadExecutionStartedEvent>().Count();
+        return count;
     }
 
     [Fact]

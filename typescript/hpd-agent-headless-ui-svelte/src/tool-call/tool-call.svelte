@@ -97,7 +97,8 @@
         </div>
       {/if}
 
-      {#if visibility.showResult && state.resultText}
+      <!-- A failed call's result is the error text shown above; repeating it adds nothing. -->
+      {#if visibility.showResult && state.resultText && state.resultText !== tool.error}
         <div {...elementProps.result}>
           <strong>Result</strong>
           <pre>{state.resultText}</pre>

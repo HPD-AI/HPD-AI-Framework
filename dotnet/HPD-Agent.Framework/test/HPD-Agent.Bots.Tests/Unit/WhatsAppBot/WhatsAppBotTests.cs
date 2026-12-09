@@ -4,6 +4,7 @@ using System.Text;
 using FluentAssertions;
 using HPD.Agent.Bots.Cards;
 using HPD.Agent.Bots.Contracts;
+using HPD.Agent.Bots.Tests.TestInfrastructure;
 using HPD.Agent.Bots.WhatsApp;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.AI;
@@ -429,7 +430,7 @@ public class WhatsAppBotTests
             AppSecret = appSecret,
             PhoneNumberId = "phone123",
             VerifyToken = verifyToken,
-        }), api: api);
+        }), TestHosts.Unstarted(), api: api);
 
     private static WhatsAppApiClient CreateApiClient(
         HttpMessageHandler handler,

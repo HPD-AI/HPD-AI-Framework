@@ -50,6 +50,31 @@ public sealed class DiscordApiClient(
         return doc.RootElement.TryGetProperty("id", out var id) ? id.GetString() ?? "" : "";
     }
 
+    /// <summary>
+    /// Downloads a message attachment from Discord's CDN (its URL is signed, so no token is sent); null when it is larger
+    /// than <paramref name="maxBytes"/>.
+    /// </summary>
+    public async Task<byte[]?> DownloadAttachmentAsync(string url, long maxBytes, CancellationToken ct)
+    {
+        var client = _httpClientFactory.CreateClient(nameof(DiscordApiClient));
+        using var response = await client.GetAsync(url, HttpCompletionOption.ResponseHeadersRead, ct);
+        response.EnsureSuccessStatusCode();
+        if (response.Content.Headers.ContentLength is { } length && length > maxBytes)
+            return null;
+
+        await using var stream = await response.Content.ReadAsStreamAsync(ct);
+        using var buffer = new MemoryStream();
+        var chunk = new byte[81920];
+        int read;
+        while ((read = await stream.ReadAsync(chunk, ct)) > 0)
+        {
+            if (buffer.Length + read > maxBytes)
+                return null;
+            buffer.Write(chunk, 0, read);
+        }
+        return buffer.ToArray();
+    }
+
     public Task AddReactionAsync(string channelId, string messageId, string emoji, CancellationToken ct)
         => SendAndDiscardAsync(HttpMethod.Put, $"/channels/{channelId}/messages/{messageId}/reactions/{Uri.EscapeDataString(emoji)}/@me", ct, botAuth: true);
 

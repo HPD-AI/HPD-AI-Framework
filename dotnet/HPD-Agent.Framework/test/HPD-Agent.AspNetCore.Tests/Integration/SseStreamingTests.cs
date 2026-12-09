@@ -76,7 +76,8 @@ public class SseStreamingTests : IClassFixture<TestWebApplicationFactory>
         var submission = await response.Content.ReadFromJsonAsync<InputSubmissionDto>();
 
         submission.Should().NotBeNull();
-        submission!.ThreadExecutionId.Should().NotBeNullOrWhiteSpace();
+        submission!.Admission.Should().BeOfType<AgentAdmission.Started>()
+            .Which.ThreadExecutionId.Should().NotBeNullOrWhiteSpace();
 
 
         var threadEvents = await ObserveUntilAsync(
@@ -88,6 +89,22 @@ public class SseStreamingTests : IClassFixture<TestWebApplicationFactory>
         threadEvents.OfType<UserMessageEvent>()
             .Should().Contain(e => e.Text == "admit this text");
         threadEvents.Should().Contain(e => e is TextDeltaEvent);
+    }
+
+    [Fact]
+    public async Task SubmitInput_RepeatedClientInputId_IsAdmittedAsDuplicate()
+    {
+        var sessionId = await CreateTestSession();
+        (await PostInputAsync(sessionId, "main", CreateInputJson("once", clientInputId: "retry-1")))
+            .StatusCode.Should().Be(HttpStatusCode.Accepted);
+
+        var response = await PostInputAsync(sessionId, "main", CreateInputJson("once", clientInputId: "retry-1"));
+
+        response.StatusCode.Should().Be(HttpStatusCode.Accepted);
+        var body = await response.Content.ReadAsStringAsync();
+        using var document = JsonDocument.Parse(body);
+        document.RootElement.GetProperty("admission").GetProperty("type").GetString().Should().Be("duplicate");
+        document.RootElement.GetProperty("admission").GetProperty("clientInputId").GetString().Should().Be("retry-1");
     }
 
     [Fact]

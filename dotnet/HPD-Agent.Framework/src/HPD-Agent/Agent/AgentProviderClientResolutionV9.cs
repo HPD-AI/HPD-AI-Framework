@@ -7,18 +7,14 @@ namespace HPD.Agent;
 
 internal sealed partial class Agent
 {
-    private async ValueTask<AgentClientSet?> ResolveRunClientSetV9Async(
-        AgentRunConfig runConfig,
-        CancellationToken cancellationToken)
+    /// <summary>
+    /// The client set of one run, or of one caller outside a run. Every family, chat included, resolves on first
+    /// use through <paramref name="runConfig"/>, the agent's definition and the agent's client cache.
+    /// </summary>
+    internal AgentClientSet CreateClientSet(AgentRunConfig runConfig)
     {
-        var agent = Config ?? throw new InvalidOperationException("Agent configuration is not available.");
-        var hasConfiguredFamily = Enum.GetValues<ProviderClientFamily>()
-            .Where(static family => family is not ProviderClientFamily.Chat)
-            .Any(family => runConfig.Clients.GetFamilyConfig(family) is not null ||
-                agent.Clients.GetFamilyConfig(family) is not null ||
-                agent.ProviderDefaults.Any(value => value.Family == family));
-        if (!hasConfiguredFamily)
-            return null;
+        ArgumentNullException.ThrowIfNull(runConfig);
+        _ = Config ?? throw new InvalidOperationException("Agent configuration is not available.");
         var leases = new List<IAsyncDisposable>();
         var resolved = new ConcurrentDictionary<ProviderClientFamily, ProviderClientConfig>();
         var identities = new ConcurrentDictionary<ProviderClientFamily, ProviderClientExecutionIdentity>();
@@ -27,11 +23,125 @@ internal sealed partial class Agent
             ResolvedConfigs = resolved,
             ExecutionIdentities = identities
         };
-        result.SetOwnedClients(new HashSet<object>(ReferenceEqualityComparer.Instance));
         result.SetLeases(leases);
-        result.SetFamilyResolver((family, token) => ResolveRequestedFamilyAsync(
-            family, runConfig, leases, resolved, identities, token));
+        result.SetSource(new ClientSetSource(this, runConfig, leases, resolved, identities));
         return result;
+    }
+
+    /// <summary>
+    /// The client set of a caller outside a run: <paramref name="runConfig"/> is captured the way a run's is.
+    /// </summary>
+    /// <remarks>
+    /// The agent tracks the sets it hands out this way. Disposing the agent releases them without waiting for their
+    /// holders (a live call may hold one for its whole life), so the agent's client caches drain at once; the holder's
+    /// next use of the set fails with <see cref="ObjectDisposedException"/>.
+    /// </remarks>
+    internal AgentClientSet AcquireClients(AgentRunConfig? runConfig)
+    {
+        var set = CreateClientSet(
+            AgentRunConfigSnapshot.Capture(runConfig, _chatClientResolver.Composition) ?? new AgentRunConfig());
+        lock (_externalClientSets)
+        {
+            if (_externalClientSetsClosed)
+                throw new ObjectDisposedException(nameof(Agent));
+            _externalClientSets.Add(set);
+        }
+        set.SetOnDisposed(ForgetExternalClientSet);
+        return set;
+    }
+
+    private readonly HashSet<AgentClientSet> _externalClientSets = new(ReferenceEqualityComparer.Instance);
+    private bool _externalClientSetsClosed;
+
+    private void ForgetExternalClientSet(AgentClientSet set)
+    {
+        lock (_externalClientSets)
+            _externalClientSets.Remove(set);
+    }
+
+    /// <summary>Releases every set handed out by <see cref="AcquireClients"/> that its holder has not disposed.</summary>
+    private async ValueTask ReleaseExternalClientSetsAsync()
+    {
+        AgentClientSet[] sets;
+        lock (_externalClientSets)
+        {
+            _externalClientSetsClosed = true;
+            sets = _externalClientSets.ToArray();
+            _externalClientSets.Clear();
+        }
+        List<Exception>? failures = null;
+        foreach (var set in sets)
+        {
+            try { await set.ForceDisposeAsync().ConfigureAwait(false); }
+            catch (Exception exception) { (failures ??= []).Add(exception); }
+        }
+        if (failures is not null)
+            throw new AggregateException(failures);
+    }
+
+    private sealed class ClientSetSource(
+        Agent agent,
+        AgentRunConfig runConfig,
+        List<IAsyncDisposable> leases,
+        ConcurrentDictionary<ProviderClientFamily, ProviderClientConfig> resolved,
+        ConcurrentDictionary<ProviderClientFamily, ProviderClientExecutionIdentity> identities) : AgentClientSetSource
+    {
+        internal override async ValueTask<object?> ResolveAsync<TClient>(
+            ProviderClientFamily family,
+            CancellationToken cancellationToken) =>
+            family switch
+            {
+                ProviderClientFamily.Chat => await agent.ResolveChatForSetAsync(
+                    runConfig, leases, resolved, identities, cancellationToken).ConfigureAwait(false),
+                ProviderClientFamily.VoiceActivityDetection or ProviderClientFamily.EndOfTurnDetection =>
+                    await agent.ResolveFamilyAsync<TClient>(
+                        family, runConfig.Clients.GetFamilyConfig(family), middleware: null,
+                        agent.GetComponentManager<TClient>(), leases, resolved, identities,
+                        cancellationToken).ConfigureAwait(false),
+                _ => await agent.ResolveRequestedFamilyAsync(
+                    family, runConfig, leases, resolved, identities, cancellationToken).ConfigureAwait(false)
+            };
+    }
+
+    private readonly ConcurrentDictionary<Type, IAsyncDisposable> _componentManagers = new();
+
+    /// <summary>The client cache of a voice-activity or end-of-turn contract, which the provider package defines.</summary>
+    private ProviderClientManager<TClient> GetComponentManager<TClient>() where TClient : class =>
+        (ProviderClientManager<TClient>)_componentManagers.GetOrAdd(
+            typeof(TClient), static _ => new ProviderClientManager<TClient>());
+
+    private async ValueTask DisposeComponentManagersAsync()
+    {
+        foreach (var manager in _componentManagers.Values)
+            await manager.DisposeAsync().ConfigureAwait(false);
+        _componentManagers.Clear();
+    }
+
+    private async ValueTask<IChatClient> ResolveChatForSetAsync(
+        AgentRunConfig runConfig,
+        List<IAsyncDisposable> leases,
+        ConcurrentDictionary<ProviderClientFamily, ProviderClientConfig> resolved,
+        ConcurrentDictionary<ProviderClientFamily, ProviderClientExecutionIdentity> identities,
+        CancellationToken cancellationToken)
+    {
+        var lease = await _chatClientResolver.ResolveAsync(
+            new AgentChatClientResolutionRequest
+            {
+                AgentConfig = Config ?? throw new InvalidOperationException("Agent configuration is not available."),
+                RunConfig = runConfig,
+                BuilderDefault = _defaultChatClientHandle
+            },
+            cancellationToken).ConfigureAwait(false);
+        lock (leases)
+            leases.Add(lease);
+        lock (resolved)
+        {
+            if (lease.Handle.ResolvedConfig is { } config)
+                resolved[ProviderClientFamily.Chat] = config;
+            if (lease.Handle.ExecutionIdentity is { } identity)
+                identities[ProviderClientFamily.Chat] = identity;
+        }
+        return lease.Client;
     }
 
     private async ValueTask<object?> ResolveRequestedFamilyAsync(
@@ -44,36 +154,34 @@ internal sealed partial class Agent
     {
         ProviderClientFamily.TextToSpeech => await ResolveFamilyAsync(
             family, runConfig.Clients.TextToSpeech,
-            _clientSet?.TextToSpeech, Config!.Clients.TextToSpeech?.Middleware,
+            Config!.Clients.TextToSpeech?.Middleware,
             _textToSpeechClientManager, leases, resolved, identities, cancellationToken).ConfigureAwait(false),
         ProviderClientFamily.SpeechToText => await ResolveFamilyAsync(
             family, runConfig.Clients.SpeechToText,
-            _clientSet?.SpeechToText, Config!.Clients.SpeechToText?.Middleware,
+            Config!.Clients.SpeechToText?.Middleware,
             _speechToTextClientManager, leases, resolved, identities, cancellationToken).ConfigureAwait(false),
         ProviderClientFamily.Realtime => await ResolveFamilyAsync(
             family, runConfig.Clients.Realtime,
-            _clientSet?.Realtime, Config!.Clients.Realtime?.Middleware,
+            Config!.Clients.Realtime?.Middleware,
             _realtimeClientManager, leases, resolved, identities, cancellationToken).ConfigureAwait(false),
         ProviderClientFamily.ImageGeneration => await ResolveFamilyAsync(
             family, runConfig.Clients.ImageGeneration,
-            _clientSet?.ImageGenerator, Config!.Clients.ImageGeneration?.Middleware,
+            Config!.Clients.ImageGeneration?.Middleware,
             _imageGeneratorManager, leases, resolved, identities, cancellationToken).ConfigureAwait(false),
         ProviderClientFamily.Embeddings => await ResolveFamilyAsync(
             family, runConfig.Clients.Embeddings,
-            _clientSet?.EmbeddingGenerator, Config!.Clients.Embeddings?.Middleware,
+            Config!.Clients.Embeddings?.Middleware,
             _embeddingGeneratorManager, leases, resolved, identities, cancellationToken).ConfigureAwait(false),
         ProviderClientFamily.HostedFiles => await ResolveFamilyAsync(
             family, runConfig.Clients.HostedFiles,
-            _clientSet?.HostedFiles, Config!.Clients.HostedFiles?.Middleware,
+            Config!.Clients.HostedFiles?.Middleware,
             _hostedFileClientManager, leases, resolved, identities, cancellationToken).ConfigureAwait(false),
-        ProviderClientFamily.VoiceActivityDetection or ProviderClientFamily.EndOfTurnDetection => null,
         _ => throw new ArgumentOutOfRangeException(nameof(family))
     };
 
     private async ValueTask<TClient?> ResolveFamilyAsync<TClient>(
         ProviderClientFamily family,
         ProviderClientConfig? runConfig,
-        TClient? builderDefault,
         IReadOnlyList<Func<TClient, IServiceProvider?, TClient>>? middleware,
         ProviderClientManager<TClient> manager,
         List<IAsyncDisposable> leases,
@@ -91,21 +199,12 @@ internal sealed partial class Agent
             return InstallRunOverride(runtimeOverride, family, runConfig, leases, resolved, identities);
         var agentOverride = GetOverride<TClient>(Config!.Clients.GetFamilyConfig(family));
         if (agentOverride is not null)
-            return InstallRunOverride(
+            return InstallAgentOverride(
                 agentOverride, family, Config.Clients.GetFamilyConfig(family), leases, resolved, identities);
-        if (runConfig is null && builderDefault is not null)
-        {
-            CopyBuilderSelection(family, resolved, identities);
-            return builderDefault;
-        }
-
         var agent = Config!;
         if (runConfig is null && agent.Clients.GetFamilyConfig(family) is null &&
             !agent.ProviderDefaults.Any(value => value.Family == family))
-        {
-            CopyBuilderSelection(family, resolved, identities);
-            return builderDefault;
-        }
+            return null;
 
         var composition = _chatClientResolver.Composition;
         if (composition is null || _providerRegistry is null)
@@ -116,7 +215,8 @@ internal sealed partial class Agent
                 Family = family,
                 Message = "Provider client resolution requires a generated provider composition."
             });
-        var effective = new EffectiveProviderClientConfigResolver(composition)
+        var effective = new EffectiveProviderClientConfigResolver(composition,
+            _serviceProvider?.GetService(typeof(IProviderAuthenticationDefaults)) as IProviderAuthenticationDefaults)
             .Resolve(agent, family, runConfig is null ? null : CreateRunFamily(family, runConfig), _providerProfileIndex);
         var providerKey = effective.Provider.Backend.ProviderKey;
         var provider = composition.Runtime.GetFactory(
@@ -187,29 +287,71 @@ internal sealed partial class Agent
         var bindsModel = backend.Families[family].BindsModelToClient;
         var runtimeServices = _serviceProvider?.GetService<IProviderRuntimeServices>()
             ?? new DefaultProviderRuntimeServices(_serviceProvider);
-        var construction = CreateConstructionFactory(
-            factory, effective, plan, scope, runtimeServices, credentialSource, binding, middleware, _serviceProvider);
-        var cacheCredential = binding == ProviderClientCredentialBinding.RequestTime
-            ? new ProviderClientCredentialCacheIdentity.RequestTime(
-                plan.StableCredentialIdentity,
-                plan.Grant.GrantIdentity)
-            : null;
-
-        IProviderClientLease<TClient> lease;
-        if (cacheCredential is not null)
+        var lifetime = backend.Families[family].Lifetime;
+        IAsyncDisposable owner;
+        TClient client;
+        if (lifetime != ProviderFamilyLifetime.ReusableClient)
         {
-            lease = await manager.AcquireAsync(
-                CreateCacheKey(effective, plan, bindsModel, cacheCredential),
-                construction,
-                cancellationToken).ConfigureAwait(false);
+            // A stateful component is this set's own: built for it, never shared through the cache.
+            var transfer = binding == ProviderClientCredentialBinding.RequestTime
+                ? null
+                : new ProviderCredentialTransfer(
+                    await credentialSource.AcquireAsync(plan, cancellationToken).ConfigureAwait(false));
+            try
+            {
+                var created = await CreateConstructionFactory(
+                    factory, effective, plan, scope, runtimeServices, credentialSource, binding, middleware,
+                    _serviceProvider, transfer, lifetime)(cancellationToken).ConfigureAwait(false);
+                client = created.Client;
+                owner = created.Owner;
+            }
+            finally
+            {
+                if (transfer is not null)
+                    await transfer.DisposeUnconsumedAsync().ConfigureAwait(false);
+            }
         }
         else
         {
+            var lease = await AcquireCachedClientAsync().ConfigureAwait(false);
+            client = lease.Client;
+            owner = lease;
+        }
+
+        lock (leases)
+            leases.Add(owner);
+        lock (resolved)
+        {
+        var authoring = runConfig ?? agent.Clients.GetFamilyConfig(family);
+        if (authoring is not null)
+            resolved[family] = ProviderClientConfigSnapshot.Clone(authoring);
+        identities[family] = ProviderClientExecutionIdentity.CreateSafe(
+            effective.Provider.Backend.ProviderKey,
+            effective.Provider.Backend.BackendKey,
+            family,
+            effective.ModelName,
+            $"{effective.Provider.Backend.ProviderKey}/{effective.Provider.Backend.BackendKey}/{family}",
+            effective.Provider.Backend.ProviderKey);
+        }
+        return client;
+
+        async ValueTask<IProviderClientLease<TClient>> AcquireCachedClientAsync()
+        {
+            if (binding == ProviderClientCredentialBinding.RequestTime)
+                return await manager.AcquireAsync(
+                    CreateCacheKey(effective, plan, bindsModel,
+                        new ProviderClientCredentialCacheIdentity.RequestTime(
+                            plan.StableCredentialIdentity,
+                            plan.Grant.GrantIdentity)),
+                    CreateConstructionFactory(
+                        factory, effective, plan, scope, runtimeServices, credentialSource, binding, middleware,
+                        _serviceProvider),
+                    cancellationToken).ConfigureAwait(false);
             var credential = await credentialSource.AcquireAsync(plan, cancellationToken).ConfigureAwait(false);
             var transfer = new ProviderCredentialTransfer(credential);
             try
             {
-                lease = await manager.AcquireAsync(
+                return await manager.AcquireAsync(
                     CreateCacheKey(effective, plan, bindsModel,
                         new ProviderClientCredentialCacheIdentity.ConstructionTime(
                             plan.StableCredentialIdentity,
@@ -224,37 +366,6 @@ internal sealed partial class Agent
                 await transfer.DisposeUnconsumedAsync().ConfigureAwait(false);
             }
         }
-
-        lock (leases)
-            leases.Add(lease);
-        lock (resolved)
-        {
-        var authoring = runConfig ?? agent.Clients.GetFamilyConfig(family);
-        if (authoring is not null)
-            resolved[family] = ProviderClientConfigSnapshot.Clone(authoring);
-        identities[family] = ProviderClientExecutionIdentity.CreateSafe(
-            effective.Provider.Backend.ProviderKey,
-            effective.Provider.Backend.BackendKey,
-            family,
-            effective.ModelName,
-            $"{effective.Provider.Backend.ProviderKey}/{effective.Provider.Backend.BackendKey}/{family}",
-            effective.Provider.Backend.ProviderKey);
-        }
-        return lease.Client;
-        }
-    }
-
-    private void CopyBuilderSelection(
-        ProviderClientFamily family,
-        ConcurrentDictionary<ProviderClientFamily, ProviderClientConfig> resolved,
-        ConcurrentDictionary<ProviderClientFamily, ProviderClientExecutionIdentity> identities)
-    {
-        lock (resolved)
-        {
-            if (_clientSet?.GetResolvedConfig(family) is { } config)
-                resolved[family] = config;
-            if (_clientSet?.GetExecutionIdentity(family) is { } identity)
-                identities[family] = identity;
         }
     }
 
@@ -269,7 +380,8 @@ internal sealed partial class Agent
             ProviderClientCredentialBinding binding,
             IReadOnlyList<Func<TClient, IServiceProvider?, TClient>>? middleware,
             IServiceProvider? services,
-            ProviderCredentialTransfer? transfer = null)
+            ProviderCredentialTransfer? transfer = null,
+            ProviderFamilyLifetime lifetime = ProviderFamilyLifetime.ReusableClient)
         where TClient : class => async cancellationToken =>
         {
             IProviderCredentialLease? exactCredential = null;
@@ -298,7 +410,7 @@ internal sealed partial class Agent
                     },
                     Grant = plan.Grant,
                     CredentialBinding = credentialBinding,
-                    Lifetime = new ProviderComponentLifetimeContext(Lifetime: ProviderFamilyLifetime.ReusableClient),
+                    Lifetime = new ProviderComponentLifetimeContext(Lifetime: lifetime),
                     Services = runtimeServices
                 }, cancellationToken).ConfigureAwait(false);
                 var client = ApplyClientMiddleware(created.Client, middleware, services);
@@ -370,6 +482,27 @@ internal sealed partial class Agent
         _ => null
     };
 
+    /// <summary>
+    /// Installs the agent definition's own override for one set. An agent-lifetime transfer is installed once into
+    /// the runtime's override roots, which own it, and every set borrows it, the way the chat override is.
+    /// </summary>
+    private TClient InstallAgentOverride<TClient>(
+        ClientOverride<TClient> agentOverride,
+        ProviderClientFamily family,
+        ProviderClientConfig? config,
+        List<IAsyncDisposable> leases,
+        ConcurrentDictionary<ProviderClientFamily, ProviderClientConfig> resolved,
+        ConcurrentDictionary<ProviderClientFamily, ProviderClientExecutionIdentity> identities)
+        where TClient : class
+    {
+        if (agentOverride is ClientOverride<TClient>.Transferred { Lifetime: RuntimeOverrideLifetime.Agent } transfer)
+        {
+            RuntimeOptions.ClientOverrides.InstallFamily(transfer);
+            return RecordOverride(agentOverride, family, config, resolved, identities);
+        }
+        return InstallRunOverride(agentOverride, family, config, leases, resolved, identities);
+    }
+
     private static TClient InstallRunOverride<TClient>(
         ClientOverride<TClient> runtimeOverride,
         ProviderClientFamily family,
@@ -387,28 +520,24 @@ internal sealed partial class Agent
                 throw new InvalidOperationException("A transferred client override can be installed exactly once.");
             lock (leases) leases.Add(transferred.Owner);
         }
-        if (string.IsNullOrWhiteSpace(runtimeOverride.ProviderKey) ||
-            string.IsNullOrWhiteSpace(runtimeOverride.BackendKey) ||
-            string.IsNullOrWhiteSpace(runtimeOverride.OperationAdapterKey))
-            throw new ClientSetupException(new ClientSetupDiagnostic
-            {
-                Code = "provider.override_attribution_missing",
-                Path = $"clients.{family}",
-                Family = family,
-                Message = "A selected provider client override must declare provider, backend, and operation-adapter identity.",
-                Guidance = "Declare the override's provider key, backend key, and operation-adapter key."
-            });
+        return RecordOverride(runtimeOverride, family, config, resolved, identities);
+    }
+
+    private static TClient RecordOverride<TClient>(
+        ClientOverride<TClient> runtimeOverride,
+        ProviderClientFamily family,
+        ProviderClientConfig? config,
+        ConcurrentDictionary<ProviderClientFamily, ProviderClientConfig> resolved,
+        ConcurrentDictionary<ProviderClientFamily, ProviderClientExecutionIdentity> identities)
+        where TClient : class
+    {
+        // Identity the override leaves out is derived (ClientOverride<T>.CreateExecutionIdentity): optional means optional.
+        var identity = runtimeOverride.CreateExecutionIdentity(family, config);
         lock (resolved)
         {
             if (config is not null)
                 resolved[family] = config;
-            identities[family] = ProviderClientExecutionIdentity.CreateSafe(
-                runtimeOverride.ProviderKey,
-                runtimeOverride.BackendKey,
-                family,
-                config?.ModelName,
-                runtimeOverride.OperationAdapterKey,
-                runtimeOverride.ProviderKey);
+            identities[family] = identity;
         }
         return runtimeOverride.Client;
     }

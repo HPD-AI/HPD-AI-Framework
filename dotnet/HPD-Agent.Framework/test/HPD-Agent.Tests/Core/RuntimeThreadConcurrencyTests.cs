@@ -39,6 +39,213 @@ public sealed class RuntimeThreadConcurrencyTests
         Assert.Equal(1, client.MaxConcurrent);
     }
 
+    [Fact]
+    public async Task OneThread_SecondAgentWaitsForTheFirstAgentsTurn()
+    {
+        var client = new GatedChatClient();
+        await using var runtime = await new AgentRuntimeBuilder(TestChatProviderComposition.Create(client))
+            .WithEventComposition(TestEventApplication.Composition)
+            .AddAgent("first", Config("first"), isDefault: true)
+            .AddAgent("second", Config("second"))
+            .BuildAsync();
+        var session = await runtime.CreateSessionAsync();
+
+        var first = runtime.RunAsync("hold", sessionId: session, agentId: "first");
+        await client.FirstEntered.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        var second = runtime.RunAsync("go", sessionId: session, agentId: "second");
+
+        // Before the thread lease could wait, the second agent failed at once with thread_execution_busy.
+        await Task.Delay(200);
+        Assert.False(second.IsCompleted);
+        Assert.Equal(1, client.Calls);
+
+        client.Release.TrySetResult();
+        await Task.WhenAll(first, second).WaitAsync(TimeSpan.FromSeconds(10));
+        Assert.Equal(2, client.Calls);
+        Assert.Equal(1, client.MaxConcurrent);
+    }
+
+    [Fact]
+    public async Task Join_AnotherAgentsTurn_IsReportedAsQueued()
+    {
+        var (client, runtime, session) = await TwoAgentsAsync();
+        await using var _ = runtime;
+        var first = runtime.RunAsync("hold", sessionId: session, agentId: "first");
+        await client.FirstEntered.Task.WaitAsync(TimeSpan.FromSeconds(10));
+
+        var second = runtime.RunAsync(Message("go", session, "second"), new AgentRunOptions());
+
+        var start = Assert.IsType<AgentAdmission.Queued>(await second.Started.WaitAsync(TimeSpan.FromSeconds(10)));
+        Assert.False(string.IsNullOrEmpty(start.ActiveThreadExecutionId));
+        client.Release.TrySetResult();
+        Assert.IsType<AgentInputResult.Completed>(await second.Completion.WaitAsync(TimeSpan.FromSeconds(10)));
+        await first.WaitAsync(TimeSpan.FromSeconds(10));
+        Assert.Equal(2, client.Calls);
+    }
+
+    [Fact]
+    public async Task Queue_SameAgent_RunsAsATurnOfItsOwnInsteadOfJoining()
+    {
+        var (client, runtime, session) = await TwoAgentsAsync();
+        await using var _ = runtime;
+        var first = runtime.RunAsync("hold", sessionId: session, agentId: "first");
+        await client.FirstEntered.Task.WaitAsync(TimeSpan.FromSeconds(10));
+
+        var second = runtime.RunAsync(
+            Message("next", session, "first"),
+            new AgentRunOptions { WhenBusy = AgentBusyBehavior.Queue });
+
+        Assert.IsType<AgentAdmission.Queued>(await second.Started.WaitAsync(TimeSpan.FromSeconds(10)));
+        client.Release.TrySetResult();
+        Assert.IsType<AgentInputResult.Completed>(await second.Completion.WaitAsync(TimeSpan.FromSeconds(10)));
+        await first.WaitAsync(TimeSpan.FromSeconds(10));
+        Assert.Equal(2, client.Calls);
+        Assert.Equal(1, client.MaxConcurrent);
+    }
+
+    [Fact]
+    public async Task Interrupt_CancelsAnotherAgentsTurnAndRunsNext()
+    {
+        var (client, runtime, session) = await TwoAgentsAsync();
+        await using var _ = runtime;
+        var first = runtime.RunAsync("hold", sessionId: session, agentId: "first");
+        await client.FirstEntered.Task.WaitAsync(TimeSpan.FromSeconds(10));
+
+        var active = await ThreadExecutionControllerRegistry.For(runtime.SessionStore)
+            .FindActiveAsync(new ThreadKey(session, "main"));
+
+        // The first turn is never released: only the interrupt can end it.
+        var second = runtime.RunAsync(
+            Message("now", session, "second"),
+            new AgentRunOptions { WhenBusy = AgentBusyBehavior.Interrupt });
+
+        var interrupted = Assert.IsType<AgentAdmission.Interrupted>(await second.Started.WaitAsync(TimeSpan.FromSeconds(10)));
+        Assert.Equal(active.ThreadExecutionId, interrupted.CancelledThreadExecutionId);
+        Assert.NotEqual(interrupted.CancelledThreadExecutionId, interrupted.ThreadExecutionId);
+
+        Assert.IsType<AgentInputResult.Completed>(await second.Completion.WaitAsync(TimeSpan.FromSeconds(10)));
+        await Task.WhenAny(first).WaitAsync(TimeSpan.FromSeconds(10));
+        Assert.Equal(2, client.Calls);
+        Assert.Equal(1, client.MaxConcurrent);
+    }
+
+    [Fact]
+    public async Task Reject_BusyThread_DoesNotRun()
+    {
+        var (client, runtime, session) = await TwoAgentsAsync();
+        await using var _ = runtime;
+        var first = runtime.RunAsync("hold", sessionId: session, agentId: "first");
+        await client.FirstEntered.Task.WaitAsync(TimeSpan.FromSeconds(10));
+
+        var second = runtime.RunAsync(
+            Message("go", session, "second"),
+            new AgentRunOptions { WhenBusy = AgentBusyBehavior.Reject });
+
+        Assert.IsType<AgentAdmission.Rejected>(await second.Started.WaitAsync(TimeSpan.FromSeconds(10)));
+        Assert.IsType<AgentInputResult.NotRun>(await second.Completion.WaitAsync(TimeSpan.FromSeconds(10)));
+        client.Release.TrySetResult();
+        await first.WaitAsync(TimeSpan.FromSeconds(10));
+        Assert.Equal(1, client.Calls);
+    }
+
+    [Fact]
+    public async Task AgentDefault_AppliesWhenTheCallDoesNotChoose()
+    {
+        // The first agent queues by default, so its own follow-up does not join the running turn.
+        var (client, runtime, session) = await TwoAgentsAsync(firstWhenBusy: AgentBusyBehavior.Queue);
+        await using var _ = runtime;
+        var first = runtime.RunAsync("hold", sessionId: session, agentId: "first");
+        await client.FirstEntered.Task.WaitAsync(TimeSpan.FromSeconds(10));
+
+        var second = runtime.RunAsync(Message("next", session, "first"), options: null);
+
+        Assert.IsType<AgentAdmission.Queued>(await second.Started.WaitAsync(TimeSpan.FromSeconds(10)));
+        client.Release.TrySetResult();
+        Assert.IsType<AgentInputResult.Completed>(await second.Completion.WaitAsync(TimeSpan.FromSeconds(10)));
+        await first.WaitAsync(TimeSpan.FromSeconds(10));
+        Assert.Equal(2, client.Calls);
+    }
+
+    [Fact]
+    public async Task CallChoice_OverridesTheAgentDefault()
+    {
+        var (client, runtime, session) = await TwoAgentsAsync(secondWhenBusy: AgentBusyBehavior.Reject);
+        await using var _ = runtime;
+        var first = runtime.RunAsync("hold", sessionId: session, agentId: "first");
+        await client.FirstEntered.Task.WaitAsync(TimeSpan.FromSeconds(10));
+
+        var rejected = runtime.RunAsync(Message("go", session, "second"), options: null);
+        var queued = runtime.RunAsync(
+            Message("go", session, "second"),
+            new AgentRunOptions { WhenBusy = AgentBusyBehavior.Queue });
+
+        Assert.IsType<AgentAdmission.Rejected>(await rejected.Started.WaitAsync(TimeSpan.FromSeconds(10)));
+        Assert.IsType<AgentAdmission.Queued>(await queued.Started.WaitAsync(TimeSpan.FromSeconds(10)));
+        client.Release.TrySetResult();
+        Assert.IsType<AgentInputResult.Completed>(await queued.Completion.WaitAsync(TimeSpan.FromSeconds(10)));
+        await first.WaitAsync(TimeSpan.FromSeconds(10));
+        Assert.Equal(2, client.Calls);
+    }
+
+    [Fact]
+    public async Task Shutdown_ReleasesAnInputWaitingForTheThread()
+    {
+        // Disposal drains running turns for GracefulDrainTimeout before cancelling them.
+        var client = new GatedChatClient();
+        var drain = new AgentShutdownOptions { GracefulDrainTimeout = TimeSpan.FromMilliseconds(200) };
+        var firstConfig = Config("first");
+        firstConfig.Shutdown = drain;
+        var secondConfig = Config("second");
+        secondConfig.Shutdown = drain;
+        var runtime = await new AgentRuntimeBuilder(TestChatProviderComposition.Create(client))
+            .WithEventComposition(TestEventApplication.Composition)
+            .AddAgent("first", firstConfig, isDefault: true)
+            .AddAgent("second", secondConfig)
+            .BuildAsync();
+        var session = await runtime.CreateSessionAsync();
+        var first = runtime.RunAsync("hold", sessionId: session, agentId: "first");
+        await client.FirstEntered.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        var second = runtime.RunAsync(Message("go", session, "second"), new AgentRunOptions { WhenBusy = AgentBusyBehavior.Queue });
+        Assert.IsType<AgentAdmission.Queued>(await second.Started.WaitAsync(TimeSpan.FromSeconds(10)));
+
+        await runtime.DisposeAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(10));
+
+        // The running turn is cancelled after its drain; the waiter leaves the line and never runs.
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => first.WaitAsync(TimeSpan.FromSeconds(10)));
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => second.Completion.WaitAsync(TimeSpan.FromSeconds(10)));
+        Assert.Equal(1, client.Calls);
+    }
+
+    private static async Task<(GatedChatClient Client, AgentRuntime Runtime, string Session)> TwoAgentsAsync(
+        AgentBusyBehavior firstWhenBusy = AgentBusyBehavior.Join,
+        AgentBusyBehavior secondWhenBusy = AgentBusyBehavior.Join)
+    {
+        var client = new GatedChatClient();
+        var firstConfig = Config("first");
+        firstConfig.WhenBusy = firstWhenBusy;
+        var secondConfig = Config("second");
+        secondConfig.WhenBusy = secondWhenBusy;
+        var runtime = await new AgentRuntimeBuilder(TestChatProviderComposition.Create(client))
+            .WithEventComposition(TestEventApplication.Composition)
+            .AddAgent("first", firstConfig, isDefault: true)
+            .AddAgent("second", secondConfig)
+            .BuildAsync();
+        return (client, runtime, await runtime.CreateSessionAsync());
+    }
+
+    private static UserMessagesInputEvent Message(string text, string session, string agent) => new()
+    {
+        Messages = [new ChatMessage(ChatRole.User, text)],
+        SessionId = session,
+        AgentId = agent
+    };
+
+    private static AgentConfig Config(string name) => new()
+    {
+        Name = name,
+        Clients = new AgentClientsConfig { Chat = TestChatProviderComposition.Chat() }
+    };
+
     private static Task<AgentRuntime> BuildAsync(IChatClient client) =>
         new AgentRuntimeBuilder(TestChatProviderComposition.Create(client))
             .WithEventComposition(TestEventApplication.Composition)
@@ -86,6 +293,58 @@ public sealed class RuntimeThreadConcurrencyTests
 
         public object? GetService(Type serviceType, object? serviceKey = null) =>
             serviceType == typeof(ChatClientMetadata) ? new ChatClientMetadata("rendezvous", null, "test-model") : null;
+
+        public void Dispose() { }
+    }
+
+    /// <summary>Holds the first call until released, and records how many calls overlap.</summary>
+    private sealed class GatedChatClient : IChatClient
+    {
+        private int _calls;
+        private int _inFlight;
+        private int _max;
+        public TaskCompletionSource FirstEntered { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public TaskCompletionSource Release { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public int Calls => Volatile.Read(ref _calls);
+        public int MaxConcurrent => Volatile.Read(ref _max);
+
+        public async Task<ChatResponse> GetResponseAsync(IEnumerable<ChatMessage> messages, ChatOptions? options = null, CancellationToken cancellationToken = default)
+        {
+            await EnterAsync(cancellationToken);
+            try { return new ChatResponse(new ChatMessage(ChatRole.Assistant, "ok")); }
+            finally { Interlocked.Decrement(ref _inFlight); }
+        }
+
+        public async IAsyncEnumerable<ChatResponseUpdate> GetStreamingResponseAsync(
+            IEnumerable<ChatMessage> messages,
+            ChatOptions? options = null,
+            [EnumeratorCancellation] CancellationToken cancellationToken = default)
+        {
+            await EnterAsync(cancellationToken);
+            try { yield return new ChatResponseUpdate(ChatRole.Assistant, "ok"); }
+            finally { Interlocked.Decrement(ref _inFlight); }
+        }
+
+        private async Task EnterAsync(CancellationToken cancellationToken)
+        {
+            var now = Interlocked.Increment(ref _inFlight);
+            int seen;
+            while (now > (seen = Volatile.Read(ref _max)) && Interlocked.CompareExchange(ref _max, now, seen) != seen) { }
+            if (Interlocked.Increment(ref _calls) == 1)
+            {
+                FirstEntered.TrySetResult();
+                try { await Release.Task.WaitAsync(cancellationToken); }
+                catch
+                {
+                    // A cancelled call never reaches the caller's finally, so it leaves here.
+                    Interlocked.Decrement(ref _inFlight);
+                    throw;
+                }
+            }
+        }
+
+        public object? GetService(Type serviceType, object? serviceKey = null) =>
+            serviceType == typeof(ChatClientMetadata) ? new ChatClientMetadata("gated", null, "test-model") : null;
 
         public void Dispose() { }
     }

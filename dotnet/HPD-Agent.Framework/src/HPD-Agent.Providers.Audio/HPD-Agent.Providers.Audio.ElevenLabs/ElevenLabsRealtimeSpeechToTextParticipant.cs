@@ -2,7 +2,7 @@
 using System.Runtime.CompilerServices;
 using System.Security.Cryptography;
 using System.Text.Json;
-using HPD.Agent.Audio.Providers;
+using HPD.Agent.Voice.Providers;
 
 namespace HPD.Agent.Providers.Audio.ElevenLabs;
 
@@ -59,6 +59,19 @@ internal sealed class ElevenLabsRealtimeSpeechToTextParticipant : IStreamingSpee
     private int _readerClaimed;
     private bool _firstAudioChunk = true;
     private bool _disposed;
+    private long _uncommittedSamples;
+    private readonly object _commitSync = new();
+    // Commits sent whose transcript has not arrived, in send order (ElevenLabs answers commits in order).
+    private readonly Queue<string> _pendingCommits = new();
+    // Commits whose plain copy arrived and whose timestamped copy is still to come.
+    private readonly Queue<string> _awaitingTimestampedCopy = new();
+    private string? _lastPlainCommit;
+
+    /// <summary>
+    /// Scribe closes the session on a commit with less than 0.3 s of audio since the previous commit or the connect
+    /// (LiveKit Agents), so a shorter commit is padded with silence to this length.
+    /// </summary>
+    internal static readonly TimeSpan MinimumCommitAudio = TimeSpan.FromSeconds(0.3);
 
     internal ElevenLabsRealtimeSpeechToTextParticipant(
         string apiKey,
@@ -162,6 +175,7 @@ internal sealed class ElevenLabsRealtimeSpeechToTextParticipant : IStreamingSpee
             await SendAsync(message, linkedCts.Token).ConfigureAwait(false);
             _audioSequence = chunk.Sequence;
             _firstAudioChunk = false;
+            _uncommittedSamples += chunk.Payload.Length / (_request.AudioFormat.BitsPerSample / 8 * _request.AudioFormat.ChannelCount);
         }
         finally
         {
@@ -185,24 +199,66 @@ internal sealed class ElevenLabsRealtimeSpeechToTextParticipant : IStreamingSpee
         try
         {
             EnsureReady();
+            // Nothing written since the last commit: an empty commit is skipped, not sent.
+            if (_uncommittedSamples == 0)
+                return new StreamingSpeechToTextCommitDispatch
+                {
+                    OperationId = request.OperationId,
+                    ProviderSessionEpoch = ProviderSessionEpoch,
+                    DispatchSequence = 0,
+                    Outcome = StreamingSpeechToTextCommitDispatchOutcome.Empty
+                };
             using var linkedCts = CancellationTokenSource.CreateLinkedTokenSource(
                 cancellationToken,
                 _lifetimeCts.Token);
-            await SendAsync(
-                new ElevenLabsRealtimeInputAudioChunkMessage
+            var rate = _request.AudioFormat.SampleRateHz;
+            var minimumSamples = (long)Math.Ceiling(rate * MinimumCommitAudio.TotalSeconds);
+            var paddingSamples = Math.Max(0, minimumSamples - _uncommittedSamples);
+            if (paddingSamples > 0)
+            {
+                var padding = checked((int)paddingSamples * (_request.AudioFormat.BitsPerSample / 8));
+                await SendAsync(
+                    new ElevenLabsRealtimeInputAudioChunkMessage
+                    {
+                        AudioBase64 = Convert.ToBase64String(new byte[padding]),
+                        Commit = false,
+                        SampleRate = rate
+                    },
+                    linkedCts.Token).ConfigureAwait(false);
+            }
+            lock (_commitSync)
+                _pendingCommits.Enqueue(request.OperationId);
+            try
+            {
+                await SendAsync(
+                    new ElevenLabsRealtimeInputAudioChunkMessage
+                    {
+                        AudioBase64 = string.Empty,
+                        Commit = true,
+                        SampleRate = rate
+                    },
+                    linkedCts.Token).ConfigureAwait(false);
+            }
+            catch
+            {
+                lock (_commitSync)
                 {
-                    AudioBase64 = string.Empty,
-                    Commit = true,
-                    SampleRate = _request.AudioFormat.SampleRateHz
-                },
-                linkedCts.Token).ConfigureAwait(false);
+                    // Not sent: forget it (it is the newest).
+                    var kept = _pendingCommits.Where(id => !ReferenceEquals(id, request.OperationId)).ToArray();
+                    _pendingCommits.Clear();
+                    foreach (var id in kept) _pendingCommits.Enqueue(id);
+                }
+                throw;
+            }
+            _uncommittedSamples = 0;
             var sequence = checked(++_commitSequence);
             return new StreamingSpeechToTextCommitDispatch
             {
                 OperationId = request.OperationId,
                 ProviderSessionEpoch = ProviderSessionEpoch,
                 DispatchSequence = sequence,
-                Outcome = StreamingSpeechToTextCommitDispatchOutcome.DispatchedOutcomeUnknown
+                Outcome = StreamingSpeechToTextCommitDispatchOutcome.DispatchedOutcomeUnknown,
+                PaddingSamples = paddingSamples
             };
         }
         finally
@@ -412,6 +468,7 @@ internal sealed class ElevenLabsRealtimeSpeechToTextParticipant : IStreamingSpee
             Kind = kind,
             ProviderEventType = eventType,
             Text = GetString(root, "text"),
+            CommitOperationId = CommitAnswered(kind),
             LanguageCode = GetString(root, "language_code"),
             SafeCode = kind == StreamingSpeechToTextObservationKind.Error ? eventType : null,
             Detail = kind == StreamingSpeechToTextObservationKind.Error
@@ -422,6 +479,37 @@ internal sealed class ElevenLabsRealtimeSpeechToTextParticipant : IStreamingSpee
                 : null,
             WordTimings = ParseWordTimings(root)
         };
+    }
+
+    // Names the commit a committed transcript answers. ElevenLabs sends each commit twice, plain and then with timestamps
+    // (the delayed copy carries the word timings and the language, so it is sent when either is asked for): both copies
+    // name the same commit. Under provider VAD there are no HPD commits.
+    private string? CommitAnswered(StreamingSpeechToTextObservationKind kind)
+    {
+        if (_request?.CommitStrategy != StreamingSpeechToTextCommitStrategy.Manual)
+            return null;
+        var timestampedCopyExpected = _request.IncludeTimestamps || _request.IncludeLanguageDetection;
+        lock (_commitSync)
+        {
+            switch (kind)
+            {
+                case StreamingSpeechToTextObservationKind.CommittedTranscript:
+                    if (!_pendingCommits.TryDequeue(out var plain))
+                        return null;
+                    _lastPlainCommit = plain;
+                    if (timestampedCopyExpected)
+                        _awaitingTimestampedCopy.Enqueue(plain);
+                    return plain;
+                case StreamingSpeechToTextObservationKind.CommittedTranscriptWithTimestamps:
+                    if (_awaitingTimestampedCopy.TryDequeue(out var copied))
+                        return copied;
+                    if (timestampedCopyExpected)
+                        return _pendingCommits.TryDequeue(out var timestamped) ? timestamped : null;
+                    return _lastPlainCommit;
+                default:
+                    return null;
+            }
+        }
     }
 
     private StreamingSpeechToTextObservation NewObservation(

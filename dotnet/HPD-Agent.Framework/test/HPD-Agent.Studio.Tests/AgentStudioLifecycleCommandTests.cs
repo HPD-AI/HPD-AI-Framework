@@ -14,7 +14,7 @@ using Xunit;
 
 namespace HPD.Agent.Studio.Tests;
 
-public sealed class AgentStudioLifecycleCommandTests
+public sealed partial class AgentStudioLifecycleCommandTests
 {
     private const string ApplicationId = "studio.tests";
 
@@ -30,7 +30,7 @@ public sealed class AgentStudioLifecycleCommandTests
           "allowUserQuestions": false,
           "includeReasoningInModelHistory": false,
           "coalesceDeltas": false,
-          "clients": { "transport": 0 },
+          "clients": {},
           "collapsing": {
             "enabled": true,
             "collapseClientTools": false,
@@ -355,7 +355,8 @@ public sealed class AgentStudioLifecycleCommandTests
         Convert.ToHexString(value.ToArray()).ToLowerInvariant();
 
     private static LifecycleHarness Harness(
-        SessionLifecycle? sessions = null, ThreadLifecycle? threads = null)
+        SessionLifecycle? sessions = null, ThreadLifecycle? threads = null,
+        Action<IServiceCollection>? configure = null)
     {
         sessions ??= new SessionLifecycle();
         threads ??= new ThreadLifecycle();
@@ -365,6 +366,7 @@ public sealed class AgentStudioLifecycleCommandTests
         services.AddSingleton<IAuthorizationService, AllowAuthorization>();
         services.AddSingleton<IAgentSessionService>(sessions);
         services.AddSingleton<IAgentThreadService>(threads);
+        configure?.Invoke(services);
         ServiceProvider provider = services.BuildServiceProvider();
 
         HPDBaseStudioAuthoritySnapshot authoritySnapshot = BaseAuthority();

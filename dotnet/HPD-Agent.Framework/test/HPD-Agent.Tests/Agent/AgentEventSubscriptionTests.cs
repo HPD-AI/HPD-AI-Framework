@@ -81,6 +81,16 @@ public sealed class AgentEventSubscriptionTests
         Assert.Equal(expected, deliveries.Count);
     }
 
+    /// <summary>Stops <paramref name="observation"/> and returns the live events it collected.</summary>
+    private static async Task<List<AgentEventDelivery>> CollectedAsync(ThreadSetObservation observation)
+    {
+        await observation.DisposeAsync();
+        var collected = new List<AgentEventDelivery>();
+        await foreach (var item in observation.ReadAsync(ThreadSetReadStart.Live))
+            collected.Add(item.Delivery);
+        return collected;
+    }
+
     [Fact]
     public async Task DescendantSubscription_PreservesBranchAttributionUnderConcurrentBreadth()
     {
@@ -95,10 +105,7 @@ public sealed class AgentEventSubscriptionTests
         AgentEventRoutes.RegisterChild(agent.EventCoordinator, right, root);
         AgentEventRoutes.RegisterChild(agent.EventCoordinator, leftLeaf, left);
         AgentEventRoutes.RegisterChild(agent.EventCoordinator, rightLeaf, right);
-        await using var inbox = agent.Subscribe(
-            root,
-            AgentEventHierarchy.Descendants,
-            EventInboxOptions.Deterministic(capacity: 32));
+        var observation = agent.Observe(ThreadSetScope.Thread(root, AgentEventHierarchy.Descendants));
 
         await Task.WhenAll(
             Task.Run(() => Emit(agent, left, "left")),
@@ -106,10 +113,8 @@ public sealed class AgentEventSubscriptionTests
             Task.Run(() => Emit(agent, leftLeaf, "left-leaf")),
             Task.Run(() => Emit(agent, rightLeaf, "right-leaf")));
 
-        var deliveries = new List<AgentEventDelivery>();
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(2));
-        while (deliveries.Count < 4)
-            deliveries.Add(await inbox.Reader.ReadAsync(timeout.Token));
+        var deliveries = await CollectedAsync(observation);
+        Assert.Equal(4, deliveries.Count);
 
         Assert.Contains(deliveries, item => item.Route.Path.SequenceEqual([root, left, leftLeaf]));
         Assert.Contains(deliveries, item => item.Route.Path.SequenceEqual([root, right, rightLeaf]));
@@ -131,12 +136,11 @@ public sealed class AgentEventSubscriptionTests
         var root = new ThreadKey("parent-session-" + Guid.NewGuid().ToString("N"), "root");
         var child = new ThreadKey("isolated-child-session-" + Guid.NewGuid().ToString("N"), "child");
         AgentEventRoutes.RegisterChild(agent.EventCoordinator, child, root);
-        await using var inbox = agent.Subscribe(root, AgentEventHierarchy.Descendants);
+        var observation = agent.Observe(ThreadSetScope.Thread(root, AgentEventHierarchy.Descendants));
 
         Emit(agent, child, "cross-session");
 
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(2));
-        var delivery = await inbox.Reader.ReadAsync(timeout.Token);
+        var delivery = Assert.Single(await CollectedAsync(observation));
         Assert.Equal([root, child], delivery.Route.Path);
     }
 
@@ -152,7 +156,7 @@ public sealed class AgentEventSubscriptionTests
         AgentEventRoutes.RegisterChild(agent.EventCoordinator, left, root);
         AgentEventRoutes.RegisterChild(agent.EventCoordinator, right, root);
         AgentEventRoutes.RegisterChild(agent.EventCoordinator, leaf, left);
-        await using var inbox = agent.Subscribe(left, AgentEventHierarchy.ThreadAndDescendants);
+        var observation = agent.Observe(ThreadSetScope.Thread(left));
         var leftEvent = EventFor(left, "left");
         var leafEvent = EventFor(leaf, "leaf");
 
@@ -160,9 +164,7 @@ public sealed class AgentEventSubscriptionTests
         Emit(agent, right, "right");
         agent.EventCoordinator.Emit(leafEvent, AgentEventRoutes.Create(agent.EventCoordinator, leafEvent));
 
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(2));
-        Assert.Same(leftEvent, (await inbox.Reader.ReadAsync(timeout.Token)).Event);
-        Assert.Same(leafEvent, (await inbox.Reader.ReadAsync(timeout.Token)).Event);
+        Assert.Equal([leftEvent, leafEvent], (await CollectedAsync(observation)).Select(item => item.Event));
     }
 
     [Theory]

@@ -33,9 +33,13 @@ namespace HPD.Audio.LiveKit;
 /// <para>
 /// Hanging up unpublishes the call's track and unsubscribes the participant's; the participant stays in the room. While the
 /// room recovers a lost session the call is <see cref="AudioCallState.Disconnected"/>, then connected again: after a resume
-/// on the same track, after a full rejoin on the track published again with the same client track id. Outbound audio
-/// written while the room's media is down is dropped, and <see cref="AudioCall.Playback"/> reports it as not played
-/// (cleared); the participant's audio has a gap.
+/// on the same track, after a full rejoin on the track published again with the same client track id. While the room's
+/// media is down the call's playbacks (<see cref="AudioCall.PlayAsync(HPD.Audio.Primitives.IAudioSource, CancellationToken)"/>) pause as with
+/// <see cref="AudioCall.PauseOutboundAudioAsync"/>: what they had queued and not sent is kept, nothing counts as played, and
+/// they go on from there once the media is back (a playback started meanwhile waits). This pause is separate from the
+/// application's own: playback goes on once neither holds it. Frames written straight to <see cref="AudioCall.OutboundAudio"/>
+/// while the media is down are dropped, and <see cref="AudioCall.Playback"/> reports them as not played (cleared); the
+/// participant's audio has a gap.
 /// </para>
 /// <para>
 /// <b>Phone participants.</b> A SIP participant is a phone leg LiveKit SIP bridges into the room. When its call ends on this
@@ -923,7 +927,7 @@ public sealed class LiveKitAudioCall : RtpAudioCall
         sendingOn = transceiver;
         if (!mediaUp)
         {
-            PauseOutbound();
+            await PauseOutboundAsync(cancellationToken).ConfigureAwait(false);
         }
 
         sendReady = true;
@@ -979,21 +983,29 @@ public sealed class LiveKitAudioCall : RtpAudioCall
         }
     }
 
-    /// <summary>Sends the outbound audio nowhere while the room's media is down: it is dropped and counted (caller holds the gate).</summary>
-    private void PauseOutbound()
+    /// <summary>
+    /// Stops the outbound audio while the room's media is down (caller holds the gate): the playbacks pause first, taking
+    /// back what the session had queued and not sent, so none of it counts as played; then frames written straight to the
+    /// outbound path go to the gap, which drops and counts them.
+    /// </summary>
+    private async Task PauseOutboundAsync(CancellationToken cancellationToken)
     {
         if (gap is not null)
         {
             return;
         }
 
+        await PauseOutboundAudioForCallKindAsync(cancellationToken).ConfigureAwait(false);
         var next = new LiveKitOutboundGap();
         AttachOutbound(next, next);
         Volatile.Write(ref gap, next);
         LiveKitAudioLog.CallOutboundPaused(logger, Id);
     }
 
-    /// <summary>Ends the gap once a session sends again: its audio is counted as dropped (caller holds the gate).</summary>
+    /// <summary>
+    /// Ends the gap once a session sends again (caller holds the gate, the session attached): what was written straight to
+    /// the outbound path meanwhile is counted as dropped, and the paused playbacks go on.
+    /// </summary>
     private void EndGap()
     {
         if (Volatile.Read(ref gap) is not { } ended)
@@ -1002,6 +1014,7 @@ public sealed class LiveKitAudioCall : RtpAudioCall
         }
 
         Volatile.Write(ref gap, null);
+        ResumeOutboundAudioForCallKind();
         Interlocked.Add(ref droppedOutboundTicks, ended.Dropped.Ticks);
         LiveKitAudioLog.CallOutboundResumed(logger, Id, ended.Dropped.TotalMilliseconds, ended.DroppedFrames);
     }
@@ -1018,7 +1031,7 @@ public sealed class LiveKitAudioCall : RtpAudioCall
 
             if (!up)
             {
-                PauseOutbound();
+                await PauseOutboundAsync(cancellationToken).ConfigureAwait(false);
             }
             else if (gap is not null && publishedTrack is { } track && ReferenceEquals(sendingOn, track.Transceiver))
             {

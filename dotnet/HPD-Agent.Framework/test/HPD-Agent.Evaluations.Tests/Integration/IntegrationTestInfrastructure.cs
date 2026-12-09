@@ -177,6 +177,7 @@ internal sealed class FakeSessionStore : ISessionStore
     public ValueTask<ThreadEventHead?> GetThreadEventHeadAsync(ThreadKey thread, CancellationToken ct = default) => _inner.GetThreadEventHeadAsync(thread, ct);
     public IAsyncEnumerable<ThreadDescriptor> ListThreadsAsync(string sessionId, ThreadListRequest request, CancellationToken ct = default) => _inner.ListThreadsAsync(sessionId, request, ct);
     public IAsyncEnumerable<ThreadExecutionStart> ListExecutionStartsAsync(ThreadExecutionQuery query, CancellationToken ct = default) => _inner.ListExecutionStartsAsync(query, ct);
+    public ValueTask<InputReceiptRecording> RecordInputReceiptAsync(string sessionId, InputReceipt receipt, InputReceiptRetention retention, CancellationToken ct = default) => _inner.RecordInputReceiptAsync(sessionId, receipt, retention, ct);
     public IAsyncEnumerable<ThreadEventBatch> ReadThreadEventsAsync(ThreadKey thread, ThreadEventReadRequest request, CancellationToken ct = default) => _inner.ReadThreadEventsAsync(thread, request, ct);
     public IAsyncEnumerable<ThreadEventBatch> ObserveThreadEventsAsync(ThreadKey thread, ThreadJournalCursor after, ThreadObservationOptions options, CancellationToken ct = default) => _inner.ObserveThreadEventsAsync(thread, after, options, ct);
     public Task DeleteThreadAsync(string sessionId, string threadId, CancellationToken ct = default) => _inner.DeleteThreadAsync(sessionId, threadId, ct);

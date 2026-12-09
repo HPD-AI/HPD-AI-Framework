@@ -143,3 +143,45 @@ public static class AgentMessagePolicy
         return false;
     }
 }
+
+/// <summary>
+/// The stable ID of a message's author, beside <see cref="ChatMessage.AuthorName"/>. It is kept in the message's
+/// <see cref="ChatMessage.AdditionalProperties"/> and stored with the message.
+/// </summary>
+public static class AgentMessageAuthor
+{
+    /// <summary>The <see cref="ChatMessage.AdditionalProperties"/> key that holds the author ID.</summary>
+    public const string AuthorIdPropertyName = "hpd.message.authorId";
+
+    /// <summary>Sets the message's author ID; null removes it.</summary>
+    public static ChatMessage WithAuthorId(this ChatMessage message, string? authorId)
+    {
+        ArgumentNullException.ThrowIfNull(message);
+
+        if (string.IsNullOrEmpty(authorId))
+        {
+            message.AdditionalProperties?.Remove(AuthorIdPropertyName);
+            return message;
+        }
+
+        message.AdditionalProperties ??= [];
+        message.AdditionalProperties[AuthorIdPropertyName] = authorId;
+        return message;
+    }
+
+    /// <summary>Gets the message's author ID, or null when it has none.</summary>
+    public static string? GetAuthorId(this ChatMessage message)
+    {
+        ArgumentNullException.ThrowIfNull(message);
+
+        if (message.AdditionalProperties?.TryGetValue(AuthorIdPropertyName, out var raw) != true)
+            return null;
+
+        return raw switch
+        {
+            string text when text.Length > 0 => text,
+            JsonElement { ValueKind: JsonValueKind.String } json when json.GetString() is { Length: > 0 } text => text,
+            _ => null
+        };
+    }
+}
