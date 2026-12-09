@@ -2,52 +2,223 @@
 
 All notable changes to the HPD AI Framework are documented in this file.
 
-## Unreleased
+## HPD-Agent 0.9.8 - Unreleased
 
-### Workflows replace multi-agent orchestration
+HPD-Agent 0.9.8 is a pre-1.0 release. It changes the public API, the hosted HTTP API, the generated clients, and the saved formats of session stores, workflows, and graphs. None of the removals and renames below has an alias, shim, compatibility reader, or migration tool.
 
-**Breaking.** These changes have no aliases or migration.
+### Highlights
+
+- The runtime and its agents are separate. `AgentRuntime`, built by `AgentRuntimeBuilder`, runs every agent of an application; an agent is an `AgentConfig` registered with `AddAgent`. `AgentBuilder` is removed and `Agent` is internal.
+- Threads belong to no agent. Each run names its agent, or runs the runtime's default agent, and the one guard is one execution per thread. Runs on a busy thread wait, join the running turn, interrupt it, or are refused (`AgentRunOptions.WhenBusy`), and report how they were admitted (`AgentAdmission`).
+- Runtime channels connect a conversation on a platform (a Slack thread, a phone call) to the runtime. Every bot adapter runs on them, and bots can now show and answer every request and stop a turn.
+- `HPD-Agent.Voice` answers phone and browser calls with a runtime's agents, on chat models (speech-to-text, model, text-to-speech) or realtime models. It replaces `HPD-Agent.Audio`.
+- Workflows run on the agent runtime and replace multi-agent orchestration (`HPD-Agent.Workflows` replaces `HPD-Agent.MultiAgent`). HPD-Graph has one document format, new conditions and routing, and node approvals.
+- HPD-RealtimeMedia is a managed call stack: WebRTC, SIP, Twilio Media Streams, and LiveKit calls under one handler, with no native WebRTC or SIP dependency.
+- `runtime.Observe` reads a whole session, or a thread and its descendants, from a cursor and then live.
+- Tool harnesses and middleware receive configuration one way (`IConfig<T>`), and global middleware takes per-run overrides.
+- Agent Studio and the TypeScript Studio UI gain chat, provider setup, and model settings; they follow a separate release path.
+
+### Breaking changes
+
+These are the removals and renames that affect most applications. Each area section below lists its own in full.
+
+**Saved data.** Session stores written by 0.9.7 cannot be read by 0.9.8: thread events no longer accept removed fields (`defaultAgentId`, thread kind, visibility, and subagent fields), subagent execution policies are no longer in the journal, and the journal generation is gone. Start with empty file, in-memory, and HPD Base session stores. Also:
+
+- A thread in which an agent called a `[MultiAgent]` tool no longer loads.
+- Saved HPD-Graph graphs and queued activations in the old document form no longer load.
+- An agent definition with an `audio` section is refused as an unknown field. A `middlewareConfigs` property on a harness reference is refused.
+- Authority journal files are no longer read.
+- Bot conversations on every platform start over: conversation keys changed (see [Bots](#bots)).
+- `FileSessionStore` thread descriptors move to version 3; older descriptors rebuild from the journal on first read.
+
+**The runtime and its agents.**
 
 | Before | After |
 | --- | --- |
-| `HPD-MultiAgent`, `HPD.MultiAgent.*` | `HPD-Agent.Workflows`, `HPD.Agent.Workflows.*` |
-| `[MultiAgent]`, `[MultiAgent<T>]` returning `AgentWorkflowInstance` | `[Workflow]`, `[Workflow<T>]` returning `GraphBuilder`, `GraphConfig`, or `WorkflowRef` |
-| `StreamEvents` on the attribute | Removed. A workflow's events are always seen under the caller's thread |
-| `ToolCallType`, `HPDCapabilityKind`, `CapabilityFunctionKind` value `MultiAgent` | `Workflow` |
-| `AgentOperationSourceKind.MultiAgent` | Removed. Workflow operations use `Workflow`; `ProviderOperation` keeps its saved value |
-| `IMultiAgentWorkflow`, `MultiAgentRuntime` | Removed |
+| `new AgentBuilder()...BuildAsync()` returning `Agent` | `new AgentConfig()` for each agent, `new AgentRuntimeBuilder().AddAgent(id, config).BuildAsync()` returning `AgentRuntime` |
+| `WithAgentId(id)` | The `id` argument of `AddAgent` |
+| `AgentBuilder.FromFile`, `AgentConfig.BuildFromFileAsync`, `BuildFromFile` | `AddAgent(id, HpdAgentConfigSerializer.ReadFileWithSource(path)!)` |
+| `AgentFactory.CreateAsync(config)` | `runtime.Agents.CreateAsync(id, config)` or `AddAgent(id, config)` |
+| `WithAPIConfiguration(configuration)` | `AddSecretResolver(new ConfigurationSecretResolver(configuration))` |
+| `WithAgentStore(store, persistOnBuild)`, `AgentStoreOptions.PersistOnBuild` | Removed. Code agents are never stored |
+| `agent.Definitions` (`AgentDefinitionInfo`) | `runtime.Agents` (`AgentDefinition`) |
+| `agent.StartAsync`, `StopAsync`, `IsRunning` | `BuildAsync()` starts the runtime and disposing it stops it |
+| `SubscribeAny`, `CreateEventInbox`, `ObserveStruct`, `Func<T, Task>` handlers | `Subscribe<T>(...)` (handler or inbox), `SubscribeStruct`, `Func<T, ValueTask>` |
+| `AnswerRequestAsync`, `TryAnswerRequestAsync`, `CancelOperationAsync` | `RunAsync(new RespondInputEvent { ... })`, `RunAsync(new CancelInputEvent { ... })` |
+| `Task<AgentInputResult> RunAsync(AgentInputEvent)` | `AgentRun RunAsync(AgentInputEvent, AgentRunOptions?)`; await it for the result |
+| `agent.ListSessionsAsync()` | `runtime.SessionStore.SearchSessionsAsync()` |
+| `UserMessagesInputEvent.Delivery`, `AgentInputDelivery` | Removed. A message joins the running turn or starts one |
 
-**Saved data:** a thread in which an agent called a `[MultiAgent]` tool no longer loads.
+**Hosting.**
 
-A workflow tool call returns the output node's answer, not every node's text. A workflow is registered with `AddWorkflow` or returned by a `[Workflow]` method, and run with `RunWorkflowAsync`.
+| Before | After |
+| --- | --- |
+| `AddHPDAgentHost`, `AddHPDAgentHostFromConfigFile`, `AddHPDAgentHostFromConfiguration`, `HPDAgentHostOptions` | `AddHPDAgentRuntime(name, runtime => ...)` |
+| `MapHPDAgentHostApi` | `MapHPDAgent` |
+| `/agents/{agentId}/sessions/{s}/threads/{t}/...` | `/sessions/{s}/threads/{t}/...`; an input names its agent in its body |
+| `POST /inputs` returning `disposition` | `{ admission, result }` |
+| `GET /event-catalog`, `GET /input-catalog` | `GET /composition/events`, `GET /composition/inputs` |
+| `GET /storage` | Removed |
+| `GET /sessions/{s}/threads/{t}/subagents`, `POST .../subagents/{localId}/inputs`, `POST .../queue/start` | Removed |
 
-A workflow file is an HPD-Graph file, read with `AgentWorkflow.FromFile`. A node names a registered agent (`agentId`), writes its own (`agent`), or names a file beside the workflow file (`agentFile`).
+**Packages and namespaces.**
 
-`runtime.Workflows` creates, reads, updates, and deletes saved workflows, and `RunWorkflowAsync` runs them. They live in an HPD-Graph definition store, given with `WithWorkflowStore`; `HPD-Agent.Workflows.HpdBase` has a durable one. A run keeps the revision it started with. `IGraphDefinitionStore` gains `CreateAsync`, `SaveIfUnchangedAsync`, and `PersistenceCapability`.
+| Before | After |
+| --- | --- |
+| `HPD-Agent.MultiAgent`, `.AspNetCore`, `.HpdBase` (`HPD.MultiAgent.*`, `HPD.Agent.MultiAgent.*`) | `HPD-Agent.Workflows`, `.AspNetCore`, `.HpdBase` (`HPD.Agent.Workflows.*`) |
+| `HPD-Agent.Audio`, `HPD-Agent.Audio.LiveKit`, `HPD-Agent.Audio.LiveKit.NativeAssets` | `HPD-Agent.Voice`, `HPD-Agent.Voice.AspNetCore` |
+| `HPD-Audio.Connections` | `HPD-Audio.Calls` |
+| `HPD.Agent.Authority` namespace | Removed |
 
-A workflow run that the application stopped can be resumed: `runtime.WorkflowRuns` lists, resumes, and cancels runs. A run keeps its run configs. A workflow and its nodes take subagent run configs as well as run configs. Graph checkpoints carry the whole run state, and `IGraphDefinitionStore` now also keeps executions, checkpoints, and claims, so custom stores must implement them.
+**Other removals.** Continuation prompts (`ContinuationPermissionMiddleware`) and hard compaction are removed; provider background responses (`WithBackgroundResponses`) are removed; the agent control hooks (`IAgentControlHook`) are removed; run sandbox capability settings are removed; `AgentModelTransportMode.Auto` is removed. The sections below give the full lists.
 
-`QueueWorkflowAsync` runs a workflow later or in the background, with a due time and an idempotency key, and `runtime.WorkflowRuns.CancelAsync` cancels it. The queue is in memory unless `WithWorkflowQueue` gives another; `HPD-Agent.Workflows.HpdBase` has a durable one.
+### The runtime and its agents
 
-**Breaking.** The hosted multi-agent API is replaced. `MapHPDMultiAgentApi`, `IHPDMultiAgentWorkflowBackend`, its types, and `AddHPDMultiAgentHpdBase` are removed. `MapHPDWorkflowApi` maps the workflow routes of a hosted runtime, with `HpdWorkflowClient` for .NET and `WorkflowClient` for TypeScript.
+`AgentRuntime` is one per application or hosted runtime and answers every runtime-wide question. An agent is an `AgentConfig`, configured with its own `With...` methods and registered with `AddAgent(id, config, isDefault)`. Each `AgentConfig` method keeps the name and parameters of the `AgentBuilder` method it replaces, in the same packages, unless listed here.
 
-The old multi-agent types are removed, with their configuration files, conversation policies, router agents, and `WorkflowHostBinding`. `WorkflowTracing` replaces `WorkflowTracingObserver`; `MetricsObserver` and `WorkflowMetrics` have no replacement.
+```csharp
+var assistant = new AgentConfig()
+    .WithOpenAI("gpt-5-mini")
+    .WithInstructions("Be concise.");
 
-### HPD-Graph
+await using var runtime = await new AgentRuntimeBuilder()
+    .WithFileSessionStore("./sessions")
+    .AddAgent("assistant", assistant)
+    .BuildAsync();
 
-**Breaking.** Graphs are written in one format: `start`, `output`, node ids as keys, `handler`, `with`, `when`, `limit`, and `cases`. The old member names are refused, so saved graphs and queued activations in the old form no longer load.
+var result = await runtime.RunAsync("Hello");
+```
 
-Comparisons are case-sensitive unless a condition says otherwise, values of different kinds do not compare, and a default edge is followed only when no other conditional edge from its node is.
+- `AgentRuntimeBuilder` holds what every agent shares: session, agent, content, and skill stores; secrets and provider authentication; logging, telemetry, and tracing; event composition and durability; shared middleware (`WithMiddleware`, `ReplaceMiddleware<T>`, and the others); `WithPermissions`, `WithSandbox`, `WithClientTools`; evaluations; `WithToolHarnessCatalogFrom<T>`, `WithStateAssembly`, `WithToolSerializerOptions`, `WithRuntimeRunConfig`, `WithDefinitionValidationLimits`. New: `AddAgent`, `WithInputComposition`, `WithProviderModelCatalog`, and `WithModelsDev(catalog, mappings)` from `HPD-Agent.ModelsDev`.
+- `WithOpenAICodex(model, accountId, httpClient, ...)` becomes `AgentConfig.WithOpenAICodex(model, accountId, storeKey)` plus `AgentRuntimeBuilder.WithOpenAICodexExperimentalOAuth(...)`. `WithHuggingFaceOAuth` splits the same way.
+- `WithTool(string "Harness.function")` and the qualified form of `WithTool<T>` are removed; use `WithTool<T>("function")`. `WithFunctionRetryStrategy`, `WithModelRetryStrategy`, `WithErrorDetector`, and `WithExternalPIIDetector` take no name. `FinalizeWebSearch()` is removed; the Tavily key is the secret `Tavily:ApiKey`.
+- `AgentConfigSnapshot` is replaced by `AgentConfig.Clone()` and `AgentConfig.ToPortable()`. `AgentPolicyExtensionRegistry` and named policy references are removed.
+- `BuildAsync()` builds no agent. It fixes the composition, registers and validates the code agents, and runs the shared middleware's start hooks once. Each agent is built on first use; a build failure surfaces at its first run, or from `InspectCapabilitiesAsync(agentId)` as `AgentBuildFailedException`.
+- The default agent is the only code agent, or the one registered with `isDefault: true`. A runtime with no code agents has no default, and an input that names no agent throws `NoDefaultAgentException`. A definition with no `Name` takes its id.
+- Process-local parts (chat clients, client middleware, native functions, harness instances, capability sources, literal API keys, retry and detector strategies) live on the definition, marked `[ProcessLocal]`, so every agent built from it gets them. `runtime.Agents` returns `AgentDefinition(Id, Source, Config, ProcessLocal)` describing them. `CreateAsync` and `UpdateAsync` refuse them with `AgentDefinitionProcessLocalException` (`agent_definition_process_local`).
+- Definitions are checked against the runtime's composition (`runtime.Composition`: `Providers`, `ToolHarnesses`, `Middleware`, `Events`, `Inputs`) at `BuildAsync()` for code agents and on save for stored ones, with `agent_provider_unknown`, `agent_provider_family_unsupported`, `agent_harness_unknown`, `agent_harness_function_unknown`, and `agent_middleware_unknown`. A harness is named by its exact activation identity; class names and case-insensitive matches are refused.
+- One agent's settings stay with that agent: retry, circuit breaker, timeouts, error handling, PII protection, image handling, and permission overrides no longer run for every agent of the runtime.
+- Typed errors replace message text: `AgentDefinitionExistsException`, `AgentDefinitionReadOnlyException`, `ThreadHasChildrenException`, `ThreadExecutionActiveException`, `ThreadExistsException`. `runtime.Agents.CreateAsync` and `UpdateAsync` validate and throw `ValidationException`; `IAgentStore.CreateAsync` saves atomically. Custom agent stores implement `CreateAsync`.
+- A runtime built without an agent store or session store owns an in-memory one; agents in one process no longer share a default store. A hosted runtime uses the stores registered in the application's services unless the recipe names others.
+- `runtime.Executions` lists, reads, queries, and waits for executions (`ListAsync`, `GetAsync`, `WaitForFinishAsync`, `QueryAsync`, `GetActiveAsync`, `GetStateAsync`, `GetActivityAsync`). `ThreadExecutionProjection` is renamed `ThreadExecution` and gains `IsTerminal` and `Models`. `ThreadExecutionQuery` finds one agent's runs across sessions; custom session stores implement `ISessionStore.ListExecutionStartsAsync`.
+- `runtime.Content` uploads, lists, downloads, and deletes thread content. Deleting a session or thread now deletes its threads' content.
+- `runtime.SessionStore` and the store extensions `SearchSessionsAsync`, `UpdateSessionAsync`, `UpdateThreadAsync`, `GetSubAgentsAsync`, and `ReadThreadDeliveriesAsync` are the one path to session and thread data.
+- `AgentConfig.PlanMode` (`PlanModeConfig`) holds plan mode; `WithPlanMode` only sets it, and `PlanModeOptions` is removed. `AgentConfig.Shutdown.GracefulDrainTimeout` bounds disposal.
+- Packages extend the runtime with features (`GetOrAddFeature`), feature-owned definitions, event roots and labels on runs (`AgentEvent.Labels`), events and requests no agent raised, and input types (`AgentRuntimeFeatureContext.AddInput<TInput>`, `IAgentInputHandler<TInput>`, `AgentInputContext`). `runtime.GetInputRoutingClass(type)` replaces the static `AgentInputEvent.GetRoutingClass`. `AgentRunConfig.FeatureRunConfigs` (`IAgentFeatureRunConfig`) carries a feature's per-run settings.
+- `AgentRunOptions.ResponseFormat` sets the form of a run's answers; child agents do not inherit it.
+- The iteration limit is a hard stop: a turn ends after `MaxAgenticIterations` model calls (default 10) with the termination reason `Maximum iterations (N) reached`. `ContinuationPermissionMiddleware`, `ContinuationRequestEvent`, `ContinuationResponseEvent`, `AgentConfig.ContinuationExtensionAmount`, and `WithContinuationExtensionAmount` are removed.
+- `IAgentControlHook`, `CompositeAgentControlHook`, `AgentControlEnvelope`, and `IAgentToolAuthorizationGate` are removed. Nothing in the framework called them.
+- Provider background responses are removed: `AgentConfig.BackgroundResponses`, `BackgroundResponsesConfig`, `WithBackgroundResponses`, `AgentRunConfig.BackgroundResponses`, `BackgroundResponsesRunConfig`. `AgentContextRunConfig.ToolInstances` and `SharedToolInstances`, which had no effect, are removed.
+- A native library host sets the `HpdAgentApplication` MSBuild property; `NativeLib` no longer marks an application for the source generators.
 
-A map node writes its results as the `results` output, not as a bare list, and runs every item at once unless `maxParallel` limits it. A sub-graph or map item returns its output nodes' outputs, and starts without the outer graph's node results.
+Fixed:
 
-**Breaking.** A node asks a person only through `RequiresApproval`. `Suspended.ForHumanApproval`, `SuspendReason.HumanApproval`, `NodeApprovalTimeoutEvent`, `SuspensionOutcome`, and `SuspensionOptions` (with `WithSuspensionOptions`, `WithActiveWait`, `WithImmediateSuspend`, and the `suspensionOptions` document key) are removed. A node that suspends for an external task saves its checkpoint and stops the run; it no longer waits in process for an answer, and a checkpoint that cannot be saved fails the run. `ExecuteStreamingAsync` and `StreamingOptions` are removed; subscribe to the context's event coordinator.
+- A background operation, including a background subagent, now queues its follow-up turn on the parent.
+- `runtime.GetPendingRequests(thread)` returns pending permission requests.
+- A turn ended by an output tool (including structured output in tool mode) saves results for its tool calls, so the next provider request is accepted.
+- The committed `MessageTurnFinishedEvent` keeps the termination reason and changes made by after-turn middleware. The distributed response cache matches messages that carry thread identities.
 
-**Breaking.** HPD-Graph sets no limits of its own: no iteration limit (it was 10, or 25 with iteration options), no limit on nodes running at once (it was four per processor), and no polling wait limit (it was an hour). `IterationOptions.MaxIterations` is removed. A limit that is set must allow something to happen. `[Workflow]` tools have no timeout unless `TimeoutSeconds` is set (it was 300). A loop whose condition never fails now runs until it is cancelled.
+### Threads, sessions, and runs
+
+- Threads are not bound to an agent. `THREAD_CREATED` and `THREAD_UPDATED` drop `defaultAgentId` and refuse unknown fields; `Thread.DefaultAgentId`, `ThreadDescriptor.DefaultAgent`, `ThreadDefaultAgentBinding`, and `CreateSessionRequest.AgentId` are removed. A run that names no agent uses the runtime's default agent.
+- A thread's record holds only its relations to other threads: `ThreadDescriptor.Parent` (the thread that created it) and the fork it came from. `ThreadKind`, `ThreadVisibility`, `ThreadListRequest.IncludeHidden`, the subagent fields on `Thread`, `ThreadDescriptor.RuntimeChild`, and `SubAgent.Metadata` are removed. HPD reads and writes no thread or session metadata: the fork keys, the reserved-name refusal (`thread_fork_reserved_metadata_key`), and the multi-agent session and thread keys are removed.
+- Every run has a session. A run without `sessionId` creates one with its `main` thread (`AgentTurnResult.SessionId`, `ThreadId`). A run that names a session but no thread runs on `main`, creates `main` when the session has no threads, and throws `AmbiguousThreadException` when the session has threads but no `main`. Attached `Session` and `Thread` objects the store lacks are saved.
+- `CreateThreadAsync` takes `description`, `tags`, `metadata`, and `parent`, written in one `THREAD_CREATED`; `cancellationToken` now follows `metadata`. `ThreadForkOptions` takes `Name`, `Description`, `Tags`, and `AgentId`. A taken thread id throws `ThreadExistsException`. `CreateSessionAsync` names the `main` thread `main`. Forks take the session lock.
+- `runtime.GetThreadGraphAsync(sessionId)` returns `ThreadGraph` (`Threads`, `ForkGroups`) by one rule for the hosted route and the TUI. `ThreadForkGraph` is internal; `ThreadForkGroupMember.Thread` is a `ThreadDescriptor`. A projected thread's `CreatedAt` comes from its creation event.
+- A user message whose `MessageId` is already on its thread is refused with `ThreadMessageExistsException`.
+- Hard compaction is removed. Compaction is soft only and journals are append-only: `CompactionCommitMode`, `ISessionStore.ReplaceThreadEventsAsync`, `ThreadJournalReplaceResult`, `ThreadJournalReplacedException`, the rebase seed providers, and the journal generation (`ThreadJournalCursor(Generation, SequenceNumber)` becomes `ThreadJournalCursor(SequenceNumber)`) are removed. `CompactAtMessage` and `CompactAtTurn` lose `ExpectedJournalGeneration`. The thread-journal-rebased event is gone.
+- `ISessionStore.TryPrepareSessionAsync`, `Session.Preparation`, `SessionPreparationDescriptor`, and `SessionPreparationResult` are removed.
+
+#### Run admission
+
+| Before | After |
+| --- | --- |
+| A busy thread made a run wait, or failed a second agent's input with `thread_execution_busy` | Every agent on a session store shares one line per thread, in arrival order |
+| `AgentBusyBehavior.Wait`, `Reject` | `Join` (default), `Queue`, `Interrupt`, `Reject` |
+| — | `AgentConfig.WhenBusy`, the agent's default; `AgentRunOptions.WhenBusy` is nullable and overrides it |
+| `AgentRunStart` (`Started`, `Busy`, `NoExecution`) | `AgentAdmission` (`Started`, `Joined`, `Queued`, `Interrupted`, `Rejected`, `Duplicate`, `NoExecution`) on `run.Started` |
+| `AgentInputResult.Steered`, `AgentInputResult.Rejected` | `AgentInputResult.NotRun`, carrying the `AgentAdmission` |
+| `AgentInputDisposition.Queued` (`"queued"`) | `Started` (`"started"`) |
+| A repeated `ClientInputId` ran again | It is admitted as `Duplicate` and does not run. Custom session stores implement `ISessionStore.RecordInputReceiptAsync`; `SessionStoreOptions.InputReceipts` keeps receipts seven days and 10,000 per session by default |
+| A repeated cancel answered `NoActiveExecution` | A `CancelInputEvent` with a `ClientInputId` and `SessionId` answers with the first cancel's disposition |
+
+- A user message sent while a turn runs joins that turn when the turn is the same agent's and still accepts input; the turn reads it before its next model request. Messages a cancelled or failed turn had not read are answered in one follow-up turn.
+- `RespondInputEvent` answers any waiting request (`AgentInputResult.Responded`); `RespondInputEvent.ResponderId` is stored with the response. `CancelInputEvent` cancels one live execution or runtime-owned operation (`AgentInputResult.Control`). Both run as active control beside the work they target.
+- The session store's `IThreadExecutionController` owns every execution, hosted or not. When an execution finishes, requests it left unanswered end with `AgentRequestTerminatedEvent` (`Abandoned`), and execution start and finish events are published live as well as committed. `ThreadExecutionState.Ownership` and `ThreadExecutionOwnership` are removed.
+- Disposing the runtime ends inputs still waiting for their thread with `OperationCanceledException`; running turns drain for `GracefulDrainTimeout`.
+
+#### Observation and events
+
+- `runtime.Observe(ThreadSetScope)` replays every thread in a session (`ThreadSetScope.Session`) or a thread and its descendants (`ThreadSetScope.Thread`) from a `ThreadSetCursor`, then follows them live, with no event twice and none missed. `ReadAsync` starts from `ThreadSetReadStart.Beginning`, `After(cursor)`, or `Live`. A reader that falls behind ends its own observation with `ThreadSetObservationFellBehindException` instead of stalling every agent.
+- `Observe` is the one routed reader: the routed `Subscribe` overloads returning `DeliveryInbox<AgentEventDelivery>` are removed. `Subscribe` stays for handlers and typed inboxes, live only, and gains a session scope. `runtime.GetPendingRequests(sessionId)` lists a session's waiting requests.
+- A live observer reads each streamed message's text once. A replaying observation opened while a message streams reads the message whole.
+- `THREAD_EXECUTION_STARTED` carries `Inputs` (`AgentTurnInput(ClientInputId, AuthorId, AuthorName)`), one per input the turn answers. `message.WithAuthorId(id)` sets a user message's author; `USER_MESSAGE` stores `authorId` and `authorName`.
+- `runtime.SayAsync(thread, text, options, agentId)` writes an assistant message with no model call, behind a running turn. `SayAsync` on hook, function, and input contexts adds text to the running execution's output. `runtime.ReplaceMessageAsync` replaces a committed message (`ThreadMessageNotFoundException`).
+- Events derive from named families (`[EventFamily]`), so one subscription receives a whole kind of activity. The family name appears in the event catalog, OpenAPI (`x-hpd-event-family`), and the generated clients. `ExecuteCommandEvent` becomes `AgentCommandEvent`, `FileMutationAppliedEvent` becomes `AgentFileEvent`, `LanguageServerEvent` becomes `AgentLanguageServerEvent`, and the debug bases become `AgentDebugSessionEvent`, `AgentDebugStateEvent`, and `AgentDebugProgressEvent` (`IDebugEvent` matches all three). An event may not derive from an abstract class that is not a family (`HPDAEVT008`). Regenerate clients.
+- A stored event with an unknown name, or one that no longer fits its contract, is kept as `UnrecognizedAgentEvent` and logged; its thread loads, forks, and replays. `UnknownAgentEventDiscriminatorException` and `UnknownDurableAgentEventException` are removed. `FileSessionStore` and `HpdBaseSessionStore` take an optional logger.
+- HPD-Events: `EventInboxOptions.FaultWhenFull` and `EventSubscriptionOptions.FaultWhenFull` end a full inbox with `EventInboxOverflowException` instead of making the publisher wait. A handler can dispose its own subscription.
+
+### Runtime channels
+
+A channel connects one conversation on a platform to the runtime. The platform's key finds the session the conversation lives in, so it continues on every message and after a restart.
+
+- `runtime.Channels.GetOrOpenAsync(ChannelKey, ChannelOptions)` opens a channel in session scope; `AttachAsync(key, thread, options)` attaches one to a thread the application owns. `ChannelOptions.Binding` (`ChannelBinding.Agent`, `WorkflowBinding`) or `Route` chooses who answers on each send; `ResolveAsync` reports it. `ChannelOptions.Session` chooses the session of a key's first open.
+- `channel.SendAsync(ChannelInput)` runs input; every run a channel starts carries the labels `channel.kind` and `channel.key`. `ChannelSendContext.RunAsync` runs a handler's input as the channel's run.
+- `channel.ReadOutputAsync(start)` projects the channel's scope into `ChannelOutput` (turn, text, replacement, request, and `Other` cases) with resumable cursors. Requests carry a `ChannelRequestPrompt`; answer with `channel.RespondAsync`. Packages add prompts with `AddRequestPrompt`. `GetPendingRequests()` returns `ChannelPendingRequest`. `InterruptAsync(interruptId)` cancels the conversation's running turn once per id.
+- `CloseAsync(reason, cancelTurnsAfter)` ends every reader. Disposing the runtime closes every channel.
+- `IAgentMiddleware.OnChannelOpenedAsync` (`ChannelOpenedContext`) runs once per key before its first input; input waits up to `AgentRuntimeBuilder.WithChannelOpenedTimeout` (5 s). A throwing hook reaches `OnErrorAsync` with `ErrorSource.Channel`.
+- `IChannelStore` keeps each key's scope, aliases, and checkpoint: in memory by default, `WithChannelStore(path)` for files, `AddHpdBaseChannelStore()` for HPD Base. A session or thread belongs to at most one channel; a conflicting key is refused with `ChannelScopeInUseException` (`channel_session_in_use`).
+- `context.Channel` on hook, function, and input contexts gives the channel's key, scope, sender, and capabilities (`AgentChannel.AddCapability<T>`); subagents see the same channel. `FunctionExecutionContext.Labels` gives the run's labels.
+- `WorkflowBinding(WorkflowId, ThreadId)` answers each input with a workflow run whose `Output` is the reply, with no model call (`WorkflowRunFailedException` on failure).
+- `AgentInputContext.CommitMessagesAsync` and `Labels`, `AgentInputEvent.UserMessages`, and `ChannelInput.ToUserMessage()` let a package input write messages.
+- A forked thread's copied events drop `channel.kind` and `channel.key`.
+
+### Configuration, tool harnesses, and middleware
+
+A tool harness or middleware that takes configuration declares a config record and takes `IConfig<T>` in its constructor. `config.For(context)` returns the run's value; `config.AgentDefaults` the agent's. Global middleware takes per-run overrides (`run.Middlewares.For<M>().Override(...)`, YAML `middlewares:`), and generated `...Overrides` types contain only `[RunOverridable]` properties.
+
+| Before | After |
+| --- | --- |
+| `IHarnessConfig<T>` | `IConfig<T>` |
+| `IHarnessConfigurationContext`, `HarnessConfigurationBinding` | `IConfigContext`, `ConfigBinding` |
+| `HarnessRunSettingAttribute` | `RunOverridableAttribute` |
+| `IHarnessSettingsValidator.ValidateSettings()` | `IConfigValidator.Validate()` |
+| `HarnessConfigurationContract`, `HarnessSettingSchema`, `HarnessSettingKind`, `HarnessConfigJson` | `ConfigContract`, `ConfigSchema`, `ConfigKind`, `ConfigJson` |
+| `HarnessOverrideValue<T>`, `IHarnessOverrides` | `OverrideValue<T>`, `IConfigOverrides` |
+| `HookContext.Config` (and runtime and input contexts) | `AgentConfig` |
+| `ToolHarnessMiddlewareDescriptor.Settings`, `MiddlewareFactory.Settings` | `Config` |
+
+- Removed: `ToolHarnessReference.MiddlewareConfigs` (`middlewareConfigs` is refused), `[HarnessConfigurationSection]`, `[MiddlewareConfiguration]`, `[ToolHarnessJsonContext]`, constructor inference from `Config` or `Options` type names, `MiddlewareFactory.ConfigType` and `CreateFromConfig`, the `ToolHarnessActivationContext.Get*Configuration*` methods, and `ToolHarnessMiddlewareDescriptor.UsesHarnessConfiguration` and `ConfigurationType`.
+- `WithMiddleware<M>(config)` and `ConfigureMiddleware<M>(config)` configure middleware. Registering an instance of a configurable middleware, or registering one in DI, fails (`middleware_config_conflict`). `[Middleware]` requires a nonempty, case-sensitive identity.
+- The Coding harness `Environment` and `LanguageServer` properties become the `coding.environment` and `coding.languageServer` middleware entries.
+- `AgentConfigUpdate` gains `planMode`, `permissions`, `imageHandling`, `whenBusy`, and `voice`.
+
+### Subagents
+
+- Subagents run on the parent's runtime. `SubAgent.FromConfig` registers a code agent; `SubAgent.FromAgentId` names any agent the runtime knows, code or stored. Harness subagents are never written to the agent store. A subagent gets the runtime's shared middleware, including `WithPermissions()` and `WithSandbox(...)`; a middleware its definition declares replaces the shared one of the same type for it.
+- A subagent's configuration is resolved on every run, including `continue`, from the runtime, the subagent's `AgentConfig`, and the parent's current subagent run configuration. It is no longer stored: `SubAgentExecutionPolicy`, `SubAgentClientSelectionSource`, the propagation-state records, and the `subagent_*_not_portable` and `subagent_locked_client_override_forbidden` errors are removed. A parent with a literal API key can run subagents, and the key is never journaled.
+- `AgentInputEvent.SubAgentRunConfigs` carries subagent run configs for a run, each with a `SubAgentRunConfig.Target` (`SubAgentTarget.All`, `Agent(id)`, or `Declared<T>(member)`); an exact entry keeps its middleware and evaluations. `SubAgentRunConfig.ClientInheritance` (`AgentClientInheritance`) and `PropagationScopes` choose per client family what a child takes from its parent. A subagent now gets its caller's non-chat client objects when it inherits them.
+- A subagent and its descendants use the parent run's `Workspace` and `Security` unless a `SubAgentRunConfig` sets them; a child of an `AutoApprove` run auto-approves too.
+- A subagent's thread is always in its parent's session, as `Fresh` or `Handoff`; `SubAgentContextPolicy.Isolated` and `context: "isolated"` are removed.
+- The runtime composes and does not lock: `AgentRunOptions.SubAgent` and `Controller`, `SubAgentRoute`, controller grants, `SubAgentControllerGrantedEvent`, registry tombstones and availability, `SubAgentForkPolicy`, `SubAgentForkOptions`, `AgentConfig.DefaultSubAgentForkOptions`, and `ThreadForkOptions.SubAgents` are removed. Send input to a subagent's agent and thread like any agent. A fork copies the thread's events, including the children its history names. `GetSubAgentsAsync` returns `SubAgentChildReference` values. `SubAgentActivity` is renamed `ThreadActivity`.
+
+### Agent client access
+
+| Before | After |
+| --- | --- |
+| `AgentClientSet.Chat`, `TextToSpeech`, `SpeechToText`, `Realtime`, `ImageGenerator`, `EmbeddingGenerator`, `HostedFiles` | `GetChatAsync` (new), `GetTextToSpeechAsync`, `GetSpeechToTextAsync`, `GetRealtimeAsync`, `GetImageGeneratorAsync`, `GetEmbeddingGeneratorAsync`, `GetHostedFilesAsync` |
+| `AgentClientSet.GetProviderComponentAsync` | `GetVoiceActivityAsync<T>` and `GetEndOfTurnAsync<T>`, resolved from the agent's configuration |
+| `AgentClientSet.Empty`, `ForChat`, public constructor | Removed or internal |
+| `ProviderFamilyClientRuntime` (public) | Internal |
+
+`AgentRuntime.AcquireClientsAsync(agentId, run?)` (also on the feature context) returns an agent's clients for work outside a run, resolved as its runs resolve them: run selection, client objects, provider configuration, family middleware, client cache, and credentials. Dispose the set to release them. The old properties were filled only for client objects, so a named provider such as `WithElevenLabsTextToSpeech` was null through them.
+
+### Providers
+
+- Provider validation returns stable `ProviderValidationIssue` values. Client resolution and authentication failures expose `ClientSetupDiagnostic` through typed exceptions and `MessageTurnErrorEvent.ClientSetup`; a direct `RunAsync` caller catches `IClientSetupFailure`. The generated TypeScript event contract includes `clientSetup` on `MESSAGE_TURN_ERROR`.
+- `HPD-Agent.AspNetCore` adds a provider credentials store: `AddProviderCredentialStore(directory)` keeps saved API keys (`ISecretStore`) and OAuth authorizations in one Data Protection encrypted file store, and hosted runtimes resolve saved keys through it. The provider account management service lists sign-in methods and accounts, runs browser and device sign-in, signs out, and manages saved connections.
 
 ### The model transport is explicit
-
-**Breaking.** These changes have no aliases or migration.
 
 | Before | After |
 | --- | --- |
@@ -57,141 +228,275 @@ A map node writes its results as the `results` output, not as a bare list, and r
 | A subagent used its parent's transport when it set none | A subagent never inherits its parent's transport |
 | A `Realtime` run with no realtime client threw `InvalidOperationException` | It fails with the client setup diagnostic `transport.realtime_client_required` |
 
-A run uses the first transport set: the run's `Clients.Transport`, the agent's, the runtime default, then `Chat`. A configured realtime client never selects `Realtime` by itself. An agent's own `Clients.Transport` now reaches its runs; before, only the run's did.
+A run uses the first transport set: the run's `Clients.Transport`, the agent's, the runtime default, then `Chat`. A configured realtime client never selects `Realtime` by itself. An agent's own `Clients.Transport` now reaches its runs. `AgentConfig.WithTransport` sets an agent's transport; `AgentRuntimeBuilder.WithDefaultTransport` sets it for every agent that sets none. A `Chat` run with no chat client but a realtime client fails with `transport.chat_client_required`. The generated TypeScript `transport` is `"chat" | "realtime"`.
 
-`AgentConfig.WithTransport` sets an agent's transport. `AgentRuntimeBuilder.WithDefaultTransport` sets it for every agent that sets none.
+### Workflows replace multi-agent orchestration
 
-A `Chat` run with no chat client but a realtime client fails with `transport.chat_client_required`, whose guidance says how to set the transport to `Realtime`.
+| Before | After |
+| --- | --- |
+| `HPD-Agent.MultiAgent`, `HPD.MultiAgent.*` | `HPD-Agent.Workflows`, `HPD.Agent.Workflows.*` |
+| `AgentWorkflow.Create()` ... `BuildAsync()`, `workflow.RunAsync(input)` | `AddWorkflow(id, graph)`, `runtime.RunWorkflowAsync(id, input)` |
+| `AgentWorkflow.FromFile(path)` returning a builder | `AgentWorkflow.FromFile(path)` returning a `GraphConfig` for `AddWorkflow` or `runtime.Workflows` |
+| `[MultiAgent]`, `[MultiAgent<T>]` returning `AgentWorkflowInstance` | `[Workflow]`, `[Workflow<T>]` returning `GraphBuilder`, `GraphConfig`, or `WorkflowRef` |
+| `StreamEvents` on the attribute | Removed. A workflow's events are always seen under the caller's thread |
+| `ToolCallType`, `HPDCapabilityKind`, `CapabilityFunctionKind` value `MultiAgent` | `Workflow` |
+| `AgentOperationSourceKind.MultiAgent` | Removed. Workflow operations use `Workflow`; `ProviderOperation` keeps its saved value |
+| `IMultiAgentWorkflow`, `MultiAgentRuntime` | Removed |
+| `WorkflowHostBinding` | The runtime builder |
+| `MapHPDMultiAgentApi`, `IHPDMultiAgentWorkflowBackend`, `AddHPDMultiAgentHpdBase` | `MapHPDWorkflowApi`; `AddHpdBaseWorkflowStore`, `AddHpdBaseWorkflowQueue` |
+| `WorkflowTracingObserver` | `WorkflowTracing` |
+| `MetricsObserver`, `WorkflowMetrics`, conversation policies, router agents, per-layer streaming | Removed. Share a thread, use handoffs, and subscribe to events |
 
-The generated TypeScript `transport` is `"chat" | "realtime"`.
+**Saved data:** a thread in which an agent called a `[MultiAgent]` tool no longer loads.
+
+- A workflow tool call returns the output node's answer, not every node's text. A workflow file is an HPD-Graph file. A node names a registered agent (`agentId`), writes its own (`agent`), or names a file beside the workflow file (`agentFile`). Node ids are agent ids in the workflow's runtime.
+- An agent node can answer with a JSON schema, one of several named shapes, or a handoff to another node; each property of an answer is an output edge conditions can test. A C# type becomes its schema when the node is added.
+- `runtime.Workflows` creates, reads, updates, and deletes saved workflows in an HPD-Graph definition store given with `WithWorkflowStore`; `AddHpdBaseWorkflowStore` is durable. A run keeps the revision it started with. `IGraphDefinitionStore` gains `CreateAsync`, `SaveIfUnchangedAsync`, and `PersistenceCapability`, and also keeps executions, checkpoints, and claims, so custom stores implement them.
+- A stopped run can be resumed: `runtime.WorkflowRuns` lists, resumes, and cancels runs. A run keeps its run configs; a workflow and its nodes take subagent run configs as well. Graph checkpoints carry the whole run state.
+- `QueueWorkflowAsync` runs a workflow later or in the background, with a due time and an idempotency key. The queue is in memory unless `WithWorkflowQueue` gives another; `AddHpdBaseWorkflowQueue` is durable.
+- Workflow runs have a root thread beneath the thread that started them, node threads beneath it, run labels, and one final event for every ending; workflow events are durable. Nodes queue on a shared thread (`WhenBusy = Queue`), and a subagent inside a node counts toward the workflow depth limit.
+- Node approvals: a workflow asks as a runtime request on the run's root thread, answered with Approve or Reject. `WorkflowApprovalRequestedEvent` carries the node's output.
+- `MapHPDWorkflowApi` maps the workflow routes of a hosted runtime, with `HpdWorkflowClient` for .NET and `WorkflowClient` for TypeScript.
+
+### HPD-Graph
+
+- **Breaking.** Graphs are written in one format: `start`, `output`, node ids as keys, `handler`, `with`, `when`, `limit`, and `cases`. The old member names are refused, so saved graphs and queued activations in the old form no longer load. Settings left out load as their defaults.
+- Conditions: `In`, `NotIn`, `IsTrue`, `IsFalse`, named conditions, value paths, nested fields, and `$nodes` and `$input` paths. Comparisons are case-sensitive unless a condition says otherwise, values of different kinds do not compare, and a missing path fails every comparison except not-exists. Routing: ordered case groups and a traversal limit per edge. A default edge is followed only when no other conditional edge from its node is.
+- A map node writes its results as the `results` output, not as a bare list, and runs every item at once unless `maxParallel` limits it. A sub-graph or map item returns its output nodes' outputs, and starts without the outer graph's node results.
+- **Breaking.** A node asks a person only through `RequiresApproval` (a message, an optional condition, and an optional timeout that fails or approves; saved with the graph). A graph asks through its event coordinator unless an `INodeApprover` is registered. `Suspended.ForHumanApproval`, `SuspendReason.HumanApproval`, `NodeApprovalTimeoutEvent`, `SuspensionOutcome`, and `SuspensionOptions` (with `WithSuspensionOptions`, `WithActiveWait`, `WithImmediateSuspend`, and the `suspensionOptions` document key) are removed. A node that suspends for an external task saves its checkpoint and stops the run; a checkpoint that cannot be saved fails the run. `ExecuteStreamingAsync` and `StreamingOptions` are removed; subscribe to the context's event coordinator.
+- **Breaking.** HPD-Graph sets no limits of its own: no iteration limit (it was 10, or 25 with iteration options), no limit on nodes running at once (it was four per processor), and no polling wait limit (it was an hour). `IterationOptions.MaxIterations` is removed. A limit that is set must allow something to happen. `[Workflow]` tools have no timeout unless `TimeoutSeconds` is set (it was 300). A loop whose condition never fails runs until it is cancelled.
+- `GraphBuilder` gains `Start`, `Output`, and settings, and validation refuses names that point at nothing.
+- Fixed: a node run again by a loop receives the output that sent it round; a node whose outputs a loop cleared no longer counts as having them.
 
 ### HPD-Agent.Audio removed; HPD-Agent.Voice is the audio package
 
 **Breaking.** No aliases, no mapping of old fields, no legacy event decoder.
 
-- Deleted packages: `HPD-Agent.Audio`, `HPD-Agent.Audio.LiveKit` (with its native assets and source generator), and the repository's browser and telephony leaves. `HPD-Agent.Voice` and `HPD-Agent.Voice.AspNetCore` are the audio packages; the provider packages (`HPD-Agent.Providers.Audio.OpenAI`, `.ElevenLabs`, `.Silero`, `.SmartTurn`) build on them.
-- Removed from core: `AgentConfig.Audio` (`AudioConfig`, the `audio` JSON key), `AgentRunConfig.Audio` (`AudioRunConfig`), `WithAudio`, `WithAudioRuntimeAttachment`, `AudioInputMode`, `AudioOutputMode`, `AudioTransportConfig`, the audio policy, pacing and assistant-output types (`HPD.Agent.Audio`, `.Output`, `.Policies`), and the `MaximumAudio*` validation limits. A definition with an `audio` section is refused as an unknown field. `VoiceConfig` (`voice`) is the one audio configuration.
+- Deleted packages: `HPD-Agent.Audio`, `HPD-Agent.Audio.LiveKit` and `HPD-Agent.Audio.LiveKit.NativeAssets` (with the LiveKit source generator), and `HPD-Agent.Audio`'s browser and telephony projects. `HPD-Agent.Voice` and `HPD-Agent.Voice.AspNetCore` are the audio packages. `HPD-Agent.Providers.Audio.OpenAI` and `.ElevenLabs` build on `HPD-Agent.Voice`; `HPD-Agent.Providers.Audio.Silero` and `.SmartTurn` build on the HPD-RealtimeMedia detector packages.
+- Removed from core: `AgentConfig.Audio` (`AudioConfig`, the `audio` JSON key), `AgentRunConfig.Audio` (`AudioRunConfig`), `WithAudio`, `WithAudioRuntimeAttachment`, `WithLiveKitAudioTransport`, `WithManagedLiveKitAudio`, `AudioInputMode`, `AudioOutputMode`, `AudioTransportConfig`, the audio policy, pacing, and assistant-output types (`HPD.Agent.Audio`, `.Output`, `.Policies`), and the `MaximumAudio*` validation limits. A definition with an `audio` section is refused as an unknown field. `VoiceConfig` (`voice`) is the one audio configuration.
 - Removed inputs: `AudioSessionInputEvent` (`AUDIO_SESSION_INPUT`), its handler, `AgentInputResult.AudioSession` (`"audioSession"`), and the `SessionControl` routing class; `AgentInputRoutingClass.ActiveControl` is now `1`.
-- Removed events: the 17 `AssistantAudio*` output and playback events. Stored journals holding them are not decoded. The three `UserAudioTranscript*` events stay.
+- Removed events: the `AssistantAudio*` output and playback events, except `AssistantAudioDeltaEvent` (see [Realtime calls](#realtime-calls)). A stored one is read as `UnrecognizedAgentEvent`. The three `UserAudioTranscript*` events stay.
 - Removed: the core runtime-participant coordinator (`RuntimeParticipant*V1`), and the `GraphExecutableFactoryCatalog` and `LiveAudioParticipantCatalog` generators (HPDA005 to HPDA007 are removed rules).
 - `PushTextInputAggregationMode` moves to `HPD.Agent.Voice.Providers`; `PushTextToSpeechStreamRequest.PacingOptions` is removed (no provider read it).
-- New: `VoiceConfig.Uploads` (`VoiceUploadsConfig`, also on `VoiceRunConfig`) decides what a run does with an audio file in a user message, in core. A chat model is assumed not to hear audio. `Handling` is `Transcribe` (the default: a transcript from the agent's speech-to-text client; with no speech-to-text client the run is refused with `uploaded_audio.no_speech_to_text`), `ReferenceOnly`, `Reject`, or `SendToModel` (the file unchanged, for chat models that take audio such as `gpt-4o-audio-preview`, Gemini or Voxtral; no speech-to-text needed). Refusals are `AgentRunConfigurationException`s with codes `uploaded_audio.*`. A realtime run always gets the file as audio. `AudioContent.TranscribedFromPropertyKey` marks a transcript, and `ReadAloud = WhenInputWasAudio` counts it as audio input.
+- `VoiceConfig.Uploads` (`VoiceUploadsConfig`, also on `VoiceRunConfig`) decides what a run does with an audio file in a user message. A chat model is assumed not to hear audio. `UploadedAudioHandling` is `Transcribe` (the default: a transcript from the agent's speech-to-text client; with none the run is refused with `uploaded_audio.no_speech_to_text`), `ReferenceOnly`, `Reject`, or `SendToModel` (the file unchanged, for chat models that take audio). Refusals are `AgentRunConfigurationException`s with codes `uploaded_audio.*`. A realtime run always gets the file as audio. `AudioContent.TranscribedFromPropertyKey` marks a transcript, and `ReadAloud = WhenInputWasAudio` counts it as audio input.
 
 ### HPD.Agent.Authority removed
 
 **Breaking.** No aliases or replacement types.
 
-- Deleted the core `HPD.Agent.Authority` namespace (`src/HPD-Agent/Authority`): the authority journal (`IAuthorityJournalV1`, file and in-memory journals), the capacity, privacy capture-grant and copy-reservation ledgers, semantic input acceptance and handoff, session lifecycle admission, the provider catalog (`ProviderCatalogV1` and its contribution types) and their wire codecs. Only the deleted audio stack used them.
-- `ProviderComposition.AuthorityCatalog`, `ProviderAuthorityCatalogFactoryV1` and the generated `GeneratedProviderComposition.AuthorityCatalog` accessor are removed; provider composition builds no authority catalog.
-- Deleted the `AuthorityId`, `AuthoritySchemaLedger`, `CapacityDimension` and `CapacityGovernance` source generators and their manifests (`Authority/Generated/*.txt`). HPDA001 to HPDA004 are removed rules.
-- Session journals, thread stores and channel stores are unaffected. Authority journal files written by earlier builds are no longer read.
-- The `HPD-Agent.Authority.Tests` project is renamed `HPD-Agent.Permissions.Tests`; it holds the permission tests.
+- Deleted the core `HPD.Agent.Authority` namespace: the authority journal (`IAuthorityJournalV1`, file and in-memory journals), the capacity, privacy capture-grant, and copy-reservation ledgers, semantic input acceptance and handoff, session lifecycle admission, the provider catalog (`ProviderCatalogV1` and its contribution types), and their wire codecs. Only the deleted audio stack used them.
+- `ProviderComposition.AuthorityCatalog`, `ProviderAuthorityCatalogFactoryV1`, and the generated `GeneratedProviderComposition.AuthorityCatalog` accessor are removed.
+- Deleted the `AuthorityId`, `AuthoritySchemaLedger`, `CapacityDimension`, and `CapacityGovernance` source generators and their manifests. HPDA001 to HPDA004 are removed rules.
+- Session journals, thread stores, and channel stores are unaffected. Authority journal files written by earlier builds are no longer read.
 
-### HPD-Agent.Voice
+### Voice calls
 
 `HPD-Agent.Voice` and `HPD-Agent.Voice.AspNetCore` answer phone and browser calls with a runtime's agents.
 
-- `AgentConfig.Voice` (`VoiceConfig`, set with `WithVoice`) holds how an agent behaves on a call: greeting, approvals, read-aloud, barge-in, end of turn, output chunking and recording. `AgentRunConfig.Voice` (`VoiceRunConfig`) overrides it for one run, without the greeting. Both are in agent JSON as `voice`, refuse unknown fields, and write enums as names. Hosted `PATCH /agents/{agentId}` takes `voice`.
-- `AddVoice` answers calls on the runtime: each caller has one channel, keyed `("call", caller)`, on the default agent unless `VoiceOptions.Binding`, `Route` or `Session` say otherwise, and the caller's speech interrupts a running turn. `AddWebRtcCalls` and `AddSipCalls` add routes on a call host the runtime owns, `AnswerCallAsync` answers a call from any host, and `DialAsync` places a call.
-- In ASP.NET, `AddVoiceCalls` adds the application's call host, answered by the hosted runtime, and `MapVoiceCalls` maps its routes.
-- A call is heard and answered. On a `Chat` agent: voice activity and end of turn (the agent's `Clients.VoiceActivity` / `Clients.EndOfTurn`, else Silero and Smart Turn), streaming speech-to-text committed at each end of speech, the turn sent to the caller's channel, and the reply spoken with the agent's text-to-speech client as it is synthesized. On a `Realtime` agent: one realtime session per call, playing the model's audio. Without a speech-to-text client the call is not heard and `UserAudioTranscriptFailedEvent` reports `stt.not_configured`.
+- `AgentConfig.Voice` (`VoiceConfig`, set with `WithVoice`) holds how an agent behaves on a call: greeting, approvals, read-aloud, barge-in, end of turn, output chunking, recording, and uploads. `AgentRunConfig.Voice` (`VoiceRunConfig`) overrides it for one run, without the greeting. Both are in agent JSON as `voice`, refuse unknown fields, and write enums as names. Hosted `PATCH /agents/{agentId}` takes `voice`.
+- `AddVoice` answers calls on the runtime: each caller has one channel, keyed `("call", caller)`, on the default agent unless `VoiceOptions.Binding`, `Route`, or `Session` say otherwise, with `WhenBusy = Interrupt`. `AddWebRtcCalls` and `AddSipCalls` add routes on a call host the runtime owns, `AnswerCallAsync` answers a call from any host, and `DialAsync` places a call.
+- In ASP.NET Core, `AddVoiceCalls` adds the application's call host, answered by the hosted runtime, and `MapVoiceCalls` maps its routes.
+- On a `Chat` agent a call runs voice activity and end of turn (the agent's `Clients.VoiceActivity` and `Clients.EndOfTurn`, else Silero and Smart Turn), streaming speech-to-text committed at each end of speech, the turn sent to the caller's channel, and the reply spoken with the agent's text-to-speech client as it is synthesized. On a `Realtime` agent the call has one realtime session for the whole call and plays the model's audio. Without a speech-to-text client a chat call is not heard and `UserAudioTranscriptFailedEvent` reports `stt.not_configured`.
 - Barge-in pauses the agent's speech after `BargeIn.MinSpeech`. A real turn (at least `MinWords`, not a backchannel) cuts it, interrupts the running turn, and stores what the caller heard as the reply; with no turn, speech resumes after `FalseInterruptionTimeout`. `IPlaybackTracker` reports what was heard. Hanging up keeps what was heard.
-- `GreetingMiddleware` says `Greeting` when a call starts, not again within `GreetingRedialWindow`. Permission requests are asked aloud and answered by speech or keypad (`Approvals`, `ApprovalTimeout`). `ReadAloudMiddleware` speaks the replies of runs that are not calls (`ReadAloud`) and stores the audio with `SpeechOutputArtifactCapturedEvent`. `AddVoice` registers both.
+- `GreetingMiddleware` says `Greeting` when a call starts, not again within `GreetingRedialWindow` (2 min), and not on a call that continues a conversation (`CallStartedContext.ContinuesConversation`). Permission requests are asked aloud and answered by speech or keypad (`Approvals`, `ApprovalTimeout`). `ReadAloudMiddleware` speaks the replies of runs that are not calls (`ReadAloud`) and stores the audio with `SpeechOutputArtifactCapturedEvent`. `AddVoice` registers both.
 - A call's agent is fixed when the call opens: `VoiceOptions.Route` runs once, with no input. Use transfer or bridge to reach another agent or a person.
-- `ICallControl.TransferAsync` does a SIP blind transfer (`CallTransferException` on refusal; success ends the call `Transferred`). `BridgeAsync` dials with `VoiceOptions.Dialer` and joins the calls, holding the agent while bridged (`CallBridgeException`). `Recording.CallAudio` stores a stereo WAV of the call; `Recording.ReplyAudio` stores each spoken reply as heard.
-- `IVoiceCallMiddleware` adds `OnCallStartedAsync` and `OnCallEndedAsync` hooks to shared middleware. `CallStartedContext` has `CallId`, `AgentId`, `Voice`, `IsFirstCall`, `SinceLastCall` and `SayAsync`; `CallEndedContext` has `CallId`, `AgentId`, `Reason` and `Duration`.
-- New settings: `VoiceBargeInConfig` (`MinSpeech`, `MinWords`, `ResumeAfterFalseInterruption`, `FalseInterruptionTimeout`), `VoiceTurnConfig` (`TranscriptWait`, `Commits`, `CommitTimeout`, `IgnoreBackchannels`, and silence thresholds), `VoiceOutputConfig`, `VoiceRecordingConfig`.
-- New events: `CallStarted`, `CallEnded`, `CallTransferred`, `CallBridged`, `CallBridgeEnded` and `CallRecordingCaptured` (durable); `CallerSpeechStarted`, `CallerSpeechEnded` and the `SpeechOutput*` family, including `SpeechOutputPaused` and `SpeechOutputResumed` (live only, except the durable `SpeechOutputArtifactCaptured`).
-- Feature contexts gain `SharedMiddleware`, `ReportErrorAsync`, `WaitForChannelOpenedAsync`, `ResolveTransport`, `AcquireClientsAsync` and `ContentStore`.
-- `CallFailedEvent` (durable): a call that could not be set up or failed is hung up with `Error` (`ProviderErrorInfo`) and the client `Family` that did not resolve, on the conversation thread.
-- **Breaking:** `SpeechOutputFailedEvent` carries `Error` (`ProviderErrorInfo`) in place of the string `ErrorMessage`: the text-to-speech provider's error as its error handler classified it (code, message, category, HTTP status, request id), or a framework code (`tts.not_configured`, `tts.no_audio`, `tts.format_unplayable`, `tts.synthesis_failed`, `speech.playback_failed`). `SpeechOutputFailedEvent` and `CallFailedEvent` implement `IErrorEvent`.
-- Reply latency (D20). Preemptive replies: on a final transcript while the caller is quiet, the reply starts before the end of turn, held unspoken and unrecorded with no tool run; the sent turn adopts it when its text (case, punctuation and spacing ignored), history, instructions and tools match, else it is dropped without a trace. `VoiceTurnConfig.Preemptive` (`VoicePreemptiveConfig`: `Enabled` true, `MaxAttempts` 3, `MaxSpeechDuration` 10 s, `Timeout` 5 s). Core: `AgentChannel.PrepareReplyAsync`, `ChannelReplyPreparation`, `ChannelReplyPreparationOutcome`.
-- **Breaking:** `SpeechOutputProgressEvent.HeardTextLength` is replaced by `Text`, the text spoken so far; a last progress event carries the whole message before `SpeechOutputCompletedEvent`. `VoiceOutputConfig.TranscriptTiming` (`Spoken` default, `Generated`) chooses when it is released.
-- **Breaking:** `VoiceOutputConfig.FirstChunkMinCharacters` is removed: a sentence goes to speech at its end mark.
-- Text-to-speech connections are warmed at call open (`ISpeechConnectionWarmup`, implemented by the OpenAI and ElevenLabs clients) and after 45 s idle; per-piece synthesis works one piece ahead, in order, cancelled on a cut. `CallTurnLatencyEvent` (live) reports each caller turn's timings.
-- First-call fixes: a late first interim waits for its final instead of being sent alone; a turn of several utterances is one transcript under the user message's id; a turn ending in a hesitation waits twice `IncompleteSilence`, and one of only hesitation is not sent; a superseded turn's speech is cut (`IOutboundSpeech.CutTurnAsync`).
-- OpenAI text-to-speech streams `/v1/audio/speech` as it arrives, for every model. OpenAI streaming speech-to-text connects with `intent=transcription` (`?model=` opened a conversation session that refuses transcription models).
+- `ICallControl.TransferAsync` does a SIP blind transfer (`CallTransferException` on refusal; success ends the call `Transferred`). `BridgeAsync` dials with `VoiceOptions.Dialer` and joins the calls, holding the agent while bridged (`CallBridgeException`). With no `VoiceOptions.Dialer`, `DialAsync` and `BridgeAsync` use the first route added that dials (SIP, Twilio, or LiveKit with SIP). `Recording.CallAudio` stores a stereo WAV of the call; `Recording.ReplyAudio` stores each spoken reply as heard.
+- `IVoiceCallMiddleware` adds `OnCallStartedAsync` and `OnCallEndedAsync` hooks to shared middleware. `CallStartedContext` has `CallId`, `AgentId`, `Voice`, `IsFirstCall`, `SinceLastCall`, `ContinuesConversation`, and `SayAsync`; `CallEndedContext` has `CallId`, `AgentId`, `Reason`, and `Duration`.
+- Settings: `VoiceBargeInConfig` (`Enabled`, `MinSpeech`, `MinWords`, `ResumeAfterFalseInterruption`, `FalseInterruptionTimeout`), `VoiceTurnConfig` (`CompleteSilence`, `IncompleteSilence`, `CompleteThreshold`, `TranscriptWait`, `Commits`, `CommitTimeout`, `IgnoreBackchannels`, `Preemptive`), `VoiceOutputConfig` (`Chunking`, `MaxChunkCharacters`, `StripMarkdown`, `TranscriptTiming`), `VoiceRecordingConfig` (`CallAudio`, `ReplyAudio`).
+- Events: `CallStarted`, `CallEnded` (with `CallerTurns`, `AgentTurns`, `Interruptions`, and `Agents`), `CallTransferred`, `CallBridged`, `CallBridgeEnded`, `CallRecordingCaptured`, and `CallFailed` are durable. `CallerSpeechStarted`, `CallerSpeechEnded`, `CallTurnLatency`, and the `SpeechOutput*` family (including `SpeechOutputPaused` and `SpeechOutputResumed`) are live only, except the durable `SpeechOutputArtifactCaptured`. `CallFailedEvent` hangs up a call that could not be set up, with `Error` (`ProviderErrorInfo`) and the client `Family` that did not resolve.
+- **Breaking:** `SpeechOutputFailedEvent` carries `Error` (`ProviderErrorInfo`) in place of the string `ErrorMessage`: the text-to-speech provider's classified error, or a framework code (`tts.not_configured`, `tts.no_audio`, `tts.format_unplayable`, `tts.synthesis_failed`, `speech.playback_failed`). `SpeechOutputFailedEvent` and `CallFailedEvent` implement `IErrorEvent`.
+- **Breaking:** `SpeechOutputProgressEvent.HeardTextLength` is replaced by `Text`, the text spoken so far; a last progress event carries the whole message before `SpeechOutputCompletedEvent`. `VoiceOutputConfig.TranscriptTiming` (`Spoken` default, `Generated`) chooses when it is released. `VoiceOutputConfig.FirstChunkMinCharacters` is removed: a sentence goes to speech at its end mark.
+- **Behaviour change:** `UserAudioTranscriptDeltaEvent.Text` is the transcript so far, from the start of the message, not an increment.
+- Preemptive replies: on a final transcript while the caller is quiet, the reply starts before the end of turn, held unspoken with no tool run; the sent turn adopts it when its text, history, instructions, and tools match, else it is dropped. `VoiceTurnConfig.Preemptive` (`VoicePreemptiveConfig`: `Enabled` true, `MaxAttempts` 3, `MaxSpeechDuration` 10 s, `Timeout` 5 s). Core: `AgentChannel.PrepareReplyAsync`, `ChannelReplyPreparation`, `ChannelReplyPreparationOutcome`.
+- Text-to-speech connections are warmed at call open (`ISpeechConnectionWarmup`, implemented by the OpenAI and ElevenLabs clients) and after 45 s idle; synthesis works one sentence ahead, in order, and is cut with the turn (`IOutboundSpeech.CutTurnAsync`).
+- A late first interim waits for its final; a turn of several utterances is one transcript under the user message's id; a turn ending in a hesitation waits twice `IncompleteSilence`, and one of only hesitation is not sent; a caller's turn ends on the end-of-turn clock even with no new audio.
+- Feature contexts gain `SharedMiddleware`, `ReportErrorAsync`, `WaitForChannelOpenedAsync`, `ResolveTransport`, `AcquireClientsAsync`, and `ContentStore`.
+- OpenAI text-to-speech streams `/v1/audio/speech` as it arrives, for every model. OpenAI streaming speech-to-text connects with `intent=transcription`.
 - On net10.0, `HPD-Agent` references `System.Text.Json` 11.0.1 (also for consumers, `buildTransitive`): the net10.0 source generator dropped the init defaults of a partly given record section, such as `voice.turn`.
-
-On a realtime agent, barge-in cuts playback and history but the provider keeps generating its full reply (Microsoft.Extensions.AI 10.11 has no response cancel or truncate).
 
 #### Twilio and LiveKit routes
 
-- `AddTwilioCalls(TwilioCarrierOptions, Action<CarrierCallsBuilder>?)` answers Twilio Media Streams calls on a carrier endpoint the runtime owns (`runtime.CarrierCalls`: `HandleWebhookAsync`, `AuthorizeMediaSocket`, `RunMediaSocketAsync`) and dials through Twilio's REST API. Playback is carrier-confirmed by Twilio's marks, so an interrupted reply keeps the text the caller heard. It can be added once.
-- `AddLiveKitCalls(LiveKitOptions)` answers participants of LiveKit rooms (`runtime.LiveKitCalls`), and dials through LiveKit's SIP trunk when `LiveKitOptions.Sip` is set. Needs libopus.
-- **Breaking:** with no `VoiceOptions.Dialer`, `DialAsync` and `BridgeAsync` use the first route added that dials (SIP, Twilio, LiveKit with SIP), not only SIP. Dialing through a carrier that assigns call ids (Twilio) used to throw; the call's binding is now registered once the carrier returns its id.
-- `VoiceFeature` routes share one shape (`IVoiceCallRoute`, internal); `HPD-Agent.Voice` references `HPD-Audio.Carriers.Twilio` and `HPD-Audio.LiveKit`.
+- `AddTwilioCalls(TwilioCarrierOptions, Action<CarrierCallsBuilder>?)` answers Twilio Media Streams calls on a carrier endpoint the runtime owns (`runtime.CarrierCalls`: `HandleWebhookAsync`, `AuthorizeMediaSocket`, `RunMediaSocketAsync`) and dials through Twilio's REST API. Playback is confirmed by Twilio's marks, so an interrupted reply keeps the text the caller heard. It can be added once.
+- `AddLiveKitCalls(LiveKitOptions)` answers participants of LiveKit rooms (`runtime.LiveKitCalls`) and dials through LiveKit's SIP trunk when `LiveKitOptions.Sip` is set. It needs libopus (`HPD-Audio.Codecs.Opus.Native` ships it).
+- `HPD-Agent.Voice` references `HPD-Audio.Carriers.Twilio` and `HPD-Audio.LiveKit`.
 
 #### Calls on a thread
 
-- `runtime.AnswerCallAsync(call, ThreadKey thread, string? agentId = null, ct)` runs a call on a thread the application owns: the call continues the thread's history, on its own channel `("call", callId)` attached to the thread and not persisted. The named agent answers the whole call; with none, `VoiceOptions.Route`, `Binding` or the default agent is chosen once. One live call per thread. A missing session or thread, no agent, or a busy thread throws `InvalidOperationException`; an unknown agent throws `KeyNotFoundException`.
-- `runtime.AnswerWebRtcOfferAsync(offer, caller, thread, agentId?, endpoint?, ct)` checks the thread and agent, then answers a browser offer with a call on the thread, on `runtime.WebRtcCalls` or the `endpoint` of a route the application hosts. A call that joins a thread already holding messages is not greeted (`CallStartedContext.ContinuesConversation`). Refusals are `AudioCallException` (`NotFound`, `InvalidRequest`, `InvalidState`).
-- `MapVoiceCalls` also maps `POST`, `PATCH` and `DELETE /sessions/{sessionId}/threads/{threadId}/voice` when a WebRTC route is added: the offer and an optional `agentId` query parameter in, `{sdp, type, pc_id}` out, the caller from the WebRTC route's `IdentifyCaller`, refusals as `application/problem+json` (`not_found` 404, `invalid_state` 409, `invalid_request` 400). The conventions `MapVoiceCalls` returns cover these routes.
-- HPD RealtimeMedia: `WebRtcAudioCallEndpoint.HandleOfferAsync(request, caller, AudioCallHandler handler, ct)` and `AudioCallHost.AdmitAsync(id, route, create, handler, ct)` run one call with its own handler; `WebRtcRoute` (`GetServices<WebRtcRoute>()`) exposes an `AddWebRtc` route's endpoint, options and `IdentifyCaller(HttpContext)`.
-- TypeScript: `@hpd-research/hpd-agent-client/voice` exports `connectVoice` and `VoiceCall` (`transcript`, `text`, `request`, `state`, `event`; `respond`, `interrupt`, `hangUp`, `thread`), observing the thread with `threadAndDescendants`. `@hpd/realtime-media-client` is an optional peer dependency used only by that entry point. `HpdTransport` gains `resolveUrl`, `clientHeaders` and `clientFetch`.
+- `runtime.AnswerCallAsync(call, ThreadKey thread, string? agentId = null, ct)` runs a call on a thread the application owns: the call continues the thread's history, on its own channel `("call", callId)` attached to the thread and not persisted. One live call per thread. A missing session or thread, no agent, or a busy thread throws `InvalidOperationException`; an unknown agent throws `KeyNotFoundException`.
+- `runtime.AnswerWebRtcOfferAsync(offer, caller, thread, agentId?, endpoint?, ct)` answers a browser offer with a call on the thread. Refusals are `AudioCallException` (`NotFound`, `InvalidRequest`, `InvalidState`).
+- `MapVoiceCalls` also maps `POST`, `PATCH`, and `DELETE /sessions/{sessionId}/threads/{threadId}/voice` when a WebRTC route is added: the offer and an optional `agentId` query parameter in, `{sdp, type, pc_id}` out, refusals as `application/problem+json` (`not_found` 404, `invalid_state` 409, `invalid_request` 400). The caller comes from the WebRTC route's `IdentifyCaller`; `WebRtcRoute` (`GetServices<WebRtcRoute>()`) exposes an `AddWebRtc` route's endpoint, options, and `IdentifyCaller(HttpContext)`.
+- TypeScript: `@hpd-research/hpd-agent-client/voice` exports `connectVoice` and `VoiceCall` (`transcript`, `text`, `request`, `state`, `event`; `respond`, `interrupt`, `hangUp`, `thread`). `@hpd/realtime-media-client` is an optional peer dependency used only by that entry point. `HpdTransport` gains `resolveUrl`, `clientHeaders`, and `clientFetch`.
 
-### Bots answer requests and stop turns
+#### Streaming speech-to-text commits
 
-**Breaking.** No aliases.
+**Breaking.** No aliases or migration.
 
-- Discord, Telegram and WhatsApp render every answerable request with answer controls instead of text saying it can't be answered there: Discord buttons and an Answer… modal (five questions at most); Telegram inline buttons; WhatsApp reply buttons, or a list message beyond three (ten rows at most). Telegram and WhatsApp answer other questions with the conversation's next message, which is not sent to the agent. Buttons carry a stateless token of the request id and the choice's index (`hpd:c:`, `hpd:o:`, `hpd:a:`), within Telegram's 64-byte `callback_data`.
-- Teams renders every request as an Adaptive Card: choices as buttons (`hpd.permission.select`), questions as inputs with Submit (`hpd.request.answer`, inputs `q0`, `q1`, …). A late click is told the request is no longer waiting.
-- Stop controls: a Stop button on Discord's placeholder and `/stop`; `/stop` on Telegram and Teams; the message `stop` on WhatsApp. Each calls `BotChannels.InterruptAsync` and is not sent to the agent.
-- Discord downloads attachments into the input (`DiscordBotConfig.MaxAttachmentBytes`, 20 MB) instead of linking them in the text.
-- Teams posts proactively when no Teams turn is open: it keeps each conversation's reference and adapter when the conversation opens or is continued, and posts turns from your own code, late requests and cards, and turns read back after a restart. The `[ContinueConversation]` handler opens the conversation's channel instead of replying with a fixed string. A message with only file uploads is sent to the agent.
-
-### Agent client access
-
-**Breaking.** These changes have no aliases or migration.
-
-| Before | After |
-| --- | --- |
-| `AgentClientSet.Chat`, `TextToSpeech`, `SpeechToText`, `Realtime`, `ImageGenerator`, `EmbeddingGenerator`, `HostedFiles` | `GetChatAsync` (new), `GetTextToSpeechAsync`, `GetSpeechToTextAsync`, `GetRealtimeAsync`, `GetImageGeneratorAsync`, `GetEmbeddingGeneratorAsync`, `GetHostedFilesAsync` |
-| `AgentClientSet.GetProviderComponentAsync` | `GetVoiceActivityAsync<T>` and `GetEndOfTurnAsync<T>`, resolved from the agent's configuration |
-| `AgentClientSet.Empty`, `ForChat`, public constructor | Removed or internal |
-| `ProviderFamilyClientRuntime` (public) | Internal |
-
-`AgentRuntime.AcquireClientsAsync(agentId, run?)` (also on the feature context) returns an agent's clients for work outside a run, resolved as its runs resolve them: run selection, client objects, provider configuration, family middleware, client cache and credentials. Dispose the set to release them. The old properties were filled only for client objects, so a named provider such as `WithElevenLabsTextToSpeech` was null through them; this also fixes `HPD-Agent.Audio` text-to-speech output with a named provider. A subagent now gets its caller's non-chat client objects when it inherits them; before, only the chat client was lent.
-
-### Streaming speech-to-text commits
-
-**Breaking.** These changes have no aliases or migration.
-
-- The streaming speech-to-text contracts are public in `HPD-Agent.Voice` (`HPD.Agent.Voice.Providers`). The push text-to-speech contracts, `TextToSpeechCapabilityProfile`, `AudioSessionId`, `OutputFlowId` and `ResponseId` move there from `HPD.Agent.Audio` and `HPD.Agent.Audio.Output`.
+- The streaming speech-to-text contracts are public in `HPD-Agent.Voice` (`HPD.Agent.Voice.Providers`). The push text-to-speech contracts, `TextToSpeechCapabilityProfile`, `AudioSessionId`, `OutputFlowId`, and `ResponseId` move there from `HPD.Agent.Audio` and `HPD.Agent.Audio.Output`.
 - A final transcript names the commit it answers (`StreamingSpeechToTextObservation.CommitOperationId`). A commit with no audio is `StreamingSpeechToTextCommitDispatchOutcome.Empty` and is not an error. Padding a provider adds is `StreamingSpeechToTextCommitDispatch.PaddingSamples`.
 - `StreamingSpeechToTextCommitStrategy` means the same for every provider; `Manual` is the default.
 - On calls, `VoiceTurnConfig.Commits` (`Local` default, or `Provider`) chooses who commits, and `VoiceTurnConfig.CommitTimeout` (5 s) lets go of a commit whose final never arrives. A final for a turn already sent is dropped.
-- OpenAI: provider turn detection on `gpt-transcribe`, tuned with `OpenAISttOptions.ServerVadThreshold`, `ServerVadPrefixPaddingMilliseconds` and `ServerVadSilenceDurationMilliseconds`; several commits in flight; an empty commit no longer fails the session.
-- ElevenLabs: `VadThreshold`, `VadSilenceThresholdSeconds`, `MinSpeechDurationMilliseconds` and `MinSilenceDurationMilliseconds` are validated; commits shorter than 0.3 s are padded and empty ones skipped.
+- OpenAI: provider turn detection on `gpt-transcribe`, tuned with `OpenAISttOptions.ServerVadThreshold`, `ServerVadPrefixPaddingMilliseconds`, and `ServerVadSilenceDurationMilliseconds`; several commits in flight; an empty commit no longer fails the session.
+- ElevenLabs: `VadThreshold`, `VadSilenceThresholdSeconds`, `MinSpeechDurationMilliseconds`, and `MinSilenceDurationMilliseconds` are validated; commits shorter than 0.3 s are padded and empty ones skipped.
 
-### Silero and Smart Turn providers
+#### Silero and Smart Turn providers
 
-**Breaking.** These changes have no aliases or migration.
+**Breaking.** No aliases or migration.
 
-- `HPD-Agent.Providers.Audio.Silero` creates `IVoiceActivityDetector` components over `HPD-Audio.VoiceActivity.Silero` and no longer references `HPD-Agent.Audio`. `WithSileroVoiceActivity(string? modelPath = null, ...)`: the model path is optional; null uses the shipped model.
+- `HPD-Agent.Providers.Audio.Silero` creates `IVoiceActivityDetector` components over `HPD-Audio.VoiceActivity.Silero` and no longer references `HPD-Agent.Audio`. In `WithSileroVoiceActivity(string? modelPath = null, ...)` the model path is optional; null uses the shipped model.
 - `SileroModelArtifact` moves to `HPD.Audio.VoiceActivity.Silero`; `OfficialSha256` and `OfficialLength` are `Sha256` and `Length`; `OnnxRuntimeVersion` and `NativeRuntimeAssets` are removed. `SileroAudioProvider` implements `IProviderClientFactory<IVoiceActivityDetector>` instead of `IVoiceActivitySourceProvider`.
-- New `HPD-Agent.Providers.Audio.SmartTurn` (`smart-turn`) with `WithSmartTurnEndOfTurn` and `SmartTurnEndOfTurnOptions`.
+- New `HPD-Agent.Providers.Audio.SmartTurn` (provider key `smart-turn`) with `WithSmartTurnEndOfTurn` and `SmartTurnEndOfTurnOptions`.
 - `SileroVoiceActivityModel.Shared` and `SmartTurnDetector.Shared` load each model once per process per settings.
 
-### Realtime call audio
+#### Realtime calls
 
-- `RealtimeCallSession` holds one realtime provider session for a whole call: a call adds it to its channel as a capability, streams audio with `AppendAudioAsync`, ends turns with `CommitTurnAsync`, and disposes it at hang-up.
-- Fixed: a realtime call continuing a conversation answered the earlier call's question. History went as the first response's `response.input`, which OpenAI uses as that response's whole context, and only user messages were sent. Now a session is given every message it has not seen (user, assistant and system text, tool calls and results), in order, as conversation items before the turn; replies and submitted tool results are not sent back, and no response request carries input. A non-call run about another conversation opens a new session. The OpenAI provider sends assistant items as `output_text`.
-- Fixed: a call that continues a conversation (a caller's later call after they spoke on an earlier one) is no longer greeted, on chat and realtime models alike. `CallStartedContext.ContinuesConversation` covers a caller's own channel.
-- Fixed: a realtime run that sends text messages as items (such as a second call on a thread, which sends the first call's turns) failed with `string_above_max_length`, because the item ID was the 36-character message ID. A message ID over 32 characters, or with characters other than letters, digits, `_` and `-`, is now sent as `item_` plus 27 hex digits of its SHA-256, the same for the same message.
+- `RealtimeCallSession` holds one realtime provider session for a whole call: a call adds it to its channel as a capability, streams audio with `AppendAudioAsync`, ends turns with `CommitTurnAsync`, and disposes it at hang-up. It is the one reader of its provider session for the call; realtime runs outside a call read the provider session directly.
+- A new realtime session is given every message it has not seen (user, assistant, and system text, tool calls, and results), in order, as conversation items before the turn. No response request carries input items. A non-call run about another conversation opens a new session. The OpenAI provider sends assistant items as `output_text`.
+- A message ID over 32 characters, or with characters other than letters, digits, `_`, and `-`, is sent to the provider as `item_` plus 27 hex digits of its SHA-256.
+- Spoken approvals: while a permission request waits, the caller's speech is committed with `RealtimeCallSession.CommitAnswerAsync`, with no response asked for. Its transcript goes to the returned `RealtimeCallAnswer` (`ReadTranscriptAsync`, `RealtimeCallAnswerTranscript`); `RealtimeCallAnswer.DeleteAsync` removes its item from the model's conversation, and `ContinueAsTurn` keeps it as a turn when the request closed elsewhere first. Keypad answers still work on phone lines.
+- The caller's transcript of each turn is published as it arrives (`RealtimeCallSession.PublishesCallerTranscripts`, `ReadCallerTranscriptsAsync`, `RealtimeCallerTranscript`). Call sessions always request caller transcription (OpenAI default `gpt-live-transcribe`), and the agent's speech publishes `SpeechOutputProgressEvent` as on a chat call.
+- A realtime turn ended by a denied permission asks the model for no response (`IAgentInteractiveModelTurnExecutor.SubmitToolResultsAsync(results, request, requestResponse, ct)`, a default interface method). A realtime turn that ends in a tool call reads its response to `response.done`.
 - `AssistantAudioDeltaEvent` (`ASSISTANT_AUDIO_DELTA`) streams a realtime model's speech for an assistant message. Live only; the generated TypeScript client includes it.
 - Realtime runs decode uploaded MP3 and WAV to PCM and refuse other compressed formats. A user message with no text is stored in its place so its transcript can fill it.
-- Spoken approvals on realtime calls. While a permission request waits, the caller's speech is committed with `RealtimeCallSession.CommitAnswerAsync`: no response is asked for, so the model does not reply. Its transcript goes to the returned `RealtimeCallAnswer` (`ReadTranscriptAsync`, `RealtimeCallAnswerTranscript`), and the voice call matches it as on a chat call. Before the answer is given, `RealtimeCallAnswer.DeleteAsync` removes its item from the model's conversation; when the request closed elsewhere first, `ContinueAsTurn` keeps it as an ordinary turn. The caller's transcript events of an answer are published with no stored message. Keys still work on phone lines. Before, a realtime call answered by keypad only, and a browser call could not answer at all.
-- A realtime call publishes the caller's transcript of each turn as it arrives (`RealtimeCallSession.PublishesCallerTranscripts`, `ReadCallerTranscriptsAsync`, `RealtimeCallerTranscript`), also while the turn waits on a permission request; the turn still makes it the message's text. A transcript that arrives before the commit names its item waits for the item, so it reaches only its own answer or turn.
-- A realtime turn ended by a denied permission asks the model for no response, as a chat turn ends with no reply (`IAgentInteractiveModelTurnExecutor.SubmitToolResultsAsync(results, request, requestResponse, ct)`, a default interface method). Before, the response was asked for and never read, and the caller's next turn got the denial's reply instead of its own.
-- `RealtimeCallSession` is now the one reader of its provider session for the whole call. Events of an answer go to the answer, the provider's acknowledgement of a delete and errors about a delete are dropped, and every other event is queued for the call's turns, so events between turns are kept. Realtime runs outside a call still read the provider session directly.
-- New messages: `DeleteConversationItemRealtimeClientMessage` (`ItemId`) and `ConversationItemDeletedRealtimeServerMessage` (`ItemId`, type `ConversationItemDeleted`). The OpenAI realtime client sends the first as `conversation.item.delete` and maps `conversation.item.deleted` to the second. It also sets `ErrorRealtimeServerMessage.OriginatingMessageId` from the error's `event_id`, which Microsoft.Extensions.AI 10.11 leaves empty, so a rejected commit or delete is not read as a failed response. A provider that does not support deletion ignores the message, and the answer stays in the model's conversation.
+- New realtime messages: `DeleteConversationItemRealtimeClientMessage` (`ItemId`) and `ConversationItemDeletedRealtimeServerMessage` (`ItemId`). The OpenAI realtime client sends `conversation.item.delete`, maps `conversation.item.deleted`, and sets `ErrorRealtimeServerMessage.OriginatingMessageId` from the error's `event_id`. A provider that does not support deletion ignores the message.
+- On a realtime call, barge-in pauses and cuts playback and replaces the stored reply with what the caller heard, but Microsoft.Extensions.AI 10.11 cannot cancel the provider's response, truncate the model's item, or clear its input buffer: the model's own context keeps its whole reply, and the next turn waits for the running response to end.
 
-### HPD-RealtimeMedia: outbound audio pause
+### Bots
 
-- `AudioCall.PauseOutboundAudioAsync` pauses running playbacks, keeping their unplayed audio, and returns `AudioPlaybackPause(PausedAt, Held, Paused)`. `AudioCall.ResumeOutboundAudio` sends the kept audio and goes on. `AudioCallPlayback.IsPaused`; `AudioPlaybackEventKind.Paused` and `Resumed`. A clear or hang-up while paused ends the playback at the pause point.
-- Call kinds pause for themselves with the protected `PauseOutboundAudioForCallKindAsync` / `ResumeOutboundAudioForCallKind`; playback goes on once neither the application nor the call kind holds it.
-- **Behaviour change.** A SIP hold (`SipAudioCall.HoldAsync`) now pauses running playbacks until `ResumeAsync`; before, their audio was dropped and reported as played. A LiveKit call whose room media is down now pauses its playbacks until the rejoin instead of dropping their audio.
+**Breaking.** No aliases. Bot adapters run on runtime channels; `BotChannels` in `HPD-Agent.Bots.Abstractions` is the shared part every adapter uses.
+
+Conversation keys changed on every platform, so a conversation that talked to the bot before starts a new HPD conversation on its next message:
+
+| Platform | Before | After |
+| --- | --- | --- |
+| Slack | Session key `slack:{channel}:{thread_ts}` | `slack` / `{team}:{channel}:{thread_ts}` |
+| Discord | `discord:{guild}:{channel}:{thread}`; top-level mentions shared the channel's session | `discord` / `{guild}:{channel}:{thread}`; each top-level mention is its own conversation |
+| Telegram | `telegram:{chat}` or `telegram:{chat}:{topic}` | `telegram` / `{chat}:{topic}` |
+| WhatsApp | `whatsapp:{phone_number_id}:{wa_id}` | `whatsapp` / `{phone_number_id}:{wa_id}` |
+| Teams | `teams:{conversation}:{service url}`, base64url-encoded | `teams` / `{conversation id}` |
+
+| Before | After |
+| --- | --- |
+| `BotStreamingRunner`, `BotStreamingRequest`, `BotStreamingCallbacks` | `BotChannels` and the adapter's `IBotChannelRenderer` |
+| `BotThreadGate` (a busy conversation dropped the message) | The channel's admission: `WhenBusy` (`Join` default), `Queue`, or `Reject` |
+| `PlatformSessionMapper`, `TryAddPlatformSessionMapper()` | The runtime's channel store; `BotChannelConfig.Session` picks a new conversation's session |
+| `BotDebounceTimer`; `BotStreamingOptions.Strategy`, `DebounceMs`; `HpdStreamingAttribute.DebounceMs` | `BotStreamThrottle`; `BotStreamingOptions.EditInterval`; `HpdStreamingAttribute.EditIntervalMs` |
+| `*BotConfig.AgentId`, `ResolveAgentId()` | `Binding` or `Route`, from `BotChannelConfig`, which every bot config derives from |
+| `SlackBotConfig.StreamingDebounceMs`, `DiscordBotConfig.StreamingDebounceMs`, `TelegramBotConfig.StreamingDebounceMs` | `services.Configure<BotStreamingOptions>("slack" / "discord" / "telegram", o => o.EditInterval = ...)` |
+| `SlackBotConfig.PermissionTimeout`, `SlackThreadId`, `SlackPermissionContext` | Removed |
+| Bot constructors took `SessionManager`, `AgentManager`, or a session mapper | They take `HPDAgentHost`; each bot exposes `Channels` (`BotChannels`); `TeamsBot` is `IAsyncDisposable` |
+| `[HpdPermissionHandler]` was internal | Public; the generator uses it to implement `IBotChannelRenderer.RenderRequestAsync` (HPDA012) |
+| Teams permission card data `permissionId`, `sourceName`, `choiceId` | `requestId`, `choiceId` |
+| `SlackSelectedOption.Text` was `SlackTextObject` | `SlackPlainText` |
+
+- A message sent while the agent answers the same conversation joins the running turn instead of being dropped, and gets an acknowledgement (a reaction, or a short reply for a Discord slash command).
+- One reader per conversation shows its output, checkpointed to the channel store, so a conversation and a running turn continue after a restart. Each message is sent with a `ClientInputId` from the platform's message ID, so a redelivered message is answered once. A turn replies to the first message it answers. Streamed text is throttled: 500 ms between edits on Slack and Telegram, 1000 ms on Discord, whole messages on WhatsApp, and native streaming on Teams. Cards are posted after the text.
+- Every request is shown and answerable: Slack buttons and an answer form; Discord buttons and an Answer modal (five questions at most); Telegram inline buttons; WhatsApp reply buttons, or a list message beyond three; Teams Adaptive Cards (`hpd.permission.select`, `hpd.request.answer`). Telegram and WhatsApp answer other questions with the conversation's next message. Buttons carry a stateless token of the request id and the choice index. Requests are no longer denied automatically.
+- Stop controls: a Stop button on Slack and on Discord's placeholder, `/stop` on Discord, Telegram, and Teams, and the message `stop` on WhatsApp. Each calls `BotChannels.InterruptAsync`.
+- Slack, Discord, Telegram, and WhatsApp download attachments into the input (`MaxAttachmentBytes`, 20 MB on Slack and Discord). Slack streams natively in assistant threads, and Socket Mode handles slash commands and form submissions.
+- Teams posts proactively when no Teams turn is open, from each conversation's stored reference. The `[ContinueConversation]` handler opens the conversation's channel. A message with only file uploads is sent to the agent.
+
+### Hosting and the HTTP API
+
+`HPD-Agent.Hosting` and `HPD-Agent.AspNetCore` use only the public API of `HPD-Agent`, so a console app can do everything an HTTP host does.
+
+- `AddHPDAgentRuntime(name, runtime => ...)` (and overloads taking `IServiceProvider`) registers a hosted runtime from the same `AgentRuntimeBuilder` recipe a console app writes. The name is only the key `MapHPDAgent(name)` and keyed services select it by; it is not an agent id. A recipe may register no code agent, and then an input that names no agent returns `400 AgentIdRequired`. `HPDAgentHost(AgentRuntime, ...)` exposes `host.Runtime`. `HpdAgentConfigSerializer.Deserialize(IConfiguration, ProviderComposition)` reads a definition from configuration.
+- Removed: `AgentManager`, `SessionManager` and its execution-slot API, `IAgentFactory`, `IAgentRuntimeResolver`, `ConfigureEachAgentBuilder`, `HPDAgentHostOptions`, `HPDAgentHostTransportOptions.ValidationLimits` (use `WithDefinitionValidationLimits`), and the storage report (`GetStorage`, `HPDAgentStorageInfo`, `GET /storage`). `HPDAgentHostTransportOptions` keeps `AllowRecursiveThreadDelete`.
+- One runtime per profile runs one input per thread at a time and different threads concurrently. Middleware start and stop hooks run once per process. Hosted session creation with an existing id is a validation error.
+- Routes name the thread and only the thread: events, state, executions, answers, cancel, inputs, fork, and context usage move from `/agents/{agentId}/sessions/{s}/threads/{t}/...` to `/sessions/{s}/threads/{t}/...`. Thread create is `POST /sessions/{sessionId}/threads`. An input names its agent in its body; `ForkThreadRequest.AgentId` picks whose fork defaults apply.
+- `POST /inputs` returns `InputSubmissionDto(Admission, Result)`: the admission tagged by `type` (`started`, `interrupted`, `joined`, `queued`, `rejected`, `duplicate`, `noExecution`) and a control's `result`. Work on a busy thread is `queued` instead of `409 ThreadExecutionActive`. `AgentInputDisposition` is serialized by name (`accepted`, `no_active_execution`, ...). A user message with a `threadExecutionId` returns `400 ThreadExecutionIdNotAllowed`; an input type the runtime does not run returns `400 UnsupportedInput`; a client tool result needs no `threadExecutionId`. `InputSubmissionDto.ActiveExecution` is removed.
+- Every agent route returns `AgentDefinitionDto` (`id`, `source`, `config`, `processLocal`, `isDefault`, `isEditable`, timestamps, `owner`, `metadata`). Refused definitions return `400` with errors keyed by code and path. Writes to a code agent's id return `409 agent_definition_read_only`; a taken id `409 agent_definition_exists`; a stale update `409 agent_definition_changed`.
+- `GET /composition/providers`, `/harnesses`, `/middleware`, `/events` (durability by name), and `/inputs` (`MapComposition`, on by default) replace `/event-catalog` and `/input-catalog`.
+- `GET /executions?agentId=&sessionId=&limit=` (`QueryExecutions`) lists an agent's executions. `ThreadExecutionDto` gains `models`. `GET /agents/{agentId}/capabilities` groups functions by tool harness; an agent that cannot be built returns `500 agent_build_failed`.
+- Removed: `GET /sessions/{s}/threads/{t}/subagents` and `SubAgentDto`, `POST .../subagents/{localId}/inputs`, `POST .../queue/start`, `QueuePromotion` on the cancel result, `ThreadDto.Kind`, `Visibility`, `DefaultAgentId`, and the subagent fields, `ThreadRuntimeChildDto`, and `ThreadGraphDto.RuntimeChildren`. `ThreadDto` gains `ParentSessionId` and `ParentThreadId`. Hosted `forkGroups` follow the runtime rule.
+- Cancel waits for the execution to finish instead of polling and answers `409 ThreadExecutionNotActive` for an execution that no longer owns the thread. Control input to a missing session or thread returns `404`. Deleting a thread with a live execution returns `409 ThreadExecutionActive`.
+- Server-sent events: `/events?hierarchy=ThreadAndDescendants` replays descendant threads. The SSE `id` is the cursor after each event: the sequence number while only the anchor has a position, otherwise an opaque token clients send back unchanged. A client that falls behind has its stream closed and reconnects from its last id.
+- `HpdApiError.code` reads the problem's `code` extension first.
+- The OpenAPI document version drops SemVer build metadata, so the contract no longer changes on every commit.
+
+### Generated clients
+
+- The TypeScript client (`@hpd-research/hpd-agent-client`), the C# client (`HPD-Agent.Client`), and the Go and Python generators follow the HTTP changes above. Regenerate clients against the 0.9.8 contract.
+- TypeScript: `client.agents.list()`, `get`, `create`, and `update` return `AgentDefinitionDto`; `client.composition.providers()`, `.harnesses()`, `.middleware()`, `.events()`, `.inputs()`; `client.agents.capabilities()` and `client.agents.executions(agentId, { sessionId, limit })`; `send` returns `{ admission, execution }` and takes `SendOptions.clientInputId`; `client.sessions.create(input, { agentId })` and `thread.withAgent(agentId)`; `WorkflowClient`; the `voice` entry point. Removed: `execution.steer()`, `thread.executions.startQueuedWork()`, the `busy` send result, `thread.subagents()`, `client.agents.defaultId()`, and the `agentId` option of `thread.contextUsage()`. `HpdSseAppliedCursor { sequence }` becomes `{ value: string }`.
+- C#: `SendTextAsync` and `SendMessagesAsync` replace `SendMessageAsync` and `SteerTextAsync`; `HpdAgentInputSubmissionResult` has `Admission` (`HpdAgentAdmission`: `Type`, `ThreadExecutionId`, `StartedAt`, `ClientInputId`, `IsStarted`, `IsJoined`, `IsQueued`, `IsDuplicate`) and `Result`; `client.Composition`; `HpdWorkflowClient`; `HpdAgentSseAppliedCursor.Value` (string) replaces `SequenceNumber`. Go `HpdSseAppliedCursor{Value}` and Python `HpdSseAppliedCursor(value)` follow.
+- Headless UI: `ThreadScope` is `{ sessionId, threadId }` with an optional `runAgentId`; `steer()` and the `busy` submission reason are removed and `sendMessage` works while the agent runs; the subagent-thread selectors and runtime-child groups are replaced by `ThreadBranchNavigationSnapshot.children`. Rehydrated user messages are ordered before their turn's work. A model picker and run-config builder are added.
+- The TUI follows the runtime: `InMemoryAgentTuiRuntime(AgentRuntime, ...)`, `ListChildThreadsAsync` and `AgentTuiChildThreadInfo`, `AgentTuiBatch.Cursor`, `ObserveAsync(after: ThreadSetCursor)`, and Enter sends into the running turn (the follow-up queue is removed). `RunEvals` and `RedTeamRunner` take an `AgentRuntime`.
+
+### Coding harness and Environment
+
+- `CodingHarnessConfig.EditFile` (`EditFileConfig`: `MaxEdits`, recovery limits, and `EditRecoveryConfig` strategies) and `CodingHarnessConfig.Files` (`FileMutationConfig`: `MaxMutableFileBytes`, event size limits, `DiffContextLines`) configure edits per run. Edits check the exact source version, batch edits map to the original text, reads handle CR line endings, and create, fill, and rewrite are validated against races.
+- Building an agent no longer creates its sandbox session; the first message turn creates it, so `BuildAsync` boots no VM or container.
+- Runs no longer define sandbox capabilities: `AgentSandboxRunConfig.Mode`, `AgentSandboxPolicy`, `AgentSandboxRunConfig.Capabilities`, `AgentSandboxConfiguration`, `AgentSandboxPathGrant`, `AgentSandboxPathAccess`, `AgentSecurityRunConfig.CapabilityCeiling`, `AgentSandboxAuthorization`, and `AgentSandboxRuntime` are removed. A run chooses a `Workspace`, `Security.Approval`, and `Security.Sandbox.Escape`; offer each level of access as a workspace in the resolver given to `WithSandbox(...)`.
+- HPD-Environment: workspace text reads pipe base64 through stdin, so they work with BSD `base64`; the Apple guest-network preset no longer requires host proxy mediation, which the Apple Virtualization backend does not implement; workspace reads use a shared UTF-8 line reader.
+
+### HPD-RealtimeMedia
+
+HPD-RealtimeMedia is a realtime audio call stack for .NET with no native WebRTC or SIP dependency. One handler (`AddAudioCalls`, `IAudioCallHandler`) runs every call, whatever route it arrives on. See `dotnet/shared/src/HPD-RealtimeMedia/README.md`.
+
+**Breaking:**
+
+- `HPD-Audio.Connections` is removed. `HPD-Audio.Calls` (`AudioCall`, `AudioCallState`, `AudioCallEnd`, `AudioCallFailure`, `AudioCallHost`) is the call lifecycle model; `IAudioConnection`, `AudioConnectionState`, `AudioCloseReason`, and `AudioConnectionEvent` have no one-to-one replacement.
+- `AudioEncoding.Pcm16` is renamed `L16`; `L16LittleEndian` is added.
+- `WebRtcAudioSecurityContext` and `WebRtcAudioSessionSetup` are removed; `WebRtcAudioCall` and `RtpAudioSession` (`HPD-Audio.Rtp`, keyed by `IRtpKeying`: `RtpKeying.None` or `DtlsSrtpKeying`) replace them. Audio offer/answer is `SdpAudioNegotiation`.
+- `IIceConnectivityChecker`, `UdpIceConnectivityChecker`, the unchecked connect mode, `IIceRelayCandidateAllocator`, `UdpTurnRelayCandidateAllocator`, and `IceDatagramPathOptions.RelayCandidateAllocator` are removed. The STUN message codec moves from `HPD-Media.WebRTC` to `HPD-Media.Stun`.
+- SRTP AES-CM HMAC-SHA1 now matches libsrtp and RFC 3711: the session authentication key is 20 bytes, the MKI is not authenticated, and `AES_CM_128_HMAC_SHA1_32` keeps an 80-bit SRTCP tag. Packets protected by 0.9.7 do not verify. GCM SRTCP protection now produces valid tags.
+- `OpusCodecOptions.MaxPcmBytes` defaults to 23040 bytes, so 60 ms packets decode.
+
+**Added:**
+
+- Calls: `AudioCall` with `From`, `To`, `Route`, `Direction`, `ReadAudioAsync`, `OutboundAudio`, paced `PlayAsync` (`WavAudioSource`, `AudioSources.Tone`, `AudioSources.Silence`), `Playback` progress and marks, `ClearOutboundAudioAsync`, DTMF (`ReadDtmfAsync`, `SendDtmfAsync`, RFC 4733 events, in-band detection), and hang-up. `AudioCall.PauseOutboundAudioAsync` and `ResumeOutboundAudio` pause and resume running playbacks, keeping their unplayed audio (`AudioPlaybackPause`, `AudioCallPlayback.IsPaused`, `AudioPlaybackEventKind.Paused` and `Resumed`); call kinds use `PauseOutboundAudioForCallKindAsync` and `ResumeOutboundAudioForCallKind`. A SIP hold (`SipAudioCall.HoldAsync`) pauses playbacks until `ResumeAsync`, and a LiveKit call whose room media is down pauses them until the rejoin.
+- WebRTC (`HPD-Audio.WebRTC`, `HPD-Media.WebRTC`): `WebRtcAudioCall` and `WebRtcAudioCallEndpoint` (offer, trickle, renegotiation, ICE restart, `DELETE` hang-up; `HandleOfferAsync` and `AudioCallHost.AdmitAsync` run one call with its own handler), a full ICE agent with signed checks, consent freshness, TURN relays (refresh, stale-nonce retry, signed responses, SASLprep, relay-only through the ICE socket, unpadded ChannelData), multi-m-line offers, a negotiation state machine (`WebRtcSessionState`), RTCP sender and receiver reports, and media that keeps flowing through ICE restart. `HPD-Media.Dtls.BouncyCastle` is the DTLS-SRTP handshake. `HPD-Media.Sctp` carries data channels.
+- Phone carriers: `HPD-Audio.Carriers` (`CarrierAudioCall`, `CarrierCallEndpoint`) and `HPD-Audio.Carriers.Twilio` (Media Streams, request signatures, TwiML, REST dialing and hang-up, status callback) without the Twilio SDK.
+- SIP: `HPD-Media.Sip` is a SIP user agent stack (UDP, TCP, TLS, DNS, digest authentication, transactions, dialogs, 100rel, session timers, UPDATE, REFER, registration). `HPD-Audio.Sip` adds `SipAudioCall`, `SipEndpoint`, and trunks (inbound trust, outbound credentials, caller IDs, registration, Twilio and Telnyx presets), hold, early media, transfer, and SIP INFO digits. `HPD-Media.Sdes` reads and writes RFC 4568 crypto attributes; SRTP adds AES-192/256-CM, AEAD-AES-256-GCM, MKIs, and key lifetimes.
+- LiveKit: `HPD-Media.LiveKit` (room signaling and media) and `HPD-Audio.LiveKit` (room participants as calls, data events, reconnection).
+- `HPD-Audio.Bridging` (`AudioBridge`) joins two calls. `HPD-Audio.Resampling` converts between 8 and 48 kHz. An adaptive `RtpJitterBuffer`, packet-loss concealment for G.711 and L16, and Opus FEC.
+- `HPD-Audio.Codecs.Opus.Native` bundles libopus 1.5.2 for osx-arm64, osx-x64, linux-x64, linux-arm64, and win-x64; the Opus provider loads it before a system library.
+- Detectors: `HPD-Audio.VoiceActivity` (energy VAD, endpointer), `HPD-Audio.VoiceActivity.Silero` (Silero v6.2 model, MIT), `HPD-Audio.TurnDetection` (`IEndOfTurnDetector`), and `HPD-Audio.TurnDetection.SmartTurn` (Smart Turn v3.2 model, BSD-2).
+- `HPD-RealtimeMedia` (defaults), `HPD-RealtimeMedia.Hosting` (`AddAudioCalls`, `AddSip`, composed dialer, health checks, validated settings), and `HPD-RealtimeMedia.AspNetCore` (`AddWebRtc`, `AddTwilio`, `AddCarriers`, `MapAudioCalls`, problem+json refusals, the `hpd-realtime-media-v2` OpenAPI contract). Logging, metrics, and activity sources per area.
+- `@hpd/realtime-media-client`: `RealtimeAudioCall.connect` with trickle, ICE restart, playback, stats, `sendDtmf`, typed `RealtimeMediaError`s, and a keepalive hang-up on `close()`.
+
+### Agent Studio and the TypeScript Studio UI
+
+Agent Studio and the TypeScript Studio UI follow a separate release path. In this range Studio was restyled around the HPD AI brand; the agent page became the chat, with a details panel, model settings, per-turn usage and cost, and stop states; Studio reads agents, harnesses, providers, and executions through the public client; a Providers page sets up saved keys, OAuth sign-in, saved connections, and models.dev models; modules declare host APIs; and the configuration page and several server-side reads were removed.
+
+### CI and release process
+
+- `publish-agent-nuget.yml` packs `HPD-Agent.Voice`, `HPD-Agent.Voice.AspNetCore`, `HPD-Agent.Workflows`, `.AspNetCore`, `.HpdBase`, and `HPD-Agent.Providers.Audio.SmartTurn`, and no longer packs or validates the `HPD-Agent.Audio` and `HPD-Agent.MultiAgent` packages.
+- `publish-realtime-media-nuget.yml` builds libopus per RID on each platform before packing, and packs the new HPD-RealtimeMedia packages; it runs in the `release-hpd-agent.yml` train before the Agent packages.
+- The audio live-smoke workflow and the authority recovery stress job are removed; the build-and-test package smoke installs `HPD-Agent.Voice`; `HPD-Agent.Authority.Tests` is renamed `HPD-Agent.Permissions.Tests`.
+- A static website is deployed with GitHub Pages (`deploy-website.yml`, replacing `deploy-docs.yml`), and an HPD AI inventory workflow checks the framework component manifest.
+
+### Packages
+
+#### New packages
+
+First published in 0.9.8. Each is packed by a workflow in the `release-hpd-agent.yml` train.
+
+| Package | Workflow |
+| --- | --- |
+| `HPD-Agent.Voice`, `HPD-Agent.Voice.AspNetCore` | `publish-agent-nuget.yml` |
+| `HPD-Agent.Workflows`, `HPD-Agent.Workflows.AspNetCore`, `HPD-Agent.Workflows.HpdBase` | `publish-agent-nuget.yml` |
+| `HPD-Agent.Providers.Audio.SmartTurn` | `publish-agent-nuget.yml` |
+| `HPD-RealtimeMedia`, `HPD-RealtimeMedia.AspNetCore`, `HPD-RealtimeMedia.Hosting` | `publish-realtime-media-nuget.yml` |
+| `HPD-Audio.Sip`, `HPD-Audio.Rtp`, `HPD-Audio.Calls`, `HPD-Audio.Bridging`, `HPD-Audio.Carriers`, `HPD-Audio.Carriers.Twilio`, `HPD-Audio.LiveKit`, `HPD-Audio.Resampling`, `HPD-Audio.TurnDetection`, `HPD-Audio.TurnDetection.SmartTurn`, `HPD-Audio.VoiceActivity`, `HPD-Audio.VoiceActivity.Silero`, `HPD-Audio.Codecs.Opus.Native` | `publish-realtime-media-nuget.yml` |
+| `HPD-Media.Sip`, `HPD-Media.Stun`, `HPD-Media.Sctp`, `HPD-Media.Sdes`, `HPD-Media.Dtls.BouncyCastle`, `HPD-Media.LiveKit` | `publish-realtime-media-nuget.yml` |
+
+The npm package `@hpd/realtime-media-client`, an optional peer dependency of `@hpd-research/hpd-agent-client/voice`, has no publish workflow.
+
+#### Removed packages
+
+No 0.9.8 version is published. After the replacements are published, deprecate the retired versions on NuGet.org as **Legacy**, naming the replacement:
+
+| Retired NuGet package | Replacement |
+| --- | --- |
+| `HPD-Agent.Audio` | `HPD-Agent.Voice` |
+| `HPD-Agent.Audio.LiveKit` | `HPD-Agent.Voice` (`AddLiveKitCalls`) |
+| `HPD-Agent.Audio.LiveKit.NativeAssets` | `HPD-Agent.Voice`; LiveKit media is managed code and needs only libopus (`HPD-Audio.Codecs.Opus.Native`) |
+| `HPD-Agent.MultiAgent` | `HPD-Agent.Workflows` |
+| `HPD-Agent.MultiAgent.AspNetCore` | `HPD-Agent.Workflows.AspNetCore` |
+| `HPD-Agent.MultiAgent.HpdBase` | `HPD-Agent.Workflows.HpdBase` |
+| `HPD-Audio.Connections` | `HPD-Audio.Calls` |
+
+The 0.9.7 Agent sandbox deprecations are still pending: `HPD-Agent.Sandbox`, `HPD-Agent.Sandbox.Core`, `HPD-Agent.Sandbox.HostProcess`, `HPD-Agent.Sandbox.Local`, `HPD-Agent.Sandbox.HostContainers`, and `HPD-Agent.Sandbox.VirtualMachine` are to be deprecated as **Legacy** with `HPD-Agent.Framework` and the Environment provider as the alternate (see 0.9.7).
 
 ## HPD-Agent 0.9.7 - 2026-11-21
 
@@ -200,14 +505,7 @@ On a realtime agent, barge-in cuts playback and history but the provider keeps g
 - Debugging is built into the coding harness, which now uses Environment sandbox bindings.
 - Preserve image tool results, restore thread history, and preserve external function input contracts.
 - Expose agent resources and add optional host-defined configuration validation limits.
-- Preserve deferred provider selection while reporting missing clients, models, local model paths, credentials, and provider configuration through structured setup diagnostics.
 - Expand Agent Studio creation, inspection, lifecycle, and observability capabilities; Studio follows a separate release path.
-
-### Agent client setup diagnostics
-
-Provider validation now returns stable `ProviderValidationIssue` values instead of English-only error strings. Provider resolution and authentication failures expose `ClientSetupDiagnostic` through typed exceptions and `MessageTurnErrorEvent.ClientSetup`. Direct `RunAsync(...)` callers still receive the exception and must catch `IClientSetupFailure` when the host should continue.
-
-The generated TypeScript event contract includes `clientSetup` on `MESSAGE_TURN_ERROR`.
 
 ### Agent sandbox package consolidation
 
