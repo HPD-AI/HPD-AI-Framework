@@ -152,6 +152,8 @@ public sealed class RealtimeCallLegTests
         pipeline.Evidence(afterFrames: 1, new TurnEvidence.SpeechStarted(TimeSpan.Zero));
         pipeline.Evidence(afterFrames: 1, new TurnEvidence.SpeechStopped(TimeSpan.FromMilliseconds(20)));
         await using var runtime = await BuildRealtimeAsync(model, pipeline, CutAtOnce);
+        var events = new ConcurrentQueue<AgentEvent>();
+        using var watch = runtime.Subscribe<AgentEvent>(events.Enqueue);
         var call = new FakeCall(Caller);
 
         var answering = runtime.AnswerCallAsync(call);
@@ -180,6 +182,11 @@ public sealed class RealtimeCallLegTests
 
         await call.HangUpAsync();
         await answering.WaitAsync(Wait);
+        // The call counts the leg's turns and interruptions.
+        await WaitUntilAsync(() => events.OfType<CallEndedEvent>().Any(), "the call ends");
+        var ended = events.OfType<CallEndedEvent>().Single();
+        Assert.Equal(1, ended.CallerTurns);
+        Assert.Equal(1, ended.Interruptions);
     }
 
     [Fact]
@@ -349,6 +356,162 @@ public sealed class RealtimeCallLegTests
     }
 
     [Fact]
+    public async Task TheCallersTurn_EndsOnTheReducersClock_OnceTheAudioIsQuiet_AndTheCallCountsIt()
+    {
+        // The evidence stops once the caller is quiet (the endpointer ends its turn), so the turn must end on the
+        // reducer's own deadline: with no end-of-turn score, after IncompleteSilence.
+        var model = new ScriptedRealtimeClient();
+        model.Respond(ResponseDone());
+        var time = new ManualTimeProvider();
+        var pipeline = new RealtimePipeline
+        {
+            Time = time,
+            Reducer = voice => new HPD.Agent.Voice.Pipeline.Turns.EndOfTurnReducer(voice.Turn, time, transcribed: false)
+        };
+        pipeline.Evidence(afterFrames: 1, new TurnEvidence.SpeechStarted(TimeSpan.Zero));
+        pipeline.Evidence(afterFrames: 1, new TurnEvidence.SpeechStopped(TimeSpan.FromMilliseconds(60)));
+        await using var runtime = await BuildRealtimeAsync(model, pipeline);
+        var events = new ConcurrentQueue<AgentEvent>();
+        using var watch = runtime.Subscribe<AgentEvent>(events.Enqueue);
+        var call = new FakeCall(Caller);
+
+        var answering = runtime.AnswerCallAsync(call);
+        await WaitUntilAsync(() => pipeline.Legs.Count == 1, "the realtime leg starts");
+        pipeline.Frame([1, 0]);
+        await WaitUntilAsync(() => time.PendingTimers == 1, "the leg waits for the reducer's deadline");
+        var leg = pipeline.Legs.Single();
+        Assert.Equal(0, leg.CallerTurns);
+
+        time.Advance(new VoiceTurnConfig().IncompleteSilence - TimeSpan.FromTicks(1));
+        await WaitUntilAsync(() => time.PendingTimers == 1, "the leg waits out the rest");
+        Assert.Equal(0, leg.CallerTurns);
+        time.Advance(TimeSpan.FromTicks(1));
+        await WaitUntilAsync(() => leg.CallerTurns == 1, "the turn ends on the reducer's clock");
+        await WaitUntilAsync(
+            () => model.Sessions.Single().Sent.OfType<CreateResponseRealtimeClientMessage>().Any(), "the response is requested");
+
+        await call.HangUpAsync();
+        await answering.WaitAsync(Wait);
+        await WaitUntilAsync(() => events.OfType<CallEndedEvent>().Any(), "the call ends");
+        Assert.Equal(1, events.OfType<CallEndedEvent>().Single().CallerTurns);
+    }
+
+    [Fact]
+    public async Task TheCallersTranscript_StreamsAsTheTextSoFar_AndBecomesTheMessagesText()
+    {
+        var model = new ScriptedRealtimeClient();
+        model.Respond(
+            InputDelta("item-1", "What "),
+            InputDelta("item-1", "time"),
+            InputDelta("item-1", " is it?"),
+            Transcript("item-1", "What time is it?"),
+            Output(RealtimeServerMessageType.OutputAudioTranscriptionDelta, text: "Noon."),
+            Output(RealtimeServerMessageType.OutputAudioDelta, audio: [1, 0, 2, 0]),
+            Output(RealtimeServerMessageType.OutputAudioDone),
+            ResponseDone());
+        var pipeline = new RealtimePipeline();
+        pipeline.Evidence(afterFrames: 1, new TurnEvidence.SpeechStarted(TimeSpan.Zero));
+        pipeline.Evidence(afterFrames: 1, new TurnEvidence.SpeechStopped(TimeSpan.FromMilliseconds(20)));
+        await using var runtime = await BuildRealtimeAsync(model, pipeline);
+        var events = new ConcurrentQueue<AgentEvent>();
+        using var watch = runtime.Subscribe<AgentEvent>(events.Enqueue);
+        var call = new FakeCall(Caller);
+
+        var answering = runtime.AnswerCallAsync(call);
+        await WaitUntilAsync(() => pipeline.Legs.Count == 1, "the realtime leg starts");
+        var channel = OpenChannel(runtime, Caller);
+        var thread = (await channel.ResolveAsync(null)).Thread;
+        pipeline.Frame([1, 0]);
+        await WaitUntilAsync(() => AssistantText(runtime, thread) == "Noon.", "the reply is committed");
+
+        // The session asked the provider to transcribe the caller, though the agent configures no transcription.
+        Assert.NotNull(model.Sessions.Single().Options!.TranscriptionOptions);
+        var history = await runtime.SessionStore.ProjectThreadAsync(
+            thread.SessionId, thread.ThreadId, ThreadProjectionPurpose.ThreadHistory, CancellationToken.None);
+        var user = history!.Messages.Single(message => message.Role == ChatRole.User);
+        Assert.Equal("What time is it?", user.Text);
+        // The same events as a chat call's: the turn's text so far under the user message's id, then the whole text.
+        await WaitUntilAsync(() => events.OfType<UserAudioTranscriptCompletedEvent>().Any(), "the transcript completes");
+        Assert.Equal(
+            ["What", "What time", "What time is it?"],
+            events.OfType<UserAudioTranscriptDeltaEvent>().Where(evt => evt.MessageId == user.MessageId).Select(evt => evt.Text.TrimEnd()));
+        Assert.Equal("What time is it?", events.OfType<UserAudioTranscriptCompletedEvent>().Single(evt => evt.MessageId == user.MessageId).Text);
+
+        await call.HangUpAsync();
+        await answering.WaitAsync(Wait);
+    }
+
+    [Fact]
+    public async Task TheAgentsSpeech_HasALiveTranscript_AsItPlays_AsOnAChatCall()
+    {
+        var model = new ScriptedRealtimeClient();
+        model.Respond(
+            Output(RealtimeServerMessageType.OutputAudioTranscriptionDelta, text: "Hello there my friend"),
+            Output(RealtimeServerMessageType.OutputAudioDelta, audio: new byte[480]),
+            Output(RealtimeServerMessageType.OutputAudioDone),
+            ResponseDone());
+        var played = TimeSpan.Zero;
+        var pipeline = new RealtimePipeline { Clock = () => played };
+        pipeline.Player.HoldUntilCleared = true;
+        pipeline.Evidence(afterFrames: 1, new TurnEvidence.SpeechStarted(TimeSpan.Zero));
+        pipeline.Evidence(afterFrames: 1, new TurnEvidence.SpeechStopped(TimeSpan.FromMilliseconds(20)));
+        await using var runtime = await BuildRealtimeAsync(model, pipeline);
+        var events = new ConcurrentQueue<AgentEvent>();
+        using var watch = runtime.Subscribe<AgentEvent>(events.Enqueue);
+        var call = new FakeCall(Caller);
+
+        var answering = runtime.AnswerCallAsync(call);
+        await WaitUntilAsync(() => pipeline.Legs.Count == 1, "the realtime leg starts");
+        pipeline.Frame([1, 0]);
+        await WaitUntilAsync(() => pipeline.Player.Holding, "the reply plays");
+        Assert.Empty(events.OfType<SpeechOutputProgressEvent>());
+
+        // Half the reply's audio (10 ms) played: the text heard so far, cut back to a word.
+        played = TimeSpan.FromMilliseconds(5);
+        await WaitUntilAsync(() => events.OfType<SpeechOutputProgressEvent>().Any(), "the transcript follows the audio");
+        Assert.Equal("Hello", events.OfType<SpeechOutputProgressEvent>().First().Text);
+        played = TimeSpan.FromMilliseconds(10);
+        await WaitUntilAsync(
+            () => events.OfType<SpeechOutputProgressEvent>().Any(evt => evt.Text == "Hello there my friend"), "the whole reply is heard");
+        var started = events.OfType<SpeechOutputStartedEvent>().Single();
+        Assert.All(events.OfType<SpeechOutputProgressEvent>(), evt => Assert.Equal(started.MessageId, evt.MessageId));
+
+        await call.HangUpAsync();
+        await answering.WaitAsync(Wait);
+    }
+
+    [Fact]
+    public async Task ASpeechThatPlaysToTheEnd_EndsItsTranscriptWithTheWholeText_BeforeItCompletes()
+    {
+        var model = new ScriptedRealtimeClient();
+        model.Respond(
+            Output(RealtimeServerMessageType.OutputAudioTranscriptionDelta, text: "It is noon."),
+            Output(RealtimeServerMessageType.OutputAudioDelta, audio: [1, 0, 2, 0]),
+            Output(RealtimeServerMessageType.OutputAudioDone),
+            ResponseDone());
+        var pipeline = new RealtimePipeline();
+        pipeline.Evidence(afterFrames: 1, new TurnEvidence.SpeechStarted(TimeSpan.Zero));
+        pipeline.Evidence(afterFrames: 1, new TurnEvidence.SpeechStopped(TimeSpan.FromMilliseconds(20)));
+        await using var runtime = await BuildRealtimeAsync(model, pipeline);
+        var events = new ConcurrentQueue<AgentEvent>();
+        using var watch = runtime.Subscribe<AgentEvent>(events.Enqueue);
+        var call = new FakeCall(Caller);
+
+        var answering = runtime.AnswerCallAsync(call);
+        await WaitUntilAsync(() => pipeline.Legs.Count == 1, "the realtime leg starts");
+        pipeline.Frame([1, 0]);
+        await WaitUntilAsync(() => events.OfType<SpeechOutputCompletedEvent>().Any(), "the reply plays to the end");
+
+        var speech = events.OfType<AgentSpeechOutputEvent>().ToList();
+        var progress = Assert.Single(speech.OfType<SpeechOutputProgressEvent>());
+        Assert.Equal("It is noon.", progress.Text);
+        Assert.True(speech.IndexOf(progress) < speech.FindIndex(evt => evt is SpeechOutputCompletedEvent));
+
+        await call.HangUpAsync();
+        await answering.WaitAsync(Wait);
+    }
+
+    [Fact]
     public void HeardText_IsThePlayedShareOfTheText_CutBackToAWord()
     {
         Assert.Equal("Hello", RealtimeSpeechOutput.HeardOf("Hello there my friend", TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(2)));
@@ -398,6 +561,9 @@ public sealed class RealtimeCallLegTests
     internal static InputAudioTranscriptionRealtimeServerMessage Transcript(string itemId, string text) =>
         new(RealtimeServerMessageType.InputAudioTranscriptionCompleted) { ItemId = itemId, ContentIndex = 0, Transcription = text };
 
+    internal static InputAudioTranscriptionRealtimeServerMessage InputDelta(string itemId, string text) =>
+        new(RealtimeServerMessageType.InputAudioTranscriptionDelta) { ItemId = itemId, ContentIndex = 0, Transcription = text };
+
     internal static OutputTextAudioRealtimeServerMessage Output(
         RealtimeServerMessageType type,
         string? text = null,
@@ -425,6 +591,12 @@ public sealed class RealtimeCallLegTests
 
         /// <summary>Only the first end of speech commits a turn; later ones are discarded (not a turn).</summary>
         public bool DiscardAfterFirst { get; init; }
+
+        /// <summary>The leg's reducer; by default one that commits when speech stops.</summary>
+        public Func<VoiceConfig, IEndOfTurnReducer>? Reducer { get; init; }
+
+        /// <summary>The call's playback clock for the agent's live transcript; null: the fake call's.</summary>
+        public Func<TimeSpan>? Clock { get; init; }
 
         public ConcurrentQueue<VoiceCallSetup> Setups { get; } = new();
 
@@ -459,7 +631,12 @@ public sealed class RealtimeCallLegTests
 
         public ValueTask<IRealtimeCallLeg?> CreateRealtimeAsync(VoiceCallSetup call, CancellationToken cancellationToken)
         {
-            var leg = new RealtimeCallLeg(new ScriptedEvidence(_script), new CommitWhenSpeechStops(DiscardAfterFirst), Player, timeProvider: Time);
+            var leg = new RealtimeCallLeg(
+                new ScriptedEvidence(_script),
+                Reducer?.Invoke(call.Voice) ?? new CommitWhenSpeechStops(DiscardAfterFirst),
+                Player,
+                timeProvider: Time,
+                playbackClock: Clock);
             lock (Legs)
                 Legs.Add(leg);
             return ValueTask.FromResult<IRealtimeCallLeg?>(leg);

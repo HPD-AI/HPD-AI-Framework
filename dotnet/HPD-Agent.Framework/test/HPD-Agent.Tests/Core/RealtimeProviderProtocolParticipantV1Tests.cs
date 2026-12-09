@@ -432,19 +432,54 @@ public sealed class RealtimeProviderProtocolParticipantV1Tests
     }
 
     [Fact]
-    public async Task RunAsync_FinalToolCall_ReturnsControlWithoutWaitingForProviderCompletion()
+    public async Task RunAsync_FinalToolCall_ReadsTheResponseToItsEnd()
     {
+        // A provider runs one response at a time: the turn returns only once the response with the tool call ended, so
+        // the tool results' response is asked for after it, and no event of it is left for the next read.
         var session = new HangingAfterToolRealtimeSession();
         var executor = new RealtimeProviderProtocolParticipantV1();
         var request = CreateRequest(session);
 
-        var updates = await ReadUpdatesAsync(executor.RunAsync(request))
-            .WaitAsync(TimeSpan.FromSeconds(2));
+        var reading = ReadUpdatesAsync(executor.RunAsync(request));
+        await Task.Delay(200);
+        Assert.False(reading.IsCompleted);
+        Assert.True(session.ContinuationReached);
 
-        var tool = Assert.IsType<AgentToolCallUpdate>(Assert.Single(updates));
+        session.EndResponse();
+        var updates = await reading.WaitAsync(TimeSpan.FromSeconds(5));
+        var tool = Assert.IsType<AgentToolCallUpdate>(updates[0]);
         Assert.True(tool.IsFinal);
         Assert.Equal("call-add", tool.Call.CallId);
-        Assert.False(session.ContinuationReached);
+        var done = Assert.IsType<AgentResponseLifecycleUpdate>(updates[^1]);
+        Assert.Equal(AgentModelResponseState.Completed, done.State);
+    }
+
+    [Fact]
+    public async Task ToolResults_TheirResponseIsReadByTheNextRun_NotTheEndOfTheToolCallsResponse()
+    {
+        // The tool call's response ends after its call; the tool results' response then speaks. Reading the first to its
+        // end keeps the second's text in the run that asked for it (no response is left running under the next turn).
+        var session = new FakeRealtimeSession();
+        session.ServerMessages.Enqueue(ToolCallDone("resp-tool", "call-add"));
+        session.ServerMessages.Enqueue(ResponseDone("resp-tool"));
+        var executor = new RealtimeProviderProtocolParticipantV1();
+        var request = CreateRequest(session);
+
+        var first = await ReadUpdatesAsync(executor.RunAsync(request));
+        Assert.Single(first.OfType<AgentToolCallUpdate>());
+        Assert.Empty(session.ServerMessages);
+
+        await executor.SubmitToolResultsAsync([new FunctionResultContent("call-add", 5)], request);
+        session.ServerMessages.Enqueue(new OutputTextAudioRealtimeServerMessage(RealtimeServerMessageType.OutputTextDelta)
+        {
+            ResponseId = "resp-answer",
+            Text = "It is 5."
+        });
+        session.ServerMessages.Enqueue(ResponseDone("resp-answer"));
+
+        var second = await ReadUpdatesAsync(executor.RunAsync(request));
+        Assert.Equal("It is 5.", Assert.Single(second.OfType<AgentTextDeltaUpdate>()).Text);
+        Assert.Equal("resp-answer", Assert.Single(second.OfType<AgentResponseLifecycleUpdate>()).ResponseId);
     }
 
     [Fact]
@@ -575,12 +610,14 @@ public sealed class RealtimeProviderProtocolParticipantV1Tests
     {
         var session = new FakeRealtimeSession();
         session.ServerMessages.Enqueue(ToolCallDone("resp-add-1", "call-add-1"));
+        session.ServerMessages.Enqueue(ResponseDone("resp-add-1"));
         session.ServerMessages.Enqueue(ToolCallDone("resp-add-2", "call-add-2"));
+        session.ServerMessages.Enqueue(ResponseDone("resp-add-2"));
         var executor = new RealtimeProviderProtocolParticipantV1();
         var request = CreateRequest(session);
 
         var firstUpdates = await ReadUpdatesAsync(executor.RunAsync(request));
-        var firstTool = Assert.IsType<AgentToolCallUpdate>(Assert.Single(firstUpdates));
+        var firstTool = Assert.Single(firstUpdates.OfType<AgentToolCallUpdate>());
         Assert.Equal("call-add-1", firstTool.Call.CallId);
         Assert.Equal(1, session.Sent.OfType<CreateResponseRealtimeClientMessage>().Count());
 
@@ -591,7 +628,7 @@ public sealed class RealtimeProviderProtocolParticipantV1Tests
 
         var sentCountBeforeSecondRun = session.Sent.Count;
         var secondUpdates = await ReadUpdatesAsync(executor.RunAsync(request));
-        var secondTool = Assert.IsType<AgentToolCallUpdate>(Assert.Single(secondUpdates));
+        var secondTool = Assert.Single(secondUpdates.OfType<AgentToolCallUpdate>());
         Assert.Equal("call-add-2", secondTool.Call.CallId);
         Assert.Equal(sentCountBeforeSecondRun, session.Sent.Count);
 
@@ -766,8 +803,17 @@ public sealed class RealtimeProviderProtocolParticipantV1Tests
             };
 
             ContinuationReached = true;
-            await Task.Delay(TimeSpan.FromMinutes(5), cancellationToken);
+            await _ended.Task.WaitAsync(TimeSpan.FromMinutes(5), cancellationToken);
+            yield return new ResponseCreatedRealtimeServerMessage(RealtimeServerMessageType.ResponseDone)
+            {
+                ResponseId = "resp-tool",
+                Status = RealtimeResponseStatus.Completed
+            };
         }
+
+        private readonly TaskCompletionSource _ended = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public void EndResponse() => _ended.TrySetResult();
 
         public object? GetService(Type serviceType, object? serviceKey = null)
             => serviceType.IsInstanceOfType(this) ? this : null;

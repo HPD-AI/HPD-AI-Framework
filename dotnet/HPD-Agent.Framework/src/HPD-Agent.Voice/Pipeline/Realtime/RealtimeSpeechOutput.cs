@@ -16,10 +16,21 @@ namespace HPD.Agent.Voice.Pipeline.Realtime;
 /// history keep that text. Speech can pause at the point heard and resume from it (a false interruption).
 /// </summary>
 /// <remarks>
+/// <para>
+/// Events, as on a chat call (<c>OutboundSpeech</c>): <see cref="SpeechOutputStartedEvent"/> when a message starts to
+/// play; <see cref="SpeechOutputProgressEvent"/> with the message's text heard so far each time it grows while it plays
+/// (with <see cref="VoiceTranscriptTiming.Generated"/>, as the text arrives instead), and once more with the whole text
+/// when it plays to the end; <see cref="SpeechOutputPausedEvent"/> and <see cref="SpeechOutputResumedEvent"/> around a
+/// pause; then one of <see cref="SpeechOutputCompletedEvent"/>, <see cref="SpeechOutputInterruptedEvent"/> or
+/// <see cref="SpeechOutputFailedEvent"/>. The text is the model's transcript of its audio; the text heard is the share of
+/// it that the audio played covers (<see cref="HeardOf"/>).
+/// </para>
+/// <para>
 /// A message that reaches its end with no model audio (the core <c>SayAsync</c>: a greeting, a tool's or a workflow's
 /// words) is spoken with the agent's text-to-speech client when it has one, in the same queue, so it is cut, paused and
 /// truncated like the model's speech. Announcements (<see cref="ICallAnnouncer"/>) use that client too. Without one,
 /// such text is written to history but not spoken.
+/// </para>
 /// </remarks>
 internal sealed class RealtimeSpeechOutput : ICallAnnouncer, IAsyncDisposable
 {
@@ -42,6 +53,11 @@ internal sealed class RealtimeSpeechOutput : ICallAnnouncer, IAsyncDisposable
     private readonly ISpeechSynthesizer? _textSpeech;
     private readonly VoiceOutputConfig _output;
     private readonly CancellationTokenSource _stop = new();
+    private readonly Func<TimeSpan>? _clock;
+    // Publishes in order per message, and nothing after a message's final event. Under _publish.
+    private readonly SemaphoreSlim _publish = new(1, 1);
+    private readonly Dictionary<string, string> _shown = new(StringComparer.Ordinal);
+    private readonly HashSet<string> _finished = new(StringComparer.Ordinal);
     private Utterance? _playing;
     private Utterance? _paused;
     private bool _isPaused;
@@ -52,8 +68,10 @@ internal sealed class RealtimeSpeechOutput : ICallAnnouncer, IAsyncDisposable
         RealtimePlaybackTracker tracker,
         ILogger logger,
         Action interrupted,
-        ISpeechSynthesizer? textSpeech = null)
+        ISpeechSynthesizer? textSpeech = null,
+        Func<TimeSpan>? clock = null)
     {
+        _clock = clock;
         _call = call;
         _player = player;
         _tracker = tracker;
@@ -62,6 +80,9 @@ internal sealed class RealtimeSpeechOutput : ICallAnnouncer, IAsyncDisposable
         _textSpeech = textSpeech;
         _output = call.Voice.Output;
     }
+
+    /// <summary>How often the text heard of the message playing is checked for <see cref="SpeechOutputProgressEvent"/>.</summary>
+    internal static readonly TimeSpan ProgressInterval = TimeSpan.FromMilliseconds(50);
 
     /// <summary>Whether text without model audio, and announcements, can be spoken: the agent has text to speech.</summary>
     public bool SpeaksText => _textSpeech is not null;
@@ -154,9 +175,10 @@ internal sealed class RealtimeSpeechOutput : ICallAnnouncer, IAsyncDisposable
             text = _texts.TryGetValue(playing.MessageId, out var builder) ? builder.ToString() : string.Empty;
             received = playing.Received;
         }
-        await _call.Events.PublishAsync(
+        await PublishAsync(
+            playing.MessageId,
             new SpeechOutputPausedEvent(playing.MessageId, _call.Call.Id, pause.Played, HeardOf(text, pause.Played, received).Length),
-            CancellationToken.None).ConfigureAwait(false);
+            final: false).ConfigureAwait(false);
         return true;
     }
 
@@ -179,7 +201,7 @@ internal sealed class RealtimeSpeechOutput : ICallAnnouncer, IAsyncDisposable
         }
         _player.Resume();
         if (paused is not null && at is { } played)
-            await _call.Events.PublishAsync(new SpeechOutputResumedEvent(paused.MessageId, _call.Call.Id, played), CancellationToken.None)
+            await PublishAsync(paused.MessageId, new SpeechOutputResumedEvent(paused.MessageId, _call.Call.Id, played), final: false)
                 .ConfigureAwait(false);
         return true;
     }
@@ -211,6 +233,7 @@ internal sealed class RealtimeSpeechOutput : ICallAnnouncer, IAsyncDisposable
     public async Task RunAsync(IAsyncEnumerable<ChannelOutput> outputs, CancellationToken cancellationToken)
     {
         var playing = PlayAsync(cancellationToken);
+        var progress = ProgressAsync(cancellationToken);
         try
         {
             await foreach (var output in outputs.WithCancellation(cancellationToken).ConfigureAwait(false))
@@ -226,6 +249,7 @@ internal sealed class RealtimeSpeechOutput : ICallAnnouncer, IAsyncDisposable
             }
             _queue.Writer.TryComplete();
             await QuietlyAsync(playing).ConfigureAwait(false);
+            await QuietlyAsync(progress).ConfigureAwait(false);
         }
     }
 
@@ -365,10 +389,15 @@ internal sealed class RealtimeSpeechOutput : ICallAnnouncer, IAsyncDisposable
                 TakeAudio(audio);
                 break;
             case ChannelOutput.TextDelta delta:
+                string written;
                 lock (_gate)
-                    TextOf(delta.MessageId).Append(delta.Text);
+                    written = TextOf(delta.MessageId).Append(delta.Text).ToString();
+                if (output.IsLive)
+                    ShowWritten(delta.MessageId, written);
                 break;
             case ChannelOutput.TextCompleted completed:
+                if (output.IsLive)
+                    ShowWritten(completed.MessageId, completed.Text);
                 lock (_gate)
                 {
                     TextOf(completed.MessageId).Clear().Append(completed.Text);
@@ -461,14 +490,14 @@ internal sealed class RealtimeSpeechOutput : ICallAnnouncer, IAsyncDisposable
         if (utterance.IsAnnouncement)
             return await PlayAnnouncementAsync(utterance, cancellationToken).ConfigureAwait(false);
         _tracker.Start(utterance.MessageId);
-        await _call.Events.PublishAsync(new SpeechOutputStartedEvent(utterance.MessageId, _call.Call.Id), CancellationToken.None)
+        await PublishAsync(utterance.MessageId, new SpeechOutputStartedEvent(utterance.MessageId, _call.Call.Id), final: false)
             .ConfigureAwait(false);
 
         AudioPlaybackResult result;
         var capture = _call.ReplyAudio?.Begin(utterance.MessageId);
         try
         {
-            var frames = utterance.Frames.Reader.ReadAllAsync(cancellationToken);
+            var frames = StartingAsync(utterance, utterance.Frames.Reader.ReadAllAsync(cancellationToken));
             result = await _player.PlayAsync(capture?.Wrap(frames) ?? frames, cancellationToken)
                 .ConfigureAwait(false);
             capture?.Finish(result.Played);
@@ -480,12 +509,13 @@ internal sealed class RealtimeSpeechOutput : ICallAnnouncer, IAsyncDisposable
         catch (Exception exception)
         {
             _logger.LogWarning(exception, "Call {CallId}: playing message {MessageId} failed.", _call.Call.Id, utterance.MessageId);
-            await QuietlyAsync(_call.Events.PublishAsync(
+            await PublishAsync(
+                utterance.MessageId,
                 new SpeechOutputFailedEvent(
                     utterance.MessageId,
                     _call.Call.Id,
                     SpeechFailures.Describe(exception, handler: null, SpeechFailures.PlaybackFailed)),
-                CancellationToken.None).AsTask()).ConfigureAwait(false);
+                final: true).ConfigureAwait(false);
             lock (_gate)
                 _playing = null;
             _tracker.Stop(utterance.MessageId, new HeardText(utterance.MessageId, string.Empty, false, TimeSpan.Zero));
@@ -510,17 +540,21 @@ internal sealed class RealtimeSpeechOutput : ICallAnnouncer, IAsyncDisposable
         if (!cut && result.Outcome == AudioPlaybackOutcome.Completed)
         {
             _tracker.Stop(utterance.MessageId, new HeardText(utterance.MessageId, text, true, result.Played));
-            await _call.Events.PublishAsync(
+            // The live transcript ends with the whole message, then the speech is complete.
+            await ShowAsync(utterance.MessageId, result.Played, text.TrimEnd()).ConfigureAwait(false);
+            await PublishAsync(
+                utterance.MessageId,
                 new SpeechOutputCompletedEvent(utterance.MessageId, _call.Call.Id, result.Played),
-                CancellationToken.None).ConfigureAwait(false);
+                final: true).ConfigureAwait(false);
             return true;
         }
 
         var heard = HeardOf(text, result.Played, received);
         _tracker.Stop(utterance.MessageId, new HeardText(utterance.MessageId, heard, false, result.Played));
-        await _call.Events.PublishAsync(
+        await PublishAsync(
+            utterance.MessageId,
             new SpeechOutputInterruptedEvent(utterance.MessageId, _call.Call.Id, result.Played, heard),
-            CancellationToken.None).ConfigureAwait(false);
+            final: true).ConfigureAwait(false);
         // Cut by barge-in, or by the call ending (hang-up, paused or not): the turn producing the speech is cancelled
         // first, then history keeps what the caller heard. The replacement waits behind the running turn, so it runs on
         // its own. Cut by someone else's clear, the turn goes on.
@@ -554,6 +588,111 @@ internal sealed class RealtimeSpeechOutput : ICallAnnouncer, IAsyncDisposable
             _announcements.Remove(utterance);
         }
         return !cancellationToken.IsCancellationRequested;
+    }
+
+    // Notes when a message's first audio goes to the player: its played time counts from then.
+    private async IAsyncEnumerable<AudioFrame> StartingAsync(Utterance utterance, IAsyncEnumerable<AudioFrame> frames)
+    {
+        await foreach (var frame in frames.ConfigureAwait(false))
+        {
+            utterance.TryStart(_clock);
+            yield return frame;
+        }
+    }
+
+    // With TranscriptTiming Spoken (the default), the text heard of the message playing, as it grows.
+    private async Task ProgressAsync(CancellationToken cancellationToken)
+    {
+        if (_clock is null || _output.TranscriptTiming == VoiceTranscriptTiming.Generated)
+            return;
+        try
+        {
+            using var timer = new PeriodicTimer(ProgressInterval);
+            while (await timer.WaitForNextTickAsync(cancellationToken).ConfigureAwait(false))
+            {
+                Utterance? playing;
+                string text;
+                TimeSpan received;
+                lock (_gate)
+                {
+                    playing = _playing;
+                    if (playing is null || playing.IsAnnouncement || !playing.Started || _isPaused)
+                        continue;
+                    text = _texts.TryGetValue(playing.MessageId, out var builder) ? builder.ToString() : string.Empty;
+                    received = playing.Received;
+                }
+                var played = playing.PlayedNow(_clock);
+                await ShowAsync(playing.MessageId, played, HeardOf(text, played, received)).ConfigureAwait(false);
+            }
+        }
+        catch (OperationCanceledException)
+        {
+        }
+    }
+
+    // With TranscriptTiming Generated, the text as the model writes it.
+    private void ShowWritten(string messageId, string text)
+    {
+        if (_output.TranscriptTiming != VoiceTranscriptTiming.Generated || string.IsNullOrWhiteSpace(text))
+            return;
+        TimeSpan played;
+        lock (_gate)
+        {
+            if (_cut.Contains(messageId))
+                return;
+            played = _playing is { MessageId: var id } playing && id == messageId ? playing.PlayedNow(_clock) : TimeSpan.Zero;
+        }
+        _ = ShowAsync(messageId, played, text.TrimEnd());
+    }
+
+    // A progress event when the text grew: only more text is news.
+    private async Task ShowAsync(string messageId, TimeSpan played, string text)
+    {
+        if (text.Length == 0)
+            return;
+        await _publish.WaitAsync(CancellationToken.None).ConfigureAwait(false);
+        try
+        {
+            if (_finished.Contains(messageId) ||
+                _shown.TryGetValue(messageId, out var shown) && shown.Length >= text.Length)
+                return;
+            _shown[messageId] = text;
+            await _call.Events.PublishAsync(
+                new SpeechOutputProgressEvent(messageId, _call.Call.Id, played, text), CancellationToken.None).ConfigureAwait(false);
+        }
+        catch (Exception exception)
+        {
+            _logger.LogDebug(exception, "Call {CallId}: publishing the progress of {MessageId} failed.", _call.Call.Id, messageId);
+        }
+        finally
+        {
+            _publish.Release();
+        }
+    }
+
+    // Publishes a message's speech event in order; nothing after its final event (completed, interrupted, failed).
+    private async Task PublishAsync(string messageId, AgentEvent evt, bool final)
+    {
+        await _publish.WaitAsync(CancellationToken.None).ConfigureAwait(false);
+        try
+        {
+            if (_finished.Contains(messageId))
+                return;
+            if (final)
+            {
+                _finished.Add(messageId);
+                _shown.Remove(messageId);
+            }
+            await _call.Events.PublishAsync(evt, CancellationToken.None).ConfigureAwait(false);
+        }
+        catch (Exception exception)
+        {
+            _logger.LogDebug(exception, "Call {CallId}: publishing {Event} failed.", _call.Call.Id, evt.GetType().Name);
+        }
+        finally
+        {
+            _publish.Release();
+        }
     }
 
     private async Task InterruptAndReplaceAsync(string messageId, string heard, string? interruptReason)
@@ -650,6 +789,30 @@ internal sealed class RealtimeSpeechOutput : ICallAnnouncer, IAsyncDisposable
         private readonly TaskCompletionSource _handled = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
         public TimeSpan Received { get; set; }
+
+        private TimeSpan _startedAt;
+        private int _started;
+
+        /// <summary>Whether the message's first audio went to the player.</summary>
+        public bool Started => Volatile.Read(ref _started) != 0;
+
+        /// <summary>Notes the clock at the message's first audio; once.</summary>
+        public void TryStart(Func<TimeSpan>? clock)
+        {
+            if (Started)
+                return;
+            _startedAt = clock?.Invoke() ?? TimeSpan.Zero;
+            Volatile.Write(ref _started, 1);
+        }
+
+        /// <summary>How much of the message has played by the call's clock; zero without one or before it started.</summary>
+        public TimeSpan PlayedNow(Func<TimeSpan>? clock)
+        {
+            if (clock is null || !Started)
+                return TimeSpan.Zero;
+            var played = clock() - _startedAt;
+            return played < TimeSpan.Zero ? TimeSpan.Zero : played;
+        }
 
         /// <summary>Text spoken that is not in the conversation (<see cref="ICallAnnouncer"/>).</summary>
         public bool IsAnnouncement { get; init; }

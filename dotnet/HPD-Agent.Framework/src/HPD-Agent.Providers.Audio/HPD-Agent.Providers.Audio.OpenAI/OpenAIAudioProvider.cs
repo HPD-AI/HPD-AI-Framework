@@ -39,6 +39,12 @@ public sealed class OpenAIAudioProvider : IProvider,
     public const string DefaultTextToSpeechOutputFormat = "mp3";
     public const string DefaultRealtimeModel = "gpt-realtime";
 
+    /// <summary>
+    /// The model that transcribes a realtime session's input audio when transcription is asked for with no model (a
+    /// call's session always transcribes the caller).
+    /// </summary>
+    public const string DefaultRealtimeInputTranscriptionModel = DefaultRealtimeSpeechToTextModel;
+
     public string ProviderKey => Key;
 
     public string DisplayName => "OpenAI Audio";
@@ -95,7 +101,7 @@ public sealed class OpenAIAudioProvider : IProvider,
         var modelName = FirstNonWhiteSpace(config.ModelName, DefaultRealtimeModel)!;
         var realtimeClient = CreateOpenAIRealtimeClient(context, providerConfig);
 
-        IRealtimeClient client = new OpenAIRealtimeClient(realtimeClient, modelName);
+        IRealtimeClient client = new OpenAIRealtimeTranscriptionDefaults(new OpenAIRealtimeClient(realtimeClient, modelName));
         return Construct(client);
     }
 

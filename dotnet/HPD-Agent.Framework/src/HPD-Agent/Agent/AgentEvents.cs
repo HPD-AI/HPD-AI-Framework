@@ -969,7 +969,9 @@ public sealed record UserMessageEvent(
 }
 
 /// <summary>
-/// Emitted when a realtime provider produces a user input transcript update.
+/// Emitted when a user's audio input has a new partial transcript (from a realtime provider, or a call's speech to
+/// text). <c>Text</c> is the message's transcript so far, from its start, not an increment: a reader shows
+/// the latest one.
 /// </summary>
 [HPD.Agent.Serialization.DurableEvent(Required = true)]
 [HPD.Agent.Serialization.EventType("USER_AUDIO_TRANSCRIPT_DELTA")]

@@ -15,9 +15,15 @@ namespace HPD.Agent.Voice.Pipeline.Realtime;
 /// </summary>
 /// <remarks>
 /// <para>
-/// The provider's turn detection is off (contract GAP-11). The caller's turn ends when the end-of-turn reducer commits:
-/// the leg commits the session's input audio as a new user message and sends the turn to the channel with that message
-/// ID. The model's transcript of the audio becomes the message's text (the core <c>UserAudioTranscript*</c> events).
+/// The provider's turn detection is off (contract GAP-11): the leg owns turn-taking, and the model speaks only when a
+/// turn asks it to. The caller's turn ends when the end-of-turn reducer commits, on evidence or, once the caller's audio
+/// is quiet, on the reducer's own clock (<see cref="IEndOfTurnReducer.DueIn"/>): the leg commits the session's input
+/// audio as a new user message and sends the turn to the channel with that message ID. The provider's transcript of the
+/// audio becomes the message's text (the core <c>UserAudioTranscript*</c> events, the text so far as it streams).
+/// </para>
+/// <para>
+/// The agent's speech has the same live transcript as on a chat call (<see cref="SpeechOutputProgressEvent"/>), from
+/// the model's transcript of its own audio.
 /// </para>
 /// <para>
 /// Barge-in: caller speech over the agent's speech, for <see cref="VoiceBargeInConfig.MinSpeech"/>, pauses the agent's
@@ -51,6 +57,7 @@ internal sealed class RealtimeCallLeg : IRealtimeCallLeg
     private readonly bool _ownsEvidence;
     private readonly ILogger _logger;
     private readonly TimeProvider _time;
+    private readonly Func<TimeSpan>? _playbackClock;
 
     /// <summary>How long a caller's turn waits for the heard text of the speech it cut to be stored.</summary>
     internal static readonly TimeSpan ReplacementWait = TimeSpan.FromSeconds(5);
@@ -66,6 +73,10 @@ internal sealed class RealtimeCallLeg : IRealtimeCallLeg
     /// The agent's text to speech, for text the model does not speak (<c>SayAsync</c>: a greeting) and for announcements;
     /// null leaves such text unspoken. Owned: disposed with the call's speech.
     /// </param>
+    /// <param name="playbackClock">
+    /// How much audio the call has played in all, for the live transcript of the agent's speech; the call's
+    /// (<c>AudioCall.Playback.Played</c>) by default.
+    /// </param>
     public RealtimeCallLeg(
         ITurnEvidenceSource? evidence,
         IEndOfTurnReducer? reducer,
@@ -74,8 +85,10 @@ internal sealed class RealtimeCallLeg : IRealtimeCallLeg
         int sampleRate = RealtimeCallSession.DefaultSampleRate,
         bool ownsEvidence = false,
         TimeProvider? timeProvider = null,
-        ISpeechSynthesizer? textSpeech = null)
+        ISpeechSynthesizer? textSpeech = null,
+        Func<TimeSpan>? playbackClock = null)
     {
+        _playbackClock = playbackClock;
         _textSpeech = textSpeech;
         _time = timeProvider ?? TimeProvider.System;
         _ownsEvidence = ownsEvidence;
@@ -127,7 +140,13 @@ internal sealed class RealtimeCallLeg : IRealtimeCallLeg
                 "call should have no outbound speech.", call.Call.Id);
         await using var output = new RealtimeSpeechOutput(
             call, _player ?? call.Player ?? new CallAudioPlayer(call.Call), Tracker, _logger,
-            () => Interlocked.Increment(ref _interruptions), _textSpeech);
+            () =>
+            {
+                Interlocked.Increment(ref _interruptions);
+                call.Interrupted?.Invoke();
+            },
+            _textSpeech,
+            _playbackClock ?? (() => call.Call.Playback.Played));
         if (output.SpeaksText)
             call.AnnouncerReady?.Invoke(output);
 
@@ -239,9 +258,23 @@ internal sealed class RealtimeCallLeg : IRealtimeCallLeg
             while (true)
             {
                 // Paused speech resumes after the timeout of quiet with no turn: a false interruption.
-                if (quietSince is { } since && output.IsPaused && speechStarted is null)
+                TimeSpan? resumeDue = quietSince is { } since && output.IsPaused && speechStarted is null
+                    ? bargeIn.FalseInterruptionTimeout - _time.GetElapsedTime(since)
+                    : null;
+                if (resumeDue <= TimeSpan.Zero)
                 {
-                    var due = bargeIn.FalseInterruptionTimeout - _time.GetElapsedTime(since);
+                    quietSince = null;
+                    await output.ResumeAsync(cancellationToken).ConfigureAwait(false);
+                    continue;
+                }
+
+                // The reducer decides on time as well as on evidence: a turn ends after a silence, and the evidence stops
+                // once the caller's audio goes quiet. While nothing arrives, the reducer is asked again when it is due.
+                var reducerDue = reducer.DueIn;
+                if (!next.IsCompleted && (resumeDue is not null || reducerDue is not null))
+                {
+                    var resumesFirst = resumeDue is { } r && (reducerDue is not { } d || r < d);
+                    var due = resumesFirst ? resumeDue!.Value : reducerDue!.Value;
                     if (due > TimeSpan.Zero)
                     {
                         using var wait = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
@@ -249,15 +282,13 @@ internal sealed class RealtimeCallLeg : IRealtimeCallLeg
                         var first = await Task.WhenAny(next, delay).ConfigureAwait(false);
                         await wait.CancelAsync().ConfigureAwait(false);
                         cancellationToken.ThrowIfCancellationRequested();
-                        if (first != next)
-                            continue;
+                        if (first == next)
+                            continue; // the evidence goes first
                     }
-                    else
-                    {
-                        quietSince = null;
-                        await output.ResumeAsync(cancellationToken).ConfigureAwait(false);
-                        continue;
-                    }
+                    if (resumesFirst)
+                        continue; // the resume is checked at the top
+                    await DecideAsync(reducer.Tick()).ConfigureAwait(false);
+                    continue;
                 }
 
                 if (!await next.ConfigureAwait(false))
@@ -299,34 +330,41 @@ internal sealed class RealtimeCallLeg : IRealtimeCallLeg
                         quietSince = _time.GetTimestamp();
                 }
 
-                switch (reducer.Reduce(item))
-                {
-                    case EndOfTurnDecision.Commit when call.TurnsHeld():
-                        // An approval waits for its answer: the caller's speech is not a turn (it would cancel the turn
-                        // that waits). It stays in the provider's input buffer, as after a discarded turn.
-                        reducer.Reset();
-                        break;
-                    case EndOfTurnDecision.Commit:
-                        // A turn while paused is a real interruption: the speech is cut and the heard text stored first.
-                        quietSince = null;
-                        if (output.IsPaused)
-                            await CutAsync(output, cancellationToken).ConfigureAwait(false);
-                        await output.WaitForReplacementsAsync(ReplacementWait, cancellationToken).ConfigureAwait(false);
-                        var messageId = "msg-" + Guid.NewGuid().ToString("N");
-                        await session.CommitTurnAsync(messageId, cancellationToken).ConfigureAwait(false);
-                        // The audio is the turn: the message has no text until the model's transcript arrives.
-                        await call.Channel.SendAsync(
-                            new ChannelInput { Sender = call.Caller, Text = string.Empty, MessageId = messageId },
-                            cancellationToken).ConfigureAwait(false);
-                        Interlocked.Increment(ref _callerTurns);
-                        reducer.Reset();
-                        break;
-                    case EndOfTurnDecision.Discard:
-                        // The audio stays in the provider's input buffer: the realtime abstraction cannot clear it. Paused speech
-                        // resumes once the caller has been quiet long enough.
-                        reducer.Reset();
-                        break;
-                }
+                await DecideAsync(reducer.Reduce(item)).ConfigureAwait(false);
+            }
+        }
+
+        async Task DecideAsync(EndOfTurnDecision decision)
+        {
+            switch (decision)
+            {
+                case EndOfTurnDecision.Commit when call.TurnsHeld():
+                    // An approval waits for its answer: the caller's speech is not a turn (it would cancel the turn
+                    // that waits). It stays in the provider's input buffer, as after a discarded turn.
+                    reducer.Reset();
+                    break;
+                case EndOfTurnDecision.Commit:
+                    // A turn while paused is a real interruption: the speech is cut and the heard text stored first.
+                    quietSince = null;
+                    if (output.IsPaused)
+                        await CutAsync(output, cancellationToken).ConfigureAwait(false);
+                    await output.WaitForReplacementsAsync(ReplacementWait, cancellationToken).ConfigureAwait(false);
+                    var messageId = "msg-" + Guid.NewGuid().ToString("N");
+                    await session.CommitTurnAsync(messageId, cancellationToken).ConfigureAwait(false);
+                    // The audio is the turn: the message has no text until the provider's transcript of it arrives,
+                    // during the turn that answers it (the core UserAudioTranscript* events).
+                    await call.Channel.SendAsync(
+                        new ChannelInput { Sender = call.Caller, Text = string.Empty, MessageId = messageId },
+                        cancellationToken).ConfigureAwait(false);
+                    Interlocked.Increment(ref _callerTurns);
+                    call.CallerTurnSent?.Invoke();
+                    reducer.Reset();
+                    break;
+                case EndOfTurnDecision.Discard:
+                    // The audio stays in the provider's input buffer: the realtime abstraction cannot clear it. Paused
+                    // speech resumes once the caller has been quiet long enough.
+                    reducer.Reset();
+                    break;
             }
         }
     }

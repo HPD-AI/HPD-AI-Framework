@@ -65,7 +65,8 @@ internal sealed class RealtimeProviderProtocolParticipantV1 : IAgentInteractiveM
         var realtimeAudioInputs = CollectRealtimeAudioInputs(newUserMessages);
         var responseItems = CollectNewUserMessageItems(newUserMessages);
         var callTurns = call is null ? 0 : newUserMessages.Count(message => call.IsCommittedTurn(message.MessageId));
-        var pendingInputTranscripts = request.RunConfig?.Clients.Realtime?.Transcription is not null
+        // A call's session always transcribes the caller (see CreateSessionOptions); any other only when configured.
+        var pendingInputTranscripts = call is not null || request.RunConfig?.Clients.Realtime?.Transcription is not null
             ? realtimeAudioInputs.Count + callTurns
             : 0;
 
@@ -129,6 +130,9 @@ internal sealed class RealtimeProviderProtocolParticipantV1 : IAgentInteractiveM
 
         state.SubmittedUserMessageKeys.UnionWith(newUserMessageKeys);
 
+        // The response is read to its end, tool calls included: a provider runs one response at a time, so the next
+        // one (after tool results, or the next turn's) is asked for only once this one ended, and no event of this
+        // response is left on the session for the next turn to read as its own.
         var terminalResponseSeen = false;
         try
         {
@@ -172,11 +176,6 @@ internal sealed class RealtimeProviderProtocolParticipantV1 : IAgentInteractiveM
                         pendingInputTranscripts > 0)
                     {
                         pendingInputTranscripts--;
-                    }
-
-                    if (update is AgentToolCallUpdate { IsFinal: true })
-                    {
-                        shouldReturnControl = true;
                     }
 
                     if (update is AgentResponseLifecycleUpdate
@@ -468,7 +467,10 @@ internal sealed class RealtimeProviderProtocolParticipantV1 : IAgentInteractiveM
     {
         if (call is not null)
         {
-            // A call streams PCM both ways, and the call decides when the caller's turn ended.
+            // A call streams PCM both ways, and the call decides when the caller's turn ended: the provider's turn
+            // detection is off, so the model answers only the responses the call's turns ask for. The caller's audio is
+            // always transcribed: the committed audio is the user message, and its transcript is the message's text.
+            // With no transcription configured the provider picks the model (an empty ModelId).
             var callFormat = new RealtimeAudioFormat(AudioContent.PcmMediaType, call.SampleRate);
             return new RealtimeSessionOptions
             {
@@ -477,7 +479,8 @@ internal sealed class RealtimeProviderProtocolParticipantV1 : IAgentInteractiveM
                 InputAudioFormat = callFormat,
                 OutputAudioFormat = callFormat,
                 VoiceActivityDetection = new VoiceActivityDetectionOptions { Enabled = false },
-                TranscriptionOptions = CreateTranscriptionOptions(request.RunConfig?.Clients.Realtime?.Transcription),
+                TranscriptionOptions = CreateTranscriptionOptions(request.RunConfig?.Clients.Realtime?.Transcription)
+                    ?? new TranscriptionOptions(),
                 ToolMode = request.Options.ToolMode,
                 Tools = request.Options.Tools?.ToArray()
             };

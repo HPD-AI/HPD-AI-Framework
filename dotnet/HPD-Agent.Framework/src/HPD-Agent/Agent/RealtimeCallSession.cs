@@ -28,6 +28,7 @@ public sealed class RealtimeCallSession : IAsyncDisposable
     public const int DefaultSampleRate = AudioContent.DefaultRealtimeInputSampleRate;
 
     private readonly object _gate = new();
+    private readonly SemaphoreSlim _opening = new(1, 1);
     private readonly Queue<RealtimeClientMessage> _held = new();
     private readonly HashSet<string> _committedTurns = new(StringComparer.Ordinal);
     // Commits sent and not yet answered by the provider's user item, oldest first: (client event ID, message ID).
@@ -205,35 +206,75 @@ public sealed class RealtimeCallSession : IAsyncDisposable
     /// <summary>
     /// Opens the provider session on <paramref name="client"/> once, then sends the held audio and commits in order.
     /// </summary>
+    /// <remarks>
+    /// The caller's audio is not held up while the provider connects (which takes a second or more): it is held until
+    /// the session is published, and the session is published only once everything held has reached it.
+    /// </remarks>
     internal async ValueTask<IRealtimeClientSession> OpenAsync(
         IRealtimeClient client,
         RealtimeSessionOptions options,
         CancellationToken cancellationToken)
     {
-        await State.SendLock.WaitAsync(cancellationToken).ConfigureAwait(false);
+        await _opening.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
             lock (_gate)
+            {
                 ObjectDisposedException.ThrowIf(_disposed, this);
-            if (State.Session is { } open)
-                return open;
+                if (State.Session is { } open)
+                    return open;
+            }
 
-            // The session is published only once the held audio and commits reached it; a failure closes it and
-            // keeps everything held, so the next turn opens a new session and sends it all again.
+            // A failure closes the new session and keeps everything held, so the next turn opens a new session and
+            // sends it all again.
             var session = await client.CreateSessionAsync(options, cancellationToken).ConfigureAwait(false);
             try
             {
-                RealtimeClientMessage[] held;
-                lock (_gate)
-                    held = _held.ToArray();
-                foreach (var message in held)
-                    await session.SendAsync(message, cancellationToken).ConfigureAwait(false);
-                lock (_gate)
+                await State.SendLock.WaitAsync(cancellationToken).ConfigureAwait(false);
+                // What left the held queue for the new session, so a failure can put it back in front.
+                var sent = new List<RealtimeClientMessage>();
+                try
                 {
-                    ObjectDisposedException.ThrowIf(_disposed, this);
-                    _held.Clear();
-                    _heldBytes = 0;
-                    State.Session = session;
+                    while (true)
+                    {
+                        RealtimeClientMessage[] batch;
+                        lock (_gate)
+                        {
+                            ObjectDisposedException.ThrowIf(_disposed, this);
+                            if (_held.Count == 0)
+                            {
+                                // Everything held reached the session: from now on audio and commits go straight to it.
+                                State.Session = session;
+                                break;
+                            }
+                            batch = _held.ToArray();
+                            _held.Clear();
+                            _heldBytes = 0;
+                        }
+                        sent.AddRange(batch);
+                        foreach (var message in batch)
+                            await session.SendAsync(message, cancellationToken).ConfigureAwait(false);
+                    }
+                }
+                catch
+                {
+                    lock (_gate)
+                    {
+                        RealtimeClientMessage[] later = [.. _held];
+                        _held.Clear();
+                        _heldBytes = 0;
+                        foreach (var message in sent.Concat(later))
+                        {
+                            _held.Enqueue(message);
+                            if (message is InputAudioBufferAppendRealtimeClientMessage append)
+                                _heldBytes += append.Content.Data.Length;
+                        }
+                    }
+                    throw;
+                }
+                finally
+                {
+                    State.SendLock.Release();
                 }
             }
             catch
@@ -246,7 +287,7 @@ public sealed class RealtimeCallSession : IAsyncDisposable
         }
         finally
         {
-            State.SendLock.Release();
+            _opening.Release();
         }
     }
 
@@ -256,6 +297,20 @@ public sealed class RealtimeCallSession : IAsyncDisposable
         CancellationToken cancellationToken,
         string? commitMessageId = null)
     {
+        lock (_gate)
+        {
+            ObjectDisposedException.ThrowIf(_disposed, this);
+            // Commits are answered in the order they are sent, held ones first.
+            if (commitMessageId is not null)
+                _pendingCommits.AddLast((message.MessageId!, commitMessageId));
+            // Not open yet, or opening: held, without waiting for the provider.
+            if (State.Session is null)
+            {
+                Hold(message, bytes);
+                return;
+            }
+        }
+
         await State.SendLock.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
@@ -263,16 +318,10 @@ public sealed class RealtimeCallSession : IAsyncDisposable
             lock (_gate)
             {
                 ObjectDisposedException.ThrowIf(_disposed, this);
-                // Commits are answered in the order they are sent, held ones first.
-                if (commitMessageId is not null)
-                    _pendingCommits.AddLast((message.MessageId!, commitMessageId));
                 session = State.Session;
-                if (session is null)
-                {
-                    Hold(message, bytes);
-                    return;
-                }
             }
+            if (session is null)
+                throw new ObjectDisposedException(nameof(RealtimeCallSession));
             await session.SendAsync(message, cancellationToken).ConfigureAwait(false);
         }
         finally

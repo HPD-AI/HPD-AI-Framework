@@ -198,7 +198,9 @@ internal sealed partial class VoiceCallSession : ICallSessionControl
         {
             TurnsHeld = () => approvals.IsWaiting,
             AnnouncerReady = approvals.UseAnnouncer,
-            ReadingOutput = () => legReading.TrySetResult()
+            ReadingOutput = () => legReading.TrySetResult(),
+            CallerTurnSent = () => Interlocked.Increment(ref _callerTurns),
+            Interrupted = () => Interlocked.Increment(ref _interruptions)
         };
         var keypad = approvals.RunAsync(stop.Token);
 

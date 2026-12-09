@@ -3903,6 +3903,8 @@ internal sealed partial class Agent : IAsyncDisposable
             var realtimeTranscriptTargetMessageId = ResolveRealtimeTranscriptTargetMessageId(turnHistory)
                 ?? turnHistory.FirstOrDefault(message => realtimeCallSession?.IsCommittedTurn(message.MessageId) == true)
                     ?.MessageId;
+            // The provider's partial transcripts are pieces; each delta event carries the user message's text so far.
+            var realtimeTranscriptsSoFar = new Dictionary<string, string>(StringComparer.Ordinal);
 
             // Shared reference architecture: No sync needed!
             // state.CurrentMessages already sees middleware changes via MessagesRef
@@ -4501,6 +4503,7 @@ internal sealed partial class Agent : IAsyncDisposable
                                     var transcriptEvent = CreateRealtimeTranscriptEvent(
                                         transcriptUpdate,
                                         transcriptMessageId,
+                                        realtimeTranscriptsSoFar,
                                         traceId);
                                     if (transcriptEvent != null)
                                     {
@@ -4674,6 +4677,7 @@ internal sealed partial class Agent : IAsyncDisposable
                                     var transcriptEvent = CreateRealtimeTranscriptEvent(
                                         transcriptUpdate,
                                         transcriptMessageId,
+                                        realtimeTranscriptsSoFar,
                                         traceId);
                                     if (transcriptEvent != null)
                                     {
@@ -8474,16 +8478,30 @@ internal sealed partial class Agent : IAsyncDisposable
             .Where(callId => !string.IsNullOrWhiteSpace(callId))
             .Select(callId => callId!);
 
+    // A partial transcript is a piece of the text: its delta event carries the text so far, as on a chat call. A final
+    // or failed transcript ends the message's text so far.
     private static AgentEvent? CreateRealtimeTranscriptEvent(
         AgentInputTranscriptUpdate update,
         string messageId,
+        Dictionary<string, string> soFar,
         string? traceId)
     {
+        if (update.Stage is AgentInputTranscriptStage.Partial)
+        {
+            if (string.IsNullOrEmpty(update.Text))
+                return null;
+            soFar[messageId] = (soFar.TryGetValue(messageId, out var before) ? before : string.Empty) + update.Text;
+        }
+        else
+        {
+            soFar.Remove(messageId);
+        }
+
         AgentEvent? evt = update.Stage switch
         {
-            AgentInputTranscriptStage.Partial when !string.IsNullOrWhiteSpace(update.Text) =>
+            AgentInputTranscriptStage.Partial when !string.IsNullOrWhiteSpace(soFar[messageId]) =>
                 new UserAudioTranscriptDeltaEvent(
-                    update.Text,
+                    soFar[messageId],
                     messageId,
                     update.ItemId,
                     update.ContentIndex),

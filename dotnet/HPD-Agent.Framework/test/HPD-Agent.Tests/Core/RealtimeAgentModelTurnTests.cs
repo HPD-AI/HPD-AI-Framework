@@ -175,6 +175,56 @@ public sealed class RealtimeAgentModelTurnTests : AgentTestBase
     }
 
     [Fact]
+    public async Task RunAsync_RealtimeTransport_InputTranscriptDeltas_CarryTheTextSoFar()
+    {
+        // The provider streams pieces; each delta event is the message's transcript so far, as on a chat call.
+        var session = new ScriptedRealtimeSession(
+            [
+                [
+                    InputTranscriptDelta("item-user", "How "),
+                    InputTranscriptDelta("item-user", "are"),
+                    InputTranscriptDelta("item-user", " you?"),
+                    InputTranscriptDone("item-user", "How are you?"),
+                    TextDelta("resp-final", "Fine."),
+                    TextDone("resp-final")
+                ]
+            ]);
+        var store = new InMemorySessionStore(HPD.Agent.Tests.TestEventApplication.Codec);
+        var agent = TestAgentFactory.CreateWithSessionStore(DefaultConfig(), store, circuitBreakerThreshold: 10);
+        var capture = SubscribeEvents(agent);
+        var audioMessage = new ChatMessage(ChatRole.User, [new AudioContent(CreatePcm16Wav(), "audio/wav")])
+        {
+            MessageId = "user-audio-1"
+        };
+
+        try
+        {
+            await agent.CreateSessionAsync("session-transcript-so-far", cancellationToken: TestCancellationToken);
+            await agent.RunAsync(
+                new UserMessagesInputEvent
+                {
+                    Messages = [audioMessage],
+                    SessionId = "session-transcript-so-far",
+                    ThreadId = "main",
+                    RunConfig = CreateRealtimeMathRunConfig(
+                        session, realtimeTranscriptionOptions: new TranscriptionOptions { ModelId = "whisper-1" })
+                },
+                TestCancellationToken);
+        }
+        finally
+        {
+            capture.Dispose();
+            await agent.DisposeAsync();
+        }
+
+        var events = capture.Snapshot();
+        Assert.Equal(
+            ["How", "How are", "How are you?"],
+            events.OfType<UserAudioTranscriptDeltaEvent>().Where(evt => evt.MessageId == "user-audio-1").Select(evt => evt.Text.TrimEnd()));
+        Assert.Equal("How are you?", Assert.Single(events.OfType<UserAudioTranscriptCompletedEvent>()).Text);
+    }
+
+    [Fact]
     public async Task RunAsync_RealtimeTransport_InputTranscriptionAfterFinalText_CommitsUserThreadText()
     {
         var session = new ScriptedRealtimeSession(

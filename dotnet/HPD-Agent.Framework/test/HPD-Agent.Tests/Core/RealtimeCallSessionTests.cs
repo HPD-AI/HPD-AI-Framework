@@ -226,6 +226,79 @@ public sealed class RealtimeCallSessionTests
         Assert.Equal(["third", "first"], updates.OfType<AgentInputTranscriptUpdate>().Select(update => update.Text));
     }
 
+    [Fact]
+    public async Task ACallsSession_TranscribesTheCaller_EvenWithNoTranscriptionConfigured()
+    {
+        // The committed audio is the user message: its transcript is the message's text, so a call always asks for one.
+        // With no model configured the provider's default is used (an empty ModelId).
+        var client = new RecordingRealtimeClient();
+        await using var call = new RealtimeCallSession();
+        await call.CommitTurnAsync("turn-1");
+        client.Script(UserItem("item-1"), Transcript("item-1", "hello"), ResponseDone("resp-1"));
+        var updates = await ReadAsync(new RealtimeProviderProtocolParticipantV1().RunAsync(CallTurn(client, call, "turn-1")));
+
+        var transcription = client.Sessions.Single().Options!.TranscriptionOptions;
+        Assert.NotNull(transcription);
+        Assert.Null(transcription.ModelId);
+        Assert.Equal("hello", Assert.Single(updates.OfType<AgentInputTranscriptUpdate>()).Text);
+    }
+
+    [Fact]
+    public async Task AudioWhileTheProviderSessionOpens_IsHeld_NotHeldUp_AndSentInOrder()
+    {
+        // Connecting takes a second or more; the caller's audio keeps streaming meanwhile, or the call's inbound audio
+        // falls behind and loses frames.
+        var inner = new RecordingRealtimeClient();
+        var connected = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var client = new SlowToConnectClient(inner, connected.Task);
+        await using var call = new RealtimeCallSession();
+        await call.AppendAudioAsync(new byte[] { 1, 1 });
+        await call.CommitTurnAsync("turn-1");
+        inner.ScriptNextSession(UserItem("item-1"), Transcript("item-1", "hi"), ResponseDone("resp-1"));
+
+        var reading = ReadAsync(new RealtimeProviderProtocolParticipantV1().RunAsync(CallTurn(client, call, "turn-1")));
+        await client.Connecting.WaitAsync(TimeSpan.FromSeconds(5));
+        await call.AppendAudioAsync(new byte[] { 2, 2 }).AsTask().WaitAsync(TimeSpan.FromSeconds(1));
+        await call.AppendAudioAsync(new byte[] { 3, 3 }).AsTask().WaitAsync(TimeSpan.FromSeconds(1));
+        Assert.False(call.IsOpen);
+
+        connected.SetResult();
+        await reading.WaitAsync(TimeSpan.FromSeconds(10));
+        Assert.True(call.IsOpen);
+        await call.AppendAudioAsync(new byte[] { 4, 4 });
+        Assert.Collection(
+            inner.Sessions.Single().Sent,
+            message => Assert.Equal([1, 1], Appended(message)),
+            message => Assert.IsType<InputAudioBufferCommitRealtimeClientMessage>(message),
+            message => Assert.Equal([2, 2], Appended(message)),
+            message => Assert.Equal([3, 3], Appended(message)),
+            message => Assert.IsType<CreateResponseRealtimeClientMessage>(message),
+            message => Assert.Equal([4, 4], Appended(message)));
+    }
+
+    /// <summary>Connects only once <paramref name="connected"/> completes.</summary>
+    private sealed class SlowToConnectClient(IRealtimeClient inner, Task connected) : IRealtimeClient
+    {
+        private readonly TaskCompletionSource _connecting = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public Task Connecting => _connecting.Task;
+
+        public async Task<IRealtimeClientSession> CreateSessionAsync(
+            RealtimeSessionOptions? options = null,
+            CancellationToken cancellationToken = default)
+        {
+            _connecting.TrySetResult();
+            await connected.WaitAsync(cancellationToken);
+            return await inner.CreateSessionAsync(options, cancellationToken);
+        }
+
+        public object? GetService(Type serviceType, object? serviceKey = null) => inner.GetService(serviceType, serviceKey);
+
+        public void Dispose()
+        {
+        }
+    }
+
     private static ResponseOutputItemRealtimeServerMessage UserItem(string itemId) =>
         new(RealtimeServerMessageType.ConversationItemAdded)
         {

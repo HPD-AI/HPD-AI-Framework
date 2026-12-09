@@ -77,6 +77,18 @@ internal sealed record VoiceCallSetup(
     public Action? ReadingOutput { get; init; }
 
     /// <summary>
+    /// Called by a part that sends the caller's turns itself (the realtime leg) for each turn it sends, so the call
+    /// counts it (<see cref="CallEndedEvent"/>).
+    /// </summary>
+    public Action? CallerTurnSent { get; init; }
+
+    /// <summary>
+    /// Called by a part that cuts the agent's speech itself (the realtime leg) each time the caller cuts it short, so the
+    /// call counts it.
+    /// </summary>
+    public Action? Interrupted { get; init; }
+
+    /// <summary>
     /// The call's one speech player, shared by whatever speaks on it (outbound speech or the realtime leg): it holds the
     /// agent off the call while bridged and taps the agent's audio for the call recording. Null: a part plays through a
     /// player of its own.
