@@ -23,8 +23,6 @@ namespace HPD.Agent.Voice;
 /// after the prompt, selects the deny choice. With no deny choice the request stays pending and the caller is told.</item>
 /// <item>The first answer wins: when the request closes elsewhere (an operator's dashboard), the prompt stops and the
 /// caller's answer is not sent.</item>
-/// <item>A realtime call has no transcript of its own, so it answers by keypad only; when it cannot (no keypad offered, or
-/// <see cref="VoiceApprovals.Speech"/>), it behaves as <see cref="VoiceApprovals.Off"/>.</item>
 /// <item><see cref="VoiceApprovals.Off"/>: the caller is told the agent waits for approval, and other clients answer.</item>
 /// </list>
 /// </remarks>
@@ -80,7 +78,9 @@ internal sealed class CallApprovals : IAsyncDisposable
         _logger = logger;
         var phoneLine = setup.Call is not HPD.Audio.WebRTC.WebRtcAudioCall;
         var mode = setup.Voice.Approvals;
-        _acceptsSpeech = mode != VoiceApprovals.Off && setup.Transport == AgentModelTransportMode.Chat;
+        // A chat call hears the answer through its speech to text; a realtime call commits it to the realtime session as an
+        // answer, not a turn, and hears the session's transcript of it (RealtimeCallLeg).
+        _acceptsSpeech = mode != VoiceApprovals.Off;
         _acceptsKeys = mode == VoiceApprovals.SpeechOrDtmf;
         _offersKeys = _acceptsKeys && phoneLine;
     }
@@ -173,7 +173,21 @@ internal sealed class CallApprovals : IAsyncDisposable
     /// The caller's committed speech while a request waits. True when it answered (or was unclear about) the request;
     /// false when no request waits, so it is an ordinary turn.
     /// </summary>
-    public async ValueTask<bool> HearAsync(string text, CancellationToken cancellationToken)
+    public ValueTask<bool> HearAsync(string text, CancellationToken cancellationToken) =>
+        HearAsync(text, answering: null, cancellationToken);
+
+    /// <summary>
+    /// The caller's committed speech while a request waits. True when it answered (or was unclear about) the request,
+    /// after <paramref name="answering"/> ran and before the answer is given; false when no request waits, so it is an
+    /// ordinary turn.
+    /// </summary>
+    /// <param name="text">What the caller said; empty when nothing was heard (unclear).</param>
+    /// <param name="answering">
+    /// Called once the speech is taken as the answer (or an unclear one), before the answer goes to the channel and the
+    /// turn that waits resumes: the realtime leg removes the answer from the model's conversation here.
+    /// </param>
+    /// <param name="cancellationToken">Cancels waiting for the request's state.</param>
+    public async ValueTask<bool> HearAsync(string text, Func<ValueTask>? answering, CancellationToken cancellationToken)
     {
         if (!_acceptsSpeech)
             return false;
@@ -188,6 +202,17 @@ internal sealed class CallApprovals : IAsyncDisposable
         finally
         {
             _lock.Release();
+        }
+        if (answering is not null)
+        {
+            try
+            {
+                await answering().ConfigureAwait(false);
+            }
+            catch (Exception exception) when (exception is not OutOfMemoryException)
+            {
+                _logger.LogDebug(exception, "Call {CallId}: preparing the caller's answer failed; it is given anyway.", _call.Id);
+            }
         }
         await SendAsync(answer).ConfigureAwait(false);
         return true;

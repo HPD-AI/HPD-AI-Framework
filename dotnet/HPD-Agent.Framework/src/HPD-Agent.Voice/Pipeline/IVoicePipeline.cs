@@ -65,6 +65,14 @@ internal sealed record VoiceCallSetup(
     public Func<bool> TurnsHeld { get; init; } = static () => false;
 
     /// <summary>
+    /// Hears the caller's speech while their turns are held (<see cref="TurnsHeld"/>), for a part that has its text only
+    /// after the turn ended (the realtime leg): the text answers the request that waits, and an empty text (nothing heard)
+    /// is an unclear answer. Before the answer is given, the second argument, when not null, is called. False when no
+    /// request waits any more: the speech is an ordinary turn. Null: speech answers nothing.
+    /// </summary>
+    public Func<string, Func<ValueTask>?, CancellationToken, ValueTask<bool>>? HearAnswer { get; init; }
+
+    /// <summary>
     /// Given the call's announcer by a part that speaks outside the outbound speech (the realtime leg, when the agent has
     /// text to speech), once it exists.
     /// </summary>

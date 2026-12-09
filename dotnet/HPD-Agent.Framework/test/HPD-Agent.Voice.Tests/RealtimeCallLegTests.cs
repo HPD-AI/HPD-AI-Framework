@@ -578,7 +578,7 @@ public sealed class RealtimeCallLegTests
     /// scripted evidence once it has read the given number of frames, the reducer commits when speech stops, and the
     /// player records what it plays.
     /// </summary>
-    private sealed class RealtimePipeline : IVoicePipeline
+    internal sealed class RealtimePipeline : IVoicePipeline
     {
         private readonly Pipe.Channel<InboundAudioFrame> _frames = Pipe.Channel.CreateUnbounded<InboundAudioFrame>();
         private readonly ConcurrentQueue<(int AfterFrames, TurnEvidence Evidence)> _script = new();
@@ -597,6 +597,9 @@ public sealed class RealtimeCallLegTests
 
         /// <summary>The call's playback clock for the agent's live transcript; null: the fake call's.</summary>
         public Func<TimeSpan>? Clock { get; init; }
+
+        /// <summary>How long an answer to a permission request waits for its transcript; null: the leg's default.</summary>
+        public TimeSpan? AnswerWait { get; init; }
 
         public ConcurrentQueue<VoiceCallSetup> Setups { get; } = new();
 
@@ -636,7 +639,8 @@ public sealed class RealtimeCallLegTests
                 Reducer?.Invoke(call.Voice) ?? new CommitWhenSpeechStops(DiscardAfterFirst),
                 Player,
                 timeProvider: Time,
-                playbackClock: Clock);
+                playbackClock: Clock,
+                answerWait: AnswerWait);
             lock (Legs)
                 Legs.Add(leg);
             return ValueTask.FromResult<IRealtimeCallLeg?>(leg);
@@ -709,7 +713,10 @@ public sealed class RealtimeCallLegTests
         public void Reset() { }
     }
 
-    /// <summary>A realtime model: a new session per call; each response request gets the next scripted response.</summary>
+    /// <summary>
+    /// A realtime model: a new session per call; each response request gets the next scripted response, and each commit
+    /// what <see cref="OnCommit"/> scripts for its number (1 for the session's first commit).
+    /// </summary>
     internal sealed class ScriptedRealtimeClient : IRealtimeClient
     {
         private readonly ConcurrentQueue<RealtimeServerMessage[]> _responses = new();
@@ -718,11 +725,17 @@ public sealed class RealtimeCallLegTests
 
         public void Respond(params RealtimeServerMessage[] messages) => _responses.Enqueue(messages);
 
+        /// <summary>What the provider sends after the session's n-th commit (its user item and transcript).</summary>
+        public Func<int, RealtimeServerMessage[]>? OnCommit { get; set; }
+
+        /// <summary>Whether the provider acknowledges a delete (<c>conversation.item.deleted</c>); otherwise it ignores it.</summary>
+        public bool AcknowledgeDeletes { get; set; }
+
         public Task<IRealtimeClientSession> CreateSessionAsync(
             RealtimeSessionOptions? options = null,
             CancellationToken cancellationToken = default)
         {
-            var session = new ScriptedRealtimeSession(_responses) { Options = options };
+            var session = new ScriptedRealtimeSession(_responses) { Options = options, OnCommit = OnCommit, AcknowledgeDeletes = AcknowledgeDeletes };
             lock (Sessions)
                 Sessions.Add(session);
             return Task.FromResult<IRealtimeClientSession>(session);
@@ -744,15 +757,48 @@ public sealed class RealtimeCallLegTests
 
         public bool Disposed { get; private set; }
 
+        public Func<int, RealtimeServerMessage[]>? OnCommit { get; init; }
+
+        public bool AcknowledgeDeletes { get; init; }
+
+        private int _commits;
+
+        /// <summary>The provider sends <paramref name="messages"/> now.</summary>
+        public void Push(params RealtimeServerMessage[] messages)
+        {
+            foreach (var item in messages)
+                _server.Writer.TryWrite(item);
+        }
+
         public Task SendAsync(RealtimeClientMessage message, CancellationToken cancellationToken = default)
         {
             ObjectDisposedException.ThrowIf(Disposed, this);
             Sent.Enqueue(message);
-            if (message is CreateResponseRealtimeClientMessage && responses.TryDequeue(out var response))
+            // Like OpenAI, which refuses item IDs over 32 characters (string_above_max_length) and creates no response.
+            if (message is CreateResponseRealtimeClientMessage { Items: { } items } &&
+                items.FirstOrDefault(static item => item.Id is { Length: > 32 }) is { } tooLong)
             {
-                foreach (var item in response)
-                    _server.Writer.TryWrite(item);
+                Push(new ErrorRealtimeServerMessage
+                {
+                    OriginatingMessageId = message.MessageId,
+                    Error = new ErrorContent($"Invalid 'response.input[{items.IndexOf(tooLong)}].id': string too long.")
+                });
+                return Task.CompletedTask;
             }
+            if (message is CreateResponseRealtimeClientMessage && responses.TryDequeue(out var response))
+                Push(response);
+            if (message is InputAudioBufferCommitRealtimeClientMessage)
+            {
+                // Like a provider, each commit creates a user item: item-1 for the first commit, unless scripted.
+                var commit = Interlocked.Increment(ref _commits);
+                Push(OnCommit?.Invoke(commit) ??
+                    [new ResponseOutputItemRealtimeServerMessage(RealtimeServerMessageType.ConversationItemAdded)
+                    {
+                        Item = new RealtimeConversationItem([], $"item-{commit}", ChatRole.User)
+                    }]);
+            }
+            if (message is DeleteConversationItemRealtimeClientMessage delete && AcknowledgeDeletes)
+                Push(new ConversationItemDeletedRealtimeServerMessage(delete.ItemId));
             return Task.CompletedTask;
         }
 

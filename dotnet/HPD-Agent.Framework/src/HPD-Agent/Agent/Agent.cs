@@ -4500,11 +4500,16 @@ internal sealed partial class Agent : IAsyncDisposable
                                     (realtimeCallSession?.GetItemMessageId(transcriptUpdate.ItemId)
                                         ?? realtimeTranscriptTargetMessageId) is { } transcriptMessageId)
                                 {
-                                    var transcriptEvent = CreateRealtimeTranscriptEvent(
-                                        transcriptUpdate,
-                                        transcriptMessageId,
-                                        realtimeTranscriptsSoFar,
-                                        traceId);
+                                    // A call that publishes its caller's transcripts itself (as they arrive, also while
+                                    // this turn waits) gets none here, except failures; the text still goes to the message.
+                                    var transcriptEvent = transcriptUpdate.Stage is not AgentInputTranscriptStage.Failed &&
+                                        realtimeCallSession?.PublishesTranscriptOf(transcriptUpdate.ItemId) == true
+                                        ? null
+                                        : CreateRealtimeTranscriptEvent(
+                                            transcriptUpdate,
+                                            transcriptMessageId,
+                                            realtimeTranscriptsSoFar,
+                                            traceId);
                                     if (transcriptEvent != null)
                                     {
                                         yield return transcriptEvent;
@@ -4674,11 +4679,16 @@ internal sealed partial class Agent : IAsyncDisposable
                                     (realtimeCallSession?.GetItemMessageId(transcriptUpdate.ItemId)
                                         ?? realtimeTranscriptTargetMessageId) is { } transcriptMessageId)
                                 {
-                                    var transcriptEvent = CreateRealtimeTranscriptEvent(
-                                        transcriptUpdate,
-                                        transcriptMessageId,
-                                        realtimeTranscriptsSoFar,
-                                        traceId);
+                                    // A call that publishes its caller's transcripts itself (as they arrive, also while
+                                    // this turn waits) gets none here, except failures; the text still goes to the message.
+                                    var transcriptEvent = transcriptUpdate.Stage is not AgentInputTranscriptStage.Failed &&
+                                        realtimeCallSession?.PublishesTranscriptOf(transcriptUpdate.ItemId) == true
+                                        ? null
+                                        : CreateRealtimeTranscriptEvent(
+                                            transcriptUpdate,
+                                            transcriptMessageId,
+                                            realtimeTranscriptsSoFar,
+                                            traceId);
                                     if (transcriptEvent != null)
                                     {
                                         yield return transcriptEvent;
@@ -5000,12 +5010,16 @@ internal sealed partial class Agent : IAsyncDisposable
                         if (currentModelRequest?.Transport is Middleware.AgentModelTransport.Realtime &&
                             currentModelTurnExecutor is Middleware.IAgentInteractiveModelTurnExecutor interactiveModelTurnExecutor)
                         {
+                            // A tool call that terminated the turn (a denied permission) ends it with no reply, as on
+                            // chat: the results go to the model, but no response is asked for, which no one would read
+                            // and the next turn would take for its own.
                             await interactiveModelTurnExecutor.SubmitToolResultsAsync(
                                     toolResultMessage.Contents
                                         .OfType<FunctionResultContent>()
                                         .ToList()
                                         .AsReadOnly(),
                                     currentModelRequest,
+                                    requestResponse: !agentContext.State.IsTerminated,
                                     effectiveCancellationToken)
                                 .ConfigureAwait(false);
                         }

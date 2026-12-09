@@ -23,8 +23,9 @@ internal sealed record RealtimeProviderProtocolSnapshotV1(
 /// </summary>
 /// <remarks>
 /// A turn of a live call runs on the call's <see cref="RealtimeCallSession"/> (<see cref="AgentModelTurnRequest.CallSession"/>),
-/// which the call opens, streams audio into and closes. Any other realtime turn runs on this executor's own session,
-/// opened on the agent's first realtime turn and closed with the agent.
+/// which the call opens, streams audio into and closes, and reads its events from the call's queue: the call session is
+/// the one reader of its provider session. Any other realtime turn runs on this executor's own session, opened on the
+/// agent's first realtime turn and closed with the agent, and reads the provider session directly.
 /// </remarks>
 internal sealed class RealtimeProviderProtocolParticipantV1 : IAgentInteractiveModelTurnExecutor, IAsyncDisposable
 {
@@ -116,7 +117,7 @@ internal sealed class RealtimeProviderProtocolParticipantV1 : IAgentInteractiveM
             foreach (var item in responseItems)
             {
                 if (!string.IsNullOrEmpty(item.Id))
-                    state.SubmittedItemIds.Add(item.Id);
+                    state.MarkSubmittedItem(item.Id);
             }
 
             await state.SendAsync(
@@ -137,8 +138,7 @@ internal sealed class RealtimeProviderProtocolParticipantV1 : IAgentInteractiveM
         try
         {
             using var streamCancellation = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-            await using var enumerator = session
-                .GetStreamingResponseAsync(streamCancellation.Token)
+            await using var enumerator = ReadEvents(call, session, streamCancellation.Token)
                 .GetAsyncEnumerator(streamCancellation.Token);
 
             while (true)
@@ -161,8 +161,6 @@ internal sealed class RealtimeProviderProtocolParticipantV1 : IAgentInteractiveM
                 }
 
                 var message = enumerator.Current;
-                if (ObserveCallMessage(call, state, message))
-                    continue;
                 var shouldReturnControl = false;
                 foreach (var update in MapServerMessage(message, outputMediaType))
                 {
@@ -224,9 +222,16 @@ internal sealed class RealtimeProviderProtocolParticipantV1 : IAgentInteractiveM
         }
     }
 
+    public ValueTask SubmitToolResultsAsync(
+        IReadOnlyList<FunctionResultContent> results,
+        AgentModelTurnRequest request,
+        CancellationToken cancellationToken = default)
+        => SubmitToolResultsAsync(results, request, requestResponse: true, cancellationToken);
+
     public async ValueTask SubmitToolResultsAsync(
         IReadOnlyList<FunctionResultContent> results,
         AgentModelTurnRequest request,
+        bool requestResponse,
         CancellationToken cancellationToken = default)
     {
         ThrowIfDisposed();
@@ -247,6 +252,8 @@ internal sealed class RealtimeProviderProtocolParticipantV1 : IAgentInteractiveM
                 .ConfigureAwait(false);
         }
 
+        if (!requestResponse)
+            return;
         await state.SendAsync(
                 CreateResponseMessage(request),
                 cancellationToken)
@@ -290,7 +297,7 @@ internal sealed class RealtimeProviderProtocolParticipantV1 : IAgentInteractiveM
     {
         using var drain = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         drain.CancelAfter(AbandonedResponseDrainTimeout);
-        await using var enumerator = session.GetStreamingResponseAsync(drain.Token).GetAsyncEnumerator(drain.Token);
+        await using var enumerator = ReadEvents(call, session, drain.Token).GetAsyncEnumerator(drain.Token);
         while (true)
         {
             bool hasMessage;
@@ -307,8 +314,6 @@ internal sealed class RealtimeProviderProtocolParticipantV1 : IAgentInteractiveM
                 break;
 
             var message = enumerator.Current;
-            if (ObserveCallMessage(call, state, message))
-                continue;
             if (message is InputAudioTranscriptionRealtimeServerMessage transcription)
             {
                 yield return MapInputTranscription(transcription);
@@ -385,33 +390,15 @@ internal sealed class RealtimeProviderProtocolParticipantV1 : IAgentInteractiveM
         return inputs;
     }
 
-    /// <summary>
-    /// Matches the provider's input items to the call's commits: the user item a commit created arrives in commit
-    /// order, so it answers the oldest unanswered commit, and its transcripts go to that commit's user message. A
-    /// rejected commit (empty) gets no item.
-    /// </summary>
-    /// <returns>True when <paramref name="message"/> was the provider rejecting one of the call's commits.</returns>
-    private static bool ObserveCallMessage(
+    // A call's turn reads the call's queue (its session reads the provider and routes each event); any other turn reads
+    // the provider session itself.
+    private static IAsyncEnumerable<RealtimeServerMessage> ReadEvents(
         RealtimeCallSession? call,
-        RealtimeProviderSessionState state,
-        RealtimeServerMessage message)
-    {
-        if (call is null)
-            return false;
-        if (message is ResponseOutputItemRealtimeServerMessage
-            {
-                Item: { Id: { Length: > 0 } itemId } item
-            } itemMessage &&
-            (itemMessage.Type == RealtimeServerMessageType.ConversationItemAdded ||
-             itemMessage.Type == RealtimeServerMessageType.ConversationItemDone) &&
-            item.Role == ChatRole.User &&
-            !state.SubmittedItemIds.Contains(itemId))
-        {
-            call.AcknowledgeCommittedItem(itemId);
-            return false;
-        }
-        return message is ErrorRealtimeServerMessage error && call.RejectCommit(error.OriginatingMessageId);
-    }
+        IRealtimeClientSession session,
+        CancellationToken cancellationToken)
+        => call is not null
+            ? call.ReadTurnEventsAsync(cancellationToken)
+            : session.GetStreamingResponseAsync(cancellationToken);
 
     private static string? FindAudioMessageId(IReadOnlyList<ChatMessage> messages)
     {
@@ -543,8 +530,32 @@ internal sealed class RealtimeProviderProtocolParticipantV1 : IAgentInteractiveM
 
         return new RealtimeConversationItem(
             contents,
-            id: message.MessageId,
+            id: ToProviderItemId(message.MessageId),
             role: message.Role);
+    }
+
+    /// <summary>The longest item ID a provider takes: OpenAI refuses longer ones (<c>string_above_max_length</c>).</summary>
+    internal const int MaxProviderItemIdLength = 32;
+
+    /// <summary>
+    /// The provider's ID for the item of the message <paramref name="messageId"/>: the message ID itself when it is at
+    /// most <see cref="MaxProviderItemIdLength"/> letters, digits, <c>_</c> and <c>-</c>; otherwise <c>item_</c> and the
+    /// first 27 hex digits of its SHA-256. The same message always gets the same ID. Null gets null: the provider names
+    /// the item.
+    /// </summary>
+    /// <remarks>
+    /// The framework's message IDs are 36 characters (a GUID with dashes, or <c>msg-</c> and 32 hex digits), so a
+    /// continued call's text history, sent as items, needs the short form.
+    /// </remarks>
+    internal static string? ToProviderItemId(string? messageId)
+    {
+        if (string.IsNullOrEmpty(messageId))
+            return null;
+        if (messageId.Length <= MaxProviderItemIdLength &&
+            messageId.All(static c => char.IsAsciiLetterOrDigit(c) || c is '_' or '-'))
+            return messageId;
+        var hash = System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(messageId));
+        return "item_" + Convert.ToHexStringLower(hash)[..(MaxProviderItemIdLength - 5)];
     }
 
     // Uploaded audio as realtime input: PCM, PCMU and PCMA as they are, MP3 and WAV decoded to 24 kHz PCM.

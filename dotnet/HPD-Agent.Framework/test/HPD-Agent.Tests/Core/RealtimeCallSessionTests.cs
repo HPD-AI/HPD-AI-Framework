@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Runtime.CompilerServices;
 using HPD.Agent.Middleware;
 using Microsoft.Extensions.AI;
@@ -276,6 +277,293 @@ public sealed class RealtimeCallSessionTests
             message => Assert.Equal([4, 4], Appended(message)));
     }
 
+    // ── Spoken answers to permission requests ─────────────────────────────────
+
+    [Fact]
+    public async Task AnAnswer_IsCommittedWithNoResponseRequest_AndItsTranscriptGoesToTheAnswer_NeverToATurn()
+    {
+        var (client, call, executor) = await OpenAsync();
+        var session = client.Sessions[0];
+
+        var answer = await call.CommitAnswerAsync("answer-1");
+        Assert.IsType<InputAudioBufferCommitRealtimeClientMessage>(session.Sent[^1]);
+        client.Script(UserItem("item-a"), InputDelta("item-a", "ye"), InputDelta("item-a", "s"), Transcript("item-a", "Yes."));
+        var heard = await ReadAllAsync(answer.ReadTranscriptAsync());
+
+        Assert.Equal(
+            [("ye", false), ("yes", false), ("Yes.", true)],
+            heard.Select(transcript => (transcript.Text, transcript.IsFinal)));
+        Assert.Equal("item-a", answer.ItemId);
+        Assert.Null(call.GetItemMessageId("item-a"));
+        Assert.False(call.IsCommittedTurn("answer-1"));
+        // The model is not asked to reply to an answer.
+        Assert.Single(session.Sent.OfType<CreateResponseRealtimeClientMessage>());
+
+        // The next turn reads none of the answer's events.
+        await call.CommitTurnAsync("turn-2");
+        client.Script(ResponseDone("resp-2"));
+        var updates = await ReadAsync(executor.RunAsync(CallTurn(client, call, "turn-2")));
+        Assert.Empty(updates.OfType<AgentInputTranscriptUpdate>());
+        Assert.Equal("resp-2", Assert.Single(updates.OfType<AgentResponseLifecycleUpdate>()).ResponseId);
+    }
+
+    [Fact]
+    public async Task DeletingAnAnswer_SendsTheDeleteWithItsItem_AndNeitherItsAcknowledgementNorAnErrorAboutItReachesATurn()
+    {
+        var (client, call, executor) = await OpenAsync();
+        var session = client.Sessions[0];
+        var answer = await call.CommitAnswerAsync("answer-1");
+        client.Script(UserItem("item-a"), Transcript("item-a", "no"));
+        _ = await ReadAllAsync(answer.ReadTranscriptAsync());
+
+        Assert.True(await answer.DeleteAsync());
+        var delete = Assert.IsType<DeleteConversationItemRealtimeClientMessage>(session.Sent[^1]);
+        Assert.Equal("item-a", delete.ItemId);
+        Assert.False(string.IsNullOrEmpty(delete.MessageId));
+        // Asked again, it is not sent again.
+        Assert.False(await answer.DeleteAsync());
+        Assert.Single(session.Sent.OfType<DeleteConversationItemRealtimeClientMessage>());
+
+        // The acknowledgement, and a provider refusing a delete, are nothing a turn reads.
+        await call.CommitTurnAsync("turn-2");
+        client.Script(
+            new ConversationItemDeletedRealtimeServerMessage("item-a"),
+            new ErrorRealtimeServerMessage { OriginatingMessageId = delete.MessageId, Error = new ErrorContent("no such item") },
+            ResponseDone("resp-2"));
+        var updates = await ReadAsync(executor.RunAsync(CallTurn(client, call, "turn-2")));
+        var lifecycle = Assert.IsType<AgentResponseLifecycleUpdate>(Assert.Single(updates));
+        Assert.Equal(AgentModelResponseState.Completed, lifecycle.State);
+    }
+
+    [Fact]
+    public async Task AProviderThatIgnoresTheDelete_DoesNotHoldUpTheCall()
+    {
+        var (client, call, executor) = await OpenAsync();
+        var answer = await call.CommitAnswerAsync("answer-1");
+        client.Script(UserItem("item-a"), Transcript("item-a", "yes"));
+        _ = await ReadAllAsync(answer.ReadTranscriptAsync());
+        Assert.True(await answer.DeleteAsync());
+
+        // No acknowledgement ever comes; the next turn runs as usual.
+        await call.CommitTurnAsync("turn-2");
+        client.Script(UserItem("item-2"), Transcript("item-2", "and then?"), ResponseDone("resp-2"));
+        var updates = await ReadAsync(executor.RunAsync(CallTurn(client, call, "turn-2")));
+        Assert.Equal("and then?", Assert.Single(updates.OfType<AgentInputTranscriptUpdate>()).Text);
+        Assert.Equal("turn-2", call.GetItemMessageId("item-2"));
+    }
+
+    [Fact]
+    public async Task ADeleteAskedForBeforeTheProviderNamesTheItem_IsSentOnceItDoes()
+    {
+        var (client, call, _) = await OpenAsync();
+        var session = client.Sessions[0];
+        var answer = await call.CommitAnswerAsync("answer-1");
+
+        // No transcript yet (the caller's answer is unclear): the item is deleted all the same, once named.
+        Assert.False(await answer.DeleteAsync());
+        client.Script(UserItem("item-late"));
+        await WaitUntilAsync(() => session.Sent.OfType<DeleteConversationItemRealtimeClientMessage>().Any());
+        Assert.Equal("item-late", session.Sent.OfType<DeleteConversationItemRealtimeClientMessage>().Single().ItemId);
+    }
+
+    [Fact]
+    public async Task AnAnswerCommitTheProviderRejects_EndsWithNoTranscript_AndNoTurnSeesTheError()
+    {
+        var (client, call, executor) = await OpenAsync();
+        var session = client.Sessions[0];
+        var answer = await call.CommitAnswerAsync("answer-1");
+        var commit = session.Sent.OfType<InputAudioBufferCommitRealtimeClientMessage>().Last().MessageId;
+
+        client.Script(new ErrorRealtimeServerMessage { OriginatingMessageId = commit, Error = new ErrorContent("buffer empty") });
+        Assert.Empty(await ReadAllAsync(answer.ReadTranscriptAsync()));
+
+        await call.CommitTurnAsync("turn-2");
+        client.Script(UserItem("item-2"), ResponseDone("resp-2"));
+        var updates = await ReadAsync(executor.RunAsync(CallTurn(client, call, "turn-2")));
+        Assert.Equal(AgentModelResponseState.Completed, Assert.Single(updates.OfType<AgentResponseLifecycleUpdate>()).State);
+        // The rejected answer commit takes no item: the next one is the turn's.
+        Assert.Equal("turn-2", call.GetItemMessageId("item-2"));
+    }
+
+    [Fact]
+    public async Task AnAnswerThatBecomesATurn_KeepsItsItem_AndItsTranscriptBecomesTheTurnsMessage()
+    {
+        var (client, call, executor) = await OpenAsync();
+        var session = client.Sessions[0];
+        var answer = await call.CommitAnswerAsync("late-1");
+        client.Script(UserItem("item-a"), Transcript("item-a", "no"));
+        _ = await ReadAllAsync(answer.ReadTranscriptAsync());
+
+        // The request closed elsewhere first: the speech is a turn.
+        answer.ContinueAsTurn();
+        Assert.True(call.IsCommittedTurn("late-1"));
+        Assert.Equal("late-1", call.GetItemMessageId("item-a"));
+        Assert.False(await answer.DeleteAsync());
+
+        client.Script(ResponseDone("resp-2"));
+        var updates = await ReadAsync(executor.RunAsync(CallTurn(client, call, "late-1")));
+        var transcript = Assert.Single(updates.OfType<AgentInputTranscriptUpdate>());
+        Assert.Equal(("no", "item-a"), (transcript.Text, transcript.ItemId));
+        Assert.Equal(2, session.Sent.OfType<CreateResponseRealtimeClientMessage>().Count());
+        Assert.Empty(session.Sent.OfType<DeleteConversationItemRealtimeClientMessage>());
+    }
+
+    [Fact]
+    public async Task TheReadLoop_KeepsEventsBetweenTurns_IsTheOnlyReader_AndEndsWithTheCall()
+    {
+        var (client, call, executor) = await OpenAsync();
+        var session = client.Sessions[0];
+
+        // Events while no turn reads are queued for the next turn, not lost.
+        await call.CommitTurnAsync("turn-2");
+        client.Script(UserItem("item-1"), Transcript("item-1", "between turns"));
+        await WaitUntilAsync(() => session.ServerMessages.IsEmpty);
+        await Task.Delay(50);
+        client.Script(ResponseDone("resp-2"));
+        var updates = await ReadAsync(executor.RunAsync(CallTurn(client, call, "turn-2")));
+        Assert.Equal("between turns", Assert.Single(updates.OfType<AgentInputTranscriptUpdate>()).Text);
+
+        // One reader for the whole call, however many turns ran.
+        Assert.Equal(1, session.Readers);
+        Assert.Equal(1, session.ReadingNow);
+
+        // The call ends: the loop stops reading, an answer still listening ends, and turns read nothing more.
+        var answer = await call.CommitAnswerAsync("answer-1");
+        await call.DisposeAsync();
+        Assert.Equal(0, session.ReadingNow);
+        Assert.Empty(await ReadAllAsync(answer.ReadTranscriptAsync()));
+        Assert.Empty(await ReadAllAsync(call.ReadTurnEventsAsync(CancellationToken.None)));
+    }
+
+    [Fact]
+    public async Task TranscriptsBeforeTheirItem_WaitForIt_AndGoOnlyWhereTheItemGoes()
+    {
+        // A provider can transcribe the caller while the audio streams, before the commit names the item.
+        var (client, call, executor) = await OpenAsync();
+        client.Script(InputDelta("item-a", "Ye"), InputDelta("item-a", "s, my"));
+        await WaitUntilAsync(() => client.Sessions[0].ServerMessages.IsEmpty);
+
+        var answer = await call.CommitAnswerAsync("answer-1");
+        client.Script(UserItem("item-a"), InputDelta("item-a", " name"), Transcript("item-a", "Yes, my name"));
+        var heard = await ReadAllAsync(answer.ReadTranscriptAsync());
+        Assert.Equal(["Ye", "Yes, my", "Yes, my name", "Yes, my name"], heard.Select(transcript => transcript.Text));
+
+        // None of it reached the next turn.
+        await call.CommitTurnAsync("turn-2");
+        client.Script(UserItem("item-2"), Transcript("item-2", "hours?"), ResponseDone("resp-2"));
+        var updates = await ReadAsync(executor.RunAsync(CallTurn(client, call, "turn-2")));
+        Assert.Equal(["hours?"], updates.OfType<AgentInputTranscriptUpdate>().Select(update => update.Text));
+    }
+
+    [Fact]
+    public async Task ATurnsTranscript_IsPublishedAsItArrives_UnderItsMessage_EvenWhileNoTurnReads()
+    {
+        var (client, call, executor) = await OpenAsync(publishesCallerTranscripts: true);
+        var published = new List<RealtimeCallerTranscript>();
+        using var stop = new CancellationTokenSource();
+        var reading = Task.Run(async () =>
+        {
+            await foreach (var transcript in call.ReadCallerTranscriptsAsync(stop.Token))
+                lock (published)
+                    published.Add(transcript);
+        });
+
+        // No turn reads: the transcript still streams under the turn's message.
+        await call.CommitTurnAsync("turn-2");
+        client.Script(InputDelta("item-2", "Hi"), UserItem("item-2"), InputDelta("item-2", " there"), Transcript("item-2", "Hi there"));
+        await WaitUntilAsync(() => { lock (published) return published.Count == 3; });
+        lock (published)
+        {
+            Assert.Equal(
+                [("turn-2", "Hi", false), ("turn-2", "Hi there", false), ("turn-2", "Hi there", true)],
+                published.Select(transcript => (transcript.MessageId, transcript.Text, transcript.IsFinal)));
+        }
+        Assert.True(call.PublishesTranscriptOf("item-2"));
+        Assert.False(call.PublishesTranscriptOf("item-unknown"));
+
+        // The turn still reads it, for its message's text.
+        client.Script(ResponseDone("resp-2"));
+        var updates = await ReadAsync(executor.RunAsync(CallTurn(client, call, "turn-2")));
+        Assert.Equal("Hi there", updates.OfType<AgentInputTranscriptUpdate>().Last().Text);
+
+        await call.DisposeAsync();
+        await reading.WaitAsync(TimeSpan.FromSeconds(5));
+    }
+
+    [Fact]
+    public async Task AContinuedCall_SendsItsTextHistoryWithItemIdsTheProviderTakes_AndStillKnowsItsOwnItems()
+    {
+        // A call continuing a thread: the earlier call's turns are text now, under the framework's 36-character IDs.
+        var client = new RecordingRealtimeClient();
+        await using var call = new RealtimeCallSession();
+        var executor = new RealtimeProviderProtocolParticipantV1();
+        var earlierId = "msg-" + Guid.NewGuid().ToString("N");
+        var guidId = Guid.NewGuid().ToString();
+        Assert.Equal(36, earlierId.Length);
+        await call.CommitTurnAsync("turn-now");
+        List<ChatMessage> messages =
+        [
+            new(ChatRole.User, "Book me for Tuesday.") { MessageId = earlierId },
+            new(ChatRole.Assistant, "Booked.") { MessageId = Guid.NewGuid().ToString() },
+            new(ChatRole.User, "Thanks.") { MessageId = guidId },
+            new(ChatRole.User, "") { MessageId = "turn-now" }
+        ];
+        // The provider adds the sent items to the conversation as user items, then the turn's committed audio.
+        var earlierItem = RealtimeProviderProtocolParticipantV1.ToProviderItemId(earlierId)!;
+        var guidItem = RealtimeProviderProtocolParticipantV1.ToProviderItemId(guidId)!;
+        client.Script(UserItem(earlierItem), UserItem(guidItem), UserItem("item-now"), Transcript("item-now", "And Wednesday?"), ResponseDone("resp-1"));
+
+        var updates = await ReadAsync(executor.RunAsync(CallTurn(client, call, messages)));
+
+        var items = client.Sessions[0].Sent.OfType<CreateResponseRealtimeClientMessage>().Single().Items!;
+        Assert.Equal([earlierItem, guidItem], items.Select(item => item.Id));
+        Assert.All(items, item =>
+        {
+            Assert.InRange(item.Id!.Length, 1, 32);
+            Assert.Matches("^[A-Za-z0-9_-]+$", item.Id);
+        });
+        // Deterministic: the same message always gets the same item.
+        Assert.Equal(earlierItem, RealtimeProviderProtocolParticipantV1.ToProviderItemId(earlierId));
+        Assert.NotEqual(earlierItem, guidItem);
+        Assert.Equal("short_id-1", RealtimeProviderProtocolParticipantV1.ToProviderItemId("short_id-1"));
+        Assert.Null(RealtimeProviderProtocolParticipantV1.ToProviderItemId(null));
+        // The sent items are known as the call's own: the committed audio's item is the turn's, with its transcript.
+        Assert.Null(call.GetItemMessageId(earlierItem));
+        Assert.Equal("turn-now", call.GetItemMessageId("item-now"));
+        Assert.Equal("And Wednesday?", Assert.Single(updates.OfType<AgentInputTranscriptUpdate>()).Text);
+    }
+
+    private static async Task<(RecordingRealtimeClient Client, RealtimeCallSession Call, RealtimeProviderProtocolParticipantV1 Executor)> OpenAsync(
+        bool publishesCallerTranscripts = false)
+    {
+        var client = new RecordingRealtimeClient();
+        var call = new RealtimeCallSession { PublishesCallerTranscripts = publishesCallerTranscripts };
+        var executor = new RealtimeProviderProtocolParticipantV1();
+        await call.CommitTurnAsync("turn-1");
+        client.Script(UserItem("item-0"), ResponseDone("resp-1"));
+        _ = await ReadAsync(executor.RunAsync(CallTurn(client, call, "turn-1")));
+        return (client, call, executor);
+    }
+
+    private static InputAudioTranscriptionRealtimeServerMessage InputDelta(string itemId, string text) =>
+        new(RealtimeServerMessageType.InputAudioTranscriptionDelta) { ItemId = itemId, Transcription = text };
+
+    private static async Task<List<T>> ReadAllAsync<T>(IAsyncEnumerable<T> items)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        var result = new List<T>();
+        await foreach (var item in items.WithCancellation(timeout.Token))
+            result.Add(item);
+        return result;
+    }
+
+    private static async Task WaitUntilAsync(Func<bool> condition)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        while (!condition())
+            await Task.Delay(10, timeout.Token);
+    }
+
     /// <summary>Connects only once <paramref name="connected"/> completes.</summary>
     private sealed class SlowToConnectClient(IRealtimeClient inner, Task connected) : IRealtimeClient
     {
@@ -308,9 +596,11 @@ public sealed class RealtimeCallSessionTests
     private static InputAudioTranscriptionRealtimeServerMessage Transcript(string itemId, string text) =>
         new(RealtimeServerMessageType.InputAudioTranscriptionCompleted) { ItemId = itemId, Transcription = text };
 
-    private static AgentModelTurnRequest CallTurn(IRealtimeClient client, RealtimeCallSession call, string messageId)
+    private static AgentModelTurnRequest CallTurn(IRealtimeClient client, RealtimeCallSession call, string messageId) =>
+        CallTurn(client, call, [new(ChatRole.User, "") { MessageId = messageId }]);
+
+    private static AgentModelTurnRequest CallTurn(IRealtimeClient client, RealtimeCallSession call, List<ChatMessage> messages)
     {
-        List<ChatMessage> messages = [new(ChatRole.User, "") { MessageId = messageId }];
         return new AgentModelTurnRequest
         {
             Transport = AgentModelTransport.Realtime,
@@ -391,9 +681,27 @@ public sealed class RealtimeCallSessionTests
     {
         public RealtimeSessionOptions? Options { get; init; }
 
-        public List<RealtimeClientMessage> Sent { get; } = [];
+        private readonly List<RealtimeClientMessage> _sent = [];
 
-        public Queue<RealtimeServerMessage> ServerMessages { get; } = new();
+        public List<RealtimeClientMessage> Sent
+        {
+            get
+            {
+                lock (_sent)
+                    return [.. _sent];
+            }
+        }
+
+        /// <summary>Scripted messages; a call's read loop reads them as they are added.</summary>
+        public ConcurrentQueue<RealtimeServerMessage> ServerMessages { get; } = new();
+
+        /// <summary>How many readers ever read this session's messages, and how many read now.</summary>
+        public int Readers => Volatile.Read(ref _readers);
+
+        public int ReadingNow => Volatile.Read(ref _readingNow);
+
+        private int _readers;
+        private int _readingNow;
 
         public bool Disposed { get; private set; }
 
@@ -404,7 +712,8 @@ public sealed class RealtimeCallSessionTests
             ObjectDisposedException.ThrowIf(Disposed, this);
             if (FailSends)
                 throw new IOException("connection lost");
-            Sent.Add(message);
+            lock (_sent)
+                _sent.Add(message);
             return Task.CompletedTask;
         }
 
@@ -412,16 +721,25 @@ public sealed class RealtimeCallSessionTests
             [EnumeratorCancellation] CancellationToken cancellationToken = default)
         {
             // Like a provider: waits for the next message until the reader stops.
-            while (true)
+            Interlocked.Increment(ref _readers);
+            Interlocked.Increment(ref _readingNow);
+            try
             {
-                if (!ServerMessages.TryDequeue(out var message))
+                while (!Disposed)
                 {
-                    await Task.Delay(Timeout.Infinite, cancellationToken);
-                    continue;
-                }
+                    if (!ServerMessages.TryDequeue(out var message))
+                    {
+                        await Task.Delay(5, cancellationToken);
+                        continue;
+                    }
 
-                yield return message;
-                await Task.Yield();
+                    yield return message;
+                    await Task.Yield();
+                }
+            }
+            finally
+            {
+                Interlocked.Decrement(ref _readingNow);
             }
         }
 

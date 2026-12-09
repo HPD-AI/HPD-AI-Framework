@@ -22,6 +22,14 @@ namespace HPD.Agent.Voice.Pipeline.Realtime;
 /// audio becomes the message's text (the core <c>UserAudioTranscript*</c> events, the text so far as it streams).
 /// </para>
 /// <para>
+/// While a permission request waits for the caller (<see cref="VoiceCallSetup.TurnsHeld"/>), a caller's turn is an answer,
+/// not a turn: the leg commits it as an answer (<see cref="RealtimeCallSession.CommitAnswerAsync"/>), so the model does not
+/// reply to it, waits up to the answer wait for the provider's transcript of it (published as the caller's transcript, as
+/// on a chat call, with no stored message), and hands the text to <see cref="VoiceCallSetup.HearAnswer"/>; no transcript
+/// in time is an unclear answer. Before the answer is given, the answer's item is removed from the model's conversation.
+/// When the request closed elsewhere first, the committed speech is sent as an ordinary turn instead, and kept.
+/// </para>
+/// <para>
 /// The agent's speech has the same live transcript as on a chat call (<see cref="SpeechOutputProgressEvent"/>), from
 /// the model's transcript of its own audio.
 /// </para>
@@ -62,6 +70,11 @@ internal sealed class RealtimeCallLeg : IRealtimeCallLeg
     /// <summary>How long a caller's turn waits for the heard text of the speech it cut to be stored.</summary>
     internal static readonly TimeSpan ReplacementWait = TimeSpan.FromSeconds(5);
 
+    /// <summary>How long a caller's answer to a permission request waits for its transcript before it is unclear.</summary>
+    internal static readonly TimeSpan DefaultAnswerWait = TimeSpan.FromSeconds(3);
+
+    private readonly TimeSpan _answerWait;
+
     /// <param name="evidence">Voice activity and end-of-turn evidence from the caller's audio; without it no turn is sent.</param>
     /// <param name="reducer">Decides when the caller's turn ended; without it no turn is sent.</param>
     /// <param name="player">Plays the model's speech; null plays it on the call through <c>AudioCall.PlayAsync</c>.</param>
@@ -77,6 +90,10 @@ internal sealed class RealtimeCallLeg : IRealtimeCallLeg
     /// How much audio the call has played in all, for the live transcript of the agent's speech; the call's
     /// (<c>AudioCall.Playback.Played</c>) by default.
     /// </param>
+    /// <param name="answerWait">
+    /// How long a caller's answer to a permission request waits for its transcript; <see cref="DefaultAnswerWait"/> by
+    /// default. Timed on <paramref name="timeProvider"/>.
+    /// </param>
     public RealtimeCallLeg(
         ITurnEvidenceSource? evidence,
         IEndOfTurnReducer? reducer,
@@ -86,8 +103,10 @@ internal sealed class RealtimeCallLeg : IRealtimeCallLeg
         bool ownsEvidence = false,
         TimeProvider? timeProvider = null,
         ISpeechSynthesizer? textSpeech = null,
-        Func<TimeSpan>? playbackClock = null)
+        Func<TimeSpan>? playbackClock = null,
+        TimeSpan? answerWait = null)
     {
+        _answerWait = answerWait ?? DefaultAnswerWait;
         _playbackClock = playbackClock;
         _textSpeech = textSpeech;
         _time = timeProvider ?? TimeProvider.System;
@@ -128,7 +147,8 @@ internal sealed class RealtimeCallLeg : IRealtimeCallLeg
                 "Call {CallId}: the realtime leg has no end-of-turn detection, so the caller's turns are never sent.",
                 call.Call.Id);
 
-        await using var session = new RealtimeCallSession(_sampleRate);
+        // The leg publishes the caller's transcripts as they arrive, also while a turn waits on a permission request.
+        await using var session = new RealtimeCallSession(_sampleRate) { PublishesCallerTranscripts = true };
         using var sessionCapability = call.Channel.AddCapability(session);
         // A call on a realtime model has no outbound speech of its own, so this tracker is the call's.
         using var trackerCapability = call.Channel.Context.GetCapability<IPlaybackTracker>() is null
@@ -162,13 +182,24 @@ internal sealed class RealtimeCallLeg : IRealtimeCallLeg
                 SingleWriter = true
             });
 
+        // The caller's answers to permission requests, heard one at a time in the order they were said.
+        var answers = Pipe.Channel.CreateUnbounded<RealtimeCallAnswer>(new Pipe.UnboundedChannelOptions
+        {
+            SingleReader = true,
+            SingleWriter = true
+        });
+
         List<Task> parts =
         [
             StreamAsync(call, session, audio, evidenceAudio?.Writer, cancellationToken),
-            output.RunAsync(outputs, cancellationToken)
+            output.RunAsync(outputs, cancellationToken),
+            CallerTranscriptsAsync(call, session, cancellationToken)
         ];
         if (evidenceAudio is not null)
-            parts.Add(TurnsAsync(call, session, output, evidenceAudio.Reader, cancellationToken));
+        {
+            parts.Add(TurnsAsync(call, session, output, evidenceAudio.Reader, answers.Writer, cancellationToken));
+            parts.Add(AnswersAsync(call, output, answers.Reader, cancellationToken));
+        }
 
         try
         {
@@ -222,6 +253,7 @@ internal sealed class RealtimeCallLeg : IRealtimeCallLeg
         RealtimeCallSession session,
         RealtimeSpeechOutput output,
         Pipe.ChannelReader<InboundAudioFrame> audio,
+        Pipe.ChannelWriter<RealtimeCallAnswer> answers,
         CancellationToken cancellationToken)
     {
         var reducer = _reducer!;
@@ -238,6 +270,7 @@ internal sealed class RealtimeCallLeg : IRealtimeCallLeg
         }
         finally
         {
+            answers.TryComplete();
             // An enumerator is disposed only once its pending read ends, which the call's end makes it do.
             if (next.IsCompleted || cancellationToken.IsCancellationRequested)
             {
@@ -338,9 +371,21 @@ internal sealed class RealtimeCallLeg : IRealtimeCallLeg
         {
             switch (decision)
             {
+                case EndOfTurnDecision.Commit when call.TurnsHeld() && call.HearAnswer is null:
+                    // An approval waits and nothing hears answers: the caller's speech is not a turn (it would cancel
+                    // the turn that waits). It stays in the provider's input buffer, as after a discarded turn.
+                    reducer.Reset();
+                    break;
                 case EndOfTurnDecision.Commit when call.TurnsHeld():
-                    // An approval waits for its answer: the caller's speech is not a turn (it would cancel the turn
-                    // that waits). It stays in the provider's input buffer, as after a discarded turn.
+                    // An approval waits for its answer: the caller's speech answers it and is not a turn (it would cancel
+                    // the turn that waits). It is committed as an answer, so the model does not reply, and the prompt
+                    // the caller spoke over stops.
+                    quietSince = null;
+                    if (output.SpeaksText)
+                        await output.StopAnnouncementsAsync(cancellationToken).ConfigureAwait(false);
+                    var answer = await session.CommitAnswerAsync("msg-" + Guid.NewGuid().ToString("N"), cancellationToken)
+                        .ConfigureAwait(false);
+                    answers.TryWrite(answer);
                     reducer.Reset();
                     break;
                 case EndOfTurnDecision.Commit:
@@ -367,6 +412,106 @@ internal sealed class RealtimeCallLeg : IRealtimeCallLeg
                     break;
             }
         }
+    }
+
+    // Publishes the caller's transcripts of the call's turns as the session hears them, under each turn's user message: the
+    // text so far, then the whole text, as on a chat call. The turn makes the final text its message's text.
+    private static async Task CallerTranscriptsAsync(
+        VoiceCallSetup call,
+        RealtimeCallSession session,
+        CancellationToken cancellationToken)
+    {
+        await foreach (var heard in session.ReadCallerTranscriptsAsync(cancellationToken).ConfigureAwait(false))
+        {
+            AgentEvent evt = heard.IsFinal
+                ? new UserAudioTranscriptCompletedEvent(heard.Text, heard.MessageId, heard.ItemId, heard.ContentIndex)
+                : new UserAudioTranscriptDeltaEvent(heard.Text, heard.MessageId, heard.ItemId, heard.ContentIndex);
+            await call.Events.PublishAsync(evt, cancellationToken).ConfigureAwait(false);
+        }
+    }
+
+    // Hears the caller's answers to permission requests, in order, until the call ends.
+    private async Task AnswersAsync(
+        VoiceCallSetup call,
+        RealtimeSpeechOutput output,
+        Pipe.ChannelReader<RealtimeCallAnswer> answers,
+        CancellationToken cancellationToken)
+    {
+        await foreach (var answer in answers.ReadAllAsync(cancellationToken).ConfigureAwait(false))
+        {
+            try
+            {
+                await HearAnswerAsync(call, output, answer, cancellationToken).ConfigureAwait(false);
+            }
+            catch (Exception exception) when (exception is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
+            {
+                if (exception is ObjectDisposedException && cancellationToken.IsCancellationRequested)
+                    return;
+                _logger.LogWarning(exception, "Call {CallId}: hearing the caller's answer to a permission request failed.", call.Call.Id);
+            }
+        }
+    }
+
+    // One answer: its transcript (published as the caller's, with no stored message), then the request that waits hears
+    // it, its item leaving the model's conversation first; or, the request closed elsewhere, it goes as an ordinary turn.
+    private async Task HearAnswerAsync(
+        VoiceCallSetup call,
+        RealtimeSpeechOutput output,
+        RealtimeCallAnswer answer,
+        CancellationToken cancellationToken)
+    {
+        string? final = null;
+        string? published = null;
+        using (var timeout = new CancellationTokenSource(_answerWait, _time))
+        using (var wait = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, timeout.Token))
+        {
+            try
+            {
+                await foreach (var heard in answer.ReadTranscriptAsync(wait.Token).ConfigureAwait(false))
+                {
+                    if (heard.IsFinal)
+                    {
+                        final = heard.Text;
+                        break;
+                    }
+                    if (string.IsNullOrWhiteSpace(heard.Text) || string.Equals(heard.Text, published, StringComparison.Ordinal))
+                        continue;
+                    published = heard.Text;
+                    await call.Events.PublishAsync(new UserAudioTranscriptDeltaEvent(heard.Text, answer.MessageId), cancellationToken)
+                        .ConfigureAwait(false);
+                }
+            }
+            catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+            {
+                _logger.LogDebug(
+                    "Call {CallId}: no transcript of the caller's answer within {Wait}; it is unclear.", call.Call.Id, _answerWait);
+            }
+        }
+
+        // Nothing heard (no transcript in time, or transcription failed) is an unclear answer.
+        var text = final?.Trim() ?? string.Empty;
+        var answered = await call.HearAnswer!(
+                text,
+                async () => await answer.DeleteAsync(cancellationToken).ConfigureAwait(false),
+                cancellationToken)
+            .ConfigureAwait(false);
+        if (answered)
+        {
+            if (text.Length > 0)
+                await call.Events.PublishAsync(new UserAudioTranscriptCompletedEvent(text, answer.MessageId), cancellationToken)
+                    .ConfigureAwait(false);
+            return;
+        }
+
+        // The request closed elsewhere first (an operator answered): the speech is already committed, so it is a turn,
+        // and the model replies to it. Its transcript becomes the message's text, as for any turn.
+        answer.ContinueAsTurn();
+        await output.WaitForReplacementsAsync(ReplacementWait, cancellationToken).ConfigureAwait(false);
+        await call.Channel.SendAsync(
+            new ChannelInput { Sender = call.Caller, Text = string.Empty, MessageId = answer.MessageId },
+            cancellationToken).ConfigureAwait(false);
+        Interlocked.Increment(ref _callerTurns);
+        call.CallerTurnSent?.Invoke();
     }
 
     // Cuts the speech: the output clears it, cancels the turn producing it, and has history keep what was heard.

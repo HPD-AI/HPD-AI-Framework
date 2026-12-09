@@ -197,6 +197,7 @@ internal sealed partial class VoiceCallSession : ICallSessionControl
         setup = setup with
         {
             TurnsHeld = () => approvals.IsWaiting,
+            HearAnswer = approvals.HearAsync,
             AnnouncerReady = approvals.UseAnnouncer,
             ReadingOutput = () => legReading.TrySetResult(),
             CallerTurnSent = () => Interlocked.Increment(ref _callerTurns),

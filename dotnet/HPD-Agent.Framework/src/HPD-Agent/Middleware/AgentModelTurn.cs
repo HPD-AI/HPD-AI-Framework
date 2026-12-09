@@ -214,4 +214,15 @@ public interface IAgentInteractiveModelTurnExecutor : IAgentModelTurnExecutor
         IReadOnlyList<FunctionResultContent> results,
         AgentModelTurnRequest request,
         CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Gives the model the tool results; with <paramref name="requestResponse"/> false it is not asked for a response,
+    /// because the turn ends here (a denied permission terminated it), as a chat turn ends with no reply.
+    /// </summary>
+    ValueTask SubmitToolResultsAsync(
+        IReadOnlyList<FunctionResultContent> results,
+        AgentModelTurnRequest request,
+        bool requestResponse,
+        CancellationToken cancellationToken = default)
+        => requestResponse ? SubmitToolResultsAsync(results, request, cancellationToken) : ValueTask.CompletedTask;
 }
