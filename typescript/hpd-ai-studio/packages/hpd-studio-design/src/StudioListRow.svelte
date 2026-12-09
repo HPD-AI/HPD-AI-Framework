@@ -13,9 +13,11 @@
     /** Short facts under the description. Render each one as its own element. */
     meta?: Snippet;
     trailing?: Snippet;
+    /** Buttons for the row, beside its link rather than inside it. */
+    actions?: Snippet;
   }
 
-  let { title, href, description, leading, badges, meta, trailing }: Props = $props();
+  let { title, href, description, leading, badges, meta, trailing, actions }: Props = $props();
 </script>
 
 {#snippet body()}
@@ -33,13 +35,14 @@
   {#if trailing}<div class="shrink-0 self-center">{@render trailing()}</div>{/if}
 {/snippet}
 
-<li>
+<li class={actions ? "flex items-center" : undefined}>
   {#if href}
-    <a class="group flex items-start gap-3 px-4 py-3.5 transition-colors hover:bg-studio-panel-soft focus-visible:bg-studio-panel-soft studio-focus-ring" {href}>
+    <a class="group flex min-w-0 flex-1 items-start gap-3 px-4 py-3.5 transition-colors hover:bg-studio-panel-soft focus-visible:bg-studio-panel-soft studio-focus-ring" {href}>
       {@render body()}
       <span class="shrink-0 self-center text-studio-muted transition-transform group-hover:translate-x-0.5" aria-hidden="true">›</span>
     </a>
   {:else}
-    <div class="flex items-start gap-3 px-4 py-3.5">{@render body()}</div>
+    <div class="flex min-w-0 flex-1 items-start gap-3 px-4 py-3.5">{@render body()}</div>
   {/if}
+  {#if actions}<div class="flex shrink-0 items-center gap-2 pr-4">{@render actions()}</div>{/if}
 </li>

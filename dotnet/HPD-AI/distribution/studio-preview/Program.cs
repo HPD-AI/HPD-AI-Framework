@@ -2,7 +2,9 @@ using HPD.AI.Platform;
 using HPD.AI.Platform.Studio;
 using HPD.Agent;
 using HPD.Agent.AspNetCore;
+using HPD.Agent.AspNetCore.ProviderCredentials;
 using HPD.Agent.Providers;
+using HPD.Agent.Providers.OpenAI;
 using HPD.Base;
 using HPD.Base.Studio;
 using Microsoft.AspNetCore.Authorization;
@@ -13,11 +15,21 @@ var builder = WebApplication.CreateBuilder(args);
 builder.WebHost.UseUrls("https://localhost:5189");
 builder.Services.AddHPDBase(Preview.ConfigureBase);
 builder.Services.AddHPDAgentRuntime(Preview.ConfigureAgents);
+// Keys and accounts saved from the Providers page; kept outside the repository so they are never committed.
+builder.Services.AddProviderCredentialStore(Path.Combine(
+    Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "hpd-studio-preview", "provider-credentials"));
+// Where a browser sign-in returns. Codex's public client only accepts the Codex CLI's loopback address; nothing listens
+// there, so after approving, the user pastes the address the browser ends up on into the Providers page.
+builder.Services.AddSingleton<Func<NormalizedProviderAuthorizationRequest, Uri>>(static request =>
+    request.Identity is { ProviderKey: "openai", BackendKey: "codex" }
+        ? new Uri("http://localhost:1455/auth/callback")
+        : throw new InvalidOperationException($"This host has no sign-in redirect for {request.Identity.ProviderKey}/{request.Identity.BackendKey}."));
 builder.Services.AddSingleton<IAuthorizationService, Preview.AllowAuthorization>();
 builder.Services.AddHPDAIPlatform()
     .AddStudioAuthentication(static _ => new Preview.Authentication())
     .AddAgentStudio()
-    .AddHPDBaseStudio(static _ => new Preview.PrincipalResolver())
+    // Operate mode lets the Providers page save keys and sign in; this host is for local use only.
+    .AddHPDBaseStudio(static _ => new Preview.PrincipalResolver(), static options => options.Mode = StudioMode.Operate)
     .AddGraphStudio();
 var app = builder.Build();
 // Local inspection only: the identity below intentionally grants preview access.
@@ -39,8 +51,13 @@ app.Run();
 internal static class Preview
 {
     // Sample code agents on OpenRouter. Listing and editing work without a key; chat needs openrouter:ApiKey.
+    // OpenAI Codex signs in with a ChatGPT account through HPD's experimental, unofficial OAuth profile; without it the
+    // Providers page has no sign-in to offer for Codex.
     public static void ConfigureAgents(AgentRuntimeBuilder runtime) => runtime
-        .AddAgent("assistant", Agent("Assistant", "You are a helpful assistant. Answer questions concisely and accurately."), isDefault: true)
+        .WithOpenAICodexExperimentalOAuth(new OpenAICodexExperimentalOptions())
+        .AddAgent("assistant", Agent("Assistant", "You are a helpful assistant. Answer questions concisely and accurately. " +
+            "Use the math tools for any arithmetic instead of working it out yourself, one step per call.")
+            .WithToolHarness<StudioPreview.MathTools>(), isDefault: true)
         .AddAgent("poet", Agent("Poet", "You are a creative poet. Respond to all requests with beautiful poetry."))
         .AddAgent("coder", Agent("Coder", "You are an expert programmer. Help users with coding questions and provide code examples."));
 

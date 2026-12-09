@@ -1,12 +1,13 @@
 <script lang="ts">
   import type { AgentDefinitionDto } from "@hpd-research/hpd-agent-client";
-  import { StudioButton, StudioNotice, StudioPageHeader, StudioStatusBadge, StudioTabs } from "@hpd-research/hpd-studio-design";
+  import { StudioButton, StudioNotice, StudioTabs } from "@hpd-research/hpd-studio-design";
   import AgentDefinitionPanel from "./AgentDefinitionPanel.svelte";
   import AgentOverview from "./AgentOverview.svelte";
+  import AgentSessions from "./AgentSessions.svelte";
   import AgentDuplicate from "./AgentDuplicate.svelte";
   import AgentEditor from "./AgentEditor.svelte";
   import AgentWorkbench from "./AgentWorkbench.svelte";
-  import { definitionDescription, definitionErrors, modelSummary, type DefinitionErrors } from "./definition.ts";
+  import { definitionErrors, type DefinitionErrors } from "./definition.ts";
   import { clearDraft, readDraft, writeDraft } from "./drafts.ts";
   import { message } from "./format.ts";
   import { requireAgentStudioRuntime } from "./runtime-context.ts";
@@ -18,10 +19,11 @@
   const runtime = requireAgentStudioRuntime();
   const client = runtime.agentClient;
 
-  type View = "overview" | "chat" | "definition" | "edit" | "duplicate";
-  type Tab = "overview" | "chat" | "definition";
+  type View = "overview" | "sessions" | "chat" | "definition" | "edit" | "duplicate";
+  type Tab = "overview" | "sessions" | "chat" | "definition";
   const tabs: readonly { id: Tab; label: string }[] = [
     { id: "overview", label: "Overview" },
+    { id: "sessions", label: "Sessions" },
     { id: "chat", label: "Chat" },
     { id: "definition", label: "Definition" },
   ];
@@ -37,7 +39,6 @@
 
   const stored = $derived(agent?.source === "Stored");
   const title = $derived(agent?.config.name || agentId);
-  const description = $derived(agent ? definitionDescription(agent) || modelSummary(agent) : undefined);
 
   $effect(() => {
     if (!client || !agentId) return;
@@ -64,6 +65,12 @@
     }
   }
 
+  /** Continues a session on the Chat tab, or starts a new one there: the chat reads which from its kept state. */
+  function chatOn(sessionId: string, threadId: string): void {
+    writeDraft(`chat:${agentId}`, { ...readDraft<Record<string, unknown>>(`chat:${agentId}`), sessionId, threadId });
+    show("chat");
+  }
+
   function show(next: View): void {
     view = next;
     saved = "";
@@ -71,24 +78,6 @@
   }
 </script>
 
-<StudioPageHeader {title} {description}>
-  {#snippet meta()}
-    {#if agent}
-      {#if agent.isDefault}<StudioStatusBadge tone="success">Default</StudioStatusBadge>{/if}
-      <StudioStatusBadge tone={stored ? "info" : "neutral"}>{stored ? "Stored" : "Code"}</StudioStatusBadge>
-    {/if}
-  {/snippet}
-  {#snippet actions()}
-    {#if agent && view !== "edit" && view !== "duplicate"}
-      {#if stored}
-        <StudioButton variant="ghost" type="button" onclick={() => { confirmDelete = true; deleteErrors = null; }}>Delete</StudioButton>
-        <StudioButton type="button" onclick={() => show("edit")}>Edit</StudioButton>
-      {:else}
-        <StudioButton type="button" onclick={() => show("duplicate")}>Duplicate as stored agent</StudioButton>
-      {/if}
-    {/if}
-  {/snippet}
-</StudioPageHeader>
 
 {#if !client}
   <StudioNotice tone="warning" title="Studio can't reach the agent API">
@@ -115,12 +104,24 @@
     <StudioNotice tone="success" title="Saved"><p>{saved}</p></StudioNotice>
   {/if}
 
+  <!-- No page header: the agent's tab names it, and the chat's model picker shows its model. A stored agent's Edit and
+       Delete sit beside the tabs on its definition; a code agent is duplicated from the agent list. -->
   {#if view !== "edit" && view !== "duplicate"}
-    <StudioTabs label="Agent views" items={tabs} value={view} onchange={(next: Tab) => show(next)} />
+    <div class="flex items-end gap-3">
+      <div class="min-w-0 flex-1"><StudioTabs label="Agent views" items={tabs} value={view} onchange={(next: Tab) => show(next)} /></div>
+      {#if stored && view === "definition"}
+        <div class="flex shrink-0 gap-2 pb-1.5">
+          <StudioButton size="small" variant="ghost" type="button" onclick={() => { confirmDelete = true; deleteErrors = null; }}>Delete</StudioButton>
+          <StudioButton size="small" type="button" onclick={() => show("edit")}>Edit</StudioButton>
+        </div>
+      {/if}
+    </div>
   {/if}
 
   {#if view === "overview"}
     <AgentOverview {agent} onopen={() => show("chat")} />
+  {:else if view === "sessions"}
+    <AgentSessions agentId={agent.id} agentName={title} onopen={chatOn} onnew={() => chatOn("", "")} />
   {:else if view === "chat"}
     <AgentWorkbench {agent} />
   {:else if view === "definition"}

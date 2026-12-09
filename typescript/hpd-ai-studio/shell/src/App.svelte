@@ -21,9 +21,20 @@
     graph: 'HPD Graph Studio',
     gateway: 'HPD Gateway Studio'
   } as Readonly<Record<string, string>>)[currentModuleId] ?? 'HPD Studio'));
+  // Studio renews its authority every half minute by building the route's runtime again, whose resource stays null
+  // until it is read again. Pages keep the resource they had for the same route meanwhile: a page that renders only
+  // with a resource would otherwise unmount and lose what the user typed.
+  let kept: { route: string; resource: StudioPageProps['resource'] } | null = null;
+  function routeResource(): StudioPageProps['resource'] {
+    if (!currentRoute) return null;
+    const route = `${currentRoute.route.page.moduleId}:${currentRoute.route.page.pageId}:${JSON.stringify(currentRoute.route.match.parameters)}`;
+    const resource = currentRoute.runtime.resource;
+    if (resource) { kept = { route, resource }; return resource; }
+    return kept?.route === route ? kept.resource : null;
+  }
   let pageProps = $derived.by((): StudioPageProps | null => currentRoute ? Object.freeze({
     page: currentRoute.route.page,
-    route: currentRoute.route.match, resource: currentRoute.runtime.resource,
+    route: currentRoute.route.match, resource: routeResource(),
     observation: currentRoute.runtime.snapshot(), navigation: currentRoute.runtime.navigation, commands: currentRoute.runtime.commands
   }) : null);
   let observationState = $derived((pageProps?.observation as { state?: string } | undefined)?.state ?? '');

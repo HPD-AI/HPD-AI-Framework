@@ -1,10 +1,10 @@
 <script lang="ts">
   import type { ProviderDescriptorDto } from "@hpd-research/hpd-agent-client";
   import type { StudioCommandHandle, StudioResourceProjection } from "@hpd-research/hpd-studio-core";
-  import { StudioButton, StudioEmptyState, StudioList, StudioNotice, StudioPageHeader, StudioStatusBadge } from "@hpd-research/hpd-studio-design";
-  import ProviderModelList from "./ProviderModels.svelte";
-  import ProviderSetupPanel from "./ProviderSetup.svelte";
+  import { StudioEmptyState, StudioNotice, StudioPageHeader, StudioStatusBadge } from "@hpd-research/hpd-studio-design";
+  import ProviderTarget from "./ProviderTarget.svelte";
   import { message } from "./format.ts";
+  import { providerTargets, targetConnections, targetState, type TargetState } from "./provider-connections.ts";
   import { ProviderCommands, readProviderCredentials, type ProviderCredentials } from "./provider-setup.ts";
   import { requireAgentStudioRuntime } from "./runtime-context.ts";
 
@@ -17,18 +17,22 @@
 
   let credentials = $state<ProviderCredentials | null>(null);
   let credentialsFailure = $state("");
-  let setupOpen: Record<string, boolean> = $state({});
-
   let providers = $state<ProviderDescriptorDto[] | null>(null);
   let failure = $state("");
   let search = $state("");
-  let open: Record<string, boolean> = $state({});
+  let selected = $state("");
 
-  const filtered = $derived((providers ?? []).filter(provider => {
+  const targets = $derived(providerTargets(providers ?? [], credentials));
+  const shown = $derived(targets.filter(target => {
     const query = search.trim().toLowerCase();
-    return !query || [provider.key, provider.displayName, ...provider.aliases, ...provider.families]
-      .some(value => value.toLowerCase().includes(query));
+    return !query || [target.title, target.providerKey, target.backendKey].some(value => value.toLowerCase().includes(query));
   }));
+  const groups: readonly { state: TargetState; title: string }[] = [
+    { state: "connected", title: "Connected" },
+    { state: "setup", title: "Needs setup" },
+    { state: "open", title: "No key needed" }
+  ];
+  const current = $derived(targets.find(target => target.id === selected) ?? shown[0] ?? null);
 
   async function loadCredentials(signal?: AbortSignal): Promise<void> {
     try {
@@ -39,13 +43,15 @@
     }
   }
 
-  /** Ready when every secret has a source or an account is signed in; null when the provider needs nothing. */
-  function readiness(key: string): "ready" | "setup" | null {
-    const setup = credentials?.providers.get(key);
-    if (!setup || (setup.secrets.length === 0 && setup.signIn.length === 0)) return null;
-    const keys = setup.secrets.length > 0 && setup.secrets.every(secret => secret.source !== "missing");
-    const signedIn = credentials!.accounts.some(account => account.providerKey === key && account.status === "Authorized");
-    return keys || signedIn ? "ready" : "setup";
+  function summary(id: string): string {
+    const target = targets.find(value => value.id === id)!;
+    const connections = targetConnections(target, credentials);
+    if (target.kind === "anonymous") return "No sign-in";
+    if (target.kind === "externalIdentity") return "Host identity";
+    if (connections.length === 0) return "No connections";
+    const accounts = connections.filter(connection => connection.kind === "account").length;
+    const keys = connections.length - accounts;
+    return [keys ? `${keys} ${keys === 1 ? "key" : "keys"}` : "", accounts ? `${accounts} ${accounts === 1 ? "account" : "accounts"}` : ""].filter(Boolean).join(", ");
   }
 
   $effect(() => {
@@ -64,9 +70,7 @@
   });
 </script>
 
-<StudioPageHeader title="Providers" description="Model providers in the runtime's composition: their API keys and accounts, and the models they list.">
-  {#snippet meta()}{#if providers}<StudioStatusBadge>{providers.length}</StudioStatusBadge>{/if}{/snippet}
-</StudioPageHeader>
+<StudioPageHeader title="Providers" description="The model providers this runtime can call, the keys and accounts it calls them with, and their models." />
 
 {#if !client}
   <StudioNotice tone="warning" title="Studio can't reach the agent API">
@@ -82,51 +86,36 @@
   {#if credentialsFailure}
     <StudioNotice tone="warning" title="Couldn't load provider setup"><p class="studio-text-safe">{credentialsFailure}</p></StudioNotice>
   {/if}
-  <div class="flex flex-wrap items-center gap-4">
-    <input class="studio-input w-full max-w-sm" type="search" bind:value={search} placeholder="Search providers" aria-label="Search providers" />
-  </div>
-  {#if filtered.length === 0}
-    <StudioEmptyState title="No matching providers" description={`Nothing matches "${search.trim()}".`} />
-  {:else}
-    <StudioList label="Providers">
-      {#each filtered as provider (provider.key)}
-        <li class="grid gap-3 px-4 py-3.5">
-          <div class="flex flex-wrap items-start justify-between gap-3">
-            <div class="grid min-w-0 gap-1">
-              <div class="flex flex-wrap items-center gap-2">
-                <span class="text-body font-semibold">{provider.displayName}</span>
-                {#each provider.families as family (family)}<StudioStatusBadge>{family}</StudioStatusBadge>{/each}
-                {#if readiness(provider.key) === "ready"}<StudioStatusBadge tone="success">Ready</StudioStatusBadge>
-                {:else if readiness(provider.key) === "setup"}<StudioStatusBadge tone="warning">Needs setup</StudioStatusBadge>{/if}
-              </div>
-              <div class="flex flex-wrap gap-x-4 gap-y-1 text-meta text-studio-muted">
-                <span class="font-mono">{provider.key}{#if provider.aliases.length > 0} · {provider.aliases.join(", ")}{/if}</span>
-                <span>{provider.secretNames.length === 0 ? "Needs no secret" : `Reads ${provider.secretNames.join(", ")}`}</span>
-                {#if provider.documentationUri}<a class="hover:text-studio-ink hover:underline" href={provider.documentationUri} target="_blank" rel="noreferrer">Documentation ↗</a>{/if}
-              </div>
-            </div>
-            <div class="flex flex-wrap gap-2">
-            {#if readiness(provider.key) !== null}
-              {@const shown = setupOpen[provider.key] ?? readiness(provider.key) === "setup"}
-              <StudioButton size="small" variant="ghost" type="button" aria-expanded={shown}
-                onclick={() => (setupOpen[provider.key] = !shown)}>{shown ? "Hide setup" : readiness(provider.key) === "setup" ? "Set up" : "Manage"}</StudioButton>
-            {/if}
-            {#if provider.families.includes("Chat")}
-              <StudioButton size="small" variant="ghost" type="button" aria-expanded={!!open[provider.key]}
-                onclick={() => (open[provider.key] = !open[provider.key])}>{open[provider.key] ? "Hide models" : "Models"}</StudioButton>
-            {/if}
-            </div>
+  <div class="grid gap-6 md:grid-cols-[16rem_minmax(0,1fr)]">
+    <nav class="grid content-start gap-3" aria-label="Providers">
+      <input class="studio-input w-full" type="search" bind:value={search} placeholder="Search providers" aria-label="Search providers" />
+      {#each groups as group (group.state)}
+        {@const items = shown.filter(target => targetState(target, credentials) === group.state)}
+        {#if items.length > 0}
+          <div class="grid gap-0.5">
+            <p class="px-2 text-meta font-semibold uppercase tracking-wide text-studio-muted">{group.title}</p>
+            {#each items as target (target.id)}
+              {@const active = current?.id === target.id}
+              <button type="button" aria-current={active ? "true" : undefined} onclick={() => (selected = target.id)}
+                class="studio-focus-ring grid gap-0.5 rounded-studio-sm px-2 py-1.5 text-left {active ? 'bg-studio-accent-soft' : 'hover:bg-studio-panel-soft'}">
+                <span class="flex items-center justify-between gap-2">
+                  <span class="studio-truncate text-body-sm font-medium {active ? 'text-studio-accent-ink' : 'text-studio-ink'}">{target.title}</span>
+                  {#if group.state === "setup"}<StudioStatusBadge tone="warning">Set up</StudioStatusBadge>{/if}
+                </span>
+                <span class="text-meta text-studio-muted">{summary(target.id)}</span>
+              </button>
+            {/each}
           </div>
-          {#if credentials && readiness(provider.key) !== null && (setupOpen[provider.key] ?? readiness(provider.key) === "setup")}
-            <ProviderSetupPanel providerKey={provider.key} displayName={provider.displayName} setup={credentials.providers.get(provider.key)!}
-              accounts={credentials.accounts.filter(account => account.providerKey === provider.key)} canSave={credentials.canSave}
-              {runner} onchanged={() => { setupOpen[provider.key] = true; void loadCredentials(); }} />
-          {/if}
-          {#if open[provider.key]}
-            <ProviderModelList providerKey={provider.key} displayName={provider.displayName} />
-          {/if}
-        </li>
+        {/if}
       {/each}
-    </StudioList>
-  {/if}
+      {#if shown.length === 0}<p class="px-2 text-body-sm text-studio-muted">Nothing matches "{search.trim()}".</p>{/if}
+    </nav>
+    <section class="min-w-0 rounded-studio border border-studio-line bg-studio-panel p-5" aria-label={current?.title ?? "Provider"}>
+      {#if current && credentials}
+        <ProviderTarget target={current} {credentials} {runner} onchanged={() => void loadCredentials()} />
+      {:else if current}
+        <p class="text-body-sm text-studio-muted" role="status">Loading provider setup…</p>
+      {/if}
+    </section>
+  </div>
 {/if}

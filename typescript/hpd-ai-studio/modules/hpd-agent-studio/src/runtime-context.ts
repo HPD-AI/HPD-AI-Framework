@@ -36,10 +36,21 @@ export interface AgentStudioRuntimeContext {
 }
 
 let active: AgentStudioRuntimeContext | null = null;
+let waiting: (() => void)[] = [];
+
+/**
+ * Studio renews its authority by activating the module again, about every half minute: the old generated client is
+ * bound to a snapshot whose lease ends, and its lifecycle signal aborts. Pages outlive that, so they get a view that
+ * always calls the runtime installed now. A read the renewal cut short runs once more on the new runtime.
+ */
+const maximumRenewals = 3;
 
 export function installAgentStudioRuntime(value: AgentStudioRuntimeContext): () => void {
   if (active !== null) throw new Error("Agent Studio already has an active principal generation.");
   active = value;
+  const resume = waiting;
+  waiting = [];
+  for (const wake of resume) wake();
   return () => {
     if (active === value) active = null;
   };
@@ -47,5 +58,52 @@ export function installAgentStudioRuntime(value: AgentStudioRuntimeContext): () 
 
 export function requireAgentStudioRuntime(): AgentStudioRuntimeContext {
   if (active === null) throw new Error("Agent Studio generated-client authority is unavailable.");
+  return current;
+}
+
+const client = new Proxy(Object.freeze({}) as AgentStudioClient, {
+  get(_, name) {
+    if (name === "principalGeneration") return installed().client.principalGeneration;
+    if (typeof name !== "string" || typeof (installed().client as unknown as Record<string, unknown>)[name] !== "function") return undefined;
+    return (...args: unknown[]) => call(name, args);
+  }
+});
+
+const current: AgentStudioRuntimeContext = Object.freeze({
+  get client() { return client; },
+  get agentClient() { return installed().agentClient; },
+  get applicationId() { return installed().applicationId; },
+  get principalGeneration() { return installed().principalGeneration; },
+  subscribeEvents(signal?: AbortSignal) { return installed().subscribeEvents(signal); }
+});
+
+function installed(): AgentStudioRuntimeContext {
+  if (active === null) throw new Error("Agent Studio generated-client authority is unavailable.");
   return active;
+}
+
+async function call(name: string, args: unknown[]): Promise<unknown> {
+  const last = args[args.length - 1];
+  const signal = last instanceof AbortSignal ? last : undefined;
+  for (let renewal = 0; ; renewal++) {
+    const runtime = await settled(signal);
+    try {
+      return await (runtime.client as unknown as Record<string, (...values: unknown[]) => Promise<unknown>>)[name](...args);
+    } catch (error) {
+      // Replaced while the read ran: the failure is the old lease's, not the read's.
+      if (active === runtime || signal?.aborted || renewal >= maximumRenewals) throw error;
+    }
+  }
+}
+
+/** The installed runtime, or the next one when a renewal is between deactivating and activating. */
+function settled(signal?: AbortSignal): Promise<AgentStudioRuntimeContext> {
+  if (active !== null) return Promise.resolve(active);
+  return new Promise((resolve, reject) => {
+    if (signal?.aborted) { reject(signal.reason); return; }
+    const wake = () => { signal?.removeEventListener("abort", stop); resolve(active!); };
+    const stop = () => { waiting = waiting.filter(item => item !== wake); reject(signal!.reason); };
+    signal?.addEventListener("abort", stop, { once: true });
+    waiting.push(wake);
+  });
 }

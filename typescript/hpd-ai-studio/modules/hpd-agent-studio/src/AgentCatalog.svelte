@@ -4,6 +4,7 @@
     StudioButton, StudioEmptyState, StudioList, StudioListRow, StudioNotice, StudioPageHeader, StudioStatusBadge,
   } from "@hpd-research/hpd-studio-design";
   import { definitionDescription, modelSummary } from "./definition.ts";
+  import { writeDraft } from "./drafts.ts";
   import { message } from "./format.ts";
   import { requireAgentStudioRuntime } from "./runtime-context.ts";
   import { agentCreationHref, agentHref } from "./routes.ts";
@@ -84,7 +85,16 @@
                 agent.isDefault ? "bg-studio-accent-soft text-studio-accent-ink" : "bg-studio-panel-soft text-studio-ink-soft border border-studio-line"]}
                 aria-hidden="true">{initial(agent)}</span>
             {/snippet}
-            {#snippet badges()}{#if agent.isDefault}<StudioStatusBadge tone="success">Default</StudioStatusBadge>{/if}{/snippet}
+            {#snippet badges()}
+              {#if agent.isDefault}<StudioStatusBadge tone="success">Default</StudioStatusBadge>{/if}
+              <StudioStatusBadge tone={agent.source === "Stored" ? "info" : "neutral"}>{agent.source === "Stored" ? "Stored" : "Code"}</StudioStatusBadge>
+            {/snippet}
+            {#snippet actions()}
+              {#if agent.source !== "Stored"}
+                <!-- Opens the agent on its duplicate form: a code agent can't be changed in place. -->
+                <StudioButton size="small" type="button" onclick={() => { writeDraft(`view:${agent.id}`, "duplicate"); location.assign(agentHref(runtime.applicationId, agent.id)); }}>Duplicate</StudioButton>
+              {/if}
+            {/snippet}
           </StudioListRow>
         {/each}
       </StudioList>

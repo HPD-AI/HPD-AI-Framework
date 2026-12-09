@@ -108,21 +108,34 @@ public sealed class DefaultAgentStudioInspectionAuthority(IServiceProvider servi
 
     /// <summary>
     /// Where each provider's secrets come from (saved in Studio, environment, configuration, other, or missing), how
-    /// each provider signs accounts in, and the accounts signed in. Never a key or token. Provider names and models come
-    /// from the agent API's composition read.
+    /// each provider signs accounts in, and the accounts signed in; each provider's backends and how they
+    /// authenticate; further keys saved beside a declared one; connection names; and the runtime default per backend.
+    /// Never a key or token. Provider names and models come from the agent API's composition read.
     /// </summary>
     private async ValueTask<StudioFrameworkSurfaceResponse?> ProviderCredentialsAsync(CancellationToken cancellationToken)
     {
-        if (services.GetService<HPDAgentHost>() is not { IsStarted: true } ||
+        if (services.GetService<HPDAgentHost>() is not { IsStarted: true } host ||
             services.GetService<IAgentCompositionService>() is not { } composition) return null;
+        IReadOnlyList<ProviderDescriptor> descriptors = host.Runtime.Composition.Providers;
+        IReadOnlyList<string> saved = services.GetService<ISecretStore>() is { } secretStore
+            ? await secretStore.ListAsync(cancellationToken).ConfigureAwait(false)
+            : [];
         var providers = new List<(string Key, List<(string Name, string Source)> Secrets)>();
         foreach (ProviderDescriptorDto provider in composition.ListProviders().OrderBy(static item => item.Key, StringComparer.Ordinal))
         {
             var secrets = new List<(string, string)>();
             foreach (string name in provider.SecretNames.Order(StringComparer.Ordinal))
                 secrets.Add((name, await composition.GetSecretSourceAsync(name, cancellationToken).ConfigureAwait(false) ?? "missing"));
+            // Further keys saved under a declared name (openai:ApiKey_team_billing).
+            foreach (string name in saved.Order(StringComparer.Ordinal))
+                if (AgentStudioProviderConnections.KeyOwner([(provider.Key, provider.SecretNames)], name) is { } owner &&
+                    !StringComparer.OrdinalIgnoreCase.Equals(owner.DeclaredName, name))
+                    secrets.Add((owner.SecretName, await composition.GetSecretSourceAsync(name, cancellationToken).ConfigureAwait(false) ?? "missing"));
             providers.Add((provider.Key, secrets));
         }
+        ProviderConnectionCatalogSnapshot? catalog = services.GetService<IProviderConnectionCatalog>() is { } connections
+            ? await connections.ReadAsync(cancellationToken).ConfigureAwait(false)
+            : null;
         bool canSave = services.GetService<ISecretStore>() is not null;
         IProviderAccountManagementService? signIn = services.GetService<IProviderAccountManagementService>();
         IReadOnlyList<ProviderSignInMethodDto> methods = signIn?.ListSignInMethods() ?? [];
@@ -134,11 +147,41 @@ public sealed class DefaultAgentStudioInspectionAuthority(IServiceProvider servi
             writer.WriteStartObject();
             writer.WriteString("state", "current");
             writer.WriteBoolean("canSave", canSave);
+            writer.WriteBoolean("canManage", catalog is not null);
             writer.WriteStartArray("providers");
             foreach ((string key, List<(string Name, string Source)> secrets) in providers)
             {
                 writer.WriteStartObject();
                 writer.WriteString("key", key);
+                writer.WriteStartArray("backends");
+                foreach (ProviderBackendSummary backend in descriptors
+                             .FirstOrDefault(value => StringComparer.Ordinal.Equals(value.Key, key))?.Backends ?? [])
+                {
+                    writer.WriteStartObject();
+                    writer.WriteString("key", backend.Key);
+                    writer.WriteBoolean("isDefault", backend.IsDefault);
+                    writer.WriteStartArray("families");
+                    foreach (ProviderClientFamily family in backend.Families) writer.WriteStringValue(family.ToString());
+                    writer.WriteEndArray();
+                    writer.WriteStartArray("authentication");
+                    foreach (ProviderBackendAuthentication authentication in backend.Authentication)
+                    {
+                        writer.WriteStartObject();
+                        writer.WriteString("kind", authentication.Kind switch
+                        {
+                            ProviderAuthenticationKind.ApiKey => "apiKey",
+                            ProviderAuthenticationKind.OAuth => "oauth",
+                            ProviderAuthenticationKind.ExternalIdentity => "externalIdentity",
+                            _ => "anonymous",
+                        });
+                        writer.WriteBoolean("isDefault", authentication.IsDefault);
+                        WriteNullableString(writer, "secretName", authentication.DefaultSecretKey);
+                        writer.WriteEndObject();
+                    }
+                    writer.WriteEndArray();
+                    writer.WriteEndObject();
+                }
+                writer.WriteEndArray();
                 writer.WriteStartArray("secrets");
                 foreach ((string name, string source) in secrets)
                 {
@@ -178,6 +221,32 @@ public sealed class DefaultAgentStudioInspectionAuthority(IServiceProvider servi
                 WriteNullableString(writer, "expiresAt", account.ExpiresAt?.ToString("O", System.Globalization.CultureInfo.InvariantCulture));
                 writer.WriteString("providerKey", account.ProviderKey);
                 writer.WriteString("status", account.Status);
+                writer.WriteEndObject();
+            }
+            writer.WriteEndArray();
+            writer.WriteStartArray("connections");
+            foreach ((string id, ProviderConnectionMetadata metadata) in (catalog?.Connections ?? new Dictionary<string, ProviderConnectionMetadata>())
+                         .OrderBy(static item => item.Key, StringComparer.Ordinal))
+            {
+                writer.WriteStartObject();
+                writer.WriteString("connectionId", id);
+                writer.WriteString("createdAt", metadata.CreatedAt.ToString("O", System.Globalization.CultureInfo.InvariantCulture));
+                WriteNullableString(writer, "displayName", metadata.DisplayName);
+                writer.WriteEndObject();
+            }
+            writer.WriteEndArray();
+            writer.WriteStartArray("defaults");
+            foreach ((string target, ProviderAuthentication authentication) in (catalog?.Defaults ?? new Dictionary<string, ProviderAuthentication>())
+                         .OrderBy(static item => item.Key, StringComparer.Ordinal))
+            {
+                int separator = target.IndexOf('/');
+                if (separator <= 0) continue;
+                string providerKey = target[..separator], backendKey = target[(separator + 1)..];
+                if (ProviderConnectionIds.For(providerKey, backendKey, authentication) is not { } connectionId) continue;
+                writer.WriteStartObject();
+                writer.WriteString("backendKey", backendKey);
+                writer.WriteString("connectionId", connectionId);
+                writer.WriteString("providerKey", providerKey);
                 writer.WriteEndObject();
             }
             writer.WriteEndArray();
@@ -1704,6 +1773,7 @@ public sealed class DefaultAgentStudioInspectionAuthority(IServiceProvider servi
                 else writer.WriteNull("cost");
                 WriteNullableString(writer, "releaseDate", model.ReleaseDate);
                 WriteNullableString(writer, "status", model.Status);
+                WriteNullableString(writer, "type", model.Type);
                 writer.WriteEndObject();
             }
             writer.WriteEndArray();

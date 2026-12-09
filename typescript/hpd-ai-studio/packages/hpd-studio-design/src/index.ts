@@ -19,3 +19,6 @@ export { default as StudioTable } from './StudioTable.svelte';
 export { default as StudioStats } from './StudioStats.svelte';
 export { nextStudioGridFocusIndex } from './grid-focus.ts';
 export type { StudioDisplayObservation, StudioDisplayRow, StudioDisplayColumn, StudioDisplayRailItem } from './types.ts';
+export { default as StudioDialog } from './StudioDialog.svelte';
+export { default as StudioMenu } from './StudioMenu.svelte';
+export { default as StudioChipGroup } from './StudioChipGroup.svelte';

@@ -13,6 +13,7 @@ using HPD.Agent.Hosting.Lifecycle;
 using HPD.Agent.Providers;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 
 namespace HPD.Agent.Studio;
 
@@ -92,8 +93,12 @@ internal sealed class AgentStudioProviderSignInCommandProducer(IServiceProvider 
         {
             throw;
         }
-        catch
+        catch (Exception exception)
         {
+            // The result can't say why (the provider may have acted), so the host's log does.
+            services.GetService<ILoggerFactory>()?.CreateLogger<AgentStudioProviderSignInCommandProducer>()
+                .LogWarning(exception, "Provider sign-in command {CommandId} failed for {ProviderKey}/{BackendKey}.",
+                    commandId, preview.Input.Account.ProviderKey, preview.Input.Account.BackendKey);
             throw new StudioCommandIndeterminateException();
         }
 
@@ -149,6 +154,18 @@ internal sealed class AgentStudioProviderSignInCommandProducer(IServiceProvider 
             default:
                 ProviderDisconnectResult result = await accounts.SignOutAsync(input.Account, cancellationToken).ConfigureAwait(false);
                 if (!result.LocalStateDeleted) throw new StudioCommandFailedBeforeInfluenceException();
+                // The account is gone; its name and any runtime default naming it go too. Best effort: the sign-out stands.
+                if (services.GetService<IProviderConnectionCatalog>() is { } catalog)
+                {
+                    try
+                    {
+                        await catalog.ForgetAsync(ProviderConnectionIds.ForAccount(
+                            input.Account.ProviderKey, input.Account.BackendKey, input.Account.AccountId), cancellationToken).ConfigureAwait(false);
+                    }
+                    catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or InvalidOperationException)
+                    {
+                    }
+                }
                 return new Outcome(true, RemoteRevoked: result.RemoteRevocation?.Revoked);
         }
     }

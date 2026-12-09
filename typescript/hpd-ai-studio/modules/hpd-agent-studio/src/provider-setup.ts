@@ -12,12 +12,32 @@ export interface ProviderAccount {
   readonly status: string;
   readonly expiresAt: string | null;
 }
-export interface ProviderSetup { readonly secrets: readonly ProviderSecret[]; readonly signIn: readonly ProviderSignInMethod[]; }
+export type AuthenticationKind = "apiKey" | "oauth" | "externalIdentity" | "anonymous";
+export interface ProviderBackendAuthentication { readonly kind: AuthenticationKind; readonly isDefault: boolean; readonly secretName: string | null; }
+export interface ProviderBackend {
+  readonly key: string;
+  readonly isDefault: boolean;
+  readonly families: readonly string[];
+  readonly authentication: readonly ProviderBackendAuthentication[];
+}
+export interface ProviderSetup {
+  readonly secrets: readonly ProviderSecret[];
+  readonly signIn: readonly ProviderSignInMethod[];
+  readonly backends: readonly ProviderBackend[];
+}
 export interface ProviderCredentials {
   readonly canSave: boolean;
+  /** Whether the host keeps connection names and defaults. */
+  readonly canManage: boolean;
   readonly providers: ReadonlyMap<string, ProviderSetup>;
   readonly accounts: readonly ProviderAccount[];
+  /** Connection ID to the name the user gave it. */
+  readonly names: ReadonlyMap<string, string>;
+  /** `provider/backend` to the connection ID the runtime uses when an agent names none. */
+  readonly defaults: ReadonlyMap<string, string>;
 }
+
+const kinds: readonly AuthenticationKind[] = ["apiKey", "oauth", "externalIdentity", "anonymous"];
 
 const sources: readonly SecretSource[] = ["saved", "environment", "configuration", "other", "missing"];
 
@@ -41,6 +61,18 @@ export function readProviderCredentials(value: unknown): ProviderCredentials {
         return text(method.backendKey) && flows.length > 0
           ? [{ backendKey: text(method.backendKey), flows, revokesOnSignOut: method.revokesOnSignOut === true }]
           : [];
+      }),
+      backends: array(provider.backends).flatMap(entry => {
+        const backend = record(entry);
+        return text(backend.key) ? [{
+          key: text(backend.key), isDefault: backend.isDefault === true,
+          families: array(backend.families).filter((item): item is string => typeof item === "string"),
+          authentication: array(backend.authentication).flatMap(item => {
+            const auth = record(item);
+            const kind = kinds.find(candidate => candidate === auth.kind);
+            return kind ? [{ kind, isDefault: auth.isDefault === true, secretName: text(auth.secretName) || null }] : [];
+          })
+        }] : [];
       })
     });
   }
@@ -51,7 +83,18 @@ export function readProviderCredentials(value: unknown): ProviderCredentials {
           status: text(account.status) || "Unknown", expiresAt: text(account.expiresAt) || null }]
       : [];
   });
-  return { canSave: root.canSave === true, providers, accounts };
+  const names = new Map<string, string>();
+  for (const entry of array(root.connections)) {
+    const connection = record(entry);
+    if (text(connection.connectionId) && text(connection.displayName)) names.set(text(connection.connectionId), text(connection.displayName));
+  }
+  const defaults = new Map<string, string>();
+  for (const entry of array(root.defaults)) {
+    const value = record(entry);
+    if (text(value.providerKey) && text(value.backendKey) && text(value.connectionId))
+      defaults.set(`${text(value.providerKey)}/${text(value.backendKey)}`, text(value.connectionId));
+  }
+  return { canSave: root.canSave === true, canManage: root.canManage === true, providers, accounts, names, defaults };
 }
 
 export const sourceLabel: Readonly<Record<SecretSource, string>> = Object.freeze({
@@ -166,7 +209,17 @@ export interface ProviderModel {
   readonly inputModalities: readonly string[];
   /** US dollars per million tokens. */
   readonly cost: { readonly input: number; readonly output: number; readonly cacheRead: number | null } | null;
+  /** models.dev's status: deprecated, beta, alpha, or null when generally available. */
   readonly status: string | null;
+  /** YYYY-MM-DD, when models.dev knows it. */
+  readonly releaseDate: string | null;
+  /** What the model is for when it isn't chat: embedding, image, speech, transcription, reranking, video, realtime. */
+  readonly type: string | null;
+}
+
+/** A model a chat client can talk to: models.dev gives chat models no type. */
+export function isChatModel(model: ProviderModel): boolean {
+  return model.type === null || model.type === "chat";
 }
 
 export interface ProviderModels {
@@ -195,8 +248,15 @@ export function readProviderModels(value: unknown): ProviderModels {
         inputModalities: array(model.inputModalities).filter((item): item is string => typeof item === "string"),
         cost: typeof cost.input === "number" && typeof cost.output === "number"
           ? { input: cost.input, output: cost.output, cacheRead: number(cost.cacheRead) } : null,
-        status: text(model.status) || null
+        status: text(model.status) || null,
+        releaseDate: text(model.releaseDate) || null,
+        type: text(model.type) || null
       }] : [];
-    })
+    }).sort(newestFirst)
   };
+}
+
+/** Newest release first; models without a date last, then by ID. */
+function newestFirst(left: ProviderModel, right: ProviderModel): number {
+  return (right.releaseDate ?? "").localeCompare(left.releaseDate ?? "") || left.id.localeCompare(right.id);
 }

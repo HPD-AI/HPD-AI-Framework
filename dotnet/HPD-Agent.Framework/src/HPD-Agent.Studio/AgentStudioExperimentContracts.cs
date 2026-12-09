@@ -23,9 +23,16 @@ internal static class AgentStudioExperimentContracts
     internal const string PollSignIn = "agent.provider.signin.poll";
     internal const string CancelSignIn = "agent.provider.signin.cancel";
     internal const string SignOut = "agent.provider.signout";
+    internal const string RenameConnection = "agent.provider.connection.rename";
+    internal const string MakeDefaultConnection = "agent.provider.connection.make-default";
+    internal const string TestConnection = "agent.provider.connection.test";
 
     /// <summary>The sign-in commands that need an acknowledgement; the rest act on a sign-in they began.</summary>
     internal static bool Acknowledged(string commandId) => commandId is BeginSignIn or SignOut;
+
+    /// <summary>The Studio runtime commands executed without an acknowledgement.</summary>
+    internal static bool Unacknowledged(string commandId) => commandId is
+        CompleteSignIn or PollSignIn or CancelSignIn or RenameConnection or MakeDefaultConnection or TestConnection;
 
     private static readonly StudioNamedTypeContract EmptyInput = Node("agent.experiment.empty-input",
         Obj());
@@ -55,7 +62,15 @@ internal static class AgentStudioExperimentContracts
     private static readonly StudioNamedTypeContract DeleteThreadInput = Node("agent.experiment.thread-delete-input",
         Obj(P("recursive", "agent.studio.boolean")));
     private static readonly StudioNamedTypeContract SaveProviderKeyInput = Node("agent.experiment.provider-key-save-input",
-        Obj(P("secretName", "agent.studio.text"), P("value", "agent.studio.provider-secret")));
+        Obj(PN("displayName", "agent.studio.optional-text"), P("secretName", "agent.studio.text"),
+            P("value", "agent.studio.provider-secret")));
+    private static readonly StudioNamedTypeContract RenameConnectionInput = Node("agent.experiment.provider-connection-rename-input",
+        Obj(P("connectionId", "agent.studio.text"), PN("displayName", "agent.studio.optional-text")));
+    private static readonly StudioNamedTypeContract MakeDefaultConnectionInput = Node("agent.experiment.provider-connection-default-input",
+        Obj(P("backendKey", "agent.studio.text"), P("connectionId", "agent.studio.text"), P("providerKey", "agent.studio.text")));
+    private static readonly StudioNamedTypeContract TestConnectionInput = Node("agent.experiment.provider-connection-test-input",
+        Obj(P("backendKey", "agent.studio.text"), P("connectionId", "agent.studio.text"), P("modelId", "agent.studio.text"),
+            P("providerKey", "agent.studio.text")));
     private static readonly StudioNamedTypeContract DeleteProviderKeyInput = Node("agent.experiment.provider-key-delete-input",
         Obj(P("secretName", "agent.studio.text")));
 
@@ -136,6 +151,11 @@ internal static class AgentStudioExperimentContracts
         "agent.experiment.provider-signin-result",
         PN("nextPollAtUtc", "agent.studio.optional-text"), PN("status", "agent.studio.optional-text"));
 
+    private static readonly StudioNamedTypeContract ConnectionResult = ResultNode(
+        "agent.experiment.provider-connection-result",
+        PN("elapsedMilliseconds", "agent.studio.optional-text"), PN("failure", "agent.studio.optional-text"),
+        PN("status", "agent.studio.optional-text"));
+
     private static readonly StudioNamedTypeContract ProviderKeyResult = Node(
         "agent.experiment.provider-key-result",
         Obj([
@@ -165,6 +185,9 @@ internal static class AgentStudioExperimentContracts
         CompleteSignIn => CompleteSignInInput,
         PollSignIn or CancelSignIn => SignInTransactionInput,
         SignOut => SignOutInput,
+        RenameConnection => RenameConnectionInput,
+        MakeDefaultConnection => MakeDefaultConnectionInput,
+        TestConnection => TestConnectionInput,
         _ => throw new ArgumentOutOfRangeException(nameof(commandId)),
     };
 
@@ -183,6 +206,7 @@ internal static class AgentStudioExperimentContracts
         SaveProviderKey or DeleteProviderKey => ProviderKeyResult,
         BeginSignIn or SignOut => AcknowledgedSignInResult,
         CompleteSignIn or PollSignIn or CancelSignIn => SignInResult,
+        RenameConnection or MakeDefaultConnection or TestConnection => ConnectionResult,
         _ => throw new ArgumentOutOfRangeException(nameof(commandId)),
     };
 

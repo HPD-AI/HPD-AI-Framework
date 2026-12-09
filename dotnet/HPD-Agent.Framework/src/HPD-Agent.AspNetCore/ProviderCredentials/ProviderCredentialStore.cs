@@ -14,8 +14,9 @@ namespace HPD.Agent.AspNetCore.ProviderCredentials;
 /// <see cref="ProviderCredentialProtector"/>. Register it with
 /// <see cref="ProviderCredentialServiceCollectionExtensions.AddProviderCredentialStore"/>.
 /// </summary>
-public sealed class ProviderCredentialStore :
+public sealed partial class ProviderCredentialStore :
     ISecretStore,
+    IProviderConnectionCatalog,
     IProviderAuthorizationStore,
     IProviderAuthorizationTransactionStore
 {
@@ -36,6 +37,7 @@ public sealed class ProviderCredentialStore :
         _secrets = Path.Combine(directory, "secrets");
         _authorizations = Path.Combine(directory, "authorizations");
         _transactions = Path.Combine(directory, "transactions");
+        _catalogPath = Path.Combine(directory, "connections.json");
         _time = time ?? TimeProvider.System;
     }
 

@@ -1199,6 +1199,29 @@ function readWorkToolIds(work: ReturnType<ReturnType<typeof createThreadProjecti
     .map((part) => part.tool.callId);
 }
 
+describe('tool results that failed', () => {
+  it('marks a call whose function threw as an error, and keeps it so after TOOL_CALL_END', () => {
+    const projection = createThreadProjection();
+    projection.project({ type: EventTypes.MESSAGE_TURN_STARTED, messageTurnId: 'turn1', conversationId: 'conv1', agentName: 'Agent' });
+    projection.project({ type: EventTypes.TOOL_CALL_START, callId: 'ok', name: 'add', messageId: 'a1', eventFlowId: 'turn1' });
+    projection.project({ type: EventTypes.TOOL_CALL_START, callId: 'bad', name: 'divide', messageId: 'a1', eventFlowId: 'turn1' });
+    projection.project({ type: EventTypes.TOOL_CALL_RESULT, callId: 'ok', result: { text: '3' }, eventFlowId: 'turn1' });
+    projection.project({
+      type: EventTypes.TOOL_CALL_RESULT,
+      callId: 'bad',
+      result: { text: "Error invoking function 'divide': Cannot divide by zero." },
+      isError: true,
+      eventFlowId: 'turn1',
+    });
+    projection.project({ type: EventTypes.TOOL_CALL_END, callId: 'bad', messageId: 'a1', name: 'divide', argsJson: '{}', eventFlowId: 'turn1' });
+
+    const work = projection.getSnapshot().workGroups[0]!;
+    expect(readWorkToolStatuses(work)).toEqual(['complete', 'error']);
+    const failed = work.parts.find((part) => part.type === 'tool' && part.tool.callId === 'bad');
+    expect(failed?.type === 'tool' && failed.tool.error).toBe("Error invoking function 'divide': Cannot divide by zero.");
+  });
+});
+
 function readWorkToolStatuses(work: ReturnType<ReturnType<typeof createThreadProjection>['getSnapshot']>['workGroups'][number]): string[] {
   return work.parts
     .filter((part) => part.type === 'tool')

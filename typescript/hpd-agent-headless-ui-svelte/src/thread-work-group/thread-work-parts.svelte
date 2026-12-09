@@ -1,8 +1,11 @@
 <svelte:options runes={true} />
 
 <script lang="ts">
+  import MarkdownText from '../markdown-text/markdown-text.svelte';
   import Reasoning from '../reasoning/reasoning.svelte';
+  import { groupToolParts } from '@hpd-research/hpd-agent-headless-ui';
   import ToolCall from '../tool-call/tool-call.svelte';
+  import ThreadToolGroup from './thread-tool-group.svelte';
   import {
     createThreadWorkPartElementProps,
     createThreadWorkPartsElementProps,
@@ -15,12 +18,16 @@
     work,
     children,
     showFinalDraft = false,
+    groupTools = true,
     toolPart,
     workPart,
     ...restProps
   }: ThreadWorkPartsProps = $props();
 
-  const parts = $derived(getVisibleThreadWorkParts(work, showFinalDraft));
+  const visible = $derived(getVisibleThreadWorkParts(work, showFinalDraft));
+  const parts = $derived(groupTools === false
+    ? visible
+    : groupToolParts(visible, groupTools === true ? {} : groupTools));
   const state = $derived(createThreadWorkPartsState(work, parts));
   const elementProps = $derived(createThreadWorkPartsElementProps(parts, restProps));
 </script>
@@ -42,17 +49,17 @@
           {...partProps}
         />
       {:else if part.type === 'assistant-draft'}
-        <section {...partProps}>
-          <strong>Draft</strong>
-          <p>{part.message.content}</p>
-        </section>
+        <!-- The reply as it streams: rendered the way it will be once it becomes the turn's message. -->
+        <MarkdownText
+          {...partProps}
+          message={part.message}
+          streaming={part.message.streaming}
+          features={{ katex: true, mermaid: true }}
+        />
       {:else if part.type === 'tool'}
         <ToolCall tool={part.tool} {...partProps} />
       {:else if part.type === 'tool-group'}
-        <section {...partProps}>
-          <strong>{part.group.label}</strong>
-          <span>{part.group.summary}</span>
-        </section>
+        <ThreadToolGroup {part} {work} props={partProps} {toolPart} />
       {:else if part.type === 'warning'}
         <section {...partProps}>
           <strong>Warning</strong>

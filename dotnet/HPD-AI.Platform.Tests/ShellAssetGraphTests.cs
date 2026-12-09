@@ -22,6 +22,24 @@ public sealed class StudioShellAssetGraphTests
     }
 
     [Fact]
+    public void Every_font_the_shell_stylesheet_names_is_served_same_origin()
+    {
+        var graph = new StudioShellAssetGraph(StudioShellContract.Current);
+        Assert.True(graph.TryResolve("assets/hpd-studio-shell.css", out StudioShellAsset css));
+        string stylesheet = Encoding.UTF8.GetString(css.GetContent());
+
+        string[] fonts = System.Text.RegularExpressions.Regex.Matches(stylesheet, @"url\(\.?/?fonts/([^)]+)\)")
+            .Select(static match => match.Groups[1].Value).Distinct().ToArray();
+        Assert.NotEmpty(fonts);
+        Assert.DoesNotContain("data:font", stylesheet, StringComparison.Ordinal);
+        foreach (string font in fonts)
+        {
+            Assert.True(graph.TryResolve("assets/fonts/" + font, out StudioShellAsset asset), font);
+            Assert.Equal("font/woff2", asset.ContentType);
+        }
+    }
+
+    [Fact]
     public void Entry_document_binds_the_host_owned_route_prefix()
     {
         var graph = new StudioShellAssetGraph(StudioShellContract.Current);

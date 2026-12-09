@@ -310,6 +310,7 @@ internal sealed class TransactionPayload
     PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase,
     DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull)]
 [JsonSerializable(typeof(ProviderCredentialFileRecord))]
+[JsonSerializable(typeof(ProviderConnectionCatalogDocument))]
 [JsonSerializable(typeof(SessionPayload))]
 [JsonSerializable(typeof(TransactionPayload))]
 internal sealed partial class ProviderCredentialJsonContext : JsonSerializerContext;

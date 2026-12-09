@@ -102,6 +102,13 @@ public static class AgentStudioModuleRegistry
                 actionDiscover, actionExecute, actionPreview, inspect),
             ExperimentCommand(AgentStudioExperimentContracts.CancelSignIn, StudioActionClass.Routine,
                 actionDiscover, actionExecute, actionPreview, inspect),
+            // Renaming and testing change nothing agents use; a runtime default can be set back.
+            ExperimentCommand(AgentStudioExperimentContracts.RenameConnection, StudioActionClass.Routine,
+                actionDiscover, actionExecute, actionPreview, inspect),
+            ExperimentCommand(AgentStudioExperimentContracts.MakeDefaultConnection, StudioActionClass.OperationalTransition,
+                actionDiscover, actionExecute, actionPreview, inspect),
+            ExperimentCommand(AgentStudioExperimentContracts.TestConnection, StudioActionClass.Routine,
+                actionDiscover, actionExecute, actionPreview, inspect),
         ];
         StudioCommandRegistration[] commands = experimentCommands
             .Concat(lifecycleCommands)
@@ -136,7 +143,7 @@ public static class AgentStudioModuleRegistry
         return StudioModuleRegistration.CreateFramework("agents", 1, authority.ApplicationId, "agent", "studio.module.agents",
             Asset(), Frontend(), pages, [], resources, commands, links,
             [Client(pages.Select(static value => value.PageId))],
-            [bootstrap], StudioModuleLimits.Create(17, 1, 32, 17, 16, 2));
+            [bootstrap], StudioModuleLimits.Create(17, 1, 32, 20, 16, 2));
     }
 
     private static StudioPageRegistration Page(PageSpec spec, StudioGrantRequirement bootstrap, StudioGrantRequirement inspect)
@@ -162,6 +169,9 @@ public static class AgentStudioModuleRegistry
                     [AgentStudioExperimentContracts.DeleteThread],
                 "provider.catalog" =>
                 [
+                    AgentStudioExperimentContracts.MakeDefaultConnection,
+                    AgentStudioExperimentContracts.RenameConnection,
+                    AgentStudioExperimentContracts.TestConnection,
                     AgentStudioExperimentContracts.DeleteProviderKey,
                     AgentStudioExperimentContracts.SaveProviderKey,
                     AgentStudioExperimentContracts.BeginSignIn,

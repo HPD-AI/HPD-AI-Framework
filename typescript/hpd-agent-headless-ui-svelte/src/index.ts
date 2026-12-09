@@ -8,6 +8,31 @@ export {
   type StoreUnsubscriber,
 } from './thread-state.js';
 
+export {
+  THREAD_EVENT_LOG_EXTENSION_KEY,
+  createThreadEventLogExtension,
+  getThreadEventLog,
+  type ThreadEventLogEntry,
+  type ThreadEventLogOptions,
+  type ThreadEventLogState,
+  createThreadUsageExtension,
+  estimateUsageCost,
+  getThreadActivityPhase,
+  getThreadUsage,
+  getThreadUsageTotal,
+  getTurnUsage,
+  groupToolParts,
+  usageTokens,
+  type ModelTokenPrice,
+  type ThreadActivityPhase,
+  type ThreadModelUsage,
+  type ThreadTurnUsage,
+  type ThreadUsageState,
+  type ThreadUsageTotal,
+  type ToolGroupOptions,
+  type UsageCost,
+} from '@hpd-research/hpd-agent-headless-ui';
+
 export type {
   ThreadEventExtension,
   ThreadExtensionEventContext,

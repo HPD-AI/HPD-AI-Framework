@@ -1,3 +1,4 @@
+import { isBlankDraft } from '@hpd-research/hpd-agent-headless-ui';
 import type {
   ThreadWorkGroup,
   ThreadWorkPart,
@@ -28,7 +29,8 @@ export function getVisibleThreadWorkParts(
   work: ThreadWorkGroup,
   showFinalDraft = false,
 ): ThreadWorkPart[] {
-  return work.parts.filter((part) =>
+  // A draft with no text renders nothing, and only adds a gap.
+  return work.parts.filter((part) => !isBlankDraft(part)).filter((part) =>
     showFinalDraft ||
     part.type !== 'assistant-draft' ||
     work.status === 'working' ||
@@ -68,6 +70,7 @@ export function createThreadWorkPartElementProps(
     'data-work-part-type': part.type,
     'data-tool-id': part.type === 'tool' ? part.tool.callId : undefined,
     'data-tool-status': part.type === 'tool' ? part.tool.status : undefined,
+    'data-tool-group-id': part.type === 'tool-group' ? part.group.id : undefined,
   } as ThreadWorkPartElementProps;
 }
 

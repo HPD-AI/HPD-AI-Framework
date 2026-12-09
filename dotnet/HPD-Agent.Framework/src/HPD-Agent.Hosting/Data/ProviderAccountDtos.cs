@@ -32,3 +32,20 @@ public sealed record ProviderAccountDto(
     string AccountId,
     string Status,
     DateTimeOffset? ExpiresAt);
+
+/// <summary>One connection test: a small real request with exactly one credential.</summary>
+/// <param name="ProviderKey">The canonical provider key.</param>
+/// <param name="BackendKey">The backend to call.</param>
+/// <param name="Authentication">The API key or account to use; never the key itself.</param>
+/// <param name="ModelId">The model to ask.</param>
+public sealed record ProviderConnectionTestRequest(
+    string ProviderKey,
+    string BackendKey,
+    Providers.ProviderAuthentication Authentication,
+    string ModelId);
+
+/// <summary>What a connection test found. Never contains a key, token or provider response text.</summary>
+/// <param name="Succeeded">Whether the provider answered.</param>
+/// <param name="Elapsed">How long the request took.</param>
+/// <param name="Failure">Why it failed, safe to show; null when it succeeded.</param>
+public sealed record ProviderConnectionTestResult(bool Succeeded, TimeSpan Elapsed, string? Failure);

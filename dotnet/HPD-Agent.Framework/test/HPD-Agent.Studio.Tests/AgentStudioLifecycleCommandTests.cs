@@ -30,7 +30,7 @@ public sealed partial class AgentStudioLifecycleCommandTests
           "allowUserQuestions": false,
           "includeReasoningInModelHistory": false,
           "coalesceDeltas": false,
-          "clients": { "transport": 0 },
+          "clients": {},
           "collapsing": {
             "enabled": true,
             "collapseClientTools": false,

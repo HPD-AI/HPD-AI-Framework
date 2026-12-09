@@ -13,6 +13,7 @@
     child,
     children,
     showFinalDraft = false,
+    groupTools = true,
     toolPart,
     workPart,
     ...restProps
@@ -38,7 +39,7 @@
         <div data-hpd-thread-work-error>{work.error}</div>
       {/if}
 
-      <ThreadWorkParts {work} {showFinalDraft} {toolPart} {workPart} />
+      <ThreadWorkParts {work} {showFinalDraft} {groupTools} {toolPart} {workPart} />
     {/if}
   </details>
 {/if}

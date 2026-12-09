@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import { mount, unmount } from 'svelte';
+import { flushSync, mount, unmount } from 'svelte';
 import type {
   Message,
   RuntimeRequest,
@@ -142,6 +142,36 @@ describe('ThreadWorkGroup', () => {
     }));
 
     expect(document.querySelector('[data-work-part-type="assistant-draft"]')).toBeNull();
+  });
+
+  it('renders a streaming draft as markdown, closing what it has opened', async () => {
+    mounted.push(mount(ThreadWorkGroup, {
+      target: document.body,
+      props: {
+        work: createWorkGroup({
+          status: 'working',
+          parts: [{
+            type: 'assistant-draft',
+            id: 'draft-1',
+            message: createMessage({
+              id: 'draft-1',
+              role: 'assistant',
+              content: 'The disk is **full',
+              streaming: true,
+              placement: 'work',
+            }),
+          }],
+        }),
+      },
+    }));
+    await Promise.resolve();
+    await Promise.resolve();
+    flushSync();
+
+    const draft = document.querySelector('[data-work-part-type="assistant-draft"]');
+    expect(draft?.hasAttribute('data-hpd-markdown-text')).toBe(true);
+    expect(draft?.querySelector('strong')?.textContent).toBe('full');
+    expect(draft?.textContent).not.toContain('Draft');
   });
 
   it('can show the promoted final assistant draft when requested', () => {

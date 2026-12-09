@@ -258,20 +258,24 @@ class ThreadProjectionImpl implements ThreadProjection {
         });
         this.emit();
         break;
-      case EventTypes.MESSAGE_TURN_ERROR:
+      case EventTypes.MESSAGE_TURN_ERROR: {
+        // A turn ended by Stop (or another cancellation) carries `cancellation`: it was stopped, not failed, so it
+        // finishes as cancelled and blocks nothing.
+        const cancelled = known.cancellation != null;
         this.finishWorkGroup(
           this.snapshot.currentTurnId ?? event.eventFlowId ?? null,
-          'failed',
+          cancelled ? 'cancelled' : 'failed',
           event.timestamp ?? undefined,
-          known.errorMessage,
+          cancelled ? null : known.errorMessage,
           aggregateMessageTurnUsage(known.usage),
         );
         this.snapshot = refreshSnapshot({
           ...this.snapshot,
-          error: known.errorMessage,
+          error: cancelled ? this.snapshot.error : known.errorMessage,
         });
         this.emit();
         break;
+      }
       case EventTypes.THREAD_EXECUTION_STARTED:
         this.snapshot = refreshSnapshot({
           ...this.snapshot,
@@ -310,7 +314,8 @@ class ThreadProjectionImpl implements ThreadProjection {
             errorMessage: known.error?.message,
           },
           currentExecutionId: null,
-          error: known.error?.message ?? this.snapshot.error,
+          // A stopped run is not an error to show, even when it carries the cancellation's message.
+          error: status === 'failed' ? known.error?.message ?? this.snapshot.error : this.snapshot.error,
         });
         this.emit();
         break;
@@ -437,8 +442,23 @@ class ThreadProjectionImpl implements ThreadProjection {
     if (!work) return;
 
     const finalMessage = findFinalAssistantDraft(work);
+    // A run that ends without finishing (stopped, or failed) leaves its unfinished calls and reply settled, not running.
+    const unfinished = status === 'worked' ? [] : work.parts.flatMap((part) =>
+      part.type === 'tool' && (part.tool.status === 'pending' || part.tool.status === 'executing') ? [part.tool.callId] : []);
+    const settledAt = completedAt ? new Date(completedAt) : new Date();
+    const parts = status === 'worked' ? work.parts : work.parts.map((part): ThreadWorkPart => {
+      if (part.type === 'tool' && unfinished.includes(part.tool.callId)) {
+        return { ...part, tool: { ...part.tool, status: 'cancelled', endTime: part.tool.endTime ?? settledAt } };
+      }
+      if (part.type === 'assistant-draft' && part.message.streaming) {
+        return { ...part, message: { ...part.message, streaming: false, thinking: false } };
+      }
+      if (part.type === 'reasoning' && part.status === 'streaming') return { ...part, status: 'complete' };
+      return part;
+    });
     const updatedWork: ThreadWorkGroup = {
       ...work,
+      parts,
       status,
       openByDefault: false,
       completedAt: completedAt ?? new Date().toISOString(),
@@ -464,6 +484,9 @@ class ThreadProjectionImpl implements ThreadProjection {
     this.snapshot = refreshSnapshot({
       ...this.snapshot,
       workGroups: upsertWorkGroup(this.snapshot.workGroups, updatedWork),
+      activeTools: unfinished.length === 0
+        ? this.snapshot.activeTools
+        : this.snapshot.activeTools.filter((tool) => !unfinished.includes(tool.callId)),
       transcriptMessages,
       timeline,
       contextUsage: usage
@@ -809,12 +832,16 @@ class ThreadProjectionImpl implements ThreadProjection {
   }
 
   private onToolCallResult(event: Extract<KnownAgentEvent, { type: typeof EventTypes.TOOL_CALL_RESULT }>): void {
+    const resultText = formatToolResultPayload(event.result);
+    // isError: the function threw, and the result is the error text the model was given.
+    const failed = event.isError === true;
     this.replaceToolCall(event.callId, (tool) => ({
       ...tool,
       name: event.name ?? tool.name,
       result: event.result,
-      resultText: formatToolResultPayload(event.result),
-      status: 'complete',
+      resultText,
+      status: failed ? 'error' : 'complete',
+      error: failed ? resultText || 'The tool failed.' : tool.error,
       endTime: readEventTimestamp(event),
       toolharnessName: event.toolHarnessName ?? tool.toolharnessName,
       callType: event.callType ?? tool.callType,
@@ -829,7 +856,7 @@ class ThreadProjectionImpl implements ThreadProjection {
   private onToolCallEnd(event: Extract<KnownAgentEvent, { type: typeof EventTypes.TOOL_CALL_END }>): void {
     this.replaceToolCall(event.callId, (tool) => ({
       ...tool,
-      status: tool.status === 'complete' ? tool.status : 'complete',
+      status: tool.status === 'complete' || tool.status === 'error' ? tool.status : 'complete',
       endTime: tool.endTime ?? readEventTimestamp(event),
     }));
     this.snapshot = refreshSnapshot({

@@ -14,16 +14,19 @@ type DivProps = Omit<SvelteHTMLElements['div'], 'children'>;
 
 export interface MarkdownMermaidOptions {
   enabled?: boolean;
+  /** Draw each diagram once its closing fence arrives, before the reply finishes. Default true. */
   renderWhileStreaming?: boolean;
   lightTheme?: string;
   darkTheme?: string;
 }
 
+/** Closing what a streaming reply has opened but not closed yet. On by default while streaming. */
 export interface MarkdownRepairOptions {
   enabled?: boolean;
 }
 
 export interface MarkdownTextFeatures {
+  /** `true` renders `$$…$$`, `\\[…\\]`, `\\(…\\)` and inline `$…$`; pass options for more control. */
   katex?: boolean | MarkedKatexOptions;
   mermaid?: boolean | MarkdownMermaidOptions;
 }

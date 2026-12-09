@@ -28,7 +28,7 @@ public sealed partial class AgentStudioLifecycleCommandTests
             store, AgentStudioExperimentContracts.SaveProviderKey);
 
         StudioCanonicalJson preview = await PreviewKeyAsync(harness, producer, SaveMethod,
-            "agent.provider.key.save", new { secretName = "openai:apikey", value = Key });
+            "agent.provider.key.save", new { displayName = (string?)null, secretName = "openai:apikey", value = Key });
         StudioCanonicalJson? executed = await producer.ExecuteAsync(harness.Invocation(SaveMethod + ".execute",
             KeyExecuteRequest(harness, preview, "agent.provider.key.save", "confirm.provider-key.save",
                 "impact.provider-key.save")), CancellationToken.None);
@@ -49,7 +49,7 @@ public sealed partial class AgentStudioLifecycleCommandTests
             store, AgentStudioExperimentContracts.SaveProviderKey);
 
         StudioCanonicalJson? preview = await producer.PreviewAsync(harness.Invocation(SaveMethod + ".preview",
-            KeyPreviewRequest(harness, "agent.provider.key.save", new { secretName = "Other:Secret", value = Key })),
+            KeyPreviewRequest(harness, "agent.provider.key.save", new { displayName = (string?)null, secretName = "Other:Secret", value = Key })),
             CancellationToken.None);
 
         Assert.Null(preview);
@@ -63,7 +63,7 @@ public sealed partial class AgentStudioLifecycleCommandTests
         (LifecycleHarness harness, AgentStudioProviderKeyCommandProducer producer) = await KeyHarnessAsync(
             store, AgentStudioExperimentContracts.SaveProviderKey);
         StudioCanonicalJson preview = await PreviewKeyAsync(harness, producer, SaveMethod,
-            "agent.provider.key.save", new { secretName = "OpenAI:ApiKey", value = Key });
+            "agent.provider.key.save", new { displayName = (string?)null, secretName = "OpenAI:ApiKey", value = Key });
 
         await Assert.ThrowsAsync<StudioCommandFailedBeforeInfluenceException>(async () =>
             await producer.ExecuteAsync(harness.Invocation(SaveMethod + ".execute",

@@ -5,6 +5,7 @@ import type {
   ThreadWorkPart,
   ThreadWorkStatus,
   ThreadWorkToolPart,
+  ToolGroupOptions,
 } from '@hpd-research/hpd-agent-headless-ui';
 
 type DetailsProps = Omit<SvelteHTMLElements['details'], 'children'>;
@@ -23,6 +24,7 @@ export interface ThreadWorkPartElementProps extends SectionProps {
   'data-work-part-type': ThreadWorkPart['type'];
   'data-tool-id'?: string;
   'data-tool-status'?: string;
+  'data-tool-group-id'?: string;
 }
 
 export interface ThreadWorkPartsElementProps extends DivProps {
@@ -62,6 +64,8 @@ export interface ThreadWorkGroupChildProps extends ThreadWorkGroupSnippetProps {
 export interface ThreadWorkGroupProps extends DetailsProps {
   child?: Snippet<[ThreadWorkGroupChildProps]>;
   children?: Snippet<[ThreadWorkGroupSnippetProps]>;
+  /** See {@link ThreadWorkPartsProps.groupTools}. */
+  groupTools?: boolean | ToolGroupOptions;
   showFinalDraft?: boolean;
   toolPart?: Snippet<[ThreadWorkGroupToolSnippetProps]>;
   workPart?: Snippet<[ThreadWorkGroupPartSnippetProps]>;
@@ -70,6 +74,11 @@ export interface ThreadWorkGroupProps extends DetailsProps {
 
 export interface ThreadWorkPartsProps extends DivProps {
   children?: Snippet<[ThreadWorkGroupSnippetProps]>;
+  /**
+   * Folds each run of consecutive tool calls into one `tool-group` part. Default `true` (runs of two or more);
+   * `false` shows every call on its own. A `toolPart` snippet still renders each call inside an open group.
+   */
+  groupTools?: boolean | ToolGroupOptions;
   showFinalDraft?: boolean;
   toolPart?: Snippet<[ThreadWorkGroupToolSnippetProps]>;
   workPart?: Snippet<[ThreadWorkGroupPartSnippetProps]>;

@@ -2,20 +2,38 @@
   import type {
     AgentCapabilitiesDto, AgentDefinitionDto, AgentRunConfig, ProviderDescriptorDto, ThreadExecutionDto,
   } from "@hpd-research/hpd-agent-client";
+  import { HpdApiError } from "@hpd-research/hpd-agent-client";
   import {
+    createThreadEventLogExtension,
     createThreadState,
+    createThreadUsageExtension,
+    getThreadEventLog,
+    getThreadUsage,
+    getThreadActivityPhase,
+    getThreadUsageTotal,
+    getTurnUsage,
     Message,
     MessageParts,
     ThreadComposer,
     ThreadScrollToBottom,
     ThreadTimeline,
     ThreadTimelineViewport,
+    ThreadWorkParts,
     type ThreadState,
     type ThreadStateSnapshot,
   } from "@hpd-research/hpd-agent-headless-ui-svelte";
-  import { StudioButton, StudioNotice } from "@hpd-research/hpd-studio-design";
+  import { StudioButton, StudioNotice, StudioTabs } from "@hpd-research/hpd-studio-design";
   import { chatModel, chatModelLabel, runModelsLabel } from "./definition.ts";
   import { readDraft, writeDraft } from "./drafts.ts";
+  import ModelPicker from "./ModelPicker.svelte";
+  import ModelSettings from "./ModelSettings.svelte";
+  import PanelContext from "./PanelContext.svelte";
+  import PanelEvents from "./PanelEvents.svelte";
+  import PanelTurn from "./PanelTurn.svelte";
+  import { applicableSettings, chatSettings, readSettings, settingsSurface, type ModelSettingsSurface, type RunModelSettings } from "./model-settings.ts";
+  import type { PickedModel } from "./provider-connections.ts";
+  import { isChatModel, readProviderModels } from "./provider-setup.ts";
+  import { usageDetail, usageSummary, type UsageCatalogs } from "./usage-display.ts";
   import { requireAgentStudioRuntime } from "./runtime-context.ts";
 
   const sectionClass = "border-b border-studio-line px-4 py-3.5 last:border-b-0";
@@ -30,16 +48,18 @@
   const agentId = $derived(agent.id);
   const agentName = $derived(agent.config.name || agent.id);
   let capabilities = $state<AgentCapabilitiesDto | null>(null);
-  // Where this agent has run: its executions, newest first, grouped by session and thread.
-  let executions: ThreadExecutionDto[] = $state([]);
   let threadRuns: ThreadExecutionDto[] = $state([]);
+  // A new chat is a draft: no session exists until its first message is sent, as in the HPD-OS TUI.
+  let draftText = $state("");
+  let draftBusy = $state(false);
+  // The draft's message, sent once the session it created is open.
+  let firstMessage: { text: string; runConfig: AgentRunConfig | undefined } | null = null;
   // The open thread and the per-run model survive the page being mounted again.
-  interface ChatState { sessionId: string; threadId: string; runProvider: string; runModel: string; }
+  interface ChatState { sessionId: string; threadId: string; runProvider: string; runModel: string; runBackend?: string; runSettings?: RunModelSettings; }
   // svelte-ignore state_referenced_locally
   const kept = readDraft<ChatState>(`chat:${agent.id}`);
   let sessionId = $state(kept?.sessionId ?? "");
   let threadId = $state(kept?.threadId ?? "");
-  const sessions = $derived(groupBySession(executions));
   let loadError = $state("");
   let thread = $state<ThreadState | null>(null);
   let snapshot = $state<ThreadStateSnapshot | null>(null);
@@ -47,9 +67,65 @@
   let width = $state(0);
   let panelChoice = $state<boolean | null>(null);
   const wide = $derived(width >= 896);
+  // Once open, the panel sits beside the chat and narrows it; it covers the chat only when there is no room for both.
+  const beside = $derived(width >= 640);
   const panelOpen = $derived(panelChoice ?? wide);
+  // The panel's views. The tab row stays put; each view scrolls, and its long lists scroll inside their own areas.
+  type PanelTab = "agent" | "context" | "turn" | "events";
+  const panelTabs: readonly { id: PanelTab; label: string }[] = [
+    { id: "agent", label: "Agent" }, { id: "context", label: "Context" }, { id: "turn", label: "Turn" }, { id: "events", label: "Events" },
+  ];
+  let panelTab = $state<PanelTab>("agent");
+  // The chat fills the page below the agent's tabs: every pixel from its top edge to the bottom of the window.
+  let frame = $state<HTMLElement | null>(null);
+  let frameTop = $state(0);
+  $effect(() => {
+    if (!frame) return;
+    const element = frame;
+    const measure = () => { frameTop = element.getBoundingClientRect().top + window.scrollY; };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(document.documentElement);
+    return () => observer.disconnect();
+  });
 
+  // Draft when asked for, or when there is nothing to list yet.
+  // The chat is a new session until one is picked on the Sessions tab or the first message creates it.
+  const showDraft = $derived(!thread && !sessionId);
   const busy = $derived(snapshot?.activity.status === "working" || snapshot?.activity.status === "requesting");
+  // Working with nothing on screen: just after sending, or between steps. Everything else shows itself.
+  const thinking = $derived(snapshot ? getThreadActivityPhase(snapshot.projection) === "thinking" : false);
+  // Each turn's usage, shown under its reply. Prices come from each provider's models.dev catalog, read once per
+  // provider the session's usage names.
+  const usageTotal = $derived(snapshot ? getThreadUsageTotal(snapshot.projection) : null);
+  let usageCatalogs = $state<UsageCatalogs>({});
+  $effect(() => {
+    if (!usageTotal) return;
+    for (const key of new Set(usageTotal.models.map(model => model.providerKey).filter((value): value is string => !!value))) {
+      if (key in usageCatalogs) continue;
+      usageCatalogs = { ...usageCatalogs, [key]: null };
+      runtime.client.listProviderModels(key)
+        .then(result => { usageCatalogs = { ...usageCatalogs, [key]: readProviderModels(result).models.filter(isChatModel) }; })
+        .catch(() => { /* Usage shows tokens only. */ });
+    }
+  });
+  /** The usage of the turn whose reply this is, so it shows once, under the turn's last message. */
+  function replyUsage(messageId: string) {
+    if (!snapshot) return null;
+    const work = snapshot.projection.workGroups.find(group => group.finalMessageId === messageId);
+    return work ? getTurnUsage(snapshot.projection, work.turnId) : null;
+  }
+
+  // Stop was pressed and the run has not ended yet: say so at once, since ending can take a moment.
+  let stopping = $state(false);
+  $effect(() => {
+    if (!busy) stopping = false;
+  });
+  function stop() {
+    if (!thread || stopping) return;
+    stopping = true;
+    thread.interrupt().catch(() => { stopping = false; });
+  }
 
   // The thread's runs, by every agent, re-read whenever its latest run starts or changes status.
   const runKey = $derived(`${snapshot?.projection.threadExecution?.threadExecutionId ?? ""}:${snapshot?.projection.threadExecution?.status ?? ""}`);
@@ -67,13 +143,28 @@
   let providers = $state<ProviderDescriptorDto[]>([]);
   let runProvider = $state(kept?.runProvider ?? "");
   let runModel = $state(kept?.runModel ?? "");
-  $effect(() => { writeDraft(`chat:${agentId}`, { sessionId, threadId, runProvider, runModel } satisfies ChatState); });
+  let runBackend = $state(kept?.runBackend ?? "");
+  // Reasoning, temperature and output length for this chat's runs, kept when the model changes; a setting the new
+  // model lacks is kept but not sent.
+  let runSettings = $state<RunModelSettings>(readSettings(kept?.runSettings));
+  let settingsFor = $state<ModelSettingsSurface>(settingsSurface(null));
+  $effect(() => { writeDraft(`chat:${agentId}`, { sessionId, threadId, runProvider, runModel, runBackend, runSettings } satisfies ChatState); });
   const chatProviders = $derived(providers.filter(provider => provider.families.includes("Chat")));
-  const runProviderModels = $derived(chatProviders.find(provider => provider.key === runProvider)?.models ?? []);
+  // No authentication is sent: the run uses the backend's default connection, chosen on the Providers page.
+  // Settings with no model picked name the agent's own provider and model: a run's chat config is a whole client, not
+  // a patch on the agent's, while its options still layer over the agent's.
+  const sentSettings = $derived(chatSettings(applicableSettings(runSettings, settingsFor)));
+  const settingsModel = $derived(runProvider && runModel.trim()
+    ? { providerKey: runProvider, modelId: runModel.trim() }
+    : !model.inCode && model.provider && model.model ? { providerKey: model.provider, modelId: model.model } : null);
   const runConfig = $derived<AgentRunConfig | undefined>(runProvider && runModel.trim()
-    ? { clients: { chat: { provider: { key: runProvider }, modelName: runModel.trim() } } }
-    : undefined);
-  const composerModel = $derived(runConfig ? `${runProvider} / ${runModel.trim()}` : chatModelLabel(model));
+    ? { clients: { chat: { provider: { key: runProvider, ...(runBackend ? { backend: runBackend } : {}) }, modelName: runModel.trim(), ...sentSettings } } }
+    : settingsModel && Object.keys(sentSettings).length > 0
+      ? { clients: { chat: { provider: { key: settingsModel.providerKey }, modelName: settingsModel.modelId, ...sentSettings } } }
+      : undefined);
+  const picked = $derived<PickedModel | null>(runProvider && runModel.trim()
+    ? { providerKey: runProvider, backendKey: runBackend || null, modelId: runModel.trim() } : null);
+  const composerModel = $derived(runProvider && runModel.trim() ? `${runProvider} / ${runModel.trim()}` : chatModelLabel(model));
 
   $effect(() => {
     if (!client) return;
@@ -84,10 +175,10 @@
     return () => signal.abort();
   });
 
-  function chooseProvider(key: string): void {
-    runProvider = key;
-    const models = chatProviders.find(provider => provider.key === key)?.models ?? [];
-    runModel = models[0]?.id ?? "";
+  function choose(value: PickedModel | null): void {
+    runProvider = value?.providerKey ?? "";
+    runBackend = value?.backendKey ?? "";
+    runModel = value?.modelId ?? "";
   }
 
   $effect(() => {
@@ -100,10 +191,20 @@
   // One thread state per selected thread; the previous one is disposed.
   $effect(() => {
     if (!client || !sessionId || !threadId) return;
-    const state = createThreadState({ client, sessionId, threadId, runAgentId: agentId });
+    const state = createThreadState({ client, sessionId, threadId, runAgentId: agentId, extensions: [createThreadUsageExtension(), createThreadEventLogExtension()] });
     thread = state;
     const unsubscribe = state.subscribe(value => { snapshot = value; });
-    void state.start({ includeExecutions: true }).catch(error => { loadError = message(error); });
+    void state.start({ includeExecutions: true }).then(() => {
+      const first = firstMessage;
+      firstMessage = null;
+      if (first) void state.sendMessage({ contents: [{ $type: "text", text: first.text }] }, { runConfig: first.runConfig })
+        .catch(error => { loadError = message(error); });
+    }, error => {
+      // A session kept from an earlier visit can be gone (an in-memory store restarted): start a draft instead of a
+      // thread that silently drops what is sent to it.
+      if (error instanceof HpdApiError && error.status === 404) { closeThread(); return; }
+      loadError = message(error);
+    });
     return () => {
       unsubscribe();
       void state.dispose();
@@ -115,21 +216,9 @@
   async function loadAgent(signal: AbortSignal): Promise<void> {
     if (!client) return;
     try {
-      [capabilities, executions] = await Promise.all([
-        client.agents.capabilities(agentId, { signal }),
-        client.agents.executions(agentId, {}, { signal }),
-      ]);
+      capabilities = await client.agents.capabilities(agentId, { signal });
     } catch (error) {
       if (!signal.aborted) loadError = message(error);
-    }
-  }
-
-  async function refreshExecutions(): Promise<void> {
-    if (!client) return;
-    try {
-      executions = await client.agents.executions(agentId);
-    } catch (error) {
-      loadError = message(error);
     }
   }
 
@@ -143,34 +232,24 @@
     sessionId = "";
     threadId = "";
     threadRuns = [];
-    void refreshExecutions();
   }
 
-  async function newSession(): Promise<void> {
-    if (!client) return;
+  /** Creates the session the draft becomes, then sends the draft's message on its main thread. */
+  async function sendDraft(): Promise<void> {
+    const text = draftText.trim();
+    if (!client || !text || draftBusy) return;
+    draftBusy = true;
+    loadError = "";
     try {
       const { session } = await client.sessions.create({}, { agentId });
+      firstMessage = { text, runConfig };
+      draftText = "";
       openThread(session.id, "main");
     } catch (error) {
       loadError = message(error);
+    } finally {
+      draftBusy = false;
     }
-  }
-
-  interface ThreadRuns { threadId: string; runs: ThreadExecutionDto[]; }
-  interface SessionRuns { sessionId: string; lastRun: string; threads: ThreadRuns[]; }
-
-  // Executions arrive newest first, so each group's first run is its latest.
-  function groupBySession(values: readonly ThreadExecutionDto[]): SessionRuns[] {
-    const bySession = new Map<string, Map<string, ThreadExecutionDto[]>>();
-    for (const execution of values) {
-      const byThread = bySession.get(execution.sessionId) ?? new Map<string, ThreadExecutionDto[]>();
-      bySession.set(execution.sessionId, byThread);
-      byThread.set(execution.threadId, [...(byThread.get(execution.threadId) ?? []), execution]);
-    }
-    return [...bySession].map(([id, byThread]) => {
-      const threads = [...byThread].map(([thread, runs]) => ({ threadId: thread, runs }));
-      return { sessionId: id, lastRun: threads[0]!.runs[0]!.startedAt, threads };
-    });
   }
 
   function statusTone(status: string): string {
@@ -200,21 +279,21 @@
     <p>The host does not expose the agent API to Studio. Map it with <code>MapHPDAgent()</code> and protect it with <code>RequireStudioAuthorization()</code>.</p>
   </StudioNotice>
 {:else}
-  <div bind:clientWidth={width}
-    class={["relative grid h-[calc(100dvh-15rem)] min-h-[28rem] grid-cols-1 gap-3", wide && panelOpen && "grid-cols-[minmax(0,1fr)_20rem]"]}>
-    <section class="grid min-h-0 grid-rows-[auto_auto_minmax(0,1fr)_auto] overflow-hidden rounded-studio border border-studio-line bg-studio-panel" aria-label="Chat">
-      <header class="flex items-center gap-2 border-b border-studio-line px-3.5 py-2.5">
+  <!-- Full bleed: out of the page's centred column to the work area's edges (100cqw is the shell's work area), and
+       down past the page's bottom padding to the bottom of the window. -->
+  <div bind:this={frame} bind:clientWidth={width} style:height={`max(28rem, calc(100dvh - ${frameTop}px))`}
+    class={["relative -mb-5 ml-[calc(50%-50cqw)] grid w-[100cqw] grid-cols-1 border-t border-studio-line @2xl:-mb-8", beside && panelOpen && "grid-cols-[minmax(0,1fr)_20rem]"]}>
+    <section class="grid min-h-0 grid-rows-[auto_auto_minmax(0,1fr)_auto] overflow-hidden bg-studio-panel" aria-label="Chat">
+      <header class="flex items-center gap-2 border-b border-studio-line px-4 py-2 @2xl:px-8">
         <div class="flex min-w-0 flex-wrap items-center gap-2">
-          {#if thread}
-            <StudioButton class="pointer-coarse:min-h-11" size="small" variant="ghost" type="button" onclick={closeThread}>← Sessions</StudioButton>
-            <span class="truncate font-mono text-body-sm text-studio-muted">Session {shortId(sessionId)} / {threadId}</span>
+          {#if showDraft}
+            <span class="text-body-sm text-studio-muted">New session · starts when you send</span>
           {:else}
-            <h2 class="text-body font-semibold">Sessions</h2>
-            <span class="text-body-sm text-studio-muted">where {agentName} has run</span>
+            <span class="truncate font-mono text-body-sm text-studio-muted" title={sessionId}>Session {shortId(sessionId)} / {threadId}</span>
+            <StudioButton class="pointer-coarse:min-h-11" size="small" type="button" onclick={closeThread}>New session</StudioButton>
           {/if}
-          <StudioButton class="pointer-coarse:min-h-11" size="small" type="button" onclick={() => void newSession()}>New session</StudioButton>
         </div>
-        <StudioButton class="ml-auto pointer-coarse:min-h-11" size="small" variant="ghost" type="button" aria-pressed={panelOpen} onclick={() => (panelChoice = !panelOpen)}>
+        <StudioButton class="ml-auto shrink-0 whitespace-nowrap pointer-coarse:min-h-11" size="small" variant="ghost" type="button" aria-pressed={panelOpen} onclick={() => (panelChoice = !panelOpen)}>
           {panelOpen ? "Hide details" : "Show details"}
         </StudioButton>
       </header>
@@ -225,56 +304,67 @@
         <div></div>
       {/if}
 
-      {#if !thread}
+      {#if showDraft}
         <div class="overflow-auto px-6 pt-6 pb-3">
-          <div class="mx-auto grid max-w-[46rem] gap-3.5">
-            {#if sessions.length === 0}
-              <p class="my-16 text-center text-studio-muted">{agentName} has not run yet. Start a session to talk to it.</p>
-            {/if}
-            {#each sessions as session (session.sessionId)}
-              <section class="overflow-hidden rounded-studio border border-studio-line" aria-label={`Session ${session.sessionId}`}>
-                <header class="flex items-center gap-2 border-b border-studio-line bg-studio-panel-soft px-3 py-2">
-                  <span class="font-mono text-body-sm">Session {shortId(session.sessionId)}</span>
-                  <span class="ml-auto text-xs text-studio-muted">Last run {when(session.lastRun)}</span>
-                </header>
-                {#each session.threads as item (item.threadId)}
-                  {@const last = item.runs[0]!}
-                  <button type="button" class="flex w-full cursor-pointer items-center gap-3 border-b border-studio-line px-3 py-2.5 text-left last:border-b-0 hover:bg-studio-panel-soft pointer-coarse:min-h-11"
-                    onclick={() => openThread(session.sessionId, item.threadId)}>
-                    <span class="min-w-0 truncate font-mono text-body-sm">{item.threadId}</span>
-                    <span class="text-xs text-studio-muted">{item.runs.length} {item.runs.length === 1 ? "run" : "runs"}</span>
-                    <span class={["ml-auto text-xs", statusTone(last.status)]}>{last.status}</span>
-                    <span class="text-xs text-studio-muted">{when(last.startedAt)}</span>
-                  </button>
-                {/each}
-              </section>
-            {/each}
-          </div>
+          <p class="my-16 text-center text-studio-muted">Ask {agentName} something.</p>
         </div>
+      {:else if !thread}
+        <p class="px-6 py-16 text-center text-body-sm text-studio-muted" role="status">Opening session…</p>
       {:else}
-        <ThreadTimelineViewport {thread} class="relative overflow-auto px-6 pt-6 pb-3" ariaLabel={`Conversation with ${agentName}`}>
-          <ThreadTimeline {thread} class="studio-chat mx-auto max-w-[46rem]">
+        <ThreadTimelineViewport {thread} class="relative overflow-auto px-4 pt-5 pb-2" ariaLabel={`Conversation with ${agentName}`}>
+          <ThreadTimeline {thread} class="studio-chat mx-auto max-w-[48rem]">
             {#snippet empty()}
               <p class="my-16 text-center text-studio-muted">Ask {agentName} something.</p>
             {/snippet}
             {#snippet message({ message })}
               <Message {message} showActions>
                 {#snippet children({ message })}
-                  {#if message.role === "assistant"}<p class="text-xs font-medium text-studio-muted">{agentName}</p>{/if}
                   <MessageParts {message} />
                 {/snippet}
               </Message>
+              {@const turnUsage = replyUsage(message.id)}
+              {#if turnUsage}
+                <p data-studio-turn-usage title={usageDetail(turnUsage.usage, turnUsage.models)}>{usageSummary(turnUsage.usage, turnUsage.models, usageCatalogs)}</p>
+              {/if}
+            {/snippet}
+            <!-- A turn's work as flat rows: reasoning, tools and the reply as it streams, without a box around them. -->
+            {#snippet work({ work })}
+              <div data-hpd-thread-work-group data-work-id={work.id} data-work-status={work.status} aria-label={work.label}>
+                <!-- Every run of calls is one row, even a single call, so a run that grows only changes its text. -->
+                <ThreadWorkParts {work} groupTools={{ minSize: 1 }} />
+                {#if work.status === "cancelled"}<p data-studio-work-stopped>Stopped</p>{/if}
+                {#if work.error}<p data-hpd-thread-work-error>{work.error}</p>{/if}
+              </div>
             {/snippet}
           </ThreadTimeline>
-          <ThreadScrollToBottom class="studio-button studio-button-sm sticky bottom-2 mx-auto mt-2 flex w-fit shadow-sm data-[at-bottom]:hidden">Jump to latest</ThreadScrollToBottom>
+          {#if stopping}
+            <div class="studio-chat mx-auto mt-[1.125rem] max-w-[48rem]"><p data-studio-thinking data-stopping role="status">Stopping</p></div>
+          {:else if thinking}
+            <div class="studio-chat mx-auto mt-[1.125rem] max-w-[48rem]"><p data-studio-thinking role="status">Thinking</p></div>
+          {/if}
+          <ThreadScrollToBottom class="studio-button studio-button-sm sticky bottom-2 mx-auto mt-2 flex w-fit rounded-full shadow-sm data-[at-bottom]:hidden">Jump to latest</ThreadScrollToBottom>
         </ThreadTimelineViewport>
       {/if}
 
-      {#if thread}
-        <div class="px-6 pt-2 pb-4 [&_[data-hpd-thread-composer]]:mx-auto [&_[data-hpd-thread-composer]]:max-w-[46rem] [&_[data-hpd-thread-composer]]:rounded-[0.875rem] [&_[data-hpd-thread-composer]]:border [&_[data-hpd-thread-composer]]:border-studio-line [&_[data-hpd-thread-composer]]:bg-studio-panel [&_[data-hpd-thread-composer]]:py-2.5 [&_[data-hpd-thread-composer]]:pr-2.5 [&_[data-hpd-thread-composer]]:pl-3.5 [&_[data-hpd-thread-composer]:focus-within]:border-studio-accent-line [&_[data-hpd-thread-composer-textarea]]:block [&_[data-hpd-thread-composer-textarea]]:w-full [&_[data-hpd-thread-composer-textarea]]:resize-none [&_[data-hpd-thread-composer-textarea]]:bg-transparent [&_[data-hpd-thread-composer-textarea]]:text-studio-ink [&_[data-hpd-thread-composer-textarea]]:outline-none">
-          <!-- The thread's blocking error: sending waits until it is dismissed. Each failed run keeps its own error in the timeline. -->
+      {#if showDraft}
+        <form class="px-4 pt-1 pb-4" onsubmit={event => { event.preventDefault(); void sendDraft(); }}>
+          <div class="studio-composer">
+            <textarea rows="1" bind:value={draftText}
+              placeholder={`Message ${agentName}`} aria-label={`Message ${agentName}`} disabled={draftBusy}
+              onkeydown={event => { if (event.key === "Enter" && !event.shiftKey && !event.isComposing) { event.preventDefault(); void sendDraft(); } }}></textarea>
+            <div data-composer-actions>
+              {@render modelPicker()}
+              <button class="studio-send" type="submit" aria-label="Send message" disabled={!draftText.trim() || draftBusy}>{@render arrowUp()}</button>
+            </div>
+          </div>
+        </form>
+      {:else if thread}
+        <!-- svelte-ignore a11y_no_static_element_interactions -->
+        <div oninput={() => { if (snapshot?.error) thread?.clearError(); }} class="px-4 pt-1 pb-4 [&_[data-hpd-thread-composer]]:studio-composer">
+          <!-- The thread's blocking error: sending waits until it is dismissed. Each failed run keeps its own error in the
+               timeline, so typing the next message dismisses it too. -->
           {#if snapshot?.error}
-            <div class="studio-status studio-status-danger mx-auto mb-2 flex max-w-[46rem] items-start gap-3" role="alert">
+            <div class="studio-status studio-status-danger mx-auto mb-2 flex max-w-[48rem] items-start gap-3" role="alert">
               <div class="min-w-0">
                 <strong class="block text-body font-semibold">The run failed</strong>
                 <p class="mt-0.5 text-body-sm text-studio-ink-soft">{snapshot.error}</p>
@@ -284,10 +374,13 @@
           {/if}
           <ThreadComposer {thread} {runConfig} placeholder={`Message ${agentName}`} minRows={1} maxRows={8}>
             {#snippet children({ props })}
-              <div class="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1.5 text-body-sm text-studio-muted">
+              <div data-composer-actions>
                 {@render modelPicker()}
-                {#if busy}<span>Working…</span>{/if}
-                <StudioButton {...props.submit} class="ml-auto pointer-coarse:min-h-11" variant="primary" size="small">Send message</StudioButton>
+                {#if busy}
+                  <button class="studio-send" type="button" aria-label={stopping ? "Stopping" : "Stop"} title={stopping ? "Stopping" : "Stop"} disabled={stopping} onclick={stop}>{@render stopSquare()}</button>
+                {:else}
+                  <button {...props.submit} class="studio-send" aria-label="Send message">{@render arrowUp()}</button>
+                {/if}
               </div>
             {/snippet}
           </ThreadComposer>
@@ -296,10 +389,25 @@
     </section>
 
     {#if panelOpen}
-      <aside class={["min-h-0 overflow-auto rounded-studio border border-studio-line bg-studio-panel", !wide && "absolute inset-y-0 right-0 z-10 w-[min(20rem,calc(100%-2rem))] shadow-lg"]} aria-label="Agent details">
-        {#if !wide}
-          <button class="absolute top-2 right-2 inline-flex size-8 cursor-pointer items-center justify-center rounded-studio-sm text-studio-muted hover:bg-studio-panel-soft hover:text-studio-ink pointer-coarse:size-11" type="button" aria-label="Close details" onclick={() => (panelChoice = false)}>✕</button>
-        {/if}
+      <aside class={["flex min-h-0 flex-col border-l border-studio-line bg-studio-panel", !beside && "absolute inset-y-0 right-0 z-10 w-[min(20rem,calc(100%-2rem))] shadow-lg"]} aria-label="Agent details">
+        <div class="flex shrink-0 items-end gap-2 px-4 pt-2">
+          <div class="min-w-0 flex-1"><StudioTabs label="Details" items={panelTabs} value={panelTab} onchange={(next: PanelTab) => (panelTab = next)} /></div>
+          {#if !beside}
+            <button class="mb-1.5 inline-flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-studio-sm text-studio-muted hover:bg-studio-panel-soft hover:text-studio-ink pointer-coarse:size-11" type="button" aria-label="Close details" onclick={() => (panelChoice = false)}>✕</button>
+          {/if}
+        </div>
+        <div class="min-h-0 flex-1 overflow-y-auto" role="tabpanel" aria-label={panelTabs.find(tab => tab.id === panelTab)?.label}>
+        {#if panelTab !== "agent"}
+          {#if !snapshot}
+            <p class="px-4 py-3.5 text-body-sm text-studio-muted">Start a chat to see its {panelTab === "events" ? "events" : panelTab === "turn" ? "turns" : "usage"}.</p>
+          {:else if panelTab === "context"}
+            <PanelContext usage={getThreadUsage(snapshot.projection)} catalogs={usageCatalogs} />
+          {:else if panelTab === "turn"}
+            <PanelTurn projection={snapshot.projection} />
+          {:else}
+            <PanelEvents log={getThreadEventLog(snapshot.projection)} />
+          {/if}
+        {:else}
         {#if thread}
           <section class={sectionClass}>
             <h3 class={headingClass}>Runs on this thread <span class="font-normal text-studio-muted">{threadRuns.length || ""}</span></h3>
@@ -343,10 +451,20 @@
             </div>
           {:else}<p class="text-body-sm text-studio-muted">None</p>{/if}
         </section>
+        {/if}
+        </div>
       </aside>
     {/if}
   </div>
 {/if}
+
+{#snippet arrowUp()}
+  <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path d="M8 13V3M3.5 7.5 8 3l4.5 4.5" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"/></svg>
+{/snippet}
+
+{#snippet stopSquare()}
+  <svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true"><rect x="2" y="2" width="12" height="12" rx="2" fill="currentColor"/></svg>
+{/snippet}
 
 {#snippet modelPicker()}
   {#if model.inCode}
@@ -354,26 +472,10 @@
   {:else if chatProviders.length === 0}
     <span>{composerModel}</span>
   {:else}
-    <label class="inline-flex items-center gap-1.5">
-      <span class="sr-only">Provider for the next messages</span>
-      <select class="max-w-[11rem] rounded-studio-sm border border-studio-line bg-studio-panel px-1.5 py-0.5 text-xs text-studio-ink"
-        value={runProvider} onchange={event => chooseProvider(event.currentTarget.value)}>
-        <option value="">{chatModelLabel(model)} (agent)</option>
-        {#each chatProviders as provider (provider.key)}<option value={provider.key}>{provider.displayName}</option>{/each}
-      </select>
-    </label>
-    {#if runProvider}
-      <label class="inline-flex items-center gap-1.5">
-        <span class="sr-only">Model for the next messages</span>
-        {#if runProviderModels.length > 0}
-          <select class="max-w-[13rem] rounded-studio-sm border border-studio-line bg-studio-panel px-1.5 py-0.5 font-mono text-xs text-studio-ink" bind:value={runModel}>
-            {#each runProviderModels as item (item.id)}<option value={item.id}>{item.id}</option>{/each}
-          </select>
-        {:else}
-          <input class="w-[11rem] rounded-studio-sm border border-studio-line bg-studio-panel px-1.5 py-0.5 font-mono text-xs text-studio-ink" bind:value={runModel} placeholder="model id" />
-        {/if}
-      </label>
-      <span class="text-xs" title="Sent as runConfig.clients with each message while chosen. The agent's definition does not change.">per run</span>
-    {/if}
+    <ModelPicker providers={chatProviders} agent={model} value={picked} onchange={choose} />
+  {/if}
+  {#if settingsModel}
+    <ModelSettings providerKey={settingsModel.providerKey} modelId={settingsModel.modelId} value={runSettings}
+      onchange={next => { runSettings = next; }} onsurface={next => { settingsFor = next; }} />
   {/if}
 {/snippet}

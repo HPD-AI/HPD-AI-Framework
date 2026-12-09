@@ -215,6 +215,40 @@ export function getBlockingRuntimeRequests(snapshot: ThreadProjectionSnapshot): 
   return getPendingRuntimeRequests(snapshot);
 }
 
+/**
+ * What the agent is doing right now, for a status line:
+ * - `thinking`: working with nothing on screen yet: just after a message is sent, or between one step and the next.
+ * - `reasoning`: reasoning text is streaming.
+ * - `tool`: a tool call is running.
+ * - `responding`: reply text is streaming.
+ * - `waiting`: it needs an answer from the user (a permission or question).
+ * - `idle`: not running.
+ *
+ * Only `thinking` has nothing else showing it, so it is the phase a status line most needs to cover.
+ */
+export type ThreadActivityPhase = 'idle' | 'thinking' | 'reasoning' | 'tool' | 'responding' | 'waiting';
+
+export function getThreadActivityPhase(snapshot: ThreadProjectionSnapshot): ThreadActivityPhase {
+  const { activity } = snapshot;
+  if (activity.status === 'requesting' || activity.pendingRequestCount > 0) return 'waiting';
+  if (activity.status !== 'working') return 'idle';
+  if (activity.activeToolCount > 0) return 'tool';
+  if (activity.reasoning) return 'reasoning';
+  if (activity.streaming && hasStreamingReplyText(snapshot)) return 'responding';
+  return 'thinking';
+}
+
+/** A reply is streaming and has text to show; a draft opened with nothing in it yet still reads as thinking. */
+function hasStreamingReplyText(snapshot: ThreadProjectionSnapshot): boolean {
+  for (const work of snapshot.workGroups) {
+    for (const part of work.parts) {
+      if (part.type === 'assistant-draft' && part.message.streaming && part.message.content.trim() !== '') return true;
+    }
+  }
+  return snapshot.transcriptMessages.some((message) =>
+    message.streaming && message.role === 'assistant' && message.content.trim() !== '');
+}
+
 export function isThreadBusy(snapshot: ThreadProjectionSnapshot): boolean {
   return snapshot.activity.status === 'working' || snapshot.activity.status === 'requesting';
 }

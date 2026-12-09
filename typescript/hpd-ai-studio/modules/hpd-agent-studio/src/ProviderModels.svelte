@@ -11,8 +11,12 @@
   let catalog = $state<ProviderModels | null>(null);
   let failure = $state("");
   let search = $state("");
+  // models.dev marks models the provider retired or is retiring; they stay hidden unless asked for.
+  let showDeprecated = $state(false);
 
+  const deprecated = $derived((catalog?.models ?? []).filter(model => model.status === "deprecated").length);
   const shown = $derived((catalog?.models ?? []).filter(model => {
+    if (!showDeprecated && model.status === "deprecated") return false;
     const query = search.trim().toLowerCase();
     return !query || model.id.toLowerCase().includes(query) || (model.name ?? "").toLowerCase().includes(query);
   }));
@@ -45,16 +49,23 @@
 {:else}
   <div class="grid gap-2">
     <div class="flex flex-wrap items-center justify-between gap-2">
-      <input class="studio-input w-full max-w-xs" type="search" bind:value={search} placeholder={`Search ${plural(catalog.models.length, "model")}`}
+      <input class="studio-input w-full max-w-xs" type="search" bind:value={search} placeholder={`Search ${plural(catalog.models.length - (showDeprecated ? 0 : deprecated), "model")}`}
         aria-label={`Search ${displayName} models`} />
-      {#if catalog.retrievedAt}<span class="text-meta text-studio-muted">From models.dev, {new Date(catalog.retrievedAt).toLocaleDateString()}</span>{/if}
+      <div class="flex flex-wrap items-center gap-3">
+        {#if deprecated > 0}
+          <label class="flex items-center gap-1.5 text-meta text-studio-muted">
+            <input type="checkbox" bind:checked={showDeprecated} /> Show deprecated ({deprecated})
+          </label>
+        {/if}
+        {#if catalog.retrievedAt}<span class="text-meta text-studio-muted">From models.dev, {new Date(catalog.retrievedAt).toLocaleDateString()}</span>{/if}
+      </div>
     </div>
     <StudioTable label={`${displayName} models`}>
       <thead><tr><th>Model</th><th>Context</th><th>Max output</th><th>Input / output per 1M</th><th>Supports</th><th>Status</th></tr></thead>
       <tbody>
         {#each shown as model (model.id)}
           <tr>
-            <td><span class="font-mono text-code whitespace-nowrap">{model.id}</span>{#if model.name && model.name !== model.id}<span class="block text-meta text-studio-muted">{model.name}</span>{/if}</td>
+            <td><span class="font-mono text-code whitespace-nowrap">{model.id}</span><span class="block text-meta text-studio-muted">{[model.name !== model.id ? model.name : "", model.type && model.type !== "chat" ? model.type : ""].filter(Boolean).join(" · ")}</span></td>
             <td class="tabular-nums">{count(model.contextWindow)}</td>
             <td class="tabular-nums">{count(model.maxOutputTokens)}</td>
             <td class="tabular-nums">{model.cost ? `${price(model.cost.input)} / ${price(model.cost.output)}` : "—"}</td>

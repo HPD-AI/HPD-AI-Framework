@@ -9,6 +9,7 @@ using System.Text;
 using System.Text.Json;
 using HPD.AI.Platform.Studio;
 using HPD.Agent.Hosting.Lifecycle;
+using HPD.Agent.Providers;
 using HPD.Agent.Secrets;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.Extensions.DependencyInjection;
@@ -16,8 +17,10 @@ using Microsoft.Extensions.DependencyInjection;
 namespace HPD.Agent.Studio;
 
 /// <summary>
-/// Saves or deletes a provider API key in the host's <see cref="ISecretStore"/>. Saving accepts only a secret name some
-/// composed provider reads; deleting accepts only a name the store holds. The key is held in memory between review and
+/// Saves or deletes a provider API key in the host's <see cref="ISecretStore"/>. Saving accepts a secret name some
+/// composed provider reads, or a further key of that name (<c>openai:ApiKey_team_billing</c>), with an optional display
+/// name kept in the host's <see cref="IProviderConnectionCatalog"/>; deleting accepts only a name the store holds and
+/// also forgets the key's name and any runtime default that named it. The key is held in memory between review and
 /// execution and never appears in a checksum, receipt or result. Both are acknowledged; deleting is destructive and
 /// also needs fresh authentication, enforced by the shared Studio command endpoint before this producer executes.
 /// </summary>
@@ -38,7 +41,7 @@ internal sealed class AgentStudioProviderKeyCommandProducer(IServiceProvider ser
     {
         if (!await AuthorizedAsync(invocation, "base.studio.action.preview", cancellationToken).ConfigureAwait(false) ||
             !TryReadPreview(invocation.Request, out Target? target, out string? secretName, out string? value,
-                out string? responseAuthorityChecksum) ||
+                out string? displayName, out string? responseAuthorityChecksum) ||
             target is null || secretName is null ||
             !StringComparer.Ordinal.Equals(responseAuthorityChecksum, Hex(invocation.Authority.Checksum)) ||
             !TargetMatches(target, invocation) ||
@@ -60,7 +63,7 @@ internal sealed class AgentStudioProviderKeyCommandProducer(IServiceProvider ser
             if (stale.ExpiresAtUtc <= now) _previews.TryRemove(key, out _);
         if (_previews.Count >= 1_024 ||
             !_previews.TryAdd(previewChecksum, new PreviewEvidence(
-                target, name, value, Hex(invocation.Authority.Checksum), expiresAt)))
+                target, name, value, displayName, Hex(invocation.Authority.Checksum), expiresAt)))
             return null;
         return Result("preview", previewChecksum, expiresAt, null, applied: false);
     }
@@ -98,18 +101,39 @@ internal sealed class AgentStudioProviderKeyCommandProducer(IServiceProvider ser
         }
 
         if (!applied) throw new StudioCommandFailedBeforeInfluenceException();
+        await RecordAsync(preview, cancellationToken).ConfigureAwait(false);
         string receipt = Hash(string.Join('\n', commandId, requestIdentity, previewChecksum, preview.SecretName));
         return Result("execute", previewChecksum, null, receipt, applied: true);
     }
 
-    /// <summary>The provider-declared spelling of <paramref name="secretName"/>, or null when no composed provider reads it.</summary>
+    /// <summary>
+    /// The provider's spelling of <paramref name="secretName"/>: a name a composed provider reads, or a further key
+    /// of that name. Null otherwise.
+    /// </summary>
     private string? ReferencedSecretName(string secretName) =>
         services.GetService<HPDAgentHost>() is { IsStarted: true } &&
         services.GetService<IAgentCompositionService>() is { } composition
-            ? composition.ListProviders()
-                .SelectMany(static provider => provider.SecretNames)
-                .FirstOrDefault(name => StringComparer.OrdinalIgnoreCase.Equals(name, secretName))
+            ? AgentStudioProviderConnections.KeyOwner(
+                composition.ListProviders().Select(static provider => (provider.Key, provider.SecretNames)), secretName)?.SecretName
             : null;
+
+    /// <summary>
+    /// Keeps the key's display name, or forgets it and any default naming the key. The key itself is already saved
+    /// or deleted, so a failure here leaves only a missing name or a default the runtime can no longer resolve.
+    /// </summary>
+    private async ValueTask RecordAsync(PreviewEvidence preview, CancellationToken cancellationToken)
+    {
+        if (services.GetService<IProviderConnectionCatalog>() is not { } catalog) return;
+        string connectionId = ProviderConnectionIds.ForApiKey(preview.SecretName);
+        try
+        {
+            if (Saving) await catalog.SetDisplayNameAsync(connectionId, preview.DisplayName, cancellationToken).ConfigureAwait(false);
+            else await catalog.ForgetAsync(connectionId, cancellationToken).ConfigureAwait(false);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or InvalidOperationException)
+        {
+        }
+    }
 
     private async ValueTask<bool> AuthorizedAsync(
         StudioProducerInvocation invocation, string capability, CancellationToken cancellationToken)
@@ -129,11 +153,12 @@ internal sealed class AgentStudioProviderKeyCommandProducer(IServiceProvider ser
     private DateTimeOffset UtcNow => services.GetService<TimeProvider>()?.GetUtcNow() ?? DateTimeOffset.UtcNow;
 
     private bool TryReadPreview(StudioCanonicalJson request, out Target? target, out string? secretName,
-        out string? value, out string? responseAuthorityChecksum)
+        out string? value, out string? displayName, out string? responseAuthorityChecksum)
     {
         target = null;
         secretName = null;
         value = null;
+        displayName = null;
         responseAuthorityChecksum = null;
         try
         {
@@ -145,9 +170,17 @@ internal sealed class AgentStudioProviderKeyCommandProducer(IServiceProvider ser
                 !TryTarget(root.GetProperty("target"), out target))
                 return false;
             JsonElement input = root.GetProperty("input");
-            if (Saving ? !Exact(input, "secretName", "value") : !Exact(input, "secretName")) return false;
+            if (Saving ? !Exact(input, "displayName", "secretName", "value") : !Exact(input, "secretName")) return false;
             secretName = input.GetProperty("secretName").GetString();
-            if (Saving) value = input.GetProperty("value").GetString();
+            if (Saving)
+            {
+                value = input.GetProperty("value").GetString();
+                JsonElement name = input.GetProperty("displayName");
+                if (name.ValueKind == JsonValueKind.String) displayName = name.GetString()!.Trim();
+                else if (name.ValueKind != JsonValueKind.Null) return false;
+                if (displayName is { Length: > 80 } || displayName?.Any(char.IsControl) == true) return false;
+                if (displayName is { Length: 0 }) displayName = null;
+            }
             responseAuthorityChecksum = root.GetProperty("responseAuthorityChecksum").GetString();
             return secretName is { Length: > 0 } && (!Saving || !string.IsNullOrWhiteSpace(value));
         }
@@ -286,5 +319,6 @@ internal sealed class AgentStudioProviderKeyCommandProducer(IServiceProvider ser
     private sealed record Acknowledgement(string PurposeId, string ImpactId, string PreviewChecksum);
 
     private sealed record PreviewEvidence(
-        Target Target, string SecretName, string? Value, string ResponseAuthorityChecksum, DateTimeOffset ExpiresAtUtc);
+        Target Target, string SecretName, string? Value, string? DisplayName, string ResponseAuthorityChecksum,
+        DateTimeOffset ExpiresAtUtc);
 }

@@ -203,11 +203,16 @@ public sealed class AgentStudioRuntimeContributionFactory(
                              AgentStudioExperimentContracts.SignOut,
                          }.Select(id => (id, application,
                              (IStudioCommandProducer)new AgentStudioProviderSignInCommandProducer(services, id))),
+                         .. new[]
+                         {
+                             AgentStudioExperimentContracts.RenameConnection, AgentStudioExperimentContracts.MakeDefaultConnection,
+                             AgentStudioExperimentContracts.TestConnection,
+                         }.Select(id => (id, application,
+                             (IStudioCommandProducer)new AgentStudioProviderConnectionCommandProducer(services, id))),
                      ];
             foreach ((string commandId, StudioNamedTypeContract target, IStudioCommandProducer producer) in commands)
             {
-                bool acknowledged = !AgentStudioProviderSignInCommandProducer.Handles(commandId) ||
-                    AgentStudioExperimentContracts.Acknowledged(commandId);
+                bool acknowledged = !AgentStudioExperimentContracts.Unacknowledged(commandId);
                 StudioNamedTypeContract runtimeInput = RuntimeType(
                     AgentStudioExperimentContracts.Input(commandId));
                 StudioNamedTypeContract runtimeResult = RuntimeType(
