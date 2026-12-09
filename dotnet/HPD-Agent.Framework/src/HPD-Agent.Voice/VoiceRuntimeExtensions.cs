@@ -1,12 +1,15 @@
 using HPD.Agent.Channels;
 using HPD.Audio.Calls;
+using HPD.Audio.Carriers;
+using HPD.Audio.Carriers.Twilio;
+using HPD.Audio.LiveKit;
 using HPD.Audio.Sip;
 using HPD.Audio.WebRTC;
 
 namespace HPD.Agent.Voice;
 
 /// <summary>Calls to a runtime's agents: answering them, their routes, and placing them.</summary>
-public static class VoiceRuntimeExtensions
+public static partial class VoiceRuntimeExtensions
 {
     extension(AgentRuntime runtime)
     {
@@ -16,15 +19,34 @@ public static class VoiceRuntimeExtensions
         /// </summary>
         /// <exception cref="InvalidOperationException">No WebRTC route was added.</exception>
         public WebRtcAudioCallEndpoint WebRtcCalls =>
-            WebRtcOf(runtime) ?? throw new InvalidOperationException(
+            FeatureOf(runtime)?.Route<WebRtcCallsRoute>()?.Endpoint ?? throw new InvalidOperationException(
                 "The runtime has no WebRTC route: add one with AgentRuntimeBuilder.AddWebRtcCalls(options).");
+
+        /// <summary>
+        /// The carrier route added with <see cref="AddTwilioCalls"/>: give it the carrier's webhooks
+        /// (<c>HandleWebhookAsync</c>) and media sockets (<c>AuthorizeMediaSocket</c>, then <c>RunMediaSocketAsync</c>) from
+        /// your HTTP endpoints.
+        /// </summary>
+        /// <exception cref="InvalidOperationException">No carrier route was added.</exception>
+        public CarrierCallEndpoint CarrierCalls =>
+            FeatureOf(runtime)?.Route<CarrierCallsRoute>()?.Endpoint ?? throw new InvalidOperationException(
+                "The runtime has no carrier route: add one with AgentRuntimeBuilder.AddTwilioCalls(options).");
+
+        /// <summary>
+        /// The LiveKit route added with <see cref="AddLiveKitCalls"/>: its rooms, for joining a room on demand
+        /// (<c>JoinAsync</c>). Every remote participant of a joined room that becomes a call is answered by the runtime.
+        /// </summary>
+        /// <exception cref="InvalidOperationException">No LiveKit route was added.</exception>
+        public LiveKitRooms LiveKitCalls =>
+            FeatureOf(runtime)?.Route<LiveKitCallsRoute>()?.Rooms ?? throw new InvalidOperationException(
+                "The runtime has no LiveKit route: add one with AgentRuntimeBuilder.AddLiveKitCalls(options).");
     }
 
     /// <summary>
     /// Answers calls with the runtime's agents. Each caller gets one channel keyed <c>("call", caller)</c>, so one
     /// conversation across their calls, answered by the runtime's default agent on thread <c>main</c> unless
-    /// <paramref name="configure"/> says otherwise. Add routes with <see cref="AddWebRtcCalls"/> or
-    /// <see cref="AddSipCalls"/>, or host the calls in ASP.NET with <c>AddVoiceCalls</c>.
+    /// <paramref name="configure"/> says otherwise. Add routes with <see cref="AddWebRtcCalls"/>,
+    /// <see cref="AddSipCalls"/>, <see cref="AddTwilioCalls"/> or <see cref="AddLiveKitCalls"/>, or host the calls in ASP.NET with <c>AddVoiceCalls</c>.
     /// </summary>
     /// <remarks>
     /// The first voice extension on a builder (this, <see cref="AddWebRtcCalls"/> or <see cref="AddSipCalls"/>) also adds
@@ -48,7 +70,7 @@ public static class VoiceRuntimeExtensions
     public static AgentRuntimeBuilder AddWebRtcCalls(this AgentRuntimeBuilder builder, WebRtcAudioCallOptions options)
     {
         ArgumentNullException.ThrowIfNull(options);
-        Feature(builder).AddRoute(host => new WebRtcAudioCallEndpoint(host, options));
+        Feature(builder).AddRoute(host => new WebRtcCallsRoute(host, options));
         return builder;
     }
 
@@ -59,7 +81,48 @@ public static class VoiceRuntimeExtensions
     public static AgentRuntimeBuilder AddSipCalls(this AgentRuntimeBuilder builder, SipEndpointOptions options)
     {
         ArgumentNullException.ThrowIfNull(options);
-        Feature(builder).AddRoute(host => new SipEndpoint(host, options));
+        Feature(builder).AddRoute(host => new SipCallsRoute(host, options));
+        return builder;
+    }
+
+    /// <summary>
+    /// Answers and places phone calls through Twilio Media Streams, on a call host the runtime owns. Twilio reaches your
+    /// server: pass its webhooks and media sockets to <c>runtime.CarrierCalls</c> from your HTTP endpoints (in ASP.NET,
+    /// use <c>AddVoiceCalls().AddTwilio(...)</c> and <c>MapVoiceCalls</c> instead). Twilio echoes a mark once the audio
+    /// before it has played, so a call's heard text is what the caller heard, not what was sent. The route is the
+    /// runtime's dialer for <see cref="DialAsync(AgentRuntime, string, ChannelBinding?, CancellationToken)"/> when it
+    /// is the first route added that dials; dialing needs <see cref="CarrierCallsBuilder.PublicBaseUrl"/>.
+    /// </summary>
+    /// <param name="builder">The runtime builder.</param>
+    /// <param name="options">The Twilio account and its settings.</param>
+    /// <param name="configure">
+    /// Sets the endpoint's settings, such as <see cref="CarrierCallsBuilder.PublicBaseUrl"/>, <see cref="CarrierCallsBuilder.Path"/>
+    /// and <see cref="CarrierCallsBuilder.Answer"/>; the route adds the Twilio carrier itself.
+    /// </param>
+    /// <exception cref="InvalidOperationException">A carrier route was already added.</exception>
+    public static AgentRuntimeBuilder AddTwilioCalls(
+        this AgentRuntimeBuilder builder,
+        TwilioCarrierOptions options,
+        Action<CarrierCallsBuilder>? configure = null)
+    {
+        ArgumentNullException.ThrowIfNull(options);
+        Feature(builder).AddRoute(host => CarrierCallsRoute.Twilio(host, options, configure), once: true);
+        return builder;
+    }
+
+    /// <summary>
+    /// Answers calls from LiveKit rooms, with RealtimeMedia's managed LiveKit client, on a call host the runtime owns.
+    /// The rooms in <see cref="LiveKitOptions.Rooms"/> are joined when the runtime starts; join others with
+    /// <c>runtime.LiveKitCalls.JoinAsync</c>. Each remote participant that becomes a call is answered like any other call,
+    /// keyed by the participant's identity. With <see cref="LiveKitOptions.Sip"/> set, the route also places calls through
+    /// LiveKit SIP when it is the first route added that dials.
+    /// </summary>
+    /// <param name="builder">The runtime builder.</param>
+    /// <param name="options">The LiveKit server, credentials, rooms and media; the codecs must include Opus.</param>
+    public static AgentRuntimeBuilder AddLiveKitCalls(this AgentRuntimeBuilder builder, LiveKitOptions options)
+    {
+        ArgumentNullException.ThrowIfNull(options);
+        Feature(builder).AddRoute(host => new LiveKitCallsRoute(host, options));
         return builder;
     }
 
@@ -126,12 +189,12 @@ public static class VoiceRuntimeExtensions
         return feature;
     }
 
-    private static WebRtcAudioCallEndpoint? WebRtcOf(AgentRuntime runtime)
+    private static VoiceFeature? FeatureOf(AgentRuntime runtime)
     {
         ArgumentNullException.ThrowIfNull(runtime);
         try
         {
-            return runtime.GetFeature<VoiceFeature>().WebRtc;
+            return runtime.GetFeature<VoiceFeature>();
         }
         catch (InvalidOperationException)
         {

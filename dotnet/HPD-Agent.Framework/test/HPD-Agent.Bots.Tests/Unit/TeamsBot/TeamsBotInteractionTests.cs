@@ -229,5 +229,14 @@ public class TeamsBotInteractionTests
         public Task SendCardAsync(TeamsAdaptiveCard card, CancellationToken ct) => Task.CompletedTask;
 
         public Task EndStreamAsync(CancellationToken ct) => Task.CompletedTask;
+
+        public ITeamsConversationHandle Proactive(string appId) => new NoHandle();
+
+        private sealed class NoHandle : ITeamsConversationHandle
+        {
+            public Task SendTextAsync(string text, CancellationToken ct) => Task.CompletedTask;
+
+            public Task SendCardAsync(TeamsAdaptiveCard card, CancellationToken ct) => Task.CompletedTask;
+        }
     }
 }

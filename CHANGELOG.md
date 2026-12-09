@@ -105,6 +105,31 @@ The generated TypeScript `transport` is `"chat" | "realtime"`.
 
 On a realtime agent, barge-in cuts playback and history but the provider keeps generating its full reply (Microsoft.Extensions.AI 10.11 has no response cancel or truncate).
 
+#### Twilio and LiveKit routes
+
+- `AddTwilioCalls(TwilioCarrierOptions, Action<CarrierCallsBuilder>?)` answers Twilio Media Streams calls on a carrier endpoint the runtime owns (`runtime.CarrierCalls`: `HandleWebhookAsync`, `AuthorizeMediaSocket`, `RunMediaSocketAsync`) and dials through Twilio's REST API. Playback is carrier-confirmed by Twilio's marks, so an interrupted reply keeps the text the caller heard. It can be added once.
+- `AddLiveKitCalls(LiveKitOptions)` answers participants of LiveKit rooms (`runtime.LiveKitCalls`), and dials through LiveKit's SIP trunk when `LiveKitOptions.Sip` is set. Needs libopus.
+- **Breaking:** with no `VoiceOptions.Dialer`, `DialAsync` and `BridgeAsync` use the first route added that dials (SIP, Twilio, LiveKit with SIP), not only SIP. Dialing through a carrier that assigns call ids (Twilio) used to throw; the call's binding is now registered once the carrier returns its id.
+- `VoiceFeature` routes share one shape (`IVoiceCallRoute`, internal); `HPD-Agent.Voice` references `HPD-Audio.Carriers.Twilio` and `HPD-Audio.LiveKit`.
+
+#### Calls on a thread
+
+- `runtime.AnswerCallAsync(call, ThreadKey thread, string? agentId = null, ct)` runs a call on a thread the application owns: the call continues the thread's history, on its own channel `("call", callId)` attached to the thread and not persisted. The named agent answers the whole call; with none, `VoiceOptions.Route`, `Binding` or the default agent is chosen once. One live call per thread. A missing session or thread, no agent, or a busy thread throws `InvalidOperationException`; an unknown agent throws `KeyNotFoundException`.
+- `runtime.AnswerWebRtcOfferAsync(offer, caller, thread, agentId?, endpoint?, ct)` checks the thread and agent, then answers a browser offer with a call on the thread, on `runtime.WebRtcCalls` or the `endpoint` of a route the application hosts. A call that joins a thread already holding messages is not greeted (`CallStartedContext.ContinuesConversation`). Refusals are `AudioCallException` (`NotFound`, `InvalidRequest`, `InvalidState`).
+- `MapVoiceCalls` also maps `POST`, `PATCH` and `DELETE /sessions/{sessionId}/threads/{threadId}/voice` when a WebRTC route is added: the offer and an optional `agentId` query parameter in, `{sdp, type, pc_id}` out, the caller from the WebRTC route's `IdentifyCaller`, refusals as `application/problem+json` (`not_found` 404, `invalid_state` 409, `invalid_request` 400). The conventions `MapVoiceCalls` returns cover these routes.
+- HPD RealtimeMedia: `WebRtcAudioCallEndpoint.HandleOfferAsync(request, caller, AudioCallHandler handler, ct)` and `AudioCallHost.AdmitAsync(id, route, create, handler, ct)` run one call with its own handler; `WebRtcRoute` (`GetServices<WebRtcRoute>()`) exposes an `AddWebRtc` route's endpoint, options and `IdentifyCaller(HttpContext)`.
+- TypeScript: `@hpd-research/hpd-agent-client/voice` exports `connectVoice` and `VoiceCall` (`transcript`, `text`, `request`, `state`, `event`; `respond`, `interrupt`, `hangUp`, `thread`), observing the thread with `threadAndDescendants`. `@hpd/realtime-media-client` is an optional peer dependency used only by that entry point. `HpdTransport` gains `resolveUrl`, `clientHeaders` and `clientFetch`.
+
+### Bots answer requests and stop turns
+
+**Breaking.** No aliases.
+
+- Discord, Telegram and WhatsApp render every answerable request with answer controls instead of text saying it can't be answered there: Discord buttons and an Answer… modal (five questions at most); Telegram inline buttons; WhatsApp reply buttons, or a list message beyond three (ten rows at most). Telegram and WhatsApp answer other questions with the conversation's next message, which is not sent to the agent. Buttons carry a stateless token of the request id and the choice's index (`hpd:c:`, `hpd:o:`, `hpd:a:`), within Telegram's 64-byte `callback_data`.
+- Teams renders every request as an Adaptive Card: choices as buttons (`hpd.permission.select`), questions as inputs with Submit (`hpd.request.answer`, inputs `q0`, `q1`, …). A late click is told the request is no longer waiting.
+- Stop controls: a Stop button on Discord's placeholder and `/stop`; `/stop` on Telegram and Teams; the message `stop` on WhatsApp. Each calls `BotChannels.InterruptAsync` and is not sent to the agent.
+- Discord downloads attachments into the input (`DiscordBotConfig.MaxAttachmentBytes`, 20 MB) instead of linking them in the text.
+- Teams posts proactively when no Teams turn is open: it keeps each conversation's reference and adapter when the conversation opens or is continued, and posts turns from your own code, late requests and cards, and turns read back after a restart. The `[ContinueConversation]` handler opens the conversation's channel instead of replying with a fixed string. A message with only file uploads is sent to the agent.
+
 ### Agent client access
 
 **Breaking.** These changes have no aliases or migration.

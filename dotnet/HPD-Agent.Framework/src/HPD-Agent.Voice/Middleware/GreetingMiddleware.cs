@@ -9,6 +9,8 @@ namespace HPD.Agent.Voice;
 /// <remarks>
 /// <list type="bullet">
 /// <item>Each call is greeted, including a later call from the same caller on a persisted channel.</item>
+/// <item>A call that joins a thread already holding messages (<see cref="CallStartedContext.ContinuesConversation"/>) is not
+/// greeted: the caller is continuing that conversation.</item>
 /// <item>A call that starts within <see cref="VoiceConfig.GreetingRedialWindow"/> of the caller's last call ending is not
 /// greeted again (a dropped call redialled). The time comes from this process's memory, so after a restart the first call
 /// is greeted.</item>
@@ -24,7 +26,7 @@ public sealed class GreetingMiddleware : IVoiceCallMiddleware
     public async Task OnCallStartedAsync(CallStartedContext context, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(context);
-        if (!ShouldGreet(context.Voice, context.SinceLastCall))
+        if (context.ContinuesConversation || !ShouldGreet(context.Voice, context.SinceLastCall))
             return;
         await context.SayAsync(context.Voice.Greeting!, cancellationToken).ConfigureAwait(false);
     }

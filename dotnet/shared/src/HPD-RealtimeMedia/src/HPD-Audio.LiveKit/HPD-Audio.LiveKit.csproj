@@ -16,6 +16,8 @@
     <InternalsVisibleTo Include="HPD.Audio.LiveKit.Tests" />
     <InternalsVisibleTo Include="HPD.RealtimeMedia.Hosting.Tests" />
     <InternalsVisibleTo Include="HPD.Media.LiveKit.Interop.Tests" />
+    <!-- The voice route tests run LiveKit calls against the same in-process fakes. -->
+    <InternalsVisibleTo Include="HPD-Agent.Voice.Tests" />
   </ItemGroup>
 
   <ItemGroup>

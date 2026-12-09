@@ -52,11 +52,15 @@ internal sealed partial class VoiceCallSession : ICallSessionControl
     private int _turnsRunning;
     private TurnLatency? _latency;
 
-    public VoiceCallSession(VoiceFeature feature, AudioCall call, ChannelBinding? binding)
+    // Set for a call that joins a thread an application owns (AnswerCallAsync with a thread): its channel is the call's.
+    private readonly CallThread? _target;
+
+    public VoiceCallSession(VoiceFeature feature, AudioCall call, ChannelBinding? binding, CallThread? target = null)
     {
         _feature = feature;
         _call = call;
         _binding = binding;
+        _target = target;
         _logger = feature.Logger;
     }
 
@@ -66,7 +70,8 @@ internal sealed partial class VoiceCallSession : ICallSessionControl
         var context = _feature.Context;
         var startedAt = _feature.TimeProvider.GetTimestamp();
         var caller = CallerOf(_call);
-        var key = new ChannelKey("call", caller.Id);
+        // A caller's calls share their channel; a call on an application's thread has a channel of its own.
+        var key = new ChannelKey("call", _target is null ? caller.Id : _call.Id);
         if (!_feature.TryBeginCall(key, _call))
         {
             _logger.LogWarning(
@@ -85,7 +90,9 @@ internal sealed partial class VoiceCallSession : ICallSessionControl
         var reason = CallEndReason.Failed;
         try
         {
-            (channel, var isFirstCall) = await _feature.OpenAsync(key, _binding, callToken).ConfigureAwait(false);
+            (channel, var isFirstCall) = _target is { } target
+                ? (await _feature.AttachAsync(key, target, callToken).ConfigureAwait(false), true)
+                : await _feature.OpenAsync(key, _binding, callToken).ConfigureAwait(false);
             await context.WaitForChannelOpenedAsync(channel, callToken).ConfigureAwait(false);
 
             var resolution = await channel.ResolveAsync(null, callToken).ConfigureAwait(false);
@@ -270,8 +277,12 @@ internal sealed partial class VoiceCallSession : ICallSessionControl
     private async Task StartHooksAsync(VoiceCallSetup setup, bool isFirstCall, CancellationToken cancellationToken)
     {
         var context = _feature.Context;
+        var continues = _target is { } target &&
+            await context.Runtime.SessionStore.GetThreadAsync(target.Thread, cancellationToken).ConfigureAwait(false) is
+                { MessageCount: > 0 };
         var started = new CallStartedContext((text, token) => setup.Channel.SayAsync(text, token))
         {
+            ContinuesConversation = continues,
             CallId = _call.Id,
             AgentId = setup.AgentId,
             Voice = setup.Voice,

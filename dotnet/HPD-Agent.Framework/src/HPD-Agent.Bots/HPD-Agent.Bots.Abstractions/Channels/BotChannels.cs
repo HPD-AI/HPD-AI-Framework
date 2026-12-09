@@ -235,6 +235,85 @@ public sealed partial class BotChannels : IAsyncDisposable
     }
 
     /// <summary>
+    /// A request pending in a conversation whose <see cref="BotControls.RequestToken"/> is <paramref name="token"/>: how a
+    /// button that carries only the token finds its request. Null when none is pending.
+    /// </summary>
+    internal async ValueTask<ChannelPendingRequest?> GetPendingRequestByTokenAsync(
+        ChannelKey key,
+        string token,
+        CancellationToken cancellationToken = default)
+    {
+        var pump = await EnsurePumpAsync(key, cancellationToken).ConfigureAwait(false);
+        return pump.Pending().FirstOrDefault(pending =>
+            string.Equals(BotControls.RequestToken(pending.RequestId), token, StringComparison.Ordinal));
+    }
+
+    /// <summary>
+    /// Acts on a click of one of the bot's own buttons in a conversation: stops the turn, or answers the request with the
+    /// choice or option picked.
+    /// </summary>
+    /// <param name="key">The conversation the button was clicked in.</param>
+    /// <param name="control">The button.</param>
+    /// <param name="by">Who clicked.</param>
+    /// <param name="clickId">The platform's ID of the click, so a redelivered stop is the same stop.</param>
+    /// <param name="cancellationToken">Cancels the call.</param>
+    /// <returns>Null when it was done; otherwise what to tell the person who clicked.</returns>
+    internal async ValueTask<string?> ClickAsync(
+        ChannelKey key,
+        BotControl control,
+        ChannelParticipant by,
+        string clickId,
+        CancellationToken cancellationToken = default)
+    {
+        if (control.Kind == BotControlKind.Stop)
+        {
+            var stopped = await InterruptAsync(
+                key, $"{Kind}:stop:{clickId}", control.ExecutionId, $"{Kind}:stop", cancellationToken).ConfigureAwait(false);
+            return stopped.Disposition == AgentInputDisposition.Accepted ? null : "Nothing is running to stop.";
+        }
+
+        var pending = await GetPendingRequestByTokenAsync(key, control.Token, cancellationToken).ConfigureAwait(false);
+        if (pending?.Prompt is not { Answerable: true } prompt)
+            return BotChannelText.NotAnswered(AgentRespondStatus.NotFound);
+        AgentRespondResult result;
+        switch (control.Kind)
+        {
+            case BotControlKind.Choice when control.Index >= 0 && control.Index < prompt.Choices.Count:
+                result = await RespondAsync(key, pending.RequestId, prompt.Choices[control.Index].Id, by, cancellationToken)
+                    .ConfigureAwait(false);
+                break;
+            case BotControlKind.Option when BotQuestionAnswers.FromOption(prompt, control.Index) is { } answers:
+                result = await AnswerAsync(key, pending.RequestId, answers, by, cancellationToken).ConfigureAwait(false);
+                break;
+            default:
+                return BotChannelText.NotAnswered(AgentRespondStatus.InvalidResponse);
+        }
+        return result.Accepted ? null : BotChannelText.NotAnswered(result.Status);
+    }
+
+    /// <summary>
+    /// Answers the oldest pending request with questions in a conversation with a message's text, for a platform with no
+    /// form (see <see cref="BotQuestionAnswers"/>). The message is then not sent as input.
+    /// </summary>
+    /// <returns>Null when no answerable request with questions is pending; otherwise the result.</returns>
+    internal async ValueTask<AgentRespondResult?> TryAnswerByTextAsync(
+        ChannelKey key,
+        string? text,
+        ChannelParticipant by,
+        CancellationToken cancellationToken = default)
+    {
+        if (string.IsNullOrWhiteSpace(text))
+            return null;
+        var pump = await EnsurePumpAsync(key, cancellationToken).ConfigureAwait(false);
+        var pending = pump.Pending().FirstOrDefault(static pending =>
+            pending.Prompt is { Answerable: true, Questions.Count: > 0, CreateAnswersResponse: not null });
+        if (pending is null)
+            return null;
+        return await AnswerAsync(key, pending.RequestId, BotQuestionAnswers.FromText(pending.Prompt!, text), by, cancellationToken)
+            .ConfigureAwait(false);
+    }
+
+    /// <summary>
     /// Stops a turn of a conversation, such as from the stop control on its placeholder. The turn ends as
     /// <see cref="ThreadExecutionOutcome.Cancelled"/>.
     /// </summary>

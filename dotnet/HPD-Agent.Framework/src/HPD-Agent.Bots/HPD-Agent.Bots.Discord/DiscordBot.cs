@@ -9,6 +9,7 @@ using HPD.Agent.Bots.Discord.Payloads;
 using HPD.Agent.Bots.Streaming;
 using HPD.Agent.Channels;
 using HPD.Agent.Hosting.Lifecycle;
+using Microsoft.Extensions.AI;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
@@ -57,11 +58,13 @@ public record DiscordUserInfo(
 /// turn answers by editing the interaction's response. A message that mentions the bot (forwarded from the Gateway) is
 /// sent with <c>ClientInputId</c> <c>discord:{message id}</c>. A mention at the top level of a server channel starts
 /// its own conversation, keyed by the thread the bot starts from the message to reply in; Discord gives that thread the
-/// message's ID, so later messages in the thread continue the conversation. Attachments are passed as links in the
+/// message's ID, so later messages in the thread continue the conversation. A message's attachments up to
+/// <see cref="DiscordBotConfig.MaxAttachmentBytes"/> are downloaded into the input; larger ones are named in its
 /// text.</para>
-/// <para>A turn posts a placeholder and edits it as its text streams, at most every 1000 ms. A message that joins or
-/// queues behind the running turn gets a reaction; a slash command gets a short reply instead. Requests are posted as
-/// text saying they cannot be answered from Discord; cards are posted as embeds after the text.</para>
+/// <para>A turn posts a placeholder with a Stop button and edits it as its text streams, at most every 1000 ms; the
+/// <c>/stop</c> command also stops the running turn. A message that joins or queues behind the running turn gets a
+/// reaction; a slash command gets a short reply instead. A request is posted with a button per choice, and an
+/// Answer button that opens a form for its questions (at most five); cards are posted as embeds after the text.</para>
 /// </remarks>
 [HpdBot("discord")]
 [HpdStreaming(StreamingStrategy.PostAndEdit, EditIntervalMs = 1000)]
@@ -200,6 +203,13 @@ public partial class DiscordBot : IBotChannelRenderer, IAsyncDisposable
         if (GetUser(payload) is { } user)
         {
             var conversation = ConversationOf(payload.GuildId, payload.Channel, payload.ChannelId);
+            if (IsStopCommand(payload.Data))
+            {
+                var by = Participant(user);
+                _channels.Enqueue(conversation.Key, ct => StopCommandAsync(conversation, payload, by, ct));
+                return Task.FromResult(JsonResponse(new DiscordInteractionResponse(Type: 5, new DiscordMessagePayload(Flags: Ephemeral))));
+            }
+
             var input = BuildInteractionInput(payload, user);
             _channels.Enqueue(conversation.Key, ct =>
                 _channels.SendAsync(conversation.Key, input, DiscordReplyTarget.Interaction(payload.Token), ct).AsTask());
@@ -209,16 +219,26 @@ public partial class DiscordBot : IBotChannelRenderer, IAsyncDisposable
     }
 
     [HpdBotEventHandler("message_component")]
-    private Task<BotAdapterResponse> HandleButtonClickAsync(BotRequestContext ctx, DiscordInteraction payload)
+    private async Task<BotAdapterResponse> HandleButtonClickAsync(BotRequestContext ctx, DiscordInteraction payload)
     {
-        _ = ctx;
         var user = GetUser(payload);
-        if (user is null) return Task.FromResult(BotAdapterResponse.Ok());
+        if (user is null) return BotAdapterResponse.Ok();
 
         var customId = payload.Data is { } data && data.TryGetProperty("custom_id", out var cid)
             ? cid.GetString()
             : null;
-        if (customId is null) return Task.FromResult(BotAdapterResponse.Ok());
+        if (customId is null) return BotAdapterResponse.Ok();
+
+        // The bot's own buttons: stop, a request's choices, and the Answer button that opens the request's form.
+        if (BotControls.TryParse(customId, out var control))
+        {
+            var conversation = ConversationOf(payload.GuildId, payload.Channel, payload.ChannelId);
+            var by = Participant(user);
+            if (control.Kind == BotControlKind.Answer)
+                return await OpenAnswerFormAsync(conversation, control.Token, ctx.CancellationToken);
+            _channels.Enqueue(conversation.Key, ct => ClickAsync(conversation, control, payload, by, ct));
+            return JsonResponse(new DiscordInteractionResponse(Type: 6));
+        }
 
         OnButtonClick?.Invoke(new DiscordButtonClickEvent(
             CustomId: customId,
@@ -227,7 +247,7 @@ public partial class DiscordBot : IBotChannelRenderer, IAsyncDisposable
             User: MapUser(user),
             Payload: payload));
 
-        return Task.FromResult(JsonResponse(new DiscordInteractionResponse(Type: 6)));
+        return JsonResponse(new DiscordInteractionResponse(Type: 6));
     }
 
     [HpdBotEventHandler("modal_submit")]
@@ -240,6 +260,16 @@ public partial class DiscordBot : IBotChannelRenderer, IAsyncDisposable
         var customId = payload.Data is { } data && data.TryGetProperty("custom_id", out var cid)
             ? cid.GetString() ?? ""
             : "";
+
+        // The answer form of a request: one text input per question, named by its index.
+        if (BotControls.TryParse(customId, out var control) && control.Kind == BotControlKind.Answer)
+        {
+            var conversation = ConversationOf(payload.GuildId, payload.Channel, payload.ChannelId);
+            var values = ExtractModalValues(payload.Data);
+            var by = Participant(user);
+            _channels.Enqueue(conversation.Key, ct => AnswerFormAsync(conversation, control.Token, values, payload, by, ct));
+            return Task.FromResult(JsonResponse(new DiscordInteractionResponse(Type: 6)));
+        }
 
         OnModalSubmit?.Invoke(new DiscordModalSubmitEvent(
             CustomId: customId,
@@ -266,9 +296,8 @@ public partial class DiscordBot : IBotChannelRenderer, IAsyncDisposable
         if (!IsMentioned(data)) return BotAdapterResponse.Ok();
 
         var (conversation, replyTarget) = await ResolveGatewayConversationAsync(data, ctx.CancellationToken);
-        var input = BuildGatewayInput(data);
-        _channels.Enqueue(conversation.Key, ct =>
-            _channels.SendAsync(conversation.Key, input, replyTarget, ct).AsTask());
+        _channels.Enqueue(conversation.Key, async ct =>
+            await _channels.SendAsync(conversation.Key, await BuildGatewayInputAsync(data, ct), replyTarget, ct));
 
         return BotAdapterResponse.Ok();
     }
@@ -306,9 +335,11 @@ public partial class DiscordBot : IBotChannelRenderer, IAsyncDisposable
         var target = DiscordReplyTarget.Parse(turn.ReplyTarget);
 
         // A slash command's deferred response already shows that the bot is thinking; the turn edits it.
-        if (target.InteractionToken is not null)
+        if (target.InteractionToken is { } token)
         {
             turn.Placeholder = InteractionResponseHandle;
+            await Api.EditInteractionResponseAsync(
+                _config.ApplicationId, token, new DiscordMessagePayload(Content: PlaceholderText, Components: StopRow(turn)), cancellationToken);
             return;
         }
 
@@ -323,7 +354,8 @@ public partial class DiscordBot : IBotChannelRenderer, IAsyncDisposable
                 cancellationToken);
         }
 
-        turn.Placeholder = await Api.PostMessageAsync(conversation.PostChannelId, PlaceholderText, cancellationToken);
+        turn.Placeholder = await Api.PostMessageAsync(
+            conversation.PostChannelId, new DiscordMessagePayload(Content: PlaceholderText, Components: StopRow(turn)), cancellationToken);
     }
 
     /// <inheritdoc />
@@ -339,8 +371,17 @@ public partial class DiscordBot : IBotChannelRenderer, IAsyncDisposable
     {
         var note = BotChannelText.EndNote(end);
         if (turn.Placeholder is { } placeholder && !turn.PlaceholderUsed)
+        {
             await EditAsync(turn, placeholder, note ?? BotChannelText.NoReply, cancellationToken);
-        else if (note is not null)
+            return;
+        }
+
+        // The placeholder shows the turn's first message: it keeps that text and loses its Stop button.
+        if (turn.Placeholder is { } used && turn.IsLive &&
+            turn.Messages.FirstOrDefault(message => message.Handle == used) is { } first &&
+            SplitMessage(_formatter.ToDiscordMarkdown(first.Text)) is [var shown, ..])
+            await EditAsync(turn, used, shown, cancellationToken);
+        if (note is not null)
             await PostAsync(turn.Key, turn, new DiscordMessagePayload(Content: note), cancellationToken);
     }
 
@@ -355,12 +396,13 @@ public partial class DiscordBot : IBotChannelRenderer, IAsyncDisposable
             Components: actionRows.Length > 0 ? [.. actionRows] : null), cancellationToken);
     }
 
-    /// <summary>Posts a request as text that says it cannot be answered from Discord.</summary>
+    /// <summary>Posts a request with a button per choice, and an Answer button that opens a form for its questions.</summary>
     [HpdPermissionHandler]
     private async ValueTask<string?> RenderRequestCoreAsync(BotRequest request, CancellationToken cancellationToken)
     {
-        var text = TruncateContent(BotChannelText.Request(request, Platform));
-        var handle = await PostAsync(request.Key, request.Turn, new DiscordMessagePayload(Content: text), cancellationToken);
+        var text = TruncateContent(BotChannelText.Request(request, Platform, answerByText: false));
+        var handle = await PostAsync(
+            request.Key, request.Turn, new DiscordMessagePayload(Content: text, Components: RequestRows(request)), cancellationToken);
         _requestTexts[handle] = text;
         return handle;
     }
@@ -376,7 +418,7 @@ public partial class DiscordBot : IBotChannelRenderer, IAsyncDisposable
         await Api.EditMessageAsync(
             conversation.PostChannelId,
             closed.Handle,
-            new DiscordMessagePayload(Content: TruncateContent(text is null ? status : $"{text}\n{status}")),
+            new DiscordMessagePayload(Content: TruncateContent(text is null ? status : $"{text}\n{status}"), Components: []),
             cancellationToken);
     }
 
@@ -430,7 +472,8 @@ public partial class DiscordBot : IBotChannelRenderer, IAsyncDisposable
         }
         else if (!text.Handle.StartsWith(FollowupHandlePrefix, StringComparison.Ordinal))
         {
-            await EditAsync(turn, text.Handle, chunks[0], ct);
+            // The placeholder carries the Stop button until the turn ends.
+            await EditAsync(turn, text.Handle, chunks[0], ct, text.Handle == turn.Placeholder && turn.IsLive ? StopRow(turn) : null);
         }
         else
         {
@@ -446,9 +489,10 @@ public partial class DiscordBot : IBotChannelRenderer, IAsyncDisposable
     }
 
     // Edits a turn's message: the interaction's response, or a message in the conversation.
-    private async Task EditAsync(BotTurn turn, string handle, string content, CancellationToken ct)
+    private async Task EditAsync(
+        BotTurn turn, string handle, string content, CancellationToken ct, List<DiscordActionRow>? components = null)
     {
-        var payload = new DiscordMessagePayload(Content: TruncateContent(content));
+        var payload = new DiscordMessagePayload(Content: TruncateContent(content), Components: components ?? []);
         if (handle == InteractionResponseHandle)
         {
             if (DiscordReplyTarget.Parse(turn.ReplyTarget).InteractionToken is { } token)
@@ -564,16 +608,168 @@ public partial class DiscordBot : IBotChannelRenderer, IAsyncDisposable
         };
     }
 
-    private ChannelInput BuildGatewayInput(DiscordGatewayMessage data)
+    // The message's text, and its attachments downloaded into the input; one too large or failing is named in the text.
+    private async Task<ChannelInput> BuildGatewayInputAsync(DiscordGatewayMessage data, CancellationToken ct)
     {
-        var text = AppendAttachmentLinks(_formatter.ToPlainText(data.Content), data.Attachments);
+        var text = _formatter.ToPlainText(data.Content).Trim();
+        List<AIContent> contents = [];
+        List<string> skipped = [];
+        foreach (var attachment in data.Attachments)
+        {
+            if (await DownloadAsync(attachment, ct) is { } content)
+                contents.Add(content);
+            else
+                skipped.Add(attachment.Filename);
+        }
+        if (skipped.Count > 0)
+        {
+            var note = $"[Attached but not read: {string.Join(", ", skipped)}]";
+            text = text.Length == 0 ? note : $"{text}\n{note}";
+        }
+
         return new ChannelInput
         {
             Sender = new ChannelParticipant(data.Author.Id, data.Author.GlobalName ?? data.Author.Username),
             Text = text.Length == 0 ? null : text,
+            Contents = contents,
             ClientInputId = DiscordInputId.ForMessage(data.Id),
         };
     }
+
+    private async Task<AIContent?> DownloadAsync(DiscordAttachment attachment, CancellationToken ct)
+    {
+        if (string.IsNullOrWhiteSpace(attachment.Url) || attachment.Size > _config.MaxAttachmentBytes || _api is null)
+            return null;
+        try
+        {
+            var bytes = await _api.DownloadAttachmentAsync(attachment.Url, _config.MaxAttachmentBytes, ct);
+            return bytes is null
+                ? null
+                : new DataContent(bytes, attachment.ContentType ?? "application/octet-stream") { Name = attachment.Filename };
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            _logger.LogWarning(ex, "Downloading Discord attachment {AttachmentId} failed.", attachment.Id);
+            return null;
+        }
+    }
+
+    // ── The bot's own buttons and commands ────────────────────────────────────
+
+    private const int Ephemeral = 64;
+
+    private static bool IsStopCommand(JsonElement? data) =>
+        data is { } command && command.TryGetProperty("name", out var name) && name.GetString() == "stop";
+
+    private async Task StopCommandAsync(
+        DiscordConversation conversation, DiscordInteraction payload, ChannelParticipant by, CancellationToken ct)
+    {
+        var note = await _channels.ClickAsync(conversation.Key, new BotControl(BotControlKind.Stop, "", 0, null), by, payload.Id, ct);
+        await Api.EditInteractionResponseAsync(
+            _config.ApplicationId, payload.Token, new DiscordMessagePayload(Content: note ?? "Stopped."), ct);
+    }
+
+    private async Task ClickAsync(
+        DiscordConversation conversation, BotControl control, DiscordInteraction payload, ChannelParticipant by, CancellationToken ct)
+    {
+        var note = await _channels.ClickAsync(conversation.Key, control, by, payload.Id, ct);
+        if (note is not null)
+            await TellAsync(payload, note, ct);
+    }
+
+    // The request's form: a text input per question (Discord allows five), each named by the question's index.
+    private async Task<BotAdapterResponse> OpenAnswerFormAsync(DiscordConversation conversation, string token, CancellationToken ct)
+    {
+        var pending = await _channels.GetPendingRequestByTokenAsync(conversation.Key, token, ct);
+        if (pending?.Prompt is not { Answerable: true, Questions.Count: > 0 } prompt)
+        {
+            return JsonResponse(new DiscordInteractionResponse(
+                Type: 4, new DiscordMessagePayload(Content: BotChannelText.NotAnswered(AgentRespondStatus.NotFound), Flags: Ephemeral)));
+        }
+        return BotAdapterResponse.Json(
+            new DiscordModalResponse(9, BuildAnswerForm(pending.RequestId, prompt)),
+            DiscordBotJsonContext.Default.DiscordModalResponse);
+    }
+
+    internal static DiscordModal BuildAnswerForm(string requestId, ChannelRequestPrompt prompt) => new(
+        BotControls.Answer(requestId),
+        Truncate(prompt.Title, 45),
+        [.. prompt.Questions.Take(5).Select((question, index) => new DiscordModalRow(1,
+        [
+            new DiscordTextInput(
+                4,
+                index.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                question.Options is { Length: > 0 } ? 1 : 2,
+                Truncate(question.Text, 45),
+                question.Options is { Length: > 0 } options
+                    ? Truncate(string.Join(", ", options.Select((option, n) => $"{n + 1}. {option.Label}")), 100)
+                    : null)
+        ]))]);
+
+    private async Task AnswerFormAsync(
+        DiscordConversation conversation,
+        string token,
+        IReadOnlyDictionary<string, string> values,
+        DiscordInteraction payload,
+        ChannelParticipant by,
+        CancellationToken ct)
+    {
+        var pending = await _channels.GetPendingRequestByTokenAsync(conversation.Key, token, ct);
+        if (pending?.Prompt is not { } prompt)
+        {
+            await TellAsync(payload, BotChannelText.NotAnswered(AgentRespondStatus.NotFound), ct);
+            return;
+        }
+        var answers = BotQuestionAnswers.FromValues(prompt, index =>
+            values.GetValueOrDefault(index.ToString(System.Globalization.CultureInfo.InvariantCulture)));
+        var result = await _channels.AnswerAsync(conversation.Key, pending.RequestId, answers, by, ct);
+        if (!result.Accepted)
+            await TellAsync(payload, BotChannelText.NotAnswered(result.Status), ct);
+    }
+
+    // A note only the person who clicked sees.
+    private async Task TellAsync(DiscordInteraction payload, string text, CancellationToken ct)
+    {
+        try
+        {
+            await Api.PostInteractionFollowupAsync(
+                _config.ApplicationId, payload.Token, new DiscordMessagePayload(Content: text, Flags: Ephemeral), ct);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            _logger.LogDebug(ex, "Posting an ephemeral Discord message failed.");
+        }
+    }
+
+    /// <summary>The Stop button of a live turn's placeholder.</summary>
+    internal static List<DiscordActionRow> StopRow(BotTurn turn) =>
+        [new DiscordActionRow([new DiscordButton(4, "Stop", BotControls.Stop(turn.ThreadExecutionId, 100))])];
+
+    /// <summary>A request's buttons: Answer… for its questions, then one per choice; none when it can't be answered here.</summary>
+    internal static List<DiscordActionRow>? RequestRows(BotRequest request)
+    {
+        if (request.Prompt is not { Answerable: true } prompt)
+            return null;
+        List<DiscordButton> buttons = [];
+        if (prompt.Questions.Count > 0 && prompt.CreateAnswersResponse is not null)
+            buttons.Add(new DiscordButton(1, "Answer…", BotControls.Answer(request.RequestId)));
+        for (var index = 0; index < prompt.Choices.Count && buttons.Count < 25; index++)
+        {
+            var choice = prompt.Choices[index];
+            buttons.Add(new DiscordButton(
+                choice.Kind switch
+                {
+                    ChannelRequestChoiceKind.Approve => 3,
+                    ChannelRequestChoiceKind.Deny => 4,
+                    _ => 2,
+                },
+                Truncate(choice.Label, 80),
+                BotControls.Choice(request.RequestId, index)));
+        }
+        return buttons.Count == 0 ? null : [.. buttons.Chunk(5).Select(row => new DiscordActionRow([.. row]))];
+    }
+
+    private static ChannelParticipant Participant(DiscordUser user) => new(user.Id, user.GlobalName ?? user.Username);
 
     private static (string Command, string Text) ParseSlashCommand(JsonElement? data)
     {
@@ -659,27 +855,6 @@ public partial class DiscordBot : IBotChannelRenderer, IAsyncDisposable
     private static string Truncate(string value, int maximumLength)
         => value.Length <= maximumLength ? value : value[..(maximumLength - 1)] + "…";
 
-    private static string AppendAttachmentLinks(string text, IReadOnlyList<DiscordAttachment> attachments)
-    {
-        if (attachments.Count == 0)
-            return text;
-
-        var builder = new StringBuilder(text.Trim());
-        foreach (var attachment in attachments)
-        {
-            if (string.IsNullOrWhiteSpace(attachment.Url))
-                continue;
-
-            if (builder.Length > 0)
-                builder.AppendLine();
-            builder.Append(attachment.Filename);
-            builder.Append(": ");
-            builder.Append(attachment.Url);
-        }
-
-        return builder.ToString();
-    }
-
     private static string NormalizeDiscordEmoji(string emojiName)
         => BotEmojiResolver.ToDiscordName(emojiName);
 
@@ -703,6 +878,7 @@ public partial class DiscordBot : IBotChannelRenderer, IAsyncDisposable
 [System.Text.Json.Serialization.JsonSerializable(typeof(DiscordGatewayMessage))]
 [System.Text.Json.Serialization.JsonSerializable(typeof(DiscordGatewayReaction))]
 [System.Text.Json.Serialization.JsonSerializable(typeof(DiscordInteractionResponse))]
+[System.Text.Json.Serialization.JsonSerializable(typeof(DiscordModalResponse))]
 [System.Text.Json.Serialization.JsonSerializable(typeof(DiscordMessagePayload))]
 [System.Text.Json.Serialization.JsonSerializable(typeof(DiscordEmbed))]
 [System.Text.Json.Serialization.JsonSerializable(typeof(DiscordActionRow))]

@@ -98,6 +98,10 @@ public sealed class TeamsAgent : AgentApplication
         return TeamsThreadId.FormatRaw(conversationId, conversation.Reference.ServiceUrl ?? serviceUrl);
     }
 
+    /// <summary>
+    /// A proactive continuation (from the SDK's proactive endpoints) re-opens the conversation, so that its output is
+    /// posted to it again, such as after a restart.
+    /// </summary>
     [ContinueConversation]
     public Task OnContinueConversationAsync(
         ITurnContext turnContext,

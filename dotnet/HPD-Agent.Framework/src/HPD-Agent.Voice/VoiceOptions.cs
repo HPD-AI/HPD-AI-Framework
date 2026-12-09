@@ -52,7 +52,7 @@ public sealed class VoiceOptions
 
     /// <summary>
     /// Places <see cref="VoiceRuntimeExtensions.DialAsync(AgentRuntime, string, ChannelBinding?, CancellationToken)"/>
-    /// calls. Null uses the SIP route when one was added, else the dialer in the runtime's services.
+    /// calls. Null uses the first route added that dials (SIP, Twilio, LiveKit with a SIP trunk), else the dialer in the runtime's services.
     /// </summary>
     public IAudioCallDialer? Dialer { get; set; }
 

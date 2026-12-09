@@ -10,6 +10,10 @@
     ".": {
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js"
+    },
+    "./voice": {
+      "types": "./dist/voice.d.ts",
+      "import": "./dist/voice.js"
     }
   },
   "files": ["dist", "README.md", "sdk-ir.json", "hpd-client.generated.json"],
@@ -22,7 +26,16 @@
     "conformance": "node conformance.mjs",
     "prepublishOnly": "npm run build"
   },
+  "peerDependencies": {
+    "@hpd/realtime-media-client": "^0.1.0"
+  },
+  "peerDependenciesMeta": {
+    "@hpd/realtime-media-client": {
+      "optional": true
+    }
+  },
   "devDependencies": {
+    "@hpd/realtime-media-client": "file:../hpd-realtime-media-client",
     "typescript": "^5.0.0"
   },
   "engines": {

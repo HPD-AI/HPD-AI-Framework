@@ -45,6 +45,40 @@ public sealed record WebRtcRouteOptions
     public WebRtcAudioCallOptions Calls { get; init; } = RealtimeMediaDefaults.WebRtc;
 }
 
+/// <summary>
+/// A WebRTC route added with <c>AddWebRtc</c>, resolvable with <c>GetServices&lt;WebRtcRoute&gt;()</c> in the order the
+/// routes were added: for signaling an application maps on the same route besides <c>MapAudioCalls</c>, such as an offer
+/// whose call joins a conversation the request names.
+/// </summary>
+public sealed class WebRtcRoute
+{
+    private readonly WebRtcRegistration registration;
+    private readonly IServiceProvider services;
+
+    internal WebRtcRoute(WebRtcRegistration registration, IServiceProvider services, WebRtcRouteOptions options)
+    {
+        this.registration = registration;
+        this.services = services;
+        Options = options;
+    }
+
+    /// <summary>Gets the route's options.</summary>
+    public WebRtcRouteOptions Options { get; }
+
+    /// <summary>Gets the route's endpoint, which answers offers, candidates, and hang-ups.</summary>
+    public WebRtcAudioCallEndpoint Endpoint => registration.Get(services).Endpoint;
+
+    /// <summary>
+    /// Identifies the caller of a signaling request as the route's own offers do (<see cref="WebRtcRouteOptions.IdentifyCaller"/>),
+    /// or null when the route identifies no one.
+    /// </summary>
+    public AudioCallParty? IdentifyCaller(HttpContext context)
+    {
+        ArgumentNullException.ThrowIfNull(context);
+        return Options.IdentifyCaller?.Invoke(context);
+    }
+}
+
 /// <summary>One <c>AddWebRtc</c>: builds its front end once, when it is first resolved.</summary>
 internal sealed class WebRtcRegistration(WebRtcRouteOptions options)
 {

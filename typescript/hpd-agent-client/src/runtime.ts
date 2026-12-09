@@ -574,6 +574,25 @@ export class HpdTransport {
     };
   }
 
+  /**
+   * The absolute URL of `path` under the base URL, for a request another client sends to the same host, such as a
+   * call's WebRTC signaling (`@hpd-research/hpd-agent-client/voice`).
+   */
+  public resolveUrl(path: string, query: URLSearchParams = new URLSearchParams()): string {
+    return this.url(path, query).toString();
+  }
+
+  /** The client-wide headers, such as authorization, without `Accept`, for a request another client sends. */
+  public clientHeaders(): Record<string, string> {
+    const { Accept: _accept, ...rest } = this.headers;
+    return { ...rest };
+  }
+
+  /** The fetch implementation this transport uses, for a request another client sends. */
+  public clientFetch(): typeof globalThis.fetch {
+    return this.fetchImpl;
+  }
+
   private url(path: string, query: URLSearchParams): URL {
     const url = new URL(path.replace(/^\/+/, ''), this.baseUrl);
     url.search = query.toString();

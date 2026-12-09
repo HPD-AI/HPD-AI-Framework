@@ -12,6 +12,7 @@ using Telegram.Bot;
 using Telegram.Bot.Args;
 using Telegram.Bot.Exceptions;
 using Telegram.Bot.Requests;
+using Telegram.Bot.Types.ReplyMarkups;
 using Telegram.Bot.Requests.Abstractions;
 using Telegram.Bot.Types;
 using ChatType = Telegram.Bot.Types.Enums.ChatType;
@@ -136,8 +137,23 @@ public sealed class TelegramBotChannelsTests
             .Any(send => send.Text.Contains("still answering", StringComparison.Ordinal)), "the refusal was posted");
     }
 
+    private static string Click(string data, int updateId = 900, int messageId = 1000) =>
+        $$"""
+        {
+          "update_id": {{updateId}},
+          "callback_query": {
+            "id": "cb{{updateId}}", "chat_instance": "ci", "data": "{{data}}",
+            "from": { "id": 7, "is_bot": false, "first_name": "Ada" },
+            "message": { "message_id": {{messageId}}, "date": 1700000000, "chat": { "id": 123, "type": "private", "first_name": "Ada" }, "text": "x" }
+          }
+        }
+        """;
+
+    private static List<InlineKeyboardButton> Buttons(SendMessageRequest send) =>
+        send.ReplyMarkup is InlineKeyboardMarkup keyboard ? [.. keyboard.InlineKeyboard.SelectMany(row => row)] : [];
+
     [Fact]
-    public async Task Request_IsPostedAsTextSayingItCannotBeAnsweredFromTelegram()
+    public async Task Approval_IsPostedWithAButtonPerChoice_InCallbackDatasSixtyFourBytes_AndAClickAnswersIt()
     {
         var feature = new RequestFeature();
         await using var runtime = await BotTestRuntime.BuildAsync(new ScriptedChatClient(), feature);
@@ -145,13 +161,85 @@ public sealed class TelegramBotChannelsTests
         await using var bot = Bot(runtime, telegram);
         var channel = await bot.Channels.OpenAsync(new TelegramConversation("123", "").Key);
 
-        _ = feature.Context.RequestAsync<UserQuestionRequestEvent, QuestionResponseEvent>(
-            BotTestRuntime.Main(channel), new UserQuestionRequestEvent("q1", "AskUser", [new("env", "Which environment?")]));
+        var asked = BotTestRuntime.AskPermissionAsync(feature, channel, id: new string('p', 200));
+        await telegram.WaitUntilAsync(() => telegram.Requests.OfType<SendMessageRequest>().Any(), "the request was posted");
+        var posted = telegram.Requests.OfType<SendMessageRequest>().Single();
+        posted.Text.Should().Contain("It deletes files.").And.NotContain("can't");
+        var buttons = Buttons(posted);
+        buttons.Select(button => button.Text).Should().Equal("Allow", "Deny");
+        buttons.Should().OnlyContain(button => Encoding.UTF8.GetByteCount(button.CallbackData!) <= 64, "a long request ID still fits");
 
+        await SendAsync(bot, Click(buttons[0].CallbackData!));
+
+        (await asked.WaitAsync(BotTestRuntime.Wait)).ChoiceId.Should().Be("allow");
+        telegram.Requests.OfType<AnswerCallbackQueryRequest>().Single().Text.Should().BeNull();
+        await telegram.WaitUntilAsync(() => telegram.Requests.OfType<EditMessageTextRequest>()
+            .Any(edit => edit.MessageId == 1000 && edit.Text.Contains("Answered by 7.", StringComparison.Ordinal)), "the request shows who answered");
+    }
+
+    [Fact]
+    public async Task Approval_ClickedAfterItWasAnswered_IsToldInTheClickersAlert()
+    {
+        var feature = new RequestFeature();
+        await using var runtime = await BotTestRuntime.BuildAsync(new ScriptedChatClient(), feature);
+        var telegram = new FakeTelegram();
+        await using var bot = Bot(runtime, telegram);
+        var channel = await bot.Channels.OpenAsync(new TelegramConversation("123", "").Key);
+        var asked = BotTestRuntime.AskPermissionAsync(feature, channel);
+        await telegram.WaitUntilAsync(() => telegram.Requests.OfType<SendMessageRequest>().Any(), "the request was posted");
+
+        await SendAsync(bot, Click(BotControls.Choice("p1", 1), updateId: 901));
+        (await asked.WaitAsync(BotTestRuntime.Wait)).ChoiceId.Should().Be("deny");
+        await SendAsync(bot, Click(BotControls.Choice("p1", 0), updateId: 902));
+
+        telegram.Requests.OfType<AnswerCallbackQueryRequest>().Last().Text.Should().Be("That is no longer waiting for an answer.");
+    }
+
+    [Fact]
+    public async Task QuestionWithOptions_HasAButtonPerOption_AndOneWithout_IsAnsweredByTheNextMessage()
+    {
+        var feature = new RequestFeature();
+        var client = new ScriptedChatClient();
+        await using var runtime = await BotTestRuntime.BuildAsync(client, feature);
+        var telegram = new FakeTelegram();
+        await using var bot = Bot(runtime, telegram);
+        var channel = await bot.Channels.OpenAsync(new TelegramConversation("123", "").Key);
+
+        var picked = feature.Context.RequestAsync<UserQuestionRequestEvent, QuestionResponseEvent>(
+            BotTestRuntime.Main(channel),
+            new UserQuestionRequestEvent("q1", "AskUser", [new("env", "Which environment?", Options: [new("staging", "Staging"), new("prod", "Production")])]));
+        await telegram.WaitUntilAsync(() => telegram.Requests.OfType<SendMessageRequest>().Any(), "the question was posted");
+        var options = Buttons(telegram.Requests.OfType<SendMessageRequest>().Single());
+        options.Select(button => button.Text).Should().StartWith(["Staging", "Production"]);
+        await SendAsync(bot, Click(options[1].CallbackData!));
+        (await picked.WaitAsync(BotTestRuntime.Wait)).Answers.Single().SelectedOptionIds.Should().Equal("prod");
+
+        var typed = feature.Context.RequestAsync<UserQuestionRequestEvent, QuestionResponseEvent>(
+            BotTestRuntime.Main(channel), new UserQuestionRequestEvent("q2", "AskUser", [new("why", "Why?")]));
         await telegram.WaitUntilAsync(() => telegram.Requests.OfType<SendMessageRequest>()
-            .Any(send => send.Text.Contains("Which environment?", StringComparison.Ordinal) &&
-                         send.Text.Contains("from Telegram", StringComparison.Ordinal)), "the request was posted as text");
-        telegram.Requests.OfType<SendMessageRequest>().Single().ReplyMarkup.Should().BeNull("it has no answer buttons");
+            .Any(send => send.Text.Contains("Why?", StringComparison.Ordinal) && send.Text.Contains("Reply with your answer", StringComparison.Ordinal)),
+            "the question says to reply");
+        await SendAsync(bot, Message(42, "release day"));
+
+        (await typed.WaitAsync(BotTestRuntime.Wait)).Answers.Single().CustomText.Should().Be("release day");
+        client.Calls.Should().Be(0, "the answer is not sent to the agent");
+    }
+
+    [Fact]
+    public async Task StopCommand_StopsTheRunningTurn_AndIsNotSentToTheAgent()
+    {
+        var client = new ScriptedChatClient { Held = true };
+        await using var runtime = await BotTestRuntime.BuildAsync(client);
+        var telegram = new FakeTelegram();
+        await using var bot = Bot(runtime, telegram);
+
+        await SendAsync(bot, Message(42, "hi"));
+        await BotTestRuntime.WaitUntilAsync(() => client.Calls >= 1, "the turn called the model");
+        await SendAsync(bot, Message(43, "/stop"));
+
+        await telegram.WaitUntilAsync(() => telegram.Requests.OfType<SendMessageRequest>().Any(send => send.Text == "(stopped)"), "the turn ended stopped");
+        client.Calls.Should().Be(1);
+        telegram.Requests.OfType<SetMessageReactionRequest>().Should().BeEmpty("/stop is not a message to the agent");
     }
 
     [Fact]

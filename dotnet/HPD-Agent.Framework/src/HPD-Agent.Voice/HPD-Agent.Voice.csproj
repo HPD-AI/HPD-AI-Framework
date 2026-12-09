@@ -12,7 +12,7 @@
     <!-- Package metadata. -->
     <PackageId>HPD-Agent.Voice</PackageId>
     <Description>Phone and browser calls to agents on the HPD agent runtime: one channel per caller, call hooks, and the call's speech pipeline.</Description>
-    <PackageTags>ai;agent;voice;calls;telephony;webrtc;sip</PackageTags>
+    <PackageTags>ai;agent;voice;calls;telephony;webrtc;sip;twilio;livekit</PackageTags>
   </PropertyGroup>
 
   <ItemGroup>
@@ -25,10 +25,14 @@
     <ProjectReference Include="../../../shared/src/HPD-RealtimeMedia/src/HPD-Audio.WebRTC/HPD-Audio.WebRTC.csproj" Condition="'$(UsePublishedHpdDependencies)' != 'true'" />
     <ProjectReference Include="../../../shared/src/HPD-RealtimeMedia/src/HPD-Audio.Sip/HPD-Audio.Sip.csproj" Condition="'$(UsePublishedHpdDependencies)' != 'true'" />
     <ProjectReference Include="../../../shared/src/HPD-RealtimeMedia/src/HPD-Audio.Bridging/HPD-Audio.Bridging.csproj" Condition="'$(UsePublishedHpdDependencies)' != 'true'" />
+    <ProjectReference Include="../../../shared/src/HPD-RealtimeMedia/src/HPD-Audio.Carriers.Twilio/HPD-Audio.Carriers.Twilio.csproj" Condition="'$(UsePublishedHpdDependencies)' != 'true'" />
+    <ProjectReference Include="../../../shared/src/HPD-RealtimeMedia/src/HPD-Audio.LiveKit/HPD-Audio.LiveKit.csproj" Condition="'$(UsePublishedHpdDependencies)' != 'true'" />
     <PackageReference Include="HPD-Audio.Calls" Version="$(HPDRealtimeMediaVersion)" Condition="'$(UsePublishedHpdDependencies)' == 'true'" />
     <PackageReference Include="HPD-Audio.WebRTC" Version="$(HPDRealtimeMediaVersion)" Condition="'$(UsePublishedHpdDependencies)' == 'true'" />
     <PackageReference Include="HPD-Audio.Sip" Version="$(HPDRealtimeMediaVersion)" Condition="'$(UsePublishedHpdDependencies)' == 'true'" />
     <PackageReference Include="HPD-Audio.Bridging" Version="$(HPDRealtimeMediaVersion)" Condition="'$(UsePublishedHpdDependencies)' == 'true'" />
+    <PackageReference Include="HPD-Audio.Carriers.Twilio" Version="$(HPDRealtimeMediaVersion)" Condition="'$(UsePublishedHpdDependencies)' == 'true'" />
+    <PackageReference Include="HPD-Audio.LiveKit" Version="$(HPDRealtimeMediaVersion)" Condition="'$(UsePublishedHpdDependencies)' == 'true'" />
   </ItemGroup>
 
   <ItemGroup>

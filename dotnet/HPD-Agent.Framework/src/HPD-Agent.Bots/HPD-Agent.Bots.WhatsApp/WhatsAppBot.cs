@@ -25,9 +25,11 @@ namespace HPD.Agent.Bots.WhatsApp;
 /// <para>Webhooks are acknowledged at once; each message is then marked read with a typing indicator, its media is
 /// downloaded into the input's contents, and it is sent with <c>ClientInputId</c> <c>whatsapp:{wamid}</c>, so a
 /// message Meta delivers again is answered once.</para>
-/// <para>WhatsApp cannot edit messages, so each assistant message is sent whole when it completes. A message that joins
-/// or queues behind the running turn gets a reaction. Requests are sent as text saying they cannot be answered from
-/// WhatsApp; cards are sent as interactive messages or text.</para>
+/// <para>WhatsApp cannot edit messages, so streamed text is buffered and each assistant message is sent whole when it
+/// completes. The message "stop" stops the running turn. A message that joins or queues behind the running turn gets a
+/// reaction. A request is sent with a reply button per choice (three at most; more become a list message of up to ten
+/// rows), and likewise per option of its only question; its questions are otherwise answered by the conversation's
+/// next message (one line per question). Cards are sent as interactive messages or text.</para>
 /// </remarks>
 [HpdBot("whatsapp")]
 [HpdHttpMethods("GET", "POST")]
@@ -209,6 +211,7 @@ public partial class WhatsAppBot : IBotChannelRenderer, IAsyncDisposable
         var conversation = new WhatsAppConversation(value.Metadata.PhoneNumberId, inbound.From);
         var parsed = ParseWhatsAppMessage(value.Metadata.PhoneNumberId, inbound, contact);
 
+        var by = new ChannelParticipant(parsed.Author.UserId, parsed.Author.FullName);
         _channels.Enqueue(conversation.Key, async ct =>
         {
             if (_api is not null)
@@ -217,9 +220,29 @@ public partial class WhatsAppBot : IBotChannelRenderer, IAsyncDisposable
                 catch (Exception ex) when (ex is not OperationCanceledException) { _logger.LogDebug(ex, "Marking a WhatsApp message read failed."); }
             }
 
+            // "stop" stops the running turn; it is not sent to the agent.
+            if (inbound.Type == "text" && string.Equals(parsed.Text.Trim(), StopKeyword, StringComparison.OrdinalIgnoreCase))
+            {
+                var note = await _channels.ClickAsync(conversation.Key, new BotControl(BotControlKind.Stop, "", 0, null), by, inbound.Id, ct);
+                if (note is not null)
+                    await PostMessageAsync(conversation.ThreadId, note, ct: ct);
+                return;
+            }
+
+            // While a request's questions wait, the conversation's next text message answers them.
+            if (inbound.Type == "text" &&
+                await _channels.TryAnswerByTextAsync(conversation.Key, parsed.Text, by, ct) is { } answered)
+            {
+                if (!answered.Accepted)
+                    await PostMessageAsync(conversation.ThreadId, BotChannelText.NotAnswered(answered.Status), ct: ct);
+                return;
+            }
+
             await _channels.SendAsync(conversation.Key, await BuildInputAsync(parsed, ct), cancellationToken: ct);
         });
     }
+
+    private const string StopKeyword = "stop";
 
     private async Task<ChannelInput> BuildInputAsync(WhatsAppParsedMessage message, CancellationToken ct)
     {
@@ -250,6 +273,21 @@ public partial class WhatsAppBot : IBotChannelRenderer, IAsyncDisposable
         var reply = inbound.Interactive?.ButtonReply ?? inbound.Interactive?.ListReply;
         if (reply is null)
             return;
+
+        // The bot's own buttons and list rows: a request's choices and options.
+        if (BotControls.TryParse(reply.Id, out var control))
+        {
+            var conversation = new WhatsAppConversation(value.Metadata.PhoneNumberId, inbound.From);
+            var clicker = value.Contacts?.FirstOrDefault(contact => contact.WaId == inbound.From);
+            var by = new ChannelParticipant(inbound.From, clicker?.Profile?.Name ?? inbound.From);
+            _channels.Enqueue(conversation.Key, async ct =>
+            {
+                var note = await _channels.ClickAsync(conversation.Key, control, by, inbound.Id, ct);
+                if (note is not null)
+                    await PostMessageAsync(conversation.ThreadId, note, ct: ct);
+            });
+            return;
+        }
 
         var contact = value.Contacts?.FirstOrDefault(contact => contact.WaId == inbound.From)
             ?? value.Contacts?.FirstOrDefault();
@@ -600,13 +638,48 @@ public partial class WhatsAppBot : IBotChannelRenderer, IAsyncDisposable
         await PostMessageAsync(conversation.ThreadId, CardFallbackText.From(card), card, cancellationToken);
     }
 
-    /// <summary>Sends a request as text that says it cannot be answered from WhatsApp.</summary>
+    /// <summary>
+    /// Sends a request with a reply button per choice, or per option of its only question: three at most, and a list
+    /// message beyond that. Other questions are answered by the next message.
+    /// </summary>
     [HpdPermissionHandler]
     private async ValueTask<string?> RenderRequestCoreAsync(BotRequest request, CancellationToken cancellationToken)
     {
         var conversation = WhatsAppConversation.Parse(request.Key);
-        return await PostMessageAsync(conversation.ThreadId, BotChannelText.Request(request, Platform), ct: cancellationToken);
+        var text = BotChannelText.Request(request, Platform, answerByText: true);
+        if (_api is not null && RequestMessage(request, text) is { } interactive)
+        {
+            var sent = await _api.SendInteractiveAsync(conversation.WaId, interactive, cancellationToken);
+            return sent.Messages?.FirstOrDefault()?.Id ?? string.Empty;
+        }
+        return await PostMessageAsync(conversation.ThreadId, text, ct: cancellationToken);
     }
+
+    private const int MaxReplyButtons = 3;
+    private const int MaxListRows = 10;
+
+    /// <summary>
+    /// The request as an interactive message: its only question's options, then its choices, as reply buttons or list rows;
+    /// null when it has neither, or more than a list holds.
+    /// </summary>
+    internal static WhatsAppInteractiveMessage? RequestMessage(BotRequest request, string text)
+    {
+        if (request.Prompt is not { Answerable: true } prompt)
+            return null;
+        List<WhatsAppInteractiveButton> buttons = [];
+        if (prompt.Questions is [{ Options: { Length: > 0 } options }] && prompt.CreateAnswersResponse is not null)
+            buttons.AddRange(options.Select((option, index) => new WhatsAppInteractiveButton(BotControls.Option(request.RequestId, index), option.Label)));
+        buttons.AddRange(prompt.Choices.Select((choice, index) => new WhatsAppInteractiveButton(BotControls.Choice(request.RequestId, index), choice.Label)));
+        if (buttons.Count is 0 or > MaxListRows)
+            return null;
+
+        var body = text.Length <= 1024 ? text : text[..1023] + "…";
+        return buttons.Count <= MaxReplyButtons
+            ? new WhatsAppInteractiveMessage(body, [.. buttons.Select(button => button with { Title = Clip(button.Title, 20) })])
+            : new WhatsAppInteractiveMessage(body, [.. buttons.Select(button => button with { Title = Clip(button.Title, 24) })], ListButton: "Choose");
+    }
+
+    private static string Clip(string value, int max) => value.Length <= max ? value : value[..(max - 1)] + "…";
 
     /// <inheritdoc />
     /// <remarks>A sent WhatsApp message cannot be edited, so a closed request is left as it is.</remarks>

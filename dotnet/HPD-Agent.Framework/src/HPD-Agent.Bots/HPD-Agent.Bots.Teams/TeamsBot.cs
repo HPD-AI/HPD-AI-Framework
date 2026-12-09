@@ -20,14 +20,19 @@ namespace HPD.Agent.Bots.Teams;
 /// <remarks>
 /// <para>Each Teams conversation is one conversation, keyed <c>teams</c> / <c>{conversation id}</c>; a message's
 /// <c>ClientInputId</c> is <c>teams:{conversation id}:{activity id}</c>, so a redelivered activity is admitted once.</para>
-/// <para>Output is shown only while the Teams turn that sent the message is open: the bot answers within that turn's
-/// context, streaming natively. A message joined into the running turn is answered by that turn's stream; a queued
-/// message's turn keeps its Teams turn open until it ends. Output with no open Teams turn, such as a turn read back
-/// after a restart, is not shown.</para>
+/// <para>While the Teams turn that sent a message is open, the answer streams natively into it; Teams' own Stop on the
+/// stream, or <c>/stop</c>, stops the turn. A message joined into the running turn is answered by that turn's stream; a
+/// queued message's turn keeps its Teams turn open until it ends. Other output, such as a turn started from your own
+/// code, a request asked after the Teams turn ended, or a turn read back after a restart, is posted proactively: the
+/// conversation's reference and the adapter that received it are kept when its first message opens it, and again
+/// when the SDK's proactive endpoint continues it. Such output is sent a message at a time, when each completes.</para>
+/// <para>A permission or other choice request is a card with a button per choice; a request with questions is a card
+/// with an input per question and a Submit button.</para>
 /// </remarks>
 public sealed class TeamsBot : IBotChannelRenderer, IAsyncDisposable
 {
     private const string PermissionChoiceActionId = "hpd.permission.select";
+    private const string AnswerActionId = "hpd.request.answer";
 
     private readonly TeamsBotConfig _config;
     private readonly HPDAgentHost _host;
@@ -38,6 +43,9 @@ public sealed class TeamsBot : IBotChannelRenderer, IAsyncDisposable
 
     // The open Teams turns, by the ClientInputId of the message each one sent.
     private readonly ConcurrentDictionary<string, TeamsLiveTurn> _live = new(StringComparer.Ordinal);
+
+    // How to post into each conversation outside an open Teams turn, kept when it opens.
+    private readonly ConcurrentDictionary<ChannelKey, ITeamsConversationHandle> _proactive = new();
 
     /// <summary>Creates the Teams bot.</summary>
     /// <param name="options">The bot's configuration.</param>
@@ -108,10 +116,19 @@ public sealed class TeamsBot : IBotChannelRenderer, IAsyncDisposable
         ArgumentNullException.ThrowIfNull(turn);
 
         var text = _formatter.ToPlainText(turn.Text).Trim();
-        if (string.IsNullOrWhiteSpace(text))
+        if (string.IsNullOrWhiteSpace(text) && turn.InputFiles.Count == 0)
             return false;
 
         var conversation = new TeamsConversation(turn.ConversationId);
+        _proactive[conversation.Key] = turn.Proactive(_config.AppId);
+        var by = new ChannelParticipant(turn.FromId ?? "", turn.FromName);
+        if (string.Equals(text, StopCommand, StringComparison.OrdinalIgnoreCase))
+        {
+            if (await _channels.ClickAsync(conversation.Key, new BotControl(BotControlKind.Stop, "", 0, null), by, turn.ActivityId ?? "", ct) is { } note)
+                await turn.SendTextAsync(note, ct);
+            return true;
+        }
+
         // Teams sends every message activity with an ID; without one the message is not deduplicated.
         var clientInputId = TeamsInputId.ForMessage(turn.ConversationId, turn.ActivityId ?? Guid.NewGuid().ToString("N"));
         var live = new TeamsLiveTurn(conversation.Key, turn);
@@ -123,8 +140,8 @@ public sealed class TeamsBot : IBotChannelRenderer, IAsyncDisposable
 
             var admission = await _channels.SendAsync(conversation.Key, new ChannelInput
             {
-                Sender = new ChannelParticipant(turn.FromId ?? "", turn.FromName),
-                Text = text,
+                Sender = by,
+                Text = text.Length == 0 ? null : text,
                 Contents = MapInputFiles(turn.InputFiles),
                 ClientInputId = clientInputId,
             }, clientInputId, ct);
@@ -180,6 +197,12 @@ public sealed class TeamsBot : IBotChannelRenderer, IAsyncDisposable
             return;
         }
 
+        if (actionId == AnswerActionId)
+        {
+            await ProcessAnswerActionAsync(turn, ct);
+            return;
+        }
+
         OnCardAction?.Invoke(new TeamsCardActionEvent(actionId, turn.Values, threadId));
     }
 
@@ -201,7 +224,30 @@ public sealed class TeamsBot : IBotChannelRenderer, IAsyncDisposable
             new ChannelParticipant(turn.FromId ?? "", turn.FromName),
             ct);
         if (result.Status != AgentRespondStatus.Accepted)
-            _logger.LogDebug("Teams permission choice {ChoiceId} for request {RequestId} was not accepted: {Status}.", choiceId, requestId, result.Status);
+        {
+            _logger.LogDebug("Teams choice {ChoiceId} for request {RequestId} was not accepted: {Status}.", choiceId, requestId, result.Status);
+            await turn.SendTextAsync(BotChannelText.NotAnswered(result.Status), ct);
+        }
+    }
+
+    // A question card's Submit: each question's input is named q{index}.
+    private async Task ProcessAnswerActionAsync(ITeamsTurn turn, CancellationToken ct)
+    {
+        var requestId = ReadValue(turn.Values, "requestId");
+        if (string.IsNullOrWhiteSpace(requestId))
+            return;
+        var key = new TeamsConversation(turn.ConversationId).Key;
+        var pending = await _channels.GetPendingRequestAsync(key, requestId, ct);
+        if (pending?.Prompt is not { } prompt)
+        {
+            await turn.SendTextAsync(BotChannelText.NotAnswered(AgentRespondStatus.NotFound), ct);
+            return;
+        }
+
+        var answers = BotQuestionAnswers.FromValues(prompt, index => ReadValue(turn.Values, $"q{index}"));
+        var result = await _channels.AnswerAsync(key, requestId, answers, new ChannelParticipant(turn.FromId ?? "", turn.FromName), ct);
+        if (!result.Accepted)
+            await turn.SendTextAsync(BotChannelText.NotAnswered(result.Status), ct);
     }
 
     internal Task<string> OpenDmAsync(string userId, CancellationToken ct = default)
@@ -209,7 +255,20 @@ public sealed class TeamsBot : IBotChannelRenderer, IAsyncDisposable
             "Opening Teams direct messages requires proactive conversation wiring for the host tenant.");
 
     internal Task ProcessProactiveContinueAsync(ITurnContext turnContext, CancellationToken ct)
-        => turnContext.SendActivityAsync("Teams proactive continuation received.", cancellationToken: ct);
+        => ProcessContinueAsync(new TeamsSdkTurn(turnContext), ct);
+
+    /// <summary>
+    /// A proactive continuation of a conversation: keeps how to post into it and opens its channel, so that output with
+    /// no open Teams turn, such as a turn read back after a restart, is posted to it.
+    /// </summary>
+    internal async Task ProcessContinueAsync(ITeamsTurn turn, CancellationToken ct)
+    {
+        var conversation = new TeamsConversation(turn.ConversationId);
+        _proactive[conversation.Key] = turn.Proactive(_config.AppId);
+        await _channels.OpenAsync(conversation.Key, ct);
+    }
+
+    private const string StopCommand = "/stop";
 
     internal Task AddReactionAsync(string threadId, string messageId, string reaction, CancellationToken ct = default)
         => throw new NotSupportedException("Teams Bot API does not support adding reactions.");
@@ -223,7 +282,11 @@ public sealed class TeamsBot : IBotChannelRenderer, IAsyncDisposable
     {
         if (!turn.IsLive || Live(turn) is not { } live)
         {
-            _logger.LogDebug("Teams turn {Execution} in {Key} has no open Teams turn to show it.", turn.ThreadExecutionId, turn.Key);
+            // No open Teams turn: the turn's messages are posted proactively as each completes.
+            if (_proactive.TryGetValue(turn.Key, out var handle))
+                turn.State = new TeamsProactiveTurn(handle);
+            else
+                _logger.LogDebug("Teams turn {Execution} in {Key} has no Teams conversation to show it.", turn.ThreadExecutionId, turn.Key);
             return;
         }
 
@@ -237,14 +300,26 @@ public sealed class TeamsBot : IBotChannelRenderer, IAsyncDisposable
         return ValueTask.CompletedTask;
     }
 
-    ValueTask IBotChannelRenderer.CompleteTextAsync(BotTurn turn, BotText text, CancellationToken cancellationToken)
+    async ValueTask IBotChannelRenderer.CompleteTextAsync(BotTurn turn, BotText text, CancellationToken cancellationToken)
     {
+        if (turn.State is TeamsProactiveTurn proactive)
+        {
+            // A message posted proactively is sent once, whole.
+            if (text.Handle is null && text.Text.Length > 0)
+            {
+                text.Handle = text.MessageId;
+                await proactive.Handle.SendTextAsync(text.Text, cancellationToken);
+            }
+            return;
+        }
         Stream(turn, text);
-        return ValueTask.CompletedTask;
     }
 
     async ValueTask IBotChannelRenderer.FinishTurnAsync(BotTurn turn, BotTurnEnd end, CancellationToken cancellationToken)
     {
+        if (turn.State is TeamsProactiveTurn proactive && BotChannelText.EndNote(end) is { } endNote)
+            await proactive.Handle.SendTextAsync(endNote, cancellationToken);
+
         if (turn.State is TeamsLiveTurn live)
         {
             try
@@ -269,27 +344,27 @@ public sealed class TeamsBot : IBotChannelRenderer, IAsyncDisposable
 
     async ValueTask IBotChannelRenderer.PostCardAsync(ChannelKey key, BotTurn? turn, CardElement card, CancellationToken cancellationToken)
     {
-        if ((turn?.State as TeamsLiveTurn ?? LiveIn(key)) is not { } live)
+        if (Outlet(key, turn) is not { } outlet)
         {
-            _logger.LogDebug("A card in {Key} has no open Teams turn to show it.", key);
+            _logger.LogDebug("A card in {Key} has no Teams conversation to show it.", key);
             return;
         }
 
-        await live.Turn.SendCardAsync(_cardRenderer.Render(card), cancellationToken);
+        await outlet.SendCardAsync(_cardRenderer.Render(card), cancellationToken);
     }
 
     async ValueTask<string?> IBotChannelRenderer.RenderRequestAsync(BotRequest request, CancellationToken cancellationToken)
     {
-        if ((request.Turn?.State as TeamsLiveTurn ?? LiveIn(request.Key)) is not { } live)
+        if (Outlet(request.Key, request.Turn) is not { } outlet)
         {
-            _logger.LogDebug("Request {RequestId} in {Key} has no open Teams turn to show it.", request.RequestId, request.Key);
+            _logger.LogDebug("Request {RequestId} in {Key} has no Teams conversation to show it.", request.RequestId, request.Key);
             return null;
         }
 
-        if (request.Event is PermissionRequestEvent permission && request.Prompt is { Answerable: true } prompt)
-            await live.Turn.SendCardAsync(BuildPermissionCard(request.RequestId, permission, prompt), cancellationToken);
+        if (BuildRequestCard(request) is { } card)
+            await outlet.SendCardAsync(card, cancellationToken);
         else
-            await live.Turn.SendTextAsync(BotChannelText.Request(request, "Teams"), cancellationToken);
+            await outlet.SendTextAsync(BotChannelText.Request(request, "Teams", answerByText: false), cancellationToken);
         return null;
     }
 
@@ -304,7 +379,17 @@ public sealed class TeamsBot : IBotChannelRenderer, IAsyncDisposable
     {
         if (inbound.Input.ClientInputId is { } id && _live.TryGetValue(id, out var live))
             await live.Turn.SendTextAsync(BotChannelText.Rejected, cancellationToken);
+        else if (_proactive.TryGetValue(inbound.Key, out var handle))
+            await handle.SendTextAsync(BotChannelText.Rejected, cancellationToken);
     }
+
+    // Where to post outside the stream: the open Teams turn, or the conversation proactively.
+    private ITeamsConversationHandle? Outlet(ChannelKey key, BotTurn? turn) =>
+        (turn?.State as TeamsLiveTurn ?? LiveIn(key)) is { } live
+            ? live
+            : turn?.State is TeamsProactiveTurn proactive
+                ? proactive.Handle
+                : _proactive.GetValueOrDefault(key);
 
     private TeamsLiveTurn? Live(BotTurn turn) =>
         turn.ReplyTarget is { } target && _live.TryGetValue(target, out var live) ? live : null;
@@ -338,6 +423,56 @@ public sealed class TeamsBot : IBotChannelRenderer, IAsyncDisposable
             ?? values.GetValueOrDefault("action.data." + name)
             ?? values.GetValueOrDefault("data." + name);
 
+    /// <summary>
+    /// A request as a card: a permission's details with its choices, another request's choices, or an input per
+    /// question with Submit; null when it can't be answered here.
+    /// </summary>
+    internal static TeamsAdaptiveCard? BuildRequestCard(BotRequest request)
+    {
+        if (request.Prompt is not { Answerable: true } prompt)
+            return null;
+        if (request.Event is PermissionRequestEvent permission)
+            return BuildPermissionCard(request.RequestId, permission, prompt);
+        if (prompt.Questions.Count == 0 || prompt.CreateAnswersResponse is null)
+        {
+            return prompt.Choices.Count == 0
+                ? null
+                : new TeamsAdaptiveCard(
+                    Body: [new TeamsTextBlock(prompt.Title, Weight: "Bolder", Size: "Medium"), .. Detail(prompt)],
+                    Actions: ChoiceActions(request.RequestId, prompt));
+        }
+
+        List<object> body = [new TeamsTextBlock(prompt.Title, Weight: "Bolder", Size: "Medium"), .. Detail(prompt)];
+        for (var index = 0; index < prompt.Questions.Count; index++)
+        {
+            var question = prompt.Questions[index];
+            body.Add(question.Options is { Length: > 0 } options
+                ? new TeamsChoiceSet($"q{index}", [.. options.Select(option => new TeamsChoice(option.Label, option.Id))], Style: "expanded", Label: question.Text)
+                : new TeamsInputText($"q{index}", question.Text, IsMultiline: true));
+        }
+        // Submit answers the questions; the request's own choices, such as dismissing it, follow.
+        return new TeamsAdaptiveCard(Body: body, Actions:
+        [
+            new TeamsSubmitAction("Submit", new Dictionary<string, string> { ["actionId"] = AnswerActionId, ["requestId"] = request.RequestId }, Style: "positive"),
+            .. ChoiceActions(request.RequestId, prompt)
+        ]);
+    }
+
+    private static IEnumerable<object> Detail(ChannelRequestPrompt prompt) =>
+        string.IsNullOrWhiteSpace(prompt.Text) ? [] : [new TeamsTextBlock(prompt.Text!, Wrap: true)];
+
+    private static TeamsSubmitAction[] ChoiceActions(string requestId, ChannelRequestPrompt prompt) =>
+        [.. prompt.Choices.Select(choice => new TeamsSubmitAction(
+            Title: choice.Label, Data: new Dictionary<string, string>
+            {
+                ["actionId"] = PermissionChoiceActionId, ["requestId"] = requestId, ["choiceId"] = choice.Id
+            }, Style: choice.Kind switch
+            {
+                ChannelRequestChoiceKind.Approve => "positive",
+                ChannelRequestChoiceKind.Deny => "destructive",
+                _ => null,
+            }))];
+
     private static TeamsAdaptiveCard BuildPermissionCard(string requestId, PermissionRequestEvent permission, ChannelRequestPrompt prompt)
     {
         var body = new List<object>
@@ -356,16 +491,7 @@ public sealed class TeamsBot : IBotChannelRenderer, IAsyncDisposable
                 $"Mode: {invocation.Mode} | Input checks: {invocation.Validation} | Input origin: {invocation.IngressProvenance}", Wrap: true));
         if (permission.PersistenceUnavailableReason is { } unavailable)
             body.Add(new TeamsTextBlock($"Reusable approval unavailable: {unavailable}", Wrap: true));
-        return new TeamsAdaptiveCard(Body: body, Actions: prompt.Choices.Select(choice => new TeamsSubmitAction(
-            Title: choice.Label, Data: new Dictionary<string, string>
-            {
-                ["actionId"] = PermissionChoiceActionId, ["requestId"] = requestId, ["choiceId"] = choice.Id
-            }, Style: choice.Kind switch
-            {
-                ChannelRequestChoiceKind.Approve => "positive",
-                ChannelRequestChoiceKind.Deny => "destructive",
-                _ => null,
-            })).ToArray());
+        return new TeamsAdaptiveCard(Body: body, Actions: ChoiceActions(requestId, prompt));
     }
 
     private static string Truncate(string value, int maximumLength) =>
@@ -435,8 +561,18 @@ public sealed class TeamsBot : IBotChannelRenderer, IAsyncDisposable
     }
 
     // An open Teams turn: its stream, what each message has sent into it, and when the agent's turn that answers it ended.
-    private sealed class TeamsLiveTurn(ChannelKey key, ITeamsTurn turn)
+    // A turn with no open Teams turn, posted proactively.
+    private sealed class TeamsProactiveTurn(ITeamsConversationHandle handle)
     {
+        public ITeamsConversationHandle Handle { get; } = handle;
+    }
+
+    private sealed class TeamsLiveTurn(ChannelKey key, ITeamsTurn turn) : ITeamsConversationHandle
+    {
+        public Task SendTextAsync(string text, CancellationToken ct) => Turn.SendTextAsync(text, ct);
+
+        public Task SendCardAsync(TeamsAdaptiveCard card, CancellationToken ct) => Turn.SendCardAsync(card, ct);
+
         public ChannelKey Key { get; } = key;
 
         public ITeamsTurn Turn { get; } = turn;

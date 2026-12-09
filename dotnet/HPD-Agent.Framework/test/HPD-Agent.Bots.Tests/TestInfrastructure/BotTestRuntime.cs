@@ -1,3 +1,4 @@
+using HPD.Agent.Permissions;
 using System.Collections.Concurrent;
 using System.Runtime.CompilerServices;
 using HPD.Agent.Bots.Cards;
@@ -25,6 +26,16 @@ internal static class BotTestRuntime
 
     /// <summary>The conversation's main thread, where its agent runs and requests are raised.</summary>
     public static ThreadKey Main(AgentChannel channel) => new(channel.Scope.SessionId, "main");
+
+    /// <summary>Asks for permission on the conversation's main thread, with Allow and Deny.</summary>
+    public static Task<PermissionResponseEvent> AskPermissionAsync(RequestFeature feature, AgentChannel channel, string id = "p1") =>
+        feature.Context.RequestAsync<PermissionRequestEvent, PermissionResponseEvent>(
+            Main(channel),
+            new PermissionRequestEvent(id, "call-1", "source", "ToolExecution", "Erase", null, null, "It deletes files.", null,
+            [
+                new PermissionChoice("allow", "Allow", PermissionDecisionKind.Allow),
+                new PermissionChoice("deny", "Deny", PermissionDecisionKind.Deny)
+            ]));
 
     public static async Task WaitUntilAsync(Func<bool> condition, string because)
     {

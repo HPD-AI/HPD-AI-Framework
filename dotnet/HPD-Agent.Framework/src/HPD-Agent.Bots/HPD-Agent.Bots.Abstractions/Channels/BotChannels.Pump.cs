@@ -76,6 +76,18 @@ public sealed partial class BotChannels
             Touch();
         }
 
+        public IReadOnlyList<ChannelPendingRequest> Pending()
+        {
+            try
+            {
+                return Channel.GetPendingRequests();
+            }
+            catch (ObjectDisposedException)
+            {
+                return [];
+            }
+        }
+
         public ChannelPendingRequest? FindPending(string requestId)
         {
             try

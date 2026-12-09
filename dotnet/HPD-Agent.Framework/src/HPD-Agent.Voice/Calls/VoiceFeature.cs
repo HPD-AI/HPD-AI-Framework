@@ -11,18 +11,21 @@ namespace HPD.Agent.Voice;
 /// Voice on one runtime: its options, the call host and routes it owns when no application hosts the calls, the calls
 /// in progress, and when each caller's last call ended.
 /// </summary>
-internal sealed class VoiceFeature : IAgentRuntimeFeature
+internal sealed partial class VoiceFeature : IAgentRuntimeFeature
 {
     private readonly object _gate = new();
     private readonly List<Action<VoiceOptions>> _configure = [];
-    private readonly List<Func<AudioCallHost, IAsyncDisposable>> _routeFactories = [];
-    private readonly List<IAsyncDisposable> _routes = [];
+    private readonly List<(Type Type, Func<AudioCallHost, IVoiceCallRoute> Create)> _routeFactories = [];
+    private readonly List<IVoiceCallRoute> _routes = [];
     private readonly ConcurrentDictionary<ChannelKey, AudioCall> _active = new();
     private readonly ConcurrentDictionary<string, Task> _sessions = new(StringComparer.Ordinal);
     private readonly ConcurrentDictionary<ChannelKey, long> _lastCallEnded = new();
     private readonly ConcurrentDictionary<string, ChannelBinding> _dialBindings = new(StringComparer.Ordinal);
     // Calls placed for a bridge (ICallControl.BridgeAsync): their handler holds them up and runs no agent on them.
     private readonly ConcurrentDictionary<string, byte> _bridgeLegs = new(StringComparer.Ordinal);
+    // Dials in flight on a dialer that assigns the call's id (CallIdAssigningDialer): an outbound call admitted meanwhile
+    // waits for them, so its binding or bridge-leg mark is known when it is answered.
+    private readonly ConcurrentDictionary<Task, byte> _idAssigningDials = new();
     private readonly CancellationTokenSource _stopping = new();
     private AgentRuntimeFeatureContext? _context;
     private AudioCallHost? _host;
@@ -39,8 +42,17 @@ internal sealed class VoiceFeature : IAgentRuntimeFeature
     /// <summary>The clock for call durations and the time since a caller's last call.</summary>
     public TimeProvider TimeProvider { get; set; } = TimeProvider.System;
 
-    /// <summary>The WebRTC route added with <c>AddWebRtcCalls</c>, once the runtime is built.</summary>
-    public HPD.Audio.WebRTC.WebRtcAudioCallEndpoint? WebRtc { get; private set; }
+
+    /// <summary>
+    /// The first route of type <typeparamref name="TRoute"/> on the call host voice owns, once the runtime is built; null
+    /// when none was added. Each route's extension reaches its own handle through it, such as <c>runtime.WebRtcCalls</c>.
+    /// </summary>
+    public TRoute? Route<TRoute>()
+        where TRoute : class, IVoiceCallRoute
+    {
+        lock (_gate)
+            return _routes.OfType<TRoute>().FirstOrDefault();
+    }
 
     public AgentRuntimeFeatureContext Context =>
         _context ?? throw new InvalidOperationException("Voice is not part of a built runtime yet.");
@@ -74,12 +86,22 @@ internal sealed class VoiceFeature : IAgentRuntimeFeature
         }
     }
 
-    public void AddRoute(Func<AudioCallHost, IAsyncDisposable> route)
+    /// <summary>
+    /// Adds a route on the call host voice owns, built with the host when the runtime is built, started when it starts
+    /// and disposed with it. A route that may be added once (<paramref name="once"/>) refuses a second.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">A route of this type was added already and <paramref name="once"/> is true.</exception>
+    public void AddRoute<TRoute>(Func<AudioCallHost, TRoute> create, bool once = false)
+        where TRoute : class, IVoiceCallRoute
     {
+        ArgumentNullException.ThrowIfNull(create);
         lock (_gate)
         {
             ThrowIfBuilt();
-            _routeFactories.Add(route);
+            if (once && _routeFactories.Exists(route => route.Type == typeof(TRoute)))
+                throw new InvalidOperationException(
+                    $"A {typeof(TRoute).Name} was already added to this runtime, and a runtime has one.");
+            _routeFactories.Add((typeof(TRoute), create));
         }
     }
 
@@ -105,13 +127,8 @@ internal sealed class VoiceFeature : IAgentRuntimeFeature
                 if (hostOptions.LoggerFactory is null)
                     hostOptions = hostOptions with { LoggerFactory = context.LoggerFactory };
                 _host = new AudioCallHost((call, token) => AnswerAsync(call, token), hostOptions);
-                foreach (var factory in _routeFactories)
-                {
-                    var route = factory(_host);
-                    _routes.Add(route);
-                    if (route is HPD.Audio.WebRTC.WebRtcAudioCallEndpoint webRtc)
-                        WebRtc = webRtc;
-                }
+                foreach (var (_, create) in _routeFactories)
+                    _routes.Add(create(_host));
             }
         }
         return ValueTask.CompletedTask;
@@ -120,10 +137,7 @@ internal sealed class VoiceFeature : IAgentRuntimeFeature
     public async ValueTask OnStartedAsync(CancellationToken cancellationToken)
     {
         foreach (var route in _routes)
-        {
-            if (route is HPD.Audio.Sip.SipEndpoint sip)
-                await sip.StartAsync(cancellationToken).ConfigureAwait(false);
-        }
+            await route.StartAsync(cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>Runs one call to its end: the handler of every call host voice answers for.</summary>
@@ -131,6 +145,27 @@ internal sealed class VoiceFeature : IAgentRuntimeFeature
     {
         ArgumentNullException.ThrowIfNull(call);
         ObjectDisposedException.ThrowIf(_disposed, this);
+        if (call.Direction == AudioCallDirection.Outbound && !_idAssigningDials.IsEmpty &&
+            !_bridgeLegs.ContainsKey(call.Id) && !_dialBindings.ContainsKey(call.Id))
+            return AnswerWhenDialedAsync(call, cancellationToken);
+        return AnswerNowAsync(call, cancellationToken);
+    }
+
+    private async Task AnswerWhenDialedAsync(AudioCall call, CancellationToken cancellationToken)
+    {
+        try
+        {
+            await Task.WhenAll(_idAssigningDials.Keys).WaitAsync(cancellationToken).ConfigureAwait(false);
+        }
+        catch (Exception) when (!cancellationToken.IsCancellationRequested)
+        {
+            // A dial that failed placed no call; this call is answered as it is.
+        }
+        await AnswerNowAsync(call, cancellationToken).ConfigureAwait(false);
+    }
+
+    private Task AnswerNowAsync(AudioCall call, CancellationToken cancellationToken)
+    {
         if (_bridgeLegs.TryRemove(call.Id, out _))
             return HoldBridgeLegAsync(call, cancellationToken);
         _dialBindings.TryRemove(call.Id, out var binding);
@@ -160,8 +195,15 @@ internal sealed class VoiceFeature : IAgentRuntimeFeature
         ArgumentNullException.ThrowIfNull(request);
         ObjectDisposedException.ThrowIf(_disposed, this);
         var dialer = Dialer() ?? throw new InvalidOperationException(
-            "The runtime cannot place calls: add a SIP route with AddSipCalls, set VoiceOptions.Dialer, or host the " +
+            "The runtime cannot place calls: add a route that dials (AddSipCalls, AddTwilioCalls, or AddLiveKitCalls with a SIP trunk), set VoiceOptions.Dialer, or host the " +
             "calls in ASP.NET with AddVoiceCalls and a route that dials.");
+        if (dialer is CallIdAssigningDialer)
+        {
+            return await DialAssigningIdAsync(
+                dialer, request, call => { if (binding is not null) _dialBindings[call.Id] = binding; }, cancellationToken)
+                .ConfigureAwait(false);
+        }
+
         var id = request.Id ?? "call-" + Guid.NewGuid().ToString("N");
         if (binding is not null && !_dialBindings.TryAdd(id, binding))
             throw new InvalidOperationException($"A call with id '{id}' is already being placed.");
@@ -176,6 +218,28 @@ internal sealed class VoiceFeature : IAgentRuntimeFeature
         }
     }
 
+    // Places a call whose id the dialer assigns; outbound calls admitted meanwhile wait until it is registered.
+    private async Task<AudioCall> DialAssigningIdAsync(
+        IAudioCallDialer dialer,
+        AudioCallDialRequest request,
+        Action<AudioCall> register,
+        CancellationToken cancellationToken)
+    {
+        var registered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        _idAssigningDials[registered.Task] = 0;
+        try
+        {
+            var call = await dialer.DialAsync(request, cancellationToken).ConfigureAwait(false);
+            register(call);
+            return call;
+        }
+        finally
+        {
+            registered.TrySetResult();
+            _idAssigningDials.TryRemove(registered.Task, out _);
+        }
+    }
+
     /// <summary>Whether the runtime can place calls: a bridge needs it.</summary>
     public bool CanDial => Dialer() is not null;
 
@@ -187,8 +251,15 @@ internal sealed class VoiceFeature : IAgentRuntimeFeature
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         var dialer = Dialer() ?? throw new NotSupportedException(
-            "The runtime cannot place calls, so it cannot bridge: add a SIP route with AddSipCalls, set " +
+            "The runtime cannot place calls, so it cannot bridge: add a route that dials (AddSipCalls, AddTwilioCalls, or AddLiveKitCalls with a SIP trunk), set " +
             "VoiceOptions.Dialer, or host the calls in ASP.NET with AddVoiceCalls and a route that dials.");
+        if (dialer is CallIdAssigningDialer)
+        {
+            return await DialAssigningIdAsync(
+                dialer, new AudioCallDialRequest { To = to }, call => _bridgeLegs[call.Id] = 0, cancellationToken)
+                .ConfigureAwait(false);
+        }
+
         var id = "bridge-" + Guid.NewGuid().ToString("N");
         _bridgeLegs[id] = 0;
         try
@@ -220,7 +291,7 @@ internal sealed class VoiceFeature : IAgentRuntimeFeature
 
     private IAudioCallDialer? Dialer() =>
         Options.Dialer
-        ?? _routes.OfType<IAudioCallDialer>().FirstOrDefault()
+        ?? _routes.SelectMany(route => route.Dialers).FirstOrDefault()
         ?? Context.Services.GetService(typeof(IAudioCallDialer)) as IAudioCallDialer;
 
     /// <summary>Claims <paramref name="key"/> for <paramref name="call"/>; false when another call of that caller is live.</summary>

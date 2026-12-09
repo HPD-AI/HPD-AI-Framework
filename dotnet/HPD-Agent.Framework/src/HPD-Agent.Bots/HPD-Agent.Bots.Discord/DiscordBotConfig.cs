@@ -57,6 +57,12 @@ public class DiscordBotConfig : BotChannelConfig
     public string? GatewayToken { get; set; }
 
     /// <summary>
+    /// The largest attachment of a message that is downloaded and given to the agent. A larger one is named in the
+    /// message's text instead. Default: 20 MB.
+    /// </summary>
+    public long MaxAttachmentBytes { get; set; } = 20 * 1024 * 1024;
+
+    /// <summary>
     /// Absolute URL of this app's Discord webhook endpoint. Gateway mode forwards
     /// MESSAGE_CREATE and reaction events to this URL so they reuse HTTP dispatch.
     /// </summary>

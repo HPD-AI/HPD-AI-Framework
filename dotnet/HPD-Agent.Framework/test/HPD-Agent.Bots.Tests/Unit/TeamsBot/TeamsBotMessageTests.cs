@@ -209,7 +209,7 @@ public class TeamsBotMessageTests
     }
 
     [Fact]
-    public async Task OtherRequest_IsTextSayingItCannotBeAnsweredFromTeams()
+    public async Task Question_IsACardWithAnInputPerQuestion_WhoseSubmitAnswersIt()
     {
         var feature = new RequestFeature();
         var client = new ScriptedChatClient { Held = true };
@@ -220,14 +220,87 @@ public class TeamsBotMessageTests
         var running = bot.ProcessMessageAsync(turn, CancellationToken.None);
         await BotTestRuntime.WaitUntilAsync(() => client.Calls >= 1, "the turn called the model");
         var channel = await bot.Channels.OpenAsync(new TeamsConversation(Conversation).Key);
-        _ = feature.Context.RequestAsync<UserQuestionRequestEvent, QuestionResponseEvent>(
-            BotTestRuntime.Main(channel), new UserQuestionRequestEvent("q1", "AskUser", [new("env", "Which environment?")]));
-        await BotTestRuntime.WaitUntilAsync(() => !turn.Texts.IsEmpty, "the request was sent as text");
+        var asked = feature.Context.RequestAsync<UserQuestionRequestEvent, QuestionResponseEvent>(
+            BotTestRuntime.Main(channel),
+            new UserQuestionRequestEvent("q1", "AskUser",
+                [new("env", "Which environment?", Options: [new("staging", "Staging"), new("prod", "Production")]), new("why", "Why?")]));
+        await BotTestRuntime.WaitUntilAsync(() => !turn.Cards.IsEmpty, "the question card was sent");
 
-        turn.Texts.Single().Should().Contain("Which environment?").And.Contain("can't be given from Teams");
-        turn.Cards.Should().BeEmpty();
+        var card = turn.Cards.Single();
+        card.Body.OfType<TeamsChoiceSet>().Single().Id.Should().Be("q0");
+        card.Body.OfType<TeamsInputText>().Single().Id.Should().Be("q1");
+        var submit = card.Actions!.Cast<TeamsSubmitAction>().First();
+        submit.Title.Should().Be("Submit");
+
+        await bot.ProcessActionAsync(new FakeTeamsTurn
+        {
+            Values = new Dictionary<string, string>(submit.Data) { ["q0"] = "prod", ["q1"] = "release day" }
+        }, CancellationToken.None);
+
+        var answered = await asked.WaitAsync(BotTestRuntime.Wait);
+        answered.Answers.Single(a => a.QuestionId == "env").SelectedOptionIds.Should().Equal("prod");
+        answered.Answers.Single(a => a.QuestionId == "why").CustomText.Should().Be("release day");
         client.Release();
         await running.WaitAsync(BotTestRuntime.Wait);
+    }
+
+    [Fact]
+    public async Task OutputWithNoOpenTeamsTurn_IsPostedProactively_ThroughTheStoredConversation()
+    {
+        var feature = new RequestFeature();
+        var client = new ScriptedChatClient();
+        await using var runtime = await BotTestRuntime.BuildAsync(client, feature);
+        await using var bot = Bot(runtime);
+        var first = new FakeTeamsTurn { Text = "hello", ActivityId = "a1" };
+        await bot.ProcessMessageAsync(first, CancellationToken.None).WaitAsync(BotTestRuntime.Wait);
+        var key = new TeamsConversation(Conversation).Key;
+
+        // A turn started from your own code, after the Teams turn that opened the conversation ended.
+        await bot.Channels.SendAsync(key, new ChannelInput { Sender = new ChannelParticipant("app"), Text = "again" });
+        await BotTestRuntime.WaitUntilAsync(() => first.Posted.Texts.Contains("Hello"), "the answer was posted proactively");
+
+        var channel = await bot.Channels.OpenAsync(key);
+        _ = BotTestRuntime.AskPermissionAsync(feature, channel);
+        await BotTestRuntime.WaitUntilAsync(() => !first.Posted.Cards.IsEmpty, "the permission card was posted proactively");
+        first.Posted.Cards.Single().Actions!.Cast<TeamsSubmitAction>().Select(action => action.Title).Should().Equal("Allow", "Deny");
+        string.Concat(first.TextChunks).Should().Be("Hello", "the first answer streamed into its own Teams turn");
+    }
+
+    [Fact]
+    public async Task ProactiveContinuation_KeepsTheConversation_SoItsOutputIsPosted()
+    {
+        await using var runtime = await BotTestRuntime.BuildAsync(new ScriptedChatClient());
+        await using var bot = Bot(runtime);
+        var continued = new FakeTeamsTurn();
+
+        await bot.ProcessContinueAsync(continued, CancellationToken.None);
+        continued.Texts.Should().BeEmpty("the continuation itself posts nothing");
+        await bot.Channels.SendAsync(new TeamsConversation(Conversation).Key, new ChannelInput { Sender = new ChannelParticipant("app"), Text = "hi" });
+
+        await BotTestRuntime.WaitUntilAsync(() => continued.Posted.Texts.Contains("Hello"), "the answer was posted proactively");
+    }
+
+    [Fact]
+    public async Task StopCommand_StopsTheRunningTurn_AndIsNotSentToTheAgent()
+    {
+        var client = new ScriptedChatClient { Held = true };
+        await using var runtime = await BotTestRuntime.BuildAsync(client);
+        await using var bot = Bot(runtime);
+        var turn = new FakeTeamsTurn { Text = "hello", ActivityId = "a1" };
+
+        var running = bot.ProcessMessageAsync(turn, CancellationToken.None);
+        await BotTestRuntime.WaitUntilAsync(() => client.Calls >= 1, "the turn called the model");
+        (await bot.ProcessMessageAsync(new FakeTeamsTurn { Text = "/stop", ActivityId = "a2" }, CancellationToken.None)).Should().BeTrue();
+
+        await running.WaitAsync(BotTestRuntime.Wait);
+        string.Concat(turn.TextChunks).Should().Contain("(stopped)");
+        client.Calls.Should().Be(1);
+    }
+
+    [Fact]
+    public void InputIds_NameTheConversationAndActivity()
+    {
+        TeamsInputId.ForMessage(Conversation, "a1").Should().Be($"teams:{Conversation}:a1");
     }
 
     private sealed class FakeTeamsTurn : ITeamsTurn
@@ -291,6 +364,29 @@ public class TeamsBotMessageTests
         public Task EndStreamAsync(CancellationToken ct)
         {
             Interlocked.Increment(ref _endStreamCalls);
+            return Task.CompletedTask;
+        }
+        /// <summary>What was posted into the conversation outside its Teams turn.</summary>
+        public FakeHandle Posted { get; } = new();
+
+        public ITeamsConversationHandle Proactive(string appId) => Posted;
+    }
+
+    private sealed class FakeHandle : ITeamsConversationHandle
+    {
+        public ConcurrentQueue<string> Texts { get; } = new();
+
+        public ConcurrentQueue<TeamsAdaptiveCard> Cards { get; } = new();
+
+        public Task SendTextAsync(string text, CancellationToken ct)
+        {
+            Texts.Enqueue(text);
+            return Task.CompletedTask;
+        }
+
+        public Task SendCardAsync(TeamsAdaptiveCard card, CancellationToken ct)
+        {
+            Cards.Enqueue(card);
             return Task.CompletedTask;
         }
     }

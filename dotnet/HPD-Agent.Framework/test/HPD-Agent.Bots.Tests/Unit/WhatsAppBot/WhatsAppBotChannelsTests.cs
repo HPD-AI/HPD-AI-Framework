@@ -154,8 +154,18 @@ public sealed class WhatsAppBotChannelsTests
         await WaitForTextAsync(whatsApp, "still answering");
     }
 
+    private static string Reply(string wamid, string kind, string id, string title = "x") =>
+        Message(wamid, $$"""
+            "type": "interactive", "interactive": { "type": "{{kind}}", "{{kind}}": { "id": "{{id}}", "title": "{{title}}" } }
+            """);
+
+    private static IEnumerable<System.Text.Json.JsonElement> Interactives(FakeHttpApi whatsApp) =>
+        whatsApp.CallsTo("POST", Messages)
+            .Where(call => call.Json.GetProperty("type").GetString() == "interactive")
+            .Select(call => call.Json.GetProperty("interactive"));
+
     [Fact]
-    public async Task Request_IsSentAsTextSayingItCannotBeAnsweredFromWhatsApp()
+    public async Task Approval_IsSentWithAReplyButtonPerChoice_AndATapAnswersIt()
     {
         var feature = new RequestFeature();
         await using var runtime = await BotTestRuntime.BuildAsync(new ScriptedChatClient(), feature);
@@ -163,11 +173,82 @@ public sealed class WhatsAppBotChannelsTests
         await using var bot = Bot(runtime, whatsApp);
         var channel = await bot.Channels.OpenAsync(new WhatsAppConversation("phone123", "15551234567").Key);
 
-        _ = feature.Context.RequestAsync<UserQuestionRequestEvent, QuestionResponseEvent>(
-            BotTestRuntime.Main(channel), new UserQuestionRequestEvent("q1", "AskUser", [new("env", "Which environment?")]));
+        var asked = BotTestRuntime.AskPermissionAsync(feature, channel);
+        await whatsApp.WaitUntilAsync(() => Interactives(whatsApp).Any(), "the request was sent");
+        var message = Interactives(whatsApp).Single();
+        message.GetProperty("type").GetString().Should().Be("button");
+        message.GetProperty("body").GetProperty("text").GetString().Should().Contain("It deletes files.");
+        var buttons = message.GetProperty("action").GetProperty("buttons").EnumerateArray()
+            .Select(button => button.GetProperty("reply")).ToList();
+        buttons.Select(button => button.GetProperty("title").GetString()).Should().Equal("Allow", "Deny");
 
-        await WaitForTextAsync(whatsApp, "can't be given from WhatsApp");
-        Texts(whatsApp).Single().Should().Contain("Which environment?");
+        await SendAsync(bot, Reply("wamid.tap", "button_reply", buttons[0].GetProperty("id").GetString()!));
+
+        (await asked.WaitAsync(BotTestRuntime.Wait)).ChoiceId.Should().Be("allow");
+    }
+
+    [Fact]
+    public async Task QuestionWithMoreThanThreeOptions_IsAListMessage_WhoseRowAnswersIt()
+    {
+        var feature = new RequestFeature();
+        await using var runtime = await BotTestRuntime.BuildAsync(new ScriptedChatClient(), feature);
+        var whatsApp = WhatsApp();
+        await using var bot = Bot(runtime, whatsApp);
+        var channel = await bot.Channels.OpenAsync(new WhatsAppConversation("phone123", "15551234567").Key);
+
+        var asked = feature.Context.RequestAsync<UserQuestionRequestEvent, QuestionResponseEvent>(
+            BotTestRuntime.Main(channel),
+            new UserQuestionRequestEvent("q1", "AskUser",
+                [new("env", "Which environment?", Options: [new("dev", "Dev"), new("qa", "QA"), new("staging", "Staging"), new("prod", "Production")])]));
+        await whatsApp.WaitUntilAsync(() => Interactives(whatsApp).Any(), "the question was sent");
+        var message = Interactives(whatsApp).Single();
+        message.GetProperty("type").GetString().Should().Be("list");
+        var rows = message.GetProperty("action").GetProperty("sections")[0].GetProperty("rows").EnumerateArray().ToList();
+        rows.Select(row => row.GetProperty("title").GetString()).Should().StartWith(["Dev", "QA", "Staging", "Production"]);
+
+        await SendAsync(bot, Reply("wamid.row", "list_reply", rows[3].GetProperty("id").GetString()!));
+
+        (await asked.WaitAsync(BotTestRuntime.Wait)).Answers.Single().SelectedOptionIds.Should().Equal("prod");
+    }
+
+    [Fact]
+    public async Task OpenQuestion_IsAnsweredByTheNextMessage_AndATapAfterwardsIsToldItWasAnswered()
+    {
+        var feature = new RequestFeature();
+        var client = new ScriptedChatClient();
+        await using var runtime = await BotTestRuntime.BuildAsync(client, feature);
+        var whatsApp = WhatsApp();
+        await using var bot = Bot(runtime, whatsApp);
+        var channel = await bot.Channels.OpenAsync(new WhatsAppConversation("phone123", "15551234567").Key);
+
+        var asked = feature.Context.RequestAsync<UserQuestionRequestEvent, QuestionResponseEvent>(
+            BotTestRuntime.Main(channel), new UserQuestionRequestEvent("q1", "AskUser", [new("why", "Why?")]));
+        await whatsApp.WaitUntilAsync(() => Interactives(whatsApp).Any(message =>
+            message.GetProperty("body").GetProperty("text").GetString()!.Contains("Reply with your answer", StringComparison.Ordinal)), "the question says to reply");
+        await SendAsync(bot, Message("wamid.2", """ "type": "text", "text": { "body": "release day" } """));
+
+        (await asked.WaitAsync(BotTestRuntime.Wait)).Answers.Single().CustomText.Should().Be("release day");
+        client.Calls.Should().Be(0, "the answer is not sent to the agent");
+
+        await SendAsync(bot, Reply("wamid.late", "button_reply", BotControls.Choice("q1", 0)));
+        await WaitForTextAsync(whatsApp, "That is no longer waiting for an answer.");
+    }
+
+    [Fact]
+    public async Task Stop_StopsTheRunningTurn_AndIsNotSentToTheAgent()
+    {
+        var client = new ScriptedChatClient { Held = true };
+        await using var runtime = await BotTestRuntime.BuildAsync(client);
+        var whatsApp = WhatsApp();
+        await using var bot = Bot(runtime, whatsApp);
+
+        await SendAsync(bot, Message("wamid.1"));
+        await BotTestRuntime.WaitUntilAsync(() => client.Calls >= 1, "the turn called the model");
+        await SendAsync(bot, Message("wamid.2", """ "type": "text", "text": { "body": "Stop" } """));
+
+        await WaitForTextAsync(whatsApp, "(stopped)");
+        client.Calls.Should().Be(1);
+        whatsApp.CallsTo("POST", Messages).Should().NotContain(call => call.Json.GetProperty("type").GetString() == "reaction");
     }
 
     [Fact]

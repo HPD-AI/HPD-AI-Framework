@@ -67,7 +67,21 @@ public sealed partial class DiscordBotChannelsTests
         }
         """;
 
-    private static async Task SendAsync(DiscordBot bot, string json, string? gatewayEvent = "GATEWAY_MESSAGE_CREATE")
+    private static string Click(string customId, string channelId = "t1", string interactionId = "i9") =>
+        $$"""
+        {
+          "id":"{{interactionId}}","application_id":"app1","type":3,"token":"tok-{{interactionId}}","version":1,
+          "data":{"custom_id":"{{customId}}","component_type":2},
+          "guild_id":"g1","channel_id":"{{channelId}}","channel":{"id":"{{channelId}}","type":11,"parent_id":"c1"},
+          "user":{"id":"u1","username":"ada","global_name":"Ada"}
+        }
+        """;
+
+    private static Task SendAsync(DiscordBot bot, string json, string? gatewayEvent = "GATEWAY_MESSAGE_CREATE") =>
+        RespondAsync(bot, json, gatewayEvent);
+
+    // Sends an event or interaction and returns the bot's HTTP response body.
+    private static async Task<string> RespondAsync(DiscordBot bot, string json, string? gatewayEvent = null)
     {
         var ctx = new DefaultHttpContext();
         ctx.Request.Method = "POST";
@@ -81,7 +95,15 @@ public sealed partial class DiscordBotChannelsTests
         await (await bot.HandleWebhookAsync(ctx)).ExecuteAsync(ctx);
         ctx.Response.StatusCode.Should().Be(200);
         await bot.Channels.WhenQueuedWorkDoneAsync();
+        return Encoding.UTF8.GetString(((MemoryStream)ctx.Response.Body).ToArray());
     }
+
+    // The custom IDs of a call's buttons.
+    private static List<string> Buttons(FakeHttpApi.HttpCall call) =>
+        call.Json.TryGetProperty("components", out var rows) && rows.ValueKind == System.Text.Json.JsonValueKind.Array
+            ? [.. rows.EnumerateArray().SelectMany(row => row.GetProperty("components").EnumerateArray())
+                .Select(button => button.GetProperty("custom_id").GetString()!)]
+            : [];
 
     private static Task WaitForEditAsync(FakeHttpApi discord, string path, string text) =>
         discord.WaitForAsync(call => call.Method == "PATCH" && call.Path == path && Content(call).Contains(text, StringComparison.Ordinal),
@@ -218,7 +240,7 @@ public sealed partial class DiscordBotChannelsTests
     }
 
     [Fact]
-    public async Task Request_IsPostedAsTextSayingItCannotBeAnsweredFromDiscord()
+    public async Task Approval_IsPostedWithAButtonPerChoice_AndAClickAnswersIt()
     {
         var feature = new RequestFeature();
         await using var runtime = await BotTestRuntime.BuildAsync(new ScriptedChatClient(), feature);
@@ -226,30 +248,172 @@ public sealed partial class DiscordBotChannelsTests
         await using var bot = Bot(runtime, discord);
         var channel = await bot.Channels.OpenAsync(new DiscordConversation("g1", "c1", "t1").Key);
 
-        _ = feature.Context.RequestAsync<UserQuestionRequestEvent, QuestionResponseEvent>(
-            BotTestRuntime.Main(channel), new UserQuestionRequestEvent("q1", "AskUser", [new("env", "Which environment?")]));
+        var asked = BotTestRuntime.AskPermissionAsync(feature, channel);
+        await discord.WaitForAsync(call => call.Method == "POST" && call.Path == $"{Api}/channels/t1/messages", "the request was posted");
+        var posted = discord.CallsTo("POST", $"{Api}/channels/t1/messages").Single();
+        Content(posted).Should().Contain("It deletes files.").And.NotContain("can't");
+        var buttons = Buttons(posted);
+        buttons.Should().Equal(BotControls.Choice("p1", 0), BotControls.Choice("p1", 1));
+        buttons.Should().OnlyContain(id => id.Length <= 100);
 
-        await discord.WaitForAsync(call => call.Method == "POST" && call.Path == $"{Api}/channels/t1/messages" &&
-                                           Content(call).Contains("can't be given from Discord", StringComparison.Ordinal),
-            "the request was posted as text");
-        Content(discord.CallsTo("POST", $"{Api}/channels/t1/messages").Single()).Should().Contain("Which environment?");
+        var response = await RespondAsync(bot, Click(buttons[1]));
+
+        response.Should().Contain("\"type\":6");
+        (await asked.WaitAsync(BotTestRuntime.Wait)).ChoiceId.Should().Be("deny");
+        await discord.WaitForAsync(call => call.Method == "PATCH" && call.Path == $"{Api}/channels/t1/messages/p1" &&
+                                           Content(call).Contains("Answered by u1.", StringComparison.Ordinal),
+            "the request message shows who answered and loses its buttons");
+        Buttons(discord.CallsTo("PATCH", $"{Api}/channels/t1/messages/p1").Last()).Should().BeEmpty();
     }
 
     [Fact]
-    public async Task Attachments_AreLinkedInTheText()
+    public async Task Approval_ClickedAfterItWasAnswered_TellsOnlyTheClicker()
     {
-        var client = new ScriptedChatClient();
+        var feature = new RequestFeature();
+        await using var runtime = await BotTestRuntime.BuildAsync(new ScriptedChatClient(), feature);
+        var discord = Discord();
+        await using var bot = Bot(runtime, discord);
+        var channel = await bot.Channels.OpenAsync(new DiscordConversation("g1", "c1", "t1").Key);
+        var asked = BotTestRuntime.AskPermissionAsync(feature, channel);
+        await discord.WaitForAsync(call => call.Method == "POST" && call.Path == $"{Api}/channels/t1/messages", "the request was posted");
+
+        await RespondAsync(bot, Click(BotControls.Choice("p1", 0), interactionId: "i1"));
+        await asked.WaitAsync(BotTestRuntime.Wait);
+        await RespondAsync(bot, Click(BotControls.Choice("p1", 1), interactionId: "i2"));
+
+        var told = discord.CallsTo("POST", $"{Api}/webhooks/app1/tok-i2").Should().ContainSingle().Subject;
+        Content(told).Should().Be("That is no longer waiting for an answer.");
+        told.Json.GetProperty("flags").GetInt32().Should().Be(64);
+    }
+
+    [Fact]
+    public async Task Question_AnswerButtonOpensAForm_WhoseSubmissionAnswersIt()
+    {
+        var feature = new RequestFeature();
+        await using var runtime = await BotTestRuntime.BuildAsync(new ScriptedChatClient(), feature);
+        var discord = Discord();
+        await using var bot = Bot(runtime, discord);
+        var channel = await bot.Channels.OpenAsync(new DiscordConversation("g1", "c1", "t1").Key);
+        AgentQuestion[] questions =
+        [
+            new("env", "Which environment?", Options: [new("staging", "Staging"), new("prod", "Production")]),
+            new("why", "Why?")
+        ];
+
+        var asked = feature.Context.RequestAsync<UserQuestionRequestEvent, QuestionResponseEvent>(
+            BotTestRuntime.Main(channel), new UserQuestionRequestEvent("q1", "AskUser", questions));
+        await discord.WaitForAsync(call => call.Method == "POST" && call.Path == $"{Api}/channels/t1/messages", "the request was posted");
+        var answer = Buttons(discord.CallsTo("POST", $"{Api}/channels/t1/messages").Single()).First();
+        answer.Should().Be(BotControls.Answer("q1"));
+
+        var form = System.Text.Json.JsonDocument.Parse(await RespondAsync(bot, Click(answer))).RootElement;
+        form.GetProperty("type").GetInt32().Should().Be(9);
+        form.GetProperty("data").GetProperty("custom_id").GetString().Should().Be(answer);
+        form.GetProperty("data").GetProperty("components").GetArrayLength().Should().Be(2);
+
+        await RespondAsync(bot, $$"""
+            {
+              "id":"i10","application_id":"app1","type":5,"token":"tok-i10","version":1,
+              "data":{"custom_id":"{{answer}}","components":[
+                {"type":1,"components":[{"type":4,"custom_id":"0","value":"2"}]},
+                {"type":1,"components":[{"type":4,"custom_id":"1","value":"release day"}]}
+              ]},
+              "guild_id":"g1","channel_id":"t1","channel":{"id":"t1","type":11,"parent_id":"c1"},
+              "user":{"id":"u1","username":"ada","global_name":"Ada"}
+            }
+            """);
+
+        var answered = await asked.WaitAsync(BotTestRuntime.Wait);
+        answered.Outcome.Should().Be(QuestionOutcome.Answered);
+        answered.Answers.Single(a => a.QuestionId == "env").SelectedOptionIds.Should().Equal("prod");
+        answered.Answers.Single(a => a.QuestionId == "why").CustomText.Should().Be("release day");
+    }
+
+    [Fact]
+    public async Task StopButtonOnThePlaceholder_StopsTheTurn_AndLeavesWithTheTurn()
+    {
+        var client = new ScriptedChatClient { Held = true };
         await using var runtime = await BotTestRuntime.BuildAsync(client);
         var discord = Discord();
         await using var bot = Bot(runtime, discord);
 
-        await SendAsync(bot, Mention("m1", attachments: """
-            [{"id":"a1","filename":"notes.txt","url":"https://cdn.discordapp.com/notes.txt","content_type":"text/plain","size":5}]
+        await SendAsync(bot, Mention("m1"));
+        await discord.WaitForAsync(call => call.Method == "POST" && Content(call) == "...", "the placeholder was posted");
+        var stop = Buttons(discord.Calls.First(call => call.Method == "POST" && Content(call) == "...")).Single();
+        stop.Should().StartWith("hpd:s:");
+
+        await RespondAsync(bot, Click(stop));
+
+        await discord.WaitForAsync(call => call.Method == "POST" && Content(call) == "(stopped)", "the turn ended stopped");
+        Buttons(discord.CallsTo("PATCH", $"{Api}/channels/t1/messages/p2").Last()).Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task StopCommand_StopsTheRunningTurn()
+    {
+        var client = new ScriptedChatClient { Held = true };
+        await using var runtime = await BotTestRuntime.BuildAsync(client);
+        var discord = Discord();
+        await using var bot = Bot(runtime, discord);
+
+        await SendAsync(bot, Mention("m1"));
+        await BotTestRuntime.WaitUntilAsync(() => client.Calls >= 1, "the turn called the model");
+        var response = await RespondAsync(bot, """
+            {
+              "id":"i5","application_id":"app1","type":2,"token":"tok5","version":1,
+              "data":{"name":"stop"},
+              "guild_id":"g1","channel_id":"t1","channel":{"id":"t1","type":11,"parent_id":"c1"},
+              "user":{"id":"u1","username":"ada","global_name":"Ada"}
+            }
+            """);
+
+        response.Should().Contain("\"type\":5");
+        await discord.WaitForAsync(call => call.Method == "POST" && Content(call) == "(stopped)", "the turn ended stopped");
+        await WaitForEditAsync(discord, $"{Api}/webhooks/app1/tok5/messages/@original", "Stopped.");
+        client.Calls.Should().Be(1, "/stop is not sent to the agent");
+    }
+
+    [Fact]
+    public async Task Attachments_AreDownloadedIntoTheInput_AndOneTooLargeIsNamed()
+    {
+        var client = new ScriptedChatClient();
+        await using var runtime = await BotTestRuntime.BuildAsync(client);
+        var discord = Discord();
+        const string url = "https://cdn.discordapp.com/attachments/1/2/notes.txt";
+        discord.Files[url] = "hello"u8.ToArray();
+        await using var bot = Bot(runtime, discord, config => config.MaxAttachmentBytes = 1024);
+
+        await SendAsync(bot, Mention("m1", attachments: $$"""
+            [{"id":"a1","filename":"notes.txt","url":"{{url}}","content_type":"text/plain","size":5},
+             {"id":"a2","filename":"huge.bin","url":"https://cdn.discordapp.com/huge.bin","content_type":"application/octet-stream","size":999999}]
             """));
         await WaitForEditAsync(discord, $"{Api}/channels/t1/messages/p2", "Hello");
 
         var input = client.Requests.Single().Last(message => message.Role == ChatRole.User);
-        input.Text.Should().Contain("notes.txt: https://cdn.discordapp.com/notes.txt");
-        input.Contents.OfType<DataContent>().Should().BeEmpty();
+        var data = input.Contents.OfType<DataContent>().Should().ContainSingle().Subject;
+        data.Name.Should().Be("notes.txt");
+        data.MediaType.Should().Be("text/plain");
+        data.Data.ToArray().Should().Equal("hello"u8.ToArray());
+        input.Text.Should().Contain("[Attached but not read: huge.bin]");
+        discord.Calls.Should().NotContain(call => call.Url.Contains("huge.bin", StringComparison.Ordinal), "a file over the limit is not downloaded");
+    }
+
+    [Fact]
+    public async Task TopLevelMention_OpensAConversationOfItsOwn_NotAnAliasOfItsChannel()
+    {
+        await using var runtime = await BotTestRuntime.BuildAsync(new ScriptedChatClient());
+        var discord = Discord();
+        await using var bot = Bot(runtime, discord);
+
+        await SendAsync(bot, Mention("m1", channelId: "c1", channelType: 0));
+        await SendAsync(bot, Mention("m2", channelId: "c1", channelType: 0));
+        await discord.WaitForAsync(call => call.Path.StartsWith($"{Api}/channels/m2/messages", StringComparison.Ordinal) &&
+                                           Content(call).Contains("Hello", StringComparison.Ordinal), "the second mention is answered");
+
+        bot.Channels.TryGetOpen(new DiscordConversation("g1", "c1", "m1").Key, out _).Should().BeTrue();
+        bot.Channels.TryGetOpen(new DiscordConversation("g1", "c1", "m2").Key, out _).Should().BeTrue();
+        bot.Channels.TryGetOpen(new DiscordConversation("g1", "c1", "").Key, out _).Should().BeFalse();
+        // The old thread ID codec round-trips the keys that broke it: a direct message and an empty thread.
+        DiscordThreadId.Parse(DiscordThreadId.Format("@me", "d1")).Should().Be(new DiscordThreadId("@me", "d1", ""));
     }
 }

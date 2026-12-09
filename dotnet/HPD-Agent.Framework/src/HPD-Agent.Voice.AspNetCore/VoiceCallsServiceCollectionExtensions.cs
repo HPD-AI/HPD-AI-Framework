@@ -25,16 +25,26 @@ public static class VoiceCallsServiceCollectionExtensions
         Func<AudioCallHostOptions, AudioCallHostOptions>? configure = null)
     {
         ArgumentNullException.ThrowIfNull(services);
+        var voiceRuntime = new VoiceCallsRuntime(runtimeName);
         // Resolved for each call, so a call answers on the runtime that is running when it arrives.
-        return services.AddAudioCalls(
+        var calls = services.AddAudioCalls(
             provider =>
             {
-                var host = runtimeName is null
-                    ? provider.GetRequiredService<HPDAgentHost>()
-                    : provider.GetRequiredKeyedService<HPDAgentHost>(runtimeName);
-                var runtime = host.Runtime;
+                var runtime = voiceRuntime.Resolve(provider);
                 return (call, cancellationToken) => runtime.AnswerCallAsync(call, cancellationToken);
             },
             configure);
+        services.AddSingleton(voiceRuntime);
+        return calls;
     }
+}
+
+/// <summary>The hosted runtime <c>AddVoiceCalls</c> answers with, for the routes <c>MapVoiceCalls</c> maps.</summary>
+internal sealed class VoiceCallsRuntime(string? runtimeName)
+{
+    /// <summary>The runtime running now.</summary>
+    public AgentRuntime Resolve(IServiceProvider provider) =>
+        (runtimeName is null
+            ? provider.GetRequiredService<HPDAgentHost>()
+            : provider.GetRequiredKeyedService<HPDAgentHost>(runtimeName)).Runtime;
 }

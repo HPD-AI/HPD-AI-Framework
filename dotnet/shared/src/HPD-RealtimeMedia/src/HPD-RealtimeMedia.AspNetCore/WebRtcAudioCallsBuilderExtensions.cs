@@ -29,7 +29,8 @@ public static class WebRtcAudioCallsBuilderExtensions
     /// <returns>The builder.</returns>
     /// <remarks>
     /// Add it more than once for routes with different call options, each with its own <see cref="WebRtcRouteOptions.Pattern"/>.
-    /// The endpoints are resolvable with <c>GetServices&lt;WebRtcAudioCallEndpoint&gt;()</c>.
+    /// The endpoints are resolvable with <c>GetServices&lt;WebRtcAudioCallEndpoint&gt;()</c>, and each route with its options and
+    /// caller identification with <c>GetServices&lt;WebRtcRoute&gt;()</c>.
     /// </remarks>
     public static IAudioCallsBuilder AddWebRtc(this IAudioCallsBuilder builder, Func<WebRtcRouteOptions, WebRtcRouteOptions>? configure = null)
     {
@@ -89,6 +90,7 @@ public static class WebRtcAudioCallsBuilderExtensions
         var registration = new WebRtcRegistration(options);
         services.AddSingleton(registration);
         services.AddSingleton(provider => registration.Get(provider).Endpoint);
+        services.AddSingleton(provider => new WebRtcRoute(registration, provider, options));
         return builder.AddFrontEnd(provider => registration.Get(provider));
     }
 

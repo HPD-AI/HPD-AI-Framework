@@ -47,6 +47,13 @@ public sealed class CallStartedContext
     public TimeSpan? SinceLastCall { get; init; }
 
     /// <summary>
+    /// True when the call joined a thread that already had messages (a call answered with
+    /// <c>AnswerCallAsync(call, thread, ...)</c>): the caller is continuing a conversation, so a greeting would interrupt
+    /// it. False for a call on its own channel, and for a call that joined an empty thread.
+    /// </summary>
+    public bool ContinuesConversation { get; init; }
+
+    /// <summary>
     /// Writes <paramref name="text"/> to the conversation as an assistant message, without a model call, as
     /// <see cref="AgentChannel.SayAsync"/> does. On a call it is spoken, and a caller who talks over it cuts it short like
     /// any reply: history keeps what they heard. Returns when the message is written, not when it has been spoken.

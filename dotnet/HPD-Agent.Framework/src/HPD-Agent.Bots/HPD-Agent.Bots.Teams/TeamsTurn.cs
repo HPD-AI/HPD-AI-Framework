@@ -45,6 +45,33 @@ internal interface ITeamsTurn
     Task SendCardAsync(TeamsAdaptiveCard card, CancellationToken ct);
 
     Task EndStreamAsync(CancellationToken ct);
+
+    /// <summary>The way to post into this turn's conversation after the turn ends, as <paramref name="appId"/>.</summary>
+    ITeamsConversationHandle Proactive(string appId);
+}
+
+/// <summary>
+/// Posts into a Teams conversation outside any open Teams turn: the adapter that received the conversation's messages
+/// and the conversation's reference.
+/// </summary>
+internal interface ITeamsConversationHandle
+{
+    Task SendTextAsync(string text, CancellationToken ct);
+
+    Task SendCardAsync(TeamsAdaptiveCard card, CancellationToken ct);
+}
+
+/// <summary>Continues a conversation through the M365 Agents SDK adapter with its stored reference.</summary>
+internal sealed class TeamsSdkConversationHandle(IChannelAdapter adapter, ConversationReference reference, string appId)
+    : ITeamsConversationHandle
+{
+    public Task SendTextAsync(string text, CancellationToken ct) => SendAsync(MessageFactory.Text(text), ct);
+
+    public Task SendCardAsync(TeamsAdaptiveCard card, CancellationToken ct) =>
+        SendAsync(MessageFactory.Attachment(new Attachment { ContentType = ContentTypes.AdaptiveCard, Content = card }), ct);
+
+    private Task SendAsync(IActivity activity, CancellationToken ct) =>
+        adapter.ContinueConversationAsync(appId, reference, async (context, token) => await context.SendActivityAsync(activity, token), ct);
 }
 
 internal sealed class TeamsSdkTurn(ITurnContext context, ITurnState? turnState = null) : ITeamsTurn
@@ -93,4 +120,7 @@ internal sealed class TeamsSdkTurn(ITurnContext context, ITurnState? turnState =
 
     public Task EndStreamAsync(CancellationToken ct)
         => context.StreamingResponse.EndStreamAsync(ct);
+
+    public ITeamsConversationHandle Proactive(string appId)
+        => new TeamsSdkConversationHandle(context.Adapter, context.Activity.GetConversationReference(), appId);
 }

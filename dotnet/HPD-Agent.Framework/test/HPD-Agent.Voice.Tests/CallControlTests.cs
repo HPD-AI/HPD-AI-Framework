@@ -284,7 +284,7 @@ public sealed class CallControlTests
     }
 
     /// <summary>A SIP endpoint on loopback with its own call host: a phone or a PBX queue.</summary>
-    private sealed class SipNode : IAsyncDisposable
+    internal sealed class SipNode : IAsyncDisposable
     {
         private SipNode(AudioCallHost host, SipEndpoint endpoint)
         {

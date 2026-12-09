@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Collections.Concurrent;
 using System.Runtime.CompilerServices;
 using System.Security.Cryptography;
@@ -35,8 +36,11 @@ namespace HPD.Agent.Bots.Telegram;
 /// sent to its conversation with <c>ClientInputId</c> <c>telegram:{chat_id}:{message_id}</c>, so an update Telegram
 /// delivers again is answered once. Its photos, documents, audio and video are downloaded into the input's contents.</para>
 /// <para>A turn posts a placeholder and edits it as its text streams, at most every 500 ms; text longer than one
-/// message continues in new messages. A message that joins or queues behind the running turn gets a reaction. Requests
-/// are posted as text saying they cannot be answered from Telegram; cards are posted with inline keyboards.</para>
+/// message continues in new messages. <c>/stop</c> stops the running turn. A message that joins or queues behind the
+/// running turn gets a reaction. A request is posted with an inline button per choice, and per option of its only
+/// question; <c>callback_data</c> holds 64 bytes, so a button carries a short token of the request's ID and the choice's
+/// index. A request's questions are otherwise answered by the conversation's next message (one line per question).
+/// Cards are posted with inline keyboards.</para>
 /// </remarks>
 [HpdBot("telegram")]
 [HpdStreaming(StreamingStrategy.PostAndEdit, EditIntervalMs = 500)]
@@ -625,12 +629,47 @@ public partial class TelegramBot : IBotChannelRenderer, IAsyncDisposable
         var parsed = ParseTelegramMessage(message, ResolveThreadId(message));
         CacheMessage(parsed);
 
+        var conversation = TelegramConversation.Of(message);
+        if (IsStopCommand(parsed.Text))
+        {
+            var by = new ChannelParticipant(parsed.Author.UserId, parsed.Author.FullName);
+            _channels.Enqueue(conversation.Key, ct => StopCommandAsync(conversation, message, by, ct));
+            return;
+        }
+
         if (!ShouldProcessMessage(message, parsed.Text))
             return;
 
-        var conversation = TelegramConversation.Of(message);
         _channels.Enqueue(conversation.Key, async ct =>
-            await _channels.SendAsync(conversation.Key, await BuildInputAsync(message, parsed, ct), cancellationToken: ct));
+        {
+            // While a request's questions wait, the conversation's next message answers them.
+            var by = new ChannelParticipant(parsed.Author.UserId, parsed.Author.FullName);
+            if (parsed.Attachments.Count == 0 &&
+                await _channels.TryAnswerByTextAsync(conversation.Key, parsed.Text, by, ct) is { } answered)
+            {
+                if (!answered.Accepted)
+                    await PostMessageAsync(conversation.ThreadId, BotChannelText.NotAnswered(answered.Status), ct: ct);
+                return;
+            }
+            await _channels.SendAsync(conversation.Key, await BuildInputAsync(message, parsed, ct), cancellationToken: ct);
+        });
+    }
+
+    // "/stop", or "/stop@thisbot" in a group.
+    private bool IsStopCommand(string text)
+    {
+        var command = text.Trim();
+        return command == "/stop" ||
+               (_userName.Length > 0 && string.Equals(command, $"/stop@{_userName}", StringComparison.OrdinalIgnoreCase));
+    }
+
+    private async Task StopCommandAsync(
+        TelegramConversation conversation, TelegramMessage message, ChannelParticipant by, CancellationToken ct)
+    {
+        var note = await _channels.ClickAsync(
+            conversation.Key, new BotControl(BotControlKind.Stop, "", 0, null), by, $"{message.Chat.Id}:{message.Id}", ct);
+        if (note is not null)
+            await PostMessageAsync(conversation.ThreadId, note, ct: ct);
     }
 
     private async Task<ChannelInput> BuildInputAsync(TelegramMessage message, TelegramParsedMessage parsed, CancellationToken ct)
@@ -667,6 +706,23 @@ public partial class TelegramBot : IBotChannelRenderer, IAsyncDisposable
 
     private async Task ProcessCallbackQueryAsync(CallbackQuery query, CancellationToken ct)
     {
+        // The bot's own buttons: a request's choices and options. The click is answered with a note when it was not taken.
+        if (query.Message is { } clicked && BotControls.TryParse(query.Data, out var control))
+        {
+            var conversation = TelegramConversation.Of(clicked);
+            var by = new ChannelParticipant(query.From.Id.ToString(CultureInfo.InvariantCulture), MapUser(query.From).FullName);
+            var note = await _channels.ClickAsync(conversation.Key, control, by, query.Id, ct);
+            try
+            {
+                await _bot.AnswerCallbackQuery(query.Id, note, cancellationToken: ct);
+            }
+            catch (ApiRequestException ex)
+            {
+                throw MapTelegramException(ex);
+            }
+            return;
+        }
+
         try
         {
             await _bot.AnswerCallbackQuery(query.Id, cancellationToken: ct);
@@ -766,15 +822,57 @@ public partial class TelegramBot : IBotChannelRenderer, IAsyncDisposable
         await PostMessageAsync(conversation.ThreadId, CardFallbackText.From(card), card, ct: cancellationToken);
     }
 
-    /// <summary>Posts a request as text that says it cannot be answered from Telegram.</summary>
+    /// <summary>
+    /// Posts a request with an inline button per choice, and per option of its only question; other questions are
+    /// answered by the next message.
+    /// </summary>
     [HpdPermissionHandler]
     private async ValueTask<string?> RenderRequestCoreAsync(BotRequest request, CancellationToken cancellationToken)
     {
         var conversation = TelegramConversation.Parse(request.Key);
-        var text = BotChannelText.Request(request, Platform);
-        var posted = await PostMessageAsync(conversation.ThreadId, text, ct: cancellationToken);
-        _requestTexts[posted.Id] = text;
-        return posted.Id;
+        var keyboard = RequestKeyboard(request);
+        var text = TelegramMarkdownV2.Truncate(
+            BotChannelText.Request(request, Platform, answerByText: true), TelegramMarkdownV2.MessageLimit, TelegramRenderMode.Plain);
+        var thread = TelegramThreadId.ParseFlexible(conversation.ThreadId);
+        try
+        {
+            var raw = await _bot.SendMessage(
+                chatId: long.Parse(thread.ChatId, CultureInfo.InvariantCulture),
+                text: text,
+                parseMode: ParseMode.None,
+                replyMarkup: keyboard,
+                messageThreadId: ParseNullableInt(thread.MessageThreadId),
+                cancellationToken: cancellationToken);
+            var posted = ParseTelegramMessage(raw, ResolveThreadId(raw));
+            CacheMessage(posted);
+            _requestTexts[posted.Id] = text;
+            return posted.Id;
+        }
+        catch (ApiRequestException ex)
+        {
+            throw MapTelegramException(ex);
+        }
+    }
+
+    /// <summary>A request's buttons: a row per option of its only question, then its choices in one row.</summary>
+    internal static InlineKeyboardMarkup? RequestKeyboard(BotRequest request)
+    {
+        if (request.Prompt is not { Answerable: true } prompt)
+            return null;
+        List<InlineKeyboardButton[]> rows = [];
+        if (prompt.Questions is [{ Options: { Length: > 0 } options }] && prompt.CreateAnswersResponse is not null)
+        {
+            rows.AddRange(options.Take(90).Select((option, index) => new[]
+            {
+                InlineKeyboardButton.WithCallbackData(option.Label, BotControls.Option(request.RequestId, index))
+            }));
+        }
+        if (prompt.Choices.Count > 0)
+        {
+            rows.Add([.. prompt.Choices.Select((choice, index) =>
+                InlineKeyboardButton.WithCallbackData(choice.Label, BotControls.Choice(request.RequestId, index)))]);
+        }
+        return rows.Count == 0 ? null : new InlineKeyboardMarkup(rows);
     }
 
     /// <inheritdoc />
