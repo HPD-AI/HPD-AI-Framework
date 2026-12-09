@@ -16,7 +16,7 @@ internal enum RealtimeProviderProtocolPhaseV1 : ushort
 internal sealed record RealtimeProviderProtocolSnapshotV1(
     ulong Revision,
     RealtimeProviderProtocolPhaseV1 Phase,
-    int SubmittedUserMessageCount);
+    int SeenMessageCount);
 
 /// <summary>
 /// Drives realtime provider sessions for the agent's realtime model turns and projects transport-neutral model updates.
@@ -39,7 +39,7 @@ internal sealed class RealtimeProviderProtocolParticipantV1 : IAgentInteractiveM
 
     public AgentModelTransport Transport => AgentModelTransport.Realtime;
 
-    internal RealtimeProviderProtocolSnapshotV1 Snapshot => new(_revision, _phase, _state.SubmittedUserMessageKeys.Count);
+    internal RealtimeProviderProtocolSnapshotV1 Snapshot => new(_revision, _phase, _state.SeenMessageKeys.Count);
 
     public async IAsyncEnumerable<AgentModelUpdate> RunAsync(
         AgentModelTurnRequest request,
@@ -61,22 +61,44 @@ internal sealed class RealtimeProviderProtocolParticipantV1 : IAgentInteractiveM
         var call = request.CallSession;
         var state = call?.State ?? _state;
 
-        // Uploaded audio is converted (MP3 and WAV to PCM) before the session is set up and before anything is sent.
-        var (newUserMessages, newUserMessageKeys) = CollectNewUserMessages(request, state);
-        var realtimeAudioInputs = CollectRealtimeAudioInputs(newUserMessages);
-        var responseItems = CollectNewUserMessageItems(newUserMessages);
-        var callTurns = call is null ? 0 : newUserMessages.Count(message => call.IsCommittedTurn(message.MessageId));
+        // Outside a call the session serves whichever conversation the agent runs: one that shares no message with what
+        // the session has seen is another conversation, so it gets a session of its own.
+        if (call is null && state.Session is { } previous && !state.ResponseRequested && !state.ResponseAbandoned &&
+            state.SeenMessageKeys.Count > 0 && !request.Messages.Any(message => IsSeen(state, message)))
+        {
+            state.Reset();
+            await previous.DisposeAsync().ConfigureAwait(false);
+        }
+
+        // The messages of the request this session has not seen, of every role, in order: the conversation so far on a
+        // new session (a call continuing a thread), and then only what is new. Uploaded audio is converted (MP3 and WAV
+        // to PCM) before the session is set up and before anything is sent.
+        var (unseenMessages, unseenKeys) = CollectUnseenMessages(request, state);
+        var currentInput = CollectCurrentInput(request.Messages, unseenMessages);
+        var realtimeAudioInputs = CollectRealtimeAudioInputs(currentInput);
+        var conversationItems = CollectConversationItems(unseenMessages);
+        var callTurns = call is null ? 0 : unseenMessages.Count(message => call.IsCommittedTurn(message.MessageId));
         // A call's session always transcribes the caller (see CreateSessionOptions); any other only when configured.
         var pendingInputTranscripts = call is not null || request.RunConfig?.Clients.Realtime?.Transcription is not null
             ? realtimeAudioInputs.Count + callTurns
             : 0;
 
+        var itemsSent = false;
         if (state.Session is null)
         {
             var options = CreateSessionOptions(request, call, realtimeAudioInputs);
             if (call is not null)
             {
-                await call.OpenAsync(request.RealtimeModel, options, cancellationToken).ConfigureAwait(false);
+                // The conversation so far goes in first, ahead of the caller's audio held while the session opened, so
+                // the caller's turn follows it.
+                MarkSubmittedItems(state, conversationItems);
+                await call.OpenAsync(
+                        request.RealtimeModel,
+                        options,
+                        conversationItems.Select(static item => (RealtimeClientMessage)new CreateConversationItemRealtimeClientMessage(item)).ToList(),
+                        cancellationToken)
+                    .ConfigureAwait(false);
+                itemsSent = true;
             }
             else
             {
@@ -106,30 +128,40 @@ internal sealed class RealtimeProviderProtocolParticipantV1 : IAgentInteractiveM
                 }
             }
 
+            // New messages join the session's conversation (conversation.item.create), never the response's input:
+            // a response given input items answers those alone, not the conversation.
+            if (!itemsSent)
+            {
+                MarkSubmittedItems(state, conversationItems);
+                foreach (var item in conversationItems)
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
+                    await state.SendAsync(new CreateConversationItemRealtimeClientMessage(item), cancellationToken)
+                        .ConfigureAwait(false);
+                }
+            }
+
             await SendRealtimeAudioInputsAsync(
                     state,
                     call,
-                    FindAudioMessageId(newUserMessages),
+                    FindAudioMessageId(currentInput),
                     realtimeAudioInputs,
                     cancellationToken)
                 .ConfigureAwait(false);
 
-            foreach (var item in responseItems)
-            {
-                if (!string.IsNullOrEmpty(item.Id))
-                    state.MarkSubmittedItem(item.Id);
-            }
-
             await state.SendAsync(
-                    CreateResponseMessage(request, responseItems),
+                    CreateResponseMessage(request),
                     cancellationToken)
                 .ConfigureAwait(false);
 
             state.ResponseRequested = true;
             MoveTo(RealtimeProviderProtocolPhaseV1.ResponsePending);
+            state.SeenMessageKeys.UnionWith(unseenKeys);
         }
 
-        state.SubmittedUserMessageKeys.UnionWith(newUserMessageKeys);
+        // This turn's reply is the response the session holds: its message is seen, and never sent back.
+        if (!string.IsNullOrEmpty(request.ReplyMessageId))
+            state.SeenMessageKeys.Add(MessageKeyOfId(request.ReplyMessageId));
 
         // The response is read to its end, tool calls included: a provider runs one response at a time, so the next
         // one (after tool results, or the next turn's) is asked for only once this one ended, and no event of this
@@ -245,6 +277,8 @@ internal sealed class RealtimeProviderProtocolParticipantV1 : IAgentInteractiveM
         foreach (var result in results)
         {
             cancellationToken.ThrowIfCancellationRequested();
+            // The tool message that carries the result is then seen (IsSeen), and never sent again.
+            state.SeenMessageKeys.Add(ResultKey(result.CallId));
             await state.SendAsync(
                     new CreateConversationItemRealtimeClientMessage(
                         new RealtimeConversationItem([result])),
@@ -331,7 +365,8 @@ internal sealed class RealtimeProviderProtocolParticipantV1 : IAgentInteractiveM
         state.ResponseAbandoned = false;
     }
 
-    private static (IReadOnlyList<ChatMessage> Messages, IReadOnlyList<string> Keys) CollectNewUserMessages(
+    // The messages of the request the session has not seen, in order, and their keys.
+    private static (IReadOnlyList<ChatMessage> Messages, IReadOnlyList<string> Keys) CollectUnseenMessages(
         AgentModelTurnRequest request,
         RealtimeProviderSessionState state)
     {
@@ -339,13 +374,8 @@ internal sealed class RealtimeProviderProtocolParticipantV1 : IAgentInteractiveM
         var keys = new List<string>();
         foreach (var message in request.Messages)
         {
-            if (!string.Equals(message.Role.Value, ChatRole.User.Value, StringComparison.Ordinal))
-            {
-                continue;
-            }
-
-            var key = CreateUserMessageKey(message);
-            if (state.SubmittedUserMessageKeys.Contains(key) || keys.Contains(key, StringComparer.Ordinal))
+            var key = CreateMessageKey(message);
+            if (IsSeen(state, message) || keys.Contains(key, StringComparer.Ordinal))
             {
                 continue;
             }
@@ -357,20 +387,57 @@ internal sealed class RealtimeProviderProtocolParticipantV1 : IAgentInteractiveM
         return (messages, keys);
     }
 
-    private static IReadOnlyList<RealtimeConversationItem> CollectNewUserMessageItems(
+    // Seen: the session was sent it, or made it (a reply), or was sent the tool results it carries.
+    private static bool IsSeen(RealtimeProviderSessionState state, ChatMessage message)
+    {
+        if (state.SeenMessageKeys.Contains(CreateMessageKey(message)))
+            return true;
+        var results = message.Contents.OfType<FunctionResultContent>().ToList();
+        return results.Count > 0 &&
+               results.Count == message.Contents.Count &&
+               results.All(result => state.SeenMessageKeys.Contains(ResultKey(result.CallId)));
+    }
+
+    private static string ResultKey(string? callId) => $"result:{callId}";
+
+    private static string MessageKeyOfId(string messageId) => $"id:{messageId}";
+
+    // The input of this turn: the unseen user messages after the request's last message of another role. Their audio is
+    // the turn's audio input; audio of earlier messages, the conversation so far, goes as its text (its transcript).
+    private static IReadOnlyList<ChatMessage> CollectCurrentInput(
+        IReadOnlyList<ChatMessage> requestMessages,
+        IReadOnlyList<ChatMessage> unseenMessages)
+    {
+        var start = 0;
+        for (var index = requestMessages.Count - 1; index >= 0; index--)
+        {
+            if (requestMessages[index].Role != ChatRole.User)
+            {
+                start = index + 1;
+                break;
+            }
+        }
+
+        var current = requestMessages.Skip(start).ToHashSet(ReferenceEqualityComparer.Instance);
+        return unseenMessages.Where(message => current.Contains(message)).ToList();
+    }
+
+    private static IReadOnlyList<RealtimeConversationItem> CollectConversationItems(
         IReadOnlyList<ChatMessage> messages)
     {
         var items = new List<RealtimeConversationItem>();
         foreach (var message in messages)
-        {
-            var item = ToConversationItem(message);
-            if (item.Contents.Count > 0)
-            {
-                items.Add(item);
-            }
-        }
-
+            items.AddRange(ToConversationItems(message));
         return items;
+    }
+
+    private static void MarkSubmittedItems(RealtimeProviderSessionState state, IReadOnlyList<RealtimeConversationItem> items)
+    {
+        foreach (var item in items)
+        {
+            if (!string.IsNullOrEmpty(item.Id))
+                state.MarkSubmittedItem(item.Id);
+        }
     }
 
     private static IReadOnlyList<AudioContent> CollectRealtimeAudioInputs(
@@ -506,32 +573,46 @@ internal sealed class RealtimeProviderProtocolParticipantV1 : IAgentInteractiveM
                 Prompt = config.Prompt
             };
 
-    private static CreateResponseRealtimeClientMessage CreateResponseMessage(
-        AgentModelTurnRequest request,
-        IReadOnlyList<RealtimeConversationItem>? items = null)
+    // No input items: the response answers the session's conversation.
+    private static CreateResponseRealtimeClientMessage CreateResponseMessage(AgentModelTurnRequest request)
         => new()
         {
-            Items = items is { Count: > 0 } ? items.ToList() : null,
             Instructions = request.Options.Instructions,
             ToolMode = request.Options.ToolMode,
             Tools = request.Options.Tools
         };
 
-    // The message's content for the provider: no audio (it goes through the input buffer) and no empty text, such as
-    // the empty text of a call turn whose content is the committed audio.
-    private static RealtimeConversationItem ToConversationItem(ChatMessage message)
+    /// <summary>
+    /// The conversation items of a message, in order: its text (and images) as a message of its role, under the short
+    /// form of its ID (<see cref="ToProviderItemId"/>); each tool call as a function call; each tool result as a function
+    /// call output. No audio (a turn's goes through the input buffer, and an earlier message's is in its text, the
+    /// transcript) and no empty text, such as the empty text of a call turn whose content is the committed audio.
+    /// </summary>
+    /// <remarks>
+    /// Tool calls and results go as the provider's own items, not as text, so the model sees the calls it made and what
+    /// they returned as it would have in the session that made them, and their call IDs pair up.
+    /// </remarks>
+    internal static IReadOnlyList<RealtimeConversationItem> ToConversationItems(ChatMessage message)
     {
-        var contents = message.Contents.Count > 0
-            ? message.Contents
-                .Where(content => !AudioContent.IsAudioMediaType((content as DataContent)?.MediaType))
-                .Where(content => content is not TextContent text || !string.IsNullOrWhiteSpace(text.Text))
-                .ToList()
-            : [];
+        var items = new List<RealtimeConversationItem>();
+        // A tool message's only content for the model is its results.
+        var contents = message.Role == ChatRole.Tool
+            ? []
+            : message.Contents
+                .Where(content => content is TextContent { Text: var text } ? !string.IsNullOrWhiteSpace(text)
+                    : content is DataContent data && !AudioContent.IsAudioMediaType(data.MediaType))
+                .ToList();
+        if (contents.Count > 0)
+            items.Add(new RealtimeConversationItem(contents, id: ToProviderItemId(message.MessageId), role: message.Role));
 
-        return new RealtimeConversationItem(
-            contents,
-            id: ToProviderItemId(message.MessageId),
-            role: message.Role);
+        foreach (var content in message.Contents)
+        {
+            if (content is FunctionCallContent call)
+                items.Add(new RealtimeConversationItem([call], role: ChatRole.Assistant));
+            else if (content is FunctionResultContent result)
+                items.Add(new RealtimeConversationItem([result]));
+        }
+        return items;
     }
 
     /// <summary>The longest item ID a provider takes: OpenAI refuses longer ones (<c>string_above_max_length</c>).</summary>
@@ -565,11 +646,11 @@ internal sealed class RealtimeProviderProtocolParticipantV1 : IAgentInteractiveM
         return audio.ToRealtimeInputAudio();
     }
 
-    private static string CreateUserMessageKey(ChatMessage message)
+    private static string CreateMessageKey(ChatMessage message)
     {
         if (!string.IsNullOrWhiteSpace(message.MessageId))
         {
-            return $"id:{message.MessageId}";
+            return MessageKeyOfId(message.MessageId);
         }
 
         var builder = new System.Text.StringBuilder(message.Role.Value);
@@ -580,6 +661,12 @@ internal sealed class RealtimeProviderProtocolParticipantV1 : IAgentInteractiveM
             {
                 case TextContent text:
                     builder.Append(':').Append(text.Text);
+                    break;
+                case FunctionCallContent call:
+                    builder.Append(':').Append(call.CallId);
+                    break;
+                case FunctionResultContent result:
+                    builder.Append(':').Append(result.CallId);
                     break;
                 case DataContent data:
                     builder.Append(':')
@@ -616,7 +703,11 @@ internal sealed class RealtimeProviderProtocolParticipantV1 : IAgentInteractiveM
         if (message is ResponseOutputItemRealtimeServerMessage itemMessage)
         {
             var yieldedFinalToolCall = false;
-            foreach (var content in itemMessage.Item?.Contents ?? [])
+            // Only a response's own output items are its tool calls: a function call item the conversation was given
+            // (conversation.item.added for the history of a continued call) is no call to run.
+            var isResponseOutput = itemMessage.Type == RealtimeServerMessageType.ResponseOutputItemAdded ||
+                                   itemMessage.Type == RealtimeServerMessageType.ResponseOutputItemDone;
+            foreach (var content in isResponseOutput ? itemMessage.Item?.Contents ?? [] : [])
             {
                 if (content is FunctionCallContent functionCall)
                 {

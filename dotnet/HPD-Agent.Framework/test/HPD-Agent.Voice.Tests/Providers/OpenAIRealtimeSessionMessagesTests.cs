@@ -35,6 +35,37 @@ public sealed class OpenAIRealtimeSessionMessagesTests
     }
 
     [Fact]
+    public async Task AnAssistantMessage_IsSentWithOutputText_AndOtherItemsAsMeaiMapsThem()
+    {
+        var inner = new InnerSession();
+        await using var session = new OpenAIRealtimeSessionMessages(inner);
+
+        await session.SendAsync(new CreateConversationItemRealtimeClientMessage(
+            new RealtimeConversationItem([new TextContent("We do take walk-ins.")], "item_abc", ChatRole.Assistant)) { MessageId = "create_1" });
+        var user = new CreateConversationItemRealtimeClientMessage(
+            new RealtimeConversationItem([new TextContent("Saturday?")], "item_def", ChatRole.User));
+        await session.SendAsync(user);
+        var call = new CreateConversationItemRealtimeClientMessage(
+            new RealtimeConversationItem([new FunctionCallContent("call_1", "Hours")], role: ChatRole.Assistant));
+        await session.SendAsync(call);
+
+        var raw = inner.Sent[0];
+        Assert.Equal(typeof(RealtimeClientMessage), raw.GetType());
+        Assert.Equal("create_1", raw.MessageId);
+        using var json = JsonDocument.Parse(Assert.IsType<string>(raw.RawRepresentation));
+        Assert.Equal("conversation.item.create", json.RootElement.GetProperty("type").GetString());
+        var item = json.RootElement.GetProperty("item");
+        Assert.Equal("item_abc", item.GetProperty("id").GetString());
+        Assert.Equal("message", item.GetProperty("type").GetString());
+        Assert.Equal("assistant", item.GetProperty("role").GetString());
+        var content = Assert.Single(item.GetProperty("content").EnumerateArray().ToList());
+        Assert.Equal("output_text", content.GetProperty("type").GetString());
+        Assert.Equal("We do take walk-ins.", content.GetProperty("text").GetString());
+        Assert.Same(user, inner.Sent[1]);
+        Assert.Same(call, inner.Sent[2]);
+    }
+
+    [Fact]
     public async Task TheProvidersDeletedEvent_BecomesTheAcknowledgement_AndAnErrorNamesTheClientEventItIsAbout()
     {
         var deleted = Read("""{"type":"conversation.item.deleted","event_id":"event_1","item_id":"item-9"}""");

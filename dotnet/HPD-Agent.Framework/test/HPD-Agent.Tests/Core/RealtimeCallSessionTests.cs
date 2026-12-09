@@ -68,7 +68,7 @@ public sealed class RealtimeCallSessionTests
         _ = await ReadAsync(executor.RunAsync(CallTurn(client, first, "a2")));
 
         Assert.Equal(2, client.Sessions.Count);
-        Assert.Equal(0, executor.Snapshot.SubmittedUserMessageCount);
+        Assert.Equal(0, executor.Snapshot.SeenMessageCount);
 
         await executor.DisposeAsync();
         Assert.All(client.Sessions, session => Assert.False(session.Disposed));
@@ -491,46 +491,90 @@ public sealed class RealtimeCallSessionTests
     }
 
     [Fact]
-    public async Task AContinuedCall_SendsItsTextHistoryWithItemIdsTheProviderTakes_AndStillKnowsItsOwnItems()
+    public async Task AContinuedCall_GivesTheNewSessionTheConversationSoFar_BeforeTheCallersTurn_AndNeverAgain()
     {
         // A call continuing a thread: the earlier call's turns are text now, under the framework's 36-character IDs.
         var client = new RecordingRealtimeClient();
         await using var call = new RealtimeCallSession();
         var executor = new RealtimeProviderProtocolParticipantV1();
         var earlierId = "msg-" + Guid.NewGuid().ToString("N");
-        var guidId = Guid.NewGuid().ToString();
+        var replyId = Guid.NewGuid().ToString();
+        var toolCallId = Guid.NewGuid().ToString();
+        var toolResultId = Guid.NewGuid().ToString("N");
+        var thanksId = Guid.NewGuid().ToString();
         Assert.Equal(36, earlierId.Length);
+        await call.AppendAudioAsync(new byte[] { 1, 0 });
         await call.CommitTurnAsync("turn-now");
         List<ChatMessage> messages =
         [
-            new(ChatRole.User, "Book me for Tuesday.") { MessageId = earlierId },
-            new(ChatRole.Assistant, "Booked.") { MessageId = Guid.NewGuid().ToString() },
-            new(ChatRole.User, "Thanks.") { MessageId = guidId },
+            new(ChatRole.Assistant, "Hi, this is Sam.") { MessageId = "greeting" },
+            new(ChatRole.User, "Do you take walk-ins?") { MessageId = earlierId },
+            new(ChatRole.Assistant, [new FunctionCallContent("call_1", "Hours", new Dictionary<string, object?>())]) { MessageId = toolCallId },
+            new(ChatRole.Tool, [new FunctionResultContent("call_1", "9 to 5")]) { MessageId = toolResultId },
+            new(ChatRole.Assistant, "We do, 9 to 5.") { MessageId = replyId },
+            new(ChatRole.User, "Thanks.") { MessageId = thanksId },
             new(ChatRole.User, "") { MessageId = "turn-now" }
         ];
-        // The provider adds the sent items to the conversation as user items, then the turn's committed audio.
+        // The provider echoes the sent user items as user items, then the turn's committed audio.
         var earlierItem = RealtimeProviderProtocolParticipantV1.ToProviderItemId(earlierId)!;
-        var guidItem = RealtimeProviderProtocolParticipantV1.ToProviderItemId(guidId)!;
-        client.Script(UserItem(earlierItem), UserItem(guidItem), UserItem("item-now"), Transcript("item-now", "And Wednesday?"), ResponseDone("resp-1"));
+        var thanksItem = RealtimeProviderProtocolParticipantV1.ToProviderItemId(thanksId)!;
+        client.Script(UserItem(earlierItem), UserItem(thanksItem), UserItem("item-now"), Transcript("item-now", "Are you open Saturday?"), ResponseDone("resp-1"));
 
-        var updates = await ReadAsync(executor.RunAsync(CallTurn(client, call, messages)));
+        var turn = CallTurn(client, call, messages) with { ReplyMessageId = "reply-now" };
+        var updates = await ReadAsync(executor.RunAsync(turn));
 
-        var items = client.Sessions[0].Sent.OfType<CreateResponseRealtimeClientMessage>().Single().Items!;
-        Assert.Equal([earlierItem, guidItem], items.Select(item => item.Id));
-        Assert.All(items, item =>
+        // The conversation so far, every role in order, then the caller's held audio and commit, then a response request
+        // with no input of its own, so the model answers the whole conversation, the caller's new question last.
+        var sent = client.Sessions[0].Sent;
+        var items = sent.TakeWhile(message => message is CreateConversationItemRealtimeClientMessage)
+            .Select(message => ((CreateConversationItemRealtimeClientMessage)message).Item!)
+            .ToList();
+        Assert.Collection(
+            items,
+            item => Assert.Equal((ChatRole.Assistant, "Hi, this is Sam.", "greeting"), (item.Role!.Value, item.Contents.OfType<TextContent>().Single().Text, item.Id)),
+            item => Assert.Equal((ChatRole.User, "Do you take walk-ins?", earlierItem), (item.Role!.Value, item.Contents.OfType<TextContent>().Single().Text, item.Id)),
+            item => Assert.Equal("call_1", Assert.IsType<FunctionCallContent>(Assert.Single(item.Contents)).CallId),
+            item => Assert.Equal("call_1", Assert.IsType<FunctionResultContent>(Assert.Single(item.Contents)).CallId),
+            item => Assert.Equal((ChatRole.Assistant, "We do, 9 to 5."), (item.Role!.Value, item.Contents.OfType<TextContent>().Single().Text)),
+            item => Assert.Equal((ChatRole.User, "Thanks.", thanksItem), (item.Role!.Value, item.Contents.OfType<TextContent>().Single().Text, item.Id)));
+        Assert.All(items.Where(item => item.Id is not null), item =>
         {
             Assert.InRange(item.Id!.Length, 1, 32);
             Assert.Matches("^[A-Za-z0-9_-]+$", item.Id);
         });
-        // Deterministic: the same message always gets the same item.
-        Assert.Equal(earlierItem, RealtimeProviderProtocolParticipantV1.ToProviderItemId(earlierId));
-        Assert.NotEqual(earlierItem, guidItem);
-        Assert.Equal("short_id-1", RealtimeProviderProtocolParticipantV1.ToProviderItemId("short_id-1"));
-        Assert.Null(RealtimeProviderProtocolParticipantV1.ToProviderItemId(null));
-        // The sent items are known as the call's own: the committed audio's item is the turn's, with its transcript.
+        Assert.Collection(
+            sent.Skip(items.Count),
+            message => Assert.IsType<InputAudioBufferAppendRealtimeClientMessage>(message),
+            message => Assert.IsType<InputAudioBufferCommitRealtimeClientMessage>(message),
+            message => Assert.Null(Assert.IsType<CreateResponseRealtimeClientMessage>(message).Items));
+
+        // The echoes of the sent user items are the call's own, not turns: the committed audio's item is the turn's.
         Assert.Null(call.GetItemMessageId(earlierItem));
         Assert.Equal("turn-now", call.GetItemMessageId("item-now"));
-        Assert.Equal("And Wednesday?", Assert.Single(updates.OfType<AgentInputTranscriptUpdate>()).Text);
+        Assert.Equal("Are you open Saturday?", Assert.Single(updates.OfType<AgentInputTranscriptUpdate>()).Text);
+
+        // Short IDs: deterministic, distinct, and a short safe ID as it is.
+        Assert.Equal(earlierItem, RealtimeProviderProtocolParticipantV1.ToProviderItemId(earlierId));
+        Assert.NotEqual(earlierItem, thanksItem);
+        Assert.Equal("short_id-1", RealtimeProviderProtocolParticipantV1.ToProviderItemId("short_id-1"));
+        Assert.Null(RealtimeProviderProtocolParticipantV1.ToProviderItemId(null));
+
+        // The next turn: the turn's message now holds its transcript, and the reply is stored. Nothing is sent again.
+        var before = sent.Count;
+        await call.CommitTurnAsync("turn-next");
+        client.Script(UserItem("item-next"), Transcript("item-next", "And Sunday?"), ResponseDone("resp-2"));
+        List<ChatMessage> next =
+        [
+            .. messages.SkipLast(1),
+            new(ChatRole.User, "Are you open Saturday?") { MessageId = "turn-now" },
+            new(ChatRole.Assistant, "Yes, 10 to 2.") { MessageId = "reply-now" },
+            new(ChatRole.User, "") { MessageId = "turn-next" }
+        ];
+        _ = await ReadAsync(executor.RunAsync(CallTurn(client, call, next) with { ReplyMessageId = "reply-next" }));
+        Assert.Collection(
+            client.Sessions[0].Sent.Skip(before),
+            message => Assert.IsType<InputAudioBufferCommitRealtimeClientMessage>(message),
+            message => Assert.Null(Assert.IsType<CreateResponseRealtimeClientMessage>(message).Items));
     }
 
     private static async Task<(RecordingRealtimeClient Client, RealtimeCallSession Call, RealtimeProviderProtocolParticipantV1 Executor)> OpenAsync(

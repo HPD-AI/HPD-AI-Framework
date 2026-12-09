@@ -77,18 +77,18 @@ public sealed class RealtimeConsumerSetupTests
             realtimeSession.Sent,
             message =>
             {
+                var item = Assert.IsType<CreateConversationItemRealtimeClientMessage>(message).Item!;
+                Assert.Equal(ChatRole.User, item.Role);
+                Assert.Equal("Answer this audio.", Assert.Single(item.Contents.OfType<TextContent>()).Text);
+                Assert.Empty(item.Contents.OfType<AudioContent>());
+            },
+            message =>
+            {
                 var append = Assert.IsType<InputAudioBufferAppendRealtimeClientMessage>(message);
                 Assert.Equal([1, 2, 3, 4], append.Content.Data.ToArray());
             },
             message => Assert.IsType<InputAudioBufferCommitRealtimeClientMessage>(message),
-            message =>
-            {
-                var createResponse = Assert.IsType<CreateResponseRealtimeClientMessage>(message);
-                var item = Assert.Single(createResponse.Items!);
-                Assert.Equal(ChatRole.User, item.Role);
-                Assert.Equal("Answer this audio.", Assert.Single(item.Contents.OfType<TextContent>()).Text);
-                Assert.Empty(item.Contents.OfType<AudioContent>());
-            });
+            message => Assert.Null(Assert.IsType<CreateResponseRealtimeClientMessage>(message).Items));
 
         var thread = await store.ProjectThreadAsync("consumer-realtime-session", "main", ThreadProjectionPurpose.ThreadHistory);
         Assert.NotNull(thread);

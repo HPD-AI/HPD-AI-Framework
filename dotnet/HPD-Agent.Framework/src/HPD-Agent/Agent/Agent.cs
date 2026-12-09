@@ -4234,7 +4234,8 @@ internal sealed partial class Agent : IAsyncDisposable
                             ClientSet = effectiveClientSet,
                             CallSession = selectedTransport is Middleware.AgentModelTransport.Realtime
                                 ? realtimeCallSession
-                                : null
+                                : null,
+                            ReplyMessageId = assistantMessageId
                         };
 
                         var modelTurnExecutor = selectedTransport is Middleware.AgentModelTransport.Realtime

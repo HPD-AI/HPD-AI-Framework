@@ -460,14 +460,17 @@ public sealed class RealtimeAgentModelTurnTests : AgentTestBase
             await agent.DisposeAsync();
         }
 
-        var sentUserTexts = session.Sent
-            .OfType<CreateResponseRealtimeClientMessage>()
-            .SelectMany(message => message.Items ?? [])
-            .Where(item => item.Role == ChatRole.User)
-            .Select(item => Assert.Single(item.Contents.OfType<TextContent>()).Text)
+        // Each turn adds only its new question to the session's conversation: the session made the replies and the tool
+        // call, and was sent the tool's result, so none of them is sent back. No response request carries input.
+        Assert.All(session.Sent.OfType<CreateResponseRealtimeClientMessage>(), message => Assert.Null(message.Items));
+        var sentItems = session.Sent
+            .OfType<CreateConversationItemRealtimeClientMessage>()
+            .Select(message => message.Item!)
             .ToArray();
-
-        Assert.Equal(["Say first done.", "Now add 10 and 7."], sentUserTexts);
+        Assert.Equal(
+            ["Say first done.", "Now add 10 and 7."],
+            sentItems.Where(item => item.Role == ChatRole.User).Select(item => Assert.Single(item.Contents.OfType<TextContent>()).Text));
+        Assert.DoesNotContain(sentItems, item => item.Role == ChatRole.Assistant || item.Contents.Any(content => content is FunctionCallContent));
         Assert.Single(SentContents<FunctionResultContent>(session), result => result.CallId == "call-add");
 
         var thread = await store.ProjectThreadAsync("session-multi", "main", ThreadProjectionPurpose.ThreadHistory, TestCancellationToken);

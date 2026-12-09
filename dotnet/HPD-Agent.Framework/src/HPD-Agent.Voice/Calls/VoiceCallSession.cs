@@ -280,9 +280,15 @@ internal sealed partial class VoiceCallSession : ICallSessionControl
     private async Task StartHooksAsync(VoiceCallSetup setup, bool isFirstCall, CancellationToken cancellationToken)
     {
         var context = _feature.Context;
-        var continues = _target is { } target &&
-            await context.Runtime.SessionStore.GetThreadAsync(target.Thread, cancellationToken).ConfigureAwait(false) is
-                { MessageCount: > 0 };
+        // A call on an application's thread continues it when the thread holds messages; a call on the caller's own
+        // channel when the caller has already said something on it (a thread holding only greetings is no conversation).
+        var continues = _target is { } target
+            ? await context.Runtime.SessionStore.GetThreadAsync(target.Thread, cancellationToken).ConfigureAwait(false) is
+                { MessageCount: > 0 }
+            : _thread is { } thread &&
+              (await context.Runtime.SessionStore.ProjectThreadAsync(
+                      thread.SessionId, thread.ThreadId, ThreadProjectionPurpose.ThreadHistory, cancellationToken)
+                  .ConfigureAwait(false))?.Messages.Any(static message => message.Role == Microsoft.Extensions.AI.ChatRole.User) == true;
         var started = new CallStartedContext((text, token) => setup.Channel.SayAsync(text, token))
         {
             ContinuesConversation = continues,

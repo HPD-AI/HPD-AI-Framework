@@ -8,9 +8,9 @@ namespace HPD.Agent.Voice;
 /// </summary>
 /// <remarks>
 /// <list type="bullet">
-/// <item>Each call is greeted, including a later call from the same caller on a persisted channel.</item>
-/// <item>A call that joins a thread already holding messages (<see cref="CallStartedContext.ContinuesConversation"/>) is not
-/// greeted: the caller is continuing that conversation.</item>
+/// <item>A call that continues a conversation (<see cref="CallStartedContext.ContinuesConversation"/>) is not greeted: a call
+/// joining a thread already holding messages, or a later call from the same caller on a persisted channel whose thread
+/// holds what they said on an earlier call. Every other call is greeted, on the chat and realtime transports alike.</item>
 /// <item>A call that starts within <see cref="VoiceConfig.GreetingRedialWindow"/> of the caller's last call ending is not
 /// greeted again (a dropped call redialled). The time comes from this process's memory, so after a restart the first call
 /// is greeted.</item>

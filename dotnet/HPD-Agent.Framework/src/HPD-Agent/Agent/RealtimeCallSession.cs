@@ -326,9 +326,20 @@ public sealed class RealtimeCallSession : IAsyncDisposable
     /// The caller's audio is not held up while the provider connects (which takes a second or more): it is held until
     /// the session is published, and the session is published only once everything held has reached it.
     /// </remarks>
+    internal ValueTask<IRealtimeClientSession> OpenAsync(
+        IRealtimeClient client,
+        RealtimeSessionOptions options,
+        CancellationToken cancellationToken)
+        => OpenAsync(client, options, [], cancellationToken);
+
+    /// <summary>
+    /// Opens the provider session as <see cref="OpenAsync(IRealtimeClient, RealtimeSessionOptions, CancellationToken)"/>
+    /// does, sending <paramref name="first"/> (the conversation so far) before the held audio and commits.
+    /// </summary>
     internal async ValueTask<IRealtimeClientSession> OpenAsync(
         IRealtimeClient client,
         RealtimeSessionOptions options,
+        IReadOnlyList<RealtimeClientMessage> first,
         CancellationToken cancellationToken)
     {
         await _opening.WaitAsync(cancellationToken).ConfigureAwait(false);
@@ -351,6 +362,8 @@ public sealed class RealtimeCallSession : IAsyncDisposable
                 var sent = new List<RealtimeClientMessage>();
                 try
                 {
+                    foreach (var message in first)
+                        await session.SendAsync(message, cancellationToken).ConfigureAwait(false);
                     while (true)
                     {
                         RealtimeClientMessage[] batch;
@@ -865,9 +878,13 @@ internal sealed class RealtimeProviderSessionState
     /// </summary>
     public bool ResponseAbandoned { get; set; }
 
-    public HashSet<string> SubmittedUserMessageKeys { get; } = new(StringComparer.Ordinal);
+    /// <summary>
+    /// The keys of the request messages the session's conversation holds: those sent to it, its own replies, and (as
+    /// <c>result:</c> call IDs) the tool results sent to it. A turn sends only messages not seen yet.
+    /// </summary>
+    public HashSet<string> SeenMessageKeys { get; } = new(StringComparer.Ordinal);
 
-    // The IDs of the conversation items the executor sent itself (user messages as items). A call's read loop reads
+    // The IDs of the conversation items the executor sent itself (messages as items). A call's read loop reads
     // them while a turn adds to them.
     private readonly HashSet<string> _submittedItemIds = new(StringComparer.Ordinal);
 
@@ -902,7 +919,7 @@ internal sealed class RealtimeProviderSessionState
         Session = null;
         ResponseRequested = false;
         ResponseAbandoned = false;
-        SubmittedUserMessageKeys.Clear();
+        SeenMessageKeys.Clear();
         lock (_submittedItemIds)
             _submittedItemIds.Clear();
     }

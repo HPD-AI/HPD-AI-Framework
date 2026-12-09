@@ -56,8 +56,38 @@ internal sealed class OpenAIRealtimeSessionMessages(IRealtimeClientSession inner
 
     public Task SendAsync(RealtimeClientMessage message, CancellationToken cancellationToken = default) =>
         Inner.SendAsync(
-            message is DeleteConversationItemRealtimeClientMessage delete ? ToRawDelete(delete) : message,
+            message switch
+            {
+                DeleteConversationItemRealtimeClientMessage delete => ToRawDelete(delete),
+                CreateConversationItemRealtimeClientMessage { Item: { } item } create when IsAssistantText(item) =>
+                    ToRawAssistantText(create, item),
+                _ => message
+            },
             cancellationToken);
+
+    // An assistant message the session is given (the history of a continued call). MEAI sends every message's text as
+    // input_text, which OpenAI takes only from user and system messages; an assistant's is output_text.
+    private static bool IsAssistantText(RealtimeConversationItem item) =>
+        item.Role == ChatRole.Assistant &&
+        item.Contents.Count > 0 &&
+        item.Contents.All(static content => content is TextContent);
+
+    internal static RealtimeClientMessage ToRawAssistantText(
+        CreateConversationItemRealtimeClientMessage create,
+        RealtimeConversationItem item)
+    {
+        var content = new JsonArray();
+        foreach (var text in item.Contents.OfType<TextContent>())
+            content.Add(new JsonObject { ["type"] = "output_text", ["text"] = text.Text });
+        var raw = new JsonObject { ["type"] = "message", ["role"] = "assistant", ["content"] = content };
+        if (!string.IsNullOrEmpty(item.Id))
+            raw["id"] = item.Id;
+        return new RealtimeClientMessage
+        {
+            MessageId = create.MessageId,
+            RawRepresentation = new JsonObject { ["type"] = "conversation.item.create", ["item"] = raw }.ToJsonString()
+        };
+    }
 
     public async IAsyncEnumerable<RealtimeServerMessage> GetStreamingResponseAsync(
         [EnumeratorCancellation] CancellationToken cancellationToken = default)

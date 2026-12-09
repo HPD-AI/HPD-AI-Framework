@@ -47,9 +47,10 @@ public sealed class CallStartedContext
     public TimeSpan? SinceLastCall { get; init; }
 
     /// <summary>
-    /// True when the call joined a thread that already had messages (a call answered with
-    /// <c>AnswerCallAsync(call, thread, ...)</c>): the caller is continuing a conversation, so a greeting would interrupt
-    /// it. False for a call on its own channel, and for a call that joined an empty thread.
+    /// True when the caller is continuing a conversation, so a greeting would interrupt it: a call answered with
+    /// <c>AnswerCallAsync(call, thread, ...)</c> on a thread that already had messages, or a call on the caller's own
+    /// channel whose thread already holds something the caller said (an earlier call's turns). False for a call that
+    /// joined an empty thread, and for a caller whose earlier calls held only greetings. The same for every transport.
     /// </summary>
     public bool ContinuesConversation { get; init; }
 

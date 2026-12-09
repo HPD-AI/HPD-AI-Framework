@@ -731,11 +731,21 @@ public sealed class RealtimeCallLegTests
         /// <summary>Whether the provider acknowledges a delete (<c>conversation.item.deleted</c>); otherwise it ignores it.</summary>
         public bool AcknowledgeDeletes { get; set; }
 
+        /// <summary>
+        /// Whether, with no scripted response left, the provider answers like a model: <c>Answer to: </c> and the last user
+        /// text of the response's context, which is the session's conversation, or only the request's input items when
+        /// it has some (as OpenAI's <c>response.input</c> does).
+        /// </summary>
+        public bool AnswersTheConversation { get; set; }
+
         public Task<IRealtimeClientSession> CreateSessionAsync(
             RealtimeSessionOptions? options = null,
             CancellationToken cancellationToken = default)
         {
-            var session = new ScriptedRealtimeSession(_responses) { Options = options, OnCommit = OnCommit, AcknowledgeDeletes = AcknowledgeDeletes };
+            var session = new ScriptedRealtimeSession(_responses)
+            {
+                Options = options, OnCommit = OnCommit, AcknowledgeDeletes = AcknowledgeDeletes, AnswersTheConversation = AnswersTheConversation
+            };
             lock (Sessions)
                 Sessions.Add(session);
             return Task.FromResult<IRealtimeClientSession>(session);
@@ -761,6 +771,11 @@ public sealed class RealtimeCallLegTests
 
         public bool AcknowledgeDeletes { get; init; }
 
+        public bool AnswersTheConversation { get; init; }
+
+        /// <summary>The session's conversation as the model sees it: role and text, in order.</summary>
+        public List<(ChatRole Role, string Text)> Conversation { get; } = [];
+
         private int _commits;
 
         /// <summary>The provider sends <paramref name="messages"/> now.</summary>
@@ -785,13 +800,43 @@ public sealed class RealtimeCallLegTests
                 });
                 return Task.CompletedTask;
             }
+            if (message is CreateConversationItemRealtimeClientMessage { Item: { Role: { } role } created } &&
+                created.Contents.OfType<TextContent>().FirstOrDefault() is { } said)
+            {
+                lock (Conversation)
+                    Conversation.Add((role, said.Text));
+            }
             if (message is CreateResponseRealtimeClientMessage && responses.TryDequeue(out var response))
                 Push(response);
+            else if (message is CreateResponseRealtimeClientMessage request && AnswersTheConversation)
+            {
+                List<(ChatRole Role, string Text)> context;
+                lock (Conversation)
+                    context = request.Items is { Count: > 0 } input
+                        ? [.. input.Where(static item => item.Role is not null).Select(static item => (item.Role!.Value, item.Contents.OfType<TextContent>().FirstOrDefault()?.Text ?? ""))]
+                        : [.. Conversation];
+                var answer = "Answer to: " + context.LastOrDefault(static entry => entry.Role == ChatRole.User).Text;
+                lock (Conversation)
+                    Conversation.Add((ChatRole.Assistant, answer));
+                Push(
+                    new OutputTextAudioRealtimeServerMessage(RealtimeServerMessageType.OutputAudioTranscriptionDelta) { ResponseId = "resp", Text = answer },
+                    new OutputTextAudioRealtimeServerMessage(RealtimeServerMessageType.OutputAudioDelta) { ResponseId = "resp", Audio = Convert.ToBase64String(new byte[] { 1, 0, 2, 0 }) },
+                    new OutputTextAudioRealtimeServerMessage(RealtimeServerMessageType.OutputAudioDone) { ResponseId = "resp" },
+                    ResponseDone());
+            }
             if (message is InputAudioBufferCommitRealtimeClientMessage)
             {
                 // Like a provider, each commit creates a user item: item-1 for the first commit, unless scripted.
                 var commit = Interlocked.Increment(ref _commits);
-                Push(OnCommit?.Invoke(commit) ??
+                var heard = OnCommit?.Invoke(commit);
+                // The caller's words join the conversation as they are committed (the model hears the audio).
+                foreach (var transcript in heard?.OfType<InputAudioTranscriptionRealtimeServerMessage>() ?? [])
+                {
+                    if (transcript.Type == RealtimeServerMessageType.InputAudioTranscriptionCompleted)
+                        lock (Conversation)
+                            Conversation.Add((ChatRole.User, transcript.Transcription ?? ""));
+                }
+                Push(heard ??
                     [new ResponseOutputItemRealtimeServerMessage(RealtimeServerMessageType.ConversationItemAdded)
                     {
                         Item = new RealtimeConversationItem([], $"item-{commit}", ChatRole.User)

@@ -21,7 +21,7 @@ public sealed class RealtimeProviderProtocolParticipantV1Tests
         Assert.Equal(RealtimeProviderProtocolPhaseV1.Created, participant.Snapshot.Phase);
         _ = await ReadUpdatesAsync(participant.RunAsync(CreateRequest(session)));
         Assert.Equal(RealtimeProviderProtocolPhaseV1.SessionOpen, participant.Snapshot.Phase);
-        Assert.Equal(1, participant.Snapshot.SubmittedUserMessageCount);
+        Assert.Equal(1, participant.Snapshot.SeenMessageCount);
         await participant.DisposeAsync();
         Assert.Equal(RealtimeProviderProtocolPhaseV1.Disposed, participant.Snapshot.Phase);
         await Assert.ThrowsAsync<ObjectDisposedException>(async () =>
@@ -42,15 +42,20 @@ public sealed class RealtimeProviderProtocolParticipantV1Tests
 
         var updates = await ReadUpdatesAsync(executor.RunAsync(request));
 
+        // The message joins the session's conversation; the response request carries no input, so it answers that.
         Assert.Collection(
             session.Sent,
             message =>
             {
-                var createResponse = Assert.IsType<CreateResponseRealtimeClientMessage>(message);
-                Assert.Equal("Be precise.", createResponse.Instructions);
-                var item = Assert.Single(createResponse.Items!);
+                var item = Assert.IsType<CreateConversationItemRealtimeClientMessage>(message).Item!;
                 Assert.Equal(ChatRole.User, item.Role);
                 Assert.Equal("Use math.", Assert.Single(item.Contents.OfType<TextContent>()).Text);
+            },
+            message =>
+            {
+                var createResponse = Assert.IsType<CreateResponseRealtimeClientMessage>(message);
+                Assert.Equal("Be precise.", createResponse.Instructions);
+                Assert.Null(createResponse.Items);
             });
 
         var lifecycle = Assert.IsType<AgentResponseLifecycleUpdate>(Assert.Single(updates));
@@ -59,7 +64,7 @@ public sealed class RealtimeProviderProtocolParticipantV1Tests
     }
 
     [Fact]
-    public async Task RunAsync_SendsCompatibleAudioThroughInputBufferAndTextThroughResponseItems()
+    public async Task RunAsync_SendsCompatibleAudioThroughInputBufferAndTextAsAConversationItem()
     {
         var session = new FakeRealtimeSession();
         session.ServerMessages.Enqueue(new ResponseCreatedRealtimeServerMessage(RealtimeServerMessageType.ResponseDone)
@@ -91,21 +96,21 @@ public sealed class RealtimeProviderProtocolParticipantV1Tests
             session.Sent,
             message =>
             {
-                var append = Assert.IsType<InputAudioBufferAppendRealtimeClientMessage>(message);
-                Assert.Equal("audio/pcm", append.Content.MediaType);
-                Assert.Equal([1, 2, 3, 4], append.Content.Data.ToArray());
-            },
-            message => Assert.IsType<InputAudioBufferCommitRealtimeClientMessage>(message),
-            message =>
-            {
-                var createResponse = Assert.IsType<CreateResponseRealtimeClientMessage>(message);
-                var item = Assert.Single(createResponse.Items!);
+                var item = Assert.IsType<CreateConversationItemRealtimeClientMessage>(message).Item!;
                 Assert.Equal("audio-user-1", item.Id);
                 Assert.Equal(ChatRole.User, item.Role);
                 Assert.Equal("Please answer this audio.", Assert.Single(item.Contents.OfType<TextContent>()).Text);
                 Assert.Empty(item.Contents.OfType<AudioContent>());
                 Assert.Empty(item.Contents.OfType<DataContent>());
-            });
+            },
+            message =>
+            {
+                var append = Assert.IsType<InputAudioBufferAppendRealtimeClientMessage>(message);
+                Assert.Equal("audio/pcm", append.Content.MediaType);
+                Assert.Equal([1, 2, 3, 4], append.Content.Data.ToArray());
+            },
+            message => Assert.IsType<InputAudioBufferCommitRealtimeClientMessage>(message),
+            message => Assert.Null(Assert.IsType<CreateResponseRealtimeClientMessage>(message).Items));
     }
 
     [Fact]
@@ -518,7 +523,7 @@ public sealed class RealtimeProviderProtocolParticipantV1Tests
     }
 
     [Fact]
-    public async Task RunAsync_ExistingSession_SendsOnlyNewUserMessages()
+    public async Task RunAsync_ExistingSession_SendsOnlyMessagesItHasNotSeen()
     {
         var session = new FakeRealtimeSession();
         session.ServerMessages.Enqueue(new ResponseCreatedRealtimeServerMessage(RealtimeServerMessageType.ResponseDone)
@@ -536,9 +541,11 @@ public sealed class RealtimeProviderProtocolParticipantV1Tests
         {
             MessageId = "user-1"
         };
-        var request = CreateRequest(session, [firstUser]);
+        // The first turn's reply is the assistant message assistant-1, whose tool call's result goes to the session.
+        var request = CreateRequest(session, [firstUser]) with { ReplyMessageId = "assistant-1" };
 
         _ = await ReadUpdatesAsync(executor.RunAsync(request));
+        await executor.SubmitToolResultsAsync([new FunctionResultContent("call-add", 5)], request, requestResponse: false);
         session.Sent.Clear();
 
         var priorAssistant = new ChatMessage(
@@ -574,10 +581,33 @@ public sealed class RealtimeProviderProtocolParticipantV1Tests
             .OfType<CreateResponseRealtimeClientMessage>()
             .ToList();
 
-        var sentResponse = Assert.Single(sentResponseRequests);
-        var sentItem = Assert.Single(sentResponse.Items!);
+        // The session made the reply and was sent the result and the first message: only the new question goes.
+        Assert.Null(Assert.Single(sentResponseRequests).Items);
+        var sentItem = Assert.Single(session.Sent.OfType<CreateConversationItemRealtimeClientMessage>()).Item!;
         Assert.Equal(ChatRole.User, sentItem.Role);
         Assert.Equal("Now add 10 and 7.", Assert.Single(sentItem.Contents.OfType<TextContent>()).Text);
+    }
+
+    [Fact]
+    public async Task RunAsync_AnotherConversation_GetsASessionOfItsOwn_AndTheSameConversationKeepsIt()
+    {
+        var session = new FakeRealtimeSession();
+        for (var i = 0; i < 3; i++)
+            session.ServerMessages.Enqueue(ResponseDone($"resp-{i}"));
+        var executor = new RealtimeProviderProtocolParticipantV1();
+        var first = new ChatMessage(ChatRole.User, "Thread A.") { MessageId = "a-1" };
+
+        _ = await ReadUpdatesAsync(executor.RunAsync(CreateRequest(session, [first]) with { ReplyMessageId = "a-2" }));
+        _ = await ReadUpdatesAsync(executor.RunAsync(CreateRequest(session,
+            [first, new(ChatRole.Assistant, "Reply A.") { MessageId = "a-2" }, new(ChatRole.User, "More A.") { MessageId = "a-3" }])));
+        Assert.Equal(0, session.Disposals);
+
+        // A request sharing no message with the session is another conversation: a new session, given all of it.
+        session.Sent.Clear();
+        _ = await ReadUpdatesAsync(executor.RunAsync(CreateRequest(session, [new(ChatRole.User, "Thread B.") { MessageId = "b-1" }])));
+        Assert.Equal(1, session.Disposals);
+        var item = Assert.Single(session.Sent.OfType<CreateConversationItemRealtimeClientMessage>()).Item!;
+        Assert.Equal("Thread B.", Assert.Single(item.Contents.OfType<TextContent>()).Text);
     }
 
     [Fact]
@@ -766,8 +796,13 @@ public sealed class RealtimeProviderProtocolParticipantV1Tests
         public object? GetService(Type serviceType, object? serviceKey = null)
             => serviceType.IsInstanceOfType(this) ? this : null;
 
+        public int Disposals { get; private set; }
+
         public ValueTask DisposeAsync()
-            => ValueTask.CompletedTask;
+        {
+            Disposals++;
+            return ValueTask.CompletedTask;
+        }
     }
 
     private sealed class HangingAfterToolRealtimeSession : IRealtimeClientSession

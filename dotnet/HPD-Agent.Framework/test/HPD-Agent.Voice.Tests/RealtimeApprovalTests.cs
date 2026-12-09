@@ -228,24 +228,20 @@ public sealed class RealtimeApprovalTests
 
     /// <summary>A realtime call whose agent asks permission to run a tool on its first turn.</summary>
     [Fact]
-    public async Task ASecondCallOnTheThread_SendsTheFirstCallsTurnUnderAShortItemId_AndAnswersTheCaller()
+    public async Task ASecondCallOnTheThread_GivesTheModelTheWholeConversation_AnswersTheNewQuestion_AndIsNotGreeted()
     {
-        // Each call's first commit is the caller's turn, with its transcript.
-        var model = new ScriptedRealtimeClient
+        const string greeting = "Hi, this is Sam at Acme Dental.";
+        string[] questions = ["Do you take walk-in patients?", "What are your opening hours on Saturday?", "And on Sunday?"];
+        // Each call's n-th commit is the caller's n-th question of that call; the model answers its conversation.
+        var model = new ScriptedRealtimeClient { AnswersTheConversation = true };
+        model.OnCommit = commit =>
         {
-            OnCommit = commit => commit == 1 ? [UserItem("item-turn"), Transcript("item-turn", "when am I booked")] : []
+            var question = questions[model.Sessions.Count == 1 ? 0 : commit];
+            var item = $"item-{model.Sessions.Count}-{commit}";
+            return [UserItem(item), Transcript(item, question)];
         };
-        model.Respond(
-            Output(RealtimeServerMessageType.OutputAudioTranscriptionDelta, text: "Tuesday."),
-            Output(RealtimeServerMessageType.OutputAudioDelta, audio: [1, 0, 2, 0]),
-            Output(RealtimeServerMessageType.OutputAudioDone),
-            ResponseDone());
-        model.Respond(
-            Output(RealtimeServerMessageType.OutputAudioTranscriptionDelta, text: "Still Tuesday."),
-            Output(RealtimeServerMessageType.OutputAudioDelta, audio: [3, 0, 4, 0]),
-            Output(RealtimeServerMessageType.OutputAudioDone),
-            ResponseDone());
-        var agent = new AgentConfig { Name = AgentId }.WithTransport(AgentModelTransportMode.Realtime);
+        var agent = new AgentConfig { Name = AgentId, Voice = new VoiceConfig { Greeting = greeting, GreetingRedialWindow = TimeSpan.Zero } }
+            .WithTransport(AgentModelTransportMode.Realtime);
         agent.Clients.Realtime = new RealtimeClientConfig
         {
             Override = ClientOverride<IRealtimeClient>.Borrow(model, "test", "local", "test.realtime")
@@ -258,48 +254,68 @@ public sealed class RealtimeApprovalTests
         IList<ChatMessage> History() => runtime.SessionStore
             .ProjectThreadAsync(thread!.Value.SessionId, thread.Value.ThreadId, ThreadProjectionPurpose.ThreadHistory, CancellationToken.None)
             .AsTask().GetAwaiter().GetResult()?.Messages ?? [];
+        var turnsDone = 0;
 
-        async Task CallAsync(int number, string reply)
+        async Task CallAsync(int number, int turns)
         {
             var pipeline = new RealtimePipeline();
             runtime.GetFeature<VoiceFeature>().Pipeline = pipeline;
             var call = new FakeCall(Caller);
             var answering = runtime.AnswerCallAsync(call);
             await WaitUntilAsync(() => pipeline.Legs.Count == 1, $"call {number} starts");
-            pipeline.Evidence(afterFrames: 1, new TurnEvidence.SpeechStarted(TimeSpan.FromSeconds(1)));
-            pipeline.Evidence(afterFrames: 1, new TurnEvidence.SpeechStopped(TimeSpan.FromSeconds(1.5)));
-            pipeline.Frame([1, 0]);
-            await WaitUntilAsync(() => events.OfType<MessageTurnFinishedEvent>().Count() == number, $"call {number}'s turn ends");
+            await Task.Delay(200); // the greeting, when there is one, is written as the call starts
+            for (var turn = 1; turn <= turns; turn++)
+            {
+                pipeline.Evidence(afterFrames: turn, new TurnEvidence.SpeechStarted(TimeSpan.FromSeconds(turn)));
+                pipeline.Evidence(afterFrames: turn, new TurnEvidence.SpeechStopped(TimeSpan.FromSeconds(turn + 0.5)));
+                pipeline.Frame([(byte)turn, 0]);
+                var expected = ++turnsDone;
+                await WaitUntilAsync(() => events.OfType<MessageTurnFinishedEvent>().Count() == expected, $"call {number}'s turn {turn} ends");
+            }
             var current = (await OpenChannel(runtime, Caller).ResolveAsync(null)).Thread;
             Assert.Equal(thread ?? (current.SessionId, current.ThreadId), (current.SessionId, current.ThreadId));
             thread = (current.SessionId, current.ThreadId);
-            Assert.Equal(reply, History().LastOrDefault(message => message.Role == ChatRole.Assistant)?.Text);
             await call.HangUpAsync();
             await answering.WaitAsync(Wait);
         }
 
-        await CallAsync(1, "Tuesday.");
-        var firstCall = History().ToList();
-        Assert.All(firstCall, message => Assert.True(message.MessageId!.Length > 32, message.MessageId));
-        await CallAsync(2, "Still Tuesday.");
+        await CallAsync(1, turns: 1);
+        // An empty thread: greeted, and the greeting is the first thing the model's conversation holds.
+        Assert.Equal(
+            [(ChatRole.Assistant, greeting), (ChatRole.User, questions[0]), (ChatRole.Assistant, "Answer to: " + questions[0])],
+            History().Select(message => (message.Role, message.Text)));
+        Assert.Equal((ChatRole.Assistant, greeting), model.Sessions[0].Conversation[0]);
 
-        // The second call sent the first call's caller turn as an item (the framework sends user messages only), under a
-        // short ID the provider takes (the fake refuses longer ones, as OpenAI does), and the caller was answered.
-        Assert.Equal(2, model.Sessions.Count);
-        var request = Assert.Single(model.Sessions[1].Sent.OfType<CreateResponseRealtimeClientMessage>());
-        var item = Assert.Single(request.Items!);
-        Assert.Equal(ChatRole.User, item.Role);
-        Assert.Equal("when am I booked", Assert.IsType<TextContent>(Assert.Single(item.Contents)).Text);
-        Assert.InRange(item.Id!.Length, 1, 32);
-        Assert.Matches("^[A-Za-z0-9_-]+$", item.Id);
-        Assert.NotEqual(firstCall[0].MessageId, item.Id);
+        await CallAsync(2, turns: 2);
+
+        // The caller continued the conversation: no greeting; each new question got its own answer.
+        Assert.Equal(
+            [
+                (ChatRole.Assistant, greeting),
+                (ChatRole.User, questions[0]), (ChatRole.Assistant, "Answer to: " + questions[0]),
+                (ChatRole.User, questions[1]), (ChatRole.Assistant, "Answer to: " + questions[1]),
+                (ChatRole.User, questions[2]), (ChatRole.Assistant, "Answer to: " + questions[2])
+            ],
+            History().Select(message => (message.Role, message.Text)));
+
+        // The second session was given the first call's conversation, every line in order, before the caller's turn,
+        // under item IDs the provider takes; no response request carried input; nothing was sent twice.
+        var second = model.Sessions[1];
+        var sent = second.Sent.ToList();
+        var items = sent.OfType<CreateConversationItemRealtimeClientMessage>().Select(message => message.Item!).ToList();
+        Assert.Equal(
+            [(ChatRole.Assistant, greeting), (ChatRole.User, questions[0]), (ChatRole.Assistant, "Answer to: " + questions[0])],
+            items.Select(item => (item.Role!.Value, item.Contents.OfType<TextContent>().Single().Text)));
+        Assert.All(items, item =>
+        {
+            Assert.InRange(item.Id!.Length, 1, 32);
+            Assert.Matches("^[A-Za-z0-9_-]+$", item.Id);
+        });
+        Assert.True(sent.FindLastIndex(message => message is CreateConversationItemRealtimeClientMessage) <
+                    sent.FindIndex(message => message is InputAudioBufferCommitRealtimeClientMessage));
+        Assert.All(sent.OfType<CreateResponseRealtimeClientMessage>(), message => Assert.Null(message.Items));
+        Assert.Equal(2, sent.OfType<CreateResponseRealtimeClientMessage>().Count());
         Assert.DoesNotContain(events, evt => evt is MessageTurnErrorEvent);
-
-        // The second call's turn is its own message, with its transcript.
-        var history = History();
-        Assert.Equal(4, history.Count);
-        Assert.Equal("when am I booked", history[2].Text);
-        Assert.Equal("Still Tuesday.", history[3].Text);
     }
 
     private sealed class RealtimeApprovalCall : IAsyncDisposable

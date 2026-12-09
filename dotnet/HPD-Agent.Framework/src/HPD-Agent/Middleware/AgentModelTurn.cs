@@ -54,6 +54,12 @@ public sealed record AgentModelTurnRequest
     /// </summary>
     internal RealtimeCallSession? CallSession { get; init; }
 
+    /// <summary>
+    /// The ID of the assistant message this turn's reply becomes. A realtime session holds its own replies, so it does
+    /// not send that message back on a later turn.
+    /// </summary>
+    internal string? ReplyMessageId { get; init; }
+
     public AgentModelTurnRequest Override(
         IChatClient? chatModel = null,
         IRealtimeClient? realtimeModel = null,
