@@ -77,6 +77,16 @@ The generated TypeScript `transport` is `"chat" | "realtime"`.
 - `PushTextInputAggregationMode` moves to `HPD.Agent.Voice.Providers`; `PushTextToSpeechStreamRequest.PacingOptions` is removed (no provider read it).
 - New: `VoiceConfig.Uploads` (`VoiceUploadsConfig`, also on `VoiceRunConfig`) decides what a run does with an audio file in a user message, in core. A chat model is assumed not to hear audio. `Handling` is `Transcribe` (the default: a transcript from the agent's speech-to-text client; with no speech-to-text client the run is refused with `uploaded_audio.no_speech_to_text`), `ReferenceOnly`, `Reject`, or `SendToModel` (the file unchanged, for chat models that take audio such as `gpt-4o-audio-preview`, Gemini or Voxtral; no speech-to-text needed). Refusals are `AgentRunConfigurationException`s with codes `uploaded_audio.*`. A realtime run always gets the file as audio. `AudioContent.TranscribedFromPropertyKey` marks a transcript, and `ReadAloud = WhenInputWasAudio` counts it as audio input.
 
+### HPD.Agent.Authority removed
+
+**Breaking.** No aliases or replacement types.
+
+- Deleted the core `HPD.Agent.Authority` namespace (`src/HPD-Agent/Authority`): the authority journal (`IAuthorityJournalV1`, file and in-memory journals), the capacity, privacy capture-grant and copy-reservation ledgers, semantic input acceptance and handoff, session lifecycle admission, the provider catalog (`ProviderCatalogV1` and its contribution types) and their wire codecs. Only the deleted audio stack used them.
+- `ProviderComposition.AuthorityCatalog`, `ProviderAuthorityCatalogFactoryV1` and the generated `GeneratedProviderComposition.AuthorityCatalog` accessor are removed; provider composition builds no authority catalog.
+- Deleted the `AuthorityId`, `AuthoritySchemaLedger`, `CapacityDimension` and `CapacityGovernance` source generators and their manifests (`Authority/Generated/*.txt`). HPDA001 to HPDA004 are removed rules.
+- Session journals, thread stores and channel stores are unaffected. Authority journal files written by earlier builds are no longer read.
+- The `HPD-Agent.Authority.Tests` project is renamed `HPD-Agent.Permissions.Tests`; it holds the permission tests.
+
 ### HPD-Agent.Voice
 
 `HPD-Agent.Voice` and `HPD-Agent.Voice.AspNetCore` answer phone and browser calls with a runtime's agents.

@@ -77,13 +77,6 @@
   </ItemGroup>
 
   <ItemGroup>
-    <AdditionalFiles Include="Authority/Generated/authority-id-families-v1.txt" />
-    <AdditionalFiles Include="Authority/Generated/authority-schema-ledger-v1.txt" />
-    <AdditionalFiles Include="Authority/Generated/authority-capacity-dimensions-v1.txt" />
-    <AdditionalFiles Include="Authority/Generated/authority-capacity-governance-v1.txt" />
-  </ItemGroup>
-
-  <ItemGroup>
     <None Update="Skills/README.md" Pack="true" PackagePath="Skills/" Visible="false" />
   </ItemGroup>
 
@@ -111,7 +104,7 @@
     <InternalsVisibleTo Include="HPD-Agent.AspNetCore.Tests" />
     <InternalsVisibleTo Include="HPDOS.Tui.Tests" />
     <InternalsVisibleTo Include="HPD-Agent.ToolHarness.Runtime.Tests" />
-    <InternalsVisibleTo Include="HPD-Agent.Authority.Tests" />
+    <InternalsVisibleTo Include="HPD-Agent.Permissions.Tests" />
     <InternalsVisibleTo Include="HPD-Agent.Hosting" />
     <InternalsVisibleTo Include="HPD-Agent.Hosting.Tests" />
     <InternalsVisibleTo Include="HPD-Agent.TUI" />

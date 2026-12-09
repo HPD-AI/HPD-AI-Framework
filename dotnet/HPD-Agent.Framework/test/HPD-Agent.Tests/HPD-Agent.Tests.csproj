@@ -23,9 +23,9 @@
   </ItemGroup>
 
   <ItemGroup>
-    <Compile Include="../HPD-Agent.Authority.Tests/UnifiedPermissionModelTests.cs" Link="Permissions/UnifiedPermissionModelTests.cs" />
-    <Compile Include="../HPD-Agent.Authority.Tests/PermissionAdmissionLifecycleTests.cs" Link="Permissions/PermissionAdmissionLifecycleTests.cs" />
-    <Compile Include="../HPD-Agent.Authority.Tests/PermissionCheckpointOwnershipTests.cs" Link="Permissions/PermissionCheckpointOwnershipTests.cs" />
+    <Compile Include="../HPD-Agent.Permissions.Tests/UnifiedPermissionModelTests.cs" Link="Permissions/UnifiedPermissionModelTests.cs" />
+    <Compile Include="../HPD-Agent.Permissions.Tests/PermissionAdmissionLifecycleTests.cs" Link="Permissions/PermissionAdmissionLifecycleTests.cs" />
+    <Compile Include="../HPD-Agent.Permissions.Tests/PermissionCheckpointOwnershipTests.cs" Link="Permissions/PermissionCheckpointOwnershipTests.cs" />
   </ItemGroup>
 
   <ItemGroup>
@@ -39,8 +39,6 @@
   <ItemGroup>
     <!-- Exclude V1 archived test files from compilation -->
     <Compile Remove="**/*.V1.OLD.cs" />
-    <!-- Authority kernels run in the dependency-minimal authority test project. -->
-    <Compile Remove="Authority/**/*.cs" />
     <!-- Provider catalog and generator tests run without the broad provider graph. -->
     <Compile Remove="Core/ProviderManifestContractsTests.cs" />
     <Compile Remove="SourceGenerator/ProviderManifestSourceGeneratorTests.cs" />
