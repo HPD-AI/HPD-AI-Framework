@@ -46,7 +46,9 @@ public sealed class CodingSubAgentInvocationTests(Xunit.Abstractions.ITestOutput
                 foreach (var file in Directory.EnumerateFiles(Path.Combine(root.FullName, "sessions"), "*.events", SearchOption.AllDirectories))
                 {
                     output.WriteLine("== " + file);
-                    foreach (var l in File.ReadLines(file))
+                    using var stream = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+                    using var reader = new StreamReader(stream);
+                    while (await reader.ReadLineAsync() is { } l)
                     {
                         var t = System.Text.RegularExpressions.Regex.Match(l, "\"type\":\"([A-Z_]+)\"").Groups[1].Value;
                         output.WriteLine(t is "TOOL_CALL_RESULT" or "AGENT_OPERATION_TRANSITIONED" or "SUBAGENT_INVOCATION_STARTED" ? l[..Math.Min(l.Length, 1500)] : "  " + t);

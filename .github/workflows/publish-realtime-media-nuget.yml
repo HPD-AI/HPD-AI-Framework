@@ -53,6 +53,8 @@ jobs:
           echo "version=$VERSION" >> $GITHUB_OUTPUT
 
   stage-libopus:
+    needs: check-published
+    if: needs.check-published.outputs.complete != 'true'
     # HPD-Audio.Codecs.Opus.Native packs one libopus per RID, and each RID builds on its own platform.
     strategy:
       fail-fast: true
@@ -104,9 +106,23 @@ jobs:
             dotnet/shared/src/HPD-RealtimeMedia/src/HPD-Audio.Codecs.Opus.Native/obj/OpusPack/libopus-manifest.json
             dotnet/shared/src/HPD-RealtimeMedia/src/HPD-Audio.Codecs.Opus.Native/obj/OpusPack/opus-COPYING.txt
 
+  check-published:
+    runs-on: ubuntu-latest
+    needs: determine-version
+    outputs:
+      complete: ${{ steps.check.outputs.complete }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check published packages
+        id: check
+        env:
+          PACKAGE_VERSION: ${{ needs.determine-version.outputs.version }}
+        run: python3 dotnet/eng/nuget/check-published-packages.py realtime-media "$PACKAGE_VERSION"
+
   publish:
     runs-on: ubuntu-latest
-    needs: [determine-version, stage-libopus]
+    needs: [determine-version, check-published, stage-libopus]
+    if: needs.check-published.outputs.complete != 'true'
     timeout-minutes: 60
     permissions:
       contents: read
