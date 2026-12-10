@@ -153,7 +153,22 @@ jobs:
 
           echo "version=$VERSION" >> $GITHUB_OUTPUT
 
+  check-published:
+    runs-on: ubuntu-latest
+    needs: determine-version
+    outputs:
+      complete: ${{ steps.check.outputs.complete }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check published Agent packages
+        id: check
+        env:
+          PACKAGE_VERSION: ${{ needs.determine-version.outputs.version }}
+        run: python3 dotnet/eng/nuget/check-published-packages.py agent "$PACKAGE_VERSION"
+
   verify:
+    needs: check-published
+    if: needs.check-published.outputs.complete != 'true'
     uses: ./.github/workflows/dotnet-build-and-test.yml
     with:
       skip_tests: true
@@ -163,7 +178,8 @@ jobs:
 
   publish:
     runs-on: ubuntu-latest
-    needs: [determine-version, verify]
+    needs: [determine-version, check-published, verify]
+    if: needs.check-published.outputs.complete != 'true'
     timeout-minutes: 60
     permissions:
       contents: read
