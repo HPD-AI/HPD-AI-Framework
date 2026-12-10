@@ -23,7 +23,7 @@ Configure the agent's model and speech clients before answering calls. A chat-mo
 
 Each caller normally has one runtime channel, so later calls continue the caller's conversation. A call can also attach to an existing session and thread. `runtime.DialAsync` places an outbound call through a configured dialer, and `runtime.AnswerCallAsync` accepts a connected call from a call host your application owns.
 
-## Migration from 0.9.7
+## Migration
 
 This package replaces `HPD-Agent.Audio` and its Agent LiveKit packages. Move the agent's `audio` configuration to `voice` and configure call routes separately. The replacement uses HPD RealtimeMedia's managed call stack; the removed Agent LiveKit native-assets package is not required.
 

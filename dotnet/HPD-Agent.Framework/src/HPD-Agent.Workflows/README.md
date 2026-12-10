@@ -77,9 +77,9 @@ Observe a run through its root thread and descendants. Approval and permission r
 - `HPD-Agent.Workflows.AspNetCore` exposes workflow definitions, runs, resume, and cancellation over HTTP.
 - A runtime channel can answer with a workflow through `WorkflowBinding`.
 
-## Migration from 0.9.7
+## Migration
 
-This package replaces `HPD-Agent.MultiAgent`. Use `AgentWorkflow`, runtime registration, and the HPD-Graph `nodes` / `edges` format. The former multi-agent configuration format and saved graphs are incompatible with 0.9.8; rewrite definitions and start with compatible stores before running them.
+This package replaces `HPD-Agent.MultiAgent`. Use `AgentWorkflow`, runtime registration, and the HPD-Graph `nodes` / `edges` format. The former multi-agent configuration format and saved graphs are incompatible with the current workflow format; rewrite definitions and start with compatible stores before running them.
 
 ## Documentation and source
 

@@ -418,7 +418,7 @@ see [Native tool outputs and retrieval](https://github.com/HPD-AI/HPD-AI-Framewo
 
 ## Compatibility
 
-HPD-Agent `0.9.7` is pre-1.0 stabilization. Public APIs, serialized events, and
+HPD-Agent is in pre-1.0 stabilization. Public APIs, serialized events, and
 persistence formats remain subject to breaking changes while further compatibility
 testing is completed. The 1.0 compatibility commitment begins with `1.0.0`. The
 current conversation model is session-owned threads with event-sourced thread history.
