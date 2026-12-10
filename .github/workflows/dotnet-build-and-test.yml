@@ -191,7 +191,7 @@ jobs:
 
     - name: Report skipped tests
       if: inputs.skip_tests && (matrix.os != 'macos-latest' || !inputs.skip_macos_verification) && (matrix.os != 'windows-latest' || !inputs.skip_windows_verification)
-      run: echo "::warning::Tests were explicitly skipped for this emergency release; build, API, and package verification still ran."
+      run: echo "::notice::Tests were skipped; build, API, and package verification still run."
 
     - name: Report skipped macOS verification
       if: matrix.os == 'macos-latest' && inputs.skip_macos_verification
@@ -494,6 +494,10 @@ jobs:
           echo "=================================="
           echo ""
           echo "• Build: All frameworks compiled successfully"
-          echo "• Tests: Passed on Linux, Windows, and macOS"
-          echo "• Coverage: Meets threshold"
+          if [ "${{ inputs.skip_tests }}" = "true" ]; then
+            echo "• Tests and coverage: Skipped"
+          else
+            echo "• Tests: Passed on Linux, Windows, and macOS"
+            echo "• Coverage: Meets threshold"
+          fi
           echo "• Packages: Verified and installable"
