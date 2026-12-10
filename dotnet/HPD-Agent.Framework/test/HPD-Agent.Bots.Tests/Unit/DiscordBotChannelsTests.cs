@@ -344,7 +344,9 @@ public sealed partial class DiscordBotChannelsTests
 
         await RespondAsync(bot, Click(stop));
 
-        await discord.WaitForAsync(call => call.Method == "POST" && Content(call) == "(stopped)", "the turn ended stopped");
+        await discord.WaitForAsync(call =>
+            (call.Method == "POST" || call.Method == "PATCH") &&
+            Content(call) == "(stopped)", "the turn ended stopped");
         Buttons(discord.CallsTo("PATCH", $"{Api}/channels/t1/messages/p2").Last()).Should().BeEmpty();
     }
 
@@ -401,14 +403,20 @@ public sealed partial class DiscordBotChannelsTests
     [Fact]
     public async Task TopLevelMention_OpensAConversationOfItsOwn_NotAnAliasOfItsChannel()
     {
-        await using var runtime = await BotTestRuntime.BuildAsync(new ScriptedChatClient());
+        var client = new ScriptedChatClient { Held = true };
+        await using var runtime = await BotTestRuntime.BuildAsync(client);
         var discord = Discord();
         await using var bot = Bot(runtime, discord);
 
         await SendAsync(bot, Mention("m1", channelId: "c1", channelType: 0));
         await SendAsync(bot, Mention("m2", channelId: "c1", channelType: 0));
-        await discord.WaitForAsync(call => call.Path.StartsWith($"{Api}/channels/m2/messages", StringComparison.Ordinal) &&
-                                           Content(call).Contains("Hello", StringComparison.Ordinal), "the second mention is answered");
+        await BotTestRuntime.WaitUntilAsync(() => client.Calls == 2, "both mentions are running");
+        client.Release();
+        foreach (var id in new[] { "m1", "m2" })
+        {
+            await discord.WaitForAsync(call => call.Path.StartsWith($"{Api}/channels/{id}/messages", StringComparison.Ordinal) &&
+                                               Content(call).Contains("Hello", StringComparison.Ordinal), $"mention {id} is answered");
+        }
 
         bot.Channels.TryGetOpen(new DiscordConversation("g1", "c1", "m1").Key, out _).Should().BeTrue();
         bot.Channels.TryGetOpen(new DiscordConversation("g1", "c1", "m2").Key, out _).Should().BeTrue();

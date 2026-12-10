@@ -137,9 +137,10 @@ public sealed class SipKeepAliveTests
         await TransportTest.WaitUntilAsync(() => flow.MappedAddress is not null, what: "first mapping");
         time.Advance(TimeSpan.FromSeconds(25));
         await AnswerAsync(server, new IPEndPoint(IPAddress.Parse("203.0.113.5"), 40001));
-        await TransportTest.WaitUntilAsync(() => flow.IsFailed, what: "flow failure");
+        // The failure callback runs before disposal, while IsFailed is published before the callback.
+        await TransportTest.WaitUntilAsync(() => flow.IsDisposed, what: "failed flow disposal");
+        Assert.True(flow.IsFailed);
         Assert.Equal([SipKeepAliveFailure.MappingChanged], failures);
-        Assert.True(flow.IsDisposed);
     }
 
     [Fact]

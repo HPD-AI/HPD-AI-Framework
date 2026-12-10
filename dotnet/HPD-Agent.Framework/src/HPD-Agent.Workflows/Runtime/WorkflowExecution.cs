@@ -310,8 +310,7 @@ internal sealed class WorkflowExecution(
         }
     }
 
-    // The settings of one node run, from the least specific to the most. What the node's answer needs comes last, so
-    // that nothing can take its output tools away.
+    // What the node's answer needs comes last, so that nothing can take its output tools away.
     private async Task<AgentRunConfig> RunConfigAsync(
         WorkflowNodePlan plan,
         AnswerShape shape,
@@ -319,8 +318,6 @@ internal sealed class WorkflowExecution(
     {
         var settings = runSettings.Nodes[plan.NodeId];
         var config = AgentRunConfig.Layer(
-            workflow.Run,
-            plan.Run,
             settings.Config,
             new AgentRunConfig { FeatureRunConfigs = runSettings.Inherited },
             shape.RunConfig());

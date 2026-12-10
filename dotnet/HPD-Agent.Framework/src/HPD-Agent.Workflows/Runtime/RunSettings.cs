@@ -75,6 +75,7 @@ public sealed record WorkflowSelector
 /// Settings stack, and the later one wins: the agent's definition, the workflow's settings for all nodes, the node's
 /// settings, then the entries: for all workflows and all nodes, for all workflows and the node, for the workflow and
 /// all nodes, and for the workflow and the node. See <see cref="AgentRunConfig.Layer"/> for how two layers combine.
+/// Workflow run entries preserve an existing sandbox denial and accumulate tool permission overrides.
 /// The caller's own run settings do not reach a workflow's agents; only these entries do.
 /// </remarks>
 public sealed class WorkflowRunConfig : AgentRunConfig, IAgentFeatureRunConfig
@@ -154,18 +155,46 @@ internal sealed record WorkflowRunSettings(
         }
 
         var nodes = new Dictionary<string, NodeRunSettings>(StringComparer.Ordinal);
-        foreach (var node in workflow.Agents.Keys)
+        foreach (var (node, plan) in workflow.Agents)
         {
             var layers = new[] { (false, (string?)null), (false, node), (true, null), (true, node) }
                 .Where(entries.ContainsKey)
                 .Select(key => entries[key])
                 .ToList();
             nodes[node] = new NodeRunSettings(
-                AgentRunConfig.Layer([.. layers.Select(layer => layer.Config)]),
+                LayerNodeRunConfig(workflow.Run, plan.Run, layers),
                 layers.Select(layer => layer.SubAgents).LastOrDefault(subAgents => subAgents is not null),
                 layers.Select(layer => layer.ClientInheritance).LastOrDefault(inheritance => inheritance is not null));
         }
 
         return new WorkflowRunSettings(nodes, features?.ToArray());
+    }
+
+    private static AgentRunConfig LayerNodeRunConfig(
+        AgentRunConfig? workflow,
+        AgentRunConfig? node,
+        IReadOnlyList<NodeRunSettings> entries)
+    {
+        var defaults = AgentRunConfig.Layer(workflow, node);
+        var overrides = AgentRunConfig.Layer([.. entries.Select(entry => entry.Config)]);
+        var config = AgentRunConfig.Layer(workflow, node, overrides);
+        var security = defaults.Security;
+        foreach (var entry in entries)
+        {
+            if (!NodeRunConfigs.ChoosesSecurity(entry.Config))
+                continue;
+
+            var next = entry.Config.Security;
+            security = next with
+            {
+                Sandbox = security.Sandbox.Escape == AgentSandboxEscapePolicy.Deny ? security.Sandbox : next.Sandbox,
+                PermissionOverrides = next.PermissionOverrides is { Count: > 0 } permissions
+                    ? [.. (security.PermissionOverrides ?? []), .. permissions]
+                    : security.PermissionOverrides
+            };
+            config.Security = security;
+        }
+
+        return config;
     }
 }

@@ -127,6 +127,24 @@ public class ConditionRulesTests
         }
     }
 
+    [Theory]
+    [InlineData("1e-300", "2e-300", ConditionType.FieldLessThan)]
+    [InlineData("1e400", "2e400", ConditionType.FieldLessThan)]
+    [InlineData("9.99999999999999999999999999999999", "10", ConditionType.FieldLessThan)]
+    [InlineData("-10.01", "-10", ConditionType.FieldLessThan)]
+    [InlineData("100.00", "1e2", ConditionType.FieldEquals)]
+    [InlineData("-0e400", "0", ConditionType.FieldEquals)]
+    public void JsonNumbersCompareWithoutRoundingOrOverflow(string field, string value, ConditionType condition)
+    {
+        using var fieldDocument = JsonDocument.Parse(field);
+        using var valueDocument = JsonDocument.Parse(value);
+        var outputs = new Dictionary<string, object> { ["n"] = fieldDocument.RootElement };
+
+        ConditionEvaluator.Evaluate(
+            new EdgeCondition { Type = condition, Field = "n", Value = valueDocument.RootElement },
+            outputs, null, null).Should().BeTrue();
+    }
+
     [Fact]
     public void MembershipBooleanAndEmptiness()
     {

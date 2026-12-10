@@ -7,6 +7,7 @@ using HPD.Graph.Abstractions.Execution;
 using HPD.Graph.Abstractions.Graph;
 using HPD.Graph.Abstractions.Serialization;
 using HPD.Graph.Abstractions.Validation;
+using HPD.Graph.Core.Orchestration;
 using HPD.Graph.Core.Validation;
 using RuntimeGraph = HPD.Graph.Abstractions.Graph.Graph;
 
@@ -737,7 +738,7 @@ public sealed class GraphConfigCompiler
     {
         if (config.Values is { Count: > 0 })
         {
-            return config.Values.Select(GraphJsonValue.ToObject).ToArray();
+            return config.Values.Select(ReadConditionValue).ToArray();
         }
 
         if (config.Pattern is not null)
@@ -745,7 +746,19 @@ public sealed class GraphConfigCompiler
             return config.Pattern;
         }
 
-        return config.Value is null ? null : GraphJsonValue.ToObject(config.Value.Value);
+        return config.Value is null ? null : ReadConditionValue(config.Value.Value);
+    }
+
+    private static object? ReadConditionValue(JsonElement value)
+    {
+        if (value.ValueKind == JsonValueKind.Array)
+            return value.EnumerateArray().Select(ReadConditionValue).ToList();
+
+        var converted = GraphJsonValue.ToObject(value);
+        // Preserve the original JSON only when converting it would round a comparison operand.
+        return value.ValueKind == JsonValueKind.Number && !ConditionValues.AreEqual(value, converted, ignoreCase: false)
+            ? value.Clone()
+            : converted;
     }
 
     private static EdgeRetryPolicy? CompileEdgeRetryPolicy(EdgeRetryPolicyConfig? config)

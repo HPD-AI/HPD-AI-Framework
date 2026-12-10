@@ -95,6 +95,10 @@ public static class HPDWorkflowEndpointRouteBuilderExtensions
             var runConfigs = request.RunConfigs is { ValueKind: not JsonValueKind.Null } entries
                 ? WorkflowRunConfig.Read(entries, context.RequestServices.GetService<ProviderComposition>())
                 : null;
+            // A caller may make a node's security stricter, never looser, unless the host's authorizer accepts it.
+            if (runConfigs is not null &&
+                await AuthorizeRunSecurityAsync(host.Runtime, workflowId, runConfigs, context.RequestAborted) is { } refused)
+                return refused;
 
             WorkflowRunAcceptedDto accepted;
             if (request.Queued || request.DueAt is not null || !string.IsNullOrWhiteSpace(key))
@@ -145,6 +149,37 @@ public static class HPDWorkflowEndpointRouteBuilderExtensions
 
         options.ConfigureRoutes?.Invoke(group);
         return group;
+    }
+
+    private static async Task<IResult?> AuthorizeRunSecurityAsync(
+        AgentRuntime runtime,
+        string workflowId,
+        IReadOnlyList<WorkflowRunConfig> runConfigs,
+        CancellationToken cancellationToken)
+    {
+        var loosenings = new List<RunSecurityLoosening>();
+        for (var index = 0; index < runConfigs.Count; index++)
+            loosenings.AddRange(RunSecurityLoosenings.Find(
+                runConfigs[index],
+                runConfigs[index].SubAgents,
+                $"runConfigs[{index}].run",
+                $"runConfigs[{index}].subAgents"));
+        if (loosenings.Count == 0)
+            return null;
+        try
+        {
+            await runtime.AuthorizeRunSecurityAsync(new RunSecurityLooseningContext
+            {
+                Source = ProviderSelectionSource.Hosting,
+                Loosenings = loosenings,
+                WorkflowId = workflowId
+            }, cancellationToken).ConfigureAwait(false);
+            return null;
+        }
+        catch (AgentRunConfigurationException exception)
+        {
+            return Results.ValidationProblem(new Dictionary<string, string[]> { [exception.Code] = [exception.Message] });
+        }
     }
 
     private static async Task<WorkflowRunAcceptedDto> AcceptedAsync(WorkflowRun run)

@@ -1,8 +1,6 @@
 name: HPD Agent six-RID managed kernel
 
 on:
-  push:
-    branches: [codex/hpd-audio-release-closure]
   workflow_dispatch:
 
 permissions:

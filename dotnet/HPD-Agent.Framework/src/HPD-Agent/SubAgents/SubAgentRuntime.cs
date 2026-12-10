@@ -1693,6 +1693,8 @@ internal static class SubAgentRuntime
                 runtimeConfig.Clients.GetFamilyConfig(family) is not { } runtimeSelection)
                 continue;
             var inherited = ProviderClientConfigSnapshot.Clone(runtimeSelection);
+            // Marked before the input's selection is layered over it, so that selection cannot move the credentials.
+            inherited.AuthenticationIsInherited = true;
             if (clients.GetFamilyConfig(family) is { } overlay)
                 inherited = EffectiveProviderClientConfigResolver.OverlayResolvedInheritance(inherited, overlay);
             inherited.AuthenticationIsInherited = true;
@@ -1731,6 +1733,10 @@ internal static class SubAgentRuntime
         {
             if (overlay is null)
                 continue;
+            // The child's definition is trusted configuration; the caller's run selection is not, and may not send
+            // the credentials it inherits anywhere else.
+            if (ReferenceEquals(overlay, childRunSelection))
+                resolver.EnsureRunOverlayKeepsCredentialDestination(effective, overlay);
             var overlaid = EffectiveProviderClientConfigResolver.OverlayResolvedInheritance(
                 resolver.ToAuthoringConfig(effective),
                 overlay);
