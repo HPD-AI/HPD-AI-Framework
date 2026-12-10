@@ -170,8 +170,16 @@ jobs:
           fi
 
           for PROJECT in "${PROJECTS[@]}"; do
+            # Verification restored source references. Re-evaluate the whole graph
+            # when switching those references to published NuGet dependencies.
+            dotnet restore "$PROJECT" \
+              --force-evaluate \
+              --nologo \
+              "${PUBLISHED_HPD_PROPS[@]}" \
+              "${VERSION_ARGS[@]}"
             dotnet build "$PROJECT" \
               --configuration Release \
+              --no-restore \
               --nologo \
               "${PUBLISHED_HPD_PROPS[@]}" \
               "${VERSION_ARGS[@]}"
