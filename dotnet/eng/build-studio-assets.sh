@@ -13,6 +13,7 @@ fi
 # dependencies installed so Vite can resolve their imports. Order matters: each
 # package comes after the local packages it depends on.
 for package in \
+  typescript/hpd-realtime-media-client \
   typescript/hpd-agent-client \
   typescript/hpd-agent-headless-ui \
   typescript/hpd-agent-headless-ui-svelte \
