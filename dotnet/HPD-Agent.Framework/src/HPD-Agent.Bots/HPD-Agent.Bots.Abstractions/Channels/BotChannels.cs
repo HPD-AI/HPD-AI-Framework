@@ -464,7 +464,7 @@ public sealed partial class BotChannels : IAsyncDisposable
         var checkpoint = await runtime.ChannelStore.GetCheckpointAsync(key, ct).ConfigureAwait(false);
         var from = checkpoint is not null
             ? ThreadSetReadStart.After(checkpoint.Cursor)
-            : stored is null ? ThreadSetReadStart.Beginning : ThreadSetReadStart.Live;
+            : ThreadSetReadStart.Live;
         var pump = new Pump(this, key, channel, BotChannelState.Parse(checkpoint?.AdapterState));
         pump.Start(from, showPending: checkpoint is null && stored is not null);
         return pump;
