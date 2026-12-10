@@ -14,7 +14,7 @@
 
     <!-- Package Metadata (inherits Version, Authors, License from Directory.Build.props) -->
     <PackageId>HPD-Agent.ToolHarness.WebSearch</PackageId>
-    <Description>Web search toolharness for HPD-Agent. Provides AI functions for searching the web using Tavily.</Description>
+    <Description>Web, news, and answer search tools for HPD-Agent using Tavily, with an extensible search-provider interface.</Description>
     <PackageTags>ai;agent;websearch;search;toolharness;hpd-agent;tavily</PackageTags>
   </PropertyGroup>
 

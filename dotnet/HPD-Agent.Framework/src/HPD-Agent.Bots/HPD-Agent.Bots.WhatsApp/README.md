@@ -28,3 +28,9 @@ Set the Meta webhook callback URL to the mapped route. The route handles GET ver
 WhatsApp supports text, media, documents, locations, reactions, typing indicators, and reply-button cards. Each reply is sent once, complete, because WhatsApp cannot edit a message. A message sent while a turn runs joins it and gets a reaction. Media is given to the agent. Requests are sent as text, since they can't be answered from WhatsApp yet. Retried webhooks are answered once.
 
 See the [WhatsApp guide](https://hpd-ai.github.io/HPD-Agent/guides/bots/whatsapp) for Meta setup, signature verification, message limits, and the customer-service window.
+
+## Documentation and source
+
+- [package guide](https://github.com/HPD-AI/HPD-Agent/blob/ff1e52cffe1ea579cb15387e80278224adce5986/guides/bots/whatsapp.md)
+- [Documentation website](https://hpd-ai.github.io/HPD-Agent/)
+- [Source repository](https://github.com/HPD-AI/HPD-AI-Framework)

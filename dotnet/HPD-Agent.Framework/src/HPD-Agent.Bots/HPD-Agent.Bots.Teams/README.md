@@ -106,3 +106,9 @@ following HPD and Agents SDK settings:
 ```
 
 Inbound turns persist compact Teams routing metadata, such as `teams.conversationId`, `teams.serviceUrl`, `teams.tenantId`, and `teams.channelContext`, on the conversation's session. Live proactive DM and Graph history behavior still need validation against a real Microsoft 365 tenant.
+
+## Documentation and source
+
+- [package guide](https://github.com/HPD-AI/HPD-Agent/blob/ff1e52cffe1ea579cb15387e80278224adce5986/guides/bots/teams.md)
+- [Documentation website](https://hpd-ai.github.io/HPD-Agent/)
+- [Source repository](https://github.com/HPD-AI/HPD-AI-Framework)

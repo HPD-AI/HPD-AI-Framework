@@ -35,3 +35,9 @@ foreach (var provider in runtime.Composition.Providers)
 HPD provider keys map to models.dev provider ids through `ModelsDevProviderMappings` (`Default` unless you pass your own). A provider without a mapping, or absent from the catalog, lists no models. When the catalog cannot be read, the runtime still builds and its providers list no models.
 
 This package has no TUI dependency. Applications decide how models are displayed and selected. A TUI application can adapt `ModelsDevStore` to `IAgentTuiModelCatalog`; a web application can build its own page over the same store.
+
+## Documentation and source
+
+- [package guide](https://github.com/HPD-AI/HPD-Agent/blob/ff1e52cffe1ea579cb15387e80278224adce5986/guides/providers/overview.md)
+- [Documentation website](https://hpd-ai.github.io/HPD-Agent/)
+- [Source repository](https://github.com/HPD-AI/HPD-AI-Framework)

@@ -16,3 +16,9 @@ await using var runtime = await new AgentRuntimeBuilder()
 If `apiKey` is not supplied, HPD resolves `deepinfra:ApiKey` from configuration or `DEEPINFRA_API_KEY` from the environment.
 
 The default endpoint is `https://api.deepinfra.com/v1/openai/`. Set `endpoint`, `deepinfra:Endpoint`, `DEEPINFRA_ENDPOINT`, or `DEEPINFRA_BASE_URL` to use a compatible proxy.
+
+## Documentation and source
+
+- [package guide](https://github.com/HPD-AI/HPD-Agent/blob/ff1e52cffe1ea579cb15387e80278224adce5986/guides/providers/deepinfra.md)
+- [Documentation website](https://hpd-ai.github.io/HPD-Agent/)
+- [Source repository](https://github.com/HPD-AI/HPD-AI-Framework)

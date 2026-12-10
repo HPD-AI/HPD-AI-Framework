@@ -1,6 +1,6 @@
 # HPD-Agent.Framework
 
-A middleware-driven agentic AI framework built on Microsoft.Extensions.AI for building intelligent, tool-using agents.
+Agent runtime for .NET with model providers, tool harnesses, sessions and threads, durable events, permissions, middleware, and runtime channels.
 
 ## Thread-scoped event subscriptions
 
@@ -110,7 +110,7 @@ executable host values and are excluded from that document. The full invocation
 is snapshotted before execution, so later changes to the original object do not
 alter an active run.
 
-Read [Invocation context ownership](Agent/ContextOwnership.md) before sharing
+Read [Invocation context ownership](https://github.com/HPD-AI/HPD-AI-Framework/blob/ad6502990d4a04505cf293389651bd926f2dafd5/dotnet/HPD-Agent.Framework/src/HPD-Agent/Agent/ContextOwnership.md) before sharing
 host objects through run context.
 
 Durable safety and observability policies use nullable sections:
@@ -329,11 +329,11 @@ Use the runtime builder's session-store helpers, such as
 created with the selected composition's codec. A manually created store must use
 that same codec.
 
-See [Custom agent events](CUSTOM_EVENTS.md) for defining event contracts,
+See [Custom agent events](https://github.com/HPD-AI/HPD-AI-Framework/blob/ad6502990d4a04505cf293389651bd926f2dafd5/dotnet/HPD-Agent.Framework/src/HPD-Agent/CUSTOM_EVENTS.md) for defining event contracts,
 choosing `[DurableEvent]`, publishing live versus journaled events, and handling
 unknown or stale event contracts.
 
-See [Runtime agent extensions](RUNTIME_EXTENSIONS.md) for tenant-owned JSON
+See [Runtime agent extensions](https://github.com/HPD-AI/HPD-AI-Framework/blob/ad6502990d4a04505cf293389651bd926f2dafd5/dotnet/HPD-Agent.Framework/src/HPD-Agent/RUNTIME_EXTENSIONS.md) for tenant-owned JSON
 schemas, validated live/durable output events, and trusted runtime input
 handlers that do not require runtime C# compilation.
 
@@ -360,7 +360,7 @@ function filters, and encoded typed settings. The portable definition can be
 stored and rebuilt without repeating those builder calls. Dependency instances
 remain host-owned.
 
-See [ToolHarness construction](Tools/TOOL_HARNESS_CONSTRUCTION.md) for settings,
+See [ToolHarness construction](https://github.com/HPD-AI/HPD-AI-Framework/blob/ad6502990d4a04505cf293389651bd926f2dafd5/dotnet/HPD-Agent.Framework/src/HPD-Agent/Tools/TOOL_HARNESS_CONSTRUCTION.md) for settings,
 run overrides, dependency ownership, supplied instances, and migration.
 
 ## Skills
@@ -392,7 +392,7 @@ through a versioned managed store. Package versions are immutable, invalid
 reloads retain the last valid capability epoch, and external scripts require a
 host-provided `ISkillScriptRunner`.
 
-See the [complete Skills guide](Skills/README.md) for directory metadata,
+See the [complete Skills guide](https://github.com/HPD-AI/HPD-AI-Framework/blob/ad6502990d4a04505cf293389651bd926f2dafd5/dotnet/HPD-Agent.Framework/src/HPD-Agent/Skills/README.md) for directory metadata,
 resources, script contracts, store selection, and
 `RefreshCapabilitiesAsync()` reload instructions.
 
@@ -409,12 +409,12 @@ All three participate in the same capability catalog, permissions, tool
 visibility, and revision lifecycle. MCP tools require permission by default;
 OpenAPI tools do not.
 
-See [MCP and OpenAPI integrations](MCP_OPENAPI.md) for package selection,
+See [MCP and OpenAPI integrations](https://github.com/HPD-AI/HPD-AI-Framework/blob/ad6502990d4a04505cf293389651bd926f2dafd5/dotnet/HPD-Agent.Framework/src/HPD-Agent/MCP_OPENAPI.md) for package selection,
 authentication boundaries, generated-code contracts, Native AOT behavior, and
 troubleshooting.
 
 For explicit native result offloading and the bounded `Content` retrieval tool,
-see [Native tool outputs and retrieval](Tools/TOOL_OUTPUTS.md).
+see [Native tool outputs and retrieval](https://github.com/HPD-AI/HPD-AI-Framework/blob/ad6502990d4a04505cf293389651bd926f2dafd5/dotnet/HPD-Agent.Framework/src/HPD-Agent/Tools/TOOL_OUTPUTS.md).
 
 ## Compatibility
 
@@ -433,4 +433,10 @@ placed on the message where each branch differs.
 
 ## Sandbox
 
-Use [`WithSandbox`](Sandbox/README.md) to attach your chosen HPD Environment provider.
+Use [`WithSandbox`](https://github.com/HPD-AI/HPD-AI-Framework/blob/ad6502990d4a04505cf293389651bd926f2dafd5/dotnet/HPD-Agent.Framework/src/HPD-Agent/Sandbox/README.md) to attach your chosen HPD Environment provider.
+
+## Documentation and source
+
+- [package guide](https://github.com/HPD-AI/HPD-Agent/blob/ff1e52cffe1ea579cb15387e80278224adce5986/getting-started/hello-agent.md)
+- [Documentation website](https://hpd-ai.github.io/HPD-Agent/)
+- [Source repository](https://github.com/HPD-AI/HPD-AI-Framework)

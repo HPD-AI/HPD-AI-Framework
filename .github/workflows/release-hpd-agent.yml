@@ -8,6 +8,11 @@ on:
         required: true
         type: string
         default: '0.9.8'
+      publish_agent:
+        description: 'Publish Agent after dependencies; leave disabled to review NuGet descriptions and documentation links first'
+        required: true
+        type: boolean
+        default: false
 
 concurrency:
   group: hpd-agent-release
@@ -126,6 +131,7 @@ jobs:
     secrets: inherit
 
   publish-agent:
+    if: ${{ inputs.publish_agent }}
     needs:
       - validate
       - publish-environment

@@ -1,6 +1,6 @@
 # HPD-Agent.Hosting
 
-Shared hosting abstractions for HPD-Agent Framework. Provides DTOs, lifecycle management, and serialization for building agent hosting platforms.
+Hosting services and DTOs for HPD-Agent runtimes, including agent definitions, composition, capabilities, sessions, threads, and execution tracking.
 
 ## Install
 
@@ -10,7 +10,7 @@ dotnet add package HPD-Agent.Hosting
 
 ## Use When
 
-Use this package when you need this HPD Agent capability in an agent application.
+Use this package to build a custom host or transport over the Agent runtime services and DTOs. For an ASP.NET Core HTTP API, use `HPD-Agent.AspNetCore`.
 
 ## Compatibility
 
@@ -47,3 +47,9 @@ Hosting DTOs expose fork groups, but hosting does not define fork semantics.
 
 Call the same method when building custom hosts so ASP.NET, TUI, desktop, and
 tests all agree on thread/fork navigation.
+
+## Documentation and source
+
+- [package guide](https://github.com/HPD-AI/HPD-Agent/blob/ff1e52cffe1ea579cb15387e80278224adce5986/guides/hosting/hosted-lifecycle-and-recovery.md)
+- [Documentation website](https://hpd-ai.github.io/HPD-Agent/)
+- [Source repository](https://github.com/HPD-AI/HPD-AI-Framework)

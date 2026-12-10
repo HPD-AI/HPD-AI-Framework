@@ -85,3 +85,9 @@ The coding TUI does not:
 
 See the `HPD-Agent.TUI` package for terminal behavior, transcript history modes,
 cancellation, queueing, model selection, and embedding details.
+
+## Documentation and source
+
+- [package guide](https://github.com/HPD-AI/HPD-Agent/blob/ff1e52cffe1ea579cb15387e80278224adce5986/guides/harnesses/coding-tui.md)
+- [Documentation website](https://hpd-ai.github.io/HPD-Agent/)
+- [Source repository](https://github.com/HPD-AI/HPD-AI-Framework)

@@ -96,8 +96,12 @@ export async function connectVoice(client: AgentClient, options: ConnectVoiceOpt
   if (!sessionId || !threadId) throw new TypeError('connectVoice needs a sessionId and a threadId.');
   const thread = new Thread(client.api, sessionId, threadId, agentId);
   const voice = new VoiceCall(client, thread);
-  for (const [name, handler] of Object.entries(on ?? {})) {
-    if (handler) voice.on(name as keyof VoiceEvents, handler as (value: never) => void);
+  const attach = <Event extends keyof VoiceEvents>(name: Event): void => {
+    const handler = on?.[name];
+    if (handler) voice.on(name, handler);
+  };
+  for (const name of Object.keys(on ?? {})) {
+    attach(name as keyof VoiceEvents);
   }
   await voice.start(callOptions, agentId);
   return voice;

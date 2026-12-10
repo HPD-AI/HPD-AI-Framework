@@ -191,3 +191,9 @@ When `processIsolation.enabled` is true, an application-provided `IProcessProvid
 Declarative `AgentConfig.mcp` and source-generated `[McpServer]` are the Native AOT
 paths. The package has a publish-and-run Native AOT gate covering discovery, tool
 listing, invocation, permissions, serialization, and shutdown.
+
+## Documentation and source
+
+- [package guide](https://github.com/HPD-AI/HPD-Agent/blob/ff1e52cffe1ea579cb15387e80278224adce5986/guides/tools/mcp-servers.md)
+- [Documentation website](https://hpd-ai.github.io/HPD-Agent/)
+- [Source repository](https://github.com/HPD-AI/HPD-AI-Framework)

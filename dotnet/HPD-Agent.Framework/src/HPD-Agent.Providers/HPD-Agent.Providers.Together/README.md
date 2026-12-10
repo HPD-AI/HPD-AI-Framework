@@ -20,3 +20,9 @@ await using var runtime = await new AgentRuntimeBuilder()
 ```
 
 Set `TOGETHER_API_KEY` or pass `apiKey` explicitly.
+
+## Documentation and source
+
+- [package guide](https://github.com/HPD-AI/HPD-Agent/blob/ff1e52cffe1ea579cb15387e80278224adce5986/guides/providers/together.md)
+- [Documentation website](https://hpd-ai.github.io/HPD-Agent/)
+- [Source repository](https://github.com/HPD-AI/HPD-AI-Framework)

@@ -19,3 +19,9 @@ Secrets:
 - `deepseek:Endpoint` (DEEPSEEK_ENDPOINT, DEEPSEEK_BASE_URL)
 
 Default endpoint: `https://api.deepseek.com/v1/`
+
+## Documentation and source
+
+- [package guide](https://github.com/HPD-AI/HPD-Agent/blob/ff1e52cffe1ea579cb15387e80278224adce5986/guides/providers/deepseek.md)
+- [Documentation website](https://hpd-ai.github.io/HPD-Agent/)
+- [Source repository](https://github.com/HPD-AI/HPD-AI-Framework)

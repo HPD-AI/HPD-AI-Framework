@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { getAppearance, setAppearance, type Appearance } from '../appearance.ts';
   import type { StudioArea, StudioBootstrapSnapshot } from '@hpd-research/hpd-studio-core';
   import type { StudioShellRuntime, StudioShellState } from '../shell-runtime.ts';
   let { runtime, state }: { runtime: StudioShellRuntime; state: StudioShellState } = $props();
@@ -120,9 +121,20 @@
   {#if state.quarantinedModuleIds.length > 0}
     <p class="studio-text-safe px-2 text-xs text-studio-nav-muted" role="status">{state.quarantinedModuleIds.length} optional module unavailable</p>
   {/if}
-  <div class="studio-nav-divider mt-auto flex items-center gap-2 px-2 pt-3 text-xs text-studio-nav-muted" aria-label="Session">
+  <div class="mt-auto grid gap-2">
+    <label class="flex items-center justify-between gap-2 px-2 text-xs text-studio-nav-muted">
+      <span>Appearance</span>
+      <select class="rounded-studio-sm bg-studio-nav px-1.5 py-1 text-xs text-studio-nav-ink" value={getAppearance()}
+        onchange={event => setAppearance(event.currentTarget.value as Appearance)}>
+        <option value="system">System</option>
+        <option value="light">Light</option>
+        <option value="dark">Dark</option>
+      </select>
+    </label>
+  <div class="studio-nav-divider flex items-center gap-2 px-2 pt-3 text-xs text-studio-nav-muted" aria-label="Session">
     <span class="studio-truncate">{state.bootstrap?.mode === 'inspect' ? 'Inspect mode' : 'Operate mode'}</span>
     <button class="ml-auto rounded-studio-sm px-1.5 py-1 hover:bg-studio-nav-raised hover:text-studio-nav-ink" type="button"
       onclick={() => runtime.authentication.beginSignOut()}>Sign out</button>
+  </div>
   </div>
 </aside>

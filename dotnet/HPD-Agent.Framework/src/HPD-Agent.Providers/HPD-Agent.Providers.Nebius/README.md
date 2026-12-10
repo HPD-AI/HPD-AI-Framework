@@ -23,3 +23,9 @@ var agent = await Agent.Create()
         endpoint: "https://api.tokenfactory.nebius.com/v1/")
     .BuildAsync();
 ```
+
+## Documentation and source
+
+- [package guide](https://github.com/HPD-AI/HPD-Agent/blob/ff1e52cffe1ea579cb15387e80278224adce5986/guides/providers/nebius.md)
+- [Documentation website](https://hpd-ai.github.io/HPD-Agent/)
+- [Source repository](https://github.com/HPD-AI/HPD-AI-Framework)

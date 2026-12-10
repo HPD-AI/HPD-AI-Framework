@@ -16,3 +16,9 @@ It provides:
 
 Application-specific event/input unions, DTOs, serializer metadata, service
 facades, and API snapshots are emitted by `HPD-Agent.ClientGenerator`.
+
+## Documentation and source
+
+- [package guide](https://github.com/HPD-AI/HPD-Agent/blob/ff1e52cffe1ea579cb15387e80278224adce5986/reference/hosted-endpoints.md)
+- [Documentation website](https://hpd-ai.github.io/HPD-Agent/)
+- [Source repository](https://github.com/HPD-AI/HPD-AI-Framework)

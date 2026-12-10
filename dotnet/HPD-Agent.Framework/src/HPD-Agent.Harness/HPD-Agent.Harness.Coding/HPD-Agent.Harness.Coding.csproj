@@ -14,7 +14,7 @@
 
     <!-- Package Metadata (inherits Version, Authors, License from Directory.Build.props) -->
     <PackageId>HPD-Agent.ToolHarness.Coding</PackageId>
-    <Description>Coding toolharness for HPD-Agent. Provides AI functions for codebase inspection, symbol search, and implementation planning.</Description>
+    <Description>Coding tools for HPD-Agent: workspace file editing, code and symbol search, command execution, language servers, and debugging.</Description>
     <PackageTags>ai;agent;coding;codebase;toolharness;hpd-agent</PackageTags>
   </PropertyGroup>
 

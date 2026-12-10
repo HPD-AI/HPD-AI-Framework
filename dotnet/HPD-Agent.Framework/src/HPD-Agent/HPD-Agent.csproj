@@ -24,7 +24,7 @@
     <!-- Enable packaging for this project -->
     <IsPackable>true</IsPackable>
     <PackageId>HPD-Agent.Framework</PackageId>
-    <Description>A middleware-driven agentic AI framework built on Microsoft.Extensions.AI for building intelligent, tool-using agents.</Description>
+    <Description>Agent runtime for .NET with model providers, tool harnesses, sessions and threads, durable events, permissions, middleware, and runtime channels.</Description>
     <PackageTags>ai;agent;llm;middleware;microsoft-extensions-ai;agentic;framework</PackageTags>
     <!-- Version, Authors, Company, Copyright, License, etc. are inherited from Directory.Build.props -->
   </PropertyGroup>

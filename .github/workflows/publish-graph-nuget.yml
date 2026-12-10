@@ -63,7 +63,7 @@ jobs:
   publish:
     runs-on: ubuntu-latest
     needs: determine-version
-    timeout-minutes: 30
+    timeout-minutes: 60
     permissions:
       contents: read
       id-token: write
@@ -157,7 +157,7 @@ jobs:
           )
           VERSION_LOWER="${PACKAGE_VERSION,,}"
 
-          for attempt in {1..60}; do
+          for attempt in {1..180}; do
             all_available=true
             for PACKAGE_ID in "${PACKAGE_IDS[@]}"; do
               PACKAGE_ID_LOWER="${PACKAGE_ID,,}"
@@ -171,11 +171,11 @@ jobs:
               echo "All HPD-Graph $PACKAGE_VERSION packages are available from NuGet."
               exit 0
             fi
-            echo "Waiting for HPD-Graph $PACKAGE_VERSION to become available (attempt $attempt/60)..."
+            echo "Waiting for HPD-Graph $PACKAGE_VERSION to become available (attempt $attempt/180)..."
             sleep 10
           done
 
-          echo "::error::HPD-Graph $PACKAGE_VERSION did not become available within 10 minutes."
+          echo "::error::HPD-Graph $PACKAGE_VERSION did not become available within 30 minutes."
           exit 1
 
       - name: Summary

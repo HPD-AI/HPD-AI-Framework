@@ -61,4 +61,10 @@ the source of truth for transport-specific behavior.
 
 ## Related documentation
 
-- [HPD-Agent error handling](../../HPD-Agent/ErrorHandling/README.md)
+- [HPD-Agent error handling](https://github.com/HPD-AI/HPD-AI-Framework/blob/ad6502990d4a04505cf293389651bd926f2dafd5/dotnet/HPD-Agent.Framework/src/HPD-Agent/ErrorHandling/README.md)
+
+## Documentation and source
+
+- [package guide](https://github.com/HPD-AI/HPD-Agent/blob/ff1e52cffe1ea579cb15387e80278224adce5986/guides/providers/elevenlabs-audio.md)
+- [Documentation website](https://hpd-ai.github.io/HPD-Agent/)
+- [Source repository](https://github.com/HPD-AI/HPD-AI-Framework)

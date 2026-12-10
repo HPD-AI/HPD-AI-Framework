@@ -5,6 +5,7 @@
     <HpdAgentEventPrecompileRequireAnalyzer>false</HpdAgentEventPrecompileRequireAnalyzer>
     <IsPackable>true</IsPackable>
     <PackageId>HPD-Agent.FFI</PackageId>
+    <Description>Native C ABI for HPD-Agent runtimes, including thread-scoped event subscriptions and JSON event delivery.</Description>
     <!-- Inherits TargetFrameworks from Directory.Build.props: net11.0;net10.0 -->
     <RootNamespace>HPD.Agent.FFI</RootNamespace>
     <ImplicitUsings>enable</ImplicitUsings>

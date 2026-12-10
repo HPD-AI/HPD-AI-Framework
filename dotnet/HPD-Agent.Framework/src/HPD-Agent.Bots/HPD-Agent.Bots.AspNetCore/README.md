@@ -29,3 +29,9 @@ app.MapTeamsBot();
 ```
 
 The generated ASP.NET bridge preserves adapter status codes, response headers, and bodies. See [bot platform setup](https://hpd-ai.github.io/HPD-Agent/guides/bots/platform-setup).
+
+## Documentation and source
+
+- [package guide](https://github.com/HPD-AI/HPD-Agent/blob/ff1e52cffe1ea579cb15387e80278224adce5986/guides/bots/platform-setup.md)
+- [Documentation website](https://hpd-ai.github.io/HPD-Agent/)
+- [Source repository](https://github.com/HPD-AI/HPD-AI-Framework)

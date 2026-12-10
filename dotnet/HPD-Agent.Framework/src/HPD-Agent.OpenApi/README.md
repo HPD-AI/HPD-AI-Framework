@@ -171,3 +171,9 @@ runtime reflection-based operation discovery.
   `ErrorDetector`.
 - If only some tools are missing, search application logs for skipped OpenAPI
   operation warnings and compare the operation IDs with the source document.
+
+## Documentation and source
+
+- [package guide](https://github.com/HPD-AI/HPD-Agent/blob/ff1e52cffe1ea579cb15387e80278224adce5986/guides/tools/openapi-tools.md)
+- [Documentation website](https://hpd-ai.github.io/HPD-Agent/)
+- [Source repository](https://github.com/HPD-AI/HPD-AI-Framework)
