@@ -1,3 +1,4 @@
+import { initializeAppearance } from './studio/appearance.ts';
 import { mount } from 'svelte';
 import App from './App.svelte';
 import { readStudioHostContract } from './studio/host-contract.ts';
@@ -9,11 +10,7 @@ import './styles.css';
 const target = document.getElementById('app');
 if (!target) throw new Error('base.studio.mountTargetMissing');
 
-// Studio follows the system appearance, including changes while it is open.
-const darkScheme = globalThis.matchMedia?.('(prefers-color-scheme: dark)');
-const applyScheme = () => { document.documentElement.dataset.theme = darkScheme?.matches ? 'dark' : 'light'; };
-applyScheme();
-darkScheme?.addEventListener('change', applyScheme);
+initializeAppearance();
 
 const host = await readStudioHostContract();
 const runtime = new StudioShellRuntime(host);
