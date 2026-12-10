@@ -98,6 +98,49 @@ public sealed class WorkflowRunSettingsTests
         Assert.DoesNotContain("Today only.", research.Instructions);
     }
 
+    [Theory]
+    [InlineData("{}")]
+    [InlineData("{\"permissionOverrides\":[]}")]
+    public async Task WorkflowRunSecurityPreservesDefinitionAndEarlierEntryRestrictions(string security)
+    {
+        var probe = new SettingsProbe();
+        var definitionPermission = new HPD.Agent.Permissions.PermissionOverride(new(FunctionName: "write"), true);
+        using var json = System.Text.Json.JsonDocument.Parse($$"""
+            [
+              { "run": { "security": { "permissionOverrides": [
+                { "selector": { "functionName": "publish" }, "requiresPermission": true }
+              ] } } },
+              { "node": "write", "run": { "security": {{security}} } }
+            ]
+            """);
+        await using var runtime = await Builder(
+                ("researcher", ContentClient.Text("facts")), ("writer", ContentClient.Text("report")))
+            .WithMiddleware(probe)
+            .AddWorkflow("report", Chain(node => node.WithRunConfig(new AgentRunConfig
+            {
+                Security = new AgentSecurityRunConfig
+                {
+                    Sandbox = new AgentSandboxRunConfig { Escape = AgentSandboxEscapePolicy.Deny },
+                    PermissionOverrides = [definitionPermission]
+                }
+            })))
+            .BuildAsync();
+
+        var result = await runtime.RunWorkflowAsync("report", "go",
+            runConfigs: WorkflowRunConfig.Read(json.RootElement)).Completion.WaitAsync(Wait);
+
+        Assert.True(result.Success, result.Error);
+        var applied = probe.Seen.Last().RunConfig.Security;
+        Assert.Equal(AgentSandboxEscapePolicy.Deny, applied.Sandbox.Escape);
+        Assert.Collection(applied.PermissionOverrides!,
+            permission => Assert.Equal(definitionPermission, permission),
+            permission =>
+            {
+                Assert.True(permission.RequiresPermission);
+                Assert.Equal("publish", permission.Selector.FunctionName);
+            });
+    }
+
     [Fact]
     public async Task SecurityComesFromCode_AndANodeCanRestoreTheDefault()
     {

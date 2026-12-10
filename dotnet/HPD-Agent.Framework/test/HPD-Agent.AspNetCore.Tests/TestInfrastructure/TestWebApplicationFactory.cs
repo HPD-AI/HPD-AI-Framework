@@ -42,6 +42,12 @@ public class TestWebApplicationFactory : IDisposable
         _configureAgent = configureAgent ?? throw new ArgumentNullException(nameof(configureAgent));
     }
 
+    internal TestWebApplicationFactory(Action<AgentRuntimeBuilder> configureAgent, Action<IServiceCollection> configureServices)
+        : this(configureAgent)
+    {
+        _configureServices = configureServices ?? throw new ArgumentNullException(nameof(configureServices));
+    }
+
     private readonly Action<AgentRuntimeBuilder>? _configureAgent;
 
     /// <summary>

@@ -346,6 +346,21 @@ public sealed class GraphConfigCompilerTests
     }
 
     [Fact]
+    public void Compile_PreservesConditionNumbersOutsideClrRange()
+    {
+        using var operand = JsonDocument.Parse("1e400");
+        var graph = CompileSingleCondition(new ConditionConfig
+        {
+            Type = ConditionKindConfig.FieldGreaterThan,
+            Field = "field",
+            Value = operand.RootElement
+        });
+
+        graph.Edges.Single().Condition!.Value.Should().BeOfType<JsonElement>()
+            .Which.GetRawText().Should().Be("1e400");
+    }
+
+    [Fact]
     public void Compile_CompoundAllCondition_MapsToAnd()
     {
         var graph = CompileSingleCondition(new ConditionConfig

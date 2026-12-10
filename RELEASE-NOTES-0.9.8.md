@@ -29,7 +29,9 @@ HPD-Agent 0.9.8 continues pre-1.0 development. It changes the public API, the ho
 8. **Set the transport explicitly.** `AgentModelTransportMode.Auto` is removed. Set `Realtime` with `WithTransport` or `WithDefaultTransport` for realtime agents; JSON uses `"chat"` or `"realtime"`.
 9. **Update bot configuration.** Replace `AgentId` with `Binding` or `Route`, and `StreamingDebounceMs` with `BotStreamingOptions.EditInterval`.
 10. **Check removed settings.** Continuation prompts are gone (the iteration limit ends a turn; raise it with `WithMaxFunctionCallTurns`), as are hard compaction, provider background responses, the agent control hooks, and the run sandbox capability settings (offer access levels as workspaces instead).
-11. **Custom stores** implement `ISessionStore.ListExecutionStartsAsync` and `RecordInputReceiptAsync`, `IAgentStore.CreateAsync`, and, for graph stores, the new `IGraphDefinitionStore` members.
+11. **Name authentication with a run endpoint.** A run (or a caller's subagent run selection) that sets `endpoint` or `providerConfig` for a client without naming its own authentication now fails with `RunEndpointRequiresAuthentication` or `RunProviderConfigRequiresAuthentication`, so configured credentials are never sent elsewhere. Move the endpoint to the agent, a profile, or the subagent's definition, or name authentication in the run.
+12. **Approve on the host, not in the caller's run settings.** HTTP inputs and workflow runs whose run settings auto-approve or switch off a tool's permission check are now refused with `RunSecurityLooseningNotAllowed`. Set those in application code, or register an `IRunSecurityLooseningAuthorizer` to accept them from your callers.
+13. **Custom stores** implement `ISessionStore.ListExecutionStartsAsync` and `RecordInputReceiptAsync`, `IAgentStore.CreateAsync`, and, for graph stores, the new `IGraphDefinitionStore` members.
 
 ## New packages
 

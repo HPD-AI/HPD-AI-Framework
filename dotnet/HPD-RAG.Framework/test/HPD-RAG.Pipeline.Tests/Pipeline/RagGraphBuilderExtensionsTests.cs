@@ -1,6 +1,5 @@
 using HPD.Agent;
 using HPD.Agent.Workflows;
-using HPD.Agent.Workflows.Config;
 using HPD.RAG.Core.Pipeline;
 using HPD.RAG.Core.Serialization;
 using HPD.Graph.Abstractions.Config;
@@ -107,7 +106,7 @@ public sealed class RagGraphBuilderExtensionsTests
             .WithName("RAG Agent Composition")
             .AddStartNode()
             .AddRagRetrieval("retrieve_context", ragPipeline)
-            .AddMultiAgent("agent_workflow", CreateWorkflowConfig())
+            .AddSubGraphNode("agent_workflow", "Agent Workflow", CreateWorkflowGraph())
             .AddEndNode()
             .From("START").To("retrieve_context").To("agent_workflow").To("END").Done()
             .Build();
@@ -192,26 +191,15 @@ public sealed class RagGraphBuilderExtensionsTests
         Assert.Same(MragJsonSerializerContext.Shared, contributor.Resolver);
     }
 
-    private static MultiAgentWorkflowConfig CreateWorkflowConfig() => new()
-    {
-        Name = "AgentWorkflow",
-        Agents = new Dictionary<string, AgentNodeConfig>
-        {
-            ["classifier"] = new()
-            {
-                Agent = new AgentConfig
-                {
-                    Name = "Classifier",
-                    SystemInstructions = "Classify the request."
-                }
-            }
-        },
-        Edges =
-        [
-            new HPD.Agent.Workflows.Config.EdgeConfig { From = "START", To = "classifier" },
-            new HPD.Agent.Workflows.Config.EdgeConfig { From = "classifier", To = "END" }
-        ]
-    };
+    private static GraphDefinition CreateWorkflowGraph() => new GraphBuilder()
+        .WithId("agent-workflow")
+        .WithName("Agent Workflow")
+        .AddStartNode()
+        .AddHandlerNode("classifier", "Classifier", "classifier")
+        .AddEndNode()
+        .AddEdge("START", "classifier")
+        .AddEdge("classifier", "END")
+        .Build();
 
     private static void AssertEquivalentGraph(GraphDefinition expected, GraphDefinition? actual)
     {

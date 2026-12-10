@@ -167,7 +167,7 @@ internal static class NodeRunConfigs
             : HpdAgentConfigSerializer.Serialize(config, providers);
 
     // Whether layering the configuration over a looser one tightens it, which only chosen security does.
-    private static bool ChoosesSecurity(AgentRunConfig config) =>
+    internal static bool ChoosesSecurity(AgentRunConfig config) =>
         AgentRunConfig.Layer(
             new AgentRunConfig { Security = new AgentSecurityRunConfig { Approval = AgentApprovalPolicy.AutoApprove } },
             config).Security.Approval != AgentApprovalPolicy.AutoApprove;

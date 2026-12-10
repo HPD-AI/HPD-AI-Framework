@@ -69,7 +69,17 @@ public sealed class DeclarativeParityTests
         var graph = RecoveryGraph(PropagationMode.Isolate, primaryRetry: Retry(2, false));
         using var coordinator = new EventCoordinator();
         var events = new System.Collections.Concurrent.ConcurrentQueue<Event>();
-        using var subscription = coordinator.SubscribeAny(e => { events.Enqueue(e); return ValueTask.CompletedTask; });
+        var recoveryObserved = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var completionObserved = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var subscription = coordinator.SubscribeAny(e =>
+        {
+            events.Enqueue(e);
+            if (e is NodeRecoveryEvent { State: "recovered" })
+                recoveryObserved.TrySetResult();
+            if (e is NodeExecutionCompletedEvent { NodeId: "primary" })
+                completionObserved.TrySetResult();
+            return ValueTask.CompletedTask;
+        });
         var context = new GraphContext(Guid.NewGuid().ToString(), graph, services) { EventCoordinator = coordinator };
         var orchestrator = new GraphOrchestrator<GraphContext>(services);
         await orchestrator.ExecuteAsync(context);
@@ -77,6 +87,7 @@ public sealed class DeclarativeParityTests
         Assert.False(context.IsNodeComplete("fallback"));
         Assert.Empty(context.InternalFailedNodes);
         Assert.Equal(2, context.ExecutionLedger.Attempts.Values.Count(a => a.NodeId == "primary" && a.Result is NodeExecutionResult.Failure));
+        await Task.WhenAll(recoveryObserved.Task, completionObserved.Task).WaitAsync(TimeSpan.FromSeconds(5));
         Assert.Equal(new[] { "started", "recovered" }, events.OfType<NodeRecoveryEvent>().Select(e => e.State));
         Assert.Single(events.OfType<NodeExecutionCompletedEvent>().Where(e => e.NodeId == "primary"));
         await orchestrator.ExecuteAsync(context);

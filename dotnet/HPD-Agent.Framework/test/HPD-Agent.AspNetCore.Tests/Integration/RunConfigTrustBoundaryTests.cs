@@ -35,7 +35,12 @@ public sealed class RunConfigTrustBoundaryTests : IDisposable
 
     private enum Outcome { Refused, AskedForPermission, Ran, Stalled }
 
-    public RunConfigTrustBoundaryTests()
+    public RunConfigTrustBoundaryTests() : this(allowLoosening: false)
+    {
+    }
+
+    // With allowLoosening, the host registers an authorizer that accepts looser security from its callers.
+    private RunConfigTrustBoundaryTests(bool allowLoosening)
     {
         var guarded = TestAgentDefinitions.Create(GuardedAgent);
         guarded.Functions.Add(HPDAIFunctionFactory.Create((_, _, _) =>
@@ -52,7 +57,12 @@ public sealed class RunConfigTrustBoundaryTests : IDisposable
             .AddAgent(ParentAgent, Delegating(ParentAgent).WithToolHarness<GuardedSubAgentHarness>())
             .AddAgent(MiddleAgent, Delegating(MiddleAgent).WithToolHarness<GuardedSubAgentHarness>())
             .AddAgent(TopAgent, Delegating(TopAgent).WithToolHarness<MiddleSubAgentHarness>())
-            .WithPermissions());
+            .WithPermissions(),
+            services =>
+            {
+                if (allowLoosening)
+                    services.AddSingleton<IRunSecurityLooseningAuthorizer>(new AcceptingAuthorizer());
+            });
         _client = _factory.CreateClient();
         _permissionRequests = _factory.Server.Services.GetRequiredService<HPDAgentHost>().Runtime
             .Subscribe<PermissionRequestEvent>(evt =>
@@ -145,6 +155,69 @@ public sealed class RunConfigTrustBoundaryTests : IDisposable
             "security sent in descendantDefaults by an HTTP caller must not answer the permission request for the user");
     }
 
+    [Fact]
+    public async Task CallerAutoApprove_IsRefusedWithTheReason()
+    {
+        var response = await PostAsync(GuardedAgent, Security(AutoApprove), subAgentRunConfigs: null);
+
+        response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        var body = await response.Content.ReadAsStringAsync();
+        body.Should().Contain(RunSecurityLoosenings.NotAllowedCode).And.Contain("runConfig.security.approval");
+    }
+
+    // A caller may make security stricter: requiring permission for a tool is accepted.
+    [Fact]
+    public async Task CallerTighteningOverride_IsAccepted()
+    {
+        var outcome = await SubmitAsync(GuardedAgent, Security(new AgentSecurityRunConfig
+        {
+            PermissionOverrides = [new(new PermissionOverrideSelector(GuardedTool), RequiresPermission: true)]
+        }));
+
+        outcome.Should().Be(Outcome.AskedForPermission, "requiring permission only makes the run stricter");
+    }
+
+    // Application code is trusted: a run it starts with auto-approval still auto-approves.
+    [Fact]
+    public async Task LocalRunAutoApprove_StillAutoApproves()
+    {
+        _factory.FakeChatClient.Clear();
+        _factory.FakeChatClient.EnqueueToolCall(GuardedTool, "call-1");
+        _factory.FakeChatClient.EnqueueTextResponse("done");
+        var runtime = _factory.Server.Services.GetRequiredService<HPDAgentHost>().Runtime;
+
+        var run = runtime.RunAsync(new UserMessagesInputEvent
+        {
+            Messages = [new ChatMessage(ChatRole.User, "clean up")],
+            AgentId = GuardedAgent,
+            RunConfig = Security(AutoApprove)
+        });
+        var finished = await Task.WhenAny(_toolRan.Task, _toolAsked.Task, Task.Delay(TimeSpan.FromSeconds(10)));
+
+        finished.Should().Be(_toolRan.Task, "the application itself chose auto-approval for this run");
+        await run;
+    }
+
+    // A host that registers an authorizer lets its callers loosen security.
+    [Fact]
+    public async Task HostAuthorizer_LetsCallersLoosenSecurity()
+    {
+        using var permissive = new RunConfigTrustBoundaryTests(allowLoosening: true);
+
+        var outcome = await permissive.SubmitAsync(GuardedAgent, Security(AutoApprove));
+
+        outcome.Should().Be(Outcome.Ran, "the host's authorizer accepted the caller's auto-approval");
+    }
+
+    private sealed class AcceptingAuthorizer : IRunSecurityLooseningAuthorizer
+    {
+        public ValueTask AuthorizeAsync(RunSecurityLooseningContext context, CancellationToken cancellationToken = default)
+        {
+            context.Source.Should().Be(ProviderSelectionSource.Hosting);
+            return ValueTask.CompletedTask;
+        }
+    }
+
     // The host lets these agents start their subagents without asking, so only the guarded tool asks.
     private static AgentConfig Delegating(string name)
     {
@@ -177,17 +250,7 @@ public sealed class RunConfigTrustBoundaryTests : IDisposable
         _factory.FakeChatClient.EnqueueToolCall(GuardedTool, "call-1");
         _factory.FakeChatClient.EnqueueTextResponse("done");
 
-        var session = await (await _client.PostAsync("/sessions", null)).Content.ReadFromJsonAsync<SessionDto>();
-        var json = InputCodec.Serialize(new UserMessagesInputEvent
-        {
-            Messages = [new ChatMessage(ChatRole.User, "clean up")],
-            AgentId = agentId,
-            RunConfig = runConfig,
-            SubAgentRunConfigs = subAgentRunConfigs
-        });
-        var response = await _client.PostAsync(
-            $"/sessions/{session!.Id}/threads/main/inputs",
-            new StringContent(json, Encoding.UTF8, "application/json"));
+        var response = await PostAsync(agentId, runConfig, subAgentRunConfigs);
         if (response.StatusCode == HttpStatusCode.BadRequest)
             return Outcome.Refused;
         response.IsSuccessStatusCode.Should().BeTrue(await response.Content.ReadAsStringAsync());
@@ -196,6 +259,24 @@ public sealed class RunConfigTrustBoundaryTests : IDisposable
         return finished == _toolRan.Task ? Outcome.Ran
             : finished == _toolAsked.Task ? Outcome.AskedForPermission
             : Outcome.Stalled;
+    }
+
+    private async Task<HttpResponseMessage> PostAsync(
+        string agentId,
+        AgentRunConfig? runConfig,
+        IReadOnlyList<SubAgentRunConfig>? subAgentRunConfigs)
+    {
+        var session = await (await _client.PostAsync("/sessions", null)).Content.ReadFromJsonAsync<SessionDto>();
+        var json = InputCodec.Serialize(new UserMessagesInputEvent
+        {
+            Messages = [new ChatMessage(ChatRole.User, "clean up")],
+            AgentId = agentId,
+            RunConfig = runConfig,
+            SubAgentRunConfigs = subAgentRunConfigs
+        });
+        return await _client.PostAsync(
+            $"/sessions/{session!.Id}/threads/main/inputs",
+            new StringContent(json, Encoding.UTF8, "application/json"));
     }
 
     private static Dictionary<string, object?> StartSubAgent(string action) => new()

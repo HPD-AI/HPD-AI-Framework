@@ -70,6 +70,25 @@ public sealed class AgentStreamingService : IAgentStreamingService
         if (route.Status != AgentServiceStatus.Success)
             return new AgentServiceResult<InputSubmissionDto>(route.Status, default, route.ErrorCode, route.ErrorMessage, route.ErrorMessages);
 
+        // A caller may make the run's security stricter, never looser, unless the host's authorizer accepts it.
+        var loosenings = RunSecurityLoosenings.Find(input.RunConfig, input.SubAgentRunConfigs);
+        if (loosenings.Count > 0)
+        {
+            try
+            {
+                await _host.Runtime.AuthorizeRunSecurityAsync(new RunSecurityLooseningContext
+                {
+                    Source = HPD.Agent.Providers.ProviderSelectionSource.Hosting,
+                    Loosenings = loosenings,
+                    AgentId = input.AgentId
+                }, cancellationToken).ConfigureAwait(false);
+            }
+            catch (AgentRunConfigurationException exception)
+            {
+                return AgentServiceResult<InputSubmissionDto>.Validation(exception.Code, exception.Message);
+            }
+        }
+
         // Work outlives the request, and HTTP does not wait on a busy thread: a user message joins the
         // running turn or starts; anything that cannot do either is queued and starts after the active turn.
         // Control input completes within the request.

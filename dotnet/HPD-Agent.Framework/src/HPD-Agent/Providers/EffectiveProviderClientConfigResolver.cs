@@ -74,6 +74,13 @@ internal sealed class EffectiveProviderClientConfigResolver
         ProviderClientConfig? effective = null;
         ApplyCompatible(profile?.Clients.GetFamilyConfig(family), ProviderConfigurationLayer.Profile);
         ApplyCompatible(agentFamily, ProviderConfigurationLayer.Agent);
+        // A run that names no authentication of its own uses credentials configured elsewhere (the agent's, a
+        // profile's, or a default). It cannot send them anywhere but where they would otherwise go. A run layer
+        // whose authentication the framework inherited from a parent was checked where it was inherited.
+        if (runFamily is not null && runFamily.Provider?.Authentication is null)
+            EnsureCredentialDestinationUnchanged(
+                runFamily, effective?.Endpoint, effective?.ProviderConfig,
+                canonicalProvider, family, authentication);
         ApplyCompatible(runFamily, ProviderConfigurationLayer.Run);
         effective ??= CreateFamilyConfig(family);
 
@@ -164,6 +171,78 @@ internal sealed class EffectiveProviderClientConfigResolver
         }
     }
 
+    /// <summary>
+    /// Refuses a run-supplied overlay that would send inherited credentials somewhere else: an overlay that names
+    /// no provider keeps <paramref name="inherited"/>'s credentials, so it may not change their endpoint or
+    /// provider configuration.
+    /// </summary>
+    internal void EnsureRunOverlayKeepsCredentialDestination(
+        EffectiveProviderClientConfig inherited,
+        ProviderClientConfig runOverlay)
+    {
+        ArgumentNullException.ThrowIfNull(inherited);
+        ArgumentNullException.ThrowIfNull(runOverlay);
+        if (runOverlay.Provider is not null)
+            return;
+        var providerKey = inherited.Provider.Backend.ProviderKey;
+        if (inherited.Provider.Authentication.Configuration is AnonymousProviderAuthentication)
+            return;
+        if (runOverlay.Endpoint is not null && !SameEndpoint(runOverlay.Endpoint, inherited.Endpoint?.AbsoluteUri))
+            throw RunDestinationError(inherited.Family, providerKey, "endpoint");
+        if (runOverlay.ProviderConfig is not null &&
+            SnapshotPayload(providerKey, inherited.Family, ProviderPayloadKind.Configuration, runOverlay.ProviderConfig)
+                .Fingerprint != inherited.ProviderConfiguration.Fingerprint)
+            throw RunDestinationError(inherited.Family, providerKey, "providerConfig");
+    }
+
+    private void EnsureCredentialDestinationUnchanged(
+        ProviderClientConfig runLayer,
+        string? currentEndpoint,
+        IProviderConfig? currentProviderConfig,
+        string providerKey,
+        ProviderClientFamily family,
+        ProviderAuthentication authentication)
+    {
+        // Anonymous access carries no secret, so there is nothing to keep bound.
+        if (authentication is AnonymousProviderAuthentication)
+            return;
+        if (runLayer.Endpoint is not null && !SameEndpoint(runLayer.Endpoint, currentEndpoint))
+            throw RunDestinationError(family, providerKey, "endpoint");
+        if (runLayer.ProviderConfig is not null && !ReferenceEquals(runLayer.ProviderConfig, currentProviderConfig))
+        {
+            var current = currentProviderConfig is null
+                ? null
+                : SnapshotPayload(providerKey, family, ProviderPayloadKind.Configuration, currentProviderConfig).Fingerprint;
+            var requested = SnapshotPayload(providerKey, family, ProviderPayloadKind.Configuration, runLayer.ProviderConfig).Fingerprint;
+            if (!string.Equals(current, requested, StringComparison.Ordinal))
+                throw RunDestinationError(family, providerKey, "providerConfig");
+        }
+    }
+
+    private static bool SameEndpoint(string requested, string? current)
+    {
+        if (current is null)
+            return false;
+        return Uri.TryCreate(requested, UriKind.Absolute, out var left) &&
+            Uri.TryCreate(current, UriKind.Absolute, out var right)
+            ? string.Equals(left.AbsoluteUri, right.AbsoluteUri, StringComparison.Ordinal)
+            : string.Equals(requested, current, StringComparison.Ordinal);
+    }
+
+    private static AgentRunConfigurationException RunDestinationError(
+        ProviderClientFamily family,
+        string providerKey,
+        string field) => Error(
+            field == "endpoint" ? "RunEndpointRequiresAuthentication" : "RunProviderConfigRequiresAuthentication",
+            $"clients.{family}.{field}",
+            field == "endpoint"
+                ? $"This run sets an endpoint for '{family}' but names no authentication of its own. A run that sends " +
+                  "requests elsewhere must name its own authentication; the configured credentials stay with the endpoint they were configured for."
+                : $"This run changes the provider configuration for '{family}' but names no authentication of its own. " +
+                  "Provider configuration can change where requests go, so a run that changes it must name its own authentication.",
+            providerKey,
+            family);
+
     internal static ProviderClientConfig OverlayResolvedInheritance(
         ProviderClientConfig resolvedParent,
         ProviderClientConfig childOverlay)
@@ -172,6 +251,17 @@ internal sealed class EffectiveProviderClientConfigResolver
         ArgumentNullException.ThrowIfNull(childOverlay);
         if (childOverlay.Provider is not null)
             return ProviderClientConfigSnapshot.Clone(childOverlay);
+        // Credentials the framework inherited from a parent were bound to the parent's destination when they were
+        // inherited; nothing layered over them afterwards may move them.
+        if (resolvedParent.AuthenticationIsInherited &&
+            resolvedParent.Provider?.Authentication is not null and not AnonymousProviderAuthentication)
+        {
+            if (childOverlay.Endpoint is not null && !SameEndpoint(childOverlay.Endpoint, resolvedParent.Endpoint))
+                throw RunDestinationError(FamilyOf(resolvedParent), resolvedParent.Provider.Key, "endpoint");
+            if (childOverlay.ProviderConfig is not null &&
+                !ReferenceEquals(childOverlay.ProviderConfig, resolvedParent.ProviderConfig))
+                throw RunDestinationError(FamilyOf(resolvedParent), resolvedParent.Provider.Key, "providerConfig");
+        }
 
         var result = ProviderClientConfigSnapshot.Clone(resolvedParent);
         if (childOverlay.ModelName is not null) result.ModelName = childOverlay.ModelName;
@@ -551,6 +641,20 @@ internal sealed class EffectiveProviderClientConfigResolver
         SpeechToTextClientConfig value => value.ProviderOptions,
         HostedFilesClientConfig value => value.ProviderOptions,
         _ => null
+    };
+
+    private static ProviderClientFamily FamilyOf(ProviderClientConfig config) => config switch
+    {
+        ChatClientConfig => ProviderClientFamily.Chat,
+        RealtimeClientConfig => ProviderClientFamily.Realtime,
+        ImageGenerationClientConfig => ProviderClientFamily.ImageGeneration,
+        EmbeddingsClientConfig => ProviderClientFamily.Embeddings,
+        TextToSpeechClientConfig => ProviderClientFamily.TextToSpeech,
+        SpeechToTextClientConfig => ProviderClientFamily.SpeechToText,
+        HostedFilesClientConfig => ProviderClientFamily.HostedFiles,
+        VoiceActivityClientConfig => ProviderClientFamily.VoiceActivityDetection,
+        EndOfTurnClientConfig => ProviderClientFamily.EndOfTurnDetection,
+        _ => ProviderClientFamily.Chat
     };
 
     private static ProviderClientConfig CreateFamilyConfig(ProviderClientFamily family) => family switch

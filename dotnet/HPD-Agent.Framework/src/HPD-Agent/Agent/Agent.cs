@@ -933,7 +933,10 @@ internal sealed partial class Agent : IAsyncDisposable
 
     // ─────────────────────────────────────────────────────────────────────────
 
-    private AgentEvent EnrichOutputEvent(AgentEvent evt)
+    private AgentEvent EnrichOutputEvent(AgentEvent evt) =>
+        EnrichOutputEvent(evt, allowUnscopedFallback: true);
+
+    private AgentEvent EnrichOutputEvent(AgentEvent evt, bool allowUnscopedFallback)
     {
         string? threadExecutionId = null;
         if (evt.ThreadExecutionId is null)
@@ -941,7 +944,8 @@ internal sealed partial class Agent : IAsyncDisposable
             lock (_runtimeLock)
             {
                 threadExecutionId = (ActiveInputFor(evt.SessionId, evt.ThreadId)
-                    ?? (_activeRuntimeInputs.Count == 1 ? _activeRuntimeInputs.Values.First() : null))?.ThreadExecutionId;
+                    ?? (allowUnscopedFallback && _activeRuntimeInputs.Count == 1
+                        ? _activeRuntimeInputs.Values.First() : null))?.ThreadExecutionId;
             }
         }
         return AgentEventRoutes.Label(_eventCoordinator, evt with
@@ -1366,6 +1370,7 @@ internal sealed partial class Agent : IAsyncDisposable
     private async Task<AgentEvent> StageAgentThreadDeltaAsync(
         Thread thread,
         AgentEvent evt,
+        string? threadExecutionId,
         string? messageTurnId,
         string? conversationId,
         int iteration,
@@ -1376,7 +1381,7 @@ internal sealed partial class Agent : IAsyncDisposable
         CancellationToken cancellationToken)
     {
         var threadEvent = CreateAgentThreadEvent(
-            thread, evt, messageTurnId, conversationId, iteration,
+            thread, evt, threadExecutionId, messageTurnId, conversationId, iteration,
             inputMessageCount, isResume, turnMessageCount);
         var publisher = CreateEventPublisher(RuntimeOptions.SessionStore!, eventCoordinator);
         return await publisher.StageAndPublishDeltaAsync(
@@ -1386,6 +1391,7 @@ internal sealed partial class Agent : IAsyncDisposable
     private async Task<AgentEvent> FinalizeAgentThreadDeltasAsync(
         Thread thread,
         AgentEvent evt,
+        string? threadExecutionId,
         string? messageTurnId,
         string? conversationId,
         int iteration,
@@ -1396,7 +1402,7 @@ internal sealed partial class Agent : IAsyncDisposable
         CancellationToken cancellationToken)
     {
         var threadEvent = CreateAgentThreadEvent(
-            thread, evt, messageTurnId, conversationId, iteration,
+            thread, evt, threadExecutionId, messageTurnId, conversationId, iteration,
             inputMessageCount, isResume, turnMessageCount);
         var publisher = CreateEventPublisher(RuntimeOptions.SessionStore!, eventCoordinator);
         var result = await publisher.FinalizeAndPublishDeltasAsync(
@@ -1408,6 +1414,7 @@ internal sealed partial class Agent : IAsyncDisposable
         Thread? thread,
         HashSet<string> stagedTextMessages,
         HashSet<string> stagedReasoningMessages,
+        string? threadExecutionId,
         string? messageTurnId,
         string? conversationId,
         int iteration,
@@ -1422,7 +1429,7 @@ internal sealed partial class Agent : IAsyncDisposable
         foreach (var messageId in stagedTextMessages.ToArray())
         {
             await FinalizeAgentThreadDeltasAsync(
-                thread, new TextMessageEndEvent(messageId), messageTurnId, conversationId,
+                thread, new TextMessageEndEvent(messageId), threadExecutionId, messageTurnId, conversationId,
                 iteration, inputMessageCount, isResume, turnMessageCount,
                 eventCoordinator, CancellationToken.None).ConfigureAwait(false);
             stagedTextMessages.Remove(messageId);
@@ -1430,7 +1437,7 @@ internal sealed partial class Agent : IAsyncDisposable
         foreach (var messageId in stagedReasoningMessages.ToArray())
         {
             await FinalizeAgentThreadDeltasAsync(
-                thread, new ReasoningMessageEndEvent(messageId), messageTurnId, conversationId,
+                thread, new ReasoningMessageEndEvent(messageId), threadExecutionId, messageTurnId, conversationId,
                 iteration, inputMessageCount, isResume, turnMessageCount,
                 eventCoordinator, CancellationToken.None).ConfigureAwait(false);
             stagedReasoningMessages.Remove(messageId);
@@ -1440,6 +1447,7 @@ internal sealed partial class Agent : IAsyncDisposable
     private AgentEvent CreateAgentThreadEvent(
         Thread thread,
         AgentEvent evt,
+        string? threadExecutionId,
         string? messageTurnId,
         string? conversationId,
         int iteration,
@@ -1447,11 +1455,17 @@ internal sealed partial class Agent : IAsyncDisposable
         bool isResume,
         int turnMessageCount)
     {
-        evt = EnrichOutputEvent(evt);
+        var scoped = evt with
+        {
+            SessionId = thread.SessionId,
+            ThreadId = thread.Id,
+            ThreadExecutionId = evt.ThreadExecutionId ?? threadExecutionId
+        };
+        var enriched = EnrichOutputEvent(scoped, allowUnscopedFallback: false);
         return ThreadEventFactory.FromAgentEvent(
             thread.SessionId,
             thread.Id,
-            evt,
+            enriched,
             messageTurnId,
             conversationId,
             iteration,
@@ -6038,6 +6052,7 @@ internal sealed partial class Agent : IAsyncDisposable
             saidOutput: saidOutput);
 
         await using var enumerator = internalStream.GetAsyncEnumerator(cancellationToken);
+        var threadExecutionId = sourceInput?.ThreadExecutionId ?? activeInput?.ThreadExecutionId;
         string? messageTurnId = null;
         string? conversationId = session?.Id;
         var currentIteration = 0;
@@ -6075,7 +6090,7 @@ internal sealed partial class Agent : IAsyncDisposable
                 catch (Exception ex)
                 {
                     await FinalizeOutstandingAgentDeltasAsync(
-                        thread, stagedTextMessages, stagedReasoningMessages,
+                        thread, stagedTextMessages, stagedReasoningMessages, threadExecutionId,
                         messageTurnId, conversationId, currentIteration,
                         inputMessages.Count, isResume, turnHistory.Count,
                         eventCoordinator).ConfigureAwait(false);
@@ -6180,7 +6195,7 @@ internal sealed partial class Agent : IAsyncDisposable
                  evt is ReasoningDeltaEvent reasoningDelta && stagedReasoningMessages.Contains(reasoningDelta.MessageId)))
             {
                 outputEvent = await StageAgentThreadDeltaAsync(
-                    thread!, evt, messageTurnId, conversationId, currentIteration,
+                    thread!, evt, threadExecutionId, messageTurnId, conversationId, currentIteration,
                     inputMessages.Count, isResume, turnHistory.Count, eventCoordinator,
                     cancellationToken).ConfigureAwait(false);
             }
@@ -6189,7 +6204,7 @@ internal sealed partial class Agent : IAsyncDisposable
                       evt is ReasoningMessageEndEvent reasoningEnd && stagedReasoningMessages.Contains(reasoningEnd.MessageId)))
             {
                 outputEvent = await FinalizeAgentThreadDeltasAsync(
-                    thread!, evt, messageTurnId, conversationId, currentIteration,
+                    thread!, evt, threadExecutionId, messageTurnId, conversationId, currentIteration,
                     inputMessages.Count, isResume, turnHistory.Count, eventCoordinator,
                     cancellationToken).ConfigureAwait(false);
                 if (evt is TextMessageEndEvent completedText)
@@ -6225,7 +6240,7 @@ internal sealed partial class Agent : IAsyncDisposable
                 catch (Exception ex) when (!turnFinished && !cancellationToken.IsCancellationRequested)
                 {
                     await FinalizeOutstandingAgentDeltasAsync(
-                        thread, stagedTextMessages, stagedReasoningMessages,
+                        thread, stagedTextMessages, stagedReasoningMessages, threadExecutionId,
                         messageTurnId, conversationId, currentIteration,
                         inputMessages.Count, isResume, turnHistory.Count,
                         eventCoordinator).ConfigureAwait(false);
@@ -6261,7 +6276,7 @@ internal sealed partial class Agent : IAsyncDisposable
         finally
         {
             await FinalizeOutstandingAgentDeltasAsync(
-                thread, stagedTextMessages, stagedReasoningMessages,
+                thread, stagedTextMessages, stagedReasoningMessages, threadExecutionId,
                 messageTurnId, conversationId, currentIteration,
                 inputMessages.Count, isResume, turnHistory.Count,
                 eventCoordinator).ConfigureAwait(false);

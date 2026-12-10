@@ -172,6 +172,9 @@ public static class ConditionEvaluator
         bool ValueHolds() =>
             ConditionValues.Items(value).Any(item => ConditionValues.AreEqual(field, item, ignoreCase));
 
+        IReadOnlyList<object?> ContainmentValues() =>
+            valueKind == ConditionValues.Kind.List ? ConditionValues.Items(value) : [value];
+
         return condition.Type switch
         {
             ConditionType.FieldEquals => ConditionValues.AreEqual(field, value, ignoreCase),
@@ -194,9 +197,9 @@ public static class ConditionEvaluator
                 ConditionValues.Text(field)!,
                 ConditionValues.Text(value)!,
                 ParseRegexOptions(condition.RegexOptions) | (ignoreCase ? RegexOptions.IgnoreCase : RegexOptions.None)),
-            ConditionType.FieldContainsAny => ConditionValues.Items(value).Any(item =>
+            ConditionType.FieldContainsAny => ContainmentValues().Any(item =>
                 fieldKind == ConditionValues.Kind.List ? FieldHolds(item) : ConditionValues.AreEqual(field, item, ignoreCase)),
-            ConditionType.FieldContainsAll => ConditionValues.Items(value).All(item =>
+            ConditionType.FieldContainsAll => ContainmentValues().All(item =>
                 fieldKind == ConditionValues.Kind.List ? FieldHolds(item) : ConditionValues.AreEqual(field, item, ignoreCase)),
             ConditionType.In => ValueHolds(),
             ConditionType.NotIn => valueKind == ConditionValues.Kind.List && !ValueHolds(),
