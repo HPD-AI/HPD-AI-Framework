@@ -15,7 +15,7 @@
   <PropertyGroup>
     <IsPackable>true</IsPackable>
     <PackageId>HPD-Agent.Hosting</PackageId>
-    <Description>Shared hosting abstractions for HPD-Agent Framework. Provides DTOs, lifecycle management, and serialization for building agent hosting platforms.</Description>
+    <Description>Hosting services and DTOs for HPD-Agent runtimes, including agent definitions, composition, capabilities, sessions, threads, and execution tracking.</Description>
     <PackageTags>ai;agent;hosting;abstractions</PackageTags>
   </PropertyGroup>
 

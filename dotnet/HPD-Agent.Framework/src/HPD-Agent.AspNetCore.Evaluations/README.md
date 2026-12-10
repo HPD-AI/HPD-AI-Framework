@@ -83,3 +83,9 @@ types. Use the `HPD-Agent.Evaluations` APIs for typed, in-process datasets.
 Starting with `1.0.0`, documented endpoint paths, DTO names, and response
 contracts follow semantic versioning. Breaking changes require a new major
 version and a migration guide.
+
+## Documentation and source
+
+- [package guide](https://github.com/HPD-AI/HPD-Agent/blob/ff1e52cffe1ea579cb15387e80278224adce5986/guides/evaluations/overview.md)
+- [Documentation website](https://hpd-ai.github.io/HPD-Agent/)
+- [Source repository](https://github.com/HPD-AI/HPD-AI-Framework)

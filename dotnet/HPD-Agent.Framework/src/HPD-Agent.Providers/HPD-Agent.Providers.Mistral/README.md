@@ -13,3 +13,9 @@ dotnet add package HPD-Agent.Providers.Mistral
 Use this package when you need the Mistral model provider in HPD Agent applications.
 
 Runtime model-call behavior is configured through `ChatClientConfig`. Mistral-only per-request fields are configured with `MistralChatRequestOptions`.
+
+## Documentation and source
+
+- [package guide](https://github.com/HPD-AI/HPD-Agent/blob/ff1e52cffe1ea579cb15387e80278224adce5986/guides/providers/mistral.md)
+- [Documentation website](https://hpd-ai.github.io/HPD-Agent/)
+- [Source repository](https://github.com/HPD-AI/HPD-AI-Framework)

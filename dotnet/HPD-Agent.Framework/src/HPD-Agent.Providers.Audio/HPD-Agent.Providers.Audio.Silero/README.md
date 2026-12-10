@@ -31,3 +31,9 @@ by default) and the ONNX Runtime thread count. Each call gets a detector of its 
 frames, its own recurrent state), released when the call ends; the model loads once per process for
 each set of settings. With no voice activity provider configured, calls use Silero with the default
 settings.
+
+## Documentation and source
+
+- [package guide](https://github.com/HPD-AI/HPD-Agent/blob/ff1e52cffe1ea579cb15387e80278224adce5986/guides/audio/voice-calls.md)
+- [Documentation website](https://hpd-ai.github.io/HPD-Agent/)
+- [Source repository](https://github.com/HPD-AI/HPD-AI-Framework)

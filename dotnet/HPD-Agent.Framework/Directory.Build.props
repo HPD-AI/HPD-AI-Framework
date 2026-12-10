@@ -6,5 +6,8 @@
     <PackageVersion Condition="'$(VersionSuffix)' != ''">$(VersionPrefix)-$(VersionSuffix)</PackageVersion>
     <PackageVersion Condition="'$(VersionSuffix)' == ''">$(VersionPrefix)</PackageVersion>
     <Version>$(PackageVersion)</Version>
+    <PackageProjectUrl>https://hpd-ai.github.io/HPD-Agent/</PackageProjectUrl>
+    <RepositoryUrl>https://github.com/HPD-AI/HPD-AI-Framework</RepositoryUrl>
+    <PublishRepositoryUrl>true</PublishRepositoryUrl>
   </PropertyGroup>
 </Project>

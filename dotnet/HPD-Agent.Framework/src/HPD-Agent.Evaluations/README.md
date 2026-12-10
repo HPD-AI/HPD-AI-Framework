@@ -269,3 +269,9 @@ provider throttling or transient infrastructure noise rather than model quality.
 
 Use `HPD-Agent.AspNetCore.Evaluations` to expose score, analytics, run, dataset,
 and red-team data over HTTP.
+
+## Documentation and source
+
+- [package guide](https://github.com/HPD-AI/HPD-Agent/blob/ff1e52cffe1ea579cb15387e80278224adce5986/guides/evaluations/overview.md)
+- [Documentation website](https://hpd-ai.github.io/HPD-Agent/)
+- [Source repository](https://github.com/HPD-AI/HPD-AI-Framework)

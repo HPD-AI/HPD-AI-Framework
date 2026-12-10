@@ -19,3 +19,9 @@ Secrets:
 - `ovhcloud:Endpoint` (OVHCLOUD_ENDPOINT, OVHCLOUD_BASE_URL)
 
 Default endpoint: `https://oai.endpoints.kepler.ai.cloud.ovh.net/v1/`
+
+## Documentation and source
+
+- [package guide](https://github.com/HPD-AI/HPD-Agent/blob/ff1e52cffe1ea579cb15387e80278224adce5986/guides/providers/ovhcloud.md)
+- [Documentation website](https://hpd-ai.github.io/HPD-Agent/)
+- [Source repository](https://github.com/HPD-AI/HPD-AI-Framework)

@@ -19,8 +19,8 @@ Choose the replacement based on the trust boundary:
 
 | Existing use | Replacement |
 | --- | --- |
-| Trusted local coding workspace | [`HPD-Agent.ToolHarness.Coding`](../HPD-Agent.Harness.Coding/README.md) |
-| Untrusted commands, files, or generated code | A sandbox runtime such as [HPD Agent sandbox](../../HPD-Agent/Sandbox/README.md) or the Host Containers Environment provider |
+| Trusted local coding workspace | [`HPD-Agent.ToolHarness.Coding`](https://github.com/HPD-AI/HPD-AI-Framework/blob/ad6502990d4a04505cf293389651bd926f2dafd5/dotnet/HPD-Agent.Framework/src/HPD-Agent.Harness/HPD-Agent.Harness.Coding/README.md) |
+| Untrusted commands, files, or generated code | A sandbox runtime such as [HPD Agent sandbox](https://github.com/HPD-AI/HPD-AI-Framework/blob/ad6502990d4a04505cf293389651bd926f2dafd5/dotnet/HPD-Agent.Framework/src/HPD-Agent/Sandbox/README.md) or the Host Containers Environment provider |
 | Application-specific file access | An application-owned ToolHarness over an explicitly governed storage or workspace service |
 
 For trusted coding tasks, install and register the coding harness:
@@ -45,5 +45,11 @@ Use the coding harness with an explicit workspace binding. Do not expose host
 paths or host command execution to untrusted users or generated code without
 placing the work in an appropriate sandbox.
 
-See [DEPRECATION.md](DEPRECATION.md) for the deprecation policy, security
+See [DEPRECATION.md](https://github.com/HPD-AI/HPD-AI-Framework/blob/ad6502990d4a04505cf293389651bd926f2dafd5/dotnet/HPD-Agent.Framework/src/HPD-Agent.Harness/HPD-Agent.Harness.FileSystem/DEPRECATION.md) for the deprecation policy, security
 rationale, migration checklist, and package retirement process.
+
+## Documentation and source
+
+- [package guide](https://github.com/HPD-AI/HPD-Agent/blob/ff1e52cffe1ea579cb15387e80278224adce5986/guides/sandboxing/overview.md)
+- [Documentation website](https://hpd-ai.github.io/HPD-Agent/)
+- [Source repository](https://github.com/HPD-AI/HPD-AI-Framework)

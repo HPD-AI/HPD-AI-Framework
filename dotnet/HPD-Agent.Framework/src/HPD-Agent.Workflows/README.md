@@ -1,6 +1,6 @@
 # HPD-Agent.Workflows
 
-Fluent multi-agent orchestration library built on HPD-Graph. Zero-ceremony agent workflows with unified event streaming.
+Graphs of agents and code steps running on an `AgentRuntime`, built on HPD-Graph. Workflow agents share the runtime's stores, secrets, permissions, middleware, and events.
 
 ## Install
 
@@ -8,174 +8,81 @@ Fluent multi-agent orchestration library built on HPD-Graph. Zero-ceremony agent
 dotnet add package HPD-Agent.Workflows
 ```
 
-## Use When
+Add the provider packages used by your agents. The following example uses `HPD-Agent.Providers.OpenAI` and requires that provider's credentials.
 
-Use this package when you need this HPD Agent capability in an agent application.
+## Use when
 
-## Agent configuration files
+Use a workflow when your application defines the order of work, routing, or approval steps. Each agent node runs an agent in a session and thread of the runtime. Use a subagent tool when an agent should decide during its turn whether to call a specialist.
 
-Workflow JSON and YAML can embed an `agent` configuration or reference an ordinary
-agent JSON/YAML file with `agentFile`. Specify exactly one source per node:
+## Build and run a workflow
 
-```yaml
-name: Evidence review
-agents:
-  architecture:
-    agentFile: agents/architecture.json
-  configuration:
-    agentFile: agents/configuration.yaml
-settings:
-  maxConcurrency: 3
+```csharp
+using HPD.Agent;
+using HPD.Agent.Providers.OpenAI;
+using HPD.Agent.Workflows;
+
+var researcher = new AgentConfig { SystemInstructions = "Find the relevant facts." }
+    .WithOpenAI("gpt-5-mini");
+var writer = new AgentConfig { SystemInstructions = "Write a concise report from the facts." }
+    .WithOpenAI("gpt-5-mini");
+
+await using var runtime = await new AgentRuntimeBuilder()
+    .AddAgent("researcher", researcher, isDefault: true)
+    .AddAgent("writer", writer)
+    .AddWorkflow("report", AgentWorkflow.Create("report")
+        .AddAgent("research", "researcher")
+        .AddAgent("write", "writer")
+        .Start("research")
+        .From("research").To("write").Done())
+    .BuildAsync();
+
+var result = await runtime.RunWorkflowAsync("report", "Explain the outage.").Completion;
+Console.WriteLine(result.Success ? result.Output : result.Error);
 ```
 
-Use `MultiAgent.FromFile(path)`, `MultiAgentFactory.BuildFromFileAsync(path)`, or
-`MultiAgentConfigSerializer.ReadFile[Async](path)`. Relative agent paths resolve
-against the workflow file's directory. References are resolved at load time;
-exported workflow snapshots contain the resolved agent configurations. The plain
-text deserializer does not have a file base path and does not resolve references.
-Malformed, missing, or ambiguous sources fail rather than falling back to defaults.
-`settings.maxConcurrency` bounds concurrently executing nodes in each graph layer.
+`AgentWorkflow.Create` returns an HPD-Graph `GraphBuilder`. The start nodes and edges define execution order; `AddWorkflow` validates the graph when the runtime is built. An agent node receives the request and the answers from its incoming nodes unless its input is customized.
 
-## Structured answers from configuration
+## Workflow files
 
-A structured node names a concrete host-owned output class using its
-assembly-qualified name. For example:
+YAML and JSON use the HPD-Graph document format:
 
 ```yaml
-name: Evidence review
-agents:
-  reviewer:
-    agentFile: agents/question-reviewer.yaml
-    outputMode: Structured
-    structuredOutputType: "MyApp.QuestionAnswer, MyApp"
-    structuredOutputMode: Native
-```
-
-`structuredOutputMode` is `Native` (provider JSON-schema response format) or
-`Tool` (an auto-generated answer-submission tool). Neither requires filesystem
-write/edit tools. The host saves the returned answer. Missing, unknown, or
-non-concrete output types fail during workflow configuration. A response that
-produces no final typed result fails the node rather than accepting empty output.
-The output type and mode are retained in exported workflow snapshots.
-
-Type names are trusted application configuration, not model-selected input.
-The CLR type and its serialization metadata must be available in the host.
-The host event composition must also register the closed
-`StructuredResultEvent<QuestionAnswer>` contract for typed-result journal
-persistence (including ephemeral execution). Reuse that codec in the session
-store; configuring a type name does not install application event contracts.
-
-dynamic type lookup and generic execution require explicit preservation when
-trimming and are not a guarantee of Native AOT support for arbitrary YAML types.
-
-## Per-node run configuration
-
-Reuse one agent definition and vary serializable run settings at the node:
-
-```yaml
-agents:
-  reviewer:
-    agentFile: agents/reviewer.yaml
-    runConfig:
+start: [research]
+nodes:
+  research: { agentId: researcher }
+  write:
+    agentFile: agents/writer.yaml
+    run:
       systemInstructions:
-        append: Review only the assigned question and supplied evidence.
-      context:
-        properties:
-          reviewId: review-001
+        append: Keep the report short.
+edges:
+  - { from: research, to: write }
 ```
 
-`runConfig` uses the Agent-owned `AgentRunConfig` serialization and snapshot path.
-Live clients, delegates, event codecs, secrets, capability ceilings, and other
-runtime-only values remain host-owned. Strict parsing rejects retired
-`additionalInstructions` and unknown run members. Provider-specific client
-payloads require the host's generated `ProviderComposition`.
+Load the file with `AgentWorkflow.FromFile("report.yaml")` and register its `GraphConfig` with `builder.AddWorkflow("report", config)`, or save it with `runtime.Workflows.CreateAsync`. A node uses one of `agentId` (an agent registered in the runtime), `agent` (an inline definition), or `agentFile` (a definition read relative to the workflow file).
 
-## Trusted host binding
+`AgentWorkflow.Parse` reads a workflow from text and cannot resolve `agentFile` references. `graphId` and `name` are optional in files; registration or storage supplies the workflow's identity. Per-node run settings use `run`; shared settings belong under `config`.
 
-Create one `WorkflowHostBinding` for provider composition, event composition,
-session storage, node type resolution, host authorization, and attempt-owned
-resources:
+## Routing, outputs, and approvals
 
-```csharp
-var host = new WorkflowHostBinding(
-    providerComposition,
-    eventComposition,
-    sessionStore,
-    hostSecurity);
+HPD-Graph supplies conditional edges, loops, maps, subgraphs, failure handling, and approvals. Agent nodes add structured output, handoffs, input templates, thread retention, and per-run agent settings. Register code steps with `AddWorkflowHandler` and conditions with `AddWorkflowCondition`.
 
-var workflow = MultiAgent.FromFile("review-workflow.yaml", host);
-```
+Observe a run through its root thread and descendants. Approval and permission requests use the runtime's ordinary event and response mechanisms. Workflows and their agents use the runtime's composition and authorization rules.
 
-The session store must use the exact host event codec. Override
-`BindAttemptAsync` when an application needs a node/attempt-owned resource; the
-returned `WorkflowRunBinding` is disposed after each attempt, including failure and
-cancellation. Declarative capability requests can narrow the host ceiling but
-cannot expand it.
+## Durable runs and hosting
 
-## Failures and retries
+`runtime.Workflows` manages stored definitions. `runtime.WorkflowRuns` lists unfinished runs, and `QueueWorkflowAsync` queues work for a running runtime to execute. Configure stores and queues with `WithWorkflowStore` and `WithWorkflowQueue`; durable execution also requires durable session storage.
 
-`Stop`, `Isolate`, `SkipDependents`, and `Fallback` map to Graph-owned execution
-semantics. A fallback node is recovery-only, has an explicit output contract, and
-declares what happens if recovery exhausts:
+- `HPD-Agent.Workflows.HpdBase` supplies an HPD Base store and queue.
+- `HPD-Agent.Workflows.AspNetCore` exposes workflow definitions, runs, resume, and cancellation over HTTP.
+- A runtime channel can answer with a workflow through `WorkflowBinding`.
 
-```csharp
-primary.OnErrorFallback("backup", ErrorMode.Isolate);
-backup.RecoveryOnly = true;
-```
+## Migration from 0.9.7
 
-Primary and recovery retry budgets are independent. `OnlyTransient` and
-`RetryableExceptionTypeNames` are independent filters and round-trip through
-configuration. Cancellation is never retried. Collectors can inspect
-`HandlerInputs.SourceResults` to summarize isolated failures without treating a
-failed node as successful output.
+This package replaces `HPD-Agent.MultiAgent`. Use `AgentWorkflow`, runtime registration, and the HPD-Graph `nodes` / `edges` format. The former multi-agent configuration format and saved graphs are incompatible with 0.9.8; rewrite definitions and start with compatible stores before running them.
 
-## Answer a channel with a workflow
+## Documentation and source
 
-A channel can send its inputs to a workflow instead of an agent. Bind it with
-`WorkflowBinding`, or return one from `ChannelOptions.Route`:
-
-```csharp
-var channel = await runtime.Channels.GetOrOpenAsync(
-    new ChannelKey("slack", conversationKey),
-    new ChannelOptions { Binding = new WorkflowBinding("triage") });
-await channel.SendAsync(new ChannelInput { Sender = sender, Text = "The site is down." });
-```
-
-Each input is one turn of the conversation thread (`ThreadId`, default `main`), run
-as the runtime's default agent with no model call: the input is written as a user
-message, the workflow runs with the input's text, and the run's `Output` is written
-as the reply. The channel's readers see `TurnStarted`, the reply as text and
-`TurnFinished`, as for an agent, and an agent that answers a later input on that
-thread sees the exchange in its history. The run's root thread goes beneath the
-conversation thread, so node turns arrive as `Other`; show them as progress if you
-like. The run ends with the turn and is not kept to resume.
-
-A run that fails ends the turn with `TurnFailed` whose `SafeCode` is
-`WorkflowRunFailedException`. Interrupting the turn, closing the channel with
-`cancelTurnsAfter`, or disposing the runtime cancels the run. A node that requires
-approval raises a `Request` whose prompt offers Approve and Reject; answer it with
-`channel.RespondAsync(request.RequestId, prompt.CreateChoiceResponse("approve"), by)`.
-
-The runtime must have the workflow feature before the channel sends: register a
-workflow with `AddWorkflow` or a store with `WithWorkflowStore`. A channel attached
-to a thread refuses workflow bindings.
-
-## Workspace access
-
-Every workspace root states its access explicitly:
-
-```json
-{
-  "version": 1,
-  "defaultRootId": "outputs",
-  "roots": [
-    { "id": "evidence", "path": "/mounted/evidence", "access": "readOnly" },
-    { "id": "outputs", "path": "/mounted/outputs", "access": "readWrite" }
-  ]
-}
-```
-
-Read-only roots receive no write grant. Write escalation cannot cross a read-only
-root, and read-only/writable workspace roots may not overlap. Paths are canonicalized
-through existing symlink ancestors before containment and authorization checks.
-Host capability ceilings remain authoritative.
+- [package guide](https://github.com/HPD-AI/HPD-Agent/blob/ff1e52cffe1ea579cb15387e80278224adce5986/guides/workflows/overview.md)
+- [Documentation website](https://hpd-ai.github.io/HPD-Agent/)
+- [Source repository](https://github.com/HPD-AI/HPD-AI-Framework)

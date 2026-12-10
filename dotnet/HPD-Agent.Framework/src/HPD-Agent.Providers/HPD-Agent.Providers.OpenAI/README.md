@@ -20,3 +20,9 @@ The experimental `openai/codex` client implements both `IChatClient` operations 
 Hosts can set `OpenAIProviderConfig.CodexModelPolicy` to an `OpenAICodexModelPolicy` containing the exact model ID, account-discovered reasoning levels, and default. Explicit Off maps to Low; unspecified effort uses the server default. Only Low, Medium, High, and ExtraHigh are implemented, and explicit requests must also satisfy the supplied catalog constraints. Unknown catalog levels are metadata, not selectable modes. A null policy defers model availability to Codex while still validating implemented request levels.
 
 Both completed and streaming response operations are advertised as supported. `RequiresStreamingTransport` describes the wire requirement. Signing copies request-owned headers before the credential lease ends; streaming does not retain the signer buffer. SDK retries are disabled, and a new operation acquires fresh credentials.
+
+## Documentation and source
+
+- [package guide](https://github.com/HPD-AI/HPD-Agent/blob/ff1e52cffe1ea579cb15387e80278224adce5986/guides/providers/openai-and-azure-openai.md)
+- [Documentation website](https://hpd-ai.github.io/HPD-Agent/)
+- [Source repository](https://github.com/HPD-AI/HPD-AI-Framework)

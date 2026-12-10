@@ -79,7 +79,7 @@ Place the transformer after `AddHPDAgentOpenApi` and add operation-level securit
 
 HPD also provides a deterministic C# client generator for its canonical hosted
 contract. See the
-[client generator guide](../HPD-Agent.ClientGenerator/README.md) for runtime
+[client generator guide](https://github.com/HPD-AI/HPD-AI-Framework/blob/ad6502990d4a04505cf293389651bd926f2dafd5/dotnet/HPD-Agent.Framework/src/HPD-Agent.ClientGenerator/README.md) for runtime
 event unions, resumable SSE, client-tool WebSockets, authentication, and generated
 API-change checks.
 
@@ -94,3 +94,9 @@ builder.Services.AddHPDAgentOpenApi(configure: options =>
 ```
 
 This package does not include Swagger UI, Scalar, ReDoc, or client generation.
+
+## Documentation and source
+
+- [package guide](https://github.com/HPD-AI/HPD-Agent/blob/ff1e52cffe1ea579cb15387e80278224adce5986/guides/hosting/openapi-contract.md)
+- [Documentation website](https://hpd-ai.github.io/HPD-Agent/)
+- [Source repository](https://github.com/HPD-AI/HPD-AI-Framework)

@@ -67,4 +67,10 @@ public sealed class ContosoBotConfig : BotChannelConfig;
 
 The source generator emits `AddContosoBot(...)`, `MapContosoWebhook(...)`, neutral `IBotAdapter` dispatch, registry registration, the named `BotStreamingOptions` from `[HpdStreaming]`, and `RenderRequestAsync` from the `[HpdPermissionHandler]` method. Users choose who answers with the config's `Binding` (or `Route`), and how busy conversations behave with `WhenBusy`; without them the runtime's default agent answers and new messages join a running turn.
 
-See the [custom adapter guide](https://hpd-ai.github.io/HPD-Agent/guides/bots/custom-adapters-and-source-generation), the [bots overview](https://hpd-ai.github.io/HPD-Agent/guides/bots/overview) and [runtime channels](https://hpd-ai.github.io/HPD-Agent/guides/channels/overview).
+See the [custom adapter guide](https://hpd-ai.github.io/HPD-Agent/guides/bots/custom-adapters-and-source-generation), the [bots overview](https://hpd-ai.github.io/HPD-Agent/guides/bots/overview) and [runtime channels](https://github.com/HPD-AI/HPD-Agent/blob/ff1e52cffe1ea579cb15387e80278224adce5986/guides/channels/overview.md).
+
+## Documentation and source
+
+- [package guide](https://github.com/HPD-AI/HPD-Agent/blob/ff1e52cffe1ea579cb15387e80278224adce5986/guides/bots/custom-adapters-and-source-generation.md)
+- [Documentation website](https://hpd-ai.github.io/HPD-Agent/)
+- [Source repository](https://github.com/HPD-AI/HPD-AI-Framework)

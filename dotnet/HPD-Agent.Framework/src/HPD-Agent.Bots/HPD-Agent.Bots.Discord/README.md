@@ -27,3 +27,9 @@ Set the Discord Interactions Endpoint URL to the mapped route. Configure `Gatewa
 Replies stream into a placeholder edited at most every 1000 ms; a slash command's reply edits its deferred response, and a top-level mention is answered in a thread started from it. A message sent while a turn runs joins it and gets a reaction. Requests are posted as text, since they can't be answered from Discord yet. Attachments are passed as links, and cards are posted as embeds. Redelivered events are answered once.
 
 See the [Discord guide](https://hpd-ai.github.io/HPD-Agent/guides/bots/discord) for intents, permissions, Gateway behavior, and troubleshooting.
+
+## Documentation and source
+
+- [package guide](https://github.com/HPD-AI/HPD-Agent/blob/ff1e52cffe1ea579cb15387e80278224adce5986/guides/bots/discord.md)
+- [Documentation website](https://hpd-ai.github.io/HPD-Agent/)
+- [Source repository](https://github.com/HPD-AI/HPD-AI-Framework)
