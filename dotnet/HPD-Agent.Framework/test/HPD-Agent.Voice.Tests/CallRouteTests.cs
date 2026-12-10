@@ -204,7 +204,10 @@ public sealed partial class CallRouteTests
 
         var join = FakeRoom.Join(0, 0, FakeRoom.Participant("PA_b", "bob"));
         var joining = runtime.LiveKitCalls.JoinAsync(join.Room!.Name).AsTask();
-        var session = await server.AcceptAsync(Wait);
+        var accepting = server.AcceptAsync(Wait);
+        if (await Task.WhenAny(joining, accepting) == joining)
+            await joining; // Surface setup failures instead of timing out waiting for a connection.
+        var session = await accepting;
         await using var sfu = new ScriptedSfu(session);
         sfu.Start();
         await session.SendAsync(new SignalResponse { Join = join });
