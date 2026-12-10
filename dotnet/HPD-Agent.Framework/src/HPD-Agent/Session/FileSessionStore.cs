@@ -257,7 +257,7 @@ public sealed class FileSessionStore : ISessionStore, IThreadDeltaStore
         var path = GetSessionMetadataPath(sessionId);
         if (!File.Exists(path))
             return null;
-        await using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read, 16 * 1024, true);
+        await using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete, 16 * 1024, true);
         var session = await JsonSerializer.DeserializeAsync(stream, SessionJsonContext.Combined.Session, cancellationToken)
             .ConfigureAwait(false);
         return session;
