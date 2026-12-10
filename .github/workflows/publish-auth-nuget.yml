@@ -64,9 +64,24 @@ jobs:
 
           echo "version=$VERSION" >> $GITHUB_OUTPUT
 
-  publish:
+  check-published:
     runs-on: ubuntu-latest
     needs: determine-version
+    outputs:
+      complete: ${{ steps.check.outputs.complete }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check published packages
+        id: check
+        env:
+          PACKAGE_VERSION: ${{ needs.determine-version.outputs.version }}
+          PACKAGE_SELECTION: ${{ inputs.package_set }}
+        run: python3 dotnet/eng/nuget/check-published-packages.py auth "$PACKAGE_VERSION" --selection "$PACKAGE_SELECTION"
+
+  publish:
+    runs-on: ubuntu-latest
+    needs: [determine-version, check-published]
+    if: needs.check-published.outputs.complete != 'true'
     timeout-minutes: 60
     permissions:
       contents: read
