@@ -468,7 +468,9 @@ public class ContainerMiddleware : IAgentMiddleware
             recovery is null)
             return Task.CompletedTask; // Not a recovered call
 
-        context.OverrideResult = recovery.Type switch
+        // The target is still unknown to this call: the call ends UnknownTarget, but the model is told the
+        // capability is now visible and to retry. This replaces the "not found" text without blocking the call.
+        context.SetUnknownTargetResult(recovery.Type switch
         {
             RecoveryType.HiddenItem =>
                 $"Tool '{recovery.FunctionName}' is now visible because " +
@@ -480,7 +482,7 @@ public class ContainerMiddleware : IAgentMiddleware
                 $"Container '{recovery.ContainerName}' was expanded. " +
                 "Retry the intended function with its arguments.",
             _ => "The requested capability was made visible. Retry the tool call with its original arguments."
-        };
+        }, "collapsed_target_recovered");
         return Task.CompletedTask;
     }
 

@@ -70,14 +70,28 @@ public static class MiddlewareTestHelpers
     /// <summary>
     /// Creates an AfterIterationContext for testing.
     /// </summary>
+    /// <remarks>
+    /// When <paramref name="outcomes"/> is omitted, each result gets an explicit test outcome:
+    /// <see cref="FunctionInvocationDisposition.Failed"/> when it carries an exception, otherwise
+    /// <see cref="FunctionInvocationDisposition.Success"/>. Result text is never inspected.
+    /// </remarks>
     public static AfterIterationContext CreateAfterIterationContext(
         int iteration = 0,
         List<FunctionResultContent>? toolResults = null,
         AgentLoopState? state = null,
-        string agentName = "TestAgent")
+        string agentName = "TestAgent",
+        IReadOnlyDictionary<string, FunctionCallOutcome>? outcomes = null)
     {
         var context = CreateAgentContext(agentName: agentName, state: state);
-        return context.AsAfterIteration(iteration, toolResults ?? new List<FunctionResultContent>(), CreateDefaultRunConfig());
+        toolResults ??= new List<FunctionResultContent>();
+        outcomes ??= toolResults.ToDictionary(
+            static result => result.CallId,
+            static result => new FunctionCallOutcome(
+                result.CallId,
+                null,
+                result.Exception is null ? FunctionInvocationOutcome.Success : FunctionInvocationOutcome.Failed(),
+                FunctionBodySettlement.Settled));
+        return context.AsAfterIteration(iteration, toolResults, CreateDefaultRunConfig(), outcomes);
     }
 
     /// <summary>

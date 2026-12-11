@@ -117,8 +117,6 @@ public sealed class AgentDefinitionReadTests
             config => config.WithFunctionRetryStrategy(static (_, _, _) => Task.FromResult<TimeSpan?>(null))),
         ["ResilienceConfig.ModelRetryStrategy"] = ("resilience.modelRetryStrategy", ProcessLocalPartKinds.RetryStrategy,
             config => config.WithModelRetryStrategy(static (_, _, _) => Task.FromResult<TimeSpan?>(null))),
-        ["ResilienceConfig.ErrorDetector"] = ("resilience.errorDetector", ProcessLocalPartKinds.ErrorDetector,
-            config => config.WithErrorDetector(static _ => false)),
         ["PrivacyConfig.ExternalPIIDetector"] = ("privacy.externalPIIDetector", ProcessLocalPartKinds.PiiDetector,
             config => config.WithExternalPIIDetector(static (_, _) => Task.FromResult<IEnumerable<PIIMatch>>([]))),
         ["ImageHandlingConfig.Strategy"] = ("imageHandling.strategy", ProcessLocalPartKinds.ImageStrategy,
@@ -298,13 +296,13 @@ public sealed class AgentDefinitionReadTests
     public async Task Validate_ReportsProcessLocalPartsFirst_ThenShapeErrors()
     {
         await using var runtime = await Runtime().AddAgent("coded", Portable("Coded")).BuildAsync();
-        var config = Portable("Invalid").WithErrorDetector(static _ => false);
+        var config = Portable("Invalid").WithFunctionRetryStrategy(static (_, _, _) => Task.FromResult<TimeSpan?>(null));
         config.MaxAgenticIterations = 0;
 
         var errors = runtime.Agents.Validate(config);
 
         Assert.Equal(
-            "agent_definition_process_local: 'resilience.errorDetector' is process-local and cannot be stored",
+            "agent_definition_process_local: 'resilience.functionRetryStrategy' is process-local and cannot be stored",
             errors[0][..errors[0].IndexOf(" (", StringComparison.Ordinal)]);
         Assert.Contains(errors.Skip(1), static error => error.Contains("MaxFunctionCallTurns", StringComparison.Ordinal));
     }
@@ -419,7 +417,6 @@ public sealed class AgentDefinitionReadTests
                 .WithToolHarness(_harness)
                 .WithFunctionRetryStrategy(Retry)
                 .WithModelRetryStrategy(Retry)
-                .WithErrorDetector(_ => Interlocked.Increment(ref _invocations) < 0)
                 .WithExternalPIIDetector((_, _) =>
                 {
                     Interlocked.Increment(ref _invocations);

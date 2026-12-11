@@ -131,6 +131,7 @@ static IEnumerable<AgentEvent> CreateFixtureEvents(ThreadKey key)
             new ToolResultPayload(new string('r', resultLength)),
             Name: "SyntheticStressTool")
         {
+            Disposition = global::HPD.Agent.FunctionInvocationDisposition.Success,
             MessageId = messageId
         };
     }

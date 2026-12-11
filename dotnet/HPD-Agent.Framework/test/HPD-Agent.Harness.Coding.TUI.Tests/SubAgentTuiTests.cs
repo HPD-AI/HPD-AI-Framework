@@ -96,7 +96,7 @@ public sealed class SubAgentTuiTests
         cell.Detail.Should().Be("finish tests");
 
         await state.ApplyEventAsync(new ToolCallResultEvent(
-            "call-1", new ToolResultPayload { Text = "completed" }, Name: "SubAgents"));
+            "call-1", new ToolResultPayload { Text = "completed" }, Name: "SubAgents") { Disposition = global::HPD.Agent.FunctionInvocationDisposition.Success });
 
         Assert.IsType<CodingSubAgentCell>(Assert.Single(Rows(state)).Cell)
             .State.Should().Be(CodingSubAgentState.Completed);

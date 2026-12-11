@@ -432,22 +432,6 @@ public static class AgentConfigExtensions
         return config;
     }
 
-    /// <summary>Sets the detector that decides whether a function result counts toward the total-error threshold.</summary>
-    /// <param name="config">The definition.</param>
-    /// <param name="detector">Returns <see langword="true"/> for a result that is an error.</param>
-    /// <returns>The same definition.</returns>
-    /// <remarks>
-    /// The detector is a process-local part of the definition (<see cref="ResilienceConfig.ErrorDetector"/>).
-    /// It applies when the total-error threshold is enabled (<see cref="ResilienceConfig.TotalErrors"/>).
-    /// </remarks>
-    public static AgentConfig WithErrorDetector(this AgentConfig config, Func<FunctionResultContent, bool> detector)
-    {
-        ArgumentNullException.ThrowIfNull(config);
-        ArgumentNullException.ThrowIfNull(detector);
-        (config.Resilience ??= new ResilienceConfig()).ErrorDetector = detector;
-        return config;
-    }
-
     /// <summary>Sets a PII detector run in addition to the built-in and declarative detectors.</summary>
     /// <param name="config">The definition.</param>
     /// <param name="detector">Finds PII in a text.</param>

@@ -146,9 +146,9 @@ await using var runtime = await new AgentRuntimeBuilder()
     .BuildAsync();
 ```
 
-`WithModelRetryStrategy`, `WithErrorDetector`, and `WithExternalPIIDetector` set the
-model retry strategy, the total-error detector, and the external PII detector on
-`ResilienceConfig` and `PrivacyConfig`. A definition carrying them cannot be stored or
+`WithModelRetryStrategy` and `WithExternalPIIDetector` set the model retry strategy
+and the external PII detector on `ResilienceConfig` and `PrivacyConfig`. The total-error
+threshold counts calls whose disposition is an error; it has no custom detector. A definition carrying them cannot be stored or
 serialized.
 
 ## Function timeout

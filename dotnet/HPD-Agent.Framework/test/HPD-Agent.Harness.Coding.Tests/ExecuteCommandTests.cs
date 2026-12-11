@@ -1071,7 +1071,7 @@ public sealed class ExecuteCommandTests : IDisposable
             .BeforeFunctionAsync(beforeContext, CancellationToken.None)
             .ConfigureAwait(false);
 
-        beforeContext.BlockExecution.Should().BeFalse();
+        beforeContext.IsBlocked.Should().BeFalse();
         promptCount.Should().Be(0);
         var executionContext = new FunctionExecutionContext(
             beforeContext,
@@ -1495,8 +1495,8 @@ public sealed class ExecuteCommandTests : IDisposable
             .BeforeFunctionAsync(beforeContext, CancellationToken.None)
             .ConfigureAwait(false);
 
-        if (beforeContext.BlockExecution)
-            return beforeContext.OverrideResult!;
+        if (beforeContext.IsBlocked)
+            return beforeContext.BlockResult!;
 
         var request = new FunctionRequest
         {

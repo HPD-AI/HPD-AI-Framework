@@ -448,13 +448,14 @@ internal static class ThreadEventFactory
         ToolResultPayload result,
         string? toolharnessName,
         ToolCallType? callType,
-        string? name = null,
-        bool isError = false) =>
+        string? name,
+        FunctionInvocationOutcome outcome) =>
         Scope(sessionId, threadId, new ToolCallResultEvent(callId, result, toolharnessName, callType, name)
         {
             MessageTurnId = messageTurnId,
             MessageId = messageId,
-            IsError = isError
+            Disposition = outcome.Disposition,
+            DispositionReasonCode = outcome.ReasonCode
         });
 
     public static AgentEvent ToolCallCompleted(

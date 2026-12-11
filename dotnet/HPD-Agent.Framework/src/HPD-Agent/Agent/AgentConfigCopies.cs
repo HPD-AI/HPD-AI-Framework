@@ -69,7 +69,6 @@ internal static class AgentConfigCopies
         {
             resilienceCopy.FunctionRetryStrategy = resilience.FunctionRetryStrategy;
             resilienceCopy.ModelRetryStrategy = resilience.ModelRetryStrategy;
-            resilienceCopy.ErrorDetector = resilience.ErrorDetector;
         }
         if (source.Privacy is { } privacy && copy.Privacy is { } privacyCopy)
             privacyCopy.ExternalPIIDetector = privacy.ExternalPIIDetector;
@@ -136,7 +135,6 @@ internal static class AgentConfigCopies
         {
             resilience.FunctionRetryStrategy = null;
             resilience.ModelRetryStrategy = null;
-            resilience.ErrorDetector = null;
         }
         if (copy.Privacy is { } privacy)
             privacy.ExternalPIIDetector = null;
@@ -212,9 +210,6 @@ internal static class AgentConfigCopies
                 yield return ProcessLocalDescriptions.DelegatePart(
                     "resilience.modelRetryStrategy", ProcessLocalPartKinds.RetryStrategy,
                     "Model retry strategy", modelRetry, ("appliesTo", "model"));
-            if (resilience.ErrorDetector is { } errorDetector)
-                yield return ProcessLocalDescriptions.DelegatePart(
-                    "resilience.errorDetector", ProcessLocalPartKinds.ErrorDetector, "Error detector", errorDetector);
         }
         if (config.Privacy?.ExternalPIIDetector is { } piiDetector)
             yield return ProcessLocalDescriptions.DelegatePart(

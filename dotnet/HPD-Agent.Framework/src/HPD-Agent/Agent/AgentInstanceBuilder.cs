@@ -1523,8 +1523,7 @@ internal sealed partial class AgentInstanceBuilder
             derived.Add(new TotalErrorThresholdMiddleware
             {
                 MaxTotalErrors = total.MaxTotalErrors,
-                TerminationMessageTemplate = total.TerminationMessageTemplate,
-                CustomErrorDetector = resilience.ErrorDetector
+                TerminationMessageTemplate = total.TerminationMessageTemplate
             });
         }
         // Retry wraps the timeout so each attempt is timed independently.

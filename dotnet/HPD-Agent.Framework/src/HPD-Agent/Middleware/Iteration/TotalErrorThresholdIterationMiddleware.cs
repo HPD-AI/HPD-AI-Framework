@@ -72,12 +72,6 @@ public class TotalErrorThresholdMiddleware : IAgentMiddleware
     public int MaxTotalErrors { get; set; } = 10;
 
     /// <summary>
-    /// Custom error detection function. If not provided, uses default error detection.
-    /// Return true if the FunctionResultContent represents an error.
-    /// </summary>
-    public Func<FunctionResultContent, bool>? CustomErrorDetector { get; set; }
-
-    /// <summary>
     /// Custom termination message template.
     /// Placeholders: {totalErrors}, {maxErrors}
     /// </summary>
@@ -121,12 +115,9 @@ public class TotalErrorThresholdMiddleware : IAgentMiddleware
         AfterIterationContext context,
         CancellationToken cancellationToken)
     {
-        // If no tool results, nothing to analyze
-        if (context.ToolResults.Count == 0)
-            return;
-
-        // Count ALL errors in this iteration (regardless of type or consecutiveness)
-        var errorCount = context.ToolResults.Count(IsError);
+        // Count every call whose disposition is an error (regardless of type or consecutiveness).
+        // Result text is never inspected: a successful result that reads "Error: ..." is not an error.
+        var errorCount = context.ToolOutcomes.Values.Count(static outcome => outcome.Outcome.IsError);
 
         if (errorCount > 0)
         {
@@ -151,49 +142,6 @@ public class TotalErrorThresholdMiddleware : IAgentMiddleware
     //      
     // HELPERS
     //      
-
-    /// <summary>
-    /// Determines if a function result represents an error.
-    /// Uses custom detector if provided, otherwise uses default detection.
-    /// </summary>
-    private bool IsError(FunctionResultContent result)
-    {
-        // Use custom detector if provided
-        if (CustomErrorDetector != null)
-            return CustomErrorDetector(result);
-
-        // Default error detection (same as ErrorTrackingMiddleware)
-        return IsDefaultError(result);
-    }
-
-    /// <summary>
-    /// Default error detection logic.
-    /// Matches the pattern used by ErrorTrackingMiddleware.
-    /// </summary>
-    private static bool IsDefaultError(FunctionResultContent result)
-    {
-        // Primary signal: Exception present
-        if (result.Exception != null)
-            return true;
-
-        // Secondary signal: Result contains error indicators
-        var resultStr = result.Result?.ToString();
-        if (string.IsNullOrEmpty(resultStr))
-            return false;
-
-        // Check for definitive error patterns (case-insensitive)
-        return resultStr.StartsWith("Error:", StringComparison.OrdinalIgnoreCase) ||
-               resultStr.StartsWith("Failed:", StringComparison.OrdinalIgnoreCase) ||
-               // Exception indicators
-               resultStr.Contains("exception occurred", StringComparison.OrdinalIgnoreCase) ||
-               resultStr.Contains("unhandled exception", StringComparison.OrdinalIgnoreCase) ||
-               resultStr.Contains("exception was thrown", StringComparison.OrdinalIgnoreCase) ||
-               // Rate limit indicators
-               resultStr.Contains("rate limit exceeded", StringComparison.OrdinalIgnoreCase) ||
-               resultStr.Contains("rate limited", StringComparison.OrdinalIgnoreCase) ||
-               resultStr.Contains("quota exceeded", StringComparison.OrdinalIgnoreCase) ||
-               resultStr.Contains("quota reached", StringComparison.OrdinalIgnoreCase);
-    }
 
     /// <summary>
     /// Triggers termination by setting termination flag and reason in context.

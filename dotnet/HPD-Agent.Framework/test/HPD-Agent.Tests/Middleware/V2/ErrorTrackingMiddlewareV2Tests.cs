@@ -96,7 +96,8 @@ public class ErrorTrackingMiddlewareTests
         {
             Exception = new InvalidOperationException("Test error")
         };
-        var newAfterContext = agentContext.AsAfterIteration(0, new[] { failedResult }, new AgentRunConfig());
+        var newAfterContext = agentContext.AsAfterIteration(0, new[] { failedResult }, new AgentRunConfig(),
+                FailedOutcome("call1"));
 
         // Act - failed iteration should NOT reset
         await middleware.AfterIterationAsync(newAfterContext, CancellationToken.None);
@@ -229,7 +230,8 @@ public class ErrorTrackingMiddlewareTests
             {
                 Exception = new InvalidOperationException("Test error")
             };
-            return agentContext.AsAfterIteration(0, new[] { failedResult }, new AgentRunConfig());
+            return agentContext.AsAfterIteration(0, new[] { failedResult }, new AgentRunConfig(),
+                FailedOutcome("call1"));
         }
     }
 
@@ -240,4 +242,10 @@ public class ErrorTrackingMiddlewareTests
             System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance);
         return (AgentContext)baseProperty!.GetValue(context)!;
     }
+
+    private static IReadOnlyDictionary<string, FunctionCallOutcome> FailedOutcome(string callId) =>
+        new Dictionary<string, FunctionCallOutcome>
+        {
+            [callId] = new(callId, "TestFunc", FunctionInvocationOutcome.Failed(), FunctionBodySettlement.Settled)
+        };
 }

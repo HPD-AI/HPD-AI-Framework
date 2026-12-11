@@ -51,7 +51,8 @@ internal sealed class DebugToolCallTuiCoordinator : IAgentTuiEventHandler, IAgen
                 var resultState = store.Start(result.CallId);
                 resultState.ResultObserved = true;
                 resultState.ResultText = ResultText(result.Result);
-                resultState.Succeeded = IsSuccess(resultState.ResultText);
+                resultState.Succeeded = result.Disposition == FunctionInvocationDisposition.Success &&
+                    IsSuccess(resultState.ResultText);
                 if (resultState.Claim is DebugPresentationClaim.Lifecycle
                     or DebugPresentationClaim.Breakpoint
                     or DebugPresentationClaim.Execution

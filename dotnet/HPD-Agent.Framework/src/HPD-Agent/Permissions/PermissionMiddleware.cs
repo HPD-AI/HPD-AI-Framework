@@ -77,16 +77,15 @@ public sealed class PermissionMiddleware : IAgentMiddleware
                 context.PermissionGrant = invoke.Grant;
                 break;
             case Reject reject:
-                context.BlockExecution = true;
-                context.OverrideResult = reject.Result;
+                context.Block(FunctionInvocationOutcome.Denied(reject.ReasonCode), reject.Result);
                 context.UpdateState(state => state with { IsTerminated = true, TerminationReason = "permission_denied" });
                 context.EventFlows?.InterruptFlow(context.CallId);
                 await context.PublishAsync(new InterruptionHandledEvent(context.CallId,
                     reject.Result, InterruptionSource.Middleware), cancellationToken).ConfigureAwait(false);
                 break;
             case ContinueAfterFeedback feedback:
-                context.BlockExecution = true;
-                context.OverrideResult = feedback.Result;
+                // The model gets the denial and the turn continues: the call is denied, the turn is not terminated.
+                context.Block(FunctionInvocationOutcome.Denied(feedback.ReasonCode), feedback.Result);
                 break;
         }
     }

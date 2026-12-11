@@ -1183,11 +1183,13 @@ public record ToolCallResultEvent(
     public string? MessageId { get; init; }
 
     /// <summary>
-    /// True when the function threw. <see cref="Result"/> then holds the error text the model was given, so a client
-    /// can show the call as failed instead of guessing from that text. False for every other result, including a call
-    /// that was denied permission or skipped by middleware: those ran no function.
+    /// How the call ended. A client shows the call as succeeded, failed, denied, timed out and so on from this,
+    /// never by reading <see cref="Result"/>, which holds what the model was given.
     /// </summary>
-    public bool IsError { get; init; }
+    public required FunctionInvocationDisposition Disposition { get; init; }
+
+    /// <summary>A stable, machine-readable reason for <see cref="Disposition"/> (for example <c>permission_denied</c>), or null.</summary>
+    public string? DispositionReasonCode { get; init; }
 }
 
 /// <summary>

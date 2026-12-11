@@ -324,7 +324,7 @@ public sealed class BeforeToolExecutionContext : HookContext
 
 /// <summary>
 /// Context for AfterIteration hook.
-/// Available properties: Iteration, ToolResults, RunConfig
+/// Available properties: Iteration, ToolResults, ToolOutcomes, RunConfig
 /// </summary>
 public sealed class AfterIterationContext : HookContext
 {
@@ -341,6 +341,12 @@ public sealed class AfterIterationContext : HookContext
     public IReadOnlyList<FunctionResultContent> ToolResults { get; }
 
     /// <summary>
+    /// Typed outcome of each call in <see cref="ToolResults"/>, keyed by call ID.
+    /// Use this, not result text or <see cref="FunctionResultContent.Exception"/>, to judge how a call ended.
+    /// </summary>
+    public IReadOnlyDictionary<string, FunctionCallOutcome> ToolOutcomes { get; }
+
+    /// <summary>
     /// Original run options for this turn.
     ///   Always available (never NULL)
     /// READ-ONLY - represents the user's original intent for this run.
@@ -354,24 +360,30 @@ public sealed class AfterIterationContext : HookContext
     //
 
     /// <summary>
-    /// True if all tool calls succeeded (no exceptions).
+    /// True if every call's disposition is a success (see <see cref="FunctionInvocationDispositionExtensions.IsSuccess"/>).
     /// </summary>
-    public bool AllToolsSucceeded => ToolResults.All(r => r.Exception == null);
+    public bool AllToolsSucceeded => ToolOutcomes.Values.All(static outcome => outcome.Outcome.IsSuccess);
 
     /// <summary>
-    /// True if any tool call failed (has exception).
+    /// True if any call's disposition is an error (see <see cref="FunctionInvocationDispositionExtensions.IsError"/>).
     /// </summary>
-    public bool AnyToolFailed => ToolResults.Any(r => r.Exception != null);
+    public bool AnyToolFailed => ToolOutcomes.Values.Any(static outcome => outcome.Outcome.IsError);
+
+    /// <summary>Gets the typed outcome of the call with <paramref name="callId"/>, or null when it is not in this iteration.</summary>
+    public FunctionCallOutcome? GetOutcome(string callId) =>
+        ToolOutcomes.TryGetValue(callId, out var outcome) ? outcome : null;
 
     internal AfterIterationContext(
         AgentContext baseContext,
         int iteration,
         IReadOnlyList<FunctionResultContent> toolResults,
+        IReadOnlyDictionary<string, FunctionCallOutcome> toolOutcomes,
         AgentRunConfig runConfig)
         : base(baseContext)
     {
         Iteration = iteration;
         ToolResults = toolResults ?? throw new ArgumentNullException(nameof(toolResults));
+        ToolOutcomes = toolOutcomes ?? throw new ArgumentNullException(nameof(toolOutcomes));
         RunConfig = runConfig ?? throw new ArgumentNullException(nameof(runConfig));
     }
 }
@@ -490,16 +502,64 @@ public sealed class BeforeFunctionContext : HookContext
     // CONTROL SIGNALS
     //
 
-    /// <summary>
-    /// Set to true to block THIS function from executing.
-    /// The function will not run; OverrideResult will be used as the result.
-    /// </summary>
-    public bool BlockExecution { get; set; }
+    /// <summary>True once a middleware called <see cref="Block"/>: the body will not run.</summary>
+    public bool IsBlocked => BlockOutcome is not null;
+
+    /// <summary>The outcome recorded by <see cref="Block"/>, or null when the call is not blocked.</summary>
+    public FunctionInvocationOutcome? BlockOutcome { get; private set; }
+
+    /// <summary>The model-facing result recorded by <see cref="Block"/>.</summary>
+    public object? BlockResult { get; private set; }
+
+    /// <summary>The body settlement recorded by <see cref="Block"/>.</summary>
+    public FunctionBodySettlement BlockSettlement { get; private set; }
 
     /// <summary>
-    /// When BlockExecution is true, this provides the result to use instead.
+    /// The model-facing result for a call whose target is unknown (<see cref="Function"/> is null), set with
+    /// <see cref="SetUnknownTargetResult"/>. Null uses the framework's "not found" message.
     /// </summary>
-    public object? OverrideResult { get; set; }
+    public object? UnknownTargetResult { get; private set; }
+
+    /// <summary>The reason code set with <see cref="SetUnknownTargetResult"/>.</summary>
+    public string? UnknownTargetReasonCode { get; private set; }
+
+    /// <summary>
+    /// Blocks THIS call: its body will not run, and the call ends with <paramref name="outcome"/> and
+    /// <paramref name="result"/> as the model-facing result. A later middleware that blocks replaces both.
+    /// </summary>
+    /// <param name="outcome">How the call ended. <see cref="FunctionInvocationDisposition.OutputToolTerminated"/> is owned by the framework.</param>
+    /// <param name="result">The result the model receives.</param>
+    /// <param name="settlement">
+    /// Whether work done on the call's behalf elsewhere is known to have stopped. The default, <see cref="FunctionBodySettlement.NotStarted"/>,
+    /// fits a call nothing ran for; a middleware that delegated the call (for example to a client) reports what it knows.
+    /// </param>
+    public void Block(
+        FunctionInvocationOutcome outcome,
+        object? result,
+        FunctionBodySettlement settlement = FunctionBodySettlement.NotStarted)
+    {
+        ArgumentNullException.ThrowIfNull(outcome);
+        if (outcome.Disposition == FunctionInvocationDisposition.OutputToolTerminated)
+            throw new ArgumentException("Output-tool termination is decided by the framework, not by middleware.", nameof(outcome));
+        BlockOutcome = outcome;
+        BlockResult = result;
+        BlockSettlement = settlement;
+    }
+
+    /// <summary>
+    /// Replaces the model-facing result of a call to an unknown target without blocking it. The call still ends
+    /// <see cref="FunctionInvocationDisposition.UnknownTarget"/>, and completion hooks still run.
+    /// </summary>
+    /// <param name="result">The result the model receives instead of the "not found" message.</param>
+    /// <param name="reasonCode">An optional reason code for the outcome, for example <c>collapsed_target_recovered</c>.</param>
+    /// <exception cref="InvalidOperationException">The call's target is known.</exception>
+    public void SetUnknownTargetResult(object? result, string? reasonCode = null)
+    {
+        if (Function is not null)
+            throw new InvalidOperationException("Only a call to an unknown target can have an unknown-target result.");
+        UnknownTargetResult = result;
+        UnknownTargetReasonCode = reasonCode;
+    }
 
     //
     // HELPERS
@@ -597,9 +657,36 @@ public sealed class AfterFunctionContext : HookContext
     /// <summary>
     /// Exception from function execution (if failed).
     /// NULL if function succeeded.
-    /// MUTABLE - middleware can transform/wrap exceptions
+    /// MUTABLE - middleware can transform/wrap exceptions. Changing it does not change <see cref="Outcome"/>.
     /// </summary>
     public Exception? Exception { get; set; }
+
+    /// <summary>
+    /// How the call ended, as decided by the framework. Completion hooks change it only through <see cref="SetOutcome"/>;
+    /// editing <see cref="Result"/> or <see cref="Exception"/> does not change it.
+    /// </summary>
+    public FunctionInvocationOutcome Outcome { get; private set; }
+
+    /// <summary>The outcome the framework decided before any completion hook ran.</summary>
+    public FunctionInvocationOutcome OriginalOutcome { get; }
+
+    /// <summary>Whether the call's body is known to have stopped. Hooks cannot change it.</summary>
+    public FunctionBodySettlement Settlement { get; }
+
+    /// <summary>True once a completion hook changed the outcome through <see cref="SetOutcome"/>.</summary>
+    public bool OutcomeChanged => !ReferenceEquals(Outcome, OriginalOutcome);
+
+    /// <summary>
+    /// Changes how this call ended, for example to report a domain failure the body returned as a value.
+    /// </summary>
+    /// <param name="outcome">The new outcome. <see cref="FunctionInvocationDisposition.OutputToolTerminated"/> is owned by the framework.</param>
+    public void SetOutcome(FunctionInvocationOutcome outcome)
+    {
+        ArgumentNullException.ThrowIfNull(outcome);
+        if (outcome.Disposition == FunctionInvocationDisposition.OutputToolTerminated)
+            throw new ArgumentException("Output-tool termination is decided by the framework, not by middleware.", nameof(outcome));
+        Outcome = outcome;
+    }
 
     /// <summary>
     /// Name of the ToolHarness that contains this function, if any.
@@ -627,14 +714,14 @@ public sealed class AfterFunctionContext : HookContext
     //
 
     /// <summary>
-    /// True if the function succeeded (no exception).
+    /// True if <see cref="Outcome"/> is a success disposition.
     /// </summary>
-    public bool IsSuccess => Exception == null;
+    public bool IsSuccess => Outcome.IsSuccess;
 
     /// <summary>
-    /// True if the function failed (has exception).
+    /// True if <see cref="Outcome"/> is not a success disposition.
     /// </summary>
-    public bool IsFailure => Exception != null;
+    public bool IsFailure => !IsSuccess;
 
     /// <summary>
     /// True if this function is part of a skill.
@@ -653,11 +740,13 @@ public sealed class AfterFunctionContext : HookContext
         object? result,
         Exception? exception,
         AgentRunConfig runConfig,
-        string? toolharnessName = null,
-        string? skillName = null,
-        ToolInvocationInfo? invocation = null,
-        ToolResultMetadata? resultMetadata = null,
-        ResolvedFunctionInvocation? invocationMode = null)
+        string? toolharnessName,
+        string? skillName,
+        ToolInvocationInfo? invocation,
+        ToolResultMetadata? resultMetadata,
+        ResolvedFunctionInvocation? invocationMode,
+        FunctionInvocationOutcome outcome,
+        FunctionBodySettlement settlement)
         : base(baseContext)
     {
         Function = function; // Can be null for unknown functions
@@ -666,6 +755,9 @@ public sealed class AfterFunctionContext : HookContext
         OriginalResult = result;
         Result = result;
         Exception = exception;
+        OriginalOutcome = outcome ?? throw new ArgumentNullException(nameof(outcome));
+        Outcome = outcome;
+        Settlement = settlement;
         ResultMetadata = resultMetadata ?? new ToolResultMetadata();
         ToolHarnessName = toolharnessName;
         SkillName = skillName;

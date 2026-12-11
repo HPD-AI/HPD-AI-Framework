@@ -33,14 +33,6 @@ public sealed class ResilienceConfig
     [ProcessLocal]
     [System.Text.Json.Serialization.JsonIgnore]
     public Func<Exception, int, CancellationToken, Task<TimeSpan?>>? ModelRetryStrategy { get; set; }
-
-    /// <summary>
-    /// Gets or sets the code-supplied detector that decides whether a function result counts as an error
-    /// for <see cref="TotalErrors"/>.
-    /// </summary>
-    [ProcessLocal]
-    [System.Text.Json.Serialization.JsonIgnore]
-    public Func<Microsoft.Extensions.AI.FunctionResultContent, bool>? ErrorDetector { get; set; }
 }
 
 /// <summary>Portable retry scopes.</summary>

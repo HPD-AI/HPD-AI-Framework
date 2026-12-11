@@ -17,13 +17,14 @@ public sealed record RuntimeFunctionExecutionResult
 
     public Exception? Exception { get; init; }
 
-    public bool Succeeded { get; init; }
+    /// <summary>How the call ended.</summary>
+    public required HPD.Agent.FunctionInvocationOutcome Outcome { get; init; }
 
-    public bool WasBlocked { get; init; }
+    /// <summary>Whether the call's body is known to have stopped.</summary>
+    public required HPD.Agent.FunctionBodySettlement Settlement { get; init; }
 
-    public bool WasUnknown { get; init; }
-
-    public bool WasOutputTool { get; init; }
+    /// <summary>True when the call ended <see cref="HPD.Agent.FunctionInvocationDisposition.Success"/>.</summary>
+    public bool Succeeded => Outcome.Disposition == HPD.Agent.FunctionInvocationDisposition.Success;
 
     public ToolResultMetadata ResultMetadata { get; init; } = new();
 }

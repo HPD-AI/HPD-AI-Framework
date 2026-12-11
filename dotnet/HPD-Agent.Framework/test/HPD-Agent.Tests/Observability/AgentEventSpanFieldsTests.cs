@@ -120,7 +120,10 @@ public class AgentEventSpanFieldsTests
             null, null, null, null),
         new ToolCallStartEvent("call-1", "SomeTool", "msg-1", null),
         new ToolCallEndEvent("call-1", "msg-1", "SomeTool", "{}"),
-        new ToolCallResultEvent("call-1", new ToolResultPayload(Text: "result"), null),
+        new ToolCallResultEvent("call-1", new ToolResultPayload(Text: "result"), null)
+        {
+            Disposition = FunctionInvocationDisposition.Success
+        },
         new TextDeltaEvent("hello", "msg-1"),
         new AgentDecisionEvent("A", "Continue", 1, 0, 0),
     };

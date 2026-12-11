@@ -739,7 +739,10 @@ public sealed class ExecuteCommandTuiLifecycleTests
             callId,
             new ToolResultPayload(Text: text),
             ToolHarnessName: "CodingToolHarness",
-            Name: "ExecuteCommand");
+            Name: "ExecuteCommand")
+        {
+            Disposition = FunctionInvocationDisposition.Success
+        };
 
     private static List<TranscriptEntry> ReadRows(TranscriptModel model)
     {

@@ -666,8 +666,9 @@ public class ClientToolMiddleware : IAgentMiddleware
         }
         catch (ArgumentException exception)
         {
-            context.BlockExecution = true;
-            context.OverrideResult = $"Client tool request rejected: {exception.Message}";
+            context.Block(
+                FunctionInvocationOutcome.InvalidInput("invalid_client_tool_operation"),
+                $"Client tool request rejected: {exception.Message}");
             return;
         }
         var effectivePolicy = operation?.Policy ?? ClientToolPolicy.Resolve(tool?.DefaultPolicy);
@@ -710,24 +711,34 @@ public class ClientToolMiddleware : IAgentMiddleware
             }
             catch (TimeoutException)
             {
-                context.BlockExecution = true;
-                context.OverrideResult = HandleTimeout(toolName);
+                // The client was asked and did not answer in time: what it did with the request is not known.
+                context.Block(FunctionInvocationOutcome.TimedOut("client_tool_timeout"), HandleTimeout(toolName),
+                    FunctionBodySettlement.Unsettled);
+                return;
+            }
+            catch (OperationCanceledException) when (
+                !ct.IsCancellationRequested && !context.Base.ExecutionCancellationToken.IsCancellationRequested)
+            {
+                // The request deadline elapsed: the event router ends an expired request as cancelled, but
+                // nothing cancelled this call.
+                context.Block(FunctionInvocationOutcome.TimedOut("client_tool_timeout"), HandleTimeout(toolName),
+                    FunctionBodySettlement.Unsettled);
                 return;
             }
             catch (OperationCanceledException)
             {
-                context.BlockExecution = true;
-                context.OverrideResult = $"Client tool '{toolName}' was cancelled.";
+                context.Block(
+                    FunctionInvocationOutcome.Cancelled("client_tool_cancelled"),
+                    $"Client tool '{toolName}' was cancelled.",
+                    FunctionBodySettlement.Unsettled);
                 return;
             }
         }
 
         // Block execution (we have the result from Client)
-        context.BlockExecution = true;
-
         if (outcome.Outcome == ClientToolInvokeOutcomeKind.AcceptedBackground)
         {
-            context.OverrideResult = await HandleAcceptedBackgroundOutcomeAsync(
+            var (backgroundOutcome, backgroundResult) = await HandleAcceptedBackgroundOutcomeAsync(
                 context,
                 providerBinding,
                 tool,
@@ -738,18 +749,36 @@ public class ClientToolMiddleware : IAgentMiddleware
                 effectivePolicy,
                 outcome,
                 ct).ConfigureAwait(false);
+            context.Block(backgroundOutcome, backgroundResult,
+                backgroundOutcome.Disposition == FunctionInvocationDisposition.BackgroundAccepted
+                    ? FunctionBodySettlement.Unsettled
+                    : FunctionBodySettlement.Settled);
             return;
         }
 
-        context.OverrideResult = outcome.Outcome switch
+        switch (outcome.Outcome)
         {
-            ClientToolInvokeOutcomeKind.Completed => HandleCompletedOutcome(context, outcome),
-            ClientToolInvokeOutcomeKind.Rejected =>
-                $"Client tool request rejected: {FormatError(outcome.Error, outcome.ErrorMessage, "No reason provided.")}",
-            ClientToolInvokeOutcomeKind.Failed =>
-                $"Client tool failed: {FormatError(outcome.Error, outcome.ErrorMessage, "Unknown error")}",
-            _ => $"Client tool failed: unsupported outcome '{outcome.Outcome}'."
-        };
+            case ClientToolInvokeOutcomeKind.Completed:
+                context.Block(FunctionInvocationOutcome.Success, HandleCompletedOutcome(context, outcome),
+                    FunctionBodySettlement.Settled);
+                break;
+            case ClientToolInvokeOutcomeKind.Rejected:
+                context.Block(
+                    FunctionInvocationOutcome.Denied("client_tool_rejected"),
+                    $"Client tool request rejected: {FormatError(outcome.Error, outcome.ErrorMessage, "No reason provided.")}");
+                break;
+            case ClientToolInvokeOutcomeKind.Failed:
+                context.Block(
+                    FunctionInvocationOutcome.Failed("client_tool_failed"),
+                    $"Client tool failed: {FormatError(outcome.Error, outcome.ErrorMessage, "Unknown error")}",
+                    FunctionBodySettlement.Settled);
+                break;
+            default:
+                context.Block(
+                    FunctionInvocationOutcome.Failed("client_tool_unsupported_outcome"),
+                    $"Client tool failed: unsupported outcome '{outcome.Outcome}'.");
+                break;
+        }
     }
 
     private static ClientToolDefinition? ReadClientToolDefinition(BeforeFunctionContext context)
@@ -833,7 +862,7 @@ public class ClientToolMiddleware : IAgentMiddleware
         return fallbackMessage ?? defaultMessage;
     }
 
-    private async ValueTask<object?> HandleAcceptedBackgroundOutcomeAsync(
+    private async ValueTask<(FunctionInvocationOutcome Outcome, object? Result)> HandleAcceptedBackgroundOutcomeAsync(
         BeforeFunctionContext context,
         ClientToolProviderToolBinding? providerBinding,
         ClientToolDefinition? tool,
@@ -848,22 +877,25 @@ public class ClientToolMiddleware : IAgentMiddleware
         if (invocationModePolicy == AgentInvocationModePolicy.SynchronousOnly ||
             resolvedMode == AgentInvocationMode.Synchronous)
         {
-            return "Client tool accepted background work, but this tool call was resolved as synchronous.";
+            return (FunctionInvocationOutcome.Failed("client_tool_background_resolved_synchronous"),
+                "Client tool accepted background work, but this tool call was resolved as synchronous.");
         }
 
         if (string.IsNullOrWhiteSpace(outcome.ClientOperationId))
-            return "Client tool accepted background work without a clientOperationId.";
+            return (FunctionInvocationOutcome.Failed("client_tool_background_missing_operation_id"),
+                "Client tool accepted background work without a clientOperationId.");
 
         if (!context.RuntimeCapabilities.TryGet<AgentOperationRegistry>(out var operations) ||
             string.IsNullOrWhiteSpace(context.SessionId) ||
             string.IsNullOrWhiteSpace(context.ThreadId) ||
             (providerBinding is null && context.ClientToolOperations is null))
         {
-            return AgentInvocationModes.CreateFailureResult(
-                toolName,
-                AgentOperationSourceKind.ProviderOperation,
-                "Client tool background work could not be started because no runtime background registry is available.")
-                .ToToolResult();
+            return (FunctionInvocationOutcome.Failed("background_registry_unavailable"),
+                AgentInvocationModes.CreateFailureResult(
+                    toolName,
+                    AgentOperationSourceKind.ProviderOperation,
+                    "Client tool background work could not be started because no runtime background registry is available.")
+                    .ToToolResult());
         }
 
         ApplyAugmentation(context, outcome.Augmentation);
@@ -950,11 +982,11 @@ public class ClientToolMiddleware : IAgentMiddleware
                 }
             }).ConfigureAwait(false);
 
-        return new AgentInvocationResult
+        return (FunctionInvocationOutcome.BackgroundAccepted(), new AgentInvocationResult
         {
             Mode = AgentInvocationMode.Background,
             Operation = receipt
-        }.ToToolResult();
+        }.ToToolResult());
     }
 
     private static async Task<ClientToolOperationResult> WaitForBackgroundOperationAsync(

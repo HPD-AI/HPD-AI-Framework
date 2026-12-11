@@ -118,7 +118,7 @@ public static class AgentConfigMiddlewareExtensions
 
     /// <summary>Enables the total-error threshold with custom settings.</summary>
     /// <param name="config">The definition.</param>
-    /// <param name="configure">Sets the threshold's options. A custom error detector becomes a process-local part of the definition.</param>
+    /// <param name="configure">Sets the threshold's options.</param>
     /// <returns>The same definition.</returns>
     public static AgentConfig WithTotalErrorThreshold(this AgentConfig config, Action<TotalErrorThresholdMiddleware> configure)
     {
@@ -128,8 +128,6 @@ public static class AgentConfigMiddlewareExtensions
         configure(middleware);
         var resilience = config.Resilience ??= new ResilienceConfig();
         resilience.TotalErrors = TotalErrorPolicyFrom(middleware);
-        if (middleware.CustomErrorDetector is { } detector)
-            resilience.ErrorDetector = detector;
         return config;
     }
 

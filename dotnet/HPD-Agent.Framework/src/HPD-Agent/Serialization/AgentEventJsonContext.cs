@@ -192,6 +192,10 @@ namespace HPD.Agent.Serialization;
 [JsonSerializable(typeof(IReadOnlyList<ClientTools.IToolResultContent>), TypeInfoPropertyName = "IReadOnlyListIToolResultContent")]
 [JsonSerializable(typeof(List<ClientTools.IToolResultContent>))]
 [JsonSerializable(typeof(ToolCallType))]
+[JsonSerializable(typeof(FunctionInvocationDisposition))]
+[JsonSerializable(typeof(FunctionBodySettlement))]
+[JsonSerializable(typeof(FunctionInvocationOutcome))]
+[JsonSerializable(typeof(FunctionCallOutcome))]
 
 // Background Task Events
 [JsonSerializable(typeof(AgentOperationNotification))]

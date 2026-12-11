@@ -39,6 +39,9 @@ public sealed class AgentContext
     private readonly IAgentEventPublisher? _threadEvents;
     private readonly IStructEventHub _structEvents;
     private readonly CancellationToken _cancellationToken;
+
+    /// <summary>The cancellation token of the execution that owns this context.</summary>
+    internal CancellationToken ExecutionCancellationToken => _cancellationToken;
     private readonly AgentChatClientHandle? _effectiveChatClient;
     private readonly AgentChatClientResolver? _chatClientResolver;
     private readonly AgentMetadata? _parentAgentMetadata;
@@ -701,8 +704,10 @@ public sealed class AgentContext
     internal AfterIterationContext AsAfterIteration(
         int iteration,
         IReadOnlyList<FunctionResultContent> toolResults,
-        AgentRunConfig runConfig)
-        => new(this, iteration, toolResults, runConfig);
+        AgentRunConfig runConfig,
+        IReadOnlyDictionary<string, FunctionCallOutcome>? toolOutcomes = null)
+        => new(this, iteration, toolResults,
+            toolOutcomes ?? System.Collections.Immutable.ImmutableDictionary<string, FunctionCallOutcome>.Empty, runConfig);
 
     /// <summary>
     /// Creates a typed context for BeforeParallelBatch hook.
@@ -750,8 +755,13 @@ public sealed class AgentContext
         string? skillName = null,
         ToolInvocationInfo? invocation = null,
         ToolResultMetadata? resultMetadata = null,
-        ResolvedFunctionInvocation? invocationMode = null)
-        => new(this, function, callId, result, exception, runConfig, toolharnessName, skillName, invocation, resultMetadata, invocationMode);
+        ResolvedFunctionInvocation? invocationMode = null,
+        FunctionInvocationOutcome? outcome = null,
+        FunctionBodySettlement settlement = FunctionBodySettlement.Settled)
+        => new(this, function, callId, result, exception, runConfig, toolharnessName, skillName, invocation, resultMetadata, invocationMode,
+            // Direct construction outside the core (tests, harness tools) names no outcome: the body ran, and threw or returned.
+            outcome ?? (exception is null ? FunctionInvocationOutcome.Success : FunctionInvocationOutcome.Failed()),
+            settlement);
 
     /// <summary>
     /// Creates a typed context for BeforeThreadForkCommit hook.

@@ -251,7 +251,7 @@ public class AgentEventSerializerTests
         Assert.Contains("\"type\":\"TOOL_CALL_END\"", endJson);
 
         // ToolCallResultEvent
-        var resultEvt = new ToolCallResultEvent("call-1", new ToolResultPayload(Text: "3"));
+        var resultEvt = new ToolCallResultEvent("call-1", new ToolResultPayload(Text: "3")) { Disposition = global::HPD.Agent.FunctionInvocationDisposition.Success };
         var resultJson = AgentEventSerializer.ToJson(resultEvt);
         Assert.Contains("\"type\":\"TOOL_CALL_RESULT\"", resultJson);
         Assert.Contains("\"result\":", resultJson);
@@ -666,7 +666,7 @@ public class AgentEventSerializerFromJsonTests
     public void FromJson_ToolCallResultEvent_RoundTrips()
     {
         // Arrange
-        var evt = new ToolCallResultEvent("call-1", new ToolResultPayload(Text: "42"));
+        var evt = new ToolCallResultEvent("call-1", new ToolResultPayload(Text: "42")) { Disposition = global::HPD.Agent.FunctionInvocationDisposition.Success };
 
         // Act
         var result = RoundTrip<ToolCallResultEvent>(evt);
@@ -1096,7 +1096,7 @@ public class AgentEventSerializerFromJsonTests
         new ToolCallStartEvent("c1", "Tool", "msg-1"),
         new ToolCallArgsEvent("c1", "{}"),
         new ToolCallEndEvent("c1", "msg-1", "Tool", "{}"),
-        new ToolCallResultEvent("c1", new ToolResultPayload(Text: "ok")),
+        new ToolCallResultEvent("c1", new ToolResultPayload(Text: "ok")) { Disposition = global::HPD.Agent.FunctionInvocationDisposition.Success },
         new PermissionRequestEvent("p1", "S", "F", null, "c1", null),
         new PermissionApprovedEvent("p1", "S"),
         new PermissionDeniedEvent("p1", "S", "c1", "no"),

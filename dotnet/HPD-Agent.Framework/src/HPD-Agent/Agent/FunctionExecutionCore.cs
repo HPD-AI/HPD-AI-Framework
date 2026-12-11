@@ -13,9 +13,8 @@ internal sealed record FunctionExecutionOutcome(
     object? Result,
     ToolResultPayload ResultPayload,
     Exception? Exception,
-    bool WasBlocked,
-    bool WasUnknown,
-    bool WasOutputTool,
+    FunctionInvocationOutcome Outcome,
+    FunctionBodySettlement Settlement,
     bool ShouldTerminate,
     string? ToolHarnessName,
     ToolCallType? CallType,
@@ -48,6 +47,8 @@ internal sealed record FunctionBodyExecutionResult(
     object? Result,
     ToolResultMetadata ResultMetadata,
     Exception? Exception,
+    FunctionInvocationOutcome Outcome,
+    FunctionBodySettlement Settlement,
     CommittedToolBodyOperation? CommittedToolBodyOperation = null);
 
 internal interface IFunctionExecutionCore
@@ -282,9 +283,8 @@ internal sealed class FunctionExecutionCore : IFunctionExecutionCore
                 Result: null,
                 ResultPayload: ToolResultPayload.FromResult(null),
                 Exception: null,
-                WasBlocked: false,
-                WasUnknown: false,
-                WasOutputTool: false,
+                Outcome: FunctionInvocationOutcome.UnknownTarget("missing_function_name"),
+                Settlement: FunctionBodySettlement.NotStarted,
                 ShouldTerminate: false,
                 ToolHarnessName: null,
                 CallType: null,
@@ -318,9 +318,8 @@ internal sealed class FunctionExecutionCore : IFunctionExecutionCore
                 Result: null,
                 ResultPayload: ToolResultPayload.FromResult(null),
                 Exception: null,
-                WasBlocked: false,
-                WasUnknown: false,
-                WasOutputTool: true,
+                Outcome: FunctionInvocationOutcome.OutputToolTerminated(),
+                Settlement: FunctionBodySettlement.NotStarted,
                 ShouldTerminate: false,
                 ToolHarnessName: toolharnessName,
                 CallType: callType,
@@ -351,9 +350,8 @@ internal sealed class FunctionExecutionCore : IFunctionExecutionCore
                 Result: null,
                 ResultPayload: ToolResultPayload.FromResult(null),
                 Exception: null,
-                WasBlocked: false,
-                WasUnknown: true,
-                WasOutputTool: false,
+                Outcome: FunctionInvocationOutcome.UnknownTarget("unknown_function_terminated"),
+                Settlement: FunctionBodySettlement.NotStarted,
                 ShouldTerminate: true,
                 ToolHarnessName: null,
                 CallType: null,
@@ -576,18 +574,17 @@ internal sealed class FunctionExecutionCore : IFunctionExecutionCore
         await _middlewarePipeline.ExecuteBeforeFunctionAsync(
             beforeFunctionContext, cancellationToken).ConfigureAwait(false);
 
-        if (beforeFunctionContext.BlockExecution)
+        if (beforeFunctionContext.BlockOutcome is { } blockOutcome)
         {
             var outcome = new FunctionExecutionOutcome(
                 preparation.FunctionCall.CallId,
                 preparation.FunctionCall.Name,
                 preparation.Function,
-                Result: beforeFunctionContext.OverrideResult ?? "Permission denied",
-                ResultPayload: ToolResultPayload.FromResult(beforeFunctionContext.OverrideResult ?? "Permission denied"),
+                Result: beforeFunctionContext.BlockResult,
+                ResultPayload: ToolResultPayload.FromResult(beforeFunctionContext.BlockResult),
                 Exception: null,
-                WasBlocked: true,
-                WasUnknown: preparation.Function == null,
-                WasOutputTool: false,
+                Outcome: blockOutcome,
+                Settlement: beforeFunctionContext.BlockSettlement,
                 ShouldTerminate: beforeFunctionContext.State.IsTerminated,
                 ToolHarnessName: preparation.ToolHarnessName,
                 CallType: preparation.CallType,
@@ -613,7 +610,7 @@ internal sealed class FunctionExecutionCore : IFunctionExecutionCore
         var result = JsonSerializer.SerializeToElement(response, HPDJsonContext.Default.ValidationErrorResponse);
         var outcome = new FunctionExecutionOutcome(
             functionCall.CallId, functionCall.Name, function, result, ToolResultPayload.FromResult(result),
-            Exception: null, WasBlocked: true, WasUnknown: false, WasOutputTool: false,
+            Exception: null, FunctionInvocationOutcome.InvalidInput(error.ErrorCode), FunctionBodySettlement.NotStarted,
             ShouldTerminate: false, toolharnessName, callType, new ToolResultMetadata(), invocation);
         return new FunctionExecutionPreparation(
             functionCall, invocation, function, new Dictionary<string, object?>(), null, null, null,
@@ -632,7 +629,9 @@ internal sealed class FunctionExecutionCore : IFunctionExecutionCore
                 preparation,
                 immediateOutcome.Result,
                 immediateOutcome.ResultMetadata,
-                immediateOutcome.Exception);
+                immediateOutcome.Exception,
+                immediateOutcome.Outcome,
+                immediateOutcome.Settlement);
         }
 
         var functionCall = preparation.FunctionCall;
@@ -644,13 +643,15 @@ internal sealed class FunctionExecutionCore : IFunctionExecutionCore
         {
             if (preparation.Function is null)
             {
-                var notFoundResult = beforeFunctionContext.OverrideResult
+                var notFoundResult = beforeFunctionContext.UnknownTargetResult
                     ?? $"Function '{functionCall.Name ?? "Unknown"}' not found.";
                 return new FunctionBodyExecutionResult(
                     preparation,
                     notFoundResult,
                     new ToolResultMetadata(),
-                    Exception: null);
+                    Exception: null,
+                    FunctionInvocationOutcome.UnknownTarget(beforeFunctionContext.UnknownTargetReasonCode ?? "unknown_function"),
+                    FunctionBodySettlement.NotStarted);
             }
 
             var resultMetadata = new ToolResultMetadata();
@@ -751,6 +752,8 @@ internal sealed class FunctionExecutionCore : IFunctionExecutionCore
                 executionResult,
                 resultMetadata,
                 Exception: null,
+                FunctionInvocationOutcome.Success,
+                FunctionBodySettlement.Settled,
                 CommittedToolBodyOperation: operationCommitGate?.CommittedReceipt is { } committedReceipt
                     ? new CommittedToolBodyOperation
                     {
@@ -763,11 +766,14 @@ internal sealed class FunctionExecutionCore : IFunctionExecutionCore
         catch (Exception ex)
         {
             var errorResult = $"Error executing function '{functionCall.Name}': {ex.Message}";
+            var (failureOutcome, settlement) = ClassifyBodyException(ex, cancellationToken);
             return new FunctionBodyExecutionResult(
                 preparation,
                 errorResult,
                 new ToolResultMetadata(),
                 ex,
+                failureOutcome,
+                settlement,
                 operationCommitGate?.CommittedReceipt is { } committedReceipt
                     ? new CommittedToolBodyOperation
                     {
@@ -777,6 +783,24 @@ internal sealed class FunctionExecutionCore : IFunctionExecutionCore
                     }
                     : null);
         }
+    }
+
+    /// <summary>
+    /// Maps an exception that ended a function body to its typed outcome and settlement. A timeout ends the wait,
+    /// not the body: the settlement is <see cref="FunctionBodySettlement.Unsettled"/> unless the body task has finished.
+    /// </summary>
+    internal static (FunctionInvocationOutcome Outcome, FunctionBodySettlement Settlement) ClassifyBodyException(
+        Exception exception,
+        CancellationToken cancellationToken)
+    {
+        return exception switch
+        {
+            Middleware.Function.FunctionTimeoutException timeout =>
+                (FunctionInvocationOutcome.TimedOut("function_timeout"), timeout.Settlement),
+            OperationCanceledException when cancellationToken.IsCancellationRequested =>
+                (FunctionInvocationOutcome.Cancelled("cancellation_requested"), FunctionBodySettlement.Settled),
+            _ => (FunctionInvocationOutcome.Failed(), FunctionBodySettlement.Settled)
+        };
     }
 
     internal static void VerifyPreparedAuthority(
@@ -940,7 +964,9 @@ internal sealed class FunctionExecutionCore : IFunctionExecutionCore
             toolharnessName: preparation.ToolHarnessName,
             skillName: null,
             invocation: preparation.Invocation,
-            resultMetadata: bodyResult.ResultMetadata);
+            resultMetadata: bodyResult.ResultMetadata,
+            outcome: bodyResult.Outcome,
+            settlement: bodyResult.Settlement);
         afterFunctionContext.SetCommittedToolBodyOperation(bodyResult.CommittedToolBodyOperation);
 
         try
@@ -993,9 +1019,8 @@ internal sealed class FunctionExecutionCore : IFunctionExecutionCore
             Result: normalizedResult.ToModelResult(),
             ResultPayload: normalizedResult.ToPayload(),
             Exception: afterFunctionContext.Exception,
-            WasBlocked: false,
-            WasUnknown: preparation.Function == null,
-            WasOutputTool: false,
+            Outcome: afterFunctionContext.Outcome,
+            Settlement: afterFunctionContext.Settlement,
             ShouldTerminate: false,
             ToolHarnessName: preparation.ToolHarnessName,
             CallType: preparation.CallType,
@@ -1033,9 +1058,11 @@ internal sealed class FunctionExecutionCore : IFunctionExecutionCore
 
     public static FunctionResultContent ToFunctionResultContent(FunctionExecutionOutcome outcome)
     {
-        return new FunctionResultContent(outcome.CallId, outcome.Result)
-        {
-            Exception = outcome.Exception
-        };
+        return FunctionResultOutcomes.Stamp(
+            new FunctionResultContent(outcome.CallId, outcome.Result)
+            {
+                Exception = outcome.Exception
+            },
+            outcome.Outcome);
     }
 }

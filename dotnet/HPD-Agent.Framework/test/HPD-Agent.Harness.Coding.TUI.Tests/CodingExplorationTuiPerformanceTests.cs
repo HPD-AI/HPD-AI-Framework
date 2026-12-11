@@ -53,6 +53,7 @@ public sealed class CodingExplorationTuiPerformanceTests
                     $"""<grep path="src" pattern="Pattern{i:D3}" results_read="1" total_results="1" total_matches="1" truncated="false" status="ok" />"""),
                 Name: "Grep")
             {
+                Disposition = global::HPD.Agent.FunctionInvocationDisposition.Success,
                 MessageId = "msg-1"
             });
         }

@@ -102,7 +102,8 @@ public class TracingObserverTests : IDisposable
     private static ToolCallResultEvent ToolResult(string callId = ToolCallId) =>
         new ToolCallResultEvent(callId, new ToolResultPayload(Text: """{"result": "success"}"""), "MyToolHarness")
         {
-            TraceId = TraceId
+            TraceId = TraceId,
+            Disposition = FunctionInvocationDisposition.Success
         };
 
     private async Task EmitAsync(AgentEvent evt) =>
@@ -292,7 +293,8 @@ public class TracingObserverTests : IDisposable
     {
         var sensitiveResult = new ToolCallResultEvent(ToolCallId, new ToolResultPayload(Text: """{"token": "sk-super-secret"}"""), null)
         {
-            TraceId = TraceId
+            TraceId = TraceId,
+            Disposition = FunctionInvocationDisposition.Success
         };
 
         await EmitAsync(TurnStarted());

@@ -43,7 +43,7 @@ public class FunctionTimeoutMiddlewareTests
         Func<FunctionRequest, Task<object?>> handler = _ => WaitForCancellationSignal();
 
         // Act & Assert
-        var exception = await Assert.ThrowsAsync<TimeoutException>(async () =>
+        var exception = await Assert.ThrowsAsync<FunctionTimeoutException>(async () =>
             await middleware.WrapFunctionCallAsync(request, handler, CancellationToken.None));
 
         Assert.Contains("timed out", exception.Message);
@@ -120,7 +120,7 @@ public class FunctionTimeoutMiddlewareTests
         Func<FunctionRequest, Task<object?>> handler = _ => WaitForCancellationSignal();
 
         // Act & Assert - Should throw TimeoutException, not OperationCanceledException
-        var exception = await Assert.ThrowsAsync<TimeoutException>(async () =>
+        var exception = await Assert.ThrowsAsync<FunctionTimeoutException>(async () =>
             await middleware.WrapFunctionCallAsync(request, handler, CancellationToken.None));
 
         Assert.Contains("timed out", exception.Message);
@@ -169,7 +169,7 @@ public class FunctionTimeoutMiddlewareTests
         Func<FunctionRequest, Task<object?>> handler = _ => WaitForCancellationSignal();
 
         // Act & Assert
-        var exception = await Assert.ThrowsAsync<TimeoutException>(async () =>
+        var exception = await Assert.ThrowsAsync<FunctionTimeoutException>(async () =>
             await middleware.WrapFunctionCallAsync(request, handler, CancellationToken.None));
 
         Assert.Contains("MyCustomFunction", exception.Message);
@@ -198,7 +198,7 @@ public class FunctionTimeoutMiddlewareTests
         Func<FunctionRequest, Task<object?>> handler = _ => WaitForCancellationSignal();
 
         // Act & Assert
-        var exception = await Assert.ThrowsAsync<TimeoutException>(async () =>
+        var exception = await Assert.ThrowsAsync<FunctionTimeoutException>(async () =>
             await middleware.WrapFunctionCallAsync(request, handler, CancellationToken.None));
 
         Assert.Contains("Unknown", exception.Message);
@@ -315,7 +315,7 @@ public class FunctionTimeoutMiddlewareTests
         var request2 = CreateFunctionRequest();
         tasks.Add(Task.Run(async () =>
         {
-            await Assert.ThrowsAsync<TimeoutException>(async () =>
+            await Assert.ThrowsAsync<FunctionTimeoutException>(async () =>
                 await middleware.WrapFunctionCallAsync(
                     request2,
                     _ => WaitForCancellationSignal(),

@@ -40,7 +40,6 @@ public sealed class ProcessLocalDefinitionTests
             copy.ToolHarnesses.Single(reference => reference.Instance is WebSearchTools).Instance);
         Assert.Same(source.Resilience!.FunctionRetryStrategy, copy.Resilience!.FunctionRetryStrategy);
         Assert.Same(source.Resilience.ModelRetryStrategy, copy.Resilience.ModelRetryStrategy);
-        Assert.Same(source.Resilience.ErrorDetector, copy.Resilience.ErrorDetector);
         Assert.Same(source.Privacy!.ExternalPIIDetector, copy.Privacy!.ExternalPIIDetector);
         Assert.NotSame(source.Collapsing, copy.Collapsing);
         Assert.Contains("Kept", copy.Collapsing.NeverCollapse);
@@ -86,7 +85,6 @@ public sealed class ProcessLocalDefinitionTests
             }) },
         { "resilience.functionRetryStrategy", config => (config.Resilience ??= new()).FunctionRetryStrategy = static (_, _, _) => Task.FromResult<TimeSpan?>(null) },
         { "resilience.modelRetryStrategy", config => (config.Resilience ??= new()).ModelRetryStrategy = static (_, _, _) => Task.FromResult<TimeSpan?>(null) },
-        { "resilience.errorDetector", config => (config.Resilience ??= new()).ErrorDetector = static _ => true },
         { "privacy.externalPIIDetector", config => (config.Privacy ??= new()).ExternalPIIDetector = static (_, _) => Task.FromResult<IEnumerable<PIIMatch>>([]) },
         { "imageHandling.strategy", config => config.ImageHandling = new HPD.Agent.Middleware.Image.ImageHandlingConfig { Strategy = new HPD.Agent.Middleware.Image.PassThroughImageStrategy() } },
         { "compaction.forkCompaction.strategy.summarizer.override", config => config.Compaction = new CompactionConfig
@@ -395,7 +393,6 @@ public sealed class ProcessLocalDefinitionTests
         public int NativeCalls;
         public Func<Exception, int, CancellationToken, Task<TimeSpan?>> RetryStrategy { get; } =
             static (_, _, _) => Task.FromResult<TimeSpan?>(null);
-        public Func<FunctionResultContent, bool> ErrorDetector { get; } = static _ => false;
         public Func<string, CancellationToken, Task<IEnumerable<PIIMatch>>> PIIDetector { get; } =
             static (_, _) => Task.FromResult<IEnumerable<PIIMatch>>([]);
 
@@ -415,7 +412,7 @@ public sealed class ProcessLocalDefinitionTests
                 {
                     Interlocked.Increment(ref NativeCalls);
                     return "native";
-                })).WithToolHarness(Harness).WithFunctionRetryStrategy(RetryStrategy).WithModelRetryStrategy(RetryStrategy).WithErrorDetector(ErrorDetector).WithExternalPIIDetector(PIIDetector).WithTavilyWebSearch(tavily => tavily.WithApiKeySecret("Tavily:TestKey")).RequirePermissionFor("Native");
+                })).WithToolHarness(Harness).WithFunctionRetryStrategy(RetryStrategy).WithModelRetryStrategy(RetryStrategy).WithExternalPIIDetector(PIIDetector).WithTavilyWebSearch(tavily => tavily.WithApiKeySecret("Tavily:TestKey")).RequirePermissionFor("Native");
             builder.ClearPermissionOverride("Native");
             builder.DisablePermissionFor("Native");
             if (chatOverride is not null)
@@ -434,7 +431,7 @@ public sealed class ProcessLocalDefinitionTests
             var retry = Assert.Single(agent.Middlewares.OfType<RetryMiddleware>());
             Assert.Same(RetryStrategy, retry.FunctionCustomRetryStrategy);
             Assert.Same(RetryStrategy, retry.ModelCustomRetryStrategy);
-            Assert.Same(ErrorDetector, Assert.Single(agent.Middlewares.OfType<TotalErrorThresholdMiddleware>()).CustomErrorDetector);
+            Assert.Single(agent.Middlewares.OfType<TotalErrorThresholdMiddleware>());
             Assert.Same(PIIDetector, Assert.Single(agent.Middlewares.OfType<PIIMiddleware>()).ExternalDetector);
             Assert.Contains(agent.DefaultOptions!.Tools!, static tool => tool.Name == "WebSearch");
         }

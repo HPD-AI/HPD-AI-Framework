@@ -233,7 +233,8 @@ public class ThreadEventStoreTests : AgentTestBase
                         : null),
                     null,
                     null,
-                    "ListDirectory")
+                    "ListDirectory",
+                    FunctionInvocationOutcome.Success)
             ]);
 
         var projected = ThreadProjector.Project("session-1", "main", events, ThreadProjectionPurpose.ThreadHistory);
@@ -462,7 +463,8 @@ public class ThreadEventStoreTests : AgentTestBase
                     new ToolResultPayload(Text: "contents"),
                     null,
                     null,
-                    "ReadFile"));
+                    "ReadFile",
+                    FunctionInvocationOutcome.Success));
 
             var loaded = await store.ProjectThreadAsync(session.Id, thread.Id, ThreadProjectionPurpose.ThreadHistory, TestCancellationToken);
 

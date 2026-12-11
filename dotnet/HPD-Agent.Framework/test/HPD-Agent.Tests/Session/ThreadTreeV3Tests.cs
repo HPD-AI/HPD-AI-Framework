@@ -656,7 +656,8 @@ public class ThreadTreeV3Tests : AgentTestBase
                 new ToolResultPayload(Text: "workspace files"),
                 "CodingToolHarness",
                 ToolCallType.Skill,
-                "ListDirectory"));
+                "ListDirectory",
+                FunctionInvocationOutcome.Success));
 
         await store.AppendThreadEventAsync(sessionId, threadId,
             ThreadEventFactory.TextMessageStarted(sessionId, threadId, turnId, "assistant-final", ChatRole.Assistant.Value));

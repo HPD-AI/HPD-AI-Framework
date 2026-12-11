@@ -148,7 +148,8 @@ internal static class ThreadMessageEventConverter
                         ToolResultPayload.FromResult(result.Result),
                         null,
                         null,
-                        isError: result.Exception is not null));
+                        name: null,
+                        FunctionResultOutcomes.Read(result)));
                     break;
 
                 default:

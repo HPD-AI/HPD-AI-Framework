@@ -4922,8 +4922,10 @@ internal sealed partial class Agent : IAsyncDisposable
                             // The assistant call message is already durable. Settle every rejected call
                             // before continuing so providers never receive dangling tool calls.
                             var reason = beforeToolContext.OverrideResponse?.Text ?? "Tool execution was skipped by middleware.";
+                            var skippedOutcome = FunctionInvocationOutcome.ShortCircuited("tool_execution_skipped");
                             var skippedResults = new ChatMessage(ChatRole.Tool, toolRequests.Select(call =>
-                                (AIContent)new FunctionResultContent(call.CallId, reason)).ToList())
+                                (AIContent)FunctionResultOutcomes.Stamp(
+                                    new FunctionResultContent(call.CallId, reason), skippedOutcome)).ToList())
                             { MessageId = Guid.NewGuid().ToString("N") };
                             sharedMessages.Add(skippedResults);
                             turnHistory.Add(skippedResults);
@@ -4935,7 +4937,11 @@ internal sealed partial class Agent : IAsyncDisposable
                                     FunctionCallArgumentSerializer.Serialize(call)) { TraceId = traceId };
                                 yield return new ToolCallResultEvent(call.CallId, new ToolResultPayload(Text: reason),
                                     LookupToolHarness(call.Name), LookupCallType(call.Name), call.Name)
-                                { TraceId = traceId, MessageId = skippedResults.MessageId };
+                                {
+                                    TraceId = traceId, MessageId = skippedResults.MessageId,
+                                    Disposition = skippedOutcome.Disposition,
+                                    DispositionReasonCode = skippedOutcome.ReasonCode
+                                };
                             }
                             // Check for termination
                             if (state.IsTerminated)
@@ -4973,9 +4979,13 @@ internal sealed partial class Agent : IAsyncDisposable
                             var finished = toolResultMessage.Contents.OfType<FunctionResultContent>().ToList();
                             var outputResults = new ChatMessage(ChatRole.Tool, toolRequests.Select(call =>
                                 (AIContent)(functionCallProcessor.IsOutputToolByName(call.Name, effectiveOptionsForTools?.Tools)
-                                    ? new FunctionResultContent(call.CallId, "Output received.")
+                                    ? FunctionResultOutcomes.Stamp(
+                                        new FunctionResultContent(call.CallId, "Output received."),
+                                        FunctionInvocationOutcome.OutputToolTerminated())
                                     : finished.FirstOrDefault(result => result.CallId == call.CallId)
-                                        ?? new FunctionResultContent(call.CallId, "Not run: the turn ended with its output.")))
+                                        ?? FunctionResultOutcomes.Stamp(
+                                            new FunctionResultContent(call.CallId, "Not run: the turn ended with its output."),
+                                            FunctionInvocationOutcome.ShortCircuited("turn_ended_by_output"))))
                                 .ToList())
                             { MessageId = Guid.NewGuid().ToString("N") };
                             sharedMessages.Add(outputResults);
@@ -4987,10 +4997,15 @@ internal sealed partial class Agent : IAsyncDisposable
                                     FunctionCallArgumentSerializer.Serialize(call)) { TraceId = traceId };
                                 var result = outputResults.Contents.OfType<FunctionResultContent>()
                                     .First(candidate => candidate.CallId == call.CallId);
+                                var resultOutcome = FunctionResultOutcomes.Read(result);
                                 yield return new ToolCallResultEvent(call.CallId,
                                     new ToolResultPayload(Text: result.Result?.ToString()),
                                     LookupToolHarness(call.Name), LookupCallType(call.Name), call.Name)
-                                { TraceId = traceId, MessageId = outputResults.MessageId };
+                                {
+                                    TraceId = traceId, MessageId = outputResults.MessageId,
+                                    Disposition = resultOutcome.Disposition,
+                                    DispositionReasonCode = resultOutcome.ReasonCode
+                                };
                             }
 
                             state = state.Terminate("Output tool called - structured output complete");
@@ -5025,7 +5040,8 @@ internal sealed partial class Agent : IAsyncDisposable
                                 .OfType<FunctionResultContent>()
                                 .ToList()
                                 .AsReadOnly(),
-                            runConfig: effectiveRunConfig);
+                            runConfig: effectiveRunConfig,
+                            toolOutcomes: executionResult.Outcomes);
 
                         await turnPipeline.ExecuteAfterIterationAsync(
                             afterIterationContext,
@@ -5089,8 +5105,18 @@ internal sealed partial class Agent : IAsyncDisposable
                                         $"Missing normalized tool result payload for call '{result.CallId}'.");
                                 }
 
+                                if (!executionResult.Outcomes.TryGetValue(result.CallId, out var callOutcome))
+                                {
+                                    throw new InvalidOperationException(
+                                        $"Missing typed outcome for call '{result.CallId}'.");
+                                }
+
                                 yield return new ToolCallResultEvent(result.CallId, resultPayload, toolharnessName, callType, toolRequest.Name)
-                                { TraceId = traceId, MessageId = toolResultMessage.MessageId, IsError = result.Exception is not null };
+                                {
+                                    TraceId = traceId, MessageId = toolResultMessage.MessageId,
+                                    Disposition = callOutcome.Outcome.Disposition,
+                                    DispositionReasonCode = callOutcome.Outcome.ReasonCode
+                                };
                             }
                         }
                         // Shared reference: state.CurrentMessages already sees the changes via MessagesRef
@@ -5409,35 +5435,6 @@ internal sealed partial class Agent : IAsyncDisposable
             }
         }
     }
-
-    /// <summary>
-    /// Checks if a function result is successful (no exception, no error message).
-    /// </summary>
-    private static bool IsFunctionResultSuccessful(FunctionResultContent result)
-    {
-        // Exception present = failure
-        if (result.Exception != null)
-            return false;
-
-        // Check if result looks like an error message
-        var resultStr = result.Result?.ToString();
-        return !IsLikelyErrorString(resultStr);
-    }
-
-    /// <summary>
-    /// Heuristic to detect error strings in function results.
-    /// </summary>
-    private static bool IsLikelyErrorString(string? s) =>
-        !string.IsNullOrEmpty(s) &&
-        (s.StartsWith("Error:", StringComparison.OrdinalIgnoreCase) ||
-         s.StartsWith("Failed:", StringComparison.OrdinalIgnoreCase) ||
-         s.Contains("exception occurred", StringComparison.OrdinalIgnoreCase) ||
-         s.Contains("unhandled exception", StringComparison.OrdinalIgnoreCase) ||
-         s.Contains("exception was thrown", StringComparison.OrdinalIgnoreCase) ||
-         s.Contains("rate limit exceeded", StringComparison.OrdinalIgnoreCase) ||
-         s.Contains("rate limited", StringComparison.OrdinalIgnoreCase) ||
-         s.Contains("quota exceeded", StringComparison.OrdinalIgnoreCase) ||
-         s.Contains("quota reached", StringComparison.OrdinalIgnoreCase));
 
     /// <summary>
     /// Coalesces consecutive <see cref="TextContent"/> items and consecutive
@@ -9729,6 +9726,7 @@ internal class FunctionCallProcessor
     {
         var allContents = new List<AIContent>();
         var resultPayloads = new Dictionary<string, ToolResultPayload>(StringComparer.Ordinal);
+        var outcomes = new Dictionary<string, FunctionCallOutcome>(StringComparer.Ordinal);
 
         for (var i = 0; i < toolRequests.Count; i++)
         {
@@ -9769,21 +9767,23 @@ internal class FunctionCallProcessor
             if (outcome.ShouldTerminate)
                 break;
 
-            if (outcome.WasOutputTool)
+            if (outcome.Outcome.Disposition == FunctionInvocationDisposition.OutputToolTerminated)
                 continue;
 
             var functionResult = FunctionExecutionCore.ToFunctionResultContent(outcome);
             allContents.Add(functionResult);
             resultPayloads[outcome.CallId] = outcome.ResultPayload;
+            outcomes[outcome.CallId] = ToCallOutcome(outcome);
         }
 
         // Extract successful functions
-        var successfulFunctions = ExtractSuccessfulFunctions(allContents, toolRequests);
+        var successfulFunctions = ExtractSuccessfulFunctions(outcomes);
 
         return new ToolExecutionResult(
             new ChatMessage(ChatRole.Tool, allContents),
             successfulFunctions,
-            resultPayloads);
+            resultPayloads,
+            outcomes);
     }
 
     /// <summary>
@@ -9899,7 +9899,10 @@ internal class FunctionCallProcessor
                         {
                             CallId = pending.FunctionCall.CallId, FunctionName = pending.FunctionCall.Name,
                             Function = pending.Function, Invocation = pending.Invocation,
-                            Result = reason, ResultPayload = ToolResultPayload.FromResult(reason)
+                            Result = reason, ResultPayload = ToolResultPayload.FromResult(reason),
+                            Outcome = FunctionInvocationOutcome.Interrupted("admission_interrupted_turn"),
+                            Settlement = FunctionBodySettlement.NotStarted,
+                            ToolHarnessName = pending.ToolHarnessName, CallType = pending.CallType
                         }
                     };
                 }
@@ -9932,11 +9935,16 @@ internal class FunctionCallProcessor
             }
             catch (Exception ex)
             {
+                // ExecuteFunctionBodyAsync settles its own failures, so this is a failure to start the body
+                // (for example cancellation while waiting for a parallel slot).
+                var (failureOutcome, _) = FunctionExecutionCore.ClassifyBodyException(ex, cancellationToken);
                 var result = new FunctionBodyExecutionResult(
                     item.Preparation,
                     $"Error executing tool: {ex.Message}",
                     new ToolResultMetadata(),
-                    ex);
+                    ex,
+                    failureOutcome,
+                    FunctionBodySettlement.NotStarted);
                 return (item.Index, Result: result);
             }
             finally
@@ -9954,6 +9962,7 @@ internal class FunctionCallProcessor
         // AfterFunction runs serially in model order. This is the state commit phase.
         var allContents = new List<AIContent>();
         var resultPayloads = new Dictionary<string, ToolResultPayload>(StringComparer.Ordinal);
+        var outcomes = new Dictionary<string, FunctionCallOutcome>(StringComparer.Ordinal);
         for (var i = 0; i < preparations.Count; i++)
         {
             var preparation = preparations[i];
@@ -9972,15 +9981,16 @@ internal class FunctionCallProcessor
             if (outcome.ShouldTerminate)
                 break;
 
-            if (outcome.WasOutputTool)
+            if (outcome.Outcome.Disposition == FunctionInvocationDisposition.OutputToolTerminated)
                 continue;
 
             allContents.Add(FunctionExecutionCore.ToFunctionResultContent(outcome));
             resultPayloads[outcome.CallId] = outcome.ResultPayload;
+            outcomes[outcome.CallId] = ToCallOutcome(outcome);
         }
 
         // Extract successful functions
-        var successfulFunctions = ExtractSuccessfulFunctions(allContents, toolRequests);
+        var successfulFunctions = ExtractSuccessfulFunctions(outcomes);
 
         var afterParallelExecutionState = agentContext.State.MiddlewareState;
         await agentContext.PublishAsync(Agent.BuildMiddlewareStateSnapshotEvent(
@@ -10006,69 +10016,31 @@ internal class FunctionCallProcessor
         return new ToolExecutionResult(
             new ChatMessage(ChatRole.Tool, allContents),
             successfulFunctions,
-            resultPayloads);
+            resultPayloads,
+            outcomes);
     }
 
+    private static FunctionCallOutcome ToCallOutcome(FunctionExecutionOutcome outcome) =>
+        new(outcome.CallId, outcome.FunctionName, outcome.Outcome, outcome.Settlement);
+
     /// <summary>
-    /// Extracts successful function names from execution results.
-    /// Only includes functions that completed without errors.
+    /// Names of the functions whose calls ended <see cref="FunctionInvocationDisposition.Success"/>.
     /// </summary>
     private static HashSet<string> ExtractSuccessfulFunctions(
-        IList<AIContent> resultContents,
-        IList<FunctionCallContent> toolRequests)
+        IReadOnlyDictionary<string, FunctionCallOutcome> outcomes)
     {
         var successful = new HashSet<string>();
-
-        foreach (var content in resultContents)
+        foreach (var outcome in outcomes.Values)
         {
-            if (content is FunctionResultContent frc && IsFunctionResultSuccessful(frc))
+            if (outcome.Outcome.Disposition == FunctionInvocationDisposition.Success &&
+                !string.IsNullOrEmpty(outcome.FunctionName))
             {
-                // Find the tool name from the original request
-                foreach (var toolRequest in toolRequests)
-                {
-                    if (toolRequest.CallId == frc.CallId && !string.IsNullOrEmpty(toolRequest.Name))
-                    {
-                        successful.Add(toolRequest.Name);
-                        break;
-                    }
-                }
+                successful.Add(outcome.FunctionName);
             }
         }
 
         return successful;
     }
-
-    /// <summary>
-    /// Determines if a function result indicates success.
-    /// Checks for exceptions and error-like result strings.
-    /// </summary>
-    private static bool IsFunctionResultSuccessful(FunctionResultContent result)
-    {
-        // Exception present = failure
-        if (result.Exception != null)
-            return false;
-
-        // Check if result looks like an error message
-        var resultStr = result.Result?.ToString();
-        return !IsLikelyErrorString(resultStr);
-    }
-
-    /// <summary>
-    /// Heuristic to detect error strings in function results.
-    /// Mirrors the error detection logic used in Agent.
-    /// </summary>
-    private static bool IsLikelyErrorString(string? s) =>
-        !string.IsNullOrEmpty(s) &&
-        (s.StartsWith("Error:", StringComparison.OrdinalIgnoreCase) ||
-         s.StartsWith("Failed:", StringComparison.OrdinalIgnoreCase) ||
-         s.Contains("exception occurred", StringComparison.OrdinalIgnoreCase) ||
-         s.Contains("unhandled exception", StringComparison.OrdinalIgnoreCase) ||
-         s.Contains("exception was thrown", StringComparison.OrdinalIgnoreCase) ||
-         s.Contains("rate limit exceeded", StringComparison.OrdinalIgnoreCase) ||
-         s.Contains("rate limited", StringComparison.OrdinalIgnoreCase) ||
-         s.Contains("quota exceeded", StringComparison.OrdinalIgnoreCase) ||
-         s.Contains("quota reached", StringComparison.OrdinalIgnoreCase) ||
-         s.Contains("timeout", StringComparison.OrdinalIgnoreCase));
 
     /// <summary>
     /// Formats an exception for inclusion in function results sent to the LLM.
@@ -10582,6 +10554,7 @@ internal record ToolExecutionResult(
     ChatMessage Message,
     HashSet<string> SuccessfulFunctions,
     IReadOnlyDictionary<string, ToolResultPayload> ResultPayloads,
+    IReadOnlyDictionary<string, FunctionCallOutcome> Outcomes,
     bool OutputToolCalled = false);
 
 #endregion

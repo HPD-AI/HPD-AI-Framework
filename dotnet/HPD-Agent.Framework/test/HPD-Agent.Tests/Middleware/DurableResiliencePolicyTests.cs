@@ -144,7 +144,6 @@ public sealed class DurableResiliencePolicyTests
                 modelRetryCalls++;
                 return Task.FromResult<TimeSpan?>(TimeSpan.FromSeconds(3));
             })
-                .WithErrorDetector(static result => result.Exception is not null)
                 .WithExternalPIIDetector((_, _) =>
             {
                 piiCalls++;
@@ -168,8 +167,7 @@ public sealed class DurableResiliencePolicyTests
         Assert.Equal(1, functionRetryCalls);
         Assert.Equal(1, modelRetryCalls);
 
-        var totalErrors = Assert.Single((await agent.GetAgentAsync()).Middlewares.OfType<TotalErrorThresholdMiddleware>());
-        Assert.Same((await agent.GetAgentAsync()).Config!.Resilience!.ErrorDetector, totalErrors.CustomErrorDetector);
+        Assert.Single((await agent.GetAgentAsync()).Middlewares.OfType<TotalErrorThresholdMiddleware>());
 
         var pii = Assert.Single((await agent.GetAgentAsync()).Middlewares.OfType<PIIMiddleware>());
         Assert.Same((await agent.GetAgentAsync()).Middlewares[0], pii);
@@ -181,27 +179,24 @@ public sealed class DurableResiliencePolicyTests
     public void ProcessLocalPolicies_AreNotSerialized()
     {
         var config = new AgentConfig { Name = "Unserializable policy" }
-            .WithErrorDetector(static result => result.Exception is not null);
+            .WithFunctionRetryStrategy(static (_, _, _) => Task.FromResult<TimeSpan?>(null));
 
         var exception = Assert.Throws<AgentRunConfigurationException>(() =>
             HpdAgentConfigSerializer.Serialize(config));
 
         Assert.Equal("RuntimeOnlyProviderConfiguration", exception.Code);
-        Assert.Equal("resilience.errorDetector", exception.Path);
+        Assert.Equal("resilience.functionRetryStrategy", exception.Path);
     }
 
     [Fact]
     public void ConfigureCallbackDelegates_BecomeProcessLocalPolicies()
     {
-        Func<FunctionResultContentAlias, bool> detector = static result => result.Exception is not null;
         Func<string, CancellationToken, Task<IEnumerable<PIIMatch>>> piiDetector =
             static (_, _) => Task.FromResult<IEnumerable<PIIMatch>>([]);
 
         var config = new AgentConfig { Name = "Configure callbacks" }
-            .WithTotalErrorThreshold(threshold => threshold.CustomErrorDetector = detector)
             .WithPIIProtection(pii => pii.ExternalDetector = piiDetector);
 
-        Assert.Same(detector, config.Resilience!.ErrorDetector);
         Assert.Same(piiDetector, config.Privacy!.ExternalPIIDetector);
     }
 }

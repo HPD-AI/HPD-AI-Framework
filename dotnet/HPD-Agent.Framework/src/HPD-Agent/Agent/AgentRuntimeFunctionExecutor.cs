@@ -139,13 +139,8 @@ internal sealed class AgentRuntimeFunctionExecutor : IRuntimeFunctionExecutor
             Result = outcome.Result,
             Payload = outcome.ResultPayload,
             Exception = outcome.Exception,
-            Succeeded = outcome.Exception is null &&
-                !outcome.WasBlocked &&
-                !outcome.WasUnknown &&
-                !outcome.WasOutputTool,
-            WasBlocked = outcome.WasBlocked,
-            WasUnknown = outcome.WasUnknown,
-            WasOutputTool = outcome.WasOutputTool,
+            Outcome = outcome.Outcome,
+            Settlement = outcome.Settlement,
             ResultMetadata = outcome.ResultMetadata
         };
     }

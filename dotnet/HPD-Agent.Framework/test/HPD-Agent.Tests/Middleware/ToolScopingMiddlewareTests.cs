@@ -297,7 +297,9 @@ public class ContainerMiddlewareTests
             runConfig: new AgentRunConfig());
         await middleware.BeforeFunctionAsync(functionContext, CancellationToken.None);
 
-        var result = Assert.IsType<string>(functionContext.OverrideResult);
+        Assert.False(functionContext.IsBlocked);
+        Assert.Equal("collapsed_target_recovered", functionContext.UnknownTargetReasonCode);
+        var result = Assert.IsType<string>(functionContext.UnknownTargetResult);
         Assert.Contains("ListDirectory", result);
         Assert.Contains("CodingToolHarness", result);
         Assert.Contains("Retry", result);
@@ -375,7 +377,7 @@ public class ContainerMiddlewareTests
             runConfig: new AgentRunConfig());
         await middleware.BeforeFunctionAsync(functionContext, CancellationToken.None);
 
-        Assert.Null(functionContext.OverrideResult);
+        Assert.Null(functionContext.UnknownTargetResult);
     }
 
     [Fact]

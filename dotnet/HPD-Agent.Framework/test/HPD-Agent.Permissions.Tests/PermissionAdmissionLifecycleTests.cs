@@ -341,6 +341,27 @@ public sealed class PermissionAdmissionLifecycleTests
         Assert.Equal(PermissionDecisionKind.Deny, terminal.DecisionKind);
     }
 
+    [Theory]
+    [InlineData(PermissionDeniedBehavior.InterruptTurn)]
+    [InlineData(PermissionDeniedBehavior.ReturnToModel)]
+    public async Task PolicyDenialBlocksTheCallAsDenied(PermissionDeniedBehavior behavior)
+    {
+        await using var fixture = await Fixture.Create(policyResult: new()
+        { Outcome = new PermissionDeny("Prohibited", behavior) });
+        var config = new AgentRunConfig();
+        var context = fixture.Context.AsBeforeFunction(fixture.Function, "denied", new Dictionary<string, object?>(), config);
+        context.ResolvedFunction = fixture.Middleware.ResolveFunction(fixture.Function, null, config, agentConfig: null);
+
+        await fixture.Middleware.BeforeFunctionAsync(context, CancellationToken.None);
+
+        Assert.True(context.IsBlocked);
+        Assert.Equal(FunctionInvocationDisposition.Denied, context.BlockOutcome!.Disposition);
+        Assert.Equal("permission_denied", context.BlockOutcome.ReasonCode);
+        Assert.Equal(FunctionBodySettlement.NotStarted, context.BlockSettlement);
+        // Rejection interrupts the turn; feedback returns the denial to the model and the turn continues.
+        Assert.Equal(behavior == PermissionDeniedBehavior.InterruptTurn, fixture.Context.State.IsTerminated);
+    }
+
     [Fact]
     public async Task ConstructionBypassSkipsPolicyAndRecordsOneResolution()
     {

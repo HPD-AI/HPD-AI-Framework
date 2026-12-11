@@ -51,8 +51,9 @@ public class PermissionMiddlewareRunConfigTests
         context.ResolvedFunction = middleware.ResolveFunction(function, null, context.RunConfig, agentConfig: null);
         await middleware.BeforeFunctionAsync(context, CancellationToken.None);
 
-        context.BlockExecution.Should().BeFalse();
-        context.OverrideResult.Should().BeNull();
+        context.IsBlocked.Should().BeFalse();
+        context.BlockOutcome.Should().BeNull();
+        context.BlockResult.Should().BeNull();
     }
 
     [Fact]
@@ -73,8 +74,9 @@ public class PermissionMiddlewareRunConfigTests
         context.ResolvedFunction = middleware.ResolveFunction(function, null, context.RunConfig, agentConfig: definition);
         await middleware.BeforeFunctionAsync(context, CancellationToken.None);
 
-        context.BlockExecution.Should().BeFalse();
-        context.OverrideResult.Should().BeNull();
+        context.IsBlocked.Should().BeFalse();
+        context.BlockOutcome.Should().BeNull();
+        context.BlockResult.Should().BeNull();
     }
 
     [Fact]
@@ -93,8 +95,9 @@ public class PermissionMiddlewareRunConfigTests
         context.ResolvedFunction = middleware.ResolveFunction(function, null, context.RunConfig, agentConfig: null);
         await middleware.BeforeFunctionAsync(context, CancellationToken.None);
 
-        context.BlockExecution.Should().BeFalse();
-        context.OverrideResult.Should().BeNull();
+        context.IsBlocked.Should().BeFalse();
+        context.BlockOutcome.Should().BeNull();
+        context.BlockResult.Should().BeNull();
     }
 
     [PermissionPolicyDefinition(ImmediatePermissionPolicy.Id)]

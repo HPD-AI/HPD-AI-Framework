@@ -106,7 +106,7 @@ public sealed class DebugTuiTests
             "step-1",
             new ToolResultPayload(Text:
                 """<debug tool="Debug" action="stepOver" success="true" status="Stopped" />"""),
-            Name: "Debug"));
+            Name: "Debug") { Disposition = global::HPD.Agent.FunctionInvocationDisposition.Success });
         Render(state, registry).Should().Contain("Debug · step over");
 
         await state.ApplyEventAsync(new DebugExecutionCommandAppliedEvent
@@ -177,7 +177,7 @@ public sealed class DebugTuiTests
             "launch-1",
             new ToolResultPayload(Text:
                 """<debug tool="Debug" action="launch" success="true" warning="no_initial_stop_strategy" />"""),
-            Name: "Debug"));
+            Name: "Debug") { Disposition = global::HPD.Agent.FunctionInvocationDisposition.Success });
 
         Render(state, registry).Should().Contain(
             "No stopping strategy was configured");
@@ -220,7 +220,7 @@ public sealed class DebugTuiTests
             "debug-1",
             new ToolResultPayload(Text:
                 """<error tool="Debug" action="getModules" success="false" kind="capability_unavailable">The adapter does not support modules.</error>"""),
-            Name: "Debug"));
+            Name: "Debug") { Disposition = global::HPD.Agent.FunctionInvocationDisposition.Success });
 
         var rendered = Render(state, registry);
         rendered.Should().Contain("Debug failed · get modules");
@@ -245,7 +245,7 @@ public sealed class DebugTuiTests
         await state.ApplyEventAsync(new ToolCallResultEvent(
             "debug-1",
             new ToolResultPayload(Text: ""),
-            Name: "Debug"));
+            Name: "Debug") { Disposition = global::HPD.Agent.FunctionInvocationDisposition.Success });
 
         Render(state, registry).Should()
             .Contain("Debug failed · launch")
@@ -271,7 +271,7 @@ public sealed class DebugTuiTests
         await state.ApplyEventAsync(new ToolCallResultEvent(
             "debug-1",
             new ToolResultPayload(Text: ""),
-            Name: "Debug"));
+            Name: "Debug") { Disposition = global::HPD.Agent.FunctionInvocationDisposition.Success });
         Render(state, registry).Should()
             .Contain("Debug failed · invalid request")
             .And.Contain("empty result");
@@ -301,7 +301,7 @@ public sealed class DebugTuiTests
                         error_type = "validation_error",
                         errors = new[] { "malformed error entry" }
                     })),
-                Name: "Debug")).AsTask());
+                Name: "Debug") { Disposition = global::HPD.Agent.FunctionInvocationDisposition.Success }).AsTask());
 
         exception.Should().BeNull();
         Render(state, registry).Should()
@@ -341,7 +341,7 @@ public sealed class DebugTuiTests
             "snapshot-1",
             new ToolResultPayload(Text:
                 """<debug tool="Debug" action="snapshot" success="true" status="Stopped" />"""),
-            Name: "Debug"));
+            Name: "Debug") { Disposition = global::HPD.Agent.FunctionInvocationDisposition.Success });
 
         Render(state, registry).Should()
             .NotContain("ended without a result")
@@ -431,7 +431,7 @@ public sealed class DebugTuiTests
                         }
                     }
                 })),
-            Name: "Debug"));
+            Name: "Debug") { Disposition = global::HPD.Agent.FunctionInvocationDisposition.Success });
 
         var rendered = Render(state, registry);
         rendered.Should().Contain("Debug failed · launch");

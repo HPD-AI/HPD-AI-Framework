@@ -9,7 +9,7 @@ namespace HPD.Agent.Middleware.Function;
 /// <para>
 /// Creates a linked cancellation token source with the specified timeout.
 /// If the function doesn't complete within the timeout period, the operation
-/// is cancelled and a TimeoutException is thrown.
+/// is cancelled and a <see cref="FunctionTimeoutException"/> carrying the body task is thrown.
 /// </para>
 ///
 /// <para><b>Usage:</b></para>
@@ -62,8 +62,36 @@ public class FunctionTimeoutMiddleware : IAgentMiddleware
             _ = task.ContinueWith(static completed => _ = completed.Exception,
                 CancellationToken.None, TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously,
                 TaskScheduler.Default);
-            throw new TimeoutException(
-                $"Function '{request.Function?.Name ?? "Unknown"}' timed out after {_timeout.TotalSeconds:F1} seconds");
+            throw new FunctionTimeoutException(request.Function?.Name ?? "Unknown", _timeout, task);
         }
     }
+}
+
+/// <summary>
+/// Thrown when <see cref="FunctionTimeoutMiddleware"/> stops waiting for a function body. The wait ended; the body
+/// may still be running. <see cref="BodyTask"/> tells whether it has finished since.
+/// </summary>
+public sealed class FunctionTimeoutException : TimeoutException
+{
+    /// <summary>Creates the exception for a body that did not finish within <paramref name="timeout"/>.</summary>
+    public FunctionTimeoutException(string functionName, TimeSpan timeout, Task bodyTask)
+        : base($"Function '{functionName}' timed out after {timeout.TotalSeconds:F1} seconds")
+    {
+        FunctionName = functionName ?? throw new ArgumentNullException(nameof(functionName));
+        Timeout = timeout;
+        BodyTask = bodyTask ?? throw new ArgumentNullException(nameof(bodyTask));
+    }
+
+    /// <summary>The function whose wait timed out.</summary>
+    public string FunctionName { get; }
+
+    /// <summary>The timeout that elapsed.</summary>
+    public TimeSpan Timeout { get; }
+
+    /// <summary>The body task that was being waited for. It may still be running.</summary>
+    public Task BodyTask { get; }
+
+    /// <summary>Whether the body is known to have stopped at the time of the call.</summary>
+    public FunctionBodySettlement Settlement =>
+        BodyTask.IsCompleted ? FunctionBodySettlement.Settled : FunctionBodySettlement.Unsettled;
 }

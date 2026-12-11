@@ -132,7 +132,10 @@ internal static class Ev
         => new(callId, messageId, name, json);
 
     internal static ToolCallResultEvent ToolResult(string callId, string? text = null, bool isError = false, JsonElement? json = null)
-        => new(callId, new ToolResultPayload(text, json)) { IsError = isError };
+        => new(callId, new ToolResultPayload(text, json))
+        {
+            Disposition = isError ? FunctionInvocationDisposition.Failed : FunctionInvocationDisposition.Success
+        };
 
     internal static SubAgentInvocationStartedEvent SubAgentStarted(
         string invocation,

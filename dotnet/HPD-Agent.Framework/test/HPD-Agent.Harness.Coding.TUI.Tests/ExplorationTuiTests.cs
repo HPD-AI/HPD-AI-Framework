@@ -73,6 +73,7 @@ public sealed class ExplorationTuiTests
             ToolHarnessName: "CodingToolHarness",
             Name: "CodingToolHarness")
         {
+            Disposition = global::HPD.Agent.FunctionInvocationDisposition.Success,
             MessageId = "msg-1"
         });
 
@@ -105,6 +106,7 @@ public sealed class ExplorationTuiTests
             ToolHarnessName: "CodingToolHarness",
             Name: "CodingToolHarness")
         {
+            Disposition = global::HPD.Agent.FunctionInvocationDisposition.Success,
             MessageId = "msg-1"
         });
         await state.ApplyEventAsync(new ToolCallStartEvent(
@@ -118,6 +120,7 @@ public sealed class ExplorationTuiTests
             ToolHarnessName: "CodingToolHarness",
             Name: "CodingToolHarness")
         {
+            Disposition = global::HPD.Agent.FunctionInvocationDisposition.Success,
             MessageId = "msg-1"
         });
 
@@ -253,6 +256,7 @@ public sealed class ExplorationTuiTests
         await state.ApplyEventAsync(new ToolCallArgsEvent("call-command-1", """{"command":"pwd"}"""));
         await state.ApplyEventAsync(new ToolCallResultEvent("call-command-1", new ToolResultPayload(Text: "ok"), Name: "ExecuteCommand")
         {
+            Disposition = global::HPD.Agent.FunctionInvocationDisposition.Success,
             MessageId = "msg-1"
         });
 
@@ -278,6 +282,7 @@ public sealed class ExplorationTuiTests
         await state.ApplyEventAsync(new ToolCallArgsEvent(callId, argsJson));
         await state.ApplyEventAsync(new ToolCallResultEvent(callId, new ToolResultPayload(Text: resultXml), Name: name)
         {
+            Disposition = global::HPD.Agent.FunctionInvocationDisposition.Success,
             MessageId = messageId
         });
         await state.ApplyEventAsync(new ToolCallEndEvent(callId, messageId, name, argsJson));

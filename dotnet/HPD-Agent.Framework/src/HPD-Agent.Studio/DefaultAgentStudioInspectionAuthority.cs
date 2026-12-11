@@ -1619,6 +1619,7 @@ public sealed class DefaultAgentStudioInspectionAuthority(IServiceProvider servi
                 if (value.Name is { Length: > 0 } name) writer.WriteString("tool.name", name);
                 if (value.ToolHarnessName is { Length: > 0 } resultHarness)
                     writer.WriteString("tool.harness", resultHarness);
+                writer.WriteString("tool.disposition", value.Disposition.ToString());
                 break;
             case ThreadExecutionStartedEvent value:
                 writer.WriteString("execution.id", value.ThreadExecutionId);

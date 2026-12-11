@@ -71,7 +71,6 @@ public sealed class AgentConfigMethodsTests
     public void ResilienceAndPII_WriteTheSamePortableDefinitionDeterministically_AndKeepStrategiesByReference()
     {
         Func<Exception, int, CancellationToken, Task<TimeSpan?>> retryStrategy = static (_, _, _) => Task.FromResult<TimeSpan?>(null);
-        Func<FunctionResultContent, bool> errorDetector = static _ => true;
         Func<string, CancellationToken, Task<IEnumerable<PIIMatch>>> piiDetector = static (_, _) => Task.FromResult<IEnumerable<PIIMatch>>([]);
 
         var builder = new AgentConfig()
@@ -82,7 +81,6 @@ public sealed class AgentConfigMethodsTests
             .WithPIIProtection(pii => pii.EmailStrategy = PIIStrategy.Mask)
             .WithFunctionRetryStrategy(retryStrategy)
             .WithModelRetryStrategy(retryStrategy)
-            .WithErrorDetector(errorDetector)
             .WithExternalPIIDetector(piiDetector);
         var config = new AgentConfig()
             .WithErrorHandling(maxConsecutiveCalls: 4)
@@ -92,7 +90,6 @@ public sealed class AgentConfigMethodsTests
             .WithPIIProtection(pii => pii.EmailStrategy = PIIStrategy.Mask)
             .WithFunctionRetryStrategy(retryStrategy)
             .WithModelRetryStrategy(retryStrategy)
-            .WithErrorDetector(errorDetector)
             .WithExternalPIIDetector(piiDetector);
 
         AssertSamePortablePart(builder, config);
@@ -101,23 +98,15 @@ public sealed class AgentConfigMethodsTests
         Assert.Equal(PIIStrategy.Mask, config.Privacy!.PII!.EmailStrategy);
         Assert.Same(builder.Resilience!.FunctionRetryStrategy, config.Resilience.FunctionRetryStrategy);
         Assert.Same(builder.Resilience.ModelRetryStrategy, config.Resilience.ModelRetryStrategy);
-        Assert.Same(builder.Resilience.ErrorDetector, config.Resilience.ErrorDetector);
         Assert.Same(builder.Privacy!.ExternalPIIDetector, config.Privacy.ExternalPIIDetector);
     }
 
     [Fact]
-    public void TotalErrorThreshold_CustomDetector_IsProcessLocalOnTheDefinition()
+    public void TotalErrorThreshold_Configure_SetsThePortablePolicy()
     {
-        Func<FunctionResultContent, bool> detector = static _ => false;
-
-        var config = new AgentConfig().WithTotalErrorThreshold(threshold =>
-        {
-            threshold.MaxTotalErrors = 4;
-            threshold.CustomErrorDetector = detector;
-        });
+        var config = new AgentConfig().WithTotalErrorThreshold(threshold => threshold.MaxTotalErrors = 4);
 
         Assert.Equal(4, config.Resilience!.TotalErrors!.MaxTotalErrors);
-        Assert.Same(detector, config.Resilience.ErrorDetector);
     }
 
     [Fact]

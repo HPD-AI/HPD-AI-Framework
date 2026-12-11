@@ -159,8 +159,8 @@ await using var runtime = await new AgentRuntimeBuilder()
     .BuildAsync();
 ```
 
-`WithModelRetryStrategy`, `WithErrorDetector`, and `WithExternalPIIDetector` set
-the model retry strategy, the total-error detector, and the external PII detector.
+`WithModelRetryStrategy` and `WithExternalPIIDetector` set the model retry
+strategy and the external PII detector.
 They live on `ResilienceConfig` and `PrivacyConfig` as members marked
 `[ProcessLocal]`. A copy of the definition (`AgentConfig.Clone()`) keeps them, so
 an agent the runtime builds from a code definition uses them; a definition that

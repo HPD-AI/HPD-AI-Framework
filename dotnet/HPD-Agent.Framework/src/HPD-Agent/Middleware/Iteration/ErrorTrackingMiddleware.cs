@@ -82,8 +82,8 @@ public class ErrorTrackingMiddleware : IAgentMiddleware
         AfterIterationContext context,
         CancellationToken cancellationToken)
     {
-        // Only reset if ALL tools succeeded
-        if (context.AllToolsSucceeded)
+        // Reset unless a call ended with an error disposition. Denial, short-circuit and cancellation are not errors.
+        if (!context.AnyToolFailed)
         {
             //   Immediate state update - no GetPendingState() needed!
             context.UpdateMiddlewareState<ErrorTrackingStateData>(s => s.ResetFailures());

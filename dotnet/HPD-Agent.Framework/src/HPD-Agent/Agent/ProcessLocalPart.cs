@@ -68,9 +68,6 @@ public static class ProcessLocalPartKinds
     /// <summary>A function or model retry strategy (<c>resilience.functionRetryStrategy</c>, <c>resilience.modelRetryStrategy</c>).</summary>
     public const string RetryStrategy = "retryStrategy";
 
-    /// <summary>A function-result error detector (<c>resilience.errorDetector</c>).</summary>
-    public const string ErrorDetector = "errorDetector";
-
     /// <summary>An external PII detector (<c>privacy.externalPIIDetector</c>).</summary>
     public const string PiiDetector = "piiDetector";
 

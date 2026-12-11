@@ -1002,8 +1002,10 @@ public sealed class ThreadProjection
             tool.Name = result.Name ?? tool.Name;
             tool.Result = result.Result;
             tool.ResultText = text;
-            tool.Status = result.IsError ? ToolCallStatus.Failed : ToolCallStatus.Completed;
-            if (result.IsError)
+            // The disposition says how the call ended; the result text is only what the model was given.
+            var failed = result.Disposition.IsError();
+            tool.Status = failed ? ToolCallStatus.Failed : ToolCallStatus.Completed;
+            if (failed)
             {
                 tool.Error = text.Length > 0 ? text : "The tool failed.";
                 _errors = null;
