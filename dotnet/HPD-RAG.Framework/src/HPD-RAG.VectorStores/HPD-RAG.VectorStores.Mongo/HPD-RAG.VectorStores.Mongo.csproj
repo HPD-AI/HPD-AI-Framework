@@ -12,6 +12,9 @@
     <ProjectReference Include="..\..\HPD-RAG.Core\HPD-RAG.Core.csproj" />
   </ItemGroup>
   <ItemGroup>
-    <PackageReference Include="Microsoft.SemanticKernel.Connectors.MongoDB" Version="1.*-*" />
+    <PackageReference Include="Microsoft.SemanticKernel.Connectors.MongoDB" Version="1.74.0-preview" />
+    <!-- Lifts the connector's MongoDB driver (3.5.2) to one whose SharpCompress and Snappier are patched
+         (GHSA-6c8g-7p36-r338, GHSA-pggp-6c3x-2xmx). -->
+    <PackageReference Include="MongoDB.Driver" Version="3.14.1" />
   </ItemGroup>
 </Project>

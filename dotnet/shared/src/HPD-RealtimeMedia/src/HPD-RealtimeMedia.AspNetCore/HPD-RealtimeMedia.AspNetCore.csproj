@@ -18,8 +18,8 @@
 
   <ItemGroup>
     <!-- The consuming application owns the XML-comment source generator. -->
-    <PackageReference Include="Microsoft.AspNetCore.OpenApi" Version="11.0.0" ExcludeAssets="analyzers" Condition="'$(TargetFramework)' == 'net11.0'" />
-    <PackageReference Include="Microsoft.AspNetCore.OpenApi" Version="10.0.15" ExcludeAssets="analyzers" Condition="'$(TargetFramework)' == 'net10.0'" />
+    <PackageReference Include="Microsoft.AspNetCore.OpenApi" Version="11.0.1" ExcludeAssets="analyzers" Condition="'$(TargetFramework)' == 'net11.0'" />
+    <PackageReference Include="Microsoft.AspNetCore.OpenApi" Version="10.0.16" ExcludeAssets="analyzers" Condition="'$(TargetFramework)' == 'net10.0'" />
     <ProjectReference Include="..\HPD-Audio.Calls\HPD-Audio.Calls.csproj" />
     <ProjectReference Include="..\HPD-Audio.Carriers\HPD-Audio.Carriers.csproj" />
     <ProjectReference Include="..\HPD-Audio.Sip\HPD-Audio.Sip.csproj" />

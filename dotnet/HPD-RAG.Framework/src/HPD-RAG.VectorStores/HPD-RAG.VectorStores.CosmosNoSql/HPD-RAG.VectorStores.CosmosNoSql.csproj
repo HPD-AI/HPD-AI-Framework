@@ -12,6 +12,8 @@
     <ProjectReference Include="..\..\HPD-RAG.Core\HPD-RAG.Core.csproj" />
   </ItemGroup>
   <ItemGroup>
-    <PackageReference Include="Microsoft.SemanticKernel.Connectors.AzureCosmosDBNoSQL" Version="1.*-*" />
+    <PackageReference Include="Microsoft.SemanticKernel.Connectors.AzureCosmosDBNoSQL" Version="1.51.0-preview" />
+    <!-- This connector stopped at 1.51 when it was renamed; lift Semantic Kernel past GHSA-2ww3-72rp-wpp4. -->
+    <PackageReference Include="Microsoft.SemanticKernel.Core" Version="1.83.0" />
   </ItemGroup>
 </Project>

@@ -12,6 +12,6 @@
     <ProjectReference Include="..\..\HPD-RAG.Core\HPD-RAG.Core.csproj" />
   </ItemGroup>
   <ItemGroup>
-    <PackageReference Include="Microsoft.SemanticKernel.Connectors.Qdrant" Version="1.*-*" />
+    <PackageReference Include="Microsoft.SemanticKernel.Connectors.Qdrant" Version="1.74.0-preview" />
   </ItemGroup>
 </Project>

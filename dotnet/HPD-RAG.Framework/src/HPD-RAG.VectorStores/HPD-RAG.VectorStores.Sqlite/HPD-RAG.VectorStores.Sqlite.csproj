@@ -12,6 +12,10 @@
     <ProjectReference Include="..\..\HPD-RAG.Core\HPD-RAG.Core.csproj" />
   </ItemGroup>
   <ItemGroup>
-    <PackageReference Include="Microsoft.SemanticKernel.Connectors.Sqlite" Version="1.*-*" />
+    <PackageReference Include="Microsoft.SemanticKernel.Connectors.Sqlite" Version="1.51.0-preview" />
+    <!-- This connector stopped at 1.51 when it was renamed; lift Semantic Kernel past GHSA-2ww3-72rp-wpp4. -->
+    <PackageReference Include="Microsoft.SemanticKernel.Core" Version="1.83.0" />
+    <!-- Lifts the bundled SQLite past GHSA-2m69-gcr7-jv3q. -->
+    <PackageReference Include="SQLitePCLRaw.lib.e_sqlite3" Version="2.1.14" />
   </ItemGroup>
 </Project>
