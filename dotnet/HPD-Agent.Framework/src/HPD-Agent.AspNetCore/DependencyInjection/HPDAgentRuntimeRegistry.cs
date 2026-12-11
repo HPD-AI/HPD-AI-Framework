@@ -37,17 +37,7 @@ internal sealed class HPDAgentRuntimeRegistry : IAsyncDisposable
                 $"No HPD agent runtime is registered under the name '{name}'. Call AddHPDAgentRuntime first.");
         var composition = _serviceProvider.GetRequiredService<HPDApplicationComposition>();
         var host = new HPDAgentHost(name, ct => BuildAsync(registration, composition, ct), registration.Transport);
-        var services = new HPDAgentHostingServices(
-            new AgentSessionService(host),
-            new AgentThreadService(host),
-            new AgentThreadExecutionService(host),
-            new AgentContentService(host),
-            new AgentDefinitionService(host),
-            new AgentMiddlewareResponseService(host),
-            new AgentStreamingService(host, inputComposition: composition.Inputs),
-            new AgentCapabilityService(host),
-            new AgentCompositionService(host),
-            new ProviderAccountManagementService(host));
+        var services = HPDAgentHostingServices.Create(host, composition.Inputs);
         return new HPDHostedAgentRuntime(host, services, composition.Events, composition.Inputs);
     }
 

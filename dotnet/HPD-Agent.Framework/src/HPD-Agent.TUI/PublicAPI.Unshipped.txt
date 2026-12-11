@@ -1,1 +1,157 @@
 #nullable enable
+HPD.Agent.TUI.AgentActions
+HPD.Agent.TUI.AgentActions.AnswerAsync(HPD.Agent.IAgentResponseEvent! response, HPD.Agent.ThreadKey? asker = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<HPD.Agent.Hosting.Lifecycle.AgentServiceResult<HPD.Agent.AgentRespondResult!>!>!
+HPD.Agent.TUI.AgentActions.CompactAsync(HPD.Agent.ThreadCompactionRequest! request, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<HPD.Agent.Hosting.Lifecycle.AgentServiceResult<HPD.Agent.Hosting.Data.InputSubmissionDto!>!>!
+HPD.Agent.TUI.AgentActions.CompactAsync(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<HPD.Agent.Hosting.Lifecycle.AgentServiceResult<HPD.Agent.Hosting.Data.InputSubmissionDto!>!>!
+HPD.Agent.TUI.AgentActions.ForkAsync(string? atMessageId = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<HPD.Agent.Hosting.Lifecycle.AgentServiceResult<HPD.Agent.Hosting.Data.ThreadForkResultDto!>!>!
+HPD.Agent.TUI.AgentActions.NavigateAsync(HPD.Agent.TUI.ThreadTarget! target, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<HPD.Agent.Hosting.Lifecycle.AgentServiceResult!>!
+HPD.Agent.TUI.AgentActions.NewThreadAsync(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<HPD.Agent.Hosting.Lifecycle.AgentServiceResult<HPD.Agent.Hosting.Data.ThreadDto!>!>!
+HPD.Agent.TUI.AgentActions.RenameSessionAsync(string! title, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<HPD.Agent.Hosting.Data.SessionDto?>!
+HPD.Agent.TUI.AgentActions.RunConfig.get -> HPD.Agent.AgentRunConfig?
+HPD.Agent.TUI.AgentActions.RunConfig.set -> void
+HPD.Agent.TUI.AgentActions.SubmitAsync(string! text, HPD.Agent.AgentRunConfig? runConfig = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<HPD.Agent.Hosting.Lifecycle.AgentServiceResult<HPD.Agent.Hosting.Data.InputSubmissionDto!>!>!
+HPD.Agent.TUI.AgentActions.SubmitAsync(System.Collections.Generic.IReadOnlyList<Microsoft.Extensions.AI.AIContent!>! content, HPD.Agent.AgentRunConfig? runConfig = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<HPD.Agent.Hosting.Lifecycle.AgentServiceResult<HPD.Agent.Hosting.Data.InputSubmissionDto!>!>!
+HPD.Agent.TUI.AgentEventBatch
+HPD.Agent.TUI.AgentEventBatch.AgentEventBatch(System.Collections.Generic.IReadOnlyList<HPD.Agent.AgentEvent!>! Events, bool IsLive, HPD.Agent.ThreadSetCursor! Cursor) -> void
+HPD.Agent.TUI.AgentEventBatch.Cursor.get -> HPD.Agent.ThreadSetCursor!
+HPD.Agent.TUI.AgentEventBatch.Cursor.init -> void
+HPD.Agent.TUI.AgentEventBatch.Events.get -> System.Collections.Generic.IReadOnlyList<HPD.Agent.AgentEvent!>!
+HPD.Agent.TUI.AgentEventBatch.Events.init -> void
+HPD.Agent.TUI.AgentEventBatch.IsLive.get -> bool
+HPD.Agent.TUI.AgentEventBatch.IsLive.init -> void
+HPD.Agent.TUI.AgentEventContext
+HPD.Agent.TUI.AgentEventContext.AgentEventContext() -> void
+HPD.Agent.TUI.AgentEventContext.AgentEventContext(bool IsLive, HPD.Agent.ThreadSetCursor! Cursor, HPD.Agent.ThreadKey Thread, int Depth) -> void
+HPD.Agent.TUI.AgentEventContext.Cursor.get -> HPD.Agent.ThreadSetCursor!
+HPD.Agent.TUI.AgentEventContext.Cursor.init -> void
+HPD.Agent.TUI.AgentEventContext.Depth.get -> int
+HPD.Agent.TUI.AgentEventContext.Depth.init -> void
+HPD.Agent.TUI.AgentEventContext.IsLive.get -> bool
+HPD.Agent.TUI.AgentEventContext.IsLive.init -> void
+HPD.Agent.TUI.AgentEventContext.Thread.get -> HPD.Agent.ThreadKey
+HPD.Agent.TUI.AgentEventContext.Thread.init -> void
+HPD.Agent.TUI.AgentRequestContext
+HPD.Agent.TUI.AgentRequestContext.Asker.get -> HPD.Agent.ThreadKey
+HPD.Agent.TUI.AgentRequestContext.DialogOptions(string? title = null) -> HPD.TUI.Flows.DialogShowOptions!
+HPD.Agent.TUI.AgentRequestContext.Dialogs.get -> HPD.TUI.Flows.DialogService!
+HPD.Agent.TUI.AgentRequestContext.IsRestored.get -> bool
+HPD.Agent.TUI.AgentRequestContext.Minimize() -> void
+HPD.Agent.TUI.AgentRequestContext.Presentation.get -> HPD.TUI.Flows.DialogPresentation?
+HPD.Agent.TUI.AgentRequestContext.RequestId.get -> string!
+HPD.Agent.TUI.AgentRequestOptions
+HPD.Agent.TUI.AgentRequestOptions.PermissionTitle.get -> System.Func<HPD.Agent.PermissionRequestEvent!, string!>?
+HPD.Agent.TUI.AgentRequestOptions.PermissionTitle.init -> void
+HPD.Agent.TUI.AgentRequestOptions.Presentation.get -> HPD.TUI.Flows.DialogPresentation?
+HPD.Agent.TUI.AgentRequestOptions.Presentation.init -> void
+HPD.Agent.TUI.AgentRequests
+HPD.Agent.TUI.AgentRequests.ClientTool(string! name, System.Func<HPD.Agent.ClientTools.ClientToolInvokeRequestEvent!, System.Threading.CancellationToken, System.Threading.Tasks.ValueTask<object?>>! run) -> HPD.Agent.TUI.AgentRequests!
+HPD.Agent.TUI.AgentRequests.Dispose() -> void
+HPD.Agent.TUI.AgentRequests.Handle<TRequest>(System.Func<TRequest!, HPD.Agent.TUI.AgentRequestContext!, System.Threading.CancellationToken, System.Threading.Tasks.ValueTask<HPD.Agent.IAgentResponseEvent?>>! handler) -> HPD.Agent.TUI.AgentRequests!
+HPD.Agent.TUI.AgentRequests.Minimized.get -> System.Collections.Generic.IReadOnlyList<HPD.Agent.Hosting.Data.PendingAgentRequestDto!>!
+HPD.Agent.TUI.AgentRequests.ReopenAsync(string! requestId, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
+HPD.Agent.TUI.AgentThread
+HPD.Agent.TUI.AgentThread.Actions.get -> HPD.Agent.TUI.AgentActions!
+HPD.Agent.TUI.AgentThread.DisposeAsync() -> System.Threading.Tasks.ValueTask
+HPD.Agent.TUI.AgentThread.Faulted -> System.Action<HPD.Agent.TUI.AgentThreadFault!>?
+HPD.Agent.TUI.AgentThread.IsRunning.get -> bool
+HPD.Agent.TUI.AgentThread.Key.get -> HPD.Agent.ThreadKey?
+HPD.Agent.TUI.AgentThread.MapTranscript(HPD.TUI.Transcript.TranscriptModel! transcript, HPD.Agent.TUI.AgentTranscriptOptions? options = null) -> HPD.Agent.TUI.AgentTranscriptMapping!
+HPD.Agent.TUI.AgentThread.On<TEvent>(System.Action<TEvent!, HPD.Agent.TUI.AgentEventContext>! handler) -> System.IDisposable!
+HPD.Agent.TUI.AgentThread.OnBatch(System.Action<HPD.Agent.TUI.AgentEventBatch!>! handler) -> System.IDisposable!
+HPD.Agent.TUI.AgentThread.PendingRequests.get -> System.Collections.Generic.IReadOnlyList<HPD.Agent.Hosting.Data.PendingAgentRequestDto!>!
+HPD.Agent.TUI.AgentThread.ShowRequestsWith(HPD.TUI.Flows.DialogService! dialogs, HPD.Agent.TUI.AgentRequestOptions? options = null) -> HPD.Agent.TUI.AgentRequests!
+HPD.Agent.TUI.AgentThread.Target.get -> HPD.Agent.TUI.ThreadTarget!
+HPD.Agent.TUI.AgentThreadFault
+HPD.Agent.TUI.AgentThreadFault.AgentThreadFault(HPD.Agent.TUI.AgentThreadFaultKind Kind, System.Exception! Exception, HPD.Agent.AgentEvent? Event = null) -> void
+HPD.Agent.TUI.AgentThreadFault.Event.get -> HPD.Agent.AgentEvent?
+HPD.Agent.TUI.AgentThreadFault.Event.init -> void
+HPD.Agent.TUI.AgentThreadFault.Exception.get -> System.Exception!
+HPD.Agent.TUI.AgentThreadFault.Exception.init -> void
+HPD.Agent.TUI.AgentThreadFault.Kind.get -> HPD.Agent.TUI.AgentThreadFaultKind
+HPD.Agent.TUI.AgentThreadFault.Kind.init -> void
+HPD.Agent.TUI.AgentThreadFaultKind
+HPD.Agent.TUI.AgentThreadFaultKind.Feed = 1 -> HPD.Agent.TUI.AgentThreadFaultKind
+HPD.Agent.TUI.AgentThreadFaultKind.Handler = 0 -> HPD.Agent.TUI.AgentThreadFaultKind
+HPD.Agent.TUI.AgentThreadFaultKind.Request = 2 -> HPD.Agent.TUI.AgentThreadFaultKind
+HPD.Agent.TUI.AgentThreadOptions
+HPD.Agent.TUI.AgentThreadOptions.Hierarchy.get -> HPD.Agent.AgentEventHierarchy
+HPD.Agent.TUI.AgentThreadOptions.Hierarchy.init -> void
+HPD.Agent.TUI.AgentThreadOptions.LoadHistory.get -> bool
+HPD.Agent.TUI.AgentThreadOptions.LoadHistory.init -> void
+HPD.Agent.TUI.AgentTranscriptMapping
+HPD.Agent.TUI.AgentTranscriptMapping.Dispose() -> void
+HPD.Agent.TUI.AgentTranscriptMapping.Transcript.get -> HPD.TUI.Transcript.TranscriptModel!
+HPD.Agent.TUI.AgentTranscriptOptions
+HPD.Agent.TUI.AgentTranscriptOptions.Markdown.get -> HPD.TUI.Markdown.MarkdownStreamOptions?
+HPD.Agent.TUI.AgentTranscriptOptions.Markdown.init -> void
+HPD.Agent.TUI.AgentTranscriptOptions.ReasoningTitle.get -> string!
+HPD.Agent.TUI.AgentTranscriptOptions.ReasoningTitle.init -> void
+HPD.Agent.TUI.AgentTranscriptOptions.ShowReasoning.get -> bool
+HPD.Agent.TUI.AgentTranscriptOptions.ShowReasoning.init -> void
+HPD.Agent.TUI.AgentTranscriptOptions.ToolCell.get -> System.Func<HPD.Agent.TUI.ToolCallInfo!, HPD.TUI.Transcript.TranscriptCell?>?
+HPD.Agent.TUI.AgentTranscriptOptions.ToolCell.init -> void
+HPD.Agent.TUI.AgentTranscriptRenderers
+HPD.Agent.TUI.ThreadTarget
+HPD.Agent.TUI.ThreadTarget.AgentId.get -> string?
+HPD.Agent.TUI.ThreadTarget.IsDraft.get -> bool
+HPD.Agent.TUI.ThreadTarget.Key.get -> HPD.Agent.ThreadKey?
+HPD.Agent.TUI.ThreadTarget.SessionId.get -> string?
+HPD.Agent.TUI.ThreadTarget.ThreadId.get -> string?
+HPD.Agent.TUI.ToolArgumentKind
+HPD.Agent.TUI.ToolArgumentKind.Array = 3 -> HPD.Agent.TUI.ToolArgumentKind
+HPD.Agent.TUI.ToolArgumentKind.Boolean = 6 -> HPD.Agent.TUI.ToolArgumentKind
+HPD.Agent.TUI.ToolArgumentKind.Missing = 0 -> HPD.Agent.TUI.ToolArgumentKind
+HPD.Agent.TUI.ToolArgumentKind.Null = 1 -> HPD.Agent.TUI.ToolArgumentKind
+HPD.Agent.TUI.ToolArgumentKind.Number = 5 -> HPD.Agent.TUI.ToolArgumentKind
+HPD.Agent.TUI.ToolArgumentKind.Object = 2 -> HPD.Agent.TUI.ToolArgumentKind
+HPD.Agent.TUI.ToolArgumentKind.String = 4 -> HPD.Agent.TUI.ToolArgumentKind
+HPD.Agent.TUI.ToolArgumentValue
+HPD.Agent.TUI.ToolArgumentValue.EnumerateArray() -> System.Collections.Generic.IReadOnlyList<HPD.Agent.TUI.ToolArgumentValue>!
+HPD.Agent.TUI.ToolArgumentValue.IsArray.get -> bool
+HPD.Agent.TUI.ToolArgumentValue.IsObject.get -> bool
+HPD.Agent.TUI.ToolArgumentValue.Kind.get -> HPD.Agent.TUI.ToolArgumentKind
+HPD.Agent.TUI.ToolArgumentValue.ToolArgumentValue() -> void
+HPD.Agent.TUI.ToolArgumentValue.TryGetArray(string! name, out HPD.Agent.TUI.ToolArgumentValue value) -> bool
+HPD.Agent.TUI.ToolArgumentValue.TryGetBoolean(out bool value) -> bool
+HPD.Agent.TUI.ToolArgumentValue.TryGetBoolean(string! name, out bool value) -> bool
+HPD.Agent.TUI.ToolArgumentValue.TryGetInt32(out int value) -> bool
+HPD.Agent.TUI.ToolArgumentValue.TryGetInt32(string! name, out int value) -> bool
+HPD.Agent.TUI.ToolArgumentValue.TryGetObject(string! name, out HPD.Agent.TUI.ToolArgumentValue value) -> bool
+HPD.Agent.TUI.ToolArgumentValue.TryGetProperty(string! name, out HPD.Agent.TUI.ToolArgumentValue value) -> bool
+HPD.Agent.TUI.ToolArgumentValue.TryGetString(out string? value) -> bool
+HPD.Agent.TUI.ToolArgumentValue.TryGetString(string! name, out string? value) -> bool
+HPD.Agent.TUI.ToolCallArguments
+HPD.Agent.TUI.ToolCallArguments.Diagnostic.get -> string?
+HPD.Agent.TUI.ToolCallArguments.IsObject.get -> bool
+HPD.Agent.TUI.ToolCallArguments.IsValidJson.get -> bool
+HPD.Agent.TUI.ToolCallArguments.RawJson.get -> string!
+HPD.Agent.TUI.ToolCallArguments.Root.get -> HPD.Agent.TUI.ToolArgumentValue
+HPD.Agent.TUI.ToolCallCell
+HPD.Agent.TUI.ToolCallCell.Call.get -> HPD.Agent.TUI.ToolCallInfo!
+HPD.Agent.TUI.ToolCallCell.Call.init -> void
+HPD.Agent.TUI.ToolCallCell.ToolCallCell(HPD.Agent.TUI.ToolCallInfo! Call) -> void
+HPD.Agent.TUI.ToolCallInfo
+HPD.Agent.TUI.ToolCallInfo.Arguments.get -> HPD.Agent.TUI.ToolCallArguments!
+HPD.Agent.TUI.ToolCallInfo.Arguments.init -> void
+HPD.Agent.TUI.ToolCallInfo.CallId.get -> string!
+HPD.Agent.TUI.ToolCallInfo.CallId.init -> void
+HPD.Agent.TUI.ToolCallInfo.Name.get -> string!
+HPD.Agent.TUI.ToolCallInfo.Name.init -> void
+HPD.Agent.TUI.ToolCallInfo.Result.get -> HPD.Agent.ToolResultPayload?
+HPD.Agent.TUI.ToolCallInfo.Result.init -> void
+HPD.Agent.TUI.ToolCallInfo.Status.get -> HPD.Agent.TUI.ToolCallStatus
+HPD.Agent.TUI.ToolCallInfo.Status.init -> void
+HPD.Agent.TUI.ToolCallInfo.ToolCallInfo(string! CallId, string! Name, HPD.Agent.TUI.ToolCallArguments! Arguments, HPD.Agent.TUI.ToolCallStatus Status, HPD.Agent.ToolResultPayload? Result) -> void
+HPD.Agent.TUI.ToolCallStatus
+HPD.Agent.TUI.ToolCallStatus.Cancelled = 3 -> HPD.Agent.TUI.ToolCallStatus
+HPD.Agent.TUI.ToolCallStatus.Completed = 1 -> HPD.Agent.TUI.ToolCallStatus
+HPD.Agent.TUI.ToolCallStatus.Failed = 2 -> HPD.Agent.TUI.ToolCallStatus
+HPD.Agent.TUI.ToolCallStatus.Running = 0 -> HPD.Agent.TUI.ToolCallStatus
+override HPD.Agent.TUI.ToolArgumentValue.ToString() -> string!
+static HPD.Agent.TUI.AgentThread.OpenAsync(HPD.Agent.Hosting.Lifecycle.HPDAgentHostingServices! services, HPD.TUI.Core.ITuiDispatcher! dispatcher, HPD.Agent.TUI.ThreadTarget! target, HPD.Agent.TUI.AgentThreadOptions? options = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<HPD.Agent.TUI.AgentThread!>!
+static HPD.Agent.TUI.AgentTranscriptRenderers.AddAgentCells(this HPD.TUI.Transcript.TranscriptRenderers! renderers) -> HPD.TUI.Transcript.TranscriptRenderers!
+static HPD.Agent.TUI.ThreadTarget.Draft(string? agentId = null) -> HPD.Agent.TUI.ThreadTarget!
+static HPD.Agent.TUI.ThreadTarget.Existing(string! sessionId, string! threadId, string? agentId = null) -> HPD.Agent.TUI.ThreadTarget!
+static HPD.Agent.TUI.ToolCallArguments.Empty.get -> HPD.Agent.TUI.ToolCallArguments!
+static HPD.Agent.TUI.ToolCallArguments.Parse(string? rawJson) -> HPD.Agent.TUI.ToolCallArguments!
+HPD.Agent.TUI.AgentActions.CancelAsync(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<HPD.Agent.Hosting.Lifecycle.AgentServiceResult<HPD.Agent.Hosting.Data.ThreadExecutionCancellationDto!>!>!
