@@ -20,6 +20,7 @@ public sealed class CommandPaletteView : Component, IFocusable
         _controller.Submitted = item => _router.TryExecute(item.Value.SlashName.AsSpan());
         _view = new SelectionView<CommandDescriptor>(_selection, _controller);
         Refresh(model);
+        ObserveModel(_selection);
     }
 
     public CommandModel Model { get; }
@@ -51,10 +52,30 @@ public sealed class CommandPaletteView : Component, IFocusable
         return new CommandPaletteView(model, new CommandRouter(model));
     }
 
+    /// <inheritdoc />
+    protected override void OnAttached()
+    {
+        Model.Changed += OnCommandsChanged;
+        if (_refreshed < Model.Commands.Count) OnCommandsChanged(ModelChange.Layout);
+    }
+
+    /// <inheritdoc />
+    protected override void OnDetached() => Model.Changed -= OnCommandsChanged;
+
+    // Commands are only registered, never removed, so a change appends the new ones.
+    private void OnCommandsChanged(ModelChange change)
+    {
+        Refresh(Model);
+        InvalidateLayout();
+    }
+
+    private int _refreshed;
+
     private void Refresh(CommandModel model)
     {
-        foreach (var command in model.Commands)
+        for (; _refreshed < model.Commands.Count; _refreshed++)
         {
+            var command = model.Commands[_refreshed];
             if (command.Hidden)
             {
                 continue;

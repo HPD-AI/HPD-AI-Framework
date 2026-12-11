@@ -14,6 +14,7 @@ public sealed class PromptView : Component, IFocusable
     public PromptView(PromptModel model, PromptController controller)
     {
         _model = model ?? throw new ArgumentNullException(nameof(model));
+        ObserveModel(_model);
         _controller = controller ?? throw new ArgumentNullException(nameof(controller));
     }
 

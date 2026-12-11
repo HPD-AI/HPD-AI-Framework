@@ -11,6 +11,7 @@ public sealed class ActivityGroupView : Component, IAnimationParticipant
     public ActivityGroupView(ActivityGroupModel model)
     {
         _model = model ?? throw new ArgumentNullException(nameof(model));
+        ObserveModel(_model);
     }
 
     public ActivityGroupModel Model => _model;

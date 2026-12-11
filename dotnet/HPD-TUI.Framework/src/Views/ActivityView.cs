@@ -12,6 +12,7 @@ public sealed class ActivityView : Component, IAnimationParticipant
     public ActivityView(ActivityModel model)
     {
         _model = model ?? throw new ArgumentNullException(nameof(model));
+        ObserveModel(_model);
     }
 
     public ActivityModel Model => _model;

@@ -4,18 +4,26 @@ public sealed class SelectionModel<T> : CollectionModel<T>
 {
     public const int DefaultMaxVisibleItems = 12;
 
+    private T? _currentValue;
+
     public SelectionModel()
     {
         MaxVisibleItems = DefaultMaxVisibleItems;
+        Selection.Changed = () => OnChanged(ModelChange.Paint);
     }
 
     public SelectionModel(ICollectionSource<T> source)
         : base(source)
     {
         MaxVisibleItems = DefaultMaxVisibleItems;
+        Selection.Changed = () => OnChanged(ModelChange.Paint);
     }
 
-    public T? CurrentValue { get; set; }
+    public T? CurrentValue
+    {
+        get => _currentValue;
+        set => Set(ref _currentValue, value, ModelChange.Paint);
+    }
 
     public SelectionState<T> Selection { get; } = new();
 

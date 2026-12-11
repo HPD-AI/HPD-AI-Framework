@@ -23,6 +23,7 @@ public sealed class CollectionListView<T> : Component, IFocusable
         Func<KeyEvent, bool>? handleInput = null)
     {
         _model = model ?? throw new ArgumentNullException(nameof(model));
+        ObserveModel(_model);
         _navigation = navigation ?? throw new ArgumentNullException(nameof(navigation));
         _mode = mode;
         _isChecked = isChecked;

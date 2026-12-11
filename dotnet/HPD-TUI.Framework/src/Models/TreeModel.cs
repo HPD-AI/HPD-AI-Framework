@@ -1,7 +1,10 @@
 namespace HPD.TUI.Models;
 
-public sealed class TreeModel<T>
+public sealed class TreeModel<T> : TuiModel
 {
+    private string? _selectedKey;
+    private bool _leafOnlySelection;
+
     private readonly List<TreeNode<T>> _roots = [];
     private readonly HashSet<string> _expanded = new(StringComparer.Ordinal);
 
@@ -9,22 +12,37 @@ public sealed class TreeModel<T>
 
     public ViewportModel Viewport { get; } = new();
 
-    public string? SelectedKey { get; set; }
+    public string? SelectedKey
+    {
+        get => _selectedKey;
+        set => Set(ref _selectedKey, value, ModelChange.Paint);
+    }
 
-    public bool LeafOnlySelection { get; set; }
+    public bool LeafOnlySelection
+    {
+        get => _leafOnlySelection;
+        set => Set(ref _leafOnlySelection, value);
+    }
 
     public TreeModel<T> AddRoot(TreeNode<T> node)
     {
         _roots.Add(node ?? throw new ArgumentNullException(nameof(node)));
         _expanded.Add(node.Key);
+        OnChanged();
         return this;
     }
 
     public bool IsExpanded(string key) => _expanded.Contains(key);
 
-    public void Expand(string key) => _expanded.Add(key);
+    public void Expand(string key)
+    {
+        if (_expanded.Add(key)) OnChanged();
+    }
 
-    public void Collapse(string key) => _expanded.Remove(key);
+    public void Collapse(string key)
+    {
+        if (_expanded.Remove(key)) OnChanged();
+    }
 
     public void Toggle(string key)
     {
@@ -32,6 +50,7 @@ public sealed class TreeModel<T>
         {
             _expanded.Add(key);
         }
+        OnChanged();
     }
 
     public TreeNode<T>? Find(string key)

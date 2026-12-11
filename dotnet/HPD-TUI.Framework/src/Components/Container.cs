@@ -46,6 +46,7 @@ public class Container : Component
         var y = 0;
         foreach (var child in _children)
         {
+            if (!IsChildShown(child, in context)) continue;
             var measurement = MeasureChild(child, in context,
                 HPD.TUI.Layout.LayoutConstraints.Loose(maxWidth, context.Height), 0, y);
             minWidth = Math.Max(minWidth, measurement.MinWidth);
@@ -59,14 +60,13 @@ public class Container : Component
     public override void Render(in RenderContext context, ref DisplayListBuilder output)
     {
         var maxWidth = output.MaxWidth;
+        var first = true;
         for (var i = 0; i < _children.Count; i++)
         {
+            if (!IsChildShown(_children[i], in context)) continue;
+            if (!first) output.WriteLineBreak();
             output.Render(_children[i], in context, maxWidth);
-
-            if (i < _children.Count - 1)
-            {
-                output.WriteLineBreak();
-            }
+            first = false;
         }
     }
 
@@ -74,7 +74,7 @@ public class Container : Component
     {
         foreach (var child in _children)
         {
-            if (child.HandleInput(in key))
+            if (ChildAcceptsInput(child) && child.HandleInput(in key))
             {
                 return true;
             }

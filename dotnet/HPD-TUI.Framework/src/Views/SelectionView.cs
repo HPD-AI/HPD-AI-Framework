@@ -14,6 +14,7 @@ public sealed class SelectionView<T> : Component, IFocusable
     public SelectionView(SelectionModel<T> model, SelectionController<T> controller)
     {
         _model = model ?? throw new ArgumentNullException(nameof(model));
+        ObserveModel(_model);
         _controller = controller ?? throw new ArgumentNullException(nameof(controller));
         _list = new CollectionListView<T>(
             _model,

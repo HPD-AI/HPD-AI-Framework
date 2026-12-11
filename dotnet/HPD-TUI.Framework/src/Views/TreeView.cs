@@ -14,6 +14,7 @@ public sealed class TreeView<T> : Component, IFocusable
     public TreeView(TreeModel<T> model, TreeController<T>? controller = null)
     {
         _model = model ?? throw new ArgumentNullException(nameof(model));
+        ObserveModel(_model);
         _controller = controller ?? new TreeController<T>(_model);
     }
 

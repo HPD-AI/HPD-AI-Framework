@@ -2,7 +2,20 @@ namespace HPD.TUI.Models;
 
 public sealed class SelectionState<T>
 {
-    public string? SelectedKey { get; set; }
+    private string? _selectedKey;
+
+    internal Action? Changed { get; set; }
+
+    public string? SelectedKey
+    {
+        get => _selectedKey;
+        set
+        {
+            if (StringComparer.Ordinal.Equals(_selectedKey, value)) return;
+            _selectedKey = value;
+            Changed?.Invoke();
+        }
+    }
 
     public T? GetSelectedValue(CollectionModel<T> model)
     {
@@ -30,6 +43,8 @@ public sealed class MultiSelectionState<T>
 {
     private readonly HashSet<string> _selectedKeys = new(StringComparer.Ordinal);
 
+    internal Action? Changed { get; set; }
+
     public IReadOnlySet<string> SelectedKeys => _selectedKeys;
 
     public int MinSelected { get; init; }
@@ -49,6 +64,7 @@ public sealed class MultiSelectionState<T>
 
         if (_selectedKeys.Remove(item.Key))
         {
+            Changed?.Invoke();
             return true;
         }
 
@@ -58,6 +74,7 @@ public sealed class MultiSelectionState<T>
         }
 
         _selectedKeys.Add(item.Key);
+        Changed?.Invoke();
         return true;
     }
 

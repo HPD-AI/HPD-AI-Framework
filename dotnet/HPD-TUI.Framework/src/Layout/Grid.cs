@@ -76,7 +76,7 @@ public sealed class Grid : Component
             width += widths[i];
         }
 
-        width += Math.Max(0, (_columns.Count - 1) * ColumnGap);
+        width += Math.Max(0, (CountShownColumns(in context) - 1) * ColumnGap);
         width = Math.Min(width, maxWidth);
 
         var height = 0;
@@ -113,6 +113,7 @@ public sealed class Grid : Component
 
             for (var columnIndex = 0; columnIndex < _columns.Count; columnIndex++)
             {
+                if (!IsColumnShown(in context, columnIndex)) continue;
                 if (columnIndex < row.Cells.Count)
                 {
                     RenderCell(row.Cells[columnIndex], _columns[columnIndex], new LayoutRect(x, rowY, widths[columnIndex], rowHeight), in context, ref output);
@@ -135,7 +136,7 @@ public sealed class Grid : Component
         {
             foreach (var cell in row.Cells)
             {
-                if (cell.HandleInput(in key))
+                if (ChildAcceptsInput(cell) && cell.HandleInput(in key))
                 {
                     return true;
                 }
@@ -152,12 +153,18 @@ public sealed class Grid : Component
             throw new ArgumentException("Destination is smaller than the column count.", nameof(destination));
         }
 
-        var available = Math.Max(0, maxWidth - Math.Max(0, (_columns.Count - 1) * ColumnGap));
+        var available = Math.Max(0, maxWidth - Math.Max(0, (CountShownColumns(in context) - 1) * ColumnGap));
         var fillWeight = 0;
 
         for (var i = 0; i < _columns.Count; i++)
         {
             var column = _columns[i];
+            if (!IsColumnShown(in context, i))
+            {
+                destination[i] = 0;
+                continue;
+            }
+
             switch (column.Width.Kind)
             {
                 case SizePolicyKind.Fixed:
@@ -183,7 +190,7 @@ public sealed class Grid : Component
         var remaining = available;
         for (var i = 0; i < _columns.Count; i++)
         {
-            if (_columns[i].Width.Kind != SizePolicyKind.Fill)
+            if (_columns[i].Width.Kind != SizePolicyKind.Fill || !IsColumnShown(in context, i))
             {
                 continue;
             }
@@ -201,7 +208,7 @@ public sealed class Grid : Component
 
         for (var i = 0; remaining > 0 && i < _columns.Count; i++)
         {
-            if (_columns[i].Width.Kind != SizePolicyKind.Fill)
+            if (_columns[i].Width.Kind != SizePolicyKind.Fill || !IsColumnShown(in context, i))
             {
                 continue;
             }
@@ -209,6 +216,30 @@ public sealed class Grid : Component
             destination[i]++;
             remaining--;
         }
+    }
+
+    // A column is hidden below its breakpoint, or when every cell placed in it is hidden.
+    private bool IsColumnShown(in RenderContext context, int columnIndex)
+    {
+        var hideBelow = _columns[columnIndex].HideBelow;
+        if (hideBelow > 0 && context.Width < hideBelow) return false;
+        var hasCell = false;
+        foreach (var row in _rows)
+        {
+            if (columnIndex >= row.Cells.Count) continue;
+            hasCell = true;
+            if (IsChildShown(row.Cells[columnIndex], in context)) return true;
+        }
+
+        return !hasCell;
+    }
+
+    private int CountShownColumns(in RenderContext context)
+    {
+        var count = 0;
+        for (var i = 0; i < _columns.Count; i++)
+            if (IsColumnShown(in context, i)) count++;
+        return count;
     }
 
     private int MeasureContentColumn(in RenderContext context, int columnIndex)
@@ -254,7 +285,7 @@ public sealed class Grid : Component
 
     private void RenderCell(IComponent cell, GridColumn column, LayoutRect rect, in RenderContext context, ref DisplayListBuilder output)
     {
-        if (rect.IsEmpty)
+        if (rect.IsEmpty || !IsChildShown(cell, in context))
         {
             return;
         }
@@ -346,6 +377,12 @@ public sealed class Grid : Component
 public readonly record struct GridColumn(SizePolicy Width)
 {
     public Thickness Padding { get; init; }
+
+    /// <summary>
+    /// The terminal width, in columns, below which this column is hidden: it takes no width and no gap, and its
+    /// cells are not drawn. Zero never hides it.
+    /// </summary>
+    public int HideBelow { get; init; }
 
     public Alignment Alignment { get; init; } = Alignment.Start;
 }

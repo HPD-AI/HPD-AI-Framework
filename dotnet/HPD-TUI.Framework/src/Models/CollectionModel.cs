@@ -1,6 +1,6 @@
 namespace HPD.TUI.Models;
 
-public class CollectionModel<T>
+public class CollectionModel<T> : TuiModel
 {
     private readonly ListCollectionSource<T> _listSource;
     private readonly ICollectionSource<T> _source;
@@ -16,6 +16,7 @@ public class CollectionModel<T>
         _source = source ?? throw new ArgumentNullException(nameof(source));
         _listSource = source as ListCollectionSource<T> ?? new ListCollectionSource<T>();
         _items = new ItemsView(_source);
+        Filter.Changed = () => OnChanged();
     }
 
     public IReadOnlyList<CollectionItem<T>> Items => _items;
@@ -87,6 +88,7 @@ public class CollectionModel<T>
     {
         EnsureListBacked();
         _listSource.Add(item);
+        OnChanged();
         return this;
     }
 
@@ -94,6 +96,7 @@ public class CollectionModel<T>
     {
         EnsureListBacked();
         _listSource.Add(value, title, description, category);
+        OnChanged();
         return this;
     }
 

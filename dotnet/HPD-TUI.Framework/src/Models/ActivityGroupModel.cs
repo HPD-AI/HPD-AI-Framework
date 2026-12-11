@@ -1,20 +1,45 @@
 namespace HPD.TUI.Models;
 
-public sealed class ActivityGroupModel
+public sealed class ActivityGroupModel : TuiModel
 {
     private readonly List<ActivityModel> _activities = [];
+    private string? _title;
+    private bool _hideCompleted;
+    private bool _autoClearCompleted;
 
-    public string? Title { get; set; }
+    public string? Title
+    {
+        get => _title;
+        set => Set(ref _title, value);
+    }
 
-    public bool HideCompleted { get; set; }
+    public bool HideCompleted
+    {
+        get => _hideCompleted;
+        set => Set(ref _hideCompleted, value);
+    }
 
-    public bool AutoClearCompleted { get; set; }
+    /// <summary>Removes an activity from the group as soon as it is completed.</summary>
+    public bool AutoClearCompleted
+    {
+        get => _autoClearCompleted;
+        set
+        {
+            if (!Set(ref _autoClearCompleted, value) || !value) return;
+            ClearCompleted();
+        }
+    }
 
     public IReadOnlyList<ActivityModel> Activities => _activities;
 
     public ActivityGroupModel Add(ActivityModel activity)
     {
-        _activities.Add(activity ?? throw new ArgumentNullException(nameof(activity)));
+        ArgumentNullException.ThrowIfNull(activity);
+        _activities.Add(activity);
+        activity.Changed += OnActivityChanged;
+        OnChanged();
+        if (_autoClearCompleted && activity.State is ActivityState.Completed)
+            ClearCompleted();
         return this;
     }
 
@@ -27,31 +52,37 @@ public sealed class ActivityGroupModel
 
     public void ClearCompleted()
     {
-        _activities.RemoveAll(static activity => activity.State is ActivityState.Completed);
+        var removed = false;
+        for (var index = _activities.Count - 1; index >= 0; index--)
+        {
+            if (_activities[index].State is not ActivityState.Completed) continue;
+            _activities[index].Changed -= OnActivityChanged;
+            _activities.RemoveAt(index);
+            removed = true;
+        }
+        if (removed) OnChanged();
     }
 
+    /// <summary>The activities to show: all of them, or those not completed when <see cref="HideCompleted"/> is set.</summary>
     public IReadOnlyList<ActivityModel> GetVisibleActivities()
     {
-        if (AutoClearCompleted)
-        {
-            ClearCompleted();
-        }
-
-        if (!HideCompleted)
-        {
+        if (!_hideCompleted)
             return _activities;
-        }
 
         var visible = new List<ActivityModel>();
         foreach (var activity in _activities)
         {
             if (activity.State != ActivityState.Completed)
-            {
                 visible.Add(activity);
-            }
         }
 
         return visible;
+    }
+
+    private void OnActivityChanged(ModelChange change)
+    {
+        OnChanged(change);
+        if (_autoClearCompleted) ClearCompleted();
     }
 
     internal ActivityGroupCheckpoint CaptureCheckpoint()
@@ -63,12 +94,19 @@ public sealed class ActivityGroupModel
 
     internal void RestoreCheckpoint(ActivityGroupCheckpoint checkpoint)
     {
-        Title = checkpoint.Title;
-        HideCompleted = checkpoint.HideCompleted;
-        AutoClearCompleted = checkpoint.AutoClearCompleted;
+        foreach (var activity in _activities)
+            activity.Changed -= OnActivityChanged;
         _activities.Clear();
+        _title = checkpoint.Title;
+        _hideCompleted = checkpoint.HideCompleted;
+        _autoClearCompleted = checkpoint.AutoClearCompleted;
         foreach (var activity in checkpoint.Activities)
-            _activities.Add(activity.Clone());
+        {
+            var copy = activity.Clone();
+            copy.Changed += OnActivityChanged;
+            _activities.Add(copy);
+        }
+        OnChanged();
     }
 }
 

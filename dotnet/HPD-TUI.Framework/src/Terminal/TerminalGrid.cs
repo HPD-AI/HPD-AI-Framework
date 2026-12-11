@@ -18,6 +18,7 @@ public sealed class TerminalGrid : ISegmentSink, IDisposable
     private char[]? _graphemes;
     private int _graphemeLength;
     private int _cursorX;
+    private int _lineStart;
     private int _cursorY;
 
     /// <summary>Creates a terminal grid.</summary>
@@ -66,7 +67,7 @@ public sealed class TerminalGrid : ISegmentSink, IDisposable
     public void Clear()
     {
         ThrowIfDisposed();
-        _cursorX = _cursorY = _graphemeLength = 0;
+        _cursorX = _cursorY = _graphemeLength = _lineStart = 0;
         _hyperlinkIds.Clear();
         _hyperlinks.Clear();
         HasTerminalCursor = false;
@@ -223,9 +224,15 @@ public sealed class TerminalGrid : ISegmentSink, IDisposable
     public bool WriteLineBreak()
     {
         ThrowIfDisposed();
-        _cursorX = 0;
+        _cursorX = _lineStart;
         return ++_cursorY < Height;
     }
+
+    /// <inheritdoc />
+    public int LineStart => _lineStart;
+
+    /// <inheritdoc />
+    public void SetLineStart(int x) => _lineStart = Math.Clamp(x, 0, Math.Max(0, Width - 1));
 
     /// <inheritdoc />
     public void MoveTo(int x, int y)

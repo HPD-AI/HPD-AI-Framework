@@ -2,7 +2,7 @@ using HPD.TUI.Core;
 
 namespace HPD.TUI.Models;
 
-public sealed class CommandModel
+public sealed class CommandModel : TuiModel
 {
     private readonly List<CommandDescriptor> _commands = [];
     private readonly Dictionary<KeyGesture, string> _keyBindings = [];
@@ -15,6 +15,7 @@ public sealed class CommandModel
     {
         ArgumentNullException.ThrowIfNull(command);
         _commands.Add(command);
+        OnChanged();
         return this;
     }
 
@@ -22,6 +23,7 @@ public sealed class CommandModel
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(commandName);
         _keyBindings[gesture] = commandName;
+        OnChanged();
         return this;
     }
 }

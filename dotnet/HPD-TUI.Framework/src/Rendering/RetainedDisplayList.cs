@@ -34,6 +34,7 @@ internal sealed class RetainedDisplayList : ISegmentSink, IRetainedDisplayListSi
     private int _componentsPainted;
     private DisplayListKey _key;
     private int _cursorX;
+    private int _lineStart;
     private int _cursorY;
     private int _maxHeight;
 
@@ -74,6 +75,7 @@ internal sealed class RetainedDisplayList : ISegmentSink, IRetainedDisplayListSi
         _buildingClips.Clear();
         _cursorX = 0;
         _cursorY = 0;
+        _lineStart = 0;
         _maxHeight = context.Height;
         _commandsBuilt = _commandsReused = _componentsPainted = 0;
         var writer = new DisplayListBuilder(this, maxWidth);
@@ -150,6 +152,9 @@ internal sealed class RetainedDisplayList : ISegmentSink, IRetainedDisplayListSi
                     break;
                 case DisplayOperationKind.Move:
                     if (!damagedOnly) destination.MoveTo(operation.X, operation.Y);
+                    break;
+                case DisplayOperationKind.LineStart:
+                    if (!damagedOnly) destination.SetLineStart(operation.X);
                     break;
                 case DisplayOperationKind.Command when operation.Command.Kind == DisplayCommandKind.SetCursor:
                     destination.SetTerminalCursor(operation.Command.Bounds.X, operation.Command.Bounds.Y);
@@ -348,9 +353,19 @@ internal sealed class RetainedDisplayList : ISegmentSink, IRetainedDisplayListSi
         if (_cursorY >= _maxHeight) return false;
         _building.Add(new DisplayOperation(DisplayOperationKind.LineBreak, default, 0, 0));
         _commandsBuilt++;
-        _cursorX = 0;
+        _cursorX = _lineStart;
         _cursorY++;
         return _cursorY < _maxHeight;
+    }
+
+    public int LineStart => _lineStart;
+
+    public void SetLineStart(int x)
+    {
+        if (_lineStart == x) return;
+        _building.Add(new DisplayOperation(DisplayOperationKind.LineStart, default, x, 0));
+        _commandsBuilt++;
+        _lineStart = x;
     }
 
     public void MoveTo(int x, int y)
@@ -392,7 +407,7 @@ internal sealed class RetainedDisplayList : ISegmentSink, IRetainedDisplayListSi
         var dependencies = _sliceDependencies.GetValueOrDefault(component.Lifecycle.Id, component.Dependencies.Layout | component.Dependencies.Paint);
         var key = CreateSliceKey(component, in context, maxWidth, dependencies);
         if (!_slices.TryGetValue(component.Lifecycle.Id, out var slice) ||
-            slice.Key != key || slice.StartX != _cursorX || slice.StartY != _cursorY ||
+            slice.Key != key || slice.StartX != _cursorX || slice.StartY != _cursorY || slice.LineStart != _lineStart ||
             !SurfaceVersionsMatch(_operations, slice.Start, slice.Count))
         {
             commandCount = 0;
@@ -423,7 +438,7 @@ internal sealed class RetainedDisplayList : ISegmentSink, IRetainedDisplayListSi
         var dependencies = CollectDependencies(component);
         _buildingSliceDependencies[component.Lifecycle.Id] = dependencies;
         _pendingSlices.Push(new PendingSlice(component.Lifecycle.Id, CreateSliceKey(component, in context, maxWidth, dependencies),
-            _building.Count, _cursorX, _cursorY));
+            _building.Count, _cursorX, _cursorY, _lineStart));
     }
 
     public void End(IComponent component)
@@ -433,7 +448,7 @@ internal sealed class RetainedDisplayList : ISegmentSink, IRetainedDisplayListSi
         var pending = _pendingSlices.Pop();
         _buildingSlices[pending.Component] = new ComponentSlice(
             pending.Key, pending.Start, _building.Count - pending.Start,
-            pending.StartX, pending.StartY, _cursorX, _cursorY);
+            pending.StartX, pending.StartY, _cursorX, _cursorY, pending.LineStart);
     }
 
     private static ComponentSliceKey CreateSliceKey(IComponent component, in RenderContext context, int maxWidth, RenderContextFields dependencies)
@@ -681,14 +696,14 @@ internal sealed class RetainedDisplayList : ISegmentSink, IRetainedDisplayListSi
         SurfaceId SurfaceId, SurfaceGeneration SurfaceGeneration, AttachmentGeneration AttachmentGeneration);
 
     private readonly record struct ComponentSlice(
-        ComponentSliceKey Key, int Start, int Count, int StartX, int StartY, int EndX, int EndY);
+        ComponentSliceKey Key, int Start, int Count, int StartX, int StartY, int EndX, int EndY, int LineStart);
 
     private readonly record struct PendingSlice(
-        ComponentId Component, ComponentSliceKey Key, int Start, int StartX, int StartY);
+        ComponentId Component, ComponentSliceKey Key, int Start, int StartX, int StartY, int LineStart);
 
     private readonly record struct ComponentRevisions(TuiRevision Layout, TuiRevision Paint);
 
-    private enum DisplayOperationKind { Command, LineBreak, Move }
+    private enum DisplayOperationKind { Command, LineBreak, Move, LineStart }
 
     public void Dispose()
     {

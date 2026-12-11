@@ -4,7 +4,18 @@ public sealed class MultiSelectionModel<T> : CollectionModel<T>
 {
     public const int DefaultMaxVisibleItems = 12;
 
-    public MultiSelectionState<T> Selection { get; private set; } = new();
+    private MultiSelectionState<T> _selection = new();
+
+    public MultiSelectionState<T> Selection
+    {
+        get => _selection;
+        private set
+        {
+            _selection.Changed = null;
+            _selection = value;
+            _selection.Changed = () => OnChanged(ModelChange.Paint);
+        }
+    }
 
     public IReadOnlySet<string> SelectedKeys => Selection.SelectedKeys;
 
@@ -25,12 +36,14 @@ public sealed class MultiSelectionModel<T> : CollectionModel<T>
     public MultiSelectionModel()
     {
         MaxVisibleItems = DefaultMaxVisibleItems;
+        _selection.Changed = () => OnChanged(ModelChange.Paint);
     }
 
     public MultiSelectionModel(ICollectionSource<T> source)
         : base(source)
     {
         MaxVisibleItems = DefaultMaxVisibleItems;
+        _selection.Changed = () => OnChanged(ModelChange.Paint);
     }
 
     public new MultiSelectionModel<T> Add(CollectionItem<T> item)

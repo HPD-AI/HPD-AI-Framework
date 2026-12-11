@@ -14,4 +14,15 @@ public interface ISegmentSink
     void MoveTo(int x, int y);
 
     void SetTerminalCursor(int x, int y);
+
+    /// <summary>The column a line break returns to; zero unless a component set it for its children.</summary>
+    int LineStart => 0;
+
+    /// <summary>
+    /// Sets the column a line break returns to, so a component drawn at a column other than zero keeps its following
+    /// lines there. A sink that does not support it keeps returning to column zero.
+    /// </summary>
+    void SetLineStart(int x)
+    {
+    }
 }

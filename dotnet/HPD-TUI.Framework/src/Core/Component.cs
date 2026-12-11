@@ -67,6 +67,8 @@ public abstract class Component : IComponent
     private ulong _layoutRevision = 1;
     private ulong _paintRevision = 1;
     private Component? _ownerComponent;
+    private List<ObservedModel>? _observedModels;
+    private bool _isVisible = true;
 
     /// <summary>Initializes a component and its stable lifecycle identity.</summary>
     protected Component() => _lifecycle = new ComponentLifecycle(this);
@@ -199,6 +201,8 @@ public abstract class Component : IComponent
         ArgumentNullException.ThrowIfNull(child);
         ArgumentOutOfRangeException.ThrowIfNegative(x);
         ArgumentOutOfRangeException.ThrowIfNegative(y);
+        if (!IsChildShown(child, in context))
+            return new Measurement(0, 0, 0);
         if (child.LayoutCachePolicy == LayoutCachePolicy.None)
             return MeasureAndRecord(child, in context, constraints);
         var key = CreateLayoutCacheKey(child, in context, constraints);
@@ -266,6 +270,133 @@ public abstract class Component : IComponent
         _paintRevision = NextRevision(_paintRevision);
         _ownerComponent?.PropagateDescendantLayoutInvalidation();
         _lifecycle.Invalidate(layout: true);
+    }
+
+    /// <summary>
+    /// Whether this component is shown. A hidden component measures 0×0, is not drawn and takes no input; layouts
+    /// leave no gap for it. It stays attached, keeps its place among its siblings and keeps observing its models.
+    /// </summary>
+    public bool IsVisible
+    {
+        get => _isVisible;
+        set => SetLayout(ref _isVisible, value);
+    }
+
+    /// <summary>Whether this component is shown at the width in <paramref name="context"/>.</summary>
+    internal virtual bool IsShown(in RenderContext context) => _isVisible;
+
+    /// <summary>Whether this component takes input; false while hidden, including by a width breakpoint.</summary>
+    internal virtual bool AcceptsInput => _isVisible;
+
+    /// <summary>Whether <paramref name="child"/> is shown at the width in <paramref name="context"/>.</summary>
+    protected static bool IsChildShown(IComponent child, in RenderContext context) =>
+        child is not Component component || component.IsShown(in context);
+
+    /// <summary>Whether this component and every component that owns it take input.</summary>
+    internal bool IsShownWithOwners
+    {
+        get
+        {
+            for (var component = this; component is not null; component = component._ownerComponent)
+                if (!component.AcceptsInput) return false;
+            return true;
+        }
+    }
+
+    /// <summary>Whether <paramref name="child"/> takes input.</summary>
+    protected static bool ChildAcceptsInput(IComponent child) =>
+        child is not Component component || component.AcceptsInput;
+
+    /// <summary>Called after this component is attached to a surface.</summary>
+    protected virtual void OnAttached()
+    {
+    }
+
+    /// <summary>Called after this component is detached from its surface.</summary>
+    protected virtual void OnDetached()
+    {
+    }
+
+    /// <summary>
+    /// Redraws this component when <paramref name="model"/> changes, while the component is attached. A change made
+    /// while it was detached is caught up when it is attached again.
+    /// </summary>
+    protected void ObserveModel(Models.TuiModel model)
+    {
+        ArgumentNullException.ThrowIfNull(model);
+        _observedModels ??= [];
+        foreach (var observed in _observedModels)
+            if (ReferenceEquals(observed.Model, model)) return;
+        var entry = new ObservedModel(this, model);
+        _observedModels.Add(entry);
+        if (_lifecycle.Attachment is not null) entry.Subscribe();
+    }
+
+    /// <summary>Stops redrawing this component for changes to <paramref name="model"/>.</summary>
+    protected void StopObservingModel(Models.TuiModel model)
+    {
+        ArgumentNullException.ThrowIfNull(model);
+        if (_observedModels is null) return;
+        for (var index = 0; index < _observedModels.Count; index++)
+        {
+            if (!ReferenceEquals(_observedModels[index].Model, model)) continue;
+            _observedModels[index].Unsubscribe();
+            _observedModels.RemoveAt(index);
+            return;
+        }
+    }
+
+    internal void NotifyAttached()
+    {
+        if (_observedModels is not null)
+        {
+            var missed = false;
+            foreach (var observed in _observedModels)
+                missed |= observed.Subscribe();
+            if (missed) InvalidateLayout();
+        }
+        OnAttached();
+    }
+
+    internal void NotifyDetached()
+    {
+        if (_observedModels is not null)
+            foreach (var observed in _observedModels)
+                observed.Unsubscribe();
+        OnDetached();
+    }
+
+    private sealed class ObservedModel(Component owner, Models.TuiModel model)
+    {
+        private ulong _seen = model.Version;
+        private bool _subscribed;
+
+        public Models.TuiModel Model { get; } = model;
+
+        // Returns whether the model changed since it was last seen.
+        public bool Subscribe()
+        {
+            if (_subscribed) return false;
+            Model.Changed += OnChanged;
+            _subscribed = true;
+            var missed = Model.Version != _seen;
+            _seen = Model.Version;
+            return missed;
+        }
+
+        public void Unsubscribe()
+        {
+            if (!_subscribed) return;
+            Model.Changed -= OnChanged;
+            _subscribed = false;
+        }
+
+        private void OnChanged(Models.ModelChange change)
+        {
+            _seen = Model.Version;
+            if (change == Models.ModelChange.Paint) owner.InvalidatePaint();
+            else owner.InvalidateLayout();
+        }
     }
 
     /// <inheritdoc />
@@ -440,6 +571,7 @@ internal sealed class ComponentLifecycle(Component owner) : IComponentLifecycle
             Attachment = null;
             throw;
         }
+        _owner.NotifyAttached();
     }
 
     public void Detach(AttachmentGeneration expectedGeneration)
@@ -449,6 +581,7 @@ internal sealed class ComponentLifecycle(Component owner) : IComponentLifecycle
             throw new InvalidOperationException("The component is not attached with the expected generation.");
         Attachment = null;
         current.Invalidate(Id, current.AttachmentGeneration, true);
+        _owner.NotifyDetached();
     }
 
     public void Invalidate(bool layout)

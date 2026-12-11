@@ -17,6 +17,7 @@ public sealed class TableView<T> : Component, IFocusable
     public TableView(TableModel<T> model)
     {
         _model = model ?? throw new ArgumentNullException(nameof(model));
+        ObserveModel(_model);
     }
 
     public TableModel<T> Model => _model;

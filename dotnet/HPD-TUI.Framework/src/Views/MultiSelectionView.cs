@@ -13,6 +13,7 @@ public sealed class MultiSelectionView<T> : Component, IFocusable
     public MultiSelectionView(MultiSelectionModel<T> model, MultiSelectionController<T> controller)
     {
         _model = model ?? throw new ArgumentNullException(nameof(model));
+        ObserveModel(_model);
         _controller = controller ?? throw new ArgumentNullException(nameof(controller));
         _list = new CollectionListView<T>(
             _model,

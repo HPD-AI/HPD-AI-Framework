@@ -2,47 +2,133 @@ using HPD.TUI.Core;
 
 namespace HPD.TUI.Models;
 
-public sealed class PromptModel
+public sealed class PromptModel : TuiModel
 {
     private readonly List<PromptPart> _parts = [];
+    private int _cursor;
+    private int _selectionStart = -1;
+    private int _selectionLength;
+    private string _placeholder = "";
+    private string _prefix = "";
+    private bool _isMultiline;
+    private char? _maskCharacter;
+    private bool _showVisualCursor;
+    private char _visualCursorCharacter = '|';
+    private Style? _textStyle;
+    private Style? _prefixStyle;
+    private Style? _placeholderStyle;
+    private Style? _visualCursorStyle;
+    private Style? _fillStyle;
+    private bool _expandToWidth;
+    private int _paddingTop;
+    private int _paddingBottom;
 
+    /// <summary>The text. Call <see cref="TuiModel.NotifyChanged"/> after changing it directly; the mutators of this model report their own changes.</summary>
     public StringBuilder Text { get; } = new();
 
-    public int Cursor { get; set; }
+    public int Cursor
+    {
+        get => _cursor;
+        set => Set(ref _cursor, value, ModelChange.Paint);
+    }
 
-    public int SelectionStart { get; set; } = -1;
+    public int SelectionStart
+    {
+        get => _selectionStart;
+        set => Set(ref _selectionStart, value, ModelChange.Paint);
+    }
 
-    public int SelectionLength { get; set; }
+    public int SelectionLength
+    {
+        get => _selectionLength;
+        set => Set(ref _selectionLength, value, ModelChange.Paint);
+    }
 
     public IReadOnlyList<PromptPart> Parts => _parts;
 
-    public string Placeholder { get; set; } = "";
+    public string Placeholder
+    {
+        get => _placeholder;
+        set => Set(ref _placeholder, value);
+    }
 
-    public string Prefix { get; set; } = "";
+    public string Prefix
+    {
+        get => _prefix;
+        set => Set(ref _prefix, value);
+    }
 
-    public bool IsMultiline { get; set; }
+    public bool IsMultiline
+    {
+        get => _isMultiline;
+        set => Set(ref _isMultiline, value);
+    }
 
-    public char? MaskCharacter { get; set; }
+    public char? MaskCharacter
+    {
+        get => _maskCharacter;
+        set => Set(ref _maskCharacter, value);
+    }
 
-    public bool ShowVisualCursor { get; set; }
+    public bool ShowVisualCursor
+    {
+        get => _showVisualCursor;
+        set => Set(ref _showVisualCursor, value, ModelChange.Paint);
+    }
 
-    public char VisualCursorCharacter { get; set; } = '|';
+    public char VisualCursorCharacter
+    {
+        get => _visualCursorCharacter;
+        set => Set(ref _visualCursorCharacter, value, ModelChange.Paint);
+    }
 
-    public Style? TextStyle { get; set; }
+    public Style? TextStyle
+    {
+        get => _textStyle;
+        set => Set(ref _textStyle, value, ModelChange.Paint);
+    }
 
-    public Style? PrefixStyle { get; set; }
+    public Style? PrefixStyle
+    {
+        get => _prefixStyle;
+        set => Set(ref _prefixStyle, value, ModelChange.Paint);
+    }
 
-    public Style? PlaceholderStyle { get; set; }
+    public Style? PlaceholderStyle
+    {
+        get => _placeholderStyle;
+        set => Set(ref _placeholderStyle, value, ModelChange.Paint);
+    }
 
-    public Style? VisualCursorStyle { get; set; }
+    public Style? VisualCursorStyle
+    {
+        get => _visualCursorStyle;
+        set => Set(ref _visualCursorStyle, value, ModelChange.Paint);
+    }
 
-    public Style? FillStyle { get; set; }
+    public Style? FillStyle
+    {
+        get => _fillStyle;
+        set => Set(ref _fillStyle, value, ModelChange.Paint);
+    }
 
-    public bool ExpandToWidth { get; set; }
+    public bool ExpandToWidth
+    {
+        get => _expandToWidth;
+        set => Set(ref _expandToWidth, value);
+    }
 
-    public int PaddingTop { get; set; }
+    public int PaddingTop
+    {
+        get => _paddingTop;
+        set => Set(ref _paddingTop, value);
+    }
 
-    public int PaddingBottom { get; set; }
+    public int PaddingBottom
+    {
+        get => _paddingBottom;
+        set => Set(ref _paddingBottom, value);
+    }
 
     public string Value => Text.ToString();
 
@@ -80,11 +166,13 @@ public sealed class PromptModel
         Text.Append(value);
         Cursor = Text.Length;
         ClearParts();
+        OnChanged();
     }
 
     public void AddPart(PromptPart part)
     {
         AddPartSorted(part);
+        OnChanged();
     }
 
     public void InsertPart(int start, string displayText, PromptPartKind kind, string? value = null)
@@ -99,6 +187,7 @@ public sealed class PromptModel
         AdjustPartsForInsertion(start, displayText.Length);
         AddPartSorted(new PromptPart(kind, start, displayText.Length, value));
         Cursor = start + displayText.Length;
+        OnChanged();
     }
 
     public void InsertText(int start, ReadOnlySpan<char> text)
@@ -112,6 +201,7 @@ public sealed class PromptModel
         Text.Insert(start, text);
         AdjustPartsForInsertion(start, text.Length);
         Cursor = start + text.Length;
+        OnChanged();
     }
 
     public void RemoveText(int start, int length)
@@ -126,11 +216,13 @@ public sealed class PromptModel
         Text.Remove(start, length);
         AdjustPartsForRemoval(start, length);
         Cursor = Math.Min(Cursor, Text.Length);
+        OnChanged();
     }
 
     public void ClearParts()
     {
         _parts.Clear();
+        OnChanged();
     }
 
     private void AdjustPartsForInsertion(int start, int length)

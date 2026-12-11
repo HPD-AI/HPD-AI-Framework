@@ -73,6 +73,19 @@ public ref struct DisplayListBuilder
     /// <summary>Appends a line-break command.</summary>
     public bool WriteLineBreak() { _count++; return _sink.WriteLineBreak(); }
 
+    /// <summary>The column a line break returns to.</summary>
+    public readonly int LineStart => _sink.LineStart;
+
+    /// <summary>
+    /// Sets the column a line break returns to for what is drawn next, so a child drawn at that column keeps its
+    /// following lines there. Restore the previous value after drawing the child.
+    /// </summary>
+    public void SetLineStart(int x)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegative(x);
+        _sink.SetLineStart(x);
+    }
+
     /// <summary>Moves the raster cursor for subsequent commands.</summary>
     public void MoveTo(int x, int y) => _sink.MoveTo(x, y);
 
@@ -116,6 +129,8 @@ public ref struct DisplayListBuilder
     public void Render(IComponent child, in RenderContext context, int maxWidth)
     {
         ArgumentNullException.ThrowIfNull(child);
+        if (child is Component component && !component.IsShown(in context))
+            return;
         var retained = _sink as IRetainedDisplayListSink;
         if (retained is not null && retained.TryReuse(child, in context, maxWidth, out var reused))
         {
