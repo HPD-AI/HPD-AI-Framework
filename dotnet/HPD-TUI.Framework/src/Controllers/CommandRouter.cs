@@ -9,6 +9,7 @@ public sealed class CommandRouter
     private readonly object _gate = new();
     private readonly List<QueuedCommand> _queued = [];
     private bool _ready;
+    private bool _draining;
 
     public CommandRouter(CommandModel model)
         : this(model, ready: true)
@@ -38,28 +39,31 @@ public sealed class CommandRouter
         }
     }
 
-    /// <summary>Starts the queued commands in the order they were queued, and runs later commands at once.</summary>
+    /// <summary>
+    /// Runs the queued commands one after another, in the order they were queued. A failed command does not stop the
+    /// ones after it. Commands passed to <see cref="ExecuteAsync"/> before the queue is empty wait behind it.
+    /// </summary>
     public void MarkReady()
     {
-        QueuedCommand[] queued;
         lock (_gate)
         {
             if (_ready)
                 return;
 
             _ready = true;
-            queued = [.. _queued];
-            _queued.Clear();
+            if (_queued.Count == 0)
+                return;
+
+            _draining = true;
         }
 
-        foreach (var command in queued)
-            _ = RunQueuedAsync(command);
+        _ = DrainAsync();
     }
 
     /// <summary>
     /// Runs a command line and completes when the command finishes; false when no command matches. Failures
-    /// propagate. While the router is not ready the command is queued until <see cref="MarkReady"/>, and
-    /// <paramref name="cancellationToken"/> cancels it while it waits.
+    /// propagate. While the router is not ready, or still running commands queued before <see cref="MarkReady"/>, the
+    /// command is queued and runs after them; <paramref name="cancellationToken"/> cancels it while it waits.
     /// </summary>
     public Task<bool> ExecuteAsync(string commandLine, CancellationToken cancellationToken = default)
     {
@@ -69,7 +73,7 @@ public sealed class CommandRouter
 
         lock (_gate)
         {
-            if (!_ready)
+            if (!_ready || _draining)
             {
                 var queued = new QueuedCommand(commandLine, cancellationToken);
                 _queued.Add(queued);
@@ -125,6 +129,27 @@ public sealed class CommandRouter
 
         await command.ExecuteAsync(new CommandContext(command, args), cancellationToken).ConfigureAwait(false);
         return true;
+    }
+
+    private async Task DrainAsync()
+    {
+        while (true)
+        {
+            QueuedCommand next;
+            lock (_gate)
+            {
+                if (_queued.Count == 0)
+                {
+                    _draining = false;
+                    return;
+                }
+
+                next = _queued[0];
+                _queued.RemoveAt(0);
+            }
+
+            await RunQueuedAsync(next).ConfigureAwait(false);
+        }
     }
 
     private async Task RunQueuedAsync(QueuedCommand queued)

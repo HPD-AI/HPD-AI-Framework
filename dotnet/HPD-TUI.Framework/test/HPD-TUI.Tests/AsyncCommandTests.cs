@@ -170,6 +170,73 @@ public sealed class AsyncCommandTests
     }
 
     [Fact]
+    public async Task HeldRouter_RunsQueuedCommandsOneAfterAnother()
+    {
+        var firstGate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var ran = new List<string>();
+        var model = new CommandModel()
+            .Register(new CommandDescriptor("slow", async (_, _) => { ran.Add("slow start"); await firstGate.Task; ran.Add("slow end"); }))
+            .Register(new CommandDescriptor("fast", _ => ran.Add("fast")));
+        var router = new CommandRouter(model, ready: false);
+
+        var slow = router.ExecuteAsync("/slow");
+        var fast = router.ExecuteAsync("/fast");
+        router.MarkReady();
+        await Task.Delay(20);
+
+        Assert.Equal(["slow start"], ran);
+        Assert.False(fast.IsCompleted);
+
+        firstGate.SetResult();
+        Assert.True(await slow.WaitAsync(Timeout));
+        Assert.True(await fast.WaitAsync(Timeout));
+        Assert.Equal(["slow start", "slow end", "fast"], ran);
+    }
+
+    [Fact]
+    public async Task HeldRouter_FailureDoesNotStopLaterQueuedCommands()
+    {
+        var ran = false;
+        var model = new CommandModel()
+            .Register(new CommandDescriptor("boom", (_, _) => ValueTask.FromException(new InvalidOperationException("boom"))))
+            .Register(new CommandDescriptor("after", _ => ran = true));
+        var router = new CommandRouter(model, ready: false);
+
+        var boom = router.ExecuteAsync("/boom");
+        var after = router.ExecuteAsync("/after");
+        router.MarkReady();
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => boom.WaitAsync(Timeout));
+        Assert.True(await after.WaitAsync(Timeout));
+        Assert.True(ran);
+    }
+
+    [Fact]
+    public async Task CommandsSentWhileTheQueueDrains_WaitBehindIt()
+    {
+        var gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var ran = new List<string>();
+        var model = new CommandModel()
+            .Register(new CommandDescriptor("queued", async (_, _) => { await gate.Task; ran.Add("queued"); }))
+            .Register(new CommandDescriptor("later", _ => ran.Add("later")));
+        var router = new CommandRouter(model, ready: false);
+
+        var queued = router.ExecuteAsync("/queued");
+        router.MarkReady();
+        var later = router.ExecuteAsync("/later");
+        await Task.Delay(20);
+
+        Assert.Empty(ran);
+        gate.SetResult();
+        Assert.True(await queued.WaitAsync(Timeout));
+        Assert.True(await later.WaitAsync(Timeout));
+        Assert.Equal(["queued", "later"], ran);
+
+        Assert.True(await router.ExecuteAsync("/later"));
+        Assert.Equal(3, ran.Count);
+    }
+
+    [Fact]
     public void CommandModel_OrderedCommandsSortsByOrderThenRegistration()
     {
         var model = new CommandModel()
