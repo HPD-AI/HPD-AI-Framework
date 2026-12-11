@@ -24,6 +24,12 @@ public sealed class PromptFlowContext<T>
         _complete(PromptResult<T>.Canceled());
     }
 
+    /// <summary>Completes the prompt asking to go one step back.</summary>
+    public void Back()
+    {
+        _complete(PromptResult<T>.Back());
+    }
+
     public void Fail(string error)
     {
         _complete(PromptResult<T>.Failed(error));

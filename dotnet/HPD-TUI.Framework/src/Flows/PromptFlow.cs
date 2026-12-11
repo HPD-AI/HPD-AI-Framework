@@ -26,6 +26,12 @@ public abstract class PromptFlow<T>
         return CreateComponent(context);
     }
 
+    internal (IComponent Component, IComponent Focus) CreateDialogContent(Action<PromptResult<T>> complete)
+    {
+        var component = CreateComponent(new PromptFlowContext<T>(complete));
+        return (component, GetInitialFocus(component));
+    }
+
     protected abstract IComponent CreateComponent(PromptFlowContext<T> context);
 
     protected virtual IComponent GetInitialFocus(IComponent component)
