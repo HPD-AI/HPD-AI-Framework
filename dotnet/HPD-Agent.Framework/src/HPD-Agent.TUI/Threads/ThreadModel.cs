@@ -276,6 +276,15 @@ public sealed class ToolCall
     /// <summary>What groups calls of one kind: the toolkit, else the call type, else the name.</summary>
     public string GroupKey { get; internal set; } = string.Empty;
 
+    /// <summary>
+    /// The key of the extension that claimed the call (<see cref="ThreadEventContext.Claim"/>) and shows it with its own
+    /// rows; null when no extension did. A claimed call stays in the projection, but views leave it out.
+    /// </summary>
+    public string? ClaimedBy { get; internal set; }
+
+    /// <summary>Whether an extension claimed the call.</summary>
+    public bool IsClaimed => ClaimedBy is not null;
+
     /// <summary>Whether the call is still running.</summary>
     public bool IsActive => Status is ToolCallStatus.Pending or ToolCallStatus.Executing;
 
@@ -324,7 +333,10 @@ public enum ThreadWorkPartKind
     Hook,
 
     /// <summary>A <see cref="ThreadWarningPart"/>.</summary>
-    Warning
+    Warning,
+
+    /// <summary>A <see cref="ThreadExtensionPart"/>.</summary>
+    Extension
 }
 
 /// <summary>One piece of a turn's work.</summary>
@@ -478,6 +490,72 @@ public sealed class ThreadWarningPart : ThreadWorkPart
     public AgentEvent? Event { get; }
 }
 
+/// <summary>A row an extension wrote during a turn (<see cref="ThreadExtensionItems"/>).</summary>
+public sealed class ThreadExtensionPart : ThreadWorkPart
+{
+    internal ThreadExtensionPart(ThreadExtensionRow row) : base(row.ItemId) => Row = row;
+
+    /// <inheritdoc />
+    public override ThreadWorkPartKind Kind => ThreadWorkPartKind.Extension;
+
+    /// <summary>The row.</summary>
+    public ThreadExtensionRow Row { get; }
+}
+
+/// <summary>
+/// A row an extension keeps in a projection, written with <see cref="ThreadExtensionItems.Upsert"/>. The projection
+/// owns it and changes it in place on its dispatcher.
+/// </summary>
+public sealed class ThreadExtensionRow
+{
+    internal ThreadExtensionRow(string extensionKey, string id, object payload, ThreadKey? thread, int depth, string? turnId,
+        string? executionId)
+    {
+        ExtensionKey = extensionKey;
+        Id = id;
+        Payload = payload;
+        Thread = thread;
+        Depth = depth;
+        TurnId = turnId;
+        ExecutionId = executionId;
+    }
+
+    /// <summary>The id the extension gave the row; unique for the extension.</summary>
+    public string Id { get; }
+
+    /// <summary>The key of the extension that wrote the row.</summary>
+    public string ExtensionKey { get; }
+
+    /// <summary>The id of the row's timeline item or work part: <c>extension:{key length}:{key}:{id}</c>, so no two extensions' ids meet.</summary>
+    public string ItemId => ItemIdOf(ExtensionKey, Id);
+
+    /// <summary>What the row shows, as last written.</summary>
+    public object Payload { get; internal set; }
+
+    /// <summary>Counts the writes to the row: it grows each time the payload is written again.</summary>
+    public long Version { get; internal set; }
+
+    /// <summary>The thread whose event wrote the row first, when known.</summary>
+    public ThreadKey? Thread { get; }
+
+    /// <summary>0 for the projection's own thread, plus one for each subagent level beneath it.</summary>
+    public int Depth { get; }
+
+    /// <summary>The turn running when the row was added, if any.</summary>
+    public string? TurnId { get; }
+
+    /// <summary>The execution running when the row was added, if any.</summary>
+    public string? ExecutionId { get; }
+
+    internal ThreadWorkGroup? Work { get; set; }
+
+    internal ThreadWorkPart? Part { get; set; }
+
+    internal ThreadTimelineItem? Item { get; set; }
+
+    internal static string ItemIdOf(string extensionKey, string id) => $"extension:{extensionKey.Length}:{extensionKey}:{id}";
+}
+
 /// <summary>Where a tool group is.</summary>
 public enum ThreadToolGroupStatus
 {
@@ -572,7 +650,10 @@ public enum ThreadTimelineItemKind
     Progress,
 
     /// <summary>A <see cref="ThreadWarningItem"/>.</summary>
-    Warning
+    Warning,
+
+    /// <summary>A <see cref="ThreadExtensionItem"/>.</summary>
+    Extension
 }
 
 /// <summary>One row of a thread's timeline.</summary>
@@ -692,6 +773,24 @@ public sealed class ThreadWarningItem : ThreadTimelineItem
 
     /// <summary>The event that raised it.</summary>
     public AgentEvent? Event { get; }
+}
+
+/// <summary>A row an extension wrote outside a turn (<see cref="ThreadExtensionItems"/>).</summary>
+public sealed class ThreadExtensionItem : ThreadTimelineItem
+{
+    internal ThreadExtensionItem(ThreadExtensionRow row) : base(row.ItemId) => Row = row;
+
+    /// <inheritdoc />
+    public override ThreadTimelineItemKind Kind => ThreadTimelineItemKind.Extension;
+
+    /// <summary>The row.</summary>
+    public ThreadExtensionRow Row { get; }
+
+    /// <inheritdoc />
+    public override string? TurnId => Row.TurnId;
+
+    /// <inheritdoc />
+    public override string? ExecutionId => Row.ExecutionId;
 }
 
 /// <summary>What a request asks for.</summary>

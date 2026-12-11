@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using HPD.Agent.Hosting.Data;
 
 namespace HPD.Agent.TUI.Threads;
@@ -32,6 +33,101 @@ public sealed record ThreadEventContext
 
     /// <summary>The observation's position after the event, when it came from an observation.</summary>
     public ThreadSetCursor? Cursor { get; init; }
+
+    /// <summary>
+    /// The calling extension's rows: add, update or remove them by id while
+    /// <see cref="ThreadEventExtension{TState}.Reduce"/> runs. Using it anywhere else throws.
+    /// </summary>
+    public ThreadExtensionItems Items => Writer ?? ThreadExtensionItems.Detached;
+
+    internal ThreadExtensionItems? Writer { get; init; }
+
+    /// <summary>
+    /// Claims a tool call for the calling extension, which then shows it with its own rows instead: the call stays in
+    /// the projection (<see cref="ToolCall.ClaimedBy"/> names the extension) but views leave it out, and
+    /// <see cref="ThreadToolGroups"/> does not group it. A claim can come before the call starts; it applies when the
+    /// call appears. The first extension to claim a call keeps it. Call it only while
+    /// <see cref="ThreadEventExtension{TState}.Reduce"/> runs.
+    /// </summary>
+    /// <param name="callId">The tool call's id.</param>
+    /// <exception cref="InvalidOperationException">Called outside a projection's reduce.</exception>
+    public void Claim(string callId) => Items.Claim(callId);
+}
+
+/// <summary>
+/// An extension's own rows in a <see cref="ThreadProjection"/>, written from
+/// <see cref="ThreadEventExtension{TState}.Reduce"/> through <see cref="ThreadEventContext.Items"/>.
+/// </summary>
+/// <remarks>
+/// A new row goes where its event arrives: into the running turn's work, as a <see cref="ThreadExtensionPart"/>, when a
+/// turn runs on the event's thread, and otherwise onto the timeline, as a <see cref="ThreadExtensionItem"/>. Events of a
+/// subagent's thread put rows in that thread's projection (<see cref="ThreadProjection.Children"/>). Ids are scoped by
+/// extension, so writing an id again (an event read again after a reconnect, or on rehydration) updates the row in place.
+/// Writes take effect when the reducer returns; a reducer that throws writes nothing.
+/// </remarks>
+public sealed class ThreadExtensionItems
+{
+    internal static readonly ThreadExtensionItems Detached = new();
+
+    private readonly List<Write> _writes = [];
+    private string? _key;
+
+    internal ThreadExtensionItems()
+    {
+    }
+
+    /// <summary>Adds the row <paramref name="id"/>, or replaces the payload of the row with that id, keeping its place.</summary>
+    /// <param name="id">The row's id, unique for the extension.</param>
+    /// <param name="payload">What the row shows; a view picks how to draw it by its type.</param>
+    /// <exception cref="InvalidOperationException">Called outside a projection's reduce.</exception>
+    public void Upsert(string id, object payload)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(id);
+        ArgumentNullException.ThrowIfNull(payload);
+        _writes.Add(new Write(WriteKind.Upsert, ActiveKey(), id, payload));
+    }
+
+    /// <summary>Removes the row <paramref name="id"/>, if there is one.</summary>
+    /// <param name="id">The row's id.</param>
+    /// <exception cref="InvalidOperationException">Called outside a projection's reduce.</exception>
+    public void Remove(string id)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(id);
+        _writes.Add(new Write(WriteKind.Remove, ActiveKey(), id, null));
+    }
+
+    internal void Claim(string callId)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(callId);
+        _writes.Add(new Write(WriteKind.Claim, ActiveKey(), callId, null));
+    }
+
+    internal void Begin(string key)
+    {
+        _writes.Clear();
+        _key = key;
+    }
+
+    internal Write[] End(bool keep)
+    {
+        _key = null;
+        var writes = keep ? _writes.ToArray() : [];
+        _writes.Clear();
+        return writes;
+    }
+
+    private string ActiveKey()
+        => _key ?? throw new InvalidOperationException(
+            "Extension rows and claims can only be written while a projection runs the extension's Reduce.");
+
+    internal enum WriteKind
+    {
+        Upsert,
+        Remove,
+        Claim
+    }
+
+    internal readonly record struct Write(WriteKind Kind, string Key, string Id, object? Payload);
 }
 
 /// <summary>
@@ -40,7 +136,13 @@ public sealed record ThreadEventContext
 /// <see cref="ThreadProjectionOptions.Extensions"/> and read its state with
 /// <see cref="ThreadProjection.GetExtensionState{TState}(ThreadEventExtension{TState})"/>.
 /// </summary>
-/// <remarks>Extension state should be immutable: <see cref="ThreadProjection.Reset"/> sets it back to the initial state.</remarks>
+/// <remarks>
+/// The state is read and written on the projection's thread only (an <see cref="AgentThread"/>'s dispatcher). It may be
+/// immutable, with <c>Reduce</c> returning a new value, or mutable, changed in place and returned as is: a projection
+/// reports <see cref="ThreadStateChanges.Extensions"/> whenever <c>Reduce</c> ran. Mutable state must start from
+/// <see cref="ThreadEventExtension{TState}(string, Func{TState})"/>, so <see cref="ThreadProjection.Reset"/> and
+/// rehydration start again from a fresh value and two projections never share one.
+/// </remarks>
 public abstract class ThreadEventExtension
 {
     private protected ThreadEventExtension(string key)
@@ -55,7 +157,7 @@ public abstract class ThreadEventExtension
     /// <summary>The type of the state.</summary>
     public abstract Type StateType { get; }
 
-    internal abstract object? Initial { get; }
+    internal abstract object? CreateInitial();
 
     internal abstract bool MatchesEvent(AgentEvent @event);
 
@@ -90,27 +192,50 @@ public abstract class ThreadEventExtension
 }
 
 /// <summary>A <see cref="ThreadEventExtension"/> keeping state of type <typeparamref name="TState"/>.</summary>
-/// <typeparam name="TState">The state; immutable.</typeparam>
+/// <typeparam name="TState">The state: immutable, or mutable when made fresh by a factory.</typeparam>
 public abstract class ThreadEventExtension<TState> : ThreadEventExtension
 {
-    /// <summary>Creates an extension.</summary>
+    private readonly Func<TState>? _createInitialState;
+
+    /// <summary>Creates an extension whose state starts as one value; use it for immutable state.</summary>
     /// <param name="key">The key the state is kept under.</param>
     /// <param name="initialState">The state before any event.</param>
+    /// <remarks>
+    /// Every projection and every reset starts from this one value, so it must not be changed in place: for state
+    /// changed in place, pass a factory, <c>() =&gt; new()</c>.
+    /// </remarks>
+    [OverloadResolutionPriority(1)] // So ("key", new()) means the value, not a factory.
     protected ThreadEventExtension(string key, TState initialState) : base(key) => InitialState = initialState;
 
-    /// <summary>The state before any event.</summary>
+    /// <summary>
+    /// Creates an extension whose state starts from a fresh value for each projection and each reset; use it for state
+    /// changed in place.
+    /// </summary>
+    /// <param name="key">The key the state is kept under.</param>
+    /// <param name="createInitialState">Makes the state before any event.</param>
+    protected ThreadEventExtension(string key, Func<TState> createInitialState) : base(key)
+    {
+        ArgumentNullException.ThrowIfNull(createInitialState);
+        _createInitialState = createInitialState;
+        InitialState = createInitialState();
+    }
+
+    /// <summary>The state before any event. With a factory, one value it made; projections each get their own.</summary>
     public TState InitialState { get; }
 
     /// <inheritdoc />
     public override Type StateType => typeof(TState);
 
-    internal override object? Initial => InitialState;
+    internal override object? CreateInitial() => _createInitialState is { } create ? create() : InitialState;
 
     /// <summary>Which events reach <see cref="Reduce"/>. Defaults to every event.</summary>
     /// <param name="event">The event.</param>
     public virtual bool Matches(AgentEvent @event) => true;
 
-    /// <summary>Returns the state after <paramref name="event"/>; return <paramref name="state"/> when nothing changed.</summary>
+    /// <summary>
+    /// Returns the state after <paramref name="event"/>: a new value, or <paramref name="state"/> changed in place or
+    /// unchanged. Write the extension's rows and claims through <paramref name="context"/>.
+    /// </summary>
     /// <param name="state">The state before the event.</param>
     /// <param name="event">The event.</param>
     /// <param name="context">Where the event came from.</param>

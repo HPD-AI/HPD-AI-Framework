@@ -13,6 +13,7 @@ namespace HPD.Agent.TUI.Threads;
 /// on its dispatcher). Its objects are changed in place; copy what you keep (<see cref="ThreadMessage.Clone"/>).
 /// Events of subagents' threads (<see cref="ThreadEventContext.Depth"/> above 0) go to <see cref="Children"/>, except
 /// requests, which are kept here with the thread that asked, so they can be answered from one place.
+/// Each event is applied to the timeline first, then to the extensions, so rows they write sit after what the event added.
 /// </remarks>
 public sealed class ThreadProjection
 {
@@ -36,6 +37,8 @@ public sealed class ThreadProjection
     private readonly Dictionary<string, RuntimeRequest> _requests = new(StringComparer.Ordinal);
     private readonly List<SubAgentInvocation> _subAgents = [];
     private readonly Dictionary<ThreadKey, ThreadProjection> _children = [];
+    private readonly Dictionary<(string Key, string Id), ThreadExtensionRow> _extensionRows = [];
+    private readonly Dictionary<string, string> _claims = new(StringComparer.Ordinal);
     private readonly List<ThreadProjection> _childOrder = [];
     private string? _currentTurnId;
     private string? _currentExecutionId;
@@ -63,7 +66,7 @@ public sealed class ThreadProjection
                 throw new ArgumentException($"Duplicate thread event extension '{extension.Key}'.", nameof(options));
         }
         _extensions = [.. extensions];
-        _extensionState = _extensions.Select(static extension => extension.Initial).ToArray();
+        _extensionState = _extensions.Select(static extension => extension.CreateInitial()).ToArray();
         _extensionFaulted = new bool[_extensions.Length];
         _recorder = new ThreadChangeRecorder();
     }
@@ -188,6 +191,19 @@ public sealed class ThreadProjection
         return GetExtensionState<TState>(extension.Key);
     }
 
+    /// <summary>The state <paramref name="extension"/> keeps, matched by instance.</summary>
+    /// <param name="extension">The extension, as added to the projection.</param>
+    /// <exception cref="KeyNotFoundException">The extension is not in the projection.</exception>
+    public TState GetState<TState>(ThreadEventExtension<TState> extension)
+    {
+        ArgumentNullException.ThrowIfNull(extension);
+        var root = Root;
+        var index = Array.IndexOf(root._extensions, extension);
+        if (index < 0)
+            throw new KeyNotFoundException($"The thread event extension '{extension.Key}' is not in this projection.");
+        return (TState)root._extensionState[index]!;
+    }
+
     /// <summary>The state the extension with <paramref name="key"/> keeps.</summary>
     /// <param name="key">The extension's key.</param>
     /// <exception cref="KeyNotFoundException">No extension has the key.</exception>
@@ -254,21 +270,14 @@ public sealed class ThreadProjection
         ArgumentNullException.ThrowIfNull(@event);
         context ??= ThreadEventContext.Live;
         using var batch = BeginBatch();
-        ApplyExtensions(@event, context);
-        if (context.Depth > 0 && Parent is null)
-        {
-            if (IsRequestEvent(@event))
-            {
-                ApplyRequest(@event, context);
-                return;
-            }
-            if (ChildFor(@event, context) is { } child)
-            {
-                child.ApplyCore(@event, context);
-                return;
-            }
-        }
-        ApplyCore(@event, context);
+        ThreadProjection? owner = null;
+        if (context.Depth > 0 && Parent is null && IsRequestEvent(@event))
+            ApplyRequest(@event, context);
+        else if (context.Depth > 0 && Parent is null && ChildFor(@event, context) is { } child)
+            (owner = child).ApplyCore(@event, context);
+        else
+            (owner = this).ApplyCore(@event, context);
+        ApplyExtensions(@event, context, owner);
     }
 
     /// <summary>
@@ -555,27 +564,140 @@ public sealed class ThreadProjection
 
     // ---------------------------------------------------------------- extensions and children
 
-    private void ApplyExtensions(AgentEvent @event, ThreadEventContext context)
+    // Runs after the event was applied, so a row an extension writes goes after what the event added. The owner is the
+    // projection the event went to; null when not known yet (a subagent's request, kept here).
+    private void ApplyExtensions(AgentEvent @event, ThreadEventContext context, ThreadProjection? owner)
     {
+        ThreadExtensionItems? writer = null;
+        ThreadEventContext? reduceContext = null;
         for (var index = 0; index < _extensions.Length; index++)
         {
             if (_extensionFaulted[index])
                 continue;
             var extension = _extensions[index];
+            ThreadExtensionItems.Write[] writes;
             try
             {
                 if (!extension.MatchesEvent(@event))
                     continue;
-                var before = _extensionState[index];
-                var after = extension.ReduceState(before, @event, context);
+                writer ??= new ThreadExtensionItems();
+                reduceContext ??= context with { Writer = writer };
+                writer.Begin(extension.Key);
+                object? after;
+                try
+                {
+                    after = extension.ReduceState(_extensionState[index], @event, reduceContext);
+                    writes = writer.End(keep: true);
+                }
+                catch
+                {
+                    writer.End(keep: false);
+                    throw;
+                }
+                // State changed in place returns the same instance: a reducer that ran may have changed it.
                 _extensionState[index] = after;
-                if (!Equals(before, after))
-                    _recorder.Flag(ThreadStateChanges.Extensions);
+                _recorder.Flag(ThreadStateChanges.Extensions);
             }
             catch (Exception exception)
             {
                 _extensionFaulted[index] = true;
                 ExtensionFaulted?.Invoke(extension, exception);
+                continue;
+            }
+            if (writes.Length == 0)
+                continue;
+            owner ??= context.Depth > 0 && Parent is null ? ChildFor(@event, context) ?? this : this;
+            foreach (var write in writes)
+            {
+                switch (write.Kind)
+                {
+                    case ThreadExtensionItems.WriteKind.Upsert:
+                        owner.UpsertExtensionRow(write.Key, write.Id, write.Payload!, @event, context);
+                        break;
+                    case ThreadExtensionItems.WriteKind.Remove:
+                        owner.RemoveExtensionRow(write.Key, write.Id);
+                        break;
+                    case ThreadExtensionItems.WriteKind.Claim:
+                        Claim(write.Key, write.Id);
+                        break;
+                }
+            }
+        }
+    }
+
+    private void UpsertExtensionRow(string key, string id, object payload, AgentEvent @event, ThreadEventContext context)
+    {
+        if (_extensionRows.TryGetValue((key, id), out var row) && IsPlaced(row))
+        {
+            row.Payload = payload;
+            row.Version++;
+            if (row is { Work: { } owner, Part: { } placed })
+                _recorder.Add(new ThreadChange(ThreadChangeKind.PartUpdated, this, WorkItemId(owner), placed.Id));
+            else
+                _recorder.Add(new ThreadChange(ThreadChangeKind.ItemUpdated, this, row.ItemId));
+            return;
+        }
+
+        var created = CreateContext(@event);
+        row = new ThreadExtensionRow(key, id, payload, context.Thread ?? Thread, context.Depth, created.TurnId, created.ExecutionId);
+        _extensionRows[(key, id)] = row;
+        // Into the running turn's work, when a turn runs; otherwise onto the timeline.
+        if (FindWorkGroup(created.TurnId) is { Status: ThreadWorkStatus.Working } work)
+        {
+            var part = new ThreadExtensionPart(row);
+            row.Work = work;
+            row.Part = part;
+            work.PartList.Add(part);
+            _recorder.Add(new ThreadChange(ThreadChangeKind.PartAdded, this, WorkItemId(work), part.Id));
+        }
+        else
+        {
+            var item = new ThreadExtensionItem(row);
+            row.Item = item;
+            UpsertItem(item);
+        }
+    }
+
+    private void RemoveExtensionRow(string key, string id)
+    {
+        if (!_extensionRows.Remove((key, id), out var row) || !IsPlaced(row))
+            return;
+        if (row is { Work: { } work, Part: { } part })
+        {
+            work.PartList.Remove(part);
+            _recorder.Add(new ThreadChange(ThreadChangeKind.ItemUpdated, this, WorkItemId(work)));
+        }
+        else
+        {
+            RemoveItem(row.ItemId);
+        }
+    }
+
+    // Whether the row is still where it was put: a turn read again from its start drops its parts.
+    private bool IsPlaced(ThreadExtensionRow row)
+        => row is { Work: { } work, Part: { } part }
+            ? _workGroups.Contains(work) && work.PartList.Contains(part)
+            : row.Item is { } item && _items.TryGetValue(item.Id, out var current) && ReferenceEquals(current, item);
+
+    // A claim is kept by the thread's projection, so it reaches a call in any subagent's thread, and one made before the
+    // call started applies when it does.
+    private void Claim(string key, string callId)
+    {
+        var root = Root;
+        if (!root._claims.TryAdd(callId, key))
+            return;
+        foreach (var projection in root._childOrder.Prepend(root))
+        {
+            if (projection._toolParts.TryGetValue(callId, out var located) && located.Part.Tool.ClaimedBy is null)
+            {
+                located.Part.Tool.ClaimedBy = key;
+                projection._recorder.Add(new ThreadChange(ThreadChangeKind.PartUpdated, projection,
+                    WorkItemId(located.Work), located.Part.Id));
+            }
+            foreach (var tool in projection._activeTools)
+            {
+                if (tool.CallId == callId)
+                    tool.ClaimedBy ??= key;
             }
         }
     }
@@ -956,7 +1078,8 @@ public sealed class ThreadProjection
             TurnId = context.TurnId,
             ExecutionId = context.ExecutionId,
             SequenceNumber = context.Sequence,
-            GroupKey = start.ToolHarnessName ?? start.CallType?.ToString() ?? start.Name
+            GroupKey = start.ToolHarnessName ?? start.CallType?.ToString() ?? start.Name,
+            ClaimedBy = Root._claims.GetValueOrDefault(start.CallId)
         };
         _activeTools.RemoveAll(candidate => candidate.CallId == start.CallId);
         _activeTools.Add(tool);
@@ -1654,6 +1777,7 @@ public sealed class ThreadProjection
         _streaming.Clear();
         _toolParts.Clear();
         _activeTools.Clear();
+        _extensionRows.Clear();
         _recorder.Flag(ThreadStateChanges.ActiveTools | ThreadStateChanges.Errors);
         MarkActivity();
     }
@@ -1666,6 +1790,7 @@ public sealed class ThreadProjection
         _subAgents.Clear();
         _children.Clear();
         _childOrder.Clear();
+        _claims.Clear();
         _currentTurnId = null;
         _currentExecutionId = null;
         _execution = null;
@@ -1676,7 +1801,7 @@ public sealed class ThreadProjection
         {
             for (var index = 0; index < _extensions.Length; index++)
             {
-                _extensionState[index] = _extensions[index].Initial;
+                _extensionState[index] = _extensions[index].CreateInitial();
                 _extensionFaulted[index] = false;
             }
         }

@@ -45,6 +45,34 @@ public sealed record AgentTranscriptOptions
     /// <see cref="ToolGroupCell"/>.
     /// </summary>
     public Func<ToolCall, TranscriptCell?>? ToolCell { get; init; }
+
+    private ItemRenderer[] _items = [];
+
+    internal IReadOnlyList<ItemRenderer> ItemRenderers => _items;
+
+    /// <summary>
+    /// Shows extension rows (<see cref="ThreadExtensionItems"/>) whose payload is a <typeparamref name="TPayload"/>, and
+    /// returns options that do. Register as many payload types as needed: a row is drawn by the registration for its
+    /// payload's own type, else for its nearest base class, else for an interface it implements (the latest registered
+    /// when several fit equally). A row no registration fits is not shown.
+    /// </summary>
+    /// <typeparam name="TPayload">The payload type.</typeparam>
+    /// <param name="create">Creates the row's cell each time the row is written; return null to hide the row.</param>
+    /// <param name="isFinal">
+    /// Whether the row is done changing, so it can be written to scrollback. Null: a row in a turn's work is done when
+    /// the turn is, and a row outside a turn is done at once (a later change to it rewrites the terminal's history).
+    /// </param>
+    public AgentTranscriptOptions Item<TPayload>(Func<TPayload, TranscriptCell?> create, Func<TPayload, bool>? isFinal = null)
+    {
+        ArgumentNullException.ThrowIfNull(create);
+        var renderer = new ItemRenderer(
+            typeof(TPayload),
+            payload => create((TPayload)payload),
+            isFinal is null ? null : payload => isFinal((TPayload)payload));
+        return this with { _items = [.. _items, renderer] };
+    }
+
+    internal sealed record ItemRenderer(Type Type, Func<object, TranscriptCell?> Create, Func<object, bool>? IsFinal);
 }
 
 /// <summary>
@@ -54,7 +82,10 @@ public sealed record AgentTranscriptOptions
 /// reconnect add nothing. Dispose to detach.
 /// </summary>
 /// <remarks>
-/// Hidden messages are not shown. Subagent rows are indented by their depth. When the projection starts again (another
+/// Hidden messages are not shown, nor tool calls an extension claimed. Extension rows are shown by the cells
+/// registered with <see cref="AgentTranscriptOptions.Item{TPayload}"/>, keyed <c>extension:{key length}:{key}:{id}</c>; in a turn's
+/// work they are drawn among its parts, and in <see cref="WorkDisplay.Collapsed"/> they are folded away with them.
+/// Subagent rows are indented by their depth. When the projection starts again (another
 /// thread shown, or the history compacted), the transcript is cleared and drawn again from it.
 /// </remarks>
 public sealed class AgentTranscriptMapping : IDisposable
@@ -67,6 +98,8 @@ public sealed class AgentTranscriptMapping : IDisposable
     private readonly AgentTranscriptOptions _options;
     private readonly Dictionary<string, Row> _rows = new(StringComparer.Ordinal);
     private readonly Dictionary<(ThreadProjection Projection, string ItemId), List<string>> _itemRows = [];
+    private readonly Dictionary<Type, AgentTranscriptOptions.ItemRenderer?> _renderers = [];
+    private readonly Dictionary<string, (ThreadExtensionRow Row, long Version, TranscriptCell? Cell)> _extensionCells = new(StringComparer.Ordinal);
     private bool _disposed;
 
     internal AgentTranscriptMapping(AgentThread thread, TranscriptModel transcript, AgentTranscriptOptions options)
@@ -100,6 +133,7 @@ public sealed class AgentTranscriptMapping : IDisposable
         {
             _rows.Clear();
             _itemRows.Clear();
+            _extensionCells.Clear();
             _transcript.ClearAll();
             DrawAll();
             return;
@@ -178,6 +212,9 @@ public sealed class AgentTranscriptMapping : IDisposable
                 specs.Add(RowSpec.ForCell(Scoped(prefix, warning.Id), new NoticeCell(warning.Message, Severity: TranscriptSeverity.Warning),
                     depth, true, warning.Message));
                 break;
+            case ThreadExtensionItem { Row: var row }:
+                AddExtensionRow(specs, prefix, depth, row, finalByDefault: true);
+                break;
         }
 
         var key = (projection, item.Id);
@@ -223,7 +260,8 @@ public sealed class AgentTranscriptMapping : IDisposable
         {
             case WorkDisplay.Collapsed:
             {
-                var tools = work.Parts.OfType<ThreadToolPart>().Select(static part => part.Tool).ToArray();
+                var tools = work.Parts.OfType<ThreadToolPart>().Select(static part => part.Tool)
+                    .Where(static tool => !tool.IsClaimed).ToArray();
                 var label = working
                     ? tools.Length == 0 ? $"{work.Label} · working" : $"{work.Label} · {ThreadToolGroups.CreateGroup(tools).Label}"
                     : tools.Length == 0
@@ -271,8 +309,13 @@ public sealed class AgentTranscriptMapping : IDisposable
                 if (!ThreadToolGroups.IsBlankDraft(draft))
                     AddMessage(specs, prefix, depth, draft.Message, work);
                 break;
+            case ThreadToolPart { Tool.IsClaimed: true }:
+                break;
             case ThreadToolPart tool:
                 AddTool(specs, Scoped(prefix, "tool:" + tool.Tool.CallId), depth, tool.Tool);
+                break;
+            case ThreadExtensionPart { Row: var row }:
+                AddExtensionRow(specs, prefix, depth, row, finalByDefault: work.Status != ThreadWorkStatus.Working);
                 break;
             case ThreadToolGroupPart { Group: var group }:
             {
@@ -312,6 +355,49 @@ public sealed class AgentTranscriptMapping : IDisposable
             : RowSpec.ForCell(key, cell, depth, !tool.IsActive, ToolSignature(tool)));
     }
 
+    private void AddExtensionRow(List<RowSpec> specs, string prefix, int depth, ThreadExtensionRow row, bool finalByDefault)
+    {
+        if (Renderer(row.Payload.GetType()) is not { } renderer)
+            return;
+        var key = Scoped(prefix, row.ItemId);
+        TranscriptCell? cell;
+        if (_extensionCells.TryGetValue(key, out var cached) && ReferenceEquals(cached.Row, row) && cached.Version == row.Version)
+        {
+            cell = cached.Cell;
+        }
+        else
+        {
+            cell = renderer.Create(row.Payload);
+            _extensionCells[key] = (row, row.Version, cell);
+        }
+        if (cell is null)
+        {
+            specs.Add(RowSpec.Hidden(key));
+            return;
+        }
+        var final = renderer.IsFinal?.Invoke(row.Payload) ?? finalByDefault;
+        specs.Add(RowSpec.ForCell(key, cell, depth, final, (row, row.Version)));
+    }
+
+    // The registration for the payload's own type, else the most derived one it is assignable to; classes before
+    // interfaces, the latest registered among equals.
+    private AgentTranscriptOptions.ItemRenderer? Renderer(Type type)
+    {
+        if (_renderers.TryGetValue(type, out var found))
+            return found;
+        var renderers = _options.ItemRenderers;
+        found = renderers.LastOrDefault(renderer => renderer.Type == type);
+        if (found is null)
+        {
+            var fits = renderers.Where(renderer => renderer.Type.IsAssignableFrom(type)).ToArray();
+            var nearest = fits.Where(renderer => !fits.Any(other =>
+                other.Type != renderer.Type && renderer.Type.IsAssignableFrom(other.Type))).ToArray();
+            found = nearest.LastOrDefault(static renderer => !renderer.Type.IsInterface) ?? nearest.LastOrDefault();
+        }
+        _renderers[type] = found;
+        return found;
+    }
+
     // A subagent's rows are keyed with its thread, after the row's own key: "assistant:m1@session/thread".
     private static string Scoped(string thread, string key) => thread.Length == 0 ? key : key + "@" + thread;
 
@@ -338,6 +424,7 @@ public sealed class AgentTranscriptMapping : IDisposable
             if (row.Owners.Count > 0)
                 continue;
             _rows.Remove(key);
+            _extensionCells.Remove(key);
             if (!_transcript.RemoveLive(key))
                 _transcript.RemoveWhere(entry => entry.Key == key);
         }

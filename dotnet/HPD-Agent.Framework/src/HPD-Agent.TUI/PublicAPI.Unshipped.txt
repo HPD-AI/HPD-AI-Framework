@@ -783,3 +783,33 @@ HPD.Agent.TUI.Threads.AgentThreadFeed.Idle = 0 -> HPD.Agent.TUI.Threads.AgentThr
 HPD.Agent.TUI.Threads.AgentThreadFeed.Live = 2 -> HPD.Agent.TUI.Threads.AgentThreadFeed
 HPD.Agent.TUI.Threads.AgentThreadFeed.Reconnecting = 3 -> HPD.Agent.TUI.Threads.AgentThreadFeed
 HPD.Agent.TUI.Threads.AgentThreadFeed.Stopped = 4 -> HPD.Agent.TUI.Threads.AgentThreadFeed
+HPD.Agent.TUI.AgentTranscriptOptions.Item<TPayload>(System.Func<TPayload, HPD.TUI.Transcript.TranscriptCell?>! create, System.Func<TPayload, bool>? isFinal = null) -> HPD.Agent.TUI.AgentTranscriptOptions!
+HPD.Agent.TUI.Threads.ThreadEventContext.Claim(string! callId) -> void
+HPD.Agent.TUI.Threads.ThreadEventContext.Items.get -> HPD.Agent.TUI.Threads.ThreadExtensionItems!
+HPD.Agent.TUI.Threads.ThreadEventExtension<TState>.ThreadEventExtension(string! key, System.Func<TState>! createInitialState) -> void
+HPD.Agent.TUI.Threads.ThreadExtensionItem
+HPD.Agent.TUI.Threads.ThreadExtensionItem.Row.get -> HPD.Agent.TUI.Threads.ThreadExtensionRow!
+HPD.Agent.TUI.Threads.ThreadExtensionItems
+HPD.Agent.TUI.Threads.ThreadExtensionItems.Remove(string! id) -> void
+HPD.Agent.TUI.Threads.ThreadExtensionItems.Upsert(string! id, object! payload) -> void
+HPD.Agent.TUI.Threads.ThreadExtensionPart
+HPD.Agent.TUI.Threads.ThreadExtensionPart.Row.get -> HPD.Agent.TUI.Threads.ThreadExtensionRow!
+HPD.Agent.TUI.Threads.ThreadExtensionRow
+HPD.Agent.TUI.Threads.ThreadExtensionRow.Depth.get -> int
+HPD.Agent.TUI.Threads.ThreadExtensionRow.ExecutionId.get -> string?
+HPD.Agent.TUI.Threads.ThreadExtensionRow.ExtensionKey.get -> string!
+HPD.Agent.TUI.Threads.ThreadExtensionRow.Id.get -> string!
+HPD.Agent.TUI.Threads.ThreadExtensionRow.ItemId.get -> string!
+HPD.Agent.TUI.Threads.ThreadExtensionRow.Payload.get -> object!
+HPD.Agent.TUI.Threads.ThreadExtensionRow.Thread.get -> HPD.Agent.ThreadKey?
+HPD.Agent.TUI.Threads.ThreadExtensionRow.TurnId.get -> string?
+HPD.Agent.TUI.Threads.ThreadExtensionRow.Version.get -> long
+HPD.Agent.TUI.Threads.ThreadProjection.GetState<TState>(HPD.Agent.TUI.Threads.ThreadEventExtension<TState>! extension) -> TState
+HPD.Agent.TUI.Threads.ThreadTimelineItemKind.Extension = 5 -> HPD.Agent.TUI.Threads.ThreadTimelineItemKind
+HPD.Agent.TUI.Threads.ThreadWorkPartKind.Extension = 7 -> HPD.Agent.TUI.Threads.ThreadWorkPartKind
+HPD.Agent.TUI.Threads.ToolCall.ClaimedBy.get -> string?
+HPD.Agent.TUI.Threads.ToolCall.IsClaimed.get -> bool
+override HPD.Agent.TUI.Threads.ThreadExtensionItem.ExecutionId.get -> string?
+override HPD.Agent.TUI.Threads.ThreadExtensionItem.Kind.get -> HPD.Agent.TUI.Threads.ThreadTimelineItemKind
+override HPD.Agent.TUI.Threads.ThreadExtensionItem.TurnId.get -> string?
+override HPD.Agent.TUI.Threads.ThreadExtensionPart.Kind.get -> HPD.Agent.TUI.Threads.ThreadWorkPartKind

@@ -5,9 +5,10 @@ public static class ThreadToolGroups
 {
     /// <summary>
     /// Folds each run of consecutive tool calls into one <see cref="ThreadToolGroupPart"/>, so five quick calls read as
-    /// one row ("Used 5 tools"). A call stays on its own when anything else (reasoning, reply text, a warning) sits
-    /// between it and the next call. Drafts with no text (a model step that only called tools) are dropped and do not
-    /// split a run. A group's id comes from its first call, so it does not change while the run grows.
+    /// one row ("Used 5 tools"). A call stays on its own when anything else (reasoning, reply text, a warning, an
+    /// extension's row) sits between it and the next call. Drafts with no text (a model step that only called tools) and
+    /// calls an extension claimed (<see cref="ToolCall.ClaimedBy"/>) are dropped and do not split a run. A group's id
+    /// comes from its first call, so it does not change while the run grows.
     /// </summary>
     /// <param name="parts">The work's parts.</param>
     /// <param name="minSize">
@@ -35,7 +36,7 @@ public static class ThreadToolGroups
 
         foreach (var part in parts)
         {
-            if (IsBlankDraft(part))
+            if (IsBlankDraft(part) || part is ThreadToolPart { Tool.IsClaimed: true })
                 continue;
             if (part is ThreadToolPart tool)
             {
