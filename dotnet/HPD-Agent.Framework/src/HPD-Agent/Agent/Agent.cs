@@ -395,9 +395,9 @@ internal sealed partial class Agent : IAsyncDisposable
         _ownedHttpClients = ownedHttpClients;
         Config = config ?? throw new ArgumentNullException(nameof(config));
         RuntimeOptions = runtimeOptions ?? throw new ArgumentNullException(nameof(runtimeOptions));
-        if (RuntimeOptions.EventComposition?.Codec is null)
         if (string.IsNullOrWhiteSpace(RuntimeOptions.AgentId))
             throw new ArgumentException("The runtime must resolve the agent's id before Agent construction.", nameof(runtimeOptions));
+        if (RuntimeOptions.EventComposition?.Codec is null)
             throw new InvalidOperationException("Agent runtime event composition must be resolved before Agent construction.");
         if (RuntimeOptions.SessionStore is null)
             throw new InvalidOperationException("Agent session store must be resolved before Agent construction.");
