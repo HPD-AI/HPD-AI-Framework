@@ -3,10 +3,9 @@
   <PropertyGroup>
     <HpdAgentEventPrecompileRequireAnalyzer>false</HpdAgentEventPrecompileRequireAnalyzer>
     <OutputType>Exe</OutputType>
-    <TargetFramework>net10.0</TargetFramework>
-    <RootNamespace>HPD.Agent.TUI.Console</RootNamespace>
-    <AssemblyName>HPD-Agent.TUI.Console</AssemblyName>
-    <UserSecretsId>hpd-agent-tui-console</UserSecretsId>
+    <RootNamespace>HPD.Agent.TUI.Sample</RootNamespace>
+    <AssemblyName>HPD-Agent.TUI.Sample</AssemblyName>
+    <UserSecretsId>hpd-agent-tui-sample</UserSecretsId>
     <IsPackable>false</IsPackable>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
@@ -18,10 +17,8 @@
     <ProjectReference Include="../../src/HPD-Agent.SourceGenerator/HPD-Agent.SourceGenerator.csproj"
                       OutputItemType="Analyzer"
                       ReferenceOutputAssembly="false" />
-    <ProjectReference Include="../../src/HPD-Agent.AspNetCore/HPD-Agent.AspNetCore.csproj" />
-    <ProjectReference Include="../../src/HPD-Agent.Harness/HPD-Agent.Harness.Coding/HPD-Agent.Harness.Coding.csproj" />
-    <ProjectReference Include="../../src/HPD-Agent.Harness/HPD-Agent.Harness.Coding.TUI/HPD-Agent.Harness.Coding.TUI.csproj" />
     <ProjectReference Include="../../src/HPD-Agent.Hosting/HPD-Agent.Hosting.csproj" />
+    <ProjectReference Include="../../src/HPD-Agent.TUI/HPD-Agent.TUI.csproj" />
     <ProjectReference Include="../../src/HPD-Agent.ModelsDev/HPD-Agent.ModelsDev.csproj" />
     <ProjectReference Include="../../src/HPD-Agent.Providers/HPD-Agent.Providers.Anthropic/HPD-Agent.Providers.Anthropic.csproj" />
     <ProjectReference Include="../../src/HPD-Agent.Providers/HPD-Agent.Providers.AzureAI/HPD-Agent.Providers.AzureAI.csproj" />
@@ -33,13 +30,14 @@
     <ProjectReference Include="../../src/HPD-Agent.Providers/HPD-Agent.Providers.Ollama/HPD-Agent.Providers.Ollama.csproj" />
     <ProjectReference Include="../../src/HPD-Agent.Providers/HPD-Agent.Providers.OpenAI/HPD-Agent.Providers.OpenAI.csproj" />
     <ProjectReference Include="../../src/HPD-Agent.Providers/HPD-Agent.Providers.OpenRouter/HPD-Agent.Providers.OpenRouter.csproj" />
-    <ProjectReference Include="../../src/HPD-Agent.TUI.Legacy/HPD-Agent.TUI.Legacy.csproj" />
     <ProjectReference Include="../../../HPD-TUI.Framework/src/HPD-TUI.csproj" />
-    <ProjectReference Include="../../../HPD-Environment.Framework/src/HPD-Environment.HostProcess/HPD-Environment.HostProcess.csproj" />
   </ItemGroup>
 
   <ItemGroup>
-    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    <PackageReference Include="Microsoft.Extensions.Configuration" Version="10.0.16" />
+    <PackageReference Include="Microsoft.Extensions.Configuration.EnvironmentVariables" Version="10.0.16" />
+    <PackageReference Include="Microsoft.Extensions.Configuration.Json" Version="10.0.16" />
+    <PackageReference Include="Microsoft.Extensions.Configuration.UserSecrets" Version="10.0.16" />
   </ItemGroup>
 
   <ItemGroup>

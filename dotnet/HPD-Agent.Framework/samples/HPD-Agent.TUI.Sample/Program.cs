@@ -1,0 +1,41 @@
+using HPD.Agent.TUI.Sample.Modes;
+
+var mode = args.Length == 0 ? "demo" : args[0].Trim().ToLowerInvariant();
+var modeArgs = args.Length <= 1 ? [] : args[1..];
+
+try
+{
+    switch (mode)
+    {
+        case "demo":
+            await DemoMode.RunAsync(modeArgs);
+            break;
+        case "direct":
+            await DirectMode.RunAsync(modeArgs);
+            break;
+        case "help" or "-h" or "--help":
+            PrintUsage();
+            break;
+        default:
+            Console.Error.WriteLine($"Unknown mode: {mode}");
+            PrintUsage();
+            Environment.ExitCode = 2;
+            break;
+    }
+}
+catch (OptionException exception)
+{
+    Console.Error.WriteLine(exception.Message);
+    PrintUsage();
+    Environment.ExitCode = 2;
+}
+
+static void PrintUsage()
+{
+    Console.WriteLine("Usage:");
+    Console.WriteLine("  dotnet run --project samples/HPD-Agent.TUI.Sample -f net10.0 -- demo");
+    Console.WriteLine("  dotnet run --project samples/HPD-Agent.TUI.Sample -f net10.0 -- direct [--agent ID] [--session ID] [--thread ID] [--model ID]");
+    Console.WriteLine();
+    Console.WriteLine("  demo    a scripted model; no API key needed");
+    Console.WriteLine("  direct  OpenRouter (set OPENROUTER_API_KEY); /model picks another provider");
+}

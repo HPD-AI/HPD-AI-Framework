@@ -45,70 +45,19 @@ The default `Viewport` history mode has the widest compatibility.
 throws a descriptive `NotSupportedException` when the detected terminal cannot
 provide it.
 
-## Try the test console
+## Try it in a terminal
 
-The framework repository includes a console harness for evaluating the UI without
-writing a host first. Run these commands from `dotnet/HPD-Agent.Framework`.
-
-### Interactive demo without credentials
-
-```bash
-dotnet run --project test/HPD-Agent.TUI.Console -- demo
-```
-
-The demo uses a fake runtime and streams a sample answer and tool call. It does not
-contact a provider. Its composition also demonstrates a custom command,
-autocomplete provider, widget, footer item, and keyboard shortcut.
-
-Type a message and press Enter. Use `Ctrl+Escape` to exit the bundled console.
-
-### Chat with a real provider
-
-The `direct` and `coding` modes use OpenRouter and read
-`OPENROUTER_API_KEY` from the environment or user secrets.
+The test console that used to live in `test/HPD-Agent.TUI.Console` is now the
+sample app `samples/HPD-Agent.TUI.Sample`. The sample is built on `HPD-Agent.TUI`,
+not on this package. Run it from `dotnet/HPD-Agent.Framework`:
 
 ```bash
-export OPENROUTER_API_KEY="..."
-
-dotnet run --project test/HPD-Agent.TUI.Console -- direct \
-  --agent tui-direct-agent \
-  --session local-session \
-  --thread main \
-  --model qwen/qwen3.7-plus
+dotnet run --project samples/HPD-Agent.TUI.Sample -f net10.0 -- demo
+dotnet run --project samples/HPD-Agent.TUI.Sample -f net10.0 -- direct --model qwen/qwen3.7-plus
 ```
 
-To evaluate coding presentation:
-
-```bash
-dotnet run --project test/HPD-Agent.TUI.Console -- coding \
-  --workspace /absolute/path/to/repository \
-  --model qwen/qwen3.7-plus
-```
-
-The `coding` test mode uses `InMemoryAgentTuiRuntime`. Its conversation is intended
-for UI evaluation and may disappear when the process exits. Use a host backed by a
-durable session store for real work.
-
-To run a persisted local server and TUI client together:
-
-```bash
-dotnet run --project test/HPD-Agent.TUI.Console -- server \
-  --data ./.hpd-tui-console \
-  --session local-session
-```
-
-Common test-console options:
-
-| Option | Applies to | Meaning |
-| --- | --- | --- |
-| `--agent ID` | direct, coding, server | Agent identifier |
-| `--session ID` | direct, coding, server | Session identifier |
-| `--thread ID` | direct, coding, server | Thread identifier |
-| `--model ID` | direct, coding, server | OpenRouter model identifier |
-| `--workspace PATH` | coding | Repository exposed to the coding harness |
-| `--url URL` | server | Local server address; defaults to `http://127.0.0.1:5057` |
-| `--data PATH` | server | Durable server data directory |
-| `--list-tools` | coding | Print the coding tools and exit without starting the TUI |
+The console's `server` and `coding` modes were not carried over. See the sample's
+README for its modes and options.
 
 ## Using the interface
 
@@ -490,13 +439,11 @@ Run coding TUI tests:
 dotnet test test/HPD-Agent.Harness.Coding.TUI.Tests/HPD-Agent.Harness.Coding.TUI.Tests.csproj
 ```
 
-The test console modes are the fastest way to exercise a change in a real terminal:
+The sample app runs in a real terminal (it uses `HPD-Agent.TUI`, not this package):
 
 ```bash
-dotnet run --project test/HPD-Agent.TUI.Console -- demo
-dotnet run --project test/HPD-Agent.TUI.Console -- direct
-dotnet run --project test/HPD-Agent.TUI.Console -- coding
-dotnet run --project test/HPD-Agent.TUI.Console -- server
+dotnet run --project samples/HPD-Agent.TUI.Sample -f net10.0 -- demo
+dotnet run --project samples/HPD-Agent.TUI.Sample -f net10.0 -- direct
 ```
 
 ## Compatibility

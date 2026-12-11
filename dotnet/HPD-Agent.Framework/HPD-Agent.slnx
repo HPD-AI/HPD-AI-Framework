@@ -119,6 +119,9 @@
     <Project Path="src/HPD-Agent.TUI.Legacy/HPD-Agent.TUI.Legacy.csproj" />
     <Project Path="src/HPD-Agent.ModelsDev/HPD-Agent.ModelsDev.csproj" />
   </Folder>
+  <Folder Name="/Samples/">
+    <Project Path="samples/HPD-Agent.TUI.Sample/HPD-Agent.TUI.Sample.csproj" />
+  </Folder>
   <Folder Name="/Shared/">
     <Project Path="../HPD-Environment.Framework/src/HPD-Environment.Contracts/HPD-Environment.Contracts.csproj" />
     <Project Path="../HPD-Environment.Framework/src/HPD-Environment.Runtime/HPD-Environment.Runtime.csproj" />
@@ -183,6 +186,5 @@
     <Project Path="test/HPD-Agent.ModelsDev.Tests/HPD-Agent.ModelsDev.Tests.csproj" />
     <Project Path="test/HPD-Agent.DevApp/HPD-Agent.DevApp.csproj" />
     <Project Path="test/HPD-Agent.CodingCli/HPD-Agent.CodingCli.csproj" />
-    <Project Path="test/HPD-Agent.TUI.Console/HPD-Agent.TUI.Console.csproj" />
   </Folder>
 </Solution>
