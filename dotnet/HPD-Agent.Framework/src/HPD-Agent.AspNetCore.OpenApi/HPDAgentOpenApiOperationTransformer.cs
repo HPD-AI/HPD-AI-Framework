@@ -37,7 +37,7 @@ internal sealed class HPDAgentOpenApiOperationTransformer : IOpenApiOperationTra
     private static readonly (Type Type, string Discriminator)[] PublicResponseTypes =
     [
         (typeof(HPD.Agent.PermissionResponseEvent), EventTypes.Permission.PERMISSION_RESPONSE),
-        (typeof(HPD.Agent.QuestionResponseEvent), EventTypes.Clarification.CLARIFICATION_RESPONSE),
+        (typeof(HPD.Agent.QuestionResponseEvent), EventTypes.Question.QUESTION_RESPONSE),
         (typeof(HPD.Agent.ClientTools.ClientToolInvokeOutcomeEvent), EventTypes.ClientTool.CLIENT_TOOL_INVOKE_OUTCOME)
     ];
 
@@ -289,7 +289,7 @@ internal sealed class HPDAgentOpenApiOperationTransformer : IOpenApiOperationTra
         operation.RequestBody = new OpenApiRequestBody
         {
             Required = true,
-            Description = "One permission, client-tool, or other response event envelope.",
+            Description = "One permission, question, or client-tool response event envelope.",
             Content = new Dictionary<string, OpenApiMediaContentType>
             {
                 ["application/json"] = new OpenApiMediaType { Schema = schema }

@@ -152,15 +152,16 @@ public static partial class EventTypes
 
     #endregion
 
-    #region Clarification Events
+    #region Question Events
 
     /// <summary>
-    /// Human-in-the-loop clarification events.
+    /// Question workflow events: questions for the user or for a sub-agent's parent, and their answer.
     /// </summary>
-    public static class Clarification
+    public static class Question
     {
-        public const string CLARIFICATION_REQUEST = "CLARIFICATION_REQUEST";
-        public const string CLARIFICATION_RESPONSE = "CLARIFICATION_RESPONSE";
+        public const string USER_QUESTION_REQUEST = "USER_QUESTION_REQUEST";
+        public const string PARENT_QUESTION_REQUEST = "PARENT_QUESTION_REQUEST";
+        public const string QUESTION_RESPONSE = "QUESTION_RESPONSE";
     }
 
     #endregion

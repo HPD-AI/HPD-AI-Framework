@@ -207,7 +207,7 @@ namespace HPD.Agent.Serialization;
 
 // Permission Events
 
-// Clarification Events
+// Question Events
 
 // Middleware Events
 [JsonSerializable(typeof(CompactionStatus))]

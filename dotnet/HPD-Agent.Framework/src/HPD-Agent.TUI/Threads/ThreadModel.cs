@@ -814,7 +814,7 @@ public sealed class PermissionRuntimeRequest : RuntimeRequest
     }
 }
 
-/// <summary>Questions for the user. The runtime calls them questions; the TypeScript package calls them clarifications.</summary>
+/// <summary>Questions for the user: every question of a <see cref="UserQuestionRequestEvent"/>, answered together.</summary>
 public sealed class QuestionRuntimeRequest : RuntimeRequest
 {
     internal QuestionRuntimeRequest(UserQuestionRequestEvent request)

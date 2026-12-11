@@ -35,7 +35,7 @@ bypasses that finalization.
 The document adds HPD-specific descriptions for:
 
 - typed public agent inputs;
-- permission, clarification, continuation, and client-tool responses;
+- permission, question, and client-tool responses;
 - accepted thread execution submissions;
 - runtime state and context-use responses;
 - execution cancellation and queue promotion;

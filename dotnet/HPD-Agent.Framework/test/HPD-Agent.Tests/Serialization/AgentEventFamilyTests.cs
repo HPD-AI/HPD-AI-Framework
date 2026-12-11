@@ -47,6 +47,17 @@ public sealed class AgentEventFamilyTests
     }
 
     [Fact]
+    public void QuestionConstants_AreTheQuestionEventsWireNames()
+    {
+        var discriminators = CoreAgentEventModule.Fragment.Events
+            .ToDictionary(descriptor => descriptor.EventType, descriptor => descriptor.Discriminator);
+
+        discriminators[typeof(UserQuestionRequestEvent)].Should().Be(EventTypes.Question.USER_QUESTION_REQUEST);
+        discriminators[typeof(ParentQuestionRequestEvent)].Should().Be(EventTypes.Question.PARENT_QUESTION_REQUEST);
+        discriminators[typeof(QuestionResponseEvent)].Should().Be(EventTypes.Question.QUESTION_RESPONSE);
+    }
+
+    [Fact]
     public async Task FamilySubscription_ReceivesItsMembersOnly()
     {
         var coordinator = new EventCoordinator();

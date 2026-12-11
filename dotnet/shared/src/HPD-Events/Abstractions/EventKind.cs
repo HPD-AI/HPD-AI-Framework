@@ -20,7 +20,7 @@ public enum EventKind
 
     /// <summary>
     /// Control flow events (permissions, interruptions, user input).
-    /// Examples: PermissionRequest, ClarificationRequest, InterruptionRequest
+    /// Examples: PermissionRequest, UserQuestionRequest, InterruptionRequest
     /// </summary>
     Control,
 

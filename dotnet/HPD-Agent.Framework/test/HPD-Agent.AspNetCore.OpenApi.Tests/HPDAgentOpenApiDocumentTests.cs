@@ -338,6 +338,41 @@ public sealed class HPDAgentOpenApiDocumentTests
     }
 
     [Fact]
+    public async Task ResponseUnion_LabelsEachResponseEventWithItsWireName()
+    {
+        // Mapped alone, the respond operation is the first to describe the response events, so the schemas keep the
+        // discriminators it gives them.
+        using var server = CreateServer(static endpoints => endpoints.MapPost(
+                "/sessions/{sessionId}/threads/{threadId}/responses",
+                () => TypedResults.Ok())
+            .WithName("RespondToAgentRequest"));
+        var document = await server.Services
+            .GetRequiredKeyedService<IOpenApiDocumentProvider>(HPDAgentOpenApiExtensions.DefaultDocumentName)
+            .GetOpenApiDocumentAsync();
+
+        var respond = document.Paths["/sessions/{sessionId}/threads/{threadId}/responses"]
+            .Operations![HttpMethod.Post];
+        var union = Assert.IsType<OpenApiSchema>(respond.RequestBody!.Content!["application/json"].Schema).OneOf!;
+        var labels = union
+            .OfType<OpenApiSchemaReference>()
+            .Select(reference =>
+            {
+                var component = Assert.IsType<OpenApiSchema>(document.Components!.Schemas![reference.Reference.Id!]);
+                var type = Assert.IsType<OpenApiSchema>(component.Properties!["type"]);
+                return $"{reference.Reference.Id}={Assert.Single(type.Enum!)!.GetValue<string>()}";
+            })
+            .ToArray();
+
+        Assert.Equal(
+            [
+                $"{typeof(PermissionResponseEvent).FullName}={EventTypes.Permission.PERMISSION_RESPONSE}",
+                $"{typeof(QuestionResponseEvent).FullName}=QUESTION_RESPONSE",
+                $"{typeof(HPD.Agent.ClientTools.ClientToolInvokeOutcomeEvent).FullName}={EventTypes.ClientTool.CLIENT_TOOL_INVOKE_OUTCOME}"
+            ],
+            labels);
+    }
+
+    [Fact]
     public async Task WriteFullFeatureContractWhenRequested()
     {
         var output = System.Environment.GetEnvironmentVariable("HPD_FULL_FEATURE_OPENAPI_OUTPUT");
@@ -351,7 +386,7 @@ public sealed class HPDAgentOpenApiDocumentTests
         await File.WriteAllTextAsync(output, json);
     }
 
-    private static TestServer CreateServer()
+    private static TestServer CreateServer(Action<IEndpointRouteBuilder>? mapEndpoints = null)
     {
         _ = typeof(AotFixtureEvent);
         var builder = new WebHostBuilder()
@@ -367,7 +402,7 @@ public sealed class HPDAgentOpenApiDocumentTests
                 app.UseEndpoints(endpoints =>
                 {
                     endpoints.MapHPDAgentOpenApi();
-                    MapDocumentProbeEndpoints(endpoints);
+                    (mapEndpoints ?? MapDocumentProbeEndpoints)(endpoints);
                 });
             });
 
