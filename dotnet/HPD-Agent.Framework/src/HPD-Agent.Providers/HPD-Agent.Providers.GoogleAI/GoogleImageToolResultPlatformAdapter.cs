@@ -7,12 +7,19 @@ using Microsoft.Extensions.AI;
 
 namespace HPD.Agent.Providers.GoogleAI;
 
-/// <summary>Promotes the image parts that the SDK's chat adapter nests inside functionResponse.response.</summary>
+/// <summary>
+/// Rewrites Gemini request bodies before they are sent: promotes the image parts that the SDK's chat adapter nests
+/// inside functionResponse.response, and puts HPD's JSON schemas in place of the placeholders that
+/// <see cref="GoogleJsonSchemaChatClient"/> gives the SDK.
+/// </summary>
 internal sealed class GoogleImageToolResultPlatformAdapter(
     string apiKey, string apiVersion, bool validateAccessToken, string modelName)
     : GoogleAIPlatformAdapter(apiKey, apiVersion, validateAccessToken: validateAccessToken), IPlatformAdapter
 {
     private const string ImagePartsProperty = "_hpdFunctionResponseImageParts";
+
+    /// <summary>The schemas of in-flight calls, shared with this connection's <see cref="GoogleJsonSchemaChatClient"/>.</summary>
+    internal GoogleJsonSchemaRegistry Schemas { get; } = new();
 
     private readonly bool _supportsImages =
         modelName.StartsWith("gemini-3", StringComparison.Ordinal) ||
@@ -50,19 +57,31 @@ internal sealed class GoogleImageToolResultPlatformAdapter(
     {
         await AddAuthorizationAsync(request, requireAccessToken, cancellationToken).ConfigureAwait(false);
 
-        if (!_supportsImages ||
-            request.Content is not { } content ||
+        if (request.Content is not { } content ||
             request.RequestUri is not { } uri ||
             (!uri.AbsolutePath.EndsWith(":generateContent", StringComparison.Ordinal) &&
              !uri.AbsolutePath.EndsWith(":streamGenerateContent", StringComparison.Ordinal)))
             return;
 
         var body = await content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
-        if (!body.Contains(ImagePartsProperty, StringComparison.Ordinal) ||
-            JsonNode.Parse(body) is not JsonObject requestBody ||
-            requestBody["contents"] is not JsonArray messages)
+        var hasImages = _supportsImages && body.Contains(ImagePartsProperty, StringComparison.Ordinal);
+        var hasSchemas = body.Contains(GoogleJsonSchemaRegistry.MarkerProperty, StringComparison.Ordinal);
+        if ((!hasImages && !hasSchemas) || JsonNode.Parse(body) is not JsonObject requestBody)
             return;
 
+        var changed = hasSchemas && Schemas.RewriteRequestBody(requestBody);
+        if (hasImages && requestBody["contents"] is JsonArray messages)
+            changed |= PromoteImageParts(messages);
+
+        if (changed)
+        {
+            request.Content = new StringContent(requestBody.ToJsonString(), Encoding.UTF8, "application/json");
+            content.Dispose();
+        }
+    }
+
+    private static bool PromoteImageParts(JsonArray messages)
+    {
         var changed = false;
         foreach (var message in messages.OfType<JsonObject>())
         {
@@ -83,10 +102,6 @@ internal sealed class GoogleImageToolResultPlatformAdapter(
             }
         }
 
-        if (changed)
-        {
-            request.Content = new StringContent(requestBody.ToJsonString(), Encoding.UTF8, "application/json");
-            content.Dispose();
-        }
+        return changed;
     }
 }

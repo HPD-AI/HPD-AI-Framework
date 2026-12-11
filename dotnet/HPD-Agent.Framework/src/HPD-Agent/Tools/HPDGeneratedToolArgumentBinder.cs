@@ -157,6 +157,69 @@ public static class HPDGeneratedToolArgumentBinder
             ? result
             : throw Error(path, "invalid_string_value", "Expected a duration string.");
 
+    /// <summary>Binds an opaque JSON value as a detached copy.</summary>
+    public static JsonElement BindJsonValue(JsonElement value, string path) =>
+        value.ValueKind is JsonValueKind.Undefined
+            ? throw Error(path, "missing_required_property", "A JSON value is required.")
+            : value.Clone();
+
+    /// <summary>
+    /// Selects the case of a key-discriminated union: the object must carry exactly one of <paramref name="keys"/>.
+    /// </summary>
+    /// <param name="value">The union object.</param>
+    /// <param name="path">The contract path of the union object.</param>
+    /// <param name="keys">The case keys, in declaration order.</param>
+    /// <returns>The one case key the object carries.</returns>
+    public static string SelectUnionKey(JsonElement value, string path, params string[] keys)
+    {
+        RequireObject(value, path);
+        var present = new List<string>(1);
+        foreach (var property in value.EnumerateObject())
+        {
+            if (Array.IndexOf(keys, property.Name) < 0)
+                continue;
+            if (present.Contains(property.Name, StringComparer.Ordinal))
+                Throw(Append(path, property.Name), "duplicate_property", $"Property '{property.Name}' occurs more than once.", property.Value);
+            present.Add(property.Name);
+        }
+
+        if (present.Count == 1)
+            return present[0];
+        var expected = "Expected exactly one of the keys " + JoinQuoted(keys, "or") + "; ";
+        if (present.Count == 0)
+            throw Error(path, "missing_union_key", expected + "the object has none of them.", value, keys);
+        present.Sort((left, right) => Array.IndexOf(keys, left).CompareTo(Array.IndexOf(keys, right)));
+        throw Error(
+            path,
+            "ambiguous_union_key",
+            expected + "the object has " + JoinQuoted(present, "and") + ". Keep only one of them.",
+            value,
+            keys);
+    }
+
+    /// <summary>Enters one nesting level of a recursive contract, failing when its limit is exceeded.</summary>
+    /// <param name="depths">The per-binding nesting counters.</param>
+    /// <param name="index">The counter of the recursive contract.</param>
+    /// <param name="maxDepth">The declared nesting limit.</param>
+    /// <param name="path">The contract path of the nested value.</param>
+    public static void EnterNesting(int[] depths, int index, int maxDepth, string path)
+    {
+        if (depths[index] >= maxDepth)
+            Throw(path, "max_depth_exceeded", $"This value is nested too deeply: at most {maxDepth} levels are allowed here.");
+        depths[index]++;
+    }
+
+    /// <summary>Leaves one nesting level entered with <see cref="EnterNesting"/>.</summary>
+    public static void ExitNesting(int[] depths, int index) => depths[index]--;
+
+    private static string JoinQuoted(IReadOnlyList<string> values, string conjunction)
+    {
+        if (values.Count == 1)
+            return "'" + values[0] + "'";
+        return string.Join(", ", values.Take(values.Count - 1).Select(static value => "'" + value + "'")) +
+            " " + conjunction + " '" + values[^1] + "'";
+    }
+
     /// <summary>Creates a stable child JSON path.</summary>
     public static string Append(string path, string property) =>
         string.IsNullOrEmpty(path) ? property : path + "." + property;

@@ -9,138 +9,580 @@ namespace HPD.Agent.SourceGenerator.Contracts;
 /// <summary>
 /// Builds the compile-time semantic contract for model-facing AI-function types.
 /// </summary>
+/// <remarks>
+/// Input analysis describes what the generated binder accepts. Output analysis describes what
+/// HPD's tool-result serializer writes for a value of the type: System.Text.Json web defaults
+/// (camel-case names, null properties omitted, string enums, public fields included).
+/// </remarks>
 internal static class AIContractAnalyzer
 {
+    private const string AIJsonValueAttribute = "HPD.Agent.AIJsonValueAttribute";
+    private const string AIKeyedUnionAttribute = "HPD.Agent.AIKeyedUnionAttribute";
+    private const string AIUnionKeyAttribute = "HPD.Agent.AIUnionKeyAttribute";
+    private const string AIRecursiveContractAttribute = "HPD.Agent.AIRecursiveContractAttribute";
+    private const string JsonPolymorphicAttribute = "System.Text.Json.Serialization.JsonPolymorphicAttribute";
+    private const string JsonDerivedTypeAttribute = "System.Text.Json.Serialization.JsonDerivedTypeAttribute";
+    private const string JsonIgnoreAttribute = "System.Text.Json.Serialization.JsonIgnoreAttribute";
+    private const string JsonPropertyNameAttribute = "System.Text.Json.Serialization.JsonPropertyNameAttribute";
+    private const string JsonConverterAttribute = "System.Text.Json.Serialization.JsonConverterAttribute";
+    private const string JsonIncludeAttribute = "System.Text.Json.Serialization.JsonIncludeAttribute";
+    private const string JsonExtensionDataAttribute = "System.Text.Json.Serialization.JsonExtensionDataAttribute";
+    private const string JsonStringEnumMemberNameAttribute = "System.Text.Json.Serialization.JsonStringEnumMemberNameAttribute";
+    private const string OffloadAttribute = "HPD.Agent.OffloadAttribute";
+    private const int DefaultMaxDepth = 16;
+    private const int MaximumMaxDepth = 64;
+
     /// <summary>
-    /// Analyzes a supported model-facing contract recursively.
+    /// Analyzes a supported model-facing input contract recursively.
     /// </summary>
     /// <param name="declaredType">The type as declared on the function or containing contract.</param>
     /// <param name="path">The stable model-facing path used in diagnostics.</param>
     /// <param name="description">The optional model-facing description.</param>
     /// <param name="location">The source location to associate with diagnostics.</param>
-    /// <returns>The analyzed node, or a diagnostic when the type is not supported by this phase.</returns>
+    /// <param name="member">The declaring parameter or property, whose attributes may opt into a JSON value.</param>
+    /// <returns>The analyzed node, or a diagnostic when the type is not supported.</returns>
     public static AIContractAnalysisResult Analyze(
         ITypeSymbol declaredType,
         string path,
         string? description,
-        Location? location = null)
+        Location? location = null,
+        ISymbol? member = null) =>
+        new Session(output: false).AnalyzeCore(declaredType, path, description, location ?? Location.None, member);
+
+    /// <summary>
+    /// Analyzes the JSON shape HPD's default tool-result serializer writes for a result type.
+    /// </summary>
+    /// <param name="resultType">The result type after Task/ValueTask unwrapping.</param>
+    /// <param name="path">The path used in diagnostics.</param>
+    /// <param name="location">The source location to associate with diagnostics.</param>
+    /// <returns>The analyzed node, or a diagnostic explaining why the shape cannot be declared.</returns>
+    public static AIContractAnalysisResult AnalyzeOutput(
+        ITypeSymbol resultType,
+        string path,
+        Location? location = null) =>
+        new Session(output: true).AnalyzeCore(resultType, path, null, location ?? Location.None, member: null);
+
+    private sealed class Frame(bool wrappable, int maxDepth)
     {
-        var activeTypes = new HashSet<ITypeSymbol>(SymbolEqualityComparer.Default);
-        return AnalyzeCore(declaredType, path, description, location ?? Location.None, activeTypes);
+        public bool Wrappable { get; } = wrappable;
+        public int MaxDepth { get; } = maxDepth;
+        public bool Referenced { get; set; }
     }
 
-    private static AIContractAnalysisResult AnalyzeCore(
-        ITypeSymbol declaredType,
-        string path,
-        string? description,
-        Location location,
-        HashSet<ITypeSymbol> activeTypes)
+    private sealed class Session(bool output)
     {
-        var (type, allowsNull) = UnwrapNullable(declaredType);
+        private readonly Dictionary<ITypeSymbol, Frame> _frames = new(SymbolEqualityComparer.Default);
 
-        if (type.SpecialType is SpecialType.System_Object || type.TypeKind is TypeKind.Dynamic)
+        public AIContractAnalysisResult AnalyzeCore(
+            ITypeSymbol declaredType,
+            string path,
+            string? description,
+            Location location,
+            ISymbol? member)
         {
-            return Failure(
-                AIContractDiagnosticDescriptors.OpenModelType,
-                location,
-                path,
-                Display(type));
-        }
+            var (type, allowsNull) = UnwrapNullable(declaredType);
+            if (output && !type.IsValueType && type.NullableAnnotation is NullableAnnotation.None)
+                allowsNull = true;
 
-        if (!activeTypes.Add(type))
-        {
-            return Failure(
-                AIContractDiagnosticDescriptors.RecursiveContract,
-                location,
-                path,
-                Display(type));
-        }
+            var jsonValueMember = member is not null && HasAttribute(member, AIJsonValueAttribute);
+            var isJsonDom = IsJsonDomType(type);
+            if (jsonValueMember)
+            {
+                return Display(type) == "System.Text.Json.JsonElement"
+                    ? AIContractAnalysisResult.Success(new JsonValueContractNode(declaredType, allowsNull, description))
+                    : Failure(AIContractDiagnosticDescriptors.InvalidJsonValue, location, path, Display(type));
+            }
 
-        try
-        {
+            if (type.SpecialType is SpecialType.System_Object || type.TypeKind is TypeKind.Dynamic || isJsonDom)
+            {
+                return output
+                    ? AIContractAnalysisResult.Success(new JsonValueContractNode(declaredType, true, description))
+                    : Failure(AIContractDiagnosticDescriptors.OpenModelType, location, path, Display(type));
+            }
+
+            if (output && member is not null && HasAttribute(member, JsonConverterAttribute))
+                return AIContractAnalysisResult.Success(new JsonValueContractNode(declaredType, true, description));
+
             if (type.TypeKind is TypeKind.Enum && HasAttribute(type, "System.FlagsAttribute"))
             {
-                return Failure(AIContractDiagnosticDescriptors.FlagsEnum, location, path, Display(type));
+                if (!output)
+                    return Failure(AIContractDiagnosticDescriptors.FlagsEnum, location, path, Display(type));
+                return AIContractAnalysisResult.Success(
+                    new ScalarContractNode(declaredType, allowsNull, description, AIScalarKind.String));
             }
 
-            if (TryAnalyzeScalar(declaredType, type, allowsNull, description, out var scalar))
-            {
+            if (output && type.TypeKind is not TypeKind.Enum && HasAttribute(type, JsonConverterAttribute))
+                return AIContractAnalysisResult.Success(new JsonValueContractNode(declaredType, true, description));
+
+            if (TryAnalyzeScalar(declaredType, type, allowsNull, description, output, out var scalar))
                 return AIContractAnalysisResult.Success(scalar);
-            }
 
             if (type is IArrayTypeSymbol array)
             {
-                var item = AnalyzeCore(array.ElementType, path + "[]", null, location, activeTypes);
-                return item.Contract is null
-                    ? item
-                    : AIContractAnalysisResult.Success(
-                        new ArrayContractNode(declaredType, allowsNull, description, item.Contract));
-            }
-
-            if (type is INamedTypeSymbol named && TryGetDictionaryValue(named, out var valueType))
-            {
-                var value = AnalyzeCore(valueType, path + "{}", null, location, activeTypes);
-                return value.Contract is null
-                    ? value
-                    : AIContractAnalysisResult.Success(
-                        new DictionaryContractNode(declaredType, allowsNull, description, value.Contract));
-            }
-
-            if (type is INamedTypeSymbol possibleDictionary && TryGetNonStringDictionaryKey(possibleDictionary, out var keyType))
-            {
-                return Failure(
-                    AIContractDiagnosticDescriptors.NonStringDictionaryKey,
-                    location,
-                    path,
-                    Display(keyType));
-            }
-
-            if (type is INamedTypeSymbol collection && TryGetCollectionItem(collection, out var itemType))
-            {
-                var item = AnalyzeCore(itemType, path + "[]", null, location, activeTypes);
-                return item.Contract is null
-                    ? item
-                    : AIContractAnalysisResult.Success(
-                        new ArrayContractNode(declaredType, allowsNull, description, item.Contract));
-            }
-
-            if (type is INamedTypeSymbol customCollection && ImplementsKnownCollection(customCollection))
-            {
-                return Failure(
-                    AIContractDiagnosticDescriptors.UnsupportedModelType,
-                    location,
-                    path,
-                    Display(type));
-            }
-
-            if (type is INamedTypeSymbol objectType)
-            {
-                var union = TryAnalyzeUnion(objectType, declaredType, allowsNull, path, description, location, activeTypes);
-                if (union is not null)
+                if (output && array.ElementType.SpecialType is SpecialType.System_Byte)
                 {
-                    return union;
+                    return AIContractAnalysisResult.Success(
+                        new ScalarContractNode(declaredType, allowsNull, description, AIScalarKind.String));
                 }
 
-                return AnalyzeObject(objectType, declaredType, allowsNull, path, description, location, activeTypes);
+                var item = AnalyzeCore(array.ElementType, path + "[]", null, location, null);
+                return item.Contract is null
+                    ? item
+                    : AIContractAnalysisResult.Success(
+                        new ArrayContractNode(declaredType, allowsNull, description, item.Contract));
             }
 
-            return Failure(
-                AIContractDiagnosticDescriptors.UnsupportedModelType,
-                location,
-                path,
-                Display(type));
+            if (output && type is INamedTypeSymbol outputCollection)
+            {
+                if (TryGetAnyDictionaryValue(outputCollection, out var outputValueType))
+                {
+                    var value = AnalyzeCore(outputValueType, path + "{}", null, location, null);
+                    return value.Contract is null
+                        ? value
+                        : AIContractAnalysisResult.Success(
+                            new DictionaryContractNode(declaredType, allowsNull, description, value.Contract));
+                }
+
+                if (TryGetAnyEnumerableItem(outputCollection, out var outputItemType))
+                {
+                    var item = AnalyzeCore(outputItemType, path + "[]", null, location, null);
+                    return item.Contract is null
+                        ? item
+                        : AIContractAnalysisResult.Success(
+                            new ArrayContractNode(declaredType, allowsNull, description, item.Contract));
+                }
+            }
+
+            if (!output)
+            {
+                if (type is INamedTypeSymbol named && TryGetDictionaryValue(named, out var valueType))
+                {
+                    var value = AnalyzeCore(valueType, path + "{}", null, location, null);
+                    return value.Contract is null
+                        ? value
+                        : AIContractAnalysisResult.Success(
+                            new DictionaryContractNode(declaredType, allowsNull, description, value.Contract));
+                }
+
+                if (type is INamedTypeSymbol possibleDictionary && TryGetNonStringDictionaryKey(possibleDictionary, out var keyType))
+                    return Failure(AIContractDiagnosticDescriptors.NonStringDictionaryKey, location, path, Display(keyType));
+
+                if (type is INamedTypeSymbol collection && TryGetCollectionItem(collection, out var itemType))
+                {
+                    var item = AnalyzeCore(itemType, path + "[]", null, location, null);
+                    return item.Contract is null
+                        ? item
+                        : AIContractAnalysisResult.Success(
+                            new ArrayContractNode(declaredType, allowsNull, description, item.Contract));
+                }
+
+                if (type is INamedTypeSymbol customCollection && ImplementsKnownCollection(customCollection))
+                    return Failure(AIContractDiagnosticDescriptors.UnsupportedModelType, location, path, Display(type));
+            }
+
+            if (type is not INamedTypeSymbol objectType)
+                return Failure(AIContractDiagnosticDescriptors.UnsupportedModelType, location, path, Display(type));
+
+            return AnalyzeComposite(objectType, declaredType, allowsNull, path, description, location);
         }
-        finally
+
+        private AIContractAnalysisResult AnalyzeComposite(
+            INamedTypeSymbol type,
+            ITypeSymbol declaredType,
+            bool allowsNull,
+            string path,
+            string? description,
+            Location location)
         {
-            activeTypes.Remove(type);
+            if (_frames.TryGetValue(type, out var active))
+            {
+                if (!active.Wrappable)
+                {
+                    return Failure(
+                        AIContractDiagnosticDescriptors.RecursiveContract,
+                        location,
+                        path,
+                        Display(type),
+                        "a union case cannot contain itself; refer to the union base type instead");
+                }
+
+                if (!output && GetAttribute(type, AIRecursiveContractAttribute) is null)
+                {
+                    return Failure(
+                        AIContractDiagnosticDescriptors.RecursiveContract,
+                        location,
+                        path,
+                        Display(type),
+                        $"mark '{Display(type)}' with [AIRecursiveContract] to allow recursion with a nesting limit");
+                }
+
+                active.Referenced = true;
+                return AIContractAnalysisResult.Success(
+                    new ContractReferenceNode(declaredType, allowsNull, description, DefinitionId(type), active.MaxDepth));
+            }
+
+            var maxDepth = ReadMaxDepth(type);
+            var frame = new Frame(wrappable: true, maxDepth);
+            _frames.Add(type, frame);
+            AIContractAnalysisResult result;
+            try
+            {
+                result = TryAnalyzeKeyedUnion(type, declaredType, allowsNull, path, description, location)
+                    ?? TryAnalyzeUnion(type, declaredType, allowsNull, path, description, location)
+                    ?? AnalyzeObject(type, declaredType, allowsNull, path, description, location);
+            }
+            finally
+            {
+                _frames.Remove(type);
+            }
+
+            if (result.Contract is null || !frame.Referenced)
+                return result;
+            if (!output && maxDepth is < 1 or > MaximumMaxDepth)
+                return Failure(AIContractDiagnosticDescriptors.InvalidRecursionLimit, location, Display(type), maxDepth);
+
+            var body = result.Contract with { AllowsNull = false, Description = null };
+            return AIContractAnalysisResult.Success(
+                new RecursiveContractNode(declaredType, allowsNull, description, DefinitionId(type), maxDepth, body));
+        }
+
+        private AIContractAnalysisResult? TryAnalyzeKeyedUnion(
+            INamedTypeSymbol type,
+            ITypeSymbol declaredType,
+            bool allowsNull,
+            string path,
+            string? description,
+            Location location)
+        {
+            if (!HasAttribute(type, AIKeyedUnionAttribute))
+                return null;
+
+            AIContractAnalysisResult Invalid(string reason) =>
+                Failure(AIContractDiagnosticDescriptors.InvalidKeyedUnion, location, path, reason);
+
+            if (HasAttribute(type, JsonPolymorphicAttribute))
+                return Invalid("a key-discriminated union cannot also declare [JsonPolymorphic]; its cases are selected by key, not by a discriminator property");
+            if (!type.IsAbstract)
+                return Invalid($"'{Display(type)}' must be abstract so every value is one of its cases");
+
+            var derivedAttributes = type.GetAttributes()
+                .Where(static attribute => AttributeName(attribute) == JsonDerivedTypeAttribute)
+                .ToArray();
+            if (derivedAttributes.Length == 0)
+                return Invalid("list each case with [JsonDerivedType(typeof(Case))]");
+
+            var cases = ImmutableArray.CreateBuilder<AIKeyedUnionCase>(derivedAttributes.Length);
+            foreach (var attribute in derivedAttributes)
+            {
+                if (attribute.ConstructorArguments.Length == 0 ||
+                    attribute.ConstructorArguments[0].Value is not INamedTypeSymbol concreteType)
+                    return Invalid("every [JsonDerivedType] must name a case type");
+                if (attribute.ConstructorArguments.Length > 1)
+                    return Invalid($"case '{Display(concreteType)}' declares a type discriminator; key-discriminated cases are selected by their [AIUnionKey] member instead");
+                if (!IsAssignableTo(concreteType, type) || concreteType.IsAbstract)
+                    return Invalid($"case type '{Display(concreteType)}' must be a non-abstract subtype of '{Display(type)}'");
+
+                var caseResult = AnalyzeCase(concreteType, path, location);
+                if (caseResult.Contract is not ObjectContractNode objectContract)
+                    return caseResult;
+
+                var keys = objectContract.Properties
+                    .Where(static property => HasAttribute(property.Symbol, AIUnionKeyAttribute))
+                    .ToArray();
+                if (keys.Length != 1)
+                    return Invalid($"case '{Display(concreteType)}' must mark exactly one member with [AIUnionKey]");
+                var key = keys[0];
+                if (!key.IsRequired || key.Contract.AllowsNull)
+                    return Invalid($"the key member '{key.JsonName}' of case '{Display(concreteType)}' must be required and non-nullable");
+                if (cases.Any(existing => string.Equals(existing.Key, key.JsonName, StringComparison.Ordinal)))
+                    return Invalid($"more than one case uses key '{key.JsonName}'");
+
+                cases.Add(new AIKeyedUnionCase(key.JsonName, concreteType, objectContract));
+            }
+
+            foreach (var unionCase in cases)
+            {
+                foreach (var other in cases)
+                {
+                    if (!ReferenceEquals(unionCase, other) &&
+                        other.Contract.Properties.Any(property => string.Equals(property.JsonName, unionCase.Key, StringComparison.Ordinal)))
+                    {
+                        return Invalid($"key '{unionCase.Key}' of case '{Display(unionCase.ConcreteType)}' is also a member of case '{Display(other.ConcreteType)}'; a case key must belong to one case only");
+                    }
+                }
+            }
+
+            return AIContractAnalysisResult.Success(
+                new KeyedUnionContractNode(declaredType, allowsNull, description, cases.ToImmutable()));
+        }
+
+        private AIContractAnalysisResult? TryAnalyzeUnion(
+            INamedTypeSymbol type,
+            ITypeSymbol declaredType,
+            bool allowsNull,
+            string path,
+            string? description,
+            Location location)
+        {
+            var polymorphic = GetAttribute(type, JsonPolymorphicAttribute);
+            var derivedAttributes = type.GetAttributes()
+                .Where(static attribute => AttributeName(attribute) == JsonDerivedTypeAttribute)
+                .ToArray();
+            if (polymorphic is null && (!output || derivedAttributes.Length == 0))
+                return null;
+
+            var discriminatorName = polymorphic?.NamedArguments
+                .FirstOrDefault(static pair => pair.Key == "TypeDiscriminatorPropertyName")
+                .Value.Value as string;
+            if (output && discriminatorName is null)
+                discriminatorName = "$type";
+            if (string.IsNullOrWhiteSpace(discriminatorName))
+                return Failure(AIContractDiagnosticDescriptors.InvalidUnion, location, path, "the discriminator property name must be a nonblank string");
+
+            if (derivedAttributes.Length == 0)
+                return Failure(AIContractDiagnosticDescriptors.InvalidUnion, location, path, "at least one JsonDerivedType case is required");
+            if (output && !type.IsAbstract)
+                return Failure(AIContractDiagnosticDescriptors.InvalidUnion, location, path, $"'{Display(type)}' is not abstract, so a value may be written without a discriminator");
+
+            var seenDiscriminators = new HashSet<string>(StringComparer.Ordinal);
+            var cases = ImmutableArray.CreateBuilder<AIUnionCase>(derivedAttributes.Length);
+            foreach (var attribute in derivedAttributes)
+            {
+                if (attribute.ConstructorArguments.Length < 2 ||
+                    attribute.ConstructorArguments[0].Value is not INamedTypeSymbol concreteType ||
+                    attribute.ConstructorArguments[1].Value is not string discriminator ||
+                    string.IsNullOrWhiteSpace(discriminator))
+                {
+                    return Failure(AIContractDiagnosticDescriptors.InvalidUnion, location, path, "every case must use a nonblank string discriminator");
+                }
+
+                if (!seenDiscriminators.Add(discriminator))
+                    return Failure(AIContractDiagnosticDescriptors.InvalidUnion, location, path, $"duplicate discriminator '{discriminator}'");
+
+                if (!IsAssignableTo(concreteType, type) || concreteType.IsAbstract)
+                    return Failure(AIContractDiagnosticDescriptors.InvalidUnion, location, path, $"case type '{Display(concreteType)}' must be a non-abstract subtype of '{Display(type)}'");
+
+                var caseResult = AnalyzeCase(concreteType, path + "." + discriminator, location);
+                if (caseResult.Contract is not ObjectContractNode objectContract)
+                    return caseResult;
+
+                if (objectContract.Properties.Any(property => string.Equals(property.JsonName, discriminatorName, StringComparison.Ordinal)))
+                    return Failure(AIContractDiagnosticDescriptors.InvalidUnion, location, path, $"case '{discriminator}' declares a property that collides with discriminator '{discriminatorName}'");
+
+                cases.Add(new AIUnionCase(discriminator, concreteType, objectContract));
+            }
+
+            return AIContractAnalysisResult.Success(
+                new UnionContractNode(declaredType, allowsNull, description, discriminatorName!, cases.ToImmutable()));
+        }
+
+        private AIContractAnalysisResult AnalyzeCase(INamedTypeSymbol concreteType, string path, Location location)
+        {
+            if (_frames.ContainsKey(concreteType))
+            {
+                return Failure(
+                    AIContractDiagnosticDescriptors.RecursiveContract,
+                    location,
+                    path,
+                    Display(concreteType),
+                    "a union case cannot contain itself; refer to the union base type instead");
+            }
+
+            _frames.Add(concreteType, new Frame(wrappable: false, maxDepth: 0));
+            try
+            {
+                return AnalyzeObject(concreteType, concreteType, allowsNull: false, path, description: null, location);
+            }
+            finally
+            {
+                _frames.Remove(concreteType);
+            }
+        }
+
+        private AIContractAnalysisResult AnalyzeObject(
+            INamedTypeSymbol type,
+            ITypeSymbol declaredType,
+            bool allowsNull,
+            string path,
+            string? description,
+            Location location) =>
+            output
+                ? AnalyzeOutputObject(type, declaredType, allowsNull, path, description, location)
+                : AnalyzeInputObject(type, declaredType, allowsNull, path, description, location);
+
+        private AIContractAnalysisResult AnalyzeInputObject(
+            INamedTypeSymbol type,
+            ITypeSymbol declaredType,
+            bool allowsNull,
+            string path,
+            string? description,
+            Location location)
+        {
+            if (type.TypeKind is not (TypeKind.Class or TypeKind.Struct) || type.IsRefLikeType || type.IsAbstract)
+                return Failure(AIContractDiagnosticDescriptors.UnsupportedModelType, location, path, Display(type));
+
+            var properties = GetSerializableProperties(type).ToArray();
+            var byClrName = properties.ToDictionary(static property => property.Name, StringComparer.OrdinalIgnoreCase);
+            var constructors = type.InstanceConstructors
+                .Where(IsAccessibleConstructor)
+                .Where(constructor => constructor.Parameters.All(parameter => byClrName.ContainsKey(parameter.Name)))
+                .ToArray();
+            var attributedConstructors = constructors.Where(constructor => HasAttribute(constructor, "System.Text.Json.Serialization.JsonConstructorAttribute")).ToArray();
+            if (attributedConstructors.Length > 1)
+                return Failure(AIContractDiagnosticDescriptors.AmbiguousConstruction, location, path, Display(type));
+
+            IMethodSymbol? constructor = attributedConstructors.SingleOrDefault();
+            if (constructor is null)
+            {
+                var parameterized = constructors.Where(static candidate => candidate.Parameters.Length > 0).ToArray();
+                var parameterless = constructors.Where(static candidate => candidate.Parameters.Length == 0).ToArray();
+                if (parameterized.Length == 1)
+                    constructor = parameterized[0];
+                else if (parameterized.Length == 0 && parameterless.Length == 1)
+                    constructor = parameterless[0];
+                else
+                    return Failure(AIContractDiagnosticDescriptors.AmbiguousConstruction, location, path, Display(type));
+            }
+
+            var constructorParameters = constructor.Parameters.ToDictionary(static parameter => parameter.Name, StringComparer.OrdinalIgnoreCase);
+            var contractProperties = ImmutableArray.CreateBuilder<AIContractProperty>(properties.Length);
+            var bindings = ImmutableArray.CreateBuilder<AIContractMemberBinding>(properties.Length);
+            var jsonNames = new HashSet<string>(StringComparer.Ordinal);
+
+            foreach (var property in properties)
+            {
+                var jsonName = GetInputJsonName(property);
+                if (!jsonNames.Add(jsonName))
+                    return Failure(AIContractDiagnosticDescriptors.DuplicateJsonName, property.Locations.FirstOrDefault() ?? location, path, jsonName);
+
+                constructorParameters.TryGetValue(property.Name, out var constructorParameter);
+                if (constructorParameter is null &&
+                    (property.SetMethod is null || property.SetMethod.DeclaredAccessibility is not (Accessibility.Public or Accessibility.Internal)))
+                {
+                    return Failure(AIContractDiagnosticDescriptors.AmbiguousConstruction, property.Locations.FirstOrDefault() ?? location, path + "." + jsonName, Display(type));
+                }
+
+                var nested = AnalyzeCore(property.Type, path + "." + jsonName, GetDescription(property), property.Locations.FirstOrDefault() ?? location, property);
+                if (nested.Contract is null)
+                    return nested;
+
+                var required = constructorParameter is not null
+                    ? !constructorParameter.HasExplicitDefaultValue
+                    : property.IsRequired ||
+                        HasAttribute(property, "System.Text.Json.Serialization.JsonRequiredAttribute") ||
+                        !AllowsNull(property.Type);
+
+                // An optional init-only member can only be set conditionally through a record 'with' expression.
+                if (constructorParameter is null && !required && property.SetMethod?.IsInitOnly == true && !type.IsRecord)
+                {
+                    return Failure(AIContractDiagnosticDescriptors.AmbiguousConstruction, property.Locations.FirstOrDefault() ?? location, path + "." + jsonName, Display(type));
+                }
+
+                contractProperties.Add(new AIContractProperty(property, jsonName, nested.Contract, required, GetDescription(property)));
+                bindings.Add(new AIContractMemberBinding(property, constructorParameter));
+            }
+
+            var orderedProperties = contractProperties
+                .OrderBy(property => ConstructorOrdinal(constructor, property.Symbol.Name))
+                .ThenBy(static property => property.JsonName, StringComparer.Ordinal)
+                .ToImmutableArray();
+            return AIContractAnalysisResult.Success(
+                new ObjectContractNode(
+                    declaredType,
+                    allowsNull,
+                    description,
+                    orderedProperties,
+                    new AIContractConstructionPlan(constructor, bindings.ToImmutable())));
+        }
+
+        private AIContractAnalysisResult AnalyzeOutputObject(
+            INamedTypeSymbol type,
+            ITypeSymbol declaredType,
+            bool allowsNull,
+            string path,
+            string? description,
+            Location location)
+        {
+            if (type.TypeKind is not (TypeKind.Class or TypeKind.Struct or TypeKind.Interface) || type.IsRefLikeType ||
+                type.IsGenericType && type.ConstructedFrom.SpecialType is SpecialType.System_Nullable_T)
+                return Failure(AIContractDiagnosticDescriptors.UnsupportedModelType, location, path, Display(type));
+
+            var contractProperties = ImmutableArray.CreateBuilder<AIContractProperty>();
+            var jsonNames = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var member in GetOutputMembers(type))
+            {
+                if (HasAttribute(member, JsonExtensionDataAttribute))
+                    return Failure(AIContractDiagnosticDescriptors.UnsupportedModelType, location, path + "." + member.Name, "[JsonExtensionData] " + Display(type));
+
+                var memberType = member is IPropertySymbol property ? property.Type : ((IFieldSymbol)member).Type;
+                var jsonName = GetOutputJsonName(member);
+                if (!jsonNames.Add(jsonName))
+                    return Failure(AIContractDiagnosticDescriptors.DuplicateJsonName, member.Locations.FirstOrDefault() ?? location, path, jsonName);
+
+                AIContractNode nestedContract;
+                if (HasAttribute(member, OffloadAttribute))
+                {
+                    // Offloaded members publish as content references, not their declared shape.
+                    nestedContract = new JsonValueContractNode(memberType, true, GetDescription(member));
+                }
+                else
+                {
+                    var nested = AnalyzeCore(memberType, path + "." + jsonName, GetDescription(member), member.Locations.FirstOrDefault() ?? location, member);
+                    if (nested.Contract is null)
+                        return nested;
+                    nestedContract = nested.Contract;
+                }
+
+                var ignoreCondition = GetIgnoreCondition(member);
+                var required = ignoreCondition switch
+                {
+                    IgnoreNever => true,
+                    IgnoreWhenWritingDefault => false,
+                    _ => !nestedContract.AllowsNull && nestedContract is not JsonValueContractNode
+                };
+                contractProperties.Add(new AIContractProperty(member, jsonName, nestedContract, required, GetDescription(member)));
+            }
+
+            return AIContractAnalysisResult.Success(
+                new ObjectContractNode(
+                    declaredType,
+                    allowsNull,
+                    description,
+                    contractProperties.ToImmutable(),
+                    new AIContractConstructionPlan(null, ImmutableArray<AIContractMemberBinding>.Empty)));
         }
     }
+
+    private const string IgnoreNever = "Never";
+    private const string IgnoreAlways = "Always";
+    private const string IgnoreWhenWritingDefault = "WhenWritingDefault";
+    private const string IgnoreWhenWriting = "WhenWriting";
+    private const string IgnoreUnset = "";
+
+    private static int ReadMaxDepth(INamedTypeSymbol type)
+    {
+        var attribute = GetAttribute(type, AIRecursiveContractAttribute);
+        var value = attribute?.NamedArguments.FirstOrDefault(static pair => pair.Key == "MaxDepth").Value.Value;
+        return value is int depth ? depth : DefaultMaxDepth;
+    }
+
+    private static string DefinitionId(ITypeSymbol type) =>
+        type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
+
+    private static bool IsJsonDomType(ITypeSymbol type) => Display(type) is
+        "System.Text.Json.JsonElement" or
+        "System.Text.Json.JsonDocument" or
+        "System.Text.Json.Nodes.JsonNode" or
+        "System.Text.Json.Nodes.JsonObject" or
+        "System.Text.Json.Nodes.JsonArray" or
+        "System.Text.Json.Nodes.JsonValue";
 
     private static bool TryAnalyzeScalar(
         ITypeSymbol declaredType,
         ITypeSymbol effectiveType,
         bool allowsNull,
         string? description,
+        bool output,
         out ScalarContractNode contract)
     {
         if (effectiveType.TypeKind is TypeKind.Enum)
@@ -149,8 +591,8 @@ internal static class AIContractAnalyzer
                 .OfType<IFieldSymbol>()
                 .Where(static field => field.HasConstantValue && !field.IsImplicitlyDeclared)
                 .ToImmutableArray();
-            var values = fields.Select(static field => field.Name).ToImmutableArray();
-            var describedValues = fields.Select(field => (field.Name, Description: GetDescription(field)))
+            var values = fields.Select(field => output ? GetEnumMemberName(field) : field.Name).ToImmutableArray();
+            var describedValues = fields.Select(field => (Name: output ? GetEnumMemberName(field) : field.Name, Description: GetDescription(field)))
                 .Where(static field => !string.IsNullOrWhiteSpace(field.Description))
                 .Select(static field => field.Name + ": " + field.Description);
             var valueDocumentation = string.Join(" ", describedValues);
@@ -172,11 +614,20 @@ internal static class AIContractAnalyzer
             _ => (AIScalarKind?)null
         };
 
+        if (kind is null && output)
+        {
+            kind = Display(effectiveType) switch
+            {
+                "System.Int128" or "System.UInt128" => AIScalarKind.Integer,
+                "System.Half" => AIScalarKind.Number,
+                "System.Uri" or "System.Version" => AIScalarKind.String,
+                _ => null
+            };
+        }
+
         var format = GetWellKnownStringFormat(effectiveType);
         if (kind is null && format is not null)
-        {
             kind = AIScalarKind.String;
-        }
 
         if (kind is null)
         {
@@ -187,6 +638,10 @@ internal static class AIContractAnalyzer
         contract = new ScalarContractNode(declaredType, allowsNull, description, kind.Value, format);
         return true;
     }
+
+    private static string GetEnumMemberName(IFieldSymbol field) =>
+        GetAttribute(field, JsonStringEnumMemberNameAttribute)?.ConstructorArguments.FirstOrDefault().Value as string
+            ?? field.Name;
 
     private static string? GetWellKnownStringFormat(ITypeSymbol type) => Display(type) switch
     {
@@ -200,10 +655,9 @@ internal static class AIContractAnalyzer
 
     private static bool TryGetCollectionItem(INamedTypeSymbol type, out ITypeSymbol itemType)
     {
-        var candidate = type;
-        if (candidate.TypeArguments.Length == 1 && CollectionMetadataNames.Contains(MetadataName(candidate.OriginalDefinition)))
+        if (type.TypeArguments.Length == 1 && CollectionMetadataNames.Contains(MetadataName(type.OriginalDefinition)))
         {
-            itemType = candidate.TypeArguments[0];
+            itemType = type.TypeArguments[0];
             return true;
         }
 
@@ -213,17 +667,11 @@ internal static class AIContractAnalyzer
 
     private static bool TryGetDictionaryValue(INamedTypeSymbol type, out ITypeSymbol valueType)
     {
-        var candidate = type;
-        if (candidate.TypeArguments.Length == 2 && DictionaryMetadataNames.Contains(MetadataName(candidate.OriginalDefinition)))
+        if (type.TypeArguments.Length == 2 && DictionaryMetadataNames.Contains(MetadataName(type.OriginalDefinition)) &&
+            type.TypeArguments[0].SpecialType is SpecialType.System_String)
         {
-            if (candidate.TypeArguments[0].SpecialType is SpecialType.System_String)
-            {
-                valueType = candidate.TypeArguments[1];
-                return true;
-            }
-
-            valueType = null!;
-            return false;
+            valueType = type.TypeArguments[1];
+            return true;
         }
 
         valueType = null!;
@@ -245,202 +693,47 @@ internal static class AIContractAnalyzer
         return false;
     }
 
+    private static bool TryGetAnyDictionaryValue(INamedTypeSymbol type, out ITypeSymbol valueType)
+    {
+        foreach (var candidate in new[] { type }.Concat(type.AllInterfaces))
+        {
+            if (candidate.TypeArguments.Length == 2 && DictionaryMetadataNames.Contains(MetadataName(candidate.OriginalDefinition)))
+            {
+                valueType = candidate.TypeArguments[1];
+                return true;
+            }
+        }
+
+        valueType = null!;
+        return false;
+    }
+
+    private static bool TryGetAnyEnumerableItem(INamedTypeSymbol type, out ITypeSymbol itemType)
+    {
+        foreach (var candidate in new[] { type }.Concat(type.AllInterfaces))
+        {
+            if (candidate.TypeArguments.Length == 1 &&
+                MetadataName(candidate.OriginalDefinition) == "System.Collections.Generic.IEnumerable`1")
+            {
+                itemType = candidate.TypeArguments[0];
+                return true;
+            }
+        }
+
+        itemType = null!;
+        return false;
+    }
+
     private static bool ImplementsKnownCollection(INamedTypeSymbol type) =>
         type.AllInterfaces.Any(candidate =>
             CollectionMetadataNames.Contains(MetadataName(candidate.OriginalDefinition)) ||
             DictionaryMetadataNames.Contains(MetadataName(candidate.OriginalDefinition)));
 
-    private static AIContractAnalysisResult? TryAnalyzeUnion(
-        INamedTypeSymbol type,
-        ITypeSymbol declaredType,
-        bool allowsNull,
-        string path,
-        string? description,
-        Location location,
-        HashSet<ITypeSymbol> activeTypes)
-    {
-        var polymorphic = GetAttribute(type, "System.Text.Json.Serialization.JsonPolymorphicAttribute");
-        if (polymorphic is null)
-        {
-            return null;
-        }
-
-        var discriminatorName = polymorphic.NamedArguments
-            .FirstOrDefault(static pair => pair.Key == "TypeDiscriminatorPropertyName")
-            .Value.Value as string;
-        if (string.IsNullOrWhiteSpace(discriminatorName))
-        {
-            return Failure(AIContractDiagnosticDescriptors.InvalidUnion, location, path, "the discriminator property name must be a nonblank string");
-        }
-
-        var derivedAttributes = type.GetAttributes()
-            .Where(static attribute => AttributeName(attribute) == "System.Text.Json.Serialization.JsonDerivedTypeAttribute")
-            .ToArray();
-        if (derivedAttributes.Length == 0)
-        {
-            return Failure(AIContractDiagnosticDescriptors.InvalidUnion, location, path, "at least one JsonDerivedType case is required");
-        }
-
-        var seenDiscriminators = new HashSet<string>(StringComparer.Ordinal);
-        var cases = ImmutableArray.CreateBuilder<AIUnionCase>(derivedAttributes.Length);
-        foreach (var attribute in derivedAttributes)
-        {
-            if (attribute.ConstructorArguments.Length < 2 ||
-                attribute.ConstructorArguments[0].Value is not INamedTypeSymbol concreteType ||
-                attribute.ConstructorArguments[1].Value is not string discriminator ||
-                string.IsNullOrWhiteSpace(discriminator))
-            {
-                return Failure(AIContractDiagnosticDescriptors.InvalidUnion, location, path, "every case must use a nonblank string discriminator");
-            }
-
-            if (!seenDiscriminators.Add(discriminator))
-            {
-                return Failure(AIContractDiagnosticDescriptors.InvalidUnion, location, path, $"duplicate discriminator '{discriminator}'");
-            }
-
-            if (!IsAssignableTo(concreteType, type) || concreteType.IsAbstract)
-            {
-                return Failure(AIContractDiagnosticDescriptors.InvalidUnion, location, path, $"case type '{Display(concreteType)}' must be a non-abstract subtype of '{Display(type)}'");
-            }
-
-            if (!activeTypes.Add(concreteType))
-            {
-                return Failure(AIContractDiagnosticDescriptors.RecursiveContract, location, path + "." + discriminator, Display(concreteType));
-            }
-
-            AIContractAnalysisResult caseResult;
-            try
-            {
-                caseResult = AnalyzeObject(
-                    concreteType,
-                    concreteType,
-                    allowsNull: false,
-                    path + "." + discriminator,
-                    description: null,
-                    location,
-                    activeTypes);
-            }
-            finally
-            {
-                activeTypes.Remove(concreteType);
-            }
-            if (caseResult.Contract is not ObjectContractNode objectContract)
-            {
-                return caseResult;
-            }
-
-            if (objectContract.Properties.Any(property => string.Equals(property.JsonName, discriminatorName, StringComparison.Ordinal)))
-            {
-                return Failure(AIContractDiagnosticDescriptors.InvalidUnion, location, path, $"case '{discriminator}' declares a property that collides with discriminator '{discriminatorName}'");
-            }
-
-            cases.Add(new AIUnionCase(discriminator, concreteType, objectContract));
-        }
-
-        return AIContractAnalysisResult.Success(
-            new UnionContractNode(declaredType, allowsNull, description, discriminatorName!, cases.ToImmutable()));
-    }
-
-    private static AIContractAnalysisResult AnalyzeObject(
-        INamedTypeSymbol type,
-        ITypeSymbol declaredType,
-        bool allowsNull,
-        string path,
-        string? description,
-        Location location,
-        HashSet<ITypeSymbol> activeTypes)
-    {
-        if (type.TypeKind is not (TypeKind.Class or TypeKind.Struct) || type.IsRefLikeType || type.IsAbstract)
-        {
-            return Failure(AIContractDiagnosticDescriptors.UnsupportedModelType, location, path, Display(type));
-        }
-
-        var properties = GetSerializableProperties(type).ToArray();
-        var byClrName = properties.ToDictionary(static property => property.Name, StringComparer.OrdinalIgnoreCase);
-        var constructors = type.InstanceConstructors
-            .Where(IsAccessibleConstructor)
-            .Where(constructor => constructor.Parameters.All(parameter => byClrName.ContainsKey(parameter.Name)))
-            .ToArray();
-        var attributedConstructors = constructors.Where(constructor => HasAttribute(constructor, "System.Text.Json.Serialization.JsonConstructorAttribute")).ToArray();
-        if (attributedConstructors.Length > 1)
-        {
-            return Failure(AIContractDiagnosticDescriptors.AmbiguousConstruction, location, path, Display(type));
-        }
-
-        IMethodSymbol? constructor = attributedConstructors.SingleOrDefault();
-        if (constructor is null)
-        {
-            var parameterized = constructors.Where(static candidate => candidate.Parameters.Length > 0).ToArray();
-            var parameterless = constructors.Where(static candidate => candidate.Parameters.Length == 0).ToArray();
-            if (parameterized.Length == 1)
-            {
-                constructor = parameterized[0];
-            }
-            else if (parameterized.Length == 0 && parameterless.Length == 1)
-            {
-                constructor = parameterless[0];
-            }
-            else
-            {
-                return Failure(AIContractDiagnosticDescriptors.AmbiguousConstruction, location, path, Display(type));
-            }
-        }
-
-        var constructorParameters = constructor.Parameters.ToDictionary(static parameter => parameter.Name, StringComparer.OrdinalIgnoreCase);
-        var contractProperties = ImmutableArray.CreateBuilder<AIContractProperty>(properties.Length);
-        var bindings = ImmutableArray.CreateBuilder<AIContractMemberBinding>(properties.Length);
-        var jsonNames = new HashSet<string>(StringComparer.Ordinal);
-
-        foreach (var property in properties)
-        {
-            var jsonName = GetJsonName(property);
-            if (!jsonNames.Add(jsonName))
-            {
-                return Failure(AIContractDiagnosticDescriptors.DuplicateJsonName, property.Locations.FirstOrDefault() ?? location, path, jsonName);
-            }
-
-            constructorParameters.TryGetValue(property.Name, out var constructorParameter);
-            if (constructorParameter is null &&
-                (property.SetMethod is null || property.SetMethod.DeclaredAccessibility is not (Accessibility.Public or Accessibility.Internal)))
-            {
-                return Failure(AIContractDiagnosticDescriptors.AmbiguousConstruction, property.Locations.FirstOrDefault() ?? location, path + "." + jsonName, Display(type));
-            }
-
-            var nested = AnalyzeCore(property.Type, path + "." + jsonName, GetDescription(property), property.Locations.FirstOrDefault() ?? location, activeTypes);
-            if (nested.Contract is null)
-            {
-                return nested;
-            }
-
-            var required = constructorParameter is not null
-                ? !constructorParameter.HasExplicitDefaultValue
-                : property.IsRequired ||
-                    HasAttribute(property, "System.Text.Json.Serialization.JsonRequiredAttribute") ||
-                    !AllowsNull(property.Type);
-            contractProperties.Add(new AIContractProperty(property, jsonName, nested.Contract, required, GetDescription(property)));
-            bindings.Add(new AIContractMemberBinding(property, constructorParameter));
-        }
-
-        var orderedProperties = contractProperties
-            .OrderBy(property => ConstructorOrdinal(constructor, property.Symbol.Name))
-            .ThenBy(static property => property.JsonName, StringComparer.Ordinal)
-            .ToImmutableArray();
-        return AIContractAnalysisResult.Success(
-            new ObjectContractNode(
-                declaredType,
-                allowsNull,
-                description,
-                orderedProperties,
-                new AIContractConstructionPlan(constructor, bindings.ToImmutable())));
-    }
-
     private static IEnumerable<IPropertySymbol> GetSerializableProperties(INamedTypeSymbol type)
     {
         var hierarchy = new Stack<INamedTypeSymbol>();
         for (var current = type; current is not null && current.SpecialType is not SpecialType.System_Object; current = current.BaseType)
-        {
             hierarchy.Push(current);
-        }
 
         while (hierarchy.Count > 0)
         {
@@ -448,7 +741,8 @@ internal static class AIContractAnalyzer
             {
                 if (!property.IsStatic && !property.IsIndexer && property.GetMethod is not null &&
                     property.DeclaredAccessibility is Accessibility.Public or Accessibility.Internal &&
-                    !IsAlwaysIgnored(property))
+                    !property.IsOverride &&
+                    GetIgnoreCondition(property) != IgnoreAlways)
                 {
                     yield return property;
                 }
@@ -456,29 +750,102 @@ internal static class AIContractAnalyzer
         }
     }
 
-    private static bool IsAlwaysIgnored(IPropertySymbol property)
+    private static IEnumerable<ISymbol> GetOutputMembers(INamedTypeSymbol type)
     {
-        var attribute = GetAttribute(property, "System.Text.Json.Serialization.JsonIgnoreAttribute");
-        if (attribute is null)
+        var declaringTypes = new List<INamedTypeSymbol>();
+        if (type.TypeKind is TypeKind.Interface)
         {
-            return false;
+            declaringTypes.AddRange(type.AllInterfaces.Reverse());
+            declaringTypes.Add(type);
+        }
+        else
+        {
+            for (var current = type; current is not null && current.SpecialType is not SpecialType.System_Object and not SpecialType.System_ValueType; current = current.BaseType)
+                declaringTypes.Insert(0, current);
         }
 
-        var condition = attribute.NamedArguments.FirstOrDefault(static pair => pair.Key == "Condition").Value;
-        return condition.IsNull || condition.Value is null || Convert.ToInt32(condition.Value) == 0;
+        var members = new List<ISymbol>();
+        foreach (var declaringType in declaringTypes)
+        {
+            foreach (var member in declaringType.GetMembers())
+            {
+                if (member.IsStatic || member.IsImplicitlyDeclared)
+                    continue;
+                var included = member switch
+                {
+                    IPropertySymbol property => !property.IsIndexer && property.GetMethod is not null &&
+                        (property.GetMethod.DeclaredAccessibility is Accessibility.Public &&
+                            property.DeclaredAccessibility is Accessibility.Public || HasAttribute(property, JsonIncludeAttribute)),
+                    IFieldSymbol field => !field.IsConst &&
+                        (field.DeclaredAccessibility is Accessibility.Public || HasAttribute(field, JsonIncludeAttribute)),
+                    _ => false
+                };
+                var ignore = included ? GetIgnoreCondition(member) : IgnoreUnset;
+                if (!included || ignore is IgnoreAlways or IgnoreWhenWriting)
+                    continue;
+
+                // A derived declaration of the same name replaces the inherited one, as System.Text.Json does.
+                members.RemoveAll(existing => string.Equals(existing.Name, member.Name, StringComparison.Ordinal));
+                members.Add(member);
+            }
+        }
+
+        return members;
     }
 
-    private static string GetJsonName(IPropertySymbol property)
+    private static string GetIgnoreCondition(ISymbol member)
     {
-        var attribute = GetAttribute(property, "System.Text.Json.Serialization.JsonPropertyNameAttribute");
-        if (attribute?.ConstructorArguments.FirstOrDefault().Value is string explicitName)
-        {
+        var attribute = GetAttribute(member, JsonIgnoreAttribute);
+        if (attribute is null)
+            return IgnoreUnset;
+
+        var condition = attribute.NamedArguments.FirstOrDefault(static pair => pair.Key == "Condition").Value;
+        if (condition.IsNull || condition.Value is null || condition.Type is not INamedTypeSymbol conditionType)
+            return IgnoreAlways;
+        return conditionType.GetMembers()
+            .OfType<IFieldSymbol>()
+            .FirstOrDefault(field => field.HasConstantValue && Equals(field.ConstantValue, condition.Value))
+            ?.Name ?? IgnoreAlways;
+    }
+
+    private static string GetInputJsonName(IPropertySymbol property)
+    {
+        if (GetAttribute(property, JsonPropertyNameAttribute)?.ConstructorArguments.FirstOrDefault().Value is string explicitName)
             return explicitName;
-        }
 
         return property.Name.Length == 0 || char.IsLower(property.Name[0])
             ? property.Name
             : char.ToLowerInvariant(property.Name[0]) + property.Name.Substring(1);
+    }
+
+    private static string GetOutputJsonName(ISymbol member) =>
+        GetAttribute(member, JsonPropertyNameAttribute)?.ConstructorArguments.FirstOrDefault().Value as string
+            ?? ToCamelCase(member.Name);
+
+    /// <summary>Applies System.Text.Json's camel-case naming policy.</summary>
+    internal static string ToCamelCase(string name)
+    {
+        if (string.IsNullOrEmpty(name) || !char.IsUpper(name[0]))
+            return name;
+
+        var characters = name.ToCharArray();
+        for (var index = 0; index < characters.Length; index++)
+        {
+            if (index == 1 && !char.IsUpper(characters[index]))
+                break;
+
+            var hasNext = index + 1 < characters.Length;
+            if (index > 0 && hasNext && !char.IsUpper(characters[index + 1]))
+            {
+                if (characters[index + 1] == ' ')
+                    characters[index] = char.ToLowerInvariant(characters[index]);
+                break;
+            }
+
+            characters[index] = char.ToLowerInvariant(characters[index]);
+        }
+
+        return new string(characters);
     }
 
     private static string? GetDescription(ISymbol symbol) =>
@@ -496,9 +863,7 @@ internal static class AIContractAnalyzer
         for (var index = 0; index < constructor.Parameters.Length; index++)
         {
             if (string.Equals(constructor.Parameters[index].Name, propertyName, StringComparison.OrdinalIgnoreCase))
-            {
                 return index;
-            }
         }
 
         return int.MaxValue;
@@ -509,9 +874,7 @@ internal static class AIContractAnalyzer
         for (INamedTypeSymbol? current = type; current is not null; current = current.BaseType)
         {
             if (SymbolEqualityComparer.Default.Equals(current, expectedBase))
-            {
                 return true;
-            }
         }
 
         return type.AllInterfaces.Any(candidate => SymbolEqualityComparer.Default.Equals(candidate, expectedBase));

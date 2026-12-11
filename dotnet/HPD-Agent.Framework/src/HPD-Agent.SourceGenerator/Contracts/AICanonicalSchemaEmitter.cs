@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Text;
 
@@ -7,19 +8,37 @@ namespace HPD.Agent.SourceGenerator.Contracts;
 /// <summary>
 /// Emits deterministic canonical JSON Schema from the compile-time AI-function contract.
 /// </summary>
+/// <remarks>
+/// Recursive contracts are published once under the root <c>$defs</c> and referenced with
+/// <c>{"$ref":"#/$defs/Name"}</c>. A reference never carries sibling keywords: a described or
+/// nullable reference is wrapped in <c>anyOf</c>, which strict provider schemas accept.
+/// </remarks>
 internal static class AICanonicalSchemaEmitter
 {
     /// <summary>Emits the canonical schema for one reusable root contract.</summary>
     public static string EmitRoot(AIContractNode contract)
     {
+        var definitions = new Definitions();
         var builder = new StringBuilder();
-        AppendNode(builder, contract);
+        if (contract is RecursiveContractNode recursive)
+        {
+            // Keep the root a concrete schema; nested occurrences refer to the published definition.
+            definitions.Register(recursive.DefinitionId, recursive.Body);
+            AppendNode(builder, recursive.Body with { AllowsNull = recursive.AllowsNull, Description = recursive.Description }, definitions);
+        }
+        else
+        {
+            AppendNode(builder, contract, definitions);
+        }
+
+        AppendDefinitions(builder, definitions);
         return builder.ToString();
     }
 
     /// <summary>Emits the canonical schema for a model-facing method contract.</summary>
     public static string Emit(AIFunctionMethodContract contract)
     {
+        var definitions = new Definitions();
         var builder = new StringBuilder();
         builder.Append("{\"type\":\"object\",\"properties\":{");
         for (var index = 0; index < contract.Parameters.Length; index++)
@@ -34,6 +53,7 @@ internal static class AICanonicalSchemaEmitter
             AppendNode(
                 builder,
                 contract.Parameters[index].Contract,
+                definitions,
                 contract.Parameters[index].Symbol.HasExplicitDefaultValue,
                 contract.Parameters[index].Symbol.HasExplicitDefaultValue
                     ? contract.Parameters[index].Symbol.ExplicitDefaultValue
@@ -68,12 +88,67 @@ internal static class AICanonicalSchemaEmitter
         }
 
         builder.Append(",\"additionalProperties\":false}");
+        AppendDefinitions(builder, definitions);
         return builder.ToString();
+    }
+
+    private sealed class Definitions
+    {
+        private readonly Dictionary<string, string> _keys = new(StringComparer.Ordinal);
+        private readonly HashSet<string> _usedKeys = new(StringComparer.Ordinal);
+        public List<(string Key, AIContractNode Body)> Ordered { get; } = new();
+
+        public string Register(string definitionId, AIContractNode body)
+        {
+            if (_keys.TryGetValue(definitionId, out var existing))
+                return existing;
+            var baseKey = SanitizeKey(body.Type is Microsoft.CodeAnalysis.INamedTypeSymbol { IsGenericType: true } generic &&
+                generic.ConstructedFrom.SpecialType is Microsoft.CodeAnalysis.SpecialType.System_Nullable_T
+                    ? generic.TypeArguments[0].Name
+                    : body.Type.Name);
+            var key = baseKey;
+            for (var suffix = 2; !_usedKeys.Add(key); suffix++)
+                key = baseKey + "_" + suffix;
+            _keys.Add(definitionId, key);
+            Ordered.Add((key, body));
+            return key;
+        }
+
+        public string KeyOf(string definitionId) =>
+            _keys.TryGetValue(definitionId, out var key)
+                ? key
+                : throw new InvalidOperationException($"Recursive contract '{definitionId}' is referenced outside its definition.");
+
+        private static string SanitizeKey(string name) =>
+            new(name.Select(static character => char.IsLetterOrDigit(character) || character == '_' ? character : '_').ToArray());
+    }
+
+    private static void AppendDefinitions(StringBuilder builder, Definitions definitions)
+    {
+        if (definitions.Ordered.Count == 0)
+            return;
+
+        builder.Length--; // Reopen the root object.
+        builder.Append(",\"$defs\":{");
+        // Definitions may register further definitions while they are written.
+        var bodies = new StringBuilder();
+        for (var index = 0; index < definitions.Ordered.Count; index++)
+        {
+            if (index > 0)
+                bodies.Append(',');
+            var (key, body) = definitions.Ordered[index];
+            AppendString(bodies, key);
+            bodies.Append(':');
+            AppendNode(bodies, body, definitions);
+        }
+
+        builder.Append(bodies).Append("}}");
     }
 
     private static void AppendNode(
         StringBuilder builder,
         AIContractNode node,
+        Definitions definitions,
         bool hasDefault = false,
         object? defaultValue = null)
     {
@@ -86,18 +161,30 @@ internal static class AICanonicalSchemaEmitter
             case ArrayContractNode array:
                 AppendType(builder, "array", array.AllowsNull);
                 builder.Append(",\"items\":");
-                AppendNode(builder, array.Item);
+                AppendNode(builder, array.Item, definitions);
                 break;
             case DictionaryContractNode dictionary:
                 AppendType(builder, "object", dictionary.AllowsNull);
                 builder.Append(",\"additionalProperties\":");
-                AppendNode(builder, dictionary.Value);
+                AppendNode(builder, dictionary.Value, definitions);
                 break;
             case ObjectContractNode objectContract:
-                AppendObject(builder, objectContract, discriminatorName: null, discriminatorValue: null);
+                AppendObject(builder, objectContract, definitions, discriminatorName: null, discriminatorValue: null);
                 break;
             case UnionContractNode union:
-                AppendUnion(builder, union);
+                AppendUnion(builder, union, definitions);
+                break;
+            case KeyedUnionContractNode keyedUnion:
+                AppendKeyedUnion(builder, keyedUnion, definitions);
+                break;
+            case RecursiveContractNode recursive:
+                AppendReference(builder, definitions.Register(recursive.DefinitionId, recursive.Body), recursive);
+                break;
+            case ContractReferenceNode reference:
+                AppendReference(builder, definitions.KeyOf(reference.DefinitionId), reference);
+                break;
+            case JsonValueContractNode:
+                // An opaque JSON value is unconstrained; only its description is published.
                 break;
             default:
                 throw new InvalidOperationException($"Canonical schema emission is not implemented for contract node '{node.GetType().Name}'.");
@@ -105,25 +192,78 @@ internal static class AICanonicalSchemaEmitter
 
         if (!string.IsNullOrWhiteSpace(node.Description))
         {
-            builder.Append(",\"description\":");
+            if (builder[builder.Length - 1] != '{')
+                builder.Append(',');
+            builder.Append("\"description\":");
             AppendString(builder, node.Description!);
         }
         // An omitted optional parameter may bind to a CLR null default even when explicit JSON null
         // is outside its wire contract. Do not publish an invalid schema default in that case.
         if (hasDefault && (defaultValue is not null || node.AllowsNull))
         {
-            builder.Append(",\"default\":");
+            if (builder[builder.Length - 1] != '{')
+                builder.Append(',');
+            builder.Append("\"default\":");
             AppendDefault(builder, node, defaultValue);
         }
 
         builder.Append('}');
     }
 
+    private static void AppendReference(StringBuilder builder, string key, AIContractNode site)
+    {
+        if (site.AllowsNull)
+        {
+            builder.Append("\"anyOf\":[{\"$ref\":");
+            AppendString(builder, "#/$defs/" + key);
+            builder.Append("},{\"type\":\"null\"}]");
+        }
+        else if (!string.IsNullOrWhiteSpace(site.Description))
+        {
+            builder.Append("\"anyOf\":[{\"$ref\":");
+            AppendString(builder, "#/$defs/" + key);
+            builder.Append("}]");
+        }
+        else
+        {
+            builder.Append("\"$ref\":");
+            AppendString(builder, "#/$defs/" + key);
+        }
+    }
+
+    private static void AppendKeyedUnion(StringBuilder builder, KeyedUnionContractNode union, Definitions definitions)
+    {
+        if (union.AllowsNull)
+        {
+            builder.Append("\"anyOf\":[{");
+        }
+
+        builder.Append("\"oneOf\":[");
+        for (var index = 0; index < union.Cases.Length; index++)
+        {
+            if (index > 0)
+            {
+                builder.Append(',');
+            }
+            builder.Append('{');
+            AppendObject(builder, union.Cases[index].Contract, definitions, discriminatorName: null, discriminatorValue: null, firstRequired: union.Cases[index].Key);
+            builder.Append('}');
+        }
+        builder.Append(']');
+
+        if (union.AllowsNull)
+        {
+            builder.Append("},{\"type\":\"null\"}]");
+        }
+    }
+
     private static void AppendObject(
         StringBuilder builder,
         ObjectContractNode contract,
+        Definitions definitions,
         string? discriminatorName,
-        string? discriminatorValue)
+        string? discriminatorValue,
+        string? firstRequired = null)
     {
         AppendType(builder, "object", contract.AllowsNull);
         builder.Append(",\"properties\":{");
@@ -145,28 +285,30 @@ internal static class AICanonicalSchemaEmitter
             }
             AppendString(builder, property.JsonName);
             builder.Append(':');
-            var binding = contract.Construction.Members.First(member =>
+            var binding = contract.Construction.Members.FirstOrDefault(member =>
                 Microsoft.CodeAnalysis.SymbolEqualityComparer.Default.Equals(member.Property, property.Symbol));
-            var hasDefault = binding.ConstructorParameter?.HasExplicitDefaultValue == true;
+            var hasDefault = binding?.ConstructorParameter?.HasExplicitDefaultValue == true;
             AppendNode(
                 builder,
                 property.Contract,
+                definitions,
                 hasDefault,
-                hasDefault ? binding.ConstructorParameter!.ExplicitDefaultValue : null);
+                hasDefault ? binding!.ConstructorParameter!.ExplicitDefaultValue : null);
             wroteProperty = true;
         }
         builder.Append('}');
 
         var wroteRequired = false;
-        if (discriminatorName is not null)
+        var leadingRequired = discriminatorName ?? firstRequired;
+        if (leadingRequired is not null)
         {
             builder.Append(",\"required\":[");
-            AppendString(builder, discriminatorName);
+            AppendString(builder, leadingRequired);
             wroteRequired = true;
         }
         foreach (var property in contract.Properties)
         {
-            if (!property.IsRequired)
+            if (!property.IsRequired || string.Equals(property.JsonName, firstRequired, StringComparison.Ordinal))
             {
                 continue;
             }
@@ -188,7 +330,7 @@ internal static class AICanonicalSchemaEmitter
         builder.Append(",\"additionalProperties\":false");
     }
 
-    private static void AppendUnion(StringBuilder builder, UnionContractNode union)
+    private static void AppendUnion(StringBuilder builder, UnionContractNode union, Definitions definitions)
     {
         if (union.AllowsNull)
         {
@@ -208,6 +350,7 @@ internal static class AICanonicalSchemaEmitter
             AppendObject(
                 builder,
                 caseContract,
+                definitions,
                 union.DiscriminatorPropertyName,
                 unionCase.Discriminator);
             builder.Append('}');

@@ -162,7 +162,51 @@ internal sealed class CanonicalJsonInputContract : IAIInputContract
             throw new InvalidDataException("A script input schema is required.");
         var normalized = Normalize(schema);
         var nodeCount = 0;
-        return new(normalized, ContractNode.Compile(normalized, "$", isRoot: true, depth: 0, ref nodeCount));
+        var definitions = SchemaDefinitions.Read(normalized);
+        var root = ContractNode.Compile(normalized, "$", isRoot: true, depth: 0, ref nodeCount, definitions);
+        definitions.CompileAll(ref nodeCount);
+        return new(normalized, root);
+    }
+
+    /// <summary>The root <c>$defs</c> of a schema, compiled once and resolved by local references.</summary>
+    private sealed class SchemaDefinitions
+    {
+        private readonly Dictionary<string, JsonElement> _schemas;
+        private readonly Dictionary<string, ContractNode> _compiled = new(StringComparer.Ordinal);
+
+        private SchemaDefinitions(Dictionary<string, JsonElement> schemas) => _schemas = schemas;
+
+        public static SchemaDefinitions Read(JsonElement root)
+        {
+            var schemas = new Dictionary<string, JsonElement>(StringComparer.Ordinal);
+            if (root.ValueKind == JsonValueKind.Object && root.TryGetProperty("$defs", out var defs))
+            {
+                if (defs.ValueKind != JsonValueKind.Object)
+                    throw new InvalidDataException("Schema '$.$defs' must be an object.");
+                foreach (var definition in defs.EnumerateObject())
+                    schemas.Add(definition.Name, definition.Value);
+            }
+            return new(schemas);
+        }
+
+        public string Require(string reference, string path)
+        {
+            const string prefix = "#/$defs/";
+            if (!reference.StartsWith(prefix, StringComparison.Ordinal))
+                throw new InvalidDataException($"Schema '{path}' may reference only root definitions ('#/$defs/<name>').");
+            var name = reference.Substring(prefix.Length).Replace("~1", "/", StringComparison.Ordinal).Replace("~0", "~", StringComparison.Ordinal);
+            if (!_schemas.ContainsKey(name))
+                throw new InvalidDataException($"Schema '{path}' references undeclared definition '{name}'.");
+            return name;
+        }
+
+        public ContractNode Get(string name) => _compiled[name];
+
+        public void CompileAll(ref int nodeCount)
+        {
+            foreach (var (name, schema) in _schemas)
+                _compiled[name] = ContractNode.Compile(schema, "$.$defs." + name, isRoot: false, depth: 1, ref nodeCount, this);
+        }
     }
 
     private static JsonElement Normalize(JsonElement schema)
@@ -232,7 +276,8 @@ internal sealed class CanonicalJsonInputContract : IAIInputContract
             string path,
             bool isRoot,
             int depth,
-            ref int nodeCount)
+            ref int nodeCount,
+            SchemaDefinitions definitions)
         {
             if (depth > MaximumDepth)
                 throw new InvalidDataException($"Schema '{path}' exceeds the maximum depth of {MaximumDepth}.");
@@ -241,18 +286,58 @@ internal sealed class CanonicalJsonInputContract : IAIInputContract
             if (schema.ValueKind != JsonValueKind.Object)
                 throw new InvalidDataException($"Script input schema '{path}' must be an object.");
             JsonElement? defaultValue = schema.TryGetProperty("default", out var defaultJson) ? defaultJson : null;
+            if (schema.TryGetProperty("$ref", out var reference))
+            {
+                ValidateKeywords(schema, path, "$ref");
+                if (reference.ValueKind != JsonValueKind.String)
+                    throw new InvalidDataException($"Schema '{path}.$ref' must be a string.");
+                return new ReferenceNode(definitions.Require(reference.GetString()!, path), definitions);
+            }
+
+            if (schema.TryGetProperty("anyOf", out var anyOf))
+            {
+                ValidateKeywords(schema, path, "anyOf", "description", "default");
+                if (anyOf.ValueKind != JsonValueKind.Array || anyOf.GetArrayLength() == 0)
+                    throw new InvalidDataException($"Schema '{path}.anyOf' must contain at least one branch.");
+                var anyAllowsNull = false;
+                var anyBranches = new List<ContractNode>();
+                var anyIndex = 0;
+                foreach (var branch in anyOf.EnumerateArray())
+                {
+                    if (IsNullOnlySchema(branch))
+                        anyAllowsNull = true;
+                    else
+                        anyBranches.Add(Compile(branch, $"{path}.anyOf[{anyIndex}]", isRoot, depth + 1, ref nodeCount, definitions));
+                    anyIndex++;
+                }
+                if (anyBranches.Count == 0)
+                    throw new InvalidDataException($"Schema '{path}.anyOf' must contain a non-null branch.");
+                return ValidateDefault(new AnyOfNode(anyBranches.ToArray(), anyAllowsNull, defaultValue), path);
+            }
+
+            if (!schema.TryGetProperty("oneOf", out _) && !schema.TryGetProperty("type", out _))
+            {
+                // A schema without a type is an opaque JSON value: any JSON is accepted as is.
+                ValidateKeywords(schema, path, "description", "default");
+                return new AnyValueNode(defaultValue);
+            }
+
             if (schema.TryGetProperty("oneOf", out var oneOf))
             {
-                ValidateKeywords(schema, path, "oneOf", "description", "default");
+                if (isRoot)
+                    ValidateKeywords(schema, path, "oneOf", "description", "default", "$defs");
+                else
+                    ValidateKeywords(schema, path, "oneOf", "description", "default");
                 if (oneOf.ValueKind != JsonValueKind.Array || oneOf.GetArrayLength() == 0)
                     throw new InvalidDataException($"Schema '{path}.oneOf' must contain at least one branch.");
                 var branches = new List<ContractNode>();
                 var branchIndex = 0;
                 foreach (var branch in oneOf.EnumerateArray())
-                    branches.Add(Compile(branch, $"{path}.oneOf[{branchIndex++}]", isRoot, depth + 1, ref nodeCount));
+                    branches.Add(Compile(branch, $"{path}.oneOf[{branchIndex++}]", isRoot, depth + 1, ref nodeCount, definitions));
                 var branchContracts = branches.ToArray();
                 return ValidateDefault(
                     (ContractNode?)TryCreateDiscriminatedUnion(branchContracts, path, defaultValue)
+                        ?? (ContractNode?)TryCreateKeyedUnion(branchContracts, defaultValue)
                         ?? new UnionNode(branchContracts, defaultValue),
                     path);
             }
@@ -266,8 +351,8 @@ internal sealed class CanonicalJsonInputContract : IAIInputContract
                 throw new InvalidDataException("A script input schema root must be an object.");
             var contract = type switch
             {
-                "object" => CompileObject(schema, path, defaultValue, allowsNull, isRoot, depth, ref nodeCount),
-                "array" => CompileArray(schema, path, defaultValue, allowsNull, depth, ref nodeCount),
+                "object" => CompileObject(schema, path, defaultValue, allowsNull, isRoot, depth, ref nodeCount, definitions),
+                "array" => CompileArray(schema, path, defaultValue, allowsNull, depth, ref nodeCount, definitions),
                 "string" => CompileString(schema, path, defaultValue, allowsNull),
                 "boolean" => CompileBoolean(schema, path, defaultValue, allowsNull),
                 "integer" => CompileNumber(schema, path, integer: true, defaultValue, allowsNull),
@@ -283,7 +368,8 @@ internal sealed class CanonicalJsonInputContract : IAIInputContract
             JsonElement? defaultValue,
             bool allowsNull,
             int depth,
-            ref int nodeCount)
+            ref int nodeCount,
+            SchemaDefinitions definitions)
         {
             ValidateKeywords(schema, path, "type", "items", "description", "default", "minItems", "maxItems");
             if (!schema.TryGetProperty("items", out var items))
@@ -293,7 +379,7 @@ internal sealed class CanonicalJsonInputContract : IAIInputContract
             if (minimum is { } min && maximum is { } max && min > max)
                 throw new InvalidDataException($"Schema '{path}' has minItems greater than maxItems.");
             return new ArrayNode(
-                Compile(items, path + ".items", false, depth + 1, ref nodeCount),
+                Compile(items, path + ".items", false, depth + 1, ref nodeCount, definitions),
                 defaultValue,
                 allowsNull,
                 minimum,
@@ -324,19 +410,24 @@ internal sealed class CanonicalJsonInputContract : IAIInputContract
             bool allowsNull,
             bool isRoot,
             int depth,
-            ref int nodeCount)
+            ref int nodeCount,
+            SchemaDefinitions definitions)
         {
-            ValidateKeywords(schema, path, "type", "properties", "required", "additionalProperties", "description", "default");
+            if (isRoot)
+                ValidateKeywords(schema, path, "type", "properties", "required", "additionalProperties", "description", "default", "$defs");
+            else
+                ValidateKeywords(schema, path, "type", "properties", "required", "additionalProperties", "description", "default");
             if (!schema.TryGetProperty("additionalProperties", out var additional))
                 throw new InvalidDataException($"Object schema '{path}' must declare 'additionalProperties'.");
             ContractNode? additionalContract = null;
             if (additional.ValueKind == JsonValueKind.Object && !isRoot)
-                additionalContract = Compile(additional, path + ".additionalProperties", false, depth + 1, ref nodeCount);
+                additionalContract = Compile(additional, path + ".additionalProperties", false, depth + 1, ref nodeCount, definitions);
             else if (additional.ValueKind != JsonValueKind.False)
                 throw new InvalidDataException($"Object schema '{path}' must be closed{(isRoot ? "" : " or declare a typed additionalProperties contract")}.");
-            var required = schema.TryGetProperty("required", out var requiredJson)
-                ? requiredJson.EnumerateArray().Select(item => item.GetString()!).ToHashSet(StringComparer.Ordinal)
-                : new HashSet<string>(StringComparer.Ordinal);
+            var requiredOrder = schema.TryGetProperty("required", out var requiredJson)
+                ? requiredJson.EnumerateArray().Select(item => item.GetString()!).ToArray()
+                : Array.Empty<string>();
+            var required = requiredOrder.ToHashSet(StringComparer.Ordinal);
             var properties = new List<PropertyNode>();
             if (schema.TryGetProperty("properties", out var propertySchemas))
             {
@@ -345,11 +436,48 @@ internal sealed class CanonicalJsonInputContract : IAIInputContract
                 if (propertySchemas.EnumerateObject().Count() > MaximumProperties)
                     throw new InvalidDataException($"Schema '{path}' cannot declare more than {MaximumProperties} properties.");
                 foreach (var property in propertySchemas.EnumerateObject())
-                    properties.Add(new(property.Name, Compile(property.Value, path + "." + property.Name, false, depth + 1, ref nodeCount), required.Contains(property.Name)));
+                    properties.Add(new(property.Name, Compile(property.Value, path + "." + property.Name, false, depth + 1, ref nodeCount, definitions), required.Contains(property.Name)));
             }
             if (required.Except(properties.Select(property => property.Name), StringComparer.Ordinal).Any())
                 throw new InvalidDataException($"Schema '{path}' requires an undeclared property.");
-            return new ObjectNode(properties.ToArray(), additionalContract, defaultValue, allowsNull);
+            return new ObjectNode(properties.ToArray(), additionalContract, defaultValue, allowsNull, requiredOrder);
+        }
+
+        private static bool IsNullOnlySchema(JsonElement schema) =>
+            schema.ValueKind == JsonValueKind.Object &&
+            schema.TryGetProperty("type", out var type) &&
+            type.ValueKind == JsonValueKind.String &&
+            type.GetString() == "null" &&
+            schema.EnumerateObject().All(static property => property.Name is "type" or "description");
+
+        /// <summary>
+        /// Recognizes a key-discriminated union: closed object branches that each require a key no
+        /// other branch declares. The first such key in a branch's <c>required</c> list selects it.
+        /// Selecting by key accepts exactly what <c>oneOf</c> accepts, with errors that name the keys.
+        /// </summary>
+        private static KeyedUnionNode? TryCreateKeyedUnion(ContractNode[] branches, JsonElement? defaultValue)
+        {
+            var objects = new ObjectNode[branches.Length];
+            for (var index = 0; index < branches.Length; index++)
+            {
+                if (branches[index] is not ObjectNode { IsClosed: true } objectNode)
+                    return null;
+                objects[index] = objectNode;
+            }
+
+            var keys = new string[objects.Length];
+            var cases = new Dictionary<string, ContractNode>(StringComparer.Ordinal);
+            for (var index = 0; index < objects.Length; index++)
+            {
+                var key = objects[index].RequiredOrder.FirstOrDefault(name => objects
+                    .Where((_, other) => other != index)
+                    .All(other => other.Properties.All(property => property.Name != name)));
+                if (key is null || !cases.TryAdd(key, objects[index]))
+                    return null;
+                keys[index] = key;
+            }
+
+            return new KeyedUnionNode(keys, cases, defaultValue);
         }
 
         private static ContractNode CompileString(JsonElement schema, string path, JsonElement? defaultValue, bool allowsNull)
@@ -527,9 +655,12 @@ internal sealed class CanonicalJsonInputContract : IAIInputContract
         PropertyNode[] properties,
         ContractNode? additionalContract,
         JsonElement? defaultValue,
-        bool allowsNull) : ContractNode(defaultValue)
+        bool allowsNull,
+        string[] requiredOrder) : ContractNode(defaultValue)
     {
         public IReadOnlyList<PropertyNode> Properties { get; } = properties;
+        public IReadOnlyList<string> RequiredOrder { get; } = requiredOrder;
+        public bool IsClosed => additionalContract is null;
 
         public override void WriteEffective(JsonElement value, Utf8JsonWriter writer, string path)
         {
@@ -708,6 +839,85 @@ internal sealed class CanonicalJsonInputContract : IAIInputContract
             }
 
             selected.WriteEffective(value, writer, path);
+        }
+    }
+
+    private sealed class KeyedUnionNode(
+        string[] keys,
+        IReadOnlyDictionary<string, ContractNode> cases,
+        JsonElement? defaultValue) : ContractNode(defaultValue)
+    {
+        public override void WriteEffective(JsonElement value, Utf8JsonWriter writer, string path)
+        {
+            if (value.ValueKind == JsonValueKind.Null)
+                throw HPDGeneratedToolArgumentBinder.Error(path, "null_not_allowed", "Null is not allowed.", value);
+            var key = HPDGeneratedToolArgumentBinder.SelectUnionKey(value, path, keys);
+            cases[key].WriteEffective(value, writer, path);
+        }
+    }
+
+    private sealed class AnyOfNode(ContractNode[] branches, bool allowsNull, JsonElement? defaultValue) : ContractNode(defaultValue)
+    {
+        public override void WriteEffective(JsonElement value, Utf8JsonWriter writer, string path)
+        {
+            if (value.ValueKind == JsonValueKind.Null && allowsNull)
+            {
+                writer.WriteNullValue();
+                return;
+            }
+
+            if (branches.Length == 1)
+            {
+                branches[0].WriteEffective(value, writer, path);
+                return;
+            }
+
+            HPDToolArgumentException? first = null;
+            foreach (var branch in branches)
+            {
+                try
+                {
+                    var buffer = new ArrayBufferWriter<byte>();
+                    using (var candidateWriter = new Utf8JsonWriter(buffer))
+                        branch.WriteEffective(value, candidateWriter, path);
+                    writer.WriteRawValue(buffer.WrittenSpan);
+                    return;
+                }
+                catch (HPDToolArgumentException exception)
+                {
+                    first ??= exception;
+                }
+            }
+            throw first!;
+        }
+    }
+
+    private sealed class AnyValueNode(JsonElement? defaultValue) : ContractNode(defaultValue)
+    {
+        public override void WriteEffective(JsonElement value, Utf8JsonWriter writer, string path) => WriteRaw(value, writer);
+    }
+
+    private sealed class ReferenceNode(string name, SchemaDefinitions definitions) : ContractNode(null)
+    {
+        // Bounds recursion through references independently of the JSON reader's own depth limit.
+        private const int MaximumReferenceDepth = 64;
+
+        [ThreadStatic]
+        private static int t_depth;
+
+        public override void WriteEffective(JsonElement value, Utf8JsonWriter writer, string path)
+        {
+            if (t_depth >= MaximumReferenceDepth)
+                throw HPDGeneratedToolArgumentBinder.Error(path, "max_depth_exceeded", $"This value is nested too deeply: at most {MaximumReferenceDepth} levels are allowed here.");
+            t_depth++;
+            try
+            {
+                definitions.Get(name).WriteEffective(value, writer, path);
+            }
+            finally
+            {
+                t_depth--;
+            }
         }
     }
 

@@ -997,6 +997,7 @@ internal static class CapabilityAnalyzer
             Parameters = parameters,
             ReturnType = returnType,
             ResultTypeSymbol = UnwrapResultType(symbol.ReturnType),
+            OutputSchemaJson = AIOutputContractBuilder.Build(symbol.ReturnType, customName ?? methodName, method.ReturnType.GetLocation(), diagnostics),
             IsAsync = isAsync,
             RequiresPermission = requiresPermission,
             PermissionAuthority = permissionAuthority,
@@ -1075,6 +1076,7 @@ internal static class CapabilityAnalyzer
             Parameters = parameters,
             ReturnType = method.ReturnType.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat),
             ResultTypeSymbol = UnwrapResultType(method.ReturnType),
+            OutputSchemaJson = AIOutputContractBuilder.Build(method.ReturnType, Setting("Name") as string ?? method.Name, location, diagnostics),
             DeclaringHarnessIdentity =
                 $"{declaringType.ContainingAssembly.Name}:{declaringNamespace}:{declaringType.Name}",
             ImplementationIdentity =

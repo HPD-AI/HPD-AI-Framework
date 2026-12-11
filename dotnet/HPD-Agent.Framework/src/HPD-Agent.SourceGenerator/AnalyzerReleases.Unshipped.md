@@ -2,6 +2,10 @@
 
 Rule ID | Category | Severity | Notes
 --------|----------|----------|--------------------
+HPDAI010 | HPD.Agent.SourceGenerator.AIContracts | Error | Key-discriminated AI contract union validation
+HPDAI011 | HPD.Agent.SourceGenerator.AIContracts | Error | Opaque JSON value member validation
+HPDAI012 | HPD.Agent.SourceGenerator.AIContracts | Error | Recursive AI contract depth-limit validation
+HPDAI013 | HPD.Agent.SourceGenerator.AIContracts | Info | AI function output contract availability
 HPDHIN009 | HPD.Activation | Error | ToolHarness construction validation
 HPDHIN010 | HPD.Activation | Error | ToolHarness construction validation
 HPDHIN011 | HPD.Activation | Error | ToolHarness construction validation

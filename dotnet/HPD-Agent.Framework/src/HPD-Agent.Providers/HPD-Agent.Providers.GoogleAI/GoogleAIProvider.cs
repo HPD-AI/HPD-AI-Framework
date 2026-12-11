@@ -77,16 +77,22 @@ internal class GoogleAIProvider :
             throw new InvalidOperationException("For Google AI, the ModelName must be configured.");
         }
 
-        var platform = new GoogleImageToolResultPlatformAdapter(
+        IChatClient finalClient = CreateChatClient(
             apiKey, googleConfig.ApiVersion ?? ApiVersions.v1Beta, googleConfig.ValidateAccessToken, modelName);
-        var chatClient = new GenerativeAIChatClient(platform, modelName, autoCallFunction: true);
-
-        IChatClient finalClient = new ImageToolResultChatClient(chatClient, formatImageResult: platform.FormatImageResult);
         return ValueTask.FromResult(new ProviderClientConstruction<IChatClient>
         {
             Client = finalClient,
             Owner = ProviderClientConstructionUtilities.Own(finalClient)
         });
+    }
+
+    /// <summary>Builds the Gemini chat client stack that <see cref="CreateAsync"/> returns.</summary>
+    internal static IChatClient CreateChatClient(string apiKey, string apiVersion, bool validateAccessToken, string modelName)
+    {
+        var platform = new GoogleImageToolResultPlatformAdapter(apiKey, apiVersion, validateAccessToken, modelName);
+        var chatClient = new GenerativeAIChatClient(platform, modelName, autoCallFunction: true);
+        return new ImageToolResultChatClient(
+            new GoogleJsonSchemaChatClient(chatClient, platform.Schemas), formatImageResult: platform.FormatImageResult);
     }
 
     /// <summary>A decision client for the Gemini Decisions API, sent through the SDK's <c>DecisionsClient</c>.</summary>

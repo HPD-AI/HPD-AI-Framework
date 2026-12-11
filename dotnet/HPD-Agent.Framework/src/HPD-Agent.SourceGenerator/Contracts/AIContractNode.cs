@@ -67,8 +67,52 @@ internal sealed record UnionContractNode(
     ImmutableArray<AIUnionCase> Cases)
     : AIContractNode(Type, AllowsNull, Description);
 
+/// <summary>
+/// A union whose cases are told apart by which case key the JSON object carries.
+/// </summary>
+internal sealed record KeyedUnionContractNode(
+    ITypeSymbol Type,
+    bool AllowsNull,
+    string? Description,
+    ImmutableArray<AIKeyedUnionCase> Cases)
+    : AIContractNode(Type, AllowsNull, Description);
+
+/// <summary>
+/// The outermost occurrence of a contract that contains itself. <see cref="Body"/> holds the
+/// non-null definition; nested occurrences are <see cref="ContractReferenceNode"/>s to it.
+/// </summary>
+internal sealed record RecursiveContractNode(
+    ITypeSymbol Type,
+    bool AllowsNull,
+    string? Description,
+    string DefinitionId,
+    int MaxDepth,
+    AIContractNode Body)
+    : AIContractNode(Type, AllowsNull, Description);
+
+/// <summary>A nested occurrence of an enclosing <see cref="RecursiveContractNode"/>.</summary>
+internal sealed record ContractReferenceNode(
+    ITypeSymbol Type,
+    bool AllowsNull,
+    string? Description,
+    string DefinitionId,
+    int MaxDepth)
+    : AIContractNode(Type, AllowsNull, Description);
+
+/// <summary>An opaque JSON value with an unconstrained schema.</summary>
+internal sealed record JsonValueContractNode(
+    ITypeSymbol Type,
+    bool AllowsNull,
+    string? Description)
+    : AIContractNode(Type, AllowsNull, Description);
+
+internal sealed record AIKeyedUnionCase(
+    string Key,
+    INamedTypeSymbol ConcreteType,
+    ObjectContractNode Contract);
+
 internal sealed record AIContractProperty(
-    IPropertySymbol Symbol,
+    ISymbol Symbol,
     string JsonName,
     AIContractNode Contract,
     bool IsRequired,

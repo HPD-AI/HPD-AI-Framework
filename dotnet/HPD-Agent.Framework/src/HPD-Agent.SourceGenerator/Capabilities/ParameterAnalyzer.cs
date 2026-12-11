@@ -47,7 +47,8 @@ internal static class ParameterAnalyzer
                     typeSymbol,
                     param.Identifier.ValueText,
                     parameterDescription.Contains("{metadata.") ? null : parameterDescription,
-                    param.GetLocation());
+                    param.GetLocation(),
+                    parameterSymbol);
                 contract = analysis.Contract;
                 diagnostics.AddRange(analysis.Diagnostics);
             }
@@ -105,7 +106,7 @@ internal static class ParameterAnalyzer
             if (kind == FunctionParameterKind.ModelFacing)
             {
                 var analysis = AIContractAnalyzer.Analyze(parameter.Type, parameter.Name,
-                    description.Contains("{metadata.") ? null : description, location);
+                    description.Contains("{metadata.") ? null : description, location, parameter);
                 contract = analysis.Contract;
                 diagnostics.AddRange(analysis.Diagnostics);
             }

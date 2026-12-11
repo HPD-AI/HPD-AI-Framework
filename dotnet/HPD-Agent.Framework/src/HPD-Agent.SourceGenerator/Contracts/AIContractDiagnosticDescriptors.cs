@@ -17,15 +17,15 @@ internal static class AIContractDiagnosticDescriptors
     public static readonly DiagnosticDescriptor OpenModelType = new(
         "HPDAI002",
         "Open AI-function input is not allowed",
-        "AI-function contract path '{0}' uses open input type '{1}'; declare a closed typed contract instead",
+        "AI-function contract path '{0}' uses open input type '{1}'; declare a closed typed contract instead, or mark a JsonElement member with [AIJsonValue] when another contract validates the value",
         Category,
         DiagnosticSeverity.Error,
         isEnabledByDefault: true);
 
     public static readonly DiagnosticDescriptor RecursiveContract = new(
         "HPDAI003",
-        "Recursive AI-function input is not supported",
-        "AI-function contract path '{0}' recursively references type '{1}'",
+        "Recursive AI-function contract needs a depth limit",
+        "AI-function contract path '{0}' recursively references type '{1}'; {2}",
         Category,
         DiagnosticSeverity.Error,
         isEnabledByDefault: true);
@@ -76,5 +76,37 @@ internal static class AIContractDiagnosticDescriptors
         "Reusable AI input contract type '{0}' must be a non-generic, top-level partial type",
         Category,
         DiagnosticSeverity.Error,
+        isEnabledByDefault: true);
+
+    public static readonly DiagnosticDescriptor InvalidKeyedUnion = new(
+        "HPDAI010",
+        "Invalid key-discriminated AI-function union",
+        "AI-function contract path '{0}' has an invalid key-discriminated union declaration: {1}",
+        Category,
+        DiagnosticSeverity.Error,
+        isEnabledByDefault: true);
+
+    public static readonly DiagnosticDescriptor InvalidJsonValue = new(
+        "HPDAI011",
+        "Invalid AI-function JSON value member",
+        "AI-function contract path '{0}' marks type '{1}' with [AIJsonValue]; only System.Text.Json.JsonElement members can be opaque JSON values",
+        Category,
+        DiagnosticSeverity.Error,
+        isEnabledByDefault: true);
+
+    public static readonly DiagnosticDescriptor InvalidRecursionLimit = new(
+        "HPDAI012",
+        "Invalid AI-function recursion limit",
+        "Recursive AI contract type '{0}' declares MaxDepth {1}; the limit must be between 1 and 64",
+        Category,
+        DiagnosticSeverity.Error,
+        isEnabledByDefault: true);
+
+    public static readonly DiagnosticDescriptor OutputContractUnavailable = new(
+        "HPDAI013",
+        "AI function has no declared output shape",
+        "AI function '{0}' declares no output shape: {1}; plans can reference and show its result only as a whole value",
+        Category,
+        DiagnosticSeverity.Info,
         isEnabledByDefault: true);
 }

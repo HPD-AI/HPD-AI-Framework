@@ -11,7 +11,11 @@ internal static class FunctionInvocationEnvelope
     {
         if (sourceSchema.ValueKind != JsonValueKind.Object)
             throw new InvalidOperationException("Model-choice functions require an object schema.");
-        EnsureEmbeddable(sourceSchema);
+        // Root definitions move to the envelope root, where '#/$defs/...' references still resolve.
+        JsonElement? definitions = sourceSchema.TryGetProperty("$defs", out var declaredDefinitions)
+            ? declaredDefinitions
+            : null;
+        EnsureEmbeddable(sourceSchema, allowDefinitionReferences: definitions is not null);
         using var stream = new MemoryStream();
         using (var writer = new Utf8JsonWriter(stream))
         {
@@ -20,7 +24,20 @@ internal static class FunctionInvocationEnvelope
             writer.WritePropertyName("properties");
             writer.WriteStartObject();
             writer.WritePropertyName("arguments");
-            sourceSchema.WriteTo(writer);
+            if (definitions is null)
+            {
+                sourceSchema.WriteTo(writer);
+            }
+            else
+            {
+                writer.WriteStartObject();
+                foreach (var property in sourceSchema.EnumerateObject())
+                {
+                    if (property.Name != "$defs")
+                        property.WriteTo(writer);
+                }
+                writer.WriteEndObject();
+            }
             writer.WritePropertyName("invocation");
             writer.WriteStartObject();
             writer.WriteString("type", "object");
@@ -44,6 +61,11 @@ internal static class FunctionInvocationEnvelope
             writer.WriteStringValue("arguments");
             writer.WriteEndArray();
             writer.WriteBoolean("additionalProperties", false);
+            if (definitions is { } hoisted)
+            {
+                writer.WritePropertyName("$defs");
+                hoisted.WriteTo(writer);
+            }
             writer.WriteEndObject();
         }
         using var document = JsonDocument.Parse(stream.ToArray());
@@ -111,18 +133,23 @@ internal static class FunctionInvocationEnvelope
         return result;
     }
 
-    private static void EnsureEmbeddable(JsonElement node)
+    private static void EnsureEmbeddable(JsonElement node, bool allowDefinitionReferences)
     {
         if (node.ValueKind == JsonValueKind.Object)
         {
             foreach (var property in node.EnumerateObject())
             {
-                if (property.Name is "$ref" or "$dynamicRef" or "$recursiveRef" or "$id" or "$anchor" or "$dynamicAnchor" or "$recursiveAnchor")
+                var hoistedReference = allowDefinitionReferences &&
+                    property.Name == "$ref" &&
+                    property.Value.ValueKind == JsonValueKind.String &&
+                    property.Value.GetString()!.StartsWith("#/$defs/", StringComparison.Ordinal);
+                if (!hoistedReference &&
+                    property.Name is "$ref" or "$dynamicRef" or "$recursiveRef" or "$id" or "$anchor" or "$dynamicAnchor" or "$recursiveAnchor")
                     throw new InvalidOperationException("The function schema contains references or identifiers that cannot be faithfully embedded in an invocation envelope.");
-                EnsureEmbeddable(property.Value);
+                EnsureEmbeddable(property.Value, allowDefinitionReferences);
             }
         }
         else if (node.ValueKind == JsonValueKind.Array)
-            foreach (var item in node.EnumerateArray()) EnsureEmbeddable(item);
+            foreach (var item in node.EnumerateArray()) EnsureEmbeddable(item, allowDefinitionReferences);
     }
 }

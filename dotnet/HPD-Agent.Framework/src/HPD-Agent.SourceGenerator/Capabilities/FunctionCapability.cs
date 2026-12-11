@@ -43,6 +43,12 @@ internal class FunctionCapability : BaseCapability
     /// <summary>Gets or sets the declared result symbol after Task/ValueTask unwrapping.</summary>
     public INamedTypeSymbol? ResultTypeSymbol { get; set; }
 
+    /// <summary>
+    /// Gets or sets the canonical output schema of the result, or <see langword="null"/> when the function
+    /// returns no value or declares no output shape.
+    /// </summary>
+    public string? OutputSchemaJson { get; set; }
+
     /// <summary>Harness that declared the effective capability contract.</summary>
     public string? DeclaringHarnessIdentity { get; set; }
 
@@ -237,6 +243,8 @@ $@"({asyncKeyword} (arguments, functionContext, cancellationToken) =>
         if (!isVoidReturn)
         {
             options.AppendLine($"                ResultType = typeof({GetDeclaredResultType(ReturnType)}),");
+            if (OutputSchemaJson is not null)
+                options.AppendLine($"                ReturnJsonSchema = global::HPD.Agent.AIOutputContract.ResolveGeneratedSchema({SymbolDisplay.FormatLiteral(OutputSchemaJson, true)}, typeof({GetDeclaredResultType(ReturnType)}), serialization?.SerializerOptions),");
             var offloadPaths = GetOffloadPaths(ResultTypeSymbol);
             if (offloadPaths.Count > 0)
             {

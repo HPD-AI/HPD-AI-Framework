@@ -77,6 +77,12 @@ internal class BedrockProvider : IProvider, IProviderClientFactory<IChatClient>,
         return ProviderClientCredentialBinding.ConstructionTime;
     }
 
+    /// <summary>
+    /// The Bedrock adapter keeps only <c>type</c>, <c>properties</c> and <c>required</c> at a tool schema's root, so
+    /// root <c>$defs</c> are moved under the first property, where they are sent unchanged.
+    /// </summary>
+    internal static ToolSchemaCompatibility ToolSchemas { get; } = new("AWS Bedrock") { RelocateDefinitions = true };
+
     /// <inheritdoc />
     [UnconditionalSuppressMessage("Trimming", "IL2026", Justification = "Provider payloads use generated JSON metadata.")]
     public ValueTask<ProviderClientConstruction<IChatClient>> CreateAsync(
@@ -108,7 +114,8 @@ internal class BedrockProvider : IProvider, IProviderClientFactory<IChatClient>,
 
         // Convert to IChatClient using the MEAI extension
         IChatClient chatClient = new ImageToolResultChatClient(
-            bedrockRuntime.AsIChatClient(modelName), SupportsImageToolResults(modelName));
+            new ToolSchemaCompatibilityChatClient(bedrockRuntime.AsIChatClient(modelName), ToolSchemas),
+            SupportsImageToolResults(modelName));
 
         return ValueTask.FromResult(new ProviderClientConstruction<IChatClient>
         {
