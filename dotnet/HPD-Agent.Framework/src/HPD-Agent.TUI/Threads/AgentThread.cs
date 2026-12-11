@@ -145,6 +145,12 @@ public sealed class AgentThread : IAsyncDisposable
     /// <summary>Raised on the dispatcher when a listener, the observation or a request fails.</summary>
     public event Action<AgentThreadFault>? Faulted;
 
+    /// <summary>Whether the thread's events are arriving. Read and changed on the dispatcher.</summary>
+    public AgentThreadFeed Feed { get; private set; } = AgentThreadFeed.Idle;
+
+    /// <summary>Raised on the dispatcher when <see cref="Feed"/> changes.</summary>
+    public event Action<AgentThreadFeed>? FeedChanged;
+
     internal HPDAgentHostingServices Services => _services;
 
     internal CancellationToken Lifetime => _lifetime.Token;
@@ -333,6 +339,7 @@ public sealed class AgentThread : IAsyncDisposable
             if (reset)
                 Projection.Reset();
             Projection.Thread = target.Key;
+            SetFeed(target.Key is null ? AgentThreadFeed.Idle : AgentThreadFeed.Connecting);
         }));
         if (target.Key is not { } key)
             return;
@@ -372,6 +379,7 @@ public sealed class AgentThread : IAsyncDisposable
                     .ConfigureAwait(false);
                 if (opened.Status == AgentServiceStatus.NotFound)
                 {
+                    EnqueueFeed(generation, AgentThreadFeed.Stopped);
                     ReportFault(new AgentThreadFault(
                         AgentThreadFaultKind.Feed,
                         new InvalidOperationException($"Thread '{key.SessionId}/{key.ThreadId}' was not found.")));
@@ -380,6 +388,7 @@ public sealed class AgentThread : IAsyncDisposable
                 if (opened.Status != AgentServiceStatus.Success || opened.Value is null)
                     throw new InvalidOperationException(opened.ErrorMessage ?? $"Observing the thread failed: {opened.Status}.");
                 observation = opened.Value;
+                EnqueueFeed(generation, AgentThreadFeed.Live);
 
                 // The state is applied where the history reaches the point it was read at: the requests it lists
                 // replace those the history leaves open, and later events apply on top.
@@ -422,9 +431,11 @@ public sealed class AgentThread : IAsyncDisposable
             catch (ThreadSetObservationFellBehindException)
             {
                 // Resume after the last event read.
+                EnqueueFeed(generation, AgentThreadFeed.Reconnecting);
             }
             catch (Exception exception)
             {
+                EnqueueFeed(generation, AgentThreadFeed.Reconnecting);
                 ReportFault(new AgentThreadFault(AgentThreadFaultKind.Feed, exception));
             }
             finally
@@ -465,6 +476,24 @@ public sealed class AgentThread : IAsyncDisposable
             AgentThreadFaultKind.Feed,
             new InvalidOperationException(state.ErrorMessage ?? $"Reading the thread's state failed: {state.Status}.")));
         return null;
+    }
+
+    private void EnqueueFeed(int generation, AgentThreadFeed feed)
+        => _pump.Enqueue(new ActionItem(generation, () => SetFeed(feed)));
+
+    private void SetFeed(AgentThreadFeed feed)
+    {
+        if (Feed == feed)
+            return;
+        Feed = feed;
+        try
+        {
+            FeedChanged?.Invoke(feed);
+        }
+        catch (Exception exception)
+        {
+            RaiseFault(new AgentThreadFault(AgentThreadFaultKind.Handler, exception));
+        }
     }
 
     private void EnqueueState(int generation, ThreadRuntimeStateDto state, bool reconcile)

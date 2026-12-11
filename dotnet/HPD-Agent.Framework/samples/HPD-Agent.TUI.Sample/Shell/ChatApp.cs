@@ -52,7 +52,6 @@ internal sealed record SelectedModel(string? Provider, string Model);
 internal sealed class ChatApp : IAsyncDisposable
 {
     private const string AppName = "HPD Agent";
-    private const int MinimumTranscriptRows = 3;
 
     private readonly ChatSettings _settings;
     private readonly TranscriptView _transcriptView;
@@ -65,7 +64,7 @@ internal sealed class ChatApp : IAsyncDisposable
     private string? _sessionTitle;
     private string? _titleOfSession;
     private string? _fault;
-    private bool _framed;
+    private bool _feedNoticeShown;
 
     private ChatApp(ChatSettings settings, ManagedTerminalTuiApplication app, AgentThread thread)
     {
@@ -102,11 +101,11 @@ internal sealed class ChatApp : IAsyncDisposable
         {
             Presentation = DialogPresentation.Inline,
             Dispatcher = app,
-            IsDispatcherRunning = () => app.IsRunning,
             RequestRender = app.RequestRender
         });
+        // The transcript takes the rows the other parts leave; an empty InlineDialogs takes none.
         layout.Add(_header.View)
-            .Add(_transcriptView)
+            .Add(_transcriptView, fill: true)
             .Add(Dialogs.InlineDialogs)
             .Add(_promptView)
             .Add(_status.View);
@@ -115,13 +114,15 @@ internal sealed class ChatApp : IAsyncDisposable
         app.SetRoot(host);
         app.SetFocus(_promptView);
         app.Focus.SetOrder(_promptView, _transcriptView);
-        app.FramePreparing = PrepareFrame;
         app.ShortcutHandler = OnShortcut;
+        // Commands typed before the first frame wait for it.
+        app.Started += Router.MarkReady;
 
         // The glue: the thread's events become transcript entries, its requests become dialogs.
         _mapping = thread.MapTranscript(Transcript);
         Requests = thread.ShowRequestsWith(Dialogs);
         thread.Faulted += OnFaulted;
+        thread.FeedChanged += OnFeedChanged;
         thread.Changed += _ => Refresh();
         Requests.Changed += _ => Refresh();
         Router.Failed += (command, exception) => Notice($"/{command.SlashName} failed", exception.Message, TranscriptSeverity.Error);
@@ -196,17 +197,16 @@ internal sealed class ChatApp : IAsyncDisposable
     /// <summary>Runs until Ctrl+C, Ctrl+Escape or <paramref name="cancellationToken"/>.</summary>
     public async Task RunAsync(CancellationToken cancellationToken = default)
     {
-        using var quit = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        // Ctrl+C reaches the process as a signal rather than as a key, so it is handled here.
+        // Ctrl+C reaches the process as a signal rather than as a key (see ConsoleTerminal), so it stops the app here.
         ConsoleCancelEventHandler onCtrlC = (_, e) =>
         {
             e.Cancel = true;
-            quit.Cancel();
+            App.Stop();
         };
         Console.CancelKeyPress += onCtrlC;
         try
         {
-            await App.RunAsync(cancellationToken: quit.Token);
+            await App.RunAsync(cancellationToken: cancellationToken);
         }
         finally
         {
@@ -291,6 +291,11 @@ internal sealed class ChatApp : IAsyncDisposable
 
     private async Task SendAsync(string text)
     {
+        await OnUi(() =>
+        {
+            _fault = null;
+            Refresh();
+        });
         var sent = await Thread.Actions.SubmitAsync(text);
         if (!await SucceededAsync(sent.Status, sent.ErrorMessage, "The message was not sent"))
             return;
@@ -340,15 +345,28 @@ internal sealed class ChatApp : IAsyncDisposable
         return false;
     }
 
+    // Feed failures repeat while the thread reconnects: the first of an outage becomes a notice, and the status line
+    // follows Thread.Feed. Other failures stay on the status line until the next message.
     private void OnFaulted(AgentThreadFault fault)
     {
-        _fault = fault.Kind switch
+        if (fault.Kind == AgentThreadFaultKind.Feed)
         {
-            AgentThreadFaultKind.Feed => "connection lost, retrying",
-            AgentThreadFaultKind.Request => "a request failed",
-            _ => "a handler failed"
-        };
+            if (_feedNoticeShown)
+                return;
+            _feedNoticeShown = true;
+            Notice("Connection lost", fault.Exception.Message, TranscriptSeverity.Error);
+            return;
+        }
+
+        _fault = fault.Kind == AgentThreadFaultKind.Request ? "a request failed" : "a handler failed";
         Notice($"{fault.Kind} fault", fault.Exception.Message, TranscriptSeverity.Error);
+        Refresh();
+    }
+
+    private void OnFeedChanged(AgentThreadFeed feed)
+    {
+        if (feed == AgentThreadFeed.Live)
+            _feedNoticeShown = false;
         Refresh();
     }
 
@@ -365,10 +383,13 @@ internal sealed class ChatApp : IAsyncDisposable
 
         var session = target.SessionId is null ? "new" : _sessionTitle ?? Short(target.SessionId);
         _header.Show(AgentId, _model.Model, session, target.ThreadId is { } thread ? Short(thread) : "draft");
-        var busy = Thread.Projection.Activity.IsBusy;
-        if (!busy && _fault == "connection lost, retrying")
-            _fault = null;
-        _status.Show(busy, Requests.Minimized.Count, _fault, App.Theme);
+        var problem = Thread.Feed switch
+        {
+            AgentThreadFeed.Reconnecting => "reconnecting…",
+            AgentThreadFeed.Stopped => "the thread no longer exists",
+            _ => _fault
+        };
+        _status.Show(Thread.Projection.Activity, Requests.Minimized.Count, problem, App.Theme);
     }
 
     private async Task LoadSessionTitleAsync(string sessionId)
@@ -384,30 +405,8 @@ internal sealed class ChatApp : IAsyncDisposable
             });
     }
 
-    // Sizes the transcript to the rows the other parts leave, and starts the commands on the first frame.
-    private void PrepareFrame(TerminalSize size, Theme theme)
-    {
-        if (!_framed)
-        {
-            _framed = true;
-            App.Post(Router.MarkReady);
-        }
-
-        var inline = Dialogs.InlineDialogs;
-        inline.IsVisible = inline.Count > 0;
-        var context = new RenderContext(size.Width, size.Height, theme);
-        var constraints = LayoutConstraints.Loose(size.Width, size.Height);
-        var used = 2 + _promptView.Measure(in context, constraints).Height;
-        if (inline.IsVisible)
-            used += inline.Measure(in context, constraints).Height;
-        _transcriptView.Height = Math.Max(MinimumTranscriptRows, size.Height - used);
-    }
-
     internal static string? TitleOf(SessionDto session)
-        => session.Metadata is { } metadata && metadata.TryGetValue("title", out var title) &&
-           title?.ToString() is { Length: > 0 } text
-            ? text
-            : null;
+        => session.Title is { Length: > 0 } title ? title : null;
 
     internal static string Short(string id) => id.Length <= 12 ? id : id[..8];
 }

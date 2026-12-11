@@ -1,6 +1,7 @@
 using HPD.TUI.Components;
 using HPD.TUI.Core;
 using HPD.TUI.Layout;
+using HPD.Agent.TUI.Threads;
 
 namespace HPD.Agent.TUI.Sample.Shell;
 
@@ -25,8 +26,8 @@ internal sealed class HeaderBar
 
     public HeaderBar(string appName)
     {
-        // Breakpoints go on the grid's columns: a column compares against the grid's width (the terminal's here),
-        // where a Breakpoint inside a column would compare against the column's own width.
+        // HideBelow compares against the terminal's width. Content columns shrink and cut their text with "…" when
+        // the line is too narrow for them.
         View = new Grid { ColumnGap = 0 }
             .AddColumn(SizePolicy.Content())
             .AddColumn(new GridColumn(SizePolicy.Content()) { HideBelow = 70 })
@@ -40,19 +41,15 @@ internal sealed class HeaderBar
 
     public void Show(string agent, string model, string session, string thread)
     {
-        // Grid content columns do not shrink, so long names are cut here to keep the line on one row.
-        _agent.SetText($" · {Cut(agent, 16)}");
-        _model.SetText($" · {Cut(model, 20)}");
-        _session.SetText($"session: {Cut(session, 20)} · {thread}");
+        _agent.SetText($" · {agent}");
+        _model.SetText($" · {model}");
+        _session.SetText($"session: {session} · {thread}");
     }
-
-    private static string Cut(string text, int max) => text.Length <= max ? text : text[..(max - 1)] + "…";
-
 }
 
 /// <summary>
-/// The bottom line: whether a turn is running, the keys that matter now, and on the right the minimized questions or
-/// the last fault. The key hints go away on narrow terminals.
+/// The bottom line: what the agent is doing (thinking, using a tool, responding, waiting for an answer), the keys that
+/// matter now, and on the right the minimized questions or a problem. The key hints go away on narrow terminals.
 /// </summary>
 internal sealed class StatusBar
 {
@@ -72,9 +69,18 @@ internal sealed class StatusBar
 
     public IComponent View { get; }
 
-    public void Show(bool running, int minimizedQuestions, string? fault, Theme theme)
+    public void Show(ThreadActivityState activity, int minimizedQuestions, string? fault, Theme theme)
     {
-        _state.SetText(running ? "● running" : "idle");
+        var running = activity.IsBusy;
+        _state.SetText(activity.Phase switch
+        {
+            ThreadActivityPhase.Thinking => "● thinking",
+            ThreadActivityPhase.Reasoning => "● reasoning",
+            ThreadActivityPhase.Tool => activity.ActiveToolCount > 1 ? $"● {activity.ActiveToolCount} tools" : "● tool",
+            ThreadActivityPhase.Responding => "● responding",
+            ThreadActivityPhase.Waiting => "● waiting for you",
+            _ => running ? "● running" : "idle"
+        });
         _state.SetStyle(running ? theme.Accent : Brand.Muted);
         _hints.SetText(running ? " · Esc cancel · /help" : " · /help · Ctrl+C quit");
 
@@ -96,25 +102,16 @@ internal sealed class StatusBar
     }
 }
 
-/// <summary>A two-column list for notice bodies.</summary>
-/// <remarks>
-/// Built from stacks rather than a <see cref="Grid"/>: a notice body is drawn through the transcript's line prefix,
-/// which draws stacks and text but leaves a grid blank.
-/// </remarks>
+/// <summary>A two-column list for notice bodies: the left column as wide as its longest entry, the right one the rest.</summary>
 internal static class Columns
 {
     public static IComponent Two(IEnumerable<(string Left, string Right)> rows, Style leftStyle, Style rightStyle)
     {
-        var list = rows.ToList();
-        var width = list.Count == 0 ? 0 : list.Max(static row => row.Left.Length) + 2;
-        var stack = new Stack(Orientation.Vertical);
-        foreach (var (left, right) in list)
-        {
-            stack.Add(new Stack(Orientation.Horizontal)
-                .Add(new Text(left.PadRight(width), leftStyle))
-                .Add(new Text(right, rightStyle)));
-        }
-
-        return stack;
+        var grid = new Grid { ColumnGap = 2 }
+            .AddColumn(SizePolicy.Content())
+            .AddColumn(SizePolicy.Fill());
+        foreach (var (left, right) in rows)
+            grid.AddRow(new Text(left, leftStyle), new Text(right, rightStyle));
+        return grid;
     }
 }

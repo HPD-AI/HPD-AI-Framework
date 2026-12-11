@@ -775,3 +775,11 @@ static HPD.Agent.TUI.Threads.ToolCallArguments.Parse(string? rawJson) -> HPD.Age
 virtual HPD.Agent.TUI.Threads.ThreadEventExtension<TState>.Matches(HPD.Agent.AgentEvent! event) -> bool
 virtual HPD.Agent.TUI.Threads.ThreadTimelineItem.ExecutionId.get -> string?
 virtual HPD.Agent.TUI.Threads.ThreadTimelineItem.TurnId.get -> string?
+HPD.Agent.TUI.Threads.AgentThread.Feed.get -> HPD.Agent.TUI.Threads.AgentThreadFeed
+HPD.Agent.TUI.Threads.AgentThread.FeedChanged -> System.Action<HPD.Agent.TUI.Threads.AgentThreadFeed>?
+HPD.Agent.TUI.Threads.AgentThreadFeed
+HPD.Agent.TUI.Threads.AgentThreadFeed.Connecting = 1 -> HPD.Agent.TUI.Threads.AgentThreadFeed
+HPD.Agent.TUI.Threads.AgentThreadFeed.Idle = 0 -> HPD.Agent.TUI.Threads.AgentThreadFeed
+HPD.Agent.TUI.Threads.AgentThreadFeed.Live = 2 -> HPD.Agent.TUI.Threads.AgentThreadFeed
+HPD.Agent.TUI.Threads.AgentThreadFeed.Reconnecting = 3 -> HPD.Agent.TUI.Threads.AgentThreadFeed
+HPD.Agent.TUI.Threads.AgentThreadFeed.Stopped = 4 -> HPD.Agent.TUI.Threads.AgentThreadFeed

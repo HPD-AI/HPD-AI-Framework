@@ -27,6 +27,25 @@ public sealed record AgentThreadOptions
     public IReadOnlyList<ThreadEventExtension> Extensions { get; init; } = [];
 }
 
+/// <summary>Whether an <see cref="AgentThread"/> is receiving its thread's events.</summary>
+public enum AgentThreadFeed
+{
+    /// <summary>There is nothing to observe yet: the target is a draft that the first message creates.</summary>
+    Idle,
+
+    /// <summary>The thread is being opened; its history and state are on the way.</summary>
+    Connecting,
+
+    /// <summary>The thread's events are arriving.</summary>
+    Live,
+
+    /// <summary>Observing failed and is retried with backoff; the failure was reported through <see cref="AgentThread.Faulted"/>.</summary>
+    Reconnecting,
+
+    /// <summary>The thread no longer exists; nothing more arrives.</summary>
+    Stopped
+}
+
 /// <summary>What failed in an <see cref="AgentThread"/>.</summary>
 public enum AgentThreadFaultKind
 {

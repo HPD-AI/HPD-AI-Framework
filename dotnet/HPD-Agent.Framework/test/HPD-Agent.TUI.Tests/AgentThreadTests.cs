@@ -42,6 +42,7 @@ public sealed class AgentThreadTests
         Assert.True(thread.Target.IsDraft);
         Assert.Null(thread.Key);
         Assert.Equal(0, host.Streaming.ObserveCalls);
+        Assert.Equal(AgentThreadFeed.Idle, await host.ReadAsync(thread, _ => thread.Feed));
 
         var submitted = await thread.Actions.SubmitAsync("hello");
 
@@ -53,6 +54,7 @@ public sealed class AgentThreadTests
         Assert.Equal(AgentServiceStatus.Success, thread0.Status);
 
         await host.WaitForEntryAsync(transcript, entry => IsFinalAssistant(entry, "ok"), "the answer is shown");
+        Assert.Equal(AgentThreadFeed.Live, await host.ReadAsync(thread, _ => thread.Feed));
         var entries = await host.EntriesAsync(transcript);
         Assert.Contains(entries, entry => entry.Key?.StartsWith("user:", StringComparison.Ordinal) == true && Plain(entry).Contains("hello"));
     }
@@ -273,7 +275,12 @@ public sealed class AgentThreadTests
         var thread = await host.OpenAsync(ThreadTarget.Existing(key.SessionId, key.ThreadId));
         await using var _ = thread;
         var transcript = new TranscriptModel();
-        await host.Dispatcher.Run(() => thread.MapTranscript(transcript));
+        var feeds = new List<AgentThreadFeed>();
+        await host.Dispatcher.Run(() =>
+        {
+            thread.MapTranscript(transcript);
+            thread.FeedChanged += feeds.Add;
+        });
         await host.Dispatcher.WaitUntilAsync(() => { lock (observations) return observations.Count == 1; }, "the thread is observed");
 
         var first = observations[0];
@@ -300,6 +307,13 @@ public sealed class AgentThreadTests
         Assert.Single(entries, entry => entry.Key == "user:u1");
         Assert.Single(entries, entry => entry.Key == "assistant:a1");
         Assert.Equal(["u1", "a1"], await host.ReadAsync(thread, projection => projection.Transcript.Select(message => message.Id).ToArray()));
+
+        // The feed reports the gap and the recovery, so an app can show "reconnecting" and clear it again.
+        var seen = await host.ReadAsync(thread, _ => feeds.ToArray());
+        var gap = Array.IndexOf(seen, AgentThreadFeed.Reconnecting);
+        Assert.True(gap >= 0, $"Reconnecting was reported: {string.Join(", ", seen)}");
+        Assert.Equal(AgentThreadFeed.Live, seen[^1]);
+        Assert.Equal(AgentThreadFeed.Live, await host.ReadAsync(thread, _ => thread.Feed));
     }
 
     [Fact]
