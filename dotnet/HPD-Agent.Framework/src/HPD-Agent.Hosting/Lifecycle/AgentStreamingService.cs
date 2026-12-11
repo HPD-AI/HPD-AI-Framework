@@ -22,27 +22,27 @@ public sealed class AgentStreamingService : IAgentStreamingService
     }
 
     /// <inheritdoc />
-    public async Task<AgentServiceResult<ThreadSetObservation>> ObserveThreadEventsAsync(
+    public async Task<AgentServiceResult<IThreadSetObservation>> ObserveThreadEventsAsync(
         ThreadKey anchor,
         AgentEventHierarchy hierarchy = AgentEventHierarchy.ExactThread,
         CancellationToken cancellationToken = default)
     {
         if (string.IsNullOrWhiteSpace(anchor.SessionId) || string.IsNullOrWhiteSpace(anchor.ThreadId))
-            return AgentServiceResult<ThreadSetObservation>.Validation(
+            return AgentServiceResult<IThreadSetObservation>.Validation(
                 "InvalidThreadKey",
                 "A complete non-empty session/thread key is required.");
         if (hierarchy is < AgentEventHierarchy.ExactThread or > AgentEventHierarchy.ThreadAndDescendants)
-            return AgentServiceResult<ThreadSetObservation>.Validation(
+            return AgentServiceResult<IThreadSetObservation>.Validation(
                 "InvalidEventHierarchy",
                 $"Unknown agent event hierarchy value '{(int)hierarchy}'.");
 
         if (await _host.Store.LoadSessionAsync(anchor.SessionId, cancellationToken) == null)
-            return AgentServiceResult<ThreadSetObservation>.NotFound;
+            return AgentServiceResult<IThreadSetObservation>.NotFound;
 
         if (await _host.Store.GetThreadAsync(anchor, cancellationToken).ConfigureAwait(false) == null)
-            return AgentServiceResult<ThreadSetObservation>.NotFound;
+            return AgentServiceResult<IThreadSetObservation>.NotFound;
 
-        return AgentServiceResult<ThreadSetObservation>.Success(
+        return AgentServiceResult<IThreadSetObservation>.Success(
             _host.Runtime.Observe(ThreadSetScope.Thread(anchor, hierarchy)));
     }
 

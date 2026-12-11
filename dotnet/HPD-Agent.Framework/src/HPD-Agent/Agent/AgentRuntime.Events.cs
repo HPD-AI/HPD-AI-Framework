@@ -95,14 +95,17 @@ public sealed partial class AgentRuntime
         });
     }
 
+    // A reader that stops reading must never stall the agent that publishes to it.
+    private static readonly HPD.Events.EventInboxOptions DefaultInboxOptions = new() { FaultWhenFull = true };
+
     /// <summary>Returns a bounded inbox of same-owner events that the caller reads.</summary>
-    /// <remarks>The inbox is subscribed when this method returns, so events emitted before the first read are retained within the inbox policy. Dispose it to stop observation; disposal never affects execution.</remarks>
+    /// <remarks>The inbox is subscribed when this method returns, so events emitted before the first read are retained within the inbox policy. Dispose it to stop observation; disposal never affects execution. With no <paramref name="options"/>, a full inbox ends with <see cref="HPD.Events.EventInboxOverflowException"/> after its queued events instead of making the agent wait; pass options with <see cref="HPD.Events.EventInboxOptions.FaultWhenFull"/> false to wait.</remarks>
     public HPD.Events.EventInbox<TEvent> Subscribe<TEvent>(HPD.Events.EventInboxOptions? options = null)
         where TEvent : AgentEvent =>
-        _eventCoordinator.CreateInbox<TEvent>(options);
+        _eventCoordinator.CreateInbox<TEvent>(options ?? DefaultInboxOptions);
 
     /// <summary>Returns a bounded inbox of events from exactly <paramref name="thread"/>.</summary>
-    /// <remarks>Threadless events and descendants are excluded. The inbox is subscribed when this method returns. Dispose it to stop observation.</remarks>
+    /// <remarks>Threadless events and descendants are excluded. The inbox is subscribed when this method returns. Dispose it to stop observation. With no <paramref name="options"/>, a full inbox ends with <see cref="HPD.Events.EventInboxOverflowException"/> after its queued events instead of making the agent wait; pass options with <see cref="HPD.Events.EventInboxOptions.FaultWhenFull"/> false to wait.</remarks>
     public HPD.Events.EventInbox<TEvent> Subscribe<TEvent>(
         ThreadKey thread,
         HPD.Events.EventInboxOptions? options = null)
@@ -110,7 +113,7 @@ public sealed partial class AgentRuntime
         Subscribe<TEvent>(thread, AgentEventHierarchy.ExactThread, options);
 
     /// <summary>Returns a bounded inbox of events in the selected hierarchy rooted at <paramref name="anchor"/>.</summary>
-    /// <remarks>Transitive selections retain branch isolation and each event's own thread journal identity. Source order is retained per origin; no global sibling ordering is promised. The inbox is subscribed when this method returns.</remarks>
+    /// <remarks>Transitive selections retain branch isolation and each event's own thread journal identity. Source order is retained per origin; no global sibling ordering is promised. The inbox is subscribed when this method returns. With no <paramref name="options"/>, a full inbox ends with <see cref="HPD.Events.EventInboxOverflowException"/> after its queued events instead of making the agent wait; pass options with <see cref="HPD.Events.EventInboxOptions.FaultWhenFull"/> false to wait.</remarks>
     public HPD.Events.EventInbox<TEvent> Subscribe<TEvent>(
         ThreadKey anchor,
         AgentEventHierarchy hierarchy,
@@ -124,11 +127,11 @@ public sealed partial class AgentRuntime
         return coordinator.CreateFilteredInbox<TEvent>(
             HPD.Events.EventOwnerScope.AllOwners,
             new AgentHierarchyDeliveryPolicy(anchor, hierarchy),
-            options);
+            options ?? DefaultInboxOptions);
     }
 
     /// <summary>Returns a bounded inbox of events from every thread of <paramref name="sessionId"/>.</summary>
-    /// <remarks>Threadless events are excluded. The inbox is subscribed when this method returns. Dispose it to stop observation.</remarks>
+    /// <remarks>Threadless events are excluded. The inbox is subscribed when this method returns. Dispose it to stop observation. With no <paramref name="options"/>, a full inbox ends with <see cref="HPD.Events.EventInboxOverflowException"/> after its queued events instead of making the agent wait; pass options with <see cref="HPD.Events.EventInboxOptions.FaultWhenFull"/> false to wait.</remarks>
     public HPD.Events.EventInbox<TEvent> Subscribe<TEvent>(
         string sessionId,
         HPD.Events.EventInboxOptions? options = null)
@@ -138,7 +141,7 @@ public sealed partial class AgentRuntime
         return _eventCoordinator.CreateFilteredInbox<TEvent>(
             HPD.Events.EventOwnerScope.AllOwners,
             new AgentSessionDeliveryPolicy(sessionId),
-            options);
+            options ?? DefaultInboxOptions);
     }
 
     /// <summary>

@@ -83,6 +83,34 @@ public abstract record ThreadSetReadStart
 public sealed record ThreadSetDelivery(AgentEventDelivery Delivery, bool IsLive, ThreadSetCursor Cursor);
 
 /// <summary>
+/// Reads a set of threads as one stream of events with their routes and cursors: replayed and then live, or live
+/// only. <see cref="ThreadSetObservation"/> reads them in-process; a remote client can provide the same reader over
+/// the hosted event stream.
+/// </summary>
+/// <remarks>
+/// An observation is read once. Disposing it stops observation without affecting execution. A reader that falls
+/// behind the live events gets <see cref="ThreadSetObservationFellBehindException"/> and resumes from the last cursor
+/// it read with a new observation.
+/// </remarks>
+public interface IThreadSetObservation : IAsyncDisposable
+{
+    /// <summary>The threads observed.</summary>
+    ThreadSetScope Scope { get; }
+
+    /// <summary>The codec that encodes and decodes the observed events.</summary>
+    AgentEventCodec EventCodec { get; }
+
+    /// <summary>Reads the threads from <paramref name="from"/>, then their live events, until cancelled or disposed.</summary>
+    /// <param name="from">Where to start; null is <see cref="ThreadSetReadStart.Beginning"/>.</param>
+    /// <param name="cancellationToken">Stops reading.</param>
+    /// <exception cref="InvalidOperationException">The observation was already read.</exception>
+    /// <exception cref="ThreadSetObservationFellBehindException">The reader fell behind the live events.</exception>
+    IAsyncEnumerable<ThreadSetDelivery> ReadAsync(
+        ThreadSetReadStart? from = null,
+        CancellationToken cancellationToken = default);
+}
+
+/// <summary>
 /// Reads a set of threads as one stream of events with their routes and cursors: replayed from a
 /// <see cref="ThreadSetCursor"/> and then live, with no event twice and none missed, or live only.
 /// </summary>
@@ -102,7 +130,7 @@ public sealed record ThreadSetDelivery(AgentEventDelivery Delivery, bool IsLive,
 /// <see cref="ThreadSetObservationFellBehindException"/> after the events already buffered. Open a new observation and
 /// read it after the last cursor read; committed events are read again from the journal.</para>
 /// </remarks>
-public sealed class ThreadSetObservation : IAsyncDisposable
+public sealed class ThreadSetObservation : IThreadSetObservation
 {
     private readonly ISessionStore _store;
     private readonly DeliveryInbox<AgentEventDelivery> _live;

@@ -30,7 +30,7 @@ public delegate ValueTask<AgentSseProjection?> AgentSseProjector(
     AgentSseProjectionContext context,
     CancellationToken cancellationToken);
 
-/// <summary>Writes a <see cref="ThreadSetObservation"/> as server-sent events.</summary>
+/// <summary>Writes an <see cref="IThreadSetObservation"/> as server-sent events.</summary>
 /// <remarks>
 /// Each committed event carries an SSE id: the <see cref="ThreadSetCursor"/> after it, a position per observed
 /// thread, written relative to the anchor (<see cref="ThreadSetCursor.ToString(ThreadKey)"/>): the anchor's
@@ -45,7 +45,7 @@ public static class SseEventHandler
     /// <summary>Streams the framework's full event delivery envelope.</summary>
     public static Task StreamEventsAsync(
         HttpContext context,
-        ThreadSetObservation observation,
+        IThreadSetObservation observation,
         CancellationToken cancellationToken)
         => StreamProjectedEventsAsync(
             context,
@@ -64,7 +64,7 @@ public static class SseEventHandler
     /// </summary>
     public static async Task StreamProjectedEventsAsync(
         HttpContext context,
-        ThreadSetObservation observation,
+        IThreadSetObservation observation,
         AgentSseProjector projector,
         CancellationToken cancellationToken)
     {

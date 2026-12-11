@@ -13,7 +13,7 @@ public interface IAgentStreamingService
     /// Reading the observation replays every selected thread from a <see cref="ThreadSetCursor"/>, child threads
     /// included, and then follows their live events. Disposing it stops observation without stopping execution.
     /// </remarks>
-    Task<AgentServiceResult<ThreadSetObservation>> ObserveThreadEventsAsync(
+    Task<AgentServiceResult<IThreadSetObservation>> ObserveThreadEventsAsync(
         ThreadKey anchor,
         AgentEventHierarchy hierarchy = AgentEventHierarchy.ExactThread,
         CancellationToken cancellationToken = default);

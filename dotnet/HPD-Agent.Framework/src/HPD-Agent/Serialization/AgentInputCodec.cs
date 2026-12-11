@@ -74,6 +74,14 @@ public sealed class AgentInputCodec
         ArgumentNullException.ThrowIfNull(input);
         if (!_byType.TryGetValue(input.GetType(), out var entry))
             throw new JsonException($"Agent input type '{input.GetType().FullName}' is not supported by this input codec.");
+        if (input.RunConfig is not null)
+            ThrowIfNotPortable("runConfig", input.RunConfig);
+        if (input.SubAgentRunConfigs is not null)
+        {
+            var index = 0;
+            foreach (var child in input.SubAgentRunConfigs)
+                ThrowIfNotPortable($"subAgentRunConfigs[{index++}]", child);
+        }
         var payload = JsonSerializer.Serialize(input, entry.JsonTypeInfo);
         var prefix = $"\"version\":{JsonSerializer.Serialize(AgentEventWireFormat.Version, AgentEventJsonContext.Default.String)}," +
             $"\"type\":{JsonSerializer.Serialize(entry.Discriminator, AgentEventJsonContext.Default.String)}";
@@ -260,5 +268,29 @@ public sealed class AgentInputCodec
             writer.WriteEndObject();
         }
         return JsonDocument.Parse(stream.ToArray());
+    }
+
+    /// <summary>
+    /// The public run-configuration members that hold live objects or in-process settings and are not written by
+    /// <see cref="Serialize"/>. A serialized input that set one would run without it, so serializing refuses it.
+    /// </summary>
+    /// <remarks>Kept in step with the <c>[JsonIgnore]</c> members of the run-configuration types by a test.</remarks>
+    internal static IReadOnlyList<(string Path, string Description, Func<AgentRunConfig, bool> IsSet)> NonPortableRunConfigMembers { get; } =
+    [
+        ("featureRunConfigs", "feature run configurations are live objects", static c => c.FeatureRunConfigs is { Count: > 0 }),
+        ("runtimeMiddleware", "middleware instances run in this process", static c => c.RuntimeMiddleware is { Count: > 0 }),
+        ("evaluations", "evaluation configuration holds live evaluators", static c => c.Evaluations is not null),
+        ("tools.mode", "the tool mode is not written to the wire", static c => c.Tools?.Mode is not null),
+        ("tools.additional", "additional functions run in this process", static c => c.Tools?.Additional is { Count: > 0 }),
+        ("tools.clientAppProviders", "client app providers are resolved in this process", static c => c.Tools?.ClientAppProviders is { Count: > 0 }),
+        ("context.sharedProperties", "shared properties are read from this process's context", static c => c.Context?.SharedProperties is { Count: > 0 }),
+        ("streaming.callback", "a callback is a delegate in this process", static c => c.Streaming?.Callback is not null),
+    ];
+
+    private static void ThrowIfNotPortable(string path, AgentRunConfig config)
+    {
+        foreach (var (member, description, isSet) in NonPortableRunConfigMembers)
+            if (isSet(config))
+                throw AgentConfigCopies.RuntimeOnly($"{path}.{member}", description);
     }
 }

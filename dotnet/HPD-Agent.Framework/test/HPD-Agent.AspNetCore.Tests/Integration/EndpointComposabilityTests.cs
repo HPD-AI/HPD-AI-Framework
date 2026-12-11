@@ -359,7 +359,7 @@ public class EndpointComposabilityTests
 
     private sealed class UnsupportedStreamingService : IAgentStreamingService
     {
-        public Task<AgentServiceResult<ThreadSetObservation>> ObserveThreadEventsAsync(ThreadKey anchor, AgentEventHierarchy hierarchy = AgentEventHierarchy.ExactThread, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<AgentServiceResult<IThreadSetObservation>> ObserveThreadEventsAsync(ThreadKey anchor, AgentEventHierarchy hierarchy = AgentEventHierarchy.ExactThread, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public Task<AgentServiceResult<InputSubmissionDto>> SubmitInputAsync(string sessionId, string threadId, AgentInputEvent input, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public Task<AgentServiceResult<ThreadRuntimeStateDto>> GetThreadStateAsync(string sessionId, string threadId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public Task<AgentServiceResult<ThreadContextUsage>> EstimateContextUsageAsync(string sessionId, string threadId, AgentRunConfig? runConfig, CancellationToken cancellationToken = default) => throw new NotSupportedException();
