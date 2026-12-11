@@ -7,6 +7,9 @@ namespace HPD.TUI.Markdown;
 /// and combines attributes with its surrounding style; explicit inner colors take precedence.</remarks>
 public sealed record MarkdownTheme
 {
+    /// <summary>Gets the palette derived from <see cref="Theme.Default"/>.</summary>
+    public static MarkdownTheme Default { get; } = new();
+
     /// <summary>Gets the Body style.</summary>
     public Style Body { get; init; } = Theme.Default.Text;
     /// <summary>Gets the Heading1 style.</summary>
