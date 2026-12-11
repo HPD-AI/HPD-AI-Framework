@@ -63,12 +63,6 @@ public sealed record Node
         new Dictionary<string, string>();
 
     /// <summary>
-    /// Enable checkpointing for this node.
-    /// If true, node state is saved after execution.
-    /// </summary>
-    public bool EnableCheckpointing { get; init; } = true;
-
-    /// <summary>
     /// Maximum number of times this node can execute (for loop detection).
     /// Null = unlimited.
     /// </summary>
@@ -87,13 +81,19 @@ public sealed record Node
     public string? SubGraphRef { get; init; }
 
     /// <summary>
-    /// Maximum number of parallel executions for this node within a layer.
-    /// When limit is reached, additional executions wait for available slots.
+    /// Maximum number of bodies of this node that may run at once within one execution, counting the runs of the
+    /// node in every map item and sub-graph of the execution. When the limit is reached, further runs wait.
     /// Null = unbounded parallelism (default).
     /// Use this to prevent resource exhaustion (e.g., database connections, API rate limits).
-    /// Note: This limits concurrent executions in a layer, not input buffering.
     /// </summary>
     public int? MaxParallelExecutions { get; init; }
+
+    /// <summary>
+    /// Whether the node may run again when a resumed execution finds it started but not settled, so that whether
+    /// its effect happened is unknown. <see cref="NodeReplayPolicy.Idempotent"/> (default) runs it again;
+    /// <see cref="NodeReplayPolicy.Never"/> settles it as failed with reason <c>effect_unknown</c>.
+    /// </summary>
+    public NodeReplayPolicy Replay { get; init; } = NodeReplayPolicy.Idempotent;
 
     /// <summary>
     /// Error propagation policy for this node.
@@ -104,7 +104,7 @@ public sealed record Node
 
     /// <summary>
     /// Version identifier for this node's state schema.
-    /// Used during checkpoint resume to validate compatibility.
+    /// Used when resuming from the execution journal to validate compatibility.
     /// Increment when handler signature or state format changes (breaking changes).
     /// Default: "1.0"
     /// Examples: "1.0", "2.0", "2.1"
@@ -369,4 +369,14 @@ public sealed record Node
     /// Null = no caching (default, zero overhead).
     /// </summary>
     public CacheOptions? Cache { get; init; }
+}
+
+/// <summary>Whether a node whose effect is unknown after a crash may run again on resume.</summary>
+public enum NodeReplayPolicy
+{
+    /// <summary>Running the node again is safe: it runs again.</summary>
+    Idempotent,
+
+    /// <summary>The node must not run twice: it settles as failed with reason <c>effect_unknown</c>.</summary>
+    Never
 }

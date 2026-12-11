@@ -159,7 +159,6 @@ public static class StudioResourceRouteToken
                 "graphExecution" when Exact(root, "graphId", "graphVersion", "executionId") => new StudioGraphExecutionResource(applicationId, S("graphId"), S("graphVersion"), S("executionId")),
                 "graphNode" when Exact(root, "graphId", "graphVersion", "executionId", "nodeId") => new StudioGraphNodeResource(applicationId, S("graphId"), S("graphVersion"), S("executionId"), S("nodeId")),
                 "graphChannel" when Exact(root, "graphId", "graphVersion", "executionId", "channelId") => new StudioGraphChannelResource(applicationId, S("graphId"), S("graphVersion"), S("executionId"), S("channelId")),
-                "graphCheckpoint" when Exact(root, "graphId", "graphVersion", "executionId", "checkpointId") => new StudioGraphCheckpointResource(applicationId, S("graphId"), S("graphVersion"), S("executionId"), S("checkpointId")),
                 "agent" when Exact(root, "agentId") => new StudioAgentResource(applicationId, S("agentId")),
                 "agentSession" when Exact(root, "sessionId") => new StudioAgentSessionResource(applicationId, S("sessionId")),
                 "agentThread" when Exact(root, "sessionId", "threadId") => new StudioAgentThreadResource(applicationId, S("sessionId"), S("threadId")),

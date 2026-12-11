@@ -26,6 +26,7 @@ public class GraphBuilder
     private string _exitNodeId = "END";
     private readonly Dictionary<string, string> _metadata = new();
     private int? _maxIterations;
+    private int? _maxParallelExecutions;
     private TimeSpan? _executionTimeout;
     private Abstractions.Execution.CloningPolicy _cloningPolicy = Abstractions.Execution.CloningPolicy.LazyClone;
     private IterationOptions? _iterationOptions;
@@ -105,6 +106,16 @@ public class GraphBuilder
     {
         ArgumentOutOfRangeException.ThrowIfLessThan(maxIterations, 1);
         _maxIterations = maxIterations;
+        return this;
+    }
+
+    /// <summary>
+    /// Limits how many node bodies of one execution run at once. Without it there is no limit.
+    /// </summary>
+    public GraphBuilder WithMaxParallelExecutions(int maxParallelExecutions)
+    {
+        ArgumentOutOfRangeException.ThrowIfLessThan(maxParallelExecutions, 1);
+        _maxParallelExecutions = maxParallelExecutions;
         return this;
     }
 
@@ -591,6 +602,7 @@ public class GraphBuilder
             ExitNodeId = _exitNodeId,
             Metadata = _metadata,
             MaxIterations = _maxIterations,
+            MaxParallelExecutions = _maxParallelExecutions,
             ExecutionTimeout = _executionTimeout,
             CloningPolicy = _cloningPolicy,
             IterationOptions = _iterationOptions
@@ -605,6 +617,7 @@ public class GraphBuilder
         _entryNodeId = graph.EntryNodeId;
         _exitNodeId = graph.ExitNodeId;
         _maxIterations = graph.MaxIterations;
+        _maxParallelExecutions = graph.MaxParallelExecutions;
         _executionTimeout = graph.ExecutionTimeout;
         _cloningPolicy = graph.CloningPolicy;
         _iterationOptions = graph.IterationOptions;
@@ -761,7 +774,6 @@ public class NodeBuilder
     private TimeSpan? _timeout;
     private RetryPolicy? _retryPolicy;
     private readonly Dictionary<string, string> _metadata = new();
-    private bool _enableCheckpointing = true;
     private int? _maxExecutions;
     private Abstractions.Graph.Graph? _subGraph;
     private string? _subGraphRef;
@@ -770,6 +782,7 @@ public class NodeBuilder
     private int? _maxParallelMapTasks;
     private Abstractions.Graph.MapErrorMode? _mapErrorMode;
     private int? _maxInputBufferSize;
+    private NodeReplayPolicy _replay;
     private ErrorPropagationPolicy? _errorPolicy;
     private Abstractions.Execution.NodeApproval? _approval;
     private string? _inputTemplate;
@@ -838,15 +851,6 @@ public class NodeBuilder
     }
 
     /// <summary>
-    /// Enables or disables checkpointing.
-    /// </summary>
-    public NodeBuilder WithCheckpointing(bool enabled)
-    {
-        _enableCheckpointing = enabled;
-        return this;
-    }
-
-    /// <summary>
     /// Sets the maximum execution count.
     /// </summary>
     public NodeBuilder WithMaxExecutions(int maxExecutions)
@@ -911,6 +915,15 @@ public class NodeBuilder
     public NodeBuilder WithMaxParallelExecutions(int maxParallelExecutions)
     {
         _maxInputBufferSize = maxParallelExecutions;
+        return this;
+    }
+
+    /// <summary>
+    /// Sets whether the node may run again when a resumed execution cannot tell whether its effect happened.
+    /// </summary>
+    public NodeBuilder WithReplay(NodeReplayPolicy replay)
+    {
+        _replay = replay;
         return this;
     }
 
@@ -1045,7 +1058,6 @@ public class NodeBuilder
             Timeout = _timeout,
             RetryPolicy = _retryPolicy,
             Metadata = _metadata,
-            EnableCheckpointing = _enableCheckpointing,
             MaxExecutions = _maxExecutions,
             SubGraph = _subGraph,
             SubGraphRef = _subGraphRef,
@@ -1054,6 +1066,7 @@ public class NodeBuilder
             MaxParallelMapTasks = _maxParallelMapTasks,
             MapErrorMode = _mapErrorMode,
             MaxParallelExecutions = _maxInputBufferSize,
+            Replay = _replay,
             ErrorPolicy = _errorPolicy,
             Approval = _approval,
             InputTemplate = _inputTemplate,

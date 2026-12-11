@@ -157,7 +157,6 @@ public interface IGraphContext
     /// Null = no event emission (default).
     /// When set, events are emitted at key lifecycle points:
     /// - Graph start/completion
-    /// - Layer start/completion
     /// - Node start/completion
     /// </summary>
     HPD.Events.IEventCoordinator? EventCoordinator { get; }
@@ -231,18 +230,12 @@ public interface IGraphContext
     // ========================================
 
     /// <summary>
-    /// Create an isolated copy of this context for parallel execution.
+    /// Create the isolated copy a node body runs on.
     /// Shared: Immutable state (ExecutionId, Graph, Services).
-    /// Cloned: Mutable collections (CompletedNodes, Channels, Logs).
-    /// Reset: Current execution position (CurrentNodeId = null).
+    /// Copied: Execution state (CompletedNodes, tags, fingerprints); channels read through, with writes kept apart.
+    /// What the copy changes is committed to this context when the node settles.
     /// </summary>
     IGraphContext CreateIsolatedCopy();
-
-    /// <summary>
-    /// Merge state from an isolated context back into this context.
-    /// Uses channel semantics (Append = accumulate, LastValue = overwrite).
-    /// </summary>
-    void MergeFrom(IGraphContext isolatedContext);
 
     // ========================================
     // Shared Data (Available to All Nodes)
@@ -295,17 +288,7 @@ public interface IGraphContext
     // ========================================
 
     /// <summary>
-    /// Current layer index being executed (0-based).
-    /// </summary>
-    int CurrentLayerIndex { get; set; }
-
-    /// <summary>
-    /// Total number of layers in the graph.
-    /// </summary>
-    int TotalLayers { get; }
-
-    /// <summary>
-    /// Overall progress (0.0 to 1.0).
+    /// Overall progress (0.0 to 1.0): the share of the graph's nodes that have completed.
     /// </summary>
     float Progress { get; }
 

@@ -170,9 +170,7 @@ public sealed class MragEvaluationPipeline
         var eventCoordinator = new EventCoordinator();
         var context = BuildContext(partition, eventCoordinator);
 
-        var orchestrator = new GraphOrchestrator<MragPipelineContext>(
-            _pipelineServices,
-            checkpointStore: null);
+        var orchestrator = new GraphOrchestrator<MragPipelineContext>(_pipelineServices);
 
         var eventSource = new EventStreamSource<Event>(eventCoordinator);
         var events = await eventSource.OpenAsync(new EventStreamRequest<Event>(), ct).ConfigureAwait(false);

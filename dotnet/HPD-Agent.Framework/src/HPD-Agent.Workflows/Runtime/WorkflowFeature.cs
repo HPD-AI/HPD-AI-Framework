@@ -4,6 +4,7 @@ using HPD.Agent.Middleware;
 using HPD.Graph.Abstractions.Config;
 using HPD.Graph.Abstractions.Graph;
 using HPD.Graph.Abstractions.Handlers;
+using HPD.Graph.Abstractions.Journal;
 using HPD.Graph.Abstractions.Storage;
 using HPD.Graph.Core.Builders;
 using HPD.Graph.Core.Config;
@@ -25,8 +26,9 @@ public static class WorkflowRuntimeExtensions
     }
 
     /// <summary>
-    /// Gives the runtime the store its saved workflows live in. Without one it takes the store registered with the
-    /// application's services, or keeps them in memory.
+    /// Gives the runtime the store its saved workflows and the journals of its runs live in: a graph definition store
+    /// that is also an <see cref="HPD.Graph.Abstractions.Journal.IGraphJournalStore"/>. Without one it takes the store
+    /// registered with the application's services, or keeps them in memory.
     /// </summary>
     public static AgentRuntimeBuilder WithWorkflowStore(this AgentRuntimeBuilder builder, IGraphDefinitionStore store)
     {
@@ -349,7 +351,7 @@ internal sealed partial class WorkflowFeature : IAgentRuntimeFeature
                 workflow, runConfigs, selectors, known, direct: turn is not { ByTool: true });
             // A run that answers a turn ends with that turn, so only a workflow run on its own is kept to resume.
             if (record is null && turn is null)
-                record = new RunRecord(Guid.NewGuid().ToString("N"), Store);
+                record = new RunRecord(Guid.NewGuid().ToString("N"), Journal, new GraphJournalOptions());
             var execution = new WorkflowExecution(this, context, workflow, settings, _handlers, _conditions)
             {
                 Record = record,

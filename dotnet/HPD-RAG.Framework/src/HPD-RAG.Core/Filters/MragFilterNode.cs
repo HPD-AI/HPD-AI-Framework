@@ -3,7 +3,7 @@ using System.Text.Json;
 namespace HPD.RAG.Core.Filters;
 
 /// <summary>
-/// Serializable filter AST node. Flows through HPD.Graph sockets and checkpoints safely.
+/// Serializable filter AST node. JSON-safe, so it flows through HPD.Graph sockets and the durable execution journal.
 /// At execution time each vector store provider compiles this to its native filter syntax
 /// via IMragFilterTranslator — there is no central switch over provider keys.
 ///
@@ -22,7 +22,7 @@ public sealed record MragFilterNode
     /// <summary>Property name. Null for logical operators ("and", "or", "not"). "tag:{key}" for tag filters.</summary>
     public string? Property { get; init; }
 
-    /// <summary>Filter value. Type-safe via JsonElement — survives checkpoint serialization without loss.</summary>
+    /// <summary>Filter value. Type-safe via JsonElement — survives JSON serialization into the execution journal without loss.</summary>
     public JsonElement? Value { get; init; }
 
     /// <summary>Child nodes for logical operators ("and", "or", "not").</summary>

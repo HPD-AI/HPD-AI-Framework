@@ -63,7 +63,6 @@ public sealed class GraphConfigExporterTests
         node.RetryPolicy.RetryableExceptionTypeNames.Should().Contain(t => t.Contains("TimeoutException"));
         node.ErrorPolicy!.Mode.Should().Be(PropagationModeConfig.ExecuteFallback);
         node.ErrorPolicy.FallbackNodeId.Should().Be("fallback");
-        node.EnableCheckpointing.Should().BeFalse();
         node.MaxExecutions.Should().Be(3);
         node.MaxParallelExecutions.Should().Be(2);
         node.OutputPortCount.Should().Be(2);
@@ -448,7 +447,6 @@ public sealed class GraphConfigExporterTests
         MaxExecutions = 3,
         MaxParallelExecutions = 2,
         OutputPortCount = 2,
-        EnableCheckpointing = false,
         ProducesArtifact = ArtifactKey.Parse("runtime/output"),
         RequiresArtifacts = [ArtifactKey.Parse("runtime/input")],
         Partitions = StaticPartitionDefinition.FromKeys("a", "b"),

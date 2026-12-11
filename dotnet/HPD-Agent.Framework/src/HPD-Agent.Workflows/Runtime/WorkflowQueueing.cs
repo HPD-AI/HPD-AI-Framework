@@ -1,4 +1,5 @@
 using HPD.Graph.Abstractions.Storage;
+using HPD.Graph.Abstractions.Journal;
 using Microsoft.Extensions.Logging;
 
 namespace HPD.Agent.Workflows;
@@ -20,7 +21,8 @@ internal sealed partial class WorkflowFeature : IWorkflowJobRunner
     {
         _queue ??= context.Services.GetService(typeof(IWorkflowQueue)) as IWorkflowQueue ?? new InMemoryWorkflowQueue();
         var sessions = context.SessionStore.PersistenceCapability == StorePersistenceCapability.RestartDurable;
-        var workflows = _store!.PersistenceCapability == GraphStorePersistenceCapability.RestartDurable;
+        var workflows = _store!.PersistenceCapability == GraphStorePersistenceCapability.RestartDurable &&
+                        Journal.PersistenceCapability == HPD.Graph.Abstractions.Journal.GraphJournalPersistence.Durable;
         if (_queue.PersistenceCapability == StorePersistenceCapability.RestartDurable)
         {
             if (!sessions || !workflows)
@@ -79,18 +81,14 @@ internal sealed partial class WorkflowFeature : IWorkflowJobRunner
             var rootId = (await context.Runtime.CreateThreadAsync(
                     sessionId, $"wfrun.{workflowId}.{runId}", $"{workflowId} run", cancellationToken: cancellationToken)
                 .ConfigureAwait(false)).ThreadId;
-            await Store.SaveExecutionAsync(
-                new GraphExecutionRecord
+            await CreateRunAsync(
+                lease.Workflow,
+                runId,
+                sessionId,
+                new SavedRun(rootId, input, lease.Workflow.Stored?.Revision, lease.Workflow.Stored?.Config)
                 {
-                    ExecutionId = runId,
-                    GraphId = workflowId,
-                    OwnerKey = sessionId,
-                    Payload = new SavedRun(
-                        rootId, input, lease.Workflow.Stored?.Revision, lease.Workflow.Stored?.Config)
-                    {
-                        RunConfigs = data
-                    }.Write(),
-                    StartedAt = DateTimeOffset.UtcNow
+                    WorkflowId = workflowId,
+                    RunConfigs = data
                 },
                 cancellationToken).ConfigureAwait(false);
             var ticket = await queue.EnqueueAsync(
@@ -113,7 +111,7 @@ internal sealed partial class WorkflowFeature : IWorkflowJobRunner
             // Nothing is left behind when the job was not added, such as when the same request got there first.
             if (!queued)
             {
-                await Store.DeleteExecutionAsync(runId, CancellationToken.None).ConfigureAwait(false);
+                await Journal.DeleteAsync(runId, CancellationToken.None).ConfigureAwait(false);
                 if (options.SessionId is null)
                     await context.SessionStore.DeleteSessionAsync(sessionId, CancellationToken.None).ConfigureAwait(false);
             }
@@ -125,13 +123,23 @@ internal sealed partial class WorkflowFeature : IWorkflowJobRunner
         var queued = await _queue!.CancelAsync(runId, cancellationToken).ConfigureAwait(false);
         if (CancelHere(runId))
             return true;
-        if (await Store.LoadExecutionAsync(runId, cancellationToken).ConfigureAwait(false) is null)
+        if (await LoadRunAsync(runId, cancellationToken).ConfigureAwait(false) is null)
             return queued;
         // A run that is running ends by its job's token; one that is waiting is removed here.
-        await using var claim = await Store.TryClaimExecutionAsync(runId, cancellationToken).ConfigureAwait(false);
+        var options = new GraphJournalOptions();
+        var claim = await Journal.ClaimAsync(runId, options.Owner, options.Lease, cancellationToken)
+            .ConfigureAwait(false);
         if (claim is null)
             return queued ? true : throw new WorkflowRunClaimedException(runId);
-        await Store.DeleteExecutionAsync(runId, cancellationToken).ConfigureAwait(false);
+        try
+        {
+            await Journal.DeleteAsync(runId, cancellationToken).ConfigureAwait(false);
+        }
+        finally
+        {
+            await Journal.ReleaseAsync(claim, CancellationToken.None).ConfigureAwait(false);
+        }
+
         return true;
     }
 

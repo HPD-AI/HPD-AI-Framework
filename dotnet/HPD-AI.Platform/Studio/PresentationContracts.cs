@@ -46,7 +46,7 @@ public enum StudioResourceKind : byte
     Subject, LifecycleConsumer, LifecycleCheckpoint, RetirementBarrier, TextIndex, VectorIndex,
     SearchRebuild, CertificationReceipt, Policy, Grant, Store, Provider, Schema, Migration,
     Backup, Restore, Maintenance, Health, Diagnostic, QuarantineItem, GraphDefinition,
-    GraphExecution, GraphNode, GraphChannel, GraphCheckpoint,
+    GraphExecution, GraphNode, GraphChannel,
     Agent, AgentSession, AgentThread, AgentExecution, ToolHarness, AgentTrace,
     AiFunction, AiFunctionAction,
 }

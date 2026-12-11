@@ -324,7 +324,7 @@ public class IncrementalExecutionTests
             services,
             cacheStore,
             fingerprintCalculator,
-            null,  // checkpoint store
+            null,  // journal store
             affectedNodeDetector,
             snapshotStore
         );

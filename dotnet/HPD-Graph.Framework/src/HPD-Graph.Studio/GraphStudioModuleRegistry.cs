@@ -20,9 +20,8 @@ public static class GraphStudioModuleRegistry
 
     private static readonly ImmutableArray<PageSpec> Pages =
     [
-        new("graph.checkpoint.detail", StudioArea.Operations, "operations/graph/checkpoints/:resource", StudioPageKind.Timeline, ["summary", "state", "lineage", "evidence"], ["graph.checkpoint.get", "graph.execution.get"]),
         new("graph.definition.detail", StudioArea.Operations, "operations/graph/definitions/:resource", StudioPageKind.ResourceDetail, ["summary", "nodes", "channels", "executions", "baseWork"], ["graph.definition.get", "graph.execution.list"]),
-        new("graph.execution.detail", StudioArea.Operations, "operations/graph/executions/:resource", StudioPageKind.Timeline, ["summary", "nodes", "channels", "checkpoints", "baseWork", "timeline"], ["graph.execution.get", "graph.execution.suspendedNodes"]),
+        new("graph.execution.detail", StudioArea.Operations, "operations/graph/executions/:resource", StudioPageKind.Timeline, ["summary", "nodes", "channels", "journal", "baseWork", "timeline"], ["graph.execution.get", "graph.execution.suspendedNodes"]),
         new("graph.executions", StudioArea.Operations, "operations/graph/definitions/:resource/executions", StudioPageKind.ResourceList, ["executions"], ["graph.execution.list"]),
         new("graph.overview", StudioArea.Operations, "operations/graph", StudioPageKind.Overview, ["definitions", "executions", "attention"], ["graph.definition.list"]),
         new("graph.topology.detail", StudioArea.Operations, "operations/graph/topology/:resource", StudioPageKind.ResourceDetail, ["nodes", "channels", "dependencies"], ["graph.definition.get"]),
@@ -43,7 +42,6 @@ public static class GraphStudioModuleRegistry
         [
             Resource(StudioResourceKind.GraphDefinition, "graph.studio.resolve.definition", "graph.studio.resource.definition", discover, inspect),
             Resource(StudioResourceKind.GraphExecution, "graph.studio.resolve.execution", "graph.studio.resource.execution", discover, inspect),
-            Resource(StudioResourceKind.GraphCheckpoint, "graph.studio.resolve.checkpoint", "graph.studio.resource.checkpoint", discover, inspect),
         ];
         StudioLinkRegistration[] links =
         [
@@ -61,7 +59,6 @@ public static class GraphStudioModuleRegistry
             id, "studio.section." + id, index, index == 0 ? StudioSectionKind.Summary : StudioSectionKind.Configuration, [], [])).ToArray();
         StudioResourceKind[] accepted = spec.Id switch
         {
-            "graph.checkpoint.detail" => [StudioResourceKind.GraphCheckpoint],
             "graph.definition.detail" or "graph.executions" or "graph.topology.detail" => [StudioResourceKind.GraphDefinition],
             "graph.execution.detail" => [StudioResourceKind.GraphExecution],
             _ => [],

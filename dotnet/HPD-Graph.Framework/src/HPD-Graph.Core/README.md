@@ -1,6 +1,6 @@
 # HPD-Graph.Core
 
-Core implementation of HPD-Graph - a universal DAG execution engine with support for parallel execution, checkpointing, and content-addressable caching.
+Core implementation of HPD-Graph - a universal DAG execution engine with support for parallel execution, a durable execution journal, and content-addressable caching.
 
 ## Install
 

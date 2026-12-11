@@ -12,7 +12,7 @@ namespace HPD.RAG.Core.Serialization;
 
 /// <summary>
 /// Source-generated JSON serializer context for all MRAG core types.
-/// Extends GraphJsonSerializerContext so checkpoint serialization, socket value serialization,
+/// Extends GraphJsonSerializerContext so execution journal serialization, socket value serialization,
 /// and node fingerprinting all use the same source-generated, AOT-safe type metadata.
 ///
 /// ChatMessage[] and ChatResponse are NOT re-registered here — ME.AI's own JsonSerializerContext

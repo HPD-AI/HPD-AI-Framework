@@ -78,9 +78,7 @@ public sealed class MragRetrievalPipeline : IMragRetriever
         var eventCoordinator = new EventCoordinator();
         var context = BuildContext(query, filter, services, eventCoordinator);
 
-        var orchestrator = new GraphOrchestrator<MragPipelineContext>(
-            services,
-            checkpointStore: null);
+        var orchestrator = new GraphOrchestrator<MragPipelineContext>(services);
 
         var executionTask = Task.Run(async () =>
         {
@@ -122,9 +120,7 @@ public sealed class MragRetrievalPipeline : IMragRetriever
         var eventCoordinator = new EventCoordinator();
         var context = BuildContext(query, null, services, eventCoordinator);
 
-        var orchestrator = new GraphOrchestrator<MragPipelineContext>(
-            services,
-            checkpointStore: null);
+        var orchestrator = new GraphOrchestrator<MragPipelineContext>(services);
 
         var eventSource = new EventStreamSource<Event>(eventCoordinator);
         var events = await eventSource.OpenAsync(new EventStreamRequest<Event>(), ct).ConfigureAwait(false);

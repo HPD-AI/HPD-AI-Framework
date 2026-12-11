@@ -17,8 +17,6 @@ public sealed partial class JsonGraphDefinitionStore : IGraphDefinitionStore
         ArgumentException.ThrowIfNullOrWhiteSpace(rootDirectory);
         _definitionsDirectory = Path.Combine(rootDirectory, "definitions");
         _storageFormat = storageFormat;
-        _checkpoints = new JsonCheckpointStore(rootDirectory);
-        _executionsDirectory = Path.Combine(rootDirectory, "executions");
     }
 
     public GraphStorePersistenceCapability PersistenceCapability => GraphStorePersistenceCapability.RestartDurable;

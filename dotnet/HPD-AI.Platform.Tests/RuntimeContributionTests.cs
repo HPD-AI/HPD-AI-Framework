@@ -49,7 +49,6 @@ public sealed class StudioRuntimeContributionTests
             new StudioDiagnosticResource(app,"runtime","diagnostic"), new StudioQuarantineItemResource(app,"provider","runtime","quarantine"),
             new StudioGraphDefinitionResource(app,"graph","1.0.0"), new StudioGraphExecutionResource(app,"graph","1.0.0","execution"),
             new StudioGraphNodeResource(app,"graph","1.0.0","execution","node"), new StudioGraphChannelResource(app,"graph","1.0.0","execution","channel"),
-            new StudioGraphCheckpointResource(app,"graph","1.0.0","execution","checkpoint"),
             new StudioAgentResource(app,"agent"), new StudioAgentSessionResource(app,"session"),
             new StudioAgentThreadResource(app,"session","thread"), new StudioAgentExecutionResource(app,"session","thread","execution"),
             new StudioToolHarnessResource(app,"harness"), new StudioAgentTraceResource(app,"trace"),

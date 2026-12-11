@@ -15,8 +15,8 @@ public sealed class GraphStudioModuleRegistryTests
     {
         StudioModuleRegistration module = GraphStudioModuleRegistry.Create(Snapshot());
         Assert.Equal("graph", module.Identity.ModuleId);
-        Assert.Equal(6, module.Pages.Length);
-        Assert.Equal([StudioResourceKind.GraphDefinition, StudioResourceKind.GraphExecution, StudioResourceKind.GraphCheckpoint],
+        Assert.Equal(5, module.Pages.Length);
+        Assert.Equal([StudioResourceKind.GraphDefinition, StudioResourceKind.GraphExecution],
             module.Resources.Select(static value => value.Kind));
         Assert.Empty(module.Commands);
         Assert.Collection(module.Links,
@@ -24,7 +24,7 @@ public sealed class GraphStudioModuleRegistryTests
             link => { Assert.Equal(StudioResourceKind.GraphExecution, link.SourceKind); Assert.Equal(StudioResourceKind.Activation, link.TargetKind); });
         Assert.Equal(StudioFrameworkClientProtocol.FrameworkGeneratedContractV1, module.Clients.Single().Protocol);
         Assert.Equal(6, module.Clients.Single().Limits.MaximumOperations);
-        Assert.Equal("acb04f05700c7af25c0ea6cc76c536334f89998249298a169abf743f8d6fc992",
+        Assert.Equal("b19b8887b1279218051c9e3c9aadd11e6fcc5cded98993112e6a7e238fb74059",
             Convert.ToHexString(module.Clients.Single().OperationInventoryChecksum.ToArray()).ToLowerInvariant());
         Assert.Equal("34e2556104951a2ac458ba0e4c553f210fab9a0b0158227fb432a2bcd448d1a8",
             Convert.ToHexString(module.Clients.Single().Limits.Checksum.ToArray()).ToLowerInvariant());
@@ -32,7 +32,7 @@ public sealed class GraphStudioModuleRegistryTests
         using ServiceProvider runtimeServices = new ServiceCollection().BuildServiceProvider();
         StudioModuleRuntimeContribution runtime = new GraphStudioRuntimeContributionFactory(
             runtimeServices, new Inspection(), []).Create(module);
-        Assert.Equal(3, runtime.Producers.Length);
+        Assert.Equal(2, runtime.Producers.Length);
     }
 
     /// <summary>Proves the obsolete loose module catalog is replaced by the graph contribution.</summary>

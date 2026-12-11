@@ -1,6 +1,7 @@
 using FluentAssertions;
 using HPD.Events.Core;
 using HPD.Graph.Tests.Helpers;
+using HPD.Graph.Core.Channels;
 using HPD.Graph.Core.Context;
 using Xunit;
 
@@ -167,26 +168,39 @@ public class ContextManagementTests
     }
 
     [Fact]
-    public void GraphContext_MergeFrom_ShouldCombineState()
+    public void AnIsolatedCopysChanges_AreCommittedThroughTheChannelsSemantics()
     {
         // Arrange
         var graph = new TestGraphBuilder().AddStartNode().AddEndNode().Build();
         var services = TestServiceProvider.Create();
-
-        var main = new GraphContext("test", graph, services);
+        var channels = new GraphChannelSet();
+        channels.Add(new AppendChannel<string>("log"));
+        var main = new GraphContext("test", graph, services, channels);
         main.MarkNodeComplete("node1");
+        main.Channels["log"].Update(["first"]);
 
-        var other = new GraphContext("test2", graph, services);
-        other.MarkNodeComplete("node2");
-        other.AddTag("tag", "value");
+        var copy = (GraphContext)main.CreateIsolatedCopy();
+        var other = (GraphContext)main.CreateIsolatedCopy();
+        copy.MarkNodeComplete("node2");
+        copy.AddTag("tag", "value");
+        copy.Channels["log"].Update(["second"]);
+        copy.Channels["value"].Set(42);
+        other.Channels["log"].Update(["third"]);
+
+        // Nothing reaches the shared context before it is committed.
+        main.IsNodeComplete("node2").Should().BeFalse();
+        main.Channels.Contains("value").Should().BeFalse();
 
         // Act
-        main.MergeFrom(other);
+        main.ApplyCommit(copy.CaptureCommit().Commit);
+        main.ApplyCommit(other.CaptureCommit().Commit);
 
         // Assert
         main.IsNodeComplete("node1").Should().BeTrue();
         main.IsNodeComplete("node2").Should().BeTrue();
         main.Tags.Should().ContainKey("tag");
+        main.Channels["value"].Get<int>().Should().Be(42);
+        main.Channels["log"].Get<List<string>>().Should().Equal("first", "second", "third");
     }
 
     [Fact]

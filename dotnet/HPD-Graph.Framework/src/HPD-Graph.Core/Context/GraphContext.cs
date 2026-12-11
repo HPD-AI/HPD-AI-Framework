@@ -2,6 +2,7 @@ using System.Collections.Concurrent;
 using HPD.Graph.Abstractions.Artifacts;
 using HPD.Graph.Abstractions.Channels;
 using HPD.Graph.Abstractions.Context;
+using HPD.Graph.Abstractions.Journal;
 using HPD.Graph.Abstractions.State;
 using HPD.Graph.Core.Channels;
 using HPD.Graph.Core.State;
@@ -11,33 +12,37 @@ namespace HPD.Graph.Core.Context;
 
 /// <summary>
 /// Base implementation of IGraphContext.
-/// Can be extended for domain-specific contexts.
-/// Thread-safe for parallel execution and merging.
+/// Can be extended for domain-specific contexts: a derived context overrides <see cref="CreateIsolatedCopy"/> to
+/// create its own type, passing <see cref="CreateStagedChannels"/> as its channels and returning
+/// <see cref="InitializeIsolatedCopy{T}"/> of the copy.
 /// </summary>
+/// <remarks>
+/// Every node body runs on an isolated copy. When the node settles, what the copy changed is captured as a
+/// <see cref="GraphNodeCommit"/>, journaled, and applied to the shared context.
+/// </remarks>
 public class GraphContext : IGraphContext
 {
     public HPD.Graph.Abstractions.Execution.NodeInvocation? Invocation { get; set; }
-    public HPD.Graph.Abstractions.Execution.GraphExecutionLedger ExecutionLedger { get; init; } = new();
+
+    private HPD.Graph.Abstractions.Execution.GraphExecutionLedger _ledger = new();
+    private HPD.Events.IEventCoordinator? _eventCoordinator;
+
+    public HPD.Graph.Abstractions.Execution.GraphExecutionLedger ExecutionLedger
+    {
+        get => _ledger;
+        init => _ledger = value;
+    }
 
     // Thread-safe collections for parallel execution
     private readonly ConcurrentDictionary<string, byte> _completedNodes = new();
     private readonly ConcurrentDictionary<string, int> _nodeExecutionCounts = new();
-    private readonly ConcurrentBag<GraphLogEntry> _logEntries = new();
-    private readonly ConcurrentDictionary<string, ConcurrentBag<string>> _tags = new();
+    private readonly ConcurrentQueue<GraphLogEntry> _logEntries = new();
+    // Tag values in the order they were last added; read newest first.
+    private readonly ConcurrentDictionary<string, List<string>> _tags = new();
     private readonly ConcurrentDictionary<string, object>? _sharedData;
 
     // Iteration tracking for cyclic graphs
     private int _currentIteration;
-
-    // What a checkpoint needs that no channel holds.
-    internal ConcurrentDictionary<string, int> ExecutionCounts => _nodeExecutionCounts;
-
-    internal Abstractions.Checkpointing.LoopPosition? Loop { get; set; }
-
-    internal ConcurrentDictionary<string, IReadOnlyDictionary<int, Dictionary<string, object>>> AwaitingApproval
-    {
-        get;
-    } = new();
 
     // Partitioning (Phase 2: Data Orchestration Primitives)
     private PartitionKey? _currentPartition;
@@ -46,11 +51,13 @@ public class GraphContext : IGraphContext
     private IReadOnlyList<string>? _currentNamespace;
 
     // Internal execution state (moved from Orchestrator for statelessness)
-    // These dictionaries are initialized once and reused throughout execution
     private readonly ConcurrentDictionary<string, string> _internalCurrentFingerprints = new();
     private readonly ConcurrentDictionary<string, Exception> _internalFailedNodes = new();
     private readonly ConcurrentDictionary<string, string> _internalOutputHashes = new();
-    private readonly ConcurrentDictionary<string, HashSet<string>> _internalConsumedOutputs = new();
+    private ConcurrentDictionary<string, HashSet<string>> _internalConsumedOutputs = new();
+
+    // What the shared context held when this isolated copy was made.
+    private Baseline? _baseline;
 
     public string ExecutionId { get; init; }
     public GraphDefinition Graph { get; init; }
@@ -64,14 +71,34 @@ public class GraphContext : IGraphContext
     public IManagedContext Managed { get; init; }
     public IReadOnlyList<GraphLogEntry> LogEntries => _logEntries.ToList();
     public IServiceProvider Services { get; init; }
-    public HPD.Events.IEventCoordinator? EventCoordinator { get; init; }
-    public IDictionary<string, List<string>> Tags => _tags.ToDictionary(kvp => kvp.Key, kvp => kvp.Value.Distinct().ToList());
+
+    public HPD.Events.IEventCoordinator? EventCoordinator
+    {
+        get => _eventCoordinator;
+        init => _eventCoordinator = value;
+    }
+
+    public IDictionary<string, List<string>> Tags => _tags.ToDictionary(
+        kvp => kvp.Key,
+        kvp =>
+        {
+            lock (kvp.Value)
+                return Enumerable.Reverse(kvp.Value).ToList();
+        });
+
     public IDictionary<string, object>? SharedData => _sharedData;
-    public int CurrentLayerIndex { get; set; }
-    public int TotalLayers { get; private set; }
     public int CurrentIteration => _currentIteration;
     public PartitionKey? CurrentPartition => _currentPartition;
     public IReadOnlyList<string>? CurrentNamespace => _currentNamespace;
+
+    /// <summary>
+    /// What the execution belongs to, such as a session. Written to the journal when the execution starts; journal
+    /// stores list and delete executions by it.
+    /// </summary>
+    public string? OwnerKey { get; init; }
+
+    /// <summary>What the host needs to carry the execution on, written to the journal when the execution starts.</summary>
+    public IReadOnlyDictionary<string, string>? ExecutionMetadata { get; init; }
 
     // Internal execution state properties (IGraphContext implementation)
     public ConcurrentDictionary<string, string> InternalCurrentFingerprints => _internalCurrentFingerprints;
@@ -79,14 +106,19 @@ public class GraphContext : IGraphContext
     public ConcurrentDictionary<string, string> InternalOutputHashes => _internalOutputHashes;
     public ConcurrentDictionary<string, HashSet<string>> InternalConsumedOutputs => _internalConsumedOutputs;
 
+    /// <summary>The share of the graph's nodes that have completed.</summary>
     public float Progress
     {
         get
         {
-            if (TotalLayers == 0) return 0f;
-            return (float)CurrentLayerIndex / TotalLayers;
+            var total = Graph.Nodes.Count(node => !node.RecoveryOnly &&
+                node.Type is not (Abstractions.Graph.NodeType.Start or Abstractions.Graph.NodeType.End));
+            return total == 0 ? 0f : Math.Min(1f, (float)_completedNodes.Count / total);
         }
     }
+
+    /// <summary>What the orchestrator knows about the node this isolated copy runs.</summary>
+    internal Orchestration.NodeRun? NodeRun { get; set; }
 
     public GraphContext(
         string executionId,
@@ -124,7 +156,7 @@ public class GraphContext : IGraphContext
             throw new ArgumentException("Node ID cannot be null or whitespace.", nameof(nodeId));
         }
 
-        _completedNodes.TryAdd(nodeId, 0); // Thread-safe add
+        _completedNodes.TryAdd(nodeId, 0);
         LastUpdatedAt = DateTimeOffset.UtcNow;
     }
 
@@ -190,7 +222,7 @@ public class GraphContext : IGraphContext
     public void Log(string source, string message, LogLevel level = LogLevel.Information,
                     string? nodeId = null, Exception? exception = null)
     {
-        _logEntries.Add(new GraphLogEntry
+        _logEntries.Enqueue(new GraphLogEntry
         {
             Timestamp = DateTimeOffset.UtcNow,
             Source = source,
@@ -210,11 +242,12 @@ public class GraphContext : IGraphContext
             throw new ArgumentException("Key cannot be null or whitespace.", nameof(key));
         }
 
-        var bag = _tags.GetOrAdd(key, _ => new ConcurrentBag<string>());
-
-        // ConcurrentBag doesn't have Contains, so we accept duplicates
-        // This is acceptable for tags (duplicates will be filtered when reading)
-        bag.Add(value);
+        var values = _tags.GetOrAdd(key, _ => new List<string>());
+        lock (values)
+        {
+            values.Remove(value);
+            values.Add(value);
+        }
     }
 
     public void RemoveTag(string key)
@@ -227,154 +260,282 @@ public class GraphContext : IGraphContext
         _tags.TryRemove(key, out _);
     }
 
+    /// <summary>
+    /// Creates the copy a node body runs on: it reads the shared state as it is now and keeps its own changes until
+    /// the node settles.
+    /// </summary>
     public virtual IGraphContext CreateIsolatedCopy()
     {
         var copy = new GraphContext(
-            ExecutionId, Graph, Services, CloneChannels(), Managed,
+            ExecutionId, Graph, Services, CreateStagedChannels(), Managed,
             enableSharedData: _sharedData != null)
         {
-            ExecutionLedger = ExecutionLedger,
             StartedAt = StartedAt,
-            LastUpdatedAt = DateTimeOffset.UtcNow,
-            CurrentLayerIndex = CurrentLayerIndex,
-            TotalLayers = TotalLayers,
-            _currentIteration = _currentIteration,
-            EventCoordinator = EventCoordinator
+            OwnerKey = OwnerKey,
+            ExecutionMetadata = ExecutionMetadata
         };
+        return InitializeIsolatedCopy(copy);
+    }
 
-        // Copy completed nodes so isolated context knows which upstream nodes have completed
-        // This is critical for PrepareInputs() to correctly evaluate edge conditions
-        foreach (var nodeId in CompletedNodes)
+    /// <summary>Channels for an isolated copy: the shared channels as they are now, with writes kept apart.</summary>
+    protected IGraphChannelSet CreateStagedChannels() => new StagedChannelSet(Channels);
+
+    /// <summary>
+    /// Gives an isolated copy, created with <see cref="CreateStagedChannels"/>, this context's execution state, and
+    /// remembers it so the copy's changes can be committed.
+    /// </summary>
+    protected T InitializeIsolatedCopy<T>(T copy) where T : GraphContext
+    {
+        ArgumentNullException.ThrowIfNull(copy);
+        if (copy.Channels is not StagedChannelSet)
+            throw new InvalidOperationException("An isolated copy must use the channels CreateStagedChannels returns.");
+
+        copy._ledger = _ledger;
+        copy._eventCoordinator = _eventCoordinator;
+        copy._currentIteration = _currentIteration;
+        copy._currentPartition = _currentPartition;
+        copy._currentNamespace = _currentNamespace;
+        copy._internalConsumedOutputs = _internalConsumedOutputs;
+        copy.LastUpdatedAt = DateTimeOffset.UtcNow;
+
+        foreach (var nodeId in _completedNodes.Keys)
+            copy._completedNodes.TryAdd(nodeId, 0);
+        foreach (var (nodeId, count) in _nodeExecutionCounts)
+            copy._nodeExecutionCounts[nodeId] = count;
+        foreach (var (key, values) in _tags)
         {
-            copy.MarkNodeComplete(nodeId);
+            lock (values)
+                copy._tags[key] = new List<string>(values);
         }
 
-        // Copy shared data (read-only reference is fine - SharedData is for global context)
+        foreach (var (key, value) in _internalCurrentFingerprints)
+            copy._internalCurrentFingerprints[key] = value;
+        foreach (var (key, value) in _internalOutputHashes)
+            copy._internalOutputHashes[key] = value;
+        foreach (var (key, value) in _internalFailedNodes)
+            copy._internalFailedNodes[key] = value;
         if (_sharedData != null && copy._sharedData != null)
         {
-            foreach (var kvp in _sharedData)
-            {
-                copy._sharedData[kvp.Key] = kvp.Value;
-            }
+            foreach (var (key, value) in _sharedData)
+                copy._sharedData[key] = value;
         }
 
-        // Copy tags (for global context like correlation IDs, configuration, etc.)
-        foreach (var tag in _tags)
-        {
-            foreach (var value in tag.Value)
-            {
-                copy.AddTag(tag.Key, value);
-            }
-        }
-
-        // Copy fingerprints so isolated context can look up upstream hashes
-        // Use ToList() to create a snapshot and avoid concurrent modification issues
-        foreach (var kvp in _internalCurrentFingerprints.ToList())
-        {
-            copy._internalCurrentFingerprints[kvp.Key] = kvp.Value;
-        }
-
-        // Copy output hashes for convergence detection
-        // Use ToList() to create a snapshot and avoid concurrent modification issues
-        foreach (var kvp in _internalOutputHashes.ToList())
-        {
-            copy._internalOutputHashes[kvp.Key] = kvp.Value;
-        }
-
+        copy._baseline = Baseline.Of(copy);
         return copy;
     }
 
-    public virtual void MergeFrom(IGraphContext isolatedContext)
+    /// <summary>What this isolated copy changed since it was made.</summary>
+    internal CapturedCommit CaptureCommit()
     {
-        if (isolatedContext is not GraphContext isolated)
+        var baseline = _baseline ?? throw new InvalidOperationException("Only an isolated copy has changes to commit.");
+        var staged = (StagedChannelSet)Channels;
+        var writes = staged.Writes;
+        var created = new Dictionary<string, IGraphChannel>(StringComparer.Ordinal);
+        foreach (var write in writes)
         {
-            throw new ArgumentException("Context must be GraphContext", nameof(isolatedContext));
+            if (write.Created is { } channel)
+                created[write.Channel] = channel;
         }
 
-        // Merge channels using channel semantics
-        foreach (var channelName in isolated.Channels.ChannelNames)
+        var tags = new Dictionary<string, IReadOnlyList<string>>(StringComparer.Ordinal);
+        foreach (var (key, values) in _tags)
         {
-            var isolatedChannel = isolated.Channels[channelName];
-            var parentChannel = Channels[channelName];
+            List<string> now;
+            lock (values)
+                now = new List<string>(values);
+            if (!baseline.Tags.TryGetValue(key, out var before) || !before.SequenceEqual(now))
+                tags[key] = now;
+        }
 
-            switch (isolatedChannel.UpdateSemantics)
+        var failures = _internalFailedNodes
+            .Where(pair => !baseline.Failures.TryGetValue(pair.Key, out var before) || !ReferenceEquals(before, pair.Value))
+            .ToDictionary(pair => pair.Key, pair => pair.Value, StringComparer.Ordinal);
+        var shared = _sharedData?
+            .Where(pair => !baseline.SharedData.TryGetValue(pair.Key, out var before) || !ReferenceEquals(before, pair.Value))
+            .ToDictionary(pair => pair.Key, pair => GraphJournalValue.Of(pair.Value), StringComparer.Ordinal)
+            ?? new Dictionary<string, GraphJournalValue>(StringComparer.Ordinal);
+
+        var commit = new GraphNodeCommit
+        {
+            Writes = writes.Select(write => new GraphChannelWrite
             {
-                case ChannelUpdateSemantics.Append:
-                    var values = isolatedChannel.Get<List<object>>();
-                    if (values != null && values.Count > 0)
-                    {
-                        parentChannel.Update(values);
-                    }
-                    break;
+                Channel = write.Channel,
+                Kind = write.Kind,
+                Value = write.Kind is GraphChannelWriteKind.Set or GraphChannelWriteKind.Update
+                    ? GraphJournalValue.Of(write.Value)
+                    : null,
+                Semantics = write.Kind == GraphChannelWriteKind.Create ? write.Semantics : null
+            }).ToList(),
+            Completed = _completedNodes.Keys.Where(id => !baseline.Completed.Contains(id)).Order(StringComparer.Ordinal).ToList(),
+            Uncompleted = baseline.Completed.Where(id => !_completedNodes.ContainsKey(id)).Order(StringComparer.Ordinal).ToList(),
+            Failures = failures.ToDictionary(pair => pair.Key, pair => pair.Value.Message, StringComparer.Ordinal),
+            Tags = tags,
+            RemovedTags = baseline.Tags.Keys.Where(key => !_tags.ContainsKey(key)).Order(StringComparer.Ordinal).ToList(),
+            ExecutionCounts = _nodeExecutionCounts
+                .Select(pair => (pair.Key, Delta: pair.Value - baseline.Counts.GetValueOrDefault(pair.Key)))
+                .Where(item => item.Delta != 0)
+                .ToDictionary(item => item.Key, item => item.Delta, StringComparer.Ordinal),
+            OutputHashes = Changed(_internalOutputHashes, baseline.OutputHashes),
+            Fingerprints = Changed(_internalCurrentFingerprints, baseline.Fingerprints),
+            SharedData = shared,
+            RemovedSharedData = baseline.SharedData.Keys.Where(key => _sharedData?.ContainsKey(key) != true)
+                .Order(StringComparer.Ordinal).ToList()
+        };
 
-                case ChannelUpdateSemantics.Reducer:
-                case ChannelUpdateSemantics.LastValue:
-                default:
-                    var value = isolatedChannel.Get<object>();
-                    if (value != null)
-                    {
-                        parentChannel.Set(value);
-                    }
+        return new CapturedCommit(
+            commit,
+            created,
+            failures,
+            _logEntries.ToList(),
+            writes.Where(write => write.Kind != GraphChannelWriteKind.Create)
+                .Select(write => write.Channel)
+                .ToHashSet(StringComparer.Ordinal));
+    }
+
+    /// <summary>
+    /// Applies a node's changes: channel writes through each channel's semantics, in order, then the node state.
+    /// </summary>
+    internal void ApplyCommit(GraphNodeCommit commit, CapturedCommit? live = null)
+    {
+        ArgumentNullException.ThrowIfNull(commit);
+        foreach (var write in commit.Writes)
+        {
+            switch (write.Kind)
+            {
+                case GraphChannelWriteKind.Set:
+                    Channels[write.Channel].Set(write.Value?.ToObject());
+                    break;
+                case GraphChannelWriteKind.Update:
+                    Channels[write.Channel].Update(
+                        write.Value?.ToObject() as IEnumerable<object?> ?? Array.Empty<object?>());
+                    break;
+                case GraphChannelWriteKind.Clear:
+                    if (Channels.Contains(write.Channel))
+                        Channels[write.Channel].Clear();
+                    break;
+                case GraphChannelWriteKind.Remove:
+                    Channels.Remove(write.Channel);
+                    break;
+                case GraphChannelWriteKind.Create:
+                    if (!Channels.Contains(write.Channel))
+                        AddChannel(live?.Created.GetValueOrDefault(write.Channel) ?? Recreate(write));
                     break;
             }
         }
 
-        // Merge completed nodes (thread-safe)
-        foreach (var nodeId in isolated.CompletedNodes)
-        {
+        foreach (var nodeId in commit.Completed)
             _completedNodes.TryAdd(nodeId, 0);
+        foreach (var nodeId in commit.Uncompleted)
+            _completedNodes.TryRemove(nodeId, out _);
+        foreach (var (nodeId, message) in commit.Failures)
+        {
+            _internalFailedNodes[nodeId] = live?.Failures.GetValueOrDefault(nodeId)
+                ?? new GraphJournalReplayedException(message, null);
         }
 
-        // Merge execution counts (additive, thread-safe)
-        // Each isolated execution increments by 1, so we add to accumulate total executions
-        foreach (var kvp in isolated._nodeExecutionCounts)
+        foreach (var (key, values) in commit.Tags)
+            _tags[key] = values.ToList();
+        foreach (var key in commit.RemovedTags)
+            _tags.TryRemove(key, out _);
+        foreach (var (nodeId, delta) in commit.ExecutionCounts)
+            _nodeExecutionCounts.AddOrUpdate(nodeId, delta, (_, count) => count + delta);
+        foreach (var (nodeId, hash) in commit.OutputHashes)
+            _internalOutputHashes[nodeId] = hash;
+        foreach (var (nodeId, fingerprint) in commit.Fingerprints)
+            _internalCurrentFingerprints[nodeId] = fingerprint;
+        if (_sharedData != null)
         {
-            _nodeExecutionCounts.AddOrUpdate(kvp.Key, kvp.Value, (_, existing) => existing + kvp.Value);
-        }
-
-        // Merge fingerprints from isolated context (for caching/incremental execution)
-        // Use ToList() to create a snapshot and avoid concurrent modification issues
-        foreach (var kvp in isolated._internalCurrentFingerprints.ToList())
-        {
-            _internalCurrentFingerprints[kvp.Key] = kvp.Value;
-        }
-
-        // Merge output hashes from isolated context (for convergence detection)
-        // Use ToList() to create a snapshot and avoid concurrent modification issues
-        foreach (var kvp in isolated._internalOutputHashes.ToList())
-        {
-            _internalOutputHashes[kvp.Key] = kvp.Value;
-        }
-
-        // Merge failed nodes from isolated context
-        // Use ToList() to create a snapshot and avoid concurrent modification issues
-        foreach (var kvp in isolated._internalFailedNodes.ToList())
-        {
-            _internalFailedNodes[kvp.Key] = kvp.Value;
-        }
-
-        // Merge logs (chronological, thread-safe via ConcurrentBag)
-        foreach (var log in isolated.LogEntries.OrderBy(l => l.Timestamp))
-        {
-            _logEntries.Add(log);
-        }
-
-        // Merge tags (thread-safe)
-        foreach (var kvp in isolated.Tags)
-        {
-            var bag = _tags.GetOrAdd(kvp.Key, _ => new ConcurrentBag<string>());
-            foreach (var tag in kvp.Value)
+            foreach (var (key, value) in commit.SharedData)
             {
-                bag.Add(tag); // Duplicates will be filtered when reading Tags property
+                if (value.ToObject() is { } data)
+                    _sharedData[key] = data;
             }
+
+            foreach (var key in commit.RemovedSharedData)
+                _sharedData.TryRemove(key, out _);
+        }
+
+        if (live is not null)
+        {
+            foreach (var entry in live.Logs)
+                _logEntries.Enqueue(entry);
         }
 
         LastUpdatedAt = DateTimeOffset.UtcNow;
     }
 
-    internal void SetTotalLayers(int totalLayers)
+    private void AddChannel(IGraphChannel channel)
     {
-        TotalLayers = totalLayers;
+        switch (Channels)
+        {
+            case GraphChannelSet set:
+                set.Add(channel);
+                break;
+            case StagedChannelSet staged:
+                staged.Add(channel);
+                break;
+            default:
+                throw new InvalidOperationException(
+                    $"Channel '{channel.Name}' cannot be added to a channel set of type {Channels.GetType().Name}.");
+        }
+    }
+
+    // A channel a node added, rebuilt from the journal: its semantics are known, not its value type.
+    private static IGraphChannel Recreate(GraphChannelWrite write) => write.Semantics switch
+    {
+        ChannelUpdateSemantics.Append => new AppendChannel<object>(write.Channel),
+        ChannelUpdateSemantics.Ephemeral => new EphemeralChannel(write.Channel),
+        _ => new LastValueChannel(write.Channel)
+    };
+
+    private static Dictionary<string, string> Changed(
+        ConcurrentDictionary<string, string> now,
+        IReadOnlyDictionary<string, string> before) =>
+        now.Where(pair => !before.TryGetValue(pair.Key, out var was) || was != pair.Value)
+            .ToDictionary(pair => pair.Key, pair => pair.Value, StringComparer.Ordinal);
+
+    /// <summary>Key prefix that marks shared data among the inputs an execution's journal records.</summary>
+    internal const string SharedInputPrefix = "$shared:";
+
+    /// <summary>What the execution starts from: its channels and shared data, as the journal records them.</summary>
+    internal Dictionary<string, GraphJournalValue> CaptureInputs()
+    {
+        var inputs = new Dictionary<string, GraphJournalValue>(StringComparer.Ordinal);
+        foreach (var name in Channels.ChannelNames)
+        {
+            var channel = Channels[name];
+            if (channel.UpdateSemantics is not (ChannelUpdateSemantics.LastValue or ChannelUpdateSemantics.Ephemeral))
+                continue;
+            if (channel.Get<object?>() is { } value)
+                inputs[name] = GraphJournalValue.Of(value);
+        }
+
+        if (_sharedData != null)
+        {
+            foreach (var (key, value) in _sharedData)
+                inputs[SharedInputPrefix + key] = GraphJournalValue.Of(value);
+        }
+
+        return inputs;
+    }
+
+    /// <summary>Sets the execution's channels and shared data to what the journal recorded when it started.</summary>
+    internal void RestoreInputs(IReadOnlyDictionary<string, GraphJournalValue> inputs)
+    {
+        foreach (var (name, value) in inputs)
+        {
+            if (value.ToObject() is not { } input)
+                continue;
+            if (name.StartsWith(SharedInputPrefix, StringComparison.Ordinal))
+            {
+                if (_sharedData != null)
+                    _sharedData[name[SharedInputPrefix.Length..]] = input;
+            }
+            else if (!Channels.Contains(name) || Channels[name].Get<object?>() is null)
+            {
+                Channels[name].Set(input);
+            }
+        }
     }
 
     internal void MarkComplete()
@@ -421,35 +582,31 @@ public class GraphContext : IGraphContext
         LastUpdatedAt = DateTimeOffset.UtcNow;
     }
 
-    private IGraphChannelSet CloneChannels()
+    private sealed record Baseline(
+        HashSet<string> Completed,
+        Dictionary<string, int> Counts,
+        Dictionary<string, List<string>> Tags,
+        Dictionary<string, Exception> Failures,
+        Dictionary<string, string> OutputHashes,
+        Dictionary<string, string> Fingerprints,
+        Dictionary<string, object> SharedData)
     {
-        // Create a new channel set for the isolated context
-        var clonedChannels = new GraphChannelSet();
-
-        // Copy node_output channels - these are needed by PrepareInputs() to evaluate edge conditions
-        // and pass outputs from completed upstream nodes to downstream nodes
-        foreach (var channelName in Channels.ChannelNames)
-        {
-            if (channelName.StartsWith("node_result:") && Channels[channelName].Get<HPD.Graph.Abstractions.Execution.NodeExecutionResult>() is { } result)
-                clonedChannels[channelName].Set(result);
-            if (channelName.StartsWith("node_output:"))
-            {
-                // Deep clone the node output dictionary to the isolated context
-                // This fixes the shallow copy bug that caused state corruption in parallel execution
-                var outputs = Channels[channelName].Get<Dictionary<string, object>>();
-                if (outputs != null)
-                {
-                    // Use OutputCloner for Native AOT-compatible deep cloning
-                    var clonedOutputs = Abstractions.Serialization.OutputCloner.DeepClone(outputs);
-                    clonedChannels[channelName].Set(clonedOutputs);
-                }
-            }
-        }
-
-        // Note: Other channels (user-defined) are NOT copied to avoid type erasure issues
-        // with generic channels like AppendChannel<T>. These will be merged back via MergeFrom()
-        // after parallel execution completes.
-
-        return clonedChannels;
+        internal static Baseline Of(GraphContext copy) => new(
+            copy._completedNodes.Keys.ToHashSet(StringComparer.Ordinal),
+            copy._nodeExecutionCounts.ToDictionary(pair => pair.Key, pair => pair.Value, StringComparer.Ordinal),
+            copy._tags.ToDictionary(pair => pair.Key, pair => new List<string>(pair.Value), StringComparer.Ordinal),
+            copy._internalFailedNodes.ToDictionary(pair => pair.Key, pair => pair.Value, StringComparer.Ordinal),
+            copy._internalOutputHashes.ToDictionary(pair => pair.Key, pair => pair.Value, StringComparer.Ordinal),
+            copy._internalCurrentFingerprints.ToDictionary(pair => pair.Key, pair => pair.Value, StringComparer.Ordinal),
+            copy._sharedData?.ToDictionary(pair => pair.Key, pair => pair.Value, StringComparer.Ordinal)
+                ?? new Dictionary<string, object>(StringComparer.Ordinal));
     }
 }
+
+/// <summary>A node's changes as the journal keeps them, with what only the running process has.</summary>
+internal sealed record CapturedCommit(
+    GraphNodeCommit Commit,
+    IReadOnlyDictionary<string, IGraphChannel> Created,
+    IReadOnlyDictionary<string, Exception> Failures,
+    IReadOnlyList<GraphLogEntry> Logs,
+    IReadOnlySet<string> WrittenChannels);

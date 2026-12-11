@@ -23,11 +23,6 @@ public sealed record WorkflowStartedEvent : AgentWorkflowEvent
     public required int NodeCount { get; init; }
 
     /// <summary>
-    /// Number of execution layers (null if not layer-based).
-    /// </summary>
-    public int? LayerCount { get; init; }
-
-    /// <summary>
     /// Override Kind to Lifecycle.
     /// </summary>
     public new EventKind Kind { get; init; } = EventKind.Lifecycle;
@@ -104,11 +99,6 @@ public sealed record WorkflowAgentStartedEvent : AgentWorkflowEvent
     /// Name of the agent being executed.
     /// </summary>
     public string? AgentName { get; init; }
-
-    /// <summary>
-    /// Layer index (null for nodes outside layer-based execution).
-    /// </summary>
-    public int? LayerIndex { get; init; }
 
     /// <summary>
     /// Override Kind to Lifecycle.
@@ -305,65 +295,6 @@ public sealed record WorkflowEdgeTraversedEvent : AgentWorkflowEvent
     /// Override Kind to Diagnostic.
     /// </summary>
     public new EventKind Kind { get; init; } = EventKind.Diagnostic;
-}
-
-/// <summary>
-/// Event emitted when a workflow layer starts executing (for parallel execution).
-/// </summary>
-[EventType("WORKFLOW_LAYER_STARTED")]
-public sealed record WorkflowLayerStartedEvent : AgentWorkflowEvent
-{
-    /// <summary>
-    /// Name of the parent workflow.
-    /// </summary>
-    public required string WorkflowName { get; init; }
-
-    /// <summary>
-    /// Layer index (0-based).
-    /// </summary>
-    public required int LayerIndex { get; init; }
-
-    /// <summary>
-    /// Number of nodes in this layer.
-    /// </summary>
-    public required int NodeCount { get; init; }
-
-    /// <summary>
-    /// Override Kind to Lifecycle.
-    /// </summary>
-    public new EventKind Kind { get; init; } = EventKind.Lifecycle;
-}
-
-/// <summary>
-/// Event emitted when a workflow layer completes executing.
-/// </summary>
-[EventType("WORKFLOW_LAYER_COMPLETED")]
-public sealed record WorkflowLayerCompletedEvent : AgentWorkflowEvent
-{
-    /// <summary>
-    /// Name of the parent workflow.
-    /// </summary>
-    public required string WorkflowName { get; init; }
-
-    /// <summary>
-    /// Layer index (0-based).
-    /// </summary>
-    public required int LayerIndex { get; init; }
-
-    /// <summary>
-    /// Time taken to execute this layer.
-    /// </summary>
-    public required TimeSpan Duration { get; init; }
-
-    /// <summary>
-    /// Number of nodes successfully completed in this layer.
-    /// </summary>
-    public int SuccessfulNodes { get; init; }
-
-    /// <summary>
-    /// Override Kind to Lifecycle.
-    /// </summary>
-    public new EventKind Kind { get; init; } = EventKind.Lifecycle;
 }
 
 /// <summary>

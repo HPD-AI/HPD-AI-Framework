@@ -40,7 +40,7 @@ public class ArtifactRegistrationTests
             services,
             cacheStore: new InMemoryNodeCacheStore(),
             fingerprintCalculator: new HierarchicalFingerprintCalculator(),
-            checkpointStore: null,
+            journalStore: null,
             affectedNodeDetector: new AffectedNodeDetector(new HierarchicalFingerprintCalculator()),
             snapshotStore: new HPD.Graph.Core.Caching.InMemoryGraphSnapshotStore(),
             artifactRegistry: artifactRegistry
@@ -241,7 +241,7 @@ public class ArtifactRegistrationTests
             services,
             cacheStore: null,
             fingerprintCalculator: null,
-            checkpointStore: null,
+            journalStore: null,
             affectedNodeDetector: null,
             snapshotStore: null,
             artifactRegistry: null  // No registry

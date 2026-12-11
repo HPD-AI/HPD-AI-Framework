@@ -64,13 +64,10 @@ public class CloningIsolationIntegrationTests
         var aOutputs = context.Channels["node_output:a:port:0"].Get<Dictionary<string, object>>();
         aOutputs.Should().NotBeNull();
 
-        // After cloning, List<int> becomes List<object> due to JSON round-trip
-        var originalList = aOutputs!["mutable_list"] as List<object>;
+        // The producer's list is committed as it produced it; consumers read copies of it.
+        var originalList = aOutputs!["mutable_list"] as List<int>;
         originalList.Should().NotBeNull();
-        originalList.Should().HaveCount(3);
-        originalList[0].Should().Be(1);
-        originalList[1].Should().Be(2);
-        originalList[2].Should().Be(3);
+        originalList.Should().Equal(1, 2, 3);
 
         // B and C should have independent copies
         var bOutputs = context.Channels["node_output:b:port:0"].Get<Dictionary<string, object>>();

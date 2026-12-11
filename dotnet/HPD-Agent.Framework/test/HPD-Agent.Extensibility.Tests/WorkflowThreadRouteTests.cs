@@ -146,39 +146,43 @@ public sealed class WorkflowThreadRouteTests : IDisposable
         await AssertReplayMatchesAsync(restarted.SessionStore, paths);
     }
 
-    private Task<AgentRuntime> StartPost(IChatClient writer, IChatClient publisher) => new AgentRuntimeBuilder()
+    // A run stopped in the step between the agents runs the step again on resume, then the publisher.
+    private Task<AgentRuntime> StartPost(IChatClient writer, IChatClient publisher, PausingStep step) => new AgentRuntimeBuilder()
         .WithEventApplicationIdentity(typeof(WorkflowThreadRouteTests).Assembly.GetName().Name!)
         .WithFileSessionStore(Sessions)
         .WithWorkflowStore(new HPD.Graph.Core.Storage.JsonGraphDefinitionStore(Path.Combine(_root, "workflows")))
         .AddAgent("writer", new AgentConfig { Name = "writer" }.WithChatClient(writer), isDefault: true)
         .AddAgent("publisher", new AgentConfig { Name = "publisher" }.WithChatClient(publisher))
+        .AddWorkflowHandler(step)
         .AddWorkflow("post", AgentWorkflow.Create("post")
             .AddAgent("write", "writer", node => node.UseOwnThread(ThreadRetention.Reuse))
+            .AddHandlerNode("pause", "pause", PausingStep.Name)
             .AddAgent("publish", "publisher")
             .Start("write")
-            .From("write").To("publish").Done())
+            .From("write").To("pause").Done()
+            .From("pause").To("publish").Done())
         .BuildAsync();
 
     [Fact]
     public async Task AResumedRunsThreads_HaveTheRouteTheyWereCreatedWith()
     {
         var writer = new EchoClient(_ => "the draft");
-        var hanging = new HangingClient();
+        var holding = new PausingStep(hold: true);
         WorkflowRunStart start;
         var live = new List<AgentEventDelivery>();
-        await using (var first = await StartPost(writer, hanging))
+        await using (var first = await StartPost(writer, new EchoClient(_ => "early"), holding))
         {
             var run = first.RunWorkflowAsync("post", "Write.");
             start = await run.Started;
             await using var observation = ObserveLive(first, new ThreadKey(start.SessionId, start.RootThreadId));
-            await hanging.Called.Task.WaitAsync(Wait);
+            await holding.Reached.Task.WaitAsync(Wait);
             live.AddRange(await DrainUntilAsync(observation, last: null));
         }
 
         var root = new ThreadKey(start.SessionId, start.RootThreadId);
         // A new process learns the stored parents of the threads the resumed run uses.
         List<AgentEventDelivery> resumed;
-        await using (var second = await StartPost(writer, new EchoClient(_ => "published")))
+        await using (var second = await StartPost(writer, new EchoClient(_ => "published"), new PausingStep(hold: false)))
         {
             await using var observation = ObserveLive(second, root);
             var result = await second.WorkflowRuns.ResumeAsync(start.RunId).Completion.WaitAsync(Wait);

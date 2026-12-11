@@ -91,7 +91,6 @@ public sealed class GraphConfigCompilerTests
         node.RetryPolicy.MaxDelay.Should().Be(TimeSpan.FromSeconds(10));
         node.ErrorPolicy!.Mode.Should().Be(PropagationMode.ExecuteFallback);
         node.ErrorPolicy.FallbackNodeId.Should().Be("fallback");
-        node.EnableCheckpointing.Should().BeFalse();
         node.MaxExecutions.Should().Be(5);
         node.MaxParallelExecutions.Should().Be(2);
         node.OutputPortCount.Should().Be(2);

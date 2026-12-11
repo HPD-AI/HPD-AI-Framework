@@ -54,6 +54,11 @@ public sealed record Graph
     /// </summary>
     public int? MaxIterations { get; init; }
 
+    /// <summary>
+    /// How many node bodies of one execution may run at once. Null = no limit (default).
+    /// </summary>
+    public int? MaxParallelExecutions { get; init; }
+
     /// <summary>The nodes whose outputs are the graph's result, when it names them.</summary>
     public IReadOnlyList<string>? OutputNodes { get; init; }
 

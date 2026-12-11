@@ -16,6 +16,7 @@ public sealed record GraphConfig
     public string EntryNodeId { get; init; } = "START";
     public string ExitNodeId { get; init; } = "END";
     public int? MaxIterations { get; init; }
+    public int? MaxParallelExecutions { get; init; }
 
     /// <summary>The nodes whose outputs are the graph's result, when it names them.</summary>
     public IReadOnlyList<string>? OutputNodes { get; init; }
@@ -46,9 +47,9 @@ public sealed record NodeConfig
     public ErrorPropagationPolicyConfig? ErrorPolicy { get; init; }
     public NodeApprovalConfig? Approval { get; init; }
     public string? InputTemplate { get; init; }
-    public bool EnableCheckpointing { get; init; } = true;
     public int? MaxExecutions { get; init; }
     public int? MaxParallelExecutions { get; init; }
+    public HPD.Graph.Abstractions.Graph.NodeReplayPolicy Replay { get; init; }
     public int OutputPortCount { get; init; } = 1;
     public string? SubGraphRef { get; init; }
     public GraphConfig? SubGraph { get; init; }

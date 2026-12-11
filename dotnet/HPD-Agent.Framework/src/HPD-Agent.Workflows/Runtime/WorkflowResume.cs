@@ -1,8 +1,9 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
-using HPD.Graph.Abstractions.Checkpointing;
+using HPD.Graph.Abstractions.Journal;
 using HPD.Graph.Abstractions.Serialization;
-using HPD.Graph.Abstractions.Storage;
+using HPD.Graph.Core.Context;
+using HPD.Graph.Core.Orchestration;
 
 namespace HPD.Agent.Workflows;
 
@@ -77,21 +78,23 @@ public sealed class WorkflowRuns
     {
         var feature = await FeatureAsync(cancellationToken).ConfigureAwait(false);
         var runs = new List<WorkflowRunInfo>();
-        foreach (var record in await feature.Store.ListExecutionsAsync(sessionId, cancellationToken).ConfigureAwait(false))
+        foreach (var execution in await feature.Journal.ListUnfinishedAsync(sessionId, cancellationToken).ConfigureAwait(false))
         {
-            if (record.OwnerKey is null || await _runtime.SessionStore
-                    .LoadSessionAsync(record.OwnerKey, cancellationToken).ConfigureAwait(false) is null)
+            // The store may journal executions other than workflow runs.
+            if (SavedRun.Read(execution.Started) is not { } state)
+                continue;
+            if (execution.OwnerKey is null || await _runtime.SessionStore
+                    .LoadSessionAsync(execution.OwnerKey, cancellationToken).ConfigureAwait(false) is null)
             {
-                await feature.Store.DeleteExecutionAsync(record.ExecutionId, cancellationToken).ConfigureAwait(false);
+                await feature.Journal.DeleteAsync(execution.ExecutionId, cancellationToken).ConfigureAwait(false);
                 continue;
             }
 
-            var state = SavedRun.Read(record);
             runs.Add(new WorkflowRunInfo(
-                record.ExecutionId, record.GraphId, record.OwnerKey, state.RootThreadId, record.StartedAt));
+                execution.ExecutionId, state.WorkflowId, execution.OwnerKey, state.RootThreadId, execution.StartedAt));
         }
 
-        return runs;
+        return runs.OrderBy(run => run.StartedAt).ToList();
     }
 
     /// <summary>Lists the runs a session holds, finished or not, with where each has got to.</summary>
@@ -160,7 +163,7 @@ public sealed class WorkflowRuns
         var status = new WorkflowRunStatus(runId, workflowId, sessionId, threadId, WorkflowRunState.Cancelled);
         if (feature.IsRunningHere(runId))
             return status with { State = WorkflowRunState.Running };
-        if (await feature.Store.LoadExecutionAsync(runId, cancellationToken).ConfigureAwait(false) is not null)
+        if (await feature.LoadRunAsync(runId, cancellationToken).ConfigureAwait(false) is not null)
             return status with { State = WorkflowRunState.Unfinished };
 
         var thread = new ThreadKey(sessionId, threadId);
@@ -190,8 +193,10 @@ public sealed class WorkflowRuns
     }
 
     /// <summary>
-    /// Carries on a run that stopped part way, in its session and threads and with the revision it started with. Nodes
-    /// that had completed are not run again, and one that was waiting for approval asks again.
+    /// Carries on a run that stopped part way, in its session and threads and with the revision it started with, from
+    /// its journal. Nodes that had settled are not run again; an approval that was answered is not asked again, and one
+    /// that was not is asked again. An agent node that was running when the run stopped settles failed, since its turn
+    /// may have had effects; other nodes that were running run again.
     /// </summary>
     /// <param name="runConfigs">Replaces the run configs the run was saved with.</param>
     public WorkflowRun ResumeAsync(
@@ -226,58 +231,41 @@ public sealed class WorkflowRuns
         _runtime.GetOrAddFeatureAsync(() => new WorkflowFeature(), cancellationToken);
 }
 
-/// <summary>What a run's record keeps besides its session.</summary>
+/// <summary>What a run's journal keeps about it besides its session, in its start's metadata.</summary>
 /// <param name="Revision">The revision of a stored workflow; null for one registered in code.</param>
 /// <param name="Config">That revision's graph, so that a resumed run uses it even after the workflow changed.</param>
 internal sealed record SavedRun(string RootThreadId, string Input, string? Revision = null, string? Config = null)
 {
+    private const string Key = "hpd.workflow.run";
+
+    public required string WorkflowId { get; init; }
+
     /// <summary>The run's entries as data.</summary>
     public string? RunConfigs { get; init; }
 
     /// <summary>The run had entries that exist only in code, which resuming it needs given again.</summary>
     public bool RunConfigsInCode { get; init; }
 
-    public static SavedRun Read(GraphExecutionRecord record) =>
-        JsonSerializer.Deserialize(record.Payload, SavedRunJson.Default.SavedRun)
-        ?? throw new InvalidDataException($"The record of workflow run '{record.ExecutionId}' is empty.");
+    /// <summary>The run a journal's start describes; null when the execution is not a workflow run.</summary>
+    public static SavedRun? Read(ExecutionStartedEntry started) =>
+        started.Metadata?.TryGetValue(Key, out var json) == true
+            ? JsonSerializer.Deserialize(json, SavedRunJson.Default.SavedRun)
+            : null;
 
-    public string Write() => JsonSerializer.Serialize(this, SavedRunJson.Default.SavedRun);
+    public IReadOnlyDictionary<string, string> Metadata() => new Dictionary<string, string>(StringComparer.Ordinal)
+    {
+        [Key] = JsonSerializer.Serialize(this, SavedRunJson.Default.SavedRun)
+    };
 }
 
 [JsonSerializable(typeof(SavedRun))]
 internal sealed partial class SavedRunJson : JsonSerializerContext;
 
-/// <summary>Where a run's progress is saved, and the claim that it is this process that runs it.</summary>
-internal sealed record RunRecord(string RunId, IGraphExecutionStore Store)
+/// <summary>Where a run is journaled so that it can be resumed.</summary>
+internal sealed record RunRecord(string RunId, IGraphJournalStore Journal, GraphJournalOptions Options)
 {
     /// <summary>Set when the run is being resumed.</summary>
     public (string SessionId, SavedRun Saved)? Resumed { get; init; }
-
-    public IAsyncDisposable? Claim { get; set; }
-}
-
-/// <summary>
-/// Saves the checkpoints of the run itself. Graphs inside it have checkpoints of their own, which nothing resumes: a
-/// map or sub-graph that was interrupted runs again from its start.
-/// </summary>
-internal sealed class RunCheckpoints(IGraphCheckpointBuffer store, string runId) : IGraphCheckpointBuffer
-{
-    public CheckpointRetentionMode RetentionMode => store.RetentionMode;
-
-    public Task SaveCheckpointAsync(GraphCheckpoint checkpoint, CancellationToken ct = default) =>
-        checkpoint.ExecutionId == runId ? store.SaveCheckpointAsync(checkpoint, ct) : Task.CompletedTask;
-
-    public Task<GraphCheckpoint?> LoadLatestCheckpointAsync(string executionId, CancellationToken ct = default) =>
-        store.LoadLatestCheckpointAsync(executionId, ct);
-
-    public Task<GraphCheckpoint?> LoadCheckpointAsync(string checkpointId, CancellationToken ct = default) =>
-        store.LoadCheckpointAsync(checkpointId, ct);
-
-    public Task DeleteCheckpointsAsync(string executionId, CancellationToken ct = default) =>
-        store.DeleteCheckpointsAsync(executionId, ct);
-
-    public Task<IReadOnlyList<GraphCheckpoint>> ListCheckpointsAsync(string executionId, CancellationToken ct = default) =>
-        store.ListCheckpointsAsync(executionId, ct);
 }
 
 internal sealed partial class WorkflowFeature
@@ -304,58 +292,94 @@ internal sealed partial class WorkflowFeature
     private async Task<WorkflowRunResult> ResumeAsync(
         string runId,
         IReadOnlyList<WorkflowRunConfig>? runConfigs,
-        TaskCompletionSource<WorkflowRunStart> started,
+        TaskCompletionSource<WorkflowRunStart> runStart,
         CancellationToken cancellationToken)
     {
         // Looked for before claiming, so that claiming never creates anything for an id that is not a run.
-        if (await Store.LoadExecutionAsync(runId, cancellationToken).ConfigureAwait(false) is null)
+        if (await LoadRunAsync(runId, cancellationToken).ConfigureAwait(false) is null)
             throw new WorkflowRunNotFoundException(runId);
-        var claim = await Store.TryClaimExecutionAsync(runId, cancellationToken).ConfigureAwait(false)
-            ?? throw new WorkflowRunClaimedException(runId);
-        await using (claim)
+        // Held until the run ends, by an owner of this resume alone; the graph engine claims the run again as that
+        // owner and renews it.
+        var options = new GraphJournalOptions();
+        var claim = await Journal.ClaimAsync(runId, options.Owner, options.Lease, cancellationToken)
+            .ConfigureAwait(false) ?? throw new WorkflowRunClaimedException(runId);
+        try
         {
             // Read again: whoever held the claim may have finished the run.
-            var record = await Store.LoadExecutionAsync(runId, cancellationToken).ConfigureAwait(false)
+            var (started, saved) = await LoadRunAsync(runId, cancellationToken).ConfigureAwait(false)
                 ?? throw new WorkflowRunNotFoundException(runId);
-            var saved = SavedRun.Read(record);
-            if (record.OwnerKey is not { } sessionId || await _context!.SessionStore
+            if (started.OwnerKey is not { } sessionId || await _context!.SessionStore
                     .LoadSessionAsync(sessionId, cancellationToken).ConfigureAwait(false) is null)
             {
-                await Store.DeleteExecutionAsync(runId, cancellationToken).ConfigureAwait(false);
+                await Journal.DeleteAsync(runId, cancellationToken).ConfigureAwait(false);
                 throw new WorkflowRunNotFoundException(runId);
             }
 
-            if (runConfigs is { Count: > 0 })
+            // Configs given to a resume are for that resume; the journal keeps those the run started with.
+            if (runConfigs is not { Count: > 0 })
             {
-                // What the run is resumed with is what it carries from here on.
-                var data = RunConfigData.TryWrite(runConfigs, _context!.Providers);
-                saved = saved with { RunConfigs = data, RunConfigsInCode = data is null };
-                await Store.SaveExecutionAsync(record with { Payload = saved.Write() }, cancellationToken)
-                    .ConfigureAwait(false);
-            }
-            else if (saved.RunConfigsInCode)
-            {
-                throw new ArgumentException(
-                    $"Run '{runId}' was started with run configs that exist only in code. Resume it with them.");
-            }
-            else if (saved.RunConfigs is { } kept)
-            {
-                runConfigs = RunConfigData.Read(kept, _context!.Providers);
+                if (saved.RunConfigsInCode)
+                {
+                    throw new ArgumentException(
+                        $"Run '{runId}' was started with run configs that exist only in code. Resume it with them.");
+                }
+
+                if (saved.RunConfigs is { } kept)
+                    runConfigs = RunConfigData.Read(kept, _context!.Providers);
             }
 
+            var workflowId = saved.WorkflowId;
             await using var lease = saved is { Revision: { } revision, Config: { } json }
-                ? await HoldRevisionAsync(record.GraphId, revision, json, cancellationToken).ConfigureAwait(false)
-                : new WorkflowLease(_workflows.TryGetValue(record.GraphId, out var code)
+                ? await HoldRevisionAsync(workflowId, revision, json, cancellationToken).ConfigureAwait(false)
+                : new WorkflowLease(_workflows.TryGetValue(workflowId, out var code)
                     ? code
-                    : throw new WorkflowNotFoundException(record.GraphId));
-            var known = await KnownIdsAsync(record.GraphId, runConfigs, cancellationToken).ConfigureAwait(false);
+                    : throw new WorkflowNotFoundException(workflowId));
+            var known = await KnownIdsAsync(workflowId, runConfigs, cancellationToken).ConfigureAwait(false);
             return await Start(
                     lease.Workflow, saved.Input, sessionId, runConfigs,
-                    [WorkflowSelector.Registered(record.GraphId)], known, turn: null, caller: null, cancellationToken,
-                    new RunRecord(runId, Store) { Resumed = (sessionId, saved) })
-                .ForwardAsync(started)
+                    [WorkflowSelector.Registered(workflowId)], known, turn: null, caller: null, cancellationToken,
+                    new RunRecord(runId, Journal, options) { Resumed = (sessionId, saved) })
+                .ForwardAsync(runStart)
                 .ConfigureAwait(false);
         }
+        finally
+        {
+            await Journal.ReleaseAsync(claim, CancellationToken.None).ConfigureAwait(false);
+        }
+    }
+
+    /// <summary>
+    /// Journals the start of a run without running it, with its session id as owner key and what resuming it needs as
+    /// metadata. Running it is resuming it.
+    /// </summary>
+    public Task CreateRunAsync(
+        CompiledWorkflow workflow,
+        string runId,
+        string sessionId,
+        SavedRun saved,
+        CancellationToken cancellationToken)
+    {
+        var services = _context!.Services;
+        var graph = new GraphContext(runId, workflow.Graph, services)
+        {
+            OwnerKey = sessionId,
+            ExecutionMetadata = saved.Metadata()
+        };
+        graph.Channels["input:request"].Set(saved.Input);
+        return new GraphOrchestrator<GraphContext>(services, journalStore: Journal)
+            .CreateAsync(graph, cancellationToken);
+    }
+
+    /// <summary>An unfinished workflow run's start, read from its journal; null when there is none.</summary>
+    public async Task<(ExecutionStartedEntry Started, SavedRun Saved)?> LoadRunAsync(
+        string runId,
+        CancellationToken cancellationToken)
+    {
+        var entries = await Journal.ReadAsync(runId, 0, cancellationToken).ConfigureAwait(false);
+        return entries is [ExecutionStartedEntry started, ..] && entries[^1] is not ExecutionEndedEntry &&
+               SavedRun.Read(started) is { } saved
+            ? (started, saved)
+            : null;
     }
 
     private async Task<WorkflowLease> HoldRevisionAsync(

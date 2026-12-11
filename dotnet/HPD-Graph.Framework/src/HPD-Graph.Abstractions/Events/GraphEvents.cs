@@ -15,11 +15,6 @@ public sealed record GraphExecutionStartedEvent : GraphEvent
     public required int NodeCount { get; init; }
 
     /// <summary>
-    /// Number of execution layers (null if not layer-based).
-    /// </summary>
-    public int? LayerCount { get; init; }
-
-    /// <summary>
     /// Override Kind to Lifecycle.
     /// </summary>
     public override EventKind Kind { get; init; } = EventKind.Lifecycle;
@@ -57,55 +52,6 @@ public sealed record GraphExecutionCompletedEvent : GraphEvent
 }
 
 /// <summary>
-/// Event emitted when a layer starts executing.
-/// Only emitted for layer-based execution.
-/// </summary>
-public sealed record LayerExecutionStartedEvent : GraphEvent
-{
-    /// <summary>
-    /// Layer index (0-based).
-    /// </summary>
-    public required int LayerIndex { get; init; }
-
-    /// <summary>
-    /// Number of nodes in this layer.
-    /// </summary>
-    public required int NodeCount { get; init; }
-
-    /// <summary>
-    /// Override Kind to Lifecycle.
-    /// </summary>
-    public override EventKind Kind { get; init; } = EventKind.Lifecycle;
-}
-
-/// <summary>
-/// Event emitted when a layer completes executing.
-/// Only emitted for layer-based execution.
-/// </summary>
-public sealed record LayerExecutionCompletedEvent : GraphEvent
-{
-    /// <summary>
-    /// Layer index (0-based).
-    /// </summary>
-    public required int LayerIndex { get; init; }
-
-    /// <summary>
-    /// Time taken to execute this layer.
-    /// </summary>
-    public required TimeSpan Duration { get; init; }
-
-    /// <summary>
-    /// Number of nodes successfully completed in this layer.
-    /// </summary>
-    public int SuccessfulNodes { get; init; }
-
-    /// <summary>
-    /// Override Kind to Lifecycle.
-    /// </summary>
-    public override EventKind Kind { get; init; } = EventKind.Lifecycle;
-}
-
-/// <summary>
 /// Event emitted when a node starts executing.
 /// </summary>
 public sealed record NodeExecutionStartedEvent : GraphEvent
@@ -119,11 +65,6 @@ public sealed record NodeExecutionStartedEvent : GraphEvent
     /// Name of the handler being executed.
     /// </summary>
     public required string HandlerName { get; init; }
-
-    /// <summary>
-    /// Layer index (null for nodes outside layer-based execution).
-    /// </summary>
-    public int? LayerIndex { get; init; }
 
     /// <summary>
     /// Override Kind to Lifecycle.
@@ -146,11 +87,6 @@ public sealed record NodeExecutionCompletedEvent : GraphEvent
     /// Name of the handler that executed.
     /// </summary>
     public required string HandlerName { get; init; }
-
-    /// <summary>
-    /// Execution layer index (null for nodes outside layer-based execution).
-    /// </summary>
-    public int? LayerIndex { get; init; }
 
     /// <summary>
     /// Progress percentage (0.0 to 1.0).

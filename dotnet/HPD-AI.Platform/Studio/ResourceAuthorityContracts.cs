@@ -94,7 +94,7 @@ public abstract record StudioResourceIdentity
         StudioResourceKind.Health => "health", StudioResourceKind.Diagnostic => "diagnostic",
         StudioResourceKind.QuarantineItem => "quarantineItem", StudioResourceKind.GraphDefinition => "graphDefinition",
         StudioResourceKind.GraphExecution => "graphExecution", StudioResourceKind.GraphNode => "graphNode",
-        StudioResourceKind.GraphChannel => "graphChannel", StudioResourceKind.GraphCheckpoint => "graphCheckpoint",
+        StudioResourceKind.GraphChannel => "graphChannel",
         StudioResourceKind.Agent => "agent", StudioResourceKind.AgentSession => "agentSession",
         StudioResourceKind.AgentThread => "agentThread", StudioResourceKind.AgentExecution => "agentExecution",
         StudioResourceKind.ToolHarness => "toolHarness", StudioResourceKind.AgentTrace => "agentTrace",
@@ -302,19 +302,6 @@ public sealed record StudioGraphNodeResource : StudioResourceIdentity
 /// <summary>Identifies one graph channel.</summary>
 public sealed record StudioGraphChannelResource : StudioResourceIdentity
 { public StudioGraphChannelResource(string applicationId, string graphId, string graphVersion, string executionId, string channelId) : base(StudioResourceKind.GraphChannel, applicationId, Id("graphId", graphId), Text("graphVersion", graphVersion), Text("executionId", executionId), Id("channelId", channelId)) { } }
-/// <summary>Identifies one graph checkpoint.</summary>
-public sealed record StudioGraphCheckpointResource : StudioResourceIdentity
-{
-    public StudioGraphCheckpointResource(string applicationId, string graphId, string graphVersion,
-        string executionId, string checkpointId)
-        : base(StudioResourceKind.GraphCheckpoint, applicationId, Id("graphId", graphId),
-            Text("graphVersion", graphVersion), Text("executionId", executionId), Text("checkpointId", checkpointId))
-    { GraphId = graphId; GraphVersion = graphVersion; ExecutionId = executionId; CheckpointId = checkpointId; }
-    public string GraphId { get; }
-    public string GraphVersion { get; }
-    public string ExecutionId { get; }
-    public string CheckpointId { get; }
-}
 
 /// <summary>Identifies one stored Agent definition.</summary>
 public sealed record StudioAgentResource : StudioResourceIdentity

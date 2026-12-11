@@ -1,6 +1,5 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
-using HPD.Graph.Abstractions.Checkpointing;
 
 namespace HPD.Graph.Abstractions.Serialization;
 
@@ -10,7 +9,6 @@ namespace HPD.Graph.Abstractions.Serialization;
 ///
 /// Covers:
 /// - Node outputs (Dictionary&lt;string, object&gt;)
-/// - Checkpointing (GraphCheckpoint, NodeStateMetadata)
 /// - Polling state (PollingState)
 /// - Event metadata
 /// - Context serialization
@@ -65,18 +63,10 @@ namespace HPD.Graph.Abstractions.Serialization;
 [JsonSerializable(typeof(Dictionary<string, double>))]
 [JsonSerializable(typeof(Dictionary<string, bool>))]
 
-// === Checkpointing Types ===
-[JsonSerializable(typeof(GraphCheckpoint))]
-[JsonSerializable(typeof(NodeStateMetadata))]
-[JsonSerializable(typeof(CheckpointMetadata))]
-[JsonSerializable(typeof(List<NodeStateMetadata>))]
-[JsonSerializable(typeof(List<string>))]  // CompletedNodes, etc.
+[JsonSerializable(typeof(List<string>))]
 
 // === Polling State (V5 Primitives) ===
 [JsonSerializable(typeof(PollingState))]
-
-// === Context Serialization ===
-[JsonSerializable(typeof(ContextMetadata))]  // For checkpoint ContextJson
 
 // === Partition Definitions (Polymorphic) ===
 [JsonSerializable(typeof(HPD.Graph.Abstractions.Artifacts.PartitionDefinition))]

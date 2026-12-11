@@ -3,7 +3,7 @@ using System.Text.Json;
 namespace HPD.RAG.Core.DTOs;
 
 /// <summary>
-/// Checkpoint-safe representation of a document chunk.
+/// JSON-safe representation of a document chunk, so it can be recorded in HPD.Graph's durable execution journal.
 /// All metadata values use JsonElement for type-safe roundtripping without reflection.
 /// </summary>
 public sealed record MragChunkDto
@@ -16,7 +16,7 @@ public sealed record MragChunkDto
 
     /// <summary>
     /// Arbitrary metadata produced by enrichers (keywords, summary, sentiment, etc.).
-    /// JsonElement values roundtrip safely through HPD.Graph checkpoints.
+    /// JsonElement values roundtrip safely through HPD.Graph's durable execution journal.
     /// Handlers extract typed values with .GetString(), .GetInt32(), etc.
     /// </summary>
     public Dictionary<string, JsonElement>? Metadata { get; init; }

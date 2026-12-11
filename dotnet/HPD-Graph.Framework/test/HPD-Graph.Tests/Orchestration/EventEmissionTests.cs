@@ -3,6 +3,8 @@ using HPD.Events;
 using HPD.Events.Core;
 using HPD.Graph.Tests.Helpers;
 using HPD.Graph.Abstractions.Events;
+using HPD.Graph.Abstractions.Journal;
+using HPD.Graph.Core.Journal;
 using HPD.Graph.Core.Context;
 using HPD.Graph.Core.Orchestration;
 using Xunit;
@@ -152,7 +154,7 @@ public class EventEmissionTests
     }
 
     [Fact]
-    public async Task ExecuteAsync_WithEventCoordinator_EmitsLayerEvents()
+    public async Task EventsCarryTheSequenceOfTheJournalEntryTheyReport()
     {
         // Arrange
         var graph = new TestGraphBuilder()
@@ -176,20 +178,28 @@ public class EventEmissionTests
             EventCoordinator = coordinator
         };
 
-        var orchestrator = new GraphOrchestrator<GraphContext>(services);
+        var store = new InMemoryGraphJournalStore();
+        var orchestrator = new GraphOrchestrator<GraphContext>(services, journalStore: store);
         await using var events = coordinator.CreateChannelInbox(EventChannel.Synchronous);
 
         // Act
         await orchestrator.ExecuteAsync(context);
 
-        // Assert
+        // Assert: every node transition the events report is the journal entry with that sequence.
         var collectedEvents = await CollectSynchronousEventsAsync(events.Reader, evt => evt is GraphExecutionCompletedEvent);
+        var journal = await store.ReadAsync("test-exec");
 
-        var layerStartedEvents = collectedEvents.OfType<LayerExecutionStartedEvent>().ToList();
-        var layerCompletedEvents = collectedEvents.OfType<LayerExecutionCompletedEvent>().ToList();
-
-        layerStartedEvents.Should().NotBeEmpty();
-        layerCompletedEvents.Should().NotBeEmpty();
+        foreach (var started in collectedEvents.OfType<NodeExecutionStartedEvent>())
+            journal[(int)started.JournalSequence!.Value].Should().BeOfType<NodeStartedEntry>()
+                .Which.NodePath.Should().Be(started.NodeId);
+        foreach (var completed in collectedEvents.OfType<NodeExecutionCompletedEvent>())
+            journal[(int)completed.JournalSequence!.Value].Should().BeOfType<NodeSettledEntry>()
+                .Which.NodePath.Should().Be(completed.NodeId);
+        collectedEvents.OfType<NodeExecutionStartedEvent>().Select(e => e.NodeId).Should().BeEquivalentTo("handler1", "handler2");
+        collectedEvents.OfType<NodeExecutionCompletedEvent>().Select(e => e.NodeId).Should().BeEquivalentTo("handler1", "handler2");
+        collectedEvents.OfType<GraphExecutionStartedEvent>().Single().JournalSequence.Should().Be(0);
+        journal[(int)collectedEvents.OfType<GraphExecutionCompletedEvent>().Single().JournalSequence!.Value]
+            .Should().BeOfType<ExecutionEndedEntry>();
     }
 
     private static async Task<List<Event>> CollectSynchronousEventsAsync(

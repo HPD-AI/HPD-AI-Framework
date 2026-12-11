@@ -34,7 +34,6 @@ public sealed class GraphStudioRuntimeContributionFactory(
         StudioNamedTypeContract resolvedKind = Type("graph.studio.resolved-kind", "{\"kind\":\"literal\",\"value\":\"resolved\"}");
         StudioNamedTypeContract definitionKind = Type("graph.studio.definition-kind", "{\"kind\":\"literal\",\"value\":\"graphDefinition\"}");
         StudioNamedTypeContract executionKind = Type("graph.studio.execution-kind", "{\"kind\":\"literal\",\"value\":\"graphExecution\"}");
-        StudioNamedTypeContract checkpointKind = Type("graph.studio.checkpoint-kind", "{\"kind\":\"literal\",\"value\":\"graphCheckpoint\"}");
         StudioNamedTypeContract scheduleKind = Type("graph.studio.schedule-kind", "{\"kind\":\"literal\",\"value\":\"schedule\"}");
         StudioNamedTypeContract activationKind = Type("graph.studio.activation-kind", "{\"kind\":\"literal\",\"value\":\"activation\"}");
         StudioNamedTypeContract scheduledBy = Type("graph.studio.scheduled-by", "{\"kind\":\"literal\",\"value\":\"scheduledBy\"}");
@@ -42,21 +41,18 @@ public sealed class GraphStudioRuntimeContributionFactory(
         StudioNamedTypeContract positiveInt = PositiveInt();
         StudioNamedTypeContract definition = Type("graph.studio.resource.definition", Obj(P("applicationId", text), P("authorityChecksum", checksum), P("graphId", text), P("graphVersion", text), P("kind", definitionKind)));
         StudioNamedTypeContract execution = Type("graph.studio.resource.execution", Obj(P("applicationId", text), P("authorityChecksum", checksum), P("executionId", text), P("graphId", text), P("graphVersion", text), P("kind", executionKind)));
-        StudioNamedTypeContract checkpoint = Type("graph.studio.resource.checkpoint", Obj(P("applicationId", text), P("authorityChecksum", checksum), P("checkpointId", text), P("executionId", text), P("graphId", text), P("graphVersion", text), P("kind", checkpointKind)));
         StudioNamedTypeContract schedule = Type("graph.studio.resource.schedule", Obj(P("applicationId", text), P("authorityChecksum", checksum), P("kind", scheduleKind), P("scheduleId", text), P("version", positiveInt)));
         StudioNamedTypeContract activation = Type("graph.studio.resource.activation", Obj(P("activationId", text), P("applicationId", text), P("authorityChecksum", checksum), P("definitionId", text), P("kind", activationKind), P("version", positiveInt)));
         StudioNamedTypeContract scheduleLink = Type("graph.studio.link.schedule", Obj(P("label", text), P("relation", scheduledBy), P("target", schedule)));
         StudioNamedTypeContract activationLink = Type("graph.studio.link.activation", Obj(P("label", text), P("relation", producedBy), P("target", activation)));
         StudioNamedTypeContract scheduleLinks = Type("graph.studio.links.schedule", "{\"kind\":\"array\",\"elementTypeId\":\"graph.studio.link.schedule\",\"minItems\":0,\"maxItems\":1}");
         StudioNamedTypeContract activationLinks = Type("graph.studio.links.activation", "{\"kind\":\"array\",\"elementTypeId\":\"graph.studio.link.activation\",\"minItems\":0,\"maxItems\":1}");
-        StudioNamedTypeContract emptyLinks = Type("graph.studio.links.empty", "{\"kind\":\"array\",\"elementTypeId\":\"graph.studio.text\",\"minItems\":0,\"maxItems\":0}");
         StudioNamedTypeContract definitionResult = Type("graph.studio.resolved.definition", Obj(P("kind", resolvedKind), P("links", scheduleLinks), P("resource", definition), P("route", route)));
         StudioNamedTypeContract executionResult = Type("graph.studio.resolved.execution", Obj(P("kind", resolvedKind), P("links", activationLinks), P("resource", execution), P("route", route)));
-        StudioNamedTypeContract checkpointResult = Type("graph.studio.resolved.checkpoint", Obj(P("kind", resolvedKind), P("links", emptyLinks), P("resource", checkpoint), P("route", route)));
         StudioNamedTypeContract error = Type("graph.studio.safe-error", "{\"kind\":\"string\",\"minLength\":1,\"maxLength\":256,\"format\":\"safe-error-code\"}");
 
-        StudioNamedTypeContract[] types = [activation, activationKind, activationLink, activationLinks, checkpoint, checkpointKind,
-            checkpointResult, checksum, definition, definitionKind, definitionResult, emptyLinks, emptyMap, error, execution, executionKind,
+        StudioNamedTypeContract[] types = [activation, activationKind, activationLink, activationLinks,
+            checksum, definition, definitionKind, definitionResult, emptyMap, error, execution, executionKind,
             executionResult, producedBy, resolvedKind, route, routeParameters, schedule, scheduleKind, scheduleLink, scheduleLinks, scheduledBy,
             positiveInt, text, tokenRequest];
         var endpoints = new List<StudioEndpointContract>();
@@ -66,8 +62,6 @@ public sealed class GraphStudioRuntimeContributionFactory(
             new Resolver(services, inspection, _baseWork.SingleOrDefault(), StudioResourceKind.GraphDefinition));
         Add(StudioResourceKind.GraphExecution, "graph.studio.resolve.execution", "graph.studio.resource.execution", executionResult,
             new Resolver(services, inspection, _baseWork.SingleOrDefault(), StudioResourceKind.GraphExecution));
-        Add(StudioResourceKind.GraphCheckpoint, "graph.studio.resolve.checkpoint", "graph.studio.resource.checkpoint", checkpointResult,
-            new Resolver(services, inspection, null, StudioResourceKind.GraphCheckpoint));
         return StudioModuleRuntimeContribution.Create(module, types.OrderBy(static value => value.TypeId, StringComparer.Ordinal),
             endpoints.OrderBy(static value => value.EndpointId, StringComparer.Ordinal), methods.OrderBy(static value => value.RegisteredMethodId, StringComparer.Ordinal),
             producers.OrderBy(static value => value.RegisteredMethodId, StringComparer.Ordinal));
@@ -89,7 +83,7 @@ public sealed class GraphStudioRuntimeContributionFactory(
     private static StudioNamedTypeContract PositiveInt() => Type("graph.studio.positive-int", "{\"kind\":\"integer\",\"wire\":\"number\",\"minimum\":\"1\",\"maximum\":\"2147483647\"}");
     private static string P(string name, StudioNamedTypeContract type) => $"{{\"name\":\"{name}\",\"wireName\":\"{name}\",\"typeId\":\"{type.TypeId}\",\"required\":true,\"nullable\":false,\"disclosureShape\":\"none\"}}";
     private static string Obj(params string[] properties) => $"{{\"kind\":\"object\",\"properties\":[{string.Join(',', properties)}],\"additionalProperties\":false}}";
-    private static string Kind(StudioResourceKind kind) => kind switch { StudioResourceKind.GraphDefinition => "definition", StudioResourceKind.GraphExecution => "execution", StudioResourceKind.GraphCheckpoint => "checkpoint", _ => throw new ArgumentOutOfRangeException(nameof(kind)) };
+    private static string Kind(StudioResourceKind kind) => kind switch { StudioResourceKind.GraphDefinition => "definition", StudioResourceKind.GraphExecution => "execution", _ => throw new ArgumentOutOfRangeException(nameof(kind)) };
 
     private sealed class Resolver(IServiceProvider services, IGraphStudioInspectionAuthority inspection,
         IGraphStudioBaseWorkProjection? baseWork, StudioResourceKind kind) : IStudioResourceProducer
@@ -117,8 +111,6 @@ public sealed class GraphStudioRuntimeContributionFactory(
                         StringComparer.Ordinal.Equals(activation.ApplicationId, execution.ApplicationId))
                         links.Add(StudioResolvedLink.Create(activation, StudioLinkRelation.ProducedBy, "studio.link.graph.activation"));
                     break;
-                case StudioGraphCheckpointResource checkpoint:
-                    page = "graph.checkpoint.detail"; break;
                 default: return null;
             }
             return StudioResolvedResourceJson.Encode(identity, StudioResolvedRoute.Create(page,

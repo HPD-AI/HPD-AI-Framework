@@ -85,7 +85,7 @@ public class GraphDocumentTests
         GraphConfigSerializer.SerializeConfig(reread, format, Agents).Should().Be(written);
         AssertSame(reread, config);
         written.Should().Contain("agentId").And.Contain("cases").And.Contain("start")
-            .And.NotContain("handlerName").And.NotContain("enableCheckpointing").And.NotContain("START");
+            .And.NotContain("handlerName").And.NotContain("START");
     }
 
     [Fact]
@@ -127,7 +127,7 @@ public class GraphDocumentTests
 
         foreach (var written in new[] { json, plain })
         {
-            written.Should().Contain("\"start\"").And.NotContain("handlerName").And.NotContain("enableCheckpointing");
+            written.Should().Contain("\"start\"").And.NotContain("handlerName");
         }
         AssertSame(GraphConfigSerializer.DeserializeStoredGraph(json)!.Config, config);
         AssertSame(JsonSerializer.Deserialize<GraphConfig>(plain, GraphJsonUtilities.DefaultOptions)!, config);
@@ -141,7 +141,6 @@ public class GraphDocumentTests
 
         config.MaxIterations.Should().Be(new GraphConfig { GraphId = "g", Name = "g" }.MaxIterations);
         config.EntryNodeId.Should().Be("START");
-        config.Nodes["a"].EnableCheckpointing.Should().BeTrue();
         config.Nodes["a"].OutputPortCount.Should().Be(1);
     }
 

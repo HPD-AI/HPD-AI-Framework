@@ -3,7 +3,7 @@ namespace HPD.Graph.Abstractions.State;
 /// <summary>
 /// Managed context - graph-provided execution metadata.
 /// Contains execution info that's not user state.
-/// NOT checkpointed (ephemeral).
+/// Not recorded in the execution journal (ephemeral).
 /// </summary>
 public interface IManagedContext
 {
@@ -37,7 +37,7 @@ public interface IManagedContext
     /// <summary>
     /// Execution metrics (custom key-value pairs).
     /// Example: token_count, cost, api_calls, etc.
-    /// NOT checkpointed (ephemeral).
+    /// Not recorded in the execution journal (ephemeral).
     /// </summary>
     IReadOnlyDictionary<string, double> Metrics { get; }
 

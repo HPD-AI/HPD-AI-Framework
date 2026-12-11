@@ -75,7 +75,7 @@ public sealed record Edge
 
     /// <summary>
     /// Delay before traversing this edge (Phase 4: Temporal Operators).
-    /// Smart threshold: &lt; 30s = synchronous Task.Delay, ≥ 30s = checkpoint and suspend.
+    /// Smart threshold: &lt; 30s = synchronous Task.Delay, ≥ 30s = journal the deadline and suspend.
     /// Example: TimeSpan.FromMinutes(5) = wait 5 minutes before traversing edge.
     /// Null = no delay.
     /// </summary>

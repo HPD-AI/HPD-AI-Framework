@@ -64,6 +64,7 @@ public static class GraphValidator
         }
 
         Check(graph.MaxIterations is null or >= 1, "MaxIterations must be at least 1.");
+        Check(graph.MaxParallelExecutions is null or >= 1, "MaxParallelExecutions must be at least 1.");
         Check(graph.ExecutionTimeout is not { } run || run > TimeSpan.Zero, "ExecutionTimeout must be positive.");
         foreach (var node in graph.Nodes)
         {

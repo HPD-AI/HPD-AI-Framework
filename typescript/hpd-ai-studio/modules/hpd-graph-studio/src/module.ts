@@ -19,19 +19,17 @@ import {
 
 const runtimeAbiChecksum = studioSha256('75e580b84bd3267ad7177ace62def3be7c611a9df94f6bab2f95d69e729d8304');
 const generatedContractChecksum = studioSha256('20dcd5dd905fb5f1f00d9ff04e9d18406903badcfcb43fcea24ab090cfb2a792');
-const operationInventoryChecksum = studioSha256('acb04f05700c7af25c0ea6cc76c536334f89998249298a169abf743f8d6fc992');
+const operationInventoryChecksum = studioSha256('b19b8887b1279218051c9e3c9aadd11e6fcc5cded98993112e6a7e238fb74059');
 const componentAbiChecksum = studioSha256('0e356515536da0406864966c232dd2c25c3e48fd5eb779cb0f969eb78432919d');
 const pageIds = [
-  'graph.checkpoint.detail', 'graph.definition.detail', 'graph.execution.detail',
+  'graph.definition.detail', 'graph.execution.detail',
   'graph.executions', 'graph.overview', 'graph.topology.detail'
 ] as const;
 
 type GraphDefinitionResource = StudioOutwardResourceAuthority & Readonly<{ kind: 'graphDefinition'; graphId: string; graphVersion: string }>;
 type GraphExecutionResource = StudioOutwardResourceAuthority & Readonly<{ kind: 'graphExecution'; graphId: string; graphVersion: string; executionId: string }>;
-type GraphCheckpointResource = StudioOutwardResourceAuthority & Readonly<{ kind: 'graphCheckpoint'; graphId: string; graphVersion: string; executionId: string; checkpointId: string }>;
 function definition(value: GraphDefinitionResource): GraphDefinitionResource { const owned = validateStudioOutwardResource(value); if (owned.kind !== 'graphDefinition') throw new TypeError('Graph definition authority is required.'); return owned as GraphDefinitionResource; }
 function execution(value: GraphExecutionResource): GraphExecutionResource { const owned = validateStudioOutwardResource(value); if (owned.kind !== 'graphExecution') throw new TypeError('Graph execution authority is required.'); return owned as GraphExecutionResource; }
-function checkpoint(value: GraphCheckpointResource): GraphCheckpointResource { const owned = validateStudioOutwardResource(value); if (owned.kind !== 'graphCheckpoint') throw new TypeError('Graph checkpoint authority is required.'); return owned as GraphCheckpointResource; }
 
 const pageComponents = Object.freeze(Object.fromEntries(pageIds.map(id => {
   const pageId = studioPageId(id);
@@ -96,8 +94,7 @@ export const studioFrameworkClientActivators = Object.freeze([Object.freeze({
       getDefinition: (input: GraphDefinitionResource, signal?: AbortSignal) => { const value = definition(input); return get('graph.definition.get', `definitions/${encodeURIComponent(value.graphId)}`, signal); },
       listExecutions: (input: GraphDefinitionResource, signal?: AbortSignal) => { const value = definition(input); return get('graph.execution.list', `definitions/${encodeURIComponent(value.graphId)}/executions`, signal); },
       getExecution: (input: GraphExecutionResource, signal?: AbortSignal) => { const value = execution(input); return get('graph.execution.get', `definitions/${encodeURIComponent(value.graphId)}/executions/${encodeURIComponent(value.executionId)}`, signal); },
-      getSuspendedNodes: (input: GraphExecutionResource, signal?: AbortSignal) => { const value = execution(input); return get('graph.execution.suspendedNodes', `definitions/${encodeURIComponent(value.graphId)}/executions/${encodeURIComponent(value.executionId)}/suspended-nodes`, signal); },
-      getCheckpoint: (input: GraphCheckpointResource, signal?: AbortSignal) => { const value = checkpoint(input); return get('graph.checkpoint.get', `definitions/${encodeURIComponent(value.graphId)}/executions/${encodeURIComponent(value.executionId)}/checkpoints/${encodeURIComponent(value.checkpointId)}`, signal); }
+      getSuspendedNodes: (input: GraphExecutionResource, signal?: AbortSignal) => { const value = execution(input); return get('graph.execution.suspendedNodes', `definitions/${encodeURIComponent(value.graphId)}/executions/${encodeURIComponent(value.executionId)}/suspended-nodes`, signal); }
     });
     return Object.freeze({ client, dispose(): void {} });
   }

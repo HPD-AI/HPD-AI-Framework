@@ -82,31 +82,14 @@ public sealed class MragPipelineContext : GraphContext
             RunTags,
             CorpusVersion,
             Filter,
-            CloneChannelsInternal(),
+            CreateStagedChannels(),
             Managed)
         {
-            CurrentLayerIndex = CurrentLayerIndex,
-            EventCoordinator = EventCoordinator
+            StartedAt = StartedAt,
+            OwnerKey = OwnerKey,
+            ExecutionMetadata = ExecutionMetadata
         };
 
-        foreach (var nodeId in CompletedNodes)
-            copy.MarkNodeComplete(nodeId);
-
-        return copy;
-    }
-
-    private HPD.Graph.Core.Channels.GraphChannelSet CloneChannelsInternal()
-    {
-        var cloned = new HPD.Graph.Core.Channels.GraphChannelSet();
-        foreach (var channelName in Channels.ChannelNames)
-        {
-            if (channelName.StartsWith("node_output:"))
-            {
-                var outputs = Channels[channelName].Get<Dictionary<string, object>>();
-                if (outputs != null)
-                    cloned[channelName].Set(outputs);
-            }
-        }
-        return cloned;
+        return InitializeIsolatedCopy(copy);
     }
 }

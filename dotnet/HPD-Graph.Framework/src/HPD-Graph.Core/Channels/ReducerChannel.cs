@@ -7,7 +7,7 @@ namespace HPD.Graph.Core.Channels;
 /// Enables complex aggregation logic (merge dictionaries, sum numbers, etc.).
 /// Thread-safe implementation using lock-based synchronization.
 /// </summary>
-public sealed class ReducerChannel<T> : IGraphChannel
+public sealed class ReducerChannel<T> : IGraphChannel, IForkableChannel
 {
     private T _value;
     private readonly Func<T, T, T> _reducer;
@@ -92,5 +92,11 @@ public sealed class ReducerChannel<T> : IGraphChannel
             _value = default!;
             Version++;
         }
+    }
+
+    IGraphChannel IForkableChannel.Fork()
+    {
+        lock (_lock)
+            return new ReducerChannel<T>(Name, _reducer, _value) { Version = Version };
     }
 }

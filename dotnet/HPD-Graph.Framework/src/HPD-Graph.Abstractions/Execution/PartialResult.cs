@@ -17,11 +17,6 @@ public sealed record PartialResult
     public required string HandlerName { get; init; }
 
     /// <summary>
-    /// Execution layer index (null for nodes outside layer-based execution).
-    /// </summary>
-    public int? LayerIndex { get; init; }
-
-    /// <summary>
     /// Progress percentage (0.0 to 1.0).
     /// Based on number of completed nodes / total nodes.
     /// </summary>

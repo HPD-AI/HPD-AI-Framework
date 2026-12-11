@@ -15,14 +15,17 @@ public sealed class WorkflowQueueTests : IDisposable
     public void Dispose() => Directory.Delete(_root, recursive: true);
 
     private static GraphBuilder Post() => AgentWorkflow.Create("post")
+        .AddHandlerNode("pause", "pause", PausingStep.Name)
         .AddAgent("write", "writer")
-        .Start("write");
+        .Start("pause")
+        .From("pause").To("write").Done();
 
-    private static AgentRuntimeBuilder Builder(IChatClient writer, IWorkflowQueue? queue = null)
+    private static AgentRuntimeBuilder Builder(IChatClient writer, IWorkflowQueue? queue = null, PausingStep? step = null)
     {
         var builder = new AgentRuntimeBuilder()
             .WithEventApplicationIdentity(typeof(WorkflowQueueTests).Assembly.GetName().Name!)
             .AddAgent("writer", new AgentConfig { Name = "writer" }.WithChatClient(writer), isDefault: true)
+            .AddWorkflowHandler(step ?? new PausingStep(hold: false))
             .AddWorkflow("post", Post());
         if (queue is not null)
             builder.WithWorkflowQueue(queue);
@@ -95,18 +98,18 @@ public sealed class WorkflowQueueTests : IDisposable
     {
         // One queue and one set of stored data stand for what outlives the application.
         var queue = new InMemoryWorkflowQueue { RetryDelay = TimeSpan.FromMilliseconds(50) };
-        AgentRuntimeBuilder Stored(IChatClient writer) => Builder(writer, queue)
+        AgentRuntimeBuilder Stored(IChatClient writer, PausingStep step) => Builder(writer, queue, step)
             .WithFileSessionStore(Path.Combine(_root, "sessions"))
             .WithWorkflowStore(new JsonGraphDefinitionStore(Path.Combine(_root, "workflows")));
-        var hanging = new HangingClient();
-        await using (var first = await Stored(hanging).BuildAsync())
+        var holding = new PausingStep(hold: true);
+        await using (var first = await Stored(new EchoClient(_ => "early"), holding).BuildAsync())
         {
             await first.QueueWorkflowAsync("post", "go");
-            await hanging.Called.Task.WaitAsync(Wait);
+            await holding.Reached.Task.WaitAsync(Wait);
         }
 
         var writer = new EchoClient(_ => "done");
-        await using var second = await Stored(writer).BuildAsync();
+        await using var second = await Stored(writer, new PausingStep(hold: false)).BuildAsync();
         await Finished(second);
 
         Assert.Single(writer.Calls);

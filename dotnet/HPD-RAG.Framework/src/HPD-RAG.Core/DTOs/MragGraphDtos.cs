@@ -3,7 +3,7 @@ using System.Text.Json;
 namespace HPD.RAG.Core.DTOs;
 
 /// <summary>
-/// Checkpoint-safe representation of a graph node (property graph databases).
+/// JSON-safe representation of a graph node (property graph databases), so it can be recorded in HPD.Graph's durable execution journal.
 /// </summary>
 public sealed record MragGraphNodeDto
 {
@@ -13,7 +13,7 @@ public sealed record MragGraphNodeDto
 }
 
 /// <summary>
-/// Checkpoint-safe representation of a graph edge (relationship).
+/// JSON-safe representation of a graph edge (relationship), so it can be recorded in HPD.Graph's durable execution journal.
 /// </summary>
 public sealed record MragGraphEdgeDto
 {
@@ -24,7 +24,7 @@ public sealed record MragGraphEdgeDto
 }
 
 /// <summary>
-/// Checkpoint-safe subgraph result from graph retrieval.
+/// JSON-safe subgraph result from graph retrieval, so it can be recorded in HPD.Graph's durable execution journal.
 /// </summary>
 public sealed record MragGraphResultDto
 {

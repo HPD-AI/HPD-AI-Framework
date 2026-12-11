@@ -32,7 +32,6 @@ public sealed class GraphStudioEndpointSurface(IServiceProvider services, IGraph
 
     internal static ImmutableArray<StudioFrameworkSurfaceOperation> CreateOperations() =>
     [
-        Operation("graph.checkpoint.get", "definitions/{graphId}/executions/{executionId}/checkpoints/{checkpointId}"),
         Operation("graph.definition.get", "definitions/{graphId}"), Operation("graph.definition.list", "definitions"),
         Operation("graph.execution.get", "definitions/{graphId}/executions/{executionId}"),
         Operation("graph.execution.list", "definitions/{graphId}/executions"),

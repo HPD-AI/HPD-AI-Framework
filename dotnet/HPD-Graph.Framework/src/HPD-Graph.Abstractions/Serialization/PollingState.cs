@@ -1,7 +1,8 @@
 namespace HPD.Graph.Abstractions.Serialization;
 
 /// <summary>
-/// Polling state for checkpoint serialization.
+/// Polling state a polling node publishes in its <c>polling_info:{nodeId}</c> context tag while it waits.
+/// Resume does not read it: the execution journal's <see cref="Journal.PollAttemptedEntry"/> records where polling got to.
 /// Native AOT compatible record type.
 /// Moved from GraphOrchestrator internal record to enable source-generated JSON serialization.
 /// </summary>

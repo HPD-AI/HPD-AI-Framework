@@ -51,6 +51,7 @@ public sealed class GraphConfigCompiler
             Config = config.Config,
             Metadata = config.Metadata,
             MaxIterations = config.MaxIterations,
+            MaxParallelExecutions = config.MaxParallelExecutions,
             ExecutionTimeout = config.ExecutionTimeout,
             CloningPolicy = CompileCloningPolicy(config.CloningPolicy),
             IterationOptions = CompileIterationOptions(config.IterationOptions)
@@ -134,9 +135,9 @@ public sealed class GraphConfigCompiler
                     OnTimeout = approval.OnTimeout
                 }
                 : null,
-            EnableCheckpointing = config.EnableCheckpointing,
             MaxExecutions = config.MaxExecutions,
             MaxParallelExecutions = config.MaxParallelExecutions,
+            Replay = config.Replay,
             OutputPortCount = config.OutputPortCount,
             SubGraphRef = config.SubGraphRef,
             SubGraph = config.SubGraph is null ? null : CompileSubGraph(config.SubGraph),

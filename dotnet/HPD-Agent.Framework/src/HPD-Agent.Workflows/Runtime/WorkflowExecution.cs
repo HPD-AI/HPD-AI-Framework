@@ -8,7 +8,7 @@ using HPD.Graph.Abstractions.Execution;
 using HPD.Graph.Abstractions.Graph;
 using HPD.Graph.Abstractions.Handlers;
 using HPD.Graph.Abstractions.Routing;
-using HPD.Graph.Abstractions.Storage;
+using HPD.Graph.Abstractions.Journal;
 using HPD.Graph.Core.Context;
 using HPD.Graph.Core.Orchestration;
 using Microsoft.Extensions.AI;
@@ -68,6 +68,7 @@ internal sealed class WorkflowExecution(
         CancellationToken cancellationToken)
     {
         var stopwatch = Stopwatch.StartNew();
+        GraphJournalClaim? claim = null;
         _request = input;
         _runId = Record?.RunId ?? Guid.NewGuid().ToString("N");
         var resumed = Record?.Resumed;
@@ -104,22 +105,17 @@ internal sealed class WorkflowExecution(
         }
         else if (Record is not null)
         {
-            Record.Claim = await Record.Store.TryClaimExecutionAsync(_runId, cancellationToken).ConfigureAwait(false);
-            await Record.Store.SaveExecutionAsync(
-                new GraphExecutionRecord
-                {
-                    ExecutionId = _runId,
-                    GraphId = workflow.Id,
-                    OwnerKey = sessionId,
-                    Payload = Saved(rootId, input).Write(),
-                    StartedAt = DateTimeOffset.UtcNow
-                },
-                cancellationToken).ConfigureAwait(false);
+            // The run is journaled before it is reported started, so it is listed and can be resumed from here on.
+            await feature.CreateRunAsync(workflow, _runId, sessionId, Saved(rootId, input), cancellationToken)
+                .ConfigureAwait(false);
+            claim = await Record.Journal.ClaimAsync(_runId, Record.Options.Owner, Record.Options.Lease, cancellationToken)
+                .ConfigureAwait(false);
         }
 
         started.TrySetResult(new WorkflowRunStart(_runId, sessionId, rootId));
 
         var outcome = WorkflowOutcome.Failed;
+        var claimedElsewhere = false;
         string? error = null;
         string? output = null;
         var outputs = new Dictionary<string, string>(StringComparer.Ordinal);
@@ -143,13 +139,14 @@ internal sealed class WorkflowExecution(
             {
                 graphContext = new GraphContext(_runId, workflow.Graph, services)
                 {
-                    EventCoordinator = progress.Coordinator
+                    EventCoordinator = progress.Coordinator,
+                    OwnerKey = sessionId
                 };
                 graphContext.Channels["input:request"].Set(input);
+                // A kept run was journaled when it started, and runs from its journal; any other run is not kept.
                 var orchestrator = new GraphOrchestrator<GraphContext>(
-                    services,
-                    checkpointStore: Record is null ? null : new RunCheckpoints(Record.Store, _runId));
-                await (resumed is null
+                    services, journalStore: Record?.Journal, journalOptions: Record?.Options);
+                await (Record is null
                         ? orchestrator.ExecuteAsync(graphContext, cancellationToken)
                         : orchestrator.ResumeAsync(graphContext, cancellationToken))
                     .ConfigureAwait(false);
@@ -172,6 +169,12 @@ internal sealed class WorkflowExecution(
             outcome = WorkflowOutcome.Cancelled;
             throw new OperationCanceledException(cancellationToken);
         }
+        catch (GraphExecutionClaimedException)
+        {
+            // Another process is running it: its journal is theirs.
+            claimedElsewhere = true;
+            throw new WorkflowRunClaimedException(_runId);
+        }
         catch (Exception exception)
         {
             error = exception.Message;
@@ -182,16 +185,16 @@ internal sealed class WorkflowExecution(
         {
             feature.Leave(_runId);
             // A run the runtime stopped is left as it is, to be resumed. Any other ending is final.
-            var kept = Record is not null && outcome == WorkflowOutcome.Cancelled &&
-                       (_runtimeStopping || feature.IsStopping);
+            var kept = Record is not null && (claimedElsewhere || outcome == WorkflowOutcome.Cancelled &&
+                       (_runtimeStopping || feature.IsStopping));
             if (!kept)
             {
                 await DeleteTemporaryThreadsAsync().ConfigureAwait(false);
                 await ForgetAsync().ConfigureAwait(false);
             }
 
-            if (Record is { Resumed: null, Claim: { } claim })
-                await claim.DisposeAsync().ConfigureAwait(false);
+            if (claim is not null)
+                await Record!.Journal.ReleaseAsync(claim, CancellationToken.None).ConfigureAwait(false);
             // Every ending publishes one final event, so a reader knows when to stop.
             await PublishAsync(new WorkflowCompletedEvent
             {
@@ -534,6 +537,7 @@ internal sealed class WorkflowExecution(
         var data = entries.Count == 0 ? null : RunConfigData.TryWrite(entries, context.Providers);
         return new SavedRun(rootId, input, workflow.Stored?.Revision, workflow.Stored?.Config)
         {
+            WorkflowId = workflow.Id,
             RunConfigs = data,
             RunConfigsInCode = entries.Count > 0 && data is null
         };
@@ -545,7 +549,7 @@ internal sealed class WorkflowExecution(
             return;
         try
         {
-            await Record.Store.DeleteExecutionAsync(_runId).ConfigureAwait(false);
+            await Record.Journal.DeleteAsync(_runId).ConfigureAwait(false);
         }
         catch (Exception exception)
         {
@@ -615,7 +619,6 @@ internal sealed class WorkflowExecution(
                 {
                     WorkflowName = workflow.Id,
                     AgentId = Of(started.NodeId).Path,
-                    LayerIndex = started.LayerIndex,
                     Labels = LabelsOf(started.NodeId)
                 },
             NodeExecutionCompletedEvent { Result: NodeExecutionResult.Skipped skipped } ended
@@ -646,19 +649,6 @@ internal sealed class WorkflowExecution(
                     ConditionDescription = edge.ConditionDescription,
                     Labels = LabelsOf(edge.ToNodeId)
                 },
-            LayerExecutionStartedEvent layer when !inner => new WorkflowLayerStartedEvent
-            {
-                WorkflowName = workflow.Id,
-                LayerIndex = layer.LayerIndex,
-                NodeCount = layer.NodeCount
-            },
-            LayerExecutionCompletedEvent layer when !inner => new WorkflowLayerCompletedEvent
-            {
-                WorkflowName = workflow.Id,
-                LayerIndex = layer.LayerIndex,
-                Duration = layer.Duration,
-                SuccessfulNodes = layer.SuccessfulNodes
-            },
             // The engine's own tracing stays in its logs.
             GraphDiagnosticEvent diagnostic when (int)diagnostic.Level >= (int)LogLevel.Warning =>
                 new WorkflowDiagnosticEvent

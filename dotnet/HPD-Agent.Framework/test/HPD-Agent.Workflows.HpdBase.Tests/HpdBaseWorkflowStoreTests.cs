@@ -2,8 +2,8 @@ using HPD.Agent.Stores.HpdBase;
 using HPD.Agent.Workflows.HpdBase;
 using HPD.Base;
 using HPD.Base.Sqlite;
-using HPD.Graph.Abstractions.Checkpointing;
 using HPD.Graph.Abstractions.Config;
+using HPD.Graph.Abstractions.Journal;
 using HPD.Graph.Abstractions.Serialization;
 using HPD.Graph.Abstractions.Storage;
 using HPD.Serialization;
@@ -50,34 +50,51 @@ public sealed class HpdBaseWorkflowStoreTests
     }
 
     [Fact]
-    public async Task WorkflowStore_KeepsRunsAndCheckpoints_AndOneClaimAtATime()
+    public async Task WorkflowStore_KeepsRunJournals_ByOwner_AndOneClaimAtATime()
     {
         string database = TemporaryDatabase();
         try
         {
             await using ServiceProvider services = await CreateProviderAsync(database);
-            var store = services.GetRequiredService<IGraphDefinitionStore>();
-            await store.SaveExecutionAsync(new GraphExecutionRecord
-                { ExecutionId = "r", GraphId = "post", OwnerKey = "s", Payload = "{}", StartedAt = DateTimeOffset.UtcNow });
+            var store = (IGraphJournalStore)services.GetRequiredService<IGraphDefinitionStore>();
             // Far more than a small record holds.
             var large = new string('x', 300_000);
-            await store.SaveCheckpointAsync(new GraphCheckpoint
-            {
-                CheckpointId = "c", ExecutionId = "r", GraphId = "post", CreatedAt = DateTimeOffset.UtcNow,
-                CompletedNodes = new HashSet<string> { "write" }, NodeOutputs = new Dictionary<string, object>(),
-                ContextJson = large
-            });
+            await store.AppendAsync("r", 0,
+            [
+                new ExecutionStartedEntry
+                {
+                    Sequence = 0, At = DateTimeOffset.UtcNow, GraphId = "post", GraphVersion = "1", GraphChecksum = "c",
+                    OwnerKey = "s"
+                },
+                new NodeSettledEntry
+                {
+                    Sequence = 1, At = DateTimeOffset.UtcNow, NodePath = "write", Outcome = GraphNodeOutcome.Succeeded,
+                    Commit = new GraphNodeCommit
+                    {
+                        SharedData = new Dictionary<string, GraphJournalValue> { ["text"] = GraphJournalValue.Of(large) }
+                    }
+                }
+            ]);
+            var stale = () => store.AppendAsync(
+                "r", 1, [new ExecutionEndedEntry { Sequence = 1, At = DateTimeOffset.UtcNow, Status = GraphExecutionStatus.Succeeded }]);
+            await stale.Should().ThrowAsync<GraphJournalConflictException>();
 
-            (await store.ListExecutionsAsync("s")).Select(run => run.ExecutionId).Should().Equal("r");
-            (await store.ListExecutionsAsync("other")).Should().BeEmpty();
-            (await store.LoadLatestCheckpointAsync("r"))!.ContextJson.Should().Be(large);
-            IAsyncDisposable claim = (await store.TryClaimExecutionAsync("r"))!;
-            (await store.TryClaimExecutionAsync("r")).Should().BeNull();
-            await claim.DisposeAsync();
-            await using IAsyncDisposable? again = await store.TryClaimExecutionAsync("r");
-            again.Should().NotBeNull();
-            await store.DeleteExecutionAsync("r");
-            (await store.LoadExecutionAsync("r")).Should().BeNull();
+            (await store.ListUnfinishedAsync("s")).Select(run => run.ExecutionId).Should().Equal("r");
+            (await store.ListUnfinishedAsync("other")).Should().BeEmpty();
+            var settled = (await store.ReadAsync("r", 1)).Should().ContainSingle().Which.Should().BeOfType<NodeSettledEntry>().Which;
+            settled.Commit.SharedData["text"].ToJson().GetString().Should().Be(large);
+
+            var claim = (await store.ClaimAsync("r", "one", TimeSpan.FromMinutes(1)))!;
+            (await store.ClaimAsync("r", "two", TimeSpan.FromMinutes(1))).Should().BeNull();
+            (await store.RenewAsync(claim, TimeSpan.FromMinutes(1))).Should().NotBeNull();
+            await store.ReleaseAsync(claim);
+            (await store.ClaimAsync("r", "two", TimeSpan.FromMinutes(1))).Should().NotBeNull();
+
+            await store.AppendAsync(
+                "r", 2, [new ExecutionEndedEntry { Sequence = 2, At = DateTimeOffset.UtcNow, Status = GraphExecutionStatus.Succeeded }]);
+            (await store.ListUnfinishedAsync()).Should().BeEmpty();
+            await store.DeleteOwnedAsync("s");
+            (await store.ReadAsync("r")).Should().BeEmpty();
         }
         finally
         {

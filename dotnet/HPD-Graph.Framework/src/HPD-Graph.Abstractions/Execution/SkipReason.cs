@@ -19,7 +19,7 @@ public enum SkipReason
     ConditionNotMet,
 
     /// <summary>
-    /// Node already completed (resumed from checkpoint).
+    /// Node already completed (replayed from the execution journal on resume).
     /// Idempotency check passed.
     /// </summary>
     AlreadyCompleted,

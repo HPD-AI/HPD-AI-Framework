@@ -37,5 +37,4 @@ public sealed partial record HpdBaseWorkflowDefinition
 [JsonSerializable(typeof(HpdBaseWorkflowRun))]
 [JsonSerializable(typeof(HpdBaseWorkflowJob))]
 [JsonSerializable(typeof(QueuedWorkflowRun))]
-[JsonSerializable(typeof(HPD.Graph.Abstractions.Storage.GraphExecutionRecord))]
 internal sealed partial class HpdWorkflowStoreJsonContext : JsonSerializerContext;

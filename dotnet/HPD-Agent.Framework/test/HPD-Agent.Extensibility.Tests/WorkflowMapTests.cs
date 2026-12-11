@@ -481,6 +481,5 @@ public sealed class WorkflowEventDeliveryTests
         Assert.Equal("publish", Assert.Single(events.OfType<WorkflowAgentSkippedEvent>()).AgentId);
         var step = Assert.Single(events.OfType<WorkflowAgentStartedEvent>(), evt => evt.AgentId == "sub/list");
         Assert.Equal("sub/list", step.Labels!["workflow.node"]);
-        Assert.NotEmpty(events.OfType<WorkflowLayerStartedEvent>());
     }
 }

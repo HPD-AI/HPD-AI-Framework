@@ -13,6 +13,12 @@ public abstract record GraphEvent : Event
     /// Contains graph ID, execution state, and metadata.
     /// </summary>
     public GraphExecutionContext? GraphContext { get; init; }
+
+    /// <summary>
+    /// The sequence number of the journal entry the event reports, so an observer can rebuild state from events or
+    /// from the journal and get the same answer. Null for an event that reports no journal entry.
+    /// </summary>
+    public long? JournalSequence { get; init; }
 }
 
 /// <summary>
@@ -38,11 +44,6 @@ public sealed record GraphExecutionContext
     /// Number of nodes completed so far.
     /// </summary>
     public int CompletedNodes { get; init; }
-
-    /// <summary>
-    /// Current execution layer index (null if not layer-based).
-    /// </summary>
-    public int? CurrentLayer { get; init; }
 
     /// <summary>
     /// Additional metadata for cross-domain scenarios.

@@ -32,6 +32,31 @@ public sealed class HangingClient : IChatClient
     }
 }
 
+/// <summary>
+/// A workflow step that, when it holds, waits until its run is stopped, as work interrupted by the application stopping.
+/// A step runs again when its run resumes; an agent node that was cut off does not.
+/// </summary>
+public sealed class PausingStep(bool hold) : HPD.Graph.Abstractions.Handlers.IGraphNodeHandler<HPD.Graph.Core.Context.GraphContext>
+{
+    public const string Name = "pause";
+
+    public TaskCompletionSource Reached { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+    public string HandlerName => Name;
+
+    public async Task<HPD.Graph.Abstractions.Execution.NodeExecutionResult> ExecuteAsync(
+        HPD.Graph.Core.Context.GraphContext context,
+        HPD.Graph.Abstractions.Handlers.HandlerInputs inputs,
+        CancellationToken cancellationToken = default)
+    {
+        Reached.TrySetResult();
+        if (hold)
+            await Task.Delay(Timeout.Infinite, cancellationToken);
+        return HPD.Graph.Abstractions.Execution.NodeExecutionResult.Success.Single(
+            new Dictionary<string, object>(), TimeSpan.Zero, new HPD.Graph.Abstractions.Execution.NodeExecutionMetadata());
+    }
+}
+
 public sealed class WorkflowResumeTests : IDisposable
 {
     private static readonly TimeSpan Wait = TimeSpan.FromSeconds(30);
@@ -44,7 +69,8 @@ public sealed class WorkflowResumeTests : IDisposable
     private Task<AgentRuntime> Start(
         IChatClient writer,
         IChatClient publisher,
-        GraphBuilder? workflow = null)
+        GraphBuilder? workflow = null,
+        PausingStep? step = null)
     {
         var builder = new AgentRuntimeBuilder()
             .WithEventApplicationIdentity(typeof(WorkflowResumeTests).Assembly.GetName().Name!)
@@ -52,6 +78,8 @@ public sealed class WorkflowResumeTests : IDisposable
             .WithWorkflowStore(new JsonGraphDefinitionStore(Path.Combine(_root, "workflows")))
             .AddAgent("writer", new AgentConfig { Name = "writer" }.WithChatClient(writer), isDefault: true)
             .AddAgent("publisher", new AgentConfig { Name = "publisher" }.WithChatClient(publisher));
+        if (step is not null)
+            builder.AddWorkflowHandler(step);
         if (workflow is not null)
             builder.AddWorkflow("post", workflow);
         return builder.BuildAsync();
@@ -107,7 +135,7 @@ public sealed class WorkflowResumeTests : IDisposable
     }
 
     [Fact]
-    public async Task ARunStoppedInAnAgent_RunsOnlyThatAgentAndWhatFollows()
+    public async Task ARunStoppedInAnAgent_DoesNotRunThatAgentAgain()
     {
         var writer = new EchoClient(_ => "the draft");
         var hanging = new HangingClient();
@@ -123,10 +151,44 @@ public sealed class WorkflowResumeTests : IDisposable
         await using var second = await Start(writer, publisher, Post());
         var result = await second.WorkflowRuns.ResumeAsync(start.RunId).Completion.WaitAsync(Wait);
 
+        // The cut-off turn may have had effects, so the node settles failed rather than taking another turn.
+        Assert.False(result.Success);
+        Assert.Contains("may not run again", result.Error);
+        Assert.Single(writer.Calls);
+        Assert.Empty(publisher.Calls);
+        Assert.Empty(await second.WorkflowRuns.ListUnfinishedAsync());
+    }
+
+    [Fact]
+    public async Task ARunStoppedInAStep_RunsThatStepAgain_AndWhatFollows_ButNotWhatSettled()
+    {
+        static GraphBuilder Paused() => AgentWorkflow.Create("post")
+            .AddAgent("write", "writer")
+            .AddHandlerNode("pause", "pause", PausingStep.Name)
+            .AddAgent("publish", "publisher")
+            .Start("write")
+            .From("write").To("pause").Done()
+            .From("pause").To("publish").Done();
+        var writer = new EchoClient(_ => "the draft");
+        var holding = new PausingStep(hold: true);
+        WorkflowRunStart start;
+        await using (var first = await Start(writer, new EchoClient(_ => "early"), Paused(), holding))
+        {
+            var run = first.RunWorkflowAsync("post", "Write.");
+            await holding.Reached.Task.WaitAsync(Wait);
+            start = await run.Started;
+        }
+
+        var publisher = new EchoClient(_ => "published");
+        var passing = new PausingStep(hold: false);
+        await using var second = await Start(writer, publisher, Paused(), passing);
+        var result = await second.WorkflowRuns.ResumeAsync(start.RunId).Completion.WaitAsync(Wait);
+
         Assert.True(result.Success, result.Error);
         Assert.Equal("published", result.Output);
+        Assert.True(passing.Reached.Task.IsCompleted);
         Assert.Single(writer.Calls);
-        Assert.Contains("the draft", publisher.Calls.Single().Message);
+        Assert.Single(publisher.Calls);
     }
 
     [Fact]

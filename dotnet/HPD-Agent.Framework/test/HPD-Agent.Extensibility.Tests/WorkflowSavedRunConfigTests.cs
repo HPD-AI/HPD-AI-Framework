@@ -16,13 +16,19 @@ public sealed class WorkflowSavedRunConfigTests : IDisposable
 
     public void Dispose() => Directory.Delete(_root, recursive: true);
 
-    private static GraphBuilder Post() => AgentWorkflow.Create("post").AddAgent("write", "writer").Start("write");
+    // A run is stopped in the step, which runs again on resume, and the agent after it runs with the configs.
+    private static GraphBuilder Post() => AgentWorkflow.Create("post")
+        .AddHandlerNode("pause", "pause", PausingStep.Name)
+        .AddAgent("write", "writer")
+        .Start("pause")
+        .From("pause").To("write").Done();
 
-    private Task<AgentRuntime> Start(IChatClient writer) => new AgentRuntimeBuilder()
+    private Task<AgentRuntime> Start(IChatClient writer, PausingStep? step = null) => new AgentRuntimeBuilder()
         .WithEventApplicationIdentity(typeof(WorkflowSavedRunConfigTests).Assembly.GetName().Name!)
         .WithFileSessionStore(Path.Combine(_root, "sessions"))
         .WithWorkflowStore(new JsonGraphDefinitionStore(Path.Combine(_root, "workflows")))
         .AddAgent("writer", new AgentConfig { Name = "writer" }.WithChatClient(writer), isDefault: true)
+        .AddWorkflowHandler(step ?? new PausingStep(hold: false))
         .AddWorkflow("post", Post())
         .BuildAsync();
 
@@ -56,12 +62,12 @@ public sealed class WorkflowSavedRunConfigTests : IDisposable
     [InlineData(true, 0.7f)]
     public async Task AResumedRunKeepsItsRunConfigs_UnlessGivenOthers(bool giveOthers, float expected)
     {
-        var hanging = new HangingClient();
+        var holding = new PausingStep(hold: true);
         WorkflowRunStart start;
-        await using (var first = await Start(hanging))
+        await using (var first = await Start(new EchoClient(_ => "early"), holding))
         {
             var run = first.RunWorkflowAsync("post", "go", runConfigs: [Warm(0.2f)]);
-            await hanging.Called.Task.WaitAsync(Wait);
+            await holding.Reached.Task.WaitAsync(Wait);
             start = await run.Started;
         }
 
@@ -82,14 +88,14 @@ public sealed class WorkflowSavedRunConfigTests : IDisposable
         {
             Clients = { Chat = new ChatClientConfig { Temperature = 0.3f, ConfigureOptions = _ => { } } }
         };
-        var hanging = new HangingClient();
+        var holding = new PausingStep(hold: true);
         WorkflowRunStart start;
-        await using (var first = await Start(hanging))
+        await using (var first = await Start(new EchoClient(_ => "early"), holding))
         {
             await Assert.ThrowsAsync<ArgumentException>(() => first.QueueWorkflowAsync(
                 "post", "go", new WorkflowQueueOptions { RunConfigs = [inCode] }));
             var run = first.RunWorkflowAsync("post", "go", runConfigs: [inCode]);
-            await hanging.Called.Task.WaitAsync(Wait);
+            await holding.Reached.Task.WaitAsync(Wait);
             start = await run.Started;
         }
 

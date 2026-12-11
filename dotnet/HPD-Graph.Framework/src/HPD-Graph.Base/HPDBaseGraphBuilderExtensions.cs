@@ -5,13 +5,17 @@ namespace HPD.Graph.Base;
 /// <summary>Provides HPD-Graph registration helpers for an HPD.Base application graph.</summary>
 public static class HPDBaseGraphBuilderExtensions
 {
-    /// <summary>Installs Graph's private checkpoint collection and atomic persistence operation.</summary>
+    /// <summary>
+    /// Installs Graph's execution journals (<see cref="BaseGraphJournalStore"/>), and the atomic operation that
+    /// schedules the continuation of a suspended graph activation.
+    /// </summary>
     public static HPDBaseBuilder AddGraphPersistence(this HPDBaseBuilder builder)
     {
         ArgumentNullException.ThrowIfNull(builder);
         return builder
-            .AddCollection(BaseGraphCheckpointRecord.Collection)
-            .AddModuleMutation(BaseGraphCheckpointMutation.Definition, BaseGraphCheckpointMutation.Identity);
+            .AddCollection(BaseGraphJournalRecord.Collection)
+            .AddCollection(BaseGraphContinuationRecord.Collection)
+            .AddModuleMutation(BaseGraphContinuationMutation.Definition, BaseGraphContinuationMutation.Identity);
     }
 
     /// <summary>

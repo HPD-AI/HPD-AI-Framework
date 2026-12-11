@@ -25,7 +25,7 @@ public interface IGraphOrchestrator<TContext> where TContext : class, IGraphCont
         CancellationToken cancellationToken = default);
 
     /// <summary>
-    /// Resume graph execution from checkpoint.
+    /// Resume graph execution from its execution journal.
     /// Skips already-completed nodes.
     /// </summary>
     /// <param name="context">Execution context with completed nodes tracked</param>

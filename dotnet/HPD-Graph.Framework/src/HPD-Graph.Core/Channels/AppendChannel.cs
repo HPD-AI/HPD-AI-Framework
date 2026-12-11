@@ -8,7 +8,7 @@ namespace HPD.Graph.Core.Channels;
 /// Prevents data loss in parallel execution.
 /// Thread-safe implementation using lock-based synchronization.
 /// </summary>
-public sealed class AppendChannel<T> : IGraphChannel
+public sealed class AppendChannel<T> : IGraphChannel, IForkableChannel
 {
     private readonly List<T> _values = new();
     private readonly object _lock = new();
@@ -83,6 +83,16 @@ public sealed class AppendChannel<T> : IGraphChannel
         {
             _values.Clear();
             Version++;
+        }
+    }
+
+    IGraphChannel IForkableChannel.Fork()
+    {
+        lock (_lock)
+        {
+            var fork = new AppendChannel<T>(Name) { Version = Version };
+            fork._values.AddRange(_values);
+            return fork;
         }
     }
 }

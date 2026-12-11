@@ -30,6 +30,7 @@ public sealed class GraphConfigExporter
             OutputNodes = graph.OutputNodes,
             Config = graph.Config,
             MaxIterations = graph.MaxIterations,
+            MaxParallelExecutions = graph.MaxParallelExecutions,
             ExecutionTimeout = graph.ExecutionTimeout,
             CloningPolicy = ExportCloningPolicy(graph.CloningPolicy),
             IterationOptions = ExportIterationOptions(graph.IterationOptions),
@@ -66,9 +67,9 @@ public sealed class GraphConfigExporter
                     OnTimeout = approval.OnTimeout
                 }
                 : null,
-            EnableCheckpointing = node.EnableCheckpointing,
             MaxExecutions = node.MaxExecutions,
             MaxParallelExecutions = node.MaxParallelExecutions,
+            Replay = node.Replay,
             OutputPortCount = node.OutputPortCount,
             SubGraphRef = node.SubGraphRef,
             SubGraph = node.SubGraph is null ? null : ExportGraph(node.SubGraph),

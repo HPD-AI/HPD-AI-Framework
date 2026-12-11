@@ -7,29 +7,29 @@ using HPD.Graph.Abstractions.Events;
 using HPD.Graph.Abstractions.Execution;
 using HPD.Graph.Abstractions.Graph;
 using HPD.Graph.Abstractions.Handlers;
-using HPD.Graph.Core.Checkpointing;
+using HPD.Graph.Abstractions.Journal;
+using HPD.Graph.Core.Journal;
 using HPD.Graph.Core.Context;
 using HPD.Graph.Core.Orchestration;
 using Xunit;
 
-namespace HPD.Graph.Tests.Checkpointing;
+namespace HPD.Graph.Tests.Journal;
 
 /// <summary>
-/// Tests for checkpoint compatibility with sensor polling pattern.
-/// Verifies that polling state persists across checkpoint/resume cycles.
+/// Polling nodes journal each poll, so a resumed execution polls on from where it got to.
 /// </summary>
-public class PollingCheckpointTests
+public class PollingJournalTests
 {
     /// <summary>
     /// Test handler that tracks polling attempts and can succeed after N attempts.
     /// </summary>
-    private class CheckpointTestPollingHandler : IGraphNodeHandler<GraphContext>
+    private class JournalTestPollingHandler : IGraphNodeHandler<GraphContext>
     {
-        public string HandlerName => "CheckpointTestPollingHandler";
+        public string HandlerName => "JournalTestPollingHandler";
         private int _pollCount = 0;
         private readonly int _successAfter;
 
-        public CheckpointTestPollingHandler(int successAfter = 5)
+        public JournalTestPollingHandler(int successAfter = 5)
         {
             _successAfter = successAfter;
         }
@@ -51,7 +51,7 @@ public class PollingCheckpointTests
 
             return Task.FromResult<NodeExecutionResult>(
                 NodeExecutionResult.Suspended.ForPolling(
-                    suspendToken: $"checkpoint-poll-{_pollCount}",
+                    suspendToken: $"journal-poll-{_pollCount}",
                     retryAfter: TimeSpan.FromMilliseconds(50),
                     maxWaitTime: TimeSpan.FromSeconds(10),
                     message: $"Polling attempt {_pollCount}"
@@ -61,10 +61,10 @@ public class PollingCheckpointTests
     }
 
     [Fact]
-    public async Task PollingState_CheckpointSaved_DuringPolling()
+    public async Task PollingNode_JournalsPolls_DuringPolling()
     {
         // Arrange - Create a graph with a polling node
-        var handler = new CheckpointTestPollingHandler(successAfter: 3);
+        var handler = new JournalTestPollingHandler(successAfter: 3);
         var graph = new TestGraphBuilder()
             .AddStartNode()
             .AddHandlerNode("poller", handler.HandlerName)
@@ -73,17 +73,18 @@ public class PollingCheckpointTests
             .AddEdge("poller", "end")
             .Build();
 
-        var store = new InMemoryCheckpointStore();
+        var store = new InMemoryGraphJournalStore();
         var services = TestServiceProvider.CreateWithHandler(handler);
-        var context = new GraphContext("test-checkpoint-polling", graph, services);
-        var orchestrator = new GraphOrchestrator<GraphContext>(services, checkpointStore: store);
+        var context = new GraphContext("test-journal-polling", graph, services);
+        var orchestrator = new GraphOrchestrator<GraphContext>(services, journalStore: store);
 
         // Act - Execute to completion (handler succeeds after 3 polls)
         await orchestrator.ExecuteAsync(context);
 
-        // Assert - Verify checkpoints were created during execution
-        var checkpoints = await store.ListCheckpointsAsync("test-checkpoint-polling");
-        checkpoints.Should().NotBeEmpty("checkpoints should be saved during polling");
+        // Assert - Verify the journal recorded the polls
+        var polls = (await store.ReadAsync("test-journal-polling")).OfType<PollAttemptedEntry>().ToList();
+        polls.Should().NotBeEmpty("the journal should record each poll");
+        polls.Should().AllSatisfy(p => p.NodePath.Should().Contain("poller"));
 
         // Verify handler was called multiple times (polling occurred)
         handler.PollCount.Should().Be(3, "handler should have polled 3 times before success");
@@ -98,10 +99,10 @@ public class PollingCheckpointTests
     }
 
     [Fact]
-    public async Task PollingNode_CreatesCheckpoints_AtEachPollAttempt()
+    public async Task PollingNode_JournalsEachPollAttempt()
     {
         // Arrange - Create a polling handler that polls multiple times
-        var handler = new CheckpointTestPollingHandler(successAfter: 4);
+        var handler = new JournalTestPollingHandler(successAfter: 4);
         var graph = new TestGraphBuilder()
             .AddStartNode()
             .AddHandlerNode("poller", handler.HandlerName)
@@ -110,17 +111,17 @@ public class PollingCheckpointTests
             .AddEdge("poller", "end")
             .Build();
 
-        var store = new InMemoryCheckpointStore();
+        var store = new InMemoryGraphJournalStore();
         var services = TestServiceProvider.CreateWithHandler(handler);
-        var context = new GraphContext("test-multiple-checkpoints", graph, services);
-        var orchestrator = new GraphOrchestrator<GraphContext>(services, checkpointStore: store);
+        var context = new GraphContext("test-multiple-polls", graph, services);
+        var orchestrator = new GraphOrchestrator<GraphContext>(services, journalStore: store);
 
         // Act - Execute to completion
         await orchestrator.ExecuteAsync(context);
 
-        // Assert - Verify multiple checkpoints were created (one per poll suspension)
-        var checkpoints = await store.ListCheckpointsAsync("test-multiple-checkpoints");
-        checkpoints.Should().NotBeEmpty("checkpoints should be created during polling");
+        // Assert - Verify the journal recorded one poll per suspension, numbered from 0
+        var polls = (await store.ReadAsync("test-multiple-polls")).OfType<PollAttemptedEntry>().ToList();
+        polls.Select(p => p.PollAttempt).Should().Equal([0, 1, 2], "the handler suspended three times before succeeding");
 
         // Verify handler completed successfully after 4 attempts
         handler.PollCount.Should().Be(4);
@@ -128,10 +129,10 @@ public class PollingCheckpointTests
     }
 
     [Fact]
-    public async Task PollingNode_WithCheckpointStore_CompletesSuccessfully()
+    public async Task PollingNode_WithJournalStore_CompletesSuccessfully()
     {
-        // Arrange - Simple test verifying polling works with checkpoint store enabled
-        var handler = new CheckpointTestPollingHandler(successAfter: 2);
+        // Arrange - Simple test verifying polling works with a journal store
+        var handler = new JournalTestPollingHandler(successAfter: 2);
         var graph = new TestGraphBuilder()
             .AddStartNode()
             .AddHandlerNode("poller", handler.HandlerName)
@@ -140,10 +141,10 @@ public class PollingCheckpointTests
             .AddEdge("poller", "end")
             .Build();
 
-        var store = new InMemoryCheckpointStore();
+        var store = new InMemoryGraphJournalStore();
         var services = TestServiceProvider.CreateWithHandler(handler);
-        var context = new GraphContext("test-with-checkpoint", graph, services);
-        var orchestrator = new GraphOrchestrator<GraphContext>(services, checkpointStore: store);
+        var context = new GraphContext("test-with-journal", graph, services);
+        var orchestrator = new GraphOrchestrator<GraphContext>(services, journalStore: store);
 
         // Act - Execute to completion
         await orchestrator.ExecuteAsync(context);
@@ -153,16 +154,16 @@ public class PollingCheckpointTests
         context.GetNodeState("poller").Should().Be(NodeState.Succeeded);
         context.IsNodeComplete("poller").Should().BeTrue();
 
-        // Verify at least one checkpoint was saved
-        var checkpoints = await store.ListCheckpointsAsync("test-with-checkpoint");
-        checkpoints.Should().NotBeEmpty("checkpoint store should have saved checkpoints");
+        // Verify the journal recorded at least one poll
+        var polls = (await store.ReadAsync("test-with-journal")).OfType<PollAttemptedEntry>().ToList();
+        polls.Should().NotBeEmpty("the journal should record the poll");
     }
 
     [Fact]
-    public async Task PollingNode_CheckpointStore_HandlesMultipleExecutions()
+    public async Task PollingNode_JournalStore_KeepsExecutionsApart()
     {
-        // Arrange - Verify checkpoint store works across multiple graph executions
-        var handler1 = new CheckpointTestPollingHandler(successAfter: 2);
+        // Arrange - Verify one journal store keeps each execution's polls under its own execution id
+        var handler1 = new JournalTestPollingHandler(successAfter: 2);
         var graph = new TestGraphBuilder()
             .AddStartNode()
             .AddHandlerNode("poller", handler1.HandlerName)
@@ -171,38 +172,38 @@ public class PollingCheckpointTests
             .AddEdge("poller", "end")
             .Build();
 
-        var store = new InMemoryCheckpointStore();
+        var store = new InMemoryGraphJournalStore();
 
         // Act - Execute first time
         var services1 = TestServiceProvider.CreateWithHandler(handler1);
         var context1 = new GraphContext("test-multi-exec", graph, services1);
-        var orchestrator1 = new GraphOrchestrator<GraphContext>(services1, checkpointStore: store);
+        var orchestrator1 = new GraphOrchestrator<GraphContext>(services1, journalStore: store);
         await orchestrator1.ExecuteAsync(context1);
 
-        var checkpointsAfterFirst = await store.ListCheckpointsAsync("test-multi-exec");
+        var pollsOfFirst = (await store.ReadAsync("test-multi-exec")).OfType<PollAttemptedEntry>().ToList();
 
         // Execute second time with different handler instance
-        var handler2 = new CheckpointTestPollingHandler(successAfter: 3);
+        var handler2 = new JournalTestPollingHandler(successAfter: 3);
         var services2 = TestServiceProvider.CreateWithHandler(handler2);
         var context2 = new GraphContext("test-multi-exec-2", graph, services2);
-        var orchestrator2 = new GraphOrchestrator<GraphContext>(services2, checkpointStore: store);
+        var orchestrator2 = new GraphOrchestrator<GraphContext>(services2, journalStore: store);
         await orchestrator2.ExecuteAsync(context2);
 
-        var checkpointsAfterSecond = await store.ListCheckpointsAsync("test-multi-exec-2");
+        var pollsOfSecond = (await store.ReadAsync("test-multi-exec-2")).OfType<PollAttemptedEntry>().ToList();
 
-        // Assert - Verify both executions saved checkpoints
-        checkpointsAfterFirst.Should().NotBeEmpty("first execution should save checkpoints");
-        checkpointsAfterSecond.Should().NotBeEmpty("second execution should save checkpoints");
+        // Assert - Verify each execution's journal holds only its own polls
+        pollsOfFirst.Select(p => p.PollAttempt).Should().Equal([0], "the first handler suspended once");
+        pollsOfSecond.Select(p => p.PollAttempt).Should().Equal([0, 1], "the second handler suspended twice");
 
         handler1.PollCount.Should().Be(2);
         handler2.PollCount.Should().Be(3);
     }
 
     [Fact]
-    public async Task PollingNode_WithCheckpointStore_EmitsPollingEvents()
+    public async Task PollingNode_WithJournalStore_EmitsPollingEvents()
     {
         // Arrange - Setup event tracking
-        var handler = new CheckpointTestPollingHandler(successAfter: 3);
+        var handler = new JournalTestPollingHandler(successAfter: 3);
         var graph = new TestGraphBuilder()
             .AddStartNode()
             .AddHandlerNode("poller", handler.HandlerName)
@@ -211,7 +212,7 @@ public class PollingCheckpointTests
             .AddEdge("poller", "end")
             .Build();
 
-        var store = new InMemoryCheckpointStore();
+        var store = new InMemoryGraphJournalStore();
         var services = TestServiceProvider.CreateWithHandler(handler);
         var coordinator = new EventCoordinator();
         var context = new GraphContext("test-polling-events", graph, services)
@@ -220,7 +221,7 @@ public class PollingCheckpointTests
         };
 
         var pollingEvents = new List<NodePollingEvent>();
-        var orchestrator = new GraphOrchestrator<GraphContext>(services, checkpointStore: store);
+        var orchestrator = new GraphOrchestrator<GraphContext>(services, journalStore: store);
         await using var eventSubscription = coordinator.CreateChannelInbox(EventChannel.Synchronous);
 
         // Act - Execute and collect events

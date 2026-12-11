@@ -8,7 +8,7 @@ export const STUDIO_RESOURCE_KINDS = Object.freeze([
   'subject', 'lifecycleConsumer', 'lifecycleCheckpoint', 'retirementBarrier', 'textIndex', 'vectorIndex',
   'searchRebuild', 'certificationReceipt', 'policy', 'grant', 'store', 'provider', 'schema', 'migration',
   'backup', 'restore', 'maintenance', 'health', 'diagnostic', 'quarantineItem', 'graphDefinition',
-  'graphExecution', 'graphNode', 'graphChannel', 'graphCheckpoint',
+  'graphExecution', 'graphNode', 'graphChannel',
   'agent', 'agentSession', 'agentThread', 'agentExecution', 'toolHarness', 'agentTrace',
   'aiFunction', 'aiFunctionAction'
 ] as const);
@@ -42,7 +42,6 @@ const members: Readonly<Record<StudioResourceKind, readonly (readonly [string, M
   quarantineItem: [['quarantineKind','text'],['owningSubsystemId','text'],['quarantineIdentity','text']],
   graphDefinition: [['graphId','text'],['graphVersion','text']], graphExecution: [['graphId','text'],['graphVersion','text'],['executionId','text']],
   graphNode: [['graphId','text'],['graphVersion','text'],['executionId','text'],['nodeId','text']], graphChannel: [['graphId','text'],['graphVersion','text'],['executionId','text'],['channelId','text']],
-  graphCheckpoint: [['graphId','text'],['graphVersion','text'],['executionId','text'],['checkpointId','text']],
   agent: [['agentId','text']], agentSession: [['sessionId','text']],
   agentThread: [['sessionId','text'],['threadId','text']],
   agentExecution: [['sessionId','text'],['threadId','text'],['threadExecutionId','text']],

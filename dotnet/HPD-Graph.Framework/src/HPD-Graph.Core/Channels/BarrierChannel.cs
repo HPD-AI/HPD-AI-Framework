@@ -7,7 +7,7 @@ using HPD.Graph.Abstractions.Channels;
 /// Useful for synchronization points in parallel execution.
 /// Example: Wait for all parallel tasks to complete before proceeding.
 /// </summary>
-public class BarrierChannel<T> : IGraphChannel
+public class BarrierChannel<T> : IGraphChannel, IForkableChannel
 {
     private readonly object _lock = new();
     private readonly List<T> _values = new();
@@ -134,5 +134,15 @@ public class BarrierChannel<T> : IGraphChannel
     {
         // Clear is equivalent to Reset for barrier channels
         Reset();
+    }
+
+    IGraphChannel IForkableChannel.Fork()
+    {
+        lock (_lock)
+        {
+            var fork = new BarrierChannel<T>(Name, _requiredCount) { Version = Version };
+            fork._values.AddRange(_values);
+            return fork;
+        }
     }
 }

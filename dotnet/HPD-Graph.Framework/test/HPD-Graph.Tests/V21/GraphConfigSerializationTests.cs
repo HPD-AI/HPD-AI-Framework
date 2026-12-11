@@ -62,7 +62,6 @@ internal static class GraphConfigSerializationTests
                     ExhaustionMode = PropagationModeConfig.Isolate,
                 },
                 OutputContract = AnswerContract(),
-                EnableCheckpointing = false,
                 MaxExecutions = 5,
                 MaxParallelExecutions = 2,
                 OutputPortCount = 2,

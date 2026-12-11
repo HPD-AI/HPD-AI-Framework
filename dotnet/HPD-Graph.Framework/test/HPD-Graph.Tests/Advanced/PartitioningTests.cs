@@ -24,7 +24,7 @@ public class PartitioningTests
             services,
             cacheStore: new InMemoryNodeCacheStore(),
             fingerprintCalculator: new HierarchicalFingerprintCalculator(),
-            checkpointStore: null,
+            journalStore: null,
             affectedNodeDetector: null,
             snapshotStore: null,
             artifactRegistry: new InMemoryArtifactRegistry()
@@ -286,7 +286,7 @@ public class PartitioningTests
             services,
             cacheStore: new InMemoryNodeCacheStore(),
             fingerprintCalculator: new HierarchicalFingerprintCalculator(),
-            checkpointStore: null,
+            journalStore: null,
             affectedNodeDetector: null,
             snapshotStore: null,
             artifactRegistry: artifactRegistry

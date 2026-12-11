@@ -1,0 +1,571 @@
+using System.Collections.Concurrent;
+using FluentAssertions;
+using HPD.Graph.Abstractions.Execution;
+using HPD.Graph.Abstractions.Graph;
+using HPD.Graph.Abstractions.Handlers;
+using HPD.Graph.Abstractions.Journal;
+using HPD.Graph.Core.Builders;
+using HPD.Graph.Core.Channels;
+using HPD.Graph.Core.Context;
+using HPD.Graph.Core.Journal;
+using HPD.Graph.Core.Orchestration;
+using Microsoft.Extensions.DependencyInjection;
+using Xunit;
+using GraphDefinition = HPD.Graph.Abstractions.Graph.Graph;
+
+namespace HPD.Graph.Tests.Journal;
+
+/// <summary>
+/// Ready-set scheduling and the execution journal (proposal 009): nodes start when their inputs settle, every node
+/// commits when it settles, and an execution resumes from its journal. A crash is simulated by a store that stops
+/// accepting entries; the execution is then resumed from what the store holds.
+/// </summary>
+public sealed class JournalExecutionTests
+{
+    private const string Run = "run";
+
+    private readonly ConcurrentDictionary<string, int> _runs = new();
+    private readonly InMemoryGraphJournalStore _store = new();
+
+    /// <summary>A handler whose result is given per call; it counts its runs.</summary>
+    private sealed class Step(string name, ConcurrentDictionary<string, int> runs, Func<int, GraphContext, Task<NodeExecutionResult>> body)
+        : IGraphNodeHandler<GraphContext>
+    {
+        private int _calls;
+
+        public string HandlerName => name;
+
+        public async Task<NodeExecutionResult> ExecuteAsync(GraphContext context, HandlerInputs inputs, CancellationToken cancellationToken = default)
+        {
+            runs.AddOrUpdate(Key(context), 1, (_, count) => count + 1);
+            return await body(Interlocked.Increment(ref _calls), context);
+        }
+
+        // Inside a map item the count is kept per item.
+        private string Key(GraphContext context) =>
+            context.Channels.Contains("input:index") ? $"{name}[{context.Channels["input:index"].Get<object>()}]" : name;
+    }
+
+    private static NodeExecutionResult Done(object? value = null) => NodeExecutionResult.Success.Single(
+        new Dictionary<string, object> { ["output"] = value ?? "done" }, TimeSpan.Zero, new NodeExecutionMetadata());
+
+    private static Func<int, GraphContext, Task<NodeExecutionResult>> Returns(object? value = null) =>
+        (_, _) => Task.FromResult(Done(value));
+
+    /// <summary>Accepts entries until <paramref name="crashAt"/> matches one, then refuses all: the process died.</summary>
+    private sealed class CrashingStore(IGraphJournalStore inner, Func<GraphJournalEntry, bool> crashAt) : IGraphJournalStore
+    {
+        private volatile bool _crashed;
+
+        public GraphJournalPersistence PersistenceCapability => inner.PersistenceCapability;
+
+        public Task AppendAsync(string executionId, long expectedSequence, IReadOnlyList<GraphJournalEntry> entries, CancellationToken ct = default)
+        {
+            if (_crashed || entries.Any(crashAt))
+            {
+                _crashed = true;
+                throw new IOException("crashed");
+            }
+
+            return inner.AppendAsync(executionId, expectedSequence, entries, ct);
+        }
+
+        public Task<IReadOnlyList<GraphJournalEntry>> ReadAsync(string executionId, long fromSequence = 0, CancellationToken ct = default) =>
+            inner.ReadAsync(executionId, fromSequence, ct);
+
+        public Task<GraphJournalClaim?> ClaimAsync(string executionId, string owner, TimeSpan lease, CancellationToken ct = default) =>
+            inner.ClaimAsync(executionId, owner, lease, ct);
+
+        public Task<GraphJournalClaim?> RenewAsync(GraphJournalClaim claim, TimeSpan lease, CancellationToken ct = default) =>
+            inner.RenewAsync(claim, lease, ct);
+
+        public Task ReleaseAsync(GraphJournalClaim claim, CancellationToken ct = default) => inner.ReleaseAsync(claim, ct);
+
+        public Task<IReadOnlyList<GraphJournalExecution>> ListUnfinishedAsync(string? ownerKey = null, CancellationToken ct = default) =>
+            inner.ListUnfinishedAsync(ownerKey, ct);
+
+        public Task DeleteAsync(string executionId, CancellationToken ct = default) => inner.DeleteAsync(executionId, ct);
+
+        public Task DeleteOwnedAsync(string ownerKey, CancellationToken ct = default) => inner.DeleteOwnedAsync(ownerKey, ct);
+    }
+
+    private IServiceProvider Services(params (string Name, Func<int, GraphContext, Task<NodeExecutionResult>> Body)[] steps) =>
+        Services(null, steps);
+
+    private IServiceProvider Services(INodeApprover? approver, params (string Name, Func<int, GraphContext, Task<NodeExecutionResult>> Body)[] steps)
+    {
+        var services = new ServiceCollection();
+        foreach (var (name, body) in steps)
+            services.AddSingleton<IGraphNodeHandler<GraphContext>>(new Step(name, _runs, body));
+        if (approver is not null)
+            services.AddSingleton(approver);
+        return services.BuildServiceProvider();
+    }
+
+    private static GraphContext Context(GraphDefinition graph, IServiceProvider services, GraphChannelSet? channels = null) =>
+        new(Run, graph, services, channels);
+
+    private Task<GraphContext> ExecuteAsync(GraphDefinition graph, IServiceProvider services, IGraphJournalStore? store = null, GraphChannelSet? channels = null) =>
+        new GraphOrchestrator<GraphContext>(services, journalStore: store ?? _store).ExecuteAsync(Context(graph, services, channels));
+
+    private Task<GraphContext> ResumeAsync(GraphDefinition graph, IServiceProvider services) =>
+        new GraphOrchestrator<GraphContext>(services, journalStore: _store).ResumeAsync(Context(graph, services));
+
+    private Task CrashAsync(GraphDefinition graph, IServiceProvider services, Func<GraphJournalEntry, bool> crashAt) =>
+        Assert.ThrowsAsync<GraphJournalAppendException>(() => ExecuteAsync(graph, services, new CrashingStore(_store, crashAt)));
+
+    private async Task<IReadOnlyList<GraphJournalEntry>> JournalAsync() => await _store.ReadAsync(Run);
+
+    private static bool Settled(GraphJournalEntry entry, string path) => entry is NodeSettledEntry settled && settled.NodePath == path;
+
+    private async Task UntilSettledAsync(params string[] paths)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        while (!paths.All(path => _store.ReadAsync(Run).Result.Any(entry => Settled(entry, path))))
+            await Task.Delay(5, timeout.Token);
+    }
+
+    private static GraphDefinition Fan(Action<NodeBuilder>? configureLast = null) => new GraphBuilder().WithName("fan")
+        .AddHandlerNode("a", "a", "a")
+        .AddHandlerNode("b", "b", "b")
+        .AddHandlerNode("c", "c", "c", configureLast)
+        .AddHandlerNode("join", "join", "join")
+        .Start("a", "b", "c")
+        .From("a", "b", "c").To("join").Done()
+        .Build();
+
+    [Fact]
+    public async Task ANodeStartsAsSoonAsItsInputsSettle_WithoutWaitingForUnrelatedNodes()
+    {
+        var afterRan = new TaskCompletionSource();
+        var graph = new GraphBuilder().WithName("ready")
+            .AddHandlerNode("slow", "slow", "slow")
+            .AddHandlerNode("fast", "fast", "fast")
+            .AddHandlerNode("after", "after", "after")
+            .Start("slow", "fast")
+            .From("fast").To("after").Done()
+            .Build();
+        var services = Services(
+            ("slow", async (_, _) =>
+            {
+                // A layer would hold "after" back until this settles; the ready set does not.
+                await afterRan.Task.WaitAsync(TimeSpan.FromSeconds(10));
+                return Done();
+            }),
+            ("fast", Returns()),
+            ("after", (_, _) =>
+            {
+                afterRan.SetResult();
+                return Task.FromResult(Done());
+            }));
+
+        var context = await ExecuteAsync(graph, services);
+
+        context.CompletedNodes.Should().Contain(["slow", "fast", "after"]);
+        var journal = await JournalAsync();
+        var afterStarted = journal.OfType<NodeStartedEntry>().Single(entry => entry.NodePath == "after").Sequence;
+        var slowSettled = journal.OfType<NodeSettledEntry>().Single(entry => entry.NodePath == "slow").Sequence;
+        afterStarted.Should().BeLessThan(slowSettled);
+    }
+
+    [Fact]
+    public async Task ACrashedExecutionResumes_WithoutRunningSettledNodesAgain_AndRunsAnInFlightIdempotentNodeAgain()
+    {
+        var services = Services(("a", Returns()), ("b", Returns()), ("join", Returns()),
+            ("c", async (call, _) =>
+            {
+                if (call == 1)
+                    await UntilSettledAsync("a", "b");
+                return Done();
+            }));
+
+        var graph = Fan();
+        await CrashAsync(graph, services, entry => Settled(entry, "c"));
+        var context = await ResumeAsync(graph, services);
+
+        _runs.Should().Contain(new KeyValuePair<string, int>("a", 1));
+        _runs.Should().Contain(new KeyValuePair<string, int>("b", 1));
+        _runs.Should().Contain(new KeyValuePair<string, int>("c", 2));
+        _runs.Should().Contain(new KeyValuePair<string, int>("join", 1));
+        context.CompletedNodes.Should().Contain(["a", "b", "c", "join"]);
+        (await JournalAsync()).Last().Should().BeOfType<ExecutionEndedEntry>()
+            .Which.Status.Should().Be(GraphExecutionStatus.Succeeded);
+    }
+
+    [Fact]
+    public async Task AnInFlightNodeThatMayNotRunTwice_SettlesFailedAsEffectUnknown_AndItsErrorPolicyApplies()
+    {
+        var graph = Fan(node => node
+            .WithReplay(NodeReplayPolicy.Never)
+            .WithErrorPolicy(ErrorPropagationPolicy.Isolate()));
+        var services = Services(("a", Returns()), ("b", Returns()), ("join", Returns()),
+            ("c", async (_, _) =>
+            {
+                await UntilSettledAsync("a", "b");
+                return Done();
+            }));
+
+        await CrashAsync(graph, services, entry => Settled(entry, "c"));
+        var context = await ResumeAsync(graph, services);
+
+        _runs.Should().Contain(new KeyValuePair<string, int>("c", 1));
+        var c = (await JournalAsync()).OfType<NodeSettledEntry>().Single(entry => entry.NodePath == "c");
+        c.Outcome.Should().Be(GraphNodeOutcome.Failed);
+        c.Error!.Code.Should().Be(GraphEffectUnknownException.Reason);
+        context.InternalFailedNodes.Should().ContainKey("c");
+        _runs.Should().Contain(new KeyValuePair<string, int>("join", 1), "an isolated failure lets the join run");
+    }
+
+    [Fact]
+    public async Task AMapResumesOnlyItsUnfinishedItems()
+    {
+        var each = new GraphBuilder().WithName("each").AddHandlerNode("work", "work", "work").Start("work").Build();
+        var graph = new GraphBuilder().WithName("map")
+            .AddHandlerNode("prepare", "prepare", "prepare")
+            .AddMapNode("map", each, maxParallel: 1)
+            .Start("prepare")
+            .From("prepare").To("map").Done()
+            .Build();
+        var services = Services(
+            ("prepare", Returns(new List<object> { "w", "x", "y", "z" })),
+            ("work", (_, context) => Task.FromResult(Done(context.Channels["input:item"].Get<object>()))));
+
+        await CrashAsync(graph, services, entry => Settled(entry, "map/2/work"));
+        var context = await ResumeAsync(graph, services);
+
+        _runs.Should().Contain(new KeyValuePair<string, int>("prepare", 1));
+        _runs.Should().Contain(new KeyValuePair<string, int>("work[0]", 1));
+        _runs.Should().Contain(new KeyValuePair<string, int>("work[1]", 1));
+        _runs.Should().Contain(new KeyValuePair<string, int>("work[2]", 2));
+        _runs.Should().Contain(new KeyValuePair<string, int>("work[3]", 1));
+        var results = (List<object?>)context.Channels["node_output:map:port:0"].Get<Dictionary<string, object>>()!["results"];
+        results.Should().HaveCount(4);
+    }
+
+    private sealed class Approver(Func<int, NodeApprovalDecision> answer) : INodeApprover
+    {
+        public int Asked { get; private set; }
+
+        public Task<NodeApprovalDecision> RequestAsync(NodeApprovalRequest request, CancellationToken cancellationToken) =>
+            Task.FromResult(answer(++Asked));
+    }
+
+    private static GraphDefinition Approval() => new GraphBuilder().WithName("approval")
+        .AddHandlerNode("draft", "draft", "draft", node => node.RequiresApproval())
+        .AddHandlerNode("publish", "publish", "publish")
+        .Start("draft")
+        .From("draft").To("publish").Done()
+        .Build();
+
+    [Fact]
+    public async Task AnApprovalAnsweredWhileTheExecutionWasStopped_IsNotAskedAgain_AndItsNodeDoesNotRunAgain()
+    {
+        var approver = new Approver(_ => new NodeApprovalDecision(true));
+        var services = Services(approver, ("draft", Returns()), ("publish", Returns()));
+
+        // The process dies while the approval waits.
+        var graph = Approval();
+        await CrashAsync(graph, services, entry => entry is SuspensionAnsweredEntry);
+        var waiting = (await JournalAsync()).OfType<NodeSuspendedEntry>().Single();
+        waiting.Reason.Should().Be(GraphSuspensionReasons.Approval);
+        await _store.AnswerSuspensionAsync(Run, waiting.Token, new GraphSuspensionAnswer { Approved = true });
+        var context = await ResumeAsync(graph, services);
+
+        approver.Asked.Should().Be(1, "the recorded answer is used");
+        _runs.Should().Contain(new KeyValuePair<string, int>("draft", 1));
+        _runs.Should().Contain(new KeyValuePair<string, int>("publish", 1));
+        context.CompletedNodes.Should().Contain("publish");
+    }
+
+    [Fact]
+    public async Task AnApprovalNobodyAnswered_IsAskedAgain_WithoutRunningItsNodeAgain()
+    {
+        var approver = new Approver(_ => new NodeApprovalDecision(true));
+        var services = Services(approver, ("draft", Returns()), ("publish", Returns()));
+
+        var graph = Approval();
+        await CrashAsync(graph, services, entry => entry is SuspensionAnsweredEntry);
+        var context = await ResumeAsync(graph, services);
+
+        approver.Asked.Should().Be(2);
+        _runs.Should().Contain(new KeyValuePair<string, int>("draft", 1));
+        context.CompletedNodes.Should().Contain("publish");
+    }
+
+    [Fact]
+    public async Task AnAnsweredExternalSuspension_SettlesTheNodeWithTheAnswer()
+    {
+        var graph = new GraphBuilder().WithName("external")
+            .AddHandlerNode("ask", "ask", "ask")
+            .AddHandlerNode("use", "use", "use")
+            .Start("ask")
+            .From("ask").To("use").Done()
+            .Build();
+        var services = Services(
+            ("ask", (_, _) => Task.FromResult<NodeExecutionResult>(
+                NodeExecutionResult.Suspended.ForExternalTask("token-1", message: "waiting"))),
+            ("use", Returns()));
+
+        await Assert.ThrowsAsync<GraphSuspendedException>(() => ExecuteAsync(graph, services));
+        await _store.AnswerSuspensionAsync(Run, "token-1", new GraphSuspensionAnswer
+        {
+            Outputs = new Dictionary<string, GraphJournalValue> { ["answer"] = GraphJournalValue.Of("yes") }
+        });
+        var context = await ResumeAsync(graph, services);
+
+        _runs.Should().Contain(new KeyValuePair<string, int>("ask", 1));
+        context.Channels["node_output:ask:port:0"].Get<Dictionary<string, object>>()!["answer"].Should().Be("yes");
+        context.CompletedNodes.Should().Contain("use");
+    }
+
+    [Theory]
+    [InlineData("write")]
+    [InlineData("check")]
+    public async Task ALoopResumesInThePassItWasOn_WithItsTraversalCounts(string crashIn)
+    {
+        var graph = new GraphBuilder().WithName("loop")
+            .AddHandlerNode("write", "write", "write")
+            .AddHandlerNode("check", "check", "check")
+            .Start("write")
+            .Output("write")
+            .From("write").To("check").Done()
+            .From("check").To("write").WhenContains("output", "again").Done()
+            .Build();
+        var services = Services(
+            ("write", (_, context) => Task.FromResult(Done($"draft {context.CurrentIteration}"))),
+            ("check", (_, context) => Task.FromResult(Done(
+                context.CurrentIteration < 2 ? $"again {context.CurrentIteration}" : "good"))));
+
+        // Crash as the node settles in the second pass.
+        await CrashAsync(graph, services, entry => entry is NodeSettledEntry { Iteration: 1 } settled && settled.NodePath == crashIn);
+        await ResumeAsync(graph, services);
+
+        var journal = await JournalAsync();
+        journal.OfType<NodeSettledEntry>().Select(entry => $"{entry.NodePath}@{entry.Iteration}")
+            .Should().Equal("write@0", "check@0", "write@1", "check@1", "write@2", "check@2");
+        journal.OfType<EdgeTraversedEntry>().Select(entry => (entry.Count, entry.Iteration))
+            .Should().Equal((1, 0), (2, 1));
+        _runs.Values.Sum().Should().Be(7, "only the node in flight at the crash runs twice");
+    }
+
+    [Fact]
+    public async Task APollingNodeResumesItsPolling_FromTheJournaledState()
+    {
+        var graph = new GraphBuilder().WithName("poll").AddHandlerNode("poll", "poll", "poll").Start("poll").Build();
+        var services = Services(("poll", (call, _) => Task.FromResult<NodeExecutionResult>(call >= 6
+            ? Done()
+            : NodeExecutionResult.Suspended.ForPolling("polling", TimeSpan.FromMilliseconds(5), TimeSpan.FromMinutes(1)))));
+
+        await CrashAsync(graph, services, entry => entry is PollAttemptedEntry { PollAttempt: 2 });
+        var before = (await JournalAsync()).OfType<PollAttemptedEntry>().ToList();
+        await ResumeAsync(graph, services);
+
+        var after = (await JournalAsync()).OfType<PollAttemptedEntry>().Skip(before.Count).ToList();
+        after.Should().NotBeEmpty();
+        after[0].PollAttempt.Should().Be(1, "polling carries on from the last journaled attempt");
+        after.Should().OnlyContain(poll => poll.PollingStartedAt == before[0].PollingStartedAt);
+    }
+
+    [Fact]
+    public async Task TwoProcessesCannotRunOneExecutionAtOnce()
+    {
+        var graph = new GraphBuilder().WithName("claimed").AddHandlerNode("a", "a", "a").Start("a").Build();
+        var services = Services(("a", Returns()));
+        await using var held = new Holder(await _store.ClaimAsync(Run, "another-process", TimeSpan.FromMinutes(1)), _store);
+
+        await Assert.ThrowsAsync<GraphExecutionClaimedException>(() => ExecuteAsync(graph, services));
+        _runs.Should().BeEmpty();
+    }
+
+    private sealed class Holder(GraphJournalClaim? claim, IGraphJournalStore store) : IAsyncDisposable
+    {
+        public async ValueTask DisposeAsync()
+        {
+            if (claim is not null)
+                await store.ReleaseAsync(claim);
+        }
+    }
+
+    [Fact]
+    public async Task AJournalAppendFailureFailsTheRun_AndNothingUnjournaledIsApplied()
+    {
+        var graph = new GraphBuilder().WithName("append").AddHandlerNode("a", "a", "a").Start("a").Build();
+        var services = Services(("a", Returns()));
+        var context = Context(graph, services);
+
+        await Assert.ThrowsAsync<GraphJournalAppendException>(() =>
+            new GraphOrchestrator<GraphContext>(services, journalStore: new CrashingStore(_store, entry => Settled(entry, "a")))
+                .ExecuteAsync(context));
+
+        _runs.Should().Contain(new KeyValuePair<string, int>("a", 1));
+        context.CompletedNodes.Should().NotContain("a");
+        context.Channels.Contains("node_output:a:port:0").Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task TheCommittedStateDoesNotDependOnSettleOrder()
+    {
+        async Task<(GraphContext Context, List<string> Order)> RunOnce(string id, int aDelay, int bDelay)
+        {
+            var graph = new GraphBuilder().WithName("order")
+                .AddHandlerNode("a", "a", "a")
+                .AddHandlerNode("b", "b", "b")
+                .Start("a", "b")
+                .Build();
+            var services = Services(
+                ("a", async (_, context) =>
+                {
+                    await Task.Delay(aDelay);
+                    context.Channels["log"].Update(["a"]);
+                    context.Channels["a-value"].Set(1);
+                    return Done("a");
+                }),
+                ("b", async (_, context) =>
+                {
+                    await Task.Delay(bDelay);
+                    context.Channels["log"].Update(["b"]);
+                    context.Channels["b-value"].Set(2);
+                    return Done("b");
+                }));
+            var store = new InMemoryGraphJournalStore();
+            var channels = new GraphChannelSet();
+            channels.Add(new AppendChannel<string>("log"));
+            var context = await new GraphOrchestrator<GraphContext>(services, journalStore: store)
+                .ExecuteAsync(new GraphContext(id, graph, services, channels));
+            var order = (await store.ReadAsync(id)).OfType<NodeSettledEntry>().Select(entry => entry.NodePath).ToList();
+            return (context, order);
+        }
+
+        var first = await RunOnce("first", 1, 200);
+        var second = await RunOnce("second", 200, 1);
+
+        first.Order.Should().Equal("a", "b");
+        second.Order.Should().Equal("b", "a");
+        foreach (var (context, _) in new[] { first, second })
+        {
+            context.CompletedNodes.Should().BeEquivalentTo("a", "b");
+            context.Channels["log"].Get<List<string>>().Should().BeEquivalentTo("a", "b");
+            context.Channels["a-value"].Get<int>().Should().Be(1);
+            context.Channels["b-value"].Get<int>().Should().Be(2);
+        }
+    }
+
+    [Fact]
+    public async Task TwoNodesThatCanRunAtOnce_MayNotBothWriteALastValueChannel()
+    {
+        var graph = new GraphBuilder().WithName("conflict")
+            .AddHandlerNode("a", "a", "a")
+            .AddHandlerNode("b", "b", "b")
+            .Start("a", "b")
+            .Build();
+        var services = Services(
+            ("a", (_, context) =>
+            {
+                context.Channels["shared"].Set("a");
+                return Task.FromResult(Done());
+            }),
+            ("b", (_, context) =>
+            {
+                context.Channels["shared"].Set("b");
+                return Task.FromResult(Done());
+            }));
+
+        var error = await Assert.ThrowsAsync<GraphChannelConflictException>(() => ExecuteAsync(graph, services));
+
+        error.Channel.Should().Be("shared");
+        (await JournalAsync()).Last().Should().BeOfType<ExecutionEndedEntry>()
+            .Which.Status.Should().Be(GraphExecutionStatus.Failed);
+    }
+
+    [Fact]
+    public async Task NodesInSequenceMayWriteTheSameLastValueChannel()
+    {
+        var graph = new GraphBuilder().WithName("sequence")
+            .AddHandlerNode("a", "a", "a")
+            .AddHandlerNode("b", "b", "b")
+            .Start("a")
+            .From("a").To("b").Done()
+            .Build();
+        var services = Services(
+            ("a", (_, context) =>
+            {
+                context.Channels["shared"].Set("a");
+                return Task.FromResult(Done());
+            }),
+            ("b", (_, context) =>
+            {
+                context.Channels["shared"].Set("b");
+                return Task.FromResult(Done());
+            }));
+
+        var context = await ExecuteAsync(graph, services);
+
+        context.Channels["shared"].Get<string>().Should().Be("b");
+    }
+
+    [Fact]
+    public async Task AResumedExecutionIsRefused_WhenTheGraphOrANodeVersionChanged_OrItEnded()
+    {
+        var graph = new GraphBuilder().WithName("revision").AddHandlerNode("a", "a", "a").Start("a").Build();
+        var services = Services(("a", Returns()));
+        await CrashAsync(graph, services, entry => Settled(entry, "a"));
+
+        var changed = new GraphBuilder().WithName("revision").AddHandlerNode("a", "a", "a").AddHandlerNode("b", "b", "a")
+            .Start("a").From("a").To("b").Done().Build();
+        (await Assert.ThrowsAsync<GraphResumeException>(() => ResumeAsync(changed, services)))
+            .Code.Should().Be(GraphResumeException.GraphChanged);
+
+        var versioned = graph with { Nodes = graph.Nodes.Select(node => node.Id == "a" ? node with { Version = "2.0" } : node).ToList() };
+        (await Assert.ThrowsAsync<GraphResumeException>(() => ResumeAsync(versioned, services)))
+            .Code.Should().Be(GraphResumeException.NodeVersionChanged);
+
+        await ResumeAsync(graph, services);
+        (await Assert.ThrowsAsync<GraphResumeException>(() => ResumeAsync(graph, services)))
+            .Code.Should().Be(GraphResumeException.Ended);
+    }
+
+    [Fact]
+    public async Task AnExecutionCreatedToRunLater_IsListedWithItsOwner_AndRunsWhenResumed()
+    {
+        var graph = new GraphBuilder().WithName("later").AddHandlerNode("a", "a", "a").Start("a").Build();
+        var services = Services(("a", (_, context) => Task.FromResult(Done(context.Channels["request"].Get<string>()))));
+        var created = new GraphContext(Run, graph, services) { OwnerKey = "session" };
+        created.Channels["request"].Set("go");
+        IGraphJournalStore store = new Core.Storage.InMemoryGraphDefinitionStore();
+
+        await new GraphOrchestrator<GraphContext>(services, journalStore: store).CreateAsync(created);
+        var listed = (await store.ListUnfinishedAsync("session")).Should().ContainSingle().Which;
+        var context = await new GraphOrchestrator<GraphContext>(services, journalStore: store)
+            .ResumeAsync(Context(graph, services));
+
+        listed.ExecutionId.Should().Be(Run);
+        _runs.Should().Contain(new KeyValuePair<string, int>("a", 1));
+        context.Channels["node_output:a:port:0"].Get<Dictionary<string, object>>()!["output"].Should().Be("go");
+        (await store.ListUnfinishedAsync()).Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task ASubGraphsNodesAreJournaledUnderItsPath_AndResumeWhereTheyGotTo()
+    {
+        var inner = new GraphBuilder().WithName("inner")
+            .AddHandlerNode("first", "first", "first")
+            .AddHandlerNode("second", "second", "second")
+            .Start("first")
+            .From("first").To("second").Done()
+            .Build();
+        var graph = new GraphBuilder().WithName("outer")
+            .AddSubGraphNode("sub", "sub", inner)
+            .Start("sub")
+            .Build();
+        var services = Services(("first", Returns()), ("second", Returns()));
+
+        await CrashAsync(graph, services, entry => Settled(entry, "sub/second"));
+        var context = await ResumeAsync(graph, services);
+
+        _runs.Should().Contain(new KeyValuePair<string, int>("first", 1));
+        _runs.Should().Contain(new KeyValuePair<string, int>("second", 2));
+        context.CompletedNodes.Should().Contain("sub");
+        (await JournalAsync()).OfType<NodeSettledEntry>().Select(entry => entry.NodePath)
+            .Should().Equal("sub/first", "sub/second", "sub");
+    }
+}

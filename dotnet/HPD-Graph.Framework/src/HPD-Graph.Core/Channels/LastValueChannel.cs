@@ -6,7 +6,7 @@ namespace HPD.Graph.Core.Channels;
 /// Channel that stores a single value (last write wins).
 /// Thread-safe implementation using lock-based synchronization.
 /// </summary>
-public sealed class LastValueChannel : IGraphChannel
+public sealed class LastValueChannel : IGraphChannel, IForkableChannel
 {
     private object? _value;
     private readonly object _lock = new();
@@ -62,5 +62,11 @@ public sealed class LastValueChannel : IGraphChannel
             _value = default;
             Version++;
         }
+    }
+
+    IGraphChannel IForkableChannel.Fork()
+    {
+        lock (_lock)
+            return new LastValueChannel(Name) { _value = _value, Version = Version };
     }
 }

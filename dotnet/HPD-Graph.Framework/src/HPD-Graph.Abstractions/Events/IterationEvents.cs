@@ -24,11 +24,6 @@ public sealed record IterationStartedEvent : GraphEvent
     /// </summary>
     public required IReadOnlyList<string> DirtyNodeIds { get; init; }
 
-    /// <summary>
-    /// Number of execution layers this iteration.
-    /// </summary>
-    public required int LayerCount { get; init; }
-
     public override EventKind Kind { get; init; } = EventKind.Lifecycle;
 }
 

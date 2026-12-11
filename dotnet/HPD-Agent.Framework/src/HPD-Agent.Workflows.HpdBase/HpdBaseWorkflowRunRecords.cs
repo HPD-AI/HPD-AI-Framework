@@ -3,7 +3,7 @@ using HPD.Base;
 
 namespace HPD.Agent.Workflows.HpdBase;
 
-/// <summary>An unfinished run, its latest checkpoint, and who is running it.</summary>
+/// <summary>The journal of a workflow run, whose session it belongs to, and who is running it.</summary>
 [BaseCollection(
     "hpd.agent.workflow-runs",
     typeof(HpdWorkflowStoreJsonContext),
@@ -19,15 +19,26 @@ public sealed partial record HpdBaseWorkflowRun
         MaximumUtf8Bytes = 512)]
     public required string RunId { get; init; }
 
-    /// <summary>The serialized run, and null until one is saved.</summary>
-    [BaseField("workflow-run-execution")]
-    public required string Execution { get; init; }
+    /// <summary>The session id the run belongs to; empty until the run is journaled.</summary>
+    [BaseField("workflow-run-owner-key")]
+    public required string OwnerKey { get; init; }
 
-    [BaseField("workflow-run-checkpoint")]
-    public required string Checkpoint { get; init; }
+    /// <summary>The journal entries, as a JSON array; empty until the run is journaled.</summary>
+    [BaseField("workflow-run-journal")]
+    public required string Journal { get; init; }
+
+    [BaseField("workflow-run-journal-length")]
+    public required long Length { get; init; }
+
+    /// <summary>The journal holds the execution's end.</summary>
+    [BaseField("workflow-run-ended")]
+    public required bool Ended { get; init; }
 
     [BaseField("workflow-run-claimed-by")]
     public required string ClaimedBy { get; init; }
+
+    [BaseField("workflow-run-claim-token")]
+    public required string ClaimToken { get; init; }
 
     [BaseField("workflow-run-claimed-until")]
     [JsonConverter(typeof(BaseUtcDateTimeJsonConverter))]

@@ -1,7 +1,7 @@
 namespace HPD.RAG.Core.DTOs;
 
 /// <summary>
-/// Checkpoint-safe representation of a parsed document.
+/// JSON-safe representation of a parsed document, so it can be recorded in HPD.Graph's durable execution journal.
 /// Maps from DataIngestion's IngestionDocument at the reader→socket boundary.
 /// </summary>
 public sealed record MragDocumentDto

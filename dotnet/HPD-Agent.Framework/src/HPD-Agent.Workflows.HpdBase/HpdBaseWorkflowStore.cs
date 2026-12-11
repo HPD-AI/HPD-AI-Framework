@@ -8,7 +8,7 @@ using Microsoft.Extensions.DependencyInjection.Extensions;
 
 namespace HPD.Agent.Workflows.HpdBase;
 
-/// <summary>Keeps saved workflows in HPD Base collections.</summary>
+/// <summary>Keeps saved workflows, and the journals of their runs, in HPD Base collections.</summary>
 public sealed partial class HpdBaseWorkflowStore : IGraphDefinitionStore
 {
     private const int PageSize = 250;

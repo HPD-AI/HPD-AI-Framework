@@ -75,19 +75,26 @@ public sealed class WorkflowSubAgentRunTests : IDisposable
     [Fact]
     public async Task ARunKeepsTheOnesItWasGivenThroughAResume()
     {
-        static GraphBuilder One() => AgentWorkflow.Create("one").AddAgent("write", "writer").Start("write");
-        var hanging = new HangingClient();
+        // Stopped in the step, which runs again on resume; the agent after it runs with the configs.
+        static GraphBuilder One() => AgentWorkflow.Create("one")
+            .AddHandlerNode("pause", "pause", PausingStep.Name)
+            .AddAgent("write", "writer")
+            .Start("pause")
+            .From("pause").To("write").Done();
+        var holding = new PausingStep(hold: true);
         WorkflowRunStart start;
-        await using (var first = await Builder(hanging).AddWorkflow("one", One()).BuildAsync())
+        await using (var first = await Builder(new EchoClient(_ => "early"))
+                         .AddWorkflowHandler(holding).AddWorkflow("one", One()).BuildAsync())
         {
             var run = first.RunWorkflowAsync("one", "go", runConfigs:
                 [new WorkflowRunConfig { SubAgents = [Questions(false)] }]);
-            await hanging.Called.Task.WaitAsync(Wait);
+            await holding.Reached.Task.WaitAsync(Wait);
             start = await run.Started;
         }
 
         _probe.Seen.Clear();
-        await using var second = await Builder(new EchoClient(_ => "ok")).AddWorkflow("one", One()).BuildAsync();
+        await using var second = await Builder(new EchoClient(_ => "ok"))
+            .AddWorkflowHandler(new PausingStep(hold: false)).AddWorkflow("one", One()).BuildAsync();
         var result = await second.WorkflowRuns.ResumeAsync(start.RunId).Completion.WaitAsync(Wait);
 
         Assert.True(result.Success, result.Error);

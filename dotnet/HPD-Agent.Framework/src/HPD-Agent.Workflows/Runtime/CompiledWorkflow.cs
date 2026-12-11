@@ -107,7 +107,7 @@ internal static class WorkflowCompiler
         if (errors.Count > 0)
             throw new WorkflowInvalidException(id, errors);
 
-        return new CompiledWorkflow(id, graph, agents, outputs) { Run = run, SubAgentRuns = subAgentRuns, Referenced = referenced, Owned = owned };
+        return new CompiledWorkflow(id, NeverReplayAgents(graph), agents, outputs) { Run = run, SubAgentRuns = subAgentRuns, Referenced = referenced, Owned = owned };
 
         // Nodes inside maps and sub-graphs are named by their path, such as "review/item".
         async Task CheckNodesAsync(GraphDefinition current, string prefix, bool inMap)
@@ -272,6 +272,21 @@ internal static class WorkflowCompiler
 
     // A target without an edge would never run, and an edge without a condition would run its target whatever the
     // agent chose.
+    // An agent turn has effects of its own, such as messages and tool calls, so one cut off by a crash or a stop is not
+    // run again on resume: it settles failed as effect unknown, and the node's error policy applies.
+    private static GraphDefinition NeverReplayAgents(GraphDefinition graph) => graph with
+    {
+        Nodes = graph.Nodes.Select(node => node.HandlerName == AgentNodes.HandlerName
+            ? node with { Replay = NodeReplayPolicy.Never }
+            : node with
+            {
+                SubGraph = node.SubGraph is { } sub ? NeverReplayAgents(sub) : null,
+                MapProcessorGraph = node.MapProcessorGraph is { } processor ? NeverReplayAgents(processor) : null,
+                MapDefaultGraph = node.MapDefaultGraph is { } fallback ? NeverReplayAgents(fallback) : null,
+                MapProcessorGraphs = node.MapProcessorGraphs?.ToDictionary(pair => pair.Key, pair => NeverReplayAgents(pair.Value))
+            }).ToList()
+    };
+
     private static void CheckHandoff(GraphDefinition graph, Node node, AgentNodeOutput? output, List<string> errors)
     {
         foreach (var target in output?.Handoff?.Keys ?? Enumerable.Empty<string>())

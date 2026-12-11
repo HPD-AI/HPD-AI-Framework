@@ -5,9 +5,9 @@ using HPD.Graph.Abstractions.Channels;
 /// <summary>
 /// Ephemeral channel - automatically cleared after each step.
 /// Useful for temporary routing decisions and intermediate state.
-/// NOT checkpointed (values don't persist across checkpoints).
+/// Do not use it for state that must carry across steps or survive a resume.
 /// </summary>
-public class EphemeralChannel : IGraphChannel
+public class EphemeralChannel : IGraphChannel, IForkableChannel
 {
     private readonly object _lock = new();
     private object? _value;
@@ -102,5 +102,11 @@ public class EphemeralChannel : IGraphChannel
                 return _hasValue;
             }
         }
+    }
+
+    IGraphChannel IForkableChannel.Fork()
+    {
+        lock (_lock)
+            return new EphemeralChannel(Name) { _value = _value, _hasValue = _hasValue, Version = Version };
     }
 }

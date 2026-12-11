@@ -119,9 +119,7 @@ public sealed class MragIngestionPipeline
         if (inputs.TryGetValue("file_paths", out var fpObj) && fpObj is string[] fps)
             submittedFilePaths = fps;
 
-        var orchestrator = new GraphOrchestrator<MragPipelineContext>(
-            services,
-            checkpointStore: null);
+        var orchestrator = new GraphOrchestrator<MragPipelineContext>(services);
 
         var eventSource = new EventStreamSource<Event>(eventCoordinator);
         var events = await eventSource.OpenAsync(new EventStreamRequest<Event>(), ct).ConfigureAwait(false);

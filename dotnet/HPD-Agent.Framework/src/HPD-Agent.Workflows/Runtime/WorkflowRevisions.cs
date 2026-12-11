@@ -1,4 +1,5 @@
 using HPD.Graph.Abstractions.Config;
+using HPD.Graph.Abstractions.Journal;
 using HPD.Graph.Abstractions.Serialization;
 using HPD.Graph.Abstractions.Storage;
 using HPD.Graph.Core.Config;
@@ -37,20 +38,31 @@ internal sealed partial class WorkflowFeature
     public IGraphDefinitionStore Store =>
         _store ?? throw new InvalidOperationException("The runtime is not built.");
 
+    /// <summary>Where runs are journaled: the workflow store, with each run's session id as its owner key.</summary>
+    public IGraphJournalStore Journal => Store as IGraphJournalStore
+        ?? throw new InvalidOperationException("The runtime is not built.");
+
     public void UseStore(IGraphDefinitionStore store)
     {
         if (_store is not null)
             throw new InvalidOperationException("The runtime already has a workflow store.");
-        _store = store;
+        _store = store is IGraphJournalStore ? store : throw NotJournal(store);
     }
+
+    private static ArgumentException NotJournal(IGraphDefinitionStore store) => new(
+        $"A workflow store keeps the journals of runs, so it must implement {nameof(IGraphJournalStore)}; " +
+        $"{store.GetType().Name} does not.", nameof(store));
 
     // The builder's store, then one registered with the application's services, then one in memory.
     private void ChooseStore(AgentRuntimeFeatureContext context)
     {
         _store ??= context.Services.GetService(typeof(IGraphDefinitionStore)) as IGraphDefinitionStore
             ?? new InMemoryGraphDefinitionStore();
+        if (_store is not IGraphJournalStore)
+            throw NotJournal(_store);
         if (context.SessionStore.PersistenceCapability == StorePersistenceCapability.RestartDurable &&
-            _store.PersistenceCapability != GraphStorePersistenceCapability.RestartDurable)
+            (_store.PersistenceCapability != GraphStorePersistenceCapability.RestartDurable ||
+             Journal.PersistenceCapability != GraphJournalPersistence.Durable))
         {
             context.LoggerFactory?.CreateLogger<WorkflowFeature>().LogWarning(
                 "Sessions survive a restart but stored workflows do not. Give the runtime a durable workflow store.");
