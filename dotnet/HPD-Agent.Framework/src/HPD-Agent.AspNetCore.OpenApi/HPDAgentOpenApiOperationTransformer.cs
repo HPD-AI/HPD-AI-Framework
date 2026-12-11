@@ -86,7 +86,24 @@ internal sealed class HPDAgentOpenApiOperationTransformer : IOpenApiOperationTra
                                 .ConfigureAwait(false);
                     }
                 }
-                await AddCommonErrorsAsync(operation, context, includeNotFound: true, includeConflict: true, cancellationToken: cancellationToken)
+                EnsureParameter(
+                    operation,
+                    new OpenApiParameter
+                    {
+                        Name = "hierarchy",
+                        In = ParameterLocation.Query,
+                        Required = false,
+                        Description = "The threads whose pending requests are returned, as the event stream selects them. " +
+                            "Defaults to exactThread.",
+                        Schema = new OpenApiSchema
+                        {
+                            Type = JsonSchemaType.String,
+                            Enum = [.. HierarchyValues.Select(static value => (JsonNode)JsonValue.Create(value)!)],
+                            Default = JsonValue.Create("exactThread")
+                        }
+                    });
+                await AddCommonErrorsAsync(operation, context, includeNotFound: true, includeConflict: true, cancellationToken: cancellationToken,
+                        includeBadRequest: true)
                     .ConfigureAwait(false);
                 break;
             case "RespondToAgentRequest":

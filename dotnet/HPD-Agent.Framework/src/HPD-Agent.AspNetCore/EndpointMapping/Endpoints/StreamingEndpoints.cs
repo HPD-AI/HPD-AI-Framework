@@ -43,10 +43,10 @@ internal static class StreamingEndpoints
             .WithHostName(endpointName, "EstimateAgentThreadContextUsage")
             .WithSummary("Estimate model context usage for the current thread");
 
+        // The hierarchy query matches the event stream's, so a reader restores the requests of every thread it observes.
         endpoints.MapGet("/sessions/{sessionId}/threads/{threadId}/state",
-                async (string sessionId, string threadId, CancellationToken ct) =>
-                    ToThreadStateHttpResult(await streaming.GetThreadStateAsync(
-                        RouteValue.Decode(sessionId), RouteValue.Decode(threadId), ct), eventCodec))
+                async (string sessionId, string threadId, HttpContext context, CancellationToken ct) =>
+                    await GetThreadState(RouteValue.Decode(sessionId), RouteValue.Decode(threadId), context, streaming, eventCodec, ct))
             .WithHostName(endpointName, "GetAgentThreadRuntimeState")
             .WithSummary("Get one authoritative thread history and active-run snapshot");
 
@@ -73,6 +73,24 @@ internal static class StreamingEndpoints
 
         var result = await streaming.SubmitInputAsync(sessionId, threadId, input, ct);
         return ToSubmissionHttpResult(result);
+    }
+
+    private static async Task<IResult> GetThreadState(
+        string sessionId,
+        string threadId,
+        HttpContext context,
+        IAgentStreamingService streaming,
+        AgentEventCodec eventCodec,
+        CancellationToken ct)
+    {
+        if (!TryParseHierarchy(context.Request.Query["hierarchy"].ToString(), out var hierarchy))
+            return TypedResults.ValidationProblem(new Dictionary<string, string[]>
+            {
+                ["InvalidEventHierarchy"] = ["Unknown hierarchy; use exactThread, directChildren, threadAndDirectChildren, descendants or threadAndDescendants."]
+            });
+        return ToThreadStateHttpResult(
+            await streaming.GetThreadStateAsync(new ThreadKey(sessionId, threadId), hierarchy, ct),
+            eventCodec);
     }
 
     private static async Task<IResult> EstimateContextUsage(
@@ -210,7 +228,7 @@ internal static class StreamingEndpoints
         var pending = state.PendingRequests.Select(item =>
         {
             using var document = JsonDocument.Parse(codec.Serialize(item.Request));
-            return new PendingAgentRequestEnvelope(document.RootElement.Clone(), item.CreatedAt);
+            return new PendingAgentRequestEnvelope(document.RootElement.Clone(), item.CreatedAt, item.Thread);
         }).ToArray();
         return TypedResults.Json(
             new ThreadRuntimeStateEnvelope(state.ObservedCursor, state.ActiveExecution, pending),
@@ -272,4 +290,4 @@ internal sealed record ThreadRuntimeStateEnvelope(
     ThreadExecutionDto? ActiveExecution,
     IReadOnlyList<PendingAgentRequestEnvelope> PendingRequests);
 
-internal sealed record PendingAgentRequestEnvelope(JsonElement Request, DateTimeOffset CreatedAt);
+internal sealed record PendingAgentRequestEnvelope(JsonElement Request, DateTimeOffset CreatedAt, ThreadKey Thread);

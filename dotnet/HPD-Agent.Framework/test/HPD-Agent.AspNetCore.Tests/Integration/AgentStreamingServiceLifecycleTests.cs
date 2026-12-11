@@ -229,6 +229,63 @@ public sealed class AgentStreamingServiceLifecycleTests : IClassFixture<TestWebA
         await WaitUntilAsync(() => !IsExecutionActiveAsync(sessionId).GetAwaiter().GetResult());
     }
 
+    [Fact]
+    public async Task SubmitInputAsync_CancelNamingNoExecution_CancelsTheRunningTurnWithItsReason()
+    {
+        _factory.FakeChatClient.Clear();
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        _factory.FakeChatClient.EnqueueGatedTextResponse(release.Task, "never read");
+        var sessionId = await CreateSessionAsync("sc8-session");
+
+        var first = await SubmitAgentInputAsync(sessionId, InputCodec.Serialize(new UserMessagesInputEvent
+        {
+            Messages = [new ChatMessage(ChatRole.User, "long task")]
+        }));
+        var started = (await first.Content.ReadFromJsonAsync<InputSubmissionDto>())!.Admission
+            .Should().BeOfType<AgentAdmission.Started>().Subject;
+        await WaitUntilAsync(() => _factory.FakeChatClient.CapturedRequests.Count >= 1);
+
+        var cancelled = await SubmitAgentInputAsync(sessionId, InputCodec.Serialize(new CancelInputEvent
+        {
+            ClientInputId = "stop-1",
+            Reason = "user pressed stop"
+        }));
+
+        cancelled.StatusCode.Should().Be(HttpStatusCode.Accepted, await cancelled.Content.ReadAsStringAsync());
+        var submission = (await cancelled.Content.ReadFromJsonAsync<InputSubmissionDto>())!;
+        submission.Admission.Should().BeOfType<AgentAdmission.NoExecution>();
+        var control = submission.Result.Should().BeOfType<AgentInputResult.Control>().Subject;
+        control.Disposition.Should().Be(AgentInputDisposition.Accepted);
+        control.ThreadExecutionId.Should().Be(started.ThreadExecutionId);
+
+        var events = await WaitUntilAsync(
+            sessionId,
+            journal => journal.OfType<ThreadExecutionFinishedEvent>()
+                .Any(evt => evt.ThreadExecutionId == started.ThreadExecutionId),
+            TimeSpan.FromSeconds(15));
+        events.OfType<ThreadExecutionFinishedEvent>()
+            .Single(evt => evt.ThreadExecutionId == started.ThreadExecutionId)
+            .Outcome.Should().Be(ThreadExecutionOutcome.Cancelled);
+        events.OfType<MessageTurnErrorEvent>()
+            .Should().Contain(evt => evt.Cancellation != null && evt.Cancellation.Reason == "user pressed stop");
+        release.SetResult();
+    }
+
+    [Fact]
+    public async Task SubmitInputAsync_CancelNamingAnExecutionAndAnOperation_IsABadRequest()
+    {
+        var sessionId = await CreateSessionAsync("sc9-session");
+
+        var submitted = await SubmitAgentInputAsync(sessionId, InputCodec.Serialize(new CancelInputEvent
+        {
+            ThreadExecutionId = "execution",
+            OperationId = "operation"
+        }));
+
+        submitted.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        (await submitted.Content.ReadAsStringAsync()).Should().Contain("CancelTargetAmbiguous");
+    }
+
     private async Task<int> StartedExecutionsAsync(ThreadKey thread)
     {
         var count = 0;

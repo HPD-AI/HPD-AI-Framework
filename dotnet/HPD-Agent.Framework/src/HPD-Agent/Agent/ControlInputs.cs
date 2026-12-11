@@ -57,7 +57,14 @@ public sealed record RespondInputEvent : AgentInputEvent
 /// it with the cancellation token it passed to <c>RunAsync</c>. Give a cancel that may be retried a
 /// <see cref="AgentInputEvent.ClientInputId"/> and a <see cref="AgentInputEvent.SessionId"/>: a repeat answers with the first
 /// cancel's disposition.
+/// <para>
+/// Clients may submit it to a hosted thread. There the route supplies the session and thread, and the cancel may also
+/// name no target: it then cancels the execution running on the thread when it arrives, and a repeat with the same
+/// <see cref="AgentInputEvent.ClientInputId"/> never cancels an execution that started later. A hosted cancel only
+/// reaches an execution or operation of its own thread.
+/// </para>
 /// </remarks>
+[HPD.Agent.Serialization.AgentInput]
 public sealed record CancelInputEvent : AgentInputEvent
 {
     /// <summary>Gets the background operation to cancel.</summary>

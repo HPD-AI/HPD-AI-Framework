@@ -469,7 +469,7 @@ public sealed class AgentThread : TuiModel, IAsyncDisposable
     private async Task LoadStateAsync(ThreadKey key, int generation, CancellationToken cancellationToken)
     {
         var state = await _services.Streaming
-            .GetThreadStateAsync(key.SessionId, key.ThreadId, cancellationToken)
+            .GetThreadStateAsync(key, _options.Hierarchy, cancellationToken)
             .ConfigureAwait(false);
         if (state.Status != AgentServiceStatus.Success || state.Value is not { } value)
         {
@@ -595,7 +595,7 @@ public sealed class AgentThread : TuiModel, IAsyncDisposable
         switch (evt)
         {
             case IAgentRequestEvent request when context.IsLive && !IsPending(request.RequestId):
-                _pendingRequests = [.. _pendingRequests, new PendingAgentRequestDto(evt, evt.Timestamp)];
+                _pendingRequests = [.. _pendingRequests, new PendingAgentRequestDto(evt, evt.Timestamp, context.Thread)];
                 changed = true;
                 break;
             case IAgentResponseEvent response when IsPending(response.RequestId):

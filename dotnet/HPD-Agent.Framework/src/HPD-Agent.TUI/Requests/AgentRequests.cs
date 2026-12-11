@@ -302,7 +302,7 @@ public sealed class AgentRequests : TuiModel, IDisposable
         {
             if (item.Epoch != _epoch || _settled.Contains(item.RequestId))
                 return;
-            _minimized = [.. _minimized, new PendingAgentRequestDto(item.Request, item.Request.Timestamp)];
+            _minimized = [.. _minimized, new PendingAgentRequestDto(item.Request, item.Request.Timestamp, item.Asker)];
         }
         NotifyChanged();
     }

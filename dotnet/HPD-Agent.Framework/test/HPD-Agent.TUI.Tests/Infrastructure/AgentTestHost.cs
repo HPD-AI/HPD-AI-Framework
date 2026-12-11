@@ -116,12 +116,12 @@ public sealed class RecordingStreaming(IAgentStreamingService inner) : IAgentStr
     }
 
     public Task<AgentServiceResult<ThreadRuntimeStateDto>> GetThreadStateAsync(
-        string sessionId,
-        string threadId,
+        ThreadKey anchor,
+        AgentEventHierarchy hierarchy = AgentEventHierarchy.ExactThread,
         CancellationToken cancellationToken = default)
         => State is { } state
-            ? Task.FromResult(AgentServiceResult<ThreadRuntimeStateDto>.Success(state(new ThreadKey(sessionId, threadId))))
-            : inner.GetThreadStateAsync(sessionId, threadId, cancellationToken);
+            ? Task.FromResult(AgentServiceResult<ThreadRuntimeStateDto>.Success(state(anchor)))
+            : inner.GetThreadStateAsync(anchor, hierarchy, cancellationToken);
 
     public Task<AgentServiceResult<ThreadContextUsage>> EstimateContextUsageAsync(
         string sessionId,

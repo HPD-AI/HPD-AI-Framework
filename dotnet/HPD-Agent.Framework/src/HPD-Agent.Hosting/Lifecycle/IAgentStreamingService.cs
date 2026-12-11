@@ -19,15 +19,33 @@ public interface IAgentStreamingService
         CancellationToken cancellationToken = default);
 
     /// <summary>Submits input to a thread. The input names the agent that runs it; none runs the default agent.</summary>
+    /// <remarks>
+    /// A <see cref="CancelInputEvent"/> cancels work of this thread only and completes within the call. Naming no
+    /// execution or operation cancels the execution running on the thread, or answers
+    /// <see cref="AgentInputDisposition.NoActiveExecution"/>; a repeat with the same
+    /// <see cref="AgentInputEvent.ClientInputId"/> never cancels an execution that started later. Naming both is
+    /// refused as <c>CancelTargetAmbiguous</c>, and an operation not running on the thread is not found.
+    /// </remarks>
     Task<AgentServiceResult<InputSubmissionDto>> SubmitInputAsync(
         string sessionId,
         string threadId,
         AgentInputEvent input,
         CancellationToken cancellationToken = default);
 
+    /// <summary>
+    /// Reads a thread's state: its journal head and active execution, and the requests pending on the threads
+    /// <paramref name="hierarchy"/> selects, so a caller that observes a hierarchy restores the requests of every
+    /// thread it observes, a subagent's included.
+    /// </summary>
+    /// <param name="anchor">The thread whose head and active execution are read, and the hierarchy's root.</param>
+    /// <param name="hierarchy">
+    /// The threads whose pending requests are returned, as in <see cref="ObserveThreadEventsAsync"/>; omission selects
+    /// only the anchor. Each request carries the thread that asked it, where its answer goes.
+    /// </param>
+    /// <param name="cancellationToken">Cancels the read.</param>
     Task<AgentServiceResult<ThreadRuntimeStateDto>> GetThreadStateAsync(
-        string sessionId,
-        string threadId,
+        ThreadKey anchor,
+        AgentEventHierarchy hierarchy = AgentEventHierarchy.ExactThread,
         CancellationToken cancellationToken = default);
 
     Task<AgentServiceResult<ThreadContextUsage>> EstimateContextUsageAsync(

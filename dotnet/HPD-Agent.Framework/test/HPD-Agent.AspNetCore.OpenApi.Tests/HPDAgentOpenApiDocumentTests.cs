@@ -74,10 +74,12 @@ public sealed class HPDAgentOpenApiDocumentTests
         Assert.Contains("400", input.Responses.Keys);
         Assert.Contains("409", input.Responses.Keys);
         Assert.Contains("application/json", input.RequestBody!.Content!.Keys);
-        Assert.Equal(
-            6,
-            Assert.IsType<OpenApiSchema>(
-                input.RequestBody.Content["application/json"].Schema).OneOf!.Count);
+        var inputUnion = Assert.IsType<OpenApiSchema>(
+            input.RequestBody.Content["application/json"].Schema).OneOf!;
+        Assert.Equal(7, inputUnion.Count);
+        Assert.Contains(
+            typeof(HPD.Agent.CancelInputEvent).FullName,
+            inputUnion.OfType<OpenApiSchemaReference>().Select(static reference => reference.Reference.Id));
         Assert.Contains("AgentRunConfig", document.Components!.Schemas!.Keys);
 
         var runtimeState = document.Paths[
@@ -95,6 +97,11 @@ public sealed class HPDAgentOpenApiDocumentTests
         var requestUnion = Assert.IsType<OpenApiSchema>(
             pendingRequest.Properties!["request"]);
         Assert.Equal(4, requestUnion.OneOf!.Count);
+        Assert.Contains("thread", pendingRequest.Properties.Keys);
+        var stateHierarchy = Assert.Single(runtimeState.Parameters!, static parameter => parameter.Name == "hierarchy");
+        Assert.Equal(ParameterLocation.Query, stateHierarchy.In);
+        Assert.False(stateHierarchy.Required);
+        Assert.Contains("400", runtimeState.Responses.Keys);
 
         var permissionRequest = Assert.IsType<OpenApiSchema>(
             document.Components!.Schemas!["HPD.Agent.PermissionRequestEvent"]);

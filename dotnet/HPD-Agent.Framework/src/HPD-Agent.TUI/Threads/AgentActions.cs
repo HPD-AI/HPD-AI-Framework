@@ -80,7 +80,7 @@ public sealed class AgentActions
             if (_thread.Key is not { } key)
                 return AgentServiceResult<ThreadExecutionCancellationDto>.Validation("NotRunning", "The thread has not started.");
             var state = await _thread.Services.Streaming
-                .GetThreadStateAsync(key.SessionId, key.ThreadId, cancellationToken)
+                .GetThreadStateAsync(key, cancellationToken: cancellationToken)
                 .ConfigureAwait(false);
             if (state.Status != AgentServiceStatus.Success || state.Value is null)
                 return AgentResults.Fail<ThreadRuntimeStateDto, ThreadExecutionCancellationDto>(state);

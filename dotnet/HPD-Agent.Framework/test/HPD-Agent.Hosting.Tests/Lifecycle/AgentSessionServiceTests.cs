@@ -85,6 +85,56 @@ public class AgentSessionServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task UpdateSessionAsync_TitleRenamesTheSession_AndKeepsItsMetadata()
+    {
+        var created = await _service.CreateSessionAsync(new CreateSessionRequest("rename-me",
+            new Dictionary<string, object> { ["workspace"] = "a" }, Title: "First"));
+        created.Title.Should().Be("First");
+
+        var renamed = await _service.UpdateSessionAsync(created.Id, new UpdateSessionRequest(Title: "Second"));
+
+        renamed!.Title.Should().Be("Second");
+        renamed.Metadata.Should().Contain("workspace", "a");
+        renamed.Metadata.Should().Contain(SessionDto.TitleMetadataKey, "Second");
+        (await _service.GetSessionAsync(created.Id))!.Title.Should().Be("Second");
+    }
+
+    [Fact]
+    public async Task UpdateSessionAsync_WithoutTitle_LeavesTheTitle_AndAnEmptyTitleRemovesIt()
+    {
+        var created = await _service.CreateSessionAsync(new CreateSessionRequest("untitle-me", Title: "Named"));
+
+        var metadataOnly = await _service.UpdateSessionAsync(created.Id, new UpdateSessionRequest(
+            new Dictionary<string, object?> { ["other"] = "value" }));
+        metadataOnly!.Title.Should().Be("Named");
+
+        var cleared = await _service.UpdateSessionAsync(created.Id, new UpdateSessionRequest(Title: ""));
+        cleared!.Title.Should().BeNull();
+        cleared.Metadata.Should().NotContainKey(SessionDto.TitleMetadataKey);
+        cleared.Metadata.Should().ContainKey("other");
+    }
+
+    [Fact]
+    public async Task UpdateSessionAsync_RefusesATitleSetTwice()
+    {
+        var created = await _service.CreateSessionAsync(new CreateSessionRequest("twice"));
+
+        var update = () => _service.UpdateSessionAsync(created.Id, new UpdateSessionRequest(
+            new Dictionary<string, object?> { [SessionDto.TitleMetadataKey] = "a" }, Title: "b"));
+        var create = () => _service.CreateSessionAsync(new CreateSessionRequest(
+            "twice-2", new Dictionary<string, object> { [SessionDto.TitleMetadataKey] = "a" }, Title: "b"));
+
+        await update.Should().ThrowAsync<ArgumentException>();
+        await create.Should().ThrowAsync<ArgumentException>();
+    }
+
+    [Fact]
+    public async Task UpdateSessionAsync_TitleOfAMissingSessionIsNull()
+    {
+        (await _service.UpdateSessionAsync("missing", new UpdateSessionRequest(Title: "x"))).Should().BeNull();
+    }
+
+    [Fact]
     public async Task DeleteSessionAsync_DeletesStoreData_AndCleansLocks()
     {
         var created = await _service.CreateSessionAsync(new CreateSessionRequest("delete-me"));

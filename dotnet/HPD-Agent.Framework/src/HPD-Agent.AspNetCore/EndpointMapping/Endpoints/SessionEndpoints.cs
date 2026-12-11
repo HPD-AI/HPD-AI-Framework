@@ -47,11 +47,11 @@ internal static class SessionEndpoints
             .WithHostName(endpointName, "GetSession")
             .WithSummary("Get session metadata by ID");
 
-        // PATCH /sessions/{sessionId} - Update session metadata (merge semantics)
+        // PATCH /sessions/{sessionId} - Rename the session or update its metadata (patch semantics)
         endpoints.MapPatch("/sessions/{sessionId}", (string sessionId, UpdateSessionRequest request, CancellationToken ct) =>
                 UpdateSession(RouteValue.Decode(sessionId), request, sessions, ct))
             .WithHostName(endpointName, "UpdateSession")
-            .WithSummary("Update session metadata with merge semantics");
+            .WithSummary("Rename a session or update its metadata; omitted fields are unchanged");
 
         // DELETE /sessions/{sessionId} - Delete session + all threads
         endpoints.MapDelete("/sessions/{sessionId}", (string sessionId, CancellationToken ct) =>

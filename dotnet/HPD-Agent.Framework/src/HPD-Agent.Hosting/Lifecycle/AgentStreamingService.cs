@@ -70,6 +70,20 @@ public sealed class AgentStreamingService : IAgentStreamingService
         if (route.Status != AgentServiceStatus.Success)
             return new AgentServiceResult<InputSubmissionDto>(route.Status, default, route.ErrorCode, route.ErrorMessage, route.ErrorMessages);
 
+        if (input is CancelInputEvent cancel)
+        {
+            var target = await ResolveCancelTargetAsync(cancel, new ThreadKey(sessionId, threadId), cancellationToken)
+                .ConfigureAwait(false);
+            if (target.Status != AgentServiceStatus.Success)
+                return new AgentServiceResult<InputSubmissionDto>(
+                    target.Status, default, target.ErrorCode, target.ErrorMessage, target.ErrorMessages);
+            if (target.Value is null)
+                return AgentServiceResult<InputSubmissionDto>.Success(new InputSubmissionDto(
+                    new AgentAdmission.NoExecution(),
+                    new AgentInputResult.Control(AgentInputDisposition.NoActiveExecution, null)));
+            input = target.Value;
+        }
+
         // A caller may make the run's security stricter, never looser, unless the host's authorizer accepts it.
         var loosenings = RunSecurityLoosenings.Find(input.RunConfig, input.SubAgentRunConfigs);
         if (loosenings.Count > 0)
@@ -130,30 +144,169 @@ public sealed class AgentStreamingService : IAgentStreamingService
         }
     }
 
+    // The receipt that records which execution a targetless cancel found, so a retry cancels nothing that started later.
+    private const string CancelTargetReceiptPrefix = "hosted-cancel-target:";
+
+    /// <summary>
+    /// The cancel to run on <paramref name="thread"/>, or null when it names no target and nothing runs there. A cancel
+    /// reaches only its own thread: a named operation must belong to an execution of the thread.
+    /// </summary>
+    private async Task<AgentServiceResult<CancelInputEvent?>> ResolveCancelTargetAsync(
+        CancelInputEvent cancel,
+        ThreadKey thread,
+        CancellationToken cancellationToken)
+    {
+        var hasExecution = !string.IsNullOrWhiteSpace(cancel.ThreadExecutionId);
+        var hasOperation = !string.IsNullOrWhiteSpace(cancel.OperationId);
+        if (hasExecution && hasOperation)
+            return AgentServiceResult<CancelInputEvent?>.Validation(
+                "CancelTargetAmbiguous",
+                "A cancel names an execution or an operation, not both.");
+
+        if (hasOperation)
+        {
+            var owned = _host.Runtime.ListOperations().Any(operation =>
+                string.Equals(operation.OperationId, cancel.OperationId, StringComparison.Ordinal) &&
+                string.Equals(operation.Address.SessionId, thread.SessionId, StringComparison.Ordinal) &&
+                string.Equals(operation.Address.ThreadId, thread.ThreadId, StringComparison.Ordinal));
+            return owned
+                ? AgentServiceResult<CancelInputEvent?>.Success(cancel)
+                : AgentServiceResult<CancelInputEvent?>.NotFound;
+        }
+        if (hasExecution)
+            return AgentServiceResult<CancelInputEvent?>.Success(cancel);
+
+        string? target;
+        if (cancel.ClientInputId is { Length: > 0 } clientInputId)
+        {
+            // The first arrival records the execution it found; a repeat reads it instead of whatever runs now.
+            var active = await _host.Runtime.Executions.GetActiveAsync(thread, cancellationToken).ConfigureAwait(false);
+            var recording = await _host.Store.RecordInputReceiptAsync(
+                    thread.SessionId,
+                    new InputReceipt(
+                        CancelTargetReceiptPrefix + thread.ThreadId + ":" + clientInputId,
+                        DateTimeOffset.UtcNow,
+                        active.IsActive ? active.ThreadExecutionId : null),
+                    _host.Runtime.SessionStoreOptions.InputReceipts,
+                    cancellationToken)
+                .ConfigureAwait(false);
+            target = recording.Receipt.Result;
+        }
+        else
+        {
+            var active = await _host.Runtime.Executions.GetActiveAsync(thread, cancellationToken).ConfigureAwait(false);
+            target = active.IsActive ? active.ThreadExecutionId : null;
+        }
+        return AgentServiceResult<CancelInputEvent?>.Success(
+            target is null ? null : cancel with { ThreadExecutionId = target });
+    }
+
+    /// <inheritdoc />
     public async Task<AgentServiceResult<ThreadRuntimeStateDto>> GetThreadStateAsync(
-        string sessionId,
-        string threadId,
+        ThreadKey anchor,
+        AgentEventHierarchy hierarchy = AgentEventHierarchy.ExactThread,
         CancellationToken cancellationToken = default)
     {
-        var key = new ThreadKey(sessionId, threadId);
+        if (string.IsNullOrWhiteSpace(anchor.SessionId) || string.IsNullOrWhiteSpace(anchor.ThreadId))
+            return AgentServiceResult<ThreadRuntimeStateDto>.Validation(
+                "InvalidThreadKey",
+                "A complete non-empty session/thread key is required.");
+        if (hierarchy is < AgentEventHierarchy.ExactThread or > AgentEventHierarchy.ThreadAndDescendants)
+            return AgentServiceResult<ThreadRuntimeStateDto>.Validation(
+                "InvalidEventHierarchy",
+                $"Unknown agent event hierarchy value '{(int)hierarchy}'.");
+
         // Reading the state finishes executions interrupted without a live owner.
-        var state = await _host.Runtime.Executions.GetStateAsync(key, cancellationToken).ConfigureAwait(false);
+        var state = await _host.Runtime.Executions.GetStateAsync(anchor, cancellationToken).ConfigureAwait(false);
         if (state is null)
             return AgentServiceResult<ThreadRuntimeStateDto>.NotFound;
-        var journal = await _host.Store.CollectThreadEventsAsync(key, cancellationToken).ConfigureAwait(false)
-            ?? throw new InvalidOperationException($"Thread '{sessionId}/{threadId}' lost its journal during state reconciliation.");
-        // The thread's active execution, whichever agent runs it.
-        var activeExecution = ToExecutionDto(state.Active, sessionId, threadId);
+        // The anchor's active execution, whichever agent runs it.
+        var activeExecution = ToExecutionDto(state.Active, anchor.SessionId, anchor.ThreadId);
 
-        var pendingRequests = AgentRequestProjector
-            .ProjectPending(journal, activeExecution?.ThreadExecutionId)
-            .Select(item => new PendingAgentRequestDto(item, item.Timestamp))
-            .ToArray();
+        var pendingRequests = new List<PendingAgentRequestDto>();
+        foreach (var thread in await SelectThreadsAsync(anchor, hierarchy, cancellationToken).ConfigureAwait(false))
+        {
+            string? threadExecutionId;
+            if (thread == anchor)
+            {
+                threadExecutionId = activeExecution?.ThreadExecutionId;
+            }
+            else
+            {
+                var threadState = await _host.Runtime.Executions.GetStateAsync(thread, cancellationToken).ConfigureAwait(false);
+                if (threadState is null)
+                    continue; // Deleted since it was listed.
+                threadExecutionId = threadState.Active is { IsActive: true, ThreadExecutionId: { } id } ? id : null;
+            }
+
+            var journal = await _host.Store.CollectThreadEventsAsync(thread, cancellationToken).ConfigureAwait(false);
+            if (journal is null)
+            {
+                if (thread == anchor)
+                    throw new InvalidOperationException(
+                        $"Thread '{anchor.SessionId}/{anchor.ThreadId}' lost its journal during state reconciliation.");
+                continue;
+            }
+            pendingRequests.AddRange(AgentRequestProjector
+                .ProjectPending(journal, threadExecutionId)
+                .Select(item => new PendingAgentRequestDto(item, item.Timestamp, thread)));
+        }
 
         return AgentServiceResult<ThreadRuntimeStateDto>.Success(new ThreadRuntimeStateDto(
             state.Head,
             activeExecution,
             pendingRequests));
+    }
+
+    /// <summary>
+    /// The threads <paramref name="hierarchy"/> selects beneath <paramref name="anchor"/>, as an observation of the same
+    /// scope replays them: from the parents the store records, oldest first.
+    /// </summary>
+    private async Task<IReadOnlyList<ThreadKey>> SelectThreadsAsync(
+        ThreadKey anchor,
+        AgentEventHierarchy hierarchy,
+        CancellationToken cancellationToken)
+    {
+        if (hierarchy == AgentEventHierarchy.ExactThread)
+            return [anchor];
+
+        var scope = ThreadSetScope.Thread(anchor, hierarchy);
+        var descriptors = new List<ThreadDescriptor>();
+        var parents = new Dictionary<ThreadKey, ThreadKey?>();
+        await foreach (var descriptor in _host.Store
+                           .ListThreadsAsync(anchor.SessionId, new ThreadListRequest(), cancellationToken)
+                           .ConfigureAwait(false))
+        {
+            descriptors.Add(descriptor);
+            parents[descriptor.Key] = descriptor.Parent;
+        }
+
+        var selected = new List<ThreadKey>();
+        foreach (var descriptor in descriptors
+                     .OrderBy(static descriptor => descriptor.CreatedAt)
+                     .ThenBy(static descriptor => descriptor.Key.ThreadId, StringComparer.Ordinal))
+        {
+            var path = new List<ThreadKey> { descriptor.Key };
+            var current = descriptor.Key;
+            while (true)
+            {
+                if (!parents.TryGetValue(current, out var parent))
+                {
+                    parent = (await _host.Store.GetThreadAsync(current, cancellationToken).ConfigureAwait(false))?.Parent;
+                    parents[current] = parent;
+                }
+                if (parent is not { } next)
+                    break;
+                if (path.Contains(next))
+                    throw new InvalidOperationException("A cycle was detected in persisted runtime thread lineage.");
+                path.Add(next);
+                current = next;
+            }
+            path.Reverse();
+            if (scope.Includes(path))
+                selected.Add(descriptor.Key);
+        }
+        return selected;
     }
 
     public async Task<AgentServiceResult<ThreadContextUsage>> EstimateContextUsageAsync(

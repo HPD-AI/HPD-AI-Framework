@@ -99,6 +99,24 @@ public class DtoSerializationTests
     }
 
     [Fact]
+    public void SessionDto_SerializesItsTitle_AndReadsItBackFromMetadata()
+    {
+        var original = new SessionDto(
+            "session-123",
+            DateTime.UtcNow,
+            DateTime.UtcNow,
+            new Dictionary<string, object> { [SessionDto.TitleMetadataKey] = "Release notes" });
+
+        var json = JsonSerializer.Serialize(original, _options);
+        var deserialized = JsonSerializer.Deserialize<SessionDto>(json, _options);
+
+        using (var document = JsonDocument.Parse(json))
+            document.RootElement.GetProperty("title").GetString().Should().Be("Release notes");
+        deserialized!.Title.Should().Be("Release notes");
+        new SessionDto("s", DateTime.UtcNow, DateTime.UtcNow, null).Title.Should().BeNull();
+    }
+
+    [Fact]
     public void SessionDto_SerializesAndDeserializes_WithNullMetadata()
     {
         // Arrange

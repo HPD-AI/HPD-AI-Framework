@@ -172,7 +172,7 @@ internal sealed class AgentStudioExperimentCommandProducer(IServiceProvider serv
                 scopedServices.GetService<IAgentStreamingService>() is not { } streaming)
                 return false;
             AgentServiceResult<ThreadRuntimeStateDto> state =
-                await streaming.GetThreadStateAsync(sessionId!, threadId!, cancellationToken)
+                await streaming.GetThreadStateAsync(new ThreadKey(sessionId!, threadId!), cancellationToken: cancellationToken)
                     .ConfigureAwait(false);
             PermissionRequestEvent? request = state.Status == AgentServiceStatus.Success
                 ? state.Value?.PendingRequests.Select(static value => value.Request)
@@ -195,7 +195,7 @@ internal sealed class AgentStudioExperimentCommandProducer(IServiceProvider serv
                 scopedServices.GetService<IAgentStreamingService>() is not { } streaming)
                 return false;
             AgentServiceResult<ThreadRuntimeStateDto> state =
-                await streaming.GetThreadStateAsync(sessionId!, threadId!, cancellationToken)
+                await streaming.GetThreadStateAsync(new ThreadKey(sessionId!, threadId!), cancellationToken: cancellationToken)
                     .ConfigureAwait(false);
             UserQuestionRequestEvent? request = state.Status == AgentServiceStatus.Success
                 ? state.Value?.PendingRequests.Select(static value => value.Request)
@@ -230,7 +230,7 @@ internal sealed class AgentStudioExperimentCommandProducer(IServiceProvider serv
                 scopedServices.GetService<IAgentStreamingService>() is not { } streaming)
                 return false;
             AgentServiceResult<ThreadRuntimeStateDto> state =
-                await streaming.GetThreadStateAsync(sessionId!, threadId!, cancellationToken)
+                await streaming.GetThreadStateAsync(new ThreadKey(sessionId!, threadId!), cancellationToken: cancellationToken)
                     .ConfigureAwait(false);
             return state.Status == AgentServiceStatus.Success &&
                 state.Value?.PendingRequests.Select(static value => value.Request)
@@ -243,7 +243,7 @@ internal sealed class AgentStudioExperimentCommandProducer(IServiceProvider serv
             if (!TryInputText(input, "text", out string? text) || text!.Length > MaximumTextLength) return false;
             if (scopedServices.GetService<IAgentStreamingService>() is not { } streaming) return false;
             AgentServiceResult<ThreadRuntimeStateDto> state =
-                await streaming.GetThreadStateAsync(sessionId!, threadId!, cancellationToken)
+                await streaming.GetThreadStateAsync(new ThreadKey(sessionId!, threadId!), cancellationToken: cancellationToken)
                     .ConfigureAwait(false);
             // A message can be sent while the agent runs; it joins the running turn.
             return state.Status == AgentServiceStatus.Success;

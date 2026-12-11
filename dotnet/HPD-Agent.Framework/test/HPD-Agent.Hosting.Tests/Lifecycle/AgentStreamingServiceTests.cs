@@ -184,13 +184,13 @@ public sealed class AgentStreamingServiceTests : IAsyncLifetime
                 ThreadId = threadId
             });
 
-        var result = await _service.GetThreadStateAsync(sessionId, threadId);
+        var result = await _service.GetThreadStateAsync(new ThreadKey(sessionId, threadId));
 
         result.Status.Should().Be(AgentServiceStatus.Success);
         result.Value!.ActiveExecution.Should().BeNull();
         result.Value.ObservedCursor.Should().Be(new ThreadJournalCursor(3));
 
-        var repeated = await _service.GetThreadStateAsync(sessionId, threadId);
+        var repeated = await _service.GetThreadStateAsync(new ThreadKey(sessionId, threadId));
 
         repeated.Value!.ObservedCursor.Should().Be(new ThreadJournalCursor(3),
             "recovery must not append a second terminal fact");
@@ -203,7 +203,7 @@ public sealed class AgentStreamingServiceTests : IAsyncLifetime
         var otherAgent = await ExecutionAgentAsync("agent-2");
         var lease = await AcquireExecutionAsync(otherAgent, sessionId, threadId);
 
-        var result = await _service.GetThreadStateAsync(sessionId, threadId);
+        var result = await _service.GetThreadStateAsync(new ThreadKey(sessionId, threadId));
 
         result.Status.Should().Be(AgentServiceStatus.Success);
         result.Value!.ActiveExecution.Should().NotBeNull(
@@ -228,14 +228,14 @@ var childAgent = await ExecutionAgentAsync("child-agent");
 
         var before = await _sessionStore.CollectThreadEventsAsync(route);
 
-        var result = await _service.GetThreadStateAsync(sessionId, threadId);
+        var result = await _service.GetThreadStateAsync(new ThreadKey(sessionId, threadId));
         result.Status.Should().Be(AgentServiceStatus.Success);
         var afterFirst = await _sessionStore.CollectThreadEventsAsync(route);
         afterFirst.Should().HaveSameCount(before,
             "a live child must not be finalized as HostExecutionLost by state reconciliation");
         afterFirst.OfType<ThreadExecutionFinishedEvent>().Should().BeEmpty();
 
-        var repeated = await _service.GetThreadStateAsync(sessionId, threadId);
+        var repeated = await _service.GetThreadStateAsync(new ThreadKey(sessionId, threadId));
         repeated.Status.Should().Be(AgentServiceStatus.Success);
         var afterSecond = await _sessionStore.CollectThreadEventsAsync(route);
         afterSecond.Should().HaveSameCount(afterFirst,
@@ -291,7 +291,7 @@ var childAgent = await ExecutionAgentAsync("child-agent");
             new ThreadKey(sessionId, threadId),
             [request]);
 
-        var result = await _service.GetThreadStateAsync(sessionId, threadId);
+        var result = await _service.GetThreadStateAsync(new ThreadKey(sessionId, threadId));
 
         var pending = result.Value!.PendingRequests.Should().ContainSingle().Subject;
         pending.Request.Should().BeOfType<PermissionRequestEvent>();
@@ -299,6 +299,168 @@ var childAgent = await ExecutionAgentAsync("child-agent");
         pending.CreatedAt.Should().BeCloseTo(DateTimeOffset.UtcNow, TimeSpan.FromSeconds(5));
         await ThreadExecutionControllerRegistry.For(_sessionStore).ReleaseAsync(
             execution, new ThreadExecutionTerminalResult(ThreadExecutionOutcome.Succeeded));
+    }
+
+    private static PermissionRequestEvent PermissionRequest(string requestId, ThreadKey thread, string threadExecutionId) =>
+        new(
+            requestId,
+            "call-" + requestId,
+            "test",
+            HPD.Agent.Permissions.PermissionDomains.ToolExecution,
+            null,
+            null,
+            null,
+            null,
+            null,
+            [
+                new HPD.Agent.Permissions.PermissionChoice(
+                    "allow_once",
+                    "Allow once",
+                    HPD.Agent.Permissions.PermissionDecisionKind.Allow)
+            ])
+        {
+            SessionId = thread.SessionId,
+            ThreadId = thread.ThreadId,
+            ThreadExecutionId = threadExecutionId
+        };
+
+    [Fact]
+    public async Task GetThreadStateAsync_WithAHierarchy_RestoresEachObservedThreadsRequestWithItsThread()
+    {
+        var (sessionId, _) = await _sessionManager.CreateSessionAsync("session-hierarchy-requests");
+        var main = new ThreadKey(sessionId, "main");
+        var runtime = _sessionManager.Runtime;
+        var child = new ThreadKey(sessionId, await runtime.CreateThreadAsync(sessionId, "child", parent: main));
+        var grandchild = new ThreadKey(sessionId, await runtime.CreateThreadAsync(sessionId, "grandchild", parent: child));
+        var sibling = new ThreadKey(sessionId, await runtime.CreateThreadAsync(sessionId, "sibling"));
+        var agent = await ExecutionAgentAsync("agent-2");
+        var leases = new List<ThreadExecutionLease>();
+        foreach (var thread in new[] { main, child, grandchild, sibling })
+        {
+            var lease = await AcquireExecutionAsync(agent, thread.SessionId, thread.ThreadId);
+            leases.Add(lease);
+            await _sessionStore.AppendThreadEventsAsync(
+                thread, [PermissionRequest("permission-" + thread.ThreadId, thread, lease.ThreadExecutionId)]);
+        }
+
+        try
+        {
+            var exact = await _service.GetThreadStateAsync(main);
+            exact.Value!.PendingRequests.Should().ContainSingle().Which.Thread.Should().Be(main);
+
+            var observed = await _service.GetThreadStateAsync(main, AgentEventHierarchy.ThreadAndDescendants);
+            observed.Status.Should().Be(AgentServiceStatus.Success);
+            observed.Value!.ActiveExecution!.ThreadExecutionId.Should().Be(leases[0].ThreadExecutionId,
+                "the head and active execution stay the anchor's");
+            observed.Value.PendingRequests
+                .Select(pending => (pending.Thread, ((IAgentRequestEvent)pending.Request).RequestId))
+                .Should().BeEquivalentTo(new[]
+                {
+                    (main, "permission-main"),
+                    (child, "permission-child"),
+                    (grandchild, "permission-grandchild")
+                }, "a sibling branch is not observed");
+
+            var children = await _service.GetThreadStateAsync(main, AgentEventHierarchy.DirectChildren);
+            children.Value!.PendingRequests.Select(pending => pending.Thread).Should().Equal(child);
+        }
+        finally
+        {
+            foreach (var lease in leases)
+                await ThreadExecutionControllerRegistry.For(_sessionStore).ReleaseAsync(
+                    lease, new ThreadExecutionTerminalResult(ThreadExecutionOutcome.Cancelled));
+        }
+    }
+
+    [Fact]
+    public async Task GetThreadStateAsync_RejectsUnknownHierarchyAndIncompleteKey()
+    {
+        (await _service.GetThreadStateAsync(new ThreadKey("session", "thread"), (AgentEventHierarchy)99))
+            .ErrorCode.Should().Be("InvalidEventHierarchy");
+        (await _service.GetThreadStateAsync(new ThreadKey("session", " ")))
+            .ErrorCode.Should().Be("InvalidThreadKey");
+    }
+
+    [Fact]
+    public async Task GetThreadStateAsync_OfAMissingThreadIsNotFound()
+    {
+        var (sessionId, _) = await _sessionManager.CreateSessionAsync("session-state-missing");
+
+        (await _service.GetThreadStateAsync(new ThreadKey(sessionId, "missing"), AgentEventHierarchy.ThreadAndDescendants))
+            .Status.Should().Be(AgentServiceStatus.NotFound);
+    }
+
+    [Fact]
+    public async Task SubmitInputAsync_CancelNamingNoTarget_OnAnIdleThreadAnswersNoActiveExecution()
+    {
+        var (sessionId, threadId) = await _sessionManager.CreateSessionAsync("session-cancel-idle");
+
+        var result = await _service.SubmitInputAsync(sessionId, threadId, new CancelInputEvent { Reason = "stop" });
+
+        result.Status.Should().Be(AgentServiceStatus.Success, result.ErrorMessage);
+        result.Value!.Admission.Should().BeOfType<AgentAdmission.NoExecution>();
+        result.Value.Result.Should().BeOfType<AgentInputResult.Control>()
+            .Which.Disposition.Should().Be(AgentInputDisposition.NoActiveExecution);
+    }
+
+    [Fact]
+    public async Task SubmitInputAsync_CancelNamingNoTarget_TargetsTheExecutionRunningWhenItFirstArrived()
+    {
+        var (sessionId, threadId) = await _sessionManager.CreateSessionAsync("session-cancel-retry");
+        var agent = await ExecutionAgentAsync("agent-2");
+        var controller = ThreadExecutionControllerRegistry.For(_sessionStore);
+        var first = await AcquireExecutionAsync(agent, sessionId, threadId);
+        var cancel = new CancelInputEvent { ClientInputId = "stop-1", Reason = "user pressed stop" };
+
+        var cancelled = await _service.SubmitInputAsync(sessionId, threadId, cancel);
+
+        cancelled.Status.Should().Be(AgentServiceStatus.Success, cancelled.ErrorMessage);
+        cancelled.Value!.Result.Should().BeOfType<AgentInputResult.Control>()
+            .Which.ThreadExecutionId.Should().Be(first.ThreadExecutionId);
+
+        await controller.ReleaseAsync(first, new ThreadExecutionTerminalResult(ThreadExecutionOutcome.Cancelled));
+        var second = await AcquireExecutionAsync(agent, sessionId, threadId);
+        try
+        {
+            var retried = await _service.SubmitInputAsync(sessionId, threadId, cancel);
+
+            retried.Value!.Result.Should().BeOfType<AgentInputResult.Control>()
+                .Which.ThreadExecutionId.Should().Be(first.ThreadExecutionId,
+                    "a retried cancel never reaches an execution that started after it first arrived");
+
+            var fresh = await _service.SubmitInputAsync(sessionId, threadId, new CancelInputEvent { Reason = "again" });
+            fresh.Value!.Result.Should().BeOfType<AgentInputResult.Control>()
+                .Which.ThreadExecutionId.Should().Be(second.ThreadExecutionId);
+        }
+        finally
+        {
+            await controller.ReleaseAsync(second, new ThreadExecutionTerminalResult(ThreadExecutionOutcome.Cancelled));
+        }
+    }
+
+    [Fact]
+    public async Task SubmitInputAsync_CancelNamingBothTargets_IsRefused()
+    {
+        var (sessionId, threadId) = await _sessionManager.CreateSessionAsync("session-cancel-both");
+
+        var result = await _service.SubmitInputAsync(sessionId, threadId, new CancelInputEvent
+        {
+            ThreadExecutionId = "execution",
+            OperationId = "operation"
+        });
+
+        result.Status.Should().Be(AgentServiceStatus.ValidationError);
+        result.ErrorCode.Should().Be("CancelTargetAmbiguous");
+    }
+
+    [Fact]
+    public async Task SubmitInputAsync_CancelOfAnOperationNotOnTheThread_IsNotFound()
+    {
+        var (sessionId, threadId) = await _sessionManager.CreateSessionAsync("session-cancel-operation");
+
+        var result = await _service.SubmitInputAsync(sessionId, threadId, new CancelInputEvent { OperationId = "elsewhere" });
+
+        result.Status.Should().Be(AgentServiceStatus.NotFound);
     }
 
     [Fact]

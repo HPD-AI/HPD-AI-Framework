@@ -294,6 +294,39 @@ public class SessionEndpointsTests : IClassFixture<TestWebApplicationFactory>
     }
 
     [Fact]
+    public async Task UpdateSession_WithTitle_RenamesTheSession_AndKeepsItsMetadata()
+    {
+        var createResponse = await _client.PostAsJsonAsync("/sessions",
+            new CreateSessionRequest(Metadata: new Dictionary<string, object> { ["workspace"] = "a" }, Title: "First"));
+        var session = await createResponse.Content.ReadFromJsonAsync<SessionDto>();
+        session!.Title.Should().Be("First");
+
+        using var content = new StringContent("{\"title\":\"Second\"}", Encoding.UTF8, "application/json");
+        var updateResponse = await _client.PatchAsync($"/sessions/{session.Id}", content);
+
+        updateResponse.StatusCode.Should().Be(HttpStatusCode.OK, await updateResponse.Content.ReadAsStringAsync());
+        var updated = await updateResponse.Content.ReadFromJsonAsync<SessionDto>();
+        updated!.Title.Should().Be("Second");
+        updated.Metadata.Should().ContainKey("workspace");
+        var fetched = await _client.GetFromJsonAsync<SessionDto>($"/sessions/{session.Id}");
+        fetched!.Title.Should().Be("Second");
+    }
+
+    [Fact]
+    public async Task UpdateSession_WithTitleAndTitleMetadata_Returns400()
+    {
+        var createResponse = await _client.PostAsync("/sessions", null);
+        var session = await createResponse.Content.ReadFromJsonAsync<SessionDto>();
+
+        using var content = new StringContent(
+            "{\"title\":\"a\",\"metadata\":{\"title\":\"b\"}}", Encoding.UTF8, "application/json");
+        var updateResponse = await _client.PatchAsync($"/sessions/{session!.Id}", content);
+
+        updateResponse.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        (await updateResponse.Content.ReadAsStringAsync()).Should().Contain("UpdateSessionError");
+    }
+
+    [Fact]
     public async Task UpdateSession_RemovesKey_WhenSetToNull()
     {
         // Arrange
