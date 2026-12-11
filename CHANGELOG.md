@@ -2,7 +2,14 @@
 
 All notable changes to the HPD AI Framework are documented in this file.
 
-## HPD-Agent 0.9.8 - Unreleased
+## Unreleased
+
+### Fixed
+
+- **Security.** `HPD-Agent.Framework` references `System.Formats.Cbor` 10.0.16, which fixes the .NET denial-of-service vulnerability CVE-2026-128145 (GHSA-jhxf-6qff-p2jg) in 10.0.15 and earlier. Applications should also run on a patched .NET runtime (10.0.16 or 11.0.1).
+- **Security.** A workflow run config that sets the approval policy to auto-approve no longer replaces the security beneath it. Like any other entry that assigns security, it now keeps the definition's sandbox denial and permission overrides and only chooses the approval policy. Before, an auto-approving entry (from code, or from a caller a host's `IRunSecurityLooseningAuthorizer` allowed) also lifted the definition's `Sandbox.Escape = Deny` and dropped its permission overrides.
+
+## HPD-Agent 0.9.8 - 2026-12-10
 
 HPD-Agent 0.9.8 is a pre-1.0 release. It changes the public API, the hosted HTTP API, the generated clients, and the saved formats of session stores, workflows, and graphs. None of the removals and renames below has an alias, shim, compatibility reader, or migration tool.
 

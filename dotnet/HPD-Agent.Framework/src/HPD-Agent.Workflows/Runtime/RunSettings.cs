@@ -181,7 +181,9 @@ internal sealed record WorkflowRunSettings(
         var security = defaults.Security;
         foreach (var entry in entries)
         {
-            if (!NodeRunConfigs.ChoosesSecurity(entry.Config))
+            // Every entry that assigns security merges, auto-approval included: an entry's approval policy wins, but
+            // it never lifts a sandbox denial or drops the permission overrides beneath it.
+            if (!entry.Config.SecurityAssigned)
                 continue;
 
             var next = entry.Config.Security;

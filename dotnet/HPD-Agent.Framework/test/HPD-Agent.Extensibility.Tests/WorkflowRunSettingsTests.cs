@@ -141,6 +141,42 @@ public sealed class WorkflowRunSettingsTests
             });
     }
 
+    // An entry that auto-approves (from code, or from a caller a host's authorizer let through) chooses the approval
+    // policy, but it does not lift the definition's sandbox denial or drop its permission overrides.
+    [Fact]
+    public async Task AutoApprovingEntry_KeepsTheDefinitionsSandboxDenialAndPermissionOverrides()
+    {
+        var probe = new SettingsProbe();
+        var definitionPermission = new HPD.Agent.Permissions.PermissionOverride(new(FunctionName: "write"), true);
+        await using var runtime = await Builder(
+                ("researcher", ContentClient.Text("facts")), ("writer", ContentClient.Text("report")))
+            .WithMiddleware(probe)
+            .AddWorkflow("report", Chain(node => node.WithRunConfig(new AgentRunConfig
+            {
+                Security = new AgentSecurityRunConfig
+                {
+                    Sandbox = new AgentSandboxRunConfig { Escape = AgentSandboxEscapePolicy.Deny },
+                    PermissionOverrides = [definitionPermission]
+                }
+            })))
+            .BuildAsync();
+
+        var result = await runtime.RunWorkflowAsync("report", "go", runConfigs:
+            [
+                new WorkflowRunConfig
+                {
+                    Target = WorkflowTarget.Node("write"),
+                    Security = new AgentSecurityRunConfig { Approval = AgentApprovalPolicy.AutoApprove }
+                }
+            ]).Completion.WaitAsync(Wait);
+
+        Assert.True(result.Success, result.Error);
+        var applied = probe.Seen.Last().RunConfig.Security;
+        Assert.Equal(AgentApprovalPolicy.AutoApprove, applied.Approval);
+        Assert.Equal(AgentSandboxEscapePolicy.Deny, applied.Sandbox.Escape);
+        Assert.Equal([definitionPermission], applied.PermissionOverrides!);
+    }
+
     [Fact]
     public async Task SecurityComesFromCode_AndANodeCanRestoreTheDefault()
     {
