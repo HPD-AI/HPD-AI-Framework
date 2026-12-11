@@ -49,10 +49,10 @@ export interface AcpSessionState {
   pendingClientTools: Map<string, PendingOutboundRequest<ClientToolResult>>;
 
   /**
-   * Active clarification, if any.
-   * There can be at most one outstanding clarification at a time.
+   * The question waiting for the next prompt as its answer, if any.
+   * There can be at most one outstanding question at a time.
    */
-  pendingClarification: PendingClarification | null;
+  pendingQuestion: PendingQuestion | null;
 }
 
 export interface ClientToolResult {
@@ -61,7 +61,7 @@ export interface ClientToolResult {
   errorMessage?: string;
 }
 
-export interface PendingClarification {
+export interface PendingQuestion {
   hpdRequestId: string;
   resolve: PendingResolver<string>;
   reject: PendingRejecter;
@@ -88,7 +88,7 @@ export class SessionRegistry {
       streamAbort: null,
       pendingPermissions: new Map(),
       pendingClientTools: new Map(),
-      pendingClarification: null,
+      pendingQuestion: null,
     };
     this.#sessions.set(acpSessionId, state);
     return state;
@@ -146,11 +146,11 @@ export class SessionRegistry {
     const cancelError = new Error('Session cancelled');
     for (const p of session.pendingPermissions.values()) p.reject(cancelError);
     for (const t of session.pendingClientTools.values()) t.reject(cancelError);
-    session.pendingClarification?.reject(cancelError);
+    session.pendingQuestion?.reject(cancelError);
 
     session.pendingPermissions.clear();
     session.pendingClientTools.clear();
-    session.pendingClarification = null;
+    session.pendingQuestion = null;
     session.streamAbort = null;
   }
 }

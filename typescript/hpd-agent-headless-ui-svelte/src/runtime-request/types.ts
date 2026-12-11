@@ -1,6 +1,8 @@
 import type { Snippet } from 'svelte';
 import type { SvelteHTMLElements } from 'svelte/elements';
 import type {
+  QuestionAnswer,
+  QuestionOutcome,
   RuntimeRequest,
   RuntimeRequestKind,
 } from '@hpd-research/hpd-agent-headless-ui';
@@ -16,7 +18,10 @@ type ResponseInput = Parameters<ThreadState['respond']>[0];
 
 export interface RuntimeRequestActions {
   approve(choice?: ApproveChoice): Promise<unknown>;
-  clarify(answer: string): Promise<unknown>;
+  /** Answers the request's first question with text. */
+  answerQuestion(answer: string): Promise<unknown>;
+  /** Answers every question of the request in one response, or turns them away with a non-answer `outcome`. */
+  answerQuestions(answers: readonly QuestionAnswer[], outcome?: QuestionOutcome): Promise<unknown>;
   deny(reason?: string): Promise<unknown>;
   respond(input: ResponseInput): Promise<unknown>;
   answerClientToolRequest(outcome: ClientToolOutcome, options?: ClientToolOutcomeOptions): Promise<unknown>;
@@ -76,8 +81,9 @@ export interface RuntimeRequestDenyDetails extends RuntimeRequestActionDetails {
   reason?: string;
 }
 
-export interface RuntimeRequestClarifyDetails extends RuntimeRequestActionDetails {
-  answer: string;
+export interface RuntimeRequestAnswerDetails extends RuntimeRequestActionDetails {
+  answers: QuestionAnswer[];
+  outcome: QuestionOutcome;
 }
 
 export interface RuntimeRequestRespondDetails extends RuntimeRequestActionDetails {
@@ -93,11 +99,11 @@ export interface RuntimeRequestProps extends DivProps {
   child?: Snippet<[RuntimeRequestChildProps]>;
   children?: Snippet<[RuntimeRequestSnippetProps]>;
   clientTool?: Snippet<[RuntimeRequestKindSnippetProps]>;
-  clarification?: Snippet<[RuntimeRequestKindSnippetProps]>;
+  question?: Snippet<[RuntimeRequestKindSnippetProps]>;
   custom?: Snippet<[RuntimeRequestKindSnippetProps]>;
   item: RuntimeRequest;
+  onAnswer?: (details: RuntimeRequestAnswerDetails) => void | Promise<void>;
   onApprove?: (details: RuntimeRequestApproveDetails) => void | Promise<void>;
-  onClarify?: (details: RuntimeRequestClarifyDetails) => void | Promise<void>;
   onClientToolRespond?: (details: RuntimeRequestClientToolRespondDetails) => void | Promise<void>;
   onDeny?: (details: RuntimeRequestDenyDetails) => void | Promise<void>;
   onRespond?: (details: RuntimeRequestRespondDetails) => void | Promise<void>;
@@ -110,8 +116,8 @@ export interface RuntimeRequestLeafProps extends DivProps {
   actionProps?: RuntimeRequestActionProps;
   children?: Snippet<[RuntimeRequestKindSnippetProps]>;
   item: RuntimeRequest;
+  onAnswer?: (details: RuntimeRequestAnswerDetails) => void | Promise<void>;
   onApprove?: (details: RuntimeRequestApproveDetails) => void | Promise<void>;
-  onClarify?: (details: RuntimeRequestClarifyDetails) => void | Promise<void>;
   onClientToolRespond?: (details: RuntimeRequestClientToolRespondDetails) => void | Promise<void>;
   onDeny?: (details: RuntimeRequestDenyDetails) => void | Promise<void>;
   onRespond?: (details: RuntimeRequestRespondDetails) => void | Promise<void>;

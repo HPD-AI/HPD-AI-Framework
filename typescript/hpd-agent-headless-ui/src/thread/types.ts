@@ -1,7 +1,8 @@
 import type {
   AgentClient, AgentRunConfig, EventRoute, ForkThreadRequest, HpdAgentEvent, HpdAgentInputEvent, HpdAgentResponseInput,
   HPDAgentClientToolsClientToolInvokeOutcomeEvent, HPDAgentClientToolsClientToolInvokeRequestEvent,
-  HPDAgentPermissionRequestEvent, HPDAgentSubAgentInvocationStartedEvent, HPDAgentToolCallResultEvent,
+  HPDAgentPermissionRequestEvent, HPDAgentQuestionResponseEvent, HPDAgentSubAgentInvocationStartedEvent,
+  HPDAgentToolCallResultEvent, HPDAgentUserQuestionRequestEvent,
   ThreadDto, ThreadForkGroupDto, ThreadForkGroupMemberDto, ThreadGraphDto,
   ThreadExecutionDto, UsageDetails,
 } from '@hpd-research/hpd-agent-client';
@@ -253,13 +254,21 @@ export interface ThreadTimelineWarningItem {
 
 export type PermissionRequest = Omit<HPDAgentPermissionRequestEvent, 'type'>;
 
-export interface ClarificationRequest {
+/** One question of a question request: its id, text, and the options it offers (none for a free-text question). */
+export type AgentQuestion = HPDAgentUserQuestionRequestEvent['questions'][number];
+/** One option a question offers. */
+export type QuestionOption = NonNullable<AgentQuestion['options']>[number];
+/** The answer to one question: the options picked, or custom text, or both. */
+export type QuestionAnswer = HPDAgentQuestionResponseEvent['answers'][number];
+/** Whether the questions were answered or turned away. */
+export type QuestionOutcome = HPDAgentQuestionResponseEvent['outcome'];
+
+/** A `USER_QUESTION_REQUEST`: every question it asks, answered together by one `QUESTION_RESPONSE`. */
+export interface QuestionRequest {
   requestId: string;
   sourceName: string;
-  question: string;
-  questionId: string;
+  questions: AgentQuestion[];
   agentName?: string;
-  options?: string[];
 }
 
 export interface ClientToolRequest {
@@ -283,7 +292,7 @@ export interface AnswerClientToolRequestOptions extends ResponseMetadata {
   augmentation?: ClientToolAugmentation;
 }
 
-export type RuntimeRequestKind = 'permission' | 'clarification' | 'client-tool' | 'custom';
+export type RuntimeRequestKind = 'permission' | 'question' | 'client-tool' | 'custom';
 
 export interface RuntimeRequestBase {
   id: string;
@@ -303,9 +312,9 @@ export interface PermissionRuntimeRequest extends RuntimeRequestBase {
   event?: AgentEvent;
 }
 
-export interface ClarificationRuntimeRequest extends RuntimeRequestBase {
-  kind: 'clarification';
-  request: ClarificationRequest;
+export interface QuestionRuntimeRequest extends RuntimeRequestBase {
+  kind: 'question';
+  request: QuestionRequest;
   event?: AgentEvent;
 }
 
@@ -322,7 +331,7 @@ export interface CustomRuntimeRequest extends RuntimeRequestBase {
 
 export type RuntimeRequest =
   | PermissionRuntimeRequest
-  | ClarificationRuntimeRequest
+  | QuestionRuntimeRequest
   | ClientToolRuntimeRequest
   | CustomRuntimeRequest;
 
@@ -428,6 +437,8 @@ export interface ThreadProjection {
   project(event: AgentEvent, context?: ThreadExtensionEventContext): void;
   clearError(): void;
   reset(): void;
+  /** Removes an optimistic user message whose input was not accepted. Returns whether it was still shown. */
+  removeOptimisticUserMessage(clientInputId: string): boolean;
 }
 
 export interface ThreadProjectionOptions {
@@ -488,7 +499,10 @@ export interface ThreadController {
 
   approve(requestId: string, choiceId?: string): Promise<RespondResult>;
   deny(requestId: string, reason?: string): Promise<RespondResult>;
-  clarify(requestId: string, answer: string): Promise<RespondResult>;
+  /** Answers a pending question request's first question with text. */
+  answerQuestion(requestId: string, answer: string): Promise<RespondResult>;
+  /** Answers a pending question request: one answer per question, or none when `outcome` turns the questions away. */
+  answerQuestions(requestId: string, answers: readonly QuestionAnswer[], outcome?: QuestionOutcome): Promise<RespondResult>;
   answerClientToolRequest(
     requestId: string,
     outcome: ClientToolOutcomeInput,

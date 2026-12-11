@@ -472,8 +472,17 @@ function cloneRuntimeRequest(request: RuntimeRequest): RuntimeRequest {
   if (request.kind === 'permission') {
     return { ...request, request: { ...request.request } };
   }
-  if (request.kind === 'clarification') {
-    return { ...request, request: { ...request.request } };
+  if (request.kind === 'question') {
+    return {
+      ...request,
+      request: {
+        ...request.request,
+        questions: request.request.questions.map((question) => ({
+          ...question,
+          options: question.options ? question.options.map((option) => ({ ...option })) : question.options,
+        })),
+      },
+    };
   }
   if (request.kind === 'client-tool') {
     return { ...request, request: { ...request.request } };

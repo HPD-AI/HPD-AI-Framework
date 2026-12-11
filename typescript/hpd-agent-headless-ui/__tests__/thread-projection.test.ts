@@ -1181,6 +1181,127 @@ function readWorkToolIds(work: ReturnType<ReturnType<typeof createThreadProjecti
     .map((part) => part.tool.callId);
 }
 
+describe('reading a thread again', () => {
+  it('replaces live text with the stored delta a reconnect reads, instead of appending it', () => {
+    const projection = createThreadProjection();
+
+    projection.project({
+      type: EventTypes.TEXT_MESSAGE_START,
+      messageId: 'a1',
+      role: 'assistant',
+      source: 'AssistantOutput',
+      visibility: 'Transcript',
+      threadSequenceNumber: 2,
+    });
+    projection.project({ type: EventTypes.TEXT_DELTA, messageId: 'a1', text: 'Hello ' });
+    expect(projection.getSnapshot().transcriptMessages[0]?.content).toBe('Hello ');
+
+    // The reader resumes after the start; the journal holds the finished message as one stored delta.
+    projection.project(
+      { type: EventTypes.TEXT_DELTA, messageId: 'a1', text: 'Hello world', threadSequenceNumber: 3 },
+      { phase: 'replay' });
+    projection.project({ type: EventTypes.TEXT_MESSAGE_END, messageId: 'a1', threadSequenceNumber: 4 }, { phase: 'replay' });
+
+    const [message] = projection.getSnapshot().transcriptMessages;
+    expect(message).toMatchObject({ id: 'a1', content: 'Hello world', streaming: false });
+    expect(message?.contents).toEqual([{ $type: 'text', text: 'Hello world' }]);
+    expect(projection.getSnapshot().transcriptMessages).toHaveLength(1);
+  });
+
+  it('appends stored deltas to text that was itself stored', () => {
+    const projection = createThreadProjection();
+
+    projection.project({
+      type: EventTypes.TEXT_MESSAGE_START,
+      messageId: 'a1',
+      role: 'assistant',
+      source: 'AssistantOutput',
+      visibility: 'Transcript',
+      threadSequenceNumber: 1,
+    });
+    projection.project({ type: EventTypes.TEXT_DELTA, messageId: 'a1', text: 'Hel', threadSequenceNumber: 2 });
+    projection.project({ type: EventTypes.TEXT_DELTA, messageId: 'a1', text: 'lo', threadSequenceNumber: 3 });
+
+    expect(projection.getSnapshot().transcriptMessages[0]?.content).toBe('Hello');
+  });
+
+  it('resets the text of a message that starts again and keeps its tool calls', () => {
+    const projection = createThreadProjection();
+    const turn = { messageTurnId: 'turn1' };
+    projection.project({ type: EventTypes.MESSAGE_TURN_STARTED, messageTurnId: 'turn1', agentName: 'Agent' });
+    const start = {
+      type: EventTypes.TEXT_MESSAGE_START,
+      messageId: 'a1',
+      role: 'assistant',
+      source: 'AssistantOutput',
+      visibility: 'Transcript',
+      ...turn,
+    } satisfies AgentEvent;
+    projection.project(start);
+    projection.project({ type: EventTypes.TEXT_DELTA, messageId: 'a1', text: 'Reading', ...turn });
+    projection.project({ type: EventTypes.TOOL_CALL_START, callId: 'tool1', name: 'ReadFile', messageId: 'a1', ...turn });
+
+    // Read again from its start after a reconnect: its text comes again.
+    projection.project(start);
+    let draft = projection.getSnapshot().workGroups[0]?.parts.find((part) => part.type === 'assistant-draft');
+    expect(draft).toMatchObject({ message: { id: 'a1', content: '', streaming: true, toolCalls: [{ callId: 'tool1' }] } });
+
+    projection.project({ type: EventTypes.TEXT_DELTA, messageId: 'a1', text: 'Reading', ...turn });
+    draft = projection.getSnapshot().workGroups[0]?.parts.find((part) => part.type === 'assistant-draft');
+    expect(draft).toMatchObject({ message: { content: 'Reading', toolCalls: [{ callId: 'tool1', name: 'ReadFile' }] } });
+    expect(projection.getSnapshot().workGroups[0]?.parts.map((part) => part.type)).toEqual(['assistant-draft', 'tool']);
+  });
+});
+
+describe('a run that ends after its turn', () => {
+  it('keeps the outcome of a turn that already ended when the execution fails or is stopped', () => {
+    const projection = createThreadProjection();
+    projection.project({
+      type: EventTypes.THREAD_EXECUTION_STARTED,
+      threadExecutionId: 'run1',
+      agentId: 'agent',
+      startedAt: '2026-01-01T00:00:00.000Z',
+    });
+    projection.project({ type: EventTypes.MESSAGE_TURN_STARTED, messageTurnId: 'turn1', agentName: 'Agent' });
+    projection.project({
+      type: EventTypes.MESSAGE_TURN_ERROR,
+      messageTurnId: 'turn1',
+      errorMessage: 'The model refused.',
+      timestamp: '2026-01-01T00:00:01.000Z',
+    } as never);
+    const ended = projection.getSnapshot().workGroups[0];
+    expect(ended).toMatchObject({ status: 'failed', error: 'The model refused.' });
+
+    projection.project({
+      type: EventTypes.THREAD_EXECUTION_FINISHED,
+      threadExecutionId: 'run1',
+      agentId: 'agent',
+      outcome: 'Cancelled',
+      finishedAt: '2026-01-01T00:00:05.000Z',
+      error: { type: 'OperationCanceledException', message: 'Stopped' },
+    });
+
+    const snapshot = projection.getSnapshot();
+    expect(snapshot.workGroups[0]).toEqual(ended);
+    expect(snapshot.threadExecution?.status).toBe('cancelled');
+  });
+
+  it('still ends a turn that is running when the execution fails', () => {
+    const projection = createThreadProjection();
+    projection.project({ type: EventTypes.MESSAGE_TURN_STARTED, messageTurnId: 'turn1', agentName: 'Agent' });
+    projection.project({
+      type: EventTypes.THREAD_EXECUTION_FINISHED,
+      threadExecutionId: 'run1',
+      agentId: 'agent',
+      outcome: 'Failed',
+      finishedAt: '2026-01-01T00:00:05.000Z',
+      error: { type: 'Exception', message: 'Boom' },
+    });
+
+    expect(projection.getSnapshot().workGroups[0]).toMatchObject({ status: 'failed', error: 'Boom' });
+  });
+});
+
 describe('tool results that failed', () => {
   it('marks a call whose function threw as an error, and keeps it so after TOOL_CALL_END', () => {
     const projection = createThreadProjection();

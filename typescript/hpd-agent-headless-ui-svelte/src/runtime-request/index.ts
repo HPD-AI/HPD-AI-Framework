@@ -1,5 +1,5 @@
 export { default as RuntimeRequest } from './runtime-request.svelte';
-export { default as RuntimeRequestClarification } from './runtime-request-clarification.svelte';
+export { default as RuntimeRequestQuestion } from './runtime-request-question.svelte';
 export { default as RuntimeRequestClientTool } from './runtime-request-client-tool.svelte';
 export { default as RuntimeRequestCustom } from './runtime-request-custom.svelte';
 export { default as RuntimeRequestPermission } from './runtime-request-permission.svelte';
@@ -14,9 +14,9 @@ export type {
   RuntimeRequestActions,
   RuntimeRequestActionProps,
   RuntimeRequestActionDetails,
+  RuntimeRequestAnswerDetails,
   RuntimeRequestApproveDetails,
   RuntimeRequestChildProps,
-  RuntimeRequestClarifyDetails,
   RuntimeRequestClientToolRespondDetails,
   RuntimeRequestDenyDetails,
   RuntimeRequestElementProps,

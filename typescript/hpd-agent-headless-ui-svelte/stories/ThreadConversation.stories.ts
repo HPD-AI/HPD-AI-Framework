@@ -45,7 +45,7 @@ const meta = {
     },
     requestScenario: {
       control: { type: 'inline-radio' },
-      options: ['permission', 'clarification', 'client-tool', 'custom', 'mixed'],
+      options: ['permission', 'question', 'client-tool', 'custom', 'mixed'],
       description: 'Chooses which runtime request fixtures are triggered.',
     },
   },

@@ -339,8 +339,8 @@ Use `ThreadRuntimeRequests` with the same `thread`:
 <ThreadRuntimeRequests {thread} />
 ```
 
-Known request kinds receive typed actions such as `approve`, `deny`, `clarify`,
-and `answerClientToolRequest`. Custom request kinds use the generic `respond`
+Known request kinds receive typed actions such as `approve`, `deny`,
+`answerQuestion`, `answerQuestions`, and `answerClientToolRequest`. Custom request kinds use the generic `respond`
 method.
 
 ## Application Events

@@ -188,7 +188,7 @@ make the ownership check explicit and retain a fallback:
 
 Ownership should match the tool harness and tool identity, not only a display
 name. If the specialized projection is unavailable, fall back to `ToolCall`.
-This prevents duplicate command, diff, or clarification rows without hiding
+This prevents duplicate command, diff, or question rows without hiding
 unowned tools.
 
 ## Boundary

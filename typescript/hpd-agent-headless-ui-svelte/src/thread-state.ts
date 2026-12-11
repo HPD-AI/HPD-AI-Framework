@@ -66,7 +66,8 @@ export interface ThreadState extends ReadableStore<ThreadStateSnapshot> {
   interrupt: ThreadController['interrupt'];
   approve: ThreadController['approve'];
   deny: ThreadController['deny'];
-  clarify: ThreadController['clarify'];
+  answerQuestion: ThreadController['answerQuestion'];
+  answerQuestions: ThreadController['answerQuestions'];
   answerClientToolRequest: ThreadController['answerClientToolRequest'];
 }
 
@@ -114,7 +115,9 @@ export function createThreadState(options: ThreadStateOptions): ThreadState {
     interrupt: (options) => withStateUpdate(() => controller.interrupt(options)),
     approve: (requestId, choice) => withStateUpdate(() => controller.approve(requestId, choice)),
     deny: (requestId, reason) => withStateUpdate(() => controller.deny(requestId, reason)),
-    clarify: (requestId, answer) => withStateUpdate(() => controller.clarify(requestId, answer)),
+    answerQuestion: (requestId, answer) => withStateUpdate(() => controller.answerQuestion(requestId, answer)),
+    answerQuestions: (requestId, answers, outcome) =>
+      withStateUpdate(() => controller.answerQuestions(requestId, answers, outcome)),
     answerClientToolRequest: (requestId, outcome, options) =>
       withStateUpdate(() => controller.answerClientToolRequest(requestId, outcome, options)),
   };

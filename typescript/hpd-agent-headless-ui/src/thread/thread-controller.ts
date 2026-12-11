@@ -14,7 +14,9 @@ import type {
   ConnectOptions,
   ClientToolOutcomeInput,
   ClientToolRuntimeRequest,
-  ClarificationRuntimeRequest,
+  QuestionAnswer,
+  QuestionOutcome,
+  QuestionRuntimeRequest,
   InterruptOptions,
   ThreadExtensionEventContext,
   PermissionRuntimeRequest,
@@ -184,18 +186,24 @@ class ThreadControllerImpl implements ThreadController {
     const running = this.projection.getSnapshot().threadExecution;
     const runningAgentId = running?.status === 'active' ? running.agentId : undefined;
 
-    await this.run({
-      type: 'USER_MESSAGES_INPUT',
-      sessionId: this.scope.sessionId,
-      threadId: this.scope.threadId,
-      messages: [{
-        role: 'user',
-        contents: contents as UserMessageContent[],
-        additionalProperties: input.additionalProperties,
-      }],
-      runConfig: options.runConfig,
-      clientInputId,
-    }, runningAgentId);
+    try {
+      await this.run({
+        type: 'USER_MESSAGES_INPUT',
+        sessionId: this.scope.sessionId,
+        threadId: this.scope.threadId,
+        messages: [{
+          role: 'user',
+          contents: contents as UserMessageContent[],
+          additionalProperties: input.additionalProperties,
+        }],
+        runConfig: options.runConfig,
+        clientInputId,
+      }, runningAgentId);
+    } catch (error) {
+      // The input was not accepted: the message it showed at once was never sent.
+      this.projection.removeOptimisticUserMessage(clientInputId);
+      throw error;
+    }
   }
 
   /** Submits input to `agentId`, or to this controller's run agent, or to the runtime's default agent. */
@@ -277,20 +285,43 @@ class ThreadControllerImpl implements ThreadController {
     });
   }
 
-  async clarify(requestId: string, answer: string): Promise<RespondResult> {
+  async answerQuestion(requestId: string, answer: string): Promise<RespondResult> {
     this.throwIfDisposed();
-    const pending = this.projection.getSnapshot().pendingRuntimeRequests
-      .find((request): request is ClarificationRuntimeRequest =>
-        request.kind === 'clarification' && request.id === requestId);
-    if (!pending) return missingRequest(requestId);
+    const pending = this.findQuestion(requestId);
+    const question = pending?.request.questions[0];
+    if (!pending || !question) return missingRequest(requestId);
 
     return this.respond({
       type: 'QUESTION_RESPONSE',
       requestId,
       sourceName: pending.request.sourceName,
       outcome: 'Answered',
-      answers: [{ questionId: pending.request.questionId, selectedOptionIds: [], customText: answer }],
+      answers: [{ questionId: question.id, selectedOptionIds: [], customText: answer }],
     });
+  }
+
+  async answerQuestions(
+    requestId: string,
+    answers: readonly QuestionAnswer[],
+    outcome: QuestionOutcome = 'Answered',
+  ): Promise<RespondResult> {
+    this.throwIfDisposed();
+    const pending = this.findQuestion(requestId);
+    if (!pending) return missingRequest(requestId);
+
+    return this.respond({
+      type: 'QUESTION_RESPONSE',
+      requestId,
+      sourceName: pending.request.sourceName,
+      outcome,
+      answers: answers.map((answer) => ({ ...answer, selectedOptionIds: [...answer.selectedOptionIds] })),
+    });
+  }
+
+  private findQuestion(requestId: string): QuestionRuntimeRequest | undefined {
+    return this.projection.getSnapshot().pendingRuntimeRequests
+      .find((request): request is QuestionRuntimeRequest =>
+        request.kind === 'question' && request.id === requestId);
   }
 
   async answerClientToolRequest(

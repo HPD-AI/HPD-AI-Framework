@@ -218,14 +218,15 @@ describe('thread selectors', () => {
           },
         },
         {
-          id: 'c1',
-          kind: 'clarification',
-          sourceName: 'clarification',
-          requestEventType: 'CLARIFICATION_REQUEST',
+          id: 'q1',
+          kind: 'question',
+          sourceName: 'question',
+          requestEventType: 'USER_QUESTION_REQUEST',
+          expectedResponseEventType: 'QUESTION_RESPONSE',
           request: {
-            requestId: 'c1',
-            sourceName: 'clarification',
-            question: 'Which tenant?',
+            requestId: 'q1',
+            sourceName: 'question',
+            questions: [{ id: 'tenant', text: 'Which tenant?' }],
           },
         },
         {
@@ -244,7 +245,7 @@ describe('thread selectors', () => {
     });
 
     expect(getPendingRuntimeRequests(state).map((request) => request.kind))
-      .toEqual(['permission', 'clarification', 'client-tool']);
+      .toEqual(['permission', 'question', 'client-tool']);
     expect(getPendingRuntimeRequests(state)[0]).toMatchObject({
       kind: 'permission',
       id: 'p1',
@@ -252,7 +253,7 @@ describe('thread selectors', () => {
     });
     expect(hasPendingRuntimeRequests(state)).toBe(true);
     expect(getBlockingRuntimeRequests(state).map((request) => request.kind))
-      .toEqual(['permission', 'clarification', 'client-tool']);
+      .toEqual(['permission', 'question', 'client-tool']);
     expect(getBlockingRuntimeRequests(snapshot())).toEqual([]);
     expect(hasPendingRuntimeRequests(snapshot())).toBe(false);
   });

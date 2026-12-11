@@ -35,7 +35,7 @@ RuntimeRequest
   one request shell/router
 
 RuntimeRequestPermission
-RuntimeRequestClarification
+RuntimeRequestQuestion
 RuntimeRequestClientTool
 RuntimeRequestCustom
   kind-specific default renderers
@@ -45,7 +45,7 @@ Use direct leaves when the app already knows the request kind:
 
 ```svelte
 <RuntimeRequestPermission {thread} item={request} />
-<RuntimeRequestClarification {thread} item={request} />
+<RuntimeRequestQuestion {thread} item={request} />
 <RuntimeRequestClientTool {thread} item={request} />
 <RuntimeRequestCustom {thread} item={request} />
 ```
@@ -68,7 +68,8 @@ request.visibility
 Known kinds:
 
 - `permission`
-- `clarification`
+- `question`: a `USER_QUESTION_REQUEST` with all of its questions in
+  `item.request.questions`, each with its id, text, and options
 - `client-tool`
 - `custom`
 
@@ -81,10 +82,18 @@ The action object exposes:
 ```ts
 actions.approve(choice)
 actions.deny(reason)
-actions.clarify(answer)
+actions.answerQuestion(answer)
+actions.answerQuestions(answers, outcome)
 actions.answerClientToolRequest(response, options)
 actions.respond(input)
 ```
+
+`answerQuestion(answer)` answers a question request's first question with
+text. `answerQuestions(answers, outcome)` answers every question in one
+`QUESTION_RESPONSE`: one `{ questionId, selectedOptionIds, customText? }` per
+question, or no answers with a `Dismissed` or `Discuss` outcome. The default
+`RuntimeRequestQuestion` renders every question, its options, and a text field
+for another answer, and submits them together once each question has one.
 
 Use `respond(input)` for custom response events.
 
@@ -149,7 +158,7 @@ Available callbacks:
 
 - `onApprove`
 - `onDeny`
-- `onClarify`
+- `onAnswer`
 - `onClientToolRespond`
 - `onRespond`
 
@@ -195,4 +204,4 @@ Stable attributes:
 
 Automatic client tools still belong in `AgentClient.tools`. These components
 are for visible or user-mediated runtime requests: permissions,
-clarifications, client tools, and user-defined durable request/response events.
+questions, client tools, and user-defined durable request/response events.

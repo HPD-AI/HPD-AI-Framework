@@ -60,8 +60,12 @@
         log(`deny ${id}${reason ? `: ${reason}` : ''}`);
         return undefined;
       },
-      clarify: async (id, answer) => {
-        log(`clarify ${id}: ${answer}`);
+      answerQuestion: async (id, answer) => {
+        log(`answer ${id}: ${answer}`);
+        return undefined;
+      },
+      answerQuestions: async (id, answers, outcome) => {
+        log(`${outcome ?? 'Answered'} ${id}: ${JSON.stringify(answers)}`);
         return undefined;
       },
       answerClientToolRequest: async (id) => {
@@ -113,7 +117,7 @@
   }
 
   function createRequests(mode: Scenario): RuntimeRequestItem[] {
-    const known = [permissionRequest(), clarificationRequest(), clientToolRequest()];
+    const known = [permissionRequest(), questionRequest(), clientToolRequest()];
     const custom = [customRequest()];
     if (mode === 'empty') return [];
     if (mode === 'known-only') return known;
@@ -139,18 +143,24 @@
     };
   }
 
-  function clarificationRequest(): RuntimeRequestItem {
+  function questionRequest(): RuntimeRequestItem {
     return {
-      id: 'clarify-1',
-      kind: 'clarification',
-      sourceName: 'ClarificationFunction',
-      requestEventType: 'CLARIFICATION_REQUEST',
-      expectedResponseEventType: 'CLARIFICATION_RESPONSE',
+      id: 'question-1',
+      kind: 'question',
+      sourceName: 'QuestionToolHarness',
+      requestEventType: 'USER_QUESTION_REQUEST',
+      expectedResponseEventType: 'QUESTION_RESPONSE',
       request: {
-        requestId: 'clarify-1',
-        sourceName: 'ClarificationFunction',
-        question: 'Which tenant should the agent use?',
-        options: ['dev', 'prod'],
+        requestId: 'question-1',
+        sourceName: 'QuestionToolHarness',
+        questions: [
+          {
+            id: 'environment',
+            text: 'Which tenant should the agent use?',
+            options: [{ id: 'dev', label: 'dev' }, { id: 'prod', label: 'prod' }],
+          },
+          { id: 'reason', text: 'Why that one?' },
+        ],
       },
     };
   }
@@ -251,10 +261,10 @@
                   </button>
                 {:else}
                   <RuntimeRequest {item} thread={useThread ? thread : undefined}>
-                    {#snippet clarification({ item, actions, props })}
+                    {#snippet question({ item, actions, props })}
                       <section {...props} class="inline-kind">
-                        <p>{'request' in item ? item.request.question : item.requestEventType}</p>
-                        <button onclick={() => actions.clarify('storybook')}>Answer storybook</button>
+                        <p>{item.kind === 'question' ? item.request.questions.map((entry) => entry.text).join(' ') : item.requestEventType}</p>
+                        <button onclick={() => actions.answerQuestion('storybook')}>Answer storybook</button>
                       </section>
                     {/snippet}
 

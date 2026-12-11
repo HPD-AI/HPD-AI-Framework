@@ -64,7 +64,8 @@ function snapshot(requests: RuntimeRequest[] = []): ThreadStateSnapshot {
 
 function fakeThread(initialSnapshot: ThreadStateSnapshot = snapshot()): ThreadState & {
   approve: ReturnType<typeof vi.fn>;
-  clarify: ReturnType<typeof vi.fn>;
+  answerQuestion: ReturnType<typeof vi.fn>;
+  answerQuestions: ReturnType<typeof vi.fn>;
   deny: ReturnType<typeof vi.fn>;
   emit(nextSnapshot: ThreadStateSnapshot): void;
   respond: ReturnType<typeof vi.fn>;
@@ -94,7 +95,8 @@ function fakeThread(initialSnapshot: ThreadStateSnapshot = snapshot()): ThreadSt
     interrupt: vi.fn(async () => {}),
     approve: vi.fn(async () => undefined),
     deny: vi.fn(async () => undefined),
-    clarify: vi.fn(async () => undefined),
+    answerQuestion: vi.fn(async () => undefined),
+    answerQuestions: vi.fn(async () => undefined),
     answerClientToolRequest: vi.fn(async () => undefined),
     emit(nextSnapshot: ThreadStateSnapshot) {
       current = nextSnapshot;
@@ -103,7 +105,8 @@ function fakeThread(initialSnapshot: ThreadStateSnapshot = snapshot()): ThreadSt
   };
   return thread as ThreadState & {
     approve: ReturnType<typeof vi.fn>;
-    clarify: ReturnType<typeof vi.fn>;
+    answerQuestion: ReturnType<typeof vi.fn>;
+    answerQuestions: ReturnType<typeof vi.fn>;
     deny: ReturnType<typeof vi.fn>;
     emit(nextSnapshot: ThreadStateSnapshot): void;
     respond: ReturnType<typeof vi.fn>;
@@ -133,18 +136,30 @@ function permissionRequest(): RuntimeRequest {
   };
 }
 
-function clarificationRequest(): RuntimeRequest {
+function questionRequest(): RuntimeRequest {
   return {
-    id: 'clarify-1',
-    kind: 'clarification',
-    sourceName: 'ClarificationFunction',
-    requestEventType: 'CLARIFICATION_REQUEST',
-    expectedResponseEventType: 'CLARIFICATION_RESPONSE',
+    id: 'question-1',
+    kind: 'question',
+    sourceName: 'QuestionToolHarness',
+    requestEventType: 'USER_QUESTION_REQUEST',
+    expectedResponseEventType: 'QUESTION_RESPONSE',
     request: {
-      requestId: 'clarify-1',
-      sourceName: 'ClarificationFunction',
-      question: 'Which tenant?',
-      options: ['dev', 'prod'],
+      requestId: 'question-1',
+      sourceName: 'QuestionToolHarness',
+      questions: [
+        {
+          id: 'tenant',
+          text: 'Which tenant?',
+          options: [{ id: 'dev', label: 'dev' }, { id: 'prod', label: 'prod' }],
+        },
+        {
+          id: 'checks',
+          text: 'Which checks?',
+          multiple: true,
+          options: [{ id: 'lint', label: 'lint' }, { id: 'test', label: 'test' }],
+        },
+        { id: 'reason', text: 'Why now?' },
+      ],
     },
   };
 }
@@ -248,29 +263,59 @@ describe('RuntimeRequest', () => {
     target.remove();
   });
 
-  it('submits clarification answers and option clicks', async () => {
+  it('renders every question and submits all answers as one response', async () => {
     const target = mountTarget();
     const thread = fakeThread();
+    const onAnswer = vi.fn();
     const component = mount(RuntimeRequestComponent, {
       target,
       props: {
-        item: clarificationRequest(),
+        item: questionRequest(),
+        onAnswer,
         thread,
       },
     });
 
-    const option = Array.from(target.querySelectorAll('button'))
-      .find((button) => button.textContent === 'prod') as HTMLButtonElement;
-    option.click();
-    await tick();
-    expect(thread.clarify).toHaveBeenCalledWith('clarify-1', 'prod');
-
-    const input = target.querySelector('input') as HTMLInputElement;
-    setValue(input, 'staging');
-    (target.querySelector('form') as HTMLFormElement)
+    const questions = Array.from(target.querySelectorAll<HTMLElement>('[data-hpd-runtime-request-question]'));
+    expect(questions.map((question) => question.dataset.questionId)).toEqual(['tenant', 'checks', 'reason']);
+    const option = (questionId: string, optionId: string) => target.querySelector<HTMLButtonElement>(
+      `[data-question-id="${questionId}"] [data-option-id="${optionId}"]`)!;
+    const submit = target.querySelector<HTMLButtonElement>('[data-hpd-runtime-request-submit]')!;
+    const submitForm = () => (target.querySelector('form') as HTMLFormElement)
       .dispatchEvent(new SubmitEvent('submit', { bubbles: true, cancelable: true }));
+
+    // A single-choice question keeps the last option picked; a multiple-choice one keeps them all.
+    option('tenant', 'dev').click();
+    option('tenant', 'prod').click();
+    option('checks', 'lint').click();
+    option('checks', 'test').click();
+    flushSync();
+    expect(option('tenant', 'dev').getAttribute('aria-pressed')).toBe('false');
+    expect(option('tenant', 'prod').getAttribute('aria-pressed')).toBe('true');
+    expect(option('checks', 'test').getAttribute('aria-pressed')).toBe('true');
+
+    // Not every question is answered yet.
+    expect(submit.disabled).toBe(true);
+    submitForm();
     await tick();
-    expect(thread.clarify).toHaveBeenCalledWith('clarify-1', 'staging');
+    expect(thread.answerQuestions).not.toHaveBeenCalled();
+
+    const otherAnswers = target.querySelectorAll<HTMLInputElement>('[data-hpd-runtime-request-field] input');
+    expect(otherAnswers).toHaveLength(3);
+    setValue(otherAnswers[0]!, ' staging too ');
+    setValue(otherAnswers[2]!, 'Release check');
+    expect(submit.disabled).toBe(false);
+    submitForm();
+    await tick();
+
+    const answers = [
+      { questionId: 'tenant', selectedOptionIds: ['prod'], customText: 'staging too' },
+      { questionId: 'checks', selectedOptionIds: ['lint', 'test'] },
+      { questionId: 'reason', selectedOptionIds: [], customText: 'Release check' },
+    ];
+    expect(thread.answerQuestions).toHaveBeenCalledTimes(1);
+    expect(thread.answerQuestions).toHaveBeenCalledWith('question-1', answers, undefined);
+    expect(onAnswer).toHaveBeenCalledWith({ item: questionRequest(), answers, outcome: 'Answered' });
 
     await unmount(component);
     target.remove();

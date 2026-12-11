@@ -125,7 +125,6 @@ function makeMockClient(overrides: Partial<MockClient> = {}) {
       if (overrides.stream) {
         void Promise.resolve(overrides.stream('hpd-sess-1', 'hpd-thread-1', [{ role: 'user', content: text }], {
           onEvent: emit,
-          onClarificationRequest: emit,
           onComplete: complete,
           onError: rejectObservation,
         }, { signal: options.signal, runConfig })).catch(rejectObservation);
@@ -409,17 +408,16 @@ describe('createBridge — session/prompt', () => {
     expect(promptResp.result.stopReason).toBe('cancelled');
   });
 
-  it('clarification prompt does not start a new stream', async () => {
-    // First prompt triggers clarification; second prompt should resolve it, not call stream again
+  it('a prompt answering a question does not start a new stream', async () => {
+    // First prompt triggers a question; second prompt should answer it, not call stream again
     const stream = vi.fn().mockImplementationOnce(
       (_sid: string, _bid: string, _msgs: unknown[], handlers: any) => {
-        // Trigger a clarification — park a promise
-        handlers.onClarificationRequest({
+        // The runtime asks a question — the bridge parks a promise for the answer
+        handlers.onEvent({
           type: 'USER_QUESTION_REQUEST',
-          requestId: 'clr-1',
+          requestId: 'question-1',
           sourceName: 'questions',
           questions: [{ id: 'q1', text: 'Which?', options: [{ id: 'a', label: 'A' }] }],
-          version: '1.0',
         });
         // Never calls onComplete — stream is still running
         return new Promise(() => {}); // unresolved
@@ -429,11 +427,11 @@ describe('createBridge — session/prompt', () => {
     send(sessionNewMsg(2));
     await waitFor(1);
 
-    // First prompt — starts stream, stream emits clarification notification
+    // First prompt — starts stream, stream emits the question notification
     send(promptMsg(4, 'hpd-sess-1', 'do something'));
-    await waitFor(2); // session/new response + clarification notification
+    await waitFor(2); // session/new response + question notification
 
-    // Second prompt — should resolve clarification, NOT call stream again
+    // Second prompt — should answer the question, NOT call stream again
     send(promptMsg(5, 'hpd-sess-1', 'Option A'));
     await new Promise((r) => setTimeout(r, 30));
 

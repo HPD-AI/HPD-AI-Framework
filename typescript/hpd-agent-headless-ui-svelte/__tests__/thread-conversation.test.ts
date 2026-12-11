@@ -163,7 +163,8 @@ function fakeThread(initialSnapshot: ThreadStateSnapshot): ThreadState & {
       emit(snapshot(current.transcriptMessages));
     }),
     deny: vi.fn(async () => undefined),
-    clarify: vi.fn(async () => undefined),
+    answerQuestion: vi.fn(async () => undefined),
+    answerQuestions: vi.fn(async () => undefined),
     answerClientToolRequest: vi.fn(async () => undefined),
   };
 

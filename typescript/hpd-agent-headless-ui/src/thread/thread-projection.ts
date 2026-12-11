@@ -1,13 +1,13 @@
 import { EventTypes, type HpdAgentEvent as KnownAgentEvent, type ThreadExecutionDto,
   type InlineHPDAgentMessageTurnFinishedEventUsage as MessageTurnUsageSummary } from '@hpd-research/hpd-agent-client';
 import type {
-  AgentMessagePersistence, AgentMessageSource, AgentMessageVisibility, AIContent, AgentEvent, AgentRequestEvent,
+  AgentMessagePersistence, AgentMessageSource, AgentMessageVisibility, AIContent, AgentEvent, AgentQuestion, AgentRequestEvent,
   ClientToolRequest,
-  ClarificationRequest,
   Message,
   MessagePlacement,
   MessageRole,
   PermissionRequest,
+  QuestionRequest,
   RuntimeRequest,
   RuntimeRequestBase,
   ThreadActivity,
@@ -61,6 +61,8 @@ class ThreadProjectionImpl implements ThreadProjection {
   private listeners = new Set<ThreadProjectionListener>();
   private muted = false;
   private emitRevision = 0;
+  /** Messages showing live text the journal has not stored yet; their stored delta, read after a reconnect, replaces it. */
+  private readonly uncommittedText = new Set<string>();
 
   constructor(options: ThreadProjectionOptions) {
     for (const extension of options.extensions ?? []) {
@@ -89,6 +91,7 @@ class ThreadProjectionImpl implements ThreadProjection {
 
   rehydrate(snapshot: ThreadSnapshot): void {
     const threadExecution = selectThreadExecution(snapshot.activeExecution, snapshot.executions);
+    this.uncommittedText.clear();
     this.snapshot = {
       ...createInitialSnapshot(this.extensionState()),
       thread: snapshot.thread ?? this.snapshot.thread,
@@ -147,7 +150,8 @@ class ThreadProjectionImpl implements ThreadProjection {
         this.onTextMessageStart(known, known.messageId, known.role);
         break;
       case EventTypes.TEXT_DELTA:
-        this.onTextDelta(known.messageId, known.text);
+        // A delta the journal stored carries its sequence number; a live one does not.
+        this.onTextDelta(known.messageId, known.text, (known.threadSequenceNumber ?? 0) > 0);
         break;
       case EventTypes.TEXT_MESSAGE_END:
         this.onTextMessageEnd(known.messageId);
@@ -194,21 +198,17 @@ class ThreadProjectionImpl implements ThreadProjection {
       case 'PERMISSION_RESPONSE':
         this.removePendingRequest(known.requestId);
         break;
-      case EventTypes.USER_QUESTION_REQUEST: {
-        const question = known.questions[0];
-        if (!question) break;
-        this.addClarification({
+      case EventTypes.USER_QUESTION_REQUEST:
+        if (known.questions.length === 0) break;
+        this.addQuestion({
           requestId: known.requestId,
-          sourceName: known.sourceName ?? undefined,
-          questionId: question.id,
-          question: question.text,
+          sourceName: known.sourceName,
+          questions: known.questions.map(cloneQuestion),
           agentName: known.metadata?.agentName,
-          options: question.options?.map(option => option.label),
         }, known);
         break;
-      }
       case 'QUESTION_RESPONSE':
-        this.removeClarification(known.requestId);
+        this.removeQuestion(known.requestId);
         break;
       case EventTypes.CLIENT_TOOL_INVOKE_REQUEST:
         this.addClientToolRequest({
@@ -292,7 +292,9 @@ class ThreadProjectionImpl implements ThreadProjection {
             ? 'cancelled'
             : 'succeeded';
         const currentExecution = this.snapshot.threadExecution;
-        if (status === 'failed' || status === 'cancelled') {
+        // Only work still running ends with the execution; a turn that already ended keeps its own outcome.
+        if ((status === 'failed' || status === 'cancelled')
+          && findCurrentWorkGroup(this.snapshot, this.snapshot.currentTurnId)?.status === 'working') {
           this.finishWorkGroup(this.snapshot.currentTurnId, status, known.finishedAt, known.error?.message ?? null);
         }
         this.snapshot = refreshSnapshot({
@@ -378,8 +380,23 @@ class ThreadProjectionImpl implements ThreadProjection {
   }
 
   reset(): void {
+    this.uncommittedText.clear();
     this.snapshot = createInitialSnapshot(this.extensionState());
     this.emit();
+  }
+
+  removeOptimisticUserMessage(clientInputId: string): boolean {
+    const message = this.snapshot.transcriptMessages.find((candidate) =>
+      candidate.placement === 'optimistic' && candidate.clientInputId === clientInputId);
+    if (!message) return false;
+    this.uncommittedText.delete(message.id);
+    this.snapshot = refreshSnapshot({
+      ...this.snapshot,
+      transcriptMessages: this.snapshot.transcriptMessages.filter((candidate) => candidate.id !== message.id),
+      timeline: this.snapshot.timeline.filter((item) => item.type !== 'message' || item.message.id !== message.id),
+    });
+    this.emit();
+    return true;
   }
 
   private extensionState(): ThreadExtensionState {
@@ -527,6 +544,24 @@ class ThreadProjectionImpl implements ThreadProjection {
     const context = this.createContext(event);
     const policy = readMessagePolicy(event);
     if (policy.visibility === 'Hidden' || !policy.visibility) return;
+
+    if (messageExists(this.snapshot, messageId)) {
+      // Started again (read again from its start after a reconnect): its text comes again, and its tool calls stay.
+      this.uncommittedText.delete(messageId);
+      this.snapshot = refreshSnapshot({
+        ...updateMessageEverywhere(this.snapshot, messageId, (message) => ({
+          ...message,
+          content: '',
+          contents: [],
+          reasoning: undefined,
+          streaming: true,
+          thinking: false,
+        })),
+        error: null,
+      });
+      this.emit();
+      return;
+    }
 
     const clientInputId = readStringProperty(event, 'clientInputId') ?? null;
     const placement = readBooleanProperty(event, 'optimistic')
@@ -705,7 +740,18 @@ class ThreadProjectionImpl implements ThreadProjection {
     this.emit();
   }
 
-  private onTextDelta(messageId: string, text: string): void {
+  private onTextDelta(messageId: string, text: string, committed: boolean): void {
+    if (committed && text && this.uncommittedText.delete(messageId)) {
+      // The stored text after live text read before a reconnect: it is the message whole, so it replaces what was shown.
+      this.snapshot = refreshSnapshot(updateMessageEverywhere(this.snapshot, messageId, (message) => ({
+        ...message,
+        content: text,
+        contents: [...message.contents.filter((content) => content.$type !== 'text'), { $type: 'text', text }],
+      })));
+      this.emit();
+      return;
+    }
+    if (!committed && text) this.uncommittedText.add(messageId);
     this.snapshot = refreshSnapshot(updateMessageEverywhere(this.snapshot, messageId, (message) => ({
       ...message,
       content: message.content + text,
@@ -897,7 +943,7 @@ class ThreadProjectionImpl implements ThreadProjection {
     }, event);
   }
 
-  private addClarification(request: ClarificationRequest, event?: AgentEvent): void {
+  private addQuestion(request: QuestionRequest, event?: AgentEvent): void {
     const base = this.createRequestBase({
       id: request.requestId,
       sourceName: request.sourceName,
@@ -905,13 +951,13 @@ class ThreadProjectionImpl implements ThreadProjection {
     });
     this.addRuntimeRequest({
       ...base,
-      kind: 'clarification',
+      kind: 'question',
       request,
       event,
     }, event);
   }
 
-  private removeClarification(requestId: string): void {
+  private removeQuestion(requestId: string): void {
     this.removePendingRequest(requestId);
   }
 
@@ -1642,13 +1688,20 @@ function cloneRuntimeRequest(request: RuntimeRequest): RuntimeRequest {
   if (request.kind === 'permission') {
     return { ...request, request: { ...request.request } };
   }
-  if (request.kind === 'clarification') {
-    return { ...request, request: { ...request.request } };
+  if (request.kind === 'question') {
+    return { ...request, request: { ...request.request, questions: request.request.questions.map(cloneQuestion) } };
   }
   if (request.kind === 'client-tool') {
     return { ...request, request: { ...request.request } };
   }
   return { ...request };
+}
+
+function cloneQuestion(question: AgentQuestion): AgentQuestion {
+  return {
+    ...question,
+    options: question.options ? question.options.map((option) => ({ ...option })) : question.options,
+  };
 }
 
 function selectThreadExecution(activeExecution?: ThreadExecutionDto | null, executions?: ThreadExecutionDto[]): ThreadExecutionView | null {

@@ -2,7 +2,7 @@
 
 <script lang="ts">
   import RuntimeRequestPermission from './runtime-request-permission.svelte';
-  import RuntimeRequestClarification from './runtime-request-clarification.svelte';
+  import RuntimeRequestQuestion from './runtime-request-question.svelte';
   import RuntimeRequestClientTool from './runtime-request-client-tool.svelte';
   import RuntimeRequestCustom from './runtime-request-custom.svelte';
   import {
@@ -19,11 +19,11 @@
     child,
     children,
     permission,
-    clarification,
+    question,
     clientTool,
     custom,
+    onAnswer,
     onApprove,
-    onClarify,
     onClientToolRespond,
     onDeny,
     onRespond,
@@ -70,14 +70,14 @@
             {thread}
           />
         {/if}
-      {:else if item.kind === 'clarification'}
-        {#if clarification}
-          {@render clarification({ item, actions, actionProps, props: kindProps })}
+      {:else if item.kind === 'question'}
+        {#if question}
+          {@render question({ item, actions, actionProps, props: kindProps })}
         {:else}
-          <RuntimeRequestClarification
+          <RuntimeRequestQuestion
             {actions}
             {item}
-            {onClarify}
+            {onAnswer}
             {thread}
           />
         {/if}

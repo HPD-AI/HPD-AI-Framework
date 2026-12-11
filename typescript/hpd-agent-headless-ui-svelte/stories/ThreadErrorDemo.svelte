@@ -51,7 +51,8 @@
       interrupt: async () => {},
       approve: async () => undefined,
       deny: async () => undefined,
-      clarify: async () => undefined,
+      answerQuestion: async () => undefined,
+      answerQuestions: async () => undefined,
       answerClientToolRequest: async () => undefined,
     };
   }

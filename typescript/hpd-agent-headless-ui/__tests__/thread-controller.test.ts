@@ -427,6 +427,78 @@ describe('createThreadController', () => {
     });
   });
 
+  it('keeps every question of a request and answers them together', async () => {
+    const client = fakeClient();
+    const controller = createThreadController({ client, runAgentId: 'agent', sessionId: 's1', threadId: 'main' });
+
+    controller.projection.project({
+      type: EventTypes.USER_QUESTION_REQUEST,
+      requestId: 'q1',
+      sourceName: 'questions',
+      questions: [
+        { id: 'tenant', text: 'Which tenant?', options: [{ id: 'prod', label: 'Production' }, { id: 'staging', label: 'Staging' }] },
+        { id: 'reason', text: 'Why?' },
+      ],
+    });
+
+    const [request] = controller.projection.getSnapshot().pendingRuntimeRequests;
+    expect(request).toMatchObject({
+      kind: 'question',
+      requestEventType: EventTypes.USER_QUESTION_REQUEST,
+      request: {
+        requestId: 'q1',
+        sourceName: 'questions',
+        questions: [
+          { id: 'tenant', text: 'Which tenant?', options: [{ id: 'prod', label: 'Production' }, { id: 'staging', label: 'Staging' }] },
+          { id: 'reason', text: 'Why?' },
+        ],
+      },
+    });
+
+    await controller.answerQuestions('q1', [
+      { questionId: 'tenant', selectedOptionIds: ['staging'] },
+      { questionId: 'reason', selectedOptionIds: [], customText: 'A test' },
+    ]);
+
+    expect(client.respond).toHaveBeenCalledWith({
+      type: 'QUESTION_RESPONSE',
+      sessionId: 's1',
+      threadId: 'main',
+      requestId: 'q1',
+      sourceName: 'questions',
+      outcome: 'Answered',
+      answers: [
+        { questionId: 'tenant', selectedOptionIds: ['staging'] },
+        { questionId: 'reason', selectedOptionIds: [], customText: 'A test' },
+      ],
+    });
+
+    await controller.answerQuestion('q1', 'prod');
+    expect(client.respond).toHaveBeenLastCalledWith(expect.objectContaining({
+      answers: [{ questionId: 'tenant', selectedOptionIds: [], customText: 'prod' }],
+    }));
+
+    await controller.answerQuestions('q1', [], 'Dismissed');
+    expect(client.respond).toHaveBeenLastCalledWith(expect.objectContaining({ outcome: 'Dismissed', answers: [] }));
+
+    controller.projection.project({ type: 'QUESTION_RESPONSE', requestId: 'q1', sourceName: 'questions', outcome: 'Answered', answers: [] });
+    expect(controller.projection.getSnapshot().pendingRuntimeRequests).toEqual([]);
+    expect((await controller.answerQuestion('q1', 'late')).accepted).toBe(false);
+  });
+
+  it('removes the optimistic message when the send fails', async () => {
+    const client = fakeClient();
+    const controller = createThreadController({ client, sessionId: 's1', threadId: 'main' });
+    vi.mocked(client.run).mockRejectedValueOnce(new Error('Not accepted'));
+
+    await expect(controller.sendMessage({ contents: [{ $type: 'text', text: 'hello' }] })).rejects.toThrow('Not accepted');
+
+    const snapshot = controller.projection.getSnapshot();
+    expect(snapshot.transcriptMessages).toEqual([]);
+    expect(snapshot.timeline).toEqual([]);
+    expect(controller.projection.removeOptimisticUserMessage('missing')).toBe(false);
+  });
+
   it('does not respond to unknown client-tool requests', async () => {
     const client = fakeClient();
     const controller = createThreadController({

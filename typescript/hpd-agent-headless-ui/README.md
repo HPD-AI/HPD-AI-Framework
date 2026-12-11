@@ -108,7 +108,7 @@ durable baseline, including answerable pending requests; projection applies live
 thread events after that baseline. Durable request terminal events remove stale
 controls automatically.
 
-Permission and clarification helpers return `RespondResult`, so expected races
+Permission and question helpers return `RespondResult`, so expected races
 such as `alreadyResolved`, `cancelled`, and `executionEnded` remain ordinary UI
 state rather than thrown transport failures.
 

@@ -70,7 +70,7 @@ The lower layers already provide most of what the UI needs.
 - `AgentClient.on(...)` and `AgentClient.onAny(...)`;
 - acknowledged, resumable SSE observation;
 - input submission;
-- permission, clarification, continuation, and client-tool response envelopes;
+- permission, question, and client-tool response envelopes;
 - REST APIs for sessions, threads, thread events, thread messages, thread executions,
   and agents;
 - protocol/read-model helpers for reconstructing durable transcript messages and
@@ -162,7 +162,11 @@ Controller helpers exist for common responses:
 ```ts
 const result = await thread.approve(requestId);
 await thread.deny(requestId, 'Not allowed');
-await thread.clarify(requestId, 'Use the production tenant');
+await thread.answerQuestion(requestId, 'Use the production tenant');
+await thread.answerQuestions(requestId, [
+  { questionId: 'tenant', selectedOptionIds: ['production'] },
+  { questionId: 'reason', selectedOptionIds: [], customText: 'Release check' },
+]);
 await thread.answerClientToolRequest(requestId, result);
 ```
 

@@ -75,7 +75,7 @@ describe('SessionRegistry', () => {
     expect(state.streamAbort).toBeNull();
     expect(state.pendingPermissions.size).toBe(0);
     expect(state.pendingClientTools.size).toBe(0);
-    expect(state.pendingClarification).toBeNull();
+    expect(state.pendingQuestion).toBeNull();
   });
 
   // ── get ──────────────────────────────────────────────────────────────────
@@ -246,11 +246,11 @@ describe('SessionRegistry', () => {
     await expect(p2).rejects.toThrow('Session cancelled');
   });
 
-  it('cancelAll — rejects pending clarification', async () => {
+  it('cancelAll — rejects the pending question', async () => {
     const registry = makeRegistry();
     const state = makeSession(registry);
     let rejectCalled = false;
-    state.pendingClarification = {
+    state.pendingQuestion = {
       hpdRequestId: 'r1',
       resolve: () => {},
       reject: () => { rejectCalled = true; },
@@ -259,7 +259,7 @@ describe('SessionRegistry', () => {
     registry.cancelAll('hpd-1');
 
     expect(rejectCalled).toBe(true);
-    expect(state.pendingClarification).toBeNull();
+    expect(state.pendingQuestion).toBeNull();
   });
 
   it('cancelAll — clears all maps and nulls state', () => {
@@ -276,7 +276,7 @@ describe('SessionRegistry', () => {
 
     expect(state.pendingPermissions.size).toBe(0);
     expect(state.pendingClientTools.size).toBe(0);
-    expect(state.pendingClarification).toBeNull();
+    expect(state.pendingQuestion).toBeNull();
     expect(state.streamAbort).toBeNull();
   });
 

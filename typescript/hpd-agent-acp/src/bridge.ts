@@ -6,7 +6,7 @@ import type { SessionRegistry } from './bridge/session.js';
 import { hpdEventToAcpUpdate } from './bridge/events.js';
 import { handlePermissionRequest } from './bridge/permissions.js';
 import { handleClientToolInvoke, capsToToolHarnesses } from './bridge/client-tools.js';
-import { handleClarificationRequest, tryResolveClarification } from './bridge/clarification.js';
+import { handleQuestionRequest, tryResolveQuestion } from './bridge/question.js';
 import type {
   InboundMessage,
   InitializeRequest,
@@ -196,7 +196,7 @@ export function createBridge(
       .map(b => b.text)
       .join('\n');
 
-    if (tryResolveClarification(session, promptText)) {
+    if (tryResolveQuestion(session, promptText)) {
       return;
     }
 
@@ -251,7 +251,7 @@ export function createBridge(
             void (async () => {
               const answers: Extract<HpdAgentResponseInput, { type: 'QUESTION_RESPONSE' }>['answers'] = [];
               for (const question of event.questions) {
-                const answer = await handleClarificationRequest(event.requestId, question, session, writer);
+                const answer = await handleQuestionRequest(event.requestId, question, session, writer);
                 const selected = question.options?.find(option => option.id === answer || option.label === answer);
                 answers.push({
                   questionId: question.id,

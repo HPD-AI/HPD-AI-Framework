@@ -22,7 +22,7 @@ src/runtime-request/
   props.ts
   runtime-request.svelte
   runtime-request-permission.svelte
-  runtime-request-clarification.svelte
+  runtime-request-question.svelte
   runtime-request-client-tool.svelte
   runtime-request-custom.svelte
   types.ts
@@ -35,7 +35,7 @@ RuntimeRequest
   root shell, header, generated props, action helpers
 
 RuntimeRequestPermission
-RuntimeRequestClarification
+RuntimeRequestQuestion
 RuntimeRequestClientTool
 RuntimeRequestCustom
   default kind-specific bodies
@@ -60,7 +60,7 @@ Named kind snippets:
     ...
   {/snippet}
 
-  {#snippet clarification({ item, actions, actionProps, props })}
+  {#snippet question({ item, actions, actionProps, props })}
     ...
   {/snippet}
 
@@ -78,7 +78,7 @@ Direct leaves:
 
 ```svelte
 <RuntimeRequestPermission {thread} item={request} />
-<RuntimeRequestClarification {thread} item={request} />
+<RuntimeRequestQuestion {thread} item={request} />
 <RuntimeRequestClientTool {thread} item={request} />
 <RuntimeRequestCustom {thread} item={request} />
 ```
@@ -87,7 +87,8 @@ Direct leaves:
 
 - `approve(choice?)`
 - `deny(reason?)`
-- `clarify(answer)`
+- `answerQuestion(answer)`
+- `answerQuestions(answers, outcome?)`
 - `answerClientToolRequest(response, options?)`
 - `respond(input)`
 
@@ -99,7 +100,7 @@ Side effects use callback props:
 
 - `onApprove`
 - `onDeny`
-- `onClarify`
+- `onAnswer`
 - `onClientToolRespond`
 - `onRespond`
 

@@ -81,9 +81,14 @@ export function createRuntimeRequestActions(
         ? thread.approve(item.id, choice)
         : Promise.resolve(undefined);
     },
-    clarify(answer) {
-      return item.kind === 'clarification' && thread
-        ? thread.clarify(item.id, answer)
+    answerQuestion(answer) {
+      return item.kind === 'question' && thread
+        ? thread.answerQuestion(item.id, answer)
+        : Promise.resolve(undefined);
+    },
+    answerQuestions(answers, outcome) {
+      return item.kind === 'question' && thread
+        ? thread.answerQuestions(item.id, answers, outcome)
         : Promise.resolve(undefined);
     },
     deny(reason) {

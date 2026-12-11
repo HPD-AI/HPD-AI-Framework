@@ -92,7 +92,8 @@ function fakeThread(initialSnapshot: ThreadStateSnapshot = snapshot()): ThreadSt
     interrupt: vi.fn(async () => {}),
     approve: vi.fn(async () => undefined),
     deny: vi.fn(async () => undefined),
-    clarify: vi.fn(async () => undefined),
+    answerQuestion: vi.fn(async () => undefined),
+    answerQuestions: vi.fn(async () => undefined),
     answerClientToolRequest: vi.fn(async () => undefined),
     emit(nextSnapshot: ThreadStateSnapshot) {
       current = nextSnapshot;

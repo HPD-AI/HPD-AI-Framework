@@ -29,7 +29,7 @@
 
   type RenderMode = 'shell' | 'custom';
   type Scenario = 'starter' | 'empty' | 'busy';
-  type RequestScenario = 'permission' | 'clarification' | 'client-tool' | 'custom' | 'mixed';
+  type RequestScenario = 'permission' | 'question' | 'client-tool' | 'custom' | 'mixed';
   type AutosizeMode = false | 'pretext' | 'custom';
 
   interface StoryBranch {
@@ -186,8 +186,12 @@
         resolveRequest(id, `deny ${id}${reason ? `: ${reason}` : ''}`);
         return undefined;
       },
-      clarify: async (id, answer) => {
-        resolveRequest(id, `clarify ${id}: ${answer}`);
+      answerQuestion: async (id, answer) => {
+        resolveRequest(id, `answer ${id}: ${answer}`);
+        return undefined;
+      },
+      answerQuestions: async (id, answers, outcome) => {
+        resolveRequest(id, `${outcome ?? 'Answered'} ${id}: ${JSON.stringify(answers)}`);
         return undefined;
       },
       answerClientToolRequest: async (id) => {
@@ -373,10 +377,10 @@
   }
 
   function createRuntimeRequests(mode: RequestScenario): RuntimeRequest[] {
-    const known = [permissionRequest(), clarificationRequest(), clientToolRequest()];
+    const known = [permissionRequest(), questionRequest(), clientToolRequest()];
     const custom = [customRequest()];
     if (mode === 'permission') return [known[0]];
-    if (mode === 'clarification') return [known[1]];
+    if (mode === 'question') return [known[1]];
     if (mode === 'client-tool') return [known[2]];
     if (mode === 'custom') return custom;
     return [...known, ...custom];
@@ -400,18 +404,24 @@
     };
   }
 
-  function clarificationRequest(): RuntimeRequest {
+  function questionRequest(): RuntimeRequest {
     return {
-      id: 'clarify-1',
-      kind: 'clarification',
-      sourceName: 'ClarificationFunction',
-      requestEventType: 'CLARIFICATION_REQUEST',
-      expectedResponseEventType: 'CLARIFICATION_RESPONSE',
+      id: 'question-1',
+      kind: 'question',
+      sourceName: 'QuestionToolHarness',
+      requestEventType: 'USER_QUESTION_REQUEST',
+      expectedResponseEventType: 'QUESTION_RESPONSE',
       request: {
-        requestId: 'clarify-1',
-        sourceName: 'ClarificationFunction',
-        question: 'Which environment should the agent use?',
-        options: ['dev', 'prod'],
+        requestId: 'question-1',
+        sourceName: 'QuestionToolHarness',
+        questions: [
+          {
+            id: 'environment',
+            text: 'Which environment should the agent use?',
+            options: [{ id: 'dev', label: 'dev' }, { id: 'prod', label: 'prod' }],
+          },
+          { id: 'reason', text: 'Why that one?' },
+        ],
       },
     };
   }

@@ -248,7 +248,7 @@ import { getPendingRuntimeRequests } from '@hpd-research/hpd-agent-headless-ui';
 
 for (const item of getPendingRuntimeRequests(snapshot)) {
   if (item.kind === 'permission') renderPermission(item.request);
-  if (item.kind === 'clarification') renderClarification(item.request);
+  if (item.kind === 'question') renderQuestions(item.request.questions);
   if (item.kind === 'client-tool') renderClientToolRequest(item.request);
   if (item.kind === 'custom') renderCustomRequest(item);
 }
@@ -259,7 +259,11 @@ The controller provides response helpers for common request kinds:
 ```ts
 const result = await thread.approve(requestId);
 await thread.deny(requestId, 'Not allowed');
-await thread.clarify(requestId, 'Use the production tenant');
+await thread.answerQuestion(requestId, 'Use the production tenant');
+await thread.answerQuestions(requestId, [
+  { questionId: 'tenant', selectedOptionIds: ['production'] },
+  { questionId: 'reason', selectedOptionIds: [], customText: 'Release check' },
+]);
 await thread.answerClientToolRequest(requestId, 'Selected screenshot.png');
 ```
 
@@ -326,9 +330,9 @@ blocking runtime requests.
 
 `input.reason === 'runtime-request'` means the user should answer a pending
 request before sending more text. Runtime request response helpers such as
-`approve()`, `deny()`, `clarify()`, and `answerClientToolRequest()` use the
-dedicated response path, return typed outcomes, and remain valid while normal
-text submission is blocked.
+`approve()`, `deny()`, `answerQuestion()`, `answerQuestions()`, and
+`answerClientToolRequest()` use the dedicated response path, return typed
+outcomes, and remain valid while normal text submission is blocked.
 
 ## API Layers
 
