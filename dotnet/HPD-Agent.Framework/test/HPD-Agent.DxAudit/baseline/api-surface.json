@@ -1,11 +1,11 @@
 {
-  "TypeCount": 1473,
+  "TypeCount": 1474,
   "MethodCount": 5689,
   "ConstructorCount": 976,
   "PropertyCount": 5112,
-  "FieldCount": 975,
+  "FieldCount": 982,
   "EventCount": 1,
-  "Fingerprint": "97755218209a61dfe08747a1dc7a77fadbf32f7d675fa42e58ed7fa572d67b2b",
+  "Fingerprint": "9559d532456a4f25392b3bf3742d4a4503543d830b5a5b56d59e3649998c1218",
   "Types": [
     {
       "FullName": "AIDescriptionAttribute",
@@ -24872,7 +24872,7 @@
         "System.IDisposable"
       ],
       "Constructors": [
-        "System.String[].ctor(System.String[]System.Net.Http.HttpClient httpClient,System.String[]System.Uri baseUri,System.String[]System.String providerName = \u0022system-one\u0022,System.String[]System.String? defaultModelId = null,System.String[]HPD.Agent.Providers.DecisionRequestLimits? limits = null)"
+        "System.String[].ctor(System.String[]System.Net.Http.HttpClient httpClient,System.String[]System.Uri baseUri,System.String[]System.String providerName = \u0022system-one\u0022,System.String[]System.String? defaultModelId = null,System.String[]HPD.Agent.Providers.DecisionRequestLimits? limits = null,System.String[]HPD.Agent.Providers.SystemOneMedia media = None,System.String[]System.Collections.Generic.IReadOnlyDictionary\u003CSystem.String,System.String\u003E? mediaHeaders = null,System.String[]System.Uri? requestUri = null)"
       ],
       "Methods": [
         "System.String[]System.String[]System.Object? GetService(System.String[]System.Type serviceType,System.String[]System.Object? serviceKey = null)",
@@ -24884,9 +24884,33 @@
         "System.String[]System.Uri RequestUri { get; }"
       ],
       "Fields": [
+        "System.String[]const System.String ByokKey = \u0022is_byok\u0022",
         "System.String[]const System.String ConfidenceKey = \u0022confidence\u0022",
+        "System.String[]const System.String CostKey = \u0022cost\u0022",
         "System.String[]const System.String LegendKey = \u0022legend\u0022",
-        "System.String[]const System.String TemperatureKey = \u0022temperature\u0022"
+        "System.String[]const System.String ProviderKey = \u0022provider\u0022",
+        "System.String[]const System.String ResponseIdKey = \u0022id\u0022"
+      ],
+      "Events": []
+    },
+    {
+      "FullName": "HPD.Agent.Providers.SystemOneMedia",
+      "Attributes": [],
+      "BaseType": "System.Enum",
+      "Interfaces": [
+        "System.IComparable",
+        "System.IConvertible",
+        "System.IFormattable",
+        "System.ISpanFormattable"
+      ],
+      "Constructors": [],
+      "Methods": [],
+      "Properties": [],
+      "Fields": [
+        "System.String[]System.Int32 value__",
+        "System.String[]const HPD.Agent.Providers.SystemOneMedia Assets = 1",
+        "System.String[]const HPD.Agent.Providers.SystemOneMedia Images = 2",
+        "System.String[]const HPD.Agent.Providers.SystemOneMedia None = 0"
       ],
       "Events": []
     },

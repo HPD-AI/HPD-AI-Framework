@@ -30,6 +30,15 @@ internal class OpenRouterProvider :
 {
     internal static readonly Uri DefaultEndpoint = new("https://openrouter.ai/api/v1/");
 
+    /// <summary>The Decisions API beside an OpenRouter API address: <c>{api}/alpha/decisions</c> for <c>{api}/v1/</c>.</summary>
+    internal static Uri DecisionsUri(Uri endpoint)
+    {
+        var path = endpoint.GetLeftPart(UriPartial.Path).TrimEnd('/');
+        if (path.EndsWith("/v1", StringComparison.OrdinalIgnoreCase))
+            path = path[..^"/v1".Length];
+        return new Uri(path + "/alpha/decisions");
+    }
+
     public string ProviderKey => "openrouter";
     public string DisplayName => "OpenRouter";
 
@@ -71,7 +80,10 @@ internal class OpenRouterProvider :
         });
     }
 
-    /// <summary>A decision client for OpenRouter's System One endpoint, <c>{endpoint}/systemone</c>.</summary>
+    /// <summary>
+    /// A decision client for OpenRouter's Decisions API, <c>POST /api/alpha/decisions</c>, which serves every decision
+    /// model OpenRouter lists in the System One wire format.
+    /// </summary>
     ValueTask<ProviderClientConstruction<IDecisionClient>> IProviderClientFactory<IDecisionClient>.CreateAsync(
         ProviderClientConstructionContext context,
         CancellationToken cancellationToken)
@@ -83,8 +95,9 @@ internal class OpenRouterProvider :
         var modelName = config.ModelName
             ?? throw new InvalidOperationException("OpenRouter decisions require a model name.");
         var httpClient = CreateHttpClient(context, apiKey, "hpd-provider-openrouter-decisions");
+        var endpoint = config.Endpoint ?? DefaultEndpoint;
         IDecisionClient client = new SystemOneDecisionClient(
-            httpClient, config.Endpoint ?? DefaultEndpoint, ProviderKey, modelName);
+            httpClient, endpoint, ProviderKey, modelName, media: SystemOneMedia.Assets, requestUri: DecisionsUri(endpoint));
         return ValueTask.FromResult(new ProviderClientConstruction<IDecisionClient>
         {
             Client = client,

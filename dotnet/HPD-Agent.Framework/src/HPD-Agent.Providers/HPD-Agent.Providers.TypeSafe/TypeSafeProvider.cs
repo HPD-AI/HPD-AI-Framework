@@ -26,6 +26,15 @@ internal sealed class TypeSafeProvider : IProvider, IProviderClientFactory<IDeci
     /// <summary>Jev's limits: 255 candidates per choice question and 10 levels per score question.</summary>
     internal static readonly DecisionRequestLimits JevLimits = new(MaxChoiceCandidates: 255, MaxScoreLevels: 10);
 
+    /// <summary>The header TypeSafe requires on a request with images.</summary>
+    internal const string ImagesHeader = "TypeSafe-Danger-Zone-Images";
+
+    /// <summary>The header that raises Jev's context to 262,144 tokens.</summary>
+    internal const string LongContextHeader = "TypeSafe-Danger-Zone-Long-Context";
+
+    private static readonly IReadOnlyDictionary<string, string> ImageHeaders =
+        new Dictionary<string, string> { [ImagesHeader] = "true" };
+
     public string ProviderKey => "typesafe";
     public string DisplayName => "TypeSafe";
 
@@ -55,6 +64,8 @@ internal sealed class TypeSafeProvider : IProvider, IProviderClientFactory<IDeci
         if (providerConfig?.TimeoutMs is { } timeoutMs)
             httpClient.Timeout = TimeSpan.FromMilliseconds(timeoutMs);
         httpClient.DefaultRequestHeaders.Add("Authorization", $"Bearer {apiKey}");
+        if (providerConfig?.LongContext == true)
+            httpClient.DefaultRequestHeaders.TryAddWithoutValidation(LongContextHeader, "true");
         foreach (var header in config.CustomHeaders)
             httpClient.DefaultRequestHeaders.TryAddWithoutValidation(header.Key, header.Value);
 
@@ -63,7 +74,9 @@ internal sealed class TypeSafeProvider : IProvider, IProviderClientFactory<IDeci
             config.Endpoint ?? DefaultEndpoint,
             ProviderKey,
             string.IsNullOrWhiteSpace(config.ModelName) ? DefaultDecisionModel : config.ModelName,
-            JevLimits);
+            JevLimits,
+            SystemOneMedia.Assets,
+            ImageHeaders);
         return ValueTask.FromResult(new ProviderClientConstruction<IDecisionClient>
         {
             Client = client,

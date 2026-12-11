@@ -24,8 +24,9 @@ Secrets:
 
 Default endpoint: `https://api.typesafe.ai` (requests go to `/v1/systemone`).
 
-Jev takes text only, at most 255 candidates per choice question and 10 levels per score question, and requires
-instructions on every question. `jev-latest` moves with each release; pin a version once you tune a threshold.
+Jev takes text and PNG or JPEG images (sent as `assets`, with TypeSafe's images header), at most 255 candidates per
+choice question and 10 levels per score question, and requires instructions on every question. Set
+`TypeSafeProviderConfig.LongContext` for Jev's 262k-token mode. `jev-latest` moves with each release; pin a version once you tune a threshold.
 
 ## Documentation and source
 

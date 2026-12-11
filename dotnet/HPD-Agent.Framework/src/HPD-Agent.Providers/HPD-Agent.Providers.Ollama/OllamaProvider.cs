@@ -49,6 +49,9 @@ internal class OllamaProvider :
 {
     internal static readonly Uri DefaultEndpoint = new("http://localhost:11434");
 
+    /// <summary>Ollama's System One limits: 64 questions, 255 choice options and 10 score levels.</summary>
+    internal static readonly DecisionRequestLimits DecisionLimits = new(MaxQuestions: 64, MaxChoiceCandidates: 255, MaxScoreLevels: 10);
+
     public string ProviderKey => "ollama";
     public string DisplayName => "Ollama";
 
@@ -135,7 +138,7 @@ internal class OllamaProvider :
             httpClient.DefaultRequestHeaders.TryAddWithoutValidation(header.Key, header.Value);
 
         IDecisionClient client = new SystemOneDecisionClient(
-            httpClient, config.Endpoint ?? DefaultEndpoint, ProviderKey, config.ModelName);
+            httpClient, config.Endpoint ?? DefaultEndpoint, ProviderKey, config.ModelName, DecisionLimits, SystemOneMedia.Images);
         return ValueTask.FromResult(new ProviderClientConstruction<IDecisionClient>
         {
             Client = client,

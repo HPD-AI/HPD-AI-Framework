@@ -38,10 +38,7 @@ public sealed class SystemOneDecisionClientTests
         var server = new FakeServer(FullResponse);
         using var client = new SystemOneDecisionClient(server.Client(), new Uri("https://api.example.test"), "test", "jev-latest");
 
-        await client.GetDecisionAsync(Request(), new DecisionOptions
-        {
-            AdditionalProperties = new() { [SystemOneDecisionClient.TemperatureKey] = 0.2 }
-        });
+        await client.GetDecisionAsync(Request());
 
         var sent = Assert.Single(server.Requests);
         Assert.Equal(HttpMethod.Post, sent.Method);
@@ -49,7 +46,7 @@ public sealed class SystemOneDecisionClientTests
         var body = JsonNode.Parse(sent.Body)!;
         Assert.Equal("jev-latest", (string)body["model"]!);
         Assert.Equal("Please refund my blender.", (string)body["state"]!);
-        Assert.Equal(0.2, (double)body["temperature"]!);
+        Assert.Equal(["state", "model", "questions"], body.AsObject().Select(property => property.Key));
         var questions = body["questions"]!.AsObject();
         Assert.Equal(["refund", "team", "urgency"], questions.Select(question => question.Key));
         Assert.Equal(
@@ -263,7 +260,7 @@ public sealed class SystemOneDecisionClientTests
     }
 
     [Fact]
-    public async Task ImageContent_IsRefusedBeforeSending()
+    public async Task Media_IsRefusedByATextOnlyBackend()
     {
         var server = new FakeServer(FullResponse);
         using var client = new SystemOneDecisionClient(server.Client(), new Uri("https://api.example.test"), "test", "m");
@@ -274,6 +271,119 @@ public sealed class SystemOneDecisionClientTests
 
         await Assert.ThrowsAsync<NotSupportedException>(() => client.GetDecisionAsync(request));
         Assert.Empty(server.Requests);
+    }
+
+    [Fact]
+    public async Task Images_AreAssetsWhosePlaceholdersStandInTheState()
+    {
+        var server = new FakeServer(FullResponse);
+        using var client = new SystemOneDecisionClient(
+            server.Client(), new Uri("https://api.example.test"), "test", "m", media: SystemOneMedia.Assets,
+            mediaHeaders: new Dictionary<string, string> { ["X-Images"] = "true" });
+        var request = new DecisionRequest([Refund()])
+        {
+            Contents = [new TextContent("Receipt:"), new DataContent(new byte[] { 1, 2, 3 }, "image/jpeg"), new TextContent("Box:"), new DataContent(new byte[] { 4 }, "image/png")]
+        };
+
+        await client.GetDecisionAsync(request);
+
+        var sent = Assert.Single(server.Requests);
+        Assert.Equal("true", sent.Headers["X-Images"]);
+        var body = JsonNode.Parse(sent.Body)!;
+        var assets = body["assets"]!.AsObject().ToList();
+        Assert.Equal(2, assets.Count);
+        Assert.Equal("""{"type":"image","format":"jpeg","data_base64":"AQID"}""", assets[0].Value!.ToJsonString());
+        Assert.Equal("""{"type":"image","format":"png","data_base64":"BA=="}""", assets[1].Value!.ToJsonString());
+        Assert.Equal($"Receipt:\n\n{assets[0].Key}\n\nBox:\n\n{assets[1].Key}", (string)body["state"]!);
+        Assert.True(Guid.TryParse(assets[0].Key, out _));
+    }
+
+    [Fact]
+    public async Task ATextOnlyRequest_SendsNoMediaHeaders()
+    {
+        var server = new FakeServer(FullResponse);
+        using var client = new SystemOneDecisionClient(
+            server.Client(), new Uri("https://api.example.test"), "test", "m", media: SystemOneMedia.Assets,
+            mediaHeaders: new Dictionary<string, string> { ["X-Images"] = "true" });
+
+        await client.GetDecisionAsync(Request());
+
+        Assert.False(server.Requests[0].Headers.ContainsKey("X-Images"));
+        Assert.Null(JsonNode.Parse(server.Requests[0].Body)!["assets"]);
+    }
+
+    [Theory]
+    [InlineData("image/webp")]
+    [InlineData("image/gif")]
+    public async Task AssetsOtherThanPngAndJpeg_AreRefused(string mediaType)
+    {
+        var server = new FakeServer(FullResponse);
+        using var client = new SystemOneDecisionClient(server.Client(), new Uri("https://api.example.test"), "test", "m", media: SystemOneMedia.Assets);
+
+        await Assert.ThrowsAsync<NotSupportedException>(() => client.GetDecisionAsync(
+            new DecisionRequest([Refund()]) { Contents = [new DataContent(new byte[] { 1 }, mediaType)] }));
+        Assert.Empty(server.Requests);
+    }
+
+    [Fact]
+    public async Task ImagesAndWav_AreOllamaImages()
+    {
+        var server = new FakeServer(FullResponse);
+        using var client = new SystemOneDecisionClient(server.Client(), new Uri("http://localhost:11434"), "test", "m", media: SystemOneMedia.Images);
+        var request = new DecisionRequest([Refund()])
+        {
+            Contents = [new TextContent("Call and photo:"), new DataContent(new byte[] { 1 }, "audio/wav"), new DataContent(new byte[] { 2 }, "image/webp")]
+        };
+
+        await client.GetDecisionAsync(request);
+
+        var body = JsonNode.Parse(server.Requests[0].Body)!;
+        Assert.Equal("""["AQ==","Ag=="]""", body["images"]!.ToJsonString());
+        Assert.Equal("Call and photo:", (string)body["state"]!);
+    }
+
+    [Fact]
+    public async Task MediaByAddress_IsRefused()
+    {
+        var server = new FakeServer(FullResponse);
+        using var client = new SystemOneDecisionClient(server.Client(), new Uri("https://api.example.test"), "test", "m", media: SystemOneMedia.Assets);
+
+        var failure = await Assert.ThrowsAsync<NotSupportedException>(() => client.GetDecisionAsync(
+            new DecisionRequest([Refund()]) { Contents = [new UriContent("https://example.test/a.png", "image/png")] }));
+
+        Assert.Contains("DataContent", failure.Message);
+        Assert.Empty(server.Requests);
+    }
+
+    [Fact]
+    public async Task OpenRoutersIdProviderAndCost_AreKept()
+    {
+        var server = new FakeServer("""
+            { "id": "gen-dec-1", "model": "typesafe/jev-1.14-20261101", "provider": "TypeSafe",
+              "answers": { "refund": { "type": "noul", "noul": 0.9 } },
+              "usage": { "input_tokens": 10, "output_tokens": 0, "cost": 0.00042, "is_byok": false } }
+            """);
+        using var client = new SystemOneDecisionClient(server.Client(), new Uri("https://api.example.test"), "test", "m");
+
+        var response = await client.GetDecisionAsync(new DecisionRequest([Refund()]) { Contents = [new TextContent("x")] });
+
+        Assert.Equal("typesafe/jev-1.14-20261101", response.ModelId);
+        Assert.Equal("gen-dec-1", response.AdditionalProperties![SystemOneDecisionClient.ResponseIdKey]);
+        Assert.Equal("TypeSafe", response.AdditionalProperties[SystemOneDecisionClient.ProviderKey]);
+        Assert.Equal(0.00042m, response.AdditionalProperties[SystemOneDecisionClient.CostKey]);
+        Assert.Equal(false, response.AdditionalProperties[SystemOneDecisionClient.ByokKey]);
+    }
+
+    [Fact]
+    public async Task AnExplicitRequestAddress_IsUsed()
+    {
+        var server = new FakeServer(FullResponse);
+        using var client = new SystemOneDecisionClient(
+            server.Client(), new Uri("https://api.example.test"), "test", "m", requestUri: new Uri("https://api.example.test/alpha/decisions"));
+
+        await client.GetDecisionAsync(Request());
+
+        Assert.Equal("https://api.example.test/alpha/decisions", server.Requests[0].Uri.ToString());
     }
 
     [Fact]
@@ -384,6 +494,38 @@ public sealed class SystemOneDecisionClientTests
     }
 
     [Fact]
+    public async Task TypeSafe_SendsImagesAsAssetsWithItsImagesHeader()
+    {
+        var server = new FakeServer(FullResponse);
+        var config = new AgentConfig { Name = "decider" }.WithTypeSafe("jev-latest", "typesafe-test-key");
+        var decisions = await ResolveAsync(config, server);
+
+        await decisions.GetDecisionAsync(new DecisionRequest([Refund()])
+        {
+            Contents = [new TextContent("Receipt:"), new DataContent(new byte[] { 1 }, "image/png")]
+        });
+
+        var sent = Assert.Single(server.Requests);
+        Assert.Equal("true", sent.Headers["TypeSafe-Danger-Zone-Images"]);
+        Assert.False(sent.Headers.ContainsKey("TypeSafe-Danger-Zone-Long-Context"));
+        Assert.Single(JsonNode.Parse(sent.Body)!["assets"]!.AsObject());
+    }
+
+    [Fact]
+    public async Task TypeSafe_LongContext_SendsItsHeader()
+    {
+        var server = new FakeServer(FullResponse);
+        var config = new AgentConfig { Name = "decider" }.WithTypeSafe("jev-latest", "typesafe-test-key");
+        config.Clients.Decision!.ProviderConfig = new HPD.Agent.Providers.TypeSafe.TypeSafeProviderConfig { LongContext = true };
+        var decisions = await ResolveAsync(config, server);
+
+        await decisions.GetDecisionAsync(Request());
+
+        Assert.Equal("true", server.Requests[0].Headers["TypeSafe-Danger-Zone-Long-Context"]);
+        Assert.False(server.Requests[0].Headers.ContainsKey("TypeSafe-Danger-Zone-Images"));
+    }
+
+    [Fact]
     public async Task TypeSafe_EnforcesJevsScoreLevelLimit()
     {
         var server = new FakeServer(FullResponse);
@@ -413,6 +555,11 @@ public sealed class SystemOneDecisionClientTests
         var sent = Assert.Single(server.Requests);
         Assert.Equal("http://localhost:11434/v1/systemone", sent.Uri.ToString());
         Assert.Null(sent.Authorization);
+        await Assert.ThrowsAsync<ArgumentException>(() => decisions.GetDecisionAsync(new DecisionRequest(
+            Enumerable.Range(0, 65).Select(index => (DecisionQuestion)new BinaryDecisionQuestion($"q{index}", "Urgent?")).ToArray())
+        {
+            Contents = [new TextContent("x")]
+        }));
         Assert.Equal("clm-latest", (string)JsonNode.Parse(sent.Body)!["model"]!);
         Assert.Equal("ollama", decisions.GetService<DecisionClientMetadata>()!.ProviderName);
     }
@@ -432,7 +579,7 @@ public sealed class SystemOneDecisionClientTests
         await decisions.GetDecisionAsync(Request());
 
         var sent = Assert.Single(server.Requests);
-        Assert.Equal("https://openrouter.ai/api/v1/systemone", sent.Uri.ToString());
+        Assert.Equal("https://openrouter.ai/api/alpha/decisions", sent.Uri.ToString());
         Assert.Equal("Bearer openrouter-test-key", sent.Authorization);
         Assert.Equal("typesafe/jev-latest", (string)JsonNode.Parse(sent.Body)!["model"]!);
         Assert.Equal("openrouter", decisions.GetService<DecisionClientMetadata>()!.ProviderName);
@@ -465,7 +612,7 @@ public sealed class SystemOneDecisionClientTests
             [new DecisionScoreLevel("low", "Not urgent."), new DecisionScoreLevel("medium", "Soon."), new DecisionScoreLevel("high", "Now.")],
             "How urgent is it?");
 
-    private sealed record SentRequest(HttpMethod Method, Uri Uri, string? Authorization, string Body);
+    private sealed record SentRequest(HttpMethod Method, Uri Uri, string? Authorization, string Body, IReadOnlyDictionary<string, string> Headers);
 
     private sealed class FakeServer(string responseBody, HttpStatusCode status = HttpStatusCode.OK) : HttpMessageHandler
     {
@@ -476,7 +623,8 @@ public sealed class SystemOneDecisionClientTests
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
             var body = request.Content is null ? "" : await request.Content.ReadAsStringAsync(cancellationToken);
-            Requests.Add(new(request.Method, request.RequestUri!, request.Headers.Authorization?.ToString(), body));
+            Requests.Add(new(request.Method, request.RequestUri!, request.Headers.Authorization?.ToString(), body,
+                request.Headers.ToDictionary(header => header.Key, header => string.Join(",", header.Value), StringComparer.OrdinalIgnoreCase)));
             return new HttpResponseMessage(status)
             {
                 Content = new StringContent(responseBody, Encoding.UTF8, "application/json")
