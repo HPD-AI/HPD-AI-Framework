@@ -76,6 +76,24 @@ public sealed class TuiApplicationTests
     }
 
     [Fact]
+    public async Task Post_BeforeRun_RunsInOrderAfterStarted()
+    {
+        using var terminal = new TestTerminal();
+        using var app = new TuiApplication(terminal);
+        var sequence = new List<string>();
+        app.Post(() => sequence.Add($"first:{app.CheckAccess()}"));
+        var invoked = app.InvokeAsync(() => sequence.Add("second"));
+        app.Started += () => sequence.Add("started");
+        app.Started += () => app.Post(() => _ = Task.Run(app.Stop));
+        app.SetRoot(new Text("hello"));
+
+        await app.RunAsync().WaitAsync(TimeSpan.FromSeconds(5));
+        await invoked.AsTask().WaitAsync(TimeSpan.FromSeconds(5));
+
+        Assert.Equal(["started", "first:True", "second"], sequence);
+    }
+
+    [Fact]
     public async Task RunAsync_CtrlEscapeStopsLoop()
     {
         using var terminal = new TestTerminal();

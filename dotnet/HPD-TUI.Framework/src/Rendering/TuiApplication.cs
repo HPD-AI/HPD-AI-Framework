@@ -17,6 +17,8 @@ public sealed class TuiApplication : IDisposable, ITuiDispatcher
     private IComponent? _root;
     private Theme _theme = Theme.Default;
     private EventLoopMailbox<TuiLoopEvent>? _mailbox;
+    private readonly object _postGate = new();
+    private List<TuiLoopEvent>? _postedBeforeRun;
     private ComponentSurface? _surface;
     private volatile bool _stopRequested;
     private bool _disposed;
@@ -113,7 +115,7 @@ public sealed class TuiApplication : IDisposable, ITuiDispatcher
         using var mailbox = CreateMailbox(options);
         using var loopCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         _stopRequested = false;
-        _mailbox = mailbox;
+        OpenMailbox(mailbox);
         _surface = new ComponentSurface(RequestRender, () => CheckAccess());
         _eventLoopThreadId = Environment.CurrentManagedThreadId;
         _surface.ReplaceRoot(_root);
@@ -179,7 +181,7 @@ public sealed class TuiApplication : IDisposable, ITuiDispatcher
             try { _surface.Detach(); }
             finally { _dispatcherDepth.Value--; }
             _surface = null;
-            _mailbox = null;
+            CloseMailbox();
             _eventLoopThreadId = 0;
             await loopCts.CancelAsync().ConfigureAwait(false);
             await inputPump.ConfigureAwait(false);
@@ -308,13 +310,50 @@ public sealed class TuiApplication : IDisposable, ITuiDispatcher
         (_eventLoopThreadId != 0 && _eventLoopThreadId == Environment.CurrentManagedThreadId);
 
     /// <inheritdoc />
+    /// <remarks>
+    /// Work posted while the event loop is not running is kept, in order, and runs once <c>RunAsync</c> starts the
+    /// loop, after <see cref="Started"/>. So components and models can be wired up, and post, before the app runs.
+    /// </remarks>
     public void Post(Action callback)
     {
         ArgumentNullException.ThrowIfNull(callback);
         ObjectDisposedException.ThrowIf(_disposed, this);
-        var mailbox = _mailbox ?? throw new InvalidOperationException("The TUI event loop is not running.");
-        if (!mailbox.TryWrite(new TuiLoopEvent(TuiLoopEventKind.Callback, Callback: () => { callback(); return ValueTask.CompletedTask; })))
-            throw new InvalidOperationException("The TUI event-loop mailbox rejected the callback.");
+        EnqueueCallback(new TuiLoopEvent(TuiLoopEventKind.Callback, Callback: () => { callback(); return ValueTask.CompletedTask; }));
+    }
+
+    // Writes to the running loop's mailbox, or keeps the event until the loop next starts.
+    private void EnqueueCallback(TuiLoopEvent loopEvent)
+    {
+        lock (_postGate)
+        {
+            if (_mailbox is not { } mailbox)
+            {
+                (_postedBeforeRun ??= []).Add(loopEvent);
+                return;
+            }
+            if (!mailbox.TryWrite(loopEvent))
+                throw new InvalidOperationException("The TUI event-loop mailbox rejected the callback.");
+        }
+    }
+
+    // Opens the loop to posts and delivers the work posted while it was not running.
+    private void OpenMailbox(EventLoopMailbox<TuiLoopEvent> mailbox)
+    {
+        lock (_postGate)
+        {
+            _mailbox = mailbox;
+            if (_postedBeforeRun is not { } posted)
+                return;
+            _postedBeforeRun = null;
+            foreach (var loopEvent in posted)
+                mailbox.TryWrite(loopEvent);
+        }
+    }
+
+    private void CloseMailbox()
+    {
+        lock (_postGate)
+            _mailbox = null;
     }
 
     /// <inheritdoc />
@@ -348,15 +387,13 @@ public sealed class TuiApplication : IDisposable, ITuiDispatcher
         ArgumentNullException.ThrowIfNull(callback);
         if (CheckAccess()) return callback();
         var completion = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var mailbox = _mailbox ?? throw new InvalidOperationException("The TUI event loop is not running.");
         Func<ValueTask> invocation = async () =>
         {
             if (cancellationToken.IsCancellationRequested) { completion.TrySetCanceled(cancellationToken); return; }
             try { await callback().ConfigureAwait(false); completion.TrySetResult(); }
             catch (Exception exception) { completion.TrySetException(exception); }
         };
-        if (!mailbox.TryWrite(new TuiLoopEvent(TuiLoopEventKind.Callback, Callback: invocation)))
-            throw new InvalidOperationException("The TUI event-loop mailbox rejected the callback.");
+        EnqueueCallback(new TuiLoopEvent(TuiLoopEventKind.Callback, Callback: invocation));
         return new ValueTask(cancellationToken.CanBeCanceled
             ? completion.Task.WaitAsync(cancellationToken)
             : completion.Task);

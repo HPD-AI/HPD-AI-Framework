@@ -51,6 +51,24 @@ public sealed class ManagedTerminalTuiRendererTests
     }
 
     [Fact]
+    public async Task Application_PostBeforeRun_RunsInOrderAfterStarted()
+    {
+        using var terminal = new TestTerminal(40, 8);
+        using var app = new ManagedTerminalTuiApplication(terminal);
+        var sequence = new List<string>();
+        app.Post(() => sequence.Add($"first:{app.CheckAccess()}"));
+        var invoked = app.InvokeAsync(() => sequence.Add("second"));
+        app.Started += () => sequence.Add("started");
+        app.Started += () => app.Post(() => _ = Task.Run(app.Stop));
+        app.SetRoot(new Text("hello"));
+
+        await app.RunAsync().WaitAsync(TimeSpan.FromSeconds(5));
+        await invoked.AsTask().WaitAsync(TimeSpan.FromSeconds(5));
+
+        Assert.Equal(["started", "first:True", "second"], sequence);
+    }
+
+    [Fact]
     public async Task Application_DoesNotEnterAlternateScreenWhenUserExits()
     {
         using var terminal = new TestTerminal(40, 8);
