@@ -18,7 +18,7 @@ public sealed class TuiApplication : IDisposable, ITuiDispatcher
     private Theme _theme = Theme.Default;
     private EventLoopMailbox<TuiLoopEvent>? _mailbox;
     private ComponentSurface? _surface;
-    private bool _stopRequested;
+    private volatile bool _stopRequested;
     private bool _disposed;
     private int _eventLoopThreadId;
     private bool _urgentRender;
@@ -112,15 +112,16 @@ public sealed class TuiApplication : IDisposable, ITuiDispatcher
 
         using var mailbox = CreateMailbox(options);
         using var loopCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        _stopRequested = false;
         _mailbox = mailbox;
         _surface = new ComponentSurface(RequestRender, () => CheckAccess());
         _eventLoopThreadId = Environment.CurrentManagedThreadId;
         _surface.ReplaceRoot(_root);
-        _stopRequested = false;
         var inputPump = PumpInputAsync(mailbox, loopCts.Token);
 
         try
         {
+            RaiseStarted();
             var dirty = _owedVisualStates > 0;
             var nextFrame = DateTimeOffset.MinValue;
             while (!loopCts.IsCancellationRequested && !_stopRequested)
@@ -239,6 +240,34 @@ public sealed class TuiApplication : IDisposable, ITuiDispatcher
         }
 
         return handled;
+    }
+
+    /// <summary>
+    /// Raised on the dispatcher once <c>RunAsync</c> is running: the root is attached and the first frame is about to
+    /// be drawn. Work posted from it runs after that frame. A command router can start here:
+    /// <c>app.Started += router.MarkReady;</c>.
+    /// </summary>
+    public event Action? Started;
+
+    /// <summary>
+    /// Ends <c>RunAsync</c> as Ctrl+Escape does: it returns normally after finishing the event being handled. Safe to
+    /// call from any thread; does nothing when the application is not running.
+    /// </summary>
+    public void Stop()
+    {
+        var mailbox = _mailbox;
+        if (mailbox is null) return;
+        _stopRequested = true;
+        try { mailbox.TryWrite(new TuiLoopEvent(TuiLoopEventKind.Stop)); }
+        catch (ObjectDisposedException) { }
+    }
+
+    private void RaiseStarted()
+    {
+        if (Started is not { } started) return;
+        _dispatcherDepth.Value++;
+        try { started(); }
+        finally { _dispatcherDepth.Value--; }
     }
 
     public void RequestRender()
@@ -404,6 +433,12 @@ public sealed class TuiApplication : IDisposable, ITuiDispatcher
             for (var i = 0; i < count; i++)
             {
                 var evt = events[i];
+                if (evt.Kind == TuiLoopEventKind.Stop)
+                {
+                    _stopRequested = true;
+                    return false;
+                }
+
                 if (evt.Kind == TuiLoopEventKind.RenderRequested)
                 {
                     OweVisualState();

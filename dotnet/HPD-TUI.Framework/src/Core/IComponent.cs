@@ -33,3 +33,13 @@ public interface IFocusable : IComponent
     /// <summary>Gets or sets whether the component currently owns focus.</summary>
     bool IsFocused { get; set; }
 }
+
+/// <summary>
+/// A component that its layout tells how many rows it has, such as the fill child of a vertical
+/// <see cref="Layout.Stack"/>.
+/// </summary>
+public interface IAllocatedHeight : IComponent
+{
+    /// <summary>Gives the component <paramref name="rows"/> rows, at least one; it shows at most that many.</summary>
+    void AllocateHeight(int rows);
+}

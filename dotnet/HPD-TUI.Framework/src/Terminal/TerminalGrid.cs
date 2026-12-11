@@ -46,6 +46,9 @@ public sealed class TerminalGrid : ISegmentSink, IDisposable
     public int CursorX => _cursorX;
     /// <inheritdoc />
     public int CursorY => _cursorY;
+
+    /// <summary>Whether something moved the cursor below the last row since the grid was created or cleared.</summary>
+    internal bool Overflowed { get; private set; }
     /// <summary>Gets whether a visible cursor was requested.</summary>
     public bool HasTerminalCursor { get; private set; }
     /// <summary>Gets the requested cursor column.</summary>
@@ -68,6 +71,7 @@ public sealed class TerminalGrid : ISegmentSink, IDisposable
     {
         ThrowIfDisposed();
         _cursorX = _cursorY = _graphemeLength = _lineStart = 0;
+        Overflowed = false;
         _hyperlinkIds.Clear();
         _hyperlinks.Clear();
         HasTerminalCursor = false;
@@ -238,6 +242,7 @@ public sealed class TerminalGrid : ISegmentSink, IDisposable
     public void MoveTo(int x, int y)
     {
         ThrowIfDisposed();
+        if (y >= Height) Overflowed = true;
         _cursorX = Math.Clamp(x, 0, Width - 1);
         _cursorY = Math.Clamp(y, 0, Height - 1);
     }

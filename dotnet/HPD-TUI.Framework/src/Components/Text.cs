@@ -69,6 +69,7 @@ public sealed class Text : Component
             currentLine += width;
             if (maxWidth > 0 && lineWidthWouldWrap(currentLine, width, maxWidth))
             {
+                maxLine = Math.Max(maxLine, currentLine - width);
                 height++;
                 currentLine = width;
             }

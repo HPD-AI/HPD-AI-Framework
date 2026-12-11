@@ -67,12 +67,7 @@ public sealed class SelectionView<T> : Component, IFocusable
         }
 
         output.WriteLineBreak();
-        var listContext = new RenderContext(
-            context.Width,
-            Math.Max(1, context.Height - 1),
-            context.Theme,
-            context.ColorSystem,
-            context.Elapsed);
+        var listContext = context.ForRegion(context.Width, Math.Max(1, context.Height - 1));
         output.Render(_list, in listContext, maxWidth);
     }
 

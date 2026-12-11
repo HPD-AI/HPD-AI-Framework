@@ -48,8 +48,7 @@ public sealed class FixedViewport : Component
         var height = Math.Min(Height, Math.Max(1, context.Height - output.CursorY));
         var originX = output.CursorX;
         var originY = output.CursorY;
-        var childContext = new RenderContext(width, height, context.Theme, context.ColorSystem,
-            context.Elapsed, context.Capabilities);
+        var childContext = context.ForRegion(width, height);
         output.Render(Content, in childContext, width);
         output.MoveTo(originX, originY + height - 1);
     }

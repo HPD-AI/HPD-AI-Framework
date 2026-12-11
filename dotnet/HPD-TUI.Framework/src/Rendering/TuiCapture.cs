@@ -38,6 +38,14 @@ public static class TuiCapture
         Render(component, grid, in context);
     }
 
+    /// <summary>Draws a region on its own into <paramref name="grid"/>, keeping the viewport and theme of <paramref name="parent"/>.</summary>
+    internal static void RenderRegionToGrid(IComponent component, TerminalGrid grid, in RenderContext parent)
+    {
+        grid.Clear();
+        var context = parent.ForRegion(grid.Width, grid.Height);
+        Render(component, grid, in context);
+    }
+
     public static string[] RenderToLines(
         IComponent component,
         int width,

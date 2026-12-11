@@ -457,7 +457,9 @@ internal sealed class RetainedDisplayList : ISegmentSink, IRetainedDisplayListSi
             (dependencies & RenderContextFields.Theme) != 0 ? context.Theme.Key : default,
             (dependencies & RenderContextFields.ColorSystem) != 0 ? context.ColorSystem : default,
             (dependencies & RenderContextFields.Capabilities) != 0 ? context.Capabilities : default,
-            (dependencies & RenderContextFields.Elapsed) != 0 ? context.Elapsed : default);
+            (dependencies & RenderContextFields.Elapsed) != 0 ? context.Elapsed : default,
+            (dependencies & RenderContextFields.Viewport) != 0 ? context.ViewportWidth : default,
+            (dependencies & RenderContextFields.Viewport) != 0 ? context.ViewportHeight : default);
     }
 
     private static SurfaceIdentity GetSurfaceIdentity(IComponent component)
@@ -494,7 +496,9 @@ internal sealed class RetainedDisplayList : ISegmentSink, IRetainedDisplayListSi
             (dependencies & RenderContextFields.Theme) != 0 ? context.Theme.Key : default,
             (dependencies & RenderContextFields.ColorSystem) != 0 ? context.ColorSystem : default,
             (dependencies & RenderContextFields.Capabilities) != 0 ? context.Capabilities : default,
-            (dependencies & RenderContextFields.Elapsed) != 0 ? context.Elapsed : default);
+            (dependencies & RenderContextFields.Elapsed) != 0 ? context.Elapsed : default,
+            (dependencies & RenderContextFields.Viewport) != 0 ? context.ViewportWidth : default,
+            (dependencies & RenderContextFields.Viewport) != 0 ? context.ViewportHeight : default);
 
     private void ComputeDamage(int height)
     {
@@ -682,7 +686,9 @@ internal sealed class RetainedDisplayList : ISegmentSink, IRetainedDisplayListSi
         ThemeKey Theme,
         ColorSystem ColorSystem,
         TerminalCapabilities Capabilities,
-        TimeSpan Elapsed);
+        TimeSpan Elapsed,
+        int ViewportWidth,
+        int ViewportHeight);
 
     private readonly record struct DisplayOperation(
         DisplayOperationKind Kind, DisplayCommand Command, int X, int Y, SurfaceRevisionIdentity SurfaceRevision = default,
@@ -690,7 +696,7 @@ internal sealed class RetainedDisplayList : ISegmentSink, IRetainedDisplayListSi
 
     private readonly record struct ComponentSliceKey(
         TuiRevision LayoutRevision, TuiRevision PaintRevision, SurfaceIdentity Surface, int Width, int Height, ThemeKey Theme,
-        ColorSystem ColorSystem, TerminalCapabilities Capabilities, TimeSpan Elapsed);
+        ColorSystem ColorSystem, TerminalCapabilities Capabilities, TimeSpan Elapsed, int ViewportWidth, int ViewportHeight);
 
     private readonly record struct SurfaceIdentity(
         SurfaceId SurfaceId, SurfaceGeneration SurfaceGeneration, AttachmentGeneration AttachmentGeneration);

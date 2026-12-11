@@ -3,6 +3,14 @@ using System.Text;
 
 namespace HPD.TUI.Terminal;
 
+/// <summary>The process console as a terminal.</summary>
+/// <remarks>
+/// Ctrl+letter keys are reported as <see cref="KeyCode.Character"/> with the lowercase letter and
+/// <see cref="KeyModifiers.Ctrl"/>. By default the console keeps Ctrl+C as a signal: it never arrives as a key and
+/// raises <see cref="Console.CancelKeyPress"/> instead, so an app that wants Ctrl+C to quit handles that event (set
+/// <c>e.Cancel = true</c> and stop the application). Create the terminal with <c>treatControlCAsInput: true</c> to get
+/// Ctrl+C as a key like the others; the previous console setting is restored on <see cref="Dispose"/>.
+/// </remarks>
 public class ConsoleTerminal : ITerminal, ITerminalInput, IManagedTerminalCapabilitySource
 {
     private const string BracketedPasteStart = "[200~";
@@ -14,9 +22,27 @@ public class ConsoleTerminal : ITerminal, ITerminalInput, IManagedTerminalCapabi
     private readonly Queue<KeyEvent> _pendingKeys = new();
     private TerminalSize _lastObservedSize;
 
+    private readonly bool? _previousTreatControlCAsInput;
+
     public ConsoleTerminal()
     {
         _lastObservedSize = GetSize();
+    }
+
+    /// <summary>Creates the console terminal; with <paramref name="treatControlCAsInput"/> Ctrl+C arrives as a key instead of a signal.</summary>
+    public ConsoleTerminal(bool treatControlCAsInput)
+        : this()
+    {
+        if (!treatControlCAsInput || Console.IsInputRedirected) return;
+        try
+        {
+            _previousTreatControlCAsInput = Console.TreatControlCAsInput;
+            Console.TreatControlCAsInput = true;
+        }
+        catch (IOException)
+        {
+            _previousTreatControlCAsInput = null;
+        }
     }
 
     /// <summary>Gets capabilities selected for this process's actual output terminal.</summary>
@@ -144,6 +170,11 @@ public class ConsoleTerminal : ITerminal, ITerminalInput, IManagedTerminalCapabi
     public void Dispose()
     {
         ShowCursor();
+        if (_previousTreatControlCAsInput is { } previous)
+        {
+            try { Console.TreatControlCAsInput = previous; }
+            catch (IOException) { }
+        }
     }
 
     public ValueTask DisposeAsync()

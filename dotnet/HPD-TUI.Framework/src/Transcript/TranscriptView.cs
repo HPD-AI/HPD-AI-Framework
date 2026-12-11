@@ -30,10 +30,12 @@ public sealed record TranscriptViewOptions
 /// </summary>
 /// <remarks>
 /// The view redraws when the transcript changes and when a streaming <see cref="MarkdownStream"/> in one of its
-/// <see cref="MarkdownCell"/> entries changes. PageUp and PageDown scroll the viewport, or page through a Markdown
-/// message too large for rich layout.
+/// <see cref="MarkdownCell"/> entries changes. PageUp and PageDown scroll the viewport by a page, or page through a
+/// Markdown message too large for rich layout. While the view is focused, Up and Down scroll by a row, Home goes to
+/// the oldest row and End to the newest. Other keys, and keys with Ctrl or Alt, are left to the parent. As the fill
+/// child of a vertical <see cref="Layout.Stack"/> it takes the height the stack gives it.
 /// </remarks>
-public sealed class TranscriptView : Component, IScrollbackSource, IDisposable
+public sealed class TranscriptView : Component, IScrollbackSource, IFocusable, IAllocatedHeight, IDisposable
 {
     private readonly TranscriptModel _model;
     private readonly TranscriptRenderers _renderers;
@@ -45,6 +47,8 @@ public sealed class TranscriptView : Component, IScrollbackSource, IDisposable
     private readonly HashSet<MarkdownStream> _streamScratch = new(ReferenceEqualityComparer.Instance);
     private ulong _modelVersion;
     private int _renderWidth;
+    private int _viewportWidth = 1;
+    private int _viewportHeight = 1;
     private ThemeKey _renderThemeKey;
     private Theme _renderTheme = Theme.Default;
     private ColorSystem _renderColorSystem;
@@ -52,6 +56,7 @@ public sealed class TranscriptView : Component, IScrollbackSource, IDisposable
     private bool _cacheInitialized;
     private bool _disposed;
     private int _scrollOffset;
+    private bool _isFocused;
     private int _height;
     private TranscriptHistoryPresentation _history;
     private int _committedCount;
@@ -122,6 +127,12 @@ public sealed class TranscriptView : Component, IScrollbackSource, IDisposable
         }
     }
 
+    /// <inheritdoc />
+    public bool IsFocused { get => _isFocused; set => SetPaint(ref _isFocused, value); }
+
+    /// <summary>Sets <see cref="Height"/> to the rows a layout gives the view, at least one.</summary>
+    public void AllocateHeight(int rows) => Height = Math.Max(1, rows);
+
     /// <summary>Where older history lives.</summary>
     public TranscriptHistoryPresentation History
     {
@@ -140,6 +151,13 @@ public sealed class TranscriptView : Component, IScrollbackSource, IDisposable
     public int ScrollOffset => _scrollOffset;
 
     internal TranscriptViewDiagnostics LastDiagnostics { get; private set; } = TranscriptViewDiagnostics.Empty;
+
+    // Entries are captured per width, theme and color system; animation time does not change them.
+    private static readonly ComponentDependencies TranscriptDependencies = new(
+        RenderContextFields.All & ~RenderContextFields.Elapsed, RenderContextFields.All & ~RenderContextFields.Elapsed);
+
+    /// <inheritdoc />
+    public override ComponentDependencies Dependencies => TranscriptDependencies;
 
     /// <inheritdoc />
     public override Measurement Measure(in RenderContext context, HPD.TUI.Layout.LayoutConstraints constraints)
@@ -168,21 +186,40 @@ public sealed class TranscriptView : Component, IScrollbackSource, IDisposable
         if (_history == TranscriptHistoryPresentation.TerminalScrollback && _model.CommittedCount == _model.Count)
             return false;
 
+        if ((input.Modifiers & (KeyModifiers.Ctrl | KeyModifiers.Alt)) != 0)
+            return false;
+
         if (input.Key is KeyCode.PageUp or KeyCode.PageDown && TryNavigateFocusedMarkdownPage(input.Key == KeyCode.PageDown))
             return true;
 
         switch (input.Key)
         {
             case KeyCode.PageUp:
-                SetPaint(ref _scrollOffset, _scrollOffset > int.MaxValue - Height ? int.MaxValue : _scrollOffset + Height);
+                ScrollUp(Height);
                 return true;
             case KeyCode.PageDown:
                 SetPaint(ref _scrollOffset, Math.Max(0, _scrollOffset - Height));
+                return true;
+            case KeyCode.UpArrow when _isFocused:
+                ScrollUp(1);
+                return true;
+            case KeyCode.DownArrow when _isFocused:
+                SetPaint(ref _scrollOffset, Math.Max(0, _scrollOffset - 1));
+                return true;
+            // An offset past the oldest row is clamped to it when the view is laid out.
+            case KeyCode.Home when _isFocused:
+                SetPaint(ref _scrollOffset, int.MaxValue);
+                return true;
+            case KeyCode.End when _isFocused:
+                SetPaint(ref _scrollOffset, 0);
                 return true;
             default:
                 return false;
         }
     }
+
+    private void ScrollUp(int rows)
+        => SetPaint(ref _scrollOffset, _scrollOffset > int.MaxValue - rows ? int.MaxValue : _scrollOffset + rows);
 
     /// <summary>
     /// Copies a visual selection inside a <see cref="MarkdownCell"/> entry as text, without borders, list markers or
@@ -531,6 +568,8 @@ public sealed class TranscriptView : Component, IScrollbackSource, IDisposable
 
     private void RefreshCache(in RenderContext context, int maxWidth, ref TranscriptViewDiagnosticsBuilder diagnostics)
     {
+        _viewportWidth = context.ViewportWidth;
+        _viewportHeight = context.ViewportHeight;
         var modelVersion = _model.Version;
         var themeKey = context.Theme.Key;
         if (_cacheInitialized &&
@@ -679,16 +718,21 @@ public sealed class TranscriptView : Component, IScrollbackSource, IDisposable
 
     private PreparedTranscriptEntry PrepareEntry(TranscriptEntry entry, TranscriptLayoutKey key)
     {
-        var context = new RenderContext(key.Width, Math.Max(1, Height), _renderTheme, key.ColorSystem);
+        var context = new RenderContext(key.Width, Math.Max(1, Height), _renderTheme, key.ColorSystem)
+        {
+            ViewportWidth = Math.Max(key.Width, _viewportWidth),
+            ViewportHeight = Math.Max(1, _viewportHeight)
+        };
         var component = _renderers.Create(entry, key.Width, _renderTheme, key.ColorSystem);
         var measuredHeight = Math.Max(1, component.Measure(in context,
             HPD.TUI.Layout.LayoutConstraints.Loose(key.Width, context.Height)).Height);
         var captureHeight = measuredHeight;
         while (true)
         {
-            var grid = TuiCapture.RenderToGrid(component, key.Width, captureHeight,
-                _renderTheme, key.ColorSystem, context.Elapsed);
-            if (grid.CursorY < grid.Height)
+            var grid = new TerminalGrid(key.Width, captureHeight);
+            TuiCapture.RenderRegionToGrid(component, grid, in context);
+            // A component that moved below the last row or broke past it did not fit: capture it taller.
+            if (grid.CursorY < grid.Height && !grid.Overflowed)
                 return new PreparedTranscriptEntry(entry, key, grid, Math.Max(1, TuiCapture.GetUsedLineCount(grid)));
             grid.Dispose();
             captureHeight = checked(captureHeight * 2);

@@ -113,12 +113,7 @@ public sealed class Overlay : Component
         height = Math.Clamp(Math.Min(height, MaxHeight ?? height), 1, context.Height);
         var x = ResolveX(context.Width, width);
         var y = ResolveY(context.Height, height);
-        var childContext = new RenderContext(
-            Math.Max(1, Math.Min(context.Width, width)),
-            height,
-            context.Theme,
-            context.ColorSystem,
-            context.Elapsed);
+        var childContext = context.ForRegion(Math.Max(1, Math.Min(context.Width, width)), height);
 
         if (ClearBackground)
         {

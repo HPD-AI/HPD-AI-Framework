@@ -34,6 +34,9 @@ public static class KeyParser
                 '\r' or '\n' => new KeyEvent(KeyCode.Enter),
                 '\x7f' or '\b' => new KeyEvent(KeyCode.Backspace),
                 '\t' => new KeyEvent(KeyCode.Tab),
+                // Ctrl+letter: reported as the lowercase letter with Ctrl, as the console terminal does.
+                _ when data[0] is >= '\x01' and <= '\x1a' =>
+                    new KeyEvent(KeyCode.Character, new Rune((char)('a' + data[0] - 1)), KeyModifiers.Ctrl),
                 _ when data[0] < ' ' => new KeyEvent(KeyCode.Unknown, default, KeyModifiers.Ctrl),
                 _ when char.IsSurrogate(data[0]) => new KeyEvent(KeyCode.Unknown),
                 _ => new KeyEvent(KeyCode.Character, new Rune(data[0]))

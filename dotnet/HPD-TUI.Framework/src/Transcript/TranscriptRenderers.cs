@@ -165,17 +165,21 @@ public sealed class TranscriptRenderers
         var body = new MarkdownView(layout);
         var indent = context.Indent;
         if (context.Cell.Title is not { } title) return TranscriptRendering.Prefix(body, indent, indent);
+        var prefixed = TranscriptRendering.Prefix(body, indent + "  ", indent + "  ");
         return new TranscriptRenderComponent((in RenderContext renderContext, int maxWidth, ref DisplayListBuilder output) =>
         {
             output.Write(indent.AsSpan(), renderContext.Theme.Text);
             output.Write(title.AsSpan(), renderContext.Theme.Border);
             output.WriteLineBreak();
-            output.Render(TranscriptRendering.Prefix(body, indent + "  ", indent + "  "), in renderContext, maxWidth);
-        });
+            output.Render(prefixed, in renderContext, maxWidth);
+        }, prefixed);
     }
 
     private static IComponent RenderNotice(TranscriptRenderContext<NoticeCell> context)
-        => new TranscriptRenderComponent((in RenderContext renderContext, int maxWidth, ref DisplayListBuilder output) =>
+    {
+        var inset = context.Indent + "  ";
+        var prefixed = context.Cell.Body is { } noticeBody ? TranscriptRendering.Prefix(noticeBody, inset, inset) : null;
+        return new TranscriptRenderComponent((in RenderContext renderContext, int maxWidth, ref DisplayListBuilder output) =>
         {
             var marker = context.Cell.Severity switch
             {
@@ -188,25 +192,25 @@ public sealed class TranscriptRenderers
             output.Write(context.Indent.AsSpan(), renderContext.Theme.Text);
             output.Write(marker.AsSpan(), style);
             output.Write(context.Cell.Title.AsSpan(), style);
-            if (context.Cell.Body is null) return;
+            if (prefixed is null) return;
             output.WriteLineBreak();
-            var inset = context.Indent + "  ";
-            output.Render(TranscriptRendering.Prefix(context.Cell.Body, inset, inset), in renderContext, maxWidth);
-        });
+            output.Render(prefixed, in renderContext, maxWidth);
+        }, prefixed);
+    }
 
     private static IComponent RenderComponent(TranscriptRenderContext<ComponentCell> context)
     {
         var indent = context.Indent;
         if (context.Cell.Label is not { } label)
             return indent.Length == 0 ? context.Cell.Component : TranscriptRendering.Prefix(context.Cell.Component, indent, indent);
+        var labeled = TranscriptRendering.Prefix(context.Cell.Component, indent + "  ", indent + "  ");
         return new TranscriptRenderComponent((in RenderContext renderContext, int maxWidth, ref DisplayListBuilder output) =>
         {
             output.Write(indent.AsSpan(), renderContext.Theme.Text);
             output.Write(label.AsSpan(), renderContext.Theme.Text with { Attributes = TextAttributes.Bold });
             output.WriteLineBreak();
-            output.Render(TranscriptRendering.Prefix(context.Cell.Component, indent + "  ", indent + "  "),
-                in renderContext, maxWidth);
-        });
+            output.Render(labeled, in renderContext, maxWidth);
+        }, labeled);
     }
 }
 
@@ -263,68 +267,66 @@ public static class TranscriptRendering
         return depth < Indents.Length ? Indents[depth] : new string(' ', depth * 2);
     }
 
+    // Draws the body at the column after the prefix, with its line start there, so every line of the body, including
+    // lines a grid or a wrapping stack places with MoveTo, stays in the body's column. The later prefixes are drawn
+    // after the body, on each row it used.
     private sealed class PrefixedComponent(IComponent body, string firstPrefix, string subsequentPrefix, Style? prefixStyle)
         : Component
     {
+        private readonly int _firstWidth = UnicodeWidth.GetWidth(firstPrefix);
+        private readonly int _subsequentWidth = UnicodeWidth.GetWidth(subsequentPrefix);
+
         public override Measurement Measure(in RenderContext context, HPD.TUI.Layout.LayoutConstraints constraints)
-            => new(Math.Min(constraints.MaxWidth, 1), constraints.MaxWidth);
+        {
+            var maxWidth = constraints.MaxWidth;
+            if (maxWidth <= 0) return new Measurement(0, 0, 0);
+            var prefixWidth = Math.Max(_firstWidth, _subsequentWidth);
+            var measured = body.Measure(in context,
+                HPD.TUI.Layout.LayoutConstraints.Loose(BodyWidth(maxWidth), constraints.MaxHeight));
+            return new Measurement(Math.Min(maxWidth, measured.MinWidth + prefixWidth),
+                Math.Min(maxWidth, measured.MaxWidth + prefixWidth), Math.Max(1, measured.Height));
+        }
 
         public override void Render(in RenderContext context, ref DisplayListBuilder output)
         {
             var maxWidth = output.MaxWidth;
             if (maxWidth <= 0) return;
-            var bodyWidth = Math.Max(1, maxWidth - Math.Max(
-                UnicodeWidth.GetWidth(firstPrefix), UnicodeWidth.GetWidth(subsequentPrefix)));
             var style = prefixStyle ?? context.Theme.Border;
+            var originX = output.CursorX;
+            var startY = output.CursorY;
+            var lineStart = output.LineStart;
             output.Write(firstPrefix.AsSpan(), style);
-            var sink = new PrefixingSink(output.Sink, subsequentPrefix, style);
-            var prefixed = new DisplayListBuilder(sink, output.MaxWidth);
-            prefixed.Render(body, in context, bodyWidth);
+            output.SetLineStart(originX + _subsequentWidth);
+            output.Render(body, in context, BodyWidth(maxWidth));
+            output.SetLineStart(lineStart);
+            var endX = output.CursorX;
+            var endY = output.CursorY;
+            if (endY <= startY || subsequentPrefix.Length == 0) return;
+            for (var row = startY + 1; row <= endY; row++)
+            {
+                output.MoveTo(originX, row);
+                output.Write(subsequentPrefix.AsSpan(), style);
+            }
+
+            output.MoveTo(endX, endY);
         }
 
         public override bool HandleInput(in TuiInputEvent input) => body.HandleInput(in input);
-    }
 
-    private sealed class PrefixingSink(ISegmentSink inner, string prefix, Style style) : ISegmentSink
-    {
-        private bool _needsPrefix;
-
-        public int CursorX => inner.CursorX;
-
-        public int CursorY => inner.CursorY;
-
-        public bool Write(scoped ReadOnlySpan<char> text, Style textStyle, TerminalRunMetadata metadata = default)
-        {
-            if (_needsPrefix)
-            {
-                _needsPrefix = false;
-                if (prefix.Length > 0 && !inner.Write(prefix.AsSpan(), style)) return false;
-            }
-            return inner.Write(text, textStyle, metadata);
-        }
-
-        public bool WriteLineBreak()
-        {
-            _needsPrefix = true;
-            return inner.WriteLineBreak();
-        }
-
-        public void MoveTo(int x, int y)
-        {
-            _needsPrefix = x == 0;
-            inner.MoveTo(x, y);
-        }
-
-        public void SetTerminalCursor(int x, int y) => inner.SetTerminalCursor(x, y);
+        private int BodyWidth(int maxWidth) => Math.Max(1, maxWidth - Math.Max(_firstWidth, _subsequentWidth));
     }
 }
 
 internal delegate void RenderTranscriptComponent(in RenderContext context, int maxWidth, ref DisplayListBuilder output);
 
-internal sealed class TranscriptRenderComponent(RenderTranscriptComponent render) : Component
+// A header row drawn by the renderer above an optional prefixed body, which sets the height.
+internal sealed class TranscriptRenderComponent(RenderTranscriptComponent render, IComponent? body = null) : Component
 {
     public override Measurement Measure(in RenderContext context, HPD.TUI.Layout.LayoutConstraints constraints)
-        => new(Math.Min(constraints.MaxWidth, 20), constraints.MaxWidth);
+    {
+        var height = body is null ? 1 : 1 + body.Measure(in context, constraints).Height;
+        return new(Math.Min(constraints.MaxWidth, 20), constraints.MaxWidth, height);
+    }
 
     public override void Render(in RenderContext context, ref DisplayListBuilder output)
         => render(in context, output.MaxWidth, ref output);

@@ -3,6 +3,13 @@ using HPD.TUI.Rendering;
 
 namespace HPD.TUI.Layout;
 
+/// <summary>Lays out cells in columns and rows.</summary>
+/// <remarks>
+/// Column widths are resolved in three steps. <see cref="SizePolicy.Fixed"/> columns take their width first.
+/// <see cref="SizePolicy.Content"/> columns take the width of their widest cell; when they do not all fit, each
+/// shrinks in proportion to how much wider it is than its <see cref="GridColumn.MinWidth"/>, and a line that no longer
+/// fits is cut with an ellipsis instead of wrapping. <see cref="SizePolicy.Fill"/> columns share what is left by weight.
+/// </remarks>
 public sealed class Grid : Component
 {
     private readonly List<GridColumn> _columns = [];
@@ -67,8 +74,9 @@ public sealed class Grid : Component
             return new Measurement(0, 0);
         }
 
-        var widths = new int[_columns.Count];
-        CalculateColumnWidths(in context, maxWidth, widths);
+        Span<int> widths = _columns.Count <= 32 ? stackalloc int[_columns.Count] : new int[_columns.Count];
+        Span<int> layoutWidths = _columns.Count <= 32 ? stackalloc int[_columns.Count] : new int[_columns.Count];
+        CalculateColumnWidths(in context, maxWidth, widths, layoutWidths);
 
         var width = 0;
         for (var i = 0; i < widths.Length; i++)
@@ -80,11 +88,9 @@ public sealed class Grid : Component
         width = Math.Min(width, maxWidth);
 
         var height = 0;
-        Span<int> rowWidths = _columns.Count <= 32 ? stackalloc int[_columns.Count] : new int[_columns.Count];
-        CalculateColumnWidths(in context, maxWidth, rowWidths);
         for (var i = 0; i < _rows.Count; i++)
         {
-            height += CalculateRowHeight(in context, _rows[i], rowWidths, context.Height);
+            height += CalculateRowHeight(in context, _rows[i], layoutWidths, context.Height);
         }
 
         height += Math.Max(0, _rows.Count - 1) * RowGap;
@@ -100,7 +106,8 @@ public sealed class Grid : Component
         }
 
         Span<int> widths = _columns.Count <= 32 ? stackalloc int[_columns.Count] : new int[_columns.Count];
-        CalculateColumnWidths(in context, maxWidth, widths);
+        Span<int> layoutWidths = _columns.Count <= 32 ? stackalloc int[_columns.Count] : new int[_columns.Count];
+        CalculateColumnWidths(in context, maxWidth, widths, layoutWidths);
 
         var originX = output.CursorX;
         var rowY = output.CursorY;
@@ -108,7 +115,7 @@ public sealed class Grid : Component
         for (var rowIndex = 0; rowIndex < _rows.Count; rowIndex++)
         {
             var row = _rows[rowIndex];
-            var rowHeight = CalculateRowHeight(in context, row, widths, Math.Max(1, context.Height - rowY));
+            var rowHeight = CalculateRowHeight(in context, row, layoutWidths, Math.Max(1, context.Height - rowY));
             var x = originX;
 
             for (var columnIndex = 0; columnIndex < _columns.Count; columnIndex++)
@@ -116,7 +123,8 @@ public sealed class Grid : Component
                 if (!IsColumnShown(in context, columnIndex)) continue;
                 if (columnIndex < row.Cells.Count)
                 {
-                    RenderCell(row.Cells[columnIndex], _columns[columnIndex], new LayoutRect(x, rowY, widths[columnIndex], rowHeight), in context, ref output);
+                    RenderCell(row.Cells[columnIndex], _columns[columnIndex], new LayoutRect(x, rowY, widths[columnIndex], rowHeight),
+                        layoutWidths[columnIndex], in context, ref output);
                 }
 
                 x += widths[columnIndex] + ColumnGap;
@@ -148,22 +156,30 @@ public sealed class Grid : Component
 
     internal void CalculateColumnWidths(in RenderContext context, int maxWidth, Span<int> destination)
     {
-        if (destination.Length < _columns.Count)
+        Span<int> layoutWidths = _columns.Count <= 32 ? stackalloc int[_columns.Count] : new int[_columns.Count];
+        CalculateColumnWidths(in context, maxWidth, destination, layoutWidths);
+    }
+
+    // destination receives each column's width; layoutWidths the width its cells are laid out at, which is wider than
+    // the column for a Content column that was shrunk, so its cells are cut rather than wrapped.
+    private void CalculateColumnWidths(in RenderContext context, int maxWidth, Span<int> destination, Span<int> layoutWidths)
+    {
+        if (destination.Length < _columns.Count || layoutWidths.Length < _columns.Count)
         {
             throw new ArgumentException("Destination is smaller than the column count.", nameof(destination));
         }
 
         var available = Math.Max(0, maxWidth - Math.Max(0, (CountShownColumns(in context) - 1) * ColumnGap));
         var fillWeight = 0;
+        var contentWidth = 0;
+        var contentMinimum = 0;
 
         for (var i = 0; i < _columns.Count; i++)
         {
             var column = _columns[i];
-            if (!IsColumnShown(in context, i))
-            {
-                destination[i] = 0;
-                continue;
-            }
+            destination[i] = 0;
+            layoutWidths[i] = 0;
+            if (!IsColumnShown(in context, i)) continue;
 
             switch (column.Width.Kind)
             {
@@ -172,15 +188,30 @@ public sealed class Grid : Component
                     available -= destination[i];
                     break;
                 case SizePolicyKind.Content:
-                    destination[i] = Math.Min(available, MeasureContentColumn(in context, i));
-                    available -= destination[i];
+                    layoutWidths[i] = Math.Min(maxWidth, MeasureContentColumn(in context, i, maxWidth));
+                    contentWidth += layoutWidths[i];
+                    contentMinimum += Math.Min(layoutWidths[i], column.MinWidth);
                     break;
                 case SizePolicyKind.Fill:
-                    destination[i] = 0;
                     fillWeight += column.Width.Value;
                     break;
             }
         }
+
+        if (contentWidth <= available)
+        {
+            for (var i = 0; i < _columns.Count; i++)
+                if (_columns[i].Width.Kind == SizePolicyKind.Content) destination[i] = layoutWidths[i];
+            available -= contentWidth;
+        }
+        else
+        {
+            ShrinkContentColumns(layoutWidths, destination, available, contentWidth, contentMinimum);
+            available = 0;
+        }
+
+        for (var i = 0; i < _columns.Count; i++)
+            if (_columns[i].Width.Kind != SizePolicyKind.Content) layoutWidths[i] = destination[i];
 
         if (fillWeight <= 0 || available <= 0)
         {
@@ -216,13 +247,51 @@ public sealed class Grid : Component
             destination[i]++;
             remaining--;
         }
+
+        for (var i = 0; i < _columns.Count; i++)
+            if (_columns[i].Width.Kind == SizePolicyKind.Fill) layoutWidths[i] = destination[i];
+    }
+
+    // Content columns that do not fit keep their minimum and share the rest in proportion to how much wider than their
+    // minimum they want to be. When not even the minimums fit, they are given left to right.
+    private void ShrinkContentColumns(ReadOnlySpan<int> natural, Span<int> destination, int available, int total, int minimum)
+    {
+        if (minimum >= available)
+        {
+            for (var i = 0; i < _columns.Count; i++)
+            {
+                if (_columns[i].Width.Kind != SizePolicyKind.Content || natural[i] == 0) continue;
+                destination[i] = Math.Min(available, Math.Min(natural[i], _columns[i].MinWidth));
+                available -= destination[i];
+            }
+
+            return;
+        }
+
+        var extra = available - minimum;
+        var wanted = total - minimum;
+        var given = 0;
+        for (var i = 0; i < _columns.Count; i++)
+        {
+            if (_columns[i].Width.Kind != SizePolicyKind.Content) continue;
+            var floor = Math.Min(natural[i], _columns[i].MinWidth);
+            destination[i] = floor + (int)((long)(natural[i] - floor) * extra / wanted);
+            given += destination[i];
+        }
+
+        for (var i = 0; given < available && i < _columns.Count; i++)
+        {
+            if (_columns[i].Width.Kind != SizePolicyKind.Content || destination[i] >= natural[i]) continue;
+            destination[i]++;
+            given++;
+        }
     }
 
     // A column is hidden below its breakpoint, or when every cell placed in it is hidden.
     private bool IsColumnShown(in RenderContext context, int columnIndex)
     {
         var hideBelow = _columns[columnIndex].HideBelow;
-        if (hideBelow > 0 && context.Width < hideBelow) return false;
+        if (hideBelow > 0 && context.ViewportWidth < hideBelow) return false;
         var hasCell = false;
         foreach (var row in _rows)
         {
@@ -242,7 +311,7 @@ public sealed class Grid : Component
         return count;
     }
 
-    private int MeasureContentColumn(in RenderContext context, int columnIndex)
+    private int MeasureContentColumn(in RenderContext context, int columnIndex, int maxWidth)
     {
         var width = 0;
         foreach (var row in _rows)
@@ -253,7 +322,7 @@ public sealed class Grid : Component
             }
 
             var padding = _columns[columnIndex].Padding.Horizontal;
-            width = Math.Max(width, MeasureChild(row.Cells[columnIndex], in context, context.Width).MaxWidth + padding);
+            width = Math.Max(width, MeasureChild(row.Cells[columnIndex], in context, maxWidth).MaxWidth + padding);
         }
 
         return width;
@@ -283,7 +352,8 @@ public sealed class Grid : Component
         return Math.Max(1, Math.Min(height, maxHeight));
     }
 
-    private void RenderCell(IComponent cell, GridColumn column, LayoutRect rect, in RenderContext context, ref DisplayListBuilder output)
+    private void RenderCell(IComponent cell, GridColumn column, LayoutRect rect, int layoutWidth, in RenderContext context,
+        ref DisplayListBuilder output)
     {
         if (rect.IsEmpty || !IsChildShown(cell, in context))
         {
@@ -296,13 +366,22 @@ public sealed class Grid : Component
             return;
         }
 
-        var grid = RentScratchGrid(contentRect.Width, contentRect.Height);
-        TuiCapture.RenderToGrid(cell, grid, context.Theme, context.ColorSystem, context.Elapsed);
+        // A shrunk Content column lays its cell out at the cell's own width and cuts what does not fit.
+        var layoutContentWidth = Math.Max(contentRect.Width, layoutWidth - column.Padding.Horizontal);
+        var grid = RentScratchGrid(layoutContentWidth, contentRect.Height);
+        TuiCapture.RenderRegionToGrid(cell, grid, in context);
         var usedLines = Math.Min(contentRect.Height, TuiCapture.GetUsedLineCount(grid));
 
         for (var y = 0; y < usedLines; y++)
         {
             var lineWidth = MeasureCapturedLine(grid, y);
+            if (lineWidth > contentRect.Width)
+            {
+                output.MoveTo(contentRect.X, contentRect.Y + y);
+                WriteTruncatedLineTo(grid, y, contentRect.Width, ref output);
+                continue;
+            }
+
             var offset = column.Alignment switch
             {
                 Alignment.Center => Math.Max(0, (contentRect.Width - lineWidth) / 2),
@@ -365,12 +444,50 @@ public sealed class Grid : Component
                 continue;
             }
 
+            if (writtenWidth + cell.DisplayWidth > maxWidth)
+            {
+                break;
+            }
+
             output.Write(
                 grid.GetGrapheme(cell),
                 cell.Style,
                 new TerminalRunMetadata(grid.GetHyperlink(cell)));
             writtenWidth += cell.DisplayWidth;
         }
+    }
+
+    // Writes the start of a line that is wider than maxWidth and ends it with an ellipsis in the style of the last cell.
+    private static void WriteTruncatedLineTo(Terminal.TerminalGrid grid, int y, int maxWidth, ref DisplayListBuilder output)
+    {
+        if (maxWidth <= 0)
+        {
+            return;
+        }
+
+        var keep = maxWidth - 1;
+        var writtenWidth = 0;
+        var style = Style.Default;
+        for (var x = 0; x < grid.Width; x++)
+        {
+            var cell = grid.GetCell(x, y);
+            if (cell.IsContinuation)
+            {
+                continue;
+            }
+
+            if (writtenWidth + cell.DisplayWidth > keep)
+            {
+                style = cell.Style;
+                break;
+            }
+
+            output.Write(grid.GetGrapheme(cell), cell.Style, new TerminalRunMetadata(grid.GetHyperlink(cell)));
+            writtenWidth += cell.DisplayWidth;
+            style = cell.Style;
+        }
+
+        output.Write('…', style);
     }
 }
 
@@ -379,10 +496,17 @@ public readonly record struct GridColumn(SizePolicy Width)
     public Thickness Padding { get; init; }
 
     /// <summary>
-    /// The terminal width, in columns, below which this column is hidden: it takes no width and no gap, and its
-    /// cells are not drawn. Zero never hides it.
+    /// The terminal width (<see cref="RenderContext.ViewportWidth"/>), in columns, below which this column is hidden:
+    /// it takes no width and no gap, and its cells are not drawn. Zero never hides it. The grid's own width does not
+    /// matter, so a nested grid hides its columns at the same terminal width as the outer one.
     /// </summary>
     public int HideBelow { get; init; }
+
+    /// <summary>
+    /// The narrowest a <see cref="SizePolicy.Content"/> column shrinks to when the columns do not fit; a narrower cell
+    /// keeps its own width. Defaults to 1.
+    /// </summary>
+    public int MinWidth { get; init; } = 1;
 
     public Alignment Alignment { get; init; } = Alignment.Start;
 }

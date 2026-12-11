@@ -1,15 +1,24 @@
 using System.Text;
+using HPD.TUI.Core;
 using HPD.TUI.Models;
 
 namespace HPD.TUI.Controllers;
 
+/// <summary>Collects suggestions from providers for the text before a prompt's cursor.</summary>
+/// <remarks>
+/// Without a <see cref="Dispatcher"/>, <see cref="Refresh"/> waits for every provider. With one, it does not block:
+/// suggestions that providers return at once are shown at once; the others are applied on the dispatcher when they
+/// arrive, a later refresh cancels an earlier one still running, and the prompt redraws.
+/// </remarks>
 public sealed class AutocompleteController
 {
     private readonly List<IAutocompleteProvider> _providers = [];
     private readonly List<AutocompleteEntry> _entries = [];
-    private readonly AutocompleteRequest _activeRequest = new();
+    private AutocompleteRequest _activeRequest = new();
     private readonly AutocompleteSuggestionSink _sink;
     private int _selectedIndex;
+    private long _generation;
+    private CancellationTokenSource? _pending;
 
     public AutocompleteController()
     {
@@ -27,6 +36,8 @@ public sealed class AutocompleteController
 
     public bool Hide()
     {
+        CancelPending();
+        _generation++;
         if (_entries.Count == 0)
         {
             return false;
@@ -43,8 +54,102 @@ public sealed class AutocompleteController
         return this;
     }
 
+    /// <summary>
+    /// Where suggestions that arrive after <see cref="Refresh"/> returns are applied, usually the application. Without
+    /// one, <see cref="Refresh"/> waits for every provider.
+    /// </summary>
+    public ITuiDispatcher? Dispatcher { get; set; }
+
+    /// <summary>Whether a refresh is waiting for a provider.</summary>
+    public bool IsRefreshing => _pending is not null;
+
+    /// <summary>Raised on the dispatcher when a provider fails during a refresh that runs in the background.</summary>
+    public event Action<Exception>? RefreshFailed;
+
+    /// <summary>
+    /// Refreshes the suggestions for <paramref name="prompt"/>. With a <see cref="Dispatcher"/> it returns at once and
+    /// reports only the suggestions already available; the rest are shown when they arrive.
+    /// </summary>
     public bool Refresh(PromptModel prompt)
-        => RefreshAsync(prompt).AsTask().GetAwaiter().GetResult();
+    {
+        ArgumentNullException.ThrowIfNull(prompt);
+        if (Dispatcher is not { } dispatcher)
+            return RefreshAsync(prompt).AsTask().GetAwaiter().GetResult();
+
+        CancelPending();
+        var generation = ++_generation;
+        _entries.Clear();
+        _selectedIndex = 0;
+        var request = new AutocompleteRequest(prompt.Text.ToString(), prompt.Cursor);
+        _activeRequest = request;
+        if (request.Trigger is null && !request.TextStartsWith("/", StringComparison.Ordinal))
+            return false;
+
+        var pending = new CancellationTokenSource();
+        var collected = new List<AutocompleteEntry>();
+        var collecting = CollectAsync(request, collected, pending.Token);
+        if (collecting.IsCompletedSuccessfully)
+        {
+            pending.Dispose();
+            _entries.AddRange(collected);
+            return _entries.Count > 0;
+        }
+
+        _pending = pending;
+        _ = CompleteInBackgroundAsync(collecting, collected, generation, prompt, dispatcher, pending);
+        return false;
+    }
+
+    private async Task CompleteInBackgroundAsync(Task collecting, List<AutocompleteEntry> collected, long generation,
+        PromptModel prompt, ITuiDispatcher dispatcher, CancellationTokenSource pending)
+    {
+        Exception? failure = null;
+        try { await collecting.ConfigureAwait(false); }
+        catch (OperationCanceledException) when (pending.IsCancellationRequested) { return; }
+        catch (Exception exception) { failure = exception; }
+
+        try
+        {
+            dispatcher.Post(() =>
+            {
+                if (generation != _generation || pending.IsCancellationRequested) return;
+                _pending = null;
+                pending.Dispose();
+                if (failure is not null)
+                {
+                    RefreshFailed?.Invoke(failure);
+                    return;
+                }
+
+                _entries.Clear();
+                _entries.AddRange(collected);
+                _selectedIndex = 0;
+                prompt.NotifyChanged();
+            });
+        }
+        catch (InvalidOperationException)
+        {
+            // The application stopped; nothing is left to show the suggestions.
+        }
+    }
+
+    private async Task CollectAsync(AutocompleteRequest request, List<AutocompleteEntry> collected,
+        CancellationToken cancellationToken)
+    {
+        foreach (var provider in _providers)
+        {
+            var sink = new CollectingSink(provider, collected);
+            await provider.GetSuggestionsAsync(request, sink, cancellationToken).ConfigureAwait(false);
+            cancellationToken.ThrowIfCancellationRequested();
+        }
+    }
+
+    private void CancelPending()
+    {
+        if (_pending is not { } pending) return;
+        _pending = null;
+        pending.Cancel();
+    }
 
     public async ValueTask<bool> RefreshAsync(
         PromptModel prompt,
@@ -53,6 +158,8 @@ public sealed class AutocompleteController
     {
         ArgumentNullException.ThrowIfNull(prompt);
 
+        CancelPending();
+        _generation++;
         _entries.Clear();
         _activeRequest.Update(prompt, force, cancellationToken);
         _selectedIndex = 0;
@@ -85,7 +192,16 @@ public sealed class AutocompleteController
     }
 
     public bool Accept(PromptModel prompt)
-        => AcceptAsync(prompt).AsTask().GetAwaiter().GetResult();
+    {
+        ArgumentNullException.ThrowIfNull(prompt);
+        if (Dispatcher is null) return AcceptAsync(prompt).AsTask().GetAwaiter().GetResult();
+        if (_entries.Count == 0) return false;
+        var entry = _entries[Math.Clamp(_selectedIndex, 0, _entries.Count - 1)];
+        var context = new AutocompleteCompletionContext(_activeRequest, entry.Suggestion, GetReplacement(_activeRequest, entry));
+        ApplyEdit(prompt, entry.Provider.ApplyCompletionAsync(context).AsTask().GetAwaiter().GetResult());
+        Refresh(prompt);
+        return true;
+    }
 
     public async ValueTask<bool> AcceptAsync(PromptModel prompt, CancellationToken cancellationToken = default)
     {
@@ -147,6 +263,15 @@ public sealed class AutocompleteController
         }
 
         return new AutocompleteReplacement(request.Cursor, 0);
+    }
+
+    private sealed class CollectingSink(IAutocompleteProvider provider, List<AutocompleteEntry> collected)
+        : IAutocompleteSuggestionSink
+    {
+        public void Add(AutocompleteSuggestion suggestion, AutocompleteReplacement? replacement = null)
+        {
+            lock (collected) collected.Add(new AutocompleteEntry(provider, suggestion, replacement));
+        }
     }
 
     private readonly record struct AutocompleteEntry(

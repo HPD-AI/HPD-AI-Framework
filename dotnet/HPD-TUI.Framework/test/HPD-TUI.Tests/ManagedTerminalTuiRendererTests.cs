@@ -27,6 +27,30 @@ public sealed class ManagedTerminalTuiRendererTests
     }
 
     [Fact]
+    public async Task Application_StartedThenStopEndsRunCleanly()
+    {
+        using var terminal = new TestTerminal(40, 8);
+        using var app = new ManagedTerminalTuiApplication(terminal);
+        var started = 0;
+        var stopping = 0;
+        app.Started += () =>
+        {
+            Assert.True(app.CheckAccess());
+            Assert.True(app.IsRunning);
+            started++;
+            _ = Task.Run(app.Stop);
+        };
+        app.Stopping = () => stopping++;
+        app.SetRoot(new Text("hello"));
+
+        await app.RunAsync().WaitAsync(TimeSpan.FromSeconds(5));
+
+        Assert.Equal(1, started);
+        Assert.Equal(1, stopping);
+        Assert.False(app.IsRunning);
+    }
+
+    [Fact]
     public async Task Application_DoesNotEnterAlternateScreenWhenUserExits()
     {
         using var terminal = new TestTerminal(40, 8);

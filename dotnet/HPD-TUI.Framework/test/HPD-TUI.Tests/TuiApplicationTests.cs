@@ -56,6 +56,26 @@ public sealed class TuiApplicationTests
     }
 
     [Fact]
+    public async Task Started_RaisedOnDispatcherAndStopEndsRunFromAnotherThread()
+    {
+        using var terminal = new TestTerminal();
+        using var app = new TuiApplication(terminal);
+        var router = new HPD.TUI.Controllers.CommandRouter(new HPD.TUI.Models.CommandModel(), ready: false);
+        var onDispatcher = false;
+        app.Started += () => onDispatcher = app.CheckAccess();
+        app.Started += router.MarkReady;
+        app.Started += () => _ = Task.Run(app.Stop);
+        app.SetRoot(new Text("hello"));
+
+        await app.RunAsync().WaitAsync(TimeSpan.FromSeconds(5));
+
+        Assert.True(onDispatcher);
+        Assert.True(router.IsReady);
+        Assert.Contains("\x1b[?1049l", terminal.Output);
+        app.Stop();
+    }
+
+    [Fact]
     public async Task RunAsync_CtrlEscapeStopsLoop()
     {
         using var terminal = new TestTerminal();

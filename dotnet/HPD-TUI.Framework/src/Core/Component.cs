@@ -29,8 +29,10 @@ public enum RenderContextFields
     Capabilities = 1 << 4,
     /// <summary>Admitted animation time is observed.</summary>
     Elapsed = 1 << 5,
+    /// <summary>The terminal size, <see cref="RenderContext.ViewportWidth"/> and <see cref="RenderContext.ViewportHeight"/>, is observed.</summary>
+    Viewport = 1 << 6,
     /// <summary>Every contextual value is observed.</summary>
-    All = Width | Height | Theme | ColorSystem | Capabilities | Elapsed
+    All = Width | Height | Theme | ColorSystem | Capabilities | Elapsed | Viewport
 }
 
 /// <summary>Declares the contextual dependencies of measurement and painting.</summary>
@@ -455,7 +457,9 @@ public abstract class Component : IComponent
             (fields & RenderContextFields.Theme) != 0 ? context.Theme.Key : default,
             (fields & RenderContextFields.ColorSystem) != 0 ? context.ColorSystem : default,
             (fields & RenderContextFields.Capabilities) != 0 ? context.Capabilities : default,
-            (fields & RenderContextFields.Elapsed) != 0 ? context.Elapsed : default);
+            (fields & RenderContextFields.Elapsed) != 0 ? context.Elapsed : default,
+            (fields & RenderContextFields.Viewport) != 0 ? context.ViewportWidth : default,
+            (fields & RenderContextFields.Viewport) != 0 ? context.ViewportHeight : default);
     }
 
     private readonly record struct CachedChildLayout(Measurement Measurement, Layout.LayoutRect Bounds);
@@ -469,7 +473,9 @@ public abstract class Component : IComponent
         ThemeKey Theme,
         ColorSystem ColorSystem,
         TerminalCapabilities Capabilities,
-        TimeSpan Elapsed);
+        TimeSpan Elapsed,
+        int ViewportWidth,
+        int ViewportHeight);
 }
 
 internal interface IComponentLifecycle
