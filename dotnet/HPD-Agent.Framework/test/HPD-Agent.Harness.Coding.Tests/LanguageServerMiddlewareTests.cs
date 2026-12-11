@@ -1518,12 +1518,10 @@ public sealed class LanguageServerMiddlewareTests
         var state = AgentLoopState.InitialSafe(
             [],
             "test-run",
-            "test-conversation",
             "test-agent");
 
         return new AgentContext(
             "test-agent",
-            "test-conversation",
             state,
             eventCoordinator ?? new EventCoordinator(),
             new Session("test-session"),

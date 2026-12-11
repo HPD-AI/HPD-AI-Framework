@@ -795,7 +795,6 @@ public class ClientToolMiddlewareTests
 
         var agentContext = new AgentContext(
             "TestAgent",
-            "test-conv-id",
             agentState,
             new HPD.Events.Core.EventCoordinator(),
             session,
@@ -818,7 +817,6 @@ public class ClientToolMiddlewareTests
 
         var agentContext = new AgentContext(
             "TestAgent",
-            "test-conv-id",
             agentState,
             new HPD.Events.Core.EventCoordinator(),
             session,
@@ -836,8 +834,7 @@ public class ClientToolMiddlewareTests
     {
         return AgentLoopState.InitialSafe(
             messages: new List<ChatMessage>(),
-            runId: Guid.NewGuid().ToString(),
-            conversationId: "test-conv-id",
+            messageTurnId: Guid.NewGuid().ToString(),
             agentName: "TestAgent");
     }
 
@@ -869,8 +866,7 @@ public class ClientToolMiddlewareTests
     {
         var agentState = state ?? AgentLoopState.InitialSafe(
             messages: Array.Empty<ChatMessage>(),
-            runId: "test-run",
-            conversationId: "test-conversation",
+            messageTurnId: "test-run",
             agentName: "TestAgent");
 
         var session = new global::HPD.Agent.Session("test-session");
@@ -878,7 +874,6 @@ public class ClientToolMiddlewareTests
 
         return new AgentContext(
             "TestAgent",
-            "test-conversation",
             agentState,
             new HPD.Events.Core.EventCoordinator(),
             session,

@@ -188,12 +188,10 @@ public class ErrorTrackingMiddlewareTests
         var state = AgentLoopState.InitialSafe(
             new List<ChatMessage>(),
             "run123",
-            "conv123",
             "TestAgent");
 
         var agentContext = new AgentContext(
             "TestAgent",
-            "conv123",
             state,
             new HPD.Events.Core.EventCoordinator(),
             new HPD.Agent.Session("test-session"),
@@ -211,12 +209,10 @@ public class ErrorTrackingMiddlewareTests
         var state = AgentLoopState.InitialSafe(
             new List<ChatMessage>(),
             "run123",
-            "conv123",
             "TestAgent");
 
         var agentContext = new AgentContext(
             "TestAgent",
-            "conv123",
             state,
             new HPD.Events.Core.EventCoordinator(),
             new HPD.Agent.Session("test-session"),

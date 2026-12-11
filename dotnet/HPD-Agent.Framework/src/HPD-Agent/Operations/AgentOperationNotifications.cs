@@ -17,8 +17,6 @@ public sealed record AgentOperationNotification
     public string? Summary { get; init; }
     /// <summary>Gets the canonical normalized result that produced the summary.</summary>
     public ToolResultPayload? Result { get; init; }
-    /// <summary>Gets the execution that produced the source operation transition.</summary>
-    public string? SourceThreadExecutionId { get; init; }
 }
 
 /// <summary>
@@ -170,8 +168,7 @@ internal sealed class AgentOperationNotificationDispatcher : IDisposable
             Name = operation.Name,
             ProviderStatus = operation.ProviderStatus.ToString().ToLowerInvariant(),
             Summary = Bound(operation.Completion?.Summary ?? operation.Failure?.Message),
-            Result = operation.Completion?.ResultPayload,
-            SourceThreadExecutionId = evt.ThreadExecutionId
+            Result = operation.Completion?.ResultPayload
         };
         try
         {

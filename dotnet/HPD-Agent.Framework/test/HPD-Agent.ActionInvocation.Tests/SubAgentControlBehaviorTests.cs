@@ -19,10 +19,10 @@ public sealed class SubAgentControlBehaviorTests
             LocalId = new SubAgentLocalId("worker-3"),
             RoleName = "worker",
             CapabilityId = CapabilityId.Create("test:worker-3"),
-            ChildAgentId = "worker-agent",
+            AgentId = "worker-agent",
             ChildThread = new ThreadKey(parent.SessionId, "detached-child"),
             CreationContext = SubAgentCreationContext.Fresh,
-            CreationInvocationId = "create-3",
+            InvocationId = "create-3",
             ParentToolCallId = "call-3",
             CreatedAt = DateTimeOffset.UtcNow
         });
@@ -79,10 +79,9 @@ public sealed class SubAgentControlBehaviorTests
         var function = AIFunctionFactory.Create(
             (string input) => input,
             new AIFunctionFactoryOptions { Name = "SubAgents" });
-        var state = AgentLoopState.InitialSafe([], "run", "conversation", "parent-agent");
+        var state = AgentLoopState.InitialSafe([], "run", "parent-agent");
         var agentContext = new AgentContext(
             "parent-agent",
-            "conversation",
             state,
             new HPD.Events.Core.EventCoordinator(),
             session,
@@ -117,8 +116,7 @@ public sealed class SubAgentControlBehaviorTests
         var route = new ThreadKey(parent.SessionId, threadId);
         await store.AppendThreadEventsAsync(
             route,
-            [new ThreadCreatedEvent(null, null, null, null, DateTime.UtcNow,
-                parent.SessionId, parent.ThreadId)
+            [new ThreadCreatedEvent(null, null, null, null, DateTime.UtcNow,new ThreadKey(parent.SessionId, parent.ThreadId))
             {
                 SessionId = route.SessionId,
                 ThreadId = route.ThreadId
@@ -129,10 +127,10 @@ public sealed class SubAgentControlBehaviorTests
             LocalId = new SubAgentLocalId(localId),
             RoleName = "worker",
             CapabilityId = CapabilityId.Create($"test:{localId}"),
-            ChildAgentId = "worker-agent",
+            AgentId = "worker-agent",
             ChildThread = route,
             CreationContext = SubAgentCreationContext.Fresh,
-            CreationInvocationId = $"create-{localId}",
+            InvocationId = $"create-{localId}",
             ParentToolCallId = $"call-{localId}",
             CreatedAt = DateTimeOffset.UtcNow
         });

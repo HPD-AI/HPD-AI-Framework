@@ -463,13 +463,12 @@ public class CodingToolHarnessRuntimeTests
 
     private static FunctionExecutionContext CreateFunctionContext(Agent agent, AIFunction function)
     {
-        var state = AgentLoopState.InitialSafe([], "run-1", "conversation-1", "AgentA");
+        var state = AgentLoopState.InitialSafe([], "run-1", "AgentA");
         var session = new Session("session-1");
         var thread = new Thread("session-1", "test-agent") { Id = "thread-1" };
         var eventCoordinator = new EventCoordinator();
         var agentContext = new AgentContext(
             "AgentA",
-            "conversation-1",
             state,
             eventCoordinator,
             session,

@@ -49,7 +49,7 @@ internal sealed class CoreRequestPrompter : IChannelRequestPrompter
             Answerable: true)
         {
             CreateChoiceResponse = choiceId =>
-                new PermissionResponseEvent(request.PermissionId, request.SourceName, Known(choices, choiceId))
+                new PermissionResponseEvent(request.RequestId, request.SourceName, Known(choices, choiceId))
         };
     }
 

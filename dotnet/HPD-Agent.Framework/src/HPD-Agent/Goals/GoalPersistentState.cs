@@ -18,7 +18,7 @@ public sealed record GoalPersistentState
 }
 
 /// <summary>Durable ownership of one message turn until its provider accounting closes.</summary>
-public sealed record GoalPendingExecution(GoalData GoalSnapshot, string ExecutionId, string MessageTurnId,
+public sealed record GoalPendingExecution(GoalData GoalSnapshot, string ThreadExecutionId, string MessageTurnId,
     DateTimeOffset StartedAt)
 {
     /// <summary>Gets whether this turn performed work beyond Goal bookkeeping.</summary>

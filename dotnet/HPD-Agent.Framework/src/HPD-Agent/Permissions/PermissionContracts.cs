@@ -86,7 +86,7 @@ public sealed record PermissionInvocationFacts(
 
 /// <summary>The minimal permission prompt exposed to ordinary hosts.</summary>
 public sealed record PermissionPrompt(
-    string PermissionId,
+    string RequestId,
     string CallId,
     string FunctionName,
     string? Action,
@@ -96,7 +96,7 @@ public sealed record PermissionPrompt(
 
 /// <summary>The minimal approval or rejection answer expected from ordinary hosts.</summary>
 public sealed record PermissionAnswer(
-    string PermissionId,
+    string RequestId,
     bool Approved,
     string? Reason = null);
 
@@ -108,7 +108,7 @@ public static class PermissionPromptExtensions
     {
         ArgumentNullException.ThrowIfNull(request);
         return new(
-            request.PermissionId,
+            request.RequestId,
             request.CallId,
             request.FunctionName ?? request.Authority ?? "unknown",
             request.Action,
@@ -126,7 +126,7 @@ public static class PermissionPromptExtensions
         this PermissionRequestEvent request,
         bool approved,
         string? reason = null) =>
-        request.Answer(new PermissionAnswer(request.PermissionId, approved, reason));
+        request.Answer(new PermissionAnswer(request.RequestId, approved, reason));
 
     /// <summary>Converts the simple answer to its exact declared permission choice.</summary>
     public static PermissionResponseEvent Answer(
@@ -135,8 +135,8 @@ public static class PermissionPromptExtensions
     {
         ArgumentNullException.ThrowIfNull(request);
         ArgumentNullException.ThrowIfNull(answer);
-        if (!string.Equals(request.PermissionId, answer.PermissionId, StringComparison.Ordinal))
-            throw new InvalidOperationException("PermissionAnswerUnbound: permission ID does not match.");
+        if (!string.Equals(request.RequestId, answer.RequestId, StringComparison.Ordinal))
+            throw new InvalidOperationException("PermissionAnswerUnbound: the answer is for a different request.");
 
         var requiredId = answer.Approved ? "allow_once" : "deny_once";
         var requiredKind = answer.Approved
@@ -147,7 +147,7 @@ public static class PermissionPromptExtensions
             ?? throw new InvalidOperationException(
                 $"Simple permission answers require a declared '{requiredId}' {requiredKind} choice.");
         return new PermissionResponseEvent(
-            request.PermissionId,
+            request.RequestId,
             request.SourceName,
             choice.Id,
             answer.Reason);
@@ -236,7 +236,7 @@ public sealed class PermissionEvaluationContext : IConfigContext
     /// <summary>Gets the selected action discriminator.</summary>
     public string? Action { get; init; }
     /// <summary>Gets the unique function-call ID.</summary>
-    public required string FunctionCallId { get; init; }
+    public required string CallId { get; init; }
     /// <summary>Gets the effective permission authority.</summary>
     public required string Authority { get; init; }
     /// <summary>Gets the constructor-free validated input.</summary>
@@ -280,8 +280,8 @@ public sealed record PermissionAuthorityStamp
 /// <summary>Authorization for one exact call, never a reusable permission record.</summary>
 public sealed record FunctionPermissionGrant
 {
-    public required string PermissionId { get; init; }
-    public required string FunctionCallId { get; init; }
+    public required string RequestId { get; init; }
+    public required string CallId { get; init; }
     public required string FunctionName { get; init; }
     public string? Action { get; init; }
     public required PermissionDecisionKey Key { get; init; }

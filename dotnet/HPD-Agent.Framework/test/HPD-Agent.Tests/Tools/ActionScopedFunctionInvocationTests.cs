@@ -128,8 +128,8 @@ public sealed class ActionScopedFunctionInvocationTests
         using var schema = JsonDocument.Parse("""{"type":"object","properties":{"value":{"type":"integer"},"label":{"type":"string","default":"defaulted"}},"required":["value"],"additionalProperties":false}""");
         var function = HPDAIFunctionFactory.Create((_, _, _) => Task.FromResult<object?>("ok"),
             new HPDAIFunctionFactoryOptions { Name = "canonical", SchemaProvider = () => schema.RootElement.Clone() });
-        var state = AgentLoopState.InitialSafe([], "run-1", "conversation-1", "AgentA");
-        var context = new global::HPD.Agent.Middleware.AgentContext("AgentA", "conversation-1", state,
+        var state = AgentLoopState.InitialSafe([], "run-1", "AgentA");
+        var context = new global::HPD.Agent.Middleware.AgentContext("AgentA", state,
             new global::HPD.Events.Core.EventCoordinator(), session: null, thread: null, CancellationToken.None);
         var core = new FunctionExecutionCore(new global::HPD.Agent.Middleware.AgentMiddlewarePipeline([]));
         using var json = JsonDocument.Parse("""{"value":1}""");
@@ -160,8 +160,8 @@ public sealed class ActionScopedFunctionInvocationTests
                 InvocationModeHandling = AgentInvocationModeHandling.ToolBody
             });
         Assert.True(function.JsonSchema.GetProperty("properties").TryGetProperty("arguments", out _));
-        var state = AgentLoopState.InitialSafe([], "run-1", "conversation-1", "AgentA");
-        var context = new global::HPD.Agent.Middleware.AgentContext("AgentA", "conversation-1", state,
+        var state = AgentLoopState.InitialSafe([], "run-1", "AgentA");
+        var context = new global::HPD.Agent.Middleware.AgentContext("AgentA", state,
             new global::HPD.Events.Core.EventCoordinator(), session: null, thread: null, CancellationToken.None);
         var core = new FunctionExecutionCore(new global::HPD.Agent.Middleware.AgentMiddlewarePipeline([]));
         using var input = JsonDocument.Parse("{\"arguments\":{\"invocationMode\":\"domain\"},\"invocation\":{\"mode\":\"" + mode + "\"}}");
@@ -195,8 +195,8 @@ public sealed class ActionScopedFunctionInvocationTests
         var payload = mode is null
             ? "{\"arguments\":{\"request\":{\"action\":\"" + action + "\",\"invocationMode\":\"domain\"}}}"
             : "{\"arguments\":{\"request\":{\"action\":\"" + action + "\",\"invocationMode\":\"domain\"}},\"invocation\":{\"mode\":\"" + mode + "\"}}";
-        var state = AgentLoopState.InitialSafe([], "run-1", "conversation-1", "AgentA");
-        var context = new global::HPD.Agent.Middleware.AgentContext("AgentA", "conversation-1", state,
+        var state = AgentLoopState.InitialSafe([], "run-1", "AgentA");
+        var context = new global::HPD.Agent.Middleware.AgentContext("AgentA", state,
             new global::HPD.Events.Core.EventCoordinator(), session: null, thread: null, CancellationToken.None);
         var core = new FunctionExecutionCore(new global::HPD.Agent.Middleware.AgentMiddlewarePipeline([]));
         var call = FunctionExecutionCore.NormalizeProviderFunctionCall(new FunctionCallContent("call-1", function.Name, ParsedArguments(payload)));
@@ -242,10 +242,9 @@ public sealed class ActionScopedFunctionInvocationTests
                 SchemaProvider = Schema,
                 OperationContract = Contract()
             }));
-        var state = AgentLoopState.InitialSafe([], "run-1", "conversation-1", "AgentA");
+        var state = AgentLoopState.InitialSafe([], "run-1", "AgentA");
         var agentContext = new global::HPD.Agent.Middleware.AgentContext(
             "AgentA",
-            "conversation-1",
             state,
             new global::HPD.Events.Core.EventCoordinator(),
             session: null,
@@ -300,10 +299,9 @@ public sealed class ActionScopedFunctionInvocationTests
                 SchemaProvider = Schema,
                 OperationContract = Contract()
             }));
-        var state = AgentLoopState.InitialSafe([], "run-1", "conversation-1", "AgentA");
+        var state = AgentLoopState.InitialSafe([], "run-1", "AgentA");
         var agentContext = new global::HPD.Agent.Middleware.AgentContext(
             "AgentA",
-            "conversation-1",
             state,
             new global::HPD.Events.Core.EventCoordinator(),
             session: null,

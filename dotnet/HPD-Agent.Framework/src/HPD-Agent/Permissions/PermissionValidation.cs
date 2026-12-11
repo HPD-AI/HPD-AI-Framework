@@ -13,7 +13,7 @@ internal static class PermissionValidation
 
     internal static void ValidateResponse(PermissionRequestEvent request, PermissionResponseEvent response)
     {
-        if (request.PermissionId != response.PermissionId || request.SourceName != response.SourceName ||
+        if (request.RequestId != response.RequestId || request.SourceName != response.SourceName ||
             !request.Choices.Any(choice => choice.Id == response.ChoiceId))
             throw new InvalidOperationException("PermissionResponseUnbound: response is outside the active choice set.");
         Text(response.Feedback, 8192, "PermissionResponseUnbound");

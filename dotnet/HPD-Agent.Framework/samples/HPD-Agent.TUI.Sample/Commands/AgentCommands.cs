@@ -168,7 +168,7 @@ internal sealed class AgentCommands
         if (!await _app.SucceededAsync(threads.Status, threads.ErrorMessage, "Could not list threads"))
             return;
         var children = threads.Value!
-            .Where(thread => thread.ParentSessionId == parent.SessionId && thread.ParentThreadId == parent.ThreadId)
+            .Where(thread => thread.ParentThread == parent)
             .OrderByDescending(static thread => thread.LastActivity)
             .ToArray();
         if (children.Length == 0)

@@ -28,7 +28,7 @@ function graph(): ThreadGraph {
       thread('main', { childThreads: ['subagent-1'], totalForks: 1 }),
       thread('edit-1', { forkedFrom: 'main', forkedAtMessageId: 'm1', forkedAtMessageIndex: 0 }),
       thread('retry-1', { forkedFrom: 'main', forkedAtMessageId: 'm1', forkedAtMessageIndex: 0 }),
-      thread('subagent-1', { parentSessionId: 's1', parentThreadId: 'main' }),
+      thread('subagent-1', { parentThread: { sessionId: 's1', threadId: 'main' } }),
     ],
     forkGroups: [
       {

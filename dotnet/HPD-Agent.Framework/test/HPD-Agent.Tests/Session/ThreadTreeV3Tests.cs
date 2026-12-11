@@ -614,14 +614,14 @@ public class ThreadTreeV3Tests : AgentTestBase
         var assistantFinal = new ChatMessage(ChatRole.Assistant, []) { MessageId = "assistant-final" };
 
         await store.AppendThreadEventAsync(sessionId, threadId,
-            ThreadEventFactory.TurnStarted(sessionId, threadId, turnId, sessionId, "agent-1", "Agent", 1, false));
+            ThreadEventFactory.TurnStarted(sessionId, threadId, turnId, "agent-1", "Agent", 1, false));
 
         await store.AppendThreadEventAsync(sessionId, threadId,
-            ThreadEventFactory.TextMessageStarted(sessionId, threadId, turnId, "user-1", ChatRole.User.Value, 0));
+            ThreadEventFactory.TextMessageStarted(sessionId, threadId, turnId, "user-1", ChatRole.User.Value));
         await store.AppendThreadEventAsync(sessionId, threadId,
-            ThreadEventFactory.TextDelta(sessionId, threadId, turnId, "user-1", "Use a tool", 0));
+            ThreadEventFactory.TextDelta(sessionId, threadId, turnId, "user-1", "Use a tool"));
         await store.AppendThreadEventAsync(sessionId, threadId,
-            ThreadEventFactory.TextMessageCompleted(sessionId, threadId, turnId, "user-1", 0));
+            ThreadEventFactory.TextMessageCompleted(sessionId, threadId, turnId, "user-1"));
 
         await store.AppendThreadEventAsync(sessionId, threadId,
             ThreadEventFactory.ToolCallStarted(
@@ -632,17 +632,15 @@ public class ThreadTreeV3Tests : AgentTestBase
                 "ListDirectory",
                 "assistant-tool-call",
                 "CodingToolHarness",
-                ToolCallType.Skill,
-                0));
+                ToolCallType.Skill));
         await store.AppendThreadEventAsync(sessionId, threadId,
-            ThreadEventFactory.ToolCallArgs(sessionId, threadId, turnId, "call-1", """{"path":"/workspace"}""", 0));
+            ThreadEventFactory.ToolCallArgs(sessionId, threadId, turnId, "call-1", """{"path":"/workspace"}"""));
         await store.AppendThreadEventAsync(sessionId, threadId,
             ThreadEventFactory.ToolCallCompleted(
                 sessionId,
                 threadId,
                 turnId,
                 "call-1",
-                0,
                 "assistant-tool-call",
                 "ListDirectory",
                 """{"path":"/workspace"}"""));
@@ -657,17 +655,16 @@ public class ThreadTreeV3Tests : AgentTestBase
                 new ToolResultPayload(Text: "workspace files"),
                 "CodingToolHarness",
                 ToolCallType.Skill,
-                0,
                 "ListDirectory"));
 
         await store.AppendThreadEventAsync(sessionId, threadId,
-            ThreadEventFactory.TextMessageStarted(sessionId, threadId, turnId, "assistant-final", ChatRole.Assistant.Value, 0));
+            ThreadEventFactory.TextMessageStarted(sessionId, threadId, turnId, "assistant-final", ChatRole.Assistant.Value));
         await store.AppendThreadEventAsync(sessionId, threadId,
-            ThreadEventFactory.TextDelta(sessionId, threadId, turnId, "assistant-final", "The answer from the tool", 0));
+            ThreadEventFactory.TextDelta(sessionId, threadId, turnId, "assistant-final", "The answer from the tool"));
         await store.AppendThreadEventAsync(sessionId, threadId,
-            ThreadEventFactory.TextMessageCompleted(sessionId, threadId, turnId, "assistant-final", 0));
+            ThreadEventFactory.TextMessageCompleted(sessionId, threadId, turnId, "assistant-final"));
         await store.AppendThreadEventAsync(sessionId, threadId,
-            ThreadEventFactory.TurnCompleted(sessionId, threadId, turnId, sessionId, "agent-1", "Agent", 1, "done", TimeSpan.FromMilliseconds(10), 4, MessageTurnUsageSummary.Empty));
+            ThreadEventFactory.TurnCompleted(sessionId, threadId, turnId, "agent-1", "Agent", 1, "done", TimeSpan.FromMilliseconds(10), 4, MessageTurnUsageSummary.Empty));
     }
 
     private static async Task AppendCompletedTextRunAsync(
@@ -680,27 +677,27 @@ public class ThreadTreeV3Tests : AgentTestBase
         await store.AppendThreadEventAsync(sessionId, threadId,
             new ThreadExecutionStartedEvent(threadExecutionId, "agent-1", DateTimeOffset.UtcNow));
         await store.AppendThreadEventAsync(sessionId, threadId,
-            ThreadEventFactory.TextMessageStarted(sessionId, threadId, null, "user-1", ChatRole.User.Value, 0));
+            ThreadEventFactory.TextMessageStarted(sessionId, threadId, null, "user-1", ChatRole.User.Value));
         await store.AppendThreadEventAsync(sessionId, threadId,
-            ThreadEventFactory.TextDelta(sessionId, threadId, null, "user-1", "who are you", 0));
+            ThreadEventFactory.TextDelta(sessionId, threadId, null, "user-1", "who are you"));
         await store.AppendThreadEventAsync(sessionId, threadId,
-            ThreadEventFactory.TextMessageCompleted(sessionId, threadId, null, "user-1", 0));
+            ThreadEventFactory.TextMessageCompleted(sessionId, threadId, null, "user-1"));
         await store.AppendThreadEventAsync(sessionId, threadId,
-            ThreadEventFactory.TurnStarted(sessionId, threadId, turnId, sessionId, "agent-1", "Agent", 1, false));
+            ThreadEventFactory.TurnStarted(sessionId, threadId, turnId, "agent-1", "Agent", 1, false));
         await store.AppendThreadEventAsync(sessionId, threadId,
-            ThreadEventFactory.ReasoningStarted(sessionId, threadId, turnId, "assistant-1", ChatRole.Assistant.Value, 0));
+            ThreadEventFactory.ReasoningStarted(sessionId, threadId, turnId, "assistant-1", ChatRole.Assistant.Value));
         await store.AppendThreadEventAsync(sessionId, threadId,
-            ThreadEventFactory.ReasoningDelta(sessionId, threadId, turnId, "assistant-1", "I should introduce myself.", null, 0));
+            ThreadEventFactory.ReasoningDelta(sessionId, threadId, turnId, "assistant-1", "I should introduce myself.", null));
         await store.AppendThreadEventAsync(sessionId, threadId,
-            ThreadEventFactory.ReasoningCompleted(sessionId, threadId, turnId, "assistant-1", 0));
+            ThreadEventFactory.ReasoningCompleted(sessionId, threadId, turnId, "assistant-1"));
         await store.AppendThreadEventAsync(sessionId, threadId,
-            ThreadEventFactory.TextMessageStarted(sessionId, threadId, turnId, "assistant-1", ChatRole.Assistant.Value, 0));
+            ThreadEventFactory.TextMessageStarted(sessionId, threadId, turnId, "assistant-1", ChatRole.Assistant.Value));
         await store.AppendThreadEventAsync(sessionId, threadId,
-            ThreadEventFactory.TextDelta(sessionId, threadId, turnId, "assistant-1", "I am HPD-OS.", 0));
+            ThreadEventFactory.TextDelta(sessionId, threadId, turnId, "assistant-1", "I am HPD-OS."));
         await store.AppendThreadEventAsync(sessionId, threadId,
-            ThreadEventFactory.TextMessageCompleted(sessionId, threadId, turnId, "assistant-1", 0));
+            ThreadEventFactory.TextMessageCompleted(sessionId, threadId, turnId, "assistant-1"));
         await store.AppendThreadEventAsync(sessionId, threadId,
-            ThreadEventFactory.TurnCompleted(sessionId, threadId, turnId, sessionId, "agent-1", "Agent", 1, "done", TimeSpan.FromMilliseconds(10), 2, MessageTurnUsageSummary.Empty));
+            ThreadEventFactory.TurnCompleted(sessionId, threadId, turnId, "agent-1", "Agent", 1, "done", TimeSpan.FromMilliseconds(10), 2, MessageTurnUsageSummary.Empty));
         await store.AppendThreadEventAsync(sessionId, threadId,
             new ThreadExecutionFinishedEvent(
                 threadExecutionId,

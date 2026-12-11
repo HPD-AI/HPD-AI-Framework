@@ -76,8 +76,8 @@ public sealed record ProviderUsageMeasurement(
     string SourceEventId,
     string MessageTurnId,
     long ThreadSequenceNumber,
-    string OperationId,
-    string? LogicalOperationId,
+    string ProviderAttemptId,
+    string? ProviderRequestId,
     int Attempt,
     ProviderOperationKind OperationKind,
     ProviderClientFamily Family,
@@ -151,7 +151,7 @@ public sealed class MessageTurnUsageCollector
             return false;
         }
         if (string.IsNullOrWhiteSpace(measurement.SourceEventId) ||
-            string.IsNullOrWhiteSpace(measurement.OperationId))
+            string.IsNullOrWhiteSpace(measurement.ProviderAttemptId))
         {
             throw new InvalidOperationException("Usage measurements require a committed source identity and a valid sequence.");
         }
@@ -160,30 +160,30 @@ public sealed class MessageTurnUsageCollector
         {
             if (_frozen is not null)
                 throw new InvalidOperationException($"Message-turn accounting for '{_messageTurnId}' is closed.");
-            if (_closing && !_pendingAttempts.ContainsKey(measurement.OperationId))
+            if (_closing && !_pendingAttempts.ContainsKey(measurement.ProviderAttemptId))
             {
-                throw new InvalidOperationException($"Unregistered provider operation '{measurement.OperationId}' arrived while accounting was closing.");
+                throw new InvalidOperationException($"Unregistered provider operation '{measurement.ProviderAttemptId}' arrived while accounting was closing.");
             }
 
             // A terminal without a canonical journal position releases the barrier so CloseAsync
             // can fail deterministically. It is never converted into a successful empty summary.
             if (measurement.ThreadSequenceNumber <= 0)
             {
-                if (_nonDurableTerminalOperationIds.Add(measurement.OperationId) &&
-                    _pendingAttempts.Remove(measurement.OperationId, out var nonDurablePending))
+                if (_nonDurableTerminalOperationIds.Add(measurement.ProviderAttemptId) &&
+                    _pendingAttempts.Remove(measurement.ProviderAttemptId, out var nonDurablePending))
                 {
                     nonDurablePending.Completion.TrySetResult();
                 }
                 return false;
             }
-            if (_sourceEventIds.Contains(measurement.SourceEventId) || _operationIds.Contains(measurement.OperationId))
+            if (_sourceEventIds.Contains(measurement.SourceEventId) || _operationIds.Contains(measurement.ProviderAttemptId))
             {
                 return false;
             }
             _sourceEventIds.Add(measurement.SourceEventId);
-            _operationIds.Add(measurement.OperationId);
+            _operationIds.Add(measurement.ProviderAttemptId);
             _measurements.Add((_nextOrdinal++, measurement));
-            if (_pendingAttempts.Remove(measurement.OperationId, out var pending))
+            if (_pendingAttempts.Remove(measurement.ProviderAttemptId, out var pending))
             {
                 pending.Completion.TrySetResult();
             }
@@ -194,16 +194,16 @@ public sealed class MessageTurnUsageCollector
     public ProviderUsageAttemptTicket RegisterAttempt(ProviderOperationAttempt attempt)
     {
         ArgumentNullException.ThrowIfNull(attempt);
-        ArgumentException.ThrowIfNullOrWhiteSpace(attempt.OperationId);
+        ArgumentException.ThrowIfNullOrWhiteSpace(attempt.ProviderAttemptId);
         lock (_gate)
         {
             if (_closing || _frozen is not null)
                 throw new InvalidOperationException($"Message-turn accounting for '{_messageTurnId}' is closing.");
-            if (_operationIds.Contains(attempt.OperationId) || _pendingAttempts.ContainsKey(attempt.OperationId))
-                throw new InvalidOperationException($"Provider operation '{attempt.OperationId}' is already registered.");
+            if (_operationIds.Contains(attempt.ProviderAttemptId) || _pendingAttempts.ContainsKey(attempt.ProviderAttemptId))
+                throw new InvalidOperationException($"Provider operation '{attempt.ProviderAttemptId}' is already registered.");
             var completion = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-            _pendingAttempts.Add(attempt.OperationId, new(attempt, completion));
-            return new ProviderUsageAttemptTicket(this, attempt.OperationId);
+            _pendingAttempts.Add(attempt.ProviderAttemptId, new(attempt, completion));
+            return new ProviderUsageAttemptTicket(this, attempt.ProviderAttemptId);
         }
     }
 
@@ -291,8 +291,8 @@ public sealed class MessageTurnUsageCollector
 }
 
 public sealed record ProviderOperationAttempt(
-    string OperationId,
-    string? LogicalOperationId,
+    string ProviderAttemptId,
+    string? ProviderRequestId,
     int Attempt,
     ProviderOperationKind OperationKind,
     ProviderClientFamily Family,
@@ -305,13 +305,13 @@ public sealed class ProviderUsageAttemptTicket
     internal ProviderUsageAttemptTicket(MessageTurnUsageCollector owner, string operationId)
     {
         _owner = owner;
-        OperationId = operationId;
+        ProviderAttemptId = operationId;
     }
 
-    public string OperationId { get; }
+    public string ProviderAttemptId { get; }
 
     public void WithdrawBeforeDispatch()
-        => Interlocked.Exchange(ref _owner, null)?.WithdrawBeforeDispatch(OperationId);
+        => Interlocked.Exchange(ref _owner, null)?.WithdrawBeforeDispatch(ProviderAttemptId);
 }
 
 public static class ProviderOperationAccountingScope

@@ -12,7 +12,7 @@ export type AgentEvent = HpdAgentEvent | {
   threadId?: string | null;
   threadExecutionId?: string | null;
   threadSequenceNumber?: number | null;
-  eventFlowId?: string | null;
+  messageTurnId?: string | null;
   timestamp?: string | null;
   [key: string]: unknown;
 };
@@ -87,9 +87,7 @@ export interface Message {
   authorName?: string;
   clientInputId?: string | null;
   turnId: string | null;
-  conversationId: string | null;
   executionId: string | null;
-  eventFlowId?: string;
   sequenceNumber?: number;
   placement: MessagePlacement;
 }
@@ -111,9 +109,7 @@ export interface ToolCall {
   toolharnessName?: string;
   callType?: ToolCallType;
   turnId: string | null;
-  conversationId: string | null;
   executionId: string | null;
-  eventFlowId?: string;
   sequenceNumber?: number;
   groupKey?: string;
 }
@@ -135,7 +131,7 @@ export interface ThreadWorkReasoningPart {
   messageId: string;
   text: string;
   status: 'streaming' | 'complete';
-  eventFlowId?: string;
+  messageTurnId?: string;
   sequenceNumber?: number;
 }
 
@@ -190,7 +186,6 @@ export interface ThreadToolGroup {
 export interface ThreadWorkGroup {
   id: string;
   turnId: string | null;
-  conversationId: string | null;
   executionId: string | null;
   status: ThreadWorkStatus;
   label: string;
@@ -206,7 +201,6 @@ export interface ThreadWorkGroup {
 export interface ThreadContextUsage {
   usage: UsageDetails;
   turnId: string | null;
-  conversationId: string | null;
   executionId: string | null;
   updatedAt?: string;
 }
@@ -223,9 +217,7 @@ export interface ThreadTimelineMessageItem {
   id: string;
   message: Message;
   turnId: string | null;
-  conversationId: string | null;
   executionId: string | null;
-  eventFlowId?: string;
   sequenceNumber?: number;
 }
 
@@ -234,7 +226,6 @@ export interface ThreadTimelineWorkItem {
   id: string;
   work: ThreadWorkGroup;
   turnId: string | null;
-  conversationId: string | null;
   executionId: string | null;
 }
 
@@ -243,7 +234,6 @@ export interface ThreadTimelineRuntimeRequestItem {
   id: string;
   request: RuntimeRequest;
   turnId: string | null;
-  conversationId: string | null;
   executionId: string | null;
 }
 
@@ -387,7 +377,6 @@ export interface ThreadErrorInfo {
   source?: string | null;
   executionId?: string | null;
   turnId?: string | null;
-  conversationId?: string | null;
   toolCallId?: string | null;
   recoverable: boolean;
 }
@@ -405,7 +394,6 @@ export interface ThreadProjectionSnapshot {
   subAgentInvocations: SubAgentInvocation[];
   activity: ThreadActivity;
   currentTurnId: string | null;
-  currentConversationId: string | null;
   currentExecutionId: string | null;
   error: string | null;
   canSend: boolean;
@@ -466,7 +454,6 @@ export interface SendMessageOptions {
 
 export interface InterruptOptions {
   reason?: string;
-  eventFlowId?: string | null;
   signal?: AbortSignal;
 }
 
@@ -499,8 +486,8 @@ export interface ThreadController {
   respond(input: AgentResponseInput): Promise<RespondResult>;
   interrupt(options?: InterruptOptions): Promise<InputSubmissionResult>;
 
-  approve(permissionId: string, choiceId?: string): Promise<RespondResult>;
-  deny(permissionId: string, reason?: string): Promise<RespondResult>;
+  approve(requestId: string, choiceId?: string): Promise<RespondResult>;
+  deny(requestId: string, reason?: string): Promise<RespondResult>;
   clarify(requestId: string, answer: string): Promise<RespondResult>;
   answerClientToolRequest(
     requestId: string,

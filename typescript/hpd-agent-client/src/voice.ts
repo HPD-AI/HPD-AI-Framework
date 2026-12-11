@@ -157,11 +157,11 @@ export class VoiceCall {
   }
 
   /**
-   * Answers a request on the thread it was raised on, found by the answer's `requestId` (a permission's
-   * `permissionId` when it has none). An answer to a request this call has not seen goes to the call's thread.
+   * Answers a request on the thread it was raised on, found by the answer's `requestId`. An answer to a
+   * request this call has not seen goes to the call's thread.
    */
   respond(input: HpdAgentResponseInput, options: RequestOptions = {}): Promise<RespondResult> {
-    const id = input.requestId ?? (input.type === 'PERMISSION_RESPONSE' ? input.permissionId : undefined);
+    const id = input.requestId;
     const origin = (id ? this.pending.get(id)?.route.origin : undefined) ?? this.key;
     return this.client.api.agentInteractions.respondToAgentRequest(
       { sessionId: origin.sessionId, threadId: origin.threadId, input: { ...input, version: '1.0' } },
@@ -304,9 +304,7 @@ export class VoiceCall {
       case 'PERMISSION_RESOLVED':
       case 'QUESTION_RESPONSE':
       case 'CLIENT_TOOL_INVOKE_OUTCOME':
-        for (const key of [event.requestId, event.permissionId]) {
-          if (typeof key === 'string') this.pending.delete(key);
-        }
+        if (typeof event.requestId === 'string') this.pending.delete(event.requestId);
         break;
     }
     this.update();
@@ -315,12 +313,10 @@ export class VoiceCall {
 
   private track(event: VoiceRequest['event'], route: EventRoute, announce = false): void {
     const record = event as unknown as Record<string, unknown>;
-    const requestId = typeof record.requestId === 'string' ? record.requestId
-      : typeof record.permissionId === 'string' ? record.permissionId : undefined;
+    const requestId = typeof record.requestId === 'string' ? record.requestId : undefined;
     if (!requestId) return;
     const request: VoiceRequest = { requestId, event, route };
     this.pending.set(requestId, request);
-    if (typeof record.permissionId === 'string') this.pending.set(record.permissionId, request);
     if (announce) this.emit('request', request);
   }
 

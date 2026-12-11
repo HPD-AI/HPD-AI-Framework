@@ -1354,14 +1354,14 @@ public class ToolVisibilityManagerTests
         };
         var function = SubAgentsFunctionFactory.Create([descriptor]);
         var options = new ChatOptions { Tools = [function] };
-        var state = AgentLoopState.InitialSafe([], "test-run", "test-session", "TestAgent") with
+        var state = AgentLoopState.InitialSafe([], "test-run", "TestAgent") with
         {
             MiddlewareState = new MiddlewareState().SetState(
                 typeof(ContainerMiddlewareState).FullName!,
                 new ContainerMiddlewareState { ExpandedContainers = expanded ? [harness] : [] })
         };
         var context = new AgentContext(
-            "TestAgent", "test-session", state, new HPD.Events.Core.EventCoordinator(),
+            "TestAgent", state, new HPD.Events.Core.EventCoordinator(),
             null, null, CancellationToken.None,
             parentAgentMetadata: new AgentMetadata { AgentId = "test", AgentName = "TestAgent", Depth = depth },
             config: new AgentConfig { MaxSubAgentDepth = maxDepth });

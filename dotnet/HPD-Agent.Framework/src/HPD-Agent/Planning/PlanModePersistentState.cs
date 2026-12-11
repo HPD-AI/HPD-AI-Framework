@@ -210,123 +210,41 @@ public enum PlanStepStatus
 }
 
 /// <summary>
-/// Persistent state for plan mode middleware. Immutable record with session persistence.
-/// Stores multiple plans keyed by conversation ID, supporting parallel workstreams within a session.
+/// Persistent plan-mode state for one thread: at most one plan.
 /// </summary>
 /// <remarks>
-/// <para><b>Source-Generated State:</b></para>
 /// <para>
-/// The source generator creates MiddlewareStateRegistry.g.cs and MiddlewareStateExtensions.g.cs
-/// in this assembly based on the [MiddlewareState] attribute on this record.
+/// Plan state is thread-scoped middleware state (the default scope), stored in Thread.MiddlewareState.
+/// It follows the conversation path and is copied when the thread forks.
 /// </para>
-///
-/// <para><b>Multi-Plan Support:</b></para>
-/// <para>
-/// Plans are keyed by conversation ID, allowing multiple independent plans within a session.
-/// Each conversation can have at most one active task/plan at a time.
-/// </para>
-///
-/// <para><b>Session Scoping:</b></para>
-/// <para>
-/// Plans are stored per-thread in Thread.MiddlewareState.
-/// Each session can have multiple plans (one per conversation ID).
-/// </para>
-///
-/// <para><b>Usage:</b></para>
 /// <code>
-/// // Read plan for current conversation (extension method from HPD.Agent.Planning namespace)
-/// var planState = context.State.MiddlewareState.PlanModePersistent() ?? new();
-/// var plan = planState.GetPlan(conversationId);
-///
-/// // Update plan for current conversation
-/// var updated = planState.WithPlan(conversationId, newPlan);
+/// var plan = context.State.MiddlewareState.PlanModePersistent()?.Plan;
 /// context.UpdateState(s => s with
 /// {
-///     MiddlewareState = s.MiddlewareState.WithPlanModePersistent(updated)
+///     MiddlewareState = s.MiddlewareState.WithPlanModePersistent(
+///         (s.MiddlewareState.PlanModePersistent() ?? new()).WithPlan(newPlan))
 /// });
 /// </code>
-///
-/// <para><b>Persistence:</b></para>
-/// <para>
-/// This state is automatically saved to Thread.MiddlewareState
-/// at the end of each agent run via SaveToSession() and loaded via LoadFromSession().
-/// The agent's registered MiddlewareStateFactory handles serialization.
-/// </para>
 /// </remarks>
 [MiddlewareState(Persistent = true)]
 internal sealed record PlanModePersistentStateData
 {
-    /// <summary>
-    /// Plans keyed by conversation ID.
-    /// Each conversation can have at most one active plan.
-    /// </summary>
-    public ImmutableDictionary<string, AgentPlanData> Plans { get; init; }
-        = ImmutableDictionary<string, AgentPlanData>.Empty;
+    /// <summary>The thread's plan, or null when it has none.</summary>
+    public AgentPlanData? Plan { get; init; }
 
-    /// <summary>
-    /// Gets the plan for a specific conversation.
-    /// Returns null if no plan exists for that conversation.
-    /// </summary>
-    public AgentPlanData? GetPlan(string? conversationId)
+    /// <summary>Whether the thread has a plan that is not complete.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public bool HasActivePlan => Plan is { IsComplete: false };
+
+    /// <summary>Returns state holding <paramref name="plan"/> as the thread's plan.</summary>
+    public PlanModePersistentStateData WithPlan(AgentPlanData plan)
     {
-        if (string.IsNullOrEmpty(conversationId))
-            return null;
-
-        return Plans.TryGetValue(conversationId, out var plan) ? plan : null;
+        ArgumentNullException.ThrowIfNull(plan);
+        return this with { Plan = plan };
     }
 
-    /// <summary>
-    /// Checks if an active (non-completed) plan exists for the given conversation.
-    /// </summary>
-    public bool HasActivePlan(string? conversationId)
-    {
-        var plan = GetPlan(conversationId);
-        return plan != null && !plan.IsComplete;
-    }
-
-    /// <summary>
-    /// Gets all active (non-completed) plans across all conversations.
-    /// </summary>
-    public IEnumerable<(string ConversationId, AgentPlanData Plan)> GetActivePlans()
-    {
-        return Plans
-            .Where(kvp => !kvp.Value.IsComplete)
-            .Select(kvp => (kvp.Key, kvp.Value));
-    }
-
-    /// <summary>
-    /// Creates a new state with a plan added or updated for a conversation.
-    /// </summary>
-    public PlanModePersistentStateData WithPlan(string conversationId, AgentPlanData plan)
-    {
-        if (string.IsNullOrEmpty(conversationId))
-            throw new ArgumentException("Conversation ID is required", nameof(conversationId));
-
-        return this with { Plans = Plans.SetItem(conversationId, plan) };
-    }
-
-    /// <summary>
-    /// Creates a new state with the plan removed for a conversation.
-    /// </summary>
-    public PlanModePersistentStateData WithoutPlan(string conversationId)
-    {
-        if (string.IsNullOrEmpty(conversationId) || !Plans.ContainsKey(conversationId))
-            return this;
-
-        return this with { Plans = Plans.Remove(conversationId) };
-    }
-
-    /// <summary>
-    /// Creates a new state with all completed plans removed (cleanup).
-    /// </summary>
-    public PlanModePersistentStateData WithCompletedPlansCleared()
-    {
-        var activePlans = Plans
-            .Where(kvp => !kvp.Value.IsComplete)
-            .ToImmutableDictionary();
-
-        return this with { Plans = activePlans };
-    }
+    /// <summary>Returns state with no plan.</summary>
+    public PlanModePersistentStateData WithoutPlan() => this with { Plan = null };
 
     /// <summary>
     /// Creates a new plan with the given goal and steps.

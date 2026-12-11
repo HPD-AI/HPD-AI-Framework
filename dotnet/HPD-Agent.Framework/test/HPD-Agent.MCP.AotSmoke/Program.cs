@@ -106,7 +106,7 @@ try
             await agent.RunAsync(new RespondInputEvent
             {
                 Response = new PermissionResponseEvent(
-                    request.PermissionId,
+                    request.RequestId,
                     request.SourceName,
                     "allow_once")
             });

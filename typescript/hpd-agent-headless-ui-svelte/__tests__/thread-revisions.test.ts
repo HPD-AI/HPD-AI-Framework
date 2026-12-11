@@ -51,7 +51,6 @@ function uiMessage(role: Message['role'], overrides: Partial<Message> = {}): Mes
     timestamp: new Date(),
     toolCalls: [],
     turnId: null,
-    conversationId: null,
     executionId: null,
     placement: 'transcript',
     ...overrides,
@@ -271,7 +270,6 @@ describe('createThreadRevisionState', () => {
         status: 'complete',
         startTime: new Date('2026-01-01T00:00:00.000Z'),
         turnId: null,
-        conversationId: null,
         executionId: null,
       }],
     }))).toBe(false);

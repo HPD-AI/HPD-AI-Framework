@@ -291,12 +291,10 @@ public class ContentLifecycleMiddlewareTests
         var state = AgentLoopState.InitialSafe(
             new List<ChatMessage>(),
             "test-run",
-            session.Id,
             "TestAgent");
 
         return new AgentContext(
             "TestAgent",
-            session.Id,
             state,
             coordinator,
             session,
@@ -613,13 +611,11 @@ public class ContentLifecycleMaterializationTests
         var state = AgentLoopState.InitialSafe(
             new List<ChatMessage>(),
             "test-run",
-            session.Id,
             "TestAgent");
 
         var thread = new Thread(session.Id, threadId) { ForkedFrom = forkedFrom };
         var context = new AgentContext(
             "TestAgent",
-            session.Id,
             state,
             coordinator,
             session,
@@ -643,12 +639,10 @@ public class ContentLifecycleMaterializationTests
         var state = AgentLoopState.InitialSafe(
             new List<ChatMessage>(),
             "test-run",
-            session.Id,
             "TestAgent");
 
         var context = new AgentContext(
             "TestAgent",
-            session.Id,
             state,
             coordinator,
             session,

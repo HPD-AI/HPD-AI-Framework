@@ -756,7 +756,7 @@ internal sealed class FunctionExecutionCore : IFunctionExecutionCore
                     {
                         Receipt = committedReceipt,
                         FunctionName = preparation.Function.Name,
-                        FunctionCallId = functionCall.CallId
+                        CallId = functionCall.CallId
                     }
                     : null);
         }
@@ -773,7 +773,7 @@ internal sealed class FunctionExecutionCore : IFunctionExecutionCore
                     {
                         Receipt = committedReceipt,
                         FunctionName = preparation.Function?.Name ?? functionCall.Name ?? "unknown",
-                        FunctionCallId = functionCall.CallId
+                        CallId = functionCall.CallId
                     }
                     : null);
         }
@@ -789,7 +789,7 @@ internal sealed class FunctionExecutionCore : IFunctionExecutionCore
         {
             if (!ReferenceEquals(preparation.Function, request.Function) ||
                 request.PermissionGrant != grant ||
-                !string.Equals(grant.FunctionCallId, preparation.FunctionCall.CallId, StringComparison.Ordinal) ||
+                !string.Equals(grant.CallId, preparation.FunctionCall.CallId, StringComparison.Ordinal) ||
                 !string.Equals(grant.FunctionName, request.Function.Name, StringComparison.Ordinal))
                 throw new InvalidOperationException("permission_authority_drift: wrapping middleware replaced the invocation grant.");
             var actualArguments = JsonSerializer.SerializeToElement(
@@ -960,7 +960,7 @@ internal sealed class FunctionExecutionCore : IFunctionExecutionCore
             var audit = new FunctionInvocationAuditProjection
             {
                 FunctionName = functionCall.Name,
-                FunctionCallId = functionCall.CallId,
+                CallId = functionCall.CallId,
                 Action = resolved.Action,
                 RequestedMode = resolved.RequestedMode,
                 ResolvedMode = resolved.Mode,

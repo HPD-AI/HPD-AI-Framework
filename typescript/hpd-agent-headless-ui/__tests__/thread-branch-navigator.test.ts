@@ -24,7 +24,7 @@ function graph(): ThreadGraph {
     threads: [
       thread('main', { childThreads: ['runtime-child'], totalForks: 1 }),
       thread('alt', { forkedFrom: 'main', forkedAtMessageId: 'm1', forkedAtMessageIndex: 0 }),
-      thread('runtime-child', { parentSessionId: 's1', parentThreadId: 'main' }),
+      thread('runtime-child', { parentThread: { sessionId: 's1', threadId: 'main' } }),
       thread('child', {
         forkedFrom: 'alt',
         forkedAtMessageId: 'm2',

@@ -94,7 +94,7 @@ internal sealed class EvalTurnCapture
                 break;
 
             case PermissionRequestEvent e:
-                buffer.RecordPermissionRequest(e.PermissionId, e.CallId);
+                buffer.RecordPermissionRequest(e.RequestId, e.CallId);
                 break;
 
             case PermissionResponseEvent e:
@@ -290,7 +290,6 @@ internal sealed class EvalTurnCapture
             AgentName = source.AgentName,
             SessionId = source.SessionId,
             ThreadId = source.ThreadId,
-            ConversationId = source.ConversationId,
             TurnIndex = source.TurnIndex,
             UserInput = source.UserInput,
             UserInputMessages = source.UserInputMessages.Select(CloneMessage).ToArray(),

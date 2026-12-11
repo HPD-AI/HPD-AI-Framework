@@ -41,7 +41,6 @@ function message(overrides: Partial<ThreadMessage> = {}): ThreadMessage {
     timestamp: new Date('2026-01-01T00:00:00.000Z'),
     toolCalls: [],
     turnId: null,
-    conversationId: null,
     executionId: null,
     placement: 'transcript',
     ...overrides,
@@ -67,7 +66,6 @@ function toolCall(overrides: Partial<ToolCallModel> = {}): ToolCallModel {
     toolharnessName: 'workspace',
     callType: 'Function',
     turnId: 'turn-1',
-    conversationId: 'conversation-1',
     executionId: 'run-1',
     ...overrides,
   };
@@ -384,7 +382,6 @@ describe('Message', () => {
         status: 'pending',
         startTime: new Date('2026-01-01T00:00:00.000Z'),
         turnId: null,
-        conversationId: null,
         executionId: null,
       }],
     }));
@@ -419,7 +416,6 @@ describe('Message', () => {
         status: 'executing',
         startTime: new Date('2026-01-01T00:00:00.000Z'),
         turnId: null,
-        conversationId: null,
         executionId: null,
       }],
     }));
@@ -432,7 +428,6 @@ describe('Message', () => {
         startTime: new Date('2026-01-01T00:00:00.000Z'),
         endTime: new Date('2026-01-01T00:00:01.000Z'),
         turnId: null,
-        conversationId: null,
         executionId: null,
       }],
     }));
@@ -487,7 +482,6 @@ describe('Message', () => {
         status: 'executing',
         startTime: new Date('2026-01-01T00:00:00.000Z'),
         turnId: null,
-        conversationId: null,
         executionId: null,
       }],
     }));

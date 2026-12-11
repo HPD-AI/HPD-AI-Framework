@@ -5,20 +5,20 @@ import {
 } from '../src/thread/index.js';
 
 const op = (providerKey: string, modelId: string, input: number, output: number, cached = 0) => ({
-  sourceEventId: 'e', messageTurnId: 't', threadSequenceNumber: 1, operationId: `${modelId}:${input}`, attempt: 1,
+  sourceEventId: 'e', messageTurnId: 't', threadSequenceNumber: 1, providerAttemptId: `${modelId}:${input}`, attempt: 1,
   operationKind: 0, family: 0, outcome: 0, providerKey, modelId,
   usage: { inputTokenCount: input, outputTokenCount: output, totalTokenCount: input + output, cachedInputTokenCount: cached },
 });
 
 const finished = (turnId: string, operations: unknown[]) =>
-  ({ type: EventTypes.MESSAGE_TURN_FINISHED, messageTurnId: turnId, conversationId: 'c', usage: { operations } }) as never;
+  ({ type: EventTypes.MESSAGE_TURN_FINISHED, messageTurnId: turnId, usage: { operations } }) as never;
 
 describe('thread usage extension', () => {
   it('keeps each turn by model and adds the thread up', () => {
     const projection = createThreadProjection({ extensions: [createThreadUsageExtension()] });
-    projection.project({ type: EventTypes.MESSAGE_TURN_STARTED, messageTurnId: 'turn1', conversationId: 'c', agentName: 'A' });
+    projection.project({ type: EventTypes.MESSAGE_TURN_STARTED, messageTurnId: 'turn1', agentName: 'A' });
     projection.project(finished('turn1', [op('openai', 'gpt', 1000, 100), op('openai', 'gpt', 1200, 50, 1000)]));
-    projection.project({ type: EventTypes.MESSAGE_TURN_STARTED, messageTurnId: 'turn2', conversationId: 'c', agentName: 'A' });
+    projection.project({ type: EventTypes.MESSAGE_TURN_STARTED, messageTurnId: 'turn2', agentName: 'A' });
     projection.project(finished('turn2', [op('anthropic', 'claude', 500, 20)]));
 
     const turn = getTurnUsage(projection.getSnapshot(), 'turn1')!;

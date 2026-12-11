@@ -38,8 +38,7 @@ public sealed class PermissionCheckpointOwnershipTests
 
     private static AgentContext Context(HPD.Agent.Session? session = null) => new(
         agentName: "test",
-        conversationId: "test",
-        initialState: AgentLoopState.Initial([], Guid.NewGuid().ToString(), "test", "test"),
+        initialState: AgentLoopState.Initial([], Guid.NewGuid().ToString(), "test"),
         eventCoordinator: new EventCoordinator(),
         session: session,
         thread: null,

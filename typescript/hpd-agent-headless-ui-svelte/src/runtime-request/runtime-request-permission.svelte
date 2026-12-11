@@ -38,7 +38,7 @@
   }));
   const kindProps = $derived(createRuntimeRequestKindElementProps({ item, restProps }));
   const request = $derived(('request' in item ? item.request : {}) as {
-    permissionId?: string;
+    requestId?: string;
     sourceName?: string;
     reason?: string;
     risk?: string;
@@ -52,9 +52,9 @@
   });
 
   async function answer(choice: { id: string; kind: string }) {
-    if (!request.permissionId || !request.sourceName) return;
+    if (!request.requestId || !request.sourceName) return;
     await actions.respond({
-      type: 'PERMISSION_RESPONSE', permissionId: request.permissionId,
+      type: 'PERMISSION_RESPONSE', requestId: request.requestId,
       sourceName: request.sourceName, choiceId: choice.id,
       feedback: choice.kind === 'Allow' ? undefined : denyReason || undefined,
     });

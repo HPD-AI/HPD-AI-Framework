@@ -20,7 +20,6 @@ public class MessageTurnFinishedEventTests : AgentTestBase
     {
         var evt = new MessageTurnFinishedEvent(
             MessageTurnId: "t1",
-            ConversationId: "c1",
             AgentId: "agent-1",
             AgentName: "Agent",
             Duration: TimeSpan.Zero,
@@ -42,7 +41,6 @@ public class MessageTurnFinishedEventTests : AgentTestBase
 
         var evt = new MessageTurnFinishedEvent(
             MessageTurnId: "t1",
-            ConversationId: "c1",
             AgentId: "agent-1",
             AgentName: "Agent",
             Duration: TimeSpan.FromSeconds(1),
@@ -375,8 +373,8 @@ public class MessageTurnFinishedEventTests : AgentTestBase
         attempts.Should().OnlyContain(attempt => attempt.Outcome == ProviderOperationOutcome.Failed && attempt.Usage == null);
         attempts.Should().OnlyContain(attempt => attempt.ThreadSequenceNumber > 0,
             $"observed sequences were {string.Join(",", attempts.Select(attempt => attempt.ThreadSequenceNumber))}");
-        attempts.Select(attempt => attempt.OperationId).Should().OnlyHaveUniqueItems();
-        attempts.Select(attempt => attempt.LogicalOperationId).Distinct().Should().ContainSingle();
+        attempts.Select(attempt => attempt.ProviderAttemptId).Should().OnlyHaveUniqueItems();
+        attempts.Select(attempt => attempt.ProviderRequestId).Distinct().Should().ContainSingle();
         var terminal = events.OfType<MessageTurnErrorEvent>().Should().ContainSingle().Subject;
         terminal.Usage.Operations.Should().HaveCount(attempts.Length);
     }
@@ -397,8 +395,8 @@ public class MessageTurnFinishedEventTests : AgentTestBase
         attempts.Should().NotBeEmpty();
         attempts.Should().OnlyContain(attempt => attempt.Outcome == ProviderOperationOutcome.Cancelled);
         var terminal = events.OfType<MessageTurnErrorEvent>().Should().ContainSingle().Subject;
-        terminal.Usage.Operations.Select(item => item.OperationId)
-            .Should().BeEquivalentTo(attempts.Select(attempt => attempt.OperationId));
+        terminal.Usage.Operations.Select(item => item.ProviderAttemptId)
+            .Should().BeEquivalentTo(attempts.Select(attempt => attempt.ProviderAttemptId));
     }
 
     private AgentRuntime CreatePersistentAgent(IChatClient client, params AIFunction[] tools)

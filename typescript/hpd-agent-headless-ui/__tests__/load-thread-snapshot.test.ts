@@ -12,7 +12,7 @@ function fakeClient(): AgentClient {
       pendingRequests: [{
         request: {
           type: 'PERMISSION_REQUEST',
-          permissionId: 'p1',
+          requestId: 'p1',
           sourceName: 'permission',
           functionName: 'Bash',
           callId: 'c1',
@@ -43,7 +43,7 @@ describe('loadThreadSnapshot', () => {
     expect(snapshot.executions).toEqual([]);
     expect(snapshot.activeExecution).toBeNull();
     expect(snapshot.pendingRequests).toHaveLength(1);
-    expect(snapshot.pendingRequests?.[0].request).toMatchObject({ permissionId: 'p1' });
+    expect(snapshot.pendingRequests?.[0].request).toMatchObject({ requestId: 'p1' });
   });
 
   it('can include thread executions explicitly', async () => {

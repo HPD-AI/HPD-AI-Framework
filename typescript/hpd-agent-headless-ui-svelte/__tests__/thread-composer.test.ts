@@ -34,7 +34,6 @@ function snapshot(overrides: Partial<ThreadStateSnapshot> = {}): ThreadStateSnap
       pendingRequestCount: 0,
     },
     currentTurnId: null,
-    currentConversationId: null,
     currentExecutionId: null,
     error: null,
     canSend: true,

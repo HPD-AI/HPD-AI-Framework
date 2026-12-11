@@ -446,11 +446,11 @@ public sealed class DebugRuntimeBindingTests
     {
         runConfig ??= new AgentRunConfig();
         var function = AIFunctionFactory.Create(() => "ok", new AIFunctionFactoryOptions { Name = "debug_test", Description = "test" });
-        var state = AgentLoopState.InitialSafe([], "run-1", "conversation-1", "AgentA");
+        var state = AgentLoopState.InitialSafe([], "run-1", "AgentA");
         var session = new Session("session-1");
         var thread = new Thread("session-1", "test-agent") { Id = "thread-1" };
         var coordinator = new EventCoordinator();
-        var agentContext = new AgentContext("AgentA", "conversation-1", state, coordinator, session, thread, CancellationToken.None);
+        var agentContext = new AgentContext("AgentA", state, coordinator, session, thread, CancellationToken.None);
         agentContext.RuntimeCapabilities.Set(manager);
         agentContext.RuntimeCapabilities.Set(new DebugRuntimeBindingState());
         var workspace = TestRuntimeWorkspace.FromRunConfig(runConfig);

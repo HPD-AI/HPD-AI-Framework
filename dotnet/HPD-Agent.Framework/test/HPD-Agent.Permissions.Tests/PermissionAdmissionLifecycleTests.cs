@@ -30,8 +30,8 @@ public sealed class PermissionAdmissionLifecycleTests
         Assert.Equal(request.Invocation, request.GetPrompt().Invocation);
         Assert.Equal(System.Text.Json.JsonValueKind.Object,
             request.Arguments!.Value.ValueKind);
-        var response = new PermissionResponseEvent(request.PermissionId, request.SourceName, "allow_session");
-        var accepted = await fixture.Events.RespondAsync(request.PermissionId, response,
+        var response = new PermissionResponseEvent(request.RequestId, request.SourceName, "allow_session");
+        var accepted = await fixture.Events.RespondAsync(request.RequestId, response,
             async (value, token) => await fixture.Publisher.CommitAndPublishAsync(fixture.Key, (AgentEvent)value, token));
         Assert.True(accepted.Accepted);
         Assert.IsType<Invoke>(await admission);
@@ -62,7 +62,7 @@ public sealed class PermissionAdmissionLifecycleTests
         await using var inbox = fixture.Events.CreateInbox<PermissionRequestEvent>();
         var first = fixture.Admit("first", timeout.Token);
         var firstRequest = await inbox.Reader.ReadAsync(timeout.Token);
-        fixture.Events.Respond(new PermissionResponseEvent(firstRequest.PermissionId, firstRequest.SourceName, "allow_session"));
+        fixture.Events.Respond(new PermissionResponseEvent(firstRequest.RequestId, firstRequest.SourceName, "allow_session"));
         Assert.IsType<Invoke>(await first);
         await PermissionStateCheckpoint.SaveAsync(fixture.Context, UnifiedPermissionModelTests.Factories(), timeout.Token);
         var background = new ResolvedFunctionInvocation
@@ -73,10 +73,10 @@ public sealed class PermissionAdmissionLifecycleTests
 
         var second = fixture.Admit("second", timeout.Token, invocation: background);
         var secondRequest = await inbox.Reader.ReadAsync(timeout.Token);
-        fixture.Events.Respond(new PermissionResponseEvent(secondRequest.PermissionId, secondRequest.SourceName, "deny_once"));
+        fixture.Events.Respond(new PermissionResponseEvent(secondRequest.RequestId, secondRequest.SourceName, "deny_once"));
 
         Assert.IsType<Reject>(await second);
-        Assert.NotEqual(firstRequest.PermissionId, secondRequest.PermissionId);
+        Assert.NotEqual(firstRequest.RequestId, secondRequest.RequestId);
     }
 
     [Fact]
@@ -95,14 +95,14 @@ public sealed class PermissionAdmissionLifecycleTests
         fixture.Function = CreateFunction("endpoint-a");
         var first = fixture.Admit("first", timeout.Token);
         var firstRequest = await inbox.Reader.ReadAsync(timeout.Token);
-        fixture.Events.Respond(new PermissionResponseEvent(firstRequest.PermissionId, firstRequest.SourceName, "allow_session"));
+        fixture.Events.Respond(new PermissionResponseEvent(firstRequest.RequestId, firstRequest.SourceName, "allow_session"));
         Assert.IsType<Invoke>(await first);
         await PermissionStateCheckpoint.SaveAsync(fixture.Context, UnifiedPermissionModelTests.Factories(), timeout.Token);
 
         fixture.Function = CreateFunction("endpoint-b");
         var second = fixture.Admit("second", timeout.Token);
         var secondRequest = await inbox.Reader.ReadAsync(timeout.Token);
-        fixture.Events.Respond(new PermissionResponseEvent(secondRequest.PermissionId, secondRequest.SourceName, "deny_once"));
+        fixture.Events.Respond(new PermissionResponseEvent(secondRequest.RequestId, secondRequest.SourceName, "deny_once"));
         Assert.IsType<Reject>(await second);
     }
 
@@ -122,7 +122,7 @@ public sealed class PermissionAdmissionLifecycleTests
             state = PermissionDecisionIndex.Apply(state, new PermissionDecisionRecord
             {
                 RecordId = PermissionRecordIdentity.Create(key, PermissionPersistenceKind.Session),
-                PermissionId = $"previous-{index}",
+                RequestId = $"previous-{index}",
                 Key = key,
                 Persistence = PermissionPersistenceKind.Session,
                 CreatedAt = DateTimeOffset.UtcNow
@@ -140,8 +140,8 @@ public sealed class PermissionAdmissionLifecycleTests
         var request = await inbox.Reader.ReadAsync(timeout.Token);
         Assert.Contains(request.Choices, choice => choice.Id == "allow_session");
         Assert.Null(request.PersistenceUnavailableReason);
-        var accepted = await fixture.Events.RespondAsync(request.PermissionId,
-            new PermissionResponseEvent(request.PermissionId, request.SourceName, "allow_session"),
+        var accepted = await fixture.Events.RespondAsync(request.RequestId,
+            new PermissionResponseEvent(request.RequestId, request.SourceName, "allow_session"),
             async (value, token) => await fixture.Publisher.CommitAndPublishAsync(
                 fixture.Key, (AgentEvent)value, token));
         Assert.True(accepted.Accepted);
@@ -187,7 +187,7 @@ public sealed class PermissionAdmissionLifecycleTests
         var request = await inbox.Reader.ReadAsync(timeout.Token);
         Assert.Equal(PersistenceUnavailableReason.NoStableAgentId, request.PersistenceUnavailableReason);
         Assert.DoesNotContain(request.Choices, choice => choice.Id == "allow_session");
-        fixture.Events.Respond(new PermissionResponseEvent(request.PermissionId, request.SourceName, "deny_once"));
+        fixture.Events.Respond(new PermissionResponseEvent(request.RequestId, request.SourceName, "deny_once"));
         Assert.IsType<Reject>(await admission);
         Assert.False(PermissionStateCheckpoint.IsPending(fixture.Context));
         Assert.Null(fixture.Context.State.MiddlewareState.GetState<PermissionDecisionStateData>(PermissionDecisionIndex.StateKey));
@@ -250,7 +250,7 @@ public sealed class PermissionAdmissionLifecycleTests
             .Select(index => new FunctionCallContent("call-" + index, "write", new Dictionary<string, object?>())).ToList(),
             new ChatOptions { Tools = [function] }, fixture.Context.State, new(), fixture.Context, timeout.Token);
         var request = await inbox.Reader.ReadAsync(timeout.Token);
-        fixture.Events.Respond(new PermissionResponseEvent(request.PermissionId, request.SourceName, "allow_session"));
+        fixture.Events.Respond(new PermissionResponseEvent(request.RequestId, request.SourceName, "allow_session"));
         await execution;
         Assert.Equal(calls, bodies);
         Assert.Equal(2, fixture.Store.SaveCount);
@@ -276,7 +276,7 @@ public sealed class PermissionAdmissionLifecycleTests
             fixture.Context.State, new(), fixture.Context, timeout.Token);
         var request = await inbox.Reader.ReadAsync(timeout.Token);
         fixture.Store.FailSave = true;
-        fixture.Events.Respond(new PermissionResponseEvent(request.PermissionId, request.SourceName, "allow_session"));
+        fixture.Events.Respond(new PermissionResponseEvent(request.RequestId, request.SourceName, "allow_session"));
         await Assert.ThrowsAsync<IOException>(() => execution);
         Assert.Equal(0, bodies);
         Assert.True(PermissionStateCheckpoint.IsPending(fixture.Context));
@@ -316,9 +316,9 @@ public sealed class PermissionAdmissionLifecycleTests
             .Select(i => new FunctionCallContent("call-" + i, "write", new Dictionary<string, object?>())).ToList(),
             new ChatOptions { Tools = [function] }, fixture.Context.State, new(), fixture.Context, timeout.Token);
         var first = await inbox.Reader.ReadAsync(timeout.Token);
-        fixture.Events.Respond(new PermissionResponseEvent(first.PermissionId, first.SourceName, "allow_once"));
+        fixture.Events.Respond(new PermissionResponseEvent(first.RequestId, first.SourceName, "allow_once"));
         var second = await inbox.Reader.ReadAsync(timeout.Token);
-        fixture.Events.Respond(new PermissionResponseEvent(second.PermissionId, second.SourceName, "deny_once"));
+        fixture.Events.Respond(new PermissionResponseEvent(second.RequestId, second.SourceName, "deny_once"));
         await execution;
         Assert.Equal(0, bodies);
         Assert.True(fixture.Context.State.IsTerminated);
@@ -449,8 +449,8 @@ public sealed class PermissionAdmissionLifecycleTests
             ResolvedFunctionInvocation? invocation = null) =>
             Middleware.AuthorizeCallAsync(Context.AsBeforeFunction(Function, call, new Dictionary<string, object?>(), config ?? new(), invocationMode: invocation),
                 Middleware.ResolveFunction(Function, invocation, config ?? new(), agentConfig: null), call, new Dictionary<string, object?>(), invocation, config ?? new(), token).AsTask();
-        internal AgentContext NewContext() => new("coding", Session.Id,
-            AgentLoopState.Initial([], Guid.NewGuid().ToString(), Session.Id, "coding"), Events, Session, Thread,
+        internal AgentContext NewContext() => new("coding",
+            AgentLoopState.Initial([], Guid.NewGuid().ToString(), "coding"), Events, Session, Thread,
             CancellationToken.None, Publisher);
         internal async Task<List<AgentEvent>> Journal()
         {
@@ -477,8 +477,8 @@ public sealed class PermissionAdmissionLifecycleTests
                 { PolicyDescriptorId = policyResult is null ? null : "test.policy.v1" },
                 SchemaProvider = () => JsonDocument.Parse("{\"type\":\"object\",\"properties\":{},\"additionalProperties\":false}").RootElement.Clone()
             });
-            var context = new AgentContext("coding", session.Id,
-                AgentLoopState.Initial([], "run", session.Id, "coding"), events, session, thread, CancellationToken.None, publisher, services: new EmptyServices());
+            var context = new AgentContext("coding",
+                AgentLoopState.Initial([], "run", "coding"), events, session, thread, CancellationToken.None, publisher, services: new EmptyServices());
             return new() { Store = store, Session = session, Thread = thread, Events = events, Publisher = publisher,
                 Function = function, Context = context, Middleware = new(agentId: stableId ? "coding" : null, agentName: "coding",
                     descriptorCatalog: new PermissionDescriptorCatalog(policyResult is null ? [] :

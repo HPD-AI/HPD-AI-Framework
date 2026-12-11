@@ -26,9 +26,9 @@ public class ThreadEventStoreTests : AgentTestBase
 
         var userMessage = new ChatMessage(ChatRole.User, "hello");
         userMessage.MessageId = "msg-1";
-        await store.AppendThreadEventAsync(session.Id, thread.Id, ThreadEventFactory.TextMessageStarted(session.Id, thread.Id, null, "msg-1", ChatRole.User.Value, 0));
-        await store.AppendThreadEventAsync(session.Id, thread.Id, ThreadEventFactory.TextDelta(session.Id, thread.Id, null, "msg-1", "hello", 0));
-        await store.AppendThreadEventAsync(session.Id, thread.Id, ThreadEventFactory.TextMessageCompleted(session.Id, thread.Id, null, "msg-1", 0));
+        await store.AppendThreadEventAsync(session.Id, thread.Id, ThreadEventFactory.TextMessageStarted(session.Id, thread.Id, null, "msg-1", ChatRole.User.Value));
+        await store.AppendThreadEventAsync(session.Id, thread.Id, ThreadEventFactory.TextDelta(session.Id, thread.Id, null, "msg-1", "hello"));
+        await store.AppendThreadEventAsync(session.Id, thread.Id, ThreadEventFactory.TextMessageCompleted(session.Id, thread.Id, null, "msg-1"));
 
         var loaded = await store.ProjectThreadAsync(session.Id, thread.Id, ThreadProjectionPurpose.ThreadHistory);
 
@@ -71,11 +71,11 @@ public class ThreadEventStoreTests : AgentTestBase
         var events = Sequence(
             [
                 ThreadEventFactory.ThreadCreated(thread),
-                ThreadEventFactory.TurnStarted("session-1", "main", "turn-1", "session-1", "agent-1", "Agent", 1, false),
-                ThreadEventFactory.TextMessageStarted("session-1", "main", null, "msg-1", ChatRole.User.Value, 0),
-                ThreadEventFactory.TextDelta("session-1", "main", null, "msg-1", "durable", 0),
-                ThreadEventFactory.TextMessageCompleted("session-1", "main", null, "msg-1", 0),
-                ThreadEventFactory.TurnCompleted("session-1", "main", "turn-1", "session-1", "agent-1", "Agent", 1, "done", TimeSpan.FromMilliseconds(10), 1, MessageTurnUsageSummary.Empty)
+                ThreadEventFactory.TurnStarted("session-1", "main", "turn-1", "agent-1", "Agent", 1, false),
+                ThreadEventFactory.TextMessageStarted("session-1", "main", null, "msg-1", ChatRole.User.Value),
+                ThreadEventFactory.TextDelta("session-1", "main", null, "msg-1", "durable"),
+                ThreadEventFactory.TextMessageCompleted("session-1", "main", null, "msg-1"),
+                ThreadEventFactory.TurnCompleted("session-1", "main", "turn-1", "agent-1", "Agent", 1, "done", TimeSpan.FromMilliseconds(10), 1, MessageTurnUsageSummary.Empty)
             ]);
 
         var projected = ThreadProjector.Project("session-1", "main", events, ThreadProjectionPurpose.ThreadHistory);
@@ -92,9 +92,9 @@ public class ThreadEventStoreTests : AgentTestBase
         var events = Sequence(
         [
             ThreadEventFactory.ThreadCreated(thread),
-            ThreadEventFactory.TextMessageStarted("session-1", "main", "turn-1", "assistant-1", ChatRole.Assistant.Value, 0),
-            ThreadEventFactory.TextDelta("session-1", "main", "turn-1", "assistant-1", "secret", 0),
-            ThreadEventFactory.TextMessageCompleted("session-1", "main", "turn-1", "assistant-1", 0),
+            ThreadEventFactory.TextMessageStarted("session-1", "main", "turn-1", "assistant-1", ChatRole.Assistant.Value),
+            ThreadEventFactory.TextDelta("session-1", "main", "turn-1", "assistant-1", "secret"),
+            ThreadEventFactory.TextMessageCompleted("session-1", "main", "turn-1", "assistant-1"),
             new ThreadMessageReplacedEvent("assistant-1", replacement, "pii-redaction")
             {
                 SessionId = "session-1",
@@ -132,8 +132,8 @@ public class ThreadEventStoreTests : AgentTestBase
         var replacement = new ChatMessage(ChatRole.Assistant, "redacted") { MessageId = "other" };
         var events = Sequence([
             ThreadEventFactory.ThreadCreated(thread),
-            ThreadEventFactory.TextMessageStarted("session-1", "main", "turn-1", "assistant-1", ChatRole.Assistant.Value, 0),
-            ThreadEventFactory.TextMessageCompleted("session-1", "main", "turn-1", "assistant-1", 0),
+            ThreadEventFactory.TextMessageStarted("session-1", "main", "turn-1", "assistant-1", ChatRole.Assistant.Value),
+            ThreadEventFactory.TextMessageCompleted("session-1", "main", "turn-1", "assistant-1"),
             new ThreadMessageReplacedEvent("assistant-1", replacement, "test")
             {
                 SessionId = "session-1",
@@ -161,10 +161,10 @@ public class ThreadEventStoreTests : AgentTestBase
         var events = Sequence(
             [
                 ThreadEventFactory.ThreadCreated(thread),
-                ThreadEventFactory.ReasoningStarted("session-1", "main", "turn-1", "assistant-1", ChatRole.Assistant.Value, 0),
-                ThreadEventFactory.ReasoningDelta("session-1", "main", "turn-1", "assistant-1", "first ", null, 0),
-                ThreadEventFactory.ReasoningDelta("session-1", "main", "turn-1", "assistant-1", "thought", null, 0),
-                ThreadEventFactory.ReasoningCompleted("session-1", "main", "turn-1", "assistant-1", 0),
+                ThreadEventFactory.ReasoningStarted("session-1", "main", "turn-1", "assistant-1", ChatRole.Assistant.Value),
+                ThreadEventFactory.ReasoningDelta("session-1", "main", "turn-1", "assistant-1", "first ", null),
+                ThreadEventFactory.ReasoningDelta("session-1", "main", "turn-1", "assistant-1", "thought", null),
+                ThreadEventFactory.ReasoningCompleted("session-1", "main", "turn-1", "assistant-1"),
                 ThreadEventFactory.TextMessageStarted(
                     "session-1",
                     "main",
@@ -173,11 +173,10 @@ public class ThreadEventStoreTests : AgentTestBase
                     ChatRole.Assistant.Value,
                     AgentMessageSource.AssistantOutput,
                     AgentMessageVisibility.Transcript,
-                    0,
                     additionalProperties: message.AdditionalProperties),
-                ThreadEventFactory.TextDelta("session-1", "main", "turn-1", "assistant-1", "final ", 0),
-                ThreadEventFactory.TextDelta("session-1", "main", "turn-1", "assistant-1", "answer", 0),
-                ThreadEventFactory.TextMessageCompleted("session-1", "main", "turn-1", "assistant-1", 0)
+                ThreadEventFactory.TextDelta("session-1", "main", "turn-1", "assistant-1", "final "),
+                ThreadEventFactory.TextDelta("session-1", "main", "turn-1", "assistant-1", "answer"),
+                ThreadEventFactory.TextMessageCompleted("session-1", "main", "turn-1", "assistant-1")
             ]);
 
         var projected = ThreadProjector.Project("session-1", "main", events, ThreadProjectionPurpose.ThreadHistory);
@@ -212,15 +211,13 @@ public class ThreadEventStoreTests : AgentTestBase
                     "ListDirectory",
                     "assistant-1",
                     null,
-                    null,
-                    0),
-                ThreadEventFactory.ToolCallArgs("session-1", "main", "turn-1", "call-1", """{"path":"/workspace"}""", 0),
+                    null),
+                ThreadEventFactory.ToolCallArgs("session-1", "main", "turn-1", "call-1", """{"path":"/workspace"}"""),
                 ThreadEventFactory.ToolCallCompleted(
                     "session-1",
                     "main",
                     "turn-1",
                     "call-1",
-                    0,
                     "assistant-1",
                     "ListDirectory",
                     """{"path":"/workspace"}"""),
@@ -236,7 +233,6 @@ public class ThreadEventStoreTests : AgentTestBase
                         : null),
                     null,
                     null,
-                    0,
                     "ListDirectory")
             ]);
 
@@ -314,7 +310,7 @@ public class ThreadEventStoreTests : AgentTestBase
         await store.AppendThreadEventAsync(
             session.Id,
             thread.Id,
-            ThreadEventFactory.TurnStarted("session-1", "main", "turn-1", "session-1", "agent-1", "Agent", 0, false));
+            ThreadEventFactory.TurnStarted("session-1", "main", "turn-1", "agent-1", "Agent", 0, false));
 
         var events = new List<AgentEvent>();
         await foreach (var batch in store.ReadThreadEventsAsync(
@@ -348,7 +344,7 @@ public class ThreadEventStoreTests : AgentTestBase
             await store.AppendThreadEventAsync(
                 session.Id,
                 thread.Id,
-                ThreadEventFactory.TurnStarted("session-1", "main", "turn-1", "session-1", "agent-1", "Agent", 0, false));
+                ThreadEventFactory.TurnStarted("session-1", "main", "turn-1", "agent-1", "Agent", 0, false));
 
             var threadDir = Path.Combine(tempDir, "sessions", "session-1", "threads", "main");
             var journalDir = Path.Combine(threadDir, "journal");
@@ -431,12 +427,11 @@ public class ThreadEventStoreTests : AgentTestBase
                     "ReadFile",
                     "assistant-1",
                     null,
-                    null,
-                    0));
+                    null));
             await store.AppendThreadEventAsync(
                 session.Id,
                 thread.Id,
-                ThreadEventFactory.ToolCallArgs(session.Id, thread.Id, "turn-1", "call-1", """{"path":"README.md"}""", 0));
+                ThreadEventFactory.ToolCallArgs(session.Id, thread.Id, "turn-1", "call-1", """{"path":"README.md"}"""));
 
             var cachedBeforeEnd = await store.ProjectThreadAsync(session.Id, thread.Id, ThreadProjectionPurpose.ThreadHistory, TestCancellationToken);
             Assert.NotNull(cachedBeforeEnd);
@@ -452,7 +447,6 @@ public class ThreadEventStoreTests : AgentTestBase
                     thread.Id,
                     "turn-1",
                     "call-1",
-                    0,
                     "assistant-1",
                     "ReadFile",
                     """{"path":"README.md"}"""));
@@ -468,7 +462,6 @@ public class ThreadEventStoreTests : AgentTestBase
                     new ToolResultPayload(Text: "contents"),
                     null,
                     null,
-                    0,
                     "ReadFile"));
 
             var loaded = await store.ProjectThreadAsync(session.Id, thread.Id, ThreadProjectionPurpose.ThreadHistory, TestCancellationToken);
@@ -543,7 +536,7 @@ public class ThreadEventStoreTests : AgentTestBase
                 ? new FileSessionStore(tempDir, HPD.Agent.Tests.TestEventApplication.Codec)
                 : new InMemorySessionStore(HPD.Agent.Tests.TestEventApplication.Codec);
             var supplied = ThreadEventFactory.TextDelta(
-                "session-1", "main", "turn-1", "msg-1", "hello", 0);
+                "session-1", "main", "turn-1", "msg-1", "hello");
 
             var committed = await store.AppendThreadEventAsync("session-1", "main", supplied);
 
@@ -561,7 +554,7 @@ public class ThreadEventStoreTests : AgentTestBase
     }
 
     [Fact]
-    public async Task FileSessionStore_AppendThreadEvent_PersistsCanonicalScopeAndFlowId()
+    public async Task FileSessionStore_AppendThreadEvent_PersistsCanonicalScopeAndMessageTurnId()
     {
         var tempDir = Path.Combine(Path.GetTempPath(), $"hpd-thread-events-{Guid.NewGuid():N}");
 
@@ -572,11 +565,11 @@ public class ThreadEventStoreTests : AgentTestBase
             await store.AppendThreadEventAsync(
                 "session-1",
                 "main",
-                ThreadEventFactory.TextDelta("session-1", "main", "turn-1", "msg-1", "hello", 0));
+                ThreadEventFactory.TextDelta("session-1", "main", "turn-1", "msg-1", "hello"));
 
             var document = await store.CollectThreadEventsAsync("session-1", "main");
-            var evt = Assert.Single(document!);
-            Assert.Equal("turn-1", evt.EventFlowId);
+            var evt = Assert.IsType<TextDeltaEvent>(Assert.Single(document!));
+            Assert.Equal("turn-1", evt.MessageTurnId);
             Assert.Equal("session-1", evt.SessionId);
             Assert.Equal("main", evt.ThreadId);
         }
@@ -677,7 +670,6 @@ public class ThreadEventStoreTests : AgentTestBase
         var failed = Assert.IsType<MessageTurnErrorEvent>(Assert.Single(document!.Where(e => EventType(e) == EventTypes.MessageTurn.MESSAGE_TURN_ERROR)));
 
         Assert.False(string.IsNullOrWhiteSpace(failed.MessageTurnId));
-        Assert.Equal("session-1", failed.ConversationId);
         Assert.Equal(typeof(InvalidOperationException).FullName, failed.ErrorType);
         Assert.Contains("No responses queued", failed.ErrorMessage);
     }

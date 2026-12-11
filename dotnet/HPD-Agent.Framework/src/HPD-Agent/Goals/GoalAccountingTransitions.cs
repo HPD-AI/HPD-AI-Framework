@@ -11,7 +11,7 @@ internal static class GoalAccountingTransitions
         ArgumentException.ThrowIfNullOrWhiteSpace(messageTurnId);
         if (state.PendingExecution is { } pending)
         {
-            if (pending.ExecutionId == executionId && pending.MessageTurnId == messageTurnId) return state;
+            if (pending.ThreadExecutionId == executionId && pending.MessageTurnId == messageTurnId) return state;
             throw new InvalidOperationException("goal_accounting_recovery_required");
         }
         if (state.Current is not { Status: GoalStatus.Active } goal) return state;
@@ -36,7 +36,7 @@ internal static class GoalAccountingTransitions
                 return new(state, null, false);
         }
         var pending = state.PendingExecution;
-        if (pending is null || pending.ExecutionId != executionId || pending.MessageTurnId != messageTurnId)
+        if (pending is null || pending.ThreadExecutionId != executionId || pending.MessageTurnId != messageTurnId)
             return new(state, null, false);
         var goal = state.Current?.GoalId == pending.GoalSnapshot.GoalId ? state.Current : pending.GoalSnapshot;
         GoalTransitions.Validate(goal);

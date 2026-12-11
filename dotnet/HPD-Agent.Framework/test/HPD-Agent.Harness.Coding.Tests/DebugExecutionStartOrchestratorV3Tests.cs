@@ -242,11 +242,11 @@ public sealed class DebugExecutionStartOrchestratorV3Tests
         private FunctionExecutionContext CreateExecutionContext()
         {
             var coordinator = new EventCoordinator();
-            var state = AgentLoopState.InitialSafe([], "run-1", "conversation-1", "agent");
+            var state = AgentLoopState.InitialSafe([], "run-1", "agent");
             var session = new Session("session");
             var thread = new Thread("session", "agent") { Id = "thread" };
             var agentContext = new AgentContext(
-                "agent", "conversation-1", state, coordinator, session, thread, CancellationToken.None);
+                "agent", state, coordinator, session, thread, CancellationToken.None, agentId: "agent");
             agentContext.RuntimeCapabilities.Set(Operations);
             var function = AIFunctionFactory.Create(() => "ok", new AIFunctionFactoryOptions { Name = "Debug" });
             var before = agentContext.AsBeforeFunction(

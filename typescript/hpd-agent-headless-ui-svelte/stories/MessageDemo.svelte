@@ -32,7 +32,6 @@
       timestamp: new Date('2026-01-01T00:00:00.000Z'),
       toolCalls: [],
       turnId: 'turn-1',
-      conversationId: 'conversation-1',
       executionId: null,
       placement: 'transcript',
     };
@@ -59,7 +58,6 @@
           startTime: new Date('2026-01-01T00:00:01.000Z'),
           endTime: new Date('2026-01-01T00:00:02.000Z'),
           turnId: 'turn-1',
-          conversationId: 'conversation-1',
           executionId: null,
         }],
       };
@@ -83,7 +81,6 @@
           status: 'executing',
           startTime: new Date('2026-01-01T00:00:01.000Z'),
           turnId: 'turn-1',
-          conversationId: 'conversation-1',
           executionId: 'run-1',
         }],
       };

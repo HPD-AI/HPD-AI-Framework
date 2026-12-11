@@ -19,8 +19,6 @@ public class TelemetryEventObserver : IDisposable
     private readonly Counter<int> _permissionChecks;
     private readonly Counter<int> _containerExpansions;
     private readonly Counter<int> _retryAttempts;
-    private readonly Counter<int> _documentProcessing;
-    private readonly Counter<int> _nestedAgentCalls;
     private readonly Counter<int> _completions;
     private readonly Counter<int> _stateSnapshots;
     private readonly Counter<int> _parallelToolExecutions;
@@ -30,7 +28,6 @@ public class TelemetryEventObserver : IDisposable
     private readonly Histogram<double> _iterationDuration;
     private readonly Histogram<int> _parallelBatchSize;
     private readonly Histogram<double> _semaphoreWaitDuration;
-    private readonly Histogram<double> _documentProcessingDuration;
     private readonly Histogram<double> _completionDuration;
     private readonly Histogram<double> _messageTurnDuration;
     private readonly Histogram<int> _stateMessageCountHistogram;
@@ -40,7 +37,6 @@ public class TelemetryEventObserver : IDisposable
     private readonly Histogram<int> _containerMemberCountHistogram;
     private readonly Histogram<double> _retryDelayHistogram;
     private readonly Histogram<int> _compactionMessagesRemovedHistogram;
-    private readonly Histogram<int> _nestingDepthHistogram;
     private readonly Histogram<long> _usageInputTokensHistogram;
     private readonly Histogram<long> _usageOutputTokensHistogram;
     private readonly Histogram<long> _usageTotalTokensHistogram;
@@ -80,13 +76,7 @@ public class TelemetryEventObserver : IDisposable
             "agent.retry_attempts",
             description: "Number of function retry attempts");
 
-        _documentProcessing = _meter.CreateCounter<int>(
-            "agent.document_processing",
-            description: "Number of documents processed");
 
-        _nestedAgentCalls = _meter.CreateCounter<int>(
-            "agent.nested_agent_calls",
-            description: "Number of nested agent invocations");
 
         // Initialize histograms
         _iterationDuration = _meter.CreateHistogram<double>(
@@ -94,10 +84,6 @@ public class TelemetryEventObserver : IDisposable
             unit: "ms",
             description: "Duration of agent iterations");
 
-        _documentProcessingDuration = _meter.CreateHistogram<double>(
-            "agent.document_processing.duration",
-            unit: "ms",
-            description: "Duration of document processing operations");
 
         _completions = _meter.CreateCounter<int>(
             "agent.completions",
@@ -164,9 +150,6 @@ public class TelemetryEventObserver : IDisposable
             "agent.compaction.messages_removed",
             description: "Distribution of messages removed by compaction");
 
-        _nestingDepthHistogram = _meter.CreateHistogram<int>(
-            "agent.nesting.depth",
-            description: "Distribution of agent nesting depths");
 
         _usageInputTokensHistogram = _meter.CreateHistogram<long>(
             "agent.usage.input_tokens",
@@ -312,26 +295,6 @@ public class TelemetryEventObserver : IDisposable
                         new KeyValuePair<string, object?>("agent.name", e.AgentName),
                         new KeyValuePair<string, object?>("status", e.Status.ToString()));
                 }
-                break;
-
-            // Document processing
-            case DocumentProcessedEvent e:
-                _documentProcessing.Add(1,
-                    new KeyValuePair<string, object?>("agent.name", e.AgentName));
-                _documentProcessingDuration.Record(e.Duration.TotalMilliseconds,
-                    new KeyValuePair<string, object?>("agent.name", e.AgentName),
-                    new KeyValuePair<string, object?>("size.bytes", e.SizeBytes));
-                break;
-
-            // Nested agent calls
-            case NestedAgentInvokedEvent e:
-                _nestedAgentCalls.Add(1,
-                    new KeyValuePair<string, object?>("orchestrator.name", e.OrchestratorName),
-                    new KeyValuePair<string, object?>("child.name", e.ChildAgentName));
-
-                _nestingDepthHistogram.Record(e.NestingDepth,
-                    new KeyValuePair<string, object?>("orchestrator.name", e.OrchestratorName),
-                    new KeyValuePair<string, object?>("child.name", e.ChildAgentName));
                 break;
 
             // Completion

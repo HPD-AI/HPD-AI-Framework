@@ -123,7 +123,7 @@ internal static class McpToolInvocationRuntime
             operations,
             AgentOperationSourceKind.LocalTool,
             request.ToolName,
-            new AgentExecutionAddress(parentContext.AgentName, parentContext.SessionId, parentContext.ThreadId),
+            AgentExecutionAddress.Of(parentContext.AgentId, parentContext.SessionId, parentContext.ThreadId),
             parentContext.ThreadExecutionId,
             parentContext.InvocationSnapshot,
             CreateDescriptorMetadata(request.ServerConfig, request.ToolName),

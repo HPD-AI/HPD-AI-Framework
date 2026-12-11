@@ -117,12 +117,12 @@ public sealed partial class FunctionExecutionContext : IConfigContext
         InvocationSnapshot = new FunctionInvocationSnapshot
         {
             AgentName = hookContext.AgentName,
-            ConversationId = hookContext.ConversationId,
+            AgentId = hookContext.AgentId,
             SessionId = hookContext.SessionId,
             ThreadId = hookContext.ThreadId,
             TraceId = hookContext.TraceId,
             ThreadExecutionId = hookContext.ThreadExecutionId,
-            FunctionCallId = request.CallId,
+            CallId = request.CallId,
             FunctionName = request.FunctionName,
             Invocation = request.Invocation
         };
@@ -235,7 +235,8 @@ public sealed partial class FunctionExecutionContext : IConfigContext
 
     public string AgentName => InvocationSnapshot.AgentName;
 
-    public string? ConversationId => InvocationSnapshot.ConversationId;
+    /// <summary>Stable id of the agent running this function, when the context has one.</summary>
+    public string? AgentId => InvocationSnapshot.AgentId;
 
     public string? SessionId => InvocationSnapshot.SessionId;
 
@@ -245,7 +246,7 @@ public sealed partial class FunctionExecutionContext : IConfigContext
 
     public string? ThreadExecutionId => InvocationSnapshot.ThreadExecutionId;
 
-    public string FunctionCallId => InvocationSnapshot.FunctionCallId;
+    public string CallId => InvocationSnapshot.CallId;
 
     public string FunctionName => InvocationSnapshot.FunctionName;
 
@@ -267,7 +268,6 @@ public sealed partial class FunctionExecutionContext : IConfigContext
 
     public AgentRunConfig RunConfig { get; }
 
-    public string? BatchId => InvocationSnapshot.BatchId;
 
     public int? ToolCallIndex => InvocationSnapshot.ToolCallIndex;
 
@@ -383,7 +383,7 @@ public sealed partial class FunctionExecutionContext : IConfigContext
                     registry,
                     sourceKind,
                     name,
-                    new AgentExecutionAddress(AgentName, SessionId, ThreadId),
+                    AgentExecutionAddress.Of(AgentId, SessionId, ThreadId),
                     ThreadExecutionId,
                     InvocationSnapshot,
                     metadata,

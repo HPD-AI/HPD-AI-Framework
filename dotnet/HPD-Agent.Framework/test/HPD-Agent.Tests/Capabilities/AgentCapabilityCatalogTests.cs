@@ -191,7 +191,7 @@ public sealed class AgentCapabilityCatalogTests
             ProviderOperationId = "remote",
             SourceKind = AgentOperationSourceKind.McpTask,
             Name = "remote",
-            Address = new AgentExecutionAddress("agent", "session", "thread"),
+            Address = new AgentExecutionAddress("agent", new ThreadKey("session", "thread")),
             ProviderStatus = AgentOperationProviderStatus.Running,
             ObservationStatus = AgentOperationObservationStatus.Detached,
             Control = new AgentOperationControl("remote", AgentOperationKind.Provider,

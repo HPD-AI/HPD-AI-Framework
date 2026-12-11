@@ -301,8 +301,7 @@ public class SubAgentRuntimeTests
         childThread.Messages[0].Text.Should().Contain("Parent context").And.Contain("Parent answer");
         childThread.ForkedFrom.Should().BeNull();
         childThread.MiddlewareState.Should().BeEmpty();
-        childThread.ParentSessionId.Should().Be("parent-session");
-        childThread.ParentThreadId.Should().Be("main");
+        childThread.ParentThread.Should().Be(new ThreadKey("parent-session", "main"));
         childThread.Metadata.Should().BeEmpty();
 
         var descriptor = await store.GetThreadAsync(new ThreadKey(route.SessionId, route.ThreadId));
@@ -342,7 +341,7 @@ public class SubAgentRuntimeTests
         var childThread = await store.ProjectThreadAsync(route.SessionId, route.ThreadId, ThreadProjectionPurpose.ThreadHistory);
         childThread.Should().NotBeNull();
         childThread!.Messages.Should().BeEmpty();
-        childThread.ParentThreadId.Should().Be("main");
+        childThread.ParentThread!.Value.ThreadId.Should().Be("main");
         childThread.Metadata.Should().BeEmpty();
     }
 
@@ -377,13 +376,12 @@ public class SubAgentRuntimeTests
         var function = AIFunctionFactory.Create(
             (string query) => query,
             new AIFunctionFactoryOptions { Name = "call_subagent", Description = "Calls a subagent." });
-        var state = AgentLoopState.InitialSafe([], "run-1", "conversation-1", "ParentAgent");
+        var state = AgentLoopState.InitialSafe([], "run-1", "ParentAgent");
         var session = (await store.LoadSessionAsync(sessionId))!;
         session.Store = store;
         var thread = (await store.ProjectThreadAsync(sessionId, threadId, ThreadProjectionPurpose.ThreadHistory))!;
         var agentContext = new AgentContext(
             "ParentAgent",
-            "conversation-1",
             state,
             new EventCoordinator(),
             session,

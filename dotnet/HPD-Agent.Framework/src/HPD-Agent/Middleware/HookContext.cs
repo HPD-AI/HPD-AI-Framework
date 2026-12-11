@@ -49,11 +49,6 @@ public abstract class HookContext : IConfigContext
     public string? AgentId => Base.AgentId;
 
     /// <summary>
-    /// Unique identifier for this conversation/session.
-    /// </summary>
-    public string? ConversationId => Base.ConversationId;
-
-    /// <summary>
     /// OTel-compatible trace ID shared by all events emitted during this turn.
     /// Useful for correlating observer events with middleware hook execution.
     /// </summary>
@@ -145,7 +140,7 @@ public abstract class HookContext : IConfigContext
     public string? ThreadId => Thread?.Id;
 
     /// <summary>The durable message-turn identity owning provider work from this hook.</summary>
-    public string MessageTurnId => Base.State.RunId;
+    public string MessageTurnId => Base.State.MessageTurnId;
 
     /// <summary>
     /// Service provider for dependency injection (may be null if not configured).

@@ -92,7 +92,7 @@ public sealed partial class AgentEventCodecTests
         var timestamp = DateTimeOffset.Parse("2026-09-03T09:17:55Z");
         using var state = JsonDocument.Parse("{\"expandedContainers\":[]}");
         var value = new MiddlewareStateSnapshotEvent(
-            "agent", 1, "before_model_call", null, null, null, 1,
+            "agent", 1, "before_model_call", null, null, 1,
             [new MiddlewareStateEntrySnapshot(
                 "state", "State", "State", StateScope.Thread, false, 1,
                 state.RootElement.Clone(), null, false)])
@@ -557,21 +557,16 @@ public sealed partial class AgentEventCodecTests
             typeof(ContentUploadedEvent),
             typeof(ContentUploadFailedEvent),
             typeof(DeltaSendingActivatedEvent),
-            typeof(DocumentProcessedEvent),
-            typeof(EventDroppedEvent),
             typeof(FunctionRetryEvent),
             typeof(HostedFileUploadedEvent),
             typeof(HostedFileUploadFailedEvent),
-            typeof(InternalMessagePreparedEvent),
             typeof(InternalParallelToolExecutionEvent),
             typeof(IterationStartEvent),
             typeof(MiddlewareStateChangedEvent),
             typeof(MiddlewareStateSnapshotEvent),
             typeof(ModelCallRetryEvent),
-            typeof(NestedAgentInvokedEvent),
             typeof(OperationExecutionOwnerCleanupFailedEvent),
             typeof(ProviderValuationObservationEvent),
-            typeof(RequestEventProcessedEvent),
             typeof(RuntimeAgentLiveEvent),
             typeof(SkillActivatedEvent),
             typeof(SkillActivationFailedEvent),

@@ -113,7 +113,7 @@ internal sealed partial class GoalMiddleware
         while (true)
         {
             var snapshot = await GoalPersistence.ReadAsync(store, key, CancellationToken.None).ConfigureAwait(false);
-            if (snapshot.Goal.PendingExecution is not { } pending || pending.ExecutionId != source.ThreadExecutionId) return;
+            if (snapshot.Goal.PendingExecution is not { } pending || pending.ThreadExecutionId != source.ThreadExecutionId) return;
             AgentEvent? terminal = null;
             var requestEvents = new List<AgentEvent>();
             await foreach (var batch in store.ReadThreadEventsAsync(key,
@@ -142,12 +142,12 @@ internal sealed partial class GoalMiddleware
             var policies = _policies.Resolve(runConfig?.Goals);
             if (terminal is MessageTurnErrorEvent { ErrorType: "runtime_restart_recovery" })
                 policies = policies with { Accounting = new RecoveryAccountingPolicy(policies.Accounting) };
-            var facts = new GoalPolicyContext(snapshot.Goal.Current ?? pending.GoalSnapshot, pending.ExecutionId,
+            var facts = new GoalPolicyContext(snapshot.Goal.Current ?? pending.GoalSnapshot, pending.ThreadExecutionId,
                 usage, pending.HasIncompletePlan, pending.HasProgress, running,
-                AgentRequestProjector.ProjectPending(requestEvents, pending.ExecutionId).Count != 0, 0,
+                AgentRequestProjector.ProjectPending(requestEvents, pending.ThreadExecutionId).Count != 0, 0,
                 _config.RequiredConsecutiveBlockerExecutions, _config.MaximumConsecutiveNoProgressExecutions)
                 { ContinuationUnavailableReason = continuationUnavailableReason };
-            var result = await GoalTerminalFinalizer.FinalizeAsync(snapshot.Goal, pending.ExecutionId,
+            var result = await GoalTerminalFinalizer.FinalizeAsync(snapshot.Goal, pending.ThreadExecutionId,
                 pending.MessageTurnId, new(terminal.ThreadSequenceNumber), usage, elapsed,
                 closure, facts, policies, terminal.Timestamp, CancellationToken.None).ConfigureAwait(false);
             if (result.Events.Count == 0) return;
@@ -155,8 +155,8 @@ internal sealed partial class GoalMiddleware
             {
                 await GoalPersistence.CommitAsync(publisher, key, snapshot, result.State,
                     result.Events.Select(evt => evt is GoalPausedEvent paused
-                        ? paused with { ThreadExecutionId = pending.ExecutionId, Cancellation = cancellation }
-                        : evt with { ThreadExecutionId = pending.ExecutionId }).ToArray(),
+                        ? paused with { ThreadExecutionId = pending.ThreadExecutionId, Cancellation = cancellation }
+                        : evt with { ThreadExecutionId = pending.ThreadExecutionId }).ToArray(),
                     CancellationToken.None).ConfigureAwait(false);
                 thread.MiddlewareState[GoalPersistence.StateKey] = JsonSerializer.Serialize(result.State, GoalJsonContext.Default.GoalPersistentState);
             }
@@ -183,7 +183,7 @@ internal sealed partial class GoalMiddleware
         while (true)
         {
             var snapshot = await GoalPersistence.ReadAsync(store, key, CancellationToken.None).ConfigureAwait(false);
-            if (snapshot.Goal.PendingExecution is not { } pending || pending.ExecutionId == currentExecutionId) return;
+            if (snapshot.Goal.PendingExecution is not { } pending || pending.ThreadExecutionId == currentExecutionId) return;
             var active = await ThreadExecutionControllerRegistry.For(store).FindActiveAsync(key).ConfigureAwait(false);
             if (active.IsActive && active.ThreadExecutionId != currentExecutionId) return;
             AgentEvent? terminal = null;
@@ -194,7 +194,7 @@ internal sealed partial class GoalMiddleware
             {
                 foreach (var evt in batch.Events)
                 {
-                    if (evt.ThreadExecutionId == pending.ExecutionId && evt.Timestamp > lastObservedAt) lastObservedAt = evt.Timestamp;
+                    if (evt.ThreadExecutionId == pending.ThreadExecutionId && evt.Timestamp > lastObservedAt) lastObservedAt = evt.Timestamp;
                     if (evt is MessageTurnFinishedEvent finished && finished.MessageTurnId == pending.MessageTurnId ||
                         evt is MessageTurnErrorEvent error && error.MessageTurnId == pending.MessageTurnId) terminal = evt;
                     if (Agent.TryCreateProviderUsageMeasurement(evt, out var measurement) && measurement.MessageTurnId == pending.MessageTurnId)
@@ -205,7 +205,7 @@ internal sealed partial class GoalMiddleware
             if (interrupted)
             {
                 var recovered = new MessageTurnErrorEvent(pending.MessageTurnId, "Execution was interrupted before terminal closure.",
-                    new(measurements)) { ErrorType = "runtime_restart_recovery", ThreadExecutionId = pending.ExecutionId, Timestamp = lastObservedAt };
+                    new(measurements)) { ErrorType = "runtime_restart_recovery", ThreadExecutionId = pending.ThreadExecutionId, Timestamp = lastObservedAt };
                 try
                 {
                     await publisher.CommitAndPublishAsync(key, [recovered], new(snapshot.Cursor), CancellationToken.None).ConfigureAwait(false);
@@ -213,7 +213,7 @@ internal sealed partial class GoalMiddleware
                 catch (ThreadAppendConflictException) { continue; }
             }
             await CloseExecutionAsync(store, publisher, thread,
-                new UserMessagesInputEvent { SessionId = key.SessionId, ThreadId = key.ThreadId, ThreadExecutionId = pending.ExecutionId },
+                new UserMessagesInputEvent { SessionId = key.SessionId, ThreadId = key.ThreadId, ThreadExecutionId = pending.ThreadExecutionId },
                 succeeded: !interrupted, cancelled: false, stopping: interrupted, running: false, runConfig,
                 _ => ValueTask.FromResult(false), "recovery_pending_input").ConfigureAwait(false);
             return;

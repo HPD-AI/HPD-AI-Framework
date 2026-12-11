@@ -33,8 +33,7 @@ public class MiddlewareStateSerializationTests
 
         var runtimeState = AgentLoopState.InitialSafe(
             messages: new[] { new ChatMessage(ChatRole.User, "Test message") },
-            runId: "serialization-test-run",
-            conversationId: "serialization-test-conv",
+            messageTurnId: "serialization-test-run",
             agentName: "SerializationAgent")
             with
             {
@@ -125,8 +124,7 @@ public class MiddlewareStateSerializationTests
     {
         var state = AgentLoopState.InitialSafe(
             messages: Array.Empty<ChatMessage>(),
-            runId: "empty-run",
-            conversationId: "empty-conv",
+            messageTurnId: "empty-run",
             agentName: "EmptyAgent");
 
         var json = JsonSerializer.Serialize(state, AIJsonUtilities.DefaultOptions);
@@ -145,8 +143,7 @@ public class MiddlewareStateSerializationTests
     {
         var state = AgentLoopState.InitialSafe(
             messages: Array.Empty<ChatMessage>(),
-            runId: "partial-run",
-            conversationId: "partial-conv",
+            messageTurnId: "partial-run",
             agentName: "PartialAgent")
             with
             {
@@ -172,8 +169,7 @@ public class MiddlewareStateSerializationTests
     {
         var state = AgentLoopState.InitialSafe(
             messages: Array.Empty<ChatMessage>(),
-            runId: "cache-run",
-            conversationId: "cache-conv",
+            messageTurnId: "cache-run",
             agentName: "CacheAgent")
             with
             {
@@ -208,8 +204,7 @@ public class MiddlewareStateSerializationTests
         // Initial state
         var state1 = AgentLoopState.InitialSafe(
             messages: Array.Empty<ChatMessage>(),
-            runId: "complex-run",
-            conversationId: "complex-conv",
+            messageTurnId: "complex-run",
             agentName: "ComplexAgent")
             with
             {
@@ -256,8 +251,7 @@ public class MiddlewareStateSerializationTests
         // Setup: Initial state with some middleware state
         var initialState = AgentLoopState.InitialSafe(
             messages: new[] { new ChatMessage(ChatRole.User, "Test") },
-            runId: "workflow-run",
-            conversationId: "workflow-conv",
+            messageTurnId: "workflow-run",
             agentName: "WorkflowAgent")
             with
             {

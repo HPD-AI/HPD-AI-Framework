@@ -1,8 +1,8 @@
 {
   "Version": "1.0",
-  "Digest": "ae14345a0dbbe37f648dd5dc2894484c6519f2b1be9629a9642be3ee9ad1c215",
-  "BehaviorDigest": "589bc5b2f84a38b582d0cf90b80702ce5626d7865e18fa44349e80b77fafac0e",
-  "EventCount": 137,
+  "Digest": "a70ff9aa46cca77afd9f3884f319401ac98f58a2f1f4f9a05c17b347e08a8944",
+  "BehaviorDigest": "be170aff141b17607ed8a07988472e6adc6cd235e59edaaa16ecc5851ed4d4fc",
+  "EventCount": 132,
   "Events": [
     {
       "Discriminator": "AGENT_CAPABILITY_REFRESH_PUBLISHED",
@@ -97,7 +97,7 @@
     },
     {
       "Discriminator": "AGENT_TURN_FINISHED",
-      "ContractDigest": "55f53b2e3b80b7eedea34713e77463c85fe8e38ba795a6f0d70eb78e373a1f48",
+      "ContractDigest": "6c29d38d256318477258c5f939bfe6213239f618ad96e7c33d66d8a0a4531f46",
       "Durability": "Durable",
       "RequiresDurable": true,
       "ModuleId": "hpd.agent.core"
@@ -167,7 +167,7 @@
     },
     {
       "Discriminator": "CONTENT_ADDED",
-      "ContractDigest": "1bec95bd65ef9890210168f487c9b31180bf13bdad5456b47b68c9ef84141d75",
+      "ContractDigest": "657482a8ea286f37aa81f0f404cccf2f4c9d9cd6acb0a41ce4ada0610a0d7e1e",
       "Durability": "Durable",
       "RequiresDurable": true,
       "ModuleId": "hpd.agent.core"
@@ -224,20 +224,6 @@
     {
       "Discriminator": "DELTA_SENDING_ACTIVATED",
       "ContractDigest": "76143452d03ce253c7f6391b469dc31c1b18e3563a4270633e0f23b6f5499e7e",
-      "Durability": "LiveOnly",
-      "RequiresDurable": false,
-      "ModuleId": "hpd.agent.core"
-    },
-    {
-      "Discriminator": "DOCUMENT_PROCESSED",
-      "ContractDigest": "53b7dd8f7a719920f8324398808b2c739e7b074a017014de611dde93605d1048",
-      "Durability": "LiveOnly",
-      "RequiresDurable": false,
-      "ModuleId": "hpd.agent.core"
-    },
-    {
-      "Discriminator": "EVENT_DROPPED",
-      "ContractDigest": "264208549e5ccadafc9c6feb711c9ccb63636a469c65ea0d334ab31523d20292",
       "Durability": "LiveOnly",
       "RequiresDurable": false,
       "ModuleId": "hpd.agent.core"
@@ -404,13 +390,6 @@
       "ModuleId": "hpd.agent.core"
     },
     {
-      "Discriminator": "INTERNAL_MESSAGE_PREPARED",
-      "ContractDigest": "5875c338bbf3b3ed19220816b64afacf6c140d4915600bca3c59c1bf65b7e7a2",
-      "Durability": "LiveOnly",
-      "RequiresDurable": false,
-      "ModuleId": "hpd.agent.core"
-    },
-    {
       "Discriminator": "INTERNAL_PARALLEL_TOOL_EXECUTION",
       "ContractDigest": "801ee4bc67355d2db97e3c8211a7a53800a5d5462060932b256130c49231917c",
       "Durability": "LiveOnly",
@@ -440,21 +419,21 @@
     },
     {
       "Discriminator": "MESSAGE_TURN_ERROR",
-      "ContractDigest": "82540d4421600631e0b953fa6e39c48cf970d6c38960ba1153f4e937f2bdd297",
+      "ContractDigest": "774a0f07afddf703ac88ca79aa5a9d4cee0f400429ab33eaf3a4f19b93b2a67e",
       "Durability": "Durable",
       "RequiresDurable": true,
       "ModuleId": "hpd.agent.core"
     },
     {
       "Discriminator": "MESSAGE_TURN_FINISHED",
-      "ContractDigest": "402a84edad970ab86758937097dfff1e29cdfd050607a8cadc213a655b02cfa4",
+      "ContractDigest": "9d0d4567a00bcf4a190cdf019fcf63ce1e1603bd0106ce27caad52edbb6f51e6",
       "Durability": "Durable",
       "RequiresDurable": true,
       "ModuleId": "hpd.agent.core"
     },
     {
       "Discriminator": "MESSAGE_TURN_STARTED",
-      "ContractDigest": "ad5fa6600e4a9b500e51809ff0e4f04e47419fad3aa096c0b7d69cd439b02b62",
+      "ContractDigest": "2b4f13ae10debcf020e3f55bb9d0c4c8d47d840066e1ea08c78e16fcb6d2cced",
       "Durability": "Durable",
       "RequiresDurable": true,
       "ModuleId": "hpd.agent.core"
@@ -468,14 +447,14 @@
     },
     {
       "Discriminator": "MIDDLEWARE_STATE_CHANGED",
-      "ContractDigest": "8b2bcdb535c82dc0122823f8762b28522a7158f178f7d61abb0580dc655d616a",
+      "ContractDigest": "666a18c5a6b8fb8d8c6c1f9e0e7be24fee7c06e301449c9cb0a9440bb83effc3",
       "Durability": "LiveOnly",
       "RequiresDurable": false,
       "ModuleId": "hpd.agent.core"
     },
     {
       "Discriminator": "MIDDLEWARE_STATE_SNAPSHOT",
-      "ContractDigest": "3dea9f749d325d80f122e2763f02c2fd14ac1ff243f72d00f93fddf8508519b1",
+      "ContractDigest": "1907019cde654bd57f91e3b33ddce7ee3a2ef429b70c786fea5d79a5d61b9cec",
       "Durability": "LiveOnly",
       "RequiresDurable": false,
       "ModuleId": "hpd.agent.core"
@@ -483,13 +462,6 @@
     {
       "Discriminator": "MODEL_CALL_RETRY",
       "ContractDigest": "934d8f28845b3403a467827fd97baa87a5801cbb4b3baab37e6bc31e1074b084",
-      "Durability": "LiveOnly",
-      "RequiresDurable": false,
-      "ModuleId": "hpd.agent.core"
-    },
-    {
-      "Discriminator": "NESTED_AGENT_INVOKED",
-      "ContractDigest": "315463bef78964ce39c4d34599e2b092f70eb5296f0d24e6386ded3fd20e2424",
       "Durability": "LiveOnly",
       "RequiresDurable": false,
       "ModuleId": "hpd.agent.core"
@@ -510,28 +482,28 @@
     },
     {
       "Discriminator": "PERMISSION_EVALUATED",
-      "ContractDigest": "f7b78e4c50742b70620a185eb0368089ca18e9eacfa6719735b1d18b234dbba3",
+      "ContractDigest": "fa3c23aad460b10728475f59eb86aef78f8294d29a6624074fed49c030acd33a",
       "Durability": "Durable",
       "RequiresDurable": true,
       "ModuleId": "hpd.agent.core"
     },
     {
       "Discriminator": "PERMISSION_REQUEST",
-      "ContractDigest": "1b3bb974382fd811c40bacef56695470f00cbf6db3d67a12668c441c7e3da48e",
+      "ContractDigest": "c15d7080e3262f4a3184f80f8f7dc2ba61e702d48ee16f9871226ad9d3198750",
       "Durability": "Durable",
       "RequiresDurable": true,
       "ModuleId": "hpd.agent.core"
     },
     {
       "Discriminator": "PERMISSION_RESOLVED",
-      "ContractDigest": "b2287bdb8d3709beed9ce5f2c989e6d87aa0c97a11e9e93fcac5543adc74c685",
+      "ContractDigest": "9f1a30851aac2c3c9715a290e2ddab5cd3627e39f532df64d8cba49c9bdb1835",
       "Durability": "Durable",
       "RequiresDurable": true,
       "ModuleId": "hpd.agent.core"
     },
     {
       "Discriminator": "PERMISSION_RESPONSE",
-      "ContractDigest": "80507b115b0a698ae35f9d6fd92312dd93348086c5d1f393af0365882b1a12bb",
+      "ContractDigest": "e397a4e8ed1f9e4ec3ff9d7ddea5f64b0e1c50d2bcef29ffee769d4be0d0b717",
       "Durability": "Durable",
       "RequiresDurable": true,
       "ModuleId": "hpd.agent.core"
@@ -545,14 +517,14 @@
     },
     {
       "Discriminator": "PLAN_UPDATED",
-      "ContractDigest": "e89f7c5db79872a3293281ef0a624e14f59fe30e4d73bd447e9f27eca782c4ed",
+      "ContractDigest": "2754044f7dfa56bd8696c84cdb2a07eed081d8e9c8f89cbf9316d773ffefa168",
       "Durability": "Durable",
       "RequiresDurable": true,
       "ModuleId": "hpd.agent.core"
     },
     {
       "Discriminator": "PROVIDER_OPERATION_USAGE",
-      "ContractDigest": "5a55f934c678d00d22fa166f7b793f0b897cb3c2aa858b1e0b2b96931128c7a1",
+      "ContractDigest": "8b0e87530133dd4eb2c457fbd46d9fe14a35bb17a36891a8e9e0abf94a03479f",
       "Durability": "Durable",
       "RequiresDurable": true,
       "ModuleId": "hpd.agent.core"
@@ -573,30 +545,23 @@
     },
     {
       "Discriminator": "REASONING_DELTA",
-      "ContractDigest": "b3d11ed4fd8475e27a01efc32b24e8c3a56b8cc619c57ef0675d91695e1f5465",
+      "ContractDigest": "9a3fd48bacd61a9eeb691a256ff68cdb2c4fce62c5bbf848bd002b22864acd16",
       "Durability": "Durable",
       "RequiresDurable": true,
       "ModuleId": "hpd.agent.core"
     },
     {
       "Discriminator": "REASONING_MESSAGE_END",
-      "ContractDigest": "1c8c663008fa1b7fe14cbbc2a718e7928e95bd14672d6a009e8da319aa5916dc",
+      "ContractDigest": "eccf51a56292848a14228237573d1341fb7584ffbc569bdb92f902b837345de4",
       "Durability": "Durable",
       "RequiresDurable": true,
       "ModuleId": "hpd.agent.core"
     },
     {
       "Discriminator": "REASONING_MESSAGE_START",
-      "ContractDigest": "58184c408df08b799f2f8f18aae8463d19fb97718f189a2e1f6cbacf5229f0fc",
+      "ContractDigest": "0011e4ab2e242ea7ec09290923e9c67c4d8a063b177d4356971d43253ec324de",
       "Durability": "Durable",
       "RequiresDurable": true,
-      "ModuleId": "hpd.agent.core"
-    },
-    {
-      "Discriminator": "REQUEST_EVENT_PROCESSED",
-      "ContractDigest": "7f20622f10bc1af6315acca6b821d9d6c6f022181dc8946a028afb479af1e16f",
-      "Durability": "LiveOnly",
-      "RequiresDurable": false,
       "ModuleId": "hpd.agent.core"
     },
     {
@@ -776,7 +741,7 @@
     },
     {
       "Discriminator": "SUBAGENT_PARENT_OPERATION",
-      "ContractDigest": "c24af9f9208224f84e03a36a8b258277b4dfdeaba59b3e1c6a3740a4154b2a8a",
+      "ContractDigest": "b3366c5e8b4a33411e372dc491030e2d1747865645cf2a2494940fc05022486e",
       "Durability": "Durable",
       "RequiresDurable": true,
       "ModuleId": "hpd.agent.core"
@@ -790,35 +755,35 @@
     },
     {
       "Discriminator": "SUBAGENT_RESULT_SUBMITTED",
-      "ContractDigest": "4cc1ce267708217fc2a97d92a3a7375412ffa6ff6db8a4886f58df7d07149d55",
+      "ContractDigest": "820b7d481e0aebde171f388b1174fb874c9d0ebe27508ef269a255aaba284f66",
       "Durability": "Durable",
       "RequiresDurable": true,
       "ModuleId": "hpd.agent.core"
     },
     {
       "Discriminator": "TEXT_DELTA",
-      "ContractDigest": "c5c2cb09a3a172a6ea8ae8229c9ede8534c1098fb6f9c190a29fe02372503ff2",
+      "ContractDigest": "d730a65fcf603b773792cb1f78dfcf547e2de07b917bf798186a31da28b4bc87",
       "Durability": "Durable",
       "RequiresDurable": true,
       "ModuleId": "hpd.agent.core"
     },
     {
       "Discriminator": "TEXT_MESSAGE_END",
-      "ContractDigest": "1c8c663008fa1b7fe14cbbc2a718e7928e95bd14672d6a009e8da319aa5916dc",
+      "ContractDigest": "eccf51a56292848a14228237573d1341fb7584ffbc569bdb92f902b837345de4",
       "Durability": "Durable",
       "RequiresDurable": true,
       "ModuleId": "hpd.agent.core"
     },
     {
       "Discriminator": "TEXT_MESSAGE_START",
-      "ContractDigest": "b44bd3e7a3955d4a756e71be8fafed6b080d9d470899a31baccd263da08ef4d0",
+      "ContractDigest": "7d0ff523b630c4e4ab8c3cb9a39c7493b2551b2ed8dea07d17c32cc30824dace",
       "Durability": "Durable",
       "RequiresDurable": true,
       "ModuleId": "hpd.agent.core"
     },
     {
       "Discriminator": "THREAD_CREATED",
-      "ContractDigest": "03abb55f544cda4ebf2c988f645ee951a340465f4ea2db3f58273b15cc648614",
+      "ContractDigest": "4fc27128143101ae377a9c5b09f3e8c974512280c9fed45fd4164a664d150a0f",
       "Durability": "Durable",
       "RequiresDurable": true,
       "ModuleId": "hpd.agent.core"
@@ -867,7 +832,7 @@
     },
     {
       "Discriminator": "THREAD_UPDATED",
-      "ContractDigest": "cee545d43d011096010e49f46e455949342fa72b9d3c6af9c3577faee7c9c8ca",
+      "ContractDigest": "e34ec54885e1a4b1e15a93c5c8c7aed144dd01902ba29f4c6e85978c8535e2e8",
       "Durability": "Durable",
       "RequiresDurable": true,
       "ModuleId": "hpd.agent.core"
@@ -881,28 +846,28 @@
     },
     {
       "Discriminator": "TOOL_CALL_ARGS",
-      "ContractDigest": "b537c0f39d7980b3976985540390980c3f3ee49dfb9e2bcd8fc410fc8ab69977",
+      "ContractDigest": "351b3d1ad1ed4fd5004b83f23a8631433f6e6d6e29533f458c977c5be1e966a4",
       "Durability": "Durable",
       "RequiresDurable": true,
       "ModuleId": "hpd.agent.core"
     },
     {
       "Discriminator": "TOOL_CALL_END",
-      "ContractDigest": "54d1ea03421e48100fc8b6079a2beda96d03562f1f2fb54958b003f72fcffee8",
+      "ContractDigest": "016f876bf951bc9ced2a0077b75e58541ad684004486674c19bbe85283b6786f",
       "Durability": "Durable",
       "RequiresDurable": true,
       "ModuleId": "hpd.agent.core"
     },
     {
       "Discriminator": "TOOL_CALL_RESULT",
-      "ContractDigest": "0204b65982a786986e52ce7b7e8e1c2ee0c0ce4429183a9df2a25beabe9ea18e",
+      "ContractDigest": "c2a6305a98d61336deb6c1ec2dd90edbcf7abe520f58a508403a906d89320f83",
       "Durability": "Durable",
       "RequiresDurable": true,
       "ModuleId": "hpd.agent.core"
     },
     {
       "Discriminator": "TOOL_CALL_START",
-      "ContractDigest": "8a72702e7a96274015266dd528ddcd0021157a1e140804a465125335df72baa3",
+      "ContractDigest": "c9ef75d5dafde85fa867dbb2bf80056e6df252a4de0e3e738f952293e05888f7",
       "Durability": "Durable",
       "RequiresDurable": true,
       "ModuleId": "hpd.agent.core"
@@ -951,7 +916,7 @@
     },
     {
       "Discriminator": "USER_MESSAGE",
-      "ContractDigest": "edb5a0ccd9d0ac54c65e431d4665b89551b97f79c30372a83bc7a04b080dd98a",
+      "ContractDigest": "595ffbedf3e7a7c721ac43e3821cbbbfda10c6eea779d6f81b416ec0a6774dc0",
       "Durability": "Durable",
       "RequiresDurable": true,
       "ModuleId": "hpd.agent.core"

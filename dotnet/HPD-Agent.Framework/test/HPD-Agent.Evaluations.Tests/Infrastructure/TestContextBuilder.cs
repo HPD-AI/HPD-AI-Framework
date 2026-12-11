@@ -81,7 +81,6 @@ internal sealed class TestContextBuilder
             AgentName = _agentName,
             SessionId = _sessionId,
             ThreadId = _threadId,
-            ConversationId = _conversationId,
             TurnIndex = _turnIndex,
             UserInput = _userInput,
             ConversationHistory = _conversationHistory,

@@ -393,13 +393,6 @@ public sealed class BeforeParallelBatchContext : HookContext
     public IReadOnlyList<ParallelFunctionInfo> ParallelFunctions { get; }
 
     /// <summary>
-    /// Runtime-assigned identifier for this model-emitted tool-call batch.
-    /// </summary>
-    public string? BatchId => ParallelFunctions.Count > 0
-        ? ParallelFunctions[0].Invocation?.BatchId
-        : null;
-
-    /// <summary>
     /// Original run options for this turn.
     ///   Always available (never NULL)
     /// READ-ONLY - represents the user's original intent for this run.
@@ -421,7 +414,7 @@ public sealed class BeforeParallelBatchContext : HookContext
 
 /// <summary>
 /// Context for BeforeFunction hook.
-/// Available properties: Function, FunctionCallId, Arguments, ToolHarnessName, SkillName, RunConfig
+/// Available properties: Function, CallId, Arguments, ToolHarnessName, SkillName, RunConfig
 /// </summary>
 public sealed class BeforeFunctionContext : HookContext
 {
@@ -444,7 +437,7 @@ public sealed class BeforeFunctionContext : HookContext
     /// Unique call ID for this function invocation.
     ///   Always available (never NULL)
     /// </summary>
-    public string FunctionCallId { get; }
+    public string CallId { get; }
 
     /// <summary>
     /// Runtime-assigned invocation metadata for this tool call, if it belongs to a batch.
@@ -536,7 +529,7 @@ public sealed class BeforeFunctionContext : HookContext
         : base(baseContext)
     {
         Function = function; // Can be null for unknown functions
-        FunctionCallId = callId ?? throw new ArgumentNullException(nameof(callId));
+        CallId = callId ?? throw new ArgumentNullException(nameof(callId));
         Invocation = invocation;
         Arguments = arguments ?? throw new ArgumentNullException(nameof(arguments));
         ToolHarnessName = toolharnessName;
@@ -549,7 +542,7 @@ public sealed class BeforeFunctionContext : HookContext
 
 /// <summary>
 /// Context for AfterFunction hook.
-/// Available properties: Function, FunctionCallId, Result, Exception, ToolHarnessName, SkillName, RunConfig
+/// Available properties: Function, CallId, Result, Exception, ToolHarnessName, SkillName, RunConfig
 /// </summary>
 public sealed class AfterFunctionContext : HookContext
 {
@@ -571,7 +564,7 @@ public sealed class AfterFunctionContext : HookContext
     /// Unique call ID for this function invocation.
     ///   Always available (never NULL)
     /// </summary>
-    public string FunctionCallId { get; }
+    public string CallId { get; }
 
     /// <summary>
     /// Runtime-assigned invocation metadata for this tool call, if it belongs to a batch.
@@ -668,7 +661,7 @@ public sealed class AfterFunctionContext : HookContext
         : base(baseContext)
     {
         Function = function; // Can be null for unknown functions
-        FunctionCallId = callId ?? throw new ArgumentNullException(nameof(callId));
+        CallId = callId ?? throw new ArgumentNullException(nameof(callId));
         Invocation = invocation;
         OriginalResult = result;
         Result = result;
@@ -748,7 +741,6 @@ public sealed class BeforeThreadForkCommitContext : HookContext
 /// Runtime-assigned metadata for a model-emitted tool/function invocation.
 /// </summary>
 public sealed record ToolInvocationInfo(
-    string BatchId,
     string CallId,
     string? FunctionName,
     int ToolCallIndex);

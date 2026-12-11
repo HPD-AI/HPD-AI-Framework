@@ -25,8 +25,8 @@ public record AgentMetadata
     public required string AgentName { get; init; }
 
     /// <summary>
-    /// Hierarchical agent ID showing full execution path.
-    /// Format: "parent-abc12345-weatherExpert-def67890"
+    /// Stable id of the agent that emitted this event. Hierarchy is carried by
+    /// <see cref="ParentAgentId"/> and <see cref="AgentChain"/>, not by this id.
     /// </summary>
     public required string AgentId { get; init; }
 
@@ -524,26 +524,15 @@ public record MessageTurnStartedEvent : AgentTurnEvent
     [JsonConstructor]
     public MessageTurnStartedEvent(
         string MessageTurnId,
-        string ConversationId,
         string AgentId,
         string AgentName)
     {
         this.MessageTurnId = MessageTurnId;
-        this.ConversationId = ConversationId;
         this.AgentId = AgentId;
         this.AgentName = AgentName;
     }
 
-    public MessageTurnStartedEvent(
-        string MessageTurnId,
-        string ConversationId,
-        string AgentName)
-        : this(MessageTurnId, ConversationId, AgentName, AgentName)
-    {
-    }
-
     public string MessageTurnId { get; init; }
-    public string ConversationId { get; init; }
     public string AgentId { get; init; }
     public string AgentName { get; init; }
 
@@ -564,14 +553,12 @@ public record MessageTurnFinishedEvent : AgentTurnEvent
     [JsonConstructor]
     public MessageTurnFinishedEvent(
         string MessageTurnId,
-        string ConversationId,
         string AgentId,
         string AgentName,
         TimeSpan Duration,
         MessageTurnUsageSummary Usage)
     {
         this.MessageTurnId = MessageTurnId;
-        this.ConversationId = ConversationId;
         this.AgentId = AgentId;
         this.AgentName = AgentName;
         this.Duration = Duration;
@@ -579,7 +566,6 @@ public record MessageTurnFinishedEvent : AgentTurnEvent
     }
 
     public string MessageTurnId { get; init; }
-    public string ConversationId { get; init; }
     public string AgentId { get; init; }
     public string AgentName { get; init; }
     public TimeSpan Duration { get; init; }
@@ -634,7 +620,6 @@ public record MessageTurnErrorEvent : AgentTurnEvent, IErrorEvent
 
     public override HPD.Events.EventKind Kind { get; init; } = HPD.Events.EventKind.Control;
 
-    public string? ConversationId { get; init; }
     public string? AgentId { get; init; }
     public string? AgentName { get; init; }
     public string? ErrorType { get; init; }
@@ -721,8 +706,8 @@ public record AgentTurnStartedEvent(int Iteration) : AgentTurnEvent
 public record AgentTurnFinishedEvent(
     string MessageTurnId,
     int Iteration,
-    string OperationId,
-    string? LogicalOperationId,
+    string ProviderAttemptId,
+    string? ProviderRequestId,
     int Attempt,
     ProviderClientFamily Family,
     ProviderOperationOutcome Outcome,
@@ -738,8 +723,8 @@ public record AgentTurnFinishedEvent(
 [HPD.Agent.Serialization.EventType("PROVIDER_OPERATION_USAGE")]
 public sealed record ProviderOperationUsageEvent(
     string MessageTurnId,
-    string OperationId,
-    string? LogicalOperationId,
+    string ProviderAttemptId,
+    string? ProviderRequestId,
     int Attempt,
     ProviderOperationKind OperationKind,
     ProviderClientFamily Family,
@@ -918,6 +903,9 @@ public record TextMessageStartEvent(
     string? ClientInputId = null,
     AdditionalPropertiesDictionary? AdditionalProperties = null) : AgentTextEvent
 {
+    /// <summary>The message turn that produced this content, when one did.</summary>
+    public string? MessageTurnId { get; init; }
+
     public override EventChannel Channel { get; init; } = EventChannel.Streaming;
 }
 
@@ -928,6 +916,9 @@ public record TextMessageStartEvent(
 [HPD.Agent.Serialization.EventType("TEXT_DELTA")]
 public record TextDeltaEvent(string Text, string MessageId) : AgentTextEvent
 {
+    /// <summary>The message turn that produced this content, when one did.</summary>
+    public string? MessageTurnId { get; init; }
+
     public override EventChannel Channel { get; init; } = EventChannel.Streaming;
 }
 
@@ -938,6 +929,9 @@ public record TextDeltaEvent(string Text, string MessageId) : AgentTextEvent
 [HPD.Agent.Serialization.EventType("TEXT_MESSAGE_END")]
 public record TextMessageEndEvent(string MessageId) : AgentTextEvent
 {
+    /// <summary>The message turn that produced this content, when one did.</summary>
+    public string? MessageTurnId { get; init; }
+
     public override EventChannel Channel { get; init; } = EventChannel.Streaming;
 }
 
@@ -965,6 +959,9 @@ public sealed record UserMessageEvent(
     string? AuthorName = null,
     string? AuthorId = null) : AgentTextEvent
 {
+    /// <summary>The message turn that produced this content, when one did.</summary>
+    public string? MessageTurnId { get; init; }
+
     public override EventChannel Channel { get; init; } = EventChannel.Streaming;
 }
 
@@ -1062,6 +1059,9 @@ public sealed record AssistantAudioDeltaEvent(
 [HPD.Agent.Serialization.EventType("REASONING_MESSAGE_START")]
 public record ReasoningMessageStartEvent(string MessageId, string Role) : AgentReasoningEvent
 {
+    /// <summary>The message turn that produced this content, when one did.</summary>
+    public string? MessageTurnId { get; init; }
+
     public override EventChannel Channel { get; init; } = EventChannel.Streaming;
 }
 
@@ -1072,6 +1072,9 @@ public record ReasoningMessageStartEvent(string MessageId, string Role) : AgentR
 [HPD.Agent.Serialization.EventType("REASONING_DELTA")]
 public record ReasoningDeltaEvent(string Text, string MessageId, string? ProtectedData = null) : AgentReasoningEvent
 {
+    /// <summary>The message turn that produced this content, when one did.</summary>
+    public string? MessageTurnId { get; init; }
+
     public override EventChannel Channel { get; init; } = EventChannel.Streaming;
 }
 
@@ -1082,6 +1085,9 @@ public record ReasoningDeltaEvent(string Text, string MessageId, string? Protect
 [HPD.Agent.Serialization.EventType("REASONING_MESSAGE_END")]
 public record ReasoningMessageEndEvent(string MessageId) : AgentReasoningEvent
 {
+    /// <summary>The message turn that produced this content, when one did.</summary>
+    public string? MessageTurnId { get; init; }
+
     public override EventChannel Channel { get; init; } = EventChannel.Streaming;
 }
 
@@ -1121,6 +1127,9 @@ public record ToolCallStartEvent(
     string? ToolHarnessName = null,
     ToolCallType? CallType = null) : AgentToolEvent
 {
+    /// <summary>The message turn that produced this content, when one did.</summary>
+    public string? MessageTurnId { get; init; }
+
     public override HPD.Events.EventKind Kind { get; init; } = HPD.Events.EventKind.Lifecycle;
 }
 
@@ -1131,6 +1140,9 @@ public record ToolCallStartEvent(
 [HPD.Agent.Serialization.EventType("TOOL_CALL_ARGS")]
 public record ToolCallArgsEvent(string CallId, string ArgsJson) : AgentToolEvent
 {
+    /// <summary>The message turn that produced this content, when one did.</summary>
+    public string? MessageTurnId { get; init; }
+
     public override EventChannel Channel { get; init; } = EventChannel.Streaming;
 }
 
@@ -1145,6 +1157,9 @@ public record ToolCallEndEvent(
     string Name,
     string ArgsJson) : AgentToolEvent
 {
+    /// <summary>The message turn that produced this content, when one did.</summary>
+    public string? MessageTurnId { get; init; }
+
     public override HPD.Events.EventKind Kind { get; init; } = HPD.Events.EventKind.Lifecycle;
 }
 
@@ -1160,6 +1175,9 @@ public record ToolCallResultEvent(
     ToolCallType? CallType = null,
     string? Name = null) : AgentToolEvent
 {
+    /// <summary>The message turn that produced this content, when one did.</summary>
+    public string? MessageTurnId { get; init; }
+
     public override HPD.Events.EventKind Kind { get; init; } = HPD.Events.EventKind.Lifecycle;
 
     public string? MessageId { get; init; }
@@ -1382,7 +1400,7 @@ public sealed record OperationExecutionOwnerCleanupFailedEvent : AgentOperationE
 [HPD.Agent.Serialization.DurableEvent(Required = true)]
 [HPD.Agent.Serialization.EventType("PERMISSION_REQUEST")]
 public sealed record PermissionRequestEvent(
-    string PermissionId, string CallId, string SourceName, string PermissionDomain,
+    string RequestId, string CallId, string SourceName, string PermissionDomain,
     string? Authority, string? Action, PermissionResource? PermissionResource,
     string? Reason, PermissionRisk? Risk, IReadOnlyList<PermissionChoice> Choices,
     PermissionEvidence? Evidence = null,
@@ -1393,23 +1411,21 @@ public sealed record PermissionRequestEvent(
 {
     public override EventChannel Channel { get; init; } = EventChannel.Interactive;
     public override HPD.Events.EventKind Kind { get; init; } = HPD.Events.EventKind.Control;
-    public string RequestId => PermissionId;
     /// <summary>Gets function execution and input-preparation facts, when the request governs a function.</summary>
     public PermissionInvocationFacts? Invocation { get; init; }
 }
 [HPD.Agent.Serialization.DurableEvent(Required = true)]
 [HPD.Agent.Serialization.EventType("PERMISSION_RESPONSE")]
-public sealed record PermissionResponseEvent(string PermissionId, string SourceName,
+public sealed record PermissionResponseEvent(string RequestId, string SourceName,
     string ChoiceId, string? Feedback = null) : AgentPermissionEvent, IAgentResponseEvent
 {
     public override EventChannel Channel { get; init; } = EventChannel.Interactive;
     public override HPD.Events.EventKind Kind { get; init; } = HPD.Events.EventKind.Control;
     public override EventDirection Direction { get; init; } = EventDirection.Upstream;
-    public string RequestId => PermissionId;
 }
 [HPD.Agent.Serialization.DurableEvent(Required = true)]
 [HPD.Agent.Serialization.EventType("PERMISSION_EVALUATED")]
-public sealed record PermissionEvaluatedEvent(string PermissionId, string CallId,
+public sealed record PermissionEvaluatedEvent(string RequestId, string CallId,
     string AgentId, string Domain, string Authority, string? Action,
     string PolicyDescriptorId, string OutcomeKind) : AgentPermissionEvent
 {
@@ -1417,7 +1433,7 @@ public sealed record PermissionEvaluatedEvent(string PermissionId, string CallId
 }
 [HPD.Agent.Serialization.DurableEvent(Required = true)]
 [HPD.Agent.Serialization.EventType("PERMISSION_RESOLVED")]
-public sealed record PermissionResolvedEvent(string PermissionId, string CallId,
+public sealed record PermissionResolvedEvent(string RequestId, string CallId,
     string AgentId, string Domain, string? Authority, string? Action,
     string? PolicyDescriptorId, PermissionResource? PermissionResource,
     PermissionDecisionKind DecisionKind, string? ChoiceId, PermissionGrantSource DecisionSource,
@@ -1799,7 +1815,6 @@ public enum PlanUpdateType
 [HPD.Agent.Serialization.EventType("PLAN_UPDATED")]
 public record PlanUpdatedEvent(
     string PlanId,
-    string ConversationId,
     PlanUpdateType UpdateType,
     AgentPlanData Plan,
     string? Explanation,
@@ -1810,63 +1825,6 @@ public record PlanUpdatedEvent(
 }
 
 #endregion
-
-/// <summary>
-/// Emitted when a nested agent is invoked.
-/// </summary>
-[HPD.Agent.Serialization.EventType("NESTED_AGENT_INVOKED")]
-public record NestedAgentInvokedEvent(
-    string OrchestratorName,
-    string ChildAgentName,
-    int NestingDepth,
-    DateTimeOffset Timestamp
-) : AgentSubAgentEvent(Timestamp), IObservabilityEvent
-{
-    public override HPD.Events.EventKind Kind { get; init; } = HPD.Events.EventKind.Diagnostic;
-}
-
-/// <summary>
-/// Emitted when document processing occurs.
-/// </summary>
-[HPD.Agent.Serialization.EventType("DOCUMENT_PROCESSED")]
-public record DocumentProcessedEvent(
-    string AgentName,
-    string DocumentPath,
-    long SizeBytes,
-    TimeSpan Duration,
-    DateTimeOffset Timestamp
-) : AgentContentEvent(Timestamp), IObservabilityEvent
-{
-    public override HPD.Events.EventKind Kind { get; init; } = HPD.Events.EventKind.Diagnostic;
-}
-
-/// <summary>
-/// Emitted when message preparation completes.
-/// </summary>
-[HPD.Agent.Serialization.EventType("INTERNAL_MESSAGE_PREPARED")]
-public record InternalMessagePreparedEvent(
-    string AgentName,
-    int Iteration,
-    int FinalMessageCount,
-    DateTimeOffset Timestamp
-) : AgentDiagnosticEvent(Timestamp), IObservabilityEvent
-{
-    public override HPD.Events.EventKind Kind { get; init; } = HPD.Events.EventKind.Diagnostic;
-}
-
-/// <summary>
-/// Emitted when a request event is processed.
-/// </summary>
-[HPD.Agent.Serialization.EventType("REQUEST_EVENT_PROCESSED")]
-public record RequestEventProcessedEvent(
-    string AgentName,
-    string EventType,
-    bool RequiresResponse,
-    DateTimeOffset Timestamp
-) : AgentDiagnosticEvent(Timestamp), IObservabilityEvent
-{
-    public override HPD.Events.EventKind Kind { get; init; } = HPD.Events.EventKind.Diagnostic;
-}
 
 /// <summary>
 /// Emitted when agent makes a decision.
@@ -1921,8 +1879,7 @@ public record MiddlewareStateSnapshotEvent(
     string AgentName,
     int Iteration,
     string Phase,
-    string? BatchId,
-    string? FunctionCallId,
+    string? CallId,
     int? ToolCallIndex,
     int StateCount,
     IReadOnlyList<MiddlewareStateEntrySnapshot> States
@@ -1957,8 +1914,7 @@ public record MiddlewareStateChangedEvent(
     string AgentName,
     int Iteration,
     string Phase,
-    string? BatchId,
-    string? FunctionCallId,
+    string? CallId,
     int? ToolCallIndex,
     int ChangeCount,
     IReadOnlyList<MiddlewareStateChange> Changes
@@ -2109,19 +2065,6 @@ public sealed record StructuredOutputCompleteEvent(
     int FinalJsonLength,
     TimeSpan Duration
 ) : AgentStructuredOutputEvent, IObservabilityEvent
-{
-    public override HPD.Events.EventKind Kind { get; init; } = HPD.Events.EventKind.Diagnostic;
-}
-
-/// <summary>
-/// Emitted when an event is dropped due to stream interruption.
-/// Provides observability into dropped events.
-/// </summary>
-[HPD.Agent.Serialization.EventType("EVENT_DROPPED")]
-public record EventDroppedEvent(
-    string DroppedEventFlowId,
-    string DroppedEventType,
-    long DroppedSequenceNumber) : AgentDiagnosticEvent, IObservabilityEvent
 {
     public override HPD.Events.EventKind Kind { get; init; } = HPD.Events.EventKind.Diagnostic;
 }

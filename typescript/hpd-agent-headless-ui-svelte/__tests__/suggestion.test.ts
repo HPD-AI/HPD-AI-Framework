@@ -44,7 +44,6 @@ function snapshot(options: {
       pendingRequestCount: 0,
     },
     currentTurnId: null,
-    currentConversationId: null,
     currentExecutionId: canSubmitText ? null : 'run-1',
     error: null,
     canSend: canSubmitText,

@@ -13,7 +13,7 @@
   } from '@hpd-research/hpd-studio-design';
   import type { StudioOutwardResourceAuthority, StudioPageProps } from '@hpd-research/hpd-studio-core';
   import { readEventCatalog, readEventPayload, readExecution,
-    readLiveEvent, readMetrics, readSession, readThreadDetail, readTrace } from './read-model.ts';
+    readLiveEvent, readMetrics, readSession, readThreadDetail, readThreadKey, readTrace } from './read-model.ts';
   import type { AgentPendingRequestProjection, AgentTraceEventProjection } from './read-model.ts';
   import { requireAgentStudioRuntime, type AgentStudioClient } from './runtime-context.ts';
   import { agentHref, agentsHref } from './routes.ts';
@@ -523,7 +523,10 @@
       ]);
       return {
         ...thread,
-        childThreads: rows(threads).filter(item => item.parentThreadId === threadId),
+        childThreads: rows(threads).filter(item => {
+          const parent = readThreadKey(item.parentThread);
+          return parent?.sessionId === sessionId && parent.threadId === threadId;
+        }),
         executions: rows(executions)
       };
     }
@@ -937,7 +940,7 @@
           { label: "Session", value: sessionProjection.id, code: true },
           { label: "Created", value: when(sessionProjection.createdAt) || "Unknown" },
           { label: "Last activity", value: when(sessionProjection.lastActivity) || "Unknown" },
-          { label: "Threads", value: `${sessionProjection.threads.length}, ${sessionProjection.threads.filter(item => item.parentThreadId !== null).length} of them child threads` },
+          { label: "Threads", value: `${sessionProjection.threads.length}, ${sessionProjection.threads.filter(item => item.parentThread !== null).length} of them child threads` },
         ]} />
         <StudioSection title="Threads" description="Threads in this session and the threads that created them.">
           {#if sessionProjection.threads.length === 0}
@@ -947,7 +950,7 @@
               {#each sessionProjection.threads as item (item.id)}
                 <StudioListRow title={item.name} href={studioLink("agent-threads", item.resourceToken)}>
                   {#snippet badges()}<StudioStatusBadge>{item.state}</StudioStatusBadge>{/snippet}
-                  {#snippet meta()}<span>{item.messageCount} messages</span>{#if item.parentThreadId}<span>Child of <span class="font-mono">{item.parentThreadId}</span></span>{/if}{/snippet}
+                  {#snippet meta()}<span>{item.messageCount} messages</span>{#if item.parentThread}<span>Child of <span class="font-mono">{item.parentThread.threadId}</span></span>{/if}{/snippet}
                 </StudioListRow>
               {/each}
             </StudioList>
@@ -963,7 +966,7 @@
           { label: "State", value: threadProjection.state },
           { label: "Messages", value: threadProjection.messageCount },
           { label: "Session", value: threadProjection.sessionId, code: true },
-          { label: "Parent thread", value: threadProjection.parentThreadId ?? "None (root thread)", code: !!threadProjection.parentThreadId },
+          { label: "Parent thread", value: threadProjection.parentThread?.threadId ?? "None (root thread)", code: !!threadProjection.parentThread },
           { label: "Last activity", value: when(threadProjection.lastActivity) || "Unknown" },
         ]} />
         {#if threadProjection.children.length > 0}

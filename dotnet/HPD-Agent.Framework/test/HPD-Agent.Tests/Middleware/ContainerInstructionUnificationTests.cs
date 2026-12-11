@@ -449,8 +449,7 @@ Use `decimal` type for precision.";
     {
         var state = AgentLoopState.InitialSafe(
             messages: new List<ChatMessage>(),
-            runId: "test-run-id",
-            conversationId: "test-conv-id",
+            messageTurnId: "test-run-id",
             agentName: "TestAgent")
             with
             {
@@ -474,7 +473,6 @@ Use `decimal` type for precision.";
 
         var agentContext = new AgentContext(
             "TestAgent",
-            "test-conv-id",
             state,
             new HPD.Events.Core.EventCoordinator(),
             new global::HPD.Agent.Session("test-session"),
@@ -506,13 +504,11 @@ Use `decimal` type for precision.";
     {
         var agentState = state ?? AgentLoopState.InitialSafe(
             messages: Array.Empty<ChatMessage>(),
-            runId: "test-run",
-            conversationId: "test-conversation",
+            messageTurnId: "test-run",
             agentName: "TestAgent");
 
         return new AgentContext(
             "TestAgent",
-            "test-conversation",
             agentState,
             new HPD.Events.Core.EventCoordinator(),
             new global::HPD.Agent.Session("test-session"),

@@ -89,21 +89,15 @@ public class AgentPlanAgentMiddleware : IAgentMiddleware
         }
 
         // PHASE 2: Inject active plan (if exists) from MiddlewareState
-        var conversationId = context.ConversationId;
-        if (string.IsNullOrEmpty(conversationId))
-        {
-            return Task.CompletedTask;
-        }
-
         var planState = context.Analyze(s => s.MiddlewareState.PlanModePersistent());
 
-        // Check if we have an active plan for this conversation
-        if (planState == null || !planState.HasActivePlan(conversationId))
+        // Check if we have an active plan for this thread
+        if (planState == null || !planState.HasActivePlan)
         {
             return Task.CompletedTask;
         }
 
-        var plan = planState.GetPlan(conversationId);
+        var plan = planState.Plan;
         if (plan == null)
         {
             return Task.CompletedTask;
@@ -130,10 +124,9 @@ public class AgentPlanAgentMiddleware : IAgentMiddleware
         }
 
         _logger?.LogDebug(
-            "Injected active plan {PlanId} into prompt for agent {AgentName}, conversation {ConversationId}",
+            "Injected active plan {PlanId} into prompt for agent {AgentName}",
             plan.Id,
-            context.AgentName,
-            conversationId);
+            context.AgentName);
 
         return Task.CompletedTask;
     }
@@ -157,7 +150,7 @@ public class AgentPlanAgentMiddleware : IAgentMiddleware
         {
             var current = s.MiddlewareState.PlanModePersistent() ?? new PlanModePersistentStateData();
             var updated = apply(current);
-            committedPlan = updated.GetPlan(evt.ConversationId);
+            committedPlan = updated.Plan;
 
             return s with
             {

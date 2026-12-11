@@ -37,8 +37,8 @@ public sealed record ThreadForkOptions
     /// <summary>Gets target-history compaction behavior.</summary>
     public ThreadForkCompaction Compaction { get; init; } = new InheritThreadForkCompaction();
 
-    /// <summary>Gets the idempotent operation identifier, when supplied by a trusted caller.</summary>
-    public string? OperationId { get; init; }
+    /// <summary>Gets the idempotent fork identifier, when supplied by a trusted caller.</summary>
+    public string? ForkId { get; init; }
 
     /// <summary>
     /// Gets the agent whose definition supplies fork defaults, such as its fork compaction.
@@ -77,8 +77,8 @@ public enum ThreadForkOperationStatus
 /// <summary>Authoritative result returned by every public thread fork.</summary>
 public sealed record ThreadForkResult
 {
-    /// <summary>Gets the durable fork operation identifier.</summary>
-    public required string OperationId { get; init; }
+    /// <summary>Gets the durable fork identifier.</summary>
+    public required string ForkId { get; init; }
     /// <summary>Gets the source thread.</summary>
     public required ThreadKey Source { get; init; }
     /// <summary>Gets the committed target thread.</summary>

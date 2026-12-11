@@ -8,10 +8,16 @@ export interface PermissionProjection {
   readonly source: string | null;
 }
 
+export interface AgentThreadKeyProjection {
+  readonly sessionId: string;
+  readonly threadId: string;
+}
+
 export interface AgentThreadProjection {
   readonly id: string;
   readonly sessionId: string;
-  readonly parentThreadId: string | null;
+  /** The thread that created this one, or null for a root thread. */
+  readonly parentThread: AgentThreadKeyProjection | null;
   readonly name: string;
   readonly state: string;
   readonly messageCount: number;
@@ -224,7 +230,7 @@ export function readThread(value: unknown): AgentThreadProjection[] {
   return [{
     id,
     sessionId: text(item.sessionId),
-    parentThreadId: text(item.parentThreadId) || null,
+    parentThread: readThreadKey(item.parentThread),
     name: text(item.name) || id,
     state: text(item.state ?? item.status) || 'Unavailable',
     messageCount: count(item.messageCount),
@@ -232,6 +238,14 @@ export function readThread(value: unknown): AgentThreadProjection[] {
     lastActivity: text(item.lastActivity),
     resourceToken: text(item.resourceToken) || null
   }];
+}
+
+/** Reads a `{ sessionId, threadId }` thread key, or null when the value is not one. */
+export function readThreadKey(value: unknown): AgentThreadKeyProjection | null {
+  const item = record(value);
+  const sessionId = text(item?.sessionId);
+  const threadId = text(item?.threadId);
+  return sessionId && threadId ? { sessionId, threadId } : null;
 }
 
 export function readThreadDetail(value: unknown): AgentThreadDetailProjection | null {

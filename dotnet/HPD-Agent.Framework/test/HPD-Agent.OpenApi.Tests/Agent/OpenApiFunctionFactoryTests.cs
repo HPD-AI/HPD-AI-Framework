@@ -58,12 +58,11 @@ public class OpenApiFunctionFactoryTests
 
     private static FunctionExecutionContext CreateContext(AIFunction function, string callId = "call-1")
     {
-        var state = AgentLoopState.InitialSafe([], "run-1", "conversation-1", "OpenApiTestAgent");
+        var state = AgentLoopState.InitialSafe([], "run-1", "OpenApiTestAgent");
         var session = new Session("session-1");
         var thread = new Thread("session-1", "test-agent") { Id = "main" };
         var agentContext = new AgentContext(
             "OpenApiTestAgent",
-            "conversation-1",
             state,
             new EventCoordinator(),
             session,

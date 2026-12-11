@@ -329,15 +329,14 @@ public class ThreadSafetyTests
     {
         var initialState = CreateTestState();
         var eventCoordinator = new HPD.Events.Core.EventCoordinator();
-        return new AgentContext("TestAgent", null, initialState, eventCoordinator, new global::HPD.Agent.Session("test-session"), new global::HPD.Agent.Thread("test-session", "test-agent"), CancellationToken.None);
+        return new AgentContext("TestAgent", initialState, eventCoordinator, new global::HPD.Agent.Session("test-session"), new global::HPD.Agent.Thread("test-session", "test-agent"), CancellationToken.None);
     }
 
     private static AgentLoopState CreateTestState()
     {
         return new AgentLoopState
         {
-            RunId = Guid.NewGuid().ToString(),
-            ConversationId = "test-conversation",
+            MessageTurnId = Guid.NewGuid().ToString(),
             AgentName = "test-agent",
             StartTime = DateTime.UtcNow,
             CurrentMessages = new List<ChatMessage>().AsReadOnly(),
@@ -345,7 +344,6 @@ public class ThreadSafetyTests
             Iteration = 0,
             IsTerminated = false,
             CompletedFunctions = System.Collections.Immutable.ImmutableHashSet<string>.Empty,
-            LastAssistantMessageId = null,
             ResponseUpdates = System.Collections.Immutable.ImmutableList<ChatResponseUpdate>.Empty,
             MiddlewareState = new MiddlewareState(),
             Version = 1

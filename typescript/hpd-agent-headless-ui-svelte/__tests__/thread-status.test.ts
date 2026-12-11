@@ -28,7 +28,6 @@ function toolCall(): ToolCall {
     status: 'executing',
     startTime: new Date('2026-01-01T00:00:00.000Z'),
     turnId: null,
-    conversationId: null,
     executionId: null,
   };
 }
@@ -41,7 +40,7 @@ function runtimeRequest(): RuntimeRequest {
     requestEventType: 'PERMISSION_REQUEST',
     expectedResponseEventType: 'PERMISSION_RESPONSE',
     request: {
-      permissionId: 'perm-1',
+      requestId: 'perm-1',
       permissionDomain: 'ToolExecution',
       choices: [{ id: 'allow_once', label: 'Allow once', kind: 'Allow' }, { id: 'deny_once', label: 'Deny', kind: 'Deny' }],
       sourceName: 'PermissionMiddleware',
@@ -95,7 +94,6 @@ function snapshot(options: {
       : null,
     activity,
     currentTurnId: null,
-    currentConversationId: null,
     currentExecutionId: busy ? 'run-1' : null,
     error: options.error ?? null,
     canSend: !busy,

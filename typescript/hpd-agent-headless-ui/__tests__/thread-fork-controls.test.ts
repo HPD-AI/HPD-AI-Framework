@@ -22,7 +22,6 @@ function message(id: string, index: number): Message {
     timestamp: new Date(stamp),
     toolCalls: [],
     turnId: null,
-    conversationId: null,
     executionId: null,
     placement: 'transcript',
   };
@@ -35,7 +34,6 @@ function timelineMessage(id: string, index: number): ThreadTimelineItem {
     id: `message-item-${id}`,
     message: itemMessage,
     turnId: itemMessage.turnId,
-    conversationId: itemMessage.conversationId,
     executionId: itemMessage.executionId,
   };
 }
@@ -44,7 +42,6 @@ function timelineWork(id: string): ThreadTimelineItem {
   const work: ThreadWorkGroup = {
     id,
     turnId: 'turn-1',
-    conversationId: 'conversation-1',
     executionId: 'run-1',
     status: 'worked',
     label: 'Worked',
@@ -56,7 +53,6 @@ function timelineWork(id: string): ThreadTimelineItem {
     id,
     work,
     turnId: work.turnId,
-    conversationId: work.conversationId,
     executionId: work.executionId,
   };
 }

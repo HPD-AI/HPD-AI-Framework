@@ -766,7 +766,7 @@ public class ThreadEndpointsTests : IClassFixture<TestWebApplicationFactory>
         var graph = await response.Content.ReadFromJsonAsync<ThreadGraphDto>();
         graph.Should().NotBeNull();
         var tagged = graph!.Threads.Should().ContainSingle(thread => thread.Id == "tagged-fork").Subject;
-        tagged.ParentThreadId.Should().BeNull();
+        tagged.ParentThread.Should().BeNull();
         tagged.Metadata.Should().ContainKeys("kind", "visibility", "parentThreadId");
 
         var group = graph.ForkGroups.Should().ContainSingle().Subject;

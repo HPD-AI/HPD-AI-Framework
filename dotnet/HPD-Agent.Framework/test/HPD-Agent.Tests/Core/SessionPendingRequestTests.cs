@@ -46,8 +46,8 @@ public sealed class SessionPendingRequestTests
 
         var pending = runtime.GetPendingRequests(sessionId);
         Assert.Equal(
-            new[] { first.PermissionId, secondRequest.PermissionId }.ToHashSet(),
-            pending.Select(snapshot => Assert.IsType<PermissionRequestEvent>(snapshot.Request).PermissionId).ToHashSet());
+            new[] { first.RequestId, secondRequest.RequestId }.ToHashSet(),
+            pending.Select(snapshot => Assert.IsType<PermissionRequestEvent>(snapshot.Request).RequestId).ToHashSet());
         Assert.Equal(
             new[] { main.ThreadId, second.ThreadId }.ToHashSet(),
             pending.Select(snapshot => ((PermissionRequestEvent)snapshot.Request).ThreadId).ToHashSet());
@@ -57,7 +57,7 @@ public sealed class SessionPendingRequestTests
         {
             var answer = await runtime.RunAsync(new RespondInputEvent
             {
-                Response = new PermissionResponseEvent(request.PermissionId, request.SourceName, "allow_once")
+                Response = new PermissionResponseEvent(request.RequestId, request.SourceName, "allow_once")
                 {
                     SessionId = request.SessionId,
                     ThreadId = request.ThreadId,

@@ -237,16 +237,16 @@ class ThreadControllerImpl implements ThreadController {
     };
   }
 
-  async approve(permissionId: string, choiceId?: string): Promise<RespondResult> {
+  async approve(requestId: string, choiceId?: string): Promise<RespondResult> {
     this.throwIfDisposed();
     const pending = this.projection.getSnapshot().pendingRuntimeRequests
       .find((request): request is PermissionRuntimeRequest =>
-        request.kind === 'permission' && request.id === permissionId);
-    if (!pending) return missingRequest(permissionId);
+        request.kind === 'permission' && request.id === requestId);
+    if (!pending) return missingRequest(requestId);
 
     return this.respond({
       type: EventTypes.PERMISSION_RESPONSE,
-      permissionId,
+      requestId,
       sourceName: pending.request.sourceName,
       choiceId: (() => {
         const choice = pending.request.choices.find(candidate => candidate.kind === 'Allow' &&
@@ -257,16 +257,16 @@ class ThreadControllerImpl implements ThreadController {
     });
   }
 
-  async deny(permissionId: string, reason?: string): Promise<RespondResult> {
+  async deny(requestId: string, reason?: string): Promise<RespondResult> {
     this.throwIfDisposed();
     const pending = this.projection.getSnapshot().pendingRuntimeRequests
       .find((request): request is PermissionRuntimeRequest =>
-        request.kind === 'permission' && request.id === permissionId);
-    if (!pending) return missingRequest(permissionId);
+        request.kind === 'permission' && request.id === requestId);
+    if (!pending) return missingRequest(requestId);
 
     return this.respond({
       type: EventTypes.PERMISSION_RESPONSE,
-      permissionId,
+      requestId,
       sourceName: pending.request.sourceName,
       choiceId: (() => {
         const choice = pending.request.choices.find(candidate => candidate.kind === 'Deny');

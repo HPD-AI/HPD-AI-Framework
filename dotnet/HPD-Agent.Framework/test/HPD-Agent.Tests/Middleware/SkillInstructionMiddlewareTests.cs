@@ -35,10 +35,9 @@ public class SkillInstructionMiddlewareTests
             });
         var metadata = new ToolResultMetadata();
         metadata.Set("HPD.SkillReinforcement", "Always cite concrete evidence.");
-        var state = AgentLoopState.InitialSafe([], "run", "conversation", "agent");
+        var state = AgentLoopState.InitialSafe([], "run", "agent");
         var agentContext = new AgentContext(
             "agent",
-            "conversation",
             state,
             new HPD.Events.Core.EventCoordinator(),
             new global::HPD.Agent.Session("session"),
@@ -93,9 +92,9 @@ public class SkillInstructionMiddlewareTests
                     }
                 }
             });
-        var state = AgentLoopState.InitialSafe([], "run", "conversation", "agent");
+        var state = AgentLoopState.InitialSafe([], "run", "agent");
         var agentContext = new AgentContext(
-            "agent", "conversation", state, new HPD.Events.Core.EventCoordinator(),
+            "agent", state, new HPD.Events.Core.EventCoordinator(),
             new global::HPD.Agent.Session("session"),
             new global::HPD.Agent.Thread("session", "agent"),
             CancellationToken.None);
@@ -358,8 +357,7 @@ public class SkillInstructionMiddlewareTests
 
         var state = AgentLoopState.InitialSafe(
             messages: new List<ChatMessage>(),
-            runId: "test-run-id",
-            conversationId: "test-conv-id",
+            messageTurnId: "test-run-id",
             agentName: "TestAgent")
             with
             {
@@ -378,7 +376,6 @@ public class SkillInstructionMiddlewareTests
         //  Use AgentContext factory pattern with Session + Thread
         var agentContext = new AgentContext(
             "TestAgent",
-            "test-conv-id",
             state,
             new HPD.Events.Core.EventCoordinator(),
             new global::HPD.Agent.Session("test-session"),
@@ -392,13 +389,11 @@ public class SkillInstructionMiddlewareTests
     {
         var agentState = state ?? AgentLoopState.InitialSafe(
             messages: Array.Empty<ChatMessage>(),
-            runId: "test-run",
-            conversationId: "test-conversation",
+            messageTurnId: "test-run",
             agentName: "TestAgent");
 
         return new AgentContext(
             "TestAgent",
-            "test-conversation",
             agentState,
             new HPD.Events.Core.EventCoordinator(),
             new global::HPD.Agent.Session("test-session"),

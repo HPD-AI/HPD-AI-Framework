@@ -16,8 +16,7 @@ namespace HPD.Agent.Hosting.Data;
 /// <param name="MessageCount">Number of messages in this thread</param>
 /// <param name="Tags">Optional tags for categorizing threads</param>
 /// <param name="Metadata">Arbitrary thread-level metadata (optional)</param>
-/// <param name="ParentSessionId">Session of the thread that created this thread, when one did</param>
-/// <param name="ParentThreadId">The thread that created this thread, when one did</param>
+/// <param name="ParentThread">The thread that created this thread, when one did</param>
 /// <param name="Ancestors">Full ancestry chain for multi-level fork tracking</param>
 /// <param name="TotalForks">Count of direct child threads</param>
 public record ThreadDto(
@@ -35,8 +34,7 @@ public record ThreadDto(
     Dictionary<string, string>? Ancestors,
     int TotalForks,
     Dictionary<string, object>? Metadata = null,
-    string? ParentSessionId = null,
-    string? ParentThreadId = null);
+    ThreadKey? ParentThread = null);
 
 /// <summary>
 /// Session-level thread graph for branch navigation.

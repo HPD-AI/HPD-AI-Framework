@@ -1,11 +1,11 @@
 {
-  "TypeCount": 159,
-  "MethodCount": 441,
+  "TypeCount": 160,
+  "MethodCount": 447,
   "ConstructorCount": 120,
-  "PropertyCount": 517,
+  "PropertyCount": 516,
   "FieldCount": 80,
   "EventCount": 0,
-  "Fingerprint": "718c3294c01734aa693c739a278ca178657ecc13286872caffe31c185d54272d",
+  "Fingerprint": "09624cd2411ed0f14cd7860253d3156dc0d4d9b1fe45da6b4526f8d074a94313",
   "Types": [
     {
       "FullName": "HPD.Agent.AspNetCore.Evaluations.HPDAgentEvaluationEndpointRouteBuilderExtensions",
@@ -1987,6 +1987,31 @@
       "Events": []
     },
     {
+      "FullName": "HPD.Agent.Evaluations.Integration.AgentEvaluationEvent",
+      "Attributes": [
+        "[EventFamilyAttribute(\u0022evaluation\u0022)]"
+      ],
+      "BaseType": "HPD.Agent.AgentEvent",
+      "Interfaces": [
+        "HPD.Events.IEvent",
+        "System.IEquatable\u003CHPD.Agent.AgentEvent\u003E",
+        "System.IEquatable\u003CHPD.Agent.Evaluations.Integration.AgentEvaluationEvent\u003E",
+        "System.IEquatable\u003CHPD.Events.Event\u003E"
+      ],
+      "Constructors": [],
+      "Methods": [
+        "System.String[]System.String[]abstract HPD.Agent.Evaluations.Integration.AgentEvaluationEvent \u003CClone\u003E$()",
+        "System.String[]System.String[]override System.Boolean Equals(System.String[]HPD.Agent.AgentEvent? other)",
+        "System.String[]System.String[]override System.Boolean Equals(System.String[]System.Object? obj)",
+        "System.String[]System.String[]override System.Int32 GetHashCode()",
+        "System.String[]System.String[]override System.String ToString()",
+        "System.String[]System.String[]virtual System.Boolean Equals(System.String[]HPD.Agent.Evaluations.Integration.AgentEvaluationEvent? other)"
+      ],
+      "Properties": [],
+      "Fields": [],
+      "Events": []
+    },
+    {
       "FullName": "HPD.Agent.Evaluations.Integration.AgentRuntimeBuilderEvalExtensions",
       "Attributes": [],
       "BaseType": "System.Object",
@@ -2010,7 +2035,7 @@
         "[DurableEventAttribute]",
         "[EventTypeAttribute(\u0022ANNOTATION_REQUESTED\u0022)]"
       ],
-      "BaseType": "HPD.Agent.AgentEvent",
+      "BaseType": "HPD.Agent.Evaluations.Integration.AgentEvaluationEvent",
       "Interfaces": [
         "HPD.Agent.IAgentRequestEvent",
         "HPD.Agent.IAgentRequestEvent\u003CHPD.Agent.Evaluations.Integration.AnnotationResponseEvent\u003E",
@@ -2018,6 +2043,7 @@
         "HPD.Events.IRequestCorrelatedEvent",
         "HPD.Events.IRequestEvent",
         "System.IEquatable\u003CHPD.Agent.AgentEvent\u003E",
+        "System.IEquatable\u003CHPD.Agent.Evaluations.Integration.AgentEvaluationEvent\u003E",
         "System.IEquatable\u003CHPD.Agent.Evaluations.Integration.AnnotationRequestedEvent\u003E",
         "System.IEquatable\u003CHPD.Events.Event\u003E"
       ],
@@ -2026,7 +2052,7 @@
       ],
       "Methods": [
         "System.String[]System.String[]System.Boolean Equals(System.String[]HPD.Agent.Evaluations.Integration.AnnotationRequestedEvent? other)",
-        "System.String[]System.String[]override System.Boolean Equals(System.String[]HPD.Agent.AgentEvent? other)",
+        "System.String[]System.String[]override System.Boolean Equals(System.String[]HPD.Agent.Evaluations.Integration.AgentEvaluationEvent? other)",
         "System.String[]System.String[]override System.Boolean Equals(System.String[]System.Object? obj)",
         "System.String[]System.String[]override System.Int32 GetHashCode()",
         "System.String[]System.String[]override System.String ToString()",
@@ -2049,13 +2075,14 @@
         "[DurableEventAttribute]",
         "[EventTypeAttribute(\u0022ANNOTATION_RESPONSE\u0022)]"
       ],
-      "BaseType": "HPD.Agent.AgentEvent",
+      "BaseType": "HPD.Agent.Evaluations.Integration.AgentEvaluationEvent",
       "Interfaces": [
         "HPD.Agent.IAgentResponseEvent",
         "HPD.Events.IEvent",
         "HPD.Events.IRequestCorrelatedEvent",
         "HPD.Events.IResponseEvent",
         "System.IEquatable\u003CHPD.Agent.AgentEvent\u003E",
+        "System.IEquatable\u003CHPD.Agent.Evaluations.Integration.AgentEvaluationEvent\u003E",
         "System.IEquatable\u003CHPD.Agent.Evaluations.Integration.AnnotationResponseEvent\u003E",
         "System.IEquatable\u003CHPD.Events.Event\u003E"
       ],
@@ -2064,7 +2091,7 @@
       ],
       "Methods": [
         "System.String[]System.String[]System.Boolean Equals(System.String[]HPD.Agent.Evaluations.Integration.AnnotationResponseEvent? other)",
-        "System.String[]System.String[]override System.Boolean Equals(System.String[]HPD.Agent.AgentEvent? other)",
+        "System.String[]System.String[]override System.Boolean Equals(System.String[]HPD.Agent.Evaluations.Integration.AgentEvaluationEvent? other)",
         "System.String[]System.String[]override System.Boolean Equals(System.String[]System.Object? obj)",
         "System.String[]System.String[]override System.Int32 GetHashCode()",
         "System.String[]System.String[]override System.String ToString()",
@@ -2090,11 +2117,12 @@
         "[DurableEventAttribute]",
         "[EventTypeAttribute(\u0022EVAL_FAILED\u0022)]"
       ],
-      "BaseType": "HPD.Agent.AgentEvent",
+      "BaseType": "HPD.Agent.Evaluations.Integration.AgentEvaluationEvent",
       "Interfaces": [
         "HPD.Agent.IErrorEvent",
         "HPD.Events.IEvent",
         "System.IEquatable\u003CHPD.Agent.AgentEvent\u003E",
+        "System.IEquatable\u003CHPD.Agent.Evaluations.Integration.AgentEvaluationEvent\u003E",
         "System.IEquatable\u003CHPD.Agent.Evaluations.Integration.EvalFailedEvent\u003E",
         "System.IEquatable\u003CHPD.Events.Event\u003E"
       ],
@@ -2103,7 +2131,7 @@
       ],
       "Methods": [
         "System.String[]System.String[]System.Boolean Equals(System.String[]HPD.Agent.Evaluations.Integration.EvalFailedEvent? other)",
-        "System.String[]System.String[]override System.Boolean Equals(System.String[]HPD.Agent.AgentEvent? other)",
+        "System.String[]System.String[]override System.Boolean Equals(System.String[]HPD.Agent.Evaluations.Integration.AgentEvaluationEvent? other)",
         "System.String[]System.String[]override System.Boolean Equals(System.String[]System.Object? obj)",
         "System.String[]System.String[]override System.Int32 GetHashCode()",
         "System.String[]System.String[]override System.String ToString()",
@@ -2124,11 +2152,12 @@
         "[DurableEventAttribute]",
         "[EventTypeAttribute(\u0022EVAL_PERSISTENCE_FAILED\u0022)]"
       ],
-      "BaseType": "HPD.Agent.AgentEvent",
+      "BaseType": "HPD.Agent.Evaluations.Integration.AgentEvaluationEvent",
       "Interfaces": [
         "HPD.Agent.IErrorEvent",
         "HPD.Events.IEvent",
         "System.IEquatable\u003CHPD.Agent.AgentEvent\u003E",
+        "System.IEquatable\u003CHPD.Agent.Evaluations.Integration.AgentEvaluationEvent\u003E",
         "System.IEquatable\u003CHPD.Agent.Evaluations.Integration.EvalPersistenceFailedEvent\u003E",
         "System.IEquatable\u003CHPD.Events.Event\u003E"
       ],
@@ -2137,7 +2166,7 @@
       ],
       "Methods": [
         "System.String[]System.String[]System.Boolean Equals(System.String[]HPD.Agent.Evaluations.Integration.EvalPersistenceFailedEvent? other)",
-        "System.String[]System.String[]override System.Boolean Equals(System.String[]HPD.Agent.AgentEvent? other)",
+        "System.String[]System.String[]override System.Boolean Equals(System.String[]HPD.Agent.Evaluations.Integration.AgentEvaluationEvent? other)",
         "System.String[]System.String[]override System.Boolean Equals(System.String[]System.Object? obj)",
         "System.String[]System.String[]override System.Int32 GetHashCode()",
         "System.String[]System.String[]override System.String ToString()",
@@ -2158,10 +2187,11 @@
         "[DurableEventAttribute]",
         "[EventTypeAttribute(\u0022EVAL_POLICY_VIOLATION\u0022)]"
       ],
-      "BaseType": "HPD.Agent.AgentEvent",
+      "BaseType": "HPD.Agent.Evaluations.Integration.AgentEvaluationEvent",
       "Interfaces": [
         "HPD.Events.IEvent",
         "System.IEquatable\u003CHPD.Agent.AgentEvent\u003E",
+        "System.IEquatable\u003CHPD.Agent.Evaluations.Integration.AgentEvaluationEvent\u003E",
         "System.IEquatable\u003CHPD.Agent.Evaluations.Integration.EvalPolicyViolationEvent\u003E",
         "System.IEquatable\u003CHPD.Events.Event\u003E"
       ],
@@ -2170,7 +2200,7 @@
       ],
       "Methods": [
         "System.String[]System.String[]System.Boolean Equals(System.String[]HPD.Agent.Evaluations.Integration.EvalPolicyViolationEvent? other)",
-        "System.String[]System.String[]override System.Boolean Equals(System.String[]HPD.Agent.AgentEvent? other)",
+        "System.String[]System.String[]override System.Boolean Equals(System.String[]HPD.Agent.Evaluations.Integration.AgentEvaluationEvent? other)",
         "System.String[]System.String[]override System.Boolean Equals(System.String[]System.Object? obj)",
         "System.String[]System.String[]override System.Int32 GetHashCode()",
         "System.String[]System.String[]override System.String ToString()",
@@ -2191,10 +2221,11 @@
         "[DurableEventAttribute]",
         "[EventTypeAttribute(\u0022EVAL_SCORE\u0022)]"
       ],
-      "BaseType": "HPD.Agent.AgentEvent",
+      "BaseType": "HPD.Agent.Evaluations.Integration.AgentEvaluationEvent",
       "Interfaces": [
         "HPD.Events.IEvent",
         "System.IEquatable\u003CHPD.Agent.AgentEvent\u003E",
+        "System.IEquatable\u003CHPD.Agent.Evaluations.Integration.AgentEvaluationEvent\u003E",
         "System.IEquatable\u003CHPD.Agent.Evaluations.Integration.EvalScoreEvent\u003E",
         "System.IEquatable\u003CHPD.Events.Event\u003E"
       ],
@@ -2203,7 +2234,7 @@
       ],
       "Methods": [
         "System.String[]System.String[]System.Boolean Equals(System.String[]HPD.Agent.Evaluations.Integration.EvalScoreEvent? other)",
-        "System.String[]System.String[]override System.Boolean Equals(System.String[]HPD.Agent.AgentEvent? other)",
+        "System.String[]System.String[]override System.Boolean Equals(System.String[]HPD.Agent.Evaluations.Integration.AgentEvaluationEvent? other)",
         "System.String[]System.String[]override System.Boolean Equals(System.String[]System.Object? obj)",
         "System.String[]System.String[]override System.Int32 GetHashCode()",
         "System.String[]System.String[]override System.String ToString()",
@@ -3558,7 +3589,6 @@
         "System.String[]System.Int32 IterationCount { get; init; }",
         "System.String[]System.Int32 TurnIndex { get; init; }",
         "System.String[]System.String AgentName { get; init; }",
-        "System.String[]System.String ConversationId { get; init; }",
         "System.String[]System.String OutputText { get; init; }",
         "System.String[]System.String SessionId { get; init; }",
         "System.String[]System.String ThreadId { get; init; }",

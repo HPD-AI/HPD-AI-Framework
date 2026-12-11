@@ -334,7 +334,7 @@ public sealed class InMemoryAgentTuiRuntime : IHpdAgentTuiRuntime, IAgentTuiSess
                     Description = request.Description,
                     Tags = request.Tags,
                     Metadata = ToObjectDictionary(request.Metadata),
-                    OperationId = request.OperationId
+                    ForkId = request.ForkId
                 },
                 cancellationToken)
             .ConfigureAwait(false);
@@ -343,7 +343,7 @@ public sealed class InMemoryAgentTuiRuntime : IHpdAgentTuiRuntime, IAgentTuiSess
         var thread = await store.ProjectThreadAsync(sessionId, result.Target.ThreadId, ThreadProjectionPurpose.ThreadHistory, cancellationToken).ConfigureAwait(false)
             ?? throw new InvalidOperationException($"Thread '{result.Target.ThreadId}' was not found after fork.");
         return new AgentTuiThreadForkInfo(
-            result.OperationId,
+            result.ForkId,
             ToThreadInfo(thread, sessionId),
             result.SourceBoundary.SequenceNumber,
             result.Status);
@@ -491,8 +491,7 @@ public sealed class InMemoryAgentTuiRuntime : IHpdAgentTuiRuntime, IAgentTuiSess
                 static pair => pair.Key,
                 static pair => pair.Value,
                 StringComparer.Ordinal),
-            thread.ParentSessionId,
-            thread.ParentThreadId,
+            thread.ParentThread,
             thread.Metadata.ToDictionary(
                 static pair => pair.Key,
                 static pair => (object?)pair.Value,
@@ -911,8 +910,8 @@ public sealed class InMemoryAgentTuiRuntime : IHpdAgentTuiRuntime, IAgentTuiSess
                 return null;
             var operations = _runtime.ListOperations()
                 .Where(operation =>
-                    operation.Address.SessionId == active.SessionId &&
-                    operation.Address.ThreadId == active.ThreadId &&
+                    operation.Address.Thread.SessionId == active.SessionId &&
+                    operation.Address.Thread.ThreadId == active.ThreadId &&
                     (operation.OriginatingThreadExecutionId is null ||
                      operation.OriginatingThreadExecutionId == active.ThreadExecutionId))
                 .Select(ToTuiOperation)

@@ -121,11 +121,9 @@ internal sealed class TestCodingHarness(IConfig<CodingHarnessConfig> config) : C
         AgentLoopState state = AgentLoopState.InitialSafe(
             [],
             "test-run",
-            "test-conversation",
             "test-agent");
         var agentContext = new AgentContext(
             "test-agent",
-            "test-conversation",
             state,
             new EventCoordinator(),
             new Session("test-session"),

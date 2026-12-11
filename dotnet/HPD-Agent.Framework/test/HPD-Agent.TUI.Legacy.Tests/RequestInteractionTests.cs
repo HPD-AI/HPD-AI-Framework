@@ -169,7 +169,7 @@ public sealed class RequestInteractionTests
         result.Kind.Should().Be(AgentTuiInteractionResultKind.AnswerRequest);
         result.Response.Should().BeOfType<PermissionResponseEvent>()
             .Which.Should().Match<PermissionResponseEvent>(evt =>
-                evt.PermissionId == "permission-1" &&
+                evt.RequestId == "permission-1" &&
                 evt.ChoiceId == "allow_session" &&
                 evt.Feedback == null);
     }
@@ -235,7 +235,7 @@ public sealed class RequestInteractionTests
         result.Kind.Should().Be(AgentTuiInteractionResultKind.AnswerRequest);
         result.Response.Should().BeOfType<PermissionResponseEvent>()
             .Which.Should().Match<PermissionResponseEvent>(evt =>
-                evt.PermissionId == "permission-1" &&
+                evt.RequestId == "permission-1" &&
                 evt.ChoiceId == "feedback" &&
                 evt.Feedback == "Use the read-only status tool instead.");
     }
@@ -265,7 +265,7 @@ public sealed class RequestInteractionTests
         result.Kind.Should().Be(AgentTuiInteractionResultKind.AnswerRequest);
         result.Response.Should().BeOfType<PermissionResponseEvent>()
             .Which.Should().Match<PermissionResponseEvent>(evt =>
-                evt.PermissionId == "permission-1" &&
+                evt.RequestId == "permission-1" &&
                 evt.ChoiceId == "feedback" &&
                 evt.Feedback == "Permission dialog was canceled.");
     }

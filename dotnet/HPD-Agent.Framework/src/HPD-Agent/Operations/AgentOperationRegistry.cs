@@ -52,8 +52,8 @@ internal sealed class AgentOperationRegistry : IAsyncDisposable
                 await _events.AppendAsync(new AgentOperationRegisteredEvent
                 {
                     TraceId = initial.Invocation?.TraceId,
-                    SessionId = initial.Address.SessionId,
-                    ThreadId = initial.Address.ThreadId,
+                    SessionId = initial.Address.Thread.SessionId,
+                    ThreadId = initial.Address.Thread.ThreadId,
                     ThreadExecutionId = initial.OriginatingThreadExecutionId,
                     Operation = initial
                 }, cancellationToken).ConfigureAwait(false);
@@ -192,7 +192,7 @@ internal sealed class AgentOperationRegistry : IAsyncDisposable
     {
         var terminalByThread = _operations.Values
             .Where(static operation => IsTerminal(operation.Snapshot.ProviderStatus))
-            .GroupBy(static operation => (operation.Snapshot.Address.SessionId, operation.Snapshot.Address.ThreadId));
+            .GroupBy(static operation => (operation.Snapshot.Address.Thread.SessionId, operation.Snapshot.Address.Thread.ThreadId));
         foreach (var group in terminalByThread)
         {
             var ordered = group.OrderByDescending(static operation => operation.Snapshot.FinishedAt).ToArray();
@@ -215,8 +215,8 @@ internal sealed class AgentOperationRegistry : IAsyncDisposable
                 await _events.AppendAsync(new AgentOperationTombstonedEvent
                 {
                     Tombstone = tombstone,
-                    SessionId = snapshot.Address.SessionId,
-                    ThreadId = snapshot.Address.ThreadId,
+                    SessionId = snapshot.Address.Thread.SessionId,
+                    ThreadId = snapshot.Address.Thread.ThreadId,
                     ThreadExecutionId = snapshot.OriginatingThreadExecutionId
                 }, cancellationToken).ConfigureAwait(false);
                 if (_operations.TryRemove(snapshot.OperationId, out var removed))

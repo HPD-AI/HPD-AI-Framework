@@ -167,8 +167,7 @@ public sealed class AgentStreamingService : IAgentStreamingService
         {
             var owned = _host.Runtime.ListOperations().Any(operation =>
                 string.Equals(operation.OperationId, cancel.OperationId, StringComparison.Ordinal) &&
-                string.Equals(operation.Address.SessionId, thread.SessionId, StringComparison.Ordinal) &&
-                string.Equals(operation.Address.ThreadId, thread.ThreadId, StringComparison.Ordinal));
+                operation.Address.Thread == thread);
             return owned
                 ? AgentServiceResult<CancelInputEvent?>.Success(cancel)
                 : AgentServiceResult<CancelInputEvent?>.NotFound;

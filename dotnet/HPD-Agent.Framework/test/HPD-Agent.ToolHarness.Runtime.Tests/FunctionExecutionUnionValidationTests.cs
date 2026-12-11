@@ -119,10 +119,9 @@ public sealed class FunctionExecutionUnionValidationTests
                 SchemaProvider = Schema,
                 OperationContract = OperationContract()
             }));
-        var state = AgentLoopState.InitialSafe([], "run-1", "conversation-1", "AgentA");
+        var state = AgentLoopState.InitialSafe([], "run-1", "AgentA");
         var context = new AgentContext(
             "AgentA",
-            "conversation-1",
             state,
             new EventCoordinator(),
             session: null,
@@ -213,12 +212,11 @@ public sealed class FunctionExecutionUnionValidationTests
 
     private static FunctionExecutionContext CreateContext(AIFunction function)
     {
-        var state = AgentLoopState.InitialSafe([], "run-1", "conversation-1", "UnionTests");
+        var state = AgentLoopState.InitialSafe([], "run-1", "UnionTests");
         var session = new Session("session-1");
         var thread = new Thread("session-1", "union-tests") { Id = "thread-1" };
         var agentContext = new AgentContext(
             "UnionTests",
-            "conversation-1",
             state,
             new EventCoordinator(),
             session,

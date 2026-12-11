@@ -1590,7 +1590,7 @@ public sealed class EditFileTests : IDisposable
 
         var afterContext = agentContext.AsAfterFunction(
             function: null,
-            callId: beforeContext.FunctionCallId,
+            callId: beforeContext.CallId,
             result: result,
             exception: null,
             runConfig: beforeContext.RunConfig,
@@ -1644,7 +1644,7 @@ public sealed class EditFileTests : IDisposable
 
         var afterContext = agentContext.AsAfterFunction(
             function: null,
-            callId: beforeContext.FunctionCallId,
+            callId: beforeContext.CallId,
             result: result,
             exception: null,
             runConfig: beforeContext.RunConfig,
@@ -1669,7 +1669,7 @@ public sealed class EditFileTests : IDisposable
                     Name = name,
                     Description = $"Test {name} function"
                 }),
-            CallId = beforeContext.FunctionCallId,
+            CallId = beforeContext.CallId,
             Arguments = arguments,
             State = agentContext.State,
             RunConfig = beforeContext.RunConfig,
@@ -1706,12 +1706,10 @@ public sealed class EditFileTests : IDisposable
         var state = AgentLoopState.InitialSafe(
             [],
             "test-run",
-            "test-conversation",
             "test-agent");
 
         var context = new AgentContext(
             "test-agent",
-            "test-conversation",
             state,
             eventCoordinator ?? new EventCoordinator(),
             new Session("test-session"),

@@ -248,7 +248,7 @@ public sealed record DebugRuntimeBinding
                 context.TraceId,
                 sessionId,
                 threadId,
-                context.FunctionCallId),
+                context.CallId),
             State = bindingState
         };
     }

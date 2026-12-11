@@ -67,16 +67,14 @@ internal sealed class AgentRuntimeFunctionExecutor : IRuntimeFunctionExecutor
             ?? _messageProcessor.DefaultOptions
             ?? new ChatOptions();
         var messages = new List<ChatMessage>();
-        var runId = Guid.NewGuid().ToString("N");
+        var messageTurnId = Guid.NewGuid().ToString("N");
         var state = AgentLoopState.Initial(
             messages,
-            runId,
-            _runtimeContext.RuntimeId,
+            messageTurnId,
             _agentName);
 
         var agentContext = new Middleware.AgentContext(
             agentName: _agentName,
-            conversationId: _runtimeContext.RuntimeId,
             initialState: state,
             eventCoordinator: _eventCoordinator,
             threadEvents: _runtimeContext.ThreadEvents,
@@ -98,12 +96,10 @@ internal sealed class AgentRuntimeFunctionExecutor : IRuntimeFunctionExecutor
                 await _runtimeContext.RunAsync(input, ct).ConfigureAwait(false));
 
         var results = new List<RuntimeFunctionExecutionResult>(calls.Count);
-        var batchId = Guid.NewGuid().ToString("N");
         for (var i = 0; i < calls.Count; i++)
         {
             var call = FunctionExecutionCore.NormalizeProviderFunctionCall(calls[i]);
             var invocation = new ToolInvocationInfo(
-                batchId,
                 call.CallId,
                 call.Name,
                 i);

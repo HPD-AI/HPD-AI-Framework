@@ -70,7 +70,7 @@ public sealed class ProviderUsageValuationTests
             var usageEvent = (ProviderOperationUsageEvent)terminal with { ThreadSequenceNumber = 1 };
             collector.TryAcceptCommitted(new(
                 usageEvent.EventId, usageEvent.MessageTurnId, usageEvent.ThreadSequenceNumber,
-                usageEvent.OperationId, usageEvent.LogicalOperationId, usageEvent.Attempt,
+                usageEvent.ProviderAttemptId, usageEvent.ProviderRequestId, usageEvent.Attempt,
                 usageEvent.OperationKind, usageEvent.Family, usageEvent.Outcome, usageEvent.Usage,
                 usageEvent.ProviderKey, usageEvent.ModelId, usageEvent.ResponseId));
             return ValueTask.FromResult<AgentEvent>(usageEvent);
@@ -104,7 +104,7 @@ public sealed class ProviderUsageValuationTests
 
         collector.TryAcceptCommitted(Measurement("source-1", "response-1") with
         {
-            OperationId = attempt.OperationId
+            ProviderAttemptId = attempt.ProviderAttemptId
         }).Should().BeTrue();
         (await collector.CloseAsync()).Operations.Should().ContainSingle();
     }

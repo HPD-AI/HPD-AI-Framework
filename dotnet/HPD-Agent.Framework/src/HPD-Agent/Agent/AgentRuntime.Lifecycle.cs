@@ -158,14 +158,11 @@ public sealed partial class AgentRuntime
 
     private AgentContext CreateRuntimeErrorContext(AgentRuntimeContext context, CancellationToken cancellationToken)
     {
-        var conversationId = $"runtime:{context.RuntimeId}";
         return new AgentContext(
             agentName: context.AgentName,
-            conversationId: conversationId,
             initialState: AgentLoopState.InitialSafe(
                 messages: [],
-                runId: Guid.NewGuid().ToString("N"),
-                conversationId: conversationId,
+                messageTurnId: Guid.NewGuid().ToString("N"),
                 agentName: context.AgentName),
             eventCoordinator: _eventCoordinator,
             session: null,

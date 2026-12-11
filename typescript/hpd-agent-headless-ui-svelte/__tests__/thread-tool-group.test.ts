@@ -11,12 +11,12 @@ afterEach(() => {
 });
 
 function call(callId: string, name: string, status: ToolCall['status'] = 'complete'): ToolCall {
-  return { callId, name, status, messageId: 'm', startTime: new Date(0), turnId: 't', conversationId: null, executionId: null };
+  return { callId, name, status, messageId: 'm', startTime: new Date(0), turnId: 't', executionId: null };
 }
 
 function work(...tools: ToolCall[]): ThreadWorkGroup {
   return {
-    id: 'work-1', turnId: 't', conversationId: null, executionId: null, status: 'worked', label: 'Worked',
+    id: 'work-1', turnId: 't', executionId: null, status: 'worked', label: 'Worked',
     openByDefault: false, parts: tools.map((tool) => ({ type: 'tool' as const, id: `tool:${tool.callId}`, tool })),
   };
 }

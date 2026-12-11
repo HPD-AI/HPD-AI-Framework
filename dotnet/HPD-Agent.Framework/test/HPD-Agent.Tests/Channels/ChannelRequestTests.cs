@@ -30,7 +30,7 @@ public sealed class ChannelRequestTests
         Assert.IsType<AgentAdmission.Started>(await channel.SendAsync(new ChannelInput { Sender = Ada, Text = "erase it" }));
         var pending = Assert.Single(await PendingAsync(channel, 1));
         var request = Assert.IsType<PermissionRequestEvent>(pending.Snapshot.Request);
-        Assert.Equal(request.PermissionId, pending.RequestId);
+        Assert.Equal(request.RequestId, pending.RequestId);
         var prompt = Assert.IsType<ChannelRequestPrompt>(pending.Prompt);
 
         Assert.Equal("Erase", prompt.Title);
@@ -40,7 +40,7 @@ public sealed class ChannelRequestTests
         Assert.Contains(prompt.Choices, static choice => choice.Kind == ChannelRequestChoiceKind.Deny);
         var approve = prompt.Choices.First(static choice => choice.Kind == ChannelRequestChoiceKind.Approve);
 
-        var result = await channel.RespondAsync(request.PermissionId, prompt.CreateChoiceResponse(approve.Id), Ada);
+        var result = await channel.RespondAsync(request.RequestId, prompt.CreateChoiceResponse(approve.Id), Ada);
 
         Assert.Equal(AgentRespondStatus.Accepted, result.Status);
         await Task.WhenAll(channel.Runs).WaitAsync(Wait);
@@ -72,7 +72,7 @@ public sealed class ChannelRequestTests
             [ChannelRequestChoiceKind.Approve, ChannelRequestChoiceKind.Deny, ChannelRequestChoiceKind.Other],
             prompt.Choices.Select(static choice => choice.Kind));
         var response = Assert.IsType<PermissionResponseEvent>(prompt.CreateChoiceResponse("deny"));
-        Assert.Equal(("p1", "source", "deny"), (response.PermissionId, response.SourceName, response.ChoiceId));
+        Assert.Equal(("p1", "source", "deny"), (response.RequestId, response.SourceName, response.ChoiceId));
         var error = Assert.Throws<ArgumentException>(() => prompt.CreateChoiceResponse("maybe"));
         Assert.Contains("allow, deny, tell", error.Message);
     }

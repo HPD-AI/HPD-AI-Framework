@@ -135,7 +135,7 @@ public sealed class DebugOperationDispatcher
         FunctionExecutionContext context)
     {
         if (operation is not DebugTreeOperation treeOperation ||
-            context.FunctionCallId is not { Length: > 0 } toolCallId)
+            context.CallId is not { Length: > 0 } toolCallId)
             return;
         var presentation = PresentationEvent(operation, toolCallId);
         if (presentation is null) return;
@@ -729,7 +729,7 @@ public sealed class DebugOperationDispatcher
             var @event = await _breakpointEvents.CreateAsync(
                 mutation,
                 workspace,
-                context.FunctionCallId,
+                context.CallId,
                 action,
                 treeId,
                 session.AdapterPlan.AdapterId,

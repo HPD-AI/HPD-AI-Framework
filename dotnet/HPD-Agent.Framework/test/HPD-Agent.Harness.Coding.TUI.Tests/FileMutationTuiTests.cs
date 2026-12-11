@@ -491,7 +491,6 @@ public sealed class FileMutationTuiTests
             "main",
             evt,
             messageTurnId: "turn-1",
-            conversationId: "session",
             iteration: 1,
             inputMessageCount: 1,
             isResume: false,

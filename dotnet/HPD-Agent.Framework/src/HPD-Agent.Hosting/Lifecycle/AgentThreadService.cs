@@ -142,7 +142,7 @@ public sealed class AgentThreadService : IAgentThreadService
                     Tags = request.Tags is { Count: > 0 } ? request.Tags : null,
                     Metadata = request.Metadata,
                     Compaction = request.Compaction ?? new InheritThreadForkCompaction(),
-                    OperationId = request.OperationId,
+                    ForkId = request.ForkId,
                     AgentId = request.AgentId
                 },
                 cancellationToken);
@@ -167,7 +167,7 @@ public sealed class AgentThreadService : IAgentThreadService
             ?? throw new InvalidOperationException($"Thread '{forkResult.Target.ThreadId}' not found after fork.");
 
         return AgentServiceResult<ThreadForkResultDto>.Success(new ThreadForkResultDto(
-            forkResult.OperationId,
+            forkResult.ForkId,
             newThread.ToDto(forkResult.Target.SessionId),
             forkResult.SourceBoundary.SequenceNumber,
             forkResult.Status));

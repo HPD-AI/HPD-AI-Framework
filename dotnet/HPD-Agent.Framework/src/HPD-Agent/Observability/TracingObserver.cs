@@ -132,13 +132,13 @@ public sealed class TracingObserver : IDisposable
 
             case PermissionRequestEvent e:
                 AddEventToIteration(e.TraceId!, "permission.request",
-                    ["permission_id", e.PermissionId, "authority", e.Authority ?? ""]);
+                    ["request_id", e.RequestId, "authority", e.Authority ?? ""]);
                 break;
 
             case PermissionResponseEvent e:
                 AddEventToIteration(e.TraceId!, "permission.response",
                     [
-                        "permission_id", e.PermissionId,
+                        "request_id", e.RequestId,
                         "choice_id", e.ChoiceId,
                         "feedback", e.Feedback ?? string.Empty
                     ]);
@@ -182,7 +182,6 @@ public sealed class TracingObserver : IDisposable
 
         activity.SetTag("agent.id", e.AgentId);
         activity.SetTag("agent.name", e.AgentName);
-        activity.SetTag("agent.conversation_id", e.ConversationId);
         activity.SetTag("agent.message_turn_id", e.MessageTurnId);
         activity.SetTag("hpd.trace_id", e.TraceId);  // our ID, for cross-referencing events
         if (e.SpanId is not null)
@@ -261,7 +260,7 @@ public sealed class TracingObserver : IDisposable
                 activity.SetTag("model.provider", provider);
             if (e.ModelId is { Length: > 0 } model)
                 activity.SetTag("model.id", model);
-            activity.SetTag("model.operation_id", e.OperationId);
+            activity.SetTag("model.operation_id", e.ProviderAttemptId);
             activity.SetTag("model.attempt", e.Attempt);
             activity.SetTag("model.outcome", e.Outcome.ToString());
             if (e.Usage is { } usage)
@@ -329,7 +328,7 @@ public sealed class TracingObserver : IDisposable
 
     private void OnFunctionInvocationAudited(FunctionInvocationAuditedEvent e)
     {
-        if (!_openSpans.TryGetValue(e.Invocation.FunctionCallId, out Activity? activity))
+        if (!_openSpans.TryGetValue(e.Invocation.CallId, out Activity? activity))
             return;
         if (e.Invocation.Action is { Length: > 0 } action)
             activity.SetTag("function.action", action);
@@ -433,7 +432,7 @@ public sealed class TracingObserver : IDisposable
             ["provider.operation.kind"] = e.OperationKind.ToString(),
             ["provider.operation.outcome"] = e.Outcome.ToString(),
             ["provider.operation.attempt"] = e.Attempt,
-            ["provider.operation.id"] = e.OperationId,
+            ["provider.operation.id"] = e.ProviderAttemptId,
             ["model.provider"] = e.ProviderKey ?? "",
             ["model.id"] = e.ModelId ?? "",
             ["model.usage.input_tokens"] = e.Usage?.InputTokenCount ?? 0,

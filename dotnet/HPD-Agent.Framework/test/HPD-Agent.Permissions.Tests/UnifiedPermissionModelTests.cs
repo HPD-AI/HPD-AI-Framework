@@ -27,7 +27,7 @@ public sealed class UnifiedPermissionModelTests
             RecordId = PermissionRecordIdentity.Create(key,
                 rule is null ? PermissionPersistenceKind.Session : PermissionPersistenceKind.ValidatedRule,
                 rule is null ? null : "rule.v1", rule),
-            PermissionId = index.ToString(), Key = key,
+            RequestId = index.ToString(), Key = key,
             Persistence = rule is null ? PermissionPersistenceKind.Session : PermissionPersistenceKind.ValidatedRule,
             RuleTypeId = rule is null ? null : "rule.v1", CanonicalRule = rule, CreatedAt = DateTimeOffset.UtcNow
         };
@@ -132,7 +132,7 @@ public sealed class UnifiedPermissionModelTests
             Arguments: Json("{\"path\":\"/tmp/report.md\"}"));
 
         var prompt = request.GetPrompt();
-        Assert.Equal("permission-1", prompt.PermissionId);
+        Assert.Equal("permission-1", prompt.RequestId);
         Assert.Equal("call-1", prompt.CallId);
         Assert.Equal("write_file", prompt.FunctionName);
         Assert.Equal("write", prompt.Action);
@@ -165,9 +165,9 @@ public sealed class UnifiedPermissionModelTests
         var second = first with { CanonicalRule = Json("{\"command\":\"git diff\"}") };
         second = second with { RecordId = PermissionRecordIdentity.Create(second.Key, second.Persistence, second.RuleTypeId, second.CanonicalRule) };
         var state = PermissionDecisionIndex.Apply(PermissionDecisionIndex.Apply(null, first), second);
-        state = PermissionDecisionIndex.Apply(state, first with { PermissionId = "new-user-decision" });
+        state = PermissionDecisionIndex.Apply(state, first with { RequestId = "new-user-decision" });
         Assert.Equal(2, state.Decisions.Length);
-        Assert.Contains(state.Decisions, record => record.RecordId == first.RecordId && record.PermissionId == "new-user-decision");
+        Assert.Contains(state.Decisions, record => record.RecordId == first.RecordId && record.RequestId == "new-user-decision");
         Assert.Contains(second, state.Decisions);
     }
 
@@ -280,6 +280,6 @@ public sealed class UnifiedPermissionModelTests
         Name = "write", SchemaProvider = () => Json("{\"type\":\"object\",\"properties\":{},\"additionalProperties\":false}"),
         FunctionPermission = AIFunctionPermissionDeclaration.Required("write")
     });
-    private static AgentContext Context() => new("test", "test",
-        AgentLoopState.Initial([], "run", "test", "test"), new EventCoordinator(), null, null, CancellationToken.None);
+    private static AgentContext Context() => new("test",
+        AgentLoopState.Initial([], "run", "test"), new EventCoordinator(), null, null, CancellationToken.None);
 }

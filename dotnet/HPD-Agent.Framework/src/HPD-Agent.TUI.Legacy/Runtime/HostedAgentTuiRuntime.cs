@@ -511,7 +511,7 @@ public sealed class HostedAgentTuiRuntime : IHpdAgentTuiRuntime, IAgentTuiSessio
             ("description", JsonValue.Create(request.Description)),
             ("tags", ToJsonArray(request.Tags)),
             ("metadata", ToJsonObject(request.Metadata)),
-            ("operationId", JsonValue.Create(request.OperationId)),
+            ("forkId", JsonValue.Create(request.ForkId)),
             ("agentId", JsonValue.Create(agentId))));
         using var response = await PostJsonEnvelopeAsync(
                 $"sessions/{Escape(sessionId)}/threads/{Escape(sourceThreadId)}/fork",
@@ -592,7 +592,7 @@ public sealed class HostedAgentTuiRuntime : IHpdAgentTuiRuntime, IAgentTuiSessio
         CancellationToken cancellationToken = default)
     {
         var children = (await ListThreadsAsync(sessionId, cancellationToken).ConfigureAwait(false))
-            .Where(thread => thread.ParentSessionId == sessionId && thread.ParentThreadId == threadId)
+            .Where(thread => thread.ParentThread == new ThreadKey(sessionId, threadId))
             .OrderBy(static thread => thread.CreatedAt)
             .ThenBy(static thread => thread.Id, StringComparer.Ordinal)
             .ToArray();
@@ -1355,9 +1355,13 @@ public sealed class HostedAgentTuiRuntime : IHpdAgentTuiRuntime, IAgentTuiSessio
             GetOptionalInt32(element, "totalForks") ?? 0,
             ReadStringArray(element, "tags"),
             ReadStringMap(element, "ancestors"),
-            GetOptionalString(element, "parentSessionId"),
-            GetOptionalString(element, "parentThreadId"),
+            ReadThreadKey(element, "parentThread"),
             ReadObjectMap(element, "metadata"));
+
+    private static ThreadKey? ReadThreadKey(JsonElement element, string propertyName)
+        => element.TryGetProperty(propertyName, out var value) && value.ValueKind == JsonValueKind.Object
+            ? new ThreadKey(GetRequiredString(value, "sessionId"), GetRequiredString(value, "threadId"))
+            : null;
 
     private static AgentTuiThreadGraph ParseThreadGraph(JsonElement element) =>
         new(

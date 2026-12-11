@@ -81,8 +81,7 @@ public sealed class SubAgentContinuationConcurrencyTests
         var child = new ThreadKey(session.Id, "child");
         await store.AppendThreadEventsAsync(
             child,
-            [new ThreadCreatedEvent(null, null, null, null, DateTime.UtcNow,
-                parent.SessionId, parent.ThreadId)
+            [new ThreadCreatedEvent(null, null, null, null, DateTime.UtcNow,new ThreadKey(parent.SessionId, parent.ThreadId))
             {
                 SessionId = child.SessionId,
                 ThreadId = child.ThreadId
@@ -93,10 +92,10 @@ public sealed class SubAgentContinuationConcurrencyTests
             LocalId = new SubAgentLocalId("worker-1"),
             RoleName = "worker",
             CapabilityId = CapabilityId.Create("test:worker"),
-            ChildAgentId = "worker-agent",
+            AgentId = "worker-agent",
             ChildThread = child,
             CreationContext = SubAgentCreationContext.Fresh,
-            CreationInvocationId = "create-worker",
+            InvocationId = "create-worker",
             ParentToolCallId = "call-worker",
             CreatedAt = DateTimeOffset.UtcNow
         });
@@ -105,12 +104,13 @@ public sealed class SubAgentContinuationConcurrencyTests
         var function = AIFunctionFactory.Create(
             (string value) => value,
             new AIFunctionFactoryOptions { Name = "SubAgents" });
-        var state = AgentLoopState.InitialSafe([], "run", "conversation", "parent-agent");
+        var state = AgentLoopState.InitialSafe([], "run", "parent-agent");
         var capabilities = new RuntimeCapabilityRegistry();
         capabilities.Set(new AgentOperationRegistry(new StoreOperationSink(store)));
         var agentContext = new AgentContext(
-            "parent-agent", "conversation", state, new HPD.Events.Core.EventCoordinator(),
-            session, parentThread, CancellationToken.None, services: services, runtimeCapabilities: capabilities);
+            "parent-agent", state, new HPD.Events.Core.EventCoordinator(),
+            session, parentThread, CancellationToken.None, services: services, runtimeCapabilities: capabilities,
+            agentId: "parent-agent");
         var before = agentContext.AsBeforeFunction(
             function, "tool-call", new Dictionary<string, object?>(), new AgentRunConfig(), null, null);
         var context = new FunctionExecutionContext(before, new FunctionRequest

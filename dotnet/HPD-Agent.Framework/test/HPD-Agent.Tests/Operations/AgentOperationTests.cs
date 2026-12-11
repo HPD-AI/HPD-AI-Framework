@@ -402,8 +402,7 @@ public sealed class AgentOperationTests
                 OperationId = "operation-1",
                 Name = "build<&\"",
                 ProviderStatus = "completed",
-                Summary = "done < safely",
-                SourceThreadExecutionId = "source-execution"
+                Summary = "done < safely"
             }
         ])
         {
@@ -478,10 +477,10 @@ public sealed class AgentOperationTests
 
         var admitted = Assert.IsType<AgentOperationNotificationInputEvent>(await input.Reader.ReadAsync());
         Assert.Equal("notification-execution", admitted.ThreadExecutionId);
-        Assert.Equal("source-execution", Assert.Single(admitted.Notifications).SourceThreadExecutionId);
+        Assert.Equal(operation.OperationId, Assert.Single(admitted.Notifications).OperationId);
         var queued = await queuedInbox.Reader.ReadAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(5));
         Assert.Equal("notification-execution", queued.ThreadExecutionId);
-        Assert.Equal("source-execution", queued.Notification.SourceThreadExecutionId);
+        Assert.Equal(operation.OperationId, queued.Notification.OperationId);
     }
 
     [Fact]
@@ -743,15 +742,16 @@ public sealed class AgentOperationTests
         var capabilities = new RuntimeCapabilityRegistry();
         await using var registry = new AgentOperationRegistry(new TestEventSink());
         capabilities.Set(registry);
-        var state = AgentLoopState.InitialSafe([], "run", "conversation", "agent");
+        var state = AgentLoopState.InitialSafe([], "run", "agent");
         var session = new global::HPD.Agent.Session("session");
         var thread = new Thread("session", "agent") { Id = "thread" };
         var agentContext = new AgentContext(
-            "agent", "conversation", state, new HPD.Events.Core.EventCoordinator(),
+            "agent", state, new HPD.Events.Core.EventCoordinator(),
             session, thread, default,
             runtimeCapabilities: capabilities,
             toolHarnessExecutionScope: execution,
-            threadExecutionId: "execution");
+            threadExecutionId: "execution",
+            agentId: "agent");
         var function = AIFunctionFactory.Create(() => "ok", "operation_tool");
         var before = agentContext.AsBeforeFunction(
             function, "call", new Dictionary<string, object?>(), new AgentRunConfig());
@@ -806,15 +806,16 @@ public sealed class AgentOperationTests
         var capabilities = new RuntimeCapabilityRegistry();
         await using var registry = new AgentOperationRegistry(new TestEventSink());
         capabilities.Set(registry);
-        var state = AgentLoopState.InitialSafe([], "run", "conversation", "agent");
+        var state = AgentLoopState.InitialSafe([], "run", "agent");
         var session = new global::HPD.Agent.Session("session");
         var thread = new Thread("session", "agent") { Id = "thread" };
         var agentContext = new AgentContext(
-            "agent", "conversation", state, new HPD.Events.Core.EventCoordinator(),
+            "agent", state, new HPD.Events.Core.EventCoordinator(),
             session, thread, default,
             effectiveChatClient: handle,
             runtimeCapabilities: capabilities,
-            threadExecutionId: "execution");
+            threadExecutionId: "execution",
+            agentId: "agent");
         var function = AIFunctionFactory.Create(() => "ok", "operation_tool");
         var before = agentContext.AsBeforeFunction(
             function, "call", new Dictionary<string, object?>(), new AgentRunConfig());
@@ -861,7 +862,7 @@ public sealed class AgentOperationTests
             registry,
             AgentOperationSourceKind.LocalTool,
             "scheduling-failure",
-            new AgentExecutionAddress("agent", "session", "thread"),
+            new AgentExecutionAddress("agent", new ThreadKey("session", "thread")),
             "execution",
             null,
             null,
@@ -885,7 +886,7 @@ public sealed class AgentOperationTests
             registry,
             AgentOperationSourceKind.LocalTool,
             "shutdown",
-            new AgentExecutionAddress("agent", "session", "thread"),
+            new AgentExecutionAddress("agent", new ThreadKey("session", "thread")),
             "execution",
             null,
             null,
@@ -922,7 +923,7 @@ public sealed class AgentOperationTests
             registry,
             AgentOperationSourceKind.LocalTool,
             "compact",
-            new AgentExecutionAddress("agent", "session", "thread"),
+            new AgentExecutionAddress("agent", new ThreadKey("session", "thread")),
             "execution",
             null,
             null,
@@ -1033,7 +1034,7 @@ public sealed class AgentOperationTests
             ProviderOperationId = "remote-1",
             SourceKind = AgentOperationSourceKind.McpTask,
             Name = "remote tool",
-            Address = new AgentExecutionAddress("agent", "session", "thread"),
+            Address = new AgentExecutionAddress("agent", new ThreadKey("session", "thread")),
             ProviderStatus = AgentOperationProviderStatus.Accepted,
             ObservationStatus = AgentOperationObservationStatus.Attached,
             Control = new AgentOperationControl(

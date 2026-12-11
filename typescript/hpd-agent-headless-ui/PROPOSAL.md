@@ -91,7 +91,6 @@ interface ThreadProjectionSnapshot {
   threadExecution?: ThreadExecutionView;
   activity: ThreadActivity;
   currentTurnId?: string;
-  currentConversationId?: string;
   currentExecutionId?: string;
   error?: Error;
   canSend: boolean;
@@ -161,8 +160,8 @@ new request type.
 Controller helpers exist for common responses:
 
 ```ts
-const result = await thread.approve(permissionId);
-await thread.deny(permissionId, 'Not allowed');
+const result = await thread.approve(requestId);
+await thread.deny(requestId, 'Not allowed');
 await thread.clarify(requestId, 'Use the production tenant');
 await thread.answerClientToolRequest(requestId, result);
 ```

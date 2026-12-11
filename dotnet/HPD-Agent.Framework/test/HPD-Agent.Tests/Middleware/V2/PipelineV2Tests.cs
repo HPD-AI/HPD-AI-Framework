@@ -340,12 +340,10 @@ public class PipelineV2Tests
         var state = AgentLoopState.InitialSafe(
             new List<ChatMessage>(),
             "run123",
-            "conv123",
             "TestAgent");
 
         var agentContext = new AgentContext(
             "TestAgent",
-            "conv123",
             state,
             new HPD.Events.Core.EventCoordinator(),
             new global::HPD.Agent.Session("test-session"),
@@ -364,12 +362,10 @@ public class PipelineV2Tests
         var state = AgentLoopState.InitialSafe(
             new List<ChatMessage>(),
             "run123",
-            "conv123",
             "TestAgent");
 
         var agentContext = new AgentContext(
             "TestAgent",
-            "conv123",
             state,
             new HPD.Events.Core.EventCoordinator(),
             new global::HPD.Agent.Session("test-session"),
@@ -384,12 +380,10 @@ public class PipelineV2Tests
         var state = AgentLoopState.InitialSafe(
             new List<ChatMessage>(),
             "run123",
-            "conv123",
             "TestAgent");
 
         var agentContext = new AgentContext(
             "TestAgent",
-            "conv123",
             state,
             new HPD.Events.Core.EventCoordinator(),
             new global::HPD.Agent.Session("test-session"),
@@ -407,7 +401,6 @@ public class PipelineV2Tests
         var state = AgentLoopState.InitialSafe(
             new List<ChatMessage>(),
             "run123",
-            "conv123",
             "TestAgent");
 
         return new AgentModelTurnRequest
@@ -426,7 +419,6 @@ public class PipelineV2Tests
         var state = AgentLoopState.InitialSafe(
             new List<ChatMessage>(),
             "run123",
-            "conv123",
             "TestAgent");
 
         var function = AIFunctionFactory.Create(() => "test", "TestFunc");

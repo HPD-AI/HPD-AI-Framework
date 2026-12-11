@@ -22,8 +22,7 @@ public sealed record ThreadCreatedEvent(
     List<string>? Tags,
     Dictionary<string, object>? ThreadMetadata,
     DateTime CreatedAt,
-    string? ParentSessionId = null,
-    string? ParentThreadId = null,
+    ThreadKey? ParentThread = null,
     string? ForkedFrom = null,
     string? ForkedAtMessageId = null,
     int? ForkedAtMessageIndex = null,
@@ -42,8 +41,7 @@ public sealed record ThreadUpdatedEvent(
     string? Description,
     List<string>? Tags,
     Dictionary<string, object>? ThreadMetadata,
-    string? ParentSessionId = null,
-    string? ParentThreadId = null,
+    ThreadKey? ParentThread = null,
     string? ForkedFrom = null,
     string? ForkedAtMessageId = null,
     int? ForkedAtMessageIndex = null,
@@ -62,7 +60,11 @@ public sealed record ContentAddedEvent(
     AgentMessageSource Source = AgentMessageSource.Unspecified,
     AgentMessageVisibility Visibility = AgentMessageVisibility.Transcript,
     AgentMessagePersistence Persistence = AgentMessagePersistence.ThreadHistory,
-    AdditionalPropertiesDictionary? AdditionalProperties = null) : AgentContentEvent;
+    AdditionalPropertiesDictionary? AdditionalProperties = null) : AgentContentEvent
+{
+    /// <summary>The message turn that produced this content, when one did.</summary>
+    public string? MessageTurnId { get; init; }
+}
 
 [HPD.Agent.Serialization.DurableEvent(Required = true)]
 [HPD.Agent.Serialization.EventType("THREAD_MIDDLEWARE_STATE_COMMITTED")]
@@ -141,8 +143,7 @@ internal static class ThreadEventFactory
             thread.Tags,
             thread.Metadata.Count > 0 ? thread.Metadata : null,
             thread.CreatedAt,
-            thread.ParentSessionId,
-            thread.ParentThreadId,
+            thread.ParentThread,
             thread.ForkedFrom,
             thread.ForkedAtMessageId,
             thread.ForkedAtMessageIndex,
@@ -158,8 +159,7 @@ internal static class ThreadEventFactory
             thread.Description,
             thread.Tags,
             thread.Metadata.Count > 0 ? thread.Metadata : null,
-            thread.ParentSessionId,
-            thread.ParentThreadId,
+            thread.ParentThread,
             thread.ForkedFrom,
             thread.ForkedAtMessageId,
             thread.ForkedAtMessageIndex,
@@ -226,8 +226,7 @@ internal static class ThreadEventFactory
         string threadId,
         string? messageTurnId,
         string messageId,
-        string role,
-        int iteration) =>
+        string role) =>
         TextMessageStarted(
             sessionId,
             threadId,
@@ -235,8 +234,7 @@ internal static class ThreadEventFactory
             messageId,
             role,
             SourceFromRole(role),
-            VisibilityFromRole(role),
-            iteration);
+            VisibilityFromRole(role));
 
     public static AgentEvent TextMessageStarted(
         string sessionId,
@@ -246,7 +244,6 @@ internal static class ThreadEventFactory
         string role,
         AgentMessageSource source,
         AgentMessageVisibility visibility,
-        int iteration,
         AgentMessagePersistence persistence = AgentMessagePersistence.ThreadHistory,
         string? authorName = null,
         DateTimeOffset? createdAt = null,
@@ -263,7 +260,7 @@ internal static class ThreadEventFactory
             clientInputId,
             additionalProperties is null ? null : SanitizeAdditionalProperties(additionalProperties))
         {
-            EventFlowId = messageTurnId
+            MessageTurnId = messageTurnId
         });
 
     private static AgentMessageSource SourceFromRole(string role) =>
@@ -288,11 +285,10 @@ internal static class ThreadEventFactory
         string threadId,
         string? messageTurnId,
         string messageId,
-        string text,
-        int iteration) =>
+        string text) =>
         Scope(sessionId, threadId, new TextDeltaEvent(text, messageId)
         {
-            EventFlowId = messageTurnId
+            MessageTurnId = messageTurnId
         });
 
     public static AgentEvent UserMessage(
@@ -301,23 +297,21 @@ internal static class ThreadEventFactory
         string? messageTurnId,
         string messageId,
         string text,
-        int iteration,
         string? authorName = null,
         string? authorId = null) =>
         Scope(sessionId, threadId, new UserMessageEvent(text, messageId, authorName, authorId)
         {
-            EventFlowId = messageTurnId
+            MessageTurnId = messageTurnId
         });
 
     public static AgentEvent TextMessageCompleted(
         string sessionId,
         string threadId,
         string? messageTurnId,
-        string messageId,
-        int iteration) =>
+        string messageId) =>
         Scope(sessionId, threadId, new TextMessageEndEvent(messageId)
         {
-            EventFlowId = messageTurnId
+            MessageTurnId = messageTurnId
         });
 
     public static AgentEvent ThreadMiddlewareStateCommitted(
@@ -336,14 +330,12 @@ internal static class ThreadEventFactory
         string sessionId,
         string threadId,
         string messageTurnId,
-        string conversationId,
         string agentId,
         string agentName,
         int inputMessageCount,
         bool isResume) =>
         Scope(sessionId, threadId, new MessageTurnStartedEvent(
             messageTurnId,
-            conversationId,
             agentId,
             agentName)
         {
@@ -355,7 +347,6 @@ internal static class ThreadEventFactory
         string sessionId,
         string threadId,
         string messageTurnId,
-        string conversationId,
         string agentId,
         string agentName,
         int iteration,
@@ -365,7 +356,6 @@ internal static class ThreadEventFactory
         MessageTurnUsageSummary usage) =>
         Scope(sessionId, threadId, new MessageTurnFinishedEvent(
             messageTurnId,
-            conversationId,
             agentId,
             agentName,
             duration,
@@ -380,14 +370,12 @@ internal static class ThreadEventFactory
         string sessionId,
         string threadId,
         string messageTurnId,
-        string? conversationId,
         string agentId,
         string agentName,
         Exception exception,
         MessageTurnUsageSummary usage) =>
         Scope(sessionId, threadId, new MessageTurnErrorEvent(messageTurnId, exception.Message, usage, exception)
         {
-            ConversationId = conversationId,
             AgentId = agentId,
             AgentName = agentName,
             ErrorType = exception.GetType().Name
@@ -398,11 +386,10 @@ internal static class ThreadEventFactory
         string threadId,
         string? messageTurnId,
         string messageId,
-        string role,
-        int iteration) =>
+        string role) =>
         Scope(sessionId, threadId, new ReasoningMessageStartEvent(messageId, role)
         {
-            EventFlowId = messageTurnId
+            MessageTurnId = messageTurnId
         });
 
     public static AgentEvent ReasoningDelta(
@@ -411,22 +398,20 @@ internal static class ThreadEventFactory
         string? messageTurnId,
         string messageId,
         string text,
-        string? protectedData,
-        int iteration) =>
+        string? protectedData) =>
         Scope(sessionId, threadId, new ReasoningDeltaEvent(text, messageId, protectedData)
         {
-            EventFlowId = messageTurnId
+            MessageTurnId = messageTurnId
         });
 
     public static AgentEvent ReasoningCompleted(
         string sessionId,
         string threadId,
         string? messageTurnId,
-        string messageId,
-        int iteration) =>
+        string messageId) =>
         Scope(sessionId, threadId, new ReasoningMessageEndEvent(messageId)
         {
-            EventFlowId = messageTurnId
+            MessageTurnId = messageTurnId
         });
 
     public static AgentEvent ToolCallStarted(
@@ -437,11 +422,10 @@ internal static class ThreadEventFactory
         string name,
         string messageId,
         string? toolharnessName,
-        ToolCallType? callType,
-        int iteration) =>
+        ToolCallType? callType) =>
         Scope(sessionId, threadId, new ToolCallStartEvent(callId, name, messageId, toolharnessName, callType)
         {
-            EventFlowId = messageTurnId
+            MessageTurnId = messageTurnId
         });
 
     public static AgentEvent ToolCallArgs(
@@ -449,11 +433,10 @@ internal static class ThreadEventFactory
         string threadId,
         string? messageTurnId,
         string callId,
-        string argsJson,
-        int iteration) =>
+        string argsJson) =>
         Scope(sessionId, threadId, new ToolCallArgsEvent(callId, argsJson)
         {
-            EventFlowId = messageTurnId
+            MessageTurnId = messageTurnId
         });
 
     public static AgentEvent ToolCallResult(
@@ -465,12 +448,11 @@ internal static class ThreadEventFactory
         ToolResultPayload result,
         string? toolharnessName,
         ToolCallType? callType,
-        int iteration,
         string? name = null,
         bool isError = false) =>
         Scope(sessionId, threadId, new ToolCallResultEvent(callId, result, toolharnessName, callType, name)
         {
-            EventFlowId = messageTurnId,
+            MessageTurnId = messageTurnId,
             MessageId = messageId,
             IsError = isError
         });
@@ -480,21 +462,40 @@ internal static class ThreadEventFactory
         string threadId,
         string? messageTurnId,
         string callId,
-        int iteration,
         string messageId,
         string name,
         string argsJson) =>
         Scope(sessionId, threadId, new ToolCallEndEvent(callId, messageId, name, argsJson)
         {
-            EventFlowId = messageTurnId
+            MessageTurnId = messageTurnId
         });
+
+    /// <summary>The message turn a journal content or turn event belongs to, when it has one.</summary>
+    internal static string? MessageTurnIdOf(AgentEvent evt) => evt switch
+    {
+        ContentAddedEvent e => e.MessageTurnId,
+        TextMessageStartEvent e => e.MessageTurnId,
+        TextDeltaEvent e => e.MessageTurnId,
+        UserMessageEvent e => e.MessageTurnId,
+        TextMessageEndEvent e => e.MessageTurnId,
+        ReasoningMessageStartEvent e => e.MessageTurnId,
+        ReasoningDeltaEvent e => e.MessageTurnId,
+        ReasoningMessageEndEvent e => e.MessageTurnId,
+        ToolCallStartEvent e => e.MessageTurnId,
+        ToolCallArgsEvent e => e.MessageTurnId,
+        ToolCallResultEvent e => e.MessageTurnId,
+        ToolCallEndEvent e => e.MessageTurnId,
+        MessageTurnStartedEvent e => e.MessageTurnId,
+        MessageTurnFinishedEvent e => e.MessageTurnId,
+        MessageTurnErrorEvent e => e.MessageTurnId,
+        _ => null
+    };
 
     public static AgentEvent? FromAgentEvent(
         string sessionId,
         string threadId,
         AgentEvent evt,
         string? messageTurnId,
-        string? conversationId,
         int iteration,
         int inputMessageCount,
         bool isResume,
@@ -519,34 +520,34 @@ internal static class ThreadEventFactory
             }),
 
             TextMessageStartEvent textStarted when messageTurnId != null =>
-                Scope(sessionId, threadId, textStarted with { EventFlowId = messageTurnId }),
+                Scope(sessionId, threadId, textStarted with { MessageTurnId = messageTurnId }),
 
             TextDeltaEvent textDelta when messageTurnId != null =>
-                Scope(sessionId, threadId, textDelta with { EventFlowId = messageTurnId }),
+                Scope(sessionId, threadId, textDelta with { MessageTurnId = messageTurnId }),
 
             TextMessageEndEvent textCompleted when messageTurnId != null =>
-                Scope(sessionId, threadId, textCompleted with { EventFlowId = messageTurnId }),
+                Scope(sessionId, threadId, textCompleted with { MessageTurnId = messageTurnId }),
 
             ReasoningMessageStartEvent reasoningStarted when messageTurnId != null =>
-                Scope(sessionId, threadId, reasoningStarted with { EventFlowId = messageTurnId }),
+                Scope(sessionId, threadId, reasoningStarted with { MessageTurnId = messageTurnId }),
 
             ReasoningDeltaEvent reasoningDelta when messageTurnId != null =>
-                Scope(sessionId, threadId, reasoningDelta with { EventFlowId = messageTurnId }),
+                Scope(sessionId, threadId, reasoningDelta with { MessageTurnId = messageTurnId }),
 
             ReasoningMessageEndEvent reasoningCompleted when messageTurnId != null =>
-                Scope(sessionId, threadId, reasoningCompleted with { EventFlowId = messageTurnId }),
+                Scope(sessionId, threadId, reasoningCompleted with { MessageTurnId = messageTurnId }),
 
             ToolCallStartEvent toolStarted =>
-                Scope(sessionId, threadId, toolStarted with { EventFlowId = messageTurnId }),
+                Scope(sessionId, threadId, toolStarted with { MessageTurnId = messageTurnId }),
 
             ToolCallArgsEvent toolArgs =>
-                Scope(sessionId, threadId, toolArgs with { EventFlowId = messageTurnId }),
+                Scope(sessionId, threadId, toolArgs with { MessageTurnId = messageTurnId }),
 
             ToolCallResultEvent toolResult =>
-                Scope(sessionId, threadId, toolResult with { EventFlowId = messageTurnId }),
+                Scope(sessionId, threadId, toolResult with { MessageTurnId = messageTurnId }),
 
             ToolCallEndEvent toolCompleted =>
-                Scope(sessionId, threadId, toolCompleted with { EventFlowId = messageTurnId }),
+                Scope(sessionId, threadId, toolCompleted with { MessageTurnId = messageTurnId }),
 
             _ => Scope(sessionId, threadId, evt)
         };

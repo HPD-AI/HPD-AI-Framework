@@ -968,10 +968,16 @@ public sealed class HpdBaseSessionStore : ISessionStore, IThreadDeltaStore
         string messageId,
         string kind)
     {
+        var messageTurnId = first switch
+        {
+            TextDeltaEvent text => text.MessageTurnId,
+            ReasoningDeltaEvent reasoning => reasoning.MessageTurnId,
+            _ => null
+        };
         AgentEvent messageEnd = kind switch
         {
-            "text" => new TextMessageEndEvent(messageId),
-            "reasoning" => new ReasoningMessageEndEvent(messageId),
+            "text" => new TextMessageEndEvent(messageId) { MessageTurnId = messageTurnId },
+            "reasoning" => new ReasoningMessageEndEvent(messageId) { MessageTurnId = messageTurnId },
             _ => throw new InvalidDataException(
                 $"Staged delta kind '{kind}' is not supported."),
         };
@@ -985,7 +991,6 @@ public sealed class HpdBaseSessionStore : ISessionStore, IThreadDeltaStore
             TraceId = first.TraceId,
             SpanId = first.SpanId,
             ParentSpanId = first.ParentSpanId,
-            EventFlowId = first.EventFlowId,
             ThreadExecutionId = first.ThreadExecutionId,
         };
     }

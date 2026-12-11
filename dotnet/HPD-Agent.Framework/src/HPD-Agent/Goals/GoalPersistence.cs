@@ -19,7 +19,7 @@ internal static class GoalPersistence
         if (result.PendingExecution is { } pending)
         {
             GoalTransitions.Validate(pending.GoalSnapshot);
-            if (string.IsNullOrWhiteSpace(pending.ExecutionId) || string.IsNullOrWhiteSpace(pending.MessageTurnId))
+            if (string.IsNullOrWhiteSpace(pending.ThreadExecutionId) || string.IsNullOrWhiteSpace(pending.MessageTurnId))
                 throw new InvalidOperationException("goal_attribution_invalid");
         }
         if (result.AccountingCheckpoint is { } checkpoint && checkpoint.SequenceNumber <= 0)

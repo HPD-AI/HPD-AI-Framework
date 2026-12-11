@@ -21,7 +21,6 @@ public class MiddlewareStateObservabilityTests
             threadId: "main",
             iteration: 3,
             phase: "before_model_call",
-            batchId: null,
             functionCallId: null,
             toolCallIndex: null);
 

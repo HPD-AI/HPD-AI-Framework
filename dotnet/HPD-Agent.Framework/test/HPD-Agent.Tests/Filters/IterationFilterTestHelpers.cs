@@ -20,7 +20,6 @@ internal static class MiddlewareTestHelpers
         var state = AgentLoopState.InitialSafe(
             new List<ChatMessage>(),
             "test-run",
-            "test-conv-id",
             "TestAgent") with { Iteration = iteration };
 
         return HPD.Agent.Tests.Middleware.V2.MiddlewareTestHelpers.CreateBeforeIterationContext(

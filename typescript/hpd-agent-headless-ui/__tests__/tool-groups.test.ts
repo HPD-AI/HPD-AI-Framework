@@ -6,7 +6,7 @@ function tool(callId: string, name: string, status: ToolCall['status'] = 'comple
   return {
     type: 'tool',
     id: `tool:${callId}`,
-    tool: { callId, name, status, messageId: 'm', startTime: new Date(0), turnId: 't', conversationId: null, executionId: null },
+    tool: { callId, name, status, messageId: 'm', startTime: new Date(0), turnId: 't', executionId: null },
   };
 }
 
@@ -54,7 +54,7 @@ describe('groupToolParts', () => {
       type: 'assistant-draft',
       id: `draft:${id}`,
       message: { id, role: 'assistant', content, contents: [], streaming: false, thinking: false, timestamp: new Date(0),
-        toolCalls: [], turnId: 't', conversationId: null, executionId: null, placement: 'work' } as never,
+        toolCalls: [], turnId: 't', executionId: null, placement: 'work' } as never,
     });
     const parts = groupToolParts([draft('1', ''), tool('a', 'multiply'), tool('b', 'multiply'), draft('2', '  '),
       tool('c', 'add'), draft('3', 'Total: 16.85')]);

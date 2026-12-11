@@ -700,7 +700,6 @@ public sealed class RealtimeProviderProtocolParticipantV1Tests
             State = AgentLoopState.InitialSafe(
                 messages,
                 "run-realtime",
-                "conversation-realtime",
                 "RealtimeTestAgent"),
             Iteration = 0
         };

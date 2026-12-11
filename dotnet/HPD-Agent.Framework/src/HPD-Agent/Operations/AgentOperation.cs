@@ -74,9 +74,20 @@ public enum AgentOperationCapabilities
 
 /// <summary>Associates an operation with its authoritative HPD execution scope.</summary>
 /// <param name="AgentId">The owning agent identity.</param>
-/// <param name="SessionId">The owning session identity.</param>
-/// <param name="ThreadId">The owning thread identity.</param>
-public sealed record AgentExecutionAddress(string AgentId, string SessionId, string ThreadId);
+/// <param name="Thread">The owning thread.</param>
+public sealed record AgentExecutionAddress(string AgentId, ThreadKey Thread)
+{
+    /// <summary>Creates the address of an execution, requiring every part of it.</summary>
+    /// <exception cref="InvalidOperationException">The agent id, session, or thread is missing.</exception>
+    public static AgentExecutionAddress Of(string? agentId, string? sessionId, string? threadId)
+    {
+        if (string.IsNullOrWhiteSpace(agentId))
+            throw new InvalidOperationException("An agent operation needs the id of the agent that runs it.");
+        if (string.IsNullOrWhiteSpace(sessionId) || string.IsNullOrWhiteSpace(threadId))
+            throw new InvalidOperationException("An agent operation needs the session and thread it runs on.");
+        return new(agentId, new ThreadKey(sessionId, threadId));
+    }
+}
 
 /// <summary>Projects the operation's stable control surface.</summary>
 /// <param name="HandleId">An optional implementation handle.</param>
@@ -336,8 +347,8 @@ internal sealed class AgentOperation : IAsyncDisposable
             await _events.AppendAsync(new AgentOperationTransitionedEvent
             {
                 TraceId = current.Invocation?.TraceId,
-                SessionId = current.Address.SessionId,
-                ThreadId = current.Address.ThreadId,
+                SessionId = current.Address.Thread.SessionId,
+                ThreadId = current.Address.Thread.ThreadId,
                 ThreadExecutionId = current.OriginatingThreadExecutionId,
                 OperationId = current.OperationId,
                 PreviousVersion = current.Version,

@@ -332,9 +332,7 @@
       id: `message:${message.id}`,
       message,
       turnId: message.turnId,
-      conversationId: message.conversationId,
       executionId: message.executionId,
-      eventFlowId: message.eventFlowId,
       sequenceNumber: message.sequenceNumber,
     }));
     return {
@@ -354,7 +352,6 @@
           : null,
         activity,
         currentTurnId: null,
-        currentConversationId: null,
         currentExecutionId: busy ? 'storybook-run' : null,
         error: null,
         canSend: !blocked,
@@ -393,7 +390,7 @@
       requestEventType: 'PERMISSION_REQUEST',
       expectedResponseEventType: 'PERMISSION_RESPONSE',
       request: {
-        permissionId: 'perm-1',
+        requestId: 'perm-1',
         sourceName: 'PermissionMiddleware',
         functionName: 'Bash',
         description: 'Allow the agent to run a command.',
@@ -492,7 +489,6 @@
       timestamp: new Date(),
       toolCalls: [],
       turnId: null,
-      conversationId: null,
       executionId: null,
       placement: 'transcript',
     };

@@ -203,7 +203,7 @@ public class LoggingMiddleware : IAgentMiddleware
         sb.AppendLine($"  Agent: {context.AgentName}");
         sb.AppendLine($"  UserMessages: {context.UserInputMessages.Count} ({context.UserInputMessages.Sum(static message => message.Text?.Length ?? 0)} chars)");
         sb.AppendLine($"  ThreadHistory: {context.ThreadHistory?.Count ?? 0} messages");
-        sb.AppendLine($"  ConversationId: {context.ConversationId}");
+        sb.AppendLine($"  Session: {context.SessionId}  Thread: {context.ThreadId}");
 
         sb.AppendLine("═══════════════════════════════════════════════════════════════════════════════════════════════════");
 
@@ -350,7 +350,7 @@ public class LoggingMiddleware : IAgentMiddleware
         if (!_options.LogFunction && !_options.LogToolHarnessExpansion) return Task.CompletedTask;
 
         var functionName = context.Function?.Name ?? "<unknown>";
-        var callId = context.FunctionCallId ?? Guid.NewGuid().ToString();
+        var callId = context.CallId ?? Guid.NewGuid().ToString();
 
         // Start timing if enabled
         if (_options.IncludeTiming)
@@ -406,7 +406,7 @@ public class LoggingMiddleware : IAgentMiddleware
         if (!_options.LogFunction && !_options.LogToolHarnessExpansion) return Task.CompletedTask;
 
         var functionName = context.Function?.Name ?? "<unknown>";
-        var callId = context.FunctionCallId ?? "";
+        var callId = context.CallId ?? "";
         var exception = context.Exception;
 
         // Get elapsed time

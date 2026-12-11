@@ -36,7 +36,7 @@ export interface AcpSessionState {
   execution?: Execution;
 
   /**
-   * Pending permission resolvers keyed by HPD permissionId.
+   * Pending permission resolvers keyed by HPD requestId.
    * The bridge sends session/request_permission to the editor and waits.
    */
   pendingPermissions: Map<string, PendingOutboundRequest<{ approved: boolean; optionId?: string }>>;
@@ -106,7 +106,7 @@ export class SessionRegistry {
   resolveOutboundRequest(outboundRequestId: RequestId, result: unknown, error?: { code: number; message: string }): boolean {
     const key = String(outboundRequestId);
     for (const session of this.#sessions.values()) {
-      // Check pending permissions (keyed by HPD permissionId, stored under outbound request id)
+      // Check pending permissions (keyed by HPD requestId, stored under outbound request id)
       const permission = session.pendingPermissions.get(key);
       if (permission) {
         if (error) {

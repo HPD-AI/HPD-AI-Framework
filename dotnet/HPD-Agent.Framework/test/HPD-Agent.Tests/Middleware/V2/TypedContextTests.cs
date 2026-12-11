@@ -105,7 +105,7 @@ public class TypedContextTests
 
         // Assert
         Assert.Equal("TestFunc", funcContext.Function.Name);
-        Assert.Equal("call1", funcContext.FunctionCallId);
+        Assert.Equal("call1", funcContext.CallId);
         Assert.Equal("ToolHarness1", funcContext.ToolHarnessName);
         Assert.Equal("Skill1", funcContext.SkillName);
         Assert.Single(funcContext.Arguments);
@@ -198,14 +198,12 @@ public class TypedContextTests
         var state = AgentLoopState.InitialSafe(
             new List<ChatMessage>(),
             "run123",
-            "conv123",
             "TestAgent");
 
         var eventCoordinator = new HPD.Events.Core.EventCoordinator();
 
         return new AgentContext(
             "TestAgent",
-            "conv123",
             state,
             eventCoordinator,
             new HPD.Agent.Session("test-session"),

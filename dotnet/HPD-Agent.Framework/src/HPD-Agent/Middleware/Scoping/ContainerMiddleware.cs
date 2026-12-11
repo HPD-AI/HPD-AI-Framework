@@ -464,7 +464,7 @@ public class ContainerMiddleware : IAgentMiddleware
         // Check if this is a recovered call
         var state = context.GetMiddlewareState<ContainerMiddlewareState>();
         if (state?.RecoveredFunctionCalls is not { } recoveredCalls ||
-            !recoveredCalls.TryGetValue(context.FunctionCallId, out var recovery) ||
+            !recoveredCalls.TryGetValue(context.CallId, out var recovery) ||
             recovery is null)
             return Task.CompletedTask; // Not a recovered call
 
@@ -531,7 +531,7 @@ public class ContainerMiddleware : IAgentMiddleware
 
         // Check if this function call was recovered (tracked in state from BeforeToolExecutionAsync)
         var state = context.GetMiddlewareState<ContainerMiddlewareState>();
-        if (state?.RecoveredFunctionCalls.TryGetValue(context.FunctionCallId, out var recovery) != true)
+        if (state?.RecoveredFunctionCalls.TryGetValue(context.CallId, out var recovery) != true)
             return Task.CompletedTask; // Not a recovered call
 
         // Build explanation based on recovery type

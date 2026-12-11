@@ -1122,7 +1122,7 @@ public sealed class DebugPublicHostedRealAdapterTests
                 Workspace = new AgentWorkspaceReference("test-workspace")
             };
             var initial = AgentLoopState.InitialSafe(
-                [], "run", "conversation", "DebugPublicReal");
+                [], "run", "DebugPublicReal");
             var state = initial;
             var session = new Session("session");
             var thread = new HPD.Agent.Thread("session", "debug-public")
@@ -1131,7 +1131,6 @@ public sealed class DebugPublicHostedRealAdapterTests
             };
             var agent = new AgentContext(
                 "DebugPublicReal",
-                "conversation",
                 state,
                 _events,
                 session,
@@ -1169,8 +1168,8 @@ public sealed class DebugPublicHostedRealAdapterTests
                 .Cast<AIFunctionActionAttribute>().Single().PermissionAuthority!;
             var grant = new FunctionPermissionGrant
             {
-                PermissionId = "permission-1",
-                FunctionCallId = callId,
+                RequestId = "permission-1",
+                CallId = callId,
                 FunctionName = "Debug",
                 Action = action,
                 Key = new PermissionDecisionKey(

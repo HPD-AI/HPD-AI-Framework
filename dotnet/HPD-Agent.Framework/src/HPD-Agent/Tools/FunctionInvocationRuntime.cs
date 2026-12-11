@@ -125,7 +125,7 @@ internal static class FunctionInvocationRuntime
             operations,
             AgentOperationSourceKind.LocalTool,
             request.Name,
-            new AgentExecutionAddress(parentContext.AgentName, parentContext.SessionId, parentContext.ThreadId),
+            AgentExecutionAddress.Of(parentContext.AgentId, parentContext.SessionId, parentContext.ThreadId),
             parentContext.ThreadExecutionId,
             parentContext.InvocationSnapshot,
             CreateDescriptorMetadata(request.Name),

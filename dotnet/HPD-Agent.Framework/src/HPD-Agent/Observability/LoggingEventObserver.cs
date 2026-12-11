@@ -157,26 +157,6 @@ public class LoggingEventObserver
                 }
                 break;
 
-            // Document processing
-            case DocumentProcessedEvent e:
-                if (_logger.IsEnabled(LogLevel.Information))
-                {
-                    _logger.LogInformation(
-                        "Agent '{AgentName}' processed document '{Path}' ({SizeMB:F2} MB) in {Duration}ms",
-                        e.AgentName, e.DocumentPath, e.SizeBytes / 1024.0 / 1024.0, e.Duration.TotalMilliseconds);
-                }
-                break;
-
-            // Message preparation
-            case InternalMessagePreparedEvent e:
-                if (_logger.IsEnabled(LogLevel.Trace))
-                {
-                    _logger.LogTrace(
-                        "Agent '{AgentName}' iteration {Iteration}: Message preparation complete ({MessageCount} messages)",
-                        e.AgentName, e.Iteration, e.FinalMessageCount);
-                }
-                break;
-
             // Delta sending activation
             case DeltaSendingActivatedEvent e:
                 if (_logger.IsEnabled(LogLevel.Debug))
@@ -184,26 +164,6 @@ public class LoggingEventObserver
                     _logger.LogDebug(
                         "Agent '{AgentName}': Delta sending activated ({MessageCount} messages sent)",
                         e.AgentName, e.MessageCountSent);
-                }
-                break;
-
-            // Nested agent invocation
-            case NestedAgentInvokedEvent e:
-                if (_logger.IsEnabled(LogLevel.Information))
-                {
-                    _logger.LogInformation(
-                        "Agent '{OrchestratorName}' invoked nested agent '{ChildName}'",
-                        e.OrchestratorName, e.ChildAgentName);
-                }
-                break;
-
-            // Request event processing
-            case RequestEventProcessedEvent e:
-                if (_logger.IsEnabled(LogLevel.Trace))
-                {
-                    _logger.LogTrace(
-                        "Agent '{AgentName}' processed request event '{EventType}' (RequiresResponse: {RequiresResponse})",
-                        e.AgentName, e.EventType, e.RequiresResponse);
                 }
                 break;
 

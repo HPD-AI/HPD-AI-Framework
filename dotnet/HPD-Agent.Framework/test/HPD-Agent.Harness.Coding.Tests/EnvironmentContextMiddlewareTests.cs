@@ -345,7 +345,6 @@ public sealed class EnvironmentContextMiddlewareTests
         var state = AgentLoopState.InitialSafe(
             [],
             "test-run",
-            "test-conversation",
             "test-agent");
 
         var session = new Session("test-session");
@@ -353,7 +352,6 @@ public sealed class EnvironmentContextMiddlewareTests
 
         var agentContext = new AgentContext(
             "test-agent",
-            "test-conversation",
             state,
             new EventCoordinator(),
             session,

@@ -10,17 +10,18 @@ namespace HPD.Agent;
 /// Records that one child execution runs as a background operation of its parent's agent, so that
 /// operation's status can follow the child's questions. It does not decide who the parent is.
 /// </summary>
-/// <param name="ExecutionId">The child execution.</param>
+/// <remarks>The child execution is the event's <see cref="AgentEvent.ThreadExecutionId"/>.</remarks>
 /// <param name="OperationId">The parent agent's operation running it.</param>
 [HPD.Agent.Serialization.DurableEvent(Required = true)]
 [HPD.Agent.Serialization.EventType("SUBAGENT_PARENT_OPERATION")]
-public sealed record SubAgentParentOperationEvent(string ExecutionId, string OperationId) : AgentSubAgentEvent;
+public sealed record SubAgentParentOperationEvent(string OperationId) : AgentSubAgentEvent;
 
 /// <summary>An explicit, immutable result one child execution submitted to its parent thread.</summary>
 [HPD.Agent.Serialization.DurableEvent(Required = true)]
 [HPD.Agent.Serialization.EventType("SUBAGENT_RESULT_SUBMITTED")]
+/// <remarks>The submitting execution is the event's <see cref="AgentEvent.ThreadExecutionId"/>.</remarks>
 public sealed record SubAgentResultSubmittedEvent(
-    string ExecutionId, string CallId, ThreadKey Parent, string Report) : AgentSubAgentEvent;
+    string CallId, ThreadKey Parent, string Report) : AgentSubAgentEvent;
 
 /// <summary>Closed upward communication actions.</summary>
 [JsonPolymorphic(TypeDiscriminatorPropertyName = "action")]
@@ -55,7 +56,7 @@ public sealed class ParentToolHarness
         var key = new ThreadKey(context.SessionId ?? throw new InvalidOperationException("parent_session_required"),
             context.ThreadId ?? throw new InvalidOperationException("parent_thread_required"));
         var execution = context.ThreadExecutionId ?? throw new InvalidOperationException("parent_execution_required");
-        var result = await SubAgentResults.SubmitAsync(store, key, execution, context.FunctionCallId,
+        var result = await SubAgentResults.SubmitAsync(store, key, execution, context.CallId,
             complete.Report, cancellationToken).ConfigureAwait(false);
         context.ResultMetadata.Set(CompletionKey, result);
         return "Final result accepted.";
@@ -88,7 +89,7 @@ internal static class SubAgentResults
         var head = await store.GetThreadEventHeadAsync(child, cancellationToken).ConfigureAwait(false);
         if (head is null) return null;
         return (await ReadAsync(store, child, head.Cursor, cancellationToken).ConfigureAwait(false))
-            .OfType<SubAgentParentOperationEvent>().LastOrDefault(e => e.ExecutionId == execution);
+            .OfType<SubAgentParentOperationEvent>().LastOrDefault(e => e.ThreadExecutionId == execution);
     }
 
     /// <summary>The agent that registered <paramref name="operationId"/> on the parent thread, from the parent's own journal.</summary>
@@ -113,7 +114,7 @@ internal static class SubAgentResults
             var head = await store.GetThreadEventHeadAsync(key, cancellationToken).ConfigureAwait(false)
                 ?? throw new InvalidOperationException("parent_thread_missing");
             var events = await ReadAsync(store, key, head.Cursor, cancellationToken).ConfigureAwait(false);
-            var existing = events.OfType<SubAgentResultSubmittedEvent>().LastOrDefault(e => e.ExecutionId == execution);
+            var existing = events.OfType<SubAgentResultSubmittedEvent>().LastOrDefault(e => e.ThreadExecutionId == execution);
             if (existing is not null)
             {
                 if (existing.CallId == callId && existing.Report == report) return existing;
@@ -124,7 +125,7 @@ internal static class SubAgentResults
                 throw new InvalidOperationException("parent_execution_not_active");
             var parent = await ParentAsync(store, key, cancellationToken).ConfigureAwait(false)
                 ?? throw new InvalidOperationException("parent_thread_unknown");
-            var result = new SubAgentResultSubmittedEvent(execution, callId, parent, report)
+            var result = new SubAgentResultSubmittedEvent(callId, parent, report)
             { SessionId = key.SessionId, ThreadId = key.ThreadId, ThreadExecutionId = execution };
             try
             {
@@ -143,7 +144,7 @@ internal static class SubAgentResults
         var head = await store.GetThreadEventHeadAsync(key, cancellationToken).ConfigureAwait(false);
         if (head is null) return null;
         return (await ReadAsync(store, key, head.Cursor, cancellationToken).ConfigureAwait(false))
-            .OfType<SubAgentResultSubmittedEvent>().LastOrDefault(e => e.ExecutionId == execution)?.Report;
+            .OfType<SubAgentResultSubmittedEvent>().LastOrDefault(e => e.ThreadExecutionId == execution)?.Report;
     }
 }
 

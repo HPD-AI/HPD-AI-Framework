@@ -50,7 +50,6 @@ function snapshot(overrides: Partial<ThreadProjectionSnapshot> = {}): ThreadProj
       pendingRequestCount: 0,
     },
     currentTurnId: null,
-    currentConversationId: null,
     currentExecutionId: null,
     error: null,
     canSend: true,
@@ -88,7 +87,6 @@ function message(overrides: Partial<Message> = {}): Message {
     timestamp: new Date('2026-01-01T00:00:00.000Z'),
     toolCalls: [],
     turnId: null,
-    conversationId: null,
     executionId: null,
     placement: 'transcript',
     ...overrides,
@@ -103,7 +101,6 @@ function toolCall(overrides: Partial<ToolCall> = {}): ToolCall {
     status: 'pending',
     startTime: new Date('2026-01-01T00:00:00.000Z'),
     turnId: null,
-    conversationId: null,
     executionId: null,
     ...overrides,
   };
@@ -214,7 +211,7 @@ describe('thread selectors', () => {
           sourceName: 'permission',
           requestEventType: 'PERMISSION_REQUEST',
           request: {
-            permissionId: 'p1',
+            requestId: 'p1',
             sourceName: 'permission',
             functionName: 'Bash',
             callId: 'call1',
@@ -251,7 +248,7 @@ describe('thread selectors', () => {
     expect(getPendingRuntimeRequests(state)[0]).toMatchObject({
       kind: 'permission',
       id: 'p1',
-      request: { permissionId: 'p1' },
+      request: { requestId: 'p1' },
     });
     expect(hasPendingRuntimeRequests(state)).toBe(true);
     expect(getBlockingRuntimeRequests(state).map((request) => request.kind))
@@ -264,7 +261,6 @@ describe('thread selectors', () => {
     const work = {
       id: 'turn:t1',
       turnId: 't1',
-      conversationId: 'c1',
       executionId: 'r1',
       status: 'worked' as const,
       label: 'Worked',
@@ -278,7 +274,6 @@ describe('thread selectors', () => {
         id: 'timeline:turn:t1',
         work,
         turnId: 't1',
-        conversationId: 'c1',
         executionId: 'r1',
       }],
     });
@@ -297,7 +292,6 @@ describe('thread selectors', () => {
       workGroups: [{
         id: 'turn:t1',
         turnId: 't1',
-        conversationId: 'c1',
         executionId: null,
         status: 'working',
         label: 'Working',
@@ -332,7 +326,6 @@ describe('thread selectors', () => {
       workGroups: [{
         id: 'turn:t1',
         turnId: 't1',
-        conversationId: 'c1',
         executionId: null,
         status: 'working',
         label: 'Working',
@@ -359,7 +352,6 @@ describe('thread selectors', () => {
       workGroups: [{
         id: 'turn:t1',
         turnId: 't1',
-        conversationId: 'c1',
         executionId: null,
         status: 'working',
         label: 'Working',
@@ -397,7 +389,6 @@ describe('thread selectors', () => {
       workGroups: [{
         id: 'turn:t1',
         turnId: 't1',
-        conversationId: 'c1',
         executionId: 'run1',
         status: 'failed',
         label: 'Work failed',
@@ -410,7 +401,6 @@ describe('thread selectors', () => {
             status: 'error',
             error: 'tool failed',
             turnId: 't1',
-            conversationId: 'c1',
             executionId: 'run1',
           }),
         }],
@@ -491,8 +481,7 @@ describe('thread selectors', () => {
     const main = thread('main', { description: 'Primary conversation' });
     const child = thread('subagent/reviewer/run-1', {
       name: undefined,
-      parentSessionId: 's1',
-      parentThreadId: 'main',
+      parentThread: { sessionId: 's1', threadId: 'main' },
     });
 
     expect(getParentThreadId(main)).toBeNull();

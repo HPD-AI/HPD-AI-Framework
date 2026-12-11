@@ -39,7 +39,7 @@ public sealed class SubAgentDurabilityTests
         var operationStore = new JournalThreadForkOperationStore(store, source);
         var operation = new ThreadForkOperationRecord
         {
-            OperationId = "fork-1",
+            ForkId = "fork-1",
             Source = source,
             Target = new ThreadKey("session", "target"),
             SourceBoundary = new ThreadJournalCursor(1),
@@ -87,10 +87,10 @@ public sealed class SubAgentDurabilityTests
             LocalId = new SubAgentLocalId("reviewer-129"),
             RoleName = "reviewer",
             CapabilityId = CapabilityId.Create("test:old-role"),
-            ChildAgentId = "reviewer-agent",
+            AgentId = "reviewer-agent",
             ChildThread = new ThreadKey("session", "old-child"),
             CreationContext = SubAgentCreationContext.Fresh,
-            CreationInvocationId = "old-invocation",
+            InvocationId = "old-invocation",
             ParentToolCallId = "old-call",
             CreatedAt = DateTimeOffset.UtcNow
         });
@@ -100,7 +100,7 @@ public sealed class SubAgentDurabilityTests
             new SubAgentCreationRequest
             {
                 RoleName = "reviewer",
-                ChildAgentId = "reviewer-agent",
+                AgentId = "reviewer-agent",
                 Context = SubAgentCreationContext.Fresh,
                 InputFingerprint = "ABC"
             });
@@ -119,10 +119,10 @@ public sealed class SubAgentDurabilityTests
             LocalId = new SubAgentLocalId("reviewer-1"),
             RoleName = "reviewer",
             CapabilityId = CapabilityId.Create("test:reviewer"),
-            ChildAgentId = "reviewer-agent",
+            AgentId = "reviewer-agent",
             ChildThread = new ThreadKey("session", "child"),
             CreationContext = SubAgentCreationContext.Fresh,
-            CreationInvocationId = "invocation",
+            InvocationId = "invocation",
             ParentToolCallId = "call",
             CreatedAt = DateTimeOffset.UtcNow
         };
@@ -153,7 +153,7 @@ public sealed class SubAgentDurabilityTests
 
     private static ThreadForkOperationRecord CreateForkOperation(ThreadKey source, string operationId) => new()
     {
-        OperationId = operationId,
+        ForkId = operationId,
         Source = source,
         Target = new ThreadKey(source.SessionId, $"{source.ThreadId}-target"),
         SourceBoundary = new ThreadJournalCursor(1),

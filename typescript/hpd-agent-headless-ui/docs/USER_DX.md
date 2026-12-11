@@ -129,7 +129,6 @@ interface ThreadProjectionSnapshot {
   threadExecution?: ThreadExecutionView;
   activity: ThreadActivity;
   currentTurnId?: string;
-  currentConversationId?: string;
   currentExecutionId?: string;
   error?: Error;
   canSend: boolean;
@@ -258,8 +257,8 @@ for (const item of getPendingRuntimeRequests(snapshot)) {
 The controller provides response helpers for common request kinds:
 
 ```ts
-const result = await thread.approve(permissionId);
-await thread.deny(permissionId, 'Not allowed');
+const result = await thread.approve(requestId);
+await thread.deny(requestId, 'Not allowed');
 await thread.clarify(requestId, 'Use the production tenant');
 await thread.answerClientToolRequest(requestId, 'Selected screenshot.png');
 ```

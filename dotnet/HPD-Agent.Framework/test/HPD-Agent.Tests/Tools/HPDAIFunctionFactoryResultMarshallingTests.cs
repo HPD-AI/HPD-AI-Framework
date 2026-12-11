@@ -217,7 +217,7 @@ public class HPDAIFunctionFactoryResultMarshallingTests
         await hpdFunction.InvokeAsync(new AIFunctionArguments(), context, CancellationToken.None);
 
         Assert.Same(context, capturedContext);
-        Assert.Equal("call-42", capturedContext!.FunctionCallId);
+        Assert.Equal("call-42", capturedContext!.CallId);
     }
 
     [Fact]
@@ -456,12 +456,11 @@ public class HPDAIFunctionFactoryResultMarshallingTests
 
     private static FunctionExecutionContext CreateContext(AIFunction function, string callId = "call-1")
     {
-        var state = AgentLoopState.InitialSafe([], "run-1", "conversation-1", "AgentA");
+        var state = AgentLoopState.InitialSafe([], "run-1", "AgentA");
         var session = new global::HPD.Agent.Session("session-1");
         var thread = new global::HPD.Agent.Thread("session-1", "test-agent") { Id = "thread-1" };
         var agentContext = new AgentContext(
             "AgentA",
-            "conversation-1",
             state,
             new EventCoordinator(),
             session,

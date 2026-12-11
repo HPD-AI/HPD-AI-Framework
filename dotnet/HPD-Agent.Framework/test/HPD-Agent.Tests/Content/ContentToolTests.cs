@@ -259,8 +259,7 @@ public sealed class ContentToolTests
         var thread = new global::HPD.Agent.Thread("session", threadId) { ForkedFrom = forkedFrom };
         return new AgentContext(
             "TestAgent",
-            "session",
-            AgentLoopState.InitialSafe([], "run", "session", "TestAgent"),
+            AgentLoopState.InitialSafe([], "run", "TestAgent"),
             new global::HPD.Events.Core.EventCoordinator(),
             session,
             thread,

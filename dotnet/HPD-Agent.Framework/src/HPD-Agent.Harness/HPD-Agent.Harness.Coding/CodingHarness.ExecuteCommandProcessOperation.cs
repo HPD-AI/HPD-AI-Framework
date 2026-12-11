@@ -117,7 +117,7 @@ internal sealed class ExecuteCommandProcessOperation : IAsyncDisposable
         if (OutputMetadata is null) return;
         var terminalEventPublished = await _context.TryPublishAsync(new ExecuteCommandProcessExitedEvent
         {
-            ToolCallId = _context.FunctionCallId, FunctionName = _context.FunctionName,
+            ToolCallId = _context.CallId, FunctionName = _context.FunctionName,
             EventFlowId = CommandId, CommandId = CommandId, Command = Request.Command,
             BaseCommand = BaseCommand, Category = Category, WorkingDirectory = Request.WorkingDirectory,
             ExitCode = result.ExitCode, CompletionKind = CodingToolHarness.ToExecuteCommandCompletionKind(result.CompletionKind),

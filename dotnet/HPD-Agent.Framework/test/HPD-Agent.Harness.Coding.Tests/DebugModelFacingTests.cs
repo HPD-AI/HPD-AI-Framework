@@ -356,7 +356,7 @@ public sealed class DebugModelFacingTests
                 OperationId = "handle",
                 Name = "debug",
                 SourceKind = AgentOperationSourceKind.LocalTool,
-                Address = new("agent", "session", "thread"),
+                Address = new("agent", new ThreadKey("session", "thread")),
                 ProviderStatus = AgentOperationProviderStatus.Running,
                 ObservationStatus = AgentOperationObservationStatus.Attached,
                 Control = new("handle", AgentOperationKind.Session, AgentOperationCapabilities.Cancel)
@@ -495,13 +495,13 @@ public sealed class DebugModelFacingTests
             () => "ok",
             new AIFunctionFactoryOptions { Name = "Debug", Description = "test" });
         var initialState = AgentLoopState.InitialSafe(
-            [], "run-1", "conversation-1", "DebugTests");
+            [], "run-1", "DebugTests");
         var state = initialState;
         var session = new Session("session-1");
         var thread = new Thread("session-1", "debug-tests") { Id = "thread-1" };
         var coordinator = new EventCoordinator();
         var agentContext = new AgentContext(
-            "DebugTests", "conversation-1", state, coordinator, session, thread,
+            "DebugTests", state, coordinator, session, thread,
             CancellationToken.None);
         agentContext.RuntimeCapabilities.Set(manager);
         agentContext.RuntimeCapabilities.Set(new DebugRuntimeBindingState());
@@ -513,8 +513,8 @@ public sealed class DebugModelFacingTests
         var scope = GetActionAttribute(action).PermissionAuthority!;
         var grant = new FunctionPermissionGrant
         {
-            PermissionId = "permission-1",
-            FunctionCallId = decisionCallId ?? callId,
+            RequestId = "permission-1",
+            CallId = decisionCallId ?? callId,
             FunctionName = "Debug",
             Action = action,
             Key = new PermissionDecisionKey(

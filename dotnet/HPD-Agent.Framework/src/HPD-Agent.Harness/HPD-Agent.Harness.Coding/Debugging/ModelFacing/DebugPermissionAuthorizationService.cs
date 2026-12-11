@@ -15,7 +15,7 @@ public enum DebugPermissionClass
 }
 
 public sealed record DebugPermissionDecision(
-    string FunctionCallId,
+    string CallId,
     string Action,
     DebugPermissionClass PermissionClass);
 
@@ -26,8 +26,8 @@ internal sealed class DebugPermissionAuthorizationService
         string action)
     {
         var grant = context.Permission.DemandApproved();
-        var callId = context.InvocationSnapshot.FunctionCallId;
-        if (!string.Equals(grant.FunctionCallId, callId, StringComparison.Ordinal) ||
+        var callId = context.InvocationSnapshot.CallId;
+        if (!string.Equals(grant.CallId, callId, StringComparison.Ordinal) ||
             !string.Equals(grant.FunctionName, "Debug", StringComparison.Ordinal) ||
             !string.Equals(grant.Action, action, StringComparison.Ordinal))
             throw new UnauthorizedAccessException(

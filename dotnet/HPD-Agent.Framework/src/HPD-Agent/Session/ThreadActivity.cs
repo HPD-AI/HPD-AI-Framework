@@ -33,7 +33,7 @@ internal static class ThreadActivityReader
         var execution = selectedExecution ?? events.OfType<ThreadExecutionStartedEvent>().LastOrDefault()?.ThreadExecutionId;
         if (execution is null) return new(null, "idle", null);
         var terminal = events.OfType<ThreadExecutionFinishedEvent>().LastOrDefault(e => e.ThreadExecutionId == execution);
-        var report = events.OfType<SubAgentResultSubmittedEvent>().LastOrDefault(e => e.ExecutionId == execution)?.Report;
+        var report = events.OfType<SubAgentResultSubmittedEvent>().LastOrDefault(e => e.ThreadExecutionId == execution)?.Report;
         if (terminal is not null)
             return new(execution, terminal.Outcome switch
             {

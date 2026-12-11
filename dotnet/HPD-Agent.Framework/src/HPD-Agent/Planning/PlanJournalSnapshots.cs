@@ -12,16 +12,16 @@ internal static class PlanJournalSnapshots
         if (!thread.MiddlewareState.TryGetValue(typeof(PlanModePersistentStateData).FullName!, out var json)) return [];
         var state = JsonSerializer.Deserialize(json, SessionJsonContext.Combined.PlanModePersistentStateData)
             ?? throw new JsonException("Invalid persisted plan state.");
-        return state.Plans.OrderBy(pair => pair.Key, StringComparer.Ordinal).Select(pair =>
-        {
-            var plan = pair.Value;
-            var identity = $"{thread.SessionId}:{thread.Id}:{pair.Key}:{json}";
-            return (AgentEvent)new PlanUpdatedEvent(plan.Id, pair.Key, PlanUpdateType.Snapshot, plan,
+        if (state.Plan is not { } plan) return [];
+        var identity = $"{thread.SessionId}:{thread.Id}:{json}";
+        return
+        [
+            new PlanUpdatedEvent(plan.Id, PlanUpdateType.Snapshot, plan,
                 "Restored current plan", new DateTimeOffset(DateTime.SpecifyKind(plan.CompletedAt ?? plan.CreatedAt, DateTimeKind.Utc)))
             {
                 SessionId = thread.SessionId, ThreadId = thread.Id,
                 EventId = "plan-snapshot-" + Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(identity)))
-            };
-        }).ToArray();
+            }
+        ];
     }
 }

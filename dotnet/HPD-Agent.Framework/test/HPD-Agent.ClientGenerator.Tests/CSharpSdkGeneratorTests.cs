@@ -212,7 +212,7 @@ public sealed class CSharpSdkGeneratorTests
             threadId: "thread-one",
             input: new PermissionResponseEvent
             {
-                PermissionId = "permission-one",
+                RequestId = "permission-one",
                 SourceName = "host",
                 ChoiceId = "allow"
             });
@@ -231,7 +231,7 @@ public sealed class CSharpSdkGeneratorTests
             throw new InvalidOperationException("Provider configuration connected before ConnectAsync.");
         var permissionRequest = new PermissionRequestEvent
         {
-            PermissionId = "permission-one",
+            RequestId = "permission-one",
             CallId = "call-permission",
             SourceName = "PermissionMiddleware",
             PermissionDomain = "acme.database-admin",
@@ -790,11 +790,11 @@ public sealed class CSharpSdkGeneratorTests
               },
               "PermissionResponseEvent": {
                 "type": "object",
-                "required": ["type", "permissionId", "sourceName", "choiceId"],
+                "required": ["type", "requestId", "sourceName", "choiceId"],
                 "x-hpd-event-discriminator": "PERMISSION_RESPONSE",
                 "properties": {
                   "type": { "type": "string", "enum": ["PERMISSION_RESPONSE"] },
-                  "permissionId": { "type": "string" },
+                  "requestId": { "type": "string" },
                   "sourceName": { "type": "string" },
                   "choiceId": { "type": "string" },
                   "feedback": { "type": ["null", "string"] }
@@ -802,11 +802,11 @@ public sealed class CSharpSdkGeneratorTests
               },
               "PermissionRequestEvent": {
                 "type": "object",
-                "required": ["type", "permissionId", "callId", "sourceName", "permissionDomain", "risk", "choices"],
+                "required": ["type", "requestId", "callId", "sourceName", "permissionDomain", "risk", "choices"],
                 "x-hpd-event-discriminator": "PERMISSION_REQUEST",
                 "properties": {
                   "type": { "type": "string", "enum": ["PERMISSION_REQUEST"] },
-                  "permissionId": { "type": "string" },
+                  "requestId": { "type": "string" },
                   "callId": { "type": "string" },
                   "sourceName": { "type": "string" },
                   "permissionDomain": { "type": "string" },

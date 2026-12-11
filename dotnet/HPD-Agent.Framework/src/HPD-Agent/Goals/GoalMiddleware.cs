@@ -139,7 +139,7 @@ internal sealed partial class GoalMiddleware : IAgentMiddleware
             .Where(call => call.Name != "goal").Select(call => call.CallId).ToHashSet(StringComparer.Ordinal);
         var progress = context.TurnHistory.SelectMany(m => m.Contents).OfType<FunctionResultContent>()
             .Any(result => calls.Contains(result.CallId) && result.Exception is null);
-        var plan = context.Analyze(s => s.MiddlewareState.PlanModePersistent()?.GetPlan(context.ConversationId));
+        var plan = context.Analyze(s => s.MiddlewareState.PlanModePersistent()?.Plan);
         var incompletePlan = plan?.Steps.Any(step => step.Status != Planning.PlanStepStatus.Completed) == true;
         while (true)
         {

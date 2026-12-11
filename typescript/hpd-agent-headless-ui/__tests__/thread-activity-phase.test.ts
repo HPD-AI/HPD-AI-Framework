@@ -8,19 +8,19 @@ describe('getThreadActivityPhase', () => {
     const phase = () => getThreadActivityPhase(projection.getSnapshot());
     expect(phase()).toBe('idle');
 
-    projection.project({ type: EventTypes.MESSAGE_TURN_STARTED, messageTurnId: 'turn1', conversationId: 'c', agentName: 'A' });
+    projection.project({ type: EventTypes.MESSAGE_TURN_STARTED, messageTurnId: 'turn1', agentName: 'A' });
     expect(phase()).toBe('thinking');
 
-    projection.project({ type: EventTypes.TOOL_CALL_START, callId: 't1', name: 'add', messageId: 'a1', eventFlowId: 'turn1' });
+    projection.project({ type: EventTypes.TOOL_CALL_START, callId: 't1', name: 'add', messageId: 'a1', messageTurnId: 'turn1' });
     expect(phase()).toBe('tool');
 
-    projection.project({ type: EventTypes.TOOL_CALL_RESULT, callId: 't1', result: { text: '3' }, eventFlowId: 'turn1' });
+    projection.project({ type: EventTypes.TOOL_CALL_RESULT, callId: 't1', result: { text: '3' }, messageTurnId: 'turn1' });
     expect(phase()).toBe('thinking');
 
-    projection.project({ type: EventTypes.TEXT_MESSAGE_START, messageId: 'a2', role: 'assistant', source: 'AssistantOutput', visibility: 'Transcript', eventFlowId: 'turn1' });
+    projection.project({ type: EventTypes.TEXT_MESSAGE_START, messageId: 'a2', role: 'assistant', source: 'AssistantOutput', visibility: 'Transcript', messageTurnId: 'turn1' });
     expect(phase()).toBe('thinking');
 
-    projection.project({ type: EventTypes.TEXT_DELTA, messageId: 'a2', text: 'The answer', eventFlowId: 'turn1' });
+    projection.project({ type: EventTypes.TEXT_DELTA, messageId: 'a2', text: 'The answer', messageTurnId: 'turn1' });
     expect(phase()).toBe('responding');
   });
 });
@@ -29,10 +29,10 @@ describe('a stopped run', () => {
   it('settles a running call as cancelled and stops counting as busy', () => {
     const projection = createThreadProjection();
     projection.project({ type: EventTypes.THREAD_EXECUTION_STARTED, threadExecutionId: 'x1', agentId: 'a', startedAt: '2026-01-01T00:00:00Z' } as never);
-    projection.project({ type: EventTypes.MESSAGE_TURN_STARTED, messageTurnId: 'turn1', conversationId: 'c', agentName: 'A' });
-    projection.project({ type: EventTypes.TOOL_CALL_START, callId: 't1', name: 'add', messageId: 'a1', eventFlowId: 'turn1' });
-    projection.project({ type: EventTypes.TOOL_CALL_START, callId: 't2', name: 'add', messageId: 'a1', eventFlowId: 'turn1' });
-    projection.project({ type: EventTypes.TOOL_CALL_RESULT, callId: 't1', result: { text: '3' }, eventFlowId: 'turn1' });
+    projection.project({ type: EventTypes.MESSAGE_TURN_STARTED, messageTurnId: 'turn1', agentName: 'A' });
+    projection.project({ type: EventTypes.TOOL_CALL_START, callId: 't1', name: 'add', messageId: 'a1', messageTurnId: 'turn1' });
+    projection.project({ type: EventTypes.TOOL_CALL_START, callId: 't2', name: 'add', messageId: 'a1', messageTurnId: 'turn1' });
+    projection.project({ type: EventTypes.TOOL_CALL_RESULT, callId: 't1', result: { text: '3' }, messageTurnId: 'turn1' });
     expect(getThreadActivityPhase(projection.getSnapshot())).toBe('tool');
 
     projection.project({ type: EventTypes.THREAD_EXECUTION_FINISHED, threadExecutionId: 'x1', agentId: 'a', outcome: 'Cancelled', finishedAt: '2026-01-01T00:00:05Z' } as never);
@@ -50,9 +50,9 @@ describe('a stopped run', () => {
   it('is not an error: the cancelled turn and run leave no blocking error', () => {
     const projection = createThreadProjection();
     projection.project({ type: EventTypes.THREAD_EXECUTION_STARTED, threadExecutionId: 'x1', agentId: 'a', startedAt: '2026-01-01T00:00:00Z' } as never);
-    projection.project({ type: EventTypes.MESSAGE_TURN_STARTED, messageTurnId: 'turn1', conversationId: 'c', agentName: 'A' });
-    projection.project({ type: EventTypes.TOOL_CALL_START, callId: 't1', name: 'add', messageId: 'a1', eventFlowId: 'turn1' });
-    projection.project({ type: EventTypes.MESSAGE_TURN_ERROR, messageTurnId: 'turn1', errorMessage: 'The operation was canceled.', cancellation: { reason: 'user' }, eventFlowId: 'turn1' } as never);
+    projection.project({ type: EventTypes.MESSAGE_TURN_STARTED, messageTurnId: 'turn1', agentName: 'A' });
+    projection.project({ type: EventTypes.TOOL_CALL_START, callId: 't1', name: 'add', messageId: 'a1', messageTurnId: 'turn1' });
+    projection.project({ type: EventTypes.MESSAGE_TURN_ERROR, messageTurnId: 'turn1', errorMessage: 'The operation was canceled.', cancellation: { reason: 'user' } } as never);
     projection.project({ type: EventTypes.THREAD_EXECUTION_FINISHED, threadExecutionId: 'x1', agentId: 'a', outcome: 'Cancelled', finishedAt: '2026-01-01T00:00:05Z', error: { type: 'OperationCanceledException', message: 'The operation was canceled.' } } as never);
 
     const snapshot = projection.getSnapshot();
@@ -62,8 +62,8 @@ describe('a stopped run', () => {
 
   it('still reports a real failure', () => {
     const projection = createThreadProjection();
-    projection.project({ type: EventTypes.MESSAGE_TURN_STARTED, messageTurnId: 'turn1', conversationId: 'c', agentName: 'A' });
-    projection.project({ type: EventTypes.MESSAGE_TURN_ERROR, messageTurnId: 'turn1', errorMessage: 'The model refused.', eventFlowId: 'turn1' } as never);
+    projection.project({ type: EventTypes.MESSAGE_TURN_STARTED, messageTurnId: 'turn1', agentName: 'A' });
+    projection.project({ type: EventTypes.MESSAGE_TURN_ERROR, messageTurnId: 'turn1', errorMessage: 'The model refused.' } as never);
     expect(projection.getSnapshot().error).toBe('The model refused.');
     expect(projection.getSnapshot().workGroups[0]!.status).toBe('failed');
   });

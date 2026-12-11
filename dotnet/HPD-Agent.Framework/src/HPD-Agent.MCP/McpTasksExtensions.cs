@@ -48,7 +48,7 @@ internal sealed class McpRemoteTaskAdapter : IMcpRemoteTaskAdapter
                     static pair => ToJsonElement(pair.Value),
                     StringComparer.Ordinal)
             },
-            new AgentExecutionAddress(context.AgentName, context.SessionId, context.ThreadId),
+            AgentExecutionAddress.Of(context.AgentId, context.SessionId, context.ThreadId),
             context.InvocationSnapshot,
             context.ThreadExecutionId,
             context,

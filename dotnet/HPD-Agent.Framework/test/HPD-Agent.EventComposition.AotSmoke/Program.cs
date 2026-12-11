@@ -71,17 +71,16 @@ durableSession.Store = firstStore;
 var parent = new ThreadKey(subAgentSessionId, parentThread.Id);
 var childRoute = new ThreadKey(parent.SessionId, "worker-thread");
 await firstStore.AppendThreadEventAsync(childRoute.SessionId, childRoute.ThreadId,
-    new ThreadCreatedEvent(null, null, null, null, DateTime.UtcNow,
-        parent.SessionId, parent.ThreadId));
+    new ThreadCreatedEvent(null, null, null, null, DateTime.UtcNow, parent));
 await new SubAgentChildRegistry(firstStore).RegisterAsync(parent, new SubAgentChildReference
 {
     LocalId = new SubAgentLocalId("worker-1"),
     RoleName = "worker",
     CapabilityId = CapabilityId.Create("aot:worker"),
-    ChildAgentId = "worker-agent",
+    AgentId = "worker-agent",
     ChildThread = childRoute,
     CreationContext = SubAgentCreationContext.Fresh,
-    CreationInvocationId = "invocation",
+    InvocationId = "invocation",
     ParentToolCallId = "call",
     CreatedAt = DateTimeOffset.UtcNow
 });
@@ -138,14 +137,14 @@ static async Task<int> ContinueAfterRestartAsync(
     var function = AIFunctionFactory.Create(
         (string value) => value,
         new AIFunctionFactoryOptions { Name = SubAgentsFunctionFactory.FunctionName });
-    var state = AgentLoopState.InitialSafe([], "run", "conversation", "parent-agent");
+    var state = AgentLoopState.InitialSafe([], "run", "parent-agent");
     using var eventCoordinator = new HPD.Events.Core.EventCoordinator();
     // Continuation requires an active operation runtime: ControlAsync("continue") gates on
     // FunctionExecutionContext.CanStartOperations, which needs an AgentOperationRegistry.
     var capabilities = new RuntimeCapabilityRegistry();
     capabilities.Set(new AgentOperationRegistry(new StoreOperationSink(restartStore)));
     var agentContext = new AgentContext(
-        "parent-agent", "conversation", state, eventCoordinator,
+        "parent-agent", state, eventCoordinator,
         durableSession, parentThread, CancellationToken.None,
         effectiveChatClient: AgentChatClientHandle.Borrowed(
             inheritedClient, AgentChatClientSource.BuilderDefault,

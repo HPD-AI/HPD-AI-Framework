@@ -49,7 +49,6 @@
       id: `message:${message.id}`,
       message,
       turnId: message.turnId,
-      conversationId: message.conversationId,
       executionId: message.executionId,
     };
   }
@@ -60,7 +59,6 @@
       id: `work:${work.id}`,
       work,
       turnId: work.turnId,
-      conversationId: work.conversationId,
       executionId: work.executionId,
     };
   }
@@ -71,7 +69,6 @@
       id: `request:${request.id}`,
       request,
       turnId: 'turn-1',
-      conversationId: 'conversation-1',
       executionId: 'run-1',
     };
   }
@@ -86,7 +83,6 @@
       timestamp: new Date('2026-01-01T00:00:00.000Z'),
       toolCalls: [],
       turnId: role === 'assistant' ? 'turn-1' : null,
-      conversationId: role === 'assistant' ? 'conversation-1' : null,
       executionId: role === 'assistant' ? 'run-1' : null,
       placement: 'transcript',
     };
@@ -96,7 +92,6 @@
     return {
       id: 'work-1',
       turnId: 'turn-1',
-      conversationId: 'conversation-1',
       executionId: 'run-1',
       status: collapsed ? 'worked' : 'working',
       label: collapsed ? 'Inspected package' : 'Inspecting package',
@@ -134,7 +129,6 @@
       args: { target: 'thread timeline' },
       resultText: status === 'complete' ? 'No stale imports found.' : undefined,
       turnId: 'turn-1',
-      conversationId: 'conversation-1',
       executionId: 'run-1',
     };
   }
@@ -147,7 +141,7 @@
       requestEventType: 'PERMISSION_REQUEST',
       expectedResponseEventType: 'PERMISSION_RESPONSE',
       request: {
-        permissionId: 'permission-1',
+        requestId: 'permission-1',
         sourceName: 'PermissionMiddleware',
         functionName: 'write_file',
         description: 'Allow the agent to write the timeline proposal.',

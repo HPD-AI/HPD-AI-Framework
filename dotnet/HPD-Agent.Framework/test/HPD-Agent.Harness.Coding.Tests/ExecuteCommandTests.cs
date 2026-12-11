@@ -246,7 +246,7 @@ public sealed class ExecuteCommandTests : IDisposable
             request.Authority.Should().Be("sandbox/local-binding");
             request.PermissionResource.Should().BeNull();
             var result = coordinator.Respond(new PermissionResponseEvent(
-                request.PermissionId,
+                request.RequestId,
                 request.SourceName,
                 "allow_once"));
             result.Accepted.Should().BeTrue(result.Message);
@@ -254,12 +254,11 @@ public sealed class ExecuteCommandTests : IDisposable
         });
 
         var function = CreateExecuteCommandFunction();
-        var state = AgentLoopState.InitialSafe([], "run-1", "conversation-1", "AgentA");
+        var state = AgentLoopState.InitialSafe([], "run-1", "AgentA");
         var session = new Session("session-1");
         var thread = new Thread("session-1", "test-agent") { Id = "thread-1" };
         var agentContext = new AgentContext(
             "AgentA",
-            "conversation-1",
             state,
             coordinator,
             session,
@@ -347,7 +346,7 @@ public sealed class ExecuteCommandTests : IDisposable
             request.PermissionResource.Should().NotBeNull();
             request.PermissionResource!.Value.Should().Be(outsidePath);
             coordinator.Respond(new PermissionResponseEvent(
-                request.PermissionId,
+                request.RequestId,
                 request.SourceName,
                 "allow_once")).Accepted.Should().BeTrue();
             return ValueTask.CompletedTask;
@@ -896,7 +895,7 @@ public sealed class ExecuteCommandTests : IDisposable
             request.PermissionDomain.Should().Be(PermissionDomains.SandboxCapability);
             request.Authority.Should().Be("sandbox/local-binding");
             var result = coordinator.Respond(new PermissionResponseEvent(
-                request.PermissionId,
+                request.RequestId,
                 request.SourceName,
                 "allow_once"));
             result.Accepted.Should().BeTrue(result.Message);
@@ -1025,12 +1024,11 @@ public sealed class ExecuteCommandTests : IDisposable
         });
         var function = CreateExecuteCommandFunction();
         var runConfig = CreateWorkspaceRunConfig();
-        var state = AgentLoopState.InitialSafe([], "run-1", "conversation-1", "AgentA");
+        var state = AgentLoopState.InitialSafe([], "run-1", "AgentA");
         var threadEvents = new AgentEventPublisher(
             new InMemorySessionStore(CodingEventTestCodec.Codec), coordinator);
         var agentContext = new AgentContext(
             "AgentA",
-            "conversation-1",
             state,
             coordinator,
             new Session("session-1"),
@@ -1395,13 +1393,12 @@ public sealed class ExecuteCommandTests : IDisposable
                 Description = "Test function"
             });
 
-        var state = AgentLoopState.InitialSafe([], "run-1", "conversation-1", "AgentA");
+        var state = AgentLoopState.InitialSafe([], "run-1", "AgentA");
         var session = new Session(sessionId) { Store = sessionStore };
         var thread = new Thread(sessionId, "test-agent") { Id = "thread-1" };
         eventCoordinator ??= new EventCoordinator();
         var agentContext = new AgentContext(
             "AgentA",
-            "conversation-1",
             state,
             eventCoordinator,
             session,
@@ -1454,14 +1451,13 @@ public sealed class ExecuteCommandTests : IDisposable
         var coordinator = new EventCoordinator();
         using var subscription = RespondToPermissionRequests(coordinator, choiceSelector);
         var function = CreateExecuteCommandFunction();
-        var state = AgentLoopState.InitialSafe([], "run-1", "conversation-1", "AgentA");
+        var state = AgentLoopState.InitialSafe([], "run-1", "AgentA");
         var session = new Session("session-1");
         var thread = new Thread("session-1", "test-agent") { Id = "thread-1" };
         var threadEvents = new AgentEventPublisher(
             new InMemorySessionStore(CodingEventTestCodec.Codec), coordinator);
         var agentContext = new AgentContext(
             "AgentA",
-            "conversation-1",
             state,
             coordinator,
             session,
@@ -1564,7 +1560,7 @@ public sealed class ExecuteCommandTests : IDisposable
             var choiceId = choiceSelector(request);
             request.Choices.Should().Contain(choice => choice.Id == choiceId);
             var result = coordinator.Respond(new PermissionResponseEvent(
-                request.PermissionId,
+                request.RequestId,
                 request.SourceName,
                 choiceId));
             result.Accepted.Should().BeTrue(result.Message);

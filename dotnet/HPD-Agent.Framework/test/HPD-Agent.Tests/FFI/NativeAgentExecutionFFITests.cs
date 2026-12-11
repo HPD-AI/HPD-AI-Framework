@@ -57,7 +57,7 @@ public sealed class NativeAgentExecutionFFITests
         var threadHandle = NativeExports.CreateConversationThreadForTesting(agentHandle);
         var streamEvents = new List<string>();
         var sawEndOfStream = false;
-        var approvedPermissionId = string.Empty;
+        var approvedRequestId = string.Empty;
 
         try
         {
@@ -78,12 +78,12 @@ public sealed class NativeAgentExecutionFFITests
                 var type = root.GetProperty("type").GetString();
                 if (type == "PERMISSION_REQUEST")
                 {
-                    approvedPermissionId = root.GetProperty("permissionId").GetString()
-                        ?? throw new InvalidOperationException("Permission request omitted permissionId.");
+                    approvedRequestId = root.GetProperty("requestId").GetString()
+                        ?? throw new InvalidOperationException("Permission request omitted requestId.");
 
                     var responded = NativeExports.RespondToPermissionForTesting(
                         agentHandle,
-                        approvedPermissionId,
+                        approvedRequestId,
                         sourceName: root.GetProperty("sourceName").GetString()!,
                         choiceId: root.GetProperty("choices").EnumerateArray().First(choice => choice.GetProperty("kind").GetString() == "Allow").GetProperty("id").GetString()!);
 
@@ -100,7 +100,7 @@ public sealed class NativeAgentExecutionFFITests
 
             Assert.True(result == 1, string.Join("\n", streamEvents));
             Assert.True(sawEndOfStream);
-            Assert.NotEmpty(approvedPermissionId);
+            Assert.NotEmpty(approvedRequestId);
             Assert.Contains(streamEvents, json => json.Contains("\"type\":\"PERMISSION_REQUEST\"", StringComparison.Ordinal));
             Assert.Contains(streamEvents, json => json.Contains("\"type\":\"TOOL_CALL_RESULT\"", StringComparison.Ordinal));
             Assert.Contains(streamEvents, json => json.Contains("\"type\":\"TEXT_DELTA\"", StringComparison.Ordinal) &&

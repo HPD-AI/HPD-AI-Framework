@@ -168,12 +168,12 @@ public sealed class AgentEventSubscriptionTests
     }
 
     [Theory]
-    [InlineData("parent-session", null)]
-    [InlineData(null, "parent-thread")]
+    [InlineData("parent-session", "")]
+    [InlineData("", "parent-thread")]
     [InlineData(" ", "parent-thread")]
-    public void RuntimeLineage_RejectsIncompleteParentKeys(string? sessionId, string? threadId)
+    public void RuntimeLineage_RejectsIncompleteParentKeys(string sessionId, string threadId)
     {
-        Assert.Throws<InvalidOperationException>(() => AgentEventRoutes.ValidateParentPair(sessionId, threadId));
+        Assert.Throws<InvalidOperationException>(() => AgentEventRoutes.ValidateParent(new ThreadKey(sessionId, threadId)));
     }
 
     [Fact]

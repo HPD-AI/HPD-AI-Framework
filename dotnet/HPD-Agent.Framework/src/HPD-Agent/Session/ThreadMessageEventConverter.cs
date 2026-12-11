@@ -38,8 +38,7 @@ internal static class ThreadMessageEventConverter
                         threadId,
                         messageTurnId,
                         messageId,
-                        role,
-                        iteration));
+                        role));
                     if (!string.IsNullOrEmpty(reasoning.Text) || reasoning.ProtectedData != null)
                     {
                         events.Add(ThreadEventFactory.ReasoningDelta(
@@ -48,15 +47,13 @@ internal static class ThreadMessageEventConverter
                             messageTurnId,
                             messageId,
                             reasoning.Text,
-                            reasoning.ProtectedData,
-                            iteration));
+                            reasoning.ProtectedData));
                     }
                     events.Add(ThreadEventFactory.ReasoningCompleted(
                         sessionId,
                         threadId,
                         messageTurnId,
-                        messageId,
-                        iteration));
+                        messageId));
                     break;
 
                 case TextContent text:
@@ -72,7 +69,6 @@ internal static class ThreadMessageEventConverter
                                 messageTurnId,
                                 messageId,
                                 text.Text,
-                                iteration,
                                 message.AuthorName,
                                 message.GetAuthorId()));
                         }
@@ -87,7 +83,6 @@ internal static class ThreadMessageEventConverter
                         role,
                         source,
                         visibility,
-                        iteration,
                         persistence,
                         message.AuthorName,
                         message.CreatedAt,
@@ -100,15 +95,13 @@ internal static class ThreadMessageEventConverter
                             threadId,
                             messageTurnId,
                             messageId,
-                            text.Text,
-                            iteration));
+                            text.Text));
                     }
                     events.Add(ThreadEventFactory.TextMessageCompleted(
                         sessionId,
                         threadId,
                         messageTurnId,
-                        messageId,
-                        iteration));
+                        messageId));
                     break;
 
                 case FunctionCallContent call:
@@ -128,21 +121,18 @@ internal static class ThreadMessageEventConverter
                         call.Name,
                         messageId,
                         null,
-                        null,
-                        iteration));
+                        null));
                     events.Add(ThreadEventFactory.ToolCallArgs(
                         sessionId,
                         threadId,
                         messageTurnId,
                         call.CallId,
-                        argsJson,
-                        iteration));
+                        argsJson));
                     events.Add(ThreadEventFactory.ToolCallCompleted(
                         sessionId,
                         threadId,
                         messageTurnId,
                         call.CallId,
-                        iteration,
                         messageId,
                         call.Name,
                         argsJson));
@@ -158,7 +148,6 @@ internal static class ThreadMessageEventConverter
                         ToolResultPayload.FromResult(result.Result),
                         null,
                         null,
-                        iteration,
                         isError: result.Exception is not null));
                     break;
 

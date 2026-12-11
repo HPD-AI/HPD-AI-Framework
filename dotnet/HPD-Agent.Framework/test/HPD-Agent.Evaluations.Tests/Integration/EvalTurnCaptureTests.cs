@@ -115,10 +115,9 @@ public sealed class EvalTurnCaptureTests
         string turnId,
         string traceId)
     {
-        var state = AgentLoopState.InitialSafe([], turnId, "conversation", "Agent");
+        var state = AgentLoopState.InitialSafe([], turnId, "Agent");
         var agentContext = new AgentContext(
             "Agent",
-            "conversation",
             state,
             new EventCoordinator(),
             new Session("session"),
@@ -138,7 +137,7 @@ public sealed class EvalTurnCaptureTests
     }
 
     private static MessageTurnFinishedEvent Finished(string turnId, string traceId, TimeSpan duration)
-        => new(turnId, "conversation", "agent-id", "Agent", duration, MessageTurnUsageSummary.Empty)
+        => new(turnId, "agent-id", "Agent", duration, MessageTurnUsageSummary.Empty)
         {
             TraceId = traceId
         };

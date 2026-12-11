@@ -603,7 +603,7 @@ public sealed record SubAgentOperationResult : SubAgentActionResult
     /// <summary>Gets the exclusive child execution identifier.</summary>
     public string? ThreadExecutionId { get; init; }
     /// <summary>Gets the background operation identifier.</summary>
-    public string? AgentOperationId { get; init; }
+    public string? OperationId { get; init; }
     /// <summary>Gets the explicitly submitted report, if any, for this execution.</summary>
     public string? Output { get; init; }
     public IReadOnlyList<SubAgentPendingQuestion> Questions { get; init; } = [];

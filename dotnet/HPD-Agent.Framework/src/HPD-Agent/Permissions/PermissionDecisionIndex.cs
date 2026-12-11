@@ -51,8 +51,8 @@ internal static class PermissionDecisionIndex
     {
         try
         {
-            if (record is null || string.IsNullOrWhiteSpace(record.PermissionId) ||
-                Encoding.UTF8.GetByteCount(record.PermissionId) > 128 || record.Key is null ||
+            if (record is null || string.IsNullOrWhiteSpace(record.RequestId) ||
+                Encoding.UTF8.GetByteCount(record.RequestId) > 128 || record.Key is null ||
                 record.CreatedAt == default) return false;
             if (record.RuleTypeId is { } ruleType && Encoding.UTF8.GetByteCount(ruleType) > 128)
                 return false;

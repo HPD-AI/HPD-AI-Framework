@@ -95,7 +95,6 @@
       threadExecution: null,
       activity,
       currentTurnId: null,
-      currentConversationId: null,
       currentExecutionId: null,
       error: null,
       canSend: true,

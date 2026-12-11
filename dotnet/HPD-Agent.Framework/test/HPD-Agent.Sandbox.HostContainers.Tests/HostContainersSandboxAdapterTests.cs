@@ -457,11 +457,9 @@ public sealed class HostContainersSandboxAdapterTests
         var state = AgentLoopState.InitialSafe(
             [],
             "test-run",
-            "test-thread",
             "test-agent");
         var agentContext = new AgentContext(
             "test-agent",
-            "test-thread",
             state,
             new EventCoordinator(),
             new Session("test-session"),
@@ -489,7 +487,7 @@ public sealed class HostContainersSandboxAdapterTests
                 Function = AIFunctionFactory.Create(
                     () => "test",
                     "test"),
-                CallId = before.FunctionCallId,
+                CallId = before.CallId,
                 Arguments =
                     new Dictionary<string, object?>(),
                 State = state,

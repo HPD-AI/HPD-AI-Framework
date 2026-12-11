@@ -84,7 +84,6 @@ graph TD
     timestamp: new Date('2026-01-01T00:00:00.000Z'),
     toolCalls: [],
     turnId: 'turn-1',
-    conversationId: 'conversation-1',
     executionId: 'run-1',
     placement: 'transcript',
   });

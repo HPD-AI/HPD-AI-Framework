@@ -113,8 +113,8 @@ public sealed class FileSessionStore : ISessionStore, IThreadDeltaStore
 
             AgentEvent messageEnd = first switch
             {
-                TextDeltaEvent text => new TextMessageEndEvent(text.MessageId),
-                ReasoningDeltaEvent reasoning => new ReasoningMessageEndEvent(reasoning.MessageId),
+                TextDeltaEvent text => new TextMessageEndEvent(text.MessageId) { MessageTurnId = text.MessageTurnId },
+                ReasoningDeltaEvent reasoning => new ReasoningMessageEndEvent(reasoning.MessageId) { MessageTurnId = reasoning.MessageTurnId },
                 _ => throw new InvalidDataException($"Pending delta file '{path}' contains an unsupported event.")
             };
             messageEnd = messageEnd with
@@ -126,7 +126,6 @@ public sealed class FileSessionStore : ISessionStore, IThreadDeltaStore
                 TraceId = first.TraceId,
                 SpanId = first.SpanId,
                 ParentSpanId = first.ParentSpanId,
-                EventFlowId = first.EventFlowId,
                 ThreadExecutionId = first.ThreadExecutionId
             };
             await AppendThreadEventsAsync(

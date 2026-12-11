@@ -33,9 +33,9 @@ function fakeClient(): TestAgentClient {
     }),
     run: vi.fn(async () => {}),
     submitInput: vi.fn(async () => {}),
-    respond: vi.fn(async (response: { permissionId?: string; requestId?: string }) => ({
+    respond: vi.fn(async (response: { requestId?: string }) => ({
       status: 'accepted',
-      requestId: response.requestId ?? response.permissionId ?? '',
+      requestId: response.requestId ?? '',
       message: null,
       accepted: true,
     })),
@@ -409,7 +409,7 @@ describe('createThreadController', () => {
       type: EventTypes.PERMISSION_REQUEST,
       permissionDomain: 'ToolExecution',
       choices: [{ id: 'allow_once', label: 'Allow once', kind: 'Allow' }, { id: 'deny_once', label: 'Deny', kind: 'Deny' }],
-      permissionId: 'p1',
+      requestId: 'p1',
       sourceName: 'permission',
       functionName: 'Bash',
       callId: 'call-1',
@@ -421,7 +421,7 @@ describe('createThreadController', () => {
       type: EventTypes.PERMISSION_RESPONSE,
       sessionId: 's1',
       threadId: 'main',
-      permissionId: 'p1',
+      requestId: 'p1',
       sourceName: 'permission',
       choiceId: 'allow_once',
     });

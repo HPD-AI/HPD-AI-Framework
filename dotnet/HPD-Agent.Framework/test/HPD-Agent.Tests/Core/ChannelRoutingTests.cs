@@ -260,7 +260,6 @@ public class ChannelRoutingTests
                 Content = [new HPD.Agent.ClientTools.TextContent("ok")]
             }, EventChannel.Interactive, EventKind.Control },
         { new StateSnapshotEvent(1, 10, false, null, 0, [], "agent"), EventChannel.Synchronous, EventKind.Diagnostic },
-        { new EventDroppedEvent("stream1", "TextDeltaEvent", 1), EventChannel.Synchronous, EventKind.Diagnostic },
         { new InterruptionHandledEvent(null, "stop", InterruptionSource.User), EventChannel.Control, EventKind.Control },
     };
 
@@ -310,7 +309,7 @@ public class ChannelRoutingTests
     [Fact]
     public void EventChannel_NonDefaultValue_Serializes()
     {
-        var evt = new MessageTurnStartedEvent("turn1", "conv1", "agent") { Channel = EventChannel.Control };
+        var evt = new MessageTurnStartedEvent("turn1", "agent", "agent") { Channel = EventChannel.Control };
 
         var json = HPD.Agent.Tests.TestEventApplication.Codec.Serialize(evt);
 

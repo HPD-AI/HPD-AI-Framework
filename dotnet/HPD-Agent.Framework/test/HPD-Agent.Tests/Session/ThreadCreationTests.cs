@@ -80,11 +80,11 @@ public sealed class ThreadCreationTests
     {
         await using var agent = await BuildAsync();
         var session = await agent.CreateSessionAsync();
-        var options = new ThreadForkOptions { Name = "First", OperationId = "op-1" };
+        var options = new ThreadForkOptions { Name = "First", ForkId = "op-1" };
 
         var first = await agent.ForkThreadAsync(session, "main", "alt", null, options);
         var retried = await agent.ForkThreadAsync(session, "main", "alt", null, options);
-        Assert.Equal(first.OperationId, retried.OperationId);
+        Assert.Equal(first.ForkId, retried.ForkId);
 
         var conflict = await Assert.ThrowsAsync<InvalidOperationException>(
             () => agent.ForkThreadAsync(session, "main", "alt", null, options with { Name = "Second" }));

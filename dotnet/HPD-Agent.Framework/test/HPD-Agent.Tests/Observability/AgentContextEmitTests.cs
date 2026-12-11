@@ -28,12 +28,10 @@ public class AgentContextEmitTests
         var coordinator = new CapturingEventCoordinator();
         var initialState = AgentLoopState.InitialSafe(
             messages: [],
-            runId: "test-run",
-            conversationId: "test-conv",
+            messageTurnId: "test-run",
             agentName: "TestAgent");
         var context = new AgentContext(
             agentName: "TestAgent",
-            conversationId: null,
             initialState: initialState,
             eventCoordinator: coordinator,
             session: null,

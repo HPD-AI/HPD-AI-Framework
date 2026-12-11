@@ -183,7 +183,7 @@ public sealed record CommittedToolBodyOperation
     /// <summary>Gets the function name.</summary>
     public required string FunctionName { get; init; }
     /// <summary>Gets the model tool-call identifier.</summary>
-    public required string FunctionCallId { get; init; }
+    public required string CallId { get; init; }
 }
 
 /// <summary>Provides a bounded durable projection of one resolved function invocation.</summary>
@@ -192,7 +192,7 @@ public sealed record FunctionInvocationAuditProjection
     /// <summary>Gets the function name.</summary>
     public required string FunctionName { get; init; }
     /// <summary>Gets the model tool-call identifier.</summary>
-    public required string FunctionCallId { get; init; }
+    public required string CallId { get; init; }
     /// <summary>Gets the selected action, when the function is action-contracted.</summary>
     public string? Action { get; init; }
     /// <summary>Gets the mode requested by the caller, when supplied.</summary>

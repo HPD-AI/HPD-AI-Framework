@@ -19,7 +19,6 @@ function message(overrides: Partial<Message> = {}): Message {
     timestamp: new Date('2026-01-01T00:00:00.000Z'),
     toolCalls: [],
     turnId: null,
-    conversationId: null,
     executionId: null,
     placement: 'transcript',
     ...overrides,

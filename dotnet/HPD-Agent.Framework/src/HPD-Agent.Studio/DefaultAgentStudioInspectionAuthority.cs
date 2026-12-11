@@ -1581,7 +1581,6 @@ public sealed class DefaultAgentStudioInspectionAuthority(IServiceProvider servi
             case MessageTurnStartedEvent value:
                 writer.WriteString("agent.name", value.AgentName);
                 writer.WriteString("message.turn.id", value.MessageTurnId);
-                writer.WriteString("conversation.id", value.ConversationId);
                 break;
             case MessageTurnFinishedEvent value:
                 writer.WriteString("agent.name", value.AgentName);
@@ -1600,7 +1599,7 @@ public sealed class DefaultAgentStudioInspectionAuthority(IServiceProvider servi
                 break;
             case AgentTurnFinishedEvent value:
                 writer.WriteNumber("iteration", value.Iteration);
-                writer.WriteString("operation.id", value.OperationId);
+                writer.WriteString("provider.attempt.id", value.ProviderAttemptId);
                 writer.WriteString("provider", value.ProviderKey ?? "");
                 writer.WriteString("model", value.ModelId ?? "");
                 writer.WriteString("outcome", value.Outcome.ToString());
@@ -1838,7 +1837,13 @@ public sealed class DefaultAgentStudioInspectionAuthority(IServiceProvider servi
         writer.WriteString("lastActivity", value.LastActivity);
         writer.WriteNumber("messageCount", value.MessageCount);
         writer.WriteNumber("totalForks", value.TotalForks);
-        if (value.ParentThreadId is not null) writer.WriteString("parentThreadId", value.ParentThreadId);
+        if (value.ParentThread is { } parent)
+        {
+            writer.WriteStartObject("parentThread");
+            writer.WriteString("sessionId", parent.SessionId);
+            writer.WriteString("threadId", parent.ThreadId);
+            writer.WriteEndObject();
+        }
         writer.WriteString("resourceToken", StudioResourceRouteToken.Encode(
             new StudioAgentThreadResource(applicationId, value.SessionId, value.Id)));
     }

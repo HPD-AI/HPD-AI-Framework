@@ -131,7 +131,6 @@ export function getThreadErrors(snapshot: ThreadProjectionSnapshot): ThreadError
         message: work.error,
         executionId: work.executionId,
         turnId: work.turnId,
-        conversationId: work.conversationId,
         recoverable: true,
       });
     }
@@ -158,7 +157,6 @@ export function getThreadErrors(snapshot: ThreadProjectionSnapshot): ThreadError
       message: snapshot.error,
       executionId: snapshot.currentExecutionId,
       turnId: snapshot.currentTurnId,
-      conversationId: snapshot.currentConversationId,
       recoverable: true,
     });
   }
@@ -345,7 +343,7 @@ export function getThreadBranchChoiceControlLabel(control: ThreadBranchChoiceCon
 }
 
 export function getParentThreadId(thread: ThreadDto | null | undefined): string | null {
-  return thread?.parentThreadId ?? null;
+  return thread?.parentThread?.threadId ?? null;
 }
 
 export function getThreadDisplayName(thread: ThreadDto | null | undefined): string {
@@ -421,7 +419,6 @@ function addToolError(
     source: tool.toolharnessName ?? tool.name,
     executionId: tool.executionId,
     turnId: tool.turnId,
-    conversationId: tool.conversationId,
     toolCallId: tool.callId,
     recoverable: true,
   });

@@ -702,7 +702,7 @@ public class ClientToolMiddleware : IAgentMiddleware
                     new ClientToolInvokeRequestEvent(
                         RequestId: requestId,
                         ToolName: toolName,
-                        CallId: context.FunctionCallId ?? string.Empty,
+                        CallId: context.CallId ?? string.Empty,
                         Arguments: sanitizedArguments,
                         ResolvedInvocationMode: resolvedMode,
                         Description: context.Function.Description),
@@ -802,7 +802,7 @@ public class ClientToolMiddleware : IAgentMiddleware
             {
                 Binding = binding,
                 RequestId = requestId,
-                CallId = context.FunctionCallId ?? string.Empty,
+                CallId = context.CallId ?? string.Empty,
                 Arguments = sanitizedArguments,
                 Operation = operation,
                 RequiresFreshContext = requiresFreshContext,
@@ -890,7 +890,7 @@ public class ClientToolMiddleware : IAgentMiddleware
                     ClientOperationId = clientOperationId,
                     ToolName = toolName,
                     RequestId = requestId,
-                    CallId = context.FunctionCallId,
+                    CallId = context.CallId,
                     SessionId = context.SessionId,
                     ThreadId = context.ThreadId
                 });
@@ -900,7 +900,7 @@ public class ClientToolMiddleware : IAgentMiddleware
             operations!,
             AgentOperationSourceKind.ProviderOperation,
             toolName,
-            new AgentExecutionAddress(context.AgentName, context.SessionId!, context.ThreadId!),
+            AgentExecutionAddress.Of(context.AgentId, context.SessionId, context.ThreadId),
             context.ThreadExecutionId,
             invocation: null,
             metadata: metadata,
@@ -982,7 +982,7 @@ public class ClientToolMiddleware : IAgentMiddleware
                 ClientOperationId = clientOperationId,
                 ToolName = toolName,
                 RequestId = requestId,
-                CallId = context.FunctionCallId,
+                CallId = context.CallId,
                 TaskId = taskId,
                 HandleId = handleId,
                 SessionId = context.SessionId,

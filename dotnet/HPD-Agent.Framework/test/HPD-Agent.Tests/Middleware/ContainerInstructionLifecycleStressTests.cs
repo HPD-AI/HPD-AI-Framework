@@ -378,8 +378,7 @@ public class ContainerInstructionLifecycleStressTests
 
         var loopState = AgentLoopState.InitialSafe(
             messages: messages,
-            runId: "test-run-id",
-            conversationId: "test-conversation",
+            messageTurnId: "test-run-id",
             agentName: "TestAgent")
             with
             {
@@ -390,7 +389,6 @@ public class ContainerInstructionLifecycleStressTests
 
         var agentContext = new AgentContext(
             agentName: "TestAgent",
-            conversationId: "test-conversation",
             initialState: loopState,
             eventCoordinator: new EventCoordinator(),
             session: new global::HPD.Agent.Session("test-session"),
@@ -405,8 +403,7 @@ public class ContainerInstructionLifecycleStressTests
         var messages = new List<ChatMessage>();
         var loopState = AgentLoopState.InitialSafe(
             messages: messages,
-            runId: "test-run-id",
-            conversationId: "test-conversation",
+            messageTurnId: "test-run-id",
             agentName: "TestAgent")
             with
             {
@@ -417,7 +414,6 @@ public class ContainerInstructionLifecycleStressTests
 
         var agentContext = new AgentContext(
             agentName: "TestAgent",
-            conversationId: "test-conversation",
             initialState: loopState,
             eventCoordinator: new EventCoordinator(),
             session: new global::HPD.Agent.Session("test-session"),

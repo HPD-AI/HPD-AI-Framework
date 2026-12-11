@@ -43,10 +43,9 @@ public sealed class SubAgentTransportTests
     {
         var function = AIFunctionFactory.Create((string value) => value,
             new AIFunctionFactoryOptions { Name = "SubAgents" });
-        var state = AgentLoopState.InitialSafe([], "run", "conversation", "parent");
+        var state = AgentLoopState.InitialSafe([], "run", "parent");
         var agentContext = new AgentContext(
             "parent",
-            "conversation",
             state,
             new EventCoordinator(),
             session: null,

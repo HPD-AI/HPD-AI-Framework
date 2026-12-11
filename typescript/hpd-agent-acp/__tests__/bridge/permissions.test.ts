@@ -10,7 +10,7 @@ function setup() {
   const outbound = vi.spyOn(writer, 'requestPermission');
   const session = new SessionRegistry().create('session', 'main', '/workspace');
   const event: PermissionRequestEvent = {
-    type: 'PERMISSION_REQUEST', permissionId: 'permission', callId: 'call', sourceName: 'gate',
+    type: 'PERMISSION_REQUEST', requestId: 'permission', callId: 'call', sourceName: 'gate',
     permissionDomain: 'ToolExecution', authority: 'commands/run', reason: 'Review this command',
     functionName: 'run_command', action: 'run', arguments: { command: 'npm test' },
     evidence: { kind: 'command', schemaVersion: '1', payload: { command: 'git status' } },

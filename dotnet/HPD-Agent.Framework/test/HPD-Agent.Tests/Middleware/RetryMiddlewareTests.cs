@@ -1129,13 +1129,11 @@ public class RetryMiddlewareTests
     {
         var agentState = state ?? AgentLoopState.InitialSafe(
             messages: Array.Empty<ChatMessage>(),
-            runId: "test-run",
-            conversationId: "test-conversation",
+            messageTurnId: "test-run",
             agentName: "TestAgent");
 
         return new AgentContext(
             "TestAgent",
-            "test-conversation",
             agentState,
             new HPD.Events.Core.EventCoordinator(),
             new global::HPD.Agent.Session("test-session"),
@@ -1171,8 +1169,7 @@ public class RetryMiddlewareTests
         var options = new ChatOptions();
         var state = AgentLoopState.InitialSafe(
             messages: messages,
-            runId: "test-run",
-            conversationId: "test-conversation",
+            messageTurnId: "test-run",
             agentName: "TestAgent");
 
         return new AgentModelTurnRequest

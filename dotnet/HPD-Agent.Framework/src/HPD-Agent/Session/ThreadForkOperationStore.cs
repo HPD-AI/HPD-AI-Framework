@@ -6,13 +6,13 @@ namespace HPD.Agent;
 /// The fork operation that created a thread, recorded with the thread's creation. The thread stays
 /// hidden until the operation commits, and keeps the record afterwards.
 /// </summary>
-/// <param name="OperationId">The owning fork operation identifier.</param>
+/// <param name="ForkId">The owning fork operation identifier.</param>
 /// <param name="Source">The root source journal containing the operation authority.</param>
 /// <param name="RequestFingerprint">The immutable canonical request fingerprint.</param>
 /// <param name="TargetSeedFingerprint">The canonical staged-target fingerprint, when planned.</param>
 /// <param name="SourceBoundary">The exact admitted source boundary, when planned.</param>
 public sealed record ThreadPreparationDescriptor(
-    string OperationId,
+    string ForkId,
     ThreadKey Source,
     string RequestFingerprint,
     string? TargetSeedFingerprint = null,
@@ -21,8 +21,8 @@ public sealed record ThreadPreparationDescriptor(
 /// <summary>Durable multi-journal topology operation used to stage a thread fork.</summary>
 public sealed record ThreadForkOperationRecord
 {
-    /// <summary>Gets the idempotent operation identifier.</summary>
-    public required string OperationId { get; init; }
+    /// <summary>Gets the idempotent fork identifier.</summary>
+    public required string ForkId { get; init; }
     /// <summary>Gets the source parent thread.</summary>
     public required ThreadKey Source { get; init; }
     /// <summary>Gets the target parent thread.</summary>
@@ -89,7 +89,7 @@ internal sealed class JournalThreadForkOperationStore(ISessionStore store, Threa
         for (var attempt = 0; attempt < 16; attempt++)
         {
             var state = await ReadAsync(cancellationToken).ConfigureAwait(false);
-            state.Records.TryGetValue(operation.OperationId, out var current);
+            state.Records.TryGetValue(operation.ForkId, out var current);
             var revision = current?.Revision ?? 0;
             if (revision != condition.ExpectedRevision || operation.Revision != revision + 1)
                 throw new InvalidOperationException("thread_fork_operation_conflict");
@@ -147,7 +147,7 @@ internal sealed class JournalThreadForkOperationStore(ISessionStore store, Threa
     {
         if (source != _source) yield break;
         var state = await ReadAsync(cancellationToken).ConfigureAwait(false);
-        foreach (var operation in state.Records.Values.OrderBy(static value => value.OperationId, StringComparer.Ordinal))
+        foreach (var operation in state.Records.Values.OrderBy(static value => value.ForkId, StringComparer.Ordinal))
             yield return operation;
     }
 
@@ -163,7 +163,7 @@ internal sealed class JournalThreadForkOperationStore(ISessionStore store, Threa
             cancellationToken).ConfigureAwait(false))
             foreach (var evt in batch.Events)
                 if (evt is ThreadForkOperationChangedEvent changed)
-                    records[changed.Operation.OperationId] = changed.Operation;
+                    records[changed.Operation.ForkId] = changed.Operation;
         return (head.Cursor, records);
     }
 }
@@ -186,7 +186,7 @@ internal static class ThreadForkVisibility
             try
             {
                 preparedOperation = await new JournalThreadForkOperationStore(store, preparation.Source)
-                    .GetThreadForkOperationAsync(preparation.OperationId, cancellationToken).ConfigureAwait(false);
+                    .GetThreadForkOperationAsync(preparation.ForkId, cancellationToken).ConfigureAwait(false);
             }
             catch (InvalidOperationException exception) when (exception.Message == "thread_fork_source_missing")
             {

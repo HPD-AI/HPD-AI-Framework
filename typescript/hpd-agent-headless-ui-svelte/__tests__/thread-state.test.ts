@@ -133,7 +133,7 @@ describe('createThreadState', () => {
     });
     await client.emit({
       type: EventTypes.PERMISSION_REQUEST,
-      permissionId: 'p1',
+      requestId: 'p1',
       permissionDomain: 'ToolExecution',
       choices: [{ id: 'allow_once', label: 'Allow once', kind: 'Allow' }, { id: 'deny_once', label: 'Deny', kind: 'Deny' }],
       sourceName: 'permission',
@@ -199,7 +199,7 @@ describe('createThreadState', () => {
     await state.start();
     await client.emit({
       type: EventTypes.PERMISSION_REQUEST,
-      permissionId: 'p1',
+      requestId: 'p1',
       permissionDomain: 'ToolExecution',
       choices: [{ id: 'allow_once', label: 'Allow once', kind: 'Allow' }, { id: 'deny_once', label: 'Deny', kind: 'Deny' }],
       sourceName: 'permission',

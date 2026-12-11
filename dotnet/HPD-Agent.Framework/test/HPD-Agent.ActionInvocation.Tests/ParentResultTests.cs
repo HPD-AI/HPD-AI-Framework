@@ -101,7 +101,7 @@ public sealed class ParentResultTests
         // A thread with a parent: the Parent tool is offered on any run of it.
         var key = new ThreadKey("session", "child");
         await store.AppendThreadEventsAsync(key,
-            [new ThreadCreatedEvent(null, null, null, null, DateTime.UtcNow, "session", "main") { SessionId = "session", ThreadId = "child" },
+            [new ThreadCreatedEvent(null, null, null, null, DateTime.UtcNow,new ThreadKey("session", "main")) { SessionId = "session", ThreadId = "child" },
              new ThreadExecutionStartedEvent("execution", worker.AgentId, DateTimeOffset.UtcNow)]);
         var input = new UserMessagesInputEvent
         {
@@ -137,7 +137,7 @@ public sealed class ParentResultTests
         await store.SaveSessionAsync(new Session(Child.SessionId));
         await store.AppendThreadEventsAsync(Child,
         [
-            new ThreadCreatedEvent(null, null, null, null, DateTime.UtcNow, "session", "original-creator"),
+            new ThreadCreatedEvent(null, null, null, null, DateTime.UtcNow,new ThreadKey("session", "original-creator")),
             new ThreadExecutionStartedEvent("run", "worker", DateTimeOffset.UtcNow)
         ]);
         return store;

@@ -89,7 +89,6 @@
       threadExecution: null,
       activity,
       currentTurnId: null,
-      currentConversationId: null,
       currentExecutionId: null,
       error: null,
       canSend: requests.length === 0,
@@ -130,7 +129,7 @@
       requestEventType: 'PERMISSION_REQUEST',
       expectedResponseEventType: 'PERMISSION_RESPONSE',
       request: {
-        permissionId: 'perm-1',
+        requestId: 'perm-1',
         sourceName: 'PermissionMiddleware',
         functionName: 'Bash',
         description: 'Run npm test in the project workspace.',

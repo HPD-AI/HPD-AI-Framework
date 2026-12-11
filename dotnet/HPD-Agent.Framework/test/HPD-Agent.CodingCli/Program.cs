@@ -95,7 +95,7 @@ using var turnStartedSubscription = agent.Subscribe<MessageTurnStartedEvent>(evt
 // {
 //     CliConsole.WriteErrorLine(
 //         ConsoleColor.DarkMagenta,
-//         $"[state] phase={evt.Phase} iteration={evt.Iteration} states={evt.StateCount} batch={evt.BatchId ?? "-"} call={evt.FunctionCallId ?? "-"}");
+//         $"[state] phase={evt.Phase} iteration={evt.Iteration} states={evt.StateCount} call={evt.CallId ?? "-"}");
 //
 //     foreach (var state in evt.States)
 //     {
@@ -108,7 +108,7 @@ using var turnStartedSubscription = agent.Subscribe<MessageTurnStartedEvent>(evt
 // {
 //     CliConsole.WriteErrorLine(
 //         ConsoleColor.Magenta,
-//         $"[state:changed] phase={evt.Phase} iteration={evt.Iteration} changes={evt.ChangeCount} batch={evt.BatchId ?? "-"} call={evt.FunctionCallId ?? "-"}");
+//         $"[state:changed] phase={evt.Phase} iteration={evt.Iteration} changes={evt.ChangeCount} call={evt.CallId ?? "-"}");
 //
 //     foreach (var change in evt.Changes)
 //     {
@@ -201,7 +201,7 @@ using var permissionSubscription = agent.Subscribe<PermissionRequestEvent>(async
     await agent.RunAsync(new RespondInputEvent
     {
         Response = new PermissionResponseEvent(
-            request.PermissionId, request.SourceName, (approved ? allow ?? deny : deny).Id)
+            request.RequestId, request.SourceName, (approved ? allow ?? deny : deny).Id)
     });
 });
 

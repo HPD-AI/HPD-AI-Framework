@@ -7,7 +7,7 @@ internal sealed record McpInvocationContext(
     string InvocationId,
     string ServerName,
     string ToolName,
-    string? FunctionCallId,
+    string? CallId,
     string? SessionId,
     string? ThreadId);
 
@@ -34,7 +34,7 @@ internal sealed class McpInvocationContextScope : IDisposable
             Guid.NewGuid().ToString("N"),
             serverName,
             toolName,
-            functionContext?.FunctionCallId,
+            functionContext?.CallId,
             functionContext?.SessionId,
             functionContext?.ThreadId));
 

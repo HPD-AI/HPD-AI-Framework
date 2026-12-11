@@ -189,7 +189,7 @@ public sealed class WorkflowToolTests
                 asked.Enqueue(request);
                 await runtime.RunAsync(new RespondInputEvent
                 {
-                    Response = new PermissionResponseEvent(request.PermissionId, request.SourceName, "allow_once")
+                    Response = new PermissionResponseEvent(request.RequestId, request.SourceName, "allow_once")
                 });
             });
 

@@ -95,7 +95,6 @@
           },
       activity,
       currentTurnId: null,
-      currentConversationId: null,
       currentExecutionId: canSubmitText ? null : 'storybook-run',
       error: null,
       canSend: canSubmitText,

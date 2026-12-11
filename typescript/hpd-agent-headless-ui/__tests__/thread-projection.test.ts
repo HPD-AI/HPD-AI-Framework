@@ -45,14 +45,12 @@ describe('createThreadProjection', () => {
     projection.project({
       type: EventTypes.MESSAGE_TURN_STARTED,
       messageTurnId: 'turn-1',
-      conversationId: 'conv-1',
       agentName: 'Agent',
       timestamp: '2026-01-01T00:00:00.000Z',
     });
     projection.project({
       type: EventTypes.MESSAGE_TURN_FINISHED,
       messageTurnId: 'turn-1',
-      conversationId: 'conv-1',
       agentName: 'Agent',
       duration: 'PT1S',
       timestamp: '2026-01-01T00:00:01.000Z',
@@ -72,7 +70,6 @@ describe('createThreadProjection', () => {
     const snapshot = projection.getSnapshot();
     expect(snapshot.contextUsage).toMatchObject({
       turnId: 'turn-1',
-      conversationId: 'conv-1',
       usage: {
         inputTokenCount: 900,
         outputTokenCount: 100,
@@ -92,7 +89,6 @@ describe('createThreadProjection', () => {
     projection.project({
       type: EventTypes.MESSAGE_TURN_STARTED,
       messageTurnId: 'turn-1',
-      conversationId: 'conv-1',
       agentName: 'Agent',
       timestamp: '2026-01-01T00:00:00.000Z',
     });
@@ -127,7 +123,6 @@ describe('createThreadProjection', () => {
     projection.project({
       type: EventTypes.MESSAGE_TURN_FINISHED,
       messageTurnId: 'turn-1',
-      conversationId: 'conv-1',
       agentName: 'Agent',
       duration: 'PT1S',
       usage: {
@@ -361,7 +356,6 @@ describe('createThreadProjection', () => {
     }, {
       type: EventTypes.MESSAGE_TURN_STARTED,
       messageTurnId: 'turn1',
-      conversationId: 'conv1',
       agentName: 'Agent',
       timestamp: '2026-01-01T00:00:01.000Z',
     }, {
@@ -374,32 +368,31 @@ describe('createThreadProjection', () => {
       callId: 'tool1',
       name: 'Content',
       messageId: 'a0',
-      eventFlowId: 'turn1',
+      messageTurnId: 'turn1',
     }, {
       type: EventTypes.TOOL_CALL_RESULT,
       callId: 'tool1',
       result: { text: 'contents' },
-      eventFlowId: 'turn1',
+      messageTurnId: 'turn1',
     }, {
       type: EventTypes.TEXT_MESSAGE_START,
       messageId: 'a1',
       role: 'assistant',
       source: 'AssistantOutput',
       visibility: 'Transcript',
-      eventFlowId: 'turn1',
+      messageTurnId: 'turn1',
     }, {
       type: EventTypes.TEXT_DELTA,
       messageId: 'a1',
       text: 'done',
-      eventFlowId: 'turn1',
+      messageTurnId: 'turn1',
     }, {
       type: EventTypes.TEXT_MESSAGE_END,
       messageId: 'a1',
-      eventFlowId: 'turn1',
+      messageTurnId: 'turn1',
     }, {
       type: EventTypes.MESSAGE_TURN_FINISHED,
       messageTurnId: 'turn1',
-      conversationId: 'conv1',
       agentName: 'Agent',
       duration: '00:00:01',
       timestamp: '2026-01-01T00:00:02.000Z',
@@ -418,7 +411,6 @@ describe('createThreadProjection', () => {
       events: [{
         type: EventTypes.MESSAGE_TURN_STARTED,
         messageTurnId: 'turn1',
-        conversationId: 'conv1',
         agentName: 'Agent',
         timestamp: '2026-01-01T00:00:01.000Z',
       }, {
@@ -426,7 +418,7 @@ describe('createThreadProjection', () => {
         callId: 'tool1',
         name: 'Content',
         messageId: 'a0',
-        eventFlowId: 'turn1',
+        messageTurnId: 'turn1',
       }, {
         type: EventTypes.USER_MESSAGE,
         messageId: 'steer-1',
@@ -549,7 +541,6 @@ describe('createThreadProjection', () => {
     projection.project({
       type: EventTypes.MESSAGE_TURN_STARTED,
       messageTurnId: 'turn1',
-      conversationId: 'conv1',
       agentName: 'Agent',
       timestamp: '2026-01-01T00:00:01.000Z',
     });
@@ -559,18 +550,18 @@ describe('createThreadProjection', () => {
       role: 'user',
       source: 'UserInput',
       visibility: 'Transcript',
-      eventFlowId: 'turn1',
+      messageTurnId: 'turn1',
     });
     projection.project({
       type: EventTypes.TEXT_DELTA,
       messageId: 'u1',
       text: 'list files',
-      eventFlowId: 'turn1',
+      messageTurnId: 'turn1',
     });
     projection.project({
       type: EventTypes.TEXT_MESSAGE_END,
       messageId: 'u1',
-      eventFlowId: 'turn1',
+      messageTurnId: 'turn1',
     });
 
     let snapshot = projection.getSnapshot();
@@ -590,23 +581,22 @@ describe('createThreadProjection', () => {
       role: 'assistant',
       source: 'AssistantOutput',
       visibility: 'Transcript',
-      eventFlowId: 'turn1',
+      messageTurnId: 'turn1',
     });
     projection.project({
       type: EventTypes.TEXT_DELTA,
       messageId: 'a1',
       text: 'Here are the files.',
-      eventFlowId: 'turn1',
+      messageTurnId: 'turn1',
     });
     projection.project({
       type: EventTypes.TEXT_MESSAGE_END,
       messageId: 'a1',
-      eventFlowId: 'turn1',
+      messageTurnId: 'turn1',
     });
     projection.project({
       type: EventTypes.MESSAGE_TURN_FINISHED,
       messageTurnId: 'turn1',
-      conversationId: 'conv1',
       agentName: 'Agent',
       duration: '00:00:01',
       timestamp: '2026-01-01T00:00:02.000Z',
@@ -668,51 +658,50 @@ describe('createThreadProjection', () => {
     }, {
       type: EventTypes.MESSAGE_TURN_STARTED,
       messageTurnId: 'turn1',
-      conversationId: 'conv1',
       agentName: 'Agent',
       timestamp: '2026-01-01T00:00:01.000Z',
     }, {
       type: EventTypes.REASONING_MESSAGE_START,
       messageId: 'r1',
       role: 'assistant',
-      eventFlowId: 'turn1',
+      messageTurnId: 'turn1',
     }, {
       type: EventTypes.REASONING_DELTA,
       messageId: 'r1',
       text: 'thinking',
-      eventFlowId: 'turn1',
+      messageTurnId: 'turn1',
     }, {
       type: EventTypes.REASONING_MESSAGE_END,
       messageId: 'r1',
-      eventFlowId: 'turn1',
+      messageTurnId: 'turn1',
     }, {
       type: EventTypes.TEXT_MESSAGE_START,
       messageId: 'a1',
       role: 'assistant',
       source: 'AssistantOutput',
       visibility: 'Transcript',
-      eventFlowId: 'turn1',
+      messageTurnId: 'turn1',
     }, {
       type: EventTypes.TEXT_DELTA,
       messageId: 'a1',
       text: 'done',
-      eventFlowId: 'turn1',
+      messageTurnId: 'turn1',
     }, {
       type: EventTypes.TOOL_CALL_START,
       callId: 'tool1',
       name: 'ReadFile',
       messageId: 'a1',
-      eventFlowId: 'turn1',
+      messageTurnId: 'turn1',
     }, {
       type: EventTypes.TOOL_CALL_ARGS,
       callId: 'tool1',
       argsJson: '{"path":"README.md"}',
-      eventFlowId: 'turn1',
+      messageTurnId: 'turn1',
     }, {
       type: EventTypes.TOOL_CALL_RESULT,
       callId: 'tool1',
       result: { text: 'contents' },
-      eventFlowId: 'turn1',
+      messageTurnId: 'turn1',
     }] satisfies AgentEvent[];
 
     for (const event of events) projection.project(event);
@@ -721,7 +710,6 @@ describe('createThreadProjection', () => {
     expect(snapshot.workGroups).toHaveLength(1);
     expect(snapshot.workGroups[0]).toMatchObject({
       turnId: 'turn1',
-      conversationId: 'conv1',
       executionId: 'run1',
       status: 'working',
     });
@@ -742,11 +730,10 @@ describe('createThreadProjection', () => {
     const completionEvents = [{
       type: EventTypes.TEXT_MESSAGE_END,
       messageId: 'a1',
-      eventFlowId: 'turn1',
+      messageTurnId: 'turn1',
     }, {
       type: EventTypes.MESSAGE_TURN_FINISHED,
       messageTurnId: 'turn1',
-      conversationId: 'conv1',
       agentName: 'Agent',
       duration: '00:00:01',
       timestamp: '2026-01-01T00:00:02.000Z',
@@ -765,7 +752,6 @@ describe('createThreadProjection', () => {
       content: 'done',
       placement: 'final',
       turnId: 'turn1',
-      conversationId: 'conv1',
       executionId: 'run1',
     }]);
     expect(snapshot.timeline.map((item) => item.type)).toEqual(['work', 'message']);
@@ -792,25 +778,24 @@ describe('createThreadProjection', () => {
     }, {
       type: EventTypes.MESSAGE_TURN_STARTED,
       messageTurnId: 'turn1',
-      conversationId: 'conv1',
       agentName: 'Agent',
       timestamp: '2026-01-01T00:00:01.000Z',
     }, {
       type: EventTypes.REASONING_MESSAGE_START,
       messageId: 'shared-message',
       role: 'assistant',
-      eventFlowId: 'turn1',
+      messageTurnId: 'turn1',
       timestamp: '2026-01-01T00:00:02.000Z',
     }, {
       type: EventTypes.REASONING_DELTA,
       messageId: 'shared-message',
       text: 'private chain of thought',
-      eventFlowId: 'turn1',
+      messageTurnId: 'turn1',
       timestamp: '2026-01-01T00:00:03.000Z',
     }, {
       type: EventTypes.REASONING_MESSAGE_END,
       messageId: 'shared-message',
-      eventFlowId: 'turn1',
+      messageTurnId: 'turn1',
       timestamp: '2026-01-01T00:00:04.000Z',
     }, {
       type: EventTypes.TEXT_MESSAGE_START,
@@ -818,23 +803,22 @@ describe('createThreadProjection', () => {
       role: 'assistant',
       source: 'AssistantOutput',
       visibility: 'Transcript',
-      eventFlowId: 'turn1',
+      messageTurnId: 'turn1',
       timestamp: '2026-01-01T00:00:05.000Z',
     }, {
       type: EventTypes.TEXT_DELTA,
       messageId: 'shared-message',
       text: 'public answer',
-      eventFlowId: 'turn1',
+      messageTurnId: 'turn1',
       timestamp: '2026-01-01T00:00:06.000Z',
     }, {
       type: EventTypes.TEXT_MESSAGE_END,
       messageId: 'shared-message',
-      eventFlowId: 'turn1',
+      messageTurnId: 'turn1',
       timestamp: '2026-01-01T00:00:07.000Z',
     }, {
       type: EventTypes.MESSAGE_TURN_FINISHED,
       messageTurnId: 'turn1',
-      conversationId: 'conv1',
       agentName: 'Agent',
       duration: '00:00:01',
       timestamp: '2026-01-01T00:00:08.000Z',
@@ -879,7 +863,6 @@ describe('createThreadProjection', () => {
     projection.project({
       type: EventTypes.MESSAGE_TURN_STARTED,
       messageTurnId: 'turn1',
-      conversationId: 'conv1',
       agentName: 'Agent',
       timestamp: '2026-01-01T00:00:01.000Z',
     });
@@ -889,7 +872,7 @@ describe('createThreadProjection', () => {
       role: 'assistant',
       source: 'AssistantOutput',
       visibility: 'Transcript',
-      eventFlowId: 'turn1',
+      messageTurnId: 'turn1',
     });
 
     for (let index = 1; index <= 5; index += 1) {
@@ -898,13 +881,13 @@ describe('createThreadProjection', () => {
         callId: `tool-${index}`,
         name: 'EditFile',
         messageId: 'a1',
-        eventFlowId: 'turn1',
+        messageTurnId: 'turn1',
       });
       projection.project({
         type: EventTypes.TOOL_CALL_ARGS,
         callId: `tool-${index}`,
         argsJson: JSON.stringify({ index }),
-        eventFlowId: 'turn1',
+        messageTurnId: 'turn1',
       });
     }
 
@@ -918,7 +901,7 @@ describe('createThreadProjection', () => {
         type: EventTypes.TOOL_CALL_RESULT,
         callId: `tool-${index}`,
         result: { text: `result ${index}` },
-        eventFlowId: 'turn1',
+        messageTurnId: 'turn1',
       });
     }
 
@@ -933,17 +916,16 @@ describe('createThreadProjection', () => {
       type: EventTypes.TEXT_DELTA,
       messageId: 'a1',
       text: 'Finished edits',
-      eventFlowId: 'turn1',
+      messageTurnId: 'turn1',
     });
     projection.project({
       type: EventTypes.TEXT_MESSAGE_END,
       messageId: 'a1',
-      eventFlowId: 'turn1',
+      messageTurnId: 'turn1',
     });
     projection.project({
       type: EventTypes.MESSAGE_TURN_FINISHED,
       messageTurnId: 'turn1',
-      conversationId: 'conv1',
       agentName: 'Agent',
       duration: '00:00:01',
       timestamp: '2026-01-01T00:00:02.000Z',
@@ -964,7 +946,7 @@ describe('createThreadProjection', () => {
       type: EventTypes.PERMISSION_REQUEST,
       permissionDomain: 'ToolExecution',
       choices: [{ id: 'allow_once', label: 'Allow once', kind: 'Allow' }, { id: 'deny_once', label: 'Deny', kind: 'Deny' }],
-      permissionId: 'p1',
+      requestId: 'p1',
       sourceName: 'permission',
       functionName: 'Bash',
       callId: 'c1',
@@ -973,12 +955,12 @@ describe('createThreadProjection', () => {
     expect(projection.getSnapshot().pendingRuntimeRequests[0]).toMatchObject({
       id: 'p1',
       kind: 'permission',
-      request: { permissionId: 'p1' },
+      request: { requestId: 'p1' },
     });
 
     projection.project({
       type: 'PERMISSION_RESPONSE',
-      permissionId: 'p1',
+      requestId: 'p1',
       agentId: 'agent', domain: 'ToolExecution', decisionKind: 'Allow', decisionSource: 'UserDecision',
     });
     expect(projection.getSnapshot().pendingRuntimeRequests).toHaveLength(0);
@@ -995,7 +977,7 @@ describe('createThreadProjection', () => {
           type: EventTypes.PERMISSION_REQUEST,
       permissionDomain: 'ToolExecution',
       choices: [{ id: 'allow_once', label: 'Allow once', kind: 'Allow' }, { id: 'deny_once', label: 'Deny', kind: 'Deny' }],
-          permissionId: 'p1',
+          requestId: 'p1',
           sourceName: 'permission',
           functionName: 'Bash',
           callId: 'c1',
@@ -1202,18 +1184,18 @@ function readWorkToolIds(work: ReturnType<ReturnType<typeof createThreadProjecti
 describe('tool results that failed', () => {
   it('marks a call whose function threw as an error, and keeps it so after TOOL_CALL_END', () => {
     const projection = createThreadProjection();
-    projection.project({ type: EventTypes.MESSAGE_TURN_STARTED, messageTurnId: 'turn1', conversationId: 'conv1', agentName: 'Agent' });
-    projection.project({ type: EventTypes.TOOL_CALL_START, callId: 'ok', name: 'add', messageId: 'a1', eventFlowId: 'turn1' });
-    projection.project({ type: EventTypes.TOOL_CALL_START, callId: 'bad', name: 'divide', messageId: 'a1', eventFlowId: 'turn1' });
-    projection.project({ type: EventTypes.TOOL_CALL_RESULT, callId: 'ok', result: { text: '3' }, eventFlowId: 'turn1' });
+    projection.project({ type: EventTypes.MESSAGE_TURN_STARTED, messageTurnId: 'turn1', agentName: 'Agent' });
+    projection.project({ type: EventTypes.TOOL_CALL_START, callId: 'ok', name: 'add', messageId: 'a1', messageTurnId: 'turn1' });
+    projection.project({ type: EventTypes.TOOL_CALL_START, callId: 'bad', name: 'divide', messageId: 'a1', messageTurnId: 'turn1' });
+    projection.project({ type: EventTypes.TOOL_CALL_RESULT, callId: 'ok', result: { text: '3' }, messageTurnId: 'turn1' });
     projection.project({
       type: EventTypes.TOOL_CALL_RESULT,
       callId: 'bad',
       result: { text: "Error invoking function 'divide': Cannot divide by zero." },
       isError: true,
-      eventFlowId: 'turn1',
+      messageTurnId: 'turn1',
     });
-    projection.project({ type: EventTypes.TOOL_CALL_END, callId: 'bad', messageId: 'a1', name: 'divide', argsJson: '{}', eventFlowId: 'turn1' });
+    projection.project({ type: EventTypes.TOOL_CALL_END, callId: 'bad', messageId: 'a1', name: 'divide', argsJson: '{}', messageTurnId: 'turn1' });
 
     const work = projection.getSnapshot().workGroups[0]!;
     expect(readWorkToolStatuses(work)).toEqual(['complete', 'error']);

@@ -139,13 +139,11 @@ internal static class AgentEventRoutes
         public void Dispose() => resolver.RemoveScope(executionId);
     }
 
-    internal static ThreadKey? ValidateParentPair(string? parentSessionId, string? parentThreadId)
+    internal static ThreadKey? ValidateParent(ThreadKey? parent)
     {
-        var hasSession = !string.IsNullOrWhiteSpace(parentSessionId);
-        var hasThread = !string.IsNullOrWhiteSpace(parentThreadId);
-        if (hasSession != hasThread)
+        if (parent is { } key && (string.IsNullOrWhiteSpace(key.SessionId) || string.IsNullOrWhiteSpace(key.ThreadId)))
             throw new InvalidOperationException("Runtime thread lineage requires both parent session and parent thread identifiers.");
-        return hasSession ? new ThreadKey(parentSessionId!, parentThreadId!) : null;
+        return parent;
     }
 
     private static void Validate(ThreadKey key, string parameterName)

@@ -20,7 +20,6 @@ public sealed class TelemetryEventObserverUsageTests
 
         await observer.HandleAsync(new MessageTurnFinishedEvent(
             MessageTurnId: "turn-1",
-            ConversationId: "conversation-1",
             AgentId: "agent-1",
             AgentName: "UsageAgent",
             Duration: TimeSpan.FromMilliseconds(42),
@@ -51,7 +50,6 @@ public sealed class TelemetryEventObserverUsageTests
 
         await observer.HandleAsync(new MessageTurnFinishedEvent(
             MessageTurnId: "turn-1",
-            ConversationId: "conversation-1",
             AgentId: "agent-1",
             AgentName: "UsageAgent",
             Duration: TimeSpan.FromMilliseconds(42),

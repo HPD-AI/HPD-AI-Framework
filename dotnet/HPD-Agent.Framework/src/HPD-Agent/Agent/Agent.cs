@@ -396,6 +396,8 @@ internal sealed partial class Agent : IAsyncDisposable
         Config = config ?? throw new ArgumentNullException(nameof(config));
         RuntimeOptions = runtimeOptions ?? throw new ArgumentNullException(nameof(runtimeOptions));
         if (RuntimeOptions.EventComposition?.Codec is null)
+        if (string.IsNullOrWhiteSpace(RuntimeOptions.AgentId))
+            throw new ArgumentException("The runtime must resolve the agent's id before Agent construction.", nameof(runtimeOptions));
             throw new InvalidOperationException("Agent runtime event composition must be resolved before Agent construction.");
         if (RuntimeOptions.SessionStore is null)
             throw new InvalidOperationException("Agent session store must be resolved before Agent construction.");
@@ -488,9 +490,9 @@ internal sealed partial class Agent : IAsyncDisposable
 
     /// <summary>
     /// Stable agent identity used for store lookup, hosted routing, and observability.
-    /// Falls back to <see cref="Name"/> for non-store-backed agents.
+    /// Always the id the runtime resolved for this agent; never the display name.
     /// </summary>
-    public string AgentId => RuntimeOptions.AgentId ?? _name;
+    public string AgentId => RuntimeOptions.AgentId!;
 
     /// <summary>
     /// Agent name
@@ -1232,7 +1234,6 @@ internal sealed partial class Agent : IAsyncDisposable
     private async Task AppendThreadFailureRuntimeEventAsync(
         Thread? thread,
         string? messageTurnId,
-        string? conversationId,
         Exception exception,
         MessageTurnUsageSummary usage,
         HPD.Events.IEventCoordinator eventCoordinator,
@@ -1245,7 +1246,6 @@ internal sealed partial class Agent : IAsyncDisposable
             thread,
             new MessageTurnErrorEvent(messageTurnId, exception.Message, usage, exception)
             {
-                ConversationId = conversationId,
                 AgentId = AgentId,
                 AgentName = _name,
                 ErrorType = exception.GetType().FullName,
@@ -1259,7 +1259,6 @@ internal sealed partial class Agent : IAsyncDisposable
         MessageTurnUsageCollector collector,
         Thread? thread,
         string? messageTurnId,
-        string? conversationId,
         int iteration,
         int inputMessageCount,
         bool isResume,
@@ -1276,10 +1275,10 @@ internal sealed partial class Agent : IAsyncDisposable
         {
             AgentEvent terminal = attempt.Family is ProviderClientFamily.Chat or ProviderClientFamily.Realtime
                 ? new AgentTurnFinishedEvent(
-                    messageTurnId, iteration, attempt.OperationId, attempt.LogicalOperationId, attempt.Attempt,
+                    messageTurnId, iteration, attempt.ProviderAttemptId, attempt.ProviderRequestId, attempt.Attempt,
                     attempt.Family, outcome, null, attempt.ProviderKey, attempt.ModelId, null)
                 : new ProviderOperationUsageEvent(
-                    messageTurnId, attempt.OperationId, attempt.LogicalOperationId, attempt.Attempt,
+                    messageTurnId, attempt.ProviderAttemptId, attempt.ProviderRequestId, attempt.Attempt,
                     attempt.OperationKind, attempt.Family, outcome, null,
                     attempt.ProviderKey, attempt.ModelId, null);
             await collector.CommitTerminalAsync(terminal, CancellationToken.None).ConfigureAwait(false);
@@ -1296,8 +1295,8 @@ internal sealed partial class Agent : IAsyncDisposable
                 model.EventId,
                 model.MessageTurnId,
                 model.ThreadSequenceNumber,
-                model.OperationId,
-                model.LogicalOperationId,
+                model.ProviderAttemptId,
+                model.ProviderRequestId,
                 model.Attempt,
                 model.Family is ProviderClientFamily.Realtime
                     ? ProviderOperationKind.RealtimeModelResponse
@@ -1312,8 +1311,8 @@ internal sealed partial class Agent : IAsyncDisposable
                 operation.EventId,
                 operation.MessageTurnId,
                 operation.ThreadSequenceNumber,
-                operation.OperationId,
-                operation.LogicalOperationId,
+                operation.ProviderAttemptId,
+                operation.ProviderRequestId,
                 operation.Attempt,
                 operation.OperationKind,
                 operation.Family,
@@ -1332,7 +1331,6 @@ internal sealed partial class Agent : IAsyncDisposable
         Thread? thread,
         AgentEvent evt,
         string? messageTurnId,
-        string? conversationId,
         int iteration,
         int inputMessageCount,
         bool isResume,
@@ -1350,7 +1348,6 @@ internal sealed partial class Agent : IAsyncDisposable
             thread.Id,
             evt,
             messageTurnId,
-            conversationId,
             iteration,
             inputMessageCount,
             isResume,
@@ -1372,7 +1369,6 @@ internal sealed partial class Agent : IAsyncDisposable
         AgentEvent evt,
         string? threadExecutionId,
         string? messageTurnId,
-        string? conversationId,
         int iteration,
         int inputMessageCount,
         bool isResume,
@@ -1381,7 +1377,7 @@ internal sealed partial class Agent : IAsyncDisposable
         CancellationToken cancellationToken)
     {
         var threadEvent = CreateAgentThreadEvent(
-            thread, evt, threadExecutionId, messageTurnId, conversationId, iteration,
+            thread, evt, threadExecutionId, messageTurnId, iteration,
             inputMessageCount, isResume, turnMessageCount);
         var publisher = CreateEventPublisher(RuntimeOptions.SessionStore!, eventCoordinator);
         return await publisher.StageAndPublishDeltaAsync(
@@ -1393,7 +1389,6 @@ internal sealed partial class Agent : IAsyncDisposable
         AgentEvent evt,
         string? threadExecutionId,
         string? messageTurnId,
-        string? conversationId,
         int iteration,
         int inputMessageCount,
         bool isResume,
@@ -1402,7 +1397,7 @@ internal sealed partial class Agent : IAsyncDisposable
         CancellationToken cancellationToken)
     {
         var threadEvent = CreateAgentThreadEvent(
-            thread, evt, threadExecutionId, messageTurnId, conversationId, iteration,
+            thread, evt, threadExecutionId, messageTurnId, iteration,
             inputMessageCount, isResume, turnMessageCount);
         var publisher = CreateEventPublisher(RuntimeOptions.SessionStore!, eventCoordinator);
         var result = await publisher.FinalizeAndPublishDeltasAsync(
@@ -1416,7 +1411,6 @@ internal sealed partial class Agent : IAsyncDisposable
         HashSet<string> stagedReasoningMessages,
         string? threadExecutionId,
         string? messageTurnId,
-        string? conversationId,
         int iteration,
         int inputMessageCount,
         bool isResume,
@@ -1429,7 +1423,7 @@ internal sealed partial class Agent : IAsyncDisposable
         foreach (var messageId in stagedTextMessages.ToArray())
         {
             await FinalizeAgentThreadDeltasAsync(
-                thread, new TextMessageEndEvent(messageId), threadExecutionId, messageTurnId, conversationId,
+                thread, new TextMessageEndEvent(messageId), threadExecutionId, messageTurnId,
                 iteration, inputMessageCount, isResume, turnMessageCount,
                 eventCoordinator, CancellationToken.None).ConfigureAwait(false);
             stagedTextMessages.Remove(messageId);
@@ -1437,7 +1431,7 @@ internal sealed partial class Agent : IAsyncDisposable
         foreach (var messageId in stagedReasoningMessages.ToArray())
         {
             await FinalizeAgentThreadDeltasAsync(
-                thread, new ReasoningMessageEndEvent(messageId), threadExecutionId, messageTurnId, conversationId,
+                thread, new ReasoningMessageEndEvent(messageId), threadExecutionId, messageTurnId,
                 iteration, inputMessageCount, isResume, turnMessageCount,
                 eventCoordinator, CancellationToken.None).ConfigureAwait(false);
             stagedReasoningMessages.Remove(messageId);
@@ -1449,7 +1443,6 @@ internal sealed partial class Agent : IAsyncDisposable
         AgentEvent evt,
         string? threadExecutionId,
         string? messageTurnId,
-        string? conversationId,
         int iteration,
         int inputMessageCount,
         bool isResume,
@@ -1467,7 +1460,6 @@ internal sealed partial class Agent : IAsyncDisposable
             thread.Id,
             enriched,
             messageTurnId,
-            conversationId,
             iteration,
             inputMessageCount,
             isResume,
@@ -2180,16 +2172,13 @@ internal sealed partial class Agent : IAsyncDisposable
         IRuntimeCapabilityRegistry? runtimeCapabilities = null,
         HPD.Events.Struct.IStructEventHub? structEvents = null)
     {
-        var conversationId = session?.Id ?? thread?.SessionId ?? $"ephemeral:{AgentId}";
         var state = AgentLoopState.InitialSafe(
             messages: [],
-            runId: Guid.NewGuid().ToString("N"),
-            conversationId: conversationId,
+            messageTurnId: Guid.NewGuid().ToString("N"),
             agentName: _name);
 
         return new AgentContext(
             agentName: _name,
-            conversationId: conversationId,
             initialState: state,
             eventCoordinator: eventCoordinator,
             session: session,
@@ -3624,22 +3613,6 @@ internal sealed partial class Agent : IAsyncDisposable
         var traceId    = GenerateTraceId();
         var turnSpanId = GenerateSpanId();
 
-        // Extract conversation ID from turn.Options, session, or generate new one
-        string conversationId;
-        if (turn.Options?.AdditionalProperties?.TryGetValue("ConversationId", out var convIdObj) == true && convIdObj is string convId)
-        {
-            conversationId = convId;
-        }
-        else if (session != null)
-        {
-            // Use session ID as conversation ID ( ConversationId removed from Session)
-            conversationId = session.Id;
-        }
-        else
-        {
-            conversationId = Guid.NewGuid().ToString();
-        }
-
         var isResumeTurn = newInputMessages.Count == 0 && thread?.Messages.Count > 0;
         AgentChatClientLease? chatClientLease = null;
         AgentClientSet? runClientSet = null;
@@ -3670,7 +3643,6 @@ internal sealed partial class Agent : IAsyncDisposable
             // Emit MESSAGE TURN started event
             yield return new MessageTurnStartedEvent(
                 messageTurnId,
-                conversationId,
                 AgentId,
                 _name)
             {
@@ -3696,7 +3668,7 @@ internal sealed partial class Agent : IAsyncDisposable
             // Initialize state from durable thread history. Crash recovery is represented by
             // thread events and run/tool projections, not a separate uncommitted loop snapshot.
             sharedMessages = new List<ChatMessage>(messages);
-            state = AgentLoopState.Initial(sharedMessages, messageTurnId, conversationId, this.Name, persistentState);
+            state = AgentLoopState.Initial(sharedMessages, messageTurnId, this.Name, persistentState);
 
             // Use PreparedTurn's already-prepared messages and options
             effectiveMessages = turn.MessagesForLLM;
@@ -3779,7 +3751,6 @@ internal sealed partial class Agent : IAsyncDisposable
             // This replaces the dual-context system (turnContext + middlewareContext)
             var agentContext = new Middleware.AgentContext(
                 agentName: _name,
-                conversationId: conversationId,
                 initialState: state,
                 eventCoordinator: eventCoordinator,
                 threadEvents: RuntimeOptions.SessionStore is { } turnStore
@@ -4266,7 +4237,6 @@ internal sealed partial class Agent : IAsyncDisposable
                             threadId: agentContext.Thread?.Id,
                             iteration: state.Iteration,
                             phase: "before_model_call",
-                            batchId: null,
                             functionCallId: null,
                             toolCallIndex: null) with
                         {
@@ -4547,8 +4517,7 @@ internal sealed partial class Agent : IAsyncDisposable
                                                     thread.Id,
                                                     messageTurnId,
                                                     transcriptMessageId,
-                                                    transcriptUpdate.Text.Trim(),
-                                                    state.Iteration),
+                                                    transcriptUpdate.Text.Trim()),
                                                 eventCoordinator,
                                                 effectiveCancellationToken).ConfigureAwait(false);
                                         }
@@ -4726,8 +4695,7 @@ internal sealed partial class Agent : IAsyncDisposable
                                                     thread.Id,
                                                     messageTurnId,
                                                     transcriptMessageId,
-                                                    transcriptUpdate.Text.Trim(),
-                                                    state.Iteration),
+                                                    transcriptUpdate.Text.Trim()),
                                                 eventCoordinator,
                                                 effectiveCancellationToken).ConfigureAwait(false);
                                         }
@@ -5327,7 +5295,6 @@ internal sealed partial class Agent : IAsyncDisposable
             turnStopwatch.Stop();
             yield return new MessageTurnFinishedEvent(
                 messageTurnId,
-                conversationId,
                 AgentId,
                 _name,
                 turnStopwatch.Elapsed,
@@ -6054,7 +6021,6 @@ internal sealed partial class Agent : IAsyncDisposable
         await using var enumerator = internalStream.GetAsyncEnumerator(cancellationToken);
         var threadExecutionId = sourceInput?.ThreadExecutionId ?? activeInput?.ThreadExecutionId;
         string? messageTurnId = null;
-        string? conversationId = session?.Id;
         var currentIteration = 0;
         var isResume = inputMessages.Count == 0 && thread?.Messages.Count > 0;
         var turnFinished = false;
@@ -6091,7 +6057,7 @@ internal sealed partial class Agent : IAsyncDisposable
                 {
                     await FinalizeOutstandingAgentDeltasAsync(
                         thread, stagedTextMessages, stagedReasoningMessages, threadExecutionId,
-                        messageTurnId, conversationId, currentIteration,
+                        messageTurnId, currentIteration,
                         inputMessages.Count, isResume, turnHistory.Count,
                         eventCoordinator).ConfigureAwait(false);
                     if (!turnFinished)
@@ -6102,20 +6068,19 @@ internal sealed partial class Agent : IAsyncDisposable
                                 await usageCollector.CommitTerminalAsync(terminalAttempt, CancellationToken.None).ConfigureAwait(false);
                             else
                                 await CommitAgentThreadEventAsync(
-                                    thread, terminalAttempt, messageTurnId, conversationId, currentIteration,
+                                    thread, terminalAttempt, messageTurnId, currentIteration,
                                     inputMessages.Count, isResume, null, turnHistory.Count,
                                     eventCoordinator, CancellationToken.None).ConfigureAwait(false);
                         }
                         if (usageCollector is not null)
                         {
                             await CommitPendingFailedProviderAttemptsAsync(
-                                usageCollector, thread, messageTurnId, conversationId, currentIteration,
+                                usageCollector, thread, messageTurnId, currentIteration,
                                 inputMessages.Count, isResume, turnHistory.Count, ex, eventCoordinator).ConfigureAwait(false);
                         }
                         await AppendThreadFailureRuntimeEventAsync(
                             thread,
                             messageTurnId,
-                            conversationId,
                             ex,
                             usageCollector is null
                                 ? MessageTurnUsageSummary.Empty
@@ -6141,13 +6106,12 @@ internal sealed partial class Agent : IAsyncDisposable
             if (evt is MessageTurnStartedEvent started)
             {
                 messageTurnId = started.MessageTurnId;
-                conversationId = started.ConversationId;
                 usageCollector = new MessageTurnUsageCollector(started.MessageTurnId);
                 accountingBridge.Collector = usageCollector;
                 usageCollector.ConfigureCommitter(async (terminalEvent, commitCancellationToken) =>
                 {
                     var committed = await CommitAgentThreadEventAsync(
-                        thread, terminalEvent, messageTurnId, conversationId, currentIteration,
+                        thread, terminalEvent, messageTurnId, currentIteration,
                         inputMessages.Count, isResume, null, turnHistory.Count,
                         eventCoordinator, commitCancellationToken).ConfigureAwait(false);
                     if (TryCreateProviderUsageMeasurement(committed, out var measurement))
@@ -6195,7 +6159,7 @@ internal sealed partial class Agent : IAsyncDisposable
                  evt is ReasoningDeltaEvent reasoningDelta && stagedReasoningMessages.Contains(reasoningDelta.MessageId)))
             {
                 outputEvent = await StageAgentThreadDeltaAsync(
-                    thread!, evt, threadExecutionId, messageTurnId, conversationId, currentIteration,
+                    thread!, evt, threadExecutionId, messageTurnId, currentIteration,
                     inputMessages.Count, isResume, turnHistory.Count, eventCoordinator,
                     cancellationToken).ConfigureAwait(false);
             }
@@ -6204,7 +6168,7 @@ internal sealed partial class Agent : IAsyncDisposable
                       evt is ReasoningMessageEndEvent reasoningEnd && stagedReasoningMessages.Contains(reasoningEnd.MessageId)))
             {
                 outputEvent = await FinalizeAgentThreadDeltasAsync(
-                    thread!, evt, threadExecutionId, messageTurnId, conversationId, currentIteration,
+                    thread!, evt, threadExecutionId, messageTurnId, currentIteration,
                     inputMessages.Count, isResume, turnHistory.Count, eventCoordinator,
                     cancellationToken).ConfigureAwait(false);
                 if (evt is TextMessageEndEvent completedText)
@@ -6215,7 +6179,7 @@ internal sealed partial class Agent : IAsyncDisposable
             else
             {
                 outputEvent = await CommitAgentThreadEventAsync(
-                    thread, evt, messageTurnId, conversationId, currentIteration,
+                    thread, evt, messageTurnId, currentIteration,
                     inputMessages.Count, isResume, null, turnHistory.Count,
                     eventCoordinator, cancellationToken).ConfigureAwait(false);
             }
@@ -6241,13 +6205,12 @@ internal sealed partial class Agent : IAsyncDisposable
                 {
                     await FinalizeOutstandingAgentDeltasAsync(
                         thread, stagedTextMessages, stagedReasoningMessages, threadExecutionId,
-                        messageTurnId, conversationId, currentIteration,
+                        messageTurnId, currentIteration,
                         inputMessages.Count, isResume, turnHistory.Count,
                         eventCoordinator).ConfigureAwait(false);
                     await AppendThreadFailureRuntimeEventAsync(
                         thread,
                         messageTurnId,
-                        conversationId,
                         ex,
                         usageCollector is null
                             ? MessageTurnUsageSummary.Empty
@@ -6277,7 +6240,7 @@ internal sealed partial class Agent : IAsyncDisposable
         {
             await FinalizeOutstandingAgentDeltasAsync(
                 thread, stagedTextMessages, stagedReasoningMessages, threadExecutionId,
-                messageTurnId, conversationId, currentIteration,
+                messageTurnId, currentIteration,
                 inputMessages.Count, isResume, turnHistory.Count,
                 eventCoordinator).ConfigureAwait(false);
             if (thread is not null && sourceInput is not null && RuntimeOptions.SessionStore is { } goalStore &&
@@ -7673,7 +7636,7 @@ internal sealed partial class Agent : IAsyncDisposable
             sourceForkBoundary = ThreadJournalCursor.Start;
         }
 
-        var forkOperationId = forkOptions.OperationId ?? Guid.NewGuid().ToString("N");
+        var forkId = forkOptions.ForkId ?? Guid.NewGuid().ToString("N");
         var requestFingerprint = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(string.Join('|',
             sourceKey.SessionId,
             sourceKey.ThreadId,
@@ -7685,12 +7648,12 @@ internal sealed partial class Agent : IAsyncDisposable
             CanonicalizeForkDisplay(forkOptions)))));
         var forkOperationStore = new JournalThreadForkOperationStore(store, sourceKey);
         var forkOperation = await forkOperationStore.GetThreadForkOperationAsync(
-            forkOperationId, cancellationToken).ConfigureAwait(false);
+            forkId, cancellationToken).ConfigureAwait(false);
         if (forkOperation is null)
         {
             forkOperation = new ThreadForkOperationRecord
             {
-                OperationId = forkOperationId,
+                ForkId = forkId,
                 Source = sourceKey,
                 Target = new ThreadKey(newThread.SessionId, newThread.Id),
                 SourceBoundary = sourceForkBoundary,
@@ -7770,14 +7733,12 @@ internal sealed partial class Agent : IAsyncDisposable
                 var persistentState = sessionState.Merge(threadState);
                 var forkState = AgentLoopState.Initial(
                     newThread.Messages,
-                    runId: Guid.NewGuid().ToString("N"),
-                    conversationId: sourceThread.SessionId,
+                    messageTurnId: Guid.NewGuid().ToString("N"),
                     agentName: _name,
                     persistentState: persistentState);
 
                 forkContext = new Middleware.AgentContext(
                     agentName: _name,
-                    conversationId: sourceThread.SessionId,
                     initialState: forkState,
                     eventCoordinator: forkEventCoordinator,
                     threadEvents: RuntimeOptions.SessionStore is { } forkStore
@@ -7839,7 +7800,7 @@ internal sealed partial class Agent : IAsyncDisposable
         try
         {
         newThread.Preparation = new ThreadPreparationDescriptor(
-            forkOperationId, sourceKey, requestFingerprint);
+            forkId, sourceKey, requestFingerprint);
         if (targetJournalEvents is not null)
         {
             if (targetJournalEvents.Any(IsThreadStructuralEvent))
@@ -7889,7 +7850,7 @@ internal sealed partial class Agent : IAsyncDisposable
                 cancellationToken).ConfigureAwait(false);
         }
         newThread.Preparation = new ThreadPreparationDescriptor(
-            forkOperationId, sourceKey, requestFingerprint, forkOperation.TargetSeedFingerprint);
+            forkId, sourceKey, requestFingerprint, forkOperation.TargetSeedFingerprint);
         plannedTargetEvents[0] = ThreadEventFactory.ThreadCreated(newThread);
         }
         catch (Exception exception)
@@ -8016,8 +7977,8 @@ internal sealed partial class Agent : IAsyncDisposable
                 cancellationToken).ConfigureAwait(false) ?? 0;
             boundary = new ThreadJournalCursor(sequence);
         }
-        var operationId = forkOptions.OperationId ?? Guid.NewGuid().ToString("N");
-        forkOptions = forkOptions with { OperationId = operationId };
+        var operationId = forkOptions.ForkId ?? Guid.NewGuid().ToString("N");
+        forkOptions = forkOptions with { ForkId = operationId };
         var newThread = await ForkThreadAsync(sourceThread, newThreadId, fromMessageId, forkOptions, cancellationToken)
             .ConfigureAwait(false);
         var operation = await new JournalThreadForkOperationStore(
@@ -8026,7 +7987,7 @@ internal sealed partial class Agent : IAsyncDisposable
             ?? throw new InvalidOperationException("thread_fork_operation_missing_after_commit");
         return new ThreadForkResult
         {
-            OperationId = operation.OperationId,
+            ForkId = operation.ForkId,
             Source = operation.Source,
             Target = operation.Target,
             SourceBoundary = operation.SourceBoundary,
@@ -8216,7 +8177,7 @@ internal sealed partial class Agent : IAsyncDisposable
         if (IsThreadStructuralEvent(evt))
             return false;
 
-        if (!string.IsNullOrWhiteSpace(evt.EventFlowId) && copiedTurnIds.Contains(evt.EventFlowId))
+        if (ThreadEventFactory.MessageTurnIdOf(evt) is { Length: > 0 } turnId && copiedTurnIds.Contains(turnId))
             return true;
 
         return evt switch
@@ -8382,7 +8343,7 @@ internal sealed partial class Agent : IAsyncDisposable
         }
         var created = staged.OfType<ThreadCreatedEvent>().FirstOrDefault();
         if (created?.Preparation is not { } preparation ||
-            !string.Equals(preparation.OperationId, operation.OperationId, StringComparison.Ordinal) ||
+            !string.Equals(preparation.ForkId, operation.ForkId, StringComparison.Ordinal) ||
             preparation.Source != operation.Source ||
             !string.Equals(preparation.RequestFingerprint, operation.RequestFingerprint, StringComparison.Ordinal) ||
             !string.Equals(preparation.TargetSeedFingerprint, operation.TargetSeedFingerprint, StringComparison.Ordinal))
@@ -8401,7 +8362,7 @@ internal sealed partial class Agent : IAsyncDisposable
     {
         for (var attempt = 0; attempt < 16; attempt++)
         {
-            var latest = await store.GetThreadForkOperationAsync(operation.OperationId, CancellationToken.None)
+            var latest = await store.GetThreadForkOperationAsync(operation.ForkId, CancellationToken.None)
                 .ConfigureAwait(false) ?? operation;
             if (latest.Status is ThreadForkOperationStatus.Committed or
                 ThreadForkOperationStatus.ReconciliationRequired or
@@ -8745,7 +8706,6 @@ internal sealed partial class Agent : IAsyncDisposable
         string? threadId,
         int iteration,
         string phase,
-        string? batchId,
         string? functionCallId,
         int? toolCallIndex)
     {
@@ -8754,8 +8714,7 @@ internal sealed partial class Agent : IAsyncDisposable
             AgentName: agentName,
             Iteration: iteration,
             Phase: phase,
-            BatchId: batchId,
-            FunctionCallId: functionCallId,
+            CallId: functionCallId,
             ToolCallIndex: toolCallIndex,
             StateCount: entries.Count,
             States: entries)
@@ -8773,7 +8732,6 @@ internal sealed partial class Agent : IAsyncDisposable
         MiddlewareState before,
         MiddlewareState after,
         string phase,
-        string? batchId,
         string? functionCallId,
         int? toolCallIndex)
     {
@@ -8785,8 +8743,7 @@ internal sealed partial class Agent : IAsyncDisposable
             AgentName: agentName,
             Iteration: context.State.Iteration,
             Phase: phase,
-            BatchId: batchId,
-            FunctionCallId: functionCallId,
+            CallId: functionCallId,
             ToolCallIndex: toolCallIndex,
             ChangeCount: changes.Count,
             Changes: changes)
@@ -9081,14 +9038,9 @@ internal sealed record AgentToolCallRequest(
 public sealed record AgentLoopState
 {
     /// <summary>
-    /// Unique identifier for this agent run/turn.
+    /// The message turn this loop state belongs to.
     /// </summary>
-    public required string RunId { get; init; }
-
-    /// <summary>
-    /// Conversation ID this run belongs to.
-    /// </summary>
-    public required string ConversationId { get; init; }
+    public required string MessageTurnId { get; init; }
 
     /// <summary>
     /// Name of the agent executing this run.
@@ -9182,11 +9134,6 @@ public sealed record AgentLoopState
     // STREAMING STATE
     //
 
-    /// <summary>
-    /// Last assistant message ID (for event correlation).
-    /// Used to link events (text deltas, reasoning, etc.) to specific messages.
-    /// </summary>
-    public string? LastAssistantMessageId { get; init; }
 
     /// <summary>
     /// Accumulated streaming updates (for final response construction).
@@ -9234,20 +9181,17 @@ public sealed record AgentLoopState
     /// This is the primary factory used by Agent.cs during normal execution.
     /// </summary>
     /// <param name="messagesRef">Shared mutable list - all contexts will reference this same list</param>
-    /// <param name="runId">Unique identifier for this run</param>
-    /// <param name="conversationId">Conversation identifier</param>
+    /// <param name="messageTurnId">The message turn this state belongs to</param>
     /// <param name="agentName">Name of the agent</param>
     /// <param name="persistentState">Middleware state to restore (if resuming)</param>
     /// <returns>State with shared reference to messages</returns>
     internal static AgentLoopState Initial(
         List<ChatMessage> messagesRef,
-        string runId,
-        string conversationId,
+        string messageTurnId,
         string agentName,
         MiddlewareState? persistentState = null) => new()
     {
-        RunId = runId,
-        ConversationId = conversationId,
+        MessageTurnId = messageTurnId,
         AgentName = agentName,
         StartTime = DateTime.UtcNow,
         // Store shared reference (internal, not serialized)
@@ -9258,7 +9202,6 @@ public sealed record AgentLoopState
         IsTerminated = false,
         TerminationReason = null,
         CompletedFunctions = ImmutableHashSet<string>.Empty,
-        LastAssistantMessageId = null,
         ResponseUpdates = ImmutableList<ChatResponseUpdate>.Empty,
         Version = 1,
         MiddlewareState = persistentState ?? new MiddlewareState()
@@ -9268,20 +9211,17 @@ public sealed record AgentLoopState
     /// Creates initial state with a defensive message copy.
     /// </summary>
     /// <param name="messages">Messages to copy (immutable snapshot)</param>
-    /// <param name="runId">Unique identifier for this run</param>
-    /// <param name="conversationId">Conversation identifier</param>
+    /// <param name="messageTurnId">The message turn this state belongs to</param>
     /// <param name="agentName">Name of the agent</param>
     /// <param name="persistentState">Middleware state to restore (if resuming)</param>
     /// <returns>State with defensive copy of messages (no shared reference)</returns>
     public static AgentLoopState InitialSafe(
         IReadOnlyList<ChatMessage> messages,
-        string runId,
-        string conversationId,
+        string messageTurnId,
         string agentName,
         MiddlewareState? persistentState = null) => new()
     {
-        RunId = runId,
-        ConversationId = conversationId,
+        MessageTurnId = messageTurnId,
         AgentName = agentName,
         StartTime = DateTime.UtcNow,
         // No shared reference - use init setter (creates defensive copy)
@@ -9291,7 +9231,6 @@ public sealed record AgentLoopState
         IsTerminated = false,
         TerminationReason = null,
         CompletedFunctions = ImmutableHashSet<string>.Empty,
-        LastAssistantMessageId = null,
         ResponseUpdates = ImmutableList<ChatResponseUpdate>.Empty,
         Version = 1,
         MiddlewareState = persistentState ?? new MiddlewareState()
@@ -9347,11 +9286,6 @@ public sealed record AgentLoopState
     public AgentLoopState CompleteFunction(string functionName) =>
         this with { CompletedFunctions = CompletedFunctions.Add(functionName) };
 
-    /// <summary>
-    /// Sets the last assistant message ID (for event correlation).
-    /// </summary>
-    public AgentLoopState WithLastAssistantMessageId(string messageId) =>
-        this with { LastAssistantMessageId = messageId };
 
     /// <summary>
     /// Accumulates a streaming response update.
@@ -9826,7 +9760,6 @@ internal class FunctionCallProcessor
     {
         var allContents = new List<AIContent>();
         var resultPayloads = new Dictionary<string, ToolResultPayload>(StringComparer.Ordinal);
-        var batchId = Guid.NewGuid().ToString("N");
 
         for (var i = 0; i < toolRequests.Count; i++)
         {
@@ -9835,7 +9768,6 @@ internal class FunctionCallProcessor
                 continue;
 
             var invocation = new ToolInvocationInfo(
-                batchId,
                 toolRequest.CallId,
                 toolRequest.Name,
                 i);
@@ -9899,7 +9831,6 @@ internal class FunctionCallProcessor
         CancellationToken cancellationToken)
     {
         // Assign stable model-order invocation identities before authority preparation.
-        var batchId = Guid.NewGuid().ToString("N");
         var invocationByCallId = new Dictionary<string, ToolInvocationInfo>(StringComparer.Ordinal);
 
         for (var i = 0; i < toolRequests.Count; i++)
@@ -9909,7 +9840,6 @@ internal class FunctionCallProcessor
                 continue;
 
             var invocation = new ToolInvocationInfo(
-                batchId,
                 toolRequest.CallId,
                 toolRequest.Name,
                 i);
@@ -9922,7 +9852,7 @@ internal class FunctionCallProcessor
         foreach (var toolRequest in toolRequests)
         {
             var invocation = invocationByCallId.GetValueOrDefault(toolRequest.CallId)
-                ?? new ToolInvocationInfo(batchId, toolRequest.CallId, toolRequest.Name, preparations.Count);
+                ?? new ToolInvocationInfo(toolRequest.CallId, toolRequest.Name, preparations.Count);
             var preparation = await _functionExecutionCore.PrepareFunctionAsync(
                 toolRequest,
                 options,
@@ -9960,7 +9890,6 @@ internal class FunctionCallProcessor
             threadId: agentContext.Thread?.Id,
             iteration: agentContext.State.Iteration,
             phase: "before_parallel_batch",
-            batchId: batchId,
             functionCallId: null,
             toolCallIndex: null));
 
@@ -9976,7 +9905,6 @@ internal class FunctionCallProcessor
             beforeParallelBatchHookState,
             agentLoopState.MiddlewareState,
             phase: "before_parallel_batch",
-            batchId: batchId,
             functionCallId: null,
             toolCallIndex: null);
 
@@ -10094,7 +10022,6 @@ internal class FunctionCallProcessor
             threadId: agentContext.Thread?.Id,
             iteration: agentContext.State.Iteration,
             phase: "after_parallel_batch",
-            batchId: batchId,
             functionCallId: null,
             toolCallIndex: null));
         await Agent.EmitMiddlewareStateChangedAsync(
@@ -10104,7 +10031,6 @@ internal class FunctionCallProcessor
             beforeParallelExecutionState,
             afterParallelExecutionState,
             phase: "after_parallel_batch",
-            batchId: batchId,
             functionCallId: null,
             toolCallIndex: null);
 

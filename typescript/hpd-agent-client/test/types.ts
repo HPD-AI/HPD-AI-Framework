@@ -53,13 +53,13 @@ if (pendingRequest) {
 // @ts-expect-error A permission response must select a declared choice.
 await thread.respond({
   type: 'PERMISSION_RESPONSE',
-  permissionId: 'permission-1',
+  requestId: 'permission-1',
   sourceName: 'test',
 });
 
 await thread.respond({
   type: 'PERMISSION_RESPONSE',
-  permissionId: 'permission-1',
+  requestId: 'permission-1',
   sourceName: 'test',
   choiceId: 'allow_once',
 }, requestOptions);

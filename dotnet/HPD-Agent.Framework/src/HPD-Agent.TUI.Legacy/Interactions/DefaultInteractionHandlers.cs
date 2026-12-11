@@ -27,7 +27,7 @@ internal sealed class PermissionRequestInteractionHandler :
         if (IsSandboxRequest(request) && TryGetTurnGrant(context, request, out var grantChoice))
         {
             return AgentTuiInteractionResult.AnswerRequest(new PermissionResponseEvent(
-                request.PermissionId,
+                request.RequestId,
                 request.SourceName,
                 ChoiceId: grantChoice.Id));
         }
@@ -46,7 +46,7 @@ internal sealed class PermissionRequestInteractionHandler :
             if (!selected.IsSubmitted || selected.Value is null)
             {
                 return AgentTuiInteractionResult.AnswerRequest(new PermissionResponseEvent(
-                    request.PermissionId,
+                    request.RequestId,
                     request.SourceName,
                     ChoiceId: request.Choices.First(choice => choice.Kind == PermissionDecisionKind.Deny).Id,
                     Feedback: "Permission dialog was canceled."));
@@ -62,7 +62,7 @@ internal sealed class PermissionRequestInteractionHandler :
                     allowEmpty: false,
                     cancellationToken: cancellationToken).ConfigureAwait(false);
                 return AgentTuiInteractionResult.AnswerRequest(new PermissionResponseEvent(
-                    request.PermissionId,
+                    request.RequestId,
                     request.SourceName,
                     ChoiceId: choice.Id,
                     Feedback: !feedback.IsSubmitted || string.IsNullOrWhiteSpace(feedback.Value)
@@ -71,7 +71,7 @@ internal sealed class PermissionRequestInteractionHandler :
             }
 
             return AgentTuiInteractionResult.AnswerRequest(new PermissionResponseEvent(
-                request.PermissionId,
+                request.RequestId,
                 request.SourceName,
                 choice.Id));
         }

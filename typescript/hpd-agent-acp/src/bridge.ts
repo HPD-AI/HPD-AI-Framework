@@ -239,7 +239,7 @@ export function createBridge(
           PERMISSION_REQUEST: ({ event }) => {
             void handlePermissionRequest(event, session, writer)
               .then(({ choiceId }) => respond({
-                type: 'PERMISSION_RESPONSE', permissionId: event.permissionId, sourceName: event.sourceName, choiceId,
+                type: 'PERMISSION_RESPONSE', requestId: event.requestId, sourceName: event.sourceName, choiceId,
               })).catch(rejectInteraction);
           },
           CLIENT_TOOL_INVOKE_REQUEST: ({ event }) => {

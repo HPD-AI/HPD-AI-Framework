@@ -1096,7 +1096,7 @@ export interface ForkThreadRequest {
   tags: Array<string> | null;
   metadata?: unknown;
   compaction?: null | ThreadForkCompaction;
-  operationId?: string | null;
+  forkId?: string | null;
   agentId?: string | null;
 }
 
@@ -1463,8 +1463,8 @@ export interface HPDAgentAgentTurnFinishedEvent {
   type: "AGENT_TURN_FINISHED";
   messageTurnId: string;
   iteration: number;
-  operationId: string;
-  logicalOperationId?: string | null;
+  providerAttemptId: string;
+  providerRequestId?: string | null;
   attempt: number;
   family: number;
   outcome: number;
@@ -1784,6 +1784,7 @@ export interface HPDAgentContentAddedEvent {
   visibility?: number | null;
   persistence?: number | null;
   additionalProperties?: unknown;
+  messageTurnId?: string | null;
   eventId?: string | null;
   threadSequenceNumber?: number | null;
   sessionId?: string | null;
@@ -1897,55 +1898,6 @@ export interface HPDAgentDeltaSendingActivatedEvent {
   eventFlowId?: string | null;
   canInterrupt?: boolean | null;
   timestamp: string;
-  exchangeTimestampNs?: number | null;
-}
-
-export interface HPDAgentDocumentProcessedEvent {
-  type: "DOCUMENT_PROCESSED";
-  agentName: string;
-  documentPath: string;
-  sizeBytes: number;
-  duration: string;
-  kind?: number | null;
-  eventId?: string | null;
-  threadSequenceNumber?: number | null;
-  sessionId?: string | null;
-  threadId?: string | null;
-  threadExecutionId?: string | null;
-  metadata?: AgentMetadata | null;
-  labels?: Record<string, string> | null;
-  traceId?: string | null;
-  spanId?: string | null;
-  parentSpanId?: string | null;
-  channel?: number | null;
-  direction?: number | null;
-  eventFlowId?: string | null;
-  canInterrupt?: boolean | null;
-  timestamp: string;
-  exchangeTimestampNs?: number | null;
-}
-
-export interface HPDAgentEventDroppedEvent {
-  type: "EVENT_DROPPED";
-  droppedEventFlowId: string;
-  droppedEventType: string;
-  droppedSequenceNumber: number;
-  kind?: number | null;
-  eventId?: string | null;
-  threadSequenceNumber?: number | null;
-  sessionId?: string | null;
-  threadId?: string | null;
-  threadExecutionId?: string | null;
-  metadata?: AgentMetadata | null;
-  labels?: Record<string, string> | null;
-  traceId?: string | null;
-  spanId?: string | null;
-  parentSpanId?: string | null;
-  channel?: number | null;
-  direction?: number | null;
-  eventFlowId?: string | null;
-  canInterrupt?: boolean | null;
-  timestamp?: string | null;
   exchangeTimestampNs?: number | null;
 }
 
@@ -2449,30 +2401,6 @@ export interface HPDAgentGoalsGoalUsageLimitedEvent {
   exchangeTimestampNs?: number | null;
 }
 
-export interface HPDAgentInternalMessagePreparedEvent {
-  type: "INTERNAL_MESSAGE_PREPARED";
-  agentName: string;
-  iteration: number;
-  finalMessageCount: number;
-  kind?: number | null;
-  eventId?: string | null;
-  threadSequenceNumber?: number | null;
-  sessionId?: string | null;
-  threadId?: string | null;
-  threadExecutionId?: string | null;
-  metadata?: AgentMetadata | null;
-  labels?: Record<string, string> | null;
-  traceId?: string | null;
-  spanId?: string | null;
-  parentSpanId?: string | null;
-  channel?: number | null;
-  direction?: number | null;
-  eventFlowId?: string | null;
-  canInterrupt?: boolean | null;
-  timestamp: string;
-  exchangeTimestampNs?: number | null;
-}
-
 export interface HPDAgentInternalParallelToolExecutionEvent {
   type: "INTERNAL_PARALLEL_TOOL_EXECUTION";
   agentName: string;
@@ -2585,7 +2513,6 @@ export interface HPDAgentMessageTurnErrorEvent {
   errorMessage: string;
   usage: InlineHPDAgentMessageTurnErrorEventUsage;
   kind?: number | null;
-  conversationId?: string | null;
   agentId?: string | null;
   agentName?: string | null;
   errorType?: string | null;
@@ -2613,7 +2540,6 @@ export interface HPDAgentMessageTurnErrorEvent {
 export interface HPDAgentMessageTurnFinishedEvent {
   type: "MESSAGE_TURN_FINISHED";
   messageTurnId: string;
-  conversationId: string;
   agentId: string;
   agentName: string;
   duration: string;
@@ -2643,7 +2569,6 @@ export interface HPDAgentMessageTurnFinishedEvent {
 export interface HPDAgentMessageTurnStartedEvent {
   type: "MESSAGE_TURN_STARTED";
   messageTurnId: string;
-  conversationId: string;
   agentId: string;
   agentName: string;
   kind?: number | null;
@@ -2835,8 +2760,7 @@ export interface HPDAgentMiddlewareStateChangedEvent {
   agentName: string;
   iteration: number;
   phase: string;
-  batchId?: string | null;
-  functionCallId?: string | null;
+  callId?: string | null;
   toolCallIndex?: number | null;
   changeCount: number;
   changes: Array<InlineHPDAgentMiddlewareStateChangedEventChangesItem>;
@@ -2864,8 +2788,7 @@ export interface HPDAgentMiddlewareStateSnapshotEvent {
   agentName: string;
   iteration: number;
   phase: string;
-  batchId?: string | null;
-  functionCallId?: string | null;
+  callId?: string | null;
   toolCallIndex?: number | null;
   stateCount: number;
   states: Array<InlineHPDAgentMiddlewareStateSnapshotEventStatesItem>;
@@ -2911,30 +2834,6 @@ export interface HPDAgentModelCallRetryEvent {
   eventFlowId?: string | null;
   canInterrupt?: boolean | null;
   timestamp?: string | null;
-  exchangeTimestampNs?: number | null;
-}
-
-export interface HPDAgentNestedAgentInvokedEvent {
-  type: "NESTED_AGENT_INVOKED";
-  orchestratorName: string;
-  childAgentName: string;
-  nestingDepth: number;
-  kind?: number | null;
-  eventId?: string | null;
-  threadSequenceNumber?: number | null;
-  sessionId?: string | null;
-  threadId?: string | null;
-  threadExecutionId?: string | null;
-  metadata?: AgentMetadata | null;
-  labels?: Record<string, string> | null;
-  traceId?: string | null;
-  spanId?: string | null;
-  parentSpanId?: string | null;
-  channel?: number | null;
-  direction?: number | null;
-  eventFlowId?: string | null;
-  canInterrupt?: boolean | null;
-  timestamp: string;
   exchangeTimestampNs?: number | null;
 }
 
@@ -3014,7 +2913,7 @@ export interface HPDAgentParentQuestionRequestEvent {
 
 export interface HPDAgentPermissionEvaluatedEvent {
   type: "PERMISSION_EVALUATED";
-  permissionId: string;
+  requestId: string;
   callId: string;
   agentId: string;
   domain: string;
@@ -3043,7 +2942,7 @@ export interface HPDAgentPermissionEvaluatedEvent {
 
 export interface HPDAgentPermissionRequestEvent {
   type: "PERMISSION_REQUEST";
-  permissionId: string;
+  requestId: string;
   callId: string;
   sourceName: string;
   permissionDomain: string;
@@ -3059,7 +2958,6 @@ export interface HPDAgentPermissionRequestEvent {
   arguments?: unknown;
   channel?: number | null;
   kind?: number | null;
-  requestId?: string | null;
   invocation?: InlineHPDAgentPermissionRequestEventInvocation | null;
   eventId?: string | null;
   threadSequenceNumber?: number | null;
@@ -3080,7 +2978,7 @@ export interface HPDAgentPermissionRequestEvent {
 
 export interface HPDAgentPermissionResolvedEvent {
   type: "PERMISSION_RESOLVED";
-  permissionId: string;
+  requestId: string;
   callId: string;
   agentId: string;
   domain: string;
@@ -3113,14 +3011,13 @@ export interface HPDAgentPermissionResolvedEvent {
 
 export interface HPDAgentPermissionResponseEvent {
   type: "PERMISSION_RESPONSE";
-  permissionId: string;
+  requestId: string;
   sourceName: string;
   choiceId: string;
   feedback?: string | null;
   channel?: number | null;
   kind?: number | null;
   direction?: number | null;
-  requestId?: string | null;
   eventId?: string | null;
   threadSequenceNumber?: number | null;
   sessionId?: string | null;
@@ -3140,7 +3037,6 @@ export interface HPDAgentPermissionResponseEvent {
 export interface HPDAgentPlanUpdatedEvent {
   type: "PLAN_UPDATED";
   planId: string;
-  conversationId: string;
   updateType: number;
   plan: InlineHPDAgentPlanUpdatedEventPlan;
   explanation?: string | null;
@@ -3167,8 +3063,8 @@ export interface HPDAgentPlanUpdatedEvent {
 export interface HPDAgentProviderOperationUsageEvent {
   type: "PROVIDER_OPERATION_USAGE";
   messageTurnId: string;
-  operationId: string;
-  logicalOperationId?: string | null;
+  providerAttemptId: string;
+  providerRequestId?: string | null;
   attempt: number;
   operationKind: number;
   family: number;
@@ -3250,6 +3146,7 @@ export interface HPDAgentReasoningDeltaEvent {
   text: string;
   messageId: string;
   protectedData?: string | null;
+  messageTurnId?: string | null;
   channel?: number | null;
   eventId?: string | null;
   threadSequenceNumber?: number | null;
@@ -3272,6 +3169,7 @@ export interface HPDAgentReasoningDeltaEvent {
 export interface HPDAgentReasoningMessageEndEvent {
   type: "REASONING_MESSAGE_END";
   messageId: string;
+  messageTurnId?: string | null;
   channel?: number | null;
   eventId?: string | null;
   threadSequenceNumber?: number | null;
@@ -3295,6 +3193,7 @@ export interface HPDAgentReasoningMessageStartEvent {
   type: "REASONING_MESSAGE_START";
   messageId: string;
   role: string;
+  messageTurnId?: string | null;
   channel?: number | null;
   eventId?: string | null;
   threadSequenceNumber?: number | null;
@@ -3311,30 +3210,6 @@ export interface HPDAgentReasoningMessageStartEvent {
   eventFlowId?: string | null;
   canInterrupt?: boolean | null;
   timestamp?: string | null;
-  exchangeTimestampNs?: number | null;
-}
-
-export interface HPDAgentRequestEventProcessedEvent {
-  type: "REQUEST_EVENT_PROCESSED";
-  agentName: string;
-  eventType: string;
-  requiresResponse: boolean;
-  kind?: number | null;
-  eventId?: string | null;
-  threadSequenceNumber?: number | null;
-  sessionId?: string | null;
-  threadId?: string | null;
-  threadExecutionId?: string | null;
-  metadata?: AgentMetadata | null;
-  labels?: Record<string, string> | null;
-  traceId?: string | null;
-  spanId?: string | null;
-  parentSpanId?: string | null;
-  channel?: number | null;
-  direction?: number | null;
-  eventFlowId?: string | null;
-  canInterrupt?: boolean | null;
-  timestamp: string;
   exchangeTimestampNs?: number | null;
 }
 
@@ -3962,7 +3837,6 @@ export interface HPDAgentSubAgentInvocationStartedEvent {
 
 export interface HPDAgentSubAgentParentOperationEvent {
   type: "SUBAGENT_PARENT_OPERATION";
-  executionId: string;
   operationId: string;
   eventId?: string | null;
   threadSequenceNumber?: number | null;
@@ -4010,7 +3884,6 @@ export interface HPDAgentSubAgentQuestionRaisedEvent {
 
 export interface HPDAgentSubAgentResultSubmittedEvent {
   type: "SUBAGENT_RESULT_SUBMITTED";
-  executionId: string;
   callId: string;
   parent: InlineHPDAgentSubAgentResultSubmittedEventParent;
   report: string;
@@ -4037,6 +3910,7 @@ export interface HPDAgentTextDeltaEvent {
   type: "TEXT_DELTA";
   text: string;
   messageId: string;
+  messageTurnId?: string | null;
   channel?: number | null;
   eventId?: string | null;
   threadSequenceNumber?: number | null;
@@ -4059,6 +3933,7 @@ export interface HPDAgentTextDeltaEvent {
 export interface HPDAgentTextMessageEndEvent {
   type: "TEXT_MESSAGE_END";
   messageId: string;
+  messageTurnId?: string | null;
   channel?: number | null;
   eventId?: string | null;
   threadSequenceNumber?: number | null;
@@ -4089,6 +3964,7 @@ export interface HPDAgentTextMessageStartEvent {
   createdAt?: string | null;
   clientInputId?: string | null;
   additionalProperties?: unknown;
+  messageTurnId?: string | null;
   channel?: number | null;
   eventId?: string | null;
   threadSequenceNumber?: number | null;
@@ -4115,8 +3991,7 @@ export interface HPDAgentThreadCreatedEvent {
   tags?: Array<string> | null;
   threadMetadata?: unknown;
   createdAt: string;
-  parentSessionId?: string | null;
-  parentThreadId?: string | null;
+  parentThread?: InlineHPDAgentThreadCreatedEventParentThread | null;
   forkedFrom?: string | null;
   forkedAtMessageId?: string | null;
   forkedAtMessageIndex?: number | null;
@@ -4297,8 +4172,7 @@ export interface HPDAgentThreadUpdatedEvent {
   description?: string | null;
   tags?: Array<string> | null;
   threadMetadata?: unknown;
-  parentSessionId?: string | null;
-  parentThreadId?: string | null;
+  parentThread?: InlineHPDAgentThreadUpdatedEventParentThread | null;
   forkedFrom?: string | null;
   forkedAtMessageId?: string | null;
   forkedAtMessageIndex?: number | null;
@@ -4351,6 +4225,7 @@ export interface HPDAgentToolCallArgsEvent {
   type: "TOOL_CALL_ARGS";
   callId: string;
   argsJson: string;
+  messageTurnId?: string | null;
   channel?: number | null;
   eventId?: string | null;
   threadSequenceNumber?: number | null;
@@ -4376,6 +4251,7 @@ export interface HPDAgentToolCallEndEvent {
   messageId: string;
   name: string;
   argsJson: string;
+  messageTurnId?: string | null;
   kind?: number | null;
   eventId?: string | null;
   threadSequenceNumber?: number | null;
@@ -4402,6 +4278,7 @@ export interface HPDAgentToolCallResultEvent {
   toolHarnessName?: string | null;
   callType?: "Function" | "Skill" | "SubAgent" | "Workflow" | "McpServer" | "OpenApi" | null;
   name?: string | null;
+  messageTurnId?: string | null;
   kind?: number | null;
   messageId?: string | null;
   isError?: boolean | null;
@@ -4430,6 +4307,7 @@ export interface HPDAgentToolCallStartEvent {
   messageId: string;
   toolHarnessName?: string | null;
   callType?: "Function" | "Skill" | "SubAgent" | "Workflow" | "McpServer" | "OpenApi" | null;
+  messageTurnId?: string | null;
   kind?: number | null;
   eventId?: string | null;
   threadSequenceNumber?: number | null;
@@ -4610,6 +4488,7 @@ export interface HPDAgentUserMessageEvent {
   messageId: string;
   authorName?: string | null;
   authorId?: string | null;
+  messageTurnId?: string | null;
   channel?: number | null;
   eventId?: string | null;
   threadSequenceNumber?: number | null;
@@ -5744,7 +5623,6 @@ export interface InlineHPDAgentAgentOperationNotificationInputEventNotifications
   providerStatus: string;
   summary?: string | null;
   result?: InlineHPDAgentAgentOperationNotificationInputEventNotificationsItemResult | null;
-  sourceThreadExecutionId?: string | null;
 }
 
 export interface InlineHPDAgentAgentOperationNotificationInputEventNotificationsItemResult {
@@ -5761,7 +5639,6 @@ export interface InlineHPDAgentAgentOperationNotificationQueuedEventNotification
   providerStatus: string;
   summary?: string | null;
   result?: InlineHPDAgentAgentOperationNotificationQueuedEventNotificationResult | null;
-  sourceThreadExecutionId?: string | null;
 }
 
 export interface InlineHPDAgentAgentOperationNotificationQueuedEventNotificationResult {
@@ -5796,8 +5673,12 @@ export interface InlineHPDAgentAgentOperationRegisteredEventOperation {
 
 export interface InlineHPDAgentAgentOperationRegisteredEventOperationAddress {
   agentId: string;
-  sessionId: string;
-  threadId: string;
+  thread: InlineHPDAgentAgentOperationRegisteredEventOperationAddressThread;
+}
+
+export interface InlineHPDAgentAgentOperationRegisteredEventOperationAddressThread {
+  sessionId?: string | null;
+  threadId?: string | null;
 }
 
 export interface InlineHPDAgentAgentOperationRegisteredEventOperationCompletion {
@@ -5826,20 +5707,18 @@ export interface InlineHPDAgentAgentOperationRegisteredEventOperationFailure {
 
 export interface InlineHPDAgentAgentOperationRegisteredEventOperationInvocation {
   agentName: string;
-  functionCallId: string;
+  callId: string;
   functionName: string;
-  conversationId?: string | null;
+  agentId?: string | null;
   sessionId?: string | null;
   threadId?: string | null;
   traceId?: string | null;
   threadExecutionId?: string | null;
   invocation?: InlineHPDAgentAgentOperationRegisteredEventOperationInvocationInvocation | null;
-  batchId?: string | null;
   toolCallIndex?: number | null;
 }
 
 export interface InlineHPDAgentAgentOperationRegisteredEventOperationInvocationInvocation {
-  batchId: string;
   callId: string;
   functionName?: string | null;
   toolCallIndex: number;
@@ -5869,8 +5748,12 @@ export interface InlineHPDAgentAgentOperationTombstonedEventTombstone {
 
 export interface InlineHPDAgentAgentOperationTombstonedEventTombstoneAddress {
   agentId: string;
-  sessionId: string;
-  threadId: string;
+  thread: InlineHPDAgentAgentOperationTombstonedEventTombstoneAddressThread;
+}
+
+export interface InlineHPDAgentAgentOperationTombstonedEventTombstoneAddressThread {
+  sessionId?: string | null;
+  threadId?: string | null;
 }
 
 export interface InlineHPDAgentAgentOperationTransitionedEventOperation {
@@ -5898,8 +5781,12 @@ export interface InlineHPDAgentAgentOperationTransitionedEventOperation {
 
 export interface InlineHPDAgentAgentOperationTransitionedEventOperationAddress {
   agentId: string;
-  sessionId: string;
-  threadId: string;
+  thread: InlineHPDAgentAgentOperationTransitionedEventOperationAddressThread;
+}
+
+export interface InlineHPDAgentAgentOperationTransitionedEventOperationAddressThread {
+  sessionId?: string | null;
+  threadId?: string | null;
 }
 
 export interface InlineHPDAgentAgentOperationTransitionedEventOperationCompletion {
@@ -5928,20 +5815,18 @@ export interface InlineHPDAgentAgentOperationTransitionedEventOperationFailure {
 
 export interface InlineHPDAgentAgentOperationTransitionedEventOperationInvocation {
   agentName: string;
-  functionCallId: string;
+  callId: string;
   functionName: string;
-  conversationId?: string | null;
+  agentId?: string | null;
   sessionId?: string | null;
   threadId?: string | null;
   traceId?: string | null;
   threadExecutionId?: string | null;
   invocation?: InlineHPDAgentAgentOperationTransitionedEventOperationInvocationInvocation | null;
-  batchId?: string | null;
   toolCallIndex?: number | null;
 }
 
 export interface InlineHPDAgentAgentOperationTransitionedEventOperationInvocationInvocation {
-  batchId: string;
   callId: string;
   functionName?: string | null;
   toolCallIndex: number;
@@ -9451,7 +9336,7 @@ export interface InlineHPDAgentContentAddedEventContentAnyOf9Details {
 
 export interface InlineHPDAgentFunctionInvocationAuditedEventInvocation {
   functionName: string;
-  functionCallId: string;
+  callId: string;
   action?: string | null;
   requestedMode?: unknown;
   resolvedMode: "synchronous" | "background";
@@ -10637,8 +10522,8 @@ export interface InlineHPDAgentMessageTurnErrorEventUsageOperationsItem {
   sourceEventId: string;
   messageTurnId: string;
   threadSequenceNumber: number;
-  operationId: string;
-  logicalOperationId?: string | null;
+  providerAttemptId: string;
+  providerRequestId?: string | null;
   attempt: number;
   operationKind: number;
   family: number;
@@ -10666,8 +10551,8 @@ export interface InlineHPDAgentMessageTurnFinishedEventUsageOperationsItem {
   sourceEventId: string;
   messageTurnId: string;
   threadSequenceNumber: number;
-  operationId: string;
-  logicalOperationId?: string | null;
+  providerAttemptId: string;
+  providerRequestId?: string | null;
   attempt: number;
   operationKind: number;
   family: number;
@@ -10850,10 +10735,10 @@ export interface InlineHPDAgentSubAgentChildRegisteredEventChild {
   localId: InlineHPDAgentSubAgentChildRegisteredEventChildLocalId;
   roleName: string;
   capabilityId: InlineHPDAgentSubAgentChildRegisteredEventChildCapabilityId;
-  childAgentId: string;
+  agentId: string;
   childThread: InlineHPDAgentSubAgentChildRegisteredEventChildChildThread;
   creationContext: number;
-  creationInvocationId: string;
+  invocationId: string;
   parentToolCallId: string;
   createdAt: string;
 }
@@ -10892,7 +10777,7 @@ export interface InlineHPDAgentSubAgentCreationAdvancedEventRecord {
   createdAt: string;
   terminalStatus?: number | null;
   terminalOutput?: string | null;
-  agentOperationId?: string | null;
+  operationId?: string | null;
   error?: InlineHPDAgentSubAgentCreationAdvancedEventRecordError | null;
 }
 
@@ -10927,7 +10812,7 @@ export interface InlineHPDAgentSubAgentCreationAdvancedEventRecordLocalId {
 
 export interface InlineHPDAgentSubAgentCreationAdvancedEventRecordRequest {
   roleName: string;
-  childAgentId: string;
+  agentId: string;
   context: number;
   contextSourceCursor?: InlineHPDAgentSubAgentCreationAdvancedEventRecordRequestContextSourceCursor | null;
   inputFingerprint: string;
@@ -11062,7 +10947,7 @@ export interface InlineHPDAgentSubAgentCreationReservedEventRecord {
   createdAt: string;
   terminalStatus?: number | null;
   terminalOutput?: string | null;
-  agentOperationId?: string | null;
+  operationId?: string | null;
   error?: InlineHPDAgentSubAgentCreationReservedEventRecordError | null;
 }
 
@@ -11097,7 +10982,7 @@ export interface InlineHPDAgentSubAgentCreationReservedEventRecordLocalId {
 
 export interface InlineHPDAgentSubAgentCreationReservedEventRecordRequest {
   roleName: string;
-  childAgentId: string;
+  agentId: string;
   context: number;
   contextSourceCursor?: InlineHPDAgentSubAgentCreationReservedEventRecordRequestContextSourceCursor | null;
   inputFingerprint: string;
@@ -11245,8 +11130,13 @@ export interface InlineHPDAgentSubAgentResultSubmittedEventParent {
   threadId?: string | null;
 }
 
+export interface InlineHPDAgentThreadCreatedEventParentThread {
+  sessionId?: string | null;
+  threadId?: string | null;
+}
+
 export interface InlineHPDAgentThreadCreatedEventPreparation {
-  operationId: string;
+  forkId: string;
   source: InlineHPDAgentThreadCreatedEventPreparationSource;
   requestFingerprint: string;
   targetSeedFingerprint?: string | null;
@@ -11274,7 +11164,7 @@ export interface InlineHPDAgentThreadExecutionStartedEventInputsItem {
 }
 
 export interface InlineHPDAgentThreadForkOperationChangedEventOperation {
-  operationId: string;
+  forkId: string;
   source: InlineHPDAgentThreadForkOperationChangedEventOperationSource;
   target: InlineHPDAgentThreadForkOperationChangedEventOperationTarget;
   sourceBoundary: InlineHPDAgentThreadForkOperationChangedEventOperationSourceBoundary;
@@ -16169,10 +16059,15 @@ export interface InlineHPDAgentThreadMessageReplacedEventReplacementContentsItem
   additionalCounts?: Record<string, number> | null;
 }
 
+export interface InlineHPDAgentThreadUpdatedEventParentThread {
+  sessionId?: string | null;
+  threadId?: string | null;
+}
+
 export interface InlineHPDAgentToolBodyOperationCommittedFailureEventCommittedOperation {
   receipt: InlineHPDAgentToolBodyOperationCommittedFailureEventCommittedOperationReceipt;
   functionName: string;
-  functionCallId: string;
+  callId: string;
 }
 
 export interface InlineHPDAgentToolBodyOperationCommittedFailureEventCommittedOperationReceipt {
@@ -16190,8 +16085,12 @@ export interface InlineHPDAgentToolBodyOperationCommittedFailureEventCommittedOp
 
 export interface InlineHPDAgentToolBodyOperationCommittedFailureEventCommittedOperationReceiptAddress {
   agentId: string;
-  sessionId: string;
-  threadId: string;
+  thread: InlineHPDAgentToolBodyOperationCommittedFailureEventCommittedOperationReceiptAddressThread;
+}
+
+export interface InlineHPDAgentToolBodyOperationCommittedFailureEventCommittedOperationReceiptAddressThread {
+  sessionId?: string | null;
+  threadId?: string | null;
 }
 
 export interface InlineHPDAgentToolBodyOperationCommittedFailureEventCommittedOperationReceiptControl {
@@ -16202,7 +16101,7 @@ export interface InlineHPDAgentToolBodyOperationCommittedFailureEventCommittedOp
 
 export interface InlineHPDAgentToolBodyOperationCommittedFailureEventInvocation {
   functionName: string;
-  functionCallId: string;
+  callId: string;
   action?: string | null;
   requestedMode?: unknown;
   resolvedMode: "synchronous" | "background";
@@ -20382,7 +20281,7 @@ export interface InlineSessionsSessionIdThreadsThreadIdEventsGetResponse200TextE
 }
 
 export interface InlineSessionsSessionIdThreadsThreadIdEventsGetResponse200TextEventStreamData {
-  event: HPDAgentAgentCapabilityRefreshPublishedEvent | HPDAgentAgentCapabilityRefreshRejectedEvent | HPDAgentAgentCapabilityRefreshStartedEvent | HPDAgentAgentCompletionEvent | HPDAgentAgentDecisionEvent | HPDAgentAgentOperationNotificationDeliveredEvent | HPDAgentAgentOperationNotificationQueuedEvent | HPDAgentAgentOperationNotificationSuppressedEvent | HPDAgentAgentOperationRegisteredEvent | HPDAgentAgentOperationTombstonedEvent | HPDAgentAgentOperationTransitionedEvent | HPDAgentAgentRequestTerminatedEvent | HPDAgentAgentTurnCapabilitiesPinnedEvent | HPDAgentAgentTurnFinishedEvent | HPDAgentAgentTurnStartedEvent | HPDAgentAssistantAudioDeltaEvent | HPDAgentCircuitBreakerTriggeredEvent | HPDAgentClientToolsClientToolInvokeOutcomeEvent | HPDAgentClientToolsClientToolInvokeRequestEvent | HPDAgentCollapsedToolsVisibleEvent | HPDAgentCollapsingStateEvent | HPDAgentCompactionEvent | HPDAgentContainerExpandedEvent | HPDAgentContentAddedEvent | HPDAgentContentCaptureFinalizedEvent | HPDAgentContentReadEvent | HPDAgentMiddlewareContentReferenceResolutionFailedEvent | HPDAgentMiddlewareContentReferenceResolvedEvent | HPDAgentContentScopeCleanedEvent | HPDAgentMiddlewareContentUploadedEvent | HPDAgentMiddlewareContentUploadFailedEvent | HPDAgentDeltaSendingActivatedEvent | HPDAgentDocumentProcessedEvent | HPDAgentEventDroppedEvent | HPDAgentFunctionInvocationAuditedEvent | HPDAgentFunctionRetryEvent | HPDAgentGoalsGoalAwaitingInputEvent | HPDAgentGoalsGoalBlockedEvent | HPDAgentGoalsGoalBlockerRejectedEvent | HPDAgentGoalsGoalBlockerReportedEvent | HPDAgentGoalsGoalClearedEvent | HPDAgentGoalsGoalCompletedEvent | HPDAgentGoalsGoalCompletionProposedEvent | HPDAgentGoalsGoalCompletionRejectedEvent | HPDAgentGoalsGoalContinuationScheduledEvent | HPDAgentGoalsGoalContinuationSkippedEvent | HPDAgentGoalsGoalContinuationStartedEvent | HPDAgentGoalsGoalEditedEvent | HPDAgentGoalsGoalFaultedEvent | HPDAgentGoalsGoalPausedEvent | HPDAgentGoalsGoalProgressAccountedEvent | HPDAgentGoalsGoalResumedEvent | HPDAgentGoalsGoalStartedEvent | HPDAgentGoalsGoalUpdatedEvent | HPDAgentGoalsGoalUsageLimitedEvent | HPDAgentMiddlewareHostedFileUploadedEvent | HPDAgentMiddlewareHostedFileUploadFailedEvent | HPDAgentInternalMessagePreparedEvent | HPDAgentInternalParallelToolExecutionEvent | HPDAgentInterruptionHandledEvent | HPDAgentIterationStartEvent | HPDAgentMaxConsecutiveErrorsExceededEvent | HPDAgentMessageTurnErrorEvent | HPDAgentMessageTurnFinishedEvent | HPDAgentMessageTurnStartedEvent | HPDAgentMiddlewareErrorEvent | HPDAgentMiddlewareStateChangedEvent | HPDAgentMiddlewareStateSnapshotEvent | HPDAgentModelCallRetryEvent | HPDAgentNestedAgentInvokedEvent | HPDAgentOperationExecutionOwnerCleanupFailedEvent | HPDAgentParentQuestionRequestEvent | HPDAgentPermissionEvaluatedEvent | HPDAgentPermissionRequestEvent | HPDAgentPermissionResolvedEvent | HPDAgentPermissionResponseEvent | HPDAgentPIIDetectedEvent | HPDAgentPlanUpdatedEvent | HPDAgentProviderOperationUsageEvent | HPDAgentProviderValuationObservationEvent | HPDAgentQuestionResponseEvent | HPDAgentReasoningDeltaEvent | HPDAgentReasoningMessageEndEvent | HPDAgentReasoningMessageStartEvent | HPDAgentRequestEventProcessedEvent | HPDAgentRuntimeAgentDurableEvent | HPDAgentRuntimeAgentLiveEvent | HPDAgentSkillActivatedEvent | HPDAgentSkillActivationFailedEvent | HPDAgentSkillActivationStartedEvent | HPDAgentSkillResourceReadCompletedEvent | HPDAgentSkillResourceReadFailedEvent | HPDAgentSkillResourceReadStartedEvent | HPDAgentSkillScriptCompletedEvent | HPDAgentSkillScriptFailedEvent | HPDAgentSkillScriptStartedEvent | HPDAgentSkillScriptTimedOutEvent | HPDAgentStateSnapshotEvent | HPDAgentStructuredOutputCompleteEvent | HPDAgentStructuredOutputErrorEvent | HPDAgentStructuredOutputPartialEvent | HPDAgentStructuredOutputStartEvent | HPDAgentSubAgentChildRegisteredEvent | HPDAgentSubAgentContextReceivedEvent | HPDAgentSubAgentCreationAdvancedEvent | HPDAgentSubAgentCreationReservedEvent | HPDAgentSubAgentInvocationCancelledEvent | HPDAgentSubAgentInvocationCompletedEvent | HPDAgentSubAgentInvocationFailedEvent | HPDAgentSubAgentInvocationStartedEvent | HPDAgentSubAgentParentOperationEvent | HPDAgentSubAgentQuestionRaisedEvent | HPDAgentSubAgentResultSubmittedEvent | HPDAgentTextDeltaEvent | HPDAgentTextMessageEndEvent | HPDAgentTextMessageStartEvent | HPDAgentThreadCreatedEvent | HPDAgentThreadExecutionFinishedEvent | HPDAgentThreadExecutionStartedEvent | HPDAgentThreadForkOperationChangedEvent | HPDAgentThreadHistoryCompactionCheckpointEvent | HPDAgentThreadMessageReplacedEvent | HPDAgentThreadMiddlewareStateCommittedEvent | HPDAgentThreadUpdatedEvent | HPDAgentToolBodyOperationCommittedFailureEvent | HPDAgentToolCallArgsEvent | HPDAgentToolCallEndEvent | HPDAgentToolCallResultEvent | HPDAgentToolCallStartEvent | HPDAgentToolOutputProjectedEvent | HPDAgentToolOutputProjectionFailedEvent | HPDAgentTotalErrorThresholdExceededEvent | HPDAgentUserAudioTranscriptCompletedEvent | HPDAgentUserAudioTranscriptDeltaEvent | HPDAgentUserAudioTranscriptFailedEvent | HPDAgentUserMessageEvent | HPDAgentUserQuestionRequestEvent;
+  event: HPDAgentAgentCapabilityRefreshPublishedEvent | HPDAgentAgentCapabilityRefreshRejectedEvent | HPDAgentAgentCapabilityRefreshStartedEvent | HPDAgentAgentCompletionEvent | HPDAgentAgentDecisionEvent | HPDAgentAgentOperationNotificationDeliveredEvent | HPDAgentAgentOperationNotificationQueuedEvent | HPDAgentAgentOperationNotificationSuppressedEvent | HPDAgentAgentOperationRegisteredEvent | HPDAgentAgentOperationTombstonedEvent | HPDAgentAgentOperationTransitionedEvent | HPDAgentAgentRequestTerminatedEvent | HPDAgentAgentTurnCapabilitiesPinnedEvent | HPDAgentAgentTurnFinishedEvent | HPDAgentAgentTurnStartedEvent | HPDAgentAssistantAudioDeltaEvent | HPDAgentCircuitBreakerTriggeredEvent | HPDAgentClientToolsClientToolInvokeOutcomeEvent | HPDAgentClientToolsClientToolInvokeRequestEvent | HPDAgentCollapsedToolsVisibleEvent | HPDAgentCollapsingStateEvent | HPDAgentCompactionEvent | HPDAgentContainerExpandedEvent | HPDAgentContentAddedEvent | HPDAgentContentCaptureFinalizedEvent | HPDAgentContentReadEvent | HPDAgentMiddlewareContentReferenceResolutionFailedEvent | HPDAgentMiddlewareContentReferenceResolvedEvent | HPDAgentContentScopeCleanedEvent | HPDAgentMiddlewareContentUploadedEvent | HPDAgentMiddlewareContentUploadFailedEvent | HPDAgentDeltaSendingActivatedEvent | HPDAgentFunctionInvocationAuditedEvent | HPDAgentFunctionRetryEvent | HPDAgentGoalsGoalAwaitingInputEvent | HPDAgentGoalsGoalBlockedEvent | HPDAgentGoalsGoalBlockerRejectedEvent | HPDAgentGoalsGoalBlockerReportedEvent | HPDAgentGoalsGoalClearedEvent | HPDAgentGoalsGoalCompletedEvent | HPDAgentGoalsGoalCompletionProposedEvent | HPDAgentGoalsGoalCompletionRejectedEvent | HPDAgentGoalsGoalContinuationScheduledEvent | HPDAgentGoalsGoalContinuationSkippedEvent | HPDAgentGoalsGoalContinuationStartedEvent | HPDAgentGoalsGoalEditedEvent | HPDAgentGoalsGoalFaultedEvent | HPDAgentGoalsGoalPausedEvent | HPDAgentGoalsGoalProgressAccountedEvent | HPDAgentGoalsGoalResumedEvent | HPDAgentGoalsGoalStartedEvent | HPDAgentGoalsGoalUpdatedEvent | HPDAgentGoalsGoalUsageLimitedEvent | HPDAgentMiddlewareHostedFileUploadedEvent | HPDAgentMiddlewareHostedFileUploadFailedEvent | HPDAgentInternalParallelToolExecutionEvent | HPDAgentInterruptionHandledEvent | HPDAgentIterationStartEvent | HPDAgentMaxConsecutiveErrorsExceededEvent | HPDAgentMessageTurnErrorEvent | HPDAgentMessageTurnFinishedEvent | HPDAgentMessageTurnStartedEvent | HPDAgentMiddlewareErrorEvent | HPDAgentMiddlewareStateChangedEvent | HPDAgentMiddlewareStateSnapshotEvent | HPDAgentModelCallRetryEvent | HPDAgentOperationExecutionOwnerCleanupFailedEvent | HPDAgentParentQuestionRequestEvent | HPDAgentPermissionEvaluatedEvent | HPDAgentPermissionRequestEvent | HPDAgentPermissionResolvedEvent | HPDAgentPermissionResponseEvent | HPDAgentPIIDetectedEvent | HPDAgentPlanUpdatedEvent | HPDAgentProviderOperationUsageEvent | HPDAgentProviderValuationObservationEvent | HPDAgentQuestionResponseEvent | HPDAgentReasoningDeltaEvent | HPDAgentReasoningMessageEndEvent | HPDAgentReasoningMessageStartEvent | HPDAgentRuntimeAgentDurableEvent | HPDAgentRuntimeAgentLiveEvent | HPDAgentSkillActivatedEvent | HPDAgentSkillActivationFailedEvent | HPDAgentSkillActivationStartedEvent | HPDAgentSkillResourceReadCompletedEvent | HPDAgentSkillResourceReadFailedEvent | HPDAgentSkillResourceReadStartedEvent | HPDAgentSkillScriptCompletedEvent | HPDAgentSkillScriptFailedEvent | HPDAgentSkillScriptStartedEvent | HPDAgentSkillScriptTimedOutEvent | HPDAgentStateSnapshotEvent | HPDAgentStructuredOutputCompleteEvent | HPDAgentStructuredOutputErrorEvent | HPDAgentStructuredOutputPartialEvent | HPDAgentStructuredOutputStartEvent | HPDAgentSubAgentChildRegisteredEvent | HPDAgentSubAgentContextReceivedEvent | HPDAgentSubAgentCreationAdvancedEvent | HPDAgentSubAgentCreationReservedEvent | HPDAgentSubAgentInvocationCancelledEvent | HPDAgentSubAgentInvocationCompletedEvent | HPDAgentSubAgentInvocationFailedEvent | HPDAgentSubAgentInvocationStartedEvent | HPDAgentSubAgentParentOperationEvent | HPDAgentSubAgentQuestionRaisedEvent | HPDAgentSubAgentResultSubmittedEvent | HPDAgentTextDeltaEvent | HPDAgentTextMessageEndEvent | HPDAgentTextMessageStartEvent | HPDAgentThreadCreatedEvent | HPDAgentThreadExecutionFinishedEvent | HPDAgentThreadExecutionStartedEvent | HPDAgentThreadForkOperationChangedEvent | HPDAgentThreadHistoryCompactionCheckpointEvent | HPDAgentThreadMessageReplacedEvent | HPDAgentThreadMiddlewareStateCommittedEvent | HPDAgentThreadUpdatedEvent | HPDAgentToolBodyOperationCommittedFailureEvent | HPDAgentToolCallArgsEvent | HPDAgentToolCallEndEvent | HPDAgentToolCallResultEvent | HPDAgentToolCallStartEvent | HPDAgentToolOutputProjectedEvent | HPDAgentToolOutputProjectionFailedEvent | HPDAgentTotalErrorThresholdExceededEvent | HPDAgentUserAudioTranscriptCompletedEvent | HPDAgentUserAudioTranscriptDeltaEvent | HPDAgentUserAudioTranscriptFailedEvent | HPDAgentUserMessageEvent | HPDAgentUserQuestionRequestEvent;
   route: InlineSessionsSessionIdThreadsThreadIdEventsGetResponse200TextEventStreamDataRoute;
 }
 
@@ -20547,7 +20446,6 @@ export interface InlineSessionsSessionIdThreadsThreadIdInputsPostResponse202Appl
 
 export interface InlineSessionsSessionIdThreadsThreadIdInputsPostResponse202ApplicationJsonResultAnyOf0TurnResultFinished {
   messageTurnId: string;
-  conversationId: string;
   agentId: string;
   agentName: string;
   duration: string;
@@ -20590,8 +20488,8 @@ export interface InlineSessionsSessionIdThreadsThreadIdInputsPostResponse202Appl
   sourceEventId: string;
   messageTurnId: string;
   threadSequenceNumber: number;
-  operationId: string;
-  logicalOperationId: string | null;
+  providerAttemptId: string;
+  providerRequestId: string | null;
   attempt: number;
   operationKind: number;
   family: number;
@@ -20613,7 +20511,6 @@ export interface InlineSessionsSessionIdThreadsThreadIdInputsPostResponse202Appl
 
 export interface InlineSessionsSessionIdThreadsThreadIdInputsPostResponse202ApplicationJsonResultAnyOf0TurnResultStarted {
   messageTurnId: string;
-  conversationId: string;
   agentId: string;
   agentName: string;
   kind?: number | null;
@@ -20670,8 +20567,8 @@ export interface InlineSessionsSessionIdThreadsThreadIdInputsPostResponse202Appl
   sourceEventId: string;
   messageTurnId: string;
   threadSequenceNumber: number;
-  operationId: string;
-  logicalOperationId: string | null;
+  providerAttemptId: string;
+  providerRequestId: string | null;
   attempt: number;
   operationKind: number;
   family: number;
@@ -21484,8 +21381,7 @@ export interface ThreadDto {
   ancestors: Record<string, string> | null;
   totalForks: number;
   metadata?: unknown;
-  parentSessionId?: string | null;
-  parentThreadId?: string | null;
+  parentThread?: null | ThreadKey;
 }
 
 export interface ThreadExecutionDto {
@@ -21568,7 +21464,7 @@ export interface ThreadForkGroupMemberDto {
 }
 
 export interface ThreadForkResultDto {
-  operationId: string;
+  forkId: string;
   target: ThreadDto;
   sourceSequence: number;
   status: number;
@@ -21577,6 +21473,11 @@ export interface ThreadForkResultDto {
 export interface ThreadGraphDto {
   threads: Array<ThreadDto>;
   forkGroups: Array<ThreadForkGroupDto>;
+}
+
+export interface ThreadKey {
+  sessionId?: string | null;
+  threadId?: string | null;
 }
 
 export interface ToolCallContentBase {

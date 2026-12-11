@@ -227,8 +227,8 @@ public class SubAgentHandoffTests
     public async Task ExplicitDisabledPolicyDoesNotFallBackToAgentDefaults(bool disabled)
     {
         var messages = new List<ChatMessage> { new(ChatRole.User, "history") };
-        var context = new HPD.Agent.Middleware.AgentContext("agent", "conversation",
-            AgentLoopState.InitialSafe(messages, "run", "conversation", "agent"),
+        var context = new HPD.Agent.Middleware.AgentContext("agent",
+            AgentLoopState.InitialSafe(messages, "run", "agent"),
             new HPD.Events.Core.EventCoordinator(), null, new HPD.Agent.Thread("s", "t"), default);
         var middleware = new CompactionMiddleware { Config = new() { Automatic = new()
         {

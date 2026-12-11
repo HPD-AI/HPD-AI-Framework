@@ -477,7 +477,7 @@ public sealed class ToolHarnessExecutionMiddleware : IAgentMiddleware
     {
         return new ToolHarnessActivationContext(
             harness.ActivationIdentity,
-            context.ThreadExecutionId ?? context.State.RunId,
+            context.ThreadExecutionId ?? context.State.MessageTurnId,
             context.Services,
             runConfig,
             agentResources: context.AgentResources,
@@ -502,7 +502,7 @@ public sealed class ToolHarnessExecutionMiddleware : IAgentMiddleware
             await lease.NotifyExpandedAsync(
                 new ToolHarnessExpansionContext(
                     harness.ActivationIdentity,
-                    context.ThreadExecutionId ?? context.State.RunId,
+                    context.ThreadExecutionId ?? context.State.MessageTurnId,
                     reason,
                     expansionCallId,
                     _revealedFunctions.GetValueOrDefault(harnessName, [])),

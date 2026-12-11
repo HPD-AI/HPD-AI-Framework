@@ -265,7 +265,7 @@ public partial class CodingToolHarness
 
             await context.TryPublishAsync(new ExecuteCommandProcessStartedEvent
             {
-                ToolCallId = context.FunctionCallId,
+                ToolCallId = context.CallId,
                 FunctionName = context.FunctionName,
                 EventFlowId = request.CommandId,
                 CommandId = request.CommandId,
@@ -427,7 +427,7 @@ public partial class CodingToolHarness
 
             await context.TryPublishAsync(new ExecuteCommandProcessStartedEvent
             {
-                ToolCallId = context.FunctionCallId,
+                ToolCallId = context.CallId,
                 FunctionName = context.FunctionName,
                 EventFlowId = request.CommandId,
                 CommandId = request.CommandId,
@@ -485,7 +485,7 @@ public partial class CodingToolHarness
                         ownershipTransferred = true;
                         await context.TryPublishAsync(new ExecuteCommandAutoBackgroundedEvent
                         {
-                            ToolCallId = context.FunctionCallId,
+                            ToolCallId = context.CallId,
                             FunctionName = context.FunctionName,
                             EventFlowId = request.CommandId,
                             CommandId = request.CommandId,
@@ -1321,7 +1321,7 @@ public partial class CodingToolHarness
     {
         return await context.TryPublishAsync(new ExecuteCommandProcessExitedEvent
         {
-            ToolCallId = context.FunctionCallId,
+            ToolCallId = context.CallId,
             FunctionName = context.FunctionName,
             EventFlowId = request.CommandId,
             CommandId = request.CommandId,
@@ -1367,7 +1367,7 @@ public partial class CodingToolHarness
 
         await context.TryPublishAsync(new ExecuteCommandOutputChunkEvent
         {
-            ToolCallId = context.FunctionCallId,
+            ToolCallId = context.CallId,
             FunctionName = context.FunctionName,
             EventFlowId = request.CommandId,
             CommandId = request.CommandId,
@@ -2147,7 +2147,7 @@ internal sealed class ExecuteCommandEventState
 
         await context.TryPublishAsync(new ExecuteCommandProgressEvent
         {
-            ToolCallId = context.FunctionCallId,
+            ToolCallId = context.CallId,
             FunctionName = context.FunctionName,
             EventFlowId = request.CommandId,
             CommandId = request.CommandId,

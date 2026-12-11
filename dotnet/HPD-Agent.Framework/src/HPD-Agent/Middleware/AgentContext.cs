@@ -125,12 +125,6 @@ public sealed class AgentContext
     public string? AgentId => _parentAgentMetadata?.AgentId;
 
     /// <summary>
-    /// Unique identifier for this conversation/session.
-    /// Used for scoping permissions, memory, and other per-conversation state.
-    /// </summary>
-    public string? ConversationId { get; }
-
-    /// <summary>
     /// OTel-compatible trace ID (32 hex chars) shared across all events in this turn.
     /// Automatically stamped onto every event emitted via <see cref="Emit"/>.
     /// </summary>
@@ -567,7 +561,6 @@ public sealed class AgentContext
     /// Creates a new agent context for middleware execution.
     /// </summary>
     /// <param name="agentName">Name of the agent</param>
-    /// <param name="conversationId">Unique identifier for the conversation</param>
     /// <param name="initialState">Initial agent loop state</param>
     /// <param name="eventCoordinator">Event coordinator for event emission</param>
     /// <param name="session">Session metadata (may be null)</param>
@@ -578,7 +571,6 @@ public sealed class AgentContext
     /// <param name="traceId">OTel-compatible trace ID shared across all events in this turn.</param>
     internal AgentContext(
         string agentName,
-        string? conversationId,
         AgentLoopState initialState,
         IEventCoordinator eventCoordinator,
         Session? session,
@@ -608,7 +600,6 @@ public sealed class AgentContext
     {
         AgentName = agentName ?? throw new ArgumentNullException(nameof(agentName));
         SaidOutput = saidOutput;
-        ConversationId = conversationId;
         TraceId = traceId;
         ThreadExecutionId = threadExecutionId;
         SourceInput = sourceInput;

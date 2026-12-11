@@ -22,7 +22,7 @@ internal static class SandboxCapabilityPermission
         var choices = ChoicesFor(capability, context.ThreadExecutionId);
         var request = new PermissionRequestEvent(
             permissionId,
-            context.FunctionCallId,
+            context.CallId,
             nameof(SandboxCapabilityPermission),
             PermissionDomains.SandboxCapability,
             authority,
@@ -41,7 +41,7 @@ internal static class SandboxCapabilityPermission
         {
             var response = await context.RequestAsync<PermissionRequestEvent, PermissionResponseEvent>(
                 request, cancellationToken, timeout: null).ConfigureAwait(false);
-            if (!string.Equals(response.PermissionId, permissionId, StringComparison.Ordinal) ||
+            if (!string.Equals(response.RequestId, permissionId, StringComparison.Ordinal) ||
                 !string.Equals(response.SourceName, request.SourceName, StringComparison.Ordinal))
                 throw new InvalidOperationException(
                     "PermissionResponseUnbound: sandbox response does not own this request.");
@@ -69,7 +69,7 @@ internal static class SandboxCapabilityPermission
             : feedback ?? reason;
         await context.PublishAsync(new PermissionResolvedEvent(
             permissionId,
-            context.FunctionCallId,
+            context.CallId,
             context.AgentName,
             PermissionDomains.SandboxCapability,
             authority,

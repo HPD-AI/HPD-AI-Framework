@@ -107,10 +107,10 @@ public sealed class SubAgentToolHarnessVisibilityTests
             LocalId = new SubAgentLocalId("researcher-1"),
             RoleName = "researcher",
             CapabilityId = CapabilityId.Create("test:researcher"),
-            ChildAgentId = "research-agent",
+            AgentId = "research-agent",
             ChildThread = new ThreadKey(session.Id, "child"),
             CreationContext = SubAgentCreationContext.Fresh,
-            CreationInvocationId = "creation",
+            InvocationId = "creation",
             ParentToolCallId = "call",
             CreatedAt = DateTimeOffset.UtcNow
         });
@@ -179,9 +179,9 @@ public sealed class SubAgentToolHarnessVisibilityTests
     {
         session ??= new Session("session");
         thread ??= new Thread("parent", "parent-agent") { Session = session };
-        var state = AgentLoopState.InitialSafe([], runId, "conversation", "parent-agent");
+        var state = AgentLoopState.InitialSafe([], runId, "parent-agent");
         var agentContext = new AgentContext(
-            "parent-agent", "conversation", state, new HPD.Events.Core.EventCoordinator(),
+            "parent-agent", state, new HPD.Events.Core.EventCoordinator(),
             session, thread, CancellationToken.None);
         return agentContext.AsBeforeIteration(
             0, [], new ChatOptions { Tools = tools.ToList() }, runConfig ?? new AgentRunConfig());

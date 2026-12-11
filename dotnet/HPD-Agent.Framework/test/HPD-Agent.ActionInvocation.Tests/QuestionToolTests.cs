@@ -95,8 +95,8 @@ public sealed class QuestionToolTests
             new ParentQuestionRequestEvent("q", "Parent", new("session", "main"), Questions),
             new QuestionResponseEvent("q", "AskUser", QuestionOutcome.Answered, [new("environment", ["stage"])]),
             new SubAgentQuestionRaisedEvent("q", new("session", "child"), "run", Questions),
-            new SubAgentParentOperationEvent("run", "operation"),
-            new SubAgentResultSubmittedEvent("run", "complete", new("session", "main"), "Report")];
+            new SubAgentParentOperationEvent("operation") { ThreadExecutionId = "run" },
+            new SubAgentResultSubmittedEvent("complete", new("session", "main"), "Report") { ThreadExecutionId = "run" }];
         var codec = CoreAgentEventComposition.Instance.Codec;
         foreach (var evt in events)
         {

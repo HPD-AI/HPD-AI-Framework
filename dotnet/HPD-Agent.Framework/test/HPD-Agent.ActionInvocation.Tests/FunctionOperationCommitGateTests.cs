@@ -56,7 +56,7 @@ public sealed class FunctionOperationCommitGateTests
         OperationId = id,
         SourceKind = AgentOperationSourceKind.LocalTool,
         Name = "test",
-        Address = new AgentExecutionAddress("agent", "session", "thread"),
+        Address = new AgentExecutionAddress("agent", new ThreadKey("session", "thread")),
         ProviderStatus = AgentOperationProviderStatus.Accepted,
         ObservationStatus = AgentOperationObservationStatus.Attached,
         Control = new AgentOperationControl(id, AgentOperationKind.Task, AgentOperationCapabilities.Cancel)

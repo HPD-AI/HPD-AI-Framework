@@ -223,8 +223,7 @@ public sealed class HostedAgentTuiRuntimeValidationTests
                 "name": "explore",
                 "createdAt": "2026-07-21T00:00:00Z",
                 "lastActivity": "2026-07-21T00:01:00Z",
-                "parentSessionId": "session-1",
-                "parentThreadId": "main"
+                "parentThread": { "sessionId": "session-1", "threadId": "main" }
               }
             ]
             """))
@@ -240,8 +239,7 @@ public sealed class HostedAgentTuiRuntimeValidationTests
 
         var thread = (await runtime.ListThreadsAsync("session-1")).Should().ContainSingle().Subject;
 
-        thread.ParentSessionId.Should().Be("session-1");
-        thread.ParentThreadId.Should().Be("main");
+        thread.ParentThread.Should().Be(new ThreadKey("session-1", "main"));
     }
 
     [Fact]

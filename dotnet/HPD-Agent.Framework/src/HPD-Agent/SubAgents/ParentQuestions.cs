@@ -113,7 +113,7 @@ internal static class ParentQuestions
         IAgentRuntimeLease? lease = null;
         if (childAgent is null)
         {
-            lease = await resolver.GetOrBuildAsync(child.ChildAgentId, child.ChildThread.SessionId,
+            lease = await resolver.GetOrBuildAsync(child.AgentId, child.ChildThread.SessionId,
                 child.ChildThread.ThreadId, cancellationToken).ConfigureAwait(false);
             childAgent = lease.Agent;
         }

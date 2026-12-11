@@ -72,7 +72,7 @@ internal static class AgentTuiMessageSelection
             {
                 case TextMessageStartEvent start:
                     roles[start.MessageId] = start.Role;
-                    turns[start.MessageId] = start.EventFlowId;
+                    turns[start.MessageId] = start.MessageTurnId;
                     createdAt[start.MessageId] = start.Timestamp;
                     EnsureBuilder(start.MessageId, builders, order);
                     break;

@@ -24,7 +24,7 @@ public class GoalRecoveryTests
         await GoalPersistence.CommitAsync(publisher, key, initial, state,
             new GoalStartedEvent(state.Current!, "created") { Timestamp = started, ThreadExecutionId = "interrupted" }, default);
         if (terminalCommitted)
-            await publisher.CommitAndPublishAsync(key, new MessageTurnFinishedEvent("m", "c", "agent", "agent",
+            await publisher.CommitAndPublishAsync(key, new MessageTurnFinishedEvent("m", "agent", "agent",
                 TimeSpan.FromSeconds(2), MessageTurnUsageSummary.Empty) { Timestamp = started.AddSeconds(2), ThreadExecutionId = "interrupted" });
         var middleware = new GoalMiddleware(new(), null);
         var admitted = 0;

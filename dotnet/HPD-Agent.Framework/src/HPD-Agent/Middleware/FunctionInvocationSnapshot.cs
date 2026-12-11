@@ -7,11 +7,11 @@ public sealed record FunctionInvocationSnapshot
 {
     public required string AgentName { get; init; }
 
-    public required string FunctionCallId { get; init; }
+    public required string CallId { get; init; }
 
     public required string FunctionName { get; init; }
 
-    public string? ConversationId { get; init; }
+    public string? AgentId { get; init; }
 
     public string? SessionId { get; init; }
 
@@ -23,7 +23,6 @@ public sealed record FunctionInvocationSnapshot
 
     public ToolInvocationInfo? Invocation { get; init; }
 
-    public string? BatchId => Invocation?.BatchId;
 
     public int? ToolCallIndex => Invocation?.ToolCallIndex;
 }

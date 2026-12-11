@@ -36,7 +36,6 @@ function projection(requests: RuntimeRequest[] = []): ThreadProjectionSnapshot {
     threadExecution: null,
     activity,
     currentTurnId: null,
-    currentConversationId: null,
     currentExecutionId: null,
     error: null,
     canSend: requests.length === 0,
@@ -120,7 +119,7 @@ function permissionRequest(): RuntimeRequest {
     requestEventType: 'PERMISSION_REQUEST',
     expectedResponseEventType: 'PERMISSION_RESPONSE',
     request: {
-      permissionId: 'perm-1',
+      requestId: 'perm-1',
       permissionDomain: 'ToolExecution',
       choices: [{ id: 'allow_once', label: 'Allow once', kind: 'Allow' }, { id: 'deny_once', label: 'Deny', kind: 'Deny' }],
       sourceName: 'PermissionMiddleware',
@@ -228,7 +227,7 @@ describe('RuntimeRequest', () => {
     await tick();
     expect(thread.respond).toHaveBeenCalledWith({
       type: 'PERMISSION_RESPONSE',
-      permissionId: 'perm-1',
+      requestId: 'perm-1',
       sourceName: 'PermissionMiddleware',
       choiceId: 'deny_once',
       feedback: 'too risky',
@@ -239,7 +238,7 @@ describe('RuntimeRequest', () => {
     await tick();
     expect(thread.respond).toHaveBeenLastCalledWith({
       type: 'PERMISSION_RESPONSE',
-      permissionId: 'perm-1',
+      requestId: 'perm-1',
       sourceName: 'PermissionMiddleware',
       choiceId: 'allow_once',
       feedback: undefined,

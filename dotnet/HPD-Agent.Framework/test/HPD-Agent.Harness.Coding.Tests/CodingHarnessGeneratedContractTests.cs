@@ -170,12 +170,11 @@ public sealed class CodingHarnessGeneratedContractTests
 
     private static FunctionExecutionContext CreateContext(AIFunction function)
     {
-        var state = AgentLoopState.InitialSafe([], "run-1", "conversation-1", "ContractTests");
+        var state = AgentLoopState.InitialSafe([], "run-1", "ContractTests");
         var session = new Session("session-1");
         var thread = new Thread("session-1", "contract-tests") { Id = "thread-1" };
         var agentContext = new AgentContext(
             "ContractTests",
-            "conversation-1",
             state,
             new EventCoordinator(),
             session,

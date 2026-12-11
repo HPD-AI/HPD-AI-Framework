@@ -331,8 +331,7 @@ public class CollapsedMiddlewareSystemTests
         };
         var state = AgentLoopState.InitialSafe(
             messages: [],
-            runId: "test-run",
-            conversationId: "test-conv",
+            messageTurnId: "test-run",
             agentName: "TestAgent") with
         {
             MiddlewareState = new MiddlewareState().SetState(
@@ -500,13 +499,11 @@ public class CollapsedMiddlewareSystemTests
 
         var state = AgentLoopState.InitialSafe(
             messages: Array.Empty<ChatMessage>(),
-            runId: "test-run",
-            conversationId: "test-conv",
+            messageTurnId: "test-run",
             agentName: "TestAgent");
 
         var agentContext = new AgentContext(
             "TestAgent",
-            "test-conv",
             state,
             new HPD.Events.Core.EventCoordinator(),
             new global::HPD.Agent.Session("test-session"),
@@ -526,13 +523,11 @@ public class CollapsedMiddlewareSystemTests
     {
         var agentState = state ?? AgentLoopState.InitialSafe(
             messages: Array.Empty<ChatMessage>(),
-            runId: "test-run",
-            conversationId: "test-conversation",
+            messageTurnId: "test-run",
             agentName: "TestAgent");
 
         return new AgentContext(
             "TestAgent",
-            "test-conversation",
             agentState,
             new HPD.Events.Core.EventCoordinator(),
             new global::HPD.Agent.Session("test-session"),
@@ -570,8 +565,7 @@ public class CollapsedMiddlewareSystemTests
     {
         state ??= AgentLoopState.InitialSafe(
             messages: [],
-            runId: "test-run",
-            conversationId: "test-conv",
+            messageTurnId: "test-run",
             agentName: "TestAgent");
         function ??= CreateFunction(functionName);
 

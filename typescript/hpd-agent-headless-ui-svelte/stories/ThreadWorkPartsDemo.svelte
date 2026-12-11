@@ -24,7 +24,6 @@
     return {
       id: 'work-parts-1',
       turnId: 'turn-1',
-      conversationId: 'conversation-1',
       executionId: 'run-1',
       status: 'working',
       label: 'Inspecting workspace',
@@ -71,7 +70,6 @@
       args: { target: 'thread-work-group' },
       resultText,
       turnId: 'turn-1',
-      conversationId: 'conversation-1',
       executionId: 'run-1',
     };
   }

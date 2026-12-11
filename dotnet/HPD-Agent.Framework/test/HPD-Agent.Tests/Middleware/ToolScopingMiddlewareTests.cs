@@ -1004,7 +1004,7 @@ public class ContainerMiddlewareTests
             Function = members[0],
             CallId = "background-call",
             Arguments = new Dictionary<string, object?>(),
-            State = AgentLoopState.InitialSafe([], "run", "conversation", "agent"),
+            State = AgentLoopState.InitialSafe([], "run", "agent"),
             ToolHarnessName = "BackgroundHarness"
         };
 
@@ -1555,8 +1555,7 @@ public class ContainerMiddlewareTests
     {
         return AgentLoopState.InitialSafe(
             messages: Array.Empty<ChatMessage>(),
-            runId: "test-run",
-            conversationId: "test-conversation",
+            messageTurnId: "test-run",
             agentName: "TestAgent");
     }
 
@@ -1568,7 +1567,6 @@ public class ContainerMiddlewareTests
 
         return new AgentContext(
             "TestAgent",
-            "test-conversation",
             agentState,
             new HPD.Events.Core.EventCoordinator(),
             new global::HPD.Agent.Session("test-session"),

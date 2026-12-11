@@ -129,10 +129,10 @@ public sealed class CodingLanguageServerMiddleware : IToolHarnessMiddleware, IAs
         context.UpdateMiddlewareState<LanguageServerState>(state =>
         {
             var pendingOperations = state.PendingOperations
-                .Where(operation => !string.Equals(operation.CallId, context.FunctionCallId, StringComparison.Ordinal))
+                .Where(operation => !string.Equals(operation.CallId, context.CallId, StringComparison.Ordinal))
                 .Append(new LanguageServerPendingOperation
                 {
-                    CallId = context.FunctionCallId,
+                    CallId = context.CallId,
                     ToolName = context.Function!.Name,
                     Path = path,
                     ObservedAt = DateTimeOffset.UtcNow

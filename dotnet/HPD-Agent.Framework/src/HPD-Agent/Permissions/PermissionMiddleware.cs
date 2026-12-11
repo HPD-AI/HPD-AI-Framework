@@ -59,7 +59,7 @@ public sealed class PermissionMiddleware : IAgentMiddleware
             return;
         }
         CallDisposition result;
-        if (_batches.TryGetValue(context.Base, out var cache) && cache.TryRemove(context.FunctionCallId, out var prepared))
+        if (_batches.TryGetValue(context.Base, out var cache) && cache.TryRemove(context.CallId, out var prepared))
         {
             if (!ReferenceEquals(prepared.Function, context.Function) ||
                 !PermissionRecordIdentity.CanonicalEquals(prepared.Arguments, Canonicalize(context.Arguments)))
@@ -68,7 +68,7 @@ public sealed class PermissionMiddleware : IAgentMiddleware
         }
         else
             result = await AuthorizeCallAsync(context, context.ResolvedFunction
-                ?? throw new InvalidOperationException("Permission binding was not resolved before admission."), context.FunctionCallId,
+                ?? throw new InvalidOperationException("Permission binding was not resolved before admission."), context.CallId,
                 context.Arguments, context.InvocationMode, context.RunConfig, cancellationToken).ConfigureAwait(false);
         context.PermissionRequired = result is not Invoke { Grant: null };
         switch (result)
@@ -80,8 +80,8 @@ public sealed class PermissionMiddleware : IAgentMiddleware
                 context.BlockExecution = true;
                 context.OverrideResult = reject.Result;
                 context.UpdateState(state => state with { IsTerminated = true, TerminationReason = "permission_denied" });
-                context.EventFlows?.InterruptFlow(context.FunctionCallId);
-                await context.PublishAsync(new InterruptionHandledEvent(context.FunctionCallId,
+                context.EventFlows?.InterruptFlow(context.CallId);
+                await context.PublishAsync(new InterruptionHandledEvent(context.CallId,
                     reject.Result, InterruptionSource.Middleware), cancellationToken).ConfigureAwait(false);
                 break;
             case ContinueAfterFeedback feedback:
@@ -157,7 +157,7 @@ public sealed class PermissionMiddleware : IAgentMiddleware
                 policy = descriptor.PolicyFactory(services);
                 evaluationContext = new()
                 {
-                    FunctionName = function.Name, Action = invocation?.Action, FunctionCallId = callId,
+                    FunctionName = function.Name, Action = invocation?.Action, CallId = callId,
                     Authority = binding.Authority, Input = input, RunConfig = runConfig, Services = services,
                     RuntimeCapabilities = context.RuntimeCapabilities,
                     ComponentConfig = runConfig.HarnessConfiguration?.ForOwner(
@@ -206,7 +206,7 @@ public sealed class PermissionMiddleware : IAgentMiddleware
             var candidate = new PermissionDecisionRecord
             {
                 RecordId = PermissionRecordIdentity.Create(key, persistence.Kind, persistence.RuleTypeId, persistence.CanonicalRule),
-                PermissionId = permissionId, Key = key, Persistence = persistence.Kind,
+                RequestId = permissionId, Key = key, Persistence = persistence.Kind,
                 RuleTypeId = persistence.RuleTypeId, CanonicalRule = persistence.CanonicalRule?.Clone(), CreatedAt = DateTimeOffset.UtcNow
             };
             _ = PermissionDecisionIndex.Apply(ReadState(context), candidate);
@@ -234,7 +234,7 @@ public sealed class PermissionMiddleware : IAgentMiddleware
                     preparedInvocation.InputContractKind, preparedInvocation.InputValidation,
                     preparedInvocation.IngressProvenance)
             }).ConfigureAwait(false);
-            if (response.PermissionId != permissionId || response.SourceName != _source)
+            if (response.RequestId != permissionId || response.SourceName != _source)
                 throw new InvalidOperationException("PermissionResponseUnbound: response does not own this request.");
             selected = choices.SingleOrDefault(choice => choice.Id == response.ChoiceId)
                 ?? throw new InvalidOperationException("PermissionResponseUnbound: unknown choice.");
@@ -274,7 +274,7 @@ public sealed class PermissionMiddleware : IAgentMiddleware
             if (decision == PermissionDecisionKind.Allow)
                 return new Invoke(new FunctionPermissionGrant
                 {
-                    PermissionId = permissionId, FunctionCallId = callId, FunctionName = function.Name,
+                    RequestId = permissionId, CallId = callId, FunctionName = function.Name,
                     Action = key.Action, Key = key, ChoiceId = choiceId, Source = decisionSource, GrantedAt = DateTimeOffset.UtcNow,
                     Authority = new()
                     {

@@ -39,7 +39,7 @@ public class MiddlewareResponseEndpointsTests : IClassFixture<TestWebApplication
         // Arrange
         var sessionId = await CreateTestSession();
         var evt = new PermissionResponseEvent(
-            PermissionId: "perm-123",
+            RequestId: "perm-123",
             SourceName: "TestSource",
             ChoiceId: "allow_once",
             Feedback: "Approved for testing");
@@ -105,7 +105,7 @@ public class MiddlewareResponseEndpointsTests : IClassFixture<TestWebApplication
     {
         // Arrange
         var evt = new PermissionResponseEvent(
-            PermissionId: "perm-missing-session",
+            RequestId: "perm-missing-session",
             SourceName: "TestSource",
             ChoiceId: "allow_once");
 
@@ -124,7 +124,7 @@ public class MiddlewareResponseEndpointsTests : IClassFixture<TestWebApplication
         // Arrange
         var sessionId = await CreateTestSession();
         var evt = new PermissionResponseEvent(
-            PermissionId: "perm-missing-thread",
+            RequestId: "perm-missing-thread",
             SourceName: "TestSource",
             ChoiceId: "allow_once");
 

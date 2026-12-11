@@ -134,8 +134,8 @@ public sealed class CompoundClientToolContractTests
         using var json = JsonDocument.Parse(payload);
         var arguments = new AIFunctionArguments();
         arguments.SetJson(json.RootElement.Clone());
-        var state = AgentLoopState.InitialSafe([], "run", "conversation", "AgentA");
-        var context = new global::HPD.Agent.Middleware.AgentContext("AgentA", "conversation", state,
+        var state = AgentLoopState.InitialSafe([], "run", "AgentA");
+        var context = new global::HPD.Agent.Middleware.AgentContext("AgentA", state,
             new global::HPD.Events.Core.EventCoordinator(), null, null, CancellationToken.None);
         var core = new FunctionExecutionCore(new global::HPD.Agent.Middleware.AgentMiddlewarePipeline([]));
 

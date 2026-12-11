@@ -4,7 +4,7 @@ namespace HPD.Agent.Client;
 
 /// <summary>Stable fields used by ordinary permission prompt UI.</summary>
 public sealed record HpdAgentPermissionPrompt(
-    string PermissionId,
+    string RequestId,
     string CallId,
     string FunctionName,
     string? Action,
@@ -13,6 +13,6 @@ public sealed record HpdAgentPermissionPrompt(
 
 /// <summary>A simple allow/deny answer to one permission request.</summary>
 public sealed record HpdAgentPermissionAnswer(
-    string PermissionId,
+    string RequestId,
     bool Approved,
     string? Reason = null);

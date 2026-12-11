@@ -48,7 +48,7 @@ public sealed class ExecuteCommandPermissionPolicyTests
         var record = new PermissionDecisionRecord
         {
             RecordId = "record-1",
-            PermissionId = "permission-1",
+            RequestId = "permission-1",
             Key = new PermissionDecisionKey(
                 "coding", approvedContext.Authority, "run", "hpd.coding.execute-command.v2"),
             Persistence = PermissionPersistenceKind.ValidatedRule,
@@ -134,7 +134,7 @@ public sealed class ExecuteCommandPermissionPolicyTests
         {
             FunctionName = nameof(CodingToolHarness.ExecuteCommand),
             Action = "run",
-            FunctionCallId = "call-1",
+            CallId = "call-1",
             Authority = "coding/execute-command/run",
             Input = input,
             RunConfig = runConfig,

@@ -39,13 +39,13 @@ public sealed record SubAgentChildReference
     /// <summary>Gets the capability that created the child.</summary>
     public required CapabilityId CapabilityId { get; init; }
     /// <summary>Gets the child's durable agent definition identifier.</summary>
-    public required string ChildAgentId { get; init; }
+    public required string AgentId { get; init; }
     /// <summary>Gets the exact executable child route.</summary>
     public required ThreadKey ChildThread { get; init; }
     /// <summary>Gets the resolved creation topology.</summary>
     public required SubAgentCreationContext CreationContext { get; init; }
     /// <summary>Gets the semantic invocation that created the child.</summary>
-    public required string CreationInvocationId { get; init; }
+    public required string InvocationId { get; init; }
     /// <summary>Gets the parent tool-call idempotency key.</summary>
     public required string ParentToolCallId { get; init; }
     /// <summary>Gets the durable creation time.</summary>

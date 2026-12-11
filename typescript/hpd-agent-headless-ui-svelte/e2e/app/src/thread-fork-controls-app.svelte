@@ -71,7 +71,6 @@
       timestamp: new Date(stamp),
       toolCalls: [],
       turnId: null,
-      conversationId: null,
       executionId: null,
       placement: 'transcript',
     };
@@ -129,7 +128,6 @@
       id: message.id,
       message,
       turnId: null,
-      conversationId: null,
       executionId: null,
     }));
     return getThreadBranchChoiceControlsForTimeline(navigation, timeline)

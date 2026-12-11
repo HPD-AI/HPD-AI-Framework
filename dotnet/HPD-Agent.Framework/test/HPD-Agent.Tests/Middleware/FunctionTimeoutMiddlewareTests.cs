@@ -186,7 +186,6 @@ public class FunctionTimeoutMiddlewareTests
         var state = AgentLoopState.InitialSafe(
             new List<ChatMessage>(),
             "test-run",
-            "test-conv",
             "TestAgent");
         var request = new FunctionRequest
         {
@@ -336,13 +335,11 @@ public class FunctionTimeoutMiddlewareTests
     {
         var agentState = state ?? AgentLoopState.InitialSafe(
             messages: Array.Empty<ChatMessage>(),
-            runId: "test-run",
-            conversationId: "test-conversation",
+            messageTurnId: "test-run",
             agentName: "TestAgent");
 
         return new AgentContext(
             "TestAgent",
-            "test-conversation",
             agentState,
             new HPD.Events.Core.EventCoordinator(),
             new global::HPD.Agent.Session("test-session"),

@@ -347,7 +347,7 @@ public sealed class ChannelOutputTests : IDisposable
         Assert.Equal(permission.RequestId, request.RequestId);
         var answer = await runtime.RunAsync(new RespondInputEvent
         {
-            Response = new PermissionResponseEvent(permission.PermissionId, permission.SourceName, "allow_once")
+            Response = new PermissionResponseEvent(permission.RequestId, permission.SourceName, "allow_once")
             {
                 SessionId = permission.SessionId,
                 ThreadId = permission.ThreadId,

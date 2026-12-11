@@ -42,7 +42,7 @@ public sealed class TurnEventBufferOperationTests
         ProviderOperationId = "provider-1",
         SourceKind = AgentOperationSourceKind.McpTask,
         Name = "remote",
-        Address = new AgentExecutionAddress("agent", "session", "thread"),
+        Address = new AgentExecutionAddress("agent", new ThreadKey("session", "thread")),
         ProviderStatus = status,
         ObservationStatus = AgentOperationObservationStatus.Attached,
         Control = new AgentOperationControl("provider-1", AgentOperationKind.Provider,

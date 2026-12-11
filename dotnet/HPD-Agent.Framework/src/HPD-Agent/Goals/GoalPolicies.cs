@@ -127,7 +127,7 @@ internal sealed class DefaultGoalPolicies : IGoalCompletionPolicy, IGoalBlockerP
         {
             // Speech/image/embedding measurements may use incompatible units.
             if (operation.Family is not (ProviderClientFamily.Chat or ProviderClientFamily.Realtime)) continue;
-            if (string.IsNullOrWhiteSpace(operation.OperationId) || !seen.Add(operation.OperationId))
+            if (string.IsNullOrWhiteSpace(operation.ProviderAttemptId) || !seen.Add(operation.ProviderAttemptId))
                 throw new InvalidOperationException("goal_usage_identity_invalid");
             var observed = operation.Usage;
             if (observed?.InputTokenCount is < 0 || observed?.OutputTokenCount is < 0 || observed?.TotalTokenCount is < 0)

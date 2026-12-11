@@ -34,7 +34,7 @@ class ThreadBranchNavigatorImpl implements ThreadBranchNavigator {
   async load(threadId = this.currentThreadId): Promise<ThreadBranchNavigationSnapshot> {
     const graph = await this.client.api.threads.getThreadGraph({ sessionId: this.sessionId });
     const current = graph.threads.find((thread) => thread.id === threadId) ?? null;
-    const children = current ? graph.threads.filter((thread) => thread.parentThreadId === current.id) : [];
+    const children = current ? graph.threads.filter((thread) => thread.parentThread?.threadId === current.id) : [];
 
     this.currentThreadId = threadId;
     this.snapshot = {

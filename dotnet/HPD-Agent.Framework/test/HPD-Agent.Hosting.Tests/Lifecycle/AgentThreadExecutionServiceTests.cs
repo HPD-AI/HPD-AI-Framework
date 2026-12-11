@@ -40,7 +40,7 @@ public class AgentThreadExecutionServiceTests : IDisposable
             ProviderOperationId = "provider-op-1",
             SourceKind = AgentOperationSourceKind.LocalTool,
             Name = "compile",
-            Address = new AgentExecutionAddress("agent-1", "session-1", "main"),
+            Address = new AgentExecutionAddress("agent-1", new ThreadKey("session-1", "main")),
             OriginatingThreadExecutionId = "execution-1",
             Invocation = Invocation(),
             ProviderStatus = AgentOperationProviderStatus.Running,
@@ -148,7 +148,7 @@ public class AgentThreadExecutionServiceTests : IDisposable
     private static FunctionInvocationSnapshot Invocation() => new()
     {
         AgentName = "agent-1",
-        FunctionCallId = "call-1",
+        CallId = "call-1",
         FunctionName = "tool",
         SessionId = "session-1",
         ThreadId = "main"

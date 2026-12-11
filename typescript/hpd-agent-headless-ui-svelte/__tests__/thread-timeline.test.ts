@@ -240,7 +240,6 @@ function createTimeline(): ThreadTimelineItem[] {
       id: 'message-item-1',
       message: createMessage(),
       turnId: null,
-      conversationId: null,
       executionId: null,
     },
     {
@@ -248,7 +247,6 @@ function createTimeline(): ThreadTimelineItem[] {
       id: 'work-item-1',
       work,
       turnId: work.turnId,
-      conversationId: work.conversationId,
       executionId: work.executionId,
     },
     {
@@ -256,7 +254,6 @@ function createTimeline(): ThreadTimelineItem[] {
       id: 'request-item-1',
       request,
       turnId: 'turn-1',
-      conversationId: 'conversation-1',
       executionId: 'run-1',
     },
   ];
@@ -272,7 +269,6 @@ function createMessage(overrides: Partial<Message> = {}): Message {
     timestamp: new Date('2026-01-01T00:00:00.000Z'),
     toolCalls: [],
     turnId: null,
-    conversationId: null,
     executionId: null,
     placement: 'transcript',
     ...overrides,
@@ -284,7 +280,6 @@ function createWorkGroup(overrides: Partial<ThreadWorkGroup> = {}): ThreadWorkGr
   return {
     id: 'work-1',
     turnId: 'turn-1',
-    conversationId: 'conversation-1',
     executionId: 'run-1',
     status: 'working',
     label: 'Working',
@@ -316,7 +311,6 @@ function createToolCall(): ToolCall {
     startTime: new Date('2026-01-01T00:00:01.000Z'),
     args: { path: 'README.md' },
     turnId: 'turn-1',
-    conversationId: 'conversation-1',
     executionId: 'run-1',
   };
 }
@@ -329,7 +323,7 @@ function createRuntimeRequest(): RuntimeRequest {
     requestEventType: 'PERMISSION_REQUEST',
     expectedResponseEventType: 'PERMISSION_RESPONSE',
     request: {
-      permissionId: 'req-1',
+      requestId: 'req-1',
       permissionDomain: 'ToolExecution',
       choices: [{ id: 'allow_once', label: 'Allow once', kind: 'Allow' }, { id: 'deny_once', label: 'Deny', kind: 'Deny' }],
       sourceName: 'toolharness',

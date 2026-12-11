@@ -36,7 +36,6 @@ function projection(overrides: Partial<ThreadProjectionSnapshot> = {}): ThreadPr
     threadExecution: null,
     activity,
     currentTurnId: null,
-    currentConversationId: null,
     currentExecutionId: null,
     error: null,
     canSend: true,
@@ -94,7 +93,6 @@ function failedWorkGroup(): ThreadWorkGroup {
   return {
     id: 'work-1',
     turnId: 'turn-1',
-    conversationId: 'conversation-1',
     executionId: 'run-1',
     status: 'failed',
     label: 'Work failed',

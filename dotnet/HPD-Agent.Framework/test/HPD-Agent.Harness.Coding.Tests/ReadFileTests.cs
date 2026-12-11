@@ -222,7 +222,7 @@ public sealed class ReadFileTests : IDisposable
         var request = new FunctionRequest
         {
             Function = function,
-            CallId = before.FunctionCallId,
+            CallId = before.CallId,
             Arguments = new Dictionary<string, object?>
             {
                 ["path"] = path,
@@ -242,7 +242,7 @@ public sealed class ReadFileTests : IDisposable
             limit);
         AfterFunctionContext after = context.AsAfterFunction(
             function: null,
-            callId: before.FunctionCallId,
+            callId: before.CallId,
             result,
             exception: null,
             runConfig: before.RunConfig,
@@ -260,11 +260,9 @@ public sealed class ReadFileTests : IDisposable
         AgentLoopState state = AgentLoopState.InitialSafe(
             [],
             "run",
-            "conversation",
             "agent");
         var context = new AgentContext(
             "agent",
-            "conversation",
             state,
             new EventCoordinator(),
             new Session("session"),

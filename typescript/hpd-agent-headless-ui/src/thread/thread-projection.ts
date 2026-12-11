@@ -31,15 +31,13 @@ import type {
 
 interface ProjectionContext {
   turnId: string | null;
-  conversationId: string | null;
   executionId: string | null;
-  eventFlowId?: string;
   sequenceNumber?: number;
   timestamp?: string;
 }
 
 interface ProjectionEventContext {
-  eventFlowId?: string | null;
+  messageTurnId?: string | null;
   threadExecutionId?: string | null;
   sequenceNumber?: number;
   timestamp?: string | null;
@@ -194,7 +192,7 @@ class ThreadProjectionImpl implements ThreadProjection {
         this.addPermission(known, known);
         break;
       case 'PERMISSION_RESPONSE':
-        this.removePendingRequest(known.permissionId);
+        this.removePendingRequest(known.requestId);
         break;
       case EventTypes.USER_QUESTION_REQUEST: {
         const question = known.questions[0];
@@ -234,9 +232,7 @@ class ThreadProjectionImpl implements ThreadProjection {
       case EventTypes.MESSAGE_TURN_STARTED:
         this.startWorkGroup({
           turnId: known.messageTurnId,
-          conversationId: known.conversationId,
           executionId: this.snapshot.currentExecutionId,
-          eventFlowId: known.eventFlowId ?? undefined,
           sequenceNumber: known.threadSequenceNumber ?? undefined,
         }, known.agentName, known.timestamp ?? undefined);
         break;
@@ -254,7 +250,6 @@ class ThreadProjectionImpl implements ThreadProjection {
         this.snapshot = refreshSnapshot({
           ...this.snapshot,
           currentTurnId: null,
-          currentConversationId: known.conversationId,
         });
         this.emit();
         break;
@@ -263,7 +258,7 @@ class ThreadProjectionImpl implements ThreadProjection {
         // finishes as cancelled and blocks nothing.
         const cancelled = known.cancellation != null;
         this.finishWorkGroup(
-          this.snapshot.currentTurnId ?? event.eventFlowId ?? null,
+          this.snapshot.currentTurnId ?? known.messageTurnId ?? null,
           cancelled ? 'cancelled' : 'failed',
           event.timestamp ?? undefined,
           cancelled ? null : known.errorMessage,
@@ -424,7 +419,6 @@ class ThreadProjectionImpl implements ThreadProjection {
       workGroups,
       timeline,
       currentTurnId: context.turnId,
-      currentConversationId: context.conversationId,
       currentExecutionId: context.executionId,
       error: null,
     });
@@ -493,7 +487,6 @@ class ThreadProjectionImpl implements ThreadProjection {
         ? {
             usage,
             turnId: work.turnId,
-            conversationId: work.conversationId,
             executionId: work.executionId,
             updatedAt: completedAt,
           }
@@ -523,7 +516,6 @@ class ThreadProjectionImpl implements ThreadProjection {
       contextUsage: {
         usage: accumulated,
         turnId: work.turnId,
-        conversationId: work.conversationId,
         executionId: work.executionId,
         updatedAt,
       },
@@ -738,7 +730,7 @@ class ThreadProjectionImpl implements ThreadProjection {
       messageId,
       text: '',
       status: 'streaming',
-      eventFlowId: context.eventFlowId,
+      messageTurnId: context.turnId ?? undefined,
       sequenceNumber: context.sequenceNumber,
     });
     this.snapshot = refreshSnapshot({ ...this.snapshot, error: null });
@@ -753,7 +745,7 @@ class ThreadProjectionImpl implements ThreadProjection {
       messageId,
       text,
       status: 'streaming',
-      eventFlowId: context.eventFlowId,
+      messageTurnId: context.turnId ?? undefined,
       sequenceNumber: context.sequenceNumber,
     }, appendReasoningPart);
     this.emit();
@@ -782,9 +774,7 @@ class ThreadProjectionImpl implements ThreadProjection {
       toolharnessName: input.toolharnessName,
       callType: input.callType,
       turnId: context.turnId,
-      conversationId: context.conversationId,
       executionId: context.executionId,
-      eventFlowId: context.eventFlowId,
       sequenceNumber: context.sequenceNumber,
       groupKey: input.toolharnessName ?? input.callType ?? input.name,
     };
@@ -895,7 +885,7 @@ class ThreadProjectionImpl implements ThreadProjection {
 
   private addPermission(request: PermissionRequest, event?: AgentEvent): void {
     const base = this.createRequestBase({
-      id: request.permissionId,
+      id: request.requestId,
       sourceName: request.sourceName,
       requestEventType: event?.type ?? EventTypes.PERMISSION_REQUEST,
     });
@@ -956,7 +946,6 @@ class ThreadProjectionImpl implements ThreadProjection {
         id: `request:${request.id}`,
         request,
         turnId: context.turnId,
-        conversationId: context.conversationId,
         executionId: context.executionId,
       }),
     });
@@ -1016,13 +1005,11 @@ class ThreadProjectionImpl implements ThreadProjection {
 
   private createContext(event?: ProjectionEventContext): ProjectionContext {
     return {
-      turnId: event?.eventFlowId ?? this.snapshot.currentTurnId ?? null,
-      conversationId: this.snapshot.currentConversationId,
+      turnId: event?.messageTurnId ?? this.snapshot.currentTurnId ?? null,
       executionId: event?.threadExecutionId ??
         this.snapshot.currentExecutionId ??
         this.snapshot.threadExecution?.threadExecutionId ??
         null,
-      eventFlowId: event?.eventFlowId ?? undefined,
       sequenceNumber: event?.sequenceNumber,
       timestamp: event?.timestamp ?? undefined,
     };
@@ -1048,7 +1035,6 @@ class ThreadProjectionImpl implements ThreadProjection {
       workGroups,
       timeline: upsertTimelineItem(this.snapshot.timeline, createWorkTimelineItem(updatedWork)),
       currentTurnId: context.turnId ?? this.snapshot.currentTurnId,
-      currentConversationId: context.conversationId ?? this.snapshot.currentConversationId,
       currentExecutionId: context.executionId ?? this.snapshot.currentExecutionId,
     });
   }
@@ -1112,7 +1098,6 @@ function createInitialSnapshot(
       error: null,
     }),
     currentTurnId: null,
-    currentConversationId: null,
     currentExecutionId: null,
     error: null,
     canSend: true,
@@ -1312,7 +1297,6 @@ function createWorkGroup(context: ProjectionContext, agentName?: string, started
   return {
     id,
     turnId: context.turnId,
-    conversationId: context.conversationId,
     executionId: context.executionId,
     status: 'working',
     label: agentName ?? 'Work',
@@ -1375,7 +1359,7 @@ function appendReasoningPart(existing: ThreadWorkPart, next: ThreadWorkPart): Th
   return {
     ...existing,
     text: existing.text + next.text,
-    eventFlowId: next.eventFlowId ?? existing.eventFlowId,
+    messageTurnId: next.messageTurnId ?? existing.messageTurnId,
     sequenceNumber: next.sequenceNumber ?? existing.sequenceNumber,
     status: next.status,
   };
@@ -1402,7 +1386,6 @@ function createWorkTimelineItem(work: ThreadWorkGroup): ThreadTimelineItem {
     id: `timeline:${work.id}`,
     work,
     turnId: work.turnId,
-    conversationId: work.conversationId,
     executionId: work.executionId,
   };
 }
@@ -1413,9 +1396,7 @@ function createMessageTimelineItem(message: Message): ThreadTimelineItem {
     id: `message:${message.id}`,
     message,
     turnId: message.turnId,
-    conversationId: message.conversationId,
     executionId: message.executionId,
-    eventFlowId: message.eventFlowId,
     sequenceNumber: message.sequenceNumber,
   };
 }
@@ -1447,9 +1428,7 @@ function createMessage(
     timestamp,
     toolCalls: [],
     turnId: context.turnId,
-    conversationId: context.conversationId,
     executionId: context.executionId,
-    eventFlowId: context.eventFlowId,
     sequenceNumber: context.sequenceNumber,
     placement,
     clientInputId,

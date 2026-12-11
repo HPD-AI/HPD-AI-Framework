@@ -698,7 +698,7 @@ public partial class CodingToolHarness
         var diffStat = BuildDiffStat(before.Text, updatedText);
 
         return request.EventFactory!(new FileMutationEventBuildRequest(
-            ToolCallId: context?.FunctionCallId ?? string.Empty,
+            ToolCallId: context?.CallId ?? string.Empty,
             FunctionName: context?.FunctionName ?? request.ToolName,
             Path: request.Path,
             DisplayPath: request.Path,

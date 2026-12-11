@@ -88,7 +88,6 @@
       threadExecution,
       activity,
       currentTurnId: 'turn-1',
-      currentConversationId: 'conversation-1',
       currentExecutionId: threadExecution?.threadExecutionId ?? 'run-1',
       error,
       canSend: mode === 'none',
@@ -116,7 +115,6 @@
     return {
       id: 'work-1',
       turnId: 'turn-1',
-      conversationId: 'conversation-1',
       executionId: 'run-1',
       status: 'failed',
       label: 'Tool planning',
@@ -135,7 +133,6 @@
       startTime: new Date('2026-01-01T00:00:00.000Z'),
       error: 'The requested file is outside the workspace.',
       turnId: 'turn-1',
-      conversationId: 'conversation-1',
       executionId: 'run-1',
     };
   }

@@ -61,7 +61,6 @@ const toolCallResult = (callId: string, result: string | null) => ({
 const unknownEvent = () => ({
   type: 'MESSAGE_TURN_FINISHED' as const,
   messageTurnId: 't1',
-  conversationId: 'c1',
   agentName: 'test',
   duration: '0',
   timestamp: '',

@@ -37,12 +37,12 @@ public sealed class PendingRequestRoutingTests
         var request = await requests.Reader.ReadAsync(timeout.Token);
 
         var pending = Assert.Single(runtime.GetPendingRequests(thread));
-        Assert.Equal(request.PermissionId, Assert.IsType<PermissionRequestEvent>(pending.Request).PermissionId);
+        Assert.Equal(request.RequestId, Assert.IsType<PermissionRequestEvent>(pending.Request).RequestId);
         Assert.Empty(runtime.GetPendingRequests(new ThreadKey(thread.SessionId, "other")));
 
         var answer = await runtime.RunAsync(new RespondInputEvent
         {
-            Response = new PermissionResponseEvent(request.PermissionId, request.SourceName, "allow_once")
+            Response = new PermissionResponseEvent(request.RequestId, request.SourceName, "allow_once")
             {
                 SessionId = request.SessionId,
                 ThreadId = request.ThreadId,

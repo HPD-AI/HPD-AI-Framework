@@ -95,7 +95,7 @@ public sealed class AgentStudioTelemetryTests
         const string messageTurnId = "message-turn";
         const string callId = "call-1";
         await observer.HandleAsync(new MessageTurnStartedEvent(
-            messageTurnId, "session", "agent", "Agent")
+            messageTurnId, "agent", "Agent")
         {
             TraceId = traceId,
             SpanId = rootSpan,
@@ -126,7 +126,7 @@ public sealed class AgentStudioTelemetryTests
             Invocation = new FunctionInvocationAuditProjection
             {
                 FunctionName = "searchKnowledge",
-                FunctionCallId = callId,
+                CallId = callId,
                 Action = "search",
                 ResolvedMode = AgentInvocationMode.Synchronous,
                 Policy = AgentInvocationModePolicy.SynchronousOnly,
@@ -164,7 +164,7 @@ public sealed class AgentStudioTelemetryTests
             ThreadId = "thread"
         });
         await observer.HandleAsync(new MessageTurnFinishedEvent(
-            messageTurnId, "session", "agent", "Agent", TimeSpan.FromMilliseconds(20),
+            messageTurnId, "agent", "Agent", TimeSpan.FromMilliseconds(20),
             MessageTurnUsageSummary.Empty)
         {
             TraceId = traceId,
@@ -195,7 +195,7 @@ public sealed class AgentStudioTelemetryTests
         var principal = new ClaimsPrincipal(new ClaimsIdentity(
             [new Claim(ClaimTypes.NameIdentifier, "operator")], "test"));
         var eventValue = new MessageTurnStartedEvent(
-            "message", "session", "agent", "Agent");
+            "message", "agent", "Agent");
         var denied = new DefaultAgentStudioEventPayloadAuthority(
             Options.Create(new AgentStudioPayloadOptions()));
         Assert.False(await denied.CanInspectAsync(

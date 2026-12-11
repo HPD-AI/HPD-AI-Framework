@@ -79,12 +79,12 @@ public sealed class ParentQuestionRoundTripTests
         {
         await parent.Agents.CreateAsync("worker", Worker("worker"));
         await store.AppendThreadEventsAsync(childKey,
-            [new ThreadCreatedEvent(null, null, null, null, DateTime.UtcNow, "session", "main")]);
+            [new ThreadCreatedEvent(null, null, null, null, DateTime.UtcNow,new ThreadKey("session", "main"))]);
         await new SubAgentChildRegistry(store).RegisterAsync(new("session", "main"), new SubAgentChildReference
         {
             LocalId = new("worker-1"), RoleName = "worker", CapabilityId = CapabilityId.Create("test:worker"),
-            ChildAgentId = "worker", ChildThread = childKey, CreationContext = SubAgentCreationContext.Fresh,
-            CreationInvocationId = "seed", ParentToolCallId = "seed", CreatedAt = DateTimeOffset.UtcNow
+            AgentId = "worker", ChildThread = childKey, CreationContext = SubAgentCreationContext.Fresh,
+            InvocationId = "seed", ParentToolCallId = "seed", CreatedAt = DateTimeOffset.UtcNow
         });
         }
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
@@ -96,7 +96,7 @@ public sealed class ParentQuestionRoundTripTests
         var history = (await store.CollectThreadEventsAsync(childKey))!;
         Assert.True(history.OfType<SubAgentResultSubmittedEvent>().Any(),
             "Child stopped without an explicit result: " + string.Join(" | ", history.OfType<ToolCallResultEvent>().Select(e => e.Result.Text)));
-        Assert.Equal(requestedExecution, Assert.Single(history.OfType<SubAgentResultSubmittedEvent>()).ExecutionId);
+        Assert.Equal(requestedExecution, Assert.Single(history.OfType<SubAgentResultSubmittedEvent>()).ThreadExecutionId);
         Assert.Equal("staging", Assert.Single(history.OfType<QuestionResponseEvent>()).Answers[0].CustomText);
         Assert.Single(history.OfType<ThreadExecutionStartedEvent>());
         Assert.Equal("completed", (await ThreadActivityReader.ReadAsync(store, childKey)).Status);
@@ -145,12 +145,12 @@ public sealed class ParentQuestionRoundTripTests
         await runtime.CreateSessionAsync("session");
         await runtime.Agents.CreateAsync("worker", Worker("worker"));
         await store.AppendThreadEventsAsync(childKey,
-            [new ThreadCreatedEvent(null, null, null, null, DateTime.UtcNow, "session", "main")]);
+            [new ThreadCreatedEvent(null, null, null, null, DateTime.UtcNow,new ThreadKey("session", "main"))]);
         await new SubAgentChildRegistry(store).RegisterAsync(new("session", "main"), new SubAgentChildReference
         {
             LocalId = new("worker-1"), RoleName = "worker", CapabilityId = CapabilityId.Create("test:worker"),
-            ChildAgentId = "worker", ChildThread = childKey, CreationContext = SubAgentCreationContext.Fresh,
-            CreationInvocationId = "seed", ParentToolCallId = "seed", CreatedAt = DateTimeOffset.UtcNow
+            AgentId = "worker", ChildThread = childKey, CreationContext = SubAgentCreationContext.Fresh,
+            InvocationId = "seed", ParentToolCallId = "seed", CreatedAt = DateTimeOffset.UtcNow
         });
         channel = await runtime.Channels.GetOrOpenAsync(new("slack", "T1/C1/1"), new Channels.ChannelOptions
         {
@@ -220,18 +220,18 @@ public sealed class ParentQuestionRoundTripTests
             var history = (await store.CollectThreadEventsAsync(key))!;
             var start = Assert.Single(history.OfType<ThreadExecutionStartedEvent>());
             Assert.Equal(start.ThreadExecutionId, Assert.Single(history.OfType<QuestionResponseEvent>()).ThreadExecutionId);
-            Assert.Equal(start.ThreadExecutionId, Assert.Single(history.OfType<SubAgentResultSubmittedEvent>()).ExecutionId);
+            Assert.Equal(start.ThreadExecutionId, Assert.Single(history.OfType<SubAgentResultSubmittedEvent>()).ThreadExecutionId);
             Assert.Equal("completed", (await ThreadActivityReader.ReadAsync(store, key)).Status);
         }
 
         async Task Register(ThreadKey controller, ThreadKey child, string agentId)
         {
-            await store.AppendThreadEventsAsync(child, [new ThreadCreatedEvent(null, null, null, null, DateTime.UtcNow, controller.SessionId, controller.ThreadId)]);
+            await store.AppendThreadEventsAsync(child, [new ThreadCreatedEvent(null, null, null, null, DateTime.UtcNow,new ThreadKey(controller.SessionId, controller.ThreadId))]);
             await new SubAgentChildRegistry(store).RegisterAsync(controller, new SubAgentChildReference
             {
                 LocalId = new(agentId + "-1"), RoleName = agentId, CapabilityId = CapabilityId.Create("test:" + agentId),
-                ChildAgentId = agentId, ChildThread = child, CreationContext = SubAgentCreationContext.Fresh,
-                CreationInvocationId = "seed", ParentToolCallId = "seed", CreatedAt = DateTimeOffset.UtcNow
+                AgentId = agentId, ChildThread = child, CreationContext = SubAgentCreationContext.Fresh,
+                InvocationId = "seed", ParentToolCallId = "seed", CreatedAt = DateTimeOffset.UtcNow
             });
         }
         static ChatMessage Answer(AgentRuntime runtime, Agent child, ThreadKey key, string localId)

@@ -89,7 +89,6 @@
       threadExecution,
       activity,
       currentTurnId: null,
-      currentConversationId: null,
       currentExecutionId: threadExecution?.threadExecutionId ?? null,
       error,
       canSend: mode === 'ready',
@@ -131,7 +130,7 @@
       requestEventType: 'PERMISSION_REQUEST',
       expectedResponseEventType: 'PERMISSION_RESPONSE',
       request: {
-        permissionId: 'perm-1',
+        requestId: 'perm-1',
         sourceName: 'PermissionMiddleware',
         functionName: 'Bash',
         description: 'Allow npm test.',

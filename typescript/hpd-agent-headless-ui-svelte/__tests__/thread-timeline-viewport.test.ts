@@ -36,7 +36,6 @@ function projection(overrides: Partial<ThreadProjectionSnapshot> = {}): ThreadPr
       pendingRequestCount: 0,
     },
     currentTurnId: null,
-    currentConversationId: null,
     currentExecutionId: null,
     error: null,
     canSend: true,
@@ -143,7 +142,6 @@ function createTimeline(messages: Partial<Message>[]): ThreadTimelineItem[] {
       id: `timeline-${resolved.id}`,
       message: resolved,
       turnId: resolved.turnId,
-      conversationId: resolved.conversationId,
       executionId: resolved.executionId,
     };
   });
@@ -159,7 +157,6 @@ function createMessage(overrides: Partial<Message> = {}): Message {
     timestamp: new Date('2026-01-01T00:00:00.000Z'),
     toolCalls: [],
     turnId: null,
-    conversationId: null,
     executionId: null,
     placement: 'transcript',
     ...overrides,

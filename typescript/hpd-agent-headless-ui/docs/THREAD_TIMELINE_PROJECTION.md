@@ -37,9 +37,8 @@ events or mutating DOM.
 
 A flat message list loses durable lifecycle meaning:
 
-- `currentTurnId` and `currentConversationId` are transient and cleared when the
-  turn finishes.
-- `Message` does not know which turn, conversation, or run produced it.
+- `currentTurnId` is transient and cleared when the turn finishes.
+- `Message` does not know which turn or run produced it.
 - `ToolCall` does not know which turn, conversation, or run produced it.
 - completed tools are removed from `activeTools`.
 - a message-list component can only render messages, so it cannot place work
@@ -120,7 +119,6 @@ export interface ThreadProjectionSnapshot {
   threadExecution: ThreadExecutionView | null;
   activity: ThreadActivity;
   currentTurnId: string | null;
-  currentConversationId: string | null;
   currentExecutionId: string | null;
   error: string | null;
   canSend: boolean;
@@ -148,9 +146,7 @@ export interface ThreadTimelineMessageItem {
   id: string;
   message: Message;
   turnId: string | null;
-  conversationId: string | null;
   executionId: string | null;
-  eventFlowId?: string;
   sequenceNumber?: number;
 }
 
@@ -159,7 +155,6 @@ export interface ThreadTimelineWorkItem {
   id: string;
   work: ThreadWorkGroup;
   turnId: string | null;
-  conversationId: string | null;
   executionId: string | null;
 }
 
@@ -168,7 +163,6 @@ export interface ThreadTimelineRuntimeRequestItem {
   id: string;
   request: RuntimeRequest;
   turnId: string | null;
-  conversationId: string | null;
   executionId: string | null;
 }
 
@@ -199,7 +193,6 @@ export type ThreadWorkStatus =
 export interface ThreadWorkGroup {
   id: string;
   turnId: string | null;
-  conversationId: string | null;
   executionId: string | null;
   status: ThreadWorkStatus;
   label: string;
@@ -226,7 +219,7 @@ export interface ThreadWorkReasoningPart {
   messageId: string;
   text: string;
   status: 'streaming' | 'complete';
-  eventFlowId?: string;
+  messageTurnId?: string;
   sequenceNumber?: number;
 }
 
@@ -306,9 +299,7 @@ export interface Message {
   authorName?: string;
 
   turnId: string | null;
-  conversationId: string | null;
   executionId: string | null;
-  eventFlowId?: string;
   sequenceNumber?: number;
   placement: MessagePlacement;
 }
@@ -328,9 +319,7 @@ export interface ToolCall {
   callType?: ToolCallType;
 
   turnId: string | null;
-  conversationId: string | null;
   executionId: string | null;
-  eventFlowId?: string;
   sequenceNumber?: number;
   groupKey?: string;
 }
@@ -343,7 +332,6 @@ export interface ToolCall {
 On `MESSAGE_TURN_STARTED`:
 
 - set `currentTurnId`
-- set `currentConversationId`
 - keep `currentExecutionId` if one is active
 - create or activate a current `ThreadWorkGroup`
 - mark it `working`

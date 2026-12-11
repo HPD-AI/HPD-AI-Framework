@@ -102,7 +102,7 @@ internal static class ThreadProjector
                         data.CreatedAt,
                         data.AdditionalProperties)
                     .SetPolicy(data.Source, data.Visibility, data.Persistence)
-                    .SetMessageTurnId(evt.EventFlowId)
+                    .SetMessageTurnId(data.MessageTurnId)
                     .Contents.Add(data.Content);
                 thread.LastActivity = evt.Timestamp.UtcDateTime;
                 break;
@@ -119,7 +119,7 @@ internal static class ThreadProjector
                         data.CreatedAt,
                         data.AdditionalProperties)
                     .SetPolicy(data.Source, data.Visibility, data.Persistence)
-                    .SetMessageTurnId(evt.EventFlowId);
+                    .SetMessageTurnId(data.MessageTurnId);
                 break;
             }
 
@@ -148,7 +148,7 @@ internal static class ThreadProjector
                         AgentMessageSource.UserInput,
                         AgentMessageVisibility.Transcript,
                         AgentMessagePersistence.ThreadHistory)
-                    .SetMessageTurnId(evt.EventFlowId);
+                    .SetMessageTurnId(data.MessageTurnId);
                 AddTextContent(
                     GetMessage(messages, messageOrder, data.MessageId, ChatRole.User),
                     data.Text);
@@ -170,7 +170,7 @@ internal static class ThreadProjector
             case ReasoningMessageStartEvent data:
             {
                 GetMessage(messages, messageOrder, data.MessageId, ParseRole(data.Role))
-                    .SetMessageTurnId(evt.EventFlowId);
+                    .SetMessageTurnId(data.MessageTurnId);
                 break;
             }
 
@@ -188,7 +188,7 @@ internal static class ThreadProjector
             case ToolCallStartEvent data:
             {
                 GetMessage(messages, messageOrder, data.MessageId, ChatRole.Assistant)
-                    .SetMessageTurnId(evt.EventFlowId);
+                    .SetMessageTurnId(data.MessageTurnId);
                 break;
             }
 
@@ -212,7 +212,7 @@ internal static class ThreadProjector
                     ? $"tool-{data.CallId}"
                     : data.MessageId;
                 GetMessage(messages, messageOrder, messageId, ChatRole.Tool)
-                    .SetMessageTurnId(evt.EventFlowId)
+                    .SetMessageTurnId(data.MessageTurnId)
                     .Contents.Add(new FunctionResultContent(data.CallId, ToResultObject(data.Result)));
                 thread.LastActivity = evt.Timestamp.UtcDateTime;
                 break;
@@ -237,7 +237,7 @@ internal static class ThreadProjector
                 var state = thread.MiddlewareState.TryGetValue(key, out var json)
                     ? JsonSerializer.Deserialize(json, SessionJsonContext.Combined.PlanModePersistentStateData)
                     : null;
-                state = (state ?? new Planning.PlanModePersistentStateData()).WithPlan(data.ConversationId, data.Plan);
+                state = (state ?? new Planning.PlanModePersistentStateData()).WithPlan(data.Plan);
                 thread.MiddlewareState[key] = JsonSerializer.Serialize(state, SessionJsonContext.Combined.PlanModePersistentStateData);
                 thread.LastActivity = evt.Timestamp.UtcDateTime;
                 break;
@@ -303,8 +303,7 @@ internal static class ThreadProjector
             data.Description,
             data.Tags,
             data.ThreadMetadata,
-            data.ParentSessionId,
-            data.ParentThreadId,
+            data.ParentThread,
             data.ForkedFrom,
             data.ForkedAtMessageId,
             data.ForkedAtMessageIndex,
@@ -320,8 +319,7 @@ internal static class ThreadProjector
             data.Description,
             data.Tags,
             data.ThreadMetadata,
-            data.ParentSessionId,
-            data.ParentThreadId,
+            data.ParentThread,
             data.ForkedFrom,
             data.ForkedAtMessageId,
             data.ForkedAtMessageIndex,
@@ -335,21 +333,18 @@ internal static class ThreadProjector
         string? description,
         List<string>? tags,
         Dictionary<string, object>? threadMetadata,
-        string? parentSessionId,
-        string? parentThreadId,
+        ThreadKey? parentThread,
         string? forkedFrom,
         string? forkedAtMessageId,
         int? forkedAtMessageIndex,
         List<string> childThreads,
         Dictionary<string, string>? ancestors)
     {
-        AgentEventRoutes.ValidateParentPair(parentSessionId, parentThreadId);
         thread.Name = name;
         thread.Description = description;
         thread.Tags = tags;
         ReplaceMetadata(thread.Metadata, threadMetadata);
-        thread.ParentSessionId = parentSessionId;
-        thread.ParentThreadId = parentThreadId;
+        thread.ParentThread = AgentEventRoutes.ValidateParent(parentThread);
         thread.SetForkMetadata(forkedFrom, forkedAtMessageId, forkedAtMessageIndex, ancestors);
         thread.SetTreeMetadata(forkedFrom, forkedAtMessageId, forkedAtMessageIndex, childThreads);
     }

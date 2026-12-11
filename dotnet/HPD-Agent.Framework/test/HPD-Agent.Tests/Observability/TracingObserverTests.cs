@@ -50,14 +50,14 @@ public class TracingObserverTests : IDisposable
     private const string ToolCallId = "tool-call-abc123";
 
     private static MessageTurnStartedEvent TurnStarted() =>
-        new MessageTurnStartedEvent("turn-1", "conv-1", "test-agent", "TestAgent")
+        new MessageTurnStartedEvent("turn-1", "test-agent", "TestAgent")
         {
             TraceId = TraceId,
             SpanId = TurnSpanId
         };
 
     private static MessageTurnFinishedEvent TurnFinished() =>
-        new MessageTurnFinishedEvent("turn-1", "conv-1", "test-agent", "TestAgent", TimeSpan.FromMilliseconds(200), MessageTurnUsageSummary.Empty)
+        new MessageTurnFinishedEvent("turn-1", "test-agent", "TestAgent", TimeSpan.FromMilliseconds(200), MessageTurnUsageSummary.Empty)
         {
             TraceId = TraceId,
             SpanId = TurnSpanId
@@ -137,16 +137,6 @@ public class TracingObserverTests : IDisposable
 
         var span = _completed.Single(a => a.OperationName == "agent.turn");
         span.GetTagItem("agent.id").Should().Be("test-agent");
-    }
-
-    [Fact]
-    public async Task TurnStarted_SetsConversationIdTag()
-    {
-        await EmitAsync(TurnStarted());
-        await EmitAsync(TurnFinished());
-
-        var span = _completed.Single(a => a.OperationName == "agent.turn");
-        span.GetTagItem("agent.conversation_id").Should().Be("conv-1");
     }
 
     [Fact]
@@ -525,11 +515,11 @@ public class TracingObserverTests : IDisposable
         var obs1 = new TracingObserver(_sourceName);
         var obs2 = new TracingObserver(_sourceName);
 
-        await obs1.HandleAsync(new MessageTurnStartedEvent("t1", "c", "A") { TraceId = trace1, SpanId = "span1111aaaabbbb" });
-        await obs2.HandleAsync(new MessageTurnStartedEvent("t2", "c", "A") { TraceId = trace2, SpanId = "span2222ccccdddd" });
+        await obs1.HandleAsync(new MessageTurnStartedEvent("t1", "A", "A") { TraceId = trace1, SpanId = "span1111aaaabbbb" });
+        await obs2.HandleAsync(new MessageTurnStartedEvent("t2", "A", "A") { TraceId = trace2, SpanId = "span2222ccccdddd" });
 
-        await obs1.HandleAsync(new MessageTurnFinishedEvent("t1", "c", "agent", "A", TimeSpan.Zero, MessageTurnUsageSummary.Empty) { TraceId = trace1, SpanId = "span1111aaaabbbb" });
-        await obs2.HandleAsync(new MessageTurnFinishedEvent("t2", "c", "agent", "A", TimeSpan.Zero, MessageTurnUsageSummary.Empty) { TraceId = trace2, SpanId = "span2222ccccdddd" });
+        await obs1.HandleAsync(new MessageTurnFinishedEvent("t1", "agent", "A", TimeSpan.Zero, MessageTurnUsageSummary.Empty) { TraceId = trace1, SpanId = "span1111aaaabbbb" });
+        await obs2.HandleAsync(new MessageTurnFinishedEvent("t2", "agent", "A", TimeSpan.Zero, MessageTurnUsageSummary.Empty) { TraceId = trace2, SpanId = "span2222ccccdddd" });
 
         obs1.Dispose();
         obs2.Dispose();

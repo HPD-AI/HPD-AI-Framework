@@ -45,8 +45,7 @@ public static class DtoMappingExtensions
             thread.Ancestors,
             thread.TotalForks,
             thread.Metadata.Count > 0 ? thread.Metadata : null,
-            thread.ParentSessionId,
-            thread.ParentThreadId);
+            thread.ParentThread);
     }
 
     public static ThreadDto ToDto(this ThreadDescriptor descriptor, int totalForks = 0)
@@ -70,8 +69,7 @@ public static class DtoMappingExtensions
             descriptor.Metadata.Count > 0
                 ? new Dictionary<string, object>(descriptor.Metadata, StringComparer.Ordinal)
                 : null,
-            descriptor.Parent?.SessionId,
-            descriptor.Parent?.ThreadId);
+            descriptor.Parent);
     }
 
     /// <summary>

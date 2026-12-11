@@ -80,13 +80,11 @@
       }),
       thread('subagent-1', {
         name: 'Research subagent',
-        parentSessionId: 's1',
-        parentThreadId: 'main',
+        parentThread: { sessionId: 's1', threadId: 'main' },
       }),
       thread('audit-1', {
         name: 'Audit worker',
-        parentSessionId: 's1',
-        parentThreadId: 'main',
+        parentThread: { sessionId: 's1', threadId: 'main' },
       }),
     ];
 
@@ -166,7 +164,6 @@
       timestamp: new Date('2026-01-01T00:00:00.000Z'),
       toolCalls: [],
       turnId: null,
-      conversationId: null,
       executionId: null,
       placement: 'transcript',
     };
@@ -176,7 +173,6 @@
       id: `timeline-${id}`,
       message: itemMessage,
       turnId: null,
-      conversationId: null,
       executionId: null,
     };
   }
@@ -188,7 +184,6 @@
       work: {
         id,
         turnId: 'turn-1',
-        conversationId: 'conversation-1',
         executionId: 'run-1',
         status: 'worked',
         label: 'Branch work completed',
@@ -200,7 +195,6 @@
         }],
       },
       turnId: 'turn-1',
-      conversationId: 'conversation-1',
       executionId: 'run-1',
     };
   }

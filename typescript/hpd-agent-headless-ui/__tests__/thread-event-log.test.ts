@@ -5,7 +5,7 @@ import { createThreadEventLogExtension, createThreadProjection, getThreadEventLo
 describe('thread event log', () => {
   it('keeps events in order with a count per type', () => {
     const projection = createThreadProjection({ extensions: [createThreadEventLogExtension()] });
-    projection.project({ type: EventTypes.MESSAGE_TURN_STARTED, messageTurnId: 't', conversationId: 'c', agentName: 'A', threadSequenceNumber: 1 } as never);
+    projection.project({ type: EventTypes.MESSAGE_TURN_STARTED, messageTurnId: 't', agentName: 'A', threadSequenceNumber: 1 } as never);
     projection.project({ type: EventTypes.TEXT_DELTA, messageId: 'm', text: 'a' });
     projection.project({ type: EventTypes.TEXT_DELTA, messageId: 'm', text: 'b' });
     const log = getThreadEventLog(projection.getSnapshot())!;
@@ -16,7 +16,7 @@ describe('thread event log', () => {
 
   it('does not count a replayed journal event twice', () => {
     const projection = createThreadProjection({ extensions: [createThreadEventLogExtension()] });
-    const started = { type: EventTypes.MESSAGE_TURN_STARTED, messageTurnId: 't', conversationId: 'c', agentName: 'A', threadSequenceNumber: 4 } as never;
+    const started = { type: EventTypes.MESSAGE_TURN_STARTED, messageTurnId: 't', agentName: 'A', threadSequenceNumber: 4 } as never;
     projection.project(started);
     projection.project(started, { phase: 'replay' });
     expect(getThreadEventLog(projection.getSnapshot())!.total).toBe(1);

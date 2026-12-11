@@ -19,21 +19,21 @@ public class AgentEventSpanFieldsTests
     [Fact]
     public void AgentEvent_DefaultConstruction_TraceIdIsNull()
     {
-        var evt = new MessageTurnStartedEvent("turn-1", "conv-1", "TestAgent");
+        var evt = new MessageTurnStartedEvent("turn-1", "TestAgent", "TestAgent");
         evt.TraceId.Should().BeNull();
     }
 
     [Fact]
     public void AgentEvent_DefaultConstruction_SpanIdIsNull()
     {
-        var evt = new MessageTurnStartedEvent("turn-1", "conv-1", "TestAgent");
+        var evt = new MessageTurnStartedEvent("turn-1", "TestAgent", "TestAgent");
         evt.SpanId.Should().BeNull();
     }
 
     [Fact]
     public void AgentEvent_DefaultConstruction_ParentSpanIdIsNull()
     {
-        var evt = new MessageTurnStartedEvent("turn-1", "conv-1", "TestAgent");
+        var evt = new MessageTurnStartedEvent("turn-1", "TestAgent", "TestAgent");
         evt.ParentSpanId.Should().BeNull();
     }
 
@@ -42,7 +42,7 @@ public class AgentEventSpanFieldsTests
     [Fact]
     public void AgentEvent_WithTraceId_TraceIdPreserved()
     {
-        var original = new MessageTurnStartedEvent("turn-1", "conv-1", "TestAgent");
+        var original = new MessageTurnStartedEvent("turn-1", "TestAgent", "TestAgent");
         var stamped = original with { TraceId = "deadbeefdeadbeefdeadbeefdeadbeef" };
 
         stamped.TraceId.Should().Be("deadbeefdeadbeefdeadbeefdeadbeef");
@@ -87,7 +87,7 @@ public class AgentEventSpanFieldsTests
     [Fact]
     public void AgentEvent_WithTraceId_OriginalUnchanged()
     {
-        var original = new MessageTurnStartedEvent("turn-1", "conv-1", "TestAgent");
+        var original = new MessageTurnStartedEvent("turn-1", "TestAgent", "TestAgent");
         _ = original with { TraceId = "ffffffffffffffffffffffffffffffff" };
 
         original.TraceId.Should().BeNull();
@@ -112,8 +112,8 @@ public class AgentEventSpanFieldsTests
 
     public static TheoryData<AgentEvent> SampleEvents() => new()
     {
-        new MessageTurnStartedEvent("t", "c", "A"),
-        new MessageTurnFinishedEvent("t", "c", "agent", "A", TimeSpan.FromMilliseconds(100), MessageTurnUsageSummary.Empty),
+        new MessageTurnStartedEvent("t", "A", "A"),
+        new MessageTurnFinishedEvent("t", "agent", "A", TimeSpan.FromMilliseconds(100), MessageTurnUsageSummary.Empty),
         new AgentTurnStartedEvent(1),
         new AgentTurnFinishedEvent("t", 1, "operation", null, 1,
             HPD.Agent.Providers.ProviderClientFamily.Chat, ProviderOperationOutcome.Succeeded,

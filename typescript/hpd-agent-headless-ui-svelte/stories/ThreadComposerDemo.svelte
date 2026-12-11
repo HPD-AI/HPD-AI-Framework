@@ -95,7 +95,6 @@
           : null,
         activity,
         currentTurnId: null,
-        currentConversationId: null,
         currentExecutionId: options.busy ? 'storybook-run' : null,
         error: null,
         canSend: true,
@@ -151,7 +150,7 @@
       requestEventType: 'PERMISSION_REQUEST',
       expectedResponseEventType: 'PERMISSION_RESPONSE',
       request: {
-        permissionId: 'request-1',
+        requestId: 'request-1',
         sourceName: 'PermissionMiddleware',
         functionName: 'Bash',
         callId: 'call-1',

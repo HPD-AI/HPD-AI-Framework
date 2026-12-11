@@ -14,7 +14,7 @@ public sealed record SubAgentCreationRequest
     /// <summary>Gets the declared role name.</summary>
     public required string RoleName { get; init; }
     /// <summary>Gets the child agent definition identifier.</summary>
-    public required string ChildAgentId { get; init; }
+    public required string AgentId { get; init; }
     /// <summary>Gets the resolved child topology.</summary>
     public required SubAgentCreationContext Context { get; init; }
     /// <summary>Gets the parent snapshot reserved for a context handoff.</summary>
@@ -69,7 +69,7 @@ public sealed record SubAgentCreationRecord
     /// <summary>Gets bounded terminal output when available.</summary>
     public string? TerminalOutput { get; init; }
     /// <summary>Gets the durable background-operation receipt when this creation ran asynchronously.</summary>
-    public string? AgentOperationId { get; init; }
+    public string? OperationId { get; init; }
     /// <summary>Gets a stable terminal or reconciliation error.</summary>
     public SubAgentOperationError? Error { get; init; }
 }
@@ -162,7 +162,7 @@ internal sealed class JournalSubAgentCreationStore(ISessionStore store) : ISubAg
                     $"subagent/{Normalize(request.RoleName)}/{Normalize(localId.Value)}/{invocationId[..12]}"),
                 InvocationId = invocationId,
                 ThreadExecutionId = Guid.NewGuid().ToString("N"),
-                AgentOperationId = $"subagent-{invocationId}",
+                OperationId = $"subagent-{invocationId}",
                 Phase = SubAgentCreationPhase.Reserved,
                 Revision = 1,
                 CreatedAt = DateTimeOffset.UtcNow
@@ -185,7 +185,7 @@ internal sealed class JournalSubAgentCreationStore(ISessionStore store) : ISubAg
 
     private static bool SameRequest(SubAgentCreationRequest left, SubAgentCreationRequest right) =>
         string.Equals(left.RoleName, right.RoleName, StringComparison.Ordinal) &&
-        string.Equals(left.ChildAgentId, right.ChildAgentId, StringComparison.Ordinal) &&
+        string.Equals(left.AgentId, right.AgentId, StringComparison.Ordinal) &&
         left.Context == right.Context &&
         left.ContextSourceCursor == right.ContextSourceCursor &&
         string.Equals(left.InputFingerprint, right.InputFingerprint, StringComparison.Ordinal) &&

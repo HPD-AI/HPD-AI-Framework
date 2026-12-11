@@ -433,7 +433,7 @@ public class AgentConfigWithToolTests
     {
         public async Task AfterFunctionAsync(AfterFunctionContext context, CancellationToken cancellationToken)
         {
-            if (context.FunctionCallId != "call-subagent")
+            if (context.CallId != "call-subagent")
                 return;
             cancellation.Cancel();
             await Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken);

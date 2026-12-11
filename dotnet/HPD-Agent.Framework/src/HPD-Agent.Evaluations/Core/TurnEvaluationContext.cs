@@ -19,7 +19,6 @@ public sealed class TurnEvaluationContext
     public string AgentName { get; init; } = string.Empty;
     public string SessionId { get; init; } = string.Empty;
     public string ThreadId { get; init; } = string.Empty;
-    public string ConversationId { get; init; } = string.Empty;
 
     /// <summary>
     /// Zero-based index of this turn within the thread.

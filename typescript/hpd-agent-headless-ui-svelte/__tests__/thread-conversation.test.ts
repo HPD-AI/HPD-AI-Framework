@@ -24,7 +24,6 @@ function message(id: string, role: Message['role'], content: string): Message {
     timestamp: new Date(),
     toolCalls: [],
     turnId: null,
-    conversationId: null,
     executionId: null,
     placement: 'transcript',
   };
@@ -38,7 +37,7 @@ function permissionRequest(): RuntimeRequest {
     requestEventType: 'PERMISSION_REQUEST',
     expectedResponseEventType: 'PERMISSION_RESPONSE',
     request: {
-      permissionId: 'perm-1',
+      requestId: 'perm-1',
       permissionDomain: 'ToolExecution',
       choices: [{ id: 'allow_once', label: 'Allow once', kind: 'Allow' }, { id: 'deny_once', label: 'Deny', kind: 'Deny' }],
       sourceName: 'PermissionMiddleware',
@@ -69,7 +68,6 @@ function snapshot(
         id: `message:${item.id}`,
         message: item,
         turnId: item.turnId,
-        conversationId: item.conversationId,
         executionId: item.executionId,
       })),
       ...requests.map((request) => ({
@@ -77,7 +75,6 @@ function snapshot(
         id: `request:${request.id}`,
         request,
         turnId: null,
-        conversationId: null,
         executionId: blocked ? 'test-run' : null,
       })),
     ],
@@ -94,7 +91,6 @@ function snapshot(
       : null,
     activity,
     currentTurnId: null,
-    currentConversationId: null,
     currentExecutionId: blocked ? 'test-run' : null,
     error: null,
     canSend: !blocked,
@@ -157,8 +153,8 @@ function fakeThread(initialSnapshot: ThreadStateSnapshot): ThreadState & {
       ]));
     }),
     run: vi.fn(async () => undefined),
-    respond: vi.fn(async (input: { type: string; permissionId?: string }) => {
-      if (input.type === 'PERMISSION_RESPONSE' && input.permissionId === 'perm-1') {
+    respond: vi.fn(async (input: { type: string; requestId?: string }) => {
+      if (input.type === 'PERMISSION_RESPONSE' && input.requestId === 'perm-1') {
         emit(snapshot(current.transcriptMessages));
       }
     }),
@@ -214,7 +210,7 @@ describe('Thread conversation composition', () => {
 
     expect(thread.respond).toHaveBeenCalledWith({
       type: 'PERMISSION_RESPONSE',
-      permissionId: 'perm-1',
+      requestId: 'perm-1',
       sourceName: 'PermissionMiddleware',
       choiceId: 'allow_once',
       feedback: undefined,

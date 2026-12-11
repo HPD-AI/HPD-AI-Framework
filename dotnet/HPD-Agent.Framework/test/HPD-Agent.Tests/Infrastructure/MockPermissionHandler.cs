@@ -165,7 +165,7 @@ public sealed class MockPermissionHandler : IDisposable
             PermissionResponse response;
             lock (_lock)
             {
-                if (!_handledPermissionRequests.Add(permissionRequest.PermissionId))
+                if (!_handledPermissionRequests.Add(permissionRequest.RequestId))
                     return;
 
                 _capturedRequests.Add(permissionRequest);
@@ -189,7 +189,7 @@ public sealed class MockPermissionHandler : IDisposable
             }
 
             await _agent.AnswerRequestAsync(new PermissionResponseEvent(
-                permissionRequest.PermissionId,
+                permissionRequest.RequestId,
                 permissionRequest.SourceName,
                 response.ChoiceId ?? permissionRequest.Choices.First(choice => choice.Kind == (response.Approved ? HPD.Agent.Permissions.PermissionDecisionKind.Allow : HPD.Agent.Permissions.PermissionDecisionKind.Deny)).Id,
                 response.DenialReason));

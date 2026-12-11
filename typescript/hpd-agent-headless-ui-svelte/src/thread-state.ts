@@ -112,8 +112,8 @@ export function createThreadState(options: ThreadStateOptions): ThreadState {
     run: (input) => withStateUpdate(() => controller.run(input)),
     respond: (input) => withStateUpdate(() => controller.respond(input)),
     interrupt: (options) => withStateUpdate(() => controller.interrupt(options)),
-    approve: (permissionId, choice) => withStateUpdate(() => controller.approve(permissionId, choice)),
-    deny: (permissionId, reason) => withStateUpdate(() => controller.deny(permissionId, reason)),
+    approve: (requestId, choice) => withStateUpdate(() => controller.approve(requestId, choice)),
+    deny: (requestId, reason) => withStateUpdate(() => controller.deny(requestId, reason)),
     clarify: (requestId, answer) => withStateUpdate(() => controller.clarify(requestId, answer)),
     answerClientToolRequest: (requestId, outcome, options) =>
       withStateUpdate(() => controller.answerClientToolRequest(requestId, outcome, options)),

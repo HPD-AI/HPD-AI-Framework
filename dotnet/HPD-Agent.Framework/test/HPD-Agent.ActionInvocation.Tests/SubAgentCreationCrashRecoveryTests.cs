@@ -41,7 +41,7 @@ public sealed class SubAgentCreationCrashRecoveryTests
         Assert.Equal(parent, child.Parent);
         Assert.Empty(child.Metadata);
         var registered = Assert.Single((await new SubAgentChildRegistry(store).ProjectAsync(parent)).Children).Value;
-        Assert.Equal(creation.InvocationId, registered.CreationInvocationId);
+        Assert.Equal(creation.InvocationId, registered.InvocationId);
         Assert.Equal(SubAgentCreationContext.Fresh, registered.CreationContext);
     }
 
@@ -56,7 +56,7 @@ public sealed class SubAgentCreationCrashRecoveryTests
         var reserved = await creationStore.TryReserveSubAgentCreationAsync(key, new SubAgentCreationRequest
         {
             RoleName = "worker",
-            ChildAgentId = "worker-agent",
+            AgentId = "worker-agent",
             Context = SubAgentCreationContext.Fresh,
             InputFingerprint = Convert.ToHexString(
                 System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes("work")))
@@ -90,15 +90,14 @@ public sealed class SubAgentCreationCrashRecoveryTests
         var reserved = await creationStore.TryReserveSubAgentCreationAsync(key, new SubAgentCreationRequest
         {
             RoleName = "worker",
-            ChildAgentId = "worker-agent",
+            AgentId = "worker-agent",
             Context = SubAgentCreationContext.Fresh,
             InputFingerprint = Convert.ToHexString(
                 System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes("work")))
         });
         await store.AppendThreadEventsAsync(
             reserved.Record.ChildThread,
-            [new ThreadCreatedEvent(null, null, null, null, DateTime.UtcNow,
-                parent.SessionId, "tampered-parent")
+            [new ThreadCreatedEvent(null, null, null, null, DateTime.UtcNow,new ThreadKey(parent.SessionId, "tampered-parent"))
             {
                 SessionId = reserved.Record.ChildThread.SessionId,
                 ThreadId = reserved.Record.ChildThread.ThreadId
@@ -137,7 +136,7 @@ public sealed class SubAgentCreationCrashRecoveryTests
         var reserved = await creationStore.TryReserveSubAgentCreationAsync(key, new SubAgentCreationRequest
         {
             RoleName = "worker",
-            ChildAgentId = "worker-agent",
+            AgentId = "worker-agent",
             Context = SubAgentCreationContext.Fresh,
             InputFingerprint = Convert.ToHexString(
                 System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes("work")))
@@ -209,8 +208,7 @@ public sealed class SubAgentCreationCrashRecoveryTests
     private static async Task AppendExactChildAsync(ISessionStore store, SubAgentCreationRecord creation) =>
         _ = await store.AppendThreadEventsAsync(
             creation.ChildThread,
-            [new ThreadCreatedEvent(null, null, null, null, DateTime.UtcNow,
-                creation.Key.Parent.SessionId, creation.Key.Parent.ThreadId)
+            [new ThreadCreatedEvent(null, null, null, null, DateTime.UtcNow,new ThreadKey(creation.Key.Parent.SessionId, creation.Key.Parent.ThreadId))
             {
                 SessionId = creation.ChildThread.SessionId,
                 ThreadId = creation.ChildThread.ThreadId
@@ -228,9 +226,9 @@ public sealed class SubAgentCreationCrashRecoveryTests
         var services = new ServiceCollection().AddSingleton(resolver).BuildServiceProvider();
         var function = AIFunctionFactory.Create((string value) => value,
             new AIFunctionFactoryOptions { Name = "SubAgents" });
-        var state = AgentLoopState.InitialSafe([], "run", "conversation", "parent-agent");
+        var state = AgentLoopState.InitialSafe([], "run", "parent-agent");
         var agentContext = new AgentContext(
-            "parent-agent", "conversation", state, new HPD.Events.Core.EventCoordinator(),
+            "parent-agent", state, new HPD.Events.Core.EventCoordinator(),
             session, thread, CancellationToken.None, services: services,
             subAgentRunConfigs: [new SubAgentRunConfig
             {

@@ -33,7 +33,6 @@ public static class MiddlewareTestHelpers
         state ??= AgentLoopState.InitialSafe(
             new List<ChatMessage>(),
             "test-run",
-            conversationId ?? "test-conv",
             agentName);
 
         eventCoordinator ??= new HPD.Events.Core.EventCoordinator();
@@ -43,7 +42,6 @@ public static class MiddlewareTestHelpers
 
         return new AgentContext(
             agentName,
-            conversationId,
             state,
             eventCoordinator,
             session,
@@ -211,7 +209,6 @@ public static class MiddlewareTestHelpers
         state ??= AgentLoopState.InitialSafe(
             new List<ChatMessage>(),
             "test-run",
-            "test-conv",
             "TestAgent");
 
         return new AgentModelTurnRequest
@@ -237,7 +234,6 @@ public static class MiddlewareTestHelpers
         state ??= AgentLoopState.InitialSafe(
             new List<ChatMessage>(),
             "test-run",
-            "test-conv",
             "TestAgent");
 
         function ??= HPDAIFunctionFactory.Create(

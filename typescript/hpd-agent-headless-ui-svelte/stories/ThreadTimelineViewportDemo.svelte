@@ -83,7 +83,6 @@
       id: `message:${message.id}`,
       message,
       turnId: message.turnId,
-      conversationId: message.conversationId,
       executionId: message.executionId,
     };
   }
@@ -94,7 +93,6 @@
       id: `work:${work.id}`,
       work,
       turnId: work.turnId,
-      conversationId: work.conversationId,
       executionId: work.executionId,
     };
   }
@@ -109,7 +107,6 @@
       timestamp: new Date('2026-01-01T00:00:00.000Z'),
       toolCalls: [],
       turnId: role === 'assistant' ? `turn-${id}` : null,
-      conversationId: role === 'assistant' ? 'conversation-1' : null,
       executionId: role === 'assistant' ? 'run-1' : null,
       placement: 'transcript',
     };
@@ -126,7 +123,6 @@
     return {
       id: 'work-streaming',
       turnId: 'turn-streaming',
-      conversationId: 'conversation-1',
       executionId: 'run-1',
       status: 'working',
       label: 'Viewport working',
@@ -162,7 +158,6 @@
       startTime: new Date('2026-01-01T00:00:01.000Z'),
       args: { target: 'ThreadTimelineViewport' },
       turnId: 'turn-streaming',
-      conversationId: 'conversation-1',
       executionId: 'run-1',
     };
   }

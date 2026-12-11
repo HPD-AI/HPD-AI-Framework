@@ -14,7 +14,7 @@ public class PlanJournalSnapshotTests
         var plan = PlanModePersistentStateData.CreatePlan("Verify work", ["Inspect", "Test"]);
         if (complete) plan = plan.AsCompleted();
         thread.MiddlewareState[typeof(PlanModePersistentStateData).FullName!] = JsonSerializer.Serialize(
-            new PlanModePersistentStateData().WithPlan("session", plan), SessionJsonContext.Combined.PlanModePersistentStateData);
+            new PlanModePersistentStateData().WithPlan(plan), SessionJsonContext.Combined.PlanModePersistentStateData);
         thread.MiddlewareState["other"] = "{}";
         return thread;
     }
@@ -56,7 +56,7 @@ public class PlanJournalSnapshotTests
         var recovered = ThreadProjector.Project("session", "main", journal, ThreadProjectionPurpose.ModelContext);
         var recoveredState = JsonSerializer.Deserialize(recovered.MiddlewareState[typeof(PlanModePersistentStateData).FullName!],
             SessionJsonContext.Combined.PlanModePersistentStateData)!;
-        Assert.True(recoveredState.GetPlan("session")!.IsComplete);
+        Assert.True(recoveredState.Plan!.IsComplete);
 
     }
 
@@ -82,17 +82,18 @@ public class PlanJournalSnapshotTests
             mergedOptions: null,
             runtimeOptions: new AgentRuntimeOptions
             {
+                AgentId = "agent",
                 SessionStore = store,
                 EventComposition = CoreAgentEventComposition.Instance
             });
-        var fork = await agent.ForkThreadAsync(source, "fork", "m", new ThreadForkOptions { OperationId = "plan-fork" });
+        var fork = await agent.ForkThreadAsync(source, "fork", "m", new ThreadForkOptions { ForkId = "plan-fork" });
         var journal = (await store.CollectThreadEventsAsync(new("session", "fork")))!;
         var snapshot = journal.OfType<PlanUpdatedEvent>().Last();
         Assert.Equal(PlanUpdateType.Snapshot, snapshot.UpdateType);
         Assert.Equal("fork", snapshot.ThreadId);
         var state = JsonSerializer.Deserialize(fork.MiddlewareState[typeof(PlanModePersistentStateData).FullName!],
             SessionJsonContext.Combined.PlanModePersistentStateData)!;
-        Assert.Equal(state.GetPlan("session")!.Id, snapshot.Plan.Id);
+        Assert.Equal(state.Plan!.Id, snapshot.Plan.Id);
     }
 
     [Fact]

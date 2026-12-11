@@ -572,7 +572,6 @@ public static class RunEvals
             // results by experiment/case through SessionId and ThreadId.
             SessionId = experimentName ?? "eval",
             ThreadId = caseName,
-            ConversationId = caseName,
             TurnIndex = source.TurnIndex,
             UserInput = string.IsNullOrEmpty(source.UserInput) ? userInput : source.UserInput,
             UserInputMessages = source.UserInputMessages,
@@ -611,8 +610,6 @@ public static class RunEvals
             attributes.TryAdd("source_session_id", source.SessionId);
         if (!string.IsNullOrWhiteSpace(source.ThreadId))
             attributes.TryAdd("source_thread_id", source.ThreadId);
-        if (!string.IsNullOrWhiteSpace(source.ConversationId))
-            attributes.TryAdd("source_conversation_id", source.ConversationId);
 
         return attributes;
     }

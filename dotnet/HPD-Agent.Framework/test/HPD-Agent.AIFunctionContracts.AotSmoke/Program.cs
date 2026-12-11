@@ -81,7 +81,7 @@ var operationJson = JsonSerializer.Serialize<SubAgentActionResult>(new SubAgentO
 }, HPDJsonContext.Default.SubAgentActionResult);
 var forkJson = JsonSerializer.Serialize(new ThreadForkResult
 {
-    OperationId = "fork-1",
+    ForkId = "fork-1",
     Source = new ThreadKey("s", "source"),
     Target = new ThreadKey("s", "target"),
     SourceBoundary = new ThreadJournalCursor(2),
@@ -176,7 +176,7 @@ return result as string == "worker:2" && harness.InvocationCount == 1 ? 0 : 2;
 
 static FunctionRequest RetryRequest(AIFunction function, string? action = null)
 {
-    var state = AgentLoopState.InitialSafe([], "retry-run", "retry-conversation", "RetryAgent");
+    var state = AgentLoopState.InitialSafe([], "retry-run", "RetryAgent");
     return new FunctionRequest
     {
         Function = function,
@@ -199,12 +199,11 @@ static global::HPD.Agent.Middleware.FunctionExecutionContext CreateContext(
     AIFunction function,
     JsonElement? validatedAction = null)
 {
-    var state = AgentLoopState.InitialSafe([], "aot-run", "aot-conversation", "AotAgent");
+    var state = AgentLoopState.InitialSafe([], "aot-run", "AotAgent");
     var session = new global::HPD.Agent.Session("aot-session");
     var thread = new global::HPD.Agent.Thread("aot-session", "AotAgent") { Id = "aot-thread" };
     var agentContext = new global::HPD.Agent.Middleware.AgentContext(
         "AotAgent",
-        "aot-conversation",
         state,
         new EventCoordinator(),
         session,

@@ -239,11 +239,11 @@ public sealed class McpProtocolConformanceTests
 
     private static FunctionExecutionContext CreateContext(AIFunction function)
     {
-        var state = AgentLoopState.InitialSafe([], "run-1", "conversation-1", "agent");
+        var state = AgentLoopState.InitialSafe([], "run-1", "agent");
         var session = new global::HPD.Agent.Session("session-1");
         var thread = new global::HPD.Agent.Thread("session-1", "agent") { Id = "thread-1" };
         var agentContext = new AgentContext(
-            "agent", "conversation-1", state, new EventCoordinator(), session, thread, default);
+            "agent", state, new EventCoordinator(), session, thread, default);
         var before = agentContext.AsBeforeFunction(
             function, "call-1", new Dictionary<string, object?>(), new AgentRunConfig(), null, null);
         return new FunctionExecutionContext(before, new FunctionRequest

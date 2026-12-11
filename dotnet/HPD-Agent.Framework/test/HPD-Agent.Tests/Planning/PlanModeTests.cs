@@ -17,7 +17,6 @@ namespace HPD.Agent.Tests.Planning;
 /// </summary>
 public class PlanModeTests
 {
-    private const string ConvId = "conv-001";
 
     // ═══════════════════════════════════════════════════════════════════
     // P-1 through P-4: PlanModePersistentStateData immutable model
@@ -38,16 +37,16 @@ public class PlanModeTests
     }
 
     [Fact]
-    public void WithPlan_StoresPlanForConversation()
+    public void WithPlan_StoresPlanForThread()
     {
         var state = new PlanModePersistentStateData();
         var plan = PlanModePersistentStateData.CreatePlan("goal", ["step1"]);
 
-        var updated = state.WithPlan(ConvId, plan);
+        var updated = state.WithPlan(plan);
 
-        Assert.Null(state.GetPlan(ConvId)); // original unchanged
-        Assert.NotNull(updated.GetPlan(ConvId));
-        Assert.Equal("goal", updated.GetPlan(ConvId)!.Goal);
+        Assert.Null(state.Plan); // original unchanged
+        Assert.NotNull(updated.Plan);
+        Assert.Equal("goal", updated.Plan!.Goal);
     }
 
     [Fact]
@@ -55,26 +54,26 @@ public class PlanModeTests
     {
         var state = new PlanModePersistentStateData();
         var plan = PlanModePersistentStateData.CreatePlan("goal", ["step"]);
-        var withPlan = state.WithPlan(ConvId, plan);
+        var withPlan = state.WithPlan(plan);
 
-        var withoutPlan = withPlan.WithoutPlan(ConvId);
+        var withoutPlan = withPlan.WithoutPlan();
 
-        Assert.Null(withoutPlan.GetPlan(ConvId));
-        Assert.NotNull(withPlan.GetPlan(ConvId)); // original still has it
+        Assert.Null(withoutPlan.Plan);
+        Assert.NotNull(withPlan.Plan); // original still has it
     }
 
     [Fact]
     public void HasActivePlan_FalseAfterPlanCompleted()
     {
         var plan = PlanModePersistentStateData.CreatePlan("goal", ["step1"]);
-        var state = new PlanModePersistentStateData().WithPlan(ConvId, plan);
+        var state = new PlanModePersistentStateData().WithPlan(plan);
 
-        Assert.True(state.HasActivePlan(ConvId));
+        Assert.True(state.HasActivePlan);
 
         var completed = plan.AsCompleted();
-        var stateWithCompleted = state.WithPlan(ConvId, completed);
+        var stateWithCompleted = state.WithPlan(completed);
 
-        Assert.False(stateWithCompleted.HasActivePlan(ConvId));
+        Assert.False(stateWithCompleted.HasActivePlan);
     }
 
     // ═══════════════════════════════════════════════════════════════════
@@ -224,7 +223,7 @@ public class PlanModeTests
     public async Task AgentPlanMiddleware_WithActivePlan_InjectsPlanAsSystemMessage()
     {
         var plan = PlanModePersistentStateData.CreatePlan("Write the report", ["Draft", "Review"]);
-        var planState = new PlanModePersistentStateData().WithPlan(ConvId, plan);
+        var planState = new PlanModePersistentStateData().WithPlan(plan);
         var middleware = new AgentPlanAgentMiddleware();
         var context = CreateContextWithPlanState(planState);
 
@@ -301,49 +300,18 @@ public class PlanModeTests
     // ═══════════════════════════════════════════════════════════════════
 
     [Fact]
-    public void GetActivePlans_ReturnsOnlyNonCompleted()
+    public void WithPlan_Null_Throws()
     {
         var state = new PlanModePersistentStateData();
 
-        var activePlan = PlanModePersistentStateData.CreatePlan("active", ["step"]);
-        var completedPlan = PlanModePersistentStateData.CreatePlan("done", ["step"]).AsCompleted();
-
-        state = state.WithPlan("conv-active", activePlan);
-        state = state.WithPlan("conv-done", completedPlan);
-
-        var active = state.GetActivePlans().ToList();
-
-        Assert.Single(active);
-        Assert.Equal("conv-active", active[0].ConversationId);
-    }
-
-    [Fact]
-    public void WithCompletedPlansCleared_RemovesOnlyCompleted()
-    {
-        var state = new PlanModePersistentStateData();
-        state = state.WithPlan("conv-a", PlanModePersistentStateData.CreatePlan("active", ["s"]));
-        state = state.WithPlan("conv-b", PlanModePersistentStateData.CreatePlan("done", ["s"]).AsCompleted());
-
-        var cleaned = state.WithCompletedPlansCleared();
-
-        Assert.NotNull(cleaned.GetPlan("conv-a"));
-        Assert.Null(cleaned.GetPlan("conv-b"));
-    }
-
-    [Fact]
-    public void WithPlan_EmptyConversationId_Throws()
-    {
-        var state = new PlanModePersistentStateData();
-        var plan = PlanModePersistentStateData.CreatePlan("goal", ["step"]);
-
-        Assert.Throws<ArgumentException>(() => state.WithPlan("", plan));
+        Assert.Throws<ArgumentNullException>(() => state.WithPlan(null!));
     }
 
     [Fact]
     public async Task CreatePlan_WithActivePlan_RejectsReplacement()
     {
         var active = PlanModePersistentStateData.CreatePlan("existing", ["step"]);
-        var context = CreateFunctionContext(new PlanModePersistentStateData().WithPlan(ConvId, active));
+        var context = CreateFunctionContext(new PlanModePersistentStateData().WithPlan(active));
 
         var result = await new AgentPlanToolHarness().PlanAsync(new CreatePlanAction("replacement", ["new step"]), context);
 
@@ -355,7 +323,7 @@ public class PlanModeTests
     public async Task CreatePlan_AfterCompletedPlan_AllowsReplacement()
     {
         var completed = PlanModePersistentStateData.CreatePlan("existing", ["step"]).AsCompleted();
-        var context = CreateFunctionContext(new PlanModePersistentStateData().WithPlan(ConvId, completed));
+        var context = CreateFunctionContext(new PlanModePersistentStateData().WithPlan(completed));
 
         var result = await new AgentPlanToolHarness().PlanAsync(new CreatePlanAction("replacement", ["new step"]), context);
 
@@ -368,7 +336,7 @@ public class PlanModeTests
     public async Task AddPlanStep_WithUnknownAnchor_RejectsInsteadOfAppending()
     {
         var active = PlanModePersistentStateData.CreatePlan("existing", ["step"]);
-        var context = CreateFunctionContext(new PlanModePersistentStateData().WithPlan(ConvId, active));
+        var context = CreateFunctionContext(new PlanModePersistentStateData().WithPlan(active));
 
         var result = await new AgentPlanToolHarness().PlanAsync(new AddPlanStepAction("new step", "missing"), context);
 
@@ -380,7 +348,7 @@ public class PlanModeTests
     public async Task ParallelStepUpdates_MergeAgainstLatestCommittedPlan()
     {
         var plan = PlanModePersistentStateData.CreatePlan("parallel", ["first", "second"]);
-        var snapshot = new PlanModePersistentStateData().WithPlan(ConvId, plan);
+        var snapshot = new PlanModePersistentStateData().WithPlan(plan);
         var firstContext = CreateFunctionContext(snapshot);
         var secondContext = CreateFunctionContext(snapshot);
         var harness = new AgentPlanToolHarness();
@@ -395,7 +363,7 @@ public class PlanModeTests
             PlanToolMetadataKeys.Apply,
             out var applySecond));
 
-        var committed = applySecond(applyFirst(snapshot)).GetPlan(ConvId)!;
+        var committed = applySecond(applyFirst(snapshot)).Plan!;
         Assert.All(committed.Steps, step => Assert.Equal(PlanStepStatus.Completed, step.Status));
         Assert.Equal("first done", committed.Steps[0].Notes);
         Assert.Equal("second done", committed.Steps[1].Notes);
@@ -464,9 +432,9 @@ public class PlanModeTests
 
     private static BeforeMessageTurnContext CreateContext()
     {
-        var state = AgentLoopState.InitialSafe([], "test-run", ConvId, "TestAgent");
+        var state = AgentLoopState.InitialSafe([], "test-run", "TestAgent");
         var eventCoordinator = new HPD.Events.Core.EventCoordinator();
-        var agentContext = new AgentContext("TestAgent", ConvId, state, eventCoordinator, null, null, CancellationToken.None);
+        var agentContext = new AgentContext("TestAgent", state, eventCoordinator, null, null, CancellationToken.None);
         return agentContext.AsBeforeMessageTurn(
             [new ChatMessage(ChatRole.User, "hello")],
             new List<ChatMessage>(),
@@ -476,14 +444,14 @@ public class PlanModeTests
     private static BeforeMessageTurnContext CreateContextWithPlanState(PlanModePersistentStateData planState)
     {
         // Build an AgentLoopState that contains the plan in MiddlewareState
-        var baseState = AgentLoopState.InitialSafe([], "test-run", ConvId, "TestAgent");
+        var baseState = AgentLoopState.InitialSafe([], "test-run", "TestAgent");
         var stateWithPlan = baseState with
         {
             MiddlewareState = baseState.MiddlewareState.WithPlanModePersistent(planState)
         };
 
         var eventCoordinator = new HPD.Events.Core.EventCoordinator();
-        var agentContext = new AgentContext("TestAgent", ConvId, stateWithPlan, eventCoordinator, null, null, CancellationToken.None);
+        var agentContext = new AgentContext("TestAgent", stateWithPlan, eventCoordinator, null, null, CancellationToken.None);
         return agentContext.AsBeforeMessageTurn(
             [new ChatMessage(ChatRole.User, "hello")],
             new List<ChatMessage>(),
@@ -493,7 +461,7 @@ public class PlanModeTests
     private static FunctionExecutionContext CreateFunctionContext(PlanModePersistentStateData planState)
     {
         var function = AIFunctionFactory.Create(() => "ok");
-        var baseState = AgentLoopState.InitialSafe([], "test-run", ConvId, "TestAgent");
+        var baseState = AgentLoopState.InitialSafe([], "test-run", "TestAgent");
         var state = baseState with
         {
             MiddlewareState = baseState.MiddlewareState.WithPlanModePersistent(planState)
@@ -502,7 +470,7 @@ public class PlanModeTests
         var session = new global::HPD.Agent.Session("session-1");
         var thread = new global::HPD.Agent.Thread("session-1", "test-agent") { Id = "thread-1" };
         var agentContext = new AgentContext(
-            "TestAgent", ConvId, state, coordinator, session, thread, CancellationToken.None);
+            "TestAgent", state, coordinator, session, thread, CancellationToken.None);
         var runConfig = new AgentRunConfig();
         var before = agentContext.AsBeforeFunction(
             function,

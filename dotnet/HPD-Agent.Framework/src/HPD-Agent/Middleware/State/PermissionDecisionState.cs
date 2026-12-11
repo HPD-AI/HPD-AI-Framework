@@ -44,7 +44,7 @@ public sealed record PermissionDecisionRecord
     /// <summary>Gets the deterministic identity of this approval or rule.</summary>
     public required string RecordId { get; init; }
     /// <summary>Gets the user interaction that produced the approval.</summary>
-    public required string PermissionId { get; init; }
+    public required string RequestId { get; init; }
     /// <summary>Gets the operation and policy approved by the user.</summary>
     public required PermissionDecisionKey Key { get; init; }
     /// <summary>Gets session or validated-rule persistence.</summary>

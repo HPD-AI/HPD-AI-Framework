@@ -106,11 +106,8 @@ public class Thread
     /// </summary>
     public Dictionary<string, object> Metadata { get; init; }
 
-    /// <summary>Session of the thread that created this thread, when one did.</summary>
-    public string? ParentSessionId { get; internal set; }
-
     /// <summary>The thread that created this thread, when one did.</summary>
-    public string? ParentThreadId { get; internal set; }
+    public ThreadKey? ParentThread { get; internal set; }
 
     /// <summary>
     /// Full ancestry chain for multi-level fork tracking.
@@ -236,8 +233,7 @@ public class Thread
         Dictionary<string, string> middlewareState,
         Dictionary<string, object>? metadata,
         List<string>? childThreads,
-        string? parentSessionId = null,
-        string? parentThreadId = null)
+        ThreadKey? parentThread = null)
     {
         Id = id;
         SessionId = sessionId;
@@ -251,9 +247,7 @@ public class Thread
         Description = description;
         Tags = tags;
         Metadata = metadata ?? [];
-        ParentSessionId = parentSessionId;
-        ParentThreadId = parentThreadId;
-        AgentEventRoutes.ValidateParentPair(parentSessionId, parentThreadId);
+        ParentThread = AgentEventRoutes.ValidateParent(parentThread);
         Ancestors = ancestors;
         MiddlewareState = middlewareState;
 
@@ -296,8 +290,7 @@ public class Thread
     /// <summary>Records the thread that created this thread.</summary>
     internal void SetParent(ThreadKey parent)
     {
-        ParentSessionId = parent.SessionId;
-        ParentThreadId = parent.ThreadId;
+        ParentThread = AgentEventRoutes.ValidateParent(parent);
     }
 
     /// <summary>

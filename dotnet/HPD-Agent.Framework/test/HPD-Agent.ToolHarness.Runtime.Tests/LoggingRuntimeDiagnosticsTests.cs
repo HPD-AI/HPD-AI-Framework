@@ -31,10 +31,9 @@ public sealed class LoggingRuntimeDiagnosticsTests
                     ["ToolHarnessIdentity"] = "tests:outside"
                 }
             });
-        var state = AgentLoopState.InitialSafe([], "run", "conversation", "agent");
+        var state = AgentLoopState.InitialSafe([], "run", "agent");
         var context = new AgentContext(
             "agent",
-            "conversation",
             state,
             new HPD.Events.Core.EventCoordinator(),
             new Session("session"),

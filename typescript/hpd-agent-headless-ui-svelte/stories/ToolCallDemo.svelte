@@ -59,7 +59,6 @@ index 3a1c0dd..90f4a31 100644
         toolharnessName: 'workspace',
         callType: 'Function',
         turnId: 'turn-1',
-        conversationId: 'conversation-1',
         executionId: 'run-1',
       };
     }
@@ -78,7 +77,6 @@ index 3a1c0dd..90f4a31 100644
       toolharnessName: 'workspace',
       callType: 'Function',
       turnId: 'turn-1',
-      conversationId: 'conversation-1',
       executionId: 'run-1',
     };
 

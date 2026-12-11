@@ -395,7 +395,7 @@ internal sealed class DebugExecutionPlanningService(
                     runtime.Workspace ??
                         throw new InvalidOperationException(
                             "The debug session lost its workspace binding."),
-                    context.FunctionCallId,
+                    context.CallId,
                     action,
                     result.DebugTreeId,
                     session.AdapterPlan.AdapterId,

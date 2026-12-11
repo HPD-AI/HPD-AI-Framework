@@ -41,7 +41,7 @@ function fakeClient(): AgentClient & { emit(event: AgentEvent): Promise<void> } 
       forkedAtMessageId: 'u1',
       forkedAtMessageIndex: 0,
     })],
-    ['runtime-child', thread('runtime-child', { parentSessionId: 's1', parentThreadId: 'main' })],
+    ['runtime-child', thread('runtime-child', { parentThread: { sessionId: 's1', threadId: 'main' } })],
   ]);
   const threadGraph: ThreadGraph = {
     threads: [...threads.values()],
@@ -123,9 +123,9 @@ function fakeClient(): AgentClient & { emit(event: AgentEvent): Promise<void> } 
     }),
     run: vi.fn(async () => ({ ok: true })),
     submitInput: vi.fn(async () => {}),
-    respond: vi.fn(async (response: { permissionId?: string; requestId?: string }) => ({
+    respond: vi.fn(async (response: { requestId?: string }) => ({
       status: 'accepted',
-      requestId: response.requestId ?? response.permissionId ?? '',
+      requestId: response.requestId ?? '',
       message: null,
       accepted: true,
     })),
@@ -211,7 +211,7 @@ describe('thread lifecycle scenario', () => {
       type: EventTypes.PERMISSION_REQUEST,
       permissionDomain: 'ToolExecution',
       choices: [{ id: 'allow_once', label: 'Allow once', kind: 'Allow' }, { id: 'deny_once', label: 'Deny', kind: 'Deny' }],
-      permissionId: 'p1',
+      requestId: 'p1',
       sourceName: 'permission',
       functionName: 'Bash',
       callId: 'call1',
@@ -236,7 +236,7 @@ describe('thread lifecycle scenario', () => {
     });
     expect(client.respond).toHaveBeenCalledWith({
       type: EventTypes.PERMISSION_RESPONSE,
-      permissionId: 'p1',
+      requestId: 'p1',
       sourceName: 'permission',
       choiceId: 'allow_once',
       sessionId: 's1',
@@ -245,7 +245,7 @@ describe('thread lifecycle scenario', () => {
 
     await client.emit({
       type: 'PERMISSION_RESPONSE',
-      permissionId: 'p1',
+      requestId: 'p1',
       agentId: 'agent', domain: 'ToolExecution', decisionKind: 'Allow', decisionSource: 'UserDecision',
       sessionId: 's1',
       threadId: 'main',

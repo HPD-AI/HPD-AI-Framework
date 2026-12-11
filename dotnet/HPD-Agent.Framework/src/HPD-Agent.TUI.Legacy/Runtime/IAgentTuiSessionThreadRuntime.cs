@@ -121,10 +121,10 @@ public sealed record AgentTuiForkThreadRequest(
     string? Description = null,
     IReadOnlyList<string>? Tags = null,
     IReadOnlyDictionary<string, object?>? Metadata = null,
-    string? OperationId = null);
+    string? ForkId = null);
 
 public sealed record AgentTuiThreadForkInfo(
-    string OperationId,
+    string ForkId,
     AgentTuiThreadInfo Target,
     long SourceSequence,
     ThreadForkOperationStatus Status);
@@ -164,8 +164,7 @@ public sealed record AgentTuiThreadInfo(
     int TotalForks = 0,
     IReadOnlyList<string>? Tags = null,
     IReadOnlyDictionary<string, string>? Ancestors = null,
-    string? ParentSessionId = null,
-    string? ParentThreadId = null,
+    ThreadKey? ParentThread = null,
     IReadOnlyDictionary<string, object?>? Metadata = null);
 
 public sealed record AgentTuiThreadGraph(

@@ -651,7 +651,7 @@ public sealed class RealtimeCallSessionTests
             RealtimeModel = client,
             Messages = messages,
             Options = new ChatOptions { Instructions = "Be brief." },
-            State = AgentLoopState.InitialSafe(messages, "run-call", "conversation-call", "CallAgent"),
+            State = AgentLoopState.InitialSafe(messages, "run-call", "CallAgent"),
             Iteration = 0,
             CallSession = call
         };

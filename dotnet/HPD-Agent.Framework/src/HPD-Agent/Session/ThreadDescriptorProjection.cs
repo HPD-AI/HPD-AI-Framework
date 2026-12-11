@@ -28,7 +28,7 @@ internal static class ThreadDescriptorProjection
                 tags = created.Tags?.ToArray() ?? [];
                 metadata = CopyMetadata(created.ThreadMetadata);
                 fork = CreateFork(created.ForkedFrom, created.ForkedAtMessageId, created.ForkedAtMessageIndex);
-                parent = AgentEventRoutes.ValidateParentPair(created.ParentSessionId, created.ParentThreadId);
+                parent = AgentEventRoutes.ValidateParent(created.ParentThread);
                 preparation = created.Preparation;
                 break;
 
@@ -38,7 +38,7 @@ internal static class ThreadDescriptorProjection
                 tags = updated.Tags?.ToArray() ?? [];
                 metadata = CopyMetadata(updated.ThreadMetadata);
                 fork = CreateFork(updated.ForkedFrom, updated.ForkedAtMessageId, updated.ForkedAtMessageIndex);
-                parent = AgentEventRoutes.ValidateParentPair(updated.ParentSessionId, updated.ParentThreadId);
+                parent = AgentEventRoutes.ValidateParent(updated.ParentThread);
                 break;
 
         }

@@ -25,8 +25,8 @@ public sealed class ContainerHistoryRewriteTests
         var tool = new ChatMessage(ChatRole.Tool, [result, otherResult])
         { MessageId = "tool-id", CreatedAt = created, AdditionalProperties = new() { ["custom"] = "result" }, RawRepresentation = new object() };
         var history = new List<ChatMessage> { assistant, tool };
-        var state = AgentLoopState.InitialSafe([], "run", "session", "test");
-        var context = new AgentContext("test", "session", state, new HPD.Events.Core.EventCoordinator(),
+        var state = AgentLoopState.InitialSafe([], "run", "test");
+        var context = new AgentContext("test", state, new HPD.Events.Core.EventCoordinator(),
             new HPD.Agent.Session("session"), new HPD.Agent.Thread("session"), default);
         var after = context.AsAfterMessageTurn(new ChatResponse(new ChatMessage(ChatRole.Assistant, "done")), history,
             new AgentRunConfig { Collapsing = new() { RecoveryHistoryMode = ContainerRecoveryHistoryMode.Rewrite } });

@@ -191,7 +191,6 @@ public class ImmutableRequestTests
         return AgentLoopState.InitialSafe(
             new List<ChatMessage>(),
             "run123",
-            "conv123",
             "TestAgent");
     }
 

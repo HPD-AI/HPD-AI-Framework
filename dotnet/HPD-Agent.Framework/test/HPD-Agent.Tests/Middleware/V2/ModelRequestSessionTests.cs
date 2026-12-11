@@ -100,7 +100,7 @@ public class AgentModelTurnRequestSessionTests
     // =========================================================================
 
     private static AgentLoopState CreateTestState()
-        => AgentLoopState.InitialSafe([], "run123", "conv123", "TestAgent");
+        => AgentLoopState.InitialSafe([], "run123", "TestAgent");
 
     private class TestChatClient : IChatClient
     {

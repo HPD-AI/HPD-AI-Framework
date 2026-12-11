@@ -8,15 +8,9 @@ namespace HPD.Agent.Planning;
 /// <summary>
 /// HPD-Agent AI ToolHarness for Plan Mode management.
 /// Provides functions for agents to create and manage execution plans.
-/// Uses MiddlewareState (PlanModePersistentStateData) for session-persistent plan storage.
+/// Uses thread-scoped MiddlewareState (PlanModePersistentStateData): each thread holds at most one plan.
 /// </summary>
 /// <remarks>
-/// <para><b>Multi-Plan Support:</b></para>
-/// <para>
-/// Plans are keyed by conversation ID, allowing multiple independent plans within a session.
-/// Each conversation can have at most one active plan at a time.
-/// </para>
-///
 /// <para><b>Session Persistence:</b></para>
 /// <para>
 /// Plans are automatically persisted to Thread.MiddlewareState at the end of each run
@@ -27,7 +21,7 @@ namespace HPD.Agent.Planning;
 /// <para>
 /// Plan tools receive FunctionExecutionContext as a runtime-only parameter.
 /// The context provides Analyze() for safe state reads, ResultMetadata for
-/// scheduler-owned state commits, and ConversationId for plan scoping.
+/// and scheduler-owned state commits; plan state is per thread.
 /// </para>
 /// </remarks>
 public class AgentPlanToolHarness
@@ -79,12 +73,6 @@ public class AgentPlanToolHarness
         [Description("Array of step descriptions (e.g., ['Analyze code', 'Refactor auth', 'Run tests'])")] string[] steps,
         FunctionExecutionContext context)
     {
-        var conversationId = context.ConversationId;
-        if (string.IsNullOrEmpty(conversationId))
-        {
-            return Result("Error: No conversation ID available.");
-        }
-
         if (string.IsNullOrEmpty(goal))
         {
             return Result("Error: Goal is required for creating a plan.");
@@ -96,11 +84,11 @@ public class AgentPlanToolHarness
         }
 
         var planState = context.Analyze(s => s.MiddlewareState.PlanModePersistent());
-        if (planState?.HasActivePlan(conversationId) == true)
+        if (planState?.HasActivePlan == true)
         {
-            var activePlan = planState.GetPlan(conversationId)!;
+            var activePlan = planState.Plan!;
             return Result(
-                $"Error: Plan {activePlan.Id} is still active for this conversation. Complete it before creating another plan.");
+                $"Error: Plan {activePlan.Id} is still active for this thread. Complete it before creating another plan.");
         }
 
         // Create the new plan using the immutable helper
@@ -108,19 +96,18 @@ public class AgentPlanToolHarness
 
         var evt = new PlanUpdatedEvent(
             PlanId: plan.Id,
-            ConversationId: conversationId,
             UpdateType: PlanUpdateType.Created,
             Plan: plan,
             Explanation: $"Created plan with goal '{goal}' and {plan.Steps.Count} steps",
             UpdatedAt: DateTimeOffset.UtcNow);
 
         var stepList = string.Join("\n", plan.Steps.Select((step, i) => $"  {step.Id}. {step.Description}"));
-        _logger?.LogInformation("Created plan {PlanId} for conversation {ConversationId} with goal: {Goal}", plan.Id, conversationId, goal);
+        _logger?.LogInformation("Created plan {PlanId} with goal: {Goal}", plan.Id, goal);
 
         return Result(
             context,
             $"Created plan {plan.Id} with {plan.Steps.Count} steps:\n{stepList}\n\nUse plan with action updateStep to mark progress.",
-            state => state.WithPlan(conversationId, plan),
+            state => state.WithPlan(plan),
             evt);
     }
 
@@ -130,28 +117,22 @@ public class AgentPlanToolHarness
         FunctionExecutionContext context,
         [Description("Optional notes about this step's progress, findings, or blockers")] string? notes = null)
     {
-        var conversationId = context.ConversationId;
-        if (string.IsNullOrEmpty(conversationId))
-        {
-            return Result("Error: No conversation ID available.");
-        }
-
         if (string.IsNullOrEmpty(stepId))
         {
             return Result("Error: Step ID is required.");
         }
 
-        // Check if plan exists for this conversation
+        // Check if plan exists for this thread
         var planState = context.Analyze(s => s.MiddlewareState.PlanModePersistent());
-        if (planState == null || !planState.HasActivePlan(conversationId))
+        if (planState == null || !planState.HasActivePlan)
         {
-            return Result("Error: No active plan exists for this conversation. Create a plan first using plan with action create.");
+            return Result("Error: No active plan exists for this thread. Create a plan first using plan with action create.");
         }
 
-        var plan = planState.GetPlan(conversationId);
+        var plan = planState.Plan;
         if (plan == null)
         {
-            return Result("Error: No active plan exists for this conversation. Create a plan first using plan with action create.");
+            return Result("Error: No active plan exists for this thread. Create a plan first using plan with action create.");
         }
 
         // Check if step exists
@@ -165,13 +146,12 @@ public class AgentPlanToolHarness
         var updatedPlan = plan.WithUpdatedStep(stepId, status, notes);
         var evt = new PlanUpdatedEvent(
             PlanId: plan.Id,
-            ConversationId: conversationId,
             UpdateType: PlanUpdateType.StepUpdated,
             Plan: updatedPlan,
             Explanation: $"Updated step {stepId} from {oldStatus} to {status}" + (notes != null ? $": {notes}" : ""),
             UpdatedAt: DateTimeOffset.UtcNow);
 
-        _logger?.LogInformation("Updated step {StepId} to {Status} for conversation {ConversationId}", stepId, status, conversationId);
+        _logger?.LogInformation("Updated step {StepId} to {Status}", stepId, status);
 
         var response = $"Updated step {stepId} to {status}";
         if (notes != null)
@@ -183,7 +163,6 @@ public class AgentPlanToolHarness
             response,
             state => ApplyToActivePlan(
                 state,
-                conversationId,
                 current => current.WithUpdatedStep(stepId, status, notes)),
             evt);
     }
@@ -193,28 +172,22 @@ public class AgentPlanToolHarness
         FunctionExecutionContext context,
         [Description("Optional: ID of step to insert after (e.g., '2'). If omitted, adds to end.")] string? afterStepId = null)
     {
-        var conversationId = context.ConversationId;
-        if (string.IsNullOrEmpty(conversationId))
-        {
-            return Result("Error: No conversation ID available.");
-        }
-
         if (string.IsNullOrEmpty(description))
         {
             return Result("Error: Step description is required.");
         }
 
-        // Check if plan exists for this conversation
+        // Check if plan exists for this thread
         var planState = context.Analyze(s => s.MiddlewareState.PlanModePersistent());
-        if (planState == null || !planState.HasActivePlan(conversationId))
+        if (planState == null || !planState.HasActivePlan)
         {
-            return Result("Error: No active plan exists for this conversation. Create a plan first using plan with action create.");
+            return Result("Error: No active plan exists for this thread. Create a plan first using plan with action create.");
         }
 
-        var plan = planState.GetPlan(conversationId);
+        var plan = planState.Plan;
         if (plan == null)
         {
-            return Result("Error: No active plan exists for this conversation.");
+            return Result("Error: No active plan exists for this thread.");
         }
 
         if (afterStepId != null && plan.GetStep(afterStepId) == null)
@@ -226,20 +199,18 @@ public class AgentPlanToolHarness
         var newStepId = (plan.Steps.Count + 1).ToString();
         var evt = new PlanUpdatedEvent(
             PlanId: plan.Id,
-            ConversationId: conversationId,
             UpdateType: PlanUpdateType.StepAdded,
             Plan: updatedPlan,
             Explanation: $"Added step {newStepId}: {description}" + (afterStepId != null ? $" after step {afterStepId}" : ""),
             UpdatedAt: DateTimeOffset.UtcNow);
 
-        _logger?.LogInformation("Added step {StepId}: {Description} for conversation {ConversationId}", newStepId, description, conversationId);
+        _logger?.LogInformation("Added step {StepId}: {Description}", newStepId, description);
 
         return Result(
             context,
             $"Added step {newStepId}: {description}",
             state => ApplyToActivePlan(
                 state,
-                conversationId,
                 current => current.WithAddedStep(description, afterStepId)),
             evt);
     }
@@ -248,47 +219,39 @@ public class AgentPlanToolHarness
         [Description("The note to add (e.g., 'Discovered auth uses JWT not sessions')")] string note,
         FunctionExecutionContext context)
     {
-        var conversationId = context.ConversationId;
-        if (string.IsNullOrEmpty(conversationId))
-        {
-            return Result("Error: No conversation ID available.");
-        }
-
         if (string.IsNullOrEmpty(note))
         {
             return Result("Error: Note content is required.");
         }
 
-        // Check if plan exists for this conversation
+        // Check if plan exists for this thread
         var planState = context.Analyze(s => s.MiddlewareState.PlanModePersistent());
-        if (planState == null || !planState.HasActivePlan(conversationId))
+        if (planState == null || !planState.HasActivePlan)
         {
-            return Result("Error: No active plan exists for this conversation. Create a plan first using plan with action create.");
+            return Result("Error: No active plan exists for this thread. Create a plan first using plan with action create.");
         }
 
-        var plan = planState.GetPlan(conversationId);
+        var plan = planState.Plan;
         if (plan == null)
         {
-            return Result("Error: No active plan exists for this conversation.");
+            return Result("Error: No active plan exists for this thread.");
         }
 
         var updatedPlan = plan.WithContextNote(note);
         var evt = new PlanUpdatedEvent(
             PlanId: plan.Id,
-            ConversationId: conversationId,
             UpdateType: PlanUpdateType.NoteAdded,
             Plan: updatedPlan,
             Explanation: $"Added context note: {note}",
             UpdatedAt: DateTimeOffset.UtcNow);
 
-        _logger?.LogInformation("Added context note for conversation {ConversationId}: {Note}", conversationId, note);
+        _logger?.LogInformation("Added context note: {Note}", note);
 
         return Result(
             context,
             $"Added context note: {note}",
             state => ApplyToActivePlan(
                 state,
-                conversationId,
                 current => current.WithContextNote(note)),
             evt);
     }
@@ -299,23 +262,17 @@ public class AgentPlanToolHarness
 
     private Task<object> CompletePlanAsync(FunctionExecutionContext context)
     {
-        var conversationId = context.ConversationId;
-        if (string.IsNullOrEmpty(conversationId))
-        {
-            return Result("Error: No conversation ID available.");
-        }
-
-        // Check if plan exists for this conversation
+        // Check if plan exists for this thread
         var planState = context.Analyze(s => s.MiddlewareState.PlanModePersistent());
-        if (planState == null || !planState.HasActivePlan(conversationId))
+        if (planState == null || !planState.HasActivePlan)
         {
-            return Result("Error: No active plan exists for this conversation.");
+            return Result("Error: No active plan exists for this thread.");
         }
 
-        var plan = planState.GetPlan(conversationId);
+        var plan = planState.Plan;
         if (plan == null)
         {
-            return Result("Error: No active plan exists for this conversation.");
+            return Result("Error: No active plan exists for this thread.");
         }
 
         var incompleteSteps = plan.Steps.Where(s => s.Status != PlanStepStatus.Completed).ToList();
@@ -329,33 +286,30 @@ public class AgentPlanToolHarness
         var completedPlan = plan.AsCompleted();
         var evt = new PlanUpdatedEvent(
             PlanId: plan.Id,
-            ConversationId: conversationId,
             UpdateType: PlanUpdateType.Completed,
             Plan: completedPlan,
             Explanation: $"Completed plan: {plan.Goal}",
             UpdatedAt: DateTimeOffset.UtcNow);
 
-        _logger?.LogInformation("Completed plan {PlanId} for conversation {ConversationId}: {Goal}", plan.Id, conversationId, plan.Goal);
+        _logger?.LogInformation("Completed plan {PlanId}: {Goal}", plan.Id, plan.Goal);
 
         return Result(
             context,
             $"Plan {plan.Id} marked as complete! Goal '{plan.Goal}' achieved.",
             state => ApplyToActivePlan(
                 state,
-                conversationId,
                 static current => current.AsCompleted()),
             evt);
     }
 
     private static PlanModePersistentStateData ApplyToActivePlan(
         PlanModePersistentStateData state,
-        string conversationId,
         Func<AgentPlanData, AgentPlanData> update)
     {
-        var current = state.GetPlan(conversationId);
+        var current = state.Plan;
         return current is null || current.IsComplete
             ? state
-            : state.WithPlan(conversationId, update(current));
+            : state.WithPlan(update(current));
     }
 }
 
