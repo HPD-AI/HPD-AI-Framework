@@ -4,7 +4,7 @@ using System.Runtime.CompilerServices;
 [assembly: InternalsVisibleTo("HPD-Agent.FFI")]
 
 // Make internals visible to the TUI layer
-[assembly: InternalsVisibleTo("HPD-Agent.TUI")]
+[assembly: InternalsVisibleTo("HPD-Agent.TUI.Legacy")]
 
 // Make internals visible to the MCP layer (needed for AddParentToolMetadata in flat mode)
 [assembly: InternalsVisibleTo("HPD-Agent.MCP")]

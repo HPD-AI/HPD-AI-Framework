@@ -107,7 +107,7 @@
     <InternalsVisibleTo Include="HPD-Agent.Permissions.Tests" />
     <InternalsVisibleTo Include="HPD-Agent.Hosting" />
     <InternalsVisibleTo Include="HPD-Agent.Hosting.Tests" />
-    <InternalsVisibleTo Include="HPD-Agent.TUI" />
+    <InternalsVisibleTo Include="HPD-Agent.TUI.Legacy" />
     <InternalsVisibleTo Include="HPD-Agent.FFI" />
     <InternalsVisibleTo Include="HPD-Agent.Harness.Coding" />
     <InternalsVisibleTo Include="HPD-Agent.Harness.Coding.TUI" />

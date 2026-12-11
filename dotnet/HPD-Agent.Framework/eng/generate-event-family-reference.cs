@@ -25,7 +25,7 @@ if (args.Length != 1)
 
 string[] assemblies =
 [
-    "HPD-Agent", "HPD-Agent.Harness.Coding", "HPD-Agent.TUI", "HPD-Agent.Harness.Coding.TUI",
+    "HPD-Agent", "HPD-Agent.Harness.Coding", "HPD-Agent.TUI.Legacy", "HPD-Agent.Harness.Coding.TUI",
     "HPD-Agent.Workflows", "HPD-Agent.Evaluations", "HPD-Agent.Bots.Abstractions"
 ];
 foreach (var name in assemblies)

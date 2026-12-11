@@ -3,7 +3,7 @@
   <PropertyGroup>
     <TargetFrameworks>net11.0;net10.0</TargetFrameworks>
     <RootNamespace>HPD.Agent.TUI.Tests</RootNamespace>
-    <AssemblyName>HPD-Agent.TUI.Tests</AssemblyName>
+    <AssemblyName>HPD-Agent.TUI.Legacy.Tests</AssemblyName>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <IsPackable>false</IsPackable>
@@ -23,7 +23,7 @@
   </ItemGroup>
 
   <ItemGroup>
-    <ProjectReference Include="../../src/HPD-Agent.TUI/HPD-Agent.TUI.csproj" />
+    <ProjectReference Include="../../src/HPD-Agent.TUI.Legacy/HPD-Agent.TUI.Legacy.csproj" />
     <ProjectReference Include="../../../HPD-TUI.Framework/src/HPD-TUI.csproj" />
   </ItemGroup>
 

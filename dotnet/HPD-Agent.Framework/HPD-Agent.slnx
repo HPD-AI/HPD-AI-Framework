@@ -116,6 +116,7 @@
   </Folder>
   <Folder Name="/TUI/">
     <Project Path="src/HPD-Agent.TUI/HPD-Agent.TUI.csproj" />
+    <Project Path="src/HPD-Agent.TUI.Legacy/HPD-Agent.TUI.Legacy.csproj" />
     <Project Path="src/HPD-Agent.ModelsDev/HPD-Agent.ModelsDev.csproj" />
   </Folder>
   <Folder Name="/Shared/">
@@ -177,7 +178,7 @@
     <Project Path="test/HPD-Agent.Sandbox.VirtualMachine.Tests/HPD-Agent.Sandbox.VirtualMachine.Tests.csproj" />
     <Project Path="test/HPD-Agent.Harness.Coding.Tests/HPD-Agent.Harness.Coding.Tests.csproj" />
     <Project Path="test/HPD-Agent.Harness.Coding.TUI.Tests/HPD-Agent.Harness.Coding.TUI.Tests.csproj" />
-    <Project Path="test/HPD-Agent.TUI.Tests/HPD-Agent.TUI.Tests.csproj" />
+    <Project Path="test/HPD-Agent.TUI.Legacy.Tests/HPD-Agent.TUI.Legacy.Tests.csproj" />
     <Project Path="test/HPD-Agent.ModelsDev.Tests/HPD-Agent.ModelsDev.Tests.csproj" />
     <Project Path="test/HPD-Agent.DevApp/HPD-Agent.DevApp.csproj" />
     <Project Path="test/HPD-Agent.CodingCli/HPD-Agent.CodingCli.csproj" />
