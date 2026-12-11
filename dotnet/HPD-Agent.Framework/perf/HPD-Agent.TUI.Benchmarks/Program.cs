@@ -5,7 +5,7 @@ using BenchmarkDotNet.Running;
 using HPD.Agent.TUI.Benchmarks;
 
 BenchmarkSwitcher
-    .FromAssembly(typeof(TranscriptViewBenchmark).Assembly)
+    .FromAssembly(typeof(AgentEventRoutingBenchmark).Assembly)
     .Run(args, BenchmarkConfig.Instance);
 
 internal sealed class BenchmarkConfig : ManualConfig

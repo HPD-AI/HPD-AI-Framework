@@ -14,7 +14,7 @@
   </ItemGroup>
 
   <ItemGroup>
-    <ProjectReference Include="..\..\src\HPD-Agent.TUI.Legacy\HPD-Agent.TUI.Legacy.csproj" />
+    <ProjectReference Include="..\..\src\HPD-Agent.TUI\HPD-Agent.TUI.csproj" />
   </ItemGroup>
 
 </Project>
