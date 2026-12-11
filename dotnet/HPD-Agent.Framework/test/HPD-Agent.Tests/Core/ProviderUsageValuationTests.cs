@@ -60,6 +60,7 @@ public sealed class ProviderUsageValuationTests
     [InlineData(ProviderOperationKind.HostedFileOperation, ProviderClientFamily.HostedFiles)]
     [InlineData(ProviderOperationKind.VoiceActivityDetection, ProviderClientFamily.VoiceActivityDetection)]
     [InlineData(ProviderOperationKind.EndOfTurnDetection, ProviderClientFamily.EndOfTurnDetection)]
+    [InlineData(ProviderOperationKind.Decision, ProviderClientFamily.Decision)]
     public async Task Shared_provider_boundary_terminalizes_every_non_model_family(
         ProviderOperationKind kind,
         ProviderClientFamily family)

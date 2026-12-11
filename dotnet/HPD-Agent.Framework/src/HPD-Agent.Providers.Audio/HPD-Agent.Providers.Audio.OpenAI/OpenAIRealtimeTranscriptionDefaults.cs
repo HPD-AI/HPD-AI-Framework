@@ -33,7 +33,7 @@ internal sealed class OpenAIRealtimeTranscriptionDefaults(IRealtimeClient inner)
 }
 
 /// <summary>
-/// An OpenAI realtime session with the messages Microsoft.Extensions.AI 10.11 does not map:
+/// An OpenAI realtime session with the messages Microsoft.Extensions.AI 11.1 does not map:
 /// </summary>
 /// <remarks>
 /// <list type="bullet">

@@ -68,6 +68,7 @@
     <ProjectReference Include="../../src/HPD-Agent.Providers/HPD-Agent.Providers.Zai/HPD-Agent.Providers.Zai.csproj" />
     <ProjectReference Include="../../src/HPD-Agent.Providers/HPD-Agent.Providers.MiniMax/HPD-Agent.Providers.MiniMax.csproj" />
     <ProjectReference Include="../../src/HPD-Agent.Providers/HPD-Agent.Providers.Together/HPD-Agent.Providers.Together.csproj" Condition="$([MSBuild]::IsTargetFrameworkCompatible('$(TargetFramework)', 'net10.0'))" />
+    <ProjectReference Include="../../src/HPD-Agent.Providers/HPD-Agent.Providers.TypeSafe/HPD-Agent.Providers.TypeSafe.csproj" Condition="$([MSBuild]::IsTargetFrameworkCompatible('$(TargetFramework)', 'net10.0'))" />
     <ProjectReference Include="../../src/HPD-Agent.Providers/HPD-Agent.Providers.Xai/HPD-Agent.Providers.Xai.csproj" />
     <ProjectReference Include="../../src/HPD-Agent.Providers/HPD-Agent.Providers.Groq/HPD-Agent.Providers.Groq.csproj" Condition="$([MSBuild]::IsTargetFrameworkCompatible('$(TargetFramework)', 'net10.0'))" />
     <ProjectReference Include="../../src/HPD-Agent.Providers/HPD-Agent.Providers.Moonshot/HPD-Agent.Providers.Moonshot.csproj" Condition="$([MSBuild]::IsTargetFrameworkCompatible('$(TargetFramework)', 'net10.0'))" />

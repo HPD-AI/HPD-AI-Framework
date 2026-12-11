@@ -1,4 +1,4 @@
-#pragma warning disable MEAI001 // HPD pins Microsoft.Extensions.AI 10.11 while adopting its experimental realtime and media contracts.
+#pragma warning disable MEAI001 // HPD pins Microsoft.Extensions.AI 11.1 while adopting its experimental realtime and media contracts.
 using HPD.Agent.Providers;
 using Microsoft.Extensions.AI;
 using Microsoft.Extensions.Caching.Distributed;
@@ -205,6 +205,20 @@ public static class AgentConfigExtensions
         ArgumentNullException.ThrowIfNull(config);
         ArgumentNullException.ThrowIfNull(middleware);
         Family<HostedFilesClientConfig>(config, ProviderClientFamily.HostedFiles).Middleware.Add(middleware);
+        return config;
+    }
+
+    /// <summary>Appends a wrapper applied to the agent's decision client.</summary>
+    /// <param name="config">The definition.</param>
+    /// <param name="middleware">Wraps an <see cref="IDecisionClient"/>.</param>
+    /// <returns>The same definition.</returns>
+    public static AgentConfig UseDecisionClientMiddleware(
+        this AgentConfig config,
+        Func<IDecisionClient, IServiceProvider?, IDecisionClient> middleware)
+    {
+        ArgumentNullException.ThrowIfNull(config);
+        ArgumentNullException.ThrowIfNull(middleware);
+        Family<DecisionClientConfig>(config, ProviderClientFamily.Decision).Middleware.Add(middleware);
         return config;
     }
 

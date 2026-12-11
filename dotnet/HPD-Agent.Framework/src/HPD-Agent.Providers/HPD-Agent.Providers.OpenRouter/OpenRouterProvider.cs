@@ -11,15 +11,25 @@ using HPD.Agent.Providers;
 using HPD.Agent.ErrorHandling;
 using Microsoft.Extensions.AI;
 using HPD.Agent;
+
+#pragma warning disable MEAI001 // Decision clients are an experimental Microsoft.Extensions.AI contract.
 namespace HPD.Agent.Providers.OpenRouter;
 
 [HpdProvider("openrouter", "OpenRouter", DocumentationUrl = "https://openrouter.ai/docs")]
 [HpdProviderBackend("platform", ProviderAuthenticationKind.ApiKey, IsDefaultBackend = true, IsDefaultAuthentication = true, DefaultSecretKey = "openrouter:ApiKey")]
 [HpdProviderFamily(ProviderClientFamily.Chat)]
+[HpdProviderFamily(ProviderClientFamily.Decision)]
 [HpdProviderPayload(ProviderClientFamily.Chat, ProviderPayloadKind.Configuration, typeof(OpenRouterProviderConfig), typeof(OpenRouterJsonContext))]
+[HpdProviderPayload(ProviderClientFamily.Decision, ProviderPayloadKind.Configuration, typeof(OpenRouterProviderConfig), typeof(OpenRouterJsonContext))]
 [HpdProviderSecretAlias("openrouter:ApiKey", "OPENROUTER_API_KEY")]
-internal class OpenRouterProvider : IProvider, IProviderClientFactory<IChatClient>, IProviderSecretAliasProvider
+internal class OpenRouterProvider :
+    IProvider,
+    IProviderClientFactory<IChatClient>,
+    IProviderClientFactory<IDecisionClient>,
+    IProviderSecretAliasProvider
 {
+    internal static readonly Uri DefaultEndpoint = new("https://openrouter.ai/api/v1/");
+
     public string ProviderKey => "openrouter";
     public string DisplayName => "OpenRouter";
 
@@ -48,14 +58,8 @@ internal class OpenRouterProvider : IProvider, IProviderClientFactory<IChatClien
         var config = context.EffectiveConfig;
         var apiKey = ProviderClientConstructionUtilities.GetRequiredApiKey(context.CredentialBinding);
 
-        var attributionInfo = ExtractAttributionInfo(config);
-
-        var httpClient = context.Services.HttpClientFactory.CreateClient("hpd-provider-openrouter");
-        httpClient.BaseAddress = config.Endpoint ?? new Uri("https://openrouter.ai/api/v1/");
-
-        httpClient.DefaultRequestHeaders.Add("Authorization", $"Bearer {apiKey}");
-        httpClient.DefaultRequestHeaders.Add("HTTP-Referer", attributionInfo.Referer);
-        httpClient.DefaultRequestHeaders.Add("X-Title", attributionInfo.Title);
+        var httpClient = CreateHttpClient(context, apiKey, "hpd-provider-openrouter");
+        httpClient.BaseAddress = config.Endpoint ?? DefaultEndpoint;
 
         var modelName = config.ModelName
             ?? throw new InvalidOperationException("The OpenRouter provider requires a model name.");
@@ -65,6 +69,37 @@ internal class OpenRouterProvider : IProvider, IProviderClientFactory<IChatClien
             Client = client,
             Owner = ProviderClientConstructionUtilities.Own(client, httpClient)
         });
+    }
+
+    /// <summary>A decision client for OpenRouter's System One endpoint, <c>{endpoint}/systemone</c>.</summary>
+    ValueTask<ProviderClientConstruction<IDecisionClient>> IProviderClientFactory<IDecisionClient>.CreateAsync(
+        ProviderClientConstructionContext context,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(context);
+        cancellationToken.ThrowIfCancellationRequested();
+        var config = context.EffectiveConfig;
+        var apiKey = ProviderClientConstructionUtilities.GetRequiredApiKey(context.CredentialBinding);
+        var modelName = config.ModelName
+            ?? throw new InvalidOperationException("OpenRouter decisions require a model name.");
+        var httpClient = CreateHttpClient(context, apiKey, "hpd-provider-openrouter-decisions");
+        IDecisionClient client = new SystemOneDecisionClient(
+            httpClient, config.Endpoint ?? DefaultEndpoint, ProviderKey, modelName);
+        return ValueTask.FromResult(new ProviderClientConstruction<IDecisionClient>
+        {
+            Client = client,
+            Owner = ProviderClientConstructionUtilities.Own(client, httpClient)
+        });
+    }
+
+    private static HttpClient CreateHttpClient(ProviderClientConstructionContext context, string apiKey, string name)
+    {
+        var attributionInfo = ExtractAttributionInfo(context.EffectiveConfig);
+        var httpClient = context.Services.HttpClientFactory.CreateClient(name);
+        httpClient.DefaultRequestHeaders.Add("Authorization", $"Bearer {apiKey}");
+        httpClient.DefaultRequestHeaders.Add("HTTP-Referer", attributionInfo.Referer);
+        httpClient.DefaultRequestHeaders.Add("X-Title", attributionInfo.Title);
+        return httpClient;
     }
 
     public IProviderErrorHandler CreateErrorHandler()
@@ -97,6 +132,10 @@ internal class OpenRouterProvider : IProvider, IProviderClientFactory<IChatClien
                         ["SupportsZeroDataRetention"] = true,
                         ["AttributionRequirements"] = "Set OpenRouterProviderConfig.HttpReferer and OpenRouterProviderConfig.AppName for app rankings"
                     }
+                },
+                [ProviderClientFamily.Decision] = new()
+                {
+                    Family = ProviderClientFamily.Decision
                 }
             }
         };

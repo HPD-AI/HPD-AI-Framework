@@ -1,4 +1,4 @@
-#pragma warning disable MEAI001 // HPD pins Microsoft.Extensions.AI 10.11 while adopting its experimental realtime and media contracts.
+#pragma warning disable MEAI001 // HPD pins Microsoft.Extensions.AI 11.1 while adopting its experimental realtime and media contracts.
 using System.Text.Json.Serialization;
 using HPD.Agent.Providers;
 using Microsoft.Extensions.AI;
@@ -25,6 +25,9 @@ public interface ISpeechToTextProviderOptions : IProviderConfig;
 
 /// <summary>Marks provider-specific hosted-file operation options.</summary>
 public interface IHostedFileProviderOptions : IProviderConfig;
+
+/// <summary>Marks provider-specific decision operation options.</summary>
+public interface IDecisionProviderOptions : IProviderConfig;
 
 /// <summary>Serializable audio-format defaults for a Realtime session.</summary>
 public sealed class RealtimeAudioFormatRunConfig
@@ -256,3 +259,28 @@ public sealed class VoiceActivityClientConfig : ProviderClientConfig;
 
 /// <summary>Common provider-family selection consumed by semantic end-of-turn detection.</summary>
 public sealed class EndOfTurnClientConfig : ProviderClientConfig;
+
+/// <summary>
+/// Provider selection for decision clients (<see cref="IDecisionClient"/>): models that answer yes/no, choice and
+/// score questions with a probability for each allowed answer. The model comes from <see cref="ProviderClientConfig"/>;
+/// decisions have no other portable defaults.
+/// </summary>
+public sealed class DecisionClientConfig : ProviderClientConfig
+{
+    /// <summary>Gets or sets provider-specific decision options.</summary>
+    [JsonIgnore]
+    public IDecisionProviderOptions? ProviderOptions { get; set; }
+
+    /// <summary>Gets or sets a code-supplied decision client used instead of one the provider creates.</summary>
+    [ProcessLocal]
+    [JsonIgnore]
+    public ClientOverride<IDecisionClient>? Override { get; set; }
+
+    /// <summary>
+    /// Gets the code-supplied wrappers applied, in order, to every decision client the agent resolves.
+    /// The first wrapper is outermost. Read from the agent definition.
+    /// </summary>
+    [ProcessLocal]
+    [JsonIgnore]
+    public List<Func<IDecisionClient, IServiceProvider?, IDecisionClient>> Middleware { get; set; } = [];
+}

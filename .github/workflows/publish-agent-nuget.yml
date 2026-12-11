@@ -288,6 +288,7 @@ jobs:
             "dotnet/HPD-Agent.Framework/src/HPD-Agent.Providers/HPD-Agent.Providers.Scaleway/HPD-Agent.Providers.Scaleway.csproj"
             "dotnet/HPD-Agent.Framework/src/HPD-Agent.Providers/HPD-Agent.Providers.SiliconFlow/HPD-Agent.Providers.SiliconFlow.csproj"
             "dotnet/HPD-Agent.Framework/src/HPD-Agent.Providers/HPD-Agent.Providers.Together/HPD-Agent.Providers.Together.csproj"
+            "dotnet/HPD-Agent.Framework/src/HPD-Agent.Providers/HPD-Agent.Providers.TypeSafe/HPD-Agent.Providers.TypeSafe.csproj"
             "dotnet/HPD-Agent.Framework/src/HPD-Agent.Providers/HPD-Agent.Providers.Venice/HPD-Agent.Providers.Venice.csproj"
             "dotnet/HPD-Agent.Framework/src/HPD-Agent.Providers/HPD-Agent.Providers.Xai/HPD-Agent.Providers.Xai.csproj"
             "dotnet/HPD-Agent.Framework/src/HPD-Agent.Providers/HPD-Agent.Providers.Zai/HPD-Agent.Providers.Zai.csproj"

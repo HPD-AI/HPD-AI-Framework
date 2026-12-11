@@ -1,4 +1,4 @@
-#pragma warning disable MEAI001 // HPD pins Microsoft.Extensions.AI 10.11 while adopting its experimental realtime and media contracts.
+#pragma warning disable MEAI001 // HPD pins Microsoft.Extensions.AI 11.1 while adopting its experimental realtime and media contracts.
 using Microsoft.Extensions.AI;
 using System.Collections.Concurrent;
 using HPD.Agent.Middleware;
@@ -47,6 +47,7 @@ internal sealed partial class Agent : IAsyncDisposable
     private readonly ProviderClientManager<IImageGenerator> _imageGeneratorManager = new();
     private readonly ProviderClientManager<IEmbeddingGenerator> _embeddingGeneratorManager = new();
     private readonly ProviderClientManager<IHostedFileClient> _hostedFileClientManager = new();
+    private readonly ProviderClientManager<IDecisionClient> _decisionClientManager = new();
     private readonly AgentClientSet _clientSet;
     private readonly string _name;
     private readonly ChatClientMetadata _metadata;
@@ -5613,6 +5614,7 @@ internal sealed partial class Agent : IAsyncDisposable
         await AttemptAsync(_imageGeneratorManager.DisposeAsync).ConfigureAwait(false);
         await AttemptAsync(_embeddingGeneratorManager.DisposeAsync).ConfigureAwait(false);
         await AttemptAsync(_hostedFileClientManager.DisposeAsync).ConfigureAwait(false);
+        await AttemptAsync(_decisionClientManager.DisposeAsync).ConfigureAwait(false);
         await AttemptAsync(DisposeComponentManagersAsync).ConfigureAwait(false);
         await AttemptAsync(_realtimeProviderProtocolParticipant.DisposeAsync).ConfigureAwait(false);
         if (_ownedHttpClients != null)

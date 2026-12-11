@@ -689,6 +689,7 @@ public static class HpdAgentConfigSerializer
         TextToSpeechClientConfig tts => tts.ProviderOptions,
         SpeechToTextClientConfig stt => stt.ProviderOptions,
         HostedFilesClientConfig files => files.ProviderOptions,
+        DecisionClientConfig decision => decision.ProviderOptions,
         _ => null
     };
 
@@ -768,6 +769,9 @@ public static class HpdAgentConfigSerializer
                 break;
             case HostedFilesClientConfig files:
                 files.ProviderOptions = (IHostedFileProviderOptions)value;
+                break;
+            case DecisionClientConfig decision:
+                decision.ProviderOptions = (IDecisionProviderOptions)value;
                 break;
         }
     }
@@ -885,7 +889,8 @@ public static class HpdAgentConfigSerializer
         ("speechToText", ProviderClientFamily.SpeechToText),
         ("hostedFiles", ProviderClientFamily.HostedFiles),
         ("voiceActivity", ProviderClientFamily.VoiceActivityDetection),
-        ("endOfTurn", ProviderClientFamily.EndOfTurnDetection)
+        ("endOfTurn", ProviderClientFamily.EndOfTurnDetection),
+        ("decision", ProviderClientFamily.Decision)
     ];
 
     private sealed record ExtractedPayload(

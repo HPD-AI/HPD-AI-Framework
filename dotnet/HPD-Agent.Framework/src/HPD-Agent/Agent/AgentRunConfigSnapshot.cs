@@ -180,7 +180,8 @@ internal static class AgentRunConfigSnapshot
         SpeechToText = CloneClient<SpeechToTextClientConfig>(source.SpeechToText),
         HostedFiles = CloneClient<HostedFilesClientConfig>(source.HostedFiles),
         VoiceActivity = CloneClient<VoiceActivityClientConfig>(source.VoiceActivity),
-        EndOfTurn = CloneClient<EndOfTurnClientConfig>(source.EndOfTurn)
+        EndOfTurn = CloneClient<EndOfTurnClientConfig>(source.EndOfTurn),
+        Decision = CloneClient<DecisionClientConfig>(source.Decision)
     };
 
     private static TConfig? CloneClient<TConfig>(TConfig? source)
@@ -239,6 +240,11 @@ internal static class AgentRunConfigSnapshot
                     files.ProviderOptions = SnapshotPayload(composition, files.Provider?.Key, family,
                         ProviderPayloadKind.OperationOptions, files.ProviderOptions,
                         $"Clients.{family}.ProviderOptions") as IHostedFileProviderOptions;
+                    break;
+                case DecisionClientConfig decision:
+                    decision.ProviderOptions = SnapshotPayload(composition, decision.Provider?.Key, family,
+                        ProviderPayloadKind.OperationOptions, decision.ProviderOptions,
+                        $"Clients.{family}.ProviderOptions") as IDecisionProviderOptions;
                     break;
             }
         }

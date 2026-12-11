@@ -1,4 +1,4 @@
-#pragma warning disable MEAI001 // HPD pins Microsoft.Extensions.AI 10.11 while adopting its experimental realtime and media contracts.
+#pragma warning disable MEAI001 // HPD pins Microsoft.Extensions.AI 11.1 while adopting its experimental realtime and media contracts.
 // HPD-Agent/Providers/ProviderRegistryExtensions.cs
 using System;
 using System.Linq;
@@ -97,6 +97,8 @@ public static class ProviderRegistryExtensions
             return ProviderClientFamily.Embeddings.ToString();
         if (providerType == typeof(IProviderClientFactory<Microsoft.Extensions.AI.IHostedFileClient>))
             return ProviderClientFamily.HostedFiles.ToString();
+        if (providerType == typeof(IProviderClientFactory<Microsoft.Extensions.AI.IDecisionClient>))
+            return ProviderClientFamily.Decision.ToString();
         return providerType.Name;
     }
 }

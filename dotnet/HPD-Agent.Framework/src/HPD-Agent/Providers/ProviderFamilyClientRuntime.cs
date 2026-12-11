@@ -1,4 +1,4 @@
-#pragma warning disable MEAI001 // HPD pins Microsoft.Extensions.AI 10.11 while adopting its experimental realtime and media contracts.
+#pragma warning disable MEAI001 // HPD pins Microsoft.Extensions.AI 11.1 while adopting its experimental realtime and media contracts.
 using Microsoft.Extensions.DependencyInjection;
 
 namespace HPD.Agent.Providers;
@@ -205,7 +205,11 @@ internal sealed class ProviderFamilyClientRuntime
         }
     }
 
-    private static TClient AddUsageAccounting<TClient>(
+    /// <summary>
+    /// Wraps a provider-created client of a non-chat family so each call inside a message turn reports a
+    /// <see cref="ProviderOperationUsageEvent"/>. Chat and realtime responses are accounted by the agent loop.
+    /// </summary>
+    internal static TClient AddUsageAccounting<TClient>(
         TClient client,
         ProviderClientFamily family,
         string providerKey,
@@ -222,6 +226,8 @@ internal sealed class ProviderFamilyClientRuntime
                 new UsageAccountingImageGenerator(images, providerKey, modelId),
             ProviderClientFamily.HostedFiles when client is Microsoft.Extensions.AI.IHostedFileClient files =>
                 new UsageAccountingHostedFileClient(files, providerKey),
+            ProviderClientFamily.Decision when client is Microsoft.Extensions.AI.IDecisionClient decisions =>
+                new UsageAccountingDecisionClient(decisions, providerKey, modelId),
             _ => client
         };
         return (TClient)accounted;

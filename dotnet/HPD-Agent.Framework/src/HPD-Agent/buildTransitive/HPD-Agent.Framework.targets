@@ -1,4 +1,12 @@
 <Project>
+  <!--
+    HPD-Agent's public API carries Microsoft.Extensions.AI contracts that Microsoft marks experimental (MEAI001):
+    realtime, hosted files, decisions. HPD supports them, so applications use them without a #pragma. Set
+    HpdAgentSuppressMeaiExperimentalWarnings to false to see Microsoft's warning again.
+  -->
+  <PropertyGroup Condition="'$(HpdAgentSuppressMeaiExperimentalWarnings)' != 'false'">
+    <NoWarn>$(NoWarn);MEAI001</NoWarn>
+  </PropertyGroup>
   <PropertyGroup>
     <HpdAgentApplication Condition="'$(HpdAgentApplication)' == '' And '$(OutputType)' == 'Exe'">true</HpdAgentApplication>
     <HpdAgentEventPrecompilerPath Condition="'$(HpdAgentEventPrecompilerPath)' == ''">$(MSBuildThisFileDirectory)..\tools\net10.0\HPD-Agent.EventPrecompiler.dll</HpdAgentEventPrecompilerPath>

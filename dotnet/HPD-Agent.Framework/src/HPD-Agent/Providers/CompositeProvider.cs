@@ -1,4 +1,4 @@
-#pragma warning disable MEAI001 // HPD pins Microsoft.Extensions.AI 10.11 while adopting its experimental realtime and media contracts.
+#pragma warning disable MEAI001 // HPD pins Microsoft.Extensions.AI 11.1 while adopting its experimental realtime and media contracts.
 using HPD.Agent.ErrorHandling;
 using Microsoft.Extensions.AI;
 
@@ -12,7 +12,8 @@ internal sealed class CompositeProvider :
     IProviderClientFactory<IRealtimeClient>,
     IProviderClientFactory<IImageGenerator>,
     IProviderClientFactory<IEmbeddingGenerator>,
-    IProviderClientFactory<IHostedFileClient>
+    IProviderClientFactory<IHostedFileClient>,
+    IProviderClientFactory<IDecisionClient>
 {
     private readonly List<IProvider> _providers = [];
 
@@ -65,6 +66,7 @@ internal sealed class CompositeProvider :
     ProviderClientCredentialBinding IProviderClientFactory<IImageGenerator>.ResolveCredentialBinding(ProviderClientBindingDescriptor descriptor) => ResolveBinding<IImageGenerator>(ProviderClientFamily.ImageGeneration, descriptor);
     ProviderClientCredentialBinding IProviderClientFactory<IEmbeddingGenerator>.ResolveCredentialBinding(ProviderClientBindingDescriptor descriptor) => ResolveBinding<IEmbeddingGenerator>(ProviderClientFamily.Embeddings, descriptor);
     ProviderClientCredentialBinding IProviderClientFactory<IHostedFileClient>.ResolveCredentialBinding(ProviderClientBindingDescriptor descriptor) => ResolveBinding<IHostedFileClient>(ProviderClientFamily.HostedFiles, descriptor);
+    ProviderClientCredentialBinding IProviderClientFactory<IDecisionClient>.ResolveCredentialBinding(ProviderClientBindingDescriptor descriptor) => ResolveBinding<IDecisionClient>(ProviderClientFamily.Decision, descriptor);
 
     ValueTask<ProviderClientConstruction<IChatClient>> IProviderClientFactory<IChatClient>.CreateAsync(ProviderClientConstructionContext context, CancellationToken cancellationToken) => CreateAsync<IChatClient>(ProviderClientFamily.Chat, context, cancellationToken);
     ValueTask<ProviderClientConstruction<ITextToSpeechClient>> IProviderClientFactory<ITextToSpeechClient>.CreateAsync(ProviderClientConstructionContext context, CancellationToken cancellationToken) => CreateAsync<ITextToSpeechClient>(ProviderClientFamily.TextToSpeech, context, cancellationToken);
@@ -73,6 +75,7 @@ internal sealed class CompositeProvider :
     ValueTask<ProviderClientConstruction<IImageGenerator>> IProviderClientFactory<IImageGenerator>.CreateAsync(ProviderClientConstructionContext context, CancellationToken cancellationToken) => CreateAsync<IImageGenerator>(ProviderClientFamily.ImageGeneration, context, cancellationToken);
     ValueTask<ProviderClientConstruction<IEmbeddingGenerator>> IProviderClientFactory<IEmbeddingGenerator>.CreateAsync(ProviderClientConstructionContext context, CancellationToken cancellationToken) => CreateAsync<IEmbeddingGenerator>(ProviderClientFamily.Embeddings, context, cancellationToken);
     ValueTask<ProviderClientConstruction<IHostedFileClient>> IProviderClientFactory<IHostedFileClient>.CreateAsync(ProviderClientConstructionContext context, CancellationToken cancellationToken) => CreateAsync<IHostedFileClient>(ProviderClientFamily.HostedFiles, context, cancellationToken);
+    ValueTask<ProviderClientConstruction<IDecisionClient>> IProviderClientFactory<IDecisionClient>.CreateAsync(ProviderClientConstructionContext context, CancellationToken cancellationToken) => CreateAsync<IDecisionClient>(ProviderClientFamily.Decision, context, cancellationToken);
 
     public IProviderErrorHandler CreateErrorHandler() => _providers[0].CreateErrorHandler();
 

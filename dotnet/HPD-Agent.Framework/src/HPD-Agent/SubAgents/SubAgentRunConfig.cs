@@ -101,6 +101,7 @@ internal static class SubAgentClientSelections
         TextToSpeechClientConfig value => value.Override is not null,
         SpeechToTextClientConfig value => value.Override is not null,
         HostedFilesClientConfig value => value.Override is not null,
+        DecisionClientConfig value => value.Override is not null,
         VoiceActivityClientConfig => false,
         EndOfTurnClientConfig => false,
         _ => true
@@ -116,6 +117,7 @@ internal static class SubAgentClientSelections
             TextToSpeechClientConfig value => value.ProviderOptions is not null,
             SpeechToTextClientConfig value => value.ProviderOptions is not null,
             HostedFilesClientConfig value => value.ProviderOptions is not null,
+            DecisionClientConfig value => value.ProviderOptions is not null,
             _ => false
         };
 }
@@ -132,4 +134,5 @@ public sealed record AgentClientInheritance
     public ClientFamilyInheritanceMode HostedFiles { get; init; } = ClientFamilyInheritanceMode.FallbackToParent;
     public ClientFamilyInheritanceMode VoiceActivityDetection { get; init; } = ClientFamilyInheritanceMode.UseOwn;
     public ClientFamilyInheritanceMode EndOfTurnDetection { get; init; } = ClientFamilyInheritanceMode.UseOwn;
+    public ClientFamilyInheritanceMode Decision { get; init; } = ClientFamilyInheritanceMode.FallbackToParent;
 }

@@ -1,4 +1,4 @@
-#pragma warning disable MEAI001 // HPD pins Microsoft.Extensions.AI 10.11 while adopting its experimental realtime and media contracts.
+#pragma warning disable MEAI001 // HPD pins Microsoft.Extensions.AI 11.1 while adopting its experimental realtime and media contracts.
 using System;
 using System.Text.Json;
 using System.Text.Json.Serialization;
@@ -140,6 +140,7 @@ public class AgentConfig
             HPD.Agent.Providers.ProviderClientFamily.HostedFiles => new HostedFilesClientConfig(),
             HPD.Agent.Providers.ProviderClientFamily.VoiceActivityDetection => new VoiceActivityClientConfig(),
             HPD.Agent.Providers.ProviderClientFamily.EndOfTurnDetection => new EndOfTurnClientConfig(),
+            HPD.Agent.Providers.ProviderClientFamily.Decision => new DecisionClientConfig(),
             _ => throw new ArgumentOutOfRangeException(nameof(family), family, "Unknown provider client family.")
         };
         Clients.SetFamilyConfig(family, config);
@@ -439,6 +440,8 @@ public class AgentClientsConfig
     public VoiceActivityClientConfig? VoiceActivity { get; set; }
     /// <summary>Gets or sets semantic end-of-turn-detection component selection.</summary>
     public EndOfTurnClientConfig? EndOfTurn { get; set; }
+    /// <summary>Gets or sets decision client selection.</summary>
+    public DecisionClientConfig? Decision { get; set; }
     /// <summary>Gets the configuration stored for one provider client family.</summary>
     /// <param name="family">The family to inspect.</param>
     /// <returns>The configured family value, or <see langword="null"/> when absent.</returns>
@@ -454,6 +457,7 @@ public class AgentClientsConfig
             HPD.Agent.Providers.ProviderClientFamily.HostedFiles => HostedFiles,
             HPD.Agent.Providers.ProviderClientFamily.VoiceActivityDetection => VoiceActivity,
             HPD.Agent.Providers.ProviderClientFamily.EndOfTurnDetection => EndOfTurn,
+            HPD.Agent.Providers.ProviderClientFamily.Decision => Decision,
             _ => null
         };
 
@@ -493,6 +497,9 @@ public class AgentClientsConfig
                 break;
             case HPD.Agent.Providers.ProviderClientFamily.EndOfTurnDetection:
                 EndOfTurn = RequireFamilyType<EndOfTurnClientConfig>(config, family);
+                break;
+            case HPD.Agent.Providers.ProviderClientFamily.Decision:
+                Decision = RequireFamilyType<DecisionClientConfig>(config, family);
                 break;
         }
     }

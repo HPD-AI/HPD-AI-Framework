@@ -36,10 +36,12 @@ namespace HPD.Agent.Providers.OpenAI;
 [HpdProviderFamily(ProviderClientFamily.ImageGeneration)]
 [HpdProviderFamily(ProviderClientFamily.Embeddings)]
 [HpdProviderFamily(ProviderClientFamily.HostedFiles)]
+[HpdProviderFamily(ProviderClientFamily.Decision)]
 [HpdProviderPayload(ProviderClientFamily.Chat, ProviderPayloadKind.Configuration, typeof(OpenAIProviderConfig), typeof(OpenAIJsonContext))]
 [HpdProviderPayload(ProviderClientFamily.ImageGeneration, ProviderPayloadKind.Configuration, typeof(OpenAIProviderConfig), typeof(OpenAIJsonContext))]
 [HpdProviderPayload(ProviderClientFamily.Embeddings, ProviderPayloadKind.Configuration, typeof(OpenAIProviderConfig), typeof(OpenAIJsonContext))]
 [HpdProviderPayload(ProviderClientFamily.HostedFiles, ProviderPayloadKind.Configuration, typeof(OpenAIProviderConfig), typeof(OpenAIJsonContext))]
+[HpdProviderPayload(ProviderClientFamily.Decision, ProviderPayloadKind.Configuration, typeof(OpenAIProviderConfig), typeof(OpenAIJsonContext))]
 [HpdProviderSecretAlias("openai:ApiKey", "OPENAI_API_KEY")]
 internal class OpenAIProvider :
     IProvider,
@@ -47,6 +49,7 @@ internal class OpenAIProvider :
     IProviderClientFactory<IImageGenerator>,
     IProviderClientFactory<IEmbeddingGenerator>,
     IProviderClientFactory<IHostedFileClient>,
+    IProviderClientFactory<IDecisionClient>,
     IProviderSecretAliasProvider
 {
     public string ProviderKey => "openai";
@@ -112,6 +115,16 @@ internal class OpenAIProvider :
         return Construct(CreateOpenAIClient(context).AsIHostedFileClient());
     }
 
+    ProviderClientCredentialBinding IProviderClientFactory<IDecisionClient>.ResolveCredentialBinding(ProviderClientBindingDescriptor descriptor) => ResolveBinding(descriptor);
+
+    ValueTask<ProviderClientConstruction<IDecisionClient>> IProviderClientFactory<IDecisionClient>.CreateAsync(
+        ProviderClientConstructionContext context, CancellationToken cancellationToken)
+    {
+        ValidateContext(context, cancellationToken);
+        var modelName = RequireModelName(context.EffectiveConfig, "OpenAI decisions");
+        return Construct(CreateOpenAIClient(context).GetDecisionsClient().AsIDecisionClient(modelName));
+    }
+
     public IProviderErrorHandler CreateErrorHandler()
     {
         return new OpenAIErrorHandler();
@@ -156,6 +169,10 @@ internal class OpenAIProvider :
                     {
                         ["SupportsContainerFiles"] = true
                     }
+                },
+                [ProviderClientFamily.Decision] = new()
+                {
+                    Family = ProviderClientFamily.Decision
                 }
             }
         };

@@ -169,7 +169,9 @@ public enum ProviderClientFamily
     /// <summary>Voice-activity detection.</summary>
     VoiceActivityDetection,
     /// <summary>Semantic end-of-turn detection.</summary>
-    EndOfTurnDetection
+    EndOfTurnDetection,
+    /// <summary>Closed-form decisions: probabilities over yes/no, choice and score questions.</summary>
+    Decision
 }
 
 /// <summary>Defines the ownership scope required by a provider client family.</summary>

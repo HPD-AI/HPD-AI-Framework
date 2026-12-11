@@ -11,6 +11,8 @@ using HPD.Agent.Providers;
 using HPD.Agent.ErrorHandling;
 using Microsoft.Extensions.AI;
 
+#pragma warning disable MEAI001 // Decision clients are an experimental Microsoft.Extensions.AI contract.
+
 namespace HPD.Agent.Providers.GoogleAI;
 
 /// <summary>
@@ -29,9 +31,15 @@ namespace HPD.Agent.Providers.GoogleAI;
 [HpdProvider("google-ai", "Google AI (Gemini)")]
 [HpdProviderBackend("platform", ProviderAuthenticationKind.ApiKey, IsDefaultBackend = true, IsDefaultAuthentication = true, DefaultSecretKey = "google-ai:ApiKey")]
 [HpdProviderFamily(ProviderClientFamily.Chat)]
+[HpdProviderFamily(ProviderClientFamily.Decision)]
 [HpdProviderPayload(ProviderClientFamily.Chat, ProviderPayloadKind.Configuration, typeof(GoogleAIProviderConfig), typeof(GoogleAIJsonContext))]
+[HpdProviderPayload(ProviderClientFamily.Decision, ProviderPayloadKind.Configuration, typeof(GoogleAIProviderConfig), typeof(GoogleAIJsonContext))]
 [HpdProviderSecretAlias("google-ai:ApiKey", "GOOGLE_API_KEY", "GEMINI_API_KEY", "GOOGLE_AI_API_KEY")]
-internal class GoogleAIProvider : IProvider, IProviderClientFactory<IChatClient>, IProviderSecretAliasProvider
+internal class GoogleAIProvider :
+    IProvider,
+    IProviderClientFactory<IChatClient>,
+    IProviderClientFactory<IDecisionClient>,
+    IProviderSecretAliasProvider
 {
     public string ProviderKey => "google-ai";
     public string DisplayName => "Google AI (Gemini)";
@@ -81,6 +89,34 @@ internal class GoogleAIProvider : IProvider, IProviderClientFactory<IChatClient>
         });
     }
 
+    /// <summary>A decision client for the Gemini Decisions API, sent through the SDK's <c>DecisionsClient</c>.</summary>
+    ValueTask<ProviderClientConstruction<IDecisionClient>> IProviderClientFactory<IDecisionClient>.CreateAsync(
+        ProviderClientConstructionContext context,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(context);
+        cancellationToken.ThrowIfCancellationRequested();
+        var config = context.EffectiveConfig;
+        var apiKey = ProviderClientConstructionUtilities.GetRequiredApiKey(context.CredentialBinding);
+        if (string.IsNullOrEmpty(config.ModelName))
+            throw new InvalidOperationException("For Google AI decisions, the ModelName must be configured.");
+
+        var googleConfig = ReadConfig(config);
+        var httpClient = context.Services.HttpClientFactory.CreateClient("hpd-provider-google-ai-decisions");
+        foreach (var header in config.CustomHeaders)
+            httpClient.DefaultRequestHeaders.TryAddWithoutValidation(header.Key, header.Value);
+
+        var platform = new GoogleAIPlatformAdapter(
+            apiKey, googleConfig.ApiVersion ?? ApiVersions.v1Beta, validateAccessToken: googleConfig.ValidateAccessToken);
+        IDecisionClient client = new GoogleDecisionClient(
+            platform, httpClient, config.ModelName, config.Endpoint, ProviderKey);
+        return ValueTask.FromResult(new ProviderClientConstruction<IDecisionClient>
+        {
+            Client = client,
+            Owner = ProviderClientConstructionUtilities.Own(client, httpClient)
+        });
+    }
+
     public IProviderErrorHandler CreateErrorHandler()
     {
         return new GoogleAIErrorHandler();
@@ -104,6 +140,10 @@ internal class GoogleAIProvider : IProvider, IProviderClientFactory<IChatClient>
                         ["SupportsFunctionCalling"] = true,
                         ["SupportsVision"] = true
                     }
+                },
+                [ProviderClientFamily.Decision] = new()
+                {
+                    Family = ProviderClientFamily.Decision
                 }
             }
         };
@@ -121,8 +161,8 @@ internal class GoogleAIProvider : IProvider, IProviderClientFactory<IChatClient>
         if (string.IsNullOrEmpty(config.ModelName))
             errors.Add(new ProviderValidationIssue("provider.model_required", "modelName", "Model name is required"));
 
-        if (config.Family != ProviderClientFamily.Chat)
-            errors.Add(new ProviderValidationIssue("provider.family_unsupported", "family", "Google AI supports only chat."));
+        if (config.Family is not (ProviderClientFamily.Chat or ProviderClientFamily.Decision))
+            errors.Add(new ProviderValidationIssue("provider.family_unsupported", "family", "Google AI supports chat and decisions."));
 
         return errors.Count > 0
             ? ProviderValidationResult.Failure(errors.ToArray())

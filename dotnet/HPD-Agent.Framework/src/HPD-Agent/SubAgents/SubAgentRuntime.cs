@@ -1750,6 +1750,7 @@ internal static class SubAgentRuntime
             ProviderClientFamily.HostedFiles => inheritance.HostedFiles,
             ProviderClientFamily.VoiceActivityDetection => inheritance.VoiceActivityDetection,
             ProviderClientFamily.EndOfTurnDetection => inheritance.EndOfTurnDetection,
+            ProviderClientFamily.Decision => inheritance.Decision,
             _ => ClientFamilyInheritanceMode.UseOwn
         };
     }

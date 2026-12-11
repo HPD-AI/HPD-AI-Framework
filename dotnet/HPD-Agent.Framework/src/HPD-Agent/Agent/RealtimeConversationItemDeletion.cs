@@ -1,4 +1,4 @@
-#pragma warning disable MEAI001 // HPD pins Microsoft.Extensions.AI 10.11 while adopting its experimental realtime and media contracts.
+#pragma warning disable MEAI001 // HPD pins Microsoft.Extensions.AI 11.1 while adopting its experimental realtime and media contracts.
 using Microsoft.Extensions.AI;
 
 namespace HPD.Agent;
@@ -9,7 +9,7 @@ namespace HPD.Agent;
 /// conversation holds the tool call and its result and not the answer, as the thread does.
 /// </summary>
 /// <remarks>
-/// Microsoft.Extensions.AI 10.11 has no message for it. A provider package maps it to its own command (the OpenAI audio
+/// Microsoft.Extensions.AI 11.1 has no message for it. A provider package maps it to its own command (the OpenAI audio
 /// provider sends <c>{"type":"conversation.item.delete","item_id":"..."}</c>); a provider that does not understand it
 /// ignores it, and the item stays in the model's conversation.
 /// </remarks>

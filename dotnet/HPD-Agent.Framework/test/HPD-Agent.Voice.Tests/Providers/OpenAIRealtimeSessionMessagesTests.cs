@@ -10,7 +10,7 @@ using Sdk = OpenAI.Realtime;
 namespace HPD.Agent.Voice.Tests.Providers;
 
 /// <summary>
-/// The OpenAI realtime session maps what Microsoft.Extensions.AI 10.11 does not: a delete of a conversation item, its
+/// The OpenAI realtime session maps what Microsoft.Extensions.AI 11.1 does not: a delete of a conversation item, its
 /// acknowledgement, and the client event an error is about.
 /// </summary>
 public sealed class OpenAIRealtimeSessionMessagesTests

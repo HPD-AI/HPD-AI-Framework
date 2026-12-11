@@ -104,6 +104,7 @@ public static class ProviderClientConfigSnapshot
         HostedFilesClientConfig => new HostedFilesClientConfig(),
         VoiceActivityClientConfig => new VoiceActivityClientConfig(),
         EndOfTurnClientConfig => new EndOfTurnClientConfig(),
+        DecisionClientConfig => new DecisionClientConfig(),
         _ => new ProviderClientConfig()
     };
 
@@ -179,6 +180,11 @@ public static class ProviderClientConfigSnapshot
                 copy.Override = value.Override;
                 copy.Middleware = [.. value.Middleware ?? []];
                 break;
+            case (DecisionClientConfig value, DecisionClientConfig copy):
+                copy.ProviderOptions = value.ProviderOptions;
+                copy.Override = value.Override;
+                copy.Middleware = [.. value.Middleware ?? []];
+                break;
         }
     }
 
@@ -245,6 +251,7 @@ public static class ProviderClientConfigSnapshot
         TextToSpeechClientConfig typed => typed.ProviderOptions,
         SpeechToTextClientConfig typed => typed.ProviderOptions,
         HostedFilesClientConfig typed => typed.ProviderOptions,
+        DecisionClientConfig typed => typed.ProviderOptions,
         _ => null
     };
 
@@ -259,6 +266,7 @@ public static class ProviderClientConfigSnapshot
             case TextToSpeechClientConfig typed: typed.ProviderOptions = (ITextToSpeechProviderOptions?)options; break;
             case SpeechToTextClientConfig typed: typed.ProviderOptions = (ISpeechToTextProviderOptions?)options; break;
             case HostedFilesClientConfig typed: typed.ProviderOptions = (IHostedFileProviderOptions?)options; break;
+            case DecisionClientConfig typed: typed.ProviderOptions = (IDecisionProviderOptions?)options; break;
         }
     }
 }

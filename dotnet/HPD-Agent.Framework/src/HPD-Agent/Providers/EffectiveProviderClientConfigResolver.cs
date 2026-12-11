@@ -438,6 +438,9 @@ internal sealed class EffectiveProviderClientConfigResolver
                 SetStruct(from.Limit, value => to.Limit = value, nameof(from.Limit));
                 if (from.ProviderOptions is not null) to.ProviderOptions = from.ProviderOptions;
                 break;
+            case (DecisionClientConfig from, DecisionClientConfig to):
+                if (from.ProviderOptions is not null) to.ProviderOptions = from.ProviderOptions;
+                break;
             case (ChatClientConfig from, ChatClientConfig to):
                 SetStruct(from.Temperature, value => to.Temperature = value, nameof(from.Temperature));
                 SetStruct(from.TopP, value => to.TopP = value, nameof(from.TopP));
@@ -640,6 +643,7 @@ internal sealed class EffectiveProviderClientConfigResolver
         TextToSpeechClientConfig value => value.ProviderOptions,
         SpeechToTextClientConfig value => value.ProviderOptions,
         HostedFilesClientConfig value => value.ProviderOptions,
+        DecisionClientConfig value => value.ProviderOptions,
         _ => null
     };
 
@@ -654,6 +658,7 @@ internal sealed class EffectiveProviderClientConfigResolver
         HostedFilesClientConfig => ProviderClientFamily.HostedFiles,
         VoiceActivityClientConfig => ProviderClientFamily.VoiceActivityDetection,
         EndOfTurnClientConfig => ProviderClientFamily.EndOfTurnDetection,
+        DecisionClientConfig => ProviderClientFamily.Decision,
         _ => ProviderClientFamily.Chat
     };
 
@@ -668,6 +673,7 @@ internal sealed class EffectiveProviderClientConfigResolver
         ProviderClientFamily.HostedFiles => new HostedFilesClientConfig(),
         ProviderClientFamily.VoiceActivityDetection => new VoiceActivityClientConfig(),
         ProviderClientFamily.EndOfTurnDetection => new EndOfTurnClientConfig(),
+        ProviderClientFamily.Decision => new DecisionClientConfig(),
         _ => new ProviderClientConfig()
     };
 

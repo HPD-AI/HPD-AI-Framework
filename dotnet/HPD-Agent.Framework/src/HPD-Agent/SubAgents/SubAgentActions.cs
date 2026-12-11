@@ -213,7 +213,8 @@ internal static class SubAgentRunConfigurations
         SpeechToText = Choose(shared.SpeechToText, exact.SpeechToText),
         HostedFiles = Choose(shared.HostedFiles, exact.HostedFiles),
         VoiceActivityDetection = Choose(shared.VoiceActivityDetection, exact.VoiceActivityDetection),
-        EndOfTurnDetection = Choose(shared.EndOfTurnDetection, exact.EndOfTurnDetection)
+        EndOfTurnDetection = Choose(shared.EndOfTurnDetection, exact.EndOfTurnDetection),
+        Decision = Choose(shared.Decision, exact.Decision)
     };
 
     private static ClientFamilyInheritanceMode Choose(

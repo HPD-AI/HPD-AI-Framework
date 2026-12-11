@@ -76,6 +76,7 @@ namespace HPD.Agent.Serialization;
 [JsonSerializable(typeof(TextToSpeechClientConfig))]
 [JsonSerializable(typeof(SpeechToTextClientConfig))]
 [JsonSerializable(typeof(HostedFilesClientConfig))]
+[JsonSerializable(typeof(DecisionClientConfig))]
 [JsonSerializable(typeof(VoiceActivityClientConfig))]
 [JsonSerializable(typeof(EndOfTurnClientConfig))]
 [JsonSerializable(typeof(RealtimeAudioFormatRunConfig))]

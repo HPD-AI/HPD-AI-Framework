@@ -16,7 +16,8 @@ public enum ProviderOperationKind
     Embeddings,
     HostedFileOperation,
     VoiceActivityDetection,
-    EndOfTurnDetection
+    EndOfTurnDetection,
+    Decision
 }
 
 public enum ProviderOperationOutcome

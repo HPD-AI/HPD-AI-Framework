@@ -25,9 +25,9 @@
   </ItemGroup>
 
   <ItemGroup>
-    <PackageReference Include="Google_GenerativeAI" Version="3.6.8" />
-    <PackageReference Include="Google_GenerativeAI.Microsoft" Version="3.6.8" />
-        <PackageReference Include="Microsoft.Extensions.AI" Version="10.11.0" />
-    <PackageReference Include="Microsoft.Extensions.AI.Abstractions" Version="10.11.0" />
+    <PackageReference Include="Google_GenerativeAI" Version="4.2.0" />
+    <PackageReference Include="Google_GenerativeAI.Microsoft" Version="4.2.0" />
+        <PackageReference Include="Microsoft.Extensions.AI" Version="11.1.0" />
+    <PackageReference Include="Microsoft.Extensions.AI.Abstractions" Version="11.1.0" />
   </ItemGroup>
 </Project>

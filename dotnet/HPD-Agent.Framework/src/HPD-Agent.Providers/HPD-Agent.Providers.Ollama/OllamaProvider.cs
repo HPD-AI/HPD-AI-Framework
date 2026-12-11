@@ -10,6 +10,8 @@ using HPD.Agent.Providers;
 using HPD.Agent.ErrorHandling;
 using Microsoft.Extensions.AI;
 
+#pragma warning disable MEAI001 // Decision clients are an experimental Microsoft.Extensions.AI contract.
+
 namespace HPD.Agent.Providers.Ollama;
 
 /// <summary>
@@ -33,12 +35,20 @@ namespace HPD.Agent.Providers.Ollama;
 [HpdProvider("ollama", "Ollama", DocumentationUrl = "https://ollama.com/")]
 [HpdProviderBackend("local", ProviderAuthenticationKind.Anonymous, IsDefaultBackend = true, IsDefaultAuthentication = true)]
 [HpdProviderFamily(ProviderClientFamily.Chat)]
+[HpdProviderFamily(ProviderClientFamily.Decision)]
 [HpdProviderPayload(ProviderClientFamily.Chat, ProviderPayloadKind.Configuration, typeof(OllamaProviderConfig), typeof(OllamaJsonContext))]
+[HpdProviderPayload(ProviderClientFamily.Decision, ProviderPayloadKind.Configuration, typeof(OllamaProviderConfig), typeof(OllamaJsonContext))]
 [HpdProviderPayload(ProviderClientFamily.Chat, ProviderPayloadKind.OperationOptions, typeof(OllamaChatRequestOptions), typeof(OllamaJsonContext))]
 [HpdProviderSecretAlias("ollama:Endpoint", "OLLAMA_ENDPOINT")]
 [HpdProviderSecretAlias("ollama:Host", "OLLAMA_HOST")]
-internal class OllamaProvider : IProvider, IProviderClientFactory<IChatClient>, IProviderSecretAliasProvider
+internal class OllamaProvider :
+    IProvider,
+    IProviderClientFactory<IChatClient>,
+    IProviderClientFactory<IDecisionClient>,
+    IProviderSecretAliasProvider
 {
+    internal static readonly Uri DefaultEndpoint = new("http://localhost:11434");
+
     public string ProviderKey => "ollama";
     public string DisplayName => "Ollama";
 
@@ -68,7 +78,7 @@ internal class OllamaProvider : IProvider, IProviderClientFactory<IChatClient>, 
         cancellationToken.ThrowIfCancellationRequested();
         ProviderClientConstructionUtilities.RequireAnonymous(context.CredentialBinding);
         var config = context.EffectiveConfig;
-        var endpoint = config.Endpoint ?? new Uri("http://localhost:11434");
+        var endpoint = config.Endpoint ?? DefaultEndpoint;
 
         if (string.IsNullOrEmpty(config.ModelName))
         {
@@ -102,6 +112,37 @@ internal class OllamaProvider : IProvider, IProviderClientFactory<IChatClient>, 
         });
     }
 
+    /// <summary>
+    /// A decision client for the decision models Ollama serves over the System One protocol,
+    /// at <c>{endpoint}/v1/systemone</c>.
+    /// </summary>
+    ValueTask<ProviderClientConstruction<IDecisionClient>> IProviderClientFactory<IDecisionClient>.CreateAsync(
+        ProviderClientConstructionContext context,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(context);
+        cancellationToken.ThrowIfCancellationRequested();
+        ProviderClientConstructionUtilities.RequireAnonymous(context.CredentialBinding);
+        var config = context.EffectiveConfig;
+        if (string.IsNullOrEmpty(config.ModelName))
+            throw new InvalidOperationException("Model name is required for Ollama decisions.");
+
+        var providerConfig = ReadConfig(config);
+        var httpClient = context.Services.HttpClientFactory.CreateClient("hpd-provider-ollama-decisions");
+        if (providerConfig?.TimeoutMs is { } timeoutMs)
+            httpClient.Timeout = TimeSpan.FromMilliseconds(timeoutMs);
+        foreach (var header in config.CustomHeaders)
+            httpClient.DefaultRequestHeaders.TryAddWithoutValidation(header.Key, header.Value);
+
+        IDecisionClient client = new SystemOneDecisionClient(
+            httpClient, config.Endpoint ?? DefaultEndpoint, ProviderKey, config.ModelName);
+        return ValueTask.FromResult(new ProviderClientConstruction<IDecisionClient>
+        {
+            Client = client,
+            Owner = ProviderClientConstructionUtilities.Own(httpClient, client)
+        });
+    }
+
     public IProviderErrorHandler CreateErrorHandler()
     {
         return new OllamaErrorHandler();
@@ -125,6 +166,10 @@ internal class OllamaProvider : IProvider, IProviderClientFactory<IChatClient>, 
                         ["SupportsFunctionCalling"] = true,
                         ["SupportsVision"] = true
                     }
+                },
+                [ProviderClientFamily.Decision] = new()
+                {
+                    Family = ProviderClientFamily.Decision
                 }
             }
         };
@@ -135,8 +180,8 @@ internal class OllamaProvider : IProvider, IProviderClientFactory<IChatClient>, 
     {
         var errors = new List<ProviderValidationIssue>();
 
-        if (config.Family != ProviderClientFamily.Chat)
-            errors.Add(new ProviderValidationIssue("provider.family_unsupported", "family", "Ollama supports only chat."));
+        if (config.Family is not (ProviderClientFamily.Chat or ProviderClientFamily.Decision))
+            errors.Add(new ProviderValidationIssue("provider.family_unsupported", "family", "Ollama supports chat and decisions."));
 
         if (string.IsNullOrEmpty(config.ModelName))
             errors.Add(new ProviderValidationIssue("provider.model_required", "modelName", "Model name is required for Ollama"));

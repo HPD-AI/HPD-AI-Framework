@@ -32,8 +32,8 @@
   <ItemGroup>
     <!-- Core AI Framework (Protocol-Agnostic) -->
     <!-- Microsoft.Agents.AI.Abstractions removed - core is now protocol-agnostic -->
-    <PackageReference Include="Microsoft.Extensions.AI.Abstractions" Version="10.11.0" />
-        <PackageReference Include="Microsoft.Extensions.AI" Version="10.11.0" />
+    <PackageReference Include="Microsoft.Extensions.AI.Abstractions" Version="11.1.0" />
+        <PackageReference Include="Microsoft.Extensions.AI" Version="11.1.0" />
     <PackageReference Include="Microsoft.Extensions.Caching.Memory" Version="10.0.16" />
     <PackageReference Include="Microsoft.Extensions.Configuration.EnvironmentVariables" Version="10.0.16" />
     <PackageReference Include="Microsoft.Extensions.Configuration.UserSecrets" Version="10.0.16" />
@@ -106,6 +106,7 @@
     <InternalsVisibleTo Include="HPD-Agent.ToolHarness.Runtime.Tests" />
     <InternalsVisibleTo Include="HPD-Agent.Permissions.Tests" />
     <InternalsVisibleTo Include="HPD-Agent.Hosting" />
+    <InternalsVisibleTo Include="HPD-Agent.Providers.GoogleAI" />
     <InternalsVisibleTo Include="HPD-Agent.Hosting.Tests" />
     <InternalsVisibleTo Include="HPD-Agent.TUI.Legacy" />
     <InternalsVisibleTo Include="HPD-Agent.FFI" />

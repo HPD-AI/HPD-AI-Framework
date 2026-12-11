@@ -1,4 +1,4 @@
-#pragma warning disable MEAI001 // HPD pins Microsoft.Extensions.AI 10.11 while adopting its experimental realtime and media contracts.
+#pragma warning disable MEAI001 // HPD pins Microsoft.Extensions.AI 11.1 while adopting its experimental realtime and media contracts.
 using System.Text;
 using HPD.Agent.Providers;
 using Microsoft.Extensions.AI;
@@ -131,6 +131,10 @@ internal static class ProcessLocalDescriptions
             HostedFilesClientConfig { Override: { } value } => Client(path, family, value,
                 static client => client.GetService<HostedFileClientMetadata>() is { } metadata
                     ? new(metadata.ProviderName, metadata.ProviderUri, null)
+                    : null),
+            DecisionClientConfig { Override: { } value } => Client(path, family, value,
+                static client => client.GetService<DecisionClientMetadata>() is { } metadata
+                    ? new(metadata.ProviderName, metadata.ProviderUri, metadata.DefaultModelId)
                     : null),
             _ => null
         };

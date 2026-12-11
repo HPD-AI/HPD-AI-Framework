@@ -24,10 +24,10 @@
 
   <ItemGroup>
     <!-- Core AI evaluation packages from Microsoft -->
-    <PackageReference Include="Microsoft.Extensions.AI.Evaluation" Version="10.11.0" />
-    <PackageReference Include="Microsoft.Extensions.AI.Evaluation.Quality" Version="10.11.0" />
-    <PackageReference Include="Microsoft.Extensions.AI.Evaluation.NLP" Version="10.11.0-preview.1.26513.7" />
-    <PackageReference Include="Microsoft.Extensions.AI.Evaluation.Reporting" Version="10.11.0" />
+    <PackageReference Include="Microsoft.Extensions.AI.Evaluation" Version="11.1.0" />
+    <PackageReference Include="Microsoft.Extensions.AI.Evaluation.Quality" Version="11.1.0" />
+    <PackageReference Include="Microsoft.Extensions.AI.Evaluation.NLP" Version="11.1.0-preview.1.26607.12" />
+    <PackageReference Include="Microsoft.Extensions.AI.Evaluation.Reporting" Version="11.1.0" />
 
   </ItemGroup>
 

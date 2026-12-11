@@ -176,6 +176,10 @@ internal sealed partial class Agent
             family, runConfig.Clients.HostedFiles,
             Config!.Clients.HostedFiles?.Middleware,
             _hostedFileClientManager, leases, resolved, identities, cancellationToken).ConfigureAwait(false),
+        ProviderClientFamily.Decision => await ResolveFamilyAsync(
+            family, runConfig.Clients.Decision,
+            Config!.Clients.Decision?.Middleware,
+            _decisionClientManager, leases, resolved, identities, cancellationToken).ConfigureAwait(false),
         _ => throw new ArgumentOutOfRangeException(nameof(family))
     };
 
@@ -413,7 +417,10 @@ internal sealed partial class Agent
                     Lifetime = new ProviderComponentLifetimeContext(Lifetime: lifetime),
                     Services = runtimeServices
                 }, cancellationToken).ConfigureAwait(false);
-                var client = ApplyClientMiddleware(created.Client, middleware, services);
+                // Accounting sits next to the provider, so the agent's middleware wraps an accounted client.
+                var accounted = ProviderFamilyClientRuntime.AddUsageAccounting(
+                    created.Client, effective.Family, effective.Provider.Backend.ProviderKey, effective.ModelName);
+                var client = ApplyClientMiddleware(accounted, middleware, services);
                 return exactCredential is null
                     ? new ProviderClientConstruction<TClient> { Client = client, Owner = created.Owner }
                     : new ProviderClientConstruction<TClient>
@@ -479,6 +486,7 @@ internal sealed partial class Agent
         ImageGenerationClientConfig value => value.Override as ClientOverride<TClient>,
         EmbeddingsClientConfig value => value.Override as ClientOverride<TClient>,
         HostedFilesClientConfig value => value.Override as ClientOverride<TClient>,
+        DecisionClientConfig value => value.Override as ClientOverride<TClient>,
         _ => null
     };
 

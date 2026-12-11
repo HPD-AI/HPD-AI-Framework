@@ -1,4 +1,4 @@
-#pragma warning disable MEAI001 // HPD pins Microsoft.Extensions.AI 10.11 while adopting its experimental realtime and media contracts.
+#pragma warning disable MEAI001 // HPD pins Microsoft.Extensions.AI 11.1 while adopting its experimental realtime and media contracts.
 using HPD.Agent.Providers;
 using Microsoft.Extensions.AI;
 
@@ -215,6 +215,16 @@ public sealed class AgentClientSet : IAsyncDisposable
     /// <summary>Gets the agent's hosted-file client, or null when it has none.</summary>
     public ValueTask<IHostedFileClient?> GetHostedFilesAsync(CancellationToken cancellationToken = default) =>
         AcquireSelectedFamilyAsync<IHostedFileClient>(ProviderClientFamily.HostedFiles, cancellationToken);
+
+    /// <summary>
+    /// Gets the agent's decision client (<see cref="AgentClientsConfig.Decision"/>), or null when it has none.
+    /// </summary>
+    /// <remarks>
+    /// Named for the client rather than the call, because <see cref="IDecisionClient.GetDecisionAsync"/> is the
+    /// request it makes.
+    /// </remarks>
+    public ValueTask<IDecisionClient?> GetDecisionClientAsync(CancellationToken cancellationToken = default) =>
+        AcquireSelectedFamilyAsync<IDecisionClient>(ProviderClientFamily.Decision, cancellationToken);
 
     /// <summary>
     /// Gets the agent's voice-activity component (<see cref="AgentClientsConfig.VoiceActivity"/>), or null when it has

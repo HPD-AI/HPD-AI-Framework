@@ -1,3 +1,4 @@
+#pragma warning disable MEAI001 // Decision clients are an experimental Microsoft.Extensions.AI contract.
 using System.Runtime.CompilerServices;
 using Microsoft.Extensions.AI;
 
@@ -87,6 +88,24 @@ internal sealed class UsageAccountingImageGenerator(
             ProviderOperationKind.ImageGeneration, ProviderClientFamily.ImageGeneration, providerKey,
             options?.ModelId ?? modelId,
             () => InnerGenerator.GenerateAsync(request, options, cancellationToken),
+            static result => result.Usage);
+
+    protected override void Dispose(bool disposing) { }
+}
+
+internal sealed class UsageAccountingDecisionClient(
+    IDecisionClient inner,
+    string? providerKey,
+    string? modelId) : DelegatingDecisionClient(inner)
+{
+    public override Task<DecisionResponse> GetDecisionAsync(
+        DecisionRequest request,
+        DecisionOptions? options = null,
+        CancellationToken cancellationToken = default) =>
+        ProviderOperationAccounting.ExecuteAsync(
+            ProviderOperationKind.Decision, ProviderClientFamily.Decision, providerKey,
+            options?.ModelId ?? modelId,
+            () => InnerClient.GetDecisionAsync(request, options, cancellationToken),
             static result => result.Usage);
 
     protected override void Dispose(bool disposing) { }

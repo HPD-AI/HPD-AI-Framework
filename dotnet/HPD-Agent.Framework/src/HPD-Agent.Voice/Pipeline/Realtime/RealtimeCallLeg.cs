@@ -42,7 +42,7 @@ namespace HPD.Agent.Voice.Pipeline.Realtime;
 /// of quiet, the speech resumes from the pause point. With <see cref="VoiceBargeInConfig.ResumeAfterFalseInterruption"/>
 /// off, the speech is cut at once. The caller's words are not known here (the audio is the turn), so
 /// <see cref="VoiceBargeInConfig.MinWords"/> and backchannels do not apply. The
-/// realtime client abstraction (Microsoft.Extensions.AI 10.11 <c>IRealtimeClientSession</c>) cannot:
+/// realtime client abstraction (Microsoft.Extensions.AI 11.1 <c>IRealtimeClientSession</c>) cannot:
 /// </para>
 /// <list type="bullet">
 /// <item>cancel the running response (OpenAI <c>response.cancel</c>): it runs to its end, and the next turn waits for it
