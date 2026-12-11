@@ -2,6 +2,7 @@ using HPD.Agent.Hosting.Data;
 using HPD.Agent.TUI.Sample.Shell;
 using HPD.TUI.Models;
 using HPD.TUI.Transcript;
+using HPD.Agent.TUI.Threads;
 
 namespace HPD.Agent.TUI.Sample.Commands;
 
@@ -105,18 +106,10 @@ internal static class ChatCommands
 
         var picked = minimized.Count == 1
             ? minimized[0]
-            : (await app.Dialogs.SelectAsync("Reopen which request?", minimized, Describe)).Value;
-        if (picked?.Request is IAgentRequestEvent request)
-            await app.Requests.ReopenAsync(request.RequestId);
+            : (await app.Dialogs.SelectAsync("Reopen which request?", minimized, static request => request.Description)).Value;
+        if (picked is not null)
+            await app.Requests.ReopenAsync(picked.RequestId);
     }
-
-    private static string Describe(PendingAgentRequestDto pending) => pending.Request switch
-    {
-        PermissionRequestEvent permission => $"Permission: {permission.FunctionName ?? permission.Action ?? permission.PermissionDomain}",
-        UserQuestionRequestEvent question => $"Question: {question.Questions.FirstOrDefault()?.Text}",
-        ParentQuestionRequestEvent question => $"{question.SourceName} asks: {question.Questions.FirstOrDefault()?.Text}",
-        var other => other.GetType().Name
-    };
 }
 
 internal static class TaskExtensions

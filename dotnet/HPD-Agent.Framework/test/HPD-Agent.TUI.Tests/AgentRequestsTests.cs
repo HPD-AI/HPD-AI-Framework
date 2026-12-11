@@ -3,6 +3,8 @@ using HPD.Agent.ClientTools;
 using HPD.Agent.Hosting.Data;
 using HPD.Agent.Permissions;
 using HPD.Agent.TUI.Tests.Infrastructure;
+using HPD.Agent.TUI.Threads;
+using HPD.TUI.Transcript;
 using HPD.TUI.Core;
 using static HPD.Agent.TUI.Tests.TestSupport;
 
@@ -36,7 +38,7 @@ public sealed class AgentRequestsTests
         await thread.Actions.SubmitAsync("erase it");
         await host.Dispatcher.WaitUntilAsync(() => dialogs.HasOpenDialog, "the permission dialog opens");
         Assert.Contains("erase", await host.Dispatcher.Run(() => Plain(dialogHost)));
-        Assert.Single(await host.Dispatcher.Run(() => thread.PendingRequests.ToArray()));
+        Assert.Single(await host.Dispatcher.Run(() => thread.Projection.PendingRequests.ToArray()));
 
         await host.Dispatcher.Run(() => dialogHost.HandleInput(Key(KeyCode.Enter)));
 
@@ -47,7 +49,7 @@ public sealed class AgentRequestsTests
         Assert.Equal("allow_once", permission.ChoiceId);
         Assert.Equal(1, erased);
         Assert.False(await host.Dispatcher.Run(() => dialogs.HasOpenDialog));
-        await host.Dispatcher.WaitUntilAsync(() => thread.PendingRequests.Count == 0, "the request is no longer pending");
+        await host.Dispatcher.WaitUntilAsync(() => thread.Projection.PendingRequests.Count == 0, "the request is no longer pending");
     }
 
     [Fact]
@@ -70,9 +72,11 @@ public sealed class AgentRequestsTests
 
         await host.Dispatcher.WaitUntilAsync(() => requests.Minimized.Count == 1 && !dialogs.HasOpenDialog, "the question is minimized");
         Assert.Empty(host.Responses.Answers);
-        Assert.True(await host.Dispatcher.Run(() => thread.IsRunning));
+        Assert.True(await host.Dispatcher.Run(() => thread.Projection.Activity.IsBusy));
 
-        var requestId = ((UserQuestionRequestEvent)requests.Minimized[0].Request).RequestId;
+        var minimized = Assert.Single(requests.Minimized);
+        Assert.Contains("Which color?", minimized.Description);
+        var requestId = minimized.RequestId;
         var reopened = requests.ReopenAsync(requestId);
         await host.Dispatcher.WaitUntilAsync(() => dialogs.HasOpenDialog, "the question opens again");
         Assert.Empty(requests.Minimized);
@@ -91,6 +95,31 @@ public sealed class AgentRequestsTests
     }
 
     [Fact]
+    public async Task AnsweredQuestion_LeavesAMarkerThatReadsAsText()
+    {
+        await using var host = await AgentTestHost.CreateAsync();
+        host.Responses.AcceptAll = true;
+        var (thread, observation) = await OpenScriptedAsync(host);
+        await using var _ = thread;
+        var transcript = new TranscriptModel();
+        await host.Dispatcher.Run(() => thread.MapTranscript(transcript));
+        var question = new UserQuestionRequestEvent("q-1", "questions",
+            [new AgentQuestion("color", "Which color?", Options: [new QuestionOption("r", "Red"), new QuestionOption("b", "Blue")])]);
+
+        observation.Send(question, sequence: 1);
+        await host.WaitForEntryAsync(transcript, entry => entry.Key == "request:q-1" && Plain(entry).Contains("Waiting"), "the waiting marker is shown");
+        observation.Send(new QuestionResponseEvent("q-1", "questions", QuestionOutcome.Answered,
+            [new QuestionAnswer("color", ["b"], "and a little green")]), sequence: 2);
+
+        await host.WaitForEntryAsync(transcript, entry => entry.Key == "request:q-1" && entry.State == TranscriptEntryState.Final,
+            "the marker shows the answer");
+        var marker = Plain(Assert.Single(await host.EntriesAsync(transcript), entry => entry.Key == "request:q-1"));
+        Assert.Contains("Which color?", marker);
+        Assert.Contains("Blue, and a little green", marker);
+        Assert.DoesNotContain("{", marker);
+    }
+
+    [Fact]
     public async Task RestoredPendingRequest_IsShownOnOpen()
     {
         await using var host = await AgentTestHost.CreateAsync(config => config.AllowUserQuestions = true);
@@ -102,7 +131,7 @@ public sealed class AgentRequestsTests
             await using var __ = first;
             first.Actions.RunConfig = Questions;
             await first.Actions.SubmitAsync("ask me");
-            await host.Dispatcher.WaitUntilAsync(() => first.PendingRequests.Count == 1, "the question is pending");
+            await host.Dispatcher.WaitUntilAsync(() => first.Projection.PendingRequests.Count == 1, "the question is pending");
             key = first.Key!.Value;
         }
 
@@ -149,7 +178,7 @@ public sealed class AgentRequestsTests
         observation.Send(new AgentRequestTerminatedEvent("permission-1", "test", AgentRequestTerminalKind.Cancelled, "gone", DateTimeOffset.UtcNow), sequence: 2);
 
         await host.Dispatcher.WaitUntilAsync(() => !dialogs.HasOpenDialog, "the dialog closes");
-        await host.Dispatcher.WaitUntilAsync(() => thread.PendingRequests.Count == 0, "the request is no longer pending");
+        await host.Dispatcher.WaitUntilAsync(() => thread.Projection.PendingRequests.Count == 0, "the request is no longer pending");
         await Task.Delay(100);
         Assert.Empty(host.Responses.Answers);
     }
@@ -223,11 +252,11 @@ public sealed class AgentRequestsTests
 
     private static async Task<(AgentThread Thread, ScriptedObservation Observation)> OpenScriptedAsync(AgentTestHost host)
     {
-        var key = await AgentThreadTests.CreateThreadAsync(host);
+        var key = await CreateThreadAsync(host);
         var observation = new ScriptedObservation(key);
         host.Streaming.Observe = _ => observation;
         host.Streaming.State = _ => new ThreadRuntimeStateDto(ThreadJournalCursor.Start, null, []);
-        var thread = await AgentThread.OpenAsync(host.Services, host.Dispatcher, ThreadTarget.Existing(key.SessionId, key.ThreadId));
+        var thread = await host.OpenAsync(ThreadTarget.Existing(key.SessionId, key.ThreadId));
         return (thread, observation);
     }
 

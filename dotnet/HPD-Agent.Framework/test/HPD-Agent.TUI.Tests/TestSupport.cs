@@ -1,4 +1,5 @@
 using HPD.Agent.TUI.Tests.Infrastructure;
+using HPD.Agent.TUI.Threads;
 using HPD.TUI.Core;
 using HPD.TUI.Markdown;
 using HPD.TUI.Rendering;
@@ -12,17 +13,30 @@ internal static class TestSupport
 
     private static readonly TranscriptRenderers Renderers = new TranscriptRenderers().AddAgentCells();
 
+    internal static Task<AgentThread> OpenAsync(this AgentTestHost host, ThreadTarget target, AgentThreadOptions? options = null)
+        => AgentThread.OpenAsync(host.Services, host.Dispatcher.AsThreadDispatcher(), target, options);
+
     internal static async Task<(AgentThread Thread, TranscriptModel Transcript)> OpenMappedAsync(
         AgentTestHost host,
         ThreadTarget target,
         AgentTranscriptOptions? options = null,
         AgentThreadOptions? threadOptions = null)
     {
-        var thread = await AgentThread.OpenAsync(host.Services, host.Dispatcher, target, threadOptions);
+        var thread = await host.OpenAsync(target, threadOptions);
         var transcript = new TranscriptModel();
         await host.Dispatcher.Run(() => thread.MapTranscript(transcript, options));
         return (thread, transcript);
     }
+
+    /// <summary>Reads the projection on the dispatcher.</summary>
+    internal static Task<T> ReadAsync<T>(this AgentTestHost host, AgentThread thread, Func<ThreadProjection, T> read)
+        => host.Dispatcher.Run(() => read(thread.Projection));
+
+    internal static Task WaitUntilAsync(this AgentTestHost host, AgentThread thread, Func<ThreadProjection, bool> condition, string because)
+        => host.Dispatcher.WaitUntilAsync(() => condition(thread.Projection), because);
+
+    internal static Task WaitIdleAsync(this AgentTestHost host, AgentThread thread)
+        => host.WaitUntilAsync(thread, projection => !projection.Activity.IsBusy, "the run ends");
 
     internal static Task<IReadOnlyList<TranscriptEntry>> EntriesAsync(this AgentTestHost host, TranscriptModel transcript)
         => host.Dispatcher.Run(() => transcript.Snapshot().Entries);
@@ -46,6 +60,7 @@ internal static class TestSupport
     {
         MarkdownCell markdown => $"{entry.Key}[{entry.State},{markdown.Stream.State}]='{markdown.Stream.Document.Source}'",
         ToolCallCell tool => $"{entry.Key}[{entry.State},{tool.Call.Status}]",
+        ToolGroupCell group => $"{entry.Key}[{entry.State},{group.Group.Status}]",
         _ => $"{entry.Key}[{entry.State}]='{Plain(entry).Trim()}'"
     };
 
@@ -64,4 +79,7 @@ internal static class TestSupport
     internal static KeyEvent Key(KeyCode code) => new(code);
 
     internal static IEnumerable<KeyEvent> Typed(string text) => text.Select(c => new KeyEvent(KeyCode.Character, new System.Text.Rune(c)));
+
+    internal static async Task<ThreadKey> CreateThreadAsync(AgentTestHost host)
+        => new(await host.Runtime.CreateSessionAsync(), "main");
 }

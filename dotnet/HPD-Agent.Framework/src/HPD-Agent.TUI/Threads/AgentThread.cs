@@ -1,72 +1,72 @@
 using HPD.Agent.Hosting.Data;
 using HPD.Agent.Hosting.Lifecycle;
-using HPD.TUI.Core;
-using HPD.TUI.Flows;
-using HPD.TUI.Models;
-using HPD.TUI.Transcript;
 
-namespace HPD.Agent.TUI;
+namespace HPD.Agent.TUI.Threads;
 
 /// <summary>
-/// One agent thread shown in a terminal app: it observes the thread through the hosting services, applies its events
-/// on the TUI dispatcher, and reconnects when observation fails. <see cref="Actions"/> writes to it.
+/// One agent thread for an app: it observes the thread through the hosting services and folds its events into
+/// <see cref="Projection"/> on the app's dispatcher, and reconnects when observation fails. <see cref="Actions"/>
+/// writes to it.
 /// </summary>
 /// <remarks>
-/// Events are read off the dispatcher and applied on it in batches: everything that arrived while a dispatcher turn
-/// was pending is applied in that turn. History is read first (<see cref="AgentEventContext.IsLive"/> false), then live
-/// events. After a reconnect, reading resumes after the last committed event; nothing is applied twice. A handler that
-/// throws is disabled and reported through <see cref="Faulted"/>; the other handlers keep running.
+/// <para>
+/// Opening reads the thread's history, then its state (the running execution and the requests waiting, the subagents'
+/// included) at the point the history reached, then its live events. After a reconnect, reading resumes after the last
+/// event applied; a message still open is read again from its start, and nothing is applied twice.
+/// </para>
+/// <para>
+/// Events are read off the dispatcher and applied on it in batches: everything that arrived while a dispatcher turn was
+/// pending is applied in that turn, and <see cref="Changed"/> is raised once for it. A listener that throws is disabled
+/// and reported through <see cref="Faulted"/>; the others keep running.
+/// </para>
 /// </remarks>
-public sealed class AgentThread : TuiModel, IAsyncDisposable
+public sealed class AgentThread : IAsyncDisposable
 {
     private static readonly TimeSpan InitialBackoff = TimeSpan.FromMilliseconds(250);
     private static readonly TimeSpan MaxBackoff = TimeSpan.FromSeconds(5);
     private const string MainThreadId = "main";
 
     private readonly HPDAgentHostingServices _services;
-    private readonly ITuiDispatcher _dispatcher;
+    private readonly IThreadDispatcher _dispatcher;
     private readonly AgentThreadOptions _options;
     private readonly CancellationTokenSource _lifetime = new();
     private readonly SemaphoreSlim _switchGate = new(1, 1);
     private readonly DispatchPump _pump;
-    private readonly object _subscriptionGate = new();
-    private Subscription[] _subscriptions = [];
-    private BatchSubscription[] _batchSubscriptions = [];
+    private readonly object _listenerGate = new();
+    private Listener[] _listeners = [];
     private volatile ThreadTarget _target;
     private int _generation;
-    private int _startOnFirstHandler;
     private FeedRun? _feed;
     private int _disposed;
 
-    // Dispatcher state.
-    private IReadOnlyList<PendingAgentRequestDto> _pendingRequests = [];
-    private string? _activeExecutionId;
-    private volatile string? _lastMessageId;
-
-    private AgentThread(HPDAgentHostingServices services, ITuiDispatcher dispatcher, ThreadTarget target, AgentThreadOptions options)
+    private AgentThread(HPDAgentHostingServices services, IThreadDispatcher dispatcher, ThreadTarget target, AgentThreadOptions options)
     {
         _services = services;
         _dispatcher = dispatcher;
         _target = target;
         _options = options;
+        Projection = new ThreadProjection(new ThreadProjectionOptions { Extensions = options.Extensions })
+        {
+            Thread = target.Key
+        };
+        Projection.Changed += OnProjectionChanged;
+        Projection.ExtensionFaulted += (_, exception) => RaiseFault(new AgentThreadFault(AgentThreadFaultKind.Handler, exception));
         _pump = new DispatchPump(dispatcher, Drain, _lifetime.Token);
         Actions = new AgentActions(this);
     }
 
     /// <summary>
-    /// Opens a thread. An existing thread is observed from the dispatcher turn after the first handler is attached
-    /// (<see cref="On{TEvent}"/>, <see cref="OnBatch"/>, <see cref="MapTranscript"/>, <see cref="ShowRequestsWith"/>),
-    /// so handlers attached together see its history; a draft is observed once its first submit creates it.
+    /// Opens a thread. An existing thread is observed at once; a draft is observed once its first submit creates it.
     /// </summary>
     /// <param name="services">The hosting services the thread reads and writes through.</param>
-    /// <param name="dispatcher">The TUI dispatcher events are applied on.</param>
+    /// <param name="dispatcher">The dispatcher events are applied on.</param>
     /// <param name="target">The thread to show.</param>
     /// <param name="options">Observation settings.</param>
     /// <param name="cancellationToken">Cancels opening.</param>
     /// <exception cref="InvalidOperationException">The target thread does not exist.</exception>
     public static async Task<AgentThread> OpenAsync(
         HPDAgentHostingServices services,
-        ITuiDispatcher dispatcher,
+        IThreadDispatcher dispatcher,
         ThreadTarget target,
         AgentThreadOptions? options = null,
         CancellationToken cancellationToken = default)
@@ -86,9 +86,18 @@ public sealed class AgentThread : TuiModel, IAsyncDisposable
         }
 
         var thread = new AgentThread(services, dispatcher, target, options);
-        // Observation starts once handlers are attached, so the first ones see the thread's history.
         if (target.Key is not null)
-            thread._startOnFirstHandler = 1;
+        {
+            await thread._switchGate.WaitAsync(cancellationToken).ConfigureAwait(false);
+            try
+            {
+                thread.StartFeedLocked(target, reset: false);
+            }
+            finally
+            {
+                thread._switchGate.Release();
+            }
+        }
         return thread;
     }
 
@@ -98,97 +107,50 @@ public sealed class AgentThread : TuiModel, IAsyncDisposable
     /// <summary>The thread's key; null while it is a draft.</summary>
     public ThreadKey? Key => _target.Key;
 
-    /// <summary>Whether an execution is running on the thread.</summary>
-    public bool IsRunning => _activeExecutionId is not null;
-
-    /// <summary>Requests waiting for an answer: those restored when the thread was opened, and those raised since.</summary>
-    public IReadOnlyList<PendingAgentRequestDto> PendingRequests => _pendingRequests;
+    /// <summary>The thread's state. Read it on the dispatcher.</summary>
+    public ThreadProjection Projection { get; }
 
     /// <summary>Writes to the thread: submit, cancel, answer, and thread changes.</summary>
     public AgentActions Actions { get; }
 
-    /// <summary>Raised on the dispatcher when a handler, the observation or a request fails.</summary>
+    /// <summary>The dispatcher events are applied on.</summary>
+    public IThreadDispatcher Dispatcher => _dispatcher;
+
+    /// <summary>
+    /// Raised on the dispatcher after events were applied, with what changed. A listener that throws is disabled and
+    /// reported through <see cref="Faulted"/>.
+    /// </summary>
+    public event Action<ThreadChangeSet>? Changed
+    {
+        add
+        {
+            if (value is null)
+                return;
+            lock (_listenerGate)
+                _listeners = [.. _listeners, new Listener(value)];
+        }
+        remove
+        {
+            if (value is null)
+                return;
+            lock (_listenerGate)
+            {
+                var index = Array.FindLastIndex(_listeners, listener => listener.Handler == value);
+                if (index >= 0)
+                    _listeners = [.. _listeners[..index], .. _listeners[(index + 1)..]];
+            }
+        }
+    }
+
+    /// <summary>Raised on the dispatcher when a listener, the observation or a request fails.</summary>
     public event Action<AgentThreadFault>? Faulted;
 
     internal HPDAgentHostingServices Services => _services;
 
-    internal ITuiDispatcher Dispatcher => _dispatcher;
-
-    /// <summary>The latest message committed on the thread itself, if seen.</summary>
-    internal string? LastMessageId => _lastMessageId;
-
-    /// <summary>Raised on the dispatcher when the thread is switched; its history starts again.</summary>
-    internal event Action? Switched;
-
-    /// <summary>Raised on the dispatcher when pending requests are loaded from the thread's state.</summary>
-    internal event Action<IReadOnlyList<PendingAgentRequestDto>>? RequestsRestored;
-
-    /// <summary>Raised on the dispatcher before a batch's events are handled.</summary>
-    internal event Action? BatchStarting;
-
-    /// <summary>Raised on the dispatcher after a batch's events are handled.</summary>
-    internal event Action? BatchEnded;
+    internal CancellationToken Lifetime => _lifetime.Token;
 
     /// <summary>Raised once when the thread is disposed.</summary>
     internal event Action? Disposing;
-
-    internal CancellationToken Lifetime => _lifetime.Token;
-
-    /// <summary>Calls <paramref name="handler"/> on the dispatcher for every event of type <typeparamref name="TEvent"/>.</summary>
-    /// <param name="handler">The handler; if it throws it is disabled and the failure reported through <see cref="Faulted"/>.</param>
-    /// <returns>Dispose to stop handling.</returns>
-    public IDisposable On<TEvent>(Action<TEvent, AgentEventContext> handler)
-        where TEvent : AgentEvent
-    {
-        ArgumentNullException.ThrowIfNull(handler);
-        var subscription = new Subscription(this, (evt, context) =>
-        {
-            if (evt is not TEvent typed)
-                return;
-            handler(typed, context);
-        });
-        lock (_subscriptionGate)
-            _subscriptions = [.. _subscriptions, subscription];
-        StartOnFirstHandler();
-        return subscription;
-    }
-
-    /// <summary>Calls <paramref name="handler"/> on the dispatcher after each batch's events are handled.</summary>
-    /// <param name="handler">The handler; if it throws it is disabled and the failure reported through <see cref="Faulted"/>.</param>
-    /// <returns>Dispose to stop handling.</returns>
-    public IDisposable OnBatch(Action<AgentEventBatch> handler)
-    {
-        ArgumentNullException.ThrowIfNull(handler);
-        var subscription = new BatchSubscription(this, handler);
-        lock (_subscriptionGate)
-            _batchSubscriptions = [.. _batchSubscriptions, subscription];
-        StartOnFirstHandler();
-        return subscription;
-    }
-
-    /// <summary>
-    /// Shows the thread in <paramref name="transcript"/>: messages, reasoning and tool calls. Dispose the mapping to
-    /// stop. Create it on the dispatcher, or before the application runs.
-    /// </summary>
-    /// <param name="transcript">The transcript to write to.</param>
-    /// <param name="options">What to show and how.</param>
-    public AgentTranscriptMapping MapTranscript(TranscriptModel transcript, AgentTranscriptOptions? options = null)
-    {
-        ArgumentNullException.ThrowIfNull(transcript);
-        return new AgentTranscriptMapping(this, transcript, options ?? new AgentTranscriptOptions());
-    }
-
-    /// <summary>
-    /// Shows the thread's requests with <paramref name="dialogs"/>, one at a time in arrival order, and sends the
-    /// answers to the agent that asked. Create the dialog service with the application's dispatcher.
-    /// </summary>
-    /// <param name="dialogs">The dialog service to show requests with.</param>
-    /// <param name="options">How requests are shown.</param>
-    public AgentRequests ShowRequestsWith(DialogService dialogs, AgentRequestOptions? options = null)
-    {
-        ArgumentNullException.ThrowIfNull(dialogs);
-        return new AgentRequests(this, dialogs, options ?? new AgentRequestOptions());
-    }
 
     /// <summary>Stops observing the thread. Execution is not affected.</summary>
     public async ValueTask DisposeAsync()
@@ -213,11 +175,8 @@ public sealed class AgentThread : TuiModel, IAsyncDisposable
         {
             _switchGate.Release();
         }
-        lock (_subscriptionGate)
-        {
-            _subscriptions = [];
-            _batchSubscriptions = [];
-        }
+        lock (_listenerGate)
+            _listeners = [];
     }
 
     /// <summary>Returns the thread's key, creating its session and thread first when it is a draft.</summary>
@@ -236,6 +195,7 @@ public sealed class AgentThread : TuiModel, IAsyncDisposable
             if (created.Status != AgentServiceStatus.Success || created.Value is null)
                 return AgentResults.Fail<ThreadDto, ThreadKey>(created);
             var thread = created.Value;
+            // The draft's optimistic message stays: the thread it was sent to is this one.
             StartFeedLocked(ThreadTarget.Existing(thread.SessionId, thread.Id, target.AgentId), reset: false);
             return AgentServiceResult<ThreadKey>.Success(new ThreadKey(thread.SessionId, thread.Id));
         }
@@ -260,7 +220,7 @@ public sealed class AgentThread : TuiModel, IAsyncDisposable
             .ConfigureAwait(false);
     }
 
-    /// <summary>Shows another thread: stops the feed, starts a new history epoch and observes the new thread.</summary>
+    /// <summary>Shows another thread: stops the feed, starts the projection again and observes the new thread.</summary>
     internal async Task<AgentServiceResult> SwitchAsync(ThreadTarget target, CancellationToken cancellationToken)
     {
         if (target.Key is { } key)
@@ -284,22 +244,44 @@ public sealed class AgentThread : TuiModel, IAsyncDisposable
         return AgentServiceResult.Success;
     }
 
-    /// <summary>Runs <paramref name="action"/> on the dispatcher after everything queued before it.</summary>
-    internal Task RunOnDispatcherAsync(Action action)
+    /// <summary>Runs <paramref name="read"/> on the dispatcher after everything queued before it.</summary>
+    internal Task<T> RunOnDispatcherAsync<T>(Func<T> read)
     {
-        var completion = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var completion = new TaskCompletionSource<T>(TaskCreationOptions.RunContinuationsAsynchronously);
         _pump.Enqueue(new ActionItem(-1, () =>
         {
             try
             {
-                action();
-                completion.TrySetResult();
+                completion.TrySetResult(read());
             }
             catch (Exception exception)
             {
                 completion.TrySetException(exception);
             }
         }));
+        return completion.Task;
+    }
+
+    /// <summary>
+    /// Completes with <paramref name="result"/> on the dispatcher, after everything queued before it, so the
+    /// projection already shows what happened up to then.
+    /// </summary>
+    internal Task<T> CompleteOnDispatcherAsync<T>(Task<T> result)
+    {
+        var completion = new TaskCompletionSource<T>();
+        result.ContinueWith(
+            finished => _pump.Enqueue(new ActionItem(-1, () =>
+            {
+                if (finished.IsCanceled)
+                    completion.TrySetCanceled();
+                else if (finished.Exception is { } exception)
+                    completion.TrySetException(exception.InnerExceptions);
+                else
+                    completion.TrySetResult(finished.Result);
+            }, Always: true)),
+            CancellationToken.None,
+            TaskContinuationOptions.ExecuteSynchronously,
+            TaskScheduler.Default);
         return completion.Task;
     }
 
@@ -324,53 +306,33 @@ public sealed class AgentThread : TuiModel, IAsyncDisposable
         }
     }
 
-    // Starts observing an opened thread in the dispatcher turn after the first handler is attached: every handler
-    // attached before that turn, such as a transcript mapping and request dialogs set up together, sees the history.
-    private void StartOnFirstHandler()
+    private void OnProjectionChanged(ThreadChangeSet changes)
     {
-        if (Interlocked.Exchange(ref _startOnFirstHandler, 0) == 0)
-            return;
-        var generation = Volatile.Read(ref _generation);
-        _pump.Enqueue(new ActionItem(generation, () => _ = StartDeferredAsync(generation)));
-    }
-
-    private async Task StartDeferredAsync(int generation)
-    {
-        try
+        foreach (var listener in Volatile.Read(ref _listeners))
         {
-            await _switchGate.WaitAsync(_lifetime.Token).ConfigureAwait(false);
-        }
-        catch (OperationCanceledException)
-        {
-            return;
-        }
-        try
-        {
-            if (Volatile.Read(ref _disposed) == 0 && _feed is null && Volatile.Read(ref _generation) == generation &&
-                _target.Key is not null)
-                StartFeedLocked(_target, reset: false);
-        }
-        finally
-        {
-            _switchGate.Release();
+            if (listener.Disabled)
+                continue;
+            try
+            {
+                listener.Handler(changes);
+            }
+            catch (Exception exception)
+            {
+                listener.Disabled = true;
+                RaiseFault(new AgentThreadFault(AgentThreadFaultKind.Handler, exception));
+            }
         }
     }
 
     private void StartFeedLocked(ThreadTarget target, bool reset)
     {
-        Volatile.Write(ref _startOnFirstHandler, 0);
         var generation = Interlocked.Increment(ref _generation);
         _target = target;
         _pump.Enqueue(new ActionItem(generation, () =>
         {
             if (reset)
-            {
-                _pendingRequests = [];
-                _activeExecutionId = null;
-                _lastMessageId = null;
-                Switched?.Invoke();
-            }
-            OnChanged();
+                Projection.Reset();
+            Projection.Thread = target.Key;
         }));
         if (target.Key is not { } key)
             return;
@@ -399,6 +361,7 @@ public sealed class AgentThread : TuiModel, IAsyncDisposable
     {
         var cursor = new FeedCursor(_options.LoadHistory);
         var delay = InitialBackoff;
+        var reconcile = true;
         while (!cancellationToken.IsCancellationRequested)
         {
             IThreadSetObservation? observation = null;
@@ -417,14 +380,39 @@ public sealed class AgentThread : TuiModel, IAsyncDisposable
                 if (opened.Status != AgentServiceStatus.Success || opened.Value is null)
                     throw new InvalidOperationException(opened.ErrorMessage ?? $"Observing the thread failed: {opened.Status}.");
                 observation = opened.Value;
-                await LoadStateAsync(key, generation, cancellationToken).ConfigureAwait(false);
+
+                // The state is applied where the history reaches the point it was read at: the requests it lists
+                // replace those the history leaves open, and later events apply on top.
+                var state = await ReadStateAsync(key, cancellationToken).ConfigureAwait(false);
+                var stateReconciles = reconcile;
+                reconcile = false;
+                var head = state?.ObservedCursor.SequenceNumber ?? 0;
+                if (state is not null && (head <= 0 || !cursor.HasPosition || cursor.Position(key) >= head))
+                {
+                    EnqueueState(generation, state, stateReconciles);
+                    state = null;
+                }
+
                 await foreach (var delivery in observation.ReadAsync(cursor.ResumeFrom(), cancellationToken).ConfigureAwait(false))
                 {
                     delay = InitialBackoff;
-                    if (!cursor.Accept(delivery))
-                        continue;
-                    await _pump.WaitForRoomAsync(cancellationToken).ConfigureAwait(false);
-                    _pump.Enqueue(new DeliveryItem(generation, key, delivery));
+                    if (state is not null && delivery.IsLive)
+                    {
+                        EnqueueState(generation, state, stateReconciles);
+                        state = null;
+                    }
+                    var reachesHead = state is not null && delivery.Delivery.Route.Origin == key &&
+                        delivery.Delivery.Event.ThreadSequenceNumber >= head;
+                    if (cursor.Accept(delivery))
+                    {
+                        await _pump.WaitForRoomAsync(cancellationToken).ConfigureAwait(false);
+                        _pump.Enqueue(new DeliveryItem(generation, key, delivery));
+                    }
+                    if (reachesHead)
+                    {
+                        EnqueueState(generation, state!, stateReconciles);
+                        state = null;
+                    }
                 }
             }
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
@@ -466,224 +454,111 @@ public sealed class AgentThread : TuiModel, IAsyncDisposable
         }
     }
 
-    private async Task LoadStateAsync(ThreadKey key, int generation, CancellationToken cancellationToken)
+    private async Task<ThreadRuntimeStateDto?> ReadStateAsync(ThreadKey key, CancellationToken cancellationToken)
     {
         var state = await _services.Streaming
             .GetThreadStateAsync(key, _options.Hierarchy, cancellationToken)
             .ConfigureAwait(false);
-        if (state.Status != AgentServiceStatus.Success || state.Value is not { } value)
-        {
-            ReportFault(new AgentThreadFault(
-                AgentThreadFaultKind.Feed,
-                new InvalidOperationException(state.ErrorMessage ?? $"Reading the thread's state failed: {state.Status}.")));
-            return;
-        }
-
-        _pump.Enqueue(new ActionItem(generation, () =>
-        {
-            _pendingRequests = value.PendingRequests.ToArray();
-            _activeExecutionId = value.ActiveExecution?.ThreadExecutionId;
-            RequestsRestored?.Invoke(_pendingRequests);
-            OnChanged();
-        }));
+        if (state.Status == AgentServiceStatus.Success && state.Value is { } value)
+            return value;
+        ReportFault(new AgentThreadFault(
+            AgentThreadFaultKind.Feed,
+            new InvalidOperationException(state.ErrorMessage ?? $"Reading the thread's state failed: {state.Status}.")));
+        return null;
     }
+
+    private void EnqueueState(int generation, ThreadRuntimeStateDto state, bool reconcile)
+        => _pump.Enqueue(new ActionItem(generation, () => Projection.ApplyState(state, reconcile)));
 
     private void Drain(IReadOnlyList<object> items)
     {
-        var run = new List<DeliveryItem>();
-        foreach (var item in items)
-        {
-            switch (item)
-            {
-                case ActionItem action:
-                    Flush(run);
-                    if (action.Generation < 0 || action.Generation == Volatile.Read(ref _generation))
-                        action.Action();
-                    break;
-                case DeliveryItem delivery:
-                    if (delivery.Generation != Volatile.Read(ref _generation))
-                        break;
-                    if (run.Count > 0 && run[^1].Delivery.IsLive != delivery.Delivery.IsLive)
-                        Flush(run);
-                    run.Add(delivery);
-                    break;
-            }
-        }
-        Flush(run);
-    }
-
-    private void Flush(List<DeliveryItem> run)
-    {
-        if (run.Count == 0)
-            return;
-        var events = new AgentEvent[run.Count];
-        var contexts = new AgentEventContext[run.Count];
-        for (var index = 0; index < run.Count; index++)
-        {
-            events[index] = run[index].Delivery.Delivery.Event;
-            contexts[index] = CreateContext(run[index]);
-        }
-        var isLive = run[0].Delivery.IsLive;
-        run.Clear();
-
-        var changed = false;
-        BatchStarting?.Invoke();
+        var batch = Projection.BeginBatch();
         try
         {
-            for (var index = 0; index < events.Length; index++)
+            foreach (var item in items)
             {
-                changed |= Track(events[index], contexts[index]);
-                foreach (var subscription in Volatile.Read(ref _subscriptions))
-                    subscription.Invoke(events[index], contexts[index]);
+                switch (item)
+                {
+                    case ActionItem action when action.Always || action.Generation < 0:
+                        // Results and faults run outside the batch, after the changes before them were raised.
+                        batch.Dispose();
+                        try
+                        {
+                            action.Action();
+                        }
+                        finally
+                        {
+                            batch = Projection.BeginBatch();
+                        }
+                        break;
+                    case ActionItem action:
+                        if (action.Generation == Volatile.Read(ref _generation))
+                            RunApplying(action.Action, null);
+                        break;
+                    case DeliveryItem delivery:
+                        if (delivery.Generation != Volatile.Read(ref _generation))
+                            break;
+                        var evt = delivery.Delivery.Delivery.Event;
+                        var context = CreateContext(delivery);
+                        RunApplying(() => Projection.Apply(evt, context), evt);
+                        break;
+                }
             }
-
-            var batch = new AgentEventBatch(events, isLive, contexts[^1].Cursor);
-            foreach (var subscription in Volatile.Read(ref _batchSubscriptions))
-                subscription.Invoke(batch);
         }
         finally
         {
-            BatchEnded?.Invoke();
+            batch.Dispose();
         }
-        if (changed)
-            OnChanged();
     }
 
-    private static AgentEventContext CreateContext(DeliveryItem item)
+    private void RunApplying(Action apply, AgentEvent? evt)
     {
-        var route = item.Delivery.Delivery.Route;
+        try
+        {
+            apply();
+        }
+        catch (Exception exception)
+        {
+            RaiseFault(new AgentThreadFault(AgentThreadFaultKind.Handler, exception, evt));
+        }
+    }
+
+    private static ThreadEventContext CreateContext(DeliveryItem item) => CreateContext(item.Delivery, item.Anchor);
+
+    internal static ThreadEventContext CreateContext(ThreadSetDelivery delivery, ThreadKey anchorThread)
+    {
+        var route = delivery.Delivery.Route;
         var path = route.Path;
         var anchor = -1;
         for (var index = 0; index < path.Count; index++)
         {
-            if (path[index] == item.Anchor)
+            if (path[index] == anchorThread)
             {
                 anchor = index;
                 break;
             }
         }
         var depth = anchor < 0 ? Math.Max(0, path.Count - 1) : path.Count - 1 - anchor;
-        return new AgentEventContext(item.Delivery.IsLive, item.Delivery.Cursor, route.Origin, depth);
-    }
-
-    // Keeps the thread's own state: the running execution, the latest message and the pending requests.
-    private bool Track(AgentEvent evt, AgentEventContext context)
-    {
-        var changed = false;
-        if (context.Depth == 0)
+        return new ThreadEventContext
         {
-            switch (evt)
-            {
-                case ThreadExecutionStartedEvent started:
-                    changed = !string.Equals(_activeExecutionId, started.ThreadExecutionId, StringComparison.Ordinal);
-                    _activeExecutionId = started.ThreadExecutionId;
-                    break;
-                case ThreadExecutionFinishedEvent finished
-                    when string.Equals(_activeExecutionId, finished.ThreadExecutionId, StringComparison.Ordinal):
-                    _activeExecutionId = null;
-                    changed = true;
-                    break;
-                case UserMessageEvent user:
-                    _lastMessageId = user.MessageId;
-                    break;
-                case TextMessageEndEvent end:
-                    _lastMessageId = end.MessageId;
-                    break;
-            }
-        }
-
-        switch (evt)
-        {
-            case IAgentRequestEvent request when context.IsLive && !IsPending(request.RequestId):
-                _pendingRequests = [.. _pendingRequests, new PendingAgentRequestDto(evt, evt.Timestamp, context.Thread)];
-                changed = true;
-                break;
-            case IAgentResponseEvent response when IsPending(response.RequestId):
-                _pendingRequests = _pendingRequests.Where(pending => RequestId(pending) != response.RequestId).ToArray();
-                changed = true;
-                break;
-            case AgentRequestTerminatedEvent terminated when IsPending(terminated.RequestId):
-                _pendingRequests = _pendingRequests.Where(pending => RequestId(pending) != terminated.RequestId).ToArray();
-                changed = true;
-                break;
-        }
-        return changed;
-    }
-
-    private bool IsPending(string requestId)
-        => _pendingRequests.Any(pending => string.Equals(RequestId(pending), requestId, StringComparison.Ordinal));
-
-    internal static string? RequestId(PendingAgentRequestDto pending)
-        => (pending.Request as IAgentRequestEvent)?.RequestId;
-
-    private void Remove(Subscription subscription)
-    {
-        lock (_subscriptionGate)
-            _subscriptions = _subscriptions.Where(candidate => !ReferenceEquals(candidate, subscription)).ToArray();
-    }
-
-    private void Remove(BatchSubscription subscription)
-    {
-        lock (_subscriptionGate)
-            _batchSubscriptions = _batchSubscriptions.Where(candidate => !ReferenceEquals(candidate, subscription)).ToArray();
+            Phase = delivery.IsLive ? ThreadEventPhase.Live : ThreadEventPhase.Replay,
+            Thread = route.Origin,
+            Depth = depth,
+            Cursor = delivery.Cursor
+        };
     }
 
     private sealed record FeedRun(CancellationTokenSource Cancellation, Task Task);
 
-    private sealed record ActionItem(int Generation, Action Action);
+    private sealed record ActionItem(int Generation, Action Action, bool Always = false);
 
     private sealed record DeliveryItem(int Generation, ThreadKey Anchor, ThreadSetDelivery Delivery);
 
-    private sealed class Subscription(AgentThread owner, Action<AgentEvent, AgentEventContext> handler) : IDisposable
+    private sealed class Listener(Action<ThreadChangeSet> handler)
     {
-        private bool _disabled;
+        public Action<ThreadChangeSet> Handler { get; } = handler;
 
-        public void Invoke(AgentEvent evt, AgentEventContext context)
-        {
-            if (_disabled)
-                return;
-            try
-            {
-                handler(evt, context);
-            }
-            catch (Exception exception)
-            {
-                _disabled = true;
-                owner.RaiseFault(new AgentThreadFault(AgentThreadFaultKind.Handler, exception, evt));
-            }
-        }
-
-        public void Dispose()
-        {
-            _disabled = true;
-            owner.Remove(this);
-        }
-    }
-
-    private sealed class BatchSubscription(AgentThread owner, Action<AgentEventBatch> handler) : IDisposable
-    {
-        private bool _disabled;
-
-        public void Invoke(AgentEventBatch batch)
-        {
-            if (_disabled)
-                return;
-            try
-            {
-                handler(batch);
-            }
-            catch (Exception exception)
-            {
-                _disabled = true;
-                owner.RaiseFault(new AgentThreadFault(AgentThreadFaultKind.Handler, exception));
-            }
-        }
-
-        public void Dispose()
-        {
-            _disabled = true;
-            owner.Remove(this);
-        }
+        public bool Disabled { get; set; }
     }
 
     /// <summary>
@@ -695,11 +570,14 @@ public sealed class AgentThread : TuiModel, IAsyncDisposable
     {
         private readonly Dictionary<(ThreadKey Thread, string MessageId), long> _open = [];
         private ThreadSetCursor _delivered = ThreadSetCursor.Start;
-        private bool _hasPosition = loadHistory;
+
+        public bool HasPosition { get; private set; } = loadHistory;
+
+        public long Position(ThreadKey thread) => _delivered[thread].SequenceNumber;
 
         public ThreadSetReadStart ResumeFrom()
         {
-            if (!_hasPosition)
+            if (!HasPosition)
                 return ThreadSetReadStart.Live;
             var from = _delivered;
             foreach (var ((thread, _), before) in _open)
@@ -717,7 +595,7 @@ public sealed class AgentThread : TuiModel, IAsyncDisposable
             if (sequence <= 0)
                 return true;
             var origin = delivery.Delivery.Route.Origin;
-            if (_hasPosition && sequence <= _delivered[origin].SequenceNumber)
+            if (HasPosition && sequence <= _delivered[origin].SequenceNumber)
                 return false;
             switch (evt)
             {
@@ -739,7 +617,7 @@ public sealed class AgentThread : TuiModel, IAsyncDisposable
                     break;
             }
             _delivered = _delivered.With(origin, new ThreadJournalCursor(sequence));
-            _hasPosition = true;
+            HasPosition = true;
             return true;
         }
     }

@@ -7,7 +7,7 @@
     <PackageId>HPD-Agent.TUI</PackageId>
     <Description>Connects HPD agents to HPD-TUI: thread feed, transcript mapping, requests and agent actions.</Description>
     <PackageTags>ai;agent;tui;terminal;hpd</PackageTags>
-    <NoWarn>$(NoWarn);RS0026;RS0027</NoWarn>
+    <NoWarn>$(NoWarn);RS0022;RS0026;RS0027</NoWarn>
   </PropertyGroup>
 
   <ItemGroup>

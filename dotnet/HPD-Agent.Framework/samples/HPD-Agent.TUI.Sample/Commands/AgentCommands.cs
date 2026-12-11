@@ -4,6 +4,7 @@ using HPD.Agent.TUI.Sample.Shell;
 using HPD.TUI.Flows;
 using HPD.TUI.Models;
 using HPD.TUI.Transcript;
+using HPD.Agent.TUI.Threads;
 
 namespace HPD.Agent.TUI.Sample.Commands;
 

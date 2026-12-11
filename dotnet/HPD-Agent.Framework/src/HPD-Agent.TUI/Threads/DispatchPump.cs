@@ -1,7 +1,6 @@
 using System.Collections.Concurrent;
-using HPD.TUI.Core;
 
-namespace HPD.Agent.TUI;
+namespace HPD.Agent.TUI.Threads;
 
 /// <summary>
 /// Moves work onto the dispatcher in order. Items queued while a post is pending are taken by that post, so a burst of
@@ -14,12 +13,12 @@ internal sealed class DispatchPump
     private static readonly TimeSpan RetryDelay = TimeSpan.FromMilliseconds(25);
 
     private readonly ConcurrentQueue<object> _items = new();
-    private readonly ITuiDispatcher _dispatcher;
+    private readonly IThreadDispatcher _dispatcher;
     private readonly Action<IReadOnlyList<object>> _drain;
     private readonly CancellationToken _stopping;
     private int _scheduled;
 
-    internal DispatchPump(ITuiDispatcher dispatcher, Action<IReadOnlyList<object>> drain, CancellationToken stopping)
+    internal DispatchPump(IThreadDispatcher dispatcher, Action<IReadOnlyList<object>> drain, CancellationToken stopping)
     {
         _dispatcher = dispatcher;
         _drain = drain;

@@ -1,42 +1,20 @@
 #nullable enable
-HPD.Agent.TUI.AgentActions
-HPD.Agent.TUI.AgentActions.AnswerAsync(HPD.Agent.IAgentResponseEvent! response, HPD.Agent.ThreadKey? asker = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<HPD.Agent.Hosting.Lifecycle.AgentServiceResult<HPD.Agent.AgentRespondResult!>!>!
-HPD.Agent.TUI.AgentActions.CompactAsync(HPD.Agent.ThreadCompactionRequest! request, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<HPD.Agent.Hosting.Lifecycle.AgentServiceResult<HPD.Agent.Hosting.Data.InputSubmissionDto!>!>!
-HPD.Agent.TUI.AgentActions.CompactAsync(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<HPD.Agent.Hosting.Lifecycle.AgentServiceResult<HPD.Agent.Hosting.Data.InputSubmissionDto!>!>!
-HPD.Agent.TUI.AgentActions.ForkAsync(string? atMessageId = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<HPD.Agent.Hosting.Lifecycle.AgentServiceResult<HPD.Agent.Hosting.Data.ThreadForkResultDto!>!>!
-HPD.Agent.TUI.AgentActions.NavigateAsync(HPD.Agent.TUI.ThreadTarget! target, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<HPD.Agent.Hosting.Lifecycle.AgentServiceResult!>!
-HPD.Agent.TUI.AgentActions.NewThreadAsync(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<HPD.Agent.Hosting.Lifecycle.AgentServiceResult<HPD.Agent.Hosting.Data.ThreadDto!>!>!
-HPD.Agent.TUI.AgentActions.RenameSessionAsync(string! title, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<HPD.Agent.Hosting.Data.SessionDto?>!
-HPD.Agent.TUI.AgentActions.RunConfig.get -> HPD.Agent.AgentRunConfig?
-HPD.Agent.TUI.AgentActions.RunConfig.set -> void
-HPD.Agent.TUI.AgentActions.SubmitAsync(string! text, HPD.Agent.AgentRunConfig? runConfig = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<HPD.Agent.Hosting.Lifecycle.AgentServiceResult<HPD.Agent.Hosting.Data.InputSubmissionDto!>!>!
-HPD.Agent.TUI.AgentActions.SubmitAsync(System.Collections.Generic.IReadOnlyList<Microsoft.Extensions.AI.AIContent!>! content, HPD.Agent.AgentRunConfig? runConfig = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<HPD.Agent.Hosting.Lifecycle.AgentServiceResult<HPD.Agent.Hosting.Data.InputSubmissionDto!>!>!
-HPD.Agent.TUI.AgentEventBatch
-HPD.Agent.TUI.AgentEventBatch.AgentEventBatch(System.Collections.Generic.IReadOnlyList<HPD.Agent.AgentEvent!>! Events, bool IsLive, HPD.Agent.ThreadSetCursor! Cursor) -> void
-HPD.Agent.TUI.AgentEventBatch.Cursor.get -> HPD.Agent.ThreadSetCursor!
-HPD.Agent.TUI.AgentEventBatch.Cursor.init -> void
-HPD.Agent.TUI.AgentEventBatch.Events.get -> System.Collections.Generic.IReadOnlyList<HPD.Agent.AgentEvent!>!
-HPD.Agent.TUI.AgentEventBatch.Events.init -> void
-HPD.Agent.TUI.AgentEventBatch.IsLive.get -> bool
-HPD.Agent.TUI.AgentEventBatch.IsLive.init -> void
-HPD.Agent.TUI.AgentEventContext
-HPD.Agent.TUI.AgentEventContext.AgentEventContext() -> void
-HPD.Agent.TUI.AgentEventContext.AgentEventContext(bool IsLive, HPD.Agent.ThreadSetCursor! Cursor, HPD.Agent.ThreadKey Thread, int Depth) -> void
-HPD.Agent.TUI.AgentEventContext.Cursor.get -> HPD.Agent.ThreadSetCursor!
-HPD.Agent.TUI.AgentEventContext.Cursor.init -> void
-HPD.Agent.TUI.AgentEventContext.Depth.get -> int
-HPD.Agent.TUI.AgentEventContext.Depth.init -> void
-HPD.Agent.TUI.AgentEventContext.IsLive.get -> bool
-HPD.Agent.TUI.AgentEventContext.IsLive.init -> void
-HPD.Agent.TUI.AgentEventContext.Thread.get -> HPD.Agent.ThreadKey
-HPD.Agent.TUI.AgentEventContext.Thread.init -> void
+abstract HPD.Agent.TUI.Threads.RuntimeRequest.Kind.get -> HPD.Agent.TUI.Threads.RuntimeRequestKind
+abstract HPD.Agent.TUI.Threads.RuntimeRequest.Summary.get -> string!
+abstract HPD.Agent.TUI.Threads.ThreadEventExtension.StateType.get -> System.Type!
+abstract HPD.Agent.TUI.Threads.ThreadEventExtension<TState>.Reduce(TState state, HPD.Agent.AgentEvent! event, HPD.Agent.TUI.Threads.ThreadEventContext! context) -> TState
+abstract HPD.Agent.TUI.Threads.ThreadTimelineItem.Kind.get -> HPD.Agent.TUI.Threads.ThreadTimelineItemKind
+abstract HPD.Agent.TUI.Threads.ThreadWorkPart.Kind.get -> HPD.Agent.TUI.Threads.ThreadWorkPartKind
+const HPD.Agent.TUI.Threads.ThreadEventLogExtension.DefaultKey = "eventLog" -> string!
+const HPD.Agent.TUI.Threads.ThreadUsageExtension.DefaultKey = "usage" -> string!
 HPD.Agent.TUI.AgentRequestContext
-HPD.Agent.TUI.AgentRequestContext.Asker.get -> HPD.Agent.ThreadKey
+HPD.Agent.TUI.AgentRequestContext.Asker.get -> HPD.Agent.ThreadKey?
 HPD.Agent.TUI.AgentRequestContext.DialogOptions(string? title = null) -> HPD.TUI.Flows.DialogShowOptions!
 HPD.Agent.TUI.AgentRequestContext.Dialogs.get -> HPD.TUI.Flows.DialogService!
 HPD.Agent.TUI.AgentRequestContext.IsRestored.get -> bool
 HPD.Agent.TUI.AgentRequestContext.Minimize() -> void
 HPD.Agent.TUI.AgentRequestContext.Presentation.get -> HPD.TUI.Flows.DialogPresentation?
+HPD.Agent.TUI.AgentRequestContext.Request.get -> HPD.Agent.TUI.Threads.RuntimeRequest!
 HPD.Agent.TUI.AgentRequestContext.RequestId.get -> string!
 HPD.Agent.TUI.AgentRequestOptions
 HPD.Agent.TUI.AgentRequestOptions.PermissionTitle.get -> System.Func<HPD.Agent.PermissionRequestEvent!, string!>?
@@ -47,37 +25,14 @@ HPD.Agent.TUI.AgentRequests
 HPD.Agent.TUI.AgentRequests.ClientTool(string! name, System.Func<HPD.Agent.ClientTools.ClientToolInvokeRequestEvent!, System.Threading.CancellationToken, System.Threading.Tasks.ValueTask<object?>>! run) -> HPD.Agent.TUI.AgentRequests!
 HPD.Agent.TUI.AgentRequests.Dispose() -> void
 HPD.Agent.TUI.AgentRequests.Handle<TRequest>(System.Func<TRequest!, HPD.Agent.TUI.AgentRequestContext!, System.Threading.CancellationToken, System.Threading.Tasks.ValueTask<HPD.Agent.IAgentResponseEvent?>>! handler) -> HPD.Agent.TUI.AgentRequests!
-HPD.Agent.TUI.AgentRequests.Minimized.get -> System.Collections.Generic.IReadOnlyList<HPD.Agent.Hosting.Data.PendingAgentRequestDto!>!
+HPD.Agent.TUI.AgentRequests.Minimized.get -> System.Collections.Generic.IReadOnlyList<HPD.Agent.TUI.MinimizedAgentRequest!>!
 HPD.Agent.TUI.AgentRequests.ReopenAsync(string! requestId, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
-HPD.Agent.TUI.AgentThread
-HPD.Agent.TUI.AgentThread.Actions.get -> HPD.Agent.TUI.AgentActions!
-HPD.Agent.TUI.AgentThread.DisposeAsync() -> System.Threading.Tasks.ValueTask
-HPD.Agent.TUI.AgentThread.Faulted -> System.Action<HPD.Agent.TUI.AgentThreadFault!>?
-HPD.Agent.TUI.AgentThread.IsRunning.get -> bool
-HPD.Agent.TUI.AgentThread.Key.get -> HPD.Agent.ThreadKey?
-HPD.Agent.TUI.AgentThread.MapTranscript(HPD.TUI.Transcript.TranscriptModel! transcript, HPD.Agent.TUI.AgentTranscriptOptions? options = null) -> HPD.Agent.TUI.AgentTranscriptMapping!
-HPD.Agent.TUI.AgentThread.On<TEvent>(System.Action<TEvent!, HPD.Agent.TUI.AgentEventContext>! handler) -> System.IDisposable!
-HPD.Agent.TUI.AgentThread.OnBatch(System.Action<HPD.Agent.TUI.AgentEventBatch!>! handler) -> System.IDisposable!
-HPD.Agent.TUI.AgentThread.PendingRequests.get -> System.Collections.Generic.IReadOnlyList<HPD.Agent.Hosting.Data.PendingAgentRequestDto!>!
-HPD.Agent.TUI.AgentThread.ShowRequestsWith(HPD.TUI.Flows.DialogService! dialogs, HPD.Agent.TUI.AgentRequestOptions? options = null) -> HPD.Agent.TUI.AgentRequests!
-HPD.Agent.TUI.AgentThread.Target.get -> HPD.Agent.TUI.ThreadTarget!
-HPD.Agent.TUI.AgentThreadFault
-HPD.Agent.TUI.AgentThreadFault.AgentThreadFault(HPD.Agent.TUI.AgentThreadFaultKind Kind, System.Exception! Exception, HPD.Agent.AgentEvent? Event = null) -> void
-HPD.Agent.TUI.AgentThreadFault.Event.get -> HPD.Agent.AgentEvent?
-HPD.Agent.TUI.AgentThreadFault.Event.init -> void
-HPD.Agent.TUI.AgentThreadFault.Exception.get -> System.Exception!
-HPD.Agent.TUI.AgentThreadFault.Exception.init -> void
-HPD.Agent.TUI.AgentThreadFault.Kind.get -> HPD.Agent.TUI.AgentThreadFaultKind
-HPD.Agent.TUI.AgentThreadFault.Kind.init -> void
-HPD.Agent.TUI.AgentThreadFaultKind
-HPD.Agent.TUI.AgentThreadFaultKind.Feed = 1 -> HPD.Agent.TUI.AgentThreadFaultKind
-HPD.Agent.TUI.AgentThreadFaultKind.Handler = 0 -> HPD.Agent.TUI.AgentThreadFaultKind
-HPD.Agent.TUI.AgentThreadFaultKind.Request = 2 -> HPD.Agent.TUI.AgentThreadFaultKind
-HPD.Agent.TUI.AgentThreadOptions
-HPD.Agent.TUI.AgentThreadOptions.Hierarchy.get -> HPD.Agent.AgentEventHierarchy
-HPD.Agent.TUI.AgentThreadOptions.Hierarchy.init -> void
-HPD.Agent.TUI.AgentThreadOptions.LoadHistory.get -> bool
-HPD.Agent.TUI.AgentThreadOptions.LoadHistory.init -> void
+HPD.Agent.TUI.AgentThreadModel
+HPD.Agent.TUI.AgentThreadModel.Activity.get -> HPD.Agent.TUI.Threads.ThreadActivityState!
+HPD.Agent.TUI.AgentThreadModel.Dispose() -> void
+HPD.Agent.TUI.AgentThreadModel.Projection.get -> HPD.Agent.TUI.Threads.ThreadProjection!
+HPD.Agent.TUI.AgentThreadModel.Thread.get -> HPD.Agent.TUI.Threads.AgentThread!
+HPD.Agent.TUI.AgentThreadTui
 HPD.Agent.TUI.AgentTranscriptMapping
 HPD.Agent.TUI.AgentTranscriptMapping.Dispose() -> void
 HPD.Agent.TUI.AgentTranscriptMapping.Transcript.get -> HPD.TUI.Transcript.TranscriptModel!
@@ -88,70 +43,735 @@ HPD.Agent.TUI.AgentTranscriptOptions.ReasoningTitle.get -> string!
 HPD.Agent.TUI.AgentTranscriptOptions.ReasoningTitle.init -> void
 HPD.Agent.TUI.AgentTranscriptOptions.ShowReasoning.get -> bool
 HPD.Agent.TUI.AgentTranscriptOptions.ShowReasoning.init -> void
-HPD.Agent.TUI.AgentTranscriptOptions.ToolCell.get -> System.Func<HPD.Agent.TUI.ToolCallInfo!, HPD.TUI.Transcript.TranscriptCell?>?
+HPD.Agent.TUI.AgentTranscriptOptions.ShowRequests.get -> bool
+HPD.Agent.TUI.AgentTranscriptOptions.ShowRequests.init -> void
+HPD.Agent.TUI.AgentTranscriptOptions.ToolCell.get -> System.Func<HPD.Agent.TUI.Threads.ToolCall!, HPD.TUI.Transcript.TranscriptCell?>?
 HPD.Agent.TUI.AgentTranscriptOptions.ToolCell.init -> void
+HPD.Agent.TUI.AgentTranscriptOptions.Work.get -> HPD.Agent.TUI.WorkDisplay
+HPD.Agent.TUI.AgentTranscriptOptions.Work.init -> void
 HPD.Agent.TUI.AgentTranscriptRenderers
-HPD.Agent.TUI.ThreadTarget
-HPD.Agent.TUI.ThreadTarget.AgentId.get -> string?
-HPD.Agent.TUI.ThreadTarget.IsDraft.get -> bool
-HPD.Agent.TUI.ThreadTarget.Key.get -> HPD.Agent.ThreadKey?
-HPD.Agent.TUI.ThreadTarget.SessionId.get -> string?
-HPD.Agent.TUI.ThreadTarget.ThreadId.get -> string?
-HPD.Agent.TUI.ToolArgumentKind
-HPD.Agent.TUI.ToolArgumentKind.Array = 3 -> HPD.Agent.TUI.ToolArgumentKind
-HPD.Agent.TUI.ToolArgumentKind.Boolean = 6 -> HPD.Agent.TUI.ToolArgumentKind
-HPD.Agent.TUI.ToolArgumentKind.Missing = 0 -> HPD.Agent.TUI.ToolArgumentKind
-HPD.Agent.TUI.ToolArgumentKind.Null = 1 -> HPD.Agent.TUI.ToolArgumentKind
-HPD.Agent.TUI.ToolArgumentKind.Number = 5 -> HPD.Agent.TUI.ToolArgumentKind
-HPD.Agent.TUI.ToolArgumentKind.Object = 2 -> HPD.Agent.TUI.ToolArgumentKind
-HPD.Agent.TUI.ToolArgumentKind.String = 4 -> HPD.Agent.TUI.ToolArgumentKind
-HPD.Agent.TUI.ToolArgumentValue
-HPD.Agent.TUI.ToolArgumentValue.EnumerateArray() -> System.Collections.Generic.IReadOnlyList<HPD.Agent.TUI.ToolArgumentValue>!
-HPD.Agent.TUI.ToolArgumentValue.IsArray.get -> bool
-HPD.Agent.TUI.ToolArgumentValue.IsObject.get -> bool
-HPD.Agent.TUI.ToolArgumentValue.Kind.get -> HPD.Agent.TUI.ToolArgumentKind
-HPD.Agent.TUI.ToolArgumentValue.ToolArgumentValue() -> void
-HPD.Agent.TUI.ToolArgumentValue.TryGetArray(string! name, out HPD.Agent.TUI.ToolArgumentValue value) -> bool
-HPD.Agent.TUI.ToolArgumentValue.TryGetBoolean(out bool value) -> bool
-HPD.Agent.TUI.ToolArgumentValue.TryGetBoolean(string! name, out bool value) -> bool
-HPD.Agent.TUI.ToolArgumentValue.TryGetInt32(out int value) -> bool
-HPD.Agent.TUI.ToolArgumentValue.TryGetInt32(string! name, out int value) -> bool
-HPD.Agent.TUI.ToolArgumentValue.TryGetObject(string! name, out HPD.Agent.TUI.ToolArgumentValue value) -> bool
-HPD.Agent.TUI.ToolArgumentValue.TryGetProperty(string! name, out HPD.Agent.TUI.ToolArgumentValue value) -> bool
-HPD.Agent.TUI.ToolArgumentValue.TryGetString(out string? value) -> bool
-HPD.Agent.TUI.ToolArgumentValue.TryGetString(string! name, out string? value) -> bool
-HPD.Agent.TUI.ToolCallArguments
-HPD.Agent.TUI.ToolCallArguments.Diagnostic.get -> string?
-HPD.Agent.TUI.ToolCallArguments.IsObject.get -> bool
-HPD.Agent.TUI.ToolCallArguments.IsValidJson.get -> bool
-HPD.Agent.TUI.ToolCallArguments.RawJson.get -> string!
-HPD.Agent.TUI.ToolCallArguments.Root.get -> HPD.Agent.TUI.ToolArgumentValue
+HPD.Agent.TUI.MinimizedAgentRequest
+HPD.Agent.TUI.MinimizedAgentRequest.Description.get -> string!
+HPD.Agent.TUI.MinimizedAgentRequest.MinimizedAgentRequest(HPD.Agent.TUI.Threads.RuntimeRequest! Request) -> void
+HPD.Agent.TUI.MinimizedAgentRequest.Request.get -> HPD.Agent.TUI.Threads.RuntimeRequest!
+HPD.Agent.TUI.MinimizedAgentRequest.Request.init -> void
+HPD.Agent.TUI.MinimizedAgentRequest.RequestId.get -> string!
+HPD.Agent.TUI.RequestText
+HPD.Agent.TUI.Threads.AgentActions
+HPD.Agent.TUI.Threads.AgentActions.AnswerAsync(HPD.Agent.IAgentResponseEvent! response, HPD.Agent.ThreadKey? asker = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<HPD.Agent.Hosting.Lifecycle.AgentServiceResult<HPD.Agent.AgentRespondResult!>!>!
+HPD.Agent.TUI.Threads.AgentActions.AnswerClientToolAsync(string! requestId, HPD.Agent.ClientTools.ClientToolInvokeOutcomeKind outcome, System.Collections.Generic.IReadOnlyList<HPD.Agent.ClientTools.IToolResultContent!>? content = null, string? errorMessage = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<HPD.Agent.Hosting.Lifecycle.AgentServiceResult<HPD.Agent.AgentRespondResult!>!>!
+HPD.Agent.TUI.Threads.AgentActions.AnswerQuestionAsync(string! requestId, string! answer, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<HPD.Agent.Hosting.Lifecycle.AgentServiceResult<HPD.Agent.AgentRespondResult!>!>!
+HPD.Agent.TUI.Threads.AgentActions.AnswerQuestionsAsync(string! requestId, System.Collections.Generic.IReadOnlyList<HPD.Agent.QuestionAnswer!>! answers, HPD.Agent.QuestionOutcome outcome = HPD.Agent.QuestionOutcome.Answered, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<HPD.Agent.Hosting.Lifecycle.AgentServiceResult<HPD.Agent.AgentRespondResult!>!>!
+HPD.Agent.TUI.Threads.AgentActions.ApproveAsync(string! requestId, string? choiceId = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<HPD.Agent.Hosting.Lifecycle.AgentServiceResult<HPD.Agent.AgentRespondResult!>!>!
+HPD.Agent.TUI.Threads.AgentActions.CancelAsync(string? reason = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<HPD.Agent.Hosting.Lifecycle.AgentServiceResult<HPD.Agent.Hosting.Data.InputSubmissionDto!>!>!
+HPD.Agent.TUI.Threads.AgentActions.CompactAsync(HPD.Agent.ThreadCompactionRequest! request, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<HPD.Agent.Hosting.Lifecycle.AgentServiceResult<HPD.Agent.Hosting.Data.InputSubmissionDto!>!>!
+HPD.Agent.TUI.Threads.AgentActions.CompactAsync(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<HPD.Agent.Hosting.Lifecycle.AgentServiceResult<HPD.Agent.Hosting.Data.InputSubmissionDto!>!>!
+HPD.Agent.TUI.Threads.AgentActions.DenyAsync(string! requestId, string? feedback = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<HPD.Agent.Hosting.Lifecycle.AgentServiceResult<HPD.Agent.AgentRespondResult!>!>!
+HPD.Agent.TUI.Threads.AgentActions.ForkAsync(string? atMessageId = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<HPD.Agent.Hosting.Lifecycle.AgentServiceResult<HPD.Agent.Hosting.Data.ThreadForkResultDto!>!>!
+HPD.Agent.TUI.Threads.AgentActions.NavigateAsync(HPD.Agent.TUI.Threads.ThreadTarget! target, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<HPD.Agent.Hosting.Lifecycle.AgentServiceResult!>!
+HPD.Agent.TUI.Threads.AgentActions.NewThreadAsync(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<HPD.Agent.Hosting.Lifecycle.AgentServiceResult<HPD.Agent.Hosting.Data.ThreadDto!>!>!
+HPD.Agent.TUI.Threads.AgentActions.RenameSessionAsync(string! title, string? sessionId = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<HPD.Agent.Hosting.Data.SessionDto?>!
+HPD.Agent.TUI.Threads.AgentActions.RunConfig.get -> HPD.Agent.AgentRunConfig?
+HPD.Agent.TUI.Threads.AgentActions.RunConfig.set -> void
+HPD.Agent.TUI.Threads.AgentActions.SubmitAsync(string! text, HPD.Agent.AgentRunConfig? runConfig = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<HPD.Agent.Hosting.Lifecycle.AgentServiceResult<HPD.Agent.Hosting.Data.InputSubmissionDto!>!>!
+HPD.Agent.TUI.Threads.AgentActions.SubmitAsync(System.Collections.Generic.IReadOnlyList<Microsoft.Extensions.AI.AIContent!>! content, HPD.Agent.AgentRunConfig? runConfig = null, Microsoft.Extensions.AI.AdditionalPropertiesDictionary? additionalProperties = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<HPD.Agent.Hosting.Lifecycle.AgentServiceResult<HPD.Agent.Hosting.Data.InputSubmissionDto!>!>!
+HPD.Agent.TUI.Threads.AgentThread
+HPD.Agent.TUI.Threads.AgentThread.Actions.get -> HPD.Agent.TUI.Threads.AgentActions!
+HPD.Agent.TUI.Threads.AgentThread.Changed -> System.Action<HPD.Agent.TUI.Threads.ThreadChangeSet!>?
+HPD.Agent.TUI.Threads.AgentThread.Dispatcher.get -> HPD.Agent.TUI.Threads.IThreadDispatcher!
+HPD.Agent.TUI.Threads.AgentThread.DisposeAsync() -> System.Threading.Tasks.ValueTask
+HPD.Agent.TUI.Threads.AgentThread.Faulted -> System.Action<HPD.Agent.TUI.Threads.AgentThreadFault!>?
+HPD.Agent.TUI.Threads.AgentThread.Key.get -> HPD.Agent.ThreadKey?
+HPD.Agent.TUI.Threads.AgentThread.Projection.get -> HPD.Agent.TUI.Threads.ThreadProjection!
+HPD.Agent.TUI.Threads.AgentThread.Target.get -> HPD.Agent.TUI.Threads.ThreadTarget!
+HPD.Agent.TUI.Threads.AgentThreadFault
+HPD.Agent.TUI.Threads.AgentThreadFault.AgentThreadFault(HPD.Agent.TUI.Threads.AgentThreadFaultKind Kind, System.Exception! Exception, HPD.Agent.AgentEvent? Event = null) -> void
+HPD.Agent.TUI.Threads.AgentThreadFault.Event.get -> HPD.Agent.AgentEvent?
+HPD.Agent.TUI.Threads.AgentThreadFault.Event.init -> void
+HPD.Agent.TUI.Threads.AgentThreadFault.Exception.get -> System.Exception!
+HPD.Agent.TUI.Threads.AgentThreadFault.Exception.init -> void
+HPD.Agent.TUI.Threads.AgentThreadFault.Kind.get -> HPD.Agent.TUI.Threads.AgentThreadFaultKind
+HPD.Agent.TUI.Threads.AgentThreadFault.Kind.init -> void
+HPD.Agent.TUI.Threads.AgentThreadFaultKind
+HPD.Agent.TUI.Threads.AgentThreadFaultKind.Feed = 1 -> HPD.Agent.TUI.Threads.AgentThreadFaultKind
+HPD.Agent.TUI.Threads.AgentThreadFaultKind.Handler = 0 -> HPD.Agent.TUI.Threads.AgentThreadFaultKind
+HPD.Agent.TUI.Threads.AgentThreadFaultKind.Request = 2 -> HPD.Agent.TUI.Threads.AgentThreadFaultKind
+HPD.Agent.TUI.Threads.AgentThreadOptions
+HPD.Agent.TUI.Threads.AgentThreadOptions.Extensions.get -> System.Collections.Generic.IReadOnlyList<HPD.Agent.TUI.Threads.ThreadEventExtension!>!
+HPD.Agent.TUI.Threads.AgentThreadOptions.Extensions.init -> void
+HPD.Agent.TUI.Threads.AgentThreadOptions.Hierarchy.get -> HPD.Agent.AgentEventHierarchy
+HPD.Agent.TUI.Threads.AgentThreadOptions.Hierarchy.init -> void
+HPD.Agent.TUI.Threads.AgentThreadOptions.LoadHistory.get -> bool
+HPD.Agent.TUI.Threads.AgentThreadOptions.LoadHistory.init -> void
+HPD.Agent.TUI.Threads.ClientToolRuntimeRequest
+HPD.Agent.TUI.Threads.ClientToolRuntimeRequest.Request.get -> HPD.Agent.ClientTools.ClientToolInvokeRequestEvent!
+HPD.Agent.TUI.Threads.CompletedWorkDisplay
+HPD.Agent.TUI.Threads.CompletedWorkDisplay.Collapsed = 0 -> HPD.Agent.TUI.Threads.CompletedWorkDisplay
+HPD.Agent.TUI.Threads.CompletedWorkDisplay.Expanded = 1 -> HPD.Agent.TUI.Threads.CompletedWorkDisplay
+HPD.Agent.TUI.Threads.CompletedWorkDisplay.Hidden = 2 -> HPD.Agent.TUI.Threads.CompletedWorkDisplay
+HPD.Agent.TUI.Threads.ContextUsageView
+HPD.Agent.TUI.Threads.ContextUsageView.ContextUsageView(Microsoft.Extensions.AI.UsageDetails! Usage, string? TurnId, string? ExecutionId, System.DateTimeOffset? UpdatedAt) -> void
+HPD.Agent.TUI.Threads.ContextUsageView.ExecutionId.get -> string?
+HPD.Agent.TUI.Threads.ContextUsageView.ExecutionId.init -> void
+HPD.Agent.TUI.Threads.ContextUsageView.TurnId.get -> string?
+HPD.Agent.TUI.Threads.ContextUsageView.TurnId.init -> void
+HPD.Agent.TUI.Threads.ContextUsageView.UpdatedAt.get -> System.DateTimeOffset?
+HPD.Agent.TUI.Threads.ContextUsageView.UpdatedAt.init -> void
+HPD.Agent.TUI.Threads.ContextUsageView.Usage.get -> Microsoft.Extensions.AI.UsageDetails!
+HPD.Agent.TUI.Threads.ContextUsageView.Usage.init -> void
+HPD.Agent.TUI.Threads.CustomRuntimeRequest
+HPD.Agent.TUI.Threads.IThreadDispatcher
+HPD.Agent.TUI.Threads.IThreadDispatcher.CheckAccess() -> bool
+HPD.Agent.TUI.Threads.IThreadDispatcher.Post(System.Action! action) -> void
+HPD.Agent.TUI.Threads.MessagePlacement
+HPD.Agent.TUI.Threads.MessagePlacement.Final = 2 -> HPD.Agent.TUI.Threads.MessagePlacement
+HPD.Agent.TUI.Threads.MessagePlacement.Optimistic = 3 -> HPD.Agent.TUI.Threads.MessagePlacement
+HPD.Agent.TUI.Threads.MessagePlacement.Transcript = 0 -> HPD.Agent.TUI.Threads.MessagePlacement
+HPD.Agent.TUI.Threads.MessagePlacement.Work = 1 -> HPD.Agent.TUI.Threads.MessagePlacement
+HPD.Agent.TUI.Threads.MessageStatus
+HPD.Agent.TUI.Threads.MessageStatus.Complete = 3 -> HPD.Agent.TUI.Threads.MessageStatus
+HPD.Agent.TUI.Threads.MessageStatus.Executing = 2 -> HPD.Agent.TUI.Threads.MessageStatus
+HPD.Agent.TUI.Threads.MessageStatus.Streaming = 0 -> HPD.Agent.TUI.Threads.MessageStatus
+HPD.Agent.TUI.Threads.MessageStatus.Thinking = 1 -> HPD.Agent.TUI.Threads.MessageStatus
+HPD.Agent.TUI.Threads.ModelTokenPrice
+HPD.Agent.TUI.Threads.ModelTokenPrice.CacheRead.get -> decimal?
+HPD.Agent.TUI.Threads.ModelTokenPrice.CacheRead.init -> void
+HPD.Agent.TUI.Threads.ModelTokenPrice.Input.get -> decimal
+HPD.Agent.TUI.Threads.ModelTokenPrice.Input.init -> void
+HPD.Agent.TUI.Threads.ModelTokenPrice.ModelTokenPrice(decimal Input, decimal Output, decimal? CacheRead = null) -> void
+HPD.Agent.TUI.Threads.ModelTokenPrice.Output.get -> decimal
+HPD.Agent.TUI.Threads.ModelTokenPrice.Output.init -> void
+HPD.Agent.TUI.Threads.PermissionRuntimeRequest
+HPD.Agent.TUI.Threads.PermissionRuntimeRequest.Request.get -> HPD.Agent.PermissionRequestEvent!
+HPD.Agent.TUI.Threads.QuestionRuntimeRequest
+HPD.Agent.TUI.Threads.QuestionRuntimeRequest.Questions.get -> System.Collections.Generic.IReadOnlyList<HPD.Agent.AgentQuestion!>!
+HPD.Agent.TUI.Threads.QuestionRuntimeRequest.Request.get -> HPD.Agent.UserQuestionRequestEvent!
+HPD.Agent.TUI.Threads.RuntimeRequest
+HPD.Agent.TUI.Threads.RuntimeRequest.Depth.get -> int
+HPD.Agent.TUI.Threads.RuntimeRequest.Event.get -> HPD.Agent.AgentEvent!
+HPD.Agent.TUI.Threads.RuntimeRequest.Id.get -> string!
+HPD.Agent.TUI.Threads.RuntimeRequest.IsRestored.get -> bool
+HPD.Agent.TUI.Threads.RuntimeRequest.Response.get -> HPD.Agent.AgentEvent?
+HPD.Agent.TUI.Threads.RuntimeRequest.ResponsePolicy.get -> HPD.Events.ResponsePolicy
+HPD.Agent.TUI.Threads.RuntimeRequest.SourceName.get -> string!
+HPD.Agent.TUI.Threads.RuntimeRequest.StartedAt.get -> System.DateTimeOffset?
+HPD.Agent.TUI.Threads.RuntimeRequest.Status.get -> HPD.Agent.TUI.Threads.RuntimeRequestStatus
+HPD.Agent.TUI.Threads.RuntimeRequest.Target.get -> HPD.Events.ResponderTarget?
+HPD.Agent.TUI.Threads.RuntimeRequest.Termination.get -> HPD.Agent.AgentRequestTerminatedEvent?
+HPD.Agent.TUI.Threads.RuntimeRequest.Thread.get -> HPD.Agent.ThreadKey?
+HPD.Agent.TUI.Threads.RuntimeRequest.Visibility.get -> HPD.Events.RequestVisibility
+HPD.Agent.TUI.Threads.RuntimeRequestKind
+HPD.Agent.TUI.Threads.RuntimeRequestKind.ClientTool = 2 -> HPD.Agent.TUI.Threads.RuntimeRequestKind
+HPD.Agent.TUI.Threads.RuntimeRequestKind.Custom = 3 -> HPD.Agent.TUI.Threads.RuntimeRequestKind
+HPD.Agent.TUI.Threads.RuntimeRequestKind.Permission = 0 -> HPD.Agent.TUI.Threads.RuntimeRequestKind
+HPD.Agent.TUI.Threads.RuntimeRequestKind.Question = 1 -> HPD.Agent.TUI.Threads.RuntimeRequestKind
+HPD.Agent.TUI.Threads.RuntimeRequestStatus
+HPD.Agent.TUI.Threads.RuntimeRequestStatus.Answered = 1 -> HPD.Agent.TUI.Threads.RuntimeRequestStatus
+HPD.Agent.TUI.Threads.RuntimeRequestStatus.Ended = 3 -> HPD.Agent.TUI.Threads.RuntimeRequestStatus
+HPD.Agent.TUI.Threads.RuntimeRequestStatus.Pending = 0 -> HPD.Agent.TUI.Threads.RuntimeRequestStatus
+HPD.Agent.TUI.Threads.RuntimeRequestStatus.Terminated = 2 -> HPD.Agent.TUI.Threads.RuntimeRequestStatus
+HPD.Agent.TUI.Threads.SubAgentInvocation
+HPD.Agent.TUI.Threads.SubAgentInvocation.ChildAgentId.get -> string?
+HPD.Agent.TUI.Threads.SubAgentInvocation.ChildAgentId.init -> void
+HPD.Agent.TUI.Threads.SubAgentInvocation.ChildSessionId.get -> string?
+HPD.Agent.TUI.Threads.SubAgentInvocation.ChildSessionId.init -> void
+HPD.Agent.TUI.Threads.SubAgentInvocation.ChildThread.get -> HPD.Agent.ThreadKey?
+HPD.Agent.TUI.Threads.SubAgentInvocation.ChildThreadId.get -> string?
+HPD.Agent.TUI.Threads.SubAgentInvocation.ChildThreadId.init -> void
+HPD.Agent.TUI.Threads.SubAgentInvocation.CompletedAt.get -> System.DateTimeOffset?
+HPD.Agent.TUI.Threads.SubAgentInvocation.CompletedAt.init -> void
+HPD.Agent.TUI.Threads.SubAgentInvocation.ErrorMessage.get -> string?
+HPD.Agent.TUI.Threads.SubAgentInvocation.ErrorMessage.init -> void
+HPD.Agent.TUI.Threads.SubAgentInvocation.ErrorType.get -> string?
+HPD.Agent.TUI.Threads.SubAgentInvocation.ErrorType.init -> void
+HPD.Agent.TUI.Threads.SubAgentInvocation.InvocationId.get -> string!
+HPD.Agent.TUI.Threads.SubAgentInvocation.InvocationId.init -> void
+HPD.Agent.TUI.Threads.SubAgentInvocation.Mode.get -> HPD.Agent.AgentInvocationMode?
+HPD.Agent.TUI.Threads.SubAgentInvocation.Mode.init -> void
+HPD.Agent.TUI.Threads.SubAgentInvocation.ParentToolCallId.get -> string?
+HPD.Agent.TUI.Threads.SubAgentInvocation.ParentToolCallId.init -> void
+HPD.Agent.TUI.Threads.SubAgentInvocation.RoleName.get -> string?
+HPD.Agent.TUI.Threads.SubAgentInvocation.RoleName.init -> void
+HPD.Agent.TUI.Threads.SubAgentInvocation.StartedAt.get -> System.DateTimeOffset?
+HPD.Agent.TUI.Threads.SubAgentInvocation.StartedAt.init -> void
+HPD.Agent.TUI.Threads.SubAgentInvocation.Status.get -> HPD.Agent.TUI.Threads.SubAgentInvocationStatus
+HPD.Agent.TUI.Threads.SubAgentInvocation.Status.init -> void
+HPD.Agent.TUI.Threads.SubAgentInvocation.SubAgentInvocation(string! InvocationId, HPD.Agent.TUI.Threads.SubAgentInvocationStatus Status, string? ParentToolCallId = null, string? ChildAgentId = null, string? ChildSessionId = null, string? ChildThreadId = null, string? RoleName = null, HPD.Agent.AgentInvocationMode? Mode = null, string? Summary = null, string? ErrorType = null, string? ErrorMessage = null, System.DateTimeOffset? StartedAt = null, System.DateTimeOffset? CompletedAt = null) -> void
+HPD.Agent.TUI.Threads.SubAgentInvocation.Summary.get -> string?
+HPD.Agent.TUI.Threads.SubAgentInvocation.Summary.init -> void
+HPD.Agent.TUI.Threads.SubAgentInvocationStatus
+HPD.Agent.TUI.Threads.SubAgentInvocationStatus.Active = 0 -> HPD.Agent.TUI.Threads.SubAgentInvocationStatus
+HPD.Agent.TUI.Threads.SubAgentInvocationStatus.Cancelled = 3 -> HPD.Agent.TUI.Threads.SubAgentInvocationStatus
+HPD.Agent.TUI.Threads.SubAgentInvocationStatus.Completed = 1 -> HPD.Agent.TUI.Threads.SubAgentInvocationStatus
+HPD.Agent.TUI.Threads.SubAgentInvocationStatus.Failed = 2 -> HPD.Agent.TUI.Threads.SubAgentInvocationStatus
+HPD.Agent.TUI.Threads.TextSubmissionBlockedReason
+HPD.Agent.TUI.Threads.TextSubmissionBlockedReason.Error = 0 -> HPD.Agent.TUI.Threads.TextSubmissionBlockedReason
+HPD.Agent.TUI.Threads.TextSubmissionBlockedReason.NotSendable = 2 -> HPD.Agent.TUI.Threads.TextSubmissionBlockedReason
+HPD.Agent.TUI.Threads.TextSubmissionBlockedReason.RuntimeRequest = 1 -> HPD.Agent.TUI.Threads.TextSubmissionBlockedReason
+HPD.Agent.TUI.Threads.TextSubmissionState
+HPD.Agent.TUI.Threads.TextSubmissionState.CanSubmit.get -> bool
+HPD.Agent.TUI.Threads.TextSubmissionState.CanSubmit.init -> void
+HPD.Agent.TUI.Threads.TextSubmissionState.Reason.get -> HPD.Agent.TUI.Threads.TextSubmissionBlockedReason?
+HPD.Agent.TUI.Threads.TextSubmissionState.Reason.init -> void
+HPD.Agent.TUI.Threads.TextSubmissionState.TextSubmissionState(bool CanSubmit, HPD.Agent.TUI.Threads.TextSubmissionBlockedReason? Reason) -> void
+HPD.Agent.TUI.Threads.ThreadActivityPhase
+HPD.Agent.TUI.Threads.ThreadActivityPhase.Idle = 0 -> HPD.Agent.TUI.Threads.ThreadActivityPhase
+HPD.Agent.TUI.Threads.ThreadActivityPhase.Reasoning = 2 -> HPD.Agent.TUI.Threads.ThreadActivityPhase
+HPD.Agent.TUI.Threads.ThreadActivityPhase.Responding = 4 -> HPD.Agent.TUI.Threads.ThreadActivityPhase
+HPD.Agent.TUI.Threads.ThreadActivityPhase.Thinking = 1 -> HPD.Agent.TUI.Threads.ThreadActivityPhase
+HPD.Agent.TUI.Threads.ThreadActivityPhase.Tool = 3 -> HPD.Agent.TUI.Threads.ThreadActivityPhase
+HPD.Agent.TUI.Threads.ThreadActivityPhase.Waiting = 5 -> HPD.Agent.TUI.Threads.ThreadActivityPhase
+HPD.Agent.TUI.Threads.ThreadActivityState
+HPD.Agent.TUI.Threads.ThreadActivityState.ActiveToolCount.get -> int
+HPD.Agent.TUI.Threads.ThreadActivityState.ActiveToolCount.init -> void
+HPD.Agent.TUI.Threads.ThreadActivityState.IsBusy.get -> bool
+HPD.Agent.TUI.Threads.ThreadActivityState.IsReasoning.get -> bool
+HPD.Agent.TUI.Threads.ThreadActivityState.IsReasoning.init -> void
+HPD.Agent.TUI.Threads.ThreadActivityState.IsStreaming.get -> bool
+HPD.Agent.TUI.Threads.ThreadActivityState.IsStreaming.init -> void
+HPD.Agent.TUI.Threads.ThreadActivityState.PendingRequestCount.get -> int
+HPD.Agent.TUI.Threads.ThreadActivityState.PendingRequestCount.init -> void
+HPD.Agent.TUI.Threads.ThreadActivityState.Phase.get -> HPD.Agent.TUI.Threads.ThreadActivityPhase
+HPD.Agent.TUI.Threads.ThreadActivityState.Phase.init -> void
+HPD.Agent.TUI.Threads.ThreadActivityState.Status.get -> HPD.Agent.TUI.Threads.ThreadActivityStatus
+HPD.Agent.TUI.Threads.ThreadActivityState.Status.init -> void
+HPD.Agent.TUI.Threads.ThreadActivityState.ThreadActivityState(HPD.Agent.TUI.Threads.ThreadActivityStatus Status, bool IsStreaming, bool IsReasoning, int ActiveToolCount, int PendingRequestCount, HPD.Agent.TUI.Threads.ThreadActivityPhase Phase) -> void
+HPD.Agent.TUI.Threads.ThreadActivityStatus
+HPD.Agent.TUI.Threads.ThreadActivityStatus.Cancelled = 4 -> HPD.Agent.TUI.Threads.ThreadActivityStatus
+HPD.Agent.TUI.Threads.ThreadActivityStatus.Failed = 3 -> HPD.Agent.TUI.Threads.ThreadActivityStatus
+HPD.Agent.TUI.Threads.ThreadActivityStatus.Idle = 0 -> HPD.Agent.TUI.Threads.ThreadActivityStatus
+HPD.Agent.TUI.Threads.ThreadActivityStatus.Requesting = 2 -> HPD.Agent.TUI.Threads.ThreadActivityStatus
+HPD.Agent.TUI.Threads.ThreadActivityStatus.Working = 1 -> HPD.Agent.TUI.Threads.ThreadActivityStatus
+HPD.Agent.TUI.Threads.ThreadAssistantDraftPart
+HPD.Agent.TUI.Threads.ThreadAssistantDraftPart.Message.get -> HPD.Agent.TUI.Threads.ThreadMessage!
+HPD.Agent.TUI.Threads.ThreadChange
+HPD.Agent.TUI.Threads.ThreadChange.ItemId.get -> string!
+HPD.Agent.TUI.Threads.ThreadChange.ItemId.init -> void
+HPD.Agent.TUI.Threads.ThreadChange.Kind.get -> HPD.Agent.TUI.Threads.ThreadChangeKind
+HPD.Agent.TUI.Threads.ThreadChange.Kind.init -> void
+HPD.Agent.TUI.Threads.ThreadChange.PartId.get -> string?
+HPD.Agent.TUI.Threads.ThreadChange.PartId.init -> void
+HPD.Agent.TUI.Threads.ThreadChange.PreviousItemId.get -> string?
+HPD.Agent.TUI.Threads.ThreadChange.PreviousItemId.init -> void
+HPD.Agent.TUI.Threads.ThreadChange.Projection.get -> HPD.Agent.TUI.Threads.ThreadProjection!
+HPD.Agent.TUI.Threads.ThreadChange.Projection.init -> void
+HPD.Agent.TUI.Threads.ThreadChange.Text.get -> string?
+HPD.Agent.TUI.Threads.ThreadChange.Text.init -> void
+HPD.Agent.TUI.Threads.ThreadChange.ThreadChange(HPD.Agent.TUI.Threads.ThreadChangeKind Kind, HPD.Agent.TUI.Threads.ThreadProjection! Projection, string! ItemId, string? PartId = null, string? Text = null, string? PreviousItemId = null) -> void
+HPD.Agent.TUI.Threads.ThreadChangeKind
+HPD.Agent.TUI.Threads.ThreadChangeKind.ItemAdded = 0 -> HPD.Agent.TUI.Threads.ThreadChangeKind
+HPD.Agent.TUI.Threads.ThreadChangeKind.ItemRemoved = 2 -> HPD.Agent.TUI.Threads.ThreadChangeKind
+HPD.Agent.TUI.Threads.ThreadChangeKind.ItemUpdated = 1 -> HPD.Agent.TUI.Threads.ThreadChangeKind
+HPD.Agent.TUI.Threads.ThreadChangeKind.PartAdded = 3 -> HPD.Agent.TUI.Threads.ThreadChangeKind
+HPD.Agent.TUI.Threads.ThreadChangeKind.PartUpdated = 4 -> HPD.Agent.TUI.Threads.ThreadChangeKind
+HPD.Agent.TUI.Threads.ThreadChangeKind.Reset = 6 -> HPD.Agent.TUI.Threads.ThreadChangeKind
+HPD.Agent.TUI.Threads.ThreadChangeKind.TextAppended = 5 -> HPD.Agent.TUI.Threads.ThreadChangeKind
+HPD.Agent.TUI.Threads.ThreadChangeSet
+HPD.Agent.TUI.Threads.ThreadChangeSet.Changes.get -> System.Collections.Generic.IReadOnlyList<HPD.Agent.TUI.Threads.ThreadChange!>!
+HPD.Agent.TUI.Threads.ThreadChangeSet.IsReset.get -> bool
+HPD.Agent.TUI.Threads.ThreadChangeSet.Projection.get -> HPD.Agent.TUI.Threads.ThreadProjection!
+HPD.Agent.TUI.Threads.ThreadChangeSet.State.get -> HPD.Agent.TUI.Threads.ThreadStateChanges
+HPD.Agent.TUI.Threads.ThreadChangeSet.Version.get -> long
+HPD.Agent.TUI.Threads.ThreadErrorInfo
+HPD.Agent.TUI.Threads.ThreadErrorInfo.ExecutionId.get -> string?
+HPD.Agent.TUI.Threads.ThreadErrorInfo.ExecutionId.init -> void
+HPD.Agent.TUI.Threads.ThreadErrorInfo.Id.get -> string!
+HPD.Agent.TUI.Threads.ThreadErrorInfo.Id.init -> void
+HPD.Agent.TUI.Threads.ThreadErrorInfo.Kind.get -> HPD.Agent.TUI.Threads.ThreadErrorKind
+HPD.Agent.TUI.Threads.ThreadErrorInfo.Kind.init -> void
+HPD.Agent.TUI.Threads.ThreadErrorInfo.Message.get -> string!
+HPD.Agent.TUI.Threads.ThreadErrorInfo.Message.init -> void
+HPD.Agent.TUI.Threads.ThreadErrorInfo.Recoverable.get -> bool
+HPD.Agent.TUI.Threads.ThreadErrorInfo.Recoverable.init -> void
+HPD.Agent.TUI.Threads.ThreadErrorInfo.Source.get -> string?
+HPD.Agent.TUI.Threads.ThreadErrorInfo.Source.init -> void
+HPD.Agent.TUI.Threads.ThreadErrorInfo.ThreadErrorInfo(string! Id, HPD.Agent.TUI.Threads.ThreadErrorKind Kind, string! Message, string? Type = null, string? Source = null, string? ExecutionId = null, string? TurnId = null, string? ToolCallId = null, bool Recoverable = true) -> void
+HPD.Agent.TUI.Threads.ThreadErrorInfo.ToolCallId.get -> string?
+HPD.Agent.TUI.Threads.ThreadErrorInfo.ToolCallId.init -> void
+HPD.Agent.TUI.Threads.ThreadErrorInfo.TurnId.get -> string?
+HPD.Agent.TUI.Threads.ThreadErrorInfo.TurnId.init -> void
+HPD.Agent.TUI.Threads.ThreadErrorInfo.Type.get -> string?
+HPD.Agent.TUI.Threads.ThreadErrorInfo.Type.init -> void
+HPD.Agent.TUI.Threads.ThreadErrorKind
+HPD.Agent.TUI.Threads.ThreadErrorKind.Controller = 0 -> HPD.Agent.TUI.Threads.ThreadErrorKind
+HPD.Agent.TUI.Threads.ThreadErrorKind.Execution = 1 -> HPD.Agent.TUI.Threads.ThreadErrorKind
+HPD.Agent.TUI.Threads.ThreadErrorKind.Thread = 4 -> HPD.Agent.TUI.Threads.ThreadErrorKind
+HPD.Agent.TUI.Threads.ThreadErrorKind.Tool = 3 -> HPD.Agent.TUI.Threads.ThreadErrorKind
+HPD.Agent.TUI.Threads.ThreadErrorKind.Work = 2 -> HPD.Agent.TUI.Threads.ThreadErrorKind
+HPD.Agent.TUI.Threads.ThreadEventContext
+HPD.Agent.TUI.Threads.ThreadEventContext.Cursor.get -> HPD.Agent.ThreadSetCursor?
+HPD.Agent.TUI.Threads.ThreadEventContext.Cursor.init -> void
+HPD.Agent.TUI.Threads.ThreadEventContext.Depth.get -> int
+HPD.Agent.TUI.Threads.ThreadEventContext.Depth.init -> void
+HPD.Agent.TUI.Threads.ThreadEventContext.Phase.get -> HPD.Agent.TUI.Threads.ThreadEventPhase
+HPD.Agent.TUI.Threads.ThreadEventContext.Phase.init -> void
+HPD.Agent.TUI.Threads.ThreadEventContext.Thread.get -> HPD.Agent.ThreadKey?
+HPD.Agent.TUI.Threads.ThreadEventContext.Thread.init -> void
+HPD.Agent.TUI.Threads.ThreadEventExtension
+HPD.Agent.TUI.Threads.ThreadEventExtension.Key.get -> string!
+HPD.Agent.TUI.Threads.ThreadEventExtension<TState>
+HPD.Agent.TUI.Threads.ThreadEventExtension<TState>.InitialState.get -> TState
+HPD.Agent.TUI.Threads.ThreadEventExtension<TState>.ThreadEventExtension(string! key, TState initialState) -> void
+HPD.Agent.TUI.Threads.ThreadEventLogEntry
+HPD.Agent.TUI.Threads.ThreadEventLogEntry.Depth.get -> int
+HPD.Agent.TUI.Threads.ThreadEventLogEntry.Depth.init -> void
+HPD.Agent.TUI.Threads.ThreadEventLogEntry.Event.get -> HPD.Agent.AgentEvent!
+HPD.Agent.TUI.Threads.ThreadEventLogEntry.Event.init -> void
+HPD.Agent.TUI.Threads.ThreadEventLogEntry.Index.get -> long
+HPD.Agent.TUI.Threads.ThreadEventLogEntry.Index.init -> void
+HPD.Agent.TUI.Threads.ThreadEventLogEntry.Phase.get -> HPD.Agent.TUI.Threads.ThreadEventPhase
+HPD.Agent.TUI.Threads.ThreadEventLogEntry.Phase.init -> void
+HPD.Agent.TUI.Threads.ThreadEventLogEntry.SequenceNumber.get -> long?
+HPD.Agent.TUI.Threads.ThreadEventLogEntry.SequenceNumber.init -> void
+HPD.Agent.TUI.Threads.ThreadEventLogEntry.ThreadEventLogEntry(long Index, string! Type, System.DateTimeOffset Timestamp, long? SequenceNumber, HPD.Agent.TUI.Threads.ThreadEventPhase Phase, int Depth, HPD.Agent.AgentEvent! Event) -> void
+HPD.Agent.TUI.Threads.ThreadEventLogEntry.Timestamp.get -> System.DateTimeOffset
+HPD.Agent.TUI.Threads.ThreadEventLogEntry.Timestamp.init -> void
+HPD.Agent.TUI.Threads.ThreadEventLogEntry.Type.get -> string!
+HPD.Agent.TUI.Threads.ThreadEventLogEntry.Type.init -> void
+HPD.Agent.TUI.Threads.ThreadEventLogExtension
+HPD.Agent.TUI.Threads.ThreadEventLogExtension.ThreadEventLogExtension(int limit = 500, string! key = "eventLog") -> void
+HPD.Agent.TUI.Threads.ThreadEventLogState
+HPD.Agent.TUI.Threads.ThreadEventLogState.Counts.get -> System.Collections.Generic.IReadOnlyDictionary<string!, long>!
+HPD.Agent.TUI.Threads.ThreadEventLogState.Counts.init -> void
+HPD.Agent.TUI.Threads.ThreadEventLogState.Entries.get -> System.Collections.Generic.IReadOnlyList<HPD.Agent.TUI.Threads.ThreadEventLogEntry!>!
+HPD.Agent.TUI.Threads.ThreadEventLogState.Entries.init -> void
+HPD.Agent.TUI.Threads.ThreadEventLogState.LastSequenceNumbers.get -> System.Collections.Generic.IReadOnlyDictionary<string!, long>!
+HPD.Agent.TUI.Threads.ThreadEventLogState.LastSequenceNumbers.init -> void
+HPD.Agent.TUI.Threads.ThreadEventLogState.ThreadEventLogState(System.Collections.Generic.IReadOnlyList<HPD.Agent.TUI.Threads.ThreadEventLogEntry!>! Entries, System.Collections.Generic.IReadOnlyDictionary<string!, long>! Counts, long Total, System.Collections.Generic.IReadOnlyDictionary<string!, long>! LastSequenceNumbers) -> void
+HPD.Agent.TUI.Threads.ThreadEventLogState.Total.get -> long
+HPD.Agent.TUI.Threads.ThreadEventLogState.Total.init -> void
+HPD.Agent.TUI.Threads.ThreadEventPhase
+HPD.Agent.TUI.Threads.ThreadEventPhase.Live = 0 -> HPD.Agent.TUI.Threads.ThreadEventPhase
+HPD.Agent.TUI.Threads.ThreadEventPhase.Rehydrate = 2 -> HPD.Agent.TUI.Threads.ThreadEventPhase
+HPD.Agent.TUI.Threads.ThreadEventPhase.Replay = 1 -> HPD.Agent.TUI.Threads.ThreadEventPhase
+HPD.Agent.TUI.Threads.ThreadExecutionView
+HPD.Agent.TUI.Threads.ThreadExecutionView.AgentId.get -> string!
+HPD.Agent.TUI.Threads.ThreadExecutionView.AgentId.init -> void
+HPD.Agent.TUI.Threads.ThreadExecutionView.ErrorMessage.get -> string?
+HPD.Agent.TUI.Threads.ThreadExecutionView.ErrorMessage.init -> void
+HPD.Agent.TUI.Threads.ThreadExecutionView.ErrorType.get -> string?
+HPD.Agent.TUI.Threads.ThreadExecutionView.ErrorType.init -> void
+HPD.Agent.TUI.Threads.ThreadExecutionView.FinishedAt.get -> System.DateTimeOffset?
+HPD.Agent.TUI.Threads.ThreadExecutionView.FinishedAt.init -> void
+HPD.Agent.TUI.Threads.ThreadExecutionView.Operations.get -> System.Collections.Generic.IReadOnlyList<HPD.Agent.Hosting.Data.ThreadExecutionOperationDto!>?
+HPD.Agent.TUI.Threads.ThreadExecutionView.Operations.init -> void
+HPD.Agent.TUI.Threads.ThreadExecutionView.StartedAt.get -> System.DateTimeOffset?
+HPD.Agent.TUI.Threads.ThreadExecutionView.StartedAt.init -> void
+HPD.Agent.TUI.Threads.ThreadExecutionView.Status.get -> HPD.Agent.TUI.Threads.ThreadExecutionViewStatus
+HPD.Agent.TUI.Threads.ThreadExecutionView.Status.init -> void
+HPD.Agent.TUI.Threads.ThreadExecutionView.ThreadExecutionId.get -> string!
+HPD.Agent.TUI.Threads.ThreadExecutionView.ThreadExecutionId.init -> void
+HPD.Agent.TUI.Threads.ThreadExecutionView.ThreadExecutionView(string! ThreadExecutionId, string! AgentId, HPD.Agent.TUI.Threads.ThreadExecutionViewStatus Status, System.DateTimeOffset? StartedAt = null, System.DateTimeOffset? FinishedAt = null, string? ErrorType = null, string? ErrorMessage = null, System.Collections.Generic.IReadOnlyList<HPD.Agent.Hosting.Data.ThreadExecutionOperationDto!>? Operations = null) -> void
+HPD.Agent.TUI.Threads.ThreadExecutionViewStatus
+HPD.Agent.TUI.Threads.ThreadExecutionViewStatus.Active = 1 -> HPD.Agent.TUI.Threads.ThreadExecutionViewStatus
+HPD.Agent.TUI.Threads.ThreadExecutionViewStatus.Cancelled = 3 -> HPD.Agent.TUI.Threads.ThreadExecutionViewStatus
+HPD.Agent.TUI.Threads.ThreadExecutionViewStatus.Failed = 4 -> HPD.Agent.TUI.Threads.ThreadExecutionViewStatus
+HPD.Agent.TUI.Threads.ThreadExecutionViewStatus.Idle = 0 -> HPD.Agent.TUI.Threads.ThreadExecutionViewStatus
+HPD.Agent.TUI.Threads.ThreadExecutionViewStatus.Interrupted = 5 -> HPD.Agent.TUI.Threads.ThreadExecutionViewStatus
+HPD.Agent.TUI.Threads.ThreadExecutionViewStatus.Succeeded = 2 -> HPD.Agent.TUI.Threads.ThreadExecutionViewStatus
+HPD.Agent.TUI.Threads.ThreadHookPart
+HPD.Agent.TUI.Threads.ThreadHookPart.Event.get -> HPD.Agent.AgentEvent?
+HPD.Agent.TUI.Threads.ThreadHookPart.Label.get -> string!
+HPD.Agent.TUI.Threads.ThreadHookPart.ThreadHookPart(string! id, string! label, HPD.Agent.AgentEvent? event = null) -> void
+HPD.Agent.TUI.Threads.ThreadMessage
+HPD.Agent.TUI.Threads.ThreadMessage.AdditionalProperties.get -> Microsoft.Extensions.AI.AdditionalPropertiesDictionary?
+HPD.Agent.TUI.Threads.ThreadMessage.AuthorName.get -> string?
+HPD.Agent.TUI.Threads.ThreadMessage.ClientInputId.get -> string?
+HPD.Agent.TUI.Threads.ThreadMessage.Clone() -> HPD.Agent.TUI.Threads.ThreadMessage!
+HPD.Agent.TUI.Threads.ThreadMessage.Contents.get -> System.Collections.Generic.IReadOnlyList<Microsoft.Extensions.AI.AIContent!>!
+HPD.Agent.TUI.Threads.ThreadMessage.ExecutionId.get -> string?
+HPD.Agent.TUI.Threads.ThreadMessage.Id.get -> string!
+HPD.Agent.TUI.Threads.ThreadMessage.IsStreaming.get -> bool
+HPD.Agent.TUI.Threads.ThreadMessage.IsThinking.get -> bool
+HPD.Agent.TUI.Threads.ThreadMessage.Persistence.get -> HPD.Agent.AgentMessagePersistence
+HPD.Agent.TUI.Threads.ThreadMessage.Placement.get -> HPD.Agent.TUI.Threads.MessagePlacement
+HPD.Agent.TUI.Threads.ThreadMessage.Reasoning.get -> string?
+HPD.Agent.TUI.Threads.ThreadMessage.Role.get -> string!
+HPD.Agent.TUI.Threads.ThreadMessage.SequenceNumber.get -> long?
+HPD.Agent.TUI.Threads.ThreadMessage.Source.get -> HPD.Agent.AgentMessageSource
+HPD.Agent.TUI.Threads.ThreadMessage.Status.get -> HPD.Agent.TUI.Threads.MessageStatus
+HPD.Agent.TUI.Threads.ThreadMessage.Text.get -> string!
+HPD.Agent.TUI.Threads.ThreadMessage.TextLength.get -> int
+HPD.Agent.TUI.Threads.ThreadMessage.Timestamp.get -> System.DateTimeOffset
+HPD.Agent.TUI.Threads.ThreadMessage.ToolCalls.get -> System.Collections.Generic.IReadOnlyList<HPD.Agent.TUI.Threads.ToolCall!>!
+HPD.Agent.TUI.Threads.ThreadMessage.TurnId.get -> string?
+HPD.Agent.TUI.Threads.ThreadMessage.Visibility.get -> HPD.Agent.AgentMessageVisibility
+HPD.Agent.TUI.Threads.ThreadMessage.WasCutOff.get -> bool
+HPD.Agent.TUI.Threads.ThreadMessageItem
+HPD.Agent.TUI.Threads.ThreadMessageItem.Message.get -> HPD.Agent.TUI.Threads.ThreadMessage!
+HPD.Agent.TUI.Threads.ThreadModelCall
+HPD.Agent.TUI.Threads.ThreadModelCall.ModelId.get -> string?
+HPD.Agent.TUI.Threads.ThreadModelCall.ModelId.init -> void
+HPD.Agent.TUI.Threads.ThreadModelCall.ProviderKey.get -> string?
+HPD.Agent.TUI.Threads.ThreadModelCall.ProviderKey.init -> void
+HPD.Agent.TUI.Threads.ThreadModelCall.ThreadModelCall(string? ProviderKey, string? ModelId, Microsoft.Extensions.AI.UsageDetails! Usage) -> void
+HPD.Agent.TUI.Threads.ThreadModelCall.Usage.get -> Microsoft.Extensions.AI.UsageDetails!
+HPD.Agent.TUI.Threads.ThreadModelCall.Usage.init -> void
+HPD.Agent.TUI.Threads.ThreadModelUsage
+HPD.Agent.TUI.Threads.ThreadModelUsage.Calls.get -> int
+HPD.Agent.TUI.Threads.ThreadModelUsage.Calls.init -> void
+HPD.Agent.TUI.Threads.ThreadModelUsage.ModelId.get -> string?
+HPD.Agent.TUI.Threads.ThreadModelUsage.ModelId.init -> void
+HPD.Agent.TUI.Threads.ThreadModelUsage.ProviderKey.get -> string?
+HPD.Agent.TUI.Threads.ThreadModelUsage.ProviderKey.init -> void
+HPD.Agent.TUI.Threads.ThreadModelUsage.ThreadModelUsage(string? ProviderKey, string? ModelId, int Calls, Microsoft.Extensions.AI.UsageDetails! Usage) -> void
+HPD.Agent.TUI.Threads.ThreadModelUsage.Usage.get -> Microsoft.Extensions.AI.UsageDetails!
+HPD.Agent.TUI.Threads.ThreadModelUsage.Usage.init -> void
+HPD.Agent.TUI.Threads.ThreadProgressItem
+HPD.Agent.TUI.Threads.ThreadProgressItem.Event.get -> HPD.Agent.AgentEvent?
+HPD.Agent.TUI.Threads.ThreadProgressItem.Label.get -> string!
+HPD.Agent.TUI.Threads.ThreadProgressPart
+HPD.Agent.TUI.Threads.ThreadProgressPart.Event.get -> HPD.Agent.AgentEvent?
+HPD.Agent.TUI.Threads.ThreadProgressPart.Label.get -> string!
+HPD.Agent.TUI.Threads.ThreadProgressPart.ThreadProgressPart(string! id, string! label, HPD.Agent.AgentEvent? event = null) -> void
+HPD.Agent.TUI.Threads.ThreadProjection
+HPD.Agent.TUI.Threads.ThreadProjection.ActiveTools.get -> System.Collections.Generic.IReadOnlyList<HPD.Agent.TUI.Threads.ToolCall!>!
+HPD.Agent.TUI.Threads.ThreadProjection.Activity.get -> HPD.Agent.TUI.Threads.ThreadActivityState!
+HPD.Agent.TUI.Threads.ThreadProjection.AddOptimisticUserMessage(string! clientInputId, System.Collections.Generic.IEnumerable<Microsoft.Extensions.AI.AIContent!>! contents, Microsoft.Extensions.AI.AdditionalPropertiesDictionary? additionalProperties = null, string? authorName = null) -> HPD.Agent.TUI.Threads.ThreadMessage!
+HPD.Agent.TUI.Threads.ThreadProjection.Apply(HPD.Agent.AgentEvent! event, HPD.Agent.TUI.Threads.ThreadEventContext? context = null) -> void
+HPD.Agent.TUI.Threads.ThreadProjection.ApplyState(HPD.Agent.Hosting.Data.ThreadRuntimeStateDto! state, bool reconcile = true) -> void
+HPD.Agent.TUI.Threads.ThreadProjection.BeginBatch() -> System.IDisposable!
+HPD.Agent.TUI.Threads.ThreadProjection.CanSend.get -> bool
+HPD.Agent.TUI.Threads.ThreadProjection.Changed -> System.Action<HPD.Agent.TUI.Threads.ThreadChangeSet!>?
+HPD.Agent.TUI.Threads.ThreadProjection.Children.get -> System.Collections.Generic.IReadOnlyList<HPD.Agent.TUI.Threads.ThreadProjection!>!
+HPD.Agent.TUI.Threads.ThreadProjection.ClearError() -> void
+HPD.Agent.TUI.Threads.ThreadProjection.ContextUsage.get -> HPD.Agent.TUI.Threads.ContextUsageView?
+HPD.Agent.TUI.Threads.ThreadProjection.CurrentExecutionId.get -> string?
+HPD.Agent.TUI.Threads.ThreadProjection.CurrentTurnId.get -> string?
+HPD.Agent.TUI.Threads.ThreadProjection.Depth.get -> int
+HPD.Agent.TUI.Threads.ThreadProjection.Error.get -> string?
+HPD.Agent.TUI.Threads.ThreadProjection.Errors.get -> System.Collections.Generic.IReadOnlyList<HPD.Agent.TUI.Threads.ThreadErrorInfo!>!
+HPD.Agent.TUI.Threads.ThreadProjection.Execution.get -> HPD.Agent.TUI.Threads.ThreadExecutionView?
+HPD.Agent.TUI.Threads.ThreadProjection.ExtensionFaulted -> System.Action<HPD.Agent.TUI.Threads.ThreadEventExtension!, System.Exception!>?
+HPD.Agent.TUI.Threads.ThreadProjection.FindItem(string! itemId) -> HPD.Agent.TUI.Threads.ThreadTimelineItem?
+HPD.Agent.TUI.Threads.ThreadProjection.FindMessage(string! messageId) -> HPD.Agent.TUI.Threads.ThreadMessage?
+HPD.Agent.TUI.Threads.ThreadProjection.FindRequest(string! requestId) -> HPD.Agent.TUI.Threads.RuntimeRequest?
+HPD.Agent.TUI.Threads.ThreadProjection.GetExtensionState<TState>(HPD.Agent.TUI.Threads.ThreadEventExtension<TState>! extension) -> TState
+HPD.Agent.TUI.Threads.ThreadProjection.GetExtensionState<TState>(string! key) -> TState
+HPD.Agent.TUI.Threads.ThreadProjection.Parent.get -> HPD.Agent.TUI.Threads.ThreadProjection?
+HPD.Agent.TUI.Threads.ThreadProjection.PendingRequests.get -> System.Collections.Generic.IReadOnlyList<HPD.Agent.TUI.Threads.RuntimeRequest!>!
+HPD.Agent.TUI.Threads.ThreadProjection.Rehydrate(HPD.Agent.TUI.Threads.ThreadSnapshot! snapshot) -> void
+HPD.Agent.TUI.Threads.ThreadProjection.RemoveOptimisticUserMessage(string! clientInputId) -> bool
+HPD.Agent.TUI.Threads.ThreadProjection.Reset() -> void
+HPD.Agent.TUI.Threads.ThreadProjection.SubAgentInvocations.get -> System.Collections.Generic.IReadOnlyList<HPD.Agent.TUI.Threads.SubAgentInvocation!>!
+HPD.Agent.TUI.Threads.ThreadProjection.TextSubmission.get -> HPD.Agent.TUI.Threads.TextSubmissionState!
+HPD.Agent.TUI.Threads.ThreadProjection.Thread.get -> HPD.Agent.ThreadKey?
+HPD.Agent.TUI.Threads.ThreadProjection.Thread.set -> void
+HPD.Agent.TUI.Threads.ThreadProjection.ThreadInfo.get -> HPD.Agent.Hosting.Data.ThreadDto?
+HPD.Agent.TUI.Threads.ThreadProjection.ThreadProjection(HPD.Agent.TUI.Threads.ThreadProjectionOptions? options = null) -> void
+HPD.Agent.TUI.Threads.ThreadProjection.Timeline.get -> System.Collections.Generic.IReadOnlyList<HPD.Agent.TUI.Threads.ThreadTimelineItem!>!
+HPD.Agent.TUI.Threads.ThreadProjection.Transcript.get -> System.Collections.Generic.IReadOnlyList<HPD.Agent.TUI.Threads.ThreadMessage!>!
+HPD.Agent.TUI.Threads.ThreadProjection.TryGetExtensionState<TState>(string! key, out TState state) -> bool
+HPD.Agent.TUI.Threads.ThreadProjection.Version.get -> long
+HPD.Agent.TUI.Threads.ThreadProjection.WorkGroups.get -> System.Collections.Generic.IReadOnlyList<HPD.Agent.TUI.Threads.ThreadWorkGroup!>!
+HPD.Agent.TUI.Threads.ThreadProjectionOptions
+HPD.Agent.TUI.Threads.ThreadProjectionOptions.Extensions.get -> System.Collections.Generic.IReadOnlyList<HPD.Agent.TUI.Threads.ThreadEventExtension!>!
+HPD.Agent.TUI.Threads.ThreadProjectionOptions.Extensions.init -> void
+HPD.Agent.TUI.Threads.ThreadReasoningPart
+HPD.Agent.TUI.Threads.ThreadReasoningPart.TurnId.get -> string?
+HPD.Agent.TUI.Threads.ThreadReasoningPart.IsStreaming.get -> bool
+HPD.Agent.TUI.Threads.ThreadReasoningPart.MessageId.get -> string!
+HPD.Agent.TUI.Threads.ThreadReasoningPart.SequenceNumber.get -> long?
+HPD.Agent.TUI.Threads.ThreadReasoningPart.Text.get -> string!
+HPD.Agent.TUI.Threads.ThreadRequestItem
+HPD.Agent.TUI.Threads.ThreadRequestItem.Request.get -> HPD.Agent.TUI.Threads.RuntimeRequest!
+HPD.Agent.TUI.Threads.ThreadSelectors
+HPD.Agent.TUI.Threads.ThreadSnapshot
+HPD.Agent.TUI.Threads.ThreadSnapshot.ActiveExecution.get -> HPD.Agent.Hosting.Data.ThreadExecutionDto?
+HPD.Agent.TUI.Threads.ThreadSnapshot.ActiveExecution.init -> void
+HPD.Agent.TUI.Threads.ThreadSnapshot.Events.get -> System.Collections.Generic.IReadOnlyList<HPD.Agent.TUI.Threads.ThreadSnapshotEvent!>!
+HPD.Agent.TUI.Threads.ThreadSnapshot.Events.init -> void
+HPD.Agent.TUI.Threads.ThreadSnapshot.Executions.get -> System.Collections.Generic.IReadOnlyList<HPD.Agent.Hosting.Data.ThreadExecutionDto!>!
+HPD.Agent.TUI.Threads.ThreadSnapshot.Executions.init -> void
+HPD.Agent.TUI.Threads.ThreadSnapshot.ObservedCursor.get -> HPD.Agent.ThreadJournalCursor?
+HPD.Agent.TUI.Threads.ThreadSnapshot.ObservedCursor.init -> void
+HPD.Agent.TUI.Threads.ThreadSnapshot.PendingRequests.get -> System.Collections.Generic.IReadOnlyList<HPD.Agent.Hosting.Data.PendingAgentRequestDto!>?
+HPD.Agent.TUI.Threads.ThreadSnapshot.PendingRequests.init -> void
+HPD.Agent.TUI.Threads.ThreadSnapshot.Thread.get -> HPD.Agent.Hosting.Data.ThreadDto?
+HPD.Agent.TUI.Threads.ThreadSnapshot.Thread.init -> void
+HPD.Agent.TUI.Threads.ThreadSnapshotEvent
+HPD.Agent.TUI.Threads.ThreadSnapshotEvent.Depth.get -> int
+HPD.Agent.TUI.Threads.ThreadSnapshotEvent.Depth.init -> void
+HPD.Agent.TUI.Threads.ThreadSnapshotEvent.Event.get -> HPD.Agent.AgentEvent!
+HPD.Agent.TUI.Threads.ThreadSnapshotEvent.Event.init -> void
+HPD.Agent.TUI.Threads.ThreadSnapshotEvent.Thread.get -> HPD.Agent.ThreadKey?
+HPD.Agent.TUI.Threads.ThreadSnapshotEvent.Thread.init -> void
+HPD.Agent.TUI.Threads.ThreadSnapshotEvent.ThreadSnapshotEvent(HPD.Agent.AgentEvent! Event, HPD.Agent.ThreadKey? Thread = null, int Depth = 0) -> void
+HPD.Agent.TUI.Threads.ThreadSnapshotLoader
+HPD.Agent.TUI.Threads.ThreadSnapshotOptions
+HPD.Agent.TUI.Threads.ThreadSnapshotOptions.Hierarchy.get -> HPD.Agent.AgentEventHierarchy
+HPD.Agent.TUI.Threads.ThreadSnapshotOptions.Hierarchy.init -> void
+HPD.Agent.TUI.Threads.ThreadSnapshotOptions.IncludeExecutions.get -> bool
+HPD.Agent.TUI.Threads.ThreadSnapshotOptions.IncludeExecutions.init -> void
+HPD.Agent.TUI.Threads.ThreadStateChanges
+HPD.Agent.TUI.Threads.ThreadStateChanges.ActiveTools = 128 -> HPD.Agent.TUI.Threads.ThreadStateChanges
+HPD.Agent.TUI.Threads.ThreadStateChanges.Activity = 1 -> HPD.Agent.TUI.Threads.ThreadStateChanges
+HPD.Agent.TUI.Threads.ThreadStateChanges.Children = 256 -> HPD.Agent.TUI.Threads.ThreadStateChanges
+HPD.Agent.TUI.Threads.ThreadStateChanges.ContextUsage = 8 -> HPD.Agent.TUI.Threads.ThreadStateChanges
+HPD.Agent.TUI.Threads.ThreadStateChanges.Errors = 16 -> HPD.Agent.TUI.Threads.ThreadStateChanges
+HPD.Agent.TUI.Threads.ThreadStateChanges.Execution = 4 -> HPD.Agent.TUI.Threads.ThreadStateChanges
+HPD.Agent.TUI.Threads.ThreadStateChanges.Extensions = 32 -> HPD.Agent.TUI.Threads.ThreadStateChanges
+HPD.Agent.TUI.Threads.ThreadStateChanges.None = 0 -> HPD.Agent.TUI.Threads.ThreadStateChanges
+HPD.Agent.TUI.Threads.ThreadStateChanges.PendingRequests = 2 -> HPD.Agent.TUI.Threads.ThreadStateChanges
+HPD.Agent.TUI.Threads.ThreadStateChanges.SubAgents = 64 -> HPD.Agent.TUI.Threads.ThreadStateChanges
+HPD.Agent.TUI.Threads.ThreadTarget
+HPD.Agent.TUI.Threads.ThreadTarget.AgentId.get -> string?
+HPD.Agent.TUI.Threads.ThreadTarget.IsDraft.get -> bool
+HPD.Agent.TUI.Threads.ThreadTarget.Key.get -> HPD.Agent.ThreadKey?
+HPD.Agent.TUI.Threads.ThreadTarget.SessionId.get -> string?
+HPD.Agent.TUI.Threads.ThreadTarget.ThreadId.get -> string?
+HPD.Agent.TUI.Threads.ThreadTimelineItem
+HPD.Agent.TUI.Threads.ThreadTimelineItem.Id.get -> string!
+HPD.Agent.TUI.Threads.ThreadTimelineItemKind
+HPD.Agent.TUI.Threads.ThreadTimelineItemKind.Message = 0 -> HPD.Agent.TUI.Threads.ThreadTimelineItemKind
+HPD.Agent.TUI.Threads.ThreadTimelineItemKind.Progress = 3 -> HPD.Agent.TUI.Threads.ThreadTimelineItemKind
+HPD.Agent.TUI.Threads.ThreadTimelineItemKind.Request = 2 -> HPD.Agent.TUI.Threads.ThreadTimelineItemKind
+HPD.Agent.TUI.Threads.ThreadTimelineItemKind.Warning = 4 -> HPD.Agent.TUI.Threads.ThreadTimelineItemKind
+HPD.Agent.TUI.Threads.ThreadTimelineItemKind.Work = 1 -> HPD.Agent.TUI.Threads.ThreadTimelineItemKind
+HPD.Agent.TUI.Threads.ThreadTimelineOptions
+HPD.Agent.TUI.Threads.ThreadTimelineOptions.CompletedWork.get -> HPD.Agent.TUI.Threads.CompletedWorkDisplay
+HPD.Agent.TUI.Threads.ThreadTimelineOptions.CompletedWork.init -> void
+HPD.Agent.TUI.Threads.ThreadTimelineOptions.IncludeRequests.get -> bool
+HPD.Agent.TUI.Threads.ThreadTimelineOptions.IncludeRequests.init -> void
+HPD.Agent.TUI.Threads.ThreadToolGroup
+HPD.Agent.TUI.Threads.ThreadToolGroup.Id.get -> string!
+HPD.Agent.TUI.Threads.ThreadToolGroup.Id.init -> void
+HPD.Agent.TUI.Threads.ThreadToolGroup.Label.get -> string!
+HPD.Agent.TUI.Threads.ThreadToolGroup.Label.init -> void
+HPD.Agent.TUI.Threads.ThreadToolGroup.OpenByDefault.get -> bool
+HPD.Agent.TUI.Threads.ThreadToolGroup.OpenByDefault.init -> void
+HPD.Agent.TUI.Threads.ThreadToolGroup.Status.get -> HPD.Agent.TUI.Threads.ThreadToolGroupStatus
+HPD.Agent.TUI.Threads.ThreadToolGroup.Status.init -> void
+HPD.Agent.TUI.Threads.ThreadToolGroup.Summary.get -> string!
+HPD.Agent.TUI.Threads.ThreadToolGroup.Summary.init -> void
+HPD.Agent.TUI.Threads.ThreadToolGroup.ThreadToolGroup(string! Id, string! Label, string! Summary, HPD.Agent.TUI.Threads.ThreadToolGroupStatus Status, System.Collections.Generic.IReadOnlyList<HPD.Agent.TUI.Threads.ToolCall!>! Tools, bool OpenByDefault) -> void
+HPD.Agent.TUI.Threads.ThreadToolGroup.Tools.get -> System.Collections.Generic.IReadOnlyList<HPD.Agent.TUI.Threads.ToolCall!>!
+HPD.Agent.TUI.Threads.ThreadToolGroup.Tools.init -> void
+HPD.Agent.TUI.Threads.ThreadToolGroupPart
+HPD.Agent.TUI.Threads.ThreadToolGroupPart.Group.get -> HPD.Agent.TUI.Threads.ThreadToolGroup!
+HPD.Agent.TUI.Threads.ThreadToolGroups
+HPD.Agent.TUI.Threads.ThreadToolGroupStatus
+HPD.Agent.TUI.Threads.ThreadToolGroupStatus.Active = 0 -> HPD.Agent.TUI.Threads.ThreadToolGroupStatus
+HPD.Agent.TUI.Threads.ThreadToolGroupStatus.Cancelled = 3 -> HPD.Agent.TUI.Threads.ThreadToolGroupStatus
+HPD.Agent.TUI.Threads.ThreadToolGroupStatus.Completed = 1 -> HPD.Agent.TUI.Threads.ThreadToolGroupStatus
+HPD.Agent.TUI.Threads.ThreadToolGroupStatus.Failed = 2 -> HPD.Agent.TUI.Threads.ThreadToolGroupStatus
+HPD.Agent.TUI.Threads.ThreadToolPart
+HPD.Agent.TUI.Threads.ThreadToolPart.Tool.get -> HPD.Agent.TUI.Threads.ToolCall!
+HPD.Agent.TUI.Threads.ThreadTurnOutcome
+HPD.Agent.TUI.Threads.ThreadTurnOutcome.Error = 1 -> HPD.Agent.TUI.Threads.ThreadTurnOutcome
+HPD.Agent.TUI.Threads.ThreadTurnOutcome.Finished = 0 -> HPD.Agent.TUI.Threads.ThreadTurnOutcome
+HPD.Agent.TUI.Threads.ThreadTurnUsage
+HPD.Agent.TUI.Threads.ThreadTurnUsage.Calls.get -> int
+HPD.Agent.TUI.Threads.ThreadTurnUsage.Calls.init -> void
+HPD.Agent.TUI.Threads.ThreadTurnUsage.LastCall.get -> HPD.Agent.TUI.Threads.ThreadModelCall!
+HPD.Agent.TUI.Threads.ThreadTurnUsage.LastCall.init -> void
+HPD.Agent.TUI.Threads.ThreadTurnUsage.Models.get -> System.Collections.Generic.IReadOnlyList<HPD.Agent.TUI.Threads.ThreadModelUsage!>!
+HPD.Agent.TUI.Threads.ThreadTurnUsage.Models.init -> void
+HPD.Agent.TUI.Threads.ThreadTurnUsage.Outcome.get -> HPD.Agent.TUI.Threads.ThreadTurnOutcome
+HPD.Agent.TUI.Threads.ThreadTurnUsage.Outcome.init -> void
+HPD.Agent.TUI.Threads.ThreadTurnUsage.ThreadTurnUsage(string! TurnId, HPD.Agent.TUI.Threads.ThreadTurnOutcome Outcome, Microsoft.Extensions.AI.UsageDetails! Usage, System.Collections.Generic.IReadOnlyList<HPD.Agent.TUI.Threads.ThreadModelUsage!>! Models, int Calls, HPD.Agent.TUI.Threads.ThreadModelCall! LastCall) -> void
+HPD.Agent.TUI.Threads.ThreadTurnUsage.TurnId.get -> string!
+HPD.Agent.TUI.Threads.ThreadTurnUsage.TurnId.init -> void
+HPD.Agent.TUI.Threads.ThreadTurnUsage.Usage.get -> Microsoft.Extensions.AI.UsageDetails!
+HPD.Agent.TUI.Threads.ThreadTurnUsage.Usage.init -> void
+HPD.Agent.TUI.Threads.ThreadUsage
+HPD.Agent.TUI.Threads.ThreadUsageExtension
+HPD.Agent.TUI.Threads.ThreadUsageExtension.ThreadUsageExtension(string! key = "usage") -> void
+HPD.Agent.TUI.Threads.ThreadUsageState
+HPD.Agent.TUI.Threads.ThreadUsageState.GetTurn(string? turnId) -> HPD.Agent.TUI.Threads.ThreadTurnUsage?
+HPD.Agent.TUI.Threads.ThreadUsageState.Order.get -> System.Collections.Generic.IReadOnlyList<string!>!
+HPD.Agent.TUI.Threads.ThreadUsageState.Order.init -> void
+HPD.Agent.TUI.Threads.ThreadUsageState.ThreadUsageState(System.Collections.Generic.IReadOnlyDictionary<string!, HPD.Agent.TUI.Threads.ThreadTurnUsage!>! Turns, System.Collections.Generic.IReadOnlyList<string!>! Order) -> void
+HPD.Agent.TUI.Threads.ThreadUsageState.Total.get -> HPD.Agent.TUI.Threads.ThreadUsageTotal?
+HPD.Agent.TUI.Threads.ThreadUsageState.Turns.get -> System.Collections.Generic.IReadOnlyDictionary<string!, HPD.Agent.TUI.Threads.ThreadTurnUsage!>!
+HPD.Agent.TUI.Threads.ThreadUsageState.Turns.init -> void
+HPD.Agent.TUI.Threads.ThreadUsageTotal
+HPD.Agent.TUI.Threads.ThreadUsageTotal.Models.get -> System.Collections.Generic.IReadOnlyList<HPD.Agent.TUI.Threads.ThreadModelUsage!>!
+HPD.Agent.TUI.Threads.ThreadUsageTotal.Models.init -> void
+HPD.Agent.TUI.Threads.ThreadUsageTotal.ThreadUsageTotal(int Turns, Microsoft.Extensions.AI.UsageDetails! Usage, System.Collections.Generic.IReadOnlyList<HPD.Agent.TUI.Threads.ThreadModelUsage!>! Models) -> void
+HPD.Agent.TUI.Threads.ThreadUsageTotal.Turns.get -> int
+HPD.Agent.TUI.Threads.ThreadUsageTotal.Turns.init -> void
+HPD.Agent.TUI.Threads.ThreadUsageTotal.Usage.get -> Microsoft.Extensions.AI.UsageDetails!
+HPD.Agent.TUI.Threads.ThreadUsageTotal.Usage.init -> void
+HPD.Agent.TUI.Threads.ThreadWarningItem
+HPD.Agent.TUI.Threads.ThreadWarningItem.Event.get -> HPD.Agent.AgentEvent?
+HPD.Agent.TUI.Threads.ThreadWarningItem.Message.get -> string!
+HPD.Agent.TUI.Threads.ThreadWarningPart
+HPD.Agent.TUI.Threads.ThreadWarningPart.Event.get -> HPD.Agent.AgentEvent?
+HPD.Agent.TUI.Threads.ThreadWarningPart.Message.get -> string!
+HPD.Agent.TUI.Threads.ThreadWarningPart.ThreadWarningPart(string! id, string! message, HPD.Agent.AgentEvent? event = null) -> void
+HPD.Agent.TUI.Threads.ThreadWorkGroup
+HPD.Agent.TUI.Threads.ThreadWorkGroup.CompletedAt.get -> System.DateTimeOffset?
+HPD.Agent.TUI.Threads.ThreadWorkGroup.Error.get -> string?
+HPD.Agent.TUI.Threads.ThreadWorkGroup.ExecutionId.get -> string?
+HPD.Agent.TUI.Threads.ThreadWorkGroup.FinalMessageId.get -> string?
+HPD.Agent.TUI.Threads.ThreadWorkGroup.FindPart(string! id) -> HPD.Agent.TUI.Threads.ThreadWorkPart?
+HPD.Agent.TUI.Threads.ThreadWorkGroup.Id.get -> string!
+HPD.Agent.TUI.Threads.ThreadWorkGroup.Label.get -> string!
+HPD.Agent.TUI.Threads.ThreadWorkGroup.OpenByDefault.get -> bool
+HPD.Agent.TUI.Threads.ThreadWorkGroup.Parts.get -> System.Collections.Generic.IReadOnlyList<HPD.Agent.TUI.Threads.ThreadWorkPart!>!
+HPD.Agent.TUI.Threads.ThreadWorkGroup.StartedAt.get -> System.DateTimeOffset?
+HPD.Agent.TUI.Threads.ThreadWorkGroup.Status.get -> HPD.Agent.TUI.Threads.ThreadWorkStatus
+HPD.Agent.TUI.Threads.ThreadWorkGroup.TurnId.get -> string?
+HPD.Agent.TUI.Threads.ThreadWorkGroup.Usage.get -> Microsoft.Extensions.AI.UsageDetails?
+HPD.Agent.TUI.Threads.ThreadWorkItem
+HPD.Agent.TUI.Threads.ThreadWorkItem.Work.get -> HPD.Agent.TUI.Threads.ThreadWorkGroup!
+HPD.Agent.TUI.Threads.ThreadWorkPart
+HPD.Agent.TUI.Threads.ThreadWorkPart.Id.get -> string!
+HPD.Agent.TUI.Threads.ThreadWorkPartKind
+HPD.Agent.TUI.Threads.ThreadWorkPartKind.AssistantDraft = 1 -> HPD.Agent.TUI.Threads.ThreadWorkPartKind
+HPD.Agent.TUI.Threads.ThreadWorkPartKind.Hook = 5 -> HPD.Agent.TUI.Threads.ThreadWorkPartKind
+HPD.Agent.TUI.Threads.ThreadWorkPartKind.Progress = 4 -> HPD.Agent.TUI.Threads.ThreadWorkPartKind
+HPD.Agent.TUI.Threads.ThreadWorkPartKind.Reasoning = 0 -> HPD.Agent.TUI.Threads.ThreadWorkPartKind
+HPD.Agent.TUI.Threads.ThreadWorkPartKind.Tool = 2 -> HPD.Agent.TUI.Threads.ThreadWorkPartKind
+HPD.Agent.TUI.Threads.ThreadWorkPartKind.ToolGroup = 3 -> HPD.Agent.TUI.Threads.ThreadWorkPartKind
+HPD.Agent.TUI.Threads.ThreadWorkPartKind.Warning = 6 -> HPD.Agent.TUI.Threads.ThreadWorkPartKind
+HPD.Agent.TUI.Threads.ThreadWorkStatus
+HPD.Agent.TUI.Threads.ThreadWorkStatus.Cancelled = 3 -> HPD.Agent.TUI.Threads.ThreadWorkStatus
+HPD.Agent.TUI.Threads.ThreadWorkStatus.Failed = 2 -> HPD.Agent.TUI.Threads.ThreadWorkStatus
+HPD.Agent.TUI.Threads.ThreadWorkStatus.Worked = 1 -> HPD.Agent.TUI.Threads.ThreadWorkStatus
+HPD.Agent.TUI.Threads.ThreadWorkStatus.Working = 0 -> HPD.Agent.TUI.Threads.ThreadWorkStatus
+HPD.Agent.TUI.Threads.ToolArgumentKind
+HPD.Agent.TUI.Threads.ToolArgumentKind.Array = 3 -> HPD.Agent.TUI.Threads.ToolArgumentKind
+HPD.Agent.TUI.Threads.ToolArgumentKind.Boolean = 6 -> HPD.Agent.TUI.Threads.ToolArgumentKind
+HPD.Agent.TUI.Threads.ToolArgumentKind.Missing = 0 -> HPD.Agent.TUI.Threads.ToolArgumentKind
+HPD.Agent.TUI.Threads.ToolArgumentKind.Null = 1 -> HPD.Agent.TUI.Threads.ToolArgumentKind
+HPD.Agent.TUI.Threads.ToolArgumentKind.Number = 5 -> HPD.Agent.TUI.Threads.ToolArgumentKind
+HPD.Agent.TUI.Threads.ToolArgumentKind.Object = 2 -> HPD.Agent.TUI.Threads.ToolArgumentKind
+HPD.Agent.TUI.Threads.ToolArgumentKind.String = 4 -> HPD.Agent.TUI.Threads.ToolArgumentKind
+HPD.Agent.TUI.Threads.ToolArgumentValue
+HPD.Agent.TUI.Threads.ToolArgumentValue.EnumerateArray() -> System.Collections.Generic.IReadOnlyList<HPD.Agent.TUI.Threads.ToolArgumentValue>!
+HPD.Agent.TUI.Threads.ToolArgumentValue.IsArray.get -> bool
+HPD.Agent.TUI.Threads.ToolArgumentValue.IsObject.get -> bool
+HPD.Agent.TUI.Threads.ToolArgumentValue.Kind.get -> HPD.Agent.TUI.Threads.ToolArgumentKind
+HPD.Agent.TUI.Threads.ToolArgumentValue.ToolArgumentValue() -> void
+HPD.Agent.TUI.Threads.ToolArgumentValue.TryGetArray(string! name, out HPD.Agent.TUI.Threads.ToolArgumentValue value) -> bool
+HPD.Agent.TUI.Threads.ToolArgumentValue.TryGetBoolean(out bool value) -> bool
+HPD.Agent.TUI.Threads.ToolArgumentValue.TryGetBoolean(string! name, out bool value) -> bool
+HPD.Agent.TUI.Threads.ToolArgumentValue.TryGetInt32(out int value) -> bool
+HPD.Agent.TUI.Threads.ToolArgumentValue.TryGetInt32(string! name, out int value) -> bool
+HPD.Agent.TUI.Threads.ToolArgumentValue.TryGetObject(string! name, out HPD.Agent.TUI.Threads.ToolArgumentValue value) -> bool
+HPD.Agent.TUI.Threads.ToolArgumentValue.TryGetProperty(string! name, out HPD.Agent.TUI.Threads.ToolArgumentValue value) -> bool
+HPD.Agent.TUI.Threads.ToolArgumentValue.TryGetString(out string? value) -> bool
+HPD.Agent.TUI.Threads.ToolArgumentValue.TryGetString(string! name, out string? value) -> bool
+HPD.Agent.TUI.Threads.ToolCall
+HPD.Agent.TUI.Threads.ToolCall.Arguments.get -> HPD.Agent.TUI.Threads.ToolCallArguments!
+HPD.Agent.TUI.Threads.ToolCall.CallId.get -> string!
+HPD.Agent.TUI.Threads.ToolCall.CallType.get -> HPD.Agent.ToolCallType?
+HPD.Agent.TUI.Threads.ToolCall.Clone() -> HPD.Agent.TUI.Threads.ToolCall!
+HPD.Agent.TUI.Threads.ToolCall.Duration.get -> System.TimeSpan?
+HPD.Agent.TUI.Threads.ToolCall.EndTime.get -> System.DateTimeOffset?
+HPD.Agent.TUI.Threads.ToolCall.Error.get -> string?
+HPD.Agent.TUI.Threads.ToolCall.ExecutionId.get -> string?
+HPD.Agent.TUI.Threads.ToolCall.GroupKey.get -> string!
+HPD.Agent.TUI.Threads.ToolCall.IsActive.get -> bool
+HPD.Agent.TUI.Threads.ToolCall.MessageId.get -> string!
+HPD.Agent.TUI.Threads.ToolCall.Name.get -> string!
+HPD.Agent.TUI.Threads.ToolCall.Result.get -> HPD.Agent.ToolResultPayload?
+HPD.Agent.TUI.Threads.ToolCall.ResultText.get -> string?
+HPD.Agent.TUI.Threads.ToolCall.SequenceNumber.get -> long?
+HPD.Agent.TUI.Threads.ToolCall.StartTime.get -> System.DateTimeOffset
+HPD.Agent.TUI.Threads.ToolCall.Status.get -> HPD.Agent.TUI.Threads.ToolCallStatus
+HPD.Agent.TUI.Threads.ToolCall.ToolHarnessName.get -> string?
+HPD.Agent.TUI.Threads.ToolCall.TurnId.get -> string?
+HPD.Agent.TUI.Threads.ToolCallArguments
+HPD.Agent.TUI.Threads.ToolCallArguments.Diagnostic.get -> string?
+HPD.Agent.TUI.Threads.ToolCallArguments.IsObject.get -> bool
+HPD.Agent.TUI.Threads.ToolCallArguments.IsValidJson.get -> bool
+HPD.Agent.TUI.Threads.ToolCallArguments.RawJson.get -> string!
+HPD.Agent.TUI.Threads.ToolCallArguments.Root.get -> HPD.Agent.TUI.Threads.ToolArgumentValue
+HPD.Agent.TUI.Threads.ToolCallStatus
+HPD.Agent.TUI.Threads.ToolCallStatus.Cancelled = 4 -> HPD.Agent.TUI.Threads.ToolCallStatus
+HPD.Agent.TUI.Threads.ToolCallStatus.Completed = 2 -> HPD.Agent.TUI.Threads.ToolCallStatus
+HPD.Agent.TUI.Threads.ToolCallStatus.Executing = 1 -> HPD.Agent.TUI.Threads.ToolCallStatus
+HPD.Agent.TUI.Threads.ToolCallStatus.Failed = 3 -> HPD.Agent.TUI.Threads.ToolCallStatus
+HPD.Agent.TUI.Threads.ToolCallStatus.Pending = 0 -> HPD.Agent.TUI.Threads.ToolCallStatus
+HPD.Agent.TUI.Threads.UsageCost
+HPD.Agent.TUI.Threads.UsageCost.Complete.get -> bool
+HPD.Agent.TUI.Threads.UsageCost.Complete.init -> void
+HPD.Agent.TUI.Threads.UsageCost.UsageCost(decimal Usd, bool Complete) -> void
+HPD.Agent.TUI.Threads.UsageCost.Usd.get -> decimal
+HPD.Agent.TUI.Threads.UsageCost.Usd.init -> void
 HPD.Agent.TUI.ToolCallCell
-HPD.Agent.TUI.ToolCallCell.Call.get -> HPD.Agent.TUI.ToolCallInfo!
+HPD.Agent.TUI.ToolCallCell.Call.get -> HPD.Agent.TUI.Threads.ToolCall!
 HPD.Agent.TUI.ToolCallCell.Call.init -> void
-HPD.Agent.TUI.ToolCallCell.ToolCallCell(HPD.Agent.TUI.ToolCallInfo! Call) -> void
-HPD.Agent.TUI.ToolCallInfo
-HPD.Agent.TUI.ToolCallInfo.Arguments.get -> HPD.Agent.TUI.ToolCallArguments!
-HPD.Agent.TUI.ToolCallInfo.Arguments.init -> void
-HPD.Agent.TUI.ToolCallInfo.CallId.get -> string!
-HPD.Agent.TUI.ToolCallInfo.CallId.init -> void
-HPD.Agent.TUI.ToolCallInfo.Name.get -> string!
-HPD.Agent.TUI.ToolCallInfo.Name.init -> void
-HPD.Agent.TUI.ToolCallInfo.Result.get -> HPD.Agent.ToolResultPayload?
-HPD.Agent.TUI.ToolCallInfo.Result.init -> void
-HPD.Agent.TUI.ToolCallInfo.Status.get -> HPD.Agent.TUI.ToolCallStatus
-HPD.Agent.TUI.ToolCallInfo.Status.init -> void
-HPD.Agent.TUI.ToolCallInfo.ToolCallInfo(string! CallId, string! Name, HPD.Agent.TUI.ToolCallArguments! Arguments, HPD.Agent.TUI.ToolCallStatus Status, HPD.Agent.ToolResultPayload? Result) -> void
-HPD.Agent.TUI.ToolCallStatus
-HPD.Agent.TUI.ToolCallStatus.Cancelled = 3 -> HPD.Agent.TUI.ToolCallStatus
-HPD.Agent.TUI.ToolCallStatus.Completed = 1 -> HPD.Agent.TUI.ToolCallStatus
-HPD.Agent.TUI.ToolCallStatus.Failed = 2 -> HPD.Agent.TUI.ToolCallStatus
-HPD.Agent.TUI.ToolCallStatus.Running = 0 -> HPD.Agent.TUI.ToolCallStatus
-override HPD.Agent.TUI.ToolArgumentValue.ToString() -> string!
-static HPD.Agent.TUI.AgentThread.OpenAsync(HPD.Agent.Hosting.Lifecycle.HPDAgentHostingServices! services, HPD.TUI.Core.ITuiDispatcher! dispatcher, HPD.Agent.TUI.ThreadTarget! target, HPD.Agent.TUI.AgentThreadOptions? options = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<HPD.Agent.TUI.AgentThread!>!
+HPD.Agent.TUI.ToolCallCell.ToolCallCell(HPD.Agent.TUI.Threads.ToolCall! Call) -> void
+HPD.Agent.TUI.ToolGroupCell
+HPD.Agent.TUI.ToolGroupCell.Expanded.get -> bool
+HPD.Agent.TUI.ToolGroupCell.Expanded.init -> void
+HPD.Agent.TUI.ToolGroupCell.Group.get -> HPD.Agent.TUI.Threads.ThreadToolGroup!
+HPD.Agent.TUI.ToolGroupCell.Group.init -> void
+HPD.Agent.TUI.ToolGroupCell.ToolGroupCell(HPD.Agent.TUI.Threads.ThreadToolGroup! Group, bool Expanded = false) -> void
+HPD.Agent.TUI.WorkDisplay
+HPD.Agent.TUI.WorkDisplay.Collapsed = 2 -> HPD.Agent.TUI.WorkDisplay
+HPD.Agent.TUI.WorkDisplay.Expanded = 0 -> HPD.Agent.TUI.WorkDisplay
+HPD.Agent.TUI.WorkDisplay.Grouped = 1 -> HPD.Agent.TUI.WorkDisplay
+override HPD.Agent.TUI.Threads.ClientToolRuntimeRequest.Kind.get -> HPD.Agent.TUI.Threads.RuntimeRequestKind
+override HPD.Agent.TUI.Threads.ClientToolRuntimeRequest.Summary.get -> string!
+override HPD.Agent.TUI.Threads.CustomRuntimeRequest.Kind.get -> HPD.Agent.TUI.Threads.RuntimeRequestKind
+override HPD.Agent.TUI.Threads.CustomRuntimeRequest.Summary.get -> string!
+override HPD.Agent.TUI.Threads.PermissionRuntimeRequest.Kind.get -> HPD.Agent.TUI.Threads.RuntimeRequestKind
+override HPD.Agent.TUI.Threads.PermissionRuntimeRequest.Summary.get -> string!
+override HPD.Agent.TUI.Threads.QuestionRuntimeRequest.Kind.get -> HPD.Agent.TUI.Threads.RuntimeRequestKind
+override HPD.Agent.TUI.Threads.QuestionRuntimeRequest.Summary.get -> string!
+override HPD.Agent.TUI.Threads.ThreadAssistantDraftPart.Kind.get -> HPD.Agent.TUI.Threads.ThreadWorkPartKind
+override HPD.Agent.TUI.Threads.ThreadEventExtension<TState>.StateType.get -> System.Type!
+override HPD.Agent.TUI.Threads.ThreadEventLogExtension.Reduce(HPD.Agent.TUI.Threads.ThreadEventLogState! state, HPD.Agent.AgentEvent! event, HPD.Agent.TUI.Threads.ThreadEventContext! context) -> HPD.Agent.TUI.Threads.ThreadEventLogState!
+override HPD.Agent.TUI.Threads.ThreadHookPart.Kind.get -> HPD.Agent.TUI.Threads.ThreadWorkPartKind
+override HPD.Agent.TUI.Threads.ThreadMessageItem.ExecutionId.get -> string?
+override HPD.Agent.TUI.Threads.ThreadMessageItem.Kind.get -> HPD.Agent.TUI.Threads.ThreadTimelineItemKind
+override HPD.Agent.TUI.Threads.ThreadMessageItem.TurnId.get -> string?
+override HPD.Agent.TUI.Threads.ThreadProgressItem.Kind.get -> HPD.Agent.TUI.Threads.ThreadTimelineItemKind
+override HPD.Agent.TUI.Threads.ThreadProgressPart.Kind.get -> HPD.Agent.TUI.Threads.ThreadWorkPartKind
+override HPD.Agent.TUI.Threads.ThreadReasoningPart.Kind.get -> HPD.Agent.TUI.Threads.ThreadWorkPartKind
+override HPD.Agent.TUI.Threads.ThreadRequestItem.ExecutionId.get -> string?
+override HPD.Agent.TUI.Threads.ThreadRequestItem.Kind.get -> HPD.Agent.TUI.Threads.ThreadTimelineItemKind
+override HPD.Agent.TUI.Threads.ThreadRequestItem.TurnId.get -> string?
+override HPD.Agent.TUI.Threads.ThreadToolGroupPart.Kind.get -> HPD.Agent.TUI.Threads.ThreadWorkPartKind
+override HPD.Agent.TUI.Threads.ThreadToolPart.Kind.get -> HPD.Agent.TUI.Threads.ThreadWorkPartKind
+override HPD.Agent.TUI.Threads.ThreadUsageExtension.Matches(HPD.Agent.AgentEvent! event) -> bool
+override HPD.Agent.TUI.Threads.ThreadUsageExtension.Reduce(HPD.Agent.TUI.Threads.ThreadUsageState! state, HPD.Agent.AgentEvent! event, HPD.Agent.TUI.Threads.ThreadEventContext! context) -> HPD.Agent.TUI.Threads.ThreadUsageState!
+override HPD.Agent.TUI.Threads.ThreadWarningItem.Kind.get -> HPD.Agent.TUI.Threads.ThreadTimelineItemKind
+override HPD.Agent.TUI.Threads.ThreadWarningPart.Kind.get -> HPD.Agent.TUI.Threads.ThreadWorkPartKind
+override HPD.Agent.TUI.Threads.ThreadWorkItem.ExecutionId.get -> string?
+override HPD.Agent.TUI.Threads.ThreadWorkItem.Kind.get -> HPD.Agent.TUI.Threads.ThreadTimelineItemKind
+override HPD.Agent.TUI.Threads.ThreadWorkItem.TurnId.get -> string?
+override HPD.Agent.TUI.Threads.ToolArgumentValue.ToString() -> string!
+static HPD.Agent.TUI.AgentThreadTui.AsThreadDispatcher(this HPD.TUI.Core.ITuiDispatcher! dispatcher) -> HPD.Agent.TUI.Threads.IThreadDispatcher!
+static HPD.Agent.TUI.AgentThreadTui.AsTuiModel(this HPD.Agent.TUI.Threads.AgentThread! thread) -> HPD.Agent.TUI.AgentThreadModel!
+static HPD.Agent.TUI.AgentThreadTui.MapTranscript(this HPD.Agent.TUI.Threads.AgentThread! thread, HPD.TUI.Transcript.TranscriptModel! transcript, HPD.Agent.TUI.AgentTranscriptOptions? options = null) -> HPD.Agent.TUI.AgentTranscriptMapping!
+static HPD.Agent.TUI.AgentThreadTui.ShowRequestsWith(this HPD.Agent.TUI.Threads.AgentThread! thread, HPD.TUI.Flows.DialogService! dialogs, HPD.Agent.TUI.AgentRequestOptions? options = null) -> HPD.Agent.TUI.AgentRequests!
 static HPD.Agent.TUI.AgentTranscriptRenderers.AddAgentCells(this HPD.TUI.Transcript.TranscriptRenderers! renderers) -> HPD.TUI.Transcript.TranscriptRenderers!
-static HPD.Agent.TUI.ThreadTarget.Draft(string? agentId = null) -> HPD.Agent.TUI.ThreadTarget!
-static HPD.Agent.TUI.ThreadTarget.Existing(string! sessionId, string! threadId, string? agentId = null) -> HPD.Agent.TUI.ThreadTarget!
-static HPD.Agent.TUI.ToolCallArguments.Empty.get -> HPD.Agent.TUI.ToolCallArguments!
-static HPD.Agent.TUI.ToolCallArguments.Parse(string? rawJson) -> HPD.Agent.TUI.ToolCallArguments!
-HPD.Agent.TUI.AgentActions.CancelAsync(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<HPD.Agent.Hosting.Lifecycle.AgentServiceResult<HPD.Agent.Hosting.Data.ThreadExecutionCancellationDto!>!>!
+static HPD.Agent.TUI.RequestText.Answer(HPD.Agent.AgentQuestion! question, HPD.Agent.QuestionAnswer! answer) -> string!
+static HPD.Agent.TUI.RequestText.Marker(HPD.Agent.TUI.Threads.RuntimeRequest! request) -> string!
+static HPD.Agent.TUI.RequestText.Option(HPD.Agent.AgentQuestion! question, HPD.Agent.QuestionOption! option) -> string!
+static HPD.Agent.TUI.RequestText.Permission(HPD.Agent.PermissionRequestEvent! request) -> string!
+static HPD.Agent.TUI.RequestText.Question(HPD.Agent.AgentQuestion! question, int index, int count) -> string!
+static HPD.Agent.TUI.Threads.AgentThread.OpenAsync(HPD.Agent.Hosting.Lifecycle.HPDAgentHostingServices! services, HPD.Agent.TUI.Threads.IThreadDispatcher! dispatcher, HPD.Agent.TUI.Threads.ThreadTarget! target, HPD.Agent.TUI.Threads.AgentThreadOptions? options = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<HPD.Agent.TUI.Threads.AgentThread!>!
+static HPD.Agent.TUI.Threads.ThreadActivityState.Idle.get -> HPD.Agent.TUI.Threads.ThreadActivityState!
+static HPD.Agent.TUI.Threads.ThreadEventContext.Live.get -> HPD.Agent.TUI.Threads.ThreadEventContext!
+static HPD.Agent.TUI.Threads.ThreadEventExtension.Create<TState>(string! key, TState initialState, System.Func<TState, HPD.Agent.AgentEvent!, HPD.Agent.TUI.Threads.ThreadEventContext!, TState>! reduce, System.Func<HPD.Agent.AgentEvent!, bool>? matches = null) -> HPD.Agent.TUI.Threads.ThreadEventExtension<TState>!
+static HPD.Agent.TUI.Threads.ThreadEventLogState.Empty.get -> HPD.Agent.TUI.Threads.ThreadEventLogState!
+static HPD.Agent.TUI.Threads.ThreadSelectors.GetLastAssistantMessage(this HPD.Agent.TUI.Threads.ThreadProjection! projection) -> HPD.Agent.TUI.Threads.ThreadMessage?
+static HPD.Agent.TUI.Threads.ThreadSelectors.GetLastUserMessage(this HPD.Agent.TUI.Threads.ThreadProjection! projection) -> HPD.Agent.TUI.Threads.ThreadMessage?
+static HPD.Agent.TUI.Threads.ThreadSelectors.GetLatestError(this HPD.Agent.TUI.Threads.ThreadProjection! projection) -> HPD.Agent.TUI.Threads.ThreadErrorInfo?
+static HPD.Agent.TUI.Threads.ThreadSelectors.GetLatestMessage(this HPD.Agent.TUI.Threads.ThreadProjection! projection) -> HPD.Agent.TUI.Threads.ThreadMessage?
+static HPD.Agent.TUI.Threads.ThreadSelectors.GetTimeline(this HPD.Agent.TUI.Threads.ThreadProjection! projection, HPD.Agent.TUI.Threads.ThreadTimelineOptions? options = null) -> System.Collections.Generic.IReadOnlyList<HPD.Agent.TUI.Threads.ThreadTimelineItem!>!
+static HPD.Agent.TUI.Threads.ThreadSelectors.GetWorkGroups(this HPD.Agent.TUI.Threads.ThreadProjection! projection, HPD.Agent.TUI.Threads.ThreadTimelineOptions? options = null) -> System.Collections.Generic.IReadOnlyList<HPD.Agent.TUI.Threads.ThreadWorkGroup!>!
+static HPD.Agent.TUI.Threads.ThreadSelectors.IsBusy(this HPD.Agent.TUI.Threads.ThreadProjection! projection) -> bool
+static HPD.Agent.TUI.Threads.ThreadSnapshotEvent.implicit operator HPD.Agent.TUI.Threads.ThreadSnapshotEvent!(HPD.Agent.AgentEvent! event) -> HPD.Agent.TUI.Threads.ThreadSnapshotEvent!
+static HPD.Agent.TUI.Threads.ThreadSnapshotLoader.LoadAsync(HPD.Agent.Hosting.Lifecycle.HPDAgentHostingServices! services, HPD.Agent.ThreadKey thread, HPD.Agent.TUI.Threads.ThreadSnapshotOptions? options = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<HPD.Agent.Hosting.Lifecycle.AgentServiceResult<HPD.Agent.TUI.Threads.ThreadSnapshot!>!>!
+static HPD.Agent.TUI.Threads.ThreadTarget.Draft(string? agentId = null) -> HPD.Agent.TUI.Threads.ThreadTarget!
+static HPD.Agent.TUI.Threads.ThreadTarget.Existing(string! sessionId, string! threadId, string? agentId = null) -> HPD.Agent.TUI.Threads.ThreadTarget!
+static HPD.Agent.TUI.Threads.ThreadToolGroups.CreateGroup(System.Collections.Generic.IReadOnlyList<HPD.Agent.TUI.Threads.ToolCall!>! tools) -> HPD.Agent.TUI.Threads.ThreadToolGroup!
+static HPD.Agent.TUI.Threads.ThreadToolGroups.Group(System.Collections.Generic.IReadOnlyList<HPD.Agent.TUI.Threads.ThreadWorkPart!>! parts, int minSize = 2) -> System.Collections.Generic.IReadOnlyList<HPD.Agent.TUI.Threads.ThreadWorkPart!>!
+static HPD.Agent.TUI.Threads.ThreadToolGroups.IsBlankDraft(HPD.Agent.TUI.Threads.ThreadWorkPart! part) -> bool
+static HPD.Agent.TUI.Threads.ThreadUsage.Add(Microsoft.Extensions.AI.UsageDetails? left, Microsoft.Extensions.AI.UsageDetails! right) -> Microsoft.Extensions.AI.UsageDetails!
+static HPD.Agent.TUI.Threads.ThreadUsage.EstimateCost(System.Collections.Generic.IEnumerable<HPD.Agent.TUI.Threads.ThreadModelUsage!>! models, System.Func<string?, string?, HPD.Agent.TUI.Threads.ModelTokenPrice?>! price) -> HPD.Agent.TUI.Threads.UsageCost?
+static HPD.Agent.TUI.Threads.ThreadUsage.Tokens(Microsoft.Extensions.AI.UsageDetails! usage) -> long
+static HPD.Agent.TUI.Threads.ThreadUsageState.Empty.get -> HPD.Agent.TUI.Threads.ThreadUsageState!
+static HPD.Agent.TUI.Threads.ToolCallArguments.Empty.get -> HPD.Agent.TUI.Threads.ToolCallArguments!
+static HPD.Agent.TUI.Threads.ToolCallArguments.Parse(string? rawJson) -> HPD.Agent.TUI.Threads.ToolCallArguments!
+virtual HPD.Agent.TUI.Threads.ThreadEventExtension<TState>.Matches(HPD.Agent.AgentEvent! event) -> bool
+virtual HPD.Agent.TUI.Threads.ThreadTimelineItem.ExecutionId.get -> string?
+virtual HPD.Agent.TUI.Threads.ThreadTimelineItem.TurnId.get -> string?

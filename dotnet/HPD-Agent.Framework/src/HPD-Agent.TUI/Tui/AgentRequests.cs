@@ -1,40 +1,102 @@
-using System.Collections.Concurrent;
 using System.Text.Json;
 using System.Threading.Channels;
 using HPD.Agent.ClientTools;
-using HPD.Agent.Hosting.Data;
 using HPD.Agent.Hosting.Lifecycle;
+using HPD.Agent.TUI.Threads;
 using HPD.TUI.Flows;
 using HPD.TUI.Models;
 
 namespace HPD.Agent.TUI;
 
+/// <summary>How <see cref="AgentThreadTui.ShowRequestsWith"/> shows requests.</summary>
+public sealed record AgentRequestOptions
+{
+    /// <summary>Builds the text of the permission dialog; null shows the reason, the function, the target and the risk.</summary>
+    public Func<PermissionRequestEvent, string>? PermissionTitle { get; init; }
+
+    /// <summary>Where request dialogs are shown; null uses the dialog service's default.</summary>
+    public DialogPresentation? Presentation { get; init; }
+}
+
+/// <summary>What a request handler gets besides the request.</summary>
+public sealed class AgentRequestContext
+{
+    internal AgentRequestContext(DialogService dialogs, RuntimeRequest request, DialogPresentation? presentation)
+    {
+        Dialogs = dialogs;
+        Request = request;
+        Presentation = presentation;
+    }
+
+    /// <summary>The dialog service to ask with.</summary>
+    public DialogService Dialogs { get; }
+
+    /// <summary>The request as the projection holds it: kind, summary, asking thread and depth.</summary>
+    public RuntimeRequest Request { get; }
+
+    /// <summary>The request's id. Use it as the dialog key so the dialog closes when the request ends.</summary>
+    public string RequestId => Request.Id;
+
+    /// <summary>The thread that raised the request; the answer goes to it. Null when the thread is not known.</summary>
+    public ThreadKey? Asker => Request.Thread;
+
+    /// <summary>Whether the request was read from history or the thread's state, rather than raised live.</summary>
+    public bool IsRestored => Request.IsRestored;
+
+    /// <summary>Where request dialogs are shown; null uses the dialog service's default.</summary>
+    public DialogPresentation? Presentation { get; }
+
+    internal bool IsMinimized { get; private set; }
+
+    /// <summary>
+    /// Keeps the request pending without an answer and lists it in <see cref="AgentRequests.Minimized"/>; return
+    /// null from the handler after calling it.
+    /// </summary>
+    public void Minimize() => IsMinimized = true;
+
+    /// <summary>Dialog options keyed by <see cref="RequestId"/>, so the dialog closes when the request ends.</summary>
+    /// <param name="title">The dialog's navigation title.</param>
+    public DialogShowOptions DialogOptions(string? title = null)
+        => new() { Key = RequestId, Title = title, Presentation = Presentation };
+}
+
+/// <summary>A request minimized without an answer. It stays pending until reopened or answered elsewhere.</summary>
+/// <param name="Request">The request.</param>
+public sealed record MinimizedAgentRequest(RuntimeRequest Request)
+{
+    /// <summary>The request's id; pass it to <see cref="AgentRequests.ReopenAsync"/>.</summary>
+    public string RequestId => Request.Id;
+
+    /// <summary>What the request asks, for a list of waiting requests.</summary>
+    public string Description => Request.Summary;
+}
+
 /// <summary>
-/// Shows an <see cref="AgentThread"/>'s requests as dialogs, one at a time in arrival order, and sends each answer to
-/// the thread that asked. Requests pending when the thread is opened are shown too. Dispose to stop.
+/// Shows the requests pending in an <see cref="AgentThread"/>'s projection as dialogs, one at a time in arrival order,
+/// and sends each answer to the thread that asked. Requests restored from history or the thread's state are shown too.
+/// Dispose to stop.
 /// </summary>
 /// <remarks>
 /// Built in: a permission is a choice among its options; questions are asked one step per question, and Escape
 /// minimizes them (they stay pending, listed in <see cref="Minimized"/>, until <see cref="ReopenAsync"/>); a client
-/// tool runs the handler registered with <see cref="ClientTool"/>, or is declined as unavailable. A request that ends
-/// without an answer, or is answered elsewhere, closes its dialog.
+/// tool runs the handler registered with <see cref="ClientTool"/>, or is declined as unavailable. A request that leaves
+/// the projection's pending requests (answered elsewhere, ended, or another thread shown) closes its dialog.
 /// </remarks>
 public sealed class AgentRequests : TuiModel, IDisposable
 {
     private readonly AgentThread _thread;
     private readonly DialogService _dialogs;
     private readonly AgentRequestOptions _options;
-    private readonly IDisposable _events;
     private readonly CancellationTokenSource _lifetime;
     private readonly Channel<Item> _queue = Channel.CreateUnbounded<Item>(new UnboundedChannelOptions { SingleReader = true });
-    private readonly ConcurrentDictionary<Type, RequestHandler> _handlers = new();
-    private readonly ConcurrentDictionary<string, Func<ClientToolInvokeRequestEvent, CancellationToken, ValueTask<object?>>> _clientTools =
+    private readonly Dictionary<Type, RequestHandler> _handlers = [];
+    private readonly Dictionary<string, Func<ClientToolInvokeRequestEvent, CancellationToken, ValueTask<object?>>> _clientTools =
         new(StringComparer.Ordinal);
     private readonly object _gate = new();
     private readonly HashSet<string> _queued = new(StringComparer.Ordinal);
-    private readonly HashSet<string> _settled = new(StringComparer.Ordinal);
+    private readonly HashSet<string> _answered = new(StringComparer.Ordinal);
     private readonly Dictionary<string, CancellationTokenSource> _active = new(StringComparer.Ordinal);
-    private IReadOnlyList<PendingAgentRequestDto> _minimized = [];
+    private IReadOnlyList<MinimizedAgentRequest> _minimized = [];
     private int _epoch;
     private int _disposed;
 
@@ -44,13 +106,12 @@ public sealed class AgentRequests : TuiModel, IDisposable
         _dialogs = dialogs;
         _options = options;
         _lifetime = CancellationTokenSource.CreateLinkedTokenSource(thread.Lifetime);
-        _events = thread.On<AgentEvent>(OnEvent);
-        thread.RequestsRestored += OnRestored;
-        thread.Switched += OnSwitched;
+        thread.Changed += OnChanged;
         thread.Disposing += Dispose;
-        foreach (var pending in thread.PendingRequests)
-            Enqueue(pending.Request, AskerOf(pending.Request), restored: true);
         _ = Task.Run(ProcessAsync);
+        // Requests already pending are shown from the dispatcher's next turn, after handlers registered with
+        // Handle and ClientTool right after this call.
+        thread.Dispatcher.Post(Reconcile);
     }
 
     private delegate ValueTask<IAgentResponseEvent?> RequestHandler(
@@ -59,12 +120,13 @@ public sealed class AgentRequests : TuiModel, IDisposable
         CancellationToken cancellationToken);
 
     /// <summary>Requests minimized without an answer; they stay pending until reopened or answered elsewhere.</summary>
-    public IReadOnlyList<PendingAgentRequestDto> Minimized => _minimized;
+    public IReadOnlyList<MinimizedAgentRequest> Minimized => _minimized;
 
     /// <summary>
     /// Handles requests of type <typeparamref name="TRequest"/>, replacing the built-in handling. Return the answer, or
     /// null to leave the request pending (call <see cref="AgentRequestContext.Minimize"/> to list it in
-    /// <see cref="Minimized"/>).
+    /// <see cref="Minimized"/>). Register handlers in the same dispatcher turn as
+    /// <see cref="AgentThreadTui.ShowRequestsWith"/>, so requests already pending reach them.
     /// </summary>
     /// <param name="handler">Shows the request and returns the answer.</param>
     /// <returns>This instance.</returns>
@@ -73,8 +135,8 @@ public sealed class AgentRequests : TuiModel, IDisposable
         where TRequest : AgentEvent, IAgentRequestEvent
     {
         ArgumentNullException.ThrowIfNull(handler);
-        _handlers[typeof(TRequest)] = (request, context, cancellationToken) =>
-            handler((TRequest)request, context, cancellationToken);
+        lock (_gate)
+            _handlers[typeof(TRequest)] = (request, context, cancellationToken) => handler((TRequest)request, context, cancellationToken);
         return this;
     }
 
@@ -90,7 +152,8 @@ public sealed class AgentRequests : TuiModel, IDisposable
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(name);
         ArgumentNullException.ThrowIfNull(run);
-        _clientTools[name] = run;
+        lock (_gate)
+            _clientTools[name] = run;
         return this;
     }
 
@@ -103,17 +166,18 @@ public sealed class AgentRequests : TuiModel, IDisposable
     public Task ReopenAsync(string requestId, CancellationToken cancellationToken = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(requestId);
-        PendingAgentRequestDto? pending;
+        MinimizedAgentRequest? minimized;
+        var done = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         lock (_gate)
         {
-            pending = _minimized.FirstOrDefault(candidate => AgentThread.RequestId(candidate) == requestId);
-            if (pending is null)
+            minimized = _minimized.FirstOrDefault(candidate => candidate.RequestId == requestId);
+            if (minimized is null)
                 return Task.CompletedTask;
-            _minimized = _minimized.Where(candidate => !ReferenceEquals(candidate, pending)).ToArray();
+            _minimized = _minimized.Where(candidate => !ReferenceEquals(candidate, minimized)).ToArray();
+            if (!TryQueue(minimized.Request, done))
+                done.TrySetResult();
         }
         NotifyChanged();
-        var done = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        Enqueue(pending.Request, AskerOf(pending.Request), restored: false, done);
         return done.Task.WaitAsync(cancellationToken);
     }
 
@@ -122,51 +186,81 @@ public sealed class AgentRequests : TuiModel, IDisposable
     {
         if (Interlocked.Exchange(ref _disposed, 1) != 0)
             return;
-        _events.Dispose();
-        _thread.RequestsRestored -= OnRestored;
-        _thread.Switched -= OnSwitched;
+        _thread.Changed -= OnChanged;
         _thread.Disposing -= Dispose;
         _queue.Writer.TryComplete();
         _lifetime.Cancel();
-        CancelActive();
+        CloseActive();
     }
 
-    private void OnEvent(AgentEvent evt, AgentEventContext context)
+    private void OnChanged(ThreadChangeSet changes)
     {
-        switch (evt)
+        if (changes.IsReset)
         {
-            case IAgentRequestEvent when context.IsLive:
-                Enqueue(evt, context.Thread, restored: false);
-                break;
-            case IAgentResponseEvent response:
-                Settle(response.RequestId);
-                break;
-            case AgentRequestTerminatedEvent terminated:
-                Settle(terminated.RequestId);
-                break;
+            // Another thread is shown, or its history started again: start over from its pending requests.
+            lock (_gate)
+            {
+                _epoch++;
+                _queued.Clear();
+                _answered.Clear();
+                _minimized = [];
+            }
+            CloseActive();
+            OnChanged();
         }
+        if (changes.IsReset || (changes.State & ThreadStateChanges.PendingRequests) != 0)
+            Reconcile();
     }
 
-    private void OnRestored(IReadOnlyList<PendingAgentRequestDto> pending)
+    // Runs on the dispatcher: shows requests that became pending and closes those no longer pending.
+    private void Reconcile()
     {
-        foreach (var request in pending)
-            Enqueue(request.Request, AskerOf(request.Request), restored: true);
-    }
-
-    private void OnSwitched()
-    {
+        if (Volatile.Read(ref _disposed) != 0)
+            return;
+        var pending = _thread.Projection.PendingRequests;
+        var ids = new HashSet<string>(pending.Select(static request => request.Id), StringComparer.Ordinal);
+        var closing = new List<string>();
+        var minimizedChanged = false;
         lock (_gate)
         {
-            _epoch++;
-            _queued.Clear();
-            _settled.Clear();
-            _minimized = [];
+            foreach (var request in pending)
+            {
+                if (_answered.Contains(request.Id) || _queued.Contains(request.Id) ||
+                    _minimized.Any(candidate => candidate.RequestId == request.Id))
+                    continue;
+                TryQueue(request, null);
+            }
+            foreach (var (requestId, cancellation) in _active)
+            {
+                if (ids.Contains(requestId))
+                    continue;
+                cancellation.Cancel();
+                closing.Add(requestId);
+            }
+            _queued.RemoveWhere(requestId => !ids.Contains(requestId) && !_active.ContainsKey(requestId));
+            _answered.RemoveWhere(requestId => !ids.Contains(requestId));
+            var kept = _minimized.Where(candidate => ids.Contains(candidate.RequestId)).ToArray();
+            if (kept.Length != _minimized.Count)
+            {
+                _minimized = kept;
+                minimizedChanged = true;
+            }
         }
-        CancelActive();
-        OnChanged();
+        foreach (var requestId in closing)
+            _dialogs.Close(requestId);
+        if (minimizedChanged)
+            OnChanged();
     }
 
-    private void CancelActive()
+    private bool TryQueue(RuntimeRequest request, TaskCompletionSource? done)
+    {
+        if (!_queue.Writer.TryWrite(new Item(request, done, _epoch)))
+            return false;
+        _queued.Add(request.Id);
+        return true;
+    }
+
+    private void CloseActive()
     {
         string[] closing;
         lock (_gate)
@@ -177,45 +271,6 @@ public sealed class AgentRequests : TuiModel, IDisposable
         }
         foreach (var requestId in closing)
             _dialogs.Close(requestId);
-    }
-
-    private void Enqueue(AgentEvent request, ThreadKey asker, bool restored, TaskCompletionSource? done = null)
-    {
-        if (request is not IAgentRequestEvent { RequestId: { Length: > 0 } requestId })
-        {
-            done?.TrySetResult();
-            return;
-        }
-        lock (_gate)
-        {
-            if (_settled.Contains(requestId) || _queued.Contains(requestId) ||
-                _minimized.Any(candidate => AgentThread.RequestId(candidate) == requestId) ||
-                !_queue.Writer.TryWrite(new Item(request, requestId, asker, restored, done, _epoch)))
-            {
-                done?.TrySetResult();
-                return;
-            }
-            _queued.Add(requestId);
-        }
-    }
-
-    private void Settle(string requestId)
-    {
-        bool open;
-        bool minimized;
-        lock (_gate)
-        {
-            _settled.Add(requestId);
-            minimized = _minimized.Any(candidate => AgentThread.RequestId(candidate) == requestId);
-            if (minimized)
-                _minimized = _minimized.Where(candidate => AgentThread.RequestId(candidate) != requestId).ToArray();
-            open = _active.TryGetValue(requestId, out var cancellation);
-            cancellation?.Cancel();
-        }
-        if (open)
-            _dialogs.Close(requestId);
-        if (minimized)
-            NotifyChanged();
     }
 
     private async Task ProcessAsync()
@@ -232,48 +287,55 @@ public sealed class AgentRequests : TuiModel, IDisposable
 
     private async Task ProcessAsync(Item item)
     {
+        var request = item.Request;
         CancellationTokenSource cancellation;
         lock (_gate)
         {
-            if (item.Epoch != _epoch || _settled.Contains(item.RequestId))
+            if (item.Epoch != _epoch || !_queued.Contains(request.Id) || request.Status != RuntimeRequestStatus.Pending)
             {
                 if (item.Epoch == _epoch)
-                    _queued.Remove(item.RequestId);
+                    _queued.Remove(request.Id);
                 item.Done?.TrySetResult();
                 return;
             }
             cancellation = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token);
-            _active[item.RequestId] = cancellation;
+            _active[request.Id] = cancellation;
         }
 
-        var context = new AgentRequestContext(_dialogs, item.RequestId, item.Asker, item.Restored, _options.Presentation);
+        var context = new AgentRequestContext(_dialogs, request, _options.Presentation);
+        var keepQueued = false;
         try
         {
-            if (Resolve(item.Request) is not { } handler)
+            if (Resolve(request.Event) is not { } handler)
                 return;
-            var response = await handler(item.Request, context, cancellation.Token).ConfigureAwait(false);
+            var response = await handler(request.Event, context, cancellation.Token).ConfigureAwait(false);
             cancellation.Token.ThrowIfCancellationRequested();
             if (response is null)
             {
                 if (context.IsMinimized)
                     Minimize(item);
+                else
+                    keepQueued = true; // Left pending on purpose: not shown again until it leaves and comes back.
                 return;
             }
 
-            var answered = await _thread.Actions.AnswerAsync(response, item.Asker, cancellation.Token).ConfigureAwait(false);
+            var answered = await _thread.Actions.AnswerAsync(response, request.Thread, cancellation.Token).ConfigureAwait(false);
             if (answered.Status == AgentServiceStatus.Success && answered.Value is { Accepted: true })
             {
                 lock (_gate)
-                    _settled.Add(item.RequestId);
+                {
+                    if (item.Epoch == _epoch)
+                        _answered.Add(request.Id);
+                }
                 return;
             }
             _thread.ReportFault(new AgentThreadFault(
                 AgentThreadFaultKind.Request,
                 new InvalidOperationException(
-                    $"The answer to request '{item.RequestId}' was not accepted: " +
+                    $"The answer to request '{request.Id}' was not accepted: " +
                     $"{answered.Value?.Status.ToString() ?? answered.Status.ToString()}" +
                     $"{((answered.Value?.Message ?? answered.ErrorMessage) is { } detail ? $" ({detail})" : string.Empty)}."),
-                item.Request));
+                request.Event));
         }
         catch (OperationCanceledException) when (cancellation.IsCancellationRequested)
         {
@@ -281,15 +343,15 @@ public sealed class AgentRequests : TuiModel, IDisposable
         }
         catch (Exception exception)
         {
-            _thread.ReportFault(new AgentThreadFault(AgentThreadFaultKind.Request, exception, item.Request));
+            _thread.ReportFault(new AgentThreadFault(AgentThreadFaultKind.Request, exception, request.Event));
         }
         finally
         {
             lock (_gate)
             {
-                _active.Remove(item.RequestId);
-                if (item.Epoch == _epoch)
-                    _queued.Remove(item.RequestId);
+                _active.Remove(request.Id);
+                if (item.Epoch == _epoch && !keepQueued)
+                    _queued.Remove(request.Id);
             }
             cancellation.Dispose();
             item.Done?.TrySetResult();
@@ -300,19 +362,26 @@ public sealed class AgentRequests : TuiModel, IDisposable
     {
         lock (_gate)
         {
-            if (item.Epoch != _epoch || _settled.Contains(item.RequestId))
+            if (item.Epoch != _epoch || item.Request.Status != RuntimeRequestStatus.Pending)
                 return;
-            _minimized = [.. _minimized, new PendingAgentRequestDto(item.Request, item.Request.Timestamp, item.Asker)];
+            _minimized = [.. _minimized, new MinimizedAgentRequest(item.Request)];
         }
         NotifyChanged();
     }
 
-    private void NotifyChanged() => _ = _thread.RunOnDispatcherAsync(() => OnChanged());
+    private void NotifyChanged() => _ = _thread.RunOnDispatcherAsync(() =>
+    {
+        OnChanged();
+        return true;
+    });
 
     private RequestHandler? Resolve(AgentEvent request)
     {
-        if (_handlers.TryGetValue(request.GetType(), out var custom))
-            return custom;
+        lock (_gate)
+        {
+            if (_handlers.TryGetValue(request.GetType(), out var custom))
+                return custom;
+        }
         return request switch
         {
             PermissionRequestEvent => (evt, context, cancellationToken) =>
@@ -324,11 +393,6 @@ public sealed class AgentRequests : TuiModel, IDisposable
             _ => null
         };
     }
-
-    private ThreadKey AskerOf(AgentEvent request)
-        => !string.IsNullOrWhiteSpace(request.SessionId) && !string.IsNullOrWhiteSpace(request.ThreadId)
-            ? new ThreadKey(request.SessionId, request.ThreadId)
-            : _thread.Key ?? default;
 
     private async ValueTask<IAgentResponseEvent?> AskPermissionAsync(
         PermissionRequestEvent request,
@@ -447,7 +511,10 @@ public sealed class AgentRequests : TuiModel, IDisposable
         ClientToolInvokeRequestEvent request,
         CancellationToken cancellationToken)
     {
-        if (!_clientTools.TryGetValue(request.ToolName, out var run))
+        Func<ClientToolInvokeRequestEvent, CancellationToken, ValueTask<object?>>? run;
+        lock (_gate)
+            _clientTools.TryGetValue(request.ToolName, out run);
+        if (run is null)
         {
             // A request that names its client is that client's to answer.
             if (request.Target is { } target &&
@@ -500,11 +567,5 @@ public sealed class AgentRequests : TuiModel, IDisposable
         _ => [new HPD.Agent.ClientTools.TextContent(value.ToString() ?? string.Empty)]
     };
 
-    private sealed record Item(
-        AgentEvent Request,
-        string RequestId,
-        ThreadKey Asker,
-        bool Restored,
-        TaskCompletionSource? Done,
-        int Epoch);
+    private sealed record Item(RuntimeRequest Request, TaskCompletionSource? Done, int Epoch);
 }

@@ -1,7 +1,7 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
 
-namespace HPD.Agent.TUI;
+namespace HPD.Agent.TUI.Threads;
 
 /// <summary>The shape of one tool-call argument value.</summary>
 public enum ToolArgumentKind

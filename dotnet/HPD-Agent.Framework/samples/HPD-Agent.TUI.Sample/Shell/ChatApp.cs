@@ -12,6 +12,7 @@ using HPD.TUI.Rendering;
 using HPD.TUI.Terminal;
 using HPD.TUI.Transcript;
 using HPD.TUI.Views;
+using HPD.Agent.TUI.Threads;
 
 namespace HPD.Agent.TUI.Sample.Shell;
 
@@ -179,7 +180,7 @@ internal sealed class ChatApp : IAsyncDisposable
         {
             var thread = await AgentThread.OpenAsync(
                 settings.Services,
-                app,
+                app.AsThreadDispatcher(),
                 settings.Target,
                 new AgentThreadOptions { Hierarchy = AgentEventHierarchy.ThreadAndDescendants },
                 cancellationToken);
@@ -319,7 +320,7 @@ internal sealed class ChatApp : IAsyncDisposable
 
     private void OnEscape()
     {
-        if (!Thread.IsRunning)
+        if (!Thread.Projection.Activity.IsBusy)
             return;
         _ = CancelAsync();
 
@@ -364,9 +365,10 @@ internal sealed class ChatApp : IAsyncDisposable
 
         var session = target.SessionId is null ? "new" : _sessionTitle ?? Short(target.SessionId);
         _header.Show(AgentId, _model.Model, session, target.ThreadId is { } thread ? Short(thread) : "draft");
-        if (!Thread.IsRunning && _fault == "connection lost, retrying")
+        var busy = Thread.Projection.Activity.IsBusy;
+        if (!busy && _fault == "connection lost, retrying")
             _fault = null;
-        _status.Show(Thread.IsRunning, Requests.Minimized.Count, _fault, App.Theme);
+        _status.Show(busy, Requests.Minimized.Count, _fault, App.Theme);
     }
 
     private async Task LoadSessionTitleAsync(string sessionId)

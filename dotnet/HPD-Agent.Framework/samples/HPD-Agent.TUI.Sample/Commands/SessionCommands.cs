@@ -6,6 +6,7 @@ using HPD.TUI.Flows;
 using HPD.TUI.Layout;
 using HPD.TUI.Models;
 using HPD.TUI.Transcript;
+using HPD.Agent.TUI.Threads;
 
 namespace HPD.Agent.TUI.Sample.Commands;
 
@@ -182,19 +183,9 @@ internal sealed class SessionCommands
 
     private async Task RenameSessionAsync(string sessionId, string title)
     {
-        if (await Sessions.GetSessionAsync(sessionId) is not { } session)
+        if (await _app.Thread.Actions.RenameSessionAsync(title, sessionId) is null)
         {
-            await _app.NoticeAsync($"No session {sessionId}", null, TranscriptSeverity.Warning);
-            return;
-        }
-
-        // Keep the other metadata; only the title changes.
-        var metadata = session.Metadata?.ToDictionary(static pair => pair.Key, static pair => (object?)pair.Value)
-                       ?? new Dictionary<string, object?>();
-        metadata["title"] = title;
-        if (await Sessions.UpdateSessionAsync(sessionId, new UpdateSessionRequest(metadata)) is null)
-        {
-            await _app.NoticeAsync($"Could not rename {sessionId}", null, TranscriptSeverity.Error);
+            await _app.NoticeAsync($"Could not rename {sessionId}", "The session was not found.", TranscriptSeverity.Error);
             return;
         }
 

@@ -1,5 +1,7 @@
 using HPD.Agent.Hosting.Lifecycle;
+using HPD.Agent.Hosting.Data;
 using HPD.Agent.TUI.Tests.Infrastructure;
+using HPD.Agent.TUI.Threads;
 using HPD.TUI.Markdown;
 using HPD.TUI.Transcript;
 using static HPD.Agent.TUI.Tests.TestSupport;
@@ -65,34 +67,30 @@ public sealed class AgentThreadTests
             await using var _ = first;
             await first.Actions.SubmitAsync("one");
             await host.WaitForEntryAsync(transcript, entry => IsFinalAssistant(entry, "ok"), "the first answer is shown");
-            await host.Dispatcher.WaitUntilAsync(() => !first.IsRunning, "the first run ends");
+            await host.WaitIdleAsync(first);
             key = first.Key!.Value;
         }
+        var observedBefore = host.Streaming.ObserveCalls;
 
-        var batches = new List<AgentEventBatch>();
-        var thread = await AgentThread.OpenAsync(host.Services, host.Dispatcher, ThreadTarget.Existing(key.SessionId, key.ThreadId, AgentTestHost.AgentId));
+        var log = new ThreadEventLogExtension();
+        var thread = await host.OpenAsync(ThreadTarget.Existing(key.SessionId, key.ThreadId, AgentTestHost.AgentId),
+            new AgentThreadOptions { Extensions = [log] });
         await using var __ = thread;
-        var observed = host.Streaming.ObserveCalls;
-        await Task.Delay(50);
-        Assert.Equal(observed, host.Streaming.ObserveCalls);
         var reopened = new TranscriptModel();
-        await host.Dispatcher.Run(() =>
-        {
-            thread.MapTranscript(reopened);
-            thread.OnBatch(batches.Add);
-        });
+        await host.Dispatcher.Run(() => thread.MapTranscript(reopened));
         await host.WaitForEntryAsync(reopened, entry => IsFinalAssistant(entry, "ok"), "history is shown");
 
         host.Chat.Text("two");
         await thread.Actions.SubmitAsync("again");
         await host.WaitForEntryAsync(reopened, entry => IsFinalAssistant(entry, "two"), "the live answer is shown");
 
-        var all = await host.Dispatcher.Run(() => batches.ToArray());
-        var firstLive = Array.FindIndex(all, batch => batch.IsLive);
-        Assert.True(firstLive > 0, "history batches come first");
-        Assert.All(all[..firstLive], batch => Assert.False(batch.IsLive));
-        Assert.Contains(all[..firstLive].SelectMany(batch => batch.Events), evt => evt is UserMessageEvent { Text: "one" });
-        Assert.Contains(all[firstLive..].SelectMany(batch => batch.Events), evt => evt is UserMessageEvent { Text: "again" });
+        var entriesLog = await host.ReadAsync(thread, projection => projection.GetExtensionState(log).Entries.ToArray());
+        var firstLive = Array.FindIndex(entriesLog, entry => entry.Phase == ThreadEventPhase.Live);
+        Assert.True(firstLive > 0, "history comes first");
+        Assert.All(entriesLog[..firstLive], entry => Assert.Equal(ThreadEventPhase.Replay, entry.Phase));
+        Assert.Contains(entriesLog[..firstLive], entry => entry.Event is UserMessageEvent { Text: "one" });
+        Assert.Contains(entriesLog[firstLive..], entry => entry.Event is UserMessageEvent { Text: "again" });
+        Assert.Equal(1, host.Streaming.ObserveCalls - observedBefore);
         var entries = await host.EntriesAsync(reopened);
         Assert.Equal(4, entries.Count);
     }
@@ -209,7 +207,8 @@ public sealed class AgentThreadTests
         var key = await CreateThreadAsync(host);
         var observation = new ScriptedObservation(key);
         host.Streaming.Observe = _ => observation;
-        var (thread, transcript) = await OpenMappedAsync(host, ThreadTarget.Existing(key.SessionId, key.ThreadId));
+        var (thread, transcript) = await OpenMappedAsync(host, ThreadTarget.Existing(key.SessionId, key.ThreadId),
+            threadOptions: new AgentThreadOptions { Hierarchy = AgentEventHierarchy.ThreadAndDescendants });
         await using var _ = thread;
         var child = new ThreadKey(key.SessionId, "child");
 
@@ -227,32 +226,34 @@ public sealed class AgentThreadTests
     }
 
     [Fact]
-    public async Task HandlerThatThrows_IsDisabled_OthersKeepRunning()
+    public async Task ListenerThatThrows_IsDisabled_OthersKeepRunning()
     {
         await using var host = await AgentTestHost.CreateAsync();
         host.Chat.Text("a", "b", "c");
         var (thread, transcript) = await OpenMappedAsync(host, ThreadTarget.Draft(AgentTestHost.AgentId));
         await using var _ = thread;
         var faults = new List<AgentThreadFault>();
-        thread.Faulted += faults.Add;
         var broken = 0;
         var working = 0;
-        thread.On<TextDeltaEvent>((_, _) =>
+        await host.Dispatcher.Run(() =>
         {
-            broken++;
-            throw new InvalidOperationException("boom");
+            thread.Faulted += faults.Add;
+            thread.Changed += _ =>
+            {
+                broken++;
+                throw new InvalidOperationException("boom");
+            };
+            thread.Changed += _ => working++;
         });
-        thread.On<TextDeltaEvent>((_, _) => working++);
 
         await thread.Actions.SubmitAsync("hi");
         await host.WaitForEntryAsync(transcript, entry => IsFinalAssistant(entry, "abc"), "the answer completes");
 
         Assert.Equal(1, await host.Dispatcher.Run(() => broken));
-        Assert.True(await host.Dispatcher.Run(() => working) >= 1);
+        Assert.True(await host.Dispatcher.Run(() => working) > 1);
         var fault = Assert.Single(await host.Dispatcher.Run(() => faults.ToArray()));
         Assert.Equal(AgentThreadFaultKind.Handler, fault.Kind);
         Assert.Equal("boom", fault.Exception.Message);
-        Assert.IsType<TextDeltaEvent>(fault.Event);
         Assert.Empty(host.Dispatcher.Errors);
     }
 
@@ -269,15 +270,10 @@ public sealed class AgentThreadTests
                 observations.Add(observation);
             return observation;
         };
-        var thread = await AgentThread.OpenAsync(host.Services, host.Dispatcher, ThreadTarget.Existing(key.SessionId, key.ThreadId));
+        var thread = await host.OpenAsync(ThreadTarget.Existing(key.SessionId, key.ThreadId));
         await using var _ = thread;
         var transcript = new TranscriptModel();
-        var users = 0;
-        await host.Dispatcher.Run(() =>
-        {
-            thread.MapTranscript(transcript);
-            thread.On<UserMessageEvent>((_, _) => users++);
-        });
+        await host.Dispatcher.Run(() => thread.MapTranscript(transcript));
         await host.Dispatcher.WaitUntilAsync(() => { lock (observations) return observations.Count == 1; }, "the thread is observed");
 
         var first = observations[0];
@@ -303,7 +299,7 @@ public sealed class AgentThreadTests
         Assert.Equal(2, entries.Count);
         Assert.Single(entries, entry => entry.Key == "user:u1");
         Assert.Single(entries, entry => entry.Key == "assistant:a1");
-        Assert.Equal(1, await host.Dispatcher.Run(() => users));
+        Assert.Equal(["u1", "a1"], await host.ReadAsync(thread, projection => projection.Transcript.Select(message => message.Id).ToArray()));
     }
 
     [Fact]
@@ -317,14 +313,15 @@ public sealed class AgentThreadTests
 
         Assert.Equal(AgentServiceStatus.ValidationError, (await thread.Actions.CancelAsync()).Status);
         await thread.Actions.SubmitAsync("hi");
-        await host.Dispatcher.WaitUntilAsync(() => thread.IsRunning, "the run starts");
+        await host.WaitUntilAsync(thread, projection => projection.Activity.IsBusy, "the run starts");
         await host.WaitForEntryAsync(transcript, entry => entry.Cell is MarkdownCell { Stream.Document.Source: "Hel" }, "the partial answer is shown");
 
         var cancelled = await thread.Actions.CancelAsync();
 
         Assert.True(cancelled.Status == AgentServiceStatus.Success, $"{cancelled.Status} {cancelled.ErrorCode} {cancelled.ErrorMessage}");
-        Assert.True(cancelled.Value!.CancellationApplied);
-        await host.Dispatcher.WaitUntilAsync(() => !thread.IsRunning, "the run ends");
+        Assert.IsType<CancelInputEvent>(host.Streaming.Submitted.Last());
+        await host.WaitIdleAsync(thread);
+        Assert.Null(await host.ReadAsync(thread, projection => projection.Error));
         await host.WaitForEntryAsync(
             transcript,
             entry => entry.Cell is MarkdownCell markdown && markdown.Stream.State != MarkdownMessageState.Streaming,
@@ -339,7 +336,7 @@ public sealed class AgentThreadTests
         await using var _ = thread;
         await thread.Actions.SubmitAsync("first");
         await host.WaitForEntryAsync(transcript, entry => IsFinalAssistant(entry, "ok"), "the answer is shown");
-        await host.Dispatcher.WaitUntilAsync(() => !thread.IsRunning, "the run ends");
+        await host.WaitIdleAsync(thread);
         var original = thread.Target;
         var epoch = await host.Dispatcher.Run(() => transcript.HistoryEpoch);
 
@@ -373,7 +370,7 @@ public sealed class AgentThreadTests
         await using var _ = thread;
         await thread.Actions.SubmitAsync("keep me");
         await host.WaitForEntryAsync(transcript, entry => IsFinalAssistant(entry, "ok"), "the answer is shown");
-        await host.Dispatcher.WaitUntilAsync(() => !thread.IsRunning, "the run ends");
+        await host.WaitIdleAsync(thread);
         var original = thread.Target;
 
         var forked = await thread.Actions.ForkAsync();
@@ -416,9 +413,11 @@ public sealed class AgentThreadTests
         var session = await thread.Actions.RenameSessionAsync("Cats");
 
         Assert.NotNull(session);
-        Assert.Equal("Cats", session!.Metadata?["title"].ToString());
+        Assert.Equal("Cats", session!.Metadata?[SessionDto.TitleMetadataKey].ToString());
+
+        var other = await host.Services.Sessions.CreateSessionAsync(new CreateSessionRequest());
+        var renamed = await thread.Actions.RenameSessionAsync("Dogs", other!.Id);
+        Assert.Equal("Dogs", renamed!.Metadata?[SessionDto.TitleMetadataKey].ToString());
     }
 
-    internal static async Task<ThreadKey> CreateThreadAsync(AgentTestHost host)
-        => new(await host.Runtime.CreateSessionAsync(), "main");
 }

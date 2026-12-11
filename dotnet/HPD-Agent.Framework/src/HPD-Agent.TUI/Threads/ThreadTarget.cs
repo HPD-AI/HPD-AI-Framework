@@ -1,4 +1,4 @@
-namespace HPD.Agent.TUI;
+namespace HPD.Agent.TUI.Threads;
 
 /// <summary>
 /// The thread an <see cref="AgentThread"/> shows: a draft that has no session yet, or an existing session's thread.

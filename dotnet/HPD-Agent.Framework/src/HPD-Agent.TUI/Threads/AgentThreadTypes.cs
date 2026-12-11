@@ -1,4 +1,18 @@
-namespace HPD.Agent.TUI;
+namespace HPD.Agent.TUI.Threads;
+
+/// <summary>
+/// The thread an <see cref="AgentThread"/> applies its events on: an application's UI thread or event loop.
+/// </summary>
+public interface IThreadDispatcher
+{
+    /// <summary>Whether the caller is on the dispatcher.</summary>
+    bool CheckAccess();
+
+    /// <summary>Runs <paramref name="action"/> on the dispatcher later, in order.</summary>
+    /// <param name="action">The work.</param>
+    /// <exception cref="InvalidOperationException">The dispatcher is not running yet; the post is retried.</exception>
+    void Post(Action action);
+}
 
 /// <summary>Settings for <see cref="AgentThread.OpenAsync"/>.</summary>
 public sealed record AgentThreadOptions
@@ -8,25 +22,18 @@ public sealed record AgentThreadOptions
 
     /// <summary>Whether the thread's history is read before its live events. Defaults to true.</summary>
     public bool LoadHistory { get; init; } = true;
+
+    /// <summary>The extensions the thread's projection runs.</summary>
+    public IReadOnlyList<ThreadEventExtension> Extensions { get; init; } = [];
 }
-
-/// <summary>Events applied together in one dispatcher turn.</summary>
-/// <param name="Events">The events, oldest first.</param>
-/// <param name="IsLive">False for history read before the observation followed live events, or caught up after a reconnect.</param>
-/// <param name="Cursor">The position after the last event.</param>
-public sealed record AgentEventBatch(IReadOnlyList<AgentEvent> Events, bool IsLive, ThreadSetCursor Cursor);
-
-/// <summary>Where one event came from.</summary>
-/// <param name="IsLive">False for history; true for events that happened while observed.</param>
-/// <param name="Cursor">The position after the event.</param>
-/// <param name="Thread">The thread that raised the event; answers to its requests go to this thread.</param>
-/// <param name="Depth">0 for the observed thread, plus 1 for each subagent level beneath it.</param>
-public readonly record struct AgentEventContext(bool IsLive, ThreadSetCursor Cursor, ThreadKey Thread, int Depth);
 
 /// <summary>What failed in an <see cref="AgentThread"/>.</summary>
 public enum AgentThreadFaultKind
 {
-    /// <summary>An event handler threw; it was disabled and the others keep running.</summary>
+    /// <summary>
+    /// A listener of <see cref="AgentThread.Changed"/> or an extension threw; it was disabled and the others keep
+    /// running.
+    /// </summary>
     Handler,
 
     /// <summary>Observing the thread failed; the thread reconnects unless it no longer exists.</summary>
@@ -39,5 +46,5 @@ public enum AgentThreadFaultKind
 /// <summary>A failure reported by <see cref="AgentThread.Faulted"/>.</summary>
 /// <param name="Kind">What failed.</param>
 /// <param name="Exception">The failure.</param>
-/// <param name="Event">The event being handled, when there was one.</param>
+/// <param name="Event">The event being applied, when there was one.</param>
 public sealed record AgentThreadFault(AgentThreadFaultKind Kind, Exception Exception, AgentEvent? Event = null);

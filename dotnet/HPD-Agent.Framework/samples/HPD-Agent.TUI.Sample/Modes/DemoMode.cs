@@ -3,6 +3,7 @@ using HPD.Agent.TUI.Sample.Demo;
 using HPD.Agent.TUI.Sample.Providers;
 using HPD.Agent.TUI.Sample.Shell;
 using HPD.TUI.Terminal;
+using HPD.Agent.TUI.Threads;
 
 namespace HPD.Agent.TUI.Sample.Modes;
 
