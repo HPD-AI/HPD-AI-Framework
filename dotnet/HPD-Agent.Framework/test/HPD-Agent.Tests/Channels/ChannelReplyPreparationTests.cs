@@ -146,7 +146,7 @@ public sealed class ChannelReplyPreparationTests
     }
 
     private static async Task<IReadOnlyList<AgentEvent>> JournalAsync(AgentRuntime runtime, AgentChannel channel) =>
-        await runtime.SessionStore.CollectThreadEventsAsync(new ThreadKey(channel.Scope.SessionId, "main")) ?? [];
+        await runtime.SessionStore.CollectThreadEventsAsync(new ThreadKey(channel.Scope.SessionId, (await runtime.SessionStore.LoadSessionAsync(channel.Scope.SessionId))!.FirstThreadId!)) ?? [];
 
     private static async Task<AgentRuntime> BuildAsync(ScriptedClient client, HPDAIFunctionFactory.HPDAIFunction? tool = null)
     {

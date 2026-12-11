@@ -263,7 +263,7 @@ public sealed class DefaultPipelineTests
             .WithContentStore(store)
             .AddVoice()
             .BuildAsync();
-        var thread = new ThreadKey(await runtime.CreateSessionAsync(), "main");
+        var thread = (await runtime.CreateSessionAsync()).Key;
 
         await runtime.RunAsync("What time is it?", thread.SessionId, thread.ThreadId);
 
@@ -292,7 +292,7 @@ public sealed class DefaultPipelineTests
             .AddAgent(AgentId, Agent(chat).WithVoice(voice => voice with { ReadAloud = agentMode }), isDefault: true)
             .AddVoice()
             .BuildAsync();
-        var thread = new ThreadKey(await runtime.CreateSessionAsync(), "main");
+        var thread = (await runtime.CreateSessionAsync()).Key;
 
         await runtime.RunAsync(
             "Hi", thread.SessionId, thread.ThreadId,
@@ -315,7 +315,7 @@ public sealed class DefaultPipelineTests
             }), isDefault: true)
             .AddVoice()
             .BuildAsync();
-        var thread = new ThreadKey(await runtime.CreateSessionAsync(), "main");
+        var thread = (await runtime.CreateSessionAsync()).Key;
 
         await runtime.RunAsync(new UserMessagesInputEvent
         {

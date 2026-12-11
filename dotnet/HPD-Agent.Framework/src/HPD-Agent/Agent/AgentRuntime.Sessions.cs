@@ -4,28 +4,48 @@ namespace HPD.Agent;
 public sealed partial class AgentRuntime
 {
     /// <summary>
-    /// Creates a new session and its default "main" thread in the runtime's session store.
+    /// Creates a session and its first thread, and returns the first thread. A run that names the session but no
+    /// thread runs on it.
     /// </summary>
     /// <param name="sessionId">Session identifier. If null, a new GUID is generated.</param>
     /// <param name="metadata">Optional metadata to attach to the session.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
-    /// <returns>The created session ID.</returns>
+    /// <returns>The session's first thread; <see cref="ThreadHandle.SessionId"/> is the session's id.</returns>
     /// <exception cref="InvalidOperationException">A session with the same ID already exists.</exception>
-    public async Task<string> CreateSessionAsync(
+    public async Task<ThreadHandle> CreateSessionAsync(
         string? sessionId = null,
         Dictionary<string, object>? metadata = null,
         CancellationToken cancellationToken = default)
     {
         ThrowIfDisposed();
         var id = string.IsNullOrWhiteSpace(sessionId) ? Guid.NewGuid().ToString() : sessionId;
-        var session = await SessionStore.CreateSessionAsync(id, metadata, cancellationToken).ConfigureAwait(false);
-        await SessionStore.CreateThreadAsync(
-                session.Id,
-                "main",
-                "main",
-                cancellationToken: cancellationToken)
+        var firstThreadId = Guid.NewGuid().ToString("N");
+        var session = await SessionStore.CreateSessionAsync(id, metadata, firstThreadId, cancellationToken)
             .ConfigureAwait(false);
-        return id;
+        await SessionStore.CreateThreadAsync(session.Id, firstThreadId, cancellationToken: cancellationToken)
+            .ConfigureAwait(false);
+        return new ThreadHandle(this, new ThreadKey(session.Id, firstThreadId));
+    }
+
+    /// <summary>Returns a handle on a known thread. Nothing is read: a missing thread fails on first use.</summary>
+    public ThreadHandle Thread(ThreadKey key) => new(this, key);
+
+    /// <summary>Returns a handle on a known thread. Nothing is read: a missing thread fails on first use.</summary>
+    public ThreadHandle Thread(string sessionId, string threadId) => new(this, new ThreadKey(sessionId, threadId));
+
+    /// <summary>Opens a session by id and returns its first thread, the thread it was created with.</summary>
+    /// <exception cref="SessionNotFoundException">The session does not exist.</exception>
+    /// <exception cref="AmbiguousThreadException">
+    /// The session's first thread was deleted, or it was stored without one and has threads; name the thread with
+    /// <see cref="Thread(string, string)"/>.
+    /// </exception>
+    public async Task<ThreadHandle> OpenSessionAsync(string sessionId, CancellationToken cancellationToken = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(sessionId);
+        ThrowIfDisposed();
+        var threadId = await SessionFirstThread.ResolveAsync(SessionStore, sessionId, cancellationToken)
+            .ConfigureAwait(false);
+        return new ThreadHandle(this, new ThreadKey(sessionId, threadId));
     }
 
     /// <summary>Creates an empty thread in an existing session.</summary>
@@ -41,10 +61,10 @@ public sealed partial class AgentRuntime
     /// it may be in another session.
     /// </param>
     /// <param name="cancellationToken">Cancellation token.</param>
-    /// <returns>The created thread ID.</returns>
+    /// <returns>The created thread.</returns>
     /// <exception cref="SessionNotFoundException">The session or the parent thread does not exist.</exception>
     /// <exception cref="ThreadExistsException">The session already has a thread with this ID.</exception>
-    public async Task<string> CreateThreadAsync(
+    public async Task<ThreadHandle> CreateThreadAsync(
         string sessionId,
         string? threadId = null,
         string? name = null,
@@ -68,7 +88,7 @@ public sealed partial class AgentRuntime
             .ConfigureAwait(false);
         if (parent is not null)
             await LoadThreadLineageAsync(new ThreadKey(sessionId, thread.Id), cancellationToken).ConfigureAwait(false);
-        return thread.Id;
+        return new ThreadHandle(this, new ThreadKey(sessionId, thread.Id));
     }
 
     /// <summary>Routes the thread's live events beneath its stored parents, as replay does.</summary>

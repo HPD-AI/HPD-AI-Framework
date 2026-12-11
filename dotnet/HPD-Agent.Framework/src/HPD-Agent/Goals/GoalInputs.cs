@@ -48,7 +48,7 @@ internal sealed class GoalContinuationInputHandler : IBuiltInInputHandler<GoalCo
             var consumed = GoalTransitions.Consume(snapshot.Goal, input.GoalId, input.ExpectedRevision,
                 input.Generation, DateTimeOffset.UtcNow);
             if (ReferenceEquals(consumed, snapshot.Goal))
-                return new AgentInputResult.Completed(AgentTurnResult.Empty, input.ThreadExecutionId);
+                return new AgentInputResult.Completed(AgentTurnResult.EmptyOn(key), input.ThreadExecutionId);
             try
             {
                 await GoalPersistence.CommitAsync(publisher, key, snapshot, consumed,

@@ -129,11 +129,9 @@ public sealed class ContentLifecycleMiddleware : IAgentMiddleware
                     ContentType = mediaType,
                     Name = data.Name,
                     Origin = ContentSource.User,
-                    Tags = new Dictionary<string, string>
-                    {
-                        ["kind"] = "upload",
-                        ["thread-id"] = context.ThreadId ?? "main"
-                    }
+                    Tags = context.ThreadId is { } threadId
+                        ? new Dictionary<string, string> { ["kind"] = "upload", ["thread-id"] = threadId }
+                        : new Dictionary<string, string> { ["kind"] = "upload" }
                 },
                 new ContentWriteOptions { Mode = ContentWriteMode.Create },
                 cancellationToken).ConfigureAwait(false);

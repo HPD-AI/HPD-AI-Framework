@@ -45,7 +45,7 @@ public sealed class ChannelRequestTests
         Assert.Equal(AgentRespondStatus.Accepted, result.Status);
         await Task.WhenAll(channel.Runs).WaitAsync(Wait);
         Assert.Empty(channel.GetPendingRequests());
-        var stored = Assert.Single((await JournalAsync(runtime, Main(channel))).OfType<PermissionResponseEvent>());
+        var stored = Assert.Single((await JournalAsync(runtime, (await MainAsync(runtime, channel)))).OfType<PermissionResponseEvent>());
         Assert.Equal(approve.Id, stored.ChoiceId);
         Assert.Equal(Ada.Id, ChannelResponder.Of(stored));
         Assert.Equal(Slack.ToString(), stored.Labels![ChannelLabels.Key]);
@@ -83,7 +83,7 @@ public sealed class ChannelRequestTests
         var feature = new RequestFeature();
         await using var runtime = await BuildAsync(new ChannelClient(), feature);
         var channel = await runtime.Channels.GetOrOpenAsync(Slack, new ChannelOptions());
-        var main = Main(channel);
+        var main = (await MainAsync(runtime, channel));
         AgentQuestion[] questions = [new("env", "Which environment?", "Environment", [new("staging", "Staging"), new("prod", "Production")])];
 
         var asked = feature.Context.RequestAsync<UserQuestionRequestEvent, QuestionResponseEvent>(
@@ -115,7 +115,7 @@ public sealed class ChannelRequestTests
         var feature = new RequestFeature();
         await using var runtime = await BuildAsync(new ChannelClient(), feature);
         var channel = await runtime.Channels.GetOrOpenAsync(Slack, new ChannelOptions());
-        var main = Main(channel);
+        var main = (await MainAsync(runtime, channel));
         AgentQuestion[] questions = [new("env", "Which environment?")];
 
         var asked = feature.Context.RequestAsync<ParentQuestionRequestEvent, QuestionResponseEvent>(
@@ -135,7 +135,7 @@ public sealed class ChannelRequestTests
         var feature = new RequestFeature();
         await using var runtime = await BuildAsync(new ChannelClient(), feature);
         var channel = await runtime.Channels.GetOrOpenAsync(Slack, new ChannelOptions());
-        var main = Main(channel);
+        var main = (await MainAsync(runtime, channel));
 
         var invoked = feature.Context.RequestAsync<ClientToolInvokeRequestEvent, ClientToolInvokeOutcomeEvent>(
             main, ClientToolRequest("t1", target: null));
@@ -161,7 +161,7 @@ public sealed class ChannelRequestTests
         var feature = new RequestFeature();
         await using var runtime = await BuildAsync(new ChannelClient(), feature);
         var channel = await runtime.Channels.GetOrOpenAsync(Slack, new ChannelOptions());
-        var main = Main(channel);
+        var main = (await MainAsync(runtime, channel));
         using var withdraw = new CancellationTokenSource();
 
         var invoked = feature.Context.RequestAsync<ClientToolInvokeRequestEvent, ClientToolInvokeOutcomeEvent>(
@@ -181,7 +181,7 @@ public sealed class ChannelRequestTests
         var feature = new RequestFeature();
         await using var runtime = await BuildAsync(new ChannelClient(), feature);
         var channel = await runtime.Channels.GetOrOpenAsync(Slack, new ChannelOptions());
-        var main = Main(channel);
+        var main = (await MainAsync(runtime, channel));
 
         var invoked = feature.Context.RequestAsync<ClientToolInvokeRequestEvent, ClientToolInvokeOutcomeEvent>(
             main, ClientToolRequest("t1", target: null));
@@ -216,8 +216,8 @@ public sealed class ChannelRequestTests
     {
         var feature = new RequestFeature();
         await using var runtime = await BuildAsync(new ChannelClient(), feature);
-        var session = await runtime.CreateSessionAsync();
-        var thread = new ThreadKey(session, await runtime.CreateThreadAsync(session, "app"));
+        var session = (await runtime.CreateSessionAsync()).SessionId;
+        var thread = new ThreadKey(session, (await runtime.CreateThreadAsync(session, "app")).ThreadId);
         var invoked = feature.Context.RequestAsync<ClientToolInvokeRequestEvent, ClientToolInvokeOutcomeEvent>(
             thread, ClientToolRequest("t1", target: null));
         await WaitUntilAsync(() => runtime.GetPendingRequests(session).Count == 1);
@@ -243,9 +243,9 @@ public sealed class ChannelRequestTests
     {
         var feature = new RequestFeature();
         await using var runtime = await BuildAsync(new ChannelClient(), feature);
-        var session = await runtime.CreateSessionAsync();
-        var mine = new ThreadKey(session, await runtime.CreateThreadAsync(session, "app"));
-        var other = new ThreadKey(session, await runtime.CreateThreadAsync(session, "other"));
+        var session = (await runtime.CreateSessionAsync()).SessionId;
+        var mine = new ThreadKey(session, (await runtime.CreateThreadAsync(session, "app")).ThreadId);
+        var other = new ThreadKey(session, (await runtime.CreateThreadAsync(session, "other")).ThreadId);
         var channel = await runtime.Channels.AttachAsync(Slack, mine, new ChannelOptions());
         using var withdraw = new CancellationTokenSource();
 
@@ -301,7 +301,7 @@ public sealed class ChannelRequestTests
         var repeat = await channel.InterruptAsync("barge-1", reason: "caller spoke");
 
         Assert.Equal(interrupted, repeat);
-        var active = await runtime.Executions.GetActiveAsync(Main(channel));
+        var active = await runtime.Executions.GetActiveAsync((await MainAsync(runtime, channel)));
         Assert.True(active.IsActive);
         Assert.Equal(second.ThreadExecutionId, active.ThreadExecutionId);
         client.Release();
@@ -320,7 +320,7 @@ public sealed class ChannelRequestTests
 
         var mismatch = await channel.InterruptAsync("barge-1", "an-earlier-turn");
         Assert.Equal(AgentInputDisposition.ActiveExecutionMismatch, mismatch.Disposition);
-        Assert.True((await runtime.Executions.GetActiveAsync(Main(channel))).IsActive);
+        Assert.True((await runtime.Executions.GetActiveAsync((await MainAsync(runtime, channel)))).IsActive);
 
         var cancelled = await channel.InterruptAsync("barge-2", started.ThreadExecutionId);
 
@@ -341,7 +341,7 @@ public sealed class ChannelRequestTests
         Assert.IsType<AgentAdmission.Started>(await channel.SendAsync(new ChannelInput { Sender = Ada, Text = "hi" }));
         await client.WaitForCallsAsync(1);
         Assert.Equal(idle, await channel.InterruptAsync("barge-1"));
-        Assert.True((await runtime.Executions.GetActiveAsync(Main(channel))).IsActive);
+        Assert.True((await runtime.Executions.GetActiveAsync((await MainAsync(runtime, channel)))).IsActive);
         client.Release();
         await Task.WhenAll(channel.Runs).WaitAsync(Wait);
     }
@@ -353,8 +353,8 @@ public sealed class ChannelRequestTests
     public async Task ARequestLeftOpenByACrash_IsAbandonedWhenTheThreadIsRecovered()
     {
         await using var runtime = await BuildAsync(new ChannelClient());
-        var session = await runtime.CreateSessionAsync();
-        var main = new ThreadKey(session, "main");
+        var main = (await runtime.CreateSessionAsync()).Key;
+        var session = main.SessionId;
         await runtime.SessionStore.AppendThreadEventsAsync(main,
         [
             new ThreadExecutionStartedEvent("lost-run", "first", DateTimeOffset.UtcNow)
@@ -378,7 +378,8 @@ public sealed class ChannelRequestTests
 
     // ── Helpers ──────────────────────────────────────────────────────────────
 
-    private static ThreadKey Main(AgentChannel channel) => new(channel.Scope.SessionId, "main");
+    private static async Task<ThreadKey> MainAsync(AgentRuntime runtime, AgentChannel channel) =>
+        new(channel.Scope.SessionId, (await runtime.SessionStore.LoadSessionAsync(channel.Scope.SessionId))!.FirstThreadId!);
 
     private static ChannelRequestPrompt Prompt(AgentRuntime runtime, Event request) =>
         runtime.ChannelRegistry.CreatePrompt((IAgentRequestEvent)request)

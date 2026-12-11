@@ -35,7 +35,7 @@ internal sealed class BuiltAgent : IAsyncDisposable
     public ValueTask<AgentCapabilityRefreshResult> RefreshCapabilitiesAsync(CancellationToken cancellationToken = default) =>
         Runtime.RefreshCapabilitiesAsync(Agent.AgentId, cancellationToken);
 
-    public Task<string> CreateSessionAsync(string? sessionId = null, CancellationToken cancellationToken = default) =>
+    public Task<ThreadHandle> CreateSessionAsync(string? sessionId = null, CancellationToken cancellationToken = default) =>
         Runtime.CreateSessionAsync(sessionId, cancellationToken: cancellationToken);
 
     public AgentRun RunAsync(AgentInputEvent input, CancellationToken cancellationToken = default) =>

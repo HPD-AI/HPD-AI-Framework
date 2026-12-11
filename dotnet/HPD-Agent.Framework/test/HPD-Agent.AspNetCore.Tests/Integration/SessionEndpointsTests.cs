@@ -45,7 +45,7 @@ public class SessionEndpointsTests : IClassFixture<TestWebApplicationFactory>
     }
 
     [Fact]
-    public async Task CreateSession_CreatesMainThread_Automatically()
+    public async Task CreateSession_CreatesItsFirstThread_Automatically()
     {
         // Arrange
         var createResponse = await _client.PostAsync("/sessions", null);
@@ -66,7 +66,9 @@ public class SessionEndpointsTests : IClassFixture<TestWebApplicationFactory>
         // Assert
         threads.Should().NotBeNull();
         threads!.Should().ContainSingle();
-        threads[0].Id.Should().Be("main");
+        session.FirstThreadId.Should().NotBeNullOrWhiteSpace();
+        threads[0].Id.Should().Be(session.FirstThreadId);
+        threads[0].Id.Should().NotBe("main");
     }
 
     [Fact]

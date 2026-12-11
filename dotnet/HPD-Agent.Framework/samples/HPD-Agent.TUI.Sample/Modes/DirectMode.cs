@@ -33,10 +33,13 @@ internal static class DirectMode
             .BuildAsync();
         await using var host = new HPDAgentHost(runtime);
 
-        // --session opens that session's thread (main unless --thread says otherwise); without it the first message
+        // --session opens that session's first thread unless --thread names another; without it the first message
         // starts a new session.
         var target = options.Get("session") is { } session
-            ? ThreadTarget.Existing(session, options.Get("thread", "main"), agentId)
+            ? ThreadTarget.Existing(
+                session,
+                options.Get("thread") ?? (await runtime.OpenSessionAsync(session)).ThreadId,
+                agentId)
             : ThreadTarget.Draft(agentId);
         var settings = new ChatSettings(
             HPDAgentHostingServices.Create(host),

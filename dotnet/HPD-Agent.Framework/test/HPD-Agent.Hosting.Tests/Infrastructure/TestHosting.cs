@@ -29,10 +29,13 @@ internal static class TestHosting
         return new HPDAgentHost(runtime, transport);
     }
 
-    /// <summary>Creates a session with its main thread.</summary>
+    /// <summary>Creates a session and returns it with its first thread.</summary>
     public static async Task<(string SessionId, string ThreadId)> CreateSessionAsync(
         this HPDAgentHost host, string? sessionId = null)
-        => (await host.Runtime.CreateSessionAsync(sessionId).ConfigureAwait(false), "main");
+    {
+        var first = await host.Runtime.CreateSessionAsync(sessionId).ConfigureAwait(false);
+        return (first.SessionId, first.ThreadId);
+    }
 
     /// <summary>Saves a stored definition under a new id.</summary>
     public static Task<AgentDefinition> CreateDefinitionAsync(this HPDAgentHost host, AgentConfig config)

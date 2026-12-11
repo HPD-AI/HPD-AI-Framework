@@ -196,8 +196,8 @@ public sealed class ThreadSetObservationTests : IDisposable
         var client = new FakeChatClient { ChunkDelay = TimeSpan.Zero };
         var chunks = Enumerable.Range(0, 5000).Select(index => $"{index % 10}").ToArray();
         await using var runtime = await BuildAsync(client, new InMemorySessionStore(TestEventApplication.Codec));
-        var sessionId = await runtime.CreateSessionAsync();
-        var main = new ThreadKey(sessionId, "main");
+        var main = (await runtime.CreateSessionAsync()).Key;
+        var sessionId = main.SessionId;
         await using var slow = runtime.Observe(ThreadSetScope.Session(sessionId));
         await using var reader = slow.ReadAsync().GetAsyncEnumerator();
 
@@ -230,8 +230,8 @@ public sealed class ThreadSetObservationTests : IDisposable
     {
         var client = new FakeChatClient();
         await using var runtime = await BuildAsync(client, OpenStore());
-        var sessionId = await runtime.CreateSessionAsync();
-        var main = new ThreadKey(sessionId, "main");
+        var main = (await runtime.CreateSessionAsync()).Key;
+        var sessionId = main.SessionId;
         client.EnqueueTextResponse("before");
         await runtime.RunAsync(Say(main, "first")).Completion.WaitAsync(Wait);
 
@@ -260,8 +260,8 @@ public sealed class ThreadSetObservationTests : IDisposable
         ThreadKey main;
         await using (var runtime = await BuildAsync(client, OpenStore()))
         {
-            sessionId = await runtime.CreateSessionAsync();
-            main = new ThreadKey(sessionId, "main");
+            main = (await runtime.CreateSessionAsync()).Key;
+            sessionId = main.SessionId;
             await using var watch = new Watch(runtime.Observe(ThreadSetScope.Session(sessionId)));
             var reading = watch.UntilAsync(seen => Task.FromResult(Finished(seen, main, turns: 2)));
 
@@ -294,8 +294,8 @@ public sealed class ThreadSetObservationTests : IDisposable
     {
         var client = new FakeChatClient { ChunkDelay = TimeSpan.FromMilliseconds(100) };
         await using var runtime = await BuildAsync(client, OpenStore());
-        var sessionId = await runtime.CreateSessionAsync();
-        var main = new ThreadKey(sessionId, "main");
+        var main = (await runtime.CreateSessionAsync()).Key;
+        var sessionId = main.SessionId;
         await using var first = new Watch(runtime.Observe(ThreadSetScope.Session(sessionId)));
         var firstReading = first.UntilAsync(seen => Task.FromResult(Finished(seen, main)));
 
@@ -321,9 +321,9 @@ public sealed class ThreadSetObservationTests : IDisposable
         ThreadKey main, second, subAgent;
         await using (var runtime = await BuildAsync(client, OpenStore()))
         {
-            sessionId = await runtime.CreateSessionAsync();
-            main = new ThreadKey(sessionId, "main");
-            second = new ThreadKey(sessionId, await runtime.CreateThreadAsync(sessionId, "second"));
+            main = (await runtime.CreateSessionAsync()).Key;
+            sessionId = main.SessionId;
+            second = new ThreadKey(sessionId, (await runtime.CreateThreadAsync(sessionId, "second")).ThreadId);
             await using var watch = new Watch(runtime.Observe(ThreadSetScope.Session(sessionId)));
             var reading = watch.UntilAsync(async seen =>
                 Finished(seen, main) && Finished(seen, second) &&
@@ -356,7 +356,7 @@ public sealed class ThreadSetObservationTests : IDisposable
                     // Created while the replay is under way, and written to its journal without a live event.
                     if (late is null)
                     {
-                        late = new ThreadKey(sessionId, await restarted.CreateThreadAsync(sessionId, "late"));
+                        late = new ThreadKey(sessionId, (await restarted.CreateThreadAsync(sessionId, "late")).ThreadId);
                         await store.AppendThreadEventAsync(sessionId, "late", new TextDeltaEvent("late", "message-late"));
                     }
                 });
@@ -378,9 +378,9 @@ public sealed class ThreadSetObservationTests : IDisposable
         var client = new FakeChatClient();
         var store = new InMemorySessionStore(TestEventApplication.Codec);
         await using var runtime = await BuildAsync(client, store);
-        var sessionId = await runtime.CreateSessionAsync();
-        var main = new ThreadKey(sessionId, "main");
-        var second = new ThreadKey(sessionId, await runtime.CreateThreadAsync(sessionId, "second"));
+        var main = (await runtime.CreateSessionAsync()).Key;
+        var sessionId = main.SessionId;
+        var second = new ThreadKey(sessionId, (await runtime.CreateThreadAsync(sessionId, "second")).ThreadId);
         EnqueueSubAgentTurn(client);
         await runtime.RunAsync(Say(main, "Please escalate this.")).Completion.WaitAsync(Wait);
         client.EnqueueTextResponse("first answer");
@@ -414,11 +414,11 @@ public sealed class ThreadSetObservationTests : IDisposable
         var client = new FakeChatClient();
         var store = new InMemorySessionStore(TestEventApplication.Codec);
         await using var runtime = await BuildAsync(client, store);
-        var sessionId = await runtime.CreateSessionAsync();
-        var main = new ThreadKey(sessionId, "main");
-        var sibling = new ThreadKey(sessionId, await runtime.CreateThreadAsync(sessionId, "sibling"));
-        var child = new ThreadKey(sessionId, await runtime.CreateThreadAsync(sessionId, "child", parent: main));
-        var grandchild = new ThreadKey(sessionId, await runtime.CreateThreadAsync(sessionId, "grandchild", parent: child));
+        var main = (await runtime.CreateSessionAsync()).Key;
+        var sessionId = main.SessionId;
+        var sibling = new ThreadKey(sessionId, (await runtime.CreateThreadAsync(sessionId, "sibling")).ThreadId);
+        var child = new ThreadKey(sessionId, (await runtime.CreateThreadAsync(sessionId, "child", parent: main)).ThreadId);
+        var grandchild = new ThreadKey(sessionId, (await runtime.CreateThreadAsync(sessionId, "grandchild", parent: child)).ThreadId);
         foreach (var thread in new[] { main, sibling, child, grandchild })
         {
             client.EnqueueTextResponse($"answer on {thread.ThreadId}");

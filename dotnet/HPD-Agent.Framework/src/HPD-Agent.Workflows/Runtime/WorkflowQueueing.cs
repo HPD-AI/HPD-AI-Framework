@@ -72,13 +72,13 @@ internal sealed partial class WorkflowFeature : IWorkflowJobRunner
 
         var runId = Guid.NewGuid().ToString("N");
         var sessionId = options.SessionId ??
-            await context.Runtime.CreateSessionAsync(cancellationToken: cancellationToken).ConfigureAwait(false);
+            (await context.Runtime.CreateSessionAsync(cancellationToken: cancellationToken).ConfigureAwait(false)).SessionId;
         var queued = false;
         try
         {
-            var rootId = await context.Runtime.CreateThreadAsync(
+            var rootId = (await context.Runtime.CreateThreadAsync(
                     sessionId, $"wfrun.{workflowId}.{runId}", $"{workflowId} run", cancellationToken: cancellationToken)
-                .ConfigureAwait(false);
+                .ConfigureAwait(false)).ThreadId;
             await Store.SaveExecutionAsync(
                 new GraphExecutionRecord
                 {

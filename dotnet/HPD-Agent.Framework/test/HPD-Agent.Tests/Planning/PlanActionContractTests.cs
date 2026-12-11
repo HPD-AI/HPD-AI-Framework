@@ -69,9 +69,9 @@ public class PlanActionContractTests
                 .WithChatClient(new IdentifiedClient(client))
                 .WithPlanMode())
             .BuildAsync();
-        await agent.CreateSessionAsync("plan-session");
-        await agent.RunAsync(new UserMessagesInputEvent { Messages = [new(Microsoft.Extensions.AI.ChatRole.User, "Verify migration")], SessionId = "plan-session", ThreadId = "main" });
-        var events = (await agent.SessionStore!.CollectThreadEventsAsync(new("plan-session", "main")))!;
+        var thread = (await agent.CreateSessionAsync("plan-session")).Key;
+        await agent.RunAsync(new UserMessagesInputEvent { Messages = [new(Microsoft.Extensions.AI.ChatRole.User, "Verify migration")], SessionId = thread.SessionId, ThreadId = thread.ThreadId });
+        var events = (await agent.SessionStore!.CollectThreadEventsAsync(thread))!;
         var plans = events.OfType<PlanUpdatedEvent>().ToArray();
         Assert.Equal(6, plans.Length);
         Assert.True(plans[^1].Plan.IsComplete);

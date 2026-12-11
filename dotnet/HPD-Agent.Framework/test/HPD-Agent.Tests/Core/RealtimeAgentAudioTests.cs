@@ -48,10 +48,12 @@ public sealed class RealtimeAgentAudioTests : AgentTestBase
             return ValueTask.CompletedTask;
         });
 
+        ThreadKey first;
+
         try
         {
-            await agent.CreateSessionAsync("session-audio", cancellationToken: TestCancellationToken);
-            await agent.RunAsync("Say hi.", "session-audio", "main", runConfig: RealtimeRun(session),
+            first = (await agent.CreateSessionAsync("session-audio", cancellationToken: TestCancellationToken)).Key;
+            await agent.RunAsync("Say hi.", first.SessionId, first.ThreadId, runConfig: RealtimeRun(session),
                 cancellationToken: TestCancellationToken);
         }
         finally
@@ -73,10 +75,10 @@ public sealed class RealtimeAgentAudioTests : AgentTestBase
         Assert.All(audio, evt => Assert.Equal("resp-1", evt.ResponseId));
 
         // The journal keeps the transcript as the message text, and none of the audio.
-        var journal = await store.CollectThreadEventsAsync("session-audio", "main", TestCancellationToken);
+        var journal = await store.CollectThreadEventsAsync(first.SessionId, first.ThreadId, TestCancellationToken);
         Assert.NotNull(journal);
         Assert.DoesNotContain(journal, evt => evt is AssistantAudioDeltaEvent);
-        var thread = await store.ProjectThreadAsync("session-audio", "main", ThreadProjectionPurpose.ThreadHistory, TestCancellationToken);
+        var thread = await store.ProjectThreadAsync(first.SessionId, first.ThreadId, ThreadProjectionPurpose.ThreadHistory, TestCancellationToken);
         Assert.Equal("Hi there.", thread!.Messages.Single(message => message.Role == ChatRole.Assistant).Text);
     }
 

@@ -17,8 +17,8 @@ public sealed class InMemoryAgentTuiRuntimeTests
         await using var agent = await CreateBuilder(fail)
             .WithSessionStore(store)
             .BuildAsync();
-        var scope = new AgentTuiRuntimeScope("HPD-Agent", "review", "main");
-        await agent.CreateSessionAsync(scope.SessionId);
+        var first = await agent.CreateSessionAsync("review");
+        var scope = new AgentTuiRuntimeScope("HPD-Agent", first.SessionId, first.ThreadId);
         await using var runtime = new InMemoryAgentTuiRuntime(agent, scope);
         var target = new DirectAgentTuiExecutionTarget(scope);
 
@@ -55,8 +55,8 @@ public sealed class InMemoryAgentTuiRuntimeTests
         await using var agent = await CreateBuilder(false)
             .WithSessionStore(store)
             .BuildAsync();
-        var scope = new AgentTuiRuntimeScope("HPD-Agent", "review", "main");
-        await agent.CreateSessionAsync(scope.SessionId);
+        var first = await agent.CreateSessionAsync("review");
+        var scope = new AgentTuiRuntimeScope("HPD-Agent", first.SessionId, first.ThreadId);
         await using var runtime = new InMemoryAgentTuiRuntime(agent, scope);
         var target = new DirectAgentTuiExecutionTarget(scope);
         await Assert.ThrowsAsync<InvalidOperationException>(() => runtime.SubmitInputAsync(target,

@@ -116,7 +116,7 @@ public sealed class WorkflowRuntimeTests
             .AddAgent("writer", Agent("writer", Says("report")))
             .AddWorkflow("report", Chain())
             .BuildAsync();
-        var sessionId = await runtime.CreateSessionAsync();
+        var sessionId = (await runtime.CreateSessionAsync()).SessionId;
         var seen = new ConcurrentQueue<AgentEvent>();
         var finished = new TaskCompletionSource();
         using var subscription = runtime.Subscribe<AgentEvent>(evt =>
@@ -211,7 +211,7 @@ public sealed class WorkflowRuntimeTests
                 .AddAgent("write", "writer", node => node.UseOwnThread(retention))
                 .Start("write"))
             .BuildAsync();
-        var sessionId = await runtime.CreateSessionAsync();
+        var sessionId = (await runtime.CreateSessionAsync()).SessionId;
 
         var first = await runtime.RunWorkflowAsync("one", "first", sessionId).Completion.WaitAsync(Wait);
         var second = await runtime.RunWorkflowAsync("one", "second", sessionId).Completion.WaitAsync(Wait);
@@ -236,7 +236,7 @@ public sealed class WorkflowRuntimeTests
                 .Start("optimist")
                 .From("optimist").To("critic").Done())
             .BuildAsync();
-        var sessionId = await runtime.CreateSessionAsync();
+        var sessionId = (await runtime.CreateSessionAsync()).SessionId;
 
         var results = await Task.WhenAll(Enumerable.Range(0, 5)
             .Select(i => runtime.RunWorkflowAsync("debate", $"topic {i}", sessionId).Completion))
@@ -284,7 +284,7 @@ public sealed class WorkflowRuntimeTests
             .BuildAsync();
         var finals = new ConcurrentQueue<WorkflowCompletedEvent>();
         using var subscription = runtime.Subscribe<WorkflowCompletedEvent>(finals.Enqueue);
-        var sessionId = await runtime.CreateSessionAsync();
+        var sessionId = (await runtime.CreateSessionAsync()).SessionId;
 
         using var cancel = new CancellationTokenSource();
         var cancelled = runtime.RunWorkflowAsync("one", "go", sessionId, cancellationToken: cancel.Token);

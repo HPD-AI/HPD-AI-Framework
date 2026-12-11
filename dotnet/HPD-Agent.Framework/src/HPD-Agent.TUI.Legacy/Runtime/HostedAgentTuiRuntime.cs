@@ -15,6 +15,9 @@ public sealed class HostedAgentTuiRuntime : IHpdAgentTuiRuntime, IAgentTuiSessio
     private readonly HttpClient _http;
     private readonly bool _ownsHttpClient;
     private readonly AgentTuiRuntimeScope? _defaultScope;
+    private const string DefaultSessionId = "local-session";
+    // The thread of a default scope whose session does not exist yet; the session's first thread replaces it.
+    private string? _pendingDefaultThreadId;
     private readonly AgentInputCodec _inputCodec;
     private readonly AgentEventCodec _eventCodec;
 
@@ -87,6 +90,12 @@ public sealed class HostedAgentTuiRuntime : IHpdAgentTuiRuntime, IAgentTuiSessio
                 await ThrowForUnexpectedResponseAsync(create, "create session", cancellationToken)
                     .ConfigureAwait(false);
             }
+            // The default target runs on the new session's first thread.
+            var first = await ReadObjectAsync(create, ReadFirstThreadId, cancellationToken).ConfigureAwait(false);
+            if (first is not null &&
+                target is DirectAgentTuiExecutionTarget &&
+                string.Equals(scope.ThreadId, _pendingDefaultThreadId, StringComparison.Ordinal))
+                return new DirectAgentTuiExecutionTarget(scope with { ThreadId = first });
         }
 
         if (!await ThreadExistsAsync(scope.SessionId, scope.ThreadId, cancellationToken).ConfigureAwait(false))
@@ -168,8 +177,25 @@ public sealed class HostedAgentTuiRuntime : IHpdAgentTuiRuntime, IAgentTuiSessio
                     ? "The hosted runtime has no agents. Create one, or configure a default scope with an agent id."
                     : "The hosted runtime has no default agent. Configure a default scope that names one of its agents: " +
                       string.Join(", ", agents.Select(static candidate => candidate.Id)) + ".");
-        return new AgentTuiRuntimeScope(agent.Id, "local-session", "main");
+        // The local session's first thread; a session that does not exist yet, or whose first thread was deleted,
+        // gets a placeholder thread until the session or thread is created.
+        using (var get = await _http.GetAsync($"sessions/{Escape(DefaultSessionId)}", cancellationToken).ConfigureAwait(false))
+        {
+            if (get.StatusCode == HttpStatusCode.OK &&
+                await ReadObjectAsync(get, ReadFirstThreadId, cancellationToken).ConfigureAwait(false) is { } first &&
+                await ThreadExistsAsync(DefaultSessionId, first, cancellationToken).ConfigureAwait(false))
+                return new AgentTuiRuntimeScope(agent.Id, DefaultSessionId, first);
+        }
+        _pendingDefaultThreadId ??= Guid.NewGuid().ToString("N");
+        return new AgentTuiRuntimeScope(agent.Id, DefaultSessionId, _pendingDefaultThreadId);
     }
+
+    private static string? ReadFirstThreadId(JsonElement session) =>
+        session.ValueKind == JsonValueKind.Object &&
+        session.TryGetProperty("firstThreadId", out var first) &&
+        first.ValueKind == JsonValueKind.String
+            ? first.GetString()
+            : null;
 
     public async Task<IReadOnlyList<AgentTuiAgentInfo>> ListAgentsAsync(
         CancellationToken cancellationToken = default)

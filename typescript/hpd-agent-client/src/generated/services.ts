@@ -109,6 +109,7 @@ import type {
   CreateThreadRequest,
   DatasetRecord,
   DatasetVersionRecord,
+  DecisionClientConfig,
   DeclarativePIIDetector,
   EmbeddingsClientConfig,
   EndOfTurnClientConfig,
@@ -152,6 +153,7 @@ import type {
   HPDAgentAgentTurnFinishedEvent,
   HPDAgentAgentTurnStartedEvent,
   HPDAgentAssistantAudioDeltaEvent,
+  HPDAgentCancelInputEvent,
   HPDAgentCircuitBreakerTriggeredEvent,
   HPDAgentClientToolsClientToolInvokeOutcomeEvent,
   HPDAgentClientToolsClientToolInvokeRequestEvent,
@@ -299,6 +301,12 @@ import type {
   InlineAgentClientsConfigChatProviderAuthenticationAnyOf2,
   InlineAgentClientsConfigChatProviderAuthenticationAnyOf3,
   InlineAgentClientsConfigChatReasoning,
+  InlineAgentClientsConfigDecision,
+  InlineAgentClientsConfigDecisionProvider,
+  InlineAgentClientsConfigDecisionProviderAuthenticationAnyOf0,
+  InlineAgentClientsConfigDecisionProviderAuthenticationAnyOf1,
+  InlineAgentClientsConfigDecisionProviderAuthenticationAnyOf2,
+  InlineAgentClientsConfigDecisionProviderAuthenticationAnyOf3,
   InlineAgentClientsConfigEmbeddings,
   InlineAgentClientsConfigEmbeddingsProvider,
   InlineAgentClientsConfigEmbeddingsProviderAuthenticationAnyOf0,
@@ -437,6 +445,11 @@ import type {
   InlineCompactionTriggerAnyOf0,
   InlineCompactionTriggerAnyOf1,
   InlineCompactionTriggerAnyOf2,
+  InlineDecisionClientConfigProvider,
+  InlineDecisionClientConfigProviderAuthenticationAnyOf0,
+  InlineDecisionClientConfigProviderAuthenticationAnyOf1,
+  InlineDecisionClientConfigProviderAuthenticationAnyOf2,
+  InlineDecisionClientConfigProviderAuthenticationAnyOf3,
   InlineEmbeddingsClientConfigProvider,
   InlineEmbeddingsClientConfigProviderAuthenticationAnyOf0,
   InlineEmbeddingsClientConfigProviderAuthenticationAnyOf1,
@@ -2201,6 +2214,7 @@ import type {
   InlineSessionsSessionIdThreadsThreadIdInputsPostResponse202ApplicationJsonResultAnyOf0TurnResultFinishedUsageOperationsItemUsage,
   InlineSessionsSessionIdThreadsThreadIdInputsPostResponse202ApplicationJsonResultAnyOf0TurnResultStarted,
   InlineSessionsSessionIdThreadsThreadIdInputsPostResponse202ApplicationJsonResultAnyOf0TurnResultStartedMetadata,
+  InlineSessionsSessionIdThreadsThreadIdInputsPostResponse202ApplicationJsonResultAnyOf0TurnResultThread,
   InlineSessionsSessionIdThreadsThreadIdInputsPostResponse202ApplicationJsonResultAnyOf0TurnResultToolCallsItem,
   InlineSessionsSessionIdThreadsThreadIdInputsPostResponse202ApplicationJsonResultAnyOf0TurnResultToolCallsItemResult,
   InlineSessionsSessionIdThreadsThreadIdInputsPostResponse202ApplicationJsonResultAnyOf0TurnResultUsage,
@@ -2232,6 +2246,8 @@ import type {
   InlineSessionsSessionIdThreadsThreadIdStateGetResponse200ApplicationJsonActiveExecutionOperationsItem,
   InlineSessionsSessionIdThreadsThreadIdStateGetResponse200ApplicationJsonObservedCursor,
   InlineSessionsSessionIdThreadsThreadIdStateGetResponse200ApplicationJsonPendingRequestsItem,
+  InlineSessionsSessionIdThreadsThreadIdStateGetResponse200ApplicationJsonPendingRequestsItemThread,
+  InlineSessionsSessionIdThreadsThreadIdStateGetResponse400ApplicationProblemJson,
   InlineSessionsSessionIdThreadsThreadIdStateGetResponse404ApplicationProblemJson,
   InlineSessionsSessionIdThreadsThreadIdStateGetResponse409ApplicationProblemJson,
   InlineSessionsSessionIdThreadsThreadIdStateGetResponse500ApplicationProblemJson,
@@ -2253,6 +2269,12 @@ import type {
   InlineSubAgentRunConfigCollectionItemClientsChatProviderAuthenticationAnyOf2,
   InlineSubAgentRunConfigCollectionItemClientsChatProviderAuthenticationAnyOf3,
   InlineSubAgentRunConfigCollectionItemClientsChatReasoning,
+  InlineSubAgentRunConfigCollectionItemClientsDecision,
+  InlineSubAgentRunConfigCollectionItemClientsDecisionProvider,
+  InlineSubAgentRunConfigCollectionItemClientsDecisionProviderAuthenticationAnyOf0,
+  InlineSubAgentRunConfigCollectionItemClientsDecisionProviderAuthenticationAnyOf1,
+  InlineSubAgentRunConfigCollectionItemClientsDecisionProviderAuthenticationAnyOf2,
+  InlineSubAgentRunConfigCollectionItemClientsDecisionProviderAuthenticationAnyOf3,
   InlineSubAgentRunConfigCollectionItemClientsEmbeddings,
   InlineSubAgentRunConfigCollectionItemClientsEmbeddingsProvider,
   InlineSubAgentRunConfigCollectionItemClientsEmbeddingsProviderAuthenticationAnyOf0,
@@ -2449,7 +2471,6 @@ import type {
   InlineToolHarnessReferenceOneOf1,
   InlineToolOutputRunPolicyRetrievalLimits,
   InlineUpdateAgentRequestMetadata,
-  InlineUpdateSessionRequestMetadata,
   InlineVoiceActivityClientConfigProvider,
   InlineVoiceActivityClientConfigProviderAuthenticationAnyOf0,
   InlineVoiceActivityClientConfigProviderAuthenticationAnyOf1,
@@ -2639,6 +2660,7 @@ export type AgentRuntimeServiceEstimateAgentThreadContextUsageArgs = {
 export type AgentRuntimeServiceGetAgentThreadRuntimeStateArgs = {
   sessionId: string;
   threadId: string;
+  hierarchy?: "exactThread" | "directChildren" | "threadAndDirectChildren" | "descendants" | "threadAndDescendants" | null;
 };
 
 export type AgentRuntimeServiceSubmitAgentInputArgs = {
@@ -2659,6 +2681,9 @@ export class AgentRuntimeService {
   public async getAgentThreadRuntimeState(args: AgentRuntimeServiceGetAgentThreadRuntimeStateArgs, options: RequestOptions = {}): Promise<InlineSessionsSessionIdThreadsThreadIdStateGetResponse200ApplicationJson> {
     const path = `/sessions/${encodeURIComponent(String(args.sessionId))}/threads/${encodeURIComponent(String(args.threadId))}/state`;
     const query = new URLSearchParams();
+    if (args.hierarchy !== undefined) {
+      query.set("hierarchy", String(args.hierarchy));
+    }
     return this.transport.requestJson<InlineSessionsSessionIdThreadsThreadIdStateGetResponse200ApplicationJson>('GET', path, query, undefined, false, options);
   }
 

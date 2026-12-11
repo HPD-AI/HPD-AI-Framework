@@ -9,15 +9,16 @@ public sealed class ThreadCreationTests
     public async Task CreateThreadWritesNameDescriptionTagsAndMetadataTogether()
     {
         await using var agent = await BuildAsync();
-        var session = await agent.CreateSessionAsync();
+        var created = await agent.CreateSessionAsync();
+        var session = created.SessionId;
 
-        var id = await agent.CreateThreadAsync(
+        var id = (await agent.CreateThreadAsync(
             session,
             "side",
             "Side",
             "A side conversation",
             ["draft"],
-            new Dictionary<string, object?> { ["topic"] = "q3", ["ignored"] = null });
+            new Dictionary<string, object?> { ["topic"] = "q3", ["ignored"] = null })).ThreadId;
 
         var descriptor = await agent.SessionStore.GetThreadAsync(new ThreadKey(session, id));
         Assert.NotNull(descriptor);
@@ -33,34 +34,41 @@ public sealed class ThreadCreationTests
     public async Task CreateThreadRefusesATakenIdAndAMissingSession()
     {
         await using var agent = await BuildAsync();
-        var session = await agent.CreateSessionAsync();
+        var created = await agent.CreateSessionAsync();
+        var session = created.SessionId;
 
         var taken = await Assert.ThrowsAsync<ThreadExistsException>(
-            () => agent.CreateThreadAsync(session, "main"));
-        Assert.Equal(new ThreadKey(session, "main"), taken.Thread);
+            () => agent.CreateThreadAsync(session, created.ThreadId));
+        Assert.Equal(new ThreadKey(session, created.ThreadId), taken.Thread);
         await Assert.ThrowsAsync<SessionNotFoundException>(
             () => agent.CreateThreadAsync("missing", "t"));
     }
 
     [Fact]
-    public async Task CreateSessionNamesItsMainThread()
+    public async Task CreateSessionRecordsItsFirstThread()
     {
         await using var agent = await BuildAsync();
-        var session = await agent.CreateSessionAsync();
+        var created = await agent.CreateSessionAsync();
+        var session = created.SessionId;
 
-        var main = await agent.SessionStore.GetThreadAsync(new ThreadKey(session, "main"));
-        Assert.Equal("main", main!.Name);
+        Assert.NotEqual("main", created.ThreadId);
+        var stored = await agent.SessionStore.LoadSessionAsync(session);
+        Assert.Equal(created.ThreadId, stored!.FirstThreadId);
+        var threads = await agent.SessionStore.CollectThreadDescriptorsAsync(session);
+        Assert.Equal(created.ThreadId, Assert.Single(threads).Key.ThreadId);
+        Assert.NotNull(await agent.SessionStore.GetThreadAsync(created.Key));
     }
 
     [Fact]
     public async Task ForkWritesNameDescriptionAndTagsWithTheTarget()
     {
         await using var agent = await BuildAsync();
-        var session = await agent.CreateSessionAsync();
+        var created = await agent.CreateSessionAsync();
+        var session = created.SessionId;
 
         var result = await agent.ForkThreadAsync(
             session,
-            "main",
+            created.ThreadId,
             "alt",
             fromMessageId: null,
             new ThreadForkOptions { Name = "Alternative", Description = "Try another plan", Tags = ["idea"] });
@@ -79,15 +87,16 @@ public sealed class ThreadCreationTests
     public async Task RetriedForkWithADifferentNameIsAConflict()
     {
         await using var agent = await BuildAsync();
-        var session = await agent.CreateSessionAsync();
+        var created = await agent.CreateSessionAsync();
+        var session = created.SessionId;
         var options = new ThreadForkOptions { Name = "First", ForkId = "op-1" };
 
-        var first = await agent.ForkThreadAsync(session, "main", "alt", null, options);
-        var retried = await agent.ForkThreadAsync(session, "main", "alt", null, options);
+        var first = await agent.ForkThreadAsync(session, created.ThreadId, "alt", null, options);
+        var retried = await agent.ForkThreadAsync(session, created.ThreadId, "alt", null, options);
         Assert.Equal(first.ForkId, retried.ForkId);
 
         var conflict = await Assert.ThrowsAsync<InvalidOperationException>(
-            () => agent.ForkThreadAsync(session, "main", "alt", null, options with { Name = "Second" }));
+            () => agent.ForkThreadAsync(session, created.ThreadId, "alt", null, options with { Name = "Second" }));
         Assert.Equal("thread_fork_operation_payload_conflict", conflict.Message);
     }
 
@@ -95,7 +104,8 @@ public sealed class ThreadCreationTests
     public async Task ForkCopiesAnUnrecognizedEvent()
     {
         await using var agent = await BuildAsync();
-        var session = await agent.CreateSessionAsync();
+        var created = await agent.CreateSessionAsync();
+        var session = created.SessionId;
         var unknown = TestEventApplication.Codec.DeserializeEvent(
             """{"version":"1.0","type":"MISSING_EVENT","note":"kept"}""");
         foreach (var evt in new AgentEvent[]
@@ -105,9 +115,9 @@ public sealed class ThreadCreationTests
             unknown,
             new TextMessageEndEvent("m1")
         })
-            await agent.SessionStore.AppendThreadEventAsync(session, "main", evt);
+            await agent.SessionStore.AppendThreadEventAsync(session, created.ThreadId, evt);
 
-        var result = await agent.ForkThreadAsync(session, "main", "alt", "m1");
+        var result = await agent.ForkThreadAsync(session, created.ThreadId, "alt", "m1");
 
         var copy = Assert.Single((await ReadEventsAsync(agent, result.Target)).OfType<UnrecognizedAgentEvent>());
         Assert.Equal("MISSING_EVENT", copy.Discriminator);

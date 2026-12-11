@@ -26,7 +26,7 @@ public sealed class CodingNestedRunWorkspaceTests(Xunit.Abstractions.ITestOutput
             var followUp = HPDAIFunctionFactory.Create(async (_, context, token) =>
             {
                 callerWorkspace = context.RunConfig.Workspace?.Id;
-                var other = await runtime!.CreateSessionAsync();
+                var other = (await runtime!.CreateSessionAsync()).SessionId;
                 await runtime.RunAsync("nested write", other, cancellationToken: token);
                 return "followed up";
             }, new() { Name = "FollowUp", Description = "Starts another run." });
@@ -47,7 +47,7 @@ public sealed class CodingNestedRunWorkspaceTests(Xunit.Abstractions.ITestOutput
                 .BuildAsync();
             runtime = built;
 
-            var sessionId = await built.CreateSessionAsync();
+            var sessionId = (await built.CreateSessionAsync()).SessionId;
             using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
             await built.RunAsync(
                 "Follow up.",

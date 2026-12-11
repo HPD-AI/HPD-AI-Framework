@@ -123,7 +123,7 @@ public sealed class ChannelOpenedTests : IDisposable
 
         Assert.Equal("Welcome!", Assert.Single(read.OfType<ChannelOutput.TextCompleted>()).Text);
         var history = await runtime.SessionStore.ProjectThreadAsync(
-            channel.Scope.SessionId, "main", ThreadProjectionPurpose.ThreadHistory);
+            channel.Scope.SessionId, (await runtime.SessionStore.LoadSessionAsync(channel.Scope.SessionId))!.FirstThreadId!, ThreadProjectionPurpose.ThreadHistory);
         var said = Assert.Single(history!.Messages);
         Assert.Equal((ChatRole.Assistant, "Welcome!"), (said.Role, said.Text));
     }
@@ -155,7 +155,7 @@ public sealed class ChannelOpenedTests : IDisposable
         await Task.WhenAll(channel.Runs).WaitAsync(Wait);
 
         var history = await runtime.SessionStore.ProjectThreadAsync(
-            channel.Scope.SessionId, "main", ThreadProjectionPurpose.ThreadHistory);
+            channel.Scope.SessionId, (await runtime.SessionStore.LoadSessionAsync(channel.Scope.SessionId))!.FirstThreadId!, ThreadProjectionPurpose.ThreadHistory);
         Assert.Equal(
             [(ChatRole.Assistant, "Welcome!"), (ChatRole.User, "hi"), (ChatRole.Assistant, "ok")],
             history!.Messages.Select(message => (message.Role, message.Text)));

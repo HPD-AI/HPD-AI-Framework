@@ -14,7 +14,7 @@ public sealed class UserMessageIdTests
         var client = new FakeChatClient();
         client.EnqueueTextResponse("Hi.");
         await using var runtime = await BuildAsync(client);
-        var session = await runtime.CreateSessionAsync();
+        var session = (await runtime.CreateSessionAsync()).Key;
 
         await runtime.RunAsync(Message(session, "caption-1", "Hello")).Completion.WaitAsync(Timeout);
 
@@ -28,16 +28,16 @@ public sealed class UserMessageIdTests
         var client = new FakeChatClient();
         client.EnqueueTextResponse("Hi.");
         await using var runtime = await BuildAsync(client);
-        var session = await runtime.CreateSessionAsync();
+        var session = (await runtime.CreateSessionAsync()).Key;
         await runtime.RunAsync(Message(session, "caption-1", "Hello")).Completion.WaitAsync(Timeout);
-        var before = (await runtime.SessionStore.CollectThreadEventsAsync(new ThreadKey(session, "main")))!.Count;
+        var before = (await runtime.SessionStore.CollectThreadEventsAsync(session))!.Count;
 
         var refused = await Assert.ThrowsAsync<ThreadMessageExistsException>(
             () => runtime.RunAsync(Message(session, "caption-1", "Hello again")).Completion.WaitAsync(Timeout));
 
         Assert.Equal("caption-1", refused.MessageId);
-        Assert.Equal(new ThreadKey(session, "main"), refused.Thread);
-        Assert.Equal(before, (await runtime.SessionStore.CollectThreadEventsAsync(new ThreadKey(session, "main")))!.Count);
+        Assert.Equal(session, refused.Thread);
+        Assert.Equal(before, (await runtime.SessionStore.CollectThreadEventsAsync(session))!.Count);
         Assert.Single(client.CapturedRequests);
     }
 
@@ -47,7 +47,7 @@ public sealed class UserMessageIdTests
         var client = new FakeChatClient();
         client.EnqueueTextResponse("Hi.");
         await using var runtime = await BuildAsync(client);
-        var session = await runtime.CreateSessionAsync();
+        var session = (await runtime.CreateSessionAsync()).Key;
         await runtime.RunAsync(Message(session, "caption-1", "Hello")).Completion.WaitAsync(Timeout);
 
         await Assert.ThrowsAsync<ThreadMessageExistsException>(
@@ -60,12 +60,12 @@ public sealed class UserMessageIdTests
     {
         var client = new FakeChatClient();
         await using var runtime = await BuildAsync(client);
-        var session = await runtime.CreateSessionAsync();
+        var session = (await runtime.CreateSessionAsync()).Key;
 
         await Assert.ThrowsAsync<ThreadMessageExistsException>(() => runtime.RunAsync(new UserMessagesInputEvent
         {
-            SessionId = session,
-            ThreadId = "main",
+            SessionId = session.SessionId,
+            ThreadId = session.ThreadId,
             Messages =
             [
                 new ChatMessage(ChatRole.User, "one") { MessageId = "same" },
@@ -84,8 +84,8 @@ public sealed class UserMessageIdTests
         client.EnqueueTextResponse("Hi.");
         client.EnqueueTextResponse("Hi there.");
         await using var runtime = await BuildAsync(client);
-        var session = await runtime.CreateSessionAsync();
-        await runtime.CreateThreadAsync(session, "side");
+        var session = (await runtime.CreateSessionAsync()).Key;
+        await runtime.CreateThreadAsync(session.SessionId, "side");
         await runtime.RunAsync(Message(session, "caption-1", "Hello")).Completion.WaitAsync(Timeout);
 
         Assert.IsType<AgentInputResult.Completed>(
@@ -98,7 +98,7 @@ public sealed class UserMessageIdTests
         var client = new FakeChatClient();
         client.EnqueueTextResponse("Hi.");
         await using var runtime = await BuildAsync(client);
-        var session = await runtime.CreateSessionAsync();
+        var session = (await runtime.CreateSessionAsync()).Key;
         await runtime.RunAsync(Message(session, "caption-1", "Hello", clientInputId: "input-1")).Completion.WaitAsync(Timeout);
 
         var resend = runtime.RunAsync(Message(session, "caption-1", "Hello", clientInputId: "input-1"));
@@ -109,14 +109,14 @@ public sealed class UserMessageIdTests
     }
 
     private static UserMessagesInputEvent Message(
-        string sessionId,
+        ThreadKey session,
         string messageId,
         string text,
         string? clientInputId = null,
-        string threadId = "main") => new()
+        string? threadId = null) => new()
     {
-        SessionId = sessionId,
-        ThreadId = threadId,
+        SessionId = session.SessionId,
+        ThreadId = threadId ?? session.ThreadId,
         ClientInputId = clientInputId,
         Messages = [new ChatMessage(ChatRole.User, text) { MessageId = messageId }]
     };
@@ -134,9 +134,9 @@ public sealed class UserMessageIdTests
                 isDefault: true)
             .BuildAsync();
 
-    private static async Task<IReadOnlyList<ChatMessage>> MessagesAsync(AgentRuntime runtime, string session)
+    private static async Task<IReadOnlyList<ChatMessage>> MessagesAsync(AgentRuntime runtime, ThreadKey session)
     {
-        var thread = await runtime.SessionStore.ProjectThreadAsync(session, "main", ThreadProjectionPurpose.ThreadHistory);
+        var thread = await runtime.SessionStore.ProjectThreadAsync(session.SessionId, session.ThreadId, ThreadProjectionPurpose.ThreadHistory);
         return thread?.Messages ?? [];
     }
 }

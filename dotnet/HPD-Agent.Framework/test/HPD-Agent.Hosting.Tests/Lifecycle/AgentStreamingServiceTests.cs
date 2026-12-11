@@ -327,12 +327,12 @@ var childAgent = await ExecutionAgentAsync("child-agent");
     [Fact]
     public async Task GetThreadStateAsync_WithAHierarchy_RestoresEachObservedThreadsRequestWithItsThread()
     {
-        var (sessionId, _) = await _sessionManager.CreateSessionAsync("session-hierarchy-requests");
-        var main = new ThreadKey(sessionId, "main");
+        var (sessionId, firstThreadId) = await _sessionManager.CreateSessionAsync("session-hierarchy-requests");
+        var main = new ThreadKey(sessionId, firstThreadId);
         var runtime = _sessionManager.Runtime;
-        var child = new ThreadKey(sessionId, await runtime.CreateThreadAsync(sessionId, "child", parent: main));
-        var grandchild = new ThreadKey(sessionId, await runtime.CreateThreadAsync(sessionId, "grandchild", parent: child));
-        var sibling = new ThreadKey(sessionId, await runtime.CreateThreadAsync(sessionId, "sibling"));
+        var child = new ThreadKey(sessionId, (await runtime.CreateThreadAsync(sessionId, "child", parent: main)).ThreadId);
+        var grandchild = new ThreadKey(sessionId, (await runtime.CreateThreadAsync(sessionId, "grandchild", parent: child)).ThreadId);
+        var sibling = new ThreadKey(sessionId, (await runtime.CreateThreadAsync(sessionId, "sibling")).ThreadId);
         var agent = await ExecutionAgentAsync("agent-2");
         var leases = new List<ThreadExecutionLease>();
         foreach (var thread in new[] { main, child, grandchild, sibling })
@@ -356,7 +356,7 @@ var childAgent = await ExecutionAgentAsync("child-agent");
                 .Select(pending => (pending.Thread, ((IAgentRequestEvent)pending.Request).RequestId))
                 .Should().BeEquivalentTo(new[]
                 {
-                    (main, "permission-main"),
+                    (main, "permission-" + main.ThreadId),
                     (child, "permission-child"),
                     (grandchild, "permission-grandchild")
                 }, "a sibling branch is not observed");

@@ -12,9 +12,9 @@ public sealed class AgentRunTests
         var client = new GatedChatClient();
         client.Release.TrySetResult();
         await using var agent = await BuildAsync(client);
-        var sessionId = await agent.CreateSessionAsync();
+        var key = (await agent.CreateSessionAsync()).Key;
 
-        var run = agent.RunAsync(Message(sessionId, "hello"));
+        var run = agent.RunAsync(Message(key, "hello"));
 
         var started = Assert.IsType<AgentAdmission.Started>(await run.Started.WaitAsync(TimeSpan.FromSeconds(10)));
         var completed = Assert.IsType<AgentInputResult.Completed>(await run.Completion.WaitAsync(TimeSpan.FromSeconds(10)));
@@ -26,13 +26,13 @@ public sealed class AgentRunTests
     {
         var client = new GatedChatClient();
         await using var agent = await BuildAsync(client);
-        var sessionId = await agent.CreateSessionAsync();
-        var first = agent.RunAsync(Message(sessionId, "first"));
+        var key = (await agent.CreateSessionAsync()).Key;
+        var first = agent.RunAsync(Message(key, "first"));
         var firstStart = Assert.IsType<AgentAdmission.Started>(await first.Started.WaitAsync(TimeSpan.FromSeconds(10)));
         await client.Entered.Task.WaitAsync(TimeSpan.FromSeconds(10));
 
         var second = agent.RunAsync(
-            Compaction(sessionId),
+            Compaction(key),
             new AgentRunOptions { WhenBusy = AgentBusyBehavior.Reject });
 
         var busy = Assert.IsType<AgentAdmission.Rejected>(await second.Started.WaitAsync(TimeSpan.FromSeconds(10)));
@@ -49,12 +49,12 @@ public sealed class AgentRunTests
     {
         var client = new GatedChatClient();
         await using var agent = await BuildAsync(client);
-        var sessionId = await agent.CreateSessionAsync();
-        var first = agent.RunAsync(Message(sessionId, "first"));
+        var key = (await agent.CreateSessionAsync()).Key;
+        var first = agent.RunAsync(Message(key, "first"));
         var firstStart = Assert.IsType<AgentAdmission.Started>(await first.Started.WaitAsync(TimeSpan.FromSeconds(10)));
         await client.Entered.Task.WaitAsync(TimeSpan.FromSeconds(10));
 
-        var second = agent.RunAsync(Compaction(sessionId));
+        var second = agent.RunAsync(Compaction(key));
         var queued = Assert.IsType<AgentAdmission.Queued>(await second.Started.WaitAsync(TimeSpan.FromSeconds(10)));
         Assert.Equal(firstStart.ThreadExecutionId, queued.ActiveThreadExecutionId);
         await Task.Delay(100);
@@ -85,17 +85,17 @@ public sealed class AgentRunTests
         var client = new GatedChatClient();
         client.Release.TrySetResult();
         await using var agent = await BuildAsync(client);
-        var sessionId = await agent.CreateSessionAsync();
-        Assert.IsType<AgentInputResult.Completed>(await agent.RunAsync(Message(sessionId, "hello", "input-1")));
+        var key = (await agent.CreateSessionAsync()).Key;
+        Assert.IsType<AgentInputResult.Completed>(await agent.RunAsync(Message(key, "hello", "input-1")));
 
         // A retry on another thread of the same session is the same input.
-        var retry = agent.RunAsync(Message(sessionId, "hello", "input-1", threadId: "side"));
+        var retry = agent.RunAsync(Message(key, "hello", "input-1", threadId: "side"));
 
         var duplicate = Assert.IsType<AgentAdmission.Duplicate>(await retry.Started.WaitAsync(TimeSpan.FromSeconds(10)));
         Assert.Equal("input-1", duplicate.ClientInputId);
         var notRun = Assert.IsType<AgentInputResult.NotRun>(await retry.Completion.WaitAsync(TimeSpan.FromSeconds(10)));
         Assert.Same(duplicate, notRun.Admission);
-        Assert.IsType<AgentAdmission.Started>(await agent.RunAsync(Message(sessionId, "hello", "input-2")).Started);
+        Assert.IsType<AgentAdmission.Started>(await agent.RunAsync(Message(key, "hello", "input-2")).Started);
     }
 
     [Fact]
@@ -103,12 +103,12 @@ public sealed class AgentRunTests
     {
         var client = new GatedChatClient();
         await using var agent = await BuildAsync(client);
-        var sessionId = await agent.CreateSessionAsync();
-        var first = agent.RunAsync(Message(sessionId, "first", "input-1"));
+        var key = (await agent.CreateSessionAsync()).Key;
+        var first = agent.RunAsync(Message(key, "first", "input-1"));
         Assert.IsType<AgentAdmission.Started>(await first.Started.WaitAsync(TimeSpan.FromSeconds(10)));
         await client.Entered.Task.WaitAsync(TimeSpan.FromSeconds(10));
 
-        var retry = agent.RunAsync(Message(sessionId, "first", "input-1"));
+        var retry = agent.RunAsync(Message(key, "first", "input-1"));
 
         Assert.IsType<AgentAdmission.Duplicate>(await retry.Started.WaitAsync(TimeSpan.FromSeconds(10)));
         client.Release.TrySetResult();
@@ -123,16 +123,16 @@ public sealed class AgentRunTests
         {
             var client = new GatedChatClient();
             client.Release.TrySetResult();
-            string sessionId;
+            ThreadKey key;
             await using (var agent = await BuildAsync(client, new FileSessionStore(directory, TestEventApplication.Codec)))
             {
-                sessionId = await agent.CreateSessionAsync();
-                Assert.IsType<AgentInputResult.Completed>(await agent.RunAsync(Message(sessionId, "hello", "input-1")));
+                key = (await agent.CreateSessionAsync()).Key;
+                Assert.IsType<AgentInputResult.Completed>(await agent.RunAsync(Message(key, "hello", "input-1")));
             }
 
             await using var restarted = await BuildAsync(client, new FileSessionStore(directory, TestEventApplication.Codec));
             Assert.IsType<AgentAdmission.Duplicate>(
-                await restarted.RunAsync(Message(sessionId, "hello", "input-1")).Started.WaitAsync(TimeSpan.FromSeconds(10)));
+                await restarted.RunAsync(Message(key, "hello", "input-1")).Started.WaitAsync(TimeSpan.FromSeconds(10)));
         }
         finally
         {
@@ -146,14 +146,14 @@ public sealed class AgentRunTests
     {
         var client = new GatedChatClient();
         await using var agent = await BuildAsync(client);
-        var sessionId = await agent.CreateSessionAsync();
-        var run = agent.RunAsync(Message(sessionId, "long"));
+        var key = (await agent.CreateSessionAsync()).Key;
+        var run = agent.RunAsync(Message(key, "long"));
         var started = Assert.IsType<AgentAdmission.Started>(await run.Started.WaitAsync(TimeSpan.FromSeconds(10)));
         await client.Entered.Task.WaitAsync(TimeSpan.FromSeconds(10));
         CancelInputEvent Cancel(string? clientInputId) => new()
         {
-            SessionId = sessionId,
-            ThreadId = "main",
+            SessionId = key.SessionId,
+            ThreadId = key.ThreadId,
             ThreadExecutionId = started.ThreadExecutionId,
             ClientInputId = clientInputId
         };
@@ -169,10 +169,10 @@ public sealed class AgentRunTests
     }
 
     // A message joins the running turn; compaction is work that waits for it or is rejected.
-    private static CompactThreadInputEvent Compaction(string sessionId) => new()
+    private static CompactThreadInputEvent Compaction(ThreadKey key) => new()
     {
-        SessionId = sessionId,
-        ThreadId = "main",
+        SessionId = key.SessionId,
+        ThreadId = key.ThreadId,
         Request = new ThreadCompactionRequest
         {
             Compaction = new CompactionSpecification
@@ -184,13 +184,13 @@ public sealed class AgentRunTests
     };
 
     private static UserMessagesInputEvent Message(
-        string sessionId,
+        ThreadKey key,
         string text,
         string? clientInputId = null,
-        string threadId = "main") => new()
+        string? threadId = null) => new()
     {
-        SessionId = sessionId,
-        ThreadId = threadId,
+        SessionId = key.SessionId,
+        ThreadId = threadId ?? key.ThreadId,
         ClientInputId = clientInputId,
         Messages = [new ChatMessage(ChatRole.User, text)]
     };

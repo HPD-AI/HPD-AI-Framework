@@ -55,7 +55,7 @@ public sealed class ChannelLifetimeTests
         Assert.Empty(channel.Runs);
         var replay = await ReplayAsync(runtime);
         Assert.Equal(ThreadExecutionOutcome.Cancelled, Assert.IsType<ChannelOutput.TurnFinished>(replay[^1]).Outcome);
-        var events = await runtime.SessionStore.CollectThreadEventsAsync(Main(channel)) ?? [];
+        var events = await runtime.SessionStore.CollectThreadEventsAsync((await MainAsync(runtime, channel))) ?? [];
         // When the turn records its cancellation, the close reason is on it.
         Assert.All(events.OfType<MessageTurnErrorEvent>(), error => Assert.Equal("call ended", error.Cancellation?.Reason));
     }
@@ -272,7 +272,8 @@ public sealed class ChannelLifetimeTests
         return await builder.BuildAsync();
     }
 
-    private static ThreadKey Main(AgentChannel channel) => new(channel.Scope.SessionId, "main");
+    private static async Task<ThreadKey> MainAsync(AgentRuntime runtime, AgentChannel channel) =>
+        new(channel.Scope.SessionId, (await runtime.SessionStore.LoadSessionAsync(channel.Scope.SessionId))!.FirstThreadId!);
 
     private static async Task SendAsync(AgentChannel channel, string text) =>
         Assert.IsType<AgentAdmission.Started>(await channel.SendAsync(new ChannelInput { Sender = Ada, Text = text }));

@@ -279,13 +279,14 @@ public class ThreadTreeV3Tests : AgentTestBase
     {
         var store = new InMemorySessionStore(HPD.Agent.Tests.TestEventApplication.Codec);
         var agent = await CreateAgentWithStore(store);
-        var sessionId = await agent.CreateSessionAsync("created-at");
-        var descriptor = await store.GetThreadAsync(new ThreadKey(sessionId, "main"));
+        var created = (await agent.CreateSessionAsync("created-at")).Key;
+        var sessionId = created.SessionId;
+        var descriptor = await store.GetThreadAsync(created);
 
         await Task.Delay(50);
-        var first = await store.ProjectThreadAsync(sessionId, "main", ThreadProjectionPurpose.ThreadHistory);
+        var first = await store.ProjectThreadAsync(sessionId, created.ThreadId, ThreadProjectionPurpose.ThreadHistory);
         await Task.Delay(50);
-        var second = await store.ProjectThreadAsync(sessionId, "main", ThreadProjectionPurpose.ThreadHistory);
+        var second = await store.ProjectThreadAsync(sessionId, created.ThreadId, ThreadProjectionPurpose.ThreadHistory);
 
         first!.CreatedAt.Should().Be(descriptor!.CreatedAt.UtcDateTime);
         second!.CreatedAt.Should().Be(first.CreatedAt);

@@ -39,7 +39,7 @@ public sealed class AgentChannelTests
     public async Task Session_RunsOnTheFirstOpenOnly_AndItsSessionIsUsed()
     {
         await using var runtime = await BuildAsync(new ChannelClient());
-        var kept = await runtime.CreateSessionAsync();
+        var kept = (await runtime.CreateSessionAsync()).SessionId;
         var calls = 0;
         var options = new ChannelOptions
         {
@@ -206,7 +206,7 @@ public sealed class AgentChannelTests
         Assert.Equal(new ChannelScope.Thread(thread), channel.Scope);
         Assert.Equal(new ChannelScope.Thread(thread), await runtime.ChannelStore.GetAsync(Slack));
         Assert.Equal(["first"], await TurnAgentsAsync(runtime, thread));
-        Assert.Empty(await TurnAgentsAsync(runtime, new ThreadKey(thread.SessionId, "main")));
+        Assert.Empty(await TurnAgentsAsync(runtime, new ThreadKey(thread.SessionId, (await runtime.SessionStore.LoadSessionAsync(thread.SessionId))!.FirstThreadId!)));
     }
 
     [Fact]
@@ -272,7 +272,7 @@ public sealed class AgentChannelTests
         await FinishAsync(channel);
 
         Assert.IsType<AgentAdmission.Started>(admission);
-        Assert.Equal(["first"], await TurnAgentsAsync(runtime, Main(channel)));
+        Assert.Equal(["first"], await TurnAgentsAsync(runtime, (await MainAsync(runtime, channel))));
     }
 
     [Fact]
@@ -328,7 +328,7 @@ public sealed class AgentChannelTests
         Assert.Equal(2, routed.Count);
         Assert.All(routed, context => Assert.Equal(Slack, context.Key));
         Assert.Equal(["one", "two"], routed.Select(context => context.Input!.Text));
-        Assert.Equal(["first", "other"], await TurnAgentsAsync(runtime, Main(channel)));
+        Assert.Equal(["first", "other"], await TurnAgentsAsync(runtime, (await MainAsync(runtime, channel))));
     }
 
     [Fact]
@@ -349,7 +349,7 @@ public sealed class AgentChannelTests
         await SendAndFinishAsync(second, "two");
 
         Assert.Equal(first.Scope, second.Scope);
-        Assert.Equal(["first", "other"], await TurnAgentsAsync(runtime, Main(second)));
+        Assert.Equal(["first", "other"], await TurnAgentsAsync(runtime, (await MainAsync(runtime, second))));
     }
 
     [Fact]
@@ -365,7 +365,7 @@ public sealed class AgentChannelTests
 
         var side = new ThreadKey(channel.Scope.SessionId, "side");
         Assert.Equal(["other"], await TurnAgentsAsync(runtime, side));
-        Assert.Empty(await TurnAgentsAsync(runtime, Main(channel)));
+        Assert.Empty(await TurnAgentsAsync(runtime, (await MainAsync(runtime, channel))));
     }
 
     [Fact]
@@ -383,10 +383,10 @@ public sealed class AgentChannelTests
         Assert.IsType<AgentAdmission.NoExecution>(admission);
         Assert.Empty(channel.Runs);
         var main = await runtime.SessionStore.ProjectThreadAsync(
-            channel.Scope.SessionId, "main", ThreadProjectionPurpose.ThreadHistory);
+            channel.Scope.SessionId, (await runtime.SessionStore.LoadSessionAsync(channel.Scope.SessionId))!.FirstThreadId!, ThreadProjectionPurpose.ThreadHistory);
         Assert.Empty(main!.Messages);
         Assert.Equal(0, client.Calls);
-        Assert.Equal(new ThreadKey(channel.Scope.SessionId, "main"), (await channel.ResolveAsync(null)).Thread);
+        Assert.Equal((await MainAsync(runtime, channel)), (await channel.ResolveAsync(null)).Thread);
     }
 
     [Fact]
@@ -453,7 +453,7 @@ public sealed class AgentChannelTests
 
         await SendAndFinishAsync(channel, "hi");
 
-        var started = Assert.Single(await StartsAsync(runtime, Main(channel)));
+        var started = Assert.Single(await StartsAsync(runtime, (await MainAsync(runtime, channel))));
         Assert.NotNull(started.Labels);
         Assert.Equal("slack", started.Labels![ChannelLabels.Kind]);
         Assert.Equal("slack:T1/C1/1712.55", started.Labels[ChannelLabels.Key]);
@@ -488,18 +488,18 @@ public sealed class AgentChannelTests
         var channel = await runtime.Channels.GetOrOpenAsync(Slack, new ChannelOptions());
         await channel.SayAsync("The full reply the caller only half heard.");
         var history = await runtime.SessionStore.ProjectThreadAsync(
-            channel.Scope.SessionId, "main", ThreadProjectionPurpose.ThreadHistory);
+            channel.Scope.SessionId, (await runtime.SessionStore.LoadSessionAsync(channel.Scope.SessionId))!.FirstThreadId!, ThreadProjectionPurpose.ThreadHistory);
         var messageId = Assert.Single(history!.Messages).MessageId!;
 
         await channel.ReplaceMessageAsync(messageId, "The full reply", "heard");
 
         history = await runtime.SessionStore.ProjectThreadAsync(
-            channel.Scope.SessionId, "main", ThreadProjectionPurpose.ThreadHistory);
+            channel.Scope.SessionId, (await runtime.SessionStore.LoadSessionAsync(channel.Scope.SessionId))!.FirstThreadId!, ThreadProjectionPurpose.ThreadHistory);
         var replaced = Assert.Single(history!.Messages);
         Assert.Equal(messageId, replaced.MessageId);
         Assert.Equal(ChatRole.Assistant, replaced.Role);
         Assert.Equal("The full reply", replaced.Text);
-        var events = await runtime.SessionStore.CollectThreadEventsAsync(Main(channel)) ?? [];
+        var events = await runtime.SessionStore.CollectThreadEventsAsync((await MainAsync(runtime, channel))) ?? [];
         var replacement = Assert.Single(events.OfType<ThreadMessageReplacedEvent>());
         Assert.Equal("heard", replacement.Reason);
         Assert.Equal("slack:T1/C1/1712.55", replacement.Labels![ChannelLabels.Key]);
@@ -526,13 +526,13 @@ public sealed class AgentChannelTests
 
         Assert.Equal("slack:C1:1712.55", duplicate.ClientInputId);
         var main = await runtime.SessionStore.ProjectThreadAsync(
-            channel.Scope.SessionId, "main", ThreadProjectionPurpose.ThreadHistory);
+            channel.Scope.SessionId, (await runtime.SessionStore.LoadSessionAsync(channel.Scope.SessionId))!.FirstThreadId!, ThreadProjectionPurpose.ThreadHistory);
         var user = Assert.Single(main!.Messages, message => message.Role == ChatRole.User);
         Assert.Equal("hi", user.Text);
         Assert.Equal("Ada", user.AuthorName);
         Assert.Equal("U1", user.GetAuthorId());
         Assert.Equal("msg-caption-1", user.MessageId);
-        var turnInput = Assert.Single(Assert.Single(await StartsAsync(runtime, Main(channel))).Inputs);
+        var turnInput = Assert.Single(Assert.Single(await StartsAsync(runtime, (await MainAsync(runtime, channel)))).Inputs);
         Assert.Equal(new AgentTurnInput("slack:C1:1712.55", "U1", "Ada"), turnInput);
     }
 
@@ -627,11 +627,12 @@ public sealed class AgentChannelTests
 
     private static async Task<ThreadKey> AppThreadAsync(AgentRuntime runtime)
     {
-        var session = await runtime.CreateSessionAsync();
-        return new ThreadKey(session, await runtime.CreateThreadAsync(session, "app"));
+        var session = (await runtime.CreateSessionAsync()).SessionId;
+        return new ThreadKey(session, (await runtime.CreateThreadAsync(session, "app")).ThreadId);
     }
 
-    private static ThreadKey Main(AgentChannel channel) => new(channel.Scope.SessionId, "main");
+    private static async Task<ThreadKey> MainAsync(AgentRuntime runtime, AgentChannel channel) =>
+        new(channel.Scope.SessionId, (await runtime.SessionStore.LoadSessionAsync(channel.Scope.SessionId))!.FirstThreadId!);
 
     private static async Task SendAndFinishAsync(AgentChannel channel, string text)
     {

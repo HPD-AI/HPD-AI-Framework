@@ -58,9 +58,9 @@ public sealed class RuntimeExtensionTests
         _ = await runtime.RunAsync("warm up", agentId: "writer");
         var handler = new ProbeWorkHandler();
         feature.Context.AddInput(AgentInputRoutingClass.Work, handler);
-        var session = await runtime.CreateSessionAsync();
+        var session = (await runtime.CreateSessionAsync()).Key;
 
-        var run = runtime.RunAsync(new ProbeWorkInput { SessionId = session, ThreadId = "main", AgentId = "writer", Text = "do it" });
+        var run = runtime.RunAsync(new ProbeWorkInput { SessionId = session.SessionId, ThreadId = session.ThreadId, AgentId = "writer", Text = "do it" });
 
         Assert.IsType<AgentAdmission.Started>(await run.Started.WaitAsync(Wait));
         var completed = Assert.IsType<AgentInputResult.Completed>(await run.Completion.WaitAsync(Wait));
@@ -77,9 +77,9 @@ public sealed class RuntimeExtensionTests
         builder.AddAgent("writer", Agent("writer", new FixedClient("done")));
         await using var runtime = await builder.BuildAsync();
         feature.Context.AddInput(AgentInputRoutingClass.ActiveControl, new ProbeControlHandler());
-        var session = await runtime.CreateSessionAsync();
+        var session = (await runtime.CreateSessionAsync()).Key;
 
-        var run = runtime.RunAsync(new ProbeControlInput { SessionId = session, ThreadId = "main", AgentId = "writer" });
+        var run = runtime.RunAsync(new ProbeControlInput { SessionId = session.SessionId, ThreadId = session.ThreadId, AgentId = "writer" });
 
         Assert.IsType<AgentAdmission.NoExecution>(await run.Started.WaitAsync(Wait));
         var control = Assert.IsType<AgentInputResult.Control>(await run.Completion.WaitAsync(Wait));
@@ -199,12 +199,12 @@ public sealed class RuntimeExtensionTests
         var feature = builder.GetOrAddFeature(() => new ProbeFeature());
         builder.AddAgent("worker", Agent("worker", new FixedClient("done")));
         await using var runtime = await builder.BuildAsync();
-        var session = await runtime.CreateSessionAsync();
+        var session = (await runtime.CreateSessionAsync()).SessionId;
         await runtime.CreateThreadAsync(session, "node");
         var node = new ThreadKey(session, "node");
         var roots = new ThreadKey[2];
         for (var index = 0; index < roots.Length; index++)
-            roots[index] = new ThreadKey(session, await runtime.CreateThreadAsync(session, $"run-{index}"));
+            roots[index] = new ThreadKey(session, (await runtime.CreateThreadAsync(session, $"run-{index}")).ThreadId);
 
         var options = new HPD.Events.EventInboxOptions { Capacity = 10_000 };
         await using var onNode = runtime.Subscribe<AgentEvent>(node, AgentEventHierarchy.ExactThread, options);
@@ -330,8 +330,8 @@ public sealed class RuntimeExtensionTests
 
     private static async Task<ThreadKey> NewThread(AgentRuntime runtime)
     {
-        var session = await runtime.CreateSessionAsync();
-        return new ThreadKey(session, await runtime.CreateThreadAsync(session, "root"));
+        var session = (await runtime.CreateSessionAsync()).SessionId;
+        return new ThreadKey(session, (await runtime.CreateThreadAsync(session, "root")).ThreadId);
     }
 
     private static async Task<AgentRespondResult> Respond(AgentRuntime runtime, AgentEvent response)

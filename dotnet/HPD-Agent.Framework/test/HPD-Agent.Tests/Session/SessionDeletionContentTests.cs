@@ -12,8 +12,8 @@ public sealed class SessionDeletionContentTests
             .AddAgent("deletion-test", new AgentConfig { Name = "deletion-test" }
                 .WithChatClient(new FakeChatClient()))
             .BuildAsync();
-        var sessionId = await agent.CreateSessionAsync();
-        var thread = new ThreadKey(sessionId, "main");
+        var thread = (await agent.CreateSessionAsync()).Key;
+        var sessionId = thread.SessionId;
         await agent.Content.UploadAsync(thread, new MemoryStream([1, 2, 3]), "notes.txt", "text/plain");
         Assert.Single(await agent.Content.ListAsync(thread));
 
@@ -30,9 +30,10 @@ public sealed class SessionDeletionContentTests
             .AddAgent("thread-deletion-test", new AgentConfig { Name = "thread-deletion-test" }
                 .WithChatClient(new FakeChatClient()))
             .BuildAsync();
-        var sessionId = await agent.CreateSessionAsync();
+        var main = (await agent.CreateSessionAsync()).Key;
+        var sessionId = main.SessionId;
         await agent.CreateThreadAsync(sessionId, "side");
-        var main = new ThreadKey(sessionId, "main");
+
         var side = new ThreadKey(sessionId, "side");
         await agent.Content.UploadAsync(main, new MemoryStream([1]), "main.txt", "text/plain");
         await agent.Content.UploadAsync(side, new MemoryStream([2]), "side.txt", "text/plain");

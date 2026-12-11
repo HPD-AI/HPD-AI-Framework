@@ -117,11 +117,12 @@ public sealed class WorkflowToolTests
         await using var runtime = await Builder(
                 Lead<ReportHarness>(lead), ("researcher", researcher), ("writer", writer))
             .BuildAsync();
-        var sessionId = await runtime.CreateSessionAsync();
+        var caller = (await runtime.CreateSessionAsync()).Key;
+        var sessionId = caller.SessionId;
         var seen = new ConcurrentQueue<AgentEvent>();
         var finished = new TaskCompletionSource();
         using var subscription = runtime.Subscribe<AgentEvent>(
-            new ThreadKey(sessionId, "main"),
+            caller,
             AgentEventHierarchy.ThreadAndDescendants,
             evt =>
             {
@@ -161,7 +162,7 @@ public sealed class WorkflowToolTests
             .AddWorkflow("one", AgentWorkflow.Create("one").AddAgent("work", "worker").Start("work"))
             .BuildAsync();
 
-        var turn = await Ask(runtime, await runtime.CreateSessionAsync());
+        var turn = await Ask(runtime, (await runtime.CreateSessionAsync()).SessionId);
 
         Assert.Equal("noted", turn.Text);
         Assert.Contains("model is down", ToolResult(lead.Calls.ElementAt(1)));
@@ -178,11 +179,12 @@ public sealed class WorkflowToolTests
                 .WithToolHarness<ReportHarness>())
             .BuildAsync();
 
-        var sessionId = await runtime.CreateSessionAsync();
+        var caller = (await runtime.CreateSessionAsync()).Key;
+        var sessionId = caller.SessionId;
         // The agents inside a workflow ask for themselves; the caller sees the request beneath its own thread.
         var asked = new ConcurrentQueue<PermissionRequestEvent>();
         using var subscription = runtime.Subscribe<PermissionRequestEvent>(
-            new ThreadKey(sessionId, "main"),
+            caller,
             AgentEventHierarchy.ThreadAndDescendants,
             async request =>
             {
@@ -230,7 +232,7 @@ public sealed class WorkflowToolTests
 
         var turn = await Ask(
             runtime,
-            await runtime.CreateSessionAsync(),
+            (await runtime.CreateSessionAsync()).SessionId,
             new WorkflowRunConfig { Clients = { Chat = new ChatClientConfig { Temperature = 0.1, Seed = 1 } } },
             new WorkflowRunConfig
             {
@@ -271,10 +273,11 @@ public sealed class WorkflowToolTests
                 .WithChatClient(researcher)
                 .WithToolHarness<ReportHarness>())
             .BuildAsync();
-        var sessionId = await runtime.CreateSessionAsync();
+        var caller = (await runtime.CreateSessionAsync()).Key;
+        var sessionId = caller.SessionId;
         var asked = new ConcurrentQueue<PermissionRequestEvent>();
         using var subscription = runtime.Subscribe<PermissionRequestEvent>(
-            new ThreadKey(sessionId, "main"), AgentEventHierarchy.ThreadAndDescendants, asked.Enqueue);
+            caller, AgentEventHierarchy.ThreadAndDescendants, asked.Enqueue);
 
         var turn = await Ask(runtime, sessionId, new WorkflowRunConfig
         {
@@ -294,7 +297,7 @@ public sealed class WorkflowToolTests
         await using var runtime = await Builder(Lead<NamedHarness>(lead), ("worker", worker))
             .AddWorkflow("one", AgentWorkflow.Create("one").AddAgent("work", "worker").Start("work"))
             .BuildAsync();
-        var sessionId = await runtime.CreateSessionAsync();
+        var sessionId = (await runtime.CreateSessionAsync()).SessionId;
 
         await Ask(runtime, sessionId, new WorkflowRunConfig
         {
@@ -326,10 +329,11 @@ public sealed class WorkflowToolTests
                 .Start("wait")
                 .From("wait").To("work").Done())
             .BuildAsync();
-        var sessionId = await runtime.CreateSessionAsync();
+        var caller = (await runtime.CreateSessionAsync()).Key;
+        var sessionId = caller.SessionId;
         var finished = new TaskCompletionSource<WorkflowCompletedEvent>(TaskCreationOptions.RunContinuationsAsynchronously);
         using var subscription = runtime.Subscribe<WorkflowCompletedEvent>(
-            new ThreadKey(sessionId, "main"), AgentEventHierarchy.ThreadAndDescendants, evt => finished.TrySetResult(evt));
+            caller, AgentEventHierarchy.ThreadAndDescendants, evt => finished.TrySetResult(evt));
 
         var turn = await Ask(runtime, sessionId, Array.Empty<WorkflowRunConfig>());
 
@@ -362,7 +366,7 @@ public sealed class WorkflowToolTests
                 .AddAgent("work", "worker", node => node.UseOwnThread(ThreadRetention.Reuse))
                 .Start("work"))
             .BuildAsync();
-        var sessionId = await runtime.CreateSessionAsync();
+        var sessionId = (await runtime.CreateSessionAsync()).SessionId;
 
         WorkflowRunConfig[] approve =
             [new WorkflowRunConfig { Security = new AgentSecurityRunConfig { Approval = AgentApprovalPolicy.AutoApprove } }];

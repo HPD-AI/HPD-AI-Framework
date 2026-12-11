@@ -386,12 +386,12 @@ public class AgentConfigWithToolTests
         await using var agent = await builder
             .AddAgent(config.Name, config.WithToolHarness<ReflectionAdvancedToolHarness>())
             .BuildAsync(CancellationToken.None);
-        await agent.CreateSessionAsync("generated-lifecycle");
+        var first = (await agent.CreateSessionAsync("generated-lifecycle")).Key;
         var input = new UserMessagesInputEvent
         {
             Messages = [new ChatMessage(ChatRole.User, "Please escalate this.")],
-            SessionId = "generated-lifecycle",
-            ThreadId = "main",
+            SessionId = first.SessionId,
+            ThreadId = first.ThreadId,
             RunConfig = new AgentRunConfig { Security = new AgentSecurityRunConfig { Approval = AgentApprovalPolicy.AutoApprove } }
         };
         if (cancelAfterFunction)
@@ -415,7 +415,7 @@ public class AgentConfigWithToolTests
             await agent.RunAsync(input, CancellationToken.None);
         }
 
-        var parentEvents = await agent.SessionStore.CollectThreadEventsAsync("generated-lifecycle", "main");
+        var parentEvents = await agent.SessionStore.CollectThreadEventsAsync(first);
         Assert.DoesNotContain(parentEvents!, evt => evt is MiddlewareErrorEvent { SourceName: "AfterFunctionMiddleware" });
         Assert.True(parentEvents!.OfType<SubAgentInvocationStartedEvent>().Any(),
             string.Join("\n", parentEvents.Select(evt => TestEventApplication.Codec.Serialize(evt))));

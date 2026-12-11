@@ -6,8 +6,6 @@ namespace HPD.Agent.Tests.Core;
 
 public sealed class AgentExecutionsTests
 {
-    private const string Thread = "main";
-
     [Fact]
     public async Task ListAsync_ReturnsEveryAgentsExecutionsOldestFirst()
     {
@@ -19,12 +17,12 @@ public sealed class AgentExecutionsTests
             Name = "Planner",
             Clients = new AgentClientsConfig { Chat = TestChatProviderComposition.Chat() }
         });
-        var sessionId = await agent.CreateSessionAsync();
+        var thread = (await agent.CreateSessionAsync()).Key;
 
-        await agent.RunAsync(Message(sessionId, "first"));
-        await agent.RunAsync(Message(sessionId, "second") with { AgentId = "planner" });
+        await agent.RunAsync(Message(thread, "first"));
+        await agent.RunAsync(Message(thread, "second") with { AgentId = "planner" });
 
-        var executions = await agent.Executions.ListAsync(new ThreadKey(sessionId, Thread));
+        var executions = await agent.Executions.ListAsync(thread);
 
         Assert.NotNull(executions);
         Assert.Equal([(await agent.GetAgentAsync()).AgentId, "planner"], executions!.Select(static execution => execution.AgentId));
@@ -43,23 +41,23 @@ public sealed class AgentExecutionsTests
             Name = "Planner",
             Clients = new AgentClientsConfig { Chat = TestChatProviderComposition.Chat() }
         });
-        var first = await agent.CreateSessionAsync();
-        var second = await agent.CreateSessionAsync();
+        var first = (await agent.CreateSessionAsync()).Key;
+        var second = (await agent.CreateSessionAsync()).Key;
 
         await agent.RunAsync(Message(first, "one"));
         await agent.RunAsync(Message(first, "two") with { AgentId = "planner" });
         await agent.RunAsync(Message(second, "three"));
 
         var all = await agent.Executions.QueryAsync(new ThreadExecutionQuery((await agent.GetAgentAsync()).AgentId));
-        var inSecond = await agent.Executions.QueryAsync(new ThreadExecutionQuery((await agent.GetAgentAsync()).AgentId, second));
+        var inSecond = await agent.Executions.QueryAsync(new ThreadExecutionQuery((await agent.GetAgentAsync()).AgentId, second.SessionId));
         var planner = await agent.Executions.QueryAsync(new ThreadExecutionQuery("planner"));
 
-        Assert.Equal([second, first], all.Select(static execution => execution.SessionId));
+        Assert.Equal([second.SessionId, first.SessionId], all.Select(static execution => execution.SessionId));
         var defaultAgent = await agent.GetAgentAsync();
         Assert.All(all, execution => Assert.Equal(defaultAgent.AgentId, execution.AgentId));
         Assert.All(all, static execution => Assert.Equal(ThreadExecutionStatus.Succeeded, execution.Status));
-        Assert.Equal(second, Assert.Single(inSecond).SessionId);
-        Assert.Equal(first, Assert.Single(planner).SessionId);
+        Assert.Equal(second.SessionId, Assert.Single(inSecond).SessionId);
+        Assert.Equal(first.SessionId, Assert.Single(planner).SessionId);
     }
 
     [Fact]
@@ -67,10 +65,9 @@ public sealed class AgentExecutionsTests
     {
         var client = new GatedChatClient();
         await using var agent = await BuildAsync(client);
-        var sessionId = await agent.CreateSessionAsync();
-        var thread = new ThreadKey(sessionId, Thread);
+        var thread = (await agent.CreateSessionAsync()).Key;
 
-        var run = agent.RunAsync(Message(sessionId, "hello"));
+        var run = agent.RunAsync(Message(thread, "hello"));
         var started = Assert.IsType<AgentAdmission.Started>(await run.Started.WaitAsync(TimeSpan.FromSeconds(10)));
 
         var live = Assert.Single((await agent.Executions.ListAsync(thread))!);
@@ -87,11 +84,11 @@ public sealed class AgentExecutionsTests
     {
         var client = new GatedChatClient();
         await using var agent = await BuildAsync(client);
-        var sessionId = await agent.CreateSessionAsync();
+        var thread = (await agent.CreateSessionAsync()).Key;
 
-        Assert.Null(await agent.Executions.ListAsync(new ThreadKey(sessionId, "missing")));
-        Assert.Null(await agent.Executions.GetAsync(new ThreadKey(sessionId, Thread), "missing"));
-        Assert.Null(await agent.Executions.WaitForFinishAsync(new ThreadKey(sessionId, Thread), "missing"));
+        Assert.Null(await agent.Executions.ListAsync(new ThreadKey(thread.SessionId, "missing")));
+        Assert.Null(await agent.Executions.GetAsync(thread, "missing"));
+        Assert.Null(await agent.Executions.WaitForFinishAsync(thread, "missing"));
     }
 
     [Fact]
@@ -99,9 +96,8 @@ public sealed class AgentExecutionsTests
     {
         var client = new GatedChatClient();
         await using var agent = await BuildAsync(client);
-        var sessionId = await agent.CreateSessionAsync();
-        var thread = new ThreadKey(sessionId, Thread);
-        var run = agent.RunAsync(Message(sessionId, "hello"));
+        var thread = (await agent.CreateSessionAsync()).Key;
+        var run = agent.RunAsync(Message(thread, "hello"));
         var started = Assert.IsType<AgentAdmission.Started>(await run.Started.WaitAsync(TimeSpan.FromSeconds(10)));
 
         var wait = agent.Executions.WaitForFinishAsync(thread, started.ThreadExecutionId);
@@ -120,13 +116,13 @@ public sealed class AgentExecutionsTests
         var client = new GatedChatClient();
         client.Release();
         await using var agent = await BuildAsync(client);
-        var sessionId = await agent.CreateSessionAsync();
-        var run = agent.RunAsync(Message(sessionId, "hello"));
+        var thread = (await agent.CreateSessionAsync()).Key;
+        var run = agent.RunAsync(Message(thread, "hello"));
         var started = Assert.IsType<AgentAdmission.Started>(await run.Started.WaitAsync(TimeSpan.FromSeconds(10)));
         await run.Completion.WaitAsync(TimeSpan.FromSeconds(10));
 
         var finished = await agent.Executions
-            .WaitForFinishAsync(new ThreadKey(sessionId, Thread), started.ThreadExecutionId)
+            .WaitForFinishAsync(thread, started.ThreadExecutionId)
             .WaitAsync(TimeSpan.FromSeconds(10));
 
         Assert.Equal(ThreadExecutionStatus.Succeeded, finished!.Status);
@@ -137,16 +133,15 @@ public sealed class AgentExecutionsTests
     {
         var client = new GatedChatClient();
         await using var agent = await BuildAsync(client);
-        var sessionId = await agent.CreateSessionAsync();
-        var thread = new ThreadKey(sessionId, Thread);
-        var run = agent.RunAsync(Message(sessionId, "hello"));
+        var thread = (await agent.CreateSessionAsync()).Key;
+        var run = agent.RunAsync(Message(thread, "hello"));
         var started = Assert.IsType<AgentAdmission.Started>(await run.Started.WaitAsync(TimeSpan.FromSeconds(10)));
         await client.Entered.Task.WaitAsync(TimeSpan.FromSeconds(10));
 
         var cancel = await agent.RunAsync(new CancelInputEvent
         {
-            SessionId = sessionId,
-            ThreadId = Thread,
+            SessionId = thread.SessionId,
+            ThreadId = thread.ThreadId,
             ThreadExecutionId = started.ThreadExecutionId
         });
         Assert.Equal(AgentInputDisposition.Accepted, Assert.IsType<AgentInputResult.Control>(cancel).Disposition);
@@ -163,25 +158,25 @@ public sealed class AgentExecutionsTests
     {
         var client = new GatedChatClient();
         await using var agent = await BuildAsync(client);
-        var sessionId = await agent.CreateSessionAsync();
-        var run = agent.RunAsync(Message(sessionId, "hello"));
+        var thread = (await agent.CreateSessionAsync()).Key;
+        var run = agent.RunAsync(Message(thread, "hello"));
         var started = Assert.IsType<AgentAdmission.Started>(await run.Started.WaitAsync(TimeSpan.FromSeconds(10)));
         using var stop = new CancellationTokenSource(TimeSpan.FromMilliseconds(100));
 
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
-            agent.Executions.WaitForFinishAsync(new ThreadKey(sessionId, Thread), started.ThreadExecutionId, stop.Token));
+            agent.Executions.WaitForFinishAsync(thread, started.ThreadExecutionId, stop.Token));
 
         // Stopping the wait leaves the execution running.
         Assert.Equal(ThreadExecutionStatus.Active,
-            (await agent.Executions.GetAsync(new ThreadKey(sessionId, Thread), started.ThreadExecutionId))!.Status);
+            (await agent.Executions.GetAsync(thread, started.ThreadExecutionId))!.Status);
         client.Release();
         await run.Completion.WaitAsync(TimeSpan.FromSeconds(10));
     }
 
-    private static UserMessagesInputEvent Message(string sessionId, string text) => new()
+    private static UserMessagesInputEvent Message(ThreadKey thread, string text) => new()
     {
-        SessionId = sessionId,
-        ThreadId = Thread,
+        SessionId = thread.SessionId,
+        ThreadId = thread.ThreadId,
         Messages = [new ChatMessage(ChatRole.User, text)]
     };
 

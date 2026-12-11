@@ -26,7 +26,7 @@ test('session input and observation resume from the last applied anchor event', 
     baseUrl: 'https://example.test',
     fetch: async (url, init) => {
       urls.push(url);
-      if (url.pathname === '/sessions') return Response.json({ id: 's' });
+      if (url.pathname === '/sessions') return Response.json({ id: 's', firstThreadId: 'main' });
       if (url.pathname.endsWith('/state')) return Response.json({ observedCursor: { sequenceNumber: 9 } });
       if (url.pathname.endsWith('/inputs')) {
         // The route names the thread; the input names the agent that runs it.
@@ -87,7 +87,7 @@ test('descendant events are deduped per thread and observation resumes from the 
   const client = new AgentClient({
     baseUrl: 'https://example.test',
     fetch: async url => {
-      if (url.pathname === '/sessions') return Response.json({ id: 's' });
+      if (url.pathname === '/sessions') return Response.json({ id: 's', firstThreadId: 'main' });
       const after = url.searchParams.get('after');
       afters.push(after);
       assert.equal(url.searchParams.get('hierarchy'), 'threadAndDescendants');
@@ -122,11 +122,32 @@ test('descendant events are deduped per thread and observation resumes from the 
   assert.deepEqual(afters, ['0', firstChild]);
 });
 
+test('creating a session returns a handle on the first thread the server names', async () => {
+  const client = new AgentClient({
+    baseUrl: 'https://example.test',
+    fetch: async url => url.pathname === '/sessions'
+      ? Response.json({ id: 's', firstThreadId: '3f9c2a' })
+      : assert.fail(`Unexpected request ${url}`),
+  });
+  const { session, thread } = await client.sessions.create({}, { agentId: 'assistant' });
+  assert.equal(session.id, 's');
+  assert.equal(thread.sessionId, 's');
+  assert.equal(thread.id, '3f9c2a');
+});
+
+test('creating a session refuses a response without a first thread', async () => {
+  const client = new AgentClient({
+    baseUrl: 'https://example.test',
+    fetch: async () => Response.json({ id: 's' }),
+  });
+  await assert.rejects(client.sessions.create(), /without a first thread/);
+});
+
 test('a cursor token that does not name the event thread stops observation', async () => {
   const client = new AgentClient({
     baseUrl: 'https://example.test',
     fetch: async url => url.pathname === '/sessions'
-      ? Response.json({ id: 's' })
+      ? Response.json({ id: 's', firstThreadId: 'main' })
       : new Response(committed('c1', token(['main', 3]), 1, child)),
   });
   const { thread } = await client.sessions.create({}, { agentId: 'assistant' });
@@ -139,7 +160,7 @@ test('a failed handler leaves the event unapplied and stops observation', async 
   const client = new AgentClient({
     baseUrl: 'https://example.test',
     fetch: async url => url.pathname === '/sessions'
-      ? Response.json({ id: 's' })
+      ? Response.json({ id: 's', firstThreadId: 'main' })
       : new Response(delta('one', '1')),
   });
   const { thread } = await client.sessions.create({}, { agentId: 'assistant' });
@@ -155,7 +176,7 @@ test('a message sent while the thread runs joins the running turn', async () => 
   const client = new AgentClient({
     baseUrl: 'https://example.test',
     fetch: async url => url.pathname === '/sessions'
-      ? Response.json({ id: 's' })
+      ? Response.json({ id: 's', firstThreadId: 'main' })
       : Response.json({ admission: { type: 'joined', threadExecutionId: 'running' } }, { status: 202 }),
   });
   const { thread } = await client.sessions.create({}, { agentId: 'assistant' });
@@ -170,7 +191,7 @@ test('unknown events are delivered with their route', async () => {
   const client = new AgentClient({
     baseUrl: 'https://example.test',
     fetch: async url => {
-      if (url.pathname === '/sessions') return Response.json({ id: 's' });
+      if (url.pathname === '/sessions') return Response.json({ id: 's', firstThreadId: 'main' });
       assert.equal(url.searchParams.get('after'), '8');
       return new Response('event: agent-event\nid: 9\ndata: ' + JSON.stringify({
         event: { version: '1.0', type: 'APP_EVENT', threadSequenceNumber: 9, value: 'custom' },
@@ -198,7 +219,7 @@ test('a family handler and an event handler both receive a member', async () => 
   const client = new AgentClient({
     baseUrl: 'https://example.test',
     fetch: async url => {
-      if (url.pathname === '/sessions') return Response.json({ id: 's' });
+      if (url.pathname === '/sessions') return Response.json({ id: 's', firstThreadId: 'main' });
       return new Response('event: agent-event\nid: 9\ndata: ' + JSON.stringify({
         event: { version: '1.0', type: 'TEXT_DELTA', threadSequenceNumber: 9, text: 'hi', messageId: 'm' },
         route: { origin, path: [origin] },
@@ -225,7 +246,7 @@ test('multipart upload delegates boundary creation to fetch and uses the file fi
     baseUrl: 'https://example.test',
     headers: { 'Content-Type': 'application/json' },
     fetch: async (url, init) => {
-      if (url.pathname === '/sessions') return Response.json({ id: 's' });
+      if (url.pathname === '/sessions') return Response.json({ id: 's', firstThreadId: 'main' });
       assert.equal(url.pathname, '/sessions/s/threads/main/content');
       assert.equal(init.headers.has('Content-Type'), false);
       const file = init.body.get('file');
@@ -268,7 +289,7 @@ test('history projects committed messages through the observed journal head', as
   const client = new AgentClient({
     baseUrl: 'https://example.test',
     fetch: async url => {
-      if (url.pathname === '/sessions') return Response.json({ id: 's' });
+      if (url.pathname === '/sessions') return Response.json({ id: 's', firstThreadId: 'main' });
       if (url.pathname.endsWith('/state')) {
         return Response.json({ observedCursor: { sequenceNumber: 3 } });
       }
@@ -725,7 +746,7 @@ test('a message for a thread another agent is running is queued behind it', asyn
   const client = new AgentClient({
     baseUrl: 'https://example.test',
     fetch: async url => url.pathname === '/sessions'
-      ? Response.json({ id: 's' })
+      ? Response.json({ id: 's', firstThreadId: 'main' })
       : Response.json({ admission: { type: 'queued', activeThreadExecutionId: 'other-agent-turn' } }, { status: 202 }),
   });
   const { thread } = await client.sessions.create({}, { agentId: 'assistant' });

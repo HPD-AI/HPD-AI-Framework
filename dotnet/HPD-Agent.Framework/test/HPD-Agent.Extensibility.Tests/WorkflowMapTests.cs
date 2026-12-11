@@ -136,7 +136,7 @@ public sealed class WorkflowMapTests
             asked.Enqueue(request.AgentId);
             await runtime.RunAsync(request.Approve());
         });
-        var sessionId = await runtime.CreateSessionAsync();
+        var sessionId = (await runtime.CreateSessionAsync()).SessionId;
 
         var result = await runtime.RunWorkflowAsync("review", "go", sessionId).Completion.WaitAsync(Wait);
 
@@ -204,7 +204,7 @@ public sealed class WorkflowMapTests
                 .From("research").To("edit").Done()
                 .From("edit").To("send").Done())
             .BuildAsync();
-        var sessionId = await runtime.CreateSessionAsync();
+        var sessionId = (await runtime.CreateSessionAsync()).SessionId;
 
         var result = await runtime.RunWorkflowAsync("post", "Write.", sessionId).Completion.WaitAsync(Wait);
         var again = await runtime.RunWorkflowAsync("post", "Again.", sessionId).Completion.WaitAsync(Wait);

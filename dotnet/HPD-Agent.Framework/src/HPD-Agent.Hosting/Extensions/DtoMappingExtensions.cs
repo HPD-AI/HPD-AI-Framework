@@ -19,7 +19,8 @@ public static class DtoMappingExtensions
             session.Id,
             session.CreatedAt,
             session.LastActivity,
-            session.Metadata.Count > 0 ? session.Metadata : null);
+            session.Metadata.Count > 0 ? session.Metadata : null,
+            session.FirstThreadId);
     }
 
     /// <summary>

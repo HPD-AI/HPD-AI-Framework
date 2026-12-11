@@ -25,9 +25,9 @@ public sealed class ThreadStateHierarchyEndpointTests : IClassFixture<TestWebApp
     public async Task GetState_WithHierarchy_ReturnsASubagentsPendingRequestWithItsThread()
     {
         var runtime = _host.Runtime;
-        var sessionId = await runtime.CreateSessionAsync();
-        var main = new ThreadKey(sessionId, "main");
-        var child = new ThreadKey(sessionId, await runtime.CreateThreadAsync(sessionId, "child", parent: main));
+        var main = (await runtime.CreateSessionAsync()).Key;
+        var sessionId = main.SessionId;
+        var child = new ThreadKey(sessionId, (await runtime.CreateThreadAsync(sessionId, "child", parent: main)).ThreadId);
         var agent = await runtime.GetAgentAsync(null);
         var controller = ThreadExecutionControllerRegistry.For(_host.Store);
         var acquired = await controller.TryAcquireAsync(
@@ -55,11 +55,11 @@ public sealed class ThreadStateHierarchyEndpointTests : IClassFixture<TestWebApp
 
         try
         {
-            using var exact = await GetStateAsync($"/sessions/{sessionId}/threads/main/state");
+            using var exact = await GetStateAsync($"/sessions/{sessionId}/threads/{main.ThreadId}/state");
             exact.RootElement.GetProperty("pendingRequests").GetArrayLength().Should().Be(0);
 
             using var observed = await GetStateAsync(
-                $"/sessions/{sessionId}/threads/main/state?hierarchy=threadAndDescendants");
+                $"/sessions/{sessionId}/threads/{main.ThreadId}/state?hierarchy=threadAndDescendants");
             var pending = observed.RootElement.GetProperty("pendingRequests").EnumerateArray().Should().ContainSingle().Subject;
             pending.GetProperty("thread").GetProperty("sessionId").GetString().Should().Be(sessionId);
             pending.GetProperty("thread").GetProperty("threadId").GetString().Should().Be(child.ThreadId);
@@ -75,9 +75,9 @@ public sealed class ThreadStateHierarchyEndpointTests : IClassFixture<TestWebApp
     [Fact]
     public async Task GetState_WithAnUnknownHierarchy_IsABadRequest()
     {
-        var sessionId = await _host.Runtime.CreateSessionAsync();
+        var first = (await _host.Runtime.CreateSessionAsync()).Key;
 
-        var response = await _client.GetAsync($"/sessions/{sessionId}/threads/main/state?hierarchy=everything");
+        var response = await _client.GetAsync($"/sessions/{first.SessionId}/threads/{first.ThreadId}/state?hierarchy=everything");
 
         response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
         (await response.Content.ReadAsStringAsync()).Should().Contain("InvalidEventHierarchy");

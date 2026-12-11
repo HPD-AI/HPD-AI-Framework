@@ -37,17 +37,18 @@ public sealed class RuntimeCatalogTests
             .AddAgent("HPD-Agent", ParentConfig()
                 .WithToolHarness<CatalogTestHarness>())
             .BuildAsync();
-        var sessionId = await agent.CreateSessionAsync();
+        var first = (await agent.CreateSessionAsync()).Key;
+        var sessionId = first.SessionId;
 
         await agent.RunAsync(new UserMessagesInputEvent
         {
             Messages = [new ChatMessage(ChatRole.User, "Please escalate this.")],
             SessionId = sessionId,
-            ThreadId = "main",
+            ThreadId = first.ThreadId,
             RunConfig = new AgentRunConfig { Security = new AgentSecurityRunConfig { Approval = AgentApprovalPolicy.AutoApprove } }
         });
 
-        var parentEvents = await agent.SessionStore.CollectThreadEventsAsync(sessionId, "main");
+        var parentEvents = await agent.SessionStore.CollectThreadEventsAsync(first);
         var invocation = Assert.Single(parentEvents!.OfType<SubAgentInvocationStartedEvent>());
         Assert.Equal("test/support-escalation", invocation.ChildAgentId);
         Assert.Contains(parentEvents!.OfType<SubAgentInvocationCompletedEvent>(), evt => evt.InvocationId == invocation.InvocationId);
@@ -123,13 +124,13 @@ public sealed class RuntimeCatalogTests
         using var subscription = agent.Subscribe<TextDeltaEvent>(evt => { lock (seen) seen.Add(evt.Text); });
 
         var first = await agent.RunAsync("hello");
-        var second = await agent.RunAsync("plan it", sessionId: first.SessionId, agentId: "planner");
-        var third = await agent.RunAsync("thanks", sessionId: first.SessionId);
+        var second = await agent.RunAsync("plan it", sessionId: first.Thread!.Value.SessionId, agentId: "planner");
+        var third = await agent.RunAsync("thanks", sessionId: first.Thread!.Value.SessionId);
 
         Assert.Equal("from the planner", second.Text);
-        Assert.Equal(first.ThreadId, second.ThreadId);
-        Assert.Equal(first.ThreadId, third.ThreadId);
-        var events = await agent.SessionStore.CollectThreadEventsAsync(first.SessionId!, first.ThreadId!);
+        Assert.Equal(first.Thread, second.Thread);
+        Assert.Equal(first.Thread, third.Thread);
+        var events = await agent.SessionStore.CollectThreadEventsAsync(first.Thread!.Value);
         var answeredBy = events!.OfType<ThreadExecutionStartedEvent>().Select(evt => evt.AgentId).ToList();
         Assert.Equal([(await agent.GetAgentAsync()).AgentId, "planner", (await agent.GetAgentAsync()).AgentId], answeredBy);
         lock (seen) Assert.Contains("from the planner", string.Concat(seen));

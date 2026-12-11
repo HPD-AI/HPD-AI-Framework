@@ -80,14 +80,14 @@ public sealed class SseThreadHierarchyReplayTests : IClassFixture<TestWebApplica
     public async Task ThreadAndDescendants_ReplaysChildThreads_AndResumesThemFromTheLastId()
     {
         _factory.FakeChatClient.Clear();
-        var sessionId = await _runtime.CreateSessionAsync();
-        var main = new ThreadKey(sessionId, "main");
-        var child = new ThreadKey(sessionId, await _runtime.CreateThreadAsync(sessionId, "child", parent: main));
-        var sibling = new ThreadKey(sessionId, await _runtime.CreateThreadAsync(sessionId, "sibling"));
+        var main = (await _runtime.CreateSessionAsync()).Key;
+        var sessionId = main.SessionId;
+        var child = new ThreadKey(sessionId, (await _runtime.CreateThreadAsync(sessionId, "child", parent: main)).ThreadId);
+        var sibling = new ThreadKey(sessionId, (await _runtime.CreateThreadAsync(sessionId, "sibling")).ThreadId);
         await RunAsync(main, "on main");
         await RunAsync(child, "on child");
         await RunAsync(sibling, "on sibling");
-        var events = $"/sessions/{sessionId}/threads/main/events?hierarchy=threadAndDescendants";
+        var events = $"/sessions/{sessionId}/threads/{main.ThreadId}/events?hierarchy=threadAndDescendants";
         var mainHead = await HeadAsync(main);
         var childHead = await HeadAsync(child);
 
@@ -122,13 +122,13 @@ public sealed class SseThreadHierarchyReplayTests : IClassFixture<TestWebApplica
     public async Task ExactThread_KeepsTheAnchorsSequenceNumberAsItsId()
     {
         _factory.FakeChatClient.Clear();
-        var sessionId = await _runtime.CreateSessionAsync();
-        var main = new ThreadKey(sessionId, "main");
+        var main = (await _runtime.CreateSessionAsync()).Key;
+        var sessionId = main.SessionId;
         await _runtime.CreateThreadAsync(sessionId, "child", parent: main);
         await RunAsync(main, "on main");
 
         var mainHead = await HeadAsync(main);
-        var replayed = await ReadAsync($"/sessions/{sessionId}/threads/main/events", items => Last(items, main) == mainHead);
+        var replayed = await ReadAsync($"/sessions/{sessionId}/threads/{main.ThreadId}/events", items => Last(items, main) == mainHead);
 
         replayed.Should().OnlyContain(item => item.Origin == main);
         replayed.Should().OnlyContain(item => item.Id == item.Event.ThreadSequenceNumber.ToString());

@@ -29,9 +29,11 @@ public sealed class RealtimeConsumerSetupTests
             .AddAgent("HPD-Agent", new AgentConfig())
             .BuildAsync();
 
+        ThreadKey first;
+
         try
         {
-            await agent.CreateSessionAsync("consumer-realtime-session");
+            first = (await agent.CreateSessionAsync("consumer-realtime-session")).Key;
 
             var userMessage = new ChatMessage(
                 ChatRole.User,
@@ -45,8 +47,8 @@ public sealed class RealtimeConsumerSetupTests
 
             await agent.RunAsync(
                 new UserMessagesInputEvent { Messages = [userMessage],
-                    SessionId = "consumer-realtime-session",
-                    ThreadId = "main",
+                    SessionId = first.SessionId,
+                    ThreadId = first.ThreadId,
                     RunConfig = new AgentRunConfig
                     {
                         Clients = new AgentClientsConfig
@@ -90,7 +92,7 @@ public sealed class RealtimeConsumerSetupTests
             message => Assert.IsType<InputAudioBufferCommitRealtimeClientMessage>(message),
             message => Assert.Null(Assert.IsType<CreateResponseRealtimeClientMessage>(message).Items));
 
-        var thread = await store.ProjectThreadAsync("consumer-realtime-session", "main", ThreadProjectionPurpose.ThreadHistory);
+        var thread = await store.ProjectThreadAsync(first.SessionId, first.ThreadId, ThreadProjectionPurpose.ThreadHistory);
         Assert.NotNull(thread);
         Assert.Equal("Answer this audio.", thread.Messages[0].Text);
         Assert.Equal("Realtime answer.", thread.Messages[^1].Text);

@@ -206,7 +206,7 @@ public sealed class WorkflowOutputTests
         var tech = ContentClient.Text("fixed");
         await using var runtime = await Runtime(
             "desk", Desk(), ("triage", triage), ("billing", billing), ("tech", tech));
-        var sessionId = await runtime.CreateSessionAsync();
+        var sessionId = (await runtime.CreateSessionAsync()).SessionId;
 
         var result = await runtime.RunWorkflowAsync("desk", "it is broken", sessionId).Completion.WaitAsync(Wait);
 
@@ -235,7 +235,7 @@ public sealed class WorkflowOutputTests
                 .Output("tech")
                 .From("triage").To("tech").WhenEquals("handoff_target", "tech").Done(),
             ("triage", triage), ("tech", ContentClient.Text("fixed")));
-        var sessionId = await runtime.CreateSessionAsync();
+        var sessionId = (await runtime.CreateSessionAsync()).SessionId;
 
         var first = await runtime.RunWorkflowAsync("desk", "one", sessionId).Completion.WaitAsync(Wait);
         var second = await runtime.RunWorkflowAsync("desk", "two", sessionId).Completion.WaitAsync(Wait);

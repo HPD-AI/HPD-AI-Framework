@@ -29,8 +29,8 @@ public sealed class AgentSessionService : IAgentSessionService
                 [SessionDto.TitleMetadataKey] = request.Title
             };
         }
-        var sessionId = await _host.Runtime.CreateSessionAsync(request?.SessionId, metadata, cancellationToken)
-            .ConfigureAwait(false);
+        var sessionId = (await _host.Runtime.CreateSessionAsync(request?.SessionId, metadata, cancellationToken)
+            .ConfigureAwait(false)).SessionId;
         var session = await Store.LoadSessionAsync(sessionId, cancellationToken).ConfigureAwait(false)
             ?? throw new InvalidOperationException($"Session '{sessionId}' not found after creation.");
         return ToDto(session);
@@ -110,6 +110,7 @@ public sealed class AgentSessionService : IAgentSessionService
             session.Id,
             session.CreatedAt,
             session.LastActivity,
-            cleanedMetadata);
+            cleanedMetadata,
+            session.FirstThreadId);
     }
 }

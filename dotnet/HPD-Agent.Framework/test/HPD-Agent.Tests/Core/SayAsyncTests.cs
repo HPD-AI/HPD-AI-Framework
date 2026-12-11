@@ -17,9 +17,10 @@ public sealed class SayAsyncTests
         var client = new FakeChatClient();
         var hooks = new HookRecorder();
         await using var runtime = await BuildAsync(client, hooks);
-        var session = await runtime.CreateSessionAsync();
+        var created = (await runtime.CreateSessionAsync()).Key;
+        var session = created.SessionId;
 
-        await runtime.SayAsync(new ThreadKey(session, "main"), "Welcome back.").AsTask().WaitAsync(Timeout);
+        await runtime.SayAsync(created, "Welcome back.").AsTask().WaitAsync(Timeout);
 
         Assert.Empty(client.CapturedRequests);
         Assert.Equal(["BeforeInput:SayInputEvent", "AfterInput:SayInputEvent"], hooks.Calls);
@@ -42,7 +43,8 @@ public sealed class SayAsyncTests
             },
             new HPDAIFunctionFactoryOptions { Name = "Announce", Description = "Looks up the order." });
         await using var runtime = await BuildAsync(client, configure: config => config.WithNativeFunction(tool));
-        var session = await runtime.CreateSessionAsync();
+        var created = (await runtime.CreateSessionAsync()).Key;
+        var session = created.SessionId;
 
         await runtime.RunAsync("Where is my order?", sessionId: session).WaitAsync(Timeout);
 
@@ -72,7 +74,8 @@ public sealed class SayAsyncTests
             }
         };
         await using var runtime = await BuildAsync(client, hooks);
-        var session = await runtime.CreateSessionAsync();
+        var created = (await runtime.CreateSessionAsync()).Key;
+        var session = created.SessionId;
 
         await runtime.RunAsync("Hello?", sessionId: session).WaitAsync(Timeout);
 
@@ -96,7 +99,8 @@ public sealed class SayAsyncTests
                     : Task.CompletedTask
         };
         await using var runtime = await BuildAsync(client, hooks);
-        var session = await runtime.CreateSessionAsync();
+        var created = (await runtime.CreateSessionAsync()).Key;
+        var session = created.SessionId;
 
         await runtime.RunAsync("Show me.", sessionId: session).WaitAsync(Timeout);
 
@@ -116,7 +120,8 @@ public sealed class SayAsyncTests
                 context.SayAsync("Anything else?", cancellationToken).AsTask()
         };
         await using var runtime = await BuildAsync(client, hooks);
-        var session = await runtime.CreateSessionAsync();
+        var created = (await runtime.CreateSessionAsync()).Key;
+        var session = created.SessionId;
 
         await runtime.RunAsync("Do it.", sessionId: session).WaitAsync(Timeout);
 
@@ -130,8 +135,9 @@ public sealed class SayAsyncTests
     {
         var client = new FakeChatClient();
         await using var runtime = await BuildAsync(client);
-        var session = await runtime.CreateSessionAsync();
-        var thread = new ThreadKey(session, "main");
+        var created = (await runtime.CreateSessionAsync()).Key;
+        var session = created.SessionId;
+        var thread = created;
         var seen = new ConcurrentQueue<AgentEvent>();
         var finished = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         using var subscription = runtime.Subscribe<AgentEvent>(thread, evt =>
@@ -166,9 +172,10 @@ public sealed class SayAsyncTests
         var client = new FakeChatClient();
         client.EnqueueTextResponse("Sure.");
         await using var runtime = await BuildAsync(client);
-        var session = await runtime.CreateSessionAsync();
+        var created = (await runtime.CreateSessionAsync()).Key;
+        var session = created.SessionId;
 
-        await runtime.SayAsync(new ThreadKey(session, "main"), "Hello, I am your assistant.").AsTask().WaitAsync(Timeout);
+        await runtime.SayAsync(created, "Hello, I am your assistant.").AsTask().WaitAsync(Timeout);
         await runtime.RunAsync("Help me.", sessionId: session).WaitAsync(Timeout);
 
         var request = Assert.Single(client.CapturedRequests);
@@ -182,11 +189,12 @@ public sealed class SayAsyncTests
     {
         var client = new GatedChatClient();
         await using var runtime = await BuildAsync(client);
-        var session = await runtime.CreateSessionAsync();
+        var created = (await runtime.CreateSessionAsync()).Key;
+        var session = created.SessionId;
         var turn = runtime.RunAsync("hold", sessionId: session);
         await client.Entered.Task.WaitAsync(Timeout);
 
-        var say = runtime.SayAsync(new ThreadKey(session, "main"), "Still here.").AsTask();
+        var say = runtime.SayAsync(created, "Still here.").AsTask();
         await Task.Delay(200);
         Assert.False(say.IsCompleted);
 
@@ -201,7 +209,8 @@ public sealed class SayAsyncTests
     public async Task RuntimeSay_OnAThreadThatDoesNotExist_Throws()
     {
         await using var runtime = await BuildAsync(new FakeChatClient());
-        var session = await runtime.CreateSessionAsync();
+        var created = (await runtime.CreateSessionAsync()).Key;
+        var session = created.SessionId;
 
         await Assert.ThrowsAsync<SessionNotFoundException>(
             () => runtime.SayAsync(new ThreadKey(session, "missing"), "Hello.").AsTask().WaitAsync(Timeout));
@@ -211,8 +220,9 @@ public sealed class SayAsyncTests
     public async Task RuntimeSay_WithLabelsAndAnEventRoot_EveryEventOfItsExecutionCarriesThem()
     {
         await using var runtime = await BuildAsync(new FakeChatClient());
-        var session = await runtime.CreateSessionAsync();
-        var thread = new ThreadKey(session, "main");
+        var created = (await runtime.CreateSessionAsync()).Key;
+        var session = created.SessionId;
+        var thread = created;
         var labels = new Dictionary<string, string> { ["channel.kind"] = "test", ["channel.key"] = "room-1" };
 
         await runtime.SayAsync(
@@ -239,12 +249,13 @@ public sealed class SayAsyncTests
     {
         var client = new GatedChatClient();
         await using var runtime = await BuildAsync(client);
-        var session = await runtime.CreateSessionAsync();
+        var created = (await runtime.CreateSessionAsync()).Key;
+        var session = created.SessionId;
         var turn = runtime.RunAsync("hold", sessionId: session);
         await client.Entered.Task.WaitAsync(Timeout);
 
         var say = runtime.SayAsync(
-                new ThreadKey(session, "main"),
+                created,
                 "Still here.",
                 new AgentRunOptions { WhenBusy = AgentBusyBehavior.Reject })
             .AsTask();
@@ -271,8 +282,9 @@ public sealed class SayAsyncTests
             .AddAgent("say", Config("say"), isDefault: true)
             .AddAgent("greeter", Config("greeter"))
             .BuildAsync();
-        var session = await runtime.CreateSessionAsync();
-        var thread = new ThreadKey(session, "main");
+        var created = (await runtime.CreateSessionAsync()).Key;
+        var session = created.SessionId;
+        var thread = created;
 
         await runtime.SayAsync(thread, "Welcome.", agentId: "greeter").AsTask().WaitAsync(Timeout);
 
@@ -285,10 +297,11 @@ public sealed class SayAsyncTests
     public async Task RuntimeSay_WithAnUnknownAgentId_Throws()
     {
         await using var runtime = await BuildAsync(new FakeChatClient());
-        var session = await runtime.CreateSessionAsync();
+        var created = (await runtime.CreateSessionAsync()).Key;
+        var session = created.SessionId;
 
         await Assert.ThrowsAsync<KeyNotFoundException>(
-            () => runtime.SayAsync(new ThreadKey(session, "main"), "Hi.", agentId: "nobody").AsTask().WaitAsync(Timeout));
+            () => runtime.SayAsync(created, "Hi.", agentId: "nobody").AsTask().WaitAsync(Timeout));
         Assert.Empty(await MessagesAsync(runtime, session));
     }
 
@@ -307,7 +320,8 @@ public sealed class SayAsyncTests
             },
             new HPDAIFunctionFactoryOptions { Name = "Keep", Description = "Keeps its context." });
         await using var runtime = await BuildAsync(client, configure: config => config.WithNativeFunction(tool));
-        var session = await runtime.CreateSessionAsync();
+        var created = (await runtime.CreateSessionAsync()).Key;
+        var session = created.SessionId;
 
         await runtime.RunAsync("go", sessionId: session).WaitAsync(Timeout);
 
@@ -333,7 +347,10 @@ public sealed class SayAsyncTests
 
     private static async Task<IReadOnlyList<ChatMessage>> MessagesAsync(AgentRuntime runtime, string session)
     {
-        var thread = await runtime.SessionStore.ProjectThreadAsync(session, "main", ThreadProjectionPurpose.ThreadHistory);
+        var thread = await runtime.SessionStore.ProjectThreadAsync(
+            session,
+            (await runtime.SessionStore.LoadSessionAsync(session))!.FirstThreadId!,
+            ThreadProjectionPurpose.ThreadHistory);
         return Assert.IsType<Thread>(thread).Messages;
     }
 

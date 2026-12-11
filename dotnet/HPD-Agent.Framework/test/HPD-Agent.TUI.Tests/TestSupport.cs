@@ -81,5 +81,5 @@ internal static class TestSupport
     internal static IEnumerable<KeyEvent> Typed(string text) => text.Select(c => new KeyEvent(KeyCode.Character, new System.Text.Rune(c)));
 
     internal static async Task<ThreadKey> CreateThreadAsync(AgentTestHost host)
-        => new(await host.Runtime.CreateSessionAsync(), "main");
+        => (await host.Runtime.CreateSessionAsync()).Key;
 }

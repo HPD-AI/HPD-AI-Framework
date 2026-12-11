@@ -21,13 +21,15 @@ public class AgentThreadServiceTests : IDisposable
     public void Dispose() => _host.DisposeAsync().AsTask().GetAwaiter().GetResult();
 
     [Fact]
-    public async Task CreateSession_CreatesANamedMainThread()
+    public async Task CreateSession_CreatesItsFirstThread()
     {
         var session = await _sessions.CreateSessionAsync(new CreateSessionRequest("s1", new() { ["user"] = "u-1" }));
 
         session.Metadata.Should().ContainKey("user");
-        var main = await _store.GetThreadAsync(new ThreadKey("s1", "main"));
-        main!.Name.Should().Be("main");
+        session.FirstThreadId.Should().NotBeNullOrWhiteSpace().And.NotBe("main");
+        var threads = await _store.CollectThreadDescriptorsAsync("s1");
+        threads.Should().ContainSingle().Which.Key.ThreadId.Should().Be(session.FirstThreadId);
+        (await _store.GetThreadAsync(new ThreadKey("s1", session.FirstThreadId!))).Should().NotBeNull();
     }
 
     [Fact]
@@ -49,11 +51,11 @@ public class AgentThreadServiceTests : IDisposable
     [Fact]
     public async Task Fork_NamesTheTargetInTheForkItself()
     {
-        await _sessions.CreateSessionAsync(new CreateSessionRequest("s1"));
+        var session = await _sessions.CreateSessionAsync(new CreateSessionRequest("s1"));
 
         var result = await _threads.ForkThreadAsync(
             "s1",
-            "main",
+            session.FirstThreadId!,
             new ForkThreadRequest("alt", null, "Alternative", "Another plan", ["idea"]));
 
         result.Status.Should().Be(AgentServiceStatus.Success);

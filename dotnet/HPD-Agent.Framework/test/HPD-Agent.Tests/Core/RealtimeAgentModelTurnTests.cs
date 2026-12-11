@@ -11,6 +11,9 @@ namespace HPD.Agent.Tests.Core;
 
 public sealed class RealtimeAgentModelTurnTests : AgentTestBase
 {
+    // The first thread of the session the test created; sessions no longer have a thread named "main".
+    private string _firstThread = "";
+
     [Fact]
     public async Task RunAsync_RealtimeTransport_ExecutesToolsThroughAgentLoopAndContinuesRealtimeSession()
     {
@@ -73,11 +76,11 @@ public sealed class RealtimeAgentModelTurnTests : AgentTestBase
 
         try
         {
-            await agent.CreateSessionAsync("session-1", cancellationToken: TestCancellationToken);
+            _firstThread = (await agent.CreateSessionAsync("session-1", cancellationToken: TestCancellationToken)).ThreadId;
             await agent.RunAsync(
                 "Say hello.",
                 "session-1",
-                "main",
+                _firstThread,
                 runConfig: CreateRealtimeMathRunConfig(session),
                 cancellationToken: TestCancellationToken);
         }
@@ -99,7 +102,7 @@ public sealed class RealtimeAgentModelTurnTests : AgentTestBase
             .Last();
         Assert.Equal("Hello realtime", assistantText);
 
-        var thread = await store.ProjectThreadAsync("session-1", "main", ThreadProjectionPurpose.ThreadHistory, TestCancellationToken);
+        var thread = await store.ProjectThreadAsync("session-1", _firstThread, ThreadProjectionPurpose.ThreadHistory, TestCancellationToken);
         Assert.NotNull(thread);
         Assert.Equal("Say hello.", thread.Messages[0].Text);
         Assert.Equal("Hello realtime", thread.Messages[1].Text);
@@ -130,11 +133,11 @@ public sealed class RealtimeAgentModelTurnTests : AgentTestBase
 
         try
         {
-            await agent.CreateSessionAsync("session-transcript", cancellationToken: TestCancellationToken);
+            _firstThread = (await agent.CreateSessionAsync("session-transcript", cancellationToken: TestCancellationToken)).ThreadId;
             await agent.RunAsync(
                 new UserMessagesInputEvent { Messages = [audioMessage],
                     SessionId = "session-transcript",
-                    ThreadId = "main",
+                    ThreadId = _firstThread,
                     RunConfig = CreateRealtimeMathRunConfig(session, realtimeTranscriptionOptions: new TranscriptionOptions
                     {
                         ModelId = "whisper-1",
@@ -160,8 +163,8 @@ public sealed class RealtimeAgentModelTurnTests : AgentTestBase
             evt.MessageId == "user-audio-1" &&
             evt.Text == "How are you doing today?");
 
-        var thread = await store.ProjectThreadAsync("session-transcript", "main", ThreadProjectionPurpose.ThreadHistory, TestCancellationToken);
-        var document = await store.CollectThreadEventsAsync("session-transcript", "main", TestCancellationToken);
+        var thread = await store.ProjectThreadAsync("session-transcript", _firstThread, ThreadProjectionPurpose.ThreadHistory, TestCancellationToken);
+        var document = await store.CollectThreadEventsAsync("session-transcript", _firstThread, TestCancellationToken);
         Assert.NotNull(document);
         Assert.Contains(document, evt => evt is TextDeltaEvent text && text.MessageId == "user-audio-1");
         Assert.NotNull(thread);
@@ -199,13 +202,13 @@ public sealed class RealtimeAgentModelTurnTests : AgentTestBase
 
         try
         {
-            await agent.CreateSessionAsync("session-transcript-so-far", cancellationToken: TestCancellationToken);
+            _firstThread = (await agent.CreateSessionAsync("session-transcript-so-far", cancellationToken: TestCancellationToken)).ThreadId;
             await agent.RunAsync(
                 new UserMessagesInputEvent
                 {
                     Messages = [audioMessage],
                     SessionId = "session-transcript-so-far",
-                    ThreadId = "main",
+                    ThreadId = _firstThread,
                     RunConfig = CreateRealtimeMathRunConfig(
                         session, realtimeTranscriptionOptions: new TranscriptionOptions { ModelId = "whisper-1" })
                 },
@@ -249,11 +252,11 @@ public sealed class RealtimeAgentModelTurnTests : AgentTestBase
 
         try
         {
-            await agent.CreateSessionAsync("session-transcript-after-final", cancellationToken: TestCancellationToken);
+            _firstThread = (await agent.CreateSessionAsync("session-transcript-after-final", cancellationToken: TestCancellationToken)).ThreadId;
             await agent.RunAsync(
                 new UserMessagesInputEvent { Messages = [audioMessage],
                     SessionId = "session-transcript-after-final",
-                    ThreadId = "main",
+                    ThreadId = _firstThread,
                     RunConfig = CreateRealtimeMathRunConfig(session, realtimeTranscriptionOptions: new TranscriptionOptions
                     {
                         ModelId = "whisper-1",
@@ -275,7 +278,7 @@ public sealed class RealtimeAgentModelTurnTests : AgentTestBase
 
         var thread = await store.ProjectThreadAsync(
             "session-transcript-after-final",
-            "main", ThreadProjectionPurpose.ThreadHistory,
+            _firstThread, ThreadProjectionPurpose.ThreadHistory,
             TestCancellationToken);
         Assert.NotNull(thread);
         var userMessage = Assert.Single(thread.Messages, message => message.MessageId == "user-audio-after-final");
@@ -312,11 +315,11 @@ public sealed class RealtimeAgentModelTurnTests : AgentTestBase
 
         try
         {
-            await agent.CreateSessionAsync("session-transcript-replaced", cancellationToken: TestCancellationToken);
+            _firstThread = (await agent.CreateSessionAsync("session-transcript-replaced", cancellationToken: TestCancellationToken)).ThreadId;
             await agent.RunAsync(
                 new UserMessagesInputEvent { Messages = [audioMessage],
                     SessionId = "session-transcript-replaced",
-                    ThreadId = "main",
+                    ThreadId = _firstThread,
                     RunConfig = CreateRealtimeMathRunConfig(session, realtimeTranscriptionOptions: new TranscriptionOptions
                     {
                         ModelId = "whisper-1",
@@ -333,7 +336,7 @@ public sealed class RealtimeAgentModelTurnTests : AgentTestBase
 
         var thread = await store.ProjectThreadAsync(
             "session-transcript-replaced",
-            "main", ThreadProjectionPurpose.ThreadHistory,
+            _firstThread, ThreadProjectionPurpose.ThreadHistory,
             TestCancellationToken);
         Assert.NotNull(thread);
         var userMessage = Assert.Single(thread.Messages, message => message.Role == ChatRole.User);
@@ -365,11 +368,11 @@ public sealed class RealtimeAgentModelTurnTests : AgentTestBase
 
         try
         {
-            await agent.CreateSessionAsync("session-dup", cancellationToken: TestCancellationToken);
+            _firstThread = (await agent.CreateSessionAsync("session-dup", cancellationToken: TestCancellationToken)).ThreadId;
             await agent.RunAsync(
                 "Answer once.",
                 "session-dup",
-                "main",
+                _firstThread,
                 runConfig: CreateRealtimeMathRunConfig(session),
                 cancellationToken: TestCancellationToken);
         }
@@ -378,7 +381,7 @@ public sealed class RealtimeAgentModelTurnTests : AgentTestBase
             await agent.DisposeAsync();
         }
 
-        var thread = await store.ProjectThreadAsync("session-dup", "main", ThreadProjectionPurpose.ThreadHistory, TestCancellationToken);
+        var thread = await store.ProjectThreadAsync("session-dup", _firstThread, ThreadProjectionPurpose.ThreadHistory, TestCancellationToken);
         Assert.NotNull(thread);
         Assert.Equal("The final answer is 20.", thread.Messages.Last(m => m.Role == ChatRole.Assistant).Text);
     }
@@ -397,11 +400,11 @@ public sealed class RealtimeAgentModelTurnTests : AgentTestBase
 
         try
         {
-            await agent.CreateSessionAsync("session-tools", cancellationToken: TestCancellationToken);
+            _firstThread = (await agent.CreateSessionAsync("session-tools", cancellationToken: TestCancellationToken)).ThreadId;
             await agent.RunAsync(
                 "Use Add.",
                 "session-tools",
-                "main",
+                _firstThread,
                 runConfig: CreateRealtimeMathRunConfig(session),
                 cancellationToken: TestCancellationToken);
         }
@@ -410,7 +413,7 @@ public sealed class RealtimeAgentModelTurnTests : AgentTestBase
             await agent.DisposeAsync();
         }
 
-        var thread = await store.ProjectThreadAsync("session-tools", "main", ThreadProjectionPurpose.ThreadHistory, TestCancellationToken);
+        var thread = await store.ProjectThreadAsync("session-tools", _firstThread, ThreadProjectionPurpose.ThreadHistory, TestCancellationToken);
         Assert.NotNull(thread);
         Assert.Equal(4, thread.Messages.Count);
         Assert.Equal(ChatRole.User, thread.Messages[0].Role);
@@ -441,17 +444,17 @@ public sealed class RealtimeAgentModelTurnTests : AgentTestBase
 
         try
         {
-            await agent.CreateSessionAsync("session-multi", cancellationToken: TestCancellationToken);
+            _firstThread = (await agent.CreateSessionAsync("session-multi", cancellationToken: TestCancellationToken)).ThreadId;
             await agent.RunAsync(
                 "Say first done.",
                 "session-multi",
-                "main",
+                _firstThread,
                 runConfig: CreateRealtimeMathRunConfig(session),
                 cancellationToken: TestCancellationToken);
             await agent.RunAsync(
                 "Now add 10 and 7.",
                 "session-multi",
-                "main",
+                _firstThread,
                 runConfig: CreateRealtimeMathRunConfig(session),
                 cancellationToken: TestCancellationToken);
         }
@@ -473,7 +476,7 @@ public sealed class RealtimeAgentModelTurnTests : AgentTestBase
         Assert.DoesNotContain(sentItems, item => item.Role == ChatRole.Assistant || item.Contents.Any(content => content is FunctionCallContent));
         Assert.Single(SentContents<FunctionResultContent>(session), result => result.CallId == "call-add");
 
-        var thread = await store.ProjectThreadAsync("session-multi", "main", ThreadProjectionPurpose.ThreadHistory, TestCancellationToken);
+        var thread = await store.ProjectThreadAsync("session-multi", _firstThread, ThreadProjectionPurpose.ThreadHistory, TestCancellationToken);
         Assert.NotNull(thread);
         Assert.Contains(thread.Messages, message => message.Text == "The answer is 17.");
     }
@@ -498,19 +501,19 @@ public sealed class RealtimeAgentModelTurnTests : AgentTestBase
         var config = DefaultConfig();
         var agent = TestAgentFactory.CreateWithSessionStore(config, store, circuitBreakerThreshold: 10);
 
-        await agent.CreateSessionAsync("session-error", cancellationToken: TestCancellationToken);
+        _firstThread = (await agent.CreateSessionAsync("session-error", cancellationToken: TestCancellationToken)).ThreadId;
         var ex = await Assert.ThrowsAsync<InvalidOperationException>(async () =>
             await agent.RunAsync(
                 "Trigger provider failure.",
                 "session-error",
-                "main",
+                _firstThread,
                 runConfig: CreateRealtimeMathRunConfig(session),
                 cancellationToken: TestCancellationToken));
         await agent.DisposeAsync();
 
         Assert.Contains("provider.error", ex.Message);
 
-        var thread = await store.ProjectThreadAsync("session-error", "main", ThreadProjectionPurpose.ThreadHistory, TestCancellationToken);
+        var thread = await store.ProjectThreadAsync("session-error", _firstThread, ThreadProjectionPurpose.ThreadHistory, TestCancellationToken);
         Assert.NotNull(thread);
         Assert.Single(thread.Messages);
         Assert.Equal("Trigger provider failure.", thread.Messages[0].Text);
@@ -543,11 +546,11 @@ public sealed class RealtimeAgentModelTurnTests : AgentTestBase
 
         try
         {
-            await agent.CreateSessionAsync("session-parallel", cancellationToken: TestCancellationToken);
+            _firstThread = (await agent.CreateSessionAsync("session-parallel", cancellationToken: TestCancellationToken)).ThreadId;
             await agent.RunAsync(
                 "Call two math tools.",
                 "session-parallel",
-                "main",
+                _firstThread,
                 runConfig: CreateRealtimeMathRunConfig(session),
                 cancellationToken: TestCancellationToken);
         }
@@ -570,7 +573,7 @@ public sealed class RealtimeAgentModelTurnTests : AgentTestBase
                 Assert.Equal(20, ReadIntResult(result));
             });
 
-        var thread = await store.ProjectThreadAsync("session-parallel", "main", ThreadProjectionPurpose.ThreadHistory, TestCancellationToken);
+        var thread = await store.ProjectThreadAsync("session-parallel", _firstThread, ThreadProjectionPurpose.ThreadHistory, TestCancellationToken);
         Assert.NotNull(thread);
         Assert.Equal(2, thread.Messages.SelectMany(message => message.Contents).OfType<FunctionCallContent>().Count());
         Assert.Equal(2, thread.Messages.SelectMany(message => message.Contents).OfType<FunctionResultContent>().Count());

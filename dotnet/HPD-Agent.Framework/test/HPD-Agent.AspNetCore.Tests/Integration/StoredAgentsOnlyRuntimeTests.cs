@@ -21,7 +21,6 @@ namespace HPD.Agent.AspNetCore.Tests.Integration;
 /// </summary>
 public sealed class StoredAgentsOnlyRuntimeTests : IDisposable
 {
-    private const string Thread = "main";
     private static readonly AgentInputCodec InputCodec = new(ProviderComposition.Create([]));
 
     private readonly FakeChatClient _chat = new();
@@ -75,9 +74,9 @@ public sealed class StoredAgentsOnlyRuntimeTests : IDisposable
         _chat.EnqueueTextResponse("stored answer");
         (await _client.PostAsJsonAsync("/agents", new CreateAgentRequest("helper", StoredConfig("Helper"))))
             .EnsureSuccessStatusCode();
-        var sessionId = await CreateSessionAsync();
+        var (sessionId, threadId) = await CreateSessionAsync();
 
-        var submitted = await SubmitAsync(sessionId, new UserMessagesInputEvent
+        var submitted = await SubmitAsync(sessionId, threadId, new UserMessagesInputEvent
         {
             AgentId = "helper",
             Messages = [new ChatMessage(ChatRole.User, "hello")]
@@ -94,9 +93,9 @@ public sealed class StoredAgentsOnlyRuntimeTests : IDisposable
     {
         (await _client.PostAsJsonAsync("/agents", new CreateAgentRequest("helper", StoredConfig("Helper"))))
             .EnsureSuccessStatusCode();
-        var sessionId = await CreateSessionAsync();
+        var (sessionId, threadId) = await CreateSessionAsync();
 
-        var submitted = await SubmitAsync(sessionId, new UserMessagesInputEvent
+        var submitted = await SubmitAsync(sessionId, threadId, new UserMessagesInputEvent
         {
             Messages = [new ChatMessage(ChatRole.User, "hello")]
         });
@@ -109,10 +108,10 @@ public sealed class StoredAgentsOnlyRuntimeTests : IDisposable
     [Fact]
     public async Task ForkNamingNoAgent_IsRefused()
     {
-        var sessionId = await CreateSessionAsync();
+        var (sessionId, threadId) = await CreateSessionAsync();
 
         var forked = await _client.PostAsJsonAsync(
-            $"/sessions/{sessionId}/threads/{Thread}/fork",
+            $"/sessions/{sessionId}/threads/{threadId}/fork",
             new ForkThreadRequest("fork", null, null, null, null));
 
         forked.StatusCode.Should().Be(HttpStatusCode.BadRequest);
@@ -122,9 +121,9 @@ public sealed class StoredAgentsOnlyRuntimeTests : IDisposable
     [Fact]
     public async Task InputNamingTheRuntimeName_IsNotFound()
     {
-        var sessionId = await CreateSessionAsync();
+        var (sessionId, threadId) = await CreateSessionAsync();
 
-        var submitted = await SubmitAsync(sessionId, new UserMessagesInputEvent
+        var submitted = await SubmitAsync(sessionId, threadId, new UserMessagesInputEvent
         {
             AgentId = "stored-only",
             Messages = [new ChatMessage(ChatRole.User, "hello")]
@@ -143,17 +142,18 @@ public sealed class StoredAgentsOnlyRuntimeTests : IDisposable
         }
     };
 
-    private async Task<string> CreateSessionAsync()
+    private async Task<(string SessionId, string ThreadId)> CreateSessionAsync()
     {
         var sessionId = $"session-{Guid.NewGuid():N}";
         var response = await _client.PostAsJsonAsync("/sessions", new CreateSessionRequest(sessionId));
         response.StatusCode.Should().Be(HttpStatusCode.Created);
-        return sessionId;
+        var session = await response.Content.ReadFromJsonAsync<SessionDto>();
+        return (sessionId, session!.FirstThreadId!);
     }
 
-    private Task<HttpResponseMessage> SubmitAsync(string sessionId, AgentInputEvent input) =>
+    private Task<HttpResponseMessage> SubmitAsync(string sessionId, string threadId, AgentInputEvent input) =>
         _client.PostAsync(
-            $"/sessions/{sessionId}/threads/{Thread}/inputs",
+            $"/sessions/{sessionId}/threads/{threadId}/inputs",
             new StringContent(InputCodec.Serialize(input), Encoding.UTF8, "application/json"));
 
     private static async Task WaitUntilAsync(Func<bool> condition)

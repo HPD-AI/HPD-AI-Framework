@@ -241,10 +241,10 @@
     draftBusy = true;
     loadError = "";
     try {
-      const { session } = await client.sessions.create({}, { agentId });
+      const { session, thread } = await client.sessions.create({}, { agentId });
       firstMessage = { text, runConfig };
       draftText = "";
-      openThread(session.id, "main");
+      openThread(session.id, thread.id);
     } catch (error) {
       loadError = message(error);
     } finally {

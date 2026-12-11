@@ -7,11 +7,20 @@ public static class SessionStoreLifecycleExtensions
     /// Creates a session with a new or caller-selected ID.
     /// </summary>
     /// <exception cref="InvalidOperationException">A session with the same ID already exists.</exception>
-    public static async ValueTask<Session> CreateSessionAsync(
+    public static ValueTask<Session> CreateSessionAsync(
         this ISessionStore store,
         string? sessionId = null,
         Dictionary<string, object>? metadata = null,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default) =>
+        CreateSessionAsync(store, sessionId, metadata, firstThreadId: null, cancellationToken);
+
+    /// <summary>Creates a session that records <paramref name="firstThreadId"/> as its first thread.</summary>
+    internal static async ValueTask<Session> CreateSessionAsync(
+        this ISessionStore store,
+        string? sessionId,
+        Dictionary<string, object>? metadata,
+        string? firstThreadId,
+        CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(store);
 
@@ -20,7 +29,8 @@ public static class SessionStoreLifecycleExtensions
             : sessionId;
         var session = new Session(id)
         {
-            Store = store
+            Store = store,
+            FirstThreadId = firstThreadId
         };
 
         if (metadata is not null)

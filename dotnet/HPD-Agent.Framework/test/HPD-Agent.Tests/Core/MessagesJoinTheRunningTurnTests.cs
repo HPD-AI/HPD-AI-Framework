@@ -7,20 +7,18 @@ namespace HPD.Agent.Tests.Core;
 
 public sealed class MessagesJoinTheRunningTurnTests
 {
-    private const string Thread = "main";
-
     [Fact]
     public async Task MessageSentWhileTheTurnRuns_JoinsThatTurn()
     {
         var client = new GatedChatClient();
         await using var agent = await BuildAsync(client);
-        var sessionId = await agent.CreateSessionAsync();
+        var thread = (await agent.CreateSessionAsync()).Key;
 
-        var first = agent.RunAsync(Message(sessionId, "first"));
+        var first = agent.RunAsync(Message(thread, "first"));
         var started = Assert.IsType<AgentAdmission.Started>(await first.Started.WaitAsync(TimeSpan.FromSeconds(10)));
         await client.WaitForCallAsync(1);
 
-        var run = agent.RunAsync(Message(sessionId, "joined"));
+        var run = agent.RunAsync(Message(thread, "joined"));
 
         var joined = Assert.IsType<AgentAdmission.Joined>(await run.Started.WaitAsync(TimeSpan.FromSeconds(10)));
         Assert.Equal(started.ThreadExecutionId, joined.ThreadExecutionId);
@@ -39,9 +37,9 @@ public sealed class MessagesJoinTheRunningTurnTests
         var client = new GatedChatClient();
         client.ReleaseAll();
         await using var agent = await BuildAsync(client);
-        var sessionId = await agent.CreateSessionAsync();
+        var thread = (await agent.CreateSessionAsync()).Key;
 
-        var run = agent.RunAsync(Message(sessionId, "hello"));
+        var run = agent.RunAsync(Message(thread, "hello"));
 
         Assert.IsType<AgentAdmission.Started>(await run.Started.WaitAsync(TimeSpan.FromSeconds(10)));
         await run.Completion.WaitAsync(TimeSpan.FromSeconds(10));
@@ -53,19 +51,19 @@ public sealed class MessagesJoinTheRunningTurnTests
     {
         var client = new GatedChatClient();
         await using var agent = await BuildAsync(client);
-        var sessionId = await agent.CreateSessionAsync();
+        var thread = (await agent.CreateSessionAsync()).Key;
 
-        var first = agent.RunAsync(Message(sessionId, "first"));
+        var first = agent.RunAsync(Message(thread, "first"));
         var started = Assert.IsType<AgentAdmission.Started>(await first.Started.WaitAsync(TimeSpan.FromSeconds(10)));
         await client.WaitForCallAsync(1);
         Assert.IsType<AgentAdmission.Joined>(
-            await agent.RunAsync(Message(sessionId, "one")).Started.WaitAsync(TimeSpan.FromSeconds(10)));
+            await agent.RunAsync(Message(thread, "one")).Started.WaitAsync(TimeSpan.FromSeconds(10)));
         Assert.IsType<AgentAdmission.Joined>(
-            await agent.RunAsync(Message(sessionId, "two")).Started.WaitAsync(TimeSpan.FromSeconds(10)));
+            await agent.RunAsync(Message(thread, "two")).Started.WaitAsync(TimeSpan.FromSeconds(10)));
 
         // The turn is still inside its first model call, so neither message has been read.
         var cancel = await ThreadExecutionControllerRegistry.For(agent.SessionStore)
-            .CancelAsync(new ThreadKey(sessionId, Thread), started.ThreadExecutionId, "test");
+            .CancelAsync(thread, started.ThreadExecutionId, "test");
         Assert.True(cancel.Accepted);
         await Task.WhenAny(first.Completion).WaitAsync(TimeSpan.FromSeconds(10));
         client.ReleaseAll();
@@ -77,10 +75,10 @@ public sealed class MessagesJoinTheRunningTurnTests
         Assert.Contains(followUp, message => message.Role == ChatRole.User && message.Text == "two");
     }
 
-    private static UserMessagesInputEvent Message(string sessionId, string text) => new()
+    private static UserMessagesInputEvent Message(ThreadKey thread, string text) => new()
     {
-        SessionId = sessionId,
-        ThreadId = Thread,
+        SessionId = thread.SessionId,
+        ThreadId = thread.ThreadId,
         Messages = [new ChatMessage(ChatRole.User, text)]
     };
 

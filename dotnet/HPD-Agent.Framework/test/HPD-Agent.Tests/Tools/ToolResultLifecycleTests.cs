@@ -74,11 +74,11 @@ public sealed class ToolResultLifecycleTests : AgentTestBase
                 .WithNativeFunction(tool))
             .BuildAsync();
 
-        await agent.CreateSessionAsync("offload-session");
+        var first = (await agent.CreateSessionAsync("offload-session")).Key;
         await agent.RunAsync(new UserMessagesInputEvent
         {
-            SessionId = "offload-session",
-            ThreadId = "main",
+            SessionId = first.SessionId,
+            ThreadId = first.ThreadId,
             Messages = [new(ChatRole.User, "run offload")]
         });
 
@@ -142,13 +142,13 @@ public sealed class ToolResultLifecycleTests : AgentTestBase
                 .WithNativeFunction(tool))
             .BuildAsync();
 
-        await agent.CreateSessionAsync("capture-session");
+        var first = (await agent.CreateSessionAsync("capture-session")).Key;
         for (var index = 0; index < 2; index++)
         {
             await agent.RunAsync(new UserMessagesInputEvent
             {
-                SessionId = "capture-session",
-                ThreadId = "main",
+                SessionId = first.SessionId,
+                ThreadId = first.ThreadId,
                 Messages = [new(ChatRole.User, "run capture")]
             });
         }
@@ -202,13 +202,13 @@ public sealed class ToolResultLifecycleTests : AgentTestBase
                 .WithChatClient(new IdentifiedClient(client))
                 .WithNativeFunction(tool))
             .BuildAsync();
-        await agent.CreateSessionAsync("conditional-session");
+        var first = (await agent.CreateSessionAsync("conditional-session")).Key;
         for (var index = 0; index < 2; index++)
         {
             await agent.RunAsync(new UserMessagesInputEvent
             {
-                SessionId = "conditional-session",
-                ThreadId = "main",
+                SessionId = first.SessionId,
+                ThreadId = first.ThreadId,
                 Messages = [new(ChatRole.User, "run")]
             });
         }

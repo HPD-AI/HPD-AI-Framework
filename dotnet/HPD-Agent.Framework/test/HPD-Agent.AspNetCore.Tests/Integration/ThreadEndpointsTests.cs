@@ -25,17 +25,17 @@ public class ThreadEndpointsTests : IClassFixture<TestWebApplicationFactory>
         _client = factory.CreateClient();
     }
 
-    private async Task<string> CreateTestSession()
+    private async Task<(string SessionId, string ThreadId)> CreateTestSession()
     {
         var response = await _client.PostAsync("/sessions", null);
         var session = await response.Content.ReadFromJsonAsync<SessionDto>();
-        return session!.Id;
+        return (session!.Id, session.FirstThreadId!);
     }
 
     [Fact]
     public async Task EncodedAgentAndThreadIds_RoundTripThroughThreadRoutes()
     {
-        var sessionId = await CreateTestSession();
+        var sessionId = (await CreateTestSession()).SessionId;
         const string agentId = "coding/explorer";
         const string threadId = "subagent/explore/workspace/invocation-1";
         var encodedAgentId = Uri.EscapeDataString(agentId);
@@ -65,8 +65,8 @@ public class ThreadEndpointsTests : IClassFixture<TestWebApplicationFactory>
     public async Task QueryExecutions_ListsOneAgentsExecutionsAcrossSessionsNewestFirst()
     {
         var agentId = $"agent-{Guid.NewGuid():N}";
-        var first = await CreateTestSession();
-        var second = await CreateTestSession();
+        var first = (await CreateTestSession()).SessionId;
+        var second = (await CreateTestSession()).SessionId;
         var store = _factory.Server.Services.GetRequiredService<HPDAgentHost>().Runtime.SessionStore;
         var t0 = DateTimeOffset.UtcNow.AddMinutes(-10);
         await StartAsync(store, new ThreadKey(first, "main"), "run-1", agentId, t0);
@@ -96,8 +96,8 @@ public class ThreadEndpointsTests : IClassFixture<TestWebApplicationFactory>
     public async Task Executions_ListTheModelsEachRunCalled_InFirstUseOrder()
     {
         var agentId = $"agent-{Guid.NewGuid():N}";
-        var sessionId = await CreateTestSession();
-        var thread = new ThreadKey(sessionId, "main");
+        var (sessionId, threadId) = await CreateTestSession();
+        var thread = new ThreadKey(sessionId, threadId);
         var store = _factory.Server.Services.GetRequiredService<HPDAgentHost>().Runtime.SessionStore;
         var startedAt = DateTimeOffset.UtcNow.AddMinutes(-1);
         await StartAsync(store, thread, "run-models", agentId, startedAt);
@@ -107,7 +107,7 @@ public class ThreadEndpointsTests : IClassFixture<TestWebApplicationFactory>
             ModelCall(thread, "anthropic", "claude"),
             ModelCall(thread, "openai", "gpt-a"),
             new ThreadExecutionFinishedEvent("run-models", agentId, ThreadExecutionOutcome.Succeeded, startedAt.AddSeconds(30))
-                { SessionId = sessionId, ThreadId = "main" }
+                { SessionId = sessionId, ThreadId = threadId }
         ]);
         ThreadExecutionModelDto[] expected =
         [
@@ -116,9 +116,9 @@ public class ThreadEndpointsTests : IClassFixture<TestWebApplicationFactory>
         ];
 
         var listed = await _client.GetFromJsonAsync<List<ThreadExecutionDto>>(
-            $"/sessions/{sessionId}/threads/main/executions");
+            $"/sessions/{sessionId}/threads/{threadId}/executions");
         var single = await _client.GetFromJsonAsync<ThreadExecutionDto>(
-            $"/sessions/{sessionId}/threads/main/executions/run-models");
+            $"/sessions/{sessionId}/threads/{threadId}/executions/run-models");
         var queried = await _client.GetFromJsonAsync<List<ThreadExecutionDto>>(
             $"/executions?agentId={Uri.EscapeDataString(agentId)}");
 
@@ -126,7 +126,7 @@ public class ThreadEndpointsTests : IClassFixture<TestWebApplicationFactory>
             .Which.Models.Should().Equal(expected);
         single!.Models.Should().Equal(expected);
         queried!.Should().ContainSingle().Which.Models.Should().Equal(expected);
-        var json = await _client.GetStringAsync($"/sessions/{sessionId}/threads/main/executions/run-models");
+        var json = await _client.GetStringAsync($"/sessions/{sessionId}/threads/{threadId}/executions/run-models");
         json.Should().Contain("\"models\":[{\"providerKey\":\"openai\",\"modelId\":\"gpt-a\"}");
     }
 
@@ -150,21 +150,21 @@ public class ThreadEndpointsTests : IClassFixture<TestWebApplicationFactory>
     [Fact]
     public async Task ListThreadExecutions_UsesBreakingExecutionsRoute()
     {
-        var sessionId = await CreateTestSession();
+        var (sessionId, threadId) = await CreateTestSession();
 
         var response = await _client.GetAsync(
-            $"/sessions/{sessionId}/threads/main/executions");
+            $"/sessions/{sessionId}/threads/{threadId}/executions");
 
         response.StatusCode.Should().Be(HttpStatusCode.OK);
         var executions = await response.Content.ReadFromJsonAsync<List<ThreadExecutionDto>>();
         executions.Should().NotBeNull();
 
         var removedRoute = await _client.GetAsync(
-            $"/agents/test-agent/sessions/{sessionId}/threads/main/runs");
+            $"/agents/test-agent/sessions/{sessionId}/threads/{threadId}/runs");
         removedRoute.StatusCode.Should().Be(HttpStatusCode.NotFound);
     }
 
-    private async Task<string> EnsureForkMessageAsync(string sessionId, string threadId = "main")
+    private async Task<string> EnsureForkMessageAsync(string sessionId, string threadId)
     {
         var existing = await TryGetFirstUserMessageIdAsync(sessionId, threadId);
         if (!string.IsNullOrWhiteSpace(existing))
@@ -205,7 +205,7 @@ public class ThreadEndpointsTests : IClassFixture<TestWebApplicationFactory>
     public async Task ListThreads_ReturnsAllThreads_ForSession()
     {
         // Arrange
-        var sessionId = await CreateTestSession();
+        var (sessionId, threadId) = await CreateTestSession();
 
         // Act
         var response = await _client.GetAsync($"/sessions/{sessionId}/threads");
@@ -214,8 +214,9 @@ public class ThreadEndpointsTests : IClassFixture<TestWebApplicationFactory>
         response.StatusCode.Should().Be(HttpStatusCode.OK);
         var threads = await response.Content.ReadFromJsonAsync<List<ThreadDto>>();
         threads.Should().NotBeNull();
-        threads!.Should().ContainSingle(); // Only "main" thread initially
-        threads[0].Id.Should().Be("main");
+        threads!.Should().ContainSingle(); // Only the session's first thread initially
+        threads[0].Id.Should().Be(threadId);
+        threadId.Should().NotBe("main");
     }
 
     [Fact]
@@ -232,8 +233,8 @@ public class ThreadEndpointsTests : IClassFixture<TestWebApplicationFactory>
     public async Task ListThreads_ReturnsEmptyArray_WhenNoThreads()
     {
         // This test verifies behavior if somehow a session has no threads
-        // In practice, sessions always have at least "main"
-        var sessionId = await CreateTestSession();
+        // In practice, sessions always have their first thread
+        var (sessionId, threadId) = await CreateTestSession();
 
         // Act
         var response = await _client.GetAsync($"/sessions/{sessionId}/threads");
@@ -241,7 +242,7 @@ public class ThreadEndpointsTests : IClassFixture<TestWebApplicationFactory>
         // Assert
         var threads = await response.Content.ReadFromJsonAsync<List<ThreadDto>>();
         threads.Should().NotBeNull();
-        threads!.Should().NotBeEmpty(); // Always has "main"
+        threads!.Should().NotBeEmpty(); // Always has the first thread
     }
 
     #endregion
@@ -252,16 +253,16 @@ public class ThreadEndpointsTests : IClassFixture<TestWebApplicationFactory>
     public async Task GetThread_Returns200_WithThreadDto()
     {
         // Arrange
-        var sessionId = await CreateTestSession();
+        var (sessionId, threadId) = await CreateTestSession();
 
         // Act
-        var response = await _client.GetAsync($"/sessions/{sessionId}/threads/main");
+        var response = await _client.GetAsync($"/sessions/{sessionId}/threads/{threadId}");
 
         // Assert
         response.StatusCode.Should().Be(HttpStatusCode.OK);
         var thread = await response.Content.ReadFromJsonAsync<ThreadDto>();
         thread.Should().NotBeNull();
-        thread!.Id.Should().Be("main");
+        thread!.Id.Should().Be(threadId);
         thread.SessionId.Should().Be(sessionId);
     }
 
@@ -269,7 +270,7 @@ public class ThreadEndpointsTests : IClassFixture<TestWebApplicationFactory>
     public async Task GetThread_Returns404_WhenThreadNotFound()
     {
         // Arrange
-        var sessionId = await CreateTestSession();
+        var (sessionId, threadId) = await CreateTestSession();
 
         // Act
         var response = await _client.GetAsync($"/sessions/{sessionId}/threads/nonexistent");
@@ -296,7 +297,7 @@ public class ThreadEndpointsTests : IClassFixture<TestWebApplicationFactory>
     public async Task CreateThread_Returns201_WithThreadDto()
     {
         // Arrange
-        var sessionId = await CreateTestSession();
+        var (sessionId, threadId) = await CreateTestSession();
         var request = new CreateThreadRequest(
             "feature-thread",
             "Feature Thread",
@@ -321,7 +322,7 @@ public class ThreadEndpointsTests : IClassFixture<TestWebApplicationFactory>
     public async Task CreateThread_AcceptsCustomThreadId()
     {
         // Arrange
-        var sessionId = await CreateTestSession();
+        var (sessionId, threadId) = await CreateTestSession();
         var request = new CreateThreadRequest("custom-id", "Custom", null, null);
 
         // Act
@@ -338,7 +339,7 @@ public class ThreadEndpointsTests : IClassFixture<TestWebApplicationFactory>
     public async Task CreateThread_GeneratesThreadId_WhenNotProvided()
     {
         // Arrange
-        var sessionId = await CreateTestSession();
+        var (sessionId, threadId) = await CreateTestSession();
         var request = new CreateThreadRequest(null, "Auto Thread", null, null);
 
         // Act
@@ -356,7 +357,7 @@ public class ThreadEndpointsTests : IClassFixture<TestWebApplicationFactory>
     public async Task CreateThread_AcceptsNameAndDescription()
     {
         // Arrange
-        var sessionId = await CreateTestSession();
+        var (sessionId, threadId) = await CreateTestSession();
         var request = new CreateThreadRequest(
             "test",
             "Test Thread",
@@ -393,10 +394,10 @@ public class ThreadEndpointsTests : IClassFixture<TestWebApplicationFactory>
     public async Task CreateThread_Returns409_WhenThreadIdExists()
     {
         // Arrange
-        var sessionId = await CreateTestSession();
+        var (sessionId, threadId) = await CreateTestSession();
 
-        // Act - Try to create a thread with ID "main" (already exists)
-        var request = new CreateThreadRequest("main", "Duplicate", null, null);
+        // Act - Try to create a thread with the first thread's ID (already exists)
+        var request = new CreateThreadRequest(threadId, "Duplicate", null, null);
         var response = await _client.PostAsJsonAsync(
             $"/sessions/{sessionId}/threads",
             request);
@@ -413,8 +414,8 @@ public class ThreadEndpointsTests : IClassFixture<TestWebApplicationFactory>
     public async Task ForkThread_Returns201_WithForkedThread()
     {
         // Arrange
-        var sessionId = await CreateTestSession();
-        var forkMessageId = await EnsureForkMessageAsync(sessionId);
+        var (sessionId, threadId) = await CreateTestSession();
+        var forkMessageId = await EnsureForkMessageAsync(sessionId, threadId);
         var request = new ForkThreadRequest(
             "forked",
             forkMessageId,
@@ -424,7 +425,7 @@ public class ThreadEndpointsTests : IClassFixture<TestWebApplicationFactory>
 
         // Act
         var response = await _client.PostAsJsonAsync(
-            $"/sessions/{sessionId}/threads/main/fork",
+            $"/sessions/{sessionId}/threads/{threadId}/fork",
             request);
 
         // Assert
@@ -432,7 +433,7 @@ public class ThreadEndpointsTests : IClassFixture<TestWebApplicationFactory>
         var thread = (await response.Content.ReadFromJsonAsync<ThreadForkResultDto>())?.Target;
         thread.Should().NotBeNull();
         thread!.Id.Should().Be("forked");
-        thread.ForkedFrom.Should().Be("main");
+        thread.ForkedFrom.Should().Be(threadId);
         thread.ForkedAtMessageId.Should().Be(forkMessageId);
         thread.ForkedAtMessageIndex.Should().Be(0);
     }
@@ -440,13 +441,13 @@ public class ThreadEndpointsTests : IClassFixture<TestWebApplicationFactory>
     [Fact]
     public async Task ForkThread_CopiesMessagesThroughMessageId()
     {
-        var sessionId = await CreateTestSession();
-        var forkMessageId = await EnsureForkMessageAsync(sessionId);
+        var (sessionId, threadId) = await CreateTestSession();
+        var forkMessageId = await EnsureForkMessageAsync(sessionId, threadId);
         var request = new ForkThreadRequest("fork1", forkMessageId, "Fork", null, null);
 
         // Act
         var response = await _client.PostAsJsonAsync(
-            $"/sessions/{sessionId}/threads/main/fork",
+            $"/sessions/{sessionId}/threads/{threadId}/fork",
             request);
 
         // Assert
@@ -456,19 +457,19 @@ public class ThreadEndpointsTests : IClassFixture<TestWebApplicationFactory>
     [Fact]
     public async Task ForkThread_WithNullFromMessageId_ForksFromRoot()
     {
-        var sessionId = await CreateTestSession();
-        await EnsureForkMessageAsync(sessionId);
+        var (sessionId, threadId) = await CreateTestSession();
+        await EnsureForkMessageAsync(sessionId, threadId);
         var request = new ForkThreadRequest("root-fork", null, "Root Fork", null, null);
 
         var response = await _client.PostAsJsonAsync(
-            $"/sessions/{sessionId}/threads/main/fork",
+            $"/sessions/{sessionId}/threads/{threadId}/fork",
             request);
 
         response.StatusCode.Should().Be(HttpStatusCode.Created);
         var thread = (await response.Content.ReadFromJsonAsync<ThreadForkResultDto>())?.Target;
         thread.Should().NotBeNull();
         thread!.Id.Should().Be("root-fork");
-        thread.ForkedFrom.Should().Be("main");
+        thread.ForkedFrom.Should().Be(threadId);
         thread.ForkedAtMessageId.Should().BeNull();
         thread.ForkedAtMessageIndex.Should().BeNull();
         thread.MessageCount.Should().Be(0);
@@ -478,18 +479,18 @@ public class ThreadEndpointsTests : IClassFixture<TestWebApplicationFactory>
     public async Task ForkThread_SetsForkedFromAndIndex()
     {
         // Arrange
-        var sessionId = await CreateTestSession();
-        var forkMessageId = await EnsureForkMessageAsync(sessionId);
+        var (sessionId, threadId) = await CreateTestSession();
+        var forkMessageId = await EnsureForkMessageAsync(sessionId, threadId);
         var request = new ForkThreadRequest("fork2", forkMessageId, null, null, null);
 
         // Act
         var response = await _client.PostAsJsonAsync(
-            $"/sessions/{sessionId}/threads/main/fork",
+            $"/sessions/{sessionId}/threads/{threadId}/fork",
             request);
 
         // Assert
         var thread = (await response.Content.ReadFromJsonAsync<ThreadForkResultDto>())?.Target;
-        thread!.ForkedFrom.Should().Be("main");
+        thread!.ForkedFrom.Should().Be(threadId);
         thread.ForkedAtMessageId.Should().Be(forkMessageId);
         thread.ForkedAtMessageIndex.Should().Be(0);
     }
@@ -498,13 +499,13 @@ public class ThreadEndpointsTests : IClassFixture<TestWebApplicationFactory>
     public async Task ForkThread_SetsAncestors_Correctly()
     {
         // Arrange
-        var sessionId = await CreateTestSession();
-        var forkMessageId = await EnsureForkMessageAsync(sessionId);
+        var (sessionId, threadId) = await CreateTestSession();
+        var forkMessageId = await EnsureForkMessageAsync(sessionId, threadId);
         var request = new ForkThreadRequest("fork3", forkMessageId, null, null, null);
 
         // Act
         var response = await _client.PostAsJsonAsync(
-            $"/sessions/{sessionId}/threads/main/fork",
+            $"/sessions/{sessionId}/threads/{threadId}/fork",
             request);
 
         // Assert
@@ -517,7 +518,7 @@ public class ThreadEndpointsTests : IClassFixture<TestWebApplicationFactory>
     public async Task ForkThread_Returns404_WhenSourceThreadNotFound()
     {
         // Arrange
-        var sessionId = await CreateTestSession();
+        var (sessionId, threadId) = await CreateTestSession();
         var request = new ForkThreadRequest("fork", "missing-message", null, null, null);
 
         // Act
@@ -533,12 +534,12 @@ public class ThreadEndpointsTests : IClassFixture<TestWebApplicationFactory>
     public async Task ForkThread_Returns400_WhenMessageIsNotPresent()
     {
         // Arrange
-        var sessionId = await CreateTestSession();
+        var (sessionId, threadId) = await CreateTestSession();
         var request = new ForkThreadRequest("fork", "missing-message", null, null, null);
 
         // Act
         var response = await _client.PostAsJsonAsync(
-            $"/sessions/{sessionId}/threads/main/fork",
+            $"/sessions/{sessionId}/threads/{threadId}/fork",
             request);
 
         // Assert
@@ -553,7 +554,7 @@ public class ThreadEndpointsTests : IClassFixture<TestWebApplicationFactory>
     public async Task DeleteThread_Returns204_OnSuccess()
     {
         // Arrange
-        var sessionId = await CreateTestSession();
+        var (sessionId, threadId) = await CreateTestSession();
         var createRequest = new CreateThreadRequest("to-delete", "Delete Me", null, null);
         await _client.PostAsJsonAsync($"/sessions/{sessionId}/threads", createRequest);
 
@@ -568,7 +569,7 @@ public class ThreadEndpointsTests : IClassFixture<TestWebApplicationFactory>
     public async Task DeleteThread_Returns404_WhenThreadNotFound()
     {
         // Arrange
-        var sessionId = await CreateTestSession();
+        var (sessionId, threadId) = await CreateTestSession();
 
         // Act
         var response = await _client.DeleteAsync($"/sessions/{sessionId}/threads/nonexistent");
@@ -581,14 +582,14 @@ public class ThreadEndpointsTests : IClassFixture<TestWebApplicationFactory>
     public async Task DeleteThread_DeletesMainThread()
     {
         // Arrange
-        var sessionId = await CreateTestSession();
+        var (sessionId, threadId) = await CreateTestSession();
 
         // Act
-        var response = await _client.DeleteAsync($"/sessions/{sessionId}/threads/main");
+        var response = await _client.DeleteAsync($"/sessions/{sessionId}/threads/{threadId}");
 
         // Assert
         response.StatusCode.Should().Be(HttpStatusCode.NoContent);
-        (await _client.GetAsync($"/sessions/{sessionId}/threads/main"))
+        (await _client.GetAsync($"/sessions/{sessionId}/threads/{threadId}"))
             .StatusCode.Should().Be(HttpStatusCode.NotFound);
     }
 
@@ -599,12 +600,12 @@ public class ThreadEndpointsTests : IClassFixture<TestWebApplicationFactory>
     [Fact]
     public async Task ObserveThreadEvents_ReplaysNormalizedThreadEvents()
     {
-        var sessionId = await CreateTestSession();
+        var (sessionId, threadId) = await CreateTestSession();
 
         var events = await SseTestEventReader.ReadUntilAsync(
             _client,
             sessionId,
-            "main",
+            threadId,
             static observed => observed.Any(evt => evt is ThreadCreatedEvent),
             TimeSpan.FromSeconds(15));
 
@@ -614,7 +615,7 @@ public class ThreadEndpointsTests : IClassFixture<TestWebApplicationFactory>
     [Fact]
     public async Task ObserveThreadEvents_Returns404_WhenThreadNotFound()
     {
-        var sessionId = await CreateTestSession();
+        var (sessionId, threadId) = await CreateTestSession();
 
         var response = await _client.GetAsync(
             $"/sessions/{sessionId}/threads/nonexistent/events?after=0");
@@ -625,12 +626,12 @@ public class ThreadEndpointsTests : IClassFixture<TestWebApplicationFactory>
     [Fact]
     public async Task ObserveThreadEvents_ReplaysForkMetadata_ForForkedThread()
     {
-        var sessionId = await CreateTestSession();
-        var forkMessageId = await EnsureForkMessageAsync(sessionId);
+        var (sessionId, threadId) = await CreateTestSession();
+        var forkMessageId = await EnsureForkMessageAsync(sessionId, threadId);
         var forkRequest = new ForkThreadRequest("fork-1", forkMessageId, "Fork 1", null, null);
 
         var forkResponse = await _client.PostAsJsonAsync(
-            $"/sessions/{sessionId}/threads/main/fork",
+            $"/sessions/{sessionId}/threads/{threadId}/fork",
             forkRequest);
         forkResponse.StatusCode.Should().Be(HttpStatusCode.Created);
 
@@ -642,7 +643,7 @@ public class ThreadEndpointsTests : IClassFixture<TestWebApplicationFactory>
             TimeSpan.FromSeconds(15));
 
         var created = events.OfType<ThreadCreatedEvent>().Should().ContainSingle().Which;
-        created.ForkedFrom.Should().Be("main");
+        created.ForkedFrom.Should().Be(threadId);
         created.ForkedAtMessageId.Should().Be(forkMessageId);
         created.ForkedAtMessageIndex.Should().Be(0);
     }
@@ -655,12 +656,12 @@ public class ThreadEndpointsTests : IClassFixture<TestWebApplicationFactory>
     public async Task GetThreadGraph_ReturnsForkGroups()
     {
         // Arrange
-        var sessionId = await CreateTestSession();
-        var forkMessageId = await EnsureForkMessageAsync(sessionId);
+        var (sessionId, threadId) = await CreateTestSession();
+        var forkMessageId = await EnsureForkMessageAsync(sessionId, threadId);
 
-        await _client.PostAsJsonAsync($"/sessions/{sessionId}/threads/main/fork",
+        await _client.PostAsJsonAsync($"/sessions/{sessionId}/threads/{threadId}/fork",
             new ForkThreadRequest("fork-1", forkMessageId, null, null, null));
-        await _client.PostAsJsonAsync($"/sessions/{sessionId}/threads/main/fork",
+        await _client.PostAsJsonAsync($"/sessions/{sessionId}/threads/{threadId}/fork",
             new ForkThreadRequest("fork-2", forkMessageId, null, null, null));
 
         // Act
@@ -670,15 +671,15 @@ public class ThreadEndpointsTests : IClassFixture<TestWebApplicationFactory>
         response.StatusCode.Should().Be(HttpStatusCode.OK);
         var graph = await response.Content.ReadFromJsonAsync<ThreadGraphDto>();
         graph.Should().NotBeNull();
-        graph!.Threads.Should().Contain(thread => thread.Id == "main");
+        graph!.Threads.Should().Contain(thread => thread.Id == threadId);
         graph.Threads.Should().Contain(thread => thread.Id == "fork-1");
         graph.Threads.Should().Contain(thread => thread.Id == "fork-2");
 
         var group = graph.ForkGroups.Should().ContainSingle().Subject;
-        group.SourceThreadId.Should().Be("main");
+        group.SourceThreadId.Should().Be(threadId);
         group.ForkedAtMessageId.Should().Be(forkMessageId);
         group.Members.Select(member => member.ThreadId)
-            .Should().Equal("main", "fork-1", "fork-2");
+            .Should().Equal(threadId, "fork-1", "fork-2");
         group.Members[0].IsSource.Should().BeTrue();
     }
 
@@ -686,10 +687,10 @@ public class ThreadEndpointsTests : IClassFixture<TestWebApplicationFactory>
     public async Task GetThreadGraph_GroupsNestedForksAtSameCopiedMessage()
     {
         // Arrange
-        var sessionId = await CreateTestSession();
-        var forkMessageId = await EnsureForkMessageAsync(sessionId);
+        var (sessionId, threadId) = await CreateTestSession();
+        var forkMessageId = await EnsureForkMessageAsync(sessionId, threadId);
 
-        await _client.PostAsJsonAsync($"/sessions/{sessionId}/threads/main/fork",
+        await _client.PostAsJsonAsync($"/sessions/{sessionId}/threads/{threadId}/fork",
             new ForkThreadRequest("fork-1", forkMessageId, "First fork", null, null));
         await _client.PostAsJsonAsync($"/sessions/{sessionId}/threads/fork-1/fork",
             new ForkThreadRequest("fork-2", forkMessageId, "Nested fork", null, null));
@@ -703,19 +704,19 @@ public class ThreadEndpointsTests : IClassFixture<TestWebApplicationFactory>
         graph.Should().NotBeNull();
 
         var group = graph!.ForkGroups.Should().ContainSingle().Subject;
-        group.SourceThreadId.Should().Be("main");
+        group.SourceThreadId.Should().Be(threadId);
         group.ForkedAtMessageId.Should().Be(forkMessageId);
         group.Members.Select(member => member.ThreadId)
-            .Should().Equal("main", "fork-1", "fork-2");
+            .Should().Equal(threadId, "fork-1", "fork-2");
     }
 
     [Fact]
     public async Task GetThreadGraph_GroupsNestedRootForksTogether()
     {
         // Arrange
-        var sessionId = await CreateTestSession();
+        var (sessionId, threadId) = await CreateTestSession();
 
-        await _client.PostAsJsonAsync($"/sessions/{sessionId}/threads/main/fork",
+        await _client.PostAsJsonAsync($"/sessions/{sessionId}/threads/{threadId}/fork",
             new ForkThreadRequest("fork-1", null, "First root fork", null, null));
         await _client.PostAsJsonAsync($"/sessions/{sessionId}/threads/fork-1/fork",
             new ForkThreadRequest("fork-2", null, "Nested root fork", null, null));
@@ -729,22 +730,22 @@ public class ThreadEndpointsTests : IClassFixture<TestWebApplicationFactory>
         graph.Should().NotBeNull();
 
         var group = graph!.ForkGroups.Should().ContainSingle().Subject;
-        group.SourceThreadId.Should().Be("main");
+        group.SourceThreadId.Should().Be(threadId);
         group.ForkedAtMessageId.Should().BeNull();
         group.Members.Select(member => member.ThreadId)
-            .Should().Equal("main", "fork-1", "fork-2");
+            .Should().Equal(threadId, "fork-1", "fork-2");
     }
 
     [Fact]
     public async Task GetThreadGraph_TreatsForkMetadataAsApplicationData()
     {
         // Arrange
-        var sessionId = await CreateTestSession();
-        var forkMessageId = await EnsureForkMessageAsync(sessionId);
+        var (sessionId, threadId) = await CreateTestSession();
+        var forkMessageId = await EnsureForkMessageAsync(sessionId, threadId);
 
-        await _client.PostAsJsonAsync($"/sessions/{sessionId}/threads/main/fork",
+        await _client.PostAsJsonAsync($"/sessions/{sessionId}/threads/{threadId}/fork",
             new ForkThreadRequest("visible-fork", forkMessageId, "Visible fork", null, null));
-        await _client.PostAsJsonAsync($"/sessions/{sessionId}/threads/main/fork",
+        await _client.PostAsJsonAsync($"/sessions/{sessionId}/threads/{threadId}/fork",
             new ForkThreadRequest(
                 "tagged-fork",
                 forkMessageId,
@@ -755,7 +756,7 @@ public class ThreadEndpointsTests : IClassFixture<TestWebApplicationFactory>
                 {
                     ["kind"] = "subagent",
                     ["visibility"] = "hidden",
-                    ["parentThreadId"] = "main"
+                    ["parentThreadId"] = threadId
                 }));
 
         // Act
@@ -771,14 +772,14 @@ public class ThreadEndpointsTests : IClassFixture<TestWebApplicationFactory>
 
         var group = graph.ForkGroups.Should().ContainSingle().Subject;
         group.Members.Select(member => member.ThreadId)
-            .Should().Equal("main", "visible-fork", "tagged-fork");
+            .Should().Equal(threadId, "visible-fork", "tagged-fork");
     }
 
     [Fact]
     public async Task GetThreadGraph_ReturnsEmptyForkGroups_WhenNoForks()
     {
         // Arrange
-        var sessionId = await CreateTestSession();
+        var (sessionId, threadId) = await CreateTestSession();
 
         // Act
         var response = await _client.GetAsync($"/sessions/{sessionId}/thread-graph");
@@ -787,7 +788,7 @@ public class ThreadEndpointsTests : IClassFixture<TestWebApplicationFactory>
         response.StatusCode.Should().Be(HttpStatusCode.OK);
         var graph = await response.Content.ReadFromJsonAsync<ThreadGraphDto>();
         graph.Should().NotBeNull();
-        graph!.Threads.Should().ContainSingle(thread => thread.Id == "main");
+        graph!.Threads.Should().ContainSingle(thread => thread.Id == threadId);
         graph.ForkGroups.Should().BeEmpty();
     }
 
@@ -809,7 +810,7 @@ public class ThreadEndpointsTests : IClassFixture<TestWebApplicationFactory>
     public async Task UpdateThread_Returns200_WithUpdatedDto()
     {
         // Arrange
-        var sessionId = await CreateTestSession();
+        var (sessionId, threadId) = await CreateTestSession();
         var createReq = new CreateThreadRequest("upd-test", "Original Name", "Original Desc", null);
         await _client.PostAsJsonAsync($"/sessions/{sessionId}/threads", createReq);
 
@@ -828,7 +829,7 @@ public class ThreadEndpointsTests : IClassFixture<TestWebApplicationFactory>
     public async Task UpdateThread_OnlyUpdatesProvidedFields_LeavesOthersUnchanged()
     {
         // Arrange
-        var sessionId = await CreateTestSession();
+        var (sessionId, threadId) = await CreateTestSession();
         var createReq = new CreateThreadRequest("partial-upd", "Original Name", "Keep This Desc", null);
         await _client.PostAsJsonAsync($"/sessions/{sessionId}/threads", createReq);
 
@@ -845,7 +846,7 @@ public class ThreadEndpointsTests : IClassFixture<TestWebApplicationFactory>
     [Fact]
     public async Task UpdateThread_Returns404_WhenThreadNotFound()
     {
-        var sessionId = await CreateTestSession();
+        var (sessionId, threadId) = await CreateTestSession();
 
         var patchReq = new UpdateThreadRequest("X", null, null);
         var response = await _client.PatchAsJsonAsync($"/sessions/{sessionId}/threads/nonexistent", patchReq);
@@ -857,7 +858,7 @@ public class ThreadEndpointsTests : IClassFixture<TestWebApplicationFactory>
     public async Task UpdateThread_UpdatesTags()
     {
         // Arrange
-        var sessionId = await CreateTestSession();
+        var (sessionId, threadId) = await CreateTestSession();
         await _client.PostAsJsonAsync($"/sessions/{sessionId}/threads",
             new CreateThreadRequest("tag-test", "T", null, null));
 
@@ -876,7 +877,7 @@ public class ThreadEndpointsTests : IClassFixture<TestWebApplicationFactory>
     public async Task UpdateThread_MergesAndRemovesMetadata()
     {
         // Arrange
-        var sessionId = await CreateTestSession();
+        var (sessionId, threadId) = await CreateTestSession();
         await _client.PostAsJsonAsync($"/sessions/{sessionId}/threads",
             new CreateThreadRequest("metadata-test", "T", null, null, new Dictionary<string, object>
             {
@@ -906,7 +907,7 @@ public class ThreadEndpointsTests : IClassFixture<TestWebApplicationFactory>
     public async Task UpdateThread_UpdatesLastActivity()
     {
         // Arrange
-        var sessionId = await CreateTestSession();
+        var (sessionId, threadId) = await CreateTestSession();
         await _client.PostAsJsonAsync($"/sessions/{sessionId}/threads",
             new CreateThreadRequest("ts-test", "T", null, null));
 
@@ -925,7 +926,7 @@ public class ThreadEndpointsTests : IClassFixture<TestWebApplicationFactory>
     public async Task UpdateThread_PersistedAcrossGetThread()
     {
         // Arrange
-        var sessionId = await CreateTestSession();
+        var (sessionId, threadId) = await CreateTestSession();
         await _client.PostAsJsonAsync($"/sessions/{sessionId}/threads",
             new CreateThreadRequest("persist-test", "Before", null, null));
 

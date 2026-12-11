@@ -72,8 +72,11 @@ public abstract record ChannelBinding
 
     /// <summary>An agent answers on a thread of the channel's session, created if missing.</summary>
     /// <param name="AgentId">The agent that answers.</param>
-    /// <param name="ThreadId">The conversation thread in session scope. In thread scope the attached thread is used.</param>
-    public sealed record Agent(string AgentId, string ThreadId = "main") : ChannelBinding;
+    /// <param name="ThreadId">
+    /// The conversation thread in session scope; null, the session's first thread. In thread scope the attached thread
+    /// is used.
+    /// </param>
+    public sealed record Agent(string AgentId, string? ThreadId = null) : ChannelBinding;
 
     /// <summary>Nobody answers: the input is not run, for example while a call waits or plays a menu.</summary>
     public sealed record None : ChannelBinding;
@@ -88,9 +91,9 @@ public interface IChannelBindingHandler
 
     /// <summary>
     /// The thread of the channel's session that <paramref name="binding"/> answers on: where its replies are written,
-    /// and where output sent without an input goes.
+    /// and where output sent without an input goes. Null answers on the session's first thread.
     /// </summary>
-    string GetThreadId(ChannelBinding binding);
+    string? GetThreadId(ChannelBinding binding);
 
     /// <summary>Runs the input as the channel's run and reports how it was admitted.</summary>
     ValueTask<AgentAdmission> SendAsync(
@@ -104,15 +107,22 @@ public sealed class ChannelSendContext
 {
     private readonly AgentChannel _channel;
 
-    internal ChannelSendContext(AgentChannel channel, ChannelInput input, AgentRunOptions runOptions)
+    internal ChannelSendContext(AgentChannel channel, ChannelInput input, AgentRunOptions runOptions, string threadId)
     {
         _channel = channel;
         Input = input;
         RunOptions = runOptions;
+        ThreadId = threadId;
     }
 
     /// <summary>The channel's session; threads and runs the handler creates go in it.</summary>
     public string SessionId => _channel.Scope.SessionId;
+
+    /// <summary>
+    /// The thread the input answers on: the binding's thread, the session's first thread when it names none, or the
+    /// attached thread in thread scope.
+    /// </summary>
+    public string ThreadId { get; }
 
     /// <summary>The input to run.</summary>
     public ChannelInput Input { get; }

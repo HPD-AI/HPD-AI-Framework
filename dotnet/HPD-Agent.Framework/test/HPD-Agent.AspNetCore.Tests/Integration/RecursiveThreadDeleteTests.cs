@@ -78,11 +78,11 @@ public class RecursiveThreadDeleteTests : IClassFixture<RecursiveDeleteEnabledFa
         _client = factory.CreateClient();
     }
 
-    private async Task<string> CreateSession()
+    private async Task<(string SessionId, string FirstThreadId)> CreateSession()
     {
         var response = await _client.PostAsync("/sessions", null);
         var session = await response.Content.ReadFromJsonAsync<SessionDto>();
-        return session!.Id;
+        return (session!.Id, session.FirstThreadId!);
     }
 
     private async Task<ThreadDto> ForkThread(string sessionId, string sourceThreadId, string newThreadId)
@@ -167,8 +167,8 @@ public class RecursiveThreadDeleteTests : IClassFixture<RecursiveDeleteEnabledFa
     public async Task RecursiveDelete_SingleChild_DeletesBothThreadAndChild()
     {
         // Arrange: main → fork-1 → fork-1a
-        var sid = await CreateSession();
-        await ForkThread(sid, "main", "fork-1");
+        var (sid, first) = await CreateSession();
+        await ForkThread(sid, first, "fork-1");
         await ForkThread(sid, "fork-1", "fork-1a");
 
         // Act: delete fork-1 with recursive=true
@@ -184,8 +184,8 @@ public class RecursiveThreadDeleteTests : IClassFixture<RecursiveDeleteEnabledFa
     public async Task RecursiveDelete_ThreeLevelsDeep_DeletesAllDescendants()
     {
         // Arrange: main → fork-1 → fork-1a → fork-1a-i
-        var sid = await CreateSession();
-        await ForkThread(sid, "main", "fork-1");
+        var (sid, first) = await CreateSession();
+        await ForkThread(sid, first, "fork-1");
         await ForkThread(sid, "fork-1", "fork-1a");
         await ForkThread(sid, "fork-1a", "fork-1a-i");
 
@@ -203,8 +203,8 @@ public class RecursiveThreadDeleteTests : IClassFixture<RecursiveDeleteEnabledFa
     public async Task RecursiveDelete_MultipleChildren_DeletesAllChildren()
     {
         // Arrange: main → fork-1, and fork-1 has two children: fork-1a, fork-1b
-        var sid = await CreateSession();
-        await ForkThread(sid, "main", "fork-1");
+        var (sid, first) = await CreateSession();
+        await ForkThread(sid, first, "fork-1");
         await ForkThread(sid, "fork-1", "fork-1a");
         await ForkThread(sid, "fork-1", "fork-1b");
 
@@ -222,8 +222,8 @@ public class RecursiveThreadDeleteTests : IClassFixture<RecursiveDeleteEnabledFa
     public async Task RecursiveDelete_MixedDepthAndWidth_DeletesEntireSubtree()
     {
         // Arrange: main → fork-1, fork-1 → fork-1a + fork-1b, fork-1a → fork-1a-i
-        var sid = await CreateSession();
-        await ForkThread(sid, "main", "fork-1");
+        var (sid, first) = await CreateSession();
+        await ForkThread(sid, first, "fork-1");
         await ForkThread(sid, "fork-1", "fork-1a");
         await ForkThread(sid, "fork-1", "fork-1b");
         await ForkThread(sid, "fork-1a", "fork-1a-i");
@@ -238,22 +238,22 @@ public class RecursiveThreadDeleteTests : IClassFixture<RecursiveDeleteEnabledFa
         (await GetThread(sid, "fork-1b")).Should().BeNull();
         (await GetThread(sid, "fork-1a-i")).Should().BeNull();
         // main still exists
-        (await GetThread(sid, "main")).Should().NotBeNull();
+        (await GetThread(sid, first)).Should().NotBeNull();
     }
 
     [Fact]
     public async Task RecursiveDelete_RemovesDeletedRootFromForkGroupLineage()
     {
         // Arrange: main has two forks at the same fork point, and fork-1 has a child.
-        var sid = await CreateSession();
-        await ForkThread(sid, "main", "fork-1");
-        await ForkThread(sid, "main", "fork-2");
+        var (sid, first) = await CreateSession();
+        await ForkThread(sid, first, "fork-1");
+        await ForkThread(sid, first, "fork-2");
         await ForkThread(sid, "fork-1", "fork-1a");
 
         var beforeFork1 = await GetThread(sid, "fork-1");
         var beforeFork2 = await GetThread(sid, "fork-2");
-        beforeFork1!.ForkedFrom.Should().Be("main");
-        beforeFork2!.ForkedFrom.Should().Be("main");
+        beforeFork1!.ForkedFrom.Should().Be(first);
+        beforeFork2!.ForkedFrom.Should().Be(first);
         beforeFork2.ForkedAtMessageId.Should().Be(beforeFork1.ForkedAtMessageId);
 
         // Act: delete fork-1 recursively (also deletes fork-1a)
@@ -262,7 +262,7 @@ public class RecursiveThreadDeleteTests : IClassFixture<RecursiveDeleteEnabledFa
 
         var afterFork2 = await GetThread(sid, "fork-2");
         afterFork2.Should().NotBeNull();
-        afterFork2!.ForkedFrom.Should().Be("main");
+        afterFork2!.ForkedFrom.Should().Be(first);
         afterFork2.ForkedAtMessageId.Should().Be(beforeFork2.ForkedAtMessageId);
 
         (await GetThread(sid, "fork-1a")).Should().BeNull();
@@ -272,14 +272,14 @@ public class RecursiveThreadDeleteTests : IClassFixture<RecursiveDeleteEnabledFa
     public async Task RecursiveDelete_UpdatesParentChildThreadsList()
     {
         // Arrange: main → fork-1 → fork-1a
-        var sid = await CreateSession();
-        await ForkThread(sid, "main", "fork-1");
+        var (sid, first) = await CreateSession();
+        await ForkThread(sid, first, "fork-1");
         await ForkThread(sid, "fork-1", "fork-1a");
 
         // Verify main has fork-1 as child
         var beforeMain = await WaitForThread(
             sid,
-            "main",
+            first,
             static thread => thread.TotalForks == 1,
             "TotalForks == 1");
         beforeMain.TotalForks.Should().Be(1);
@@ -291,7 +291,7 @@ public class RecursiveThreadDeleteTests : IClassFixture<RecursiveDeleteEnabledFa
         // Assert: main no longer has fork-1 in children
         var afterMain = await WaitForThread(
             sid,
-            "main",
+            first,
             static thread => thread.TotalForks == 0,
             "TotalForks == 0");
         afterMain.TotalForks.Should().Be(0);
@@ -301,8 +301,8 @@ public class RecursiveThreadDeleteTests : IClassFixture<RecursiveDeleteEnabledFa
     public async Task RecursiveDelete_LeafThread_WorksNormally()
     {
         // A leaf thread with recursive=true should just delete that one thread
-        var sid = await CreateSession();
-        await ForkThread(sid, "main", "fork-1");
+        var (sid, first) = await CreateSession();
+        await ForkThread(sid, first, "fork-1");
 
         var response = await _client.DeleteAsync($"/sessions/{sid}/threads/fork-1?recursive=true");
 
@@ -313,14 +313,14 @@ public class RecursiveThreadDeleteTests : IClassFixture<RecursiveDeleteEnabledFa
     [Fact]
     public async Task RecursiveDelete_MainThread_DeletesSubtree()
     {
-        var sid = await CreateSession();
-        await ForkThread(sid, "main", "fork-1");
+        var (sid, first) = await CreateSession();
+        await ForkThread(sid, first, "fork-1");
         await ForkThread(sid, "fork-1", "fork-1a");
 
-        var response = await _client.DeleteAsync($"/sessions/{sid}/threads/main?recursive=true");
+        var response = await _client.DeleteAsync($"/sessions/{sid}/threads/{first}?recursive=true");
 
         response.StatusCode.Should().Be(HttpStatusCode.NoContent);
-        (await GetThread(sid, "main")).Should().BeNull();
+        (await GetThread(sid, first)).Should().BeNull();
         (await GetThread(sid, "fork-1")).Should().BeNull();
         (await GetThread(sid, "fork-1a")).Should().BeNull();
         (await _client.GetAsync($"/sessions/{sid}")).StatusCode.Should().Be(HttpStatusCode.OK);
@@ -341,11 +341,11 @@ public class RecursiveThreadDeleteGuardTests : IClassFixture<TestWebApplicationF
         _client = factory.CreateClient();
     }
 
-    private async Task<string> CreateSession()
+    private async Task<(string SessionId, string FirstThreadId)> CreateSession()
     {
         var response = await _client.PostAsync("/sessions", null);
         var session = await response.Content.ReadFromJsonAsync<SessionDto>();
-        return session!.Id;
+        return (session!.Id, session.FirstThreadId!);
     }
 
     private async Task<ThreadDto> ForkThread(string sessionId, string sourceThreadId, string newThreadId)
@@ -397,8 +397,8 @@ public class RecursiveThreadDeleteGuardTests : IClassFixture<TestWebApplicationF
     public async Task RecursiveDelete_WithoutFlag_AndHasChildren_Returns400WithHasChildrenError()
     {
         // recursive=false (default), thread has children — existing rejection
-        var sid = await CreateSession();
-        await ForkThread(sid, "main", "fork-1");
+        var (sid, first) = await CreateSession();
+        await ForkThread(sid, first, "fork-1");
         await ForkThread(sid, "fork-1", "fork-1a");
 
         var response = await _client.DeleteAsync($"/sessions/{sid}/threads/fork-1");
@@ -412,8 +412,8 @@ public class RecursiveThreadDeleteGuardTests : IClassFixture<TestWebApplicationF
     public async Task RecursiveDelete_WithFlag_ButServerNotOptedIn_Returns400WithRecursiveDeleteDisabledError()
     {
         // recursive=true requested but AllowRecursiveThreadDelete=false on the server
-        var sid = await CreateSession();
-        await ForkThread(sid, "main", "fork-1");
+        var (sid, first) = await CreateSession();
+        await ForkThread(sid, first, "fork-1");
         await ForkThread(sid, "fork-1", "fork-1a");
 
         var response = await _client.DeleteAsync($"/sessions/{sid}/threads/fork-1?recursive=true");
@@ -430,8 +430,8 @@ public class RecursiveThreadDeleteGuardTests : IClassFixture<TestWebApplicationF
     public async Task RecursiveDelete_WithFlag_OnLeafThread_SucceedsEvenWhenNotOptedIn()
     {
         // recursive=true on a leaf (no children) — guard only triggers when there are children
-        var sid = await CreateSession();
-        await ForkThread(sid, "main", "fork-1");
+        var (sid, first) = await CreateSession();
+        await ForkThread(sid, first, "fork-1");
 
         var response = await _client.DeleteAsync($"/sessions/{sid}/threads/fork-1?recursive=true");
 

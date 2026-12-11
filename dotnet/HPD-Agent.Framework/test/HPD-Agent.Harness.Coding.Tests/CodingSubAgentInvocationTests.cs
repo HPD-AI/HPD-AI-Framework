@@ -36,7 +36,7 @@ public sealed class CodingSubAgentInvocationTests(Xunit.Abstractions.ITestOutput
                     .WithToolHarness<CodingToolHarness>())
                 .BuildAsync();
 
-            var sessionId = await agent.CreateSessionAsync();
+            var sessionId = (await agent.CreateSessionAsync()).SessionId;
             await agent.RunAsync("Use the explorer.", sessionId);
             using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
             try { await client.ParentSawResult.Task.WaitAsync(timeout.Token); }

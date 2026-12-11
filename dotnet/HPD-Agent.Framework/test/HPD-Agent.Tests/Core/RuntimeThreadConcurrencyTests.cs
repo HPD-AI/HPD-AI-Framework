@@ -12,8 +12,8 @@ public sealed class RuntimeThreadConcurrencyTests
     {
         var client = new RendezvousChatClient(expected: 2);
         await using var agent = await BuildAsync(client);
-        var first = await agent.CreateSessionAsync();
-        var second = await agent.CreateSessionAsync();
+        var first = (await agent.CreateSessionAsync()).SessionId;
+        var second = (await agent.CreateSessionAsync()).SessionId;
 
         var runs = Task.WhenAll(
             agent.RunAsync("first", sessionId: first),
@@ -30,7 +30,7 @@ public sealed class RuntimeThreadConcurrencyTests
     {
         var client = new RendezvousChatClient(expected: 1);
         await using var agent = await BuildAsync(client);
-        var session = await agent.CreateSessionAsync();
+        var session = (await agent.CreateSessionAsync()).SessionId;
 
         await Task.WhenAll(
             agent.RunAsync("first", sessionId: session),
@@ -48,7 +48,7 @@ public sealed class RuntimeThreadConcurrencyTests
             .AddAgent("first", Config("first"), isDefault: true)
             .AddAgent("second", Config("second"))
             .BuildAsync();
-        var session = await runtime.CreateSessionAsync();
+        var session = (await runtime.CreateSessionAsync()).SessionId;
 
         var first = runtime.RunAsync("hold", sessionId: session, agentId: "first");
         await client.FirstEntered.Task.WaitAsync(TimeSpan.FromSeconds(10));
@@ -112,7 +112,7 @@ public sealed class RuntimeThreadConcurrencyTests
         await client.FirstEntered.Task.WaitAsync(TimeSpan.FromSeconds(10));
 
         var active = await ThreadExecutionControllerRegistry.For(runtime.SessionStore)
-            .FindActiveAsync(new ThreadKey(session, "main"));
+            .FindActiveAsync(new ThreadKey(session, (await runtime.SessionStore.LoadSessionAsync(session))!.FirstThreadId!));
 
         // The first turn is never released: only the interrupt can end it.
         var second = runtime.RunAsync(
@@ -202,7 +202,7 @@ public sealed class RuntimeThreadConcurrencyTests
             .AddAgent("first", firstConfig, isDefault: true)
             .AddAgent("second", secondConfig)
             .BuildAsync();
-        var session = await runtime.CreateSessionAsync();
+        var session = (await runtime.CreateSessionAsync()).SessionId;
         var first = runtime.RunAsync("hold", sessionId: session, agentId: "first");
         await client.FirstEntered.Task.WaitAsync(TimeSpan.FromSeconds(10));
         var second = runtime.RunAsync(Message("go", session, "second"), new AgentRunOptions { WhenBusy = AgentBusyBehavior.Queue });
@@ -230,7 +230,7 @@ public sealed class RuntimeThreadConcurrencyTests
             .AddAgent("first", firstConfig, isDefault: true)
             .AddAgent("second", secondConfig)
             .BuildAsync();
-        return (client, runtime, await runtime.CreateSessionAsync());
+        return (client, runtime, (await runtime.CreateSessionAsync()).SessionId);
     }
 
     private static UserMessagesInputEvent Message(string text, string session, string agent) => new()

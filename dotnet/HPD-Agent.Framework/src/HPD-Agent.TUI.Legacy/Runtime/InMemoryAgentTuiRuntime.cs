@@ -6,7 +6,10 @@ namespace HPD.Agent.TUI.Runtime;
 public sealed class InMemoryAgentTuiRuntime : IHpdAgentTuiRuntime, IAgentTuiSessionThreadRuntime, IAgentTuiAgentRuntime, IAsyncDisposable
 {
     private readonly AgentRuntime _runtime;
-    private readonly AgentTuiRuntimeScope _defaultScope;
+    private const string DefaultSessionId = "local-session";
+    private readonly AgentTuiRuntimeScope? _defaultScope;
+    // The thread of a default scope whose session does not exist yet; the session's first thread replaces it.
+    private string? _pendingDefaultThreadId;
     private readonly object _gate = new();
     private AgentTuiThreadExecution? _activeExecution;
     private string? _reservedExecutionId;
@@ -16,10 +19,7 @@ public sealed class InMemoryAgentTuiRuntime : IHpdAgentTuiRuntime, IAgentTuiSess
         AgentTuiRuntimeScope? defaultScope = null)
     {
         _runtime = runtime ?? throw new ArgumentNullException(nameof(runtime));
-        _defaultScope = defaultScope ?? new AgentTuiRuntimeScope(
-            _runtime.DefaultAgentId ?? "agent",
-            "local-session",
-            "main");
+        _defaultScope = defaultScope;
     }
 
     public bool CanSwitchAgents => false;
@@ -29,7 +29,8 @@ public sealed class InMemoryAgentTuiRuntime : IHpdAgentTuiRuntime, IAgentTuiSess
         CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        var target = requested ?? new DirectAgentTuiExecutionTarget(_defaultScope);
+        var target = requested ?? new DirectAgentTuiExecutionTarget(
+            _defaultScope ?? await ResolveDefaultScopeAsync(cancellationToken).ConfigureAwait(false));
         var scope = target.Scope;
         var store = _runtime.SessionStore;
         if (store is not null &&
@@ -40,6 +41,33 @@ public sealed class InMemoryAgentTuiRuntime : IHpdAgentTuiRuntime, IAgentTuiSess
         }
 
         return new AgentTuiTargetResolution(target, IsDurable: store is null);
+    }
+
+    // The default scope is the local session's first thread. A session that does not exist yet gets a placeholder
+    // thread until it is created; a session whose first thread was deleted opens its first remaining thread.
+    private async Task<AgentTuiRuntimeScope> ResolveDefaultScopeAsync(CancellationToken cancellationToken)
+    {
+        var agentId = _runtime.DefaultAgentId ?? "agent";
+        var store = _runtime.SessionStore;
+        if (store is not null &&
+            await store.LoadSessionAsync(DefaultSessionId, cancellationToken).ConfigureAwait(false) is not null)
+        {
+            try
+            {
+                var first = await _runtime.OpenSessionAsync(DefaultSessionId, cancellationToken).ConfigureAwait(false);
+                return new AgentTuiRuntimeScope(agentId, DefaultSessionId, first.ThreadId);
+            }
+            catch (AmbiguousThreadException ambiguous) when (ambiguous.AvailableThreads.Count > 0)
+            {
+                return new AgentTuiRuntimeScope(agentId, DefaultSessionId, ambiguous.AvailableThreads[0]);
+            }
+            catch (AmbiguousThreadException)
+            {
+            }
+        }
+        lock (_gate)
+            _pendingDefaultThreadId ??= Guid.NewGuid().ToString("N");
+        return new AgentTuiRuntimeScope(agentId, DefaultSessionId, _pendingDefaultThreadId);
     }
 
     public async Task<AgentTuiExecutionTarget> EnsureDurableTargetAsync(
@@ -53,8 +81,12 @@ public sealed class InMemoryAgentTuiRuntime : IHpdAgentTuiRuntime, IAgentTuiSess
         if (store is not null &&
             await store.LoadSessionAsync(scope.SessionId, cancellationToken).ConfigureAwait(false) is null)
         {
-            await _runtime.CreateSessionAsync(scope.SessionId, cancellationToken: cancellationToken)
+            var first = await _runtime.CreateSessionAsync(scope.SessionId, cancellationToken: cancellationToken)
                 .ConfigureAwait(false);
+            // The default target runs on the new session's first thread.
+            if (target is DirectAgentTuiExecutionTarget &&
+                string.Equals(scope.ThreadId, _pendingDefaultThreadId, StringComparison.Ordinal))
+                return new DirectAgentTuiExecutionTarget(scope with { ThreadId = first.ThreadId });
         }
         if (store is not null &&
             await store.GetThreadAsync(new ThreadKey(scope.SessionId, scope.ThreadId), cancellationToken).ConfigureAwait(false) is null)
@@ -191,8 +223,8 @@ public sealed class InMemoryAgentTuiRuntime : IHpdAgentTuiRuntime, IAgentTuiSess
         var metadata = string.IsNullOrWhiteSpace(title)
             ? null
             : new Dictionary<string, object> { ["title"] = title };
-        var id = await _runtime.CreateSessionAsync(sessionId, metadata, cancellationToken)
-            .ConfigureAwait(false);
+        var id = (await _runtime.CreateSessionAsync(sessionId, metadata, cancellationToken)
+            .ConfigureAwait(false)).SessionId;
         return await GetSessionAsync(id, cancellationToken).ConfigureAwait(false)
             ?? new AgentTuiSessionInfo(id, DateTimeOffset.UtcNow, DateTimeOffset.UtcNow, title);
     }
@@ -295,7 +327,7 @@ public sealed class InMemoryAgentTuiRuntime : IHpdAgentTuiRuntime, IAgentTuiSess
     {
         ArgumentNullException.ThrowIfNull(request);
 
-        var id = await _runtime.CreateThreadAsync(
+        var id = (await _runtime.CreateThreadAsync(
                 sessionId,
                 request.ThreadId,
                 request.Name,
@@ -303,7 +335,7 @@ public sealed class InMemoryAgentTuiRuntime : IHpdAgentTuiRuntime, IAgentTuiSess
                 request.Tags,
                 request.Metadata,
                 cancellationToken: cancellationToken)
-            .ConfigureAwait(false);
+            .ConfigureAwait(false)).ThreadId;
         var store = _runtime.SessionStore
             ?? throw new InvalidOperationException("No session store configured.");
         var thread = await store.ProjectThreadAsync(sessionId, id, ThreadProjectionPurpose.ThreadHistory, cancellationToken).ConfigureAwait(false)

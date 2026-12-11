@@ -20,19 +20,20 @@ public class AgentSessionServiceTests : IDisposable
     public void Dispose() => _host.DisposeAsync().AsTask().GetAwaiter().GetResult();
 
     [Fact]
-    public async Task CreateSessionAsync_CreatesDefaultMainThread()
+    public async Task CreateSessionAsync_CreatesItsFirstThread()
     {
         var session = await _service.CreateSessionAsync(new CreateSessionRequest());
 
         session.Id.Should().NotBeNullOrWhiteSpace();
-        (await _store.ProjectThreadAsync(session.Id, "main", ThreadProjectionPurpose.ThreadHistory)).Should().NotBeNull();
+        session.FirstThreadId.Should().NotBeNullOrWhiteSpace().And.NotBe("main");
+        (await _store.ProjectThreadAsync(session.Id, session.FirstThreadId!, ThreadProjectionPurpose.ThreadHistory)).Should().NotBeNull();
     }
 
     [Fact]
     public async Task DeleteSessionAsync_RemovesTheSessionsContent()
     {
         var session = await _service.CreateSessionAsync(new CreateSessionRequest());
-        var thread = new ThreadKey(session.Id, "main");
+        var thread = new ThreadKey(session.Id, session.FirstThreadId!);
         await _host.Runtime.Content.UploadAsync(thread, new MemoryStream([1, 2, 3]), "notes.txt", "text/plain");
 
         (await _service.DeleteSessionAsync(session.Id)).Should().BeTrue();

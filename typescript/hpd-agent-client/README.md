@@ -2,13 +2,13 @@
 
 - Generator: `0.1.0`
 - IR: `1.0`
-- OpenAPI SHA-256: `sha256:506f2528ac6baf447cada73e3211d61e915a0526b0e6ddfc7cd31a8960cd7f75`
-- Input digest: `sha256:09bafb663650c22255fdae3cdcbe85596a174e8c344bda688b7d2f4129759046`
-- IR SHA-256: `sha256:9a080b68a2ee5f017719f17c0da40aa36bb40d9a6b4e6cf98ccccb7ee12ea9ec`
+- OpenAPI SHA-256: `sha256:7c53413fd9c50760553225fc98142c7679d6df546d26071642a366cc1a5d8ad8`
+- Input digest: `sha256:6601e6f18271d0f5d8ef8d892588718b871a52a093a10a0044a8c2b63d3fe093`
+- IR SHA-256: `sha256:9523ea5729b2f08fb67efdd14bcb30a5317efd2f8c3cb660a1ac8adc7778b337`
 - Operations: 75
-- Models: 2583
+- Models: 2604
 - Events: 132
-- Public inputs: 6
+- Public inputs: 7
 - Supported capabilities: agents, audio, collapsing, composition, content, evaluations, executions, forking, goals, interactions, json, middleware, multimodal-content, provider-authentication, runtime-extensions, server-sent-events, sessions, threads, unknown-events
 
 The generated contract is the primary implementation. The hand-written

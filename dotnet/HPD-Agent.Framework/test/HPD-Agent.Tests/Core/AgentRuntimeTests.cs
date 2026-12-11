@@ -28,18 +28,19 @@ public sealed class AgentRuntimeTests
             .AddAgent("reviewer", Definition("Reviewer"), isDefault: true)
             .AddAgent("planner", Definition("Planner"))
             .BuildAsync();
-        var sessionId = await runtime.CreateSessionAsync();
+        var first = (await runtime.CreateSessionAsync()).Key;
+        var sessionId = first.SessionId;
 
-        var reviewed = await runtime.RunAsync("Review the change.", sessionId, "main");
-        var planned = await runtime.RunAsync("Plan the release.", sessionId, "main", agentId: "planner");
-        var written = await runtime.RunAsync("Write the notes.", sessionId, "main", agentId: "writer");
+        var reviewed = await runtime.RunAsync("Review the change.", sessionId, first.ThreadId);
+        var planned = await runtime.RunAsync("Plan the release.", sessionId, first.ThreadId, agentId: "planner");
+        var written = await runtime.RunAsync("Write the notes.", sessionId, first.ThreadId, agentId: "writer");
 
         Assert.Equal("from the reviewer", reviewed.Text);
         Assert.Equal("from the planner", planned.Text);
         Assert.Equal("from the writer", written.Text);
-        var executions = await runtime.Executions.ListAsync(new ThreadKey(sessionId, "main"));
+        var executions = await runtime.Executions.ListAsync(first);
         Assert.Equal(["reviewer", "planner", "writer"], executions!.Select(static execution => execution.AgentId));
-        var thread = await runtime.SessionStore.ProjectThreadAsync(sessionId, "main", ThreadProjectionPurpose.ThreadHistory);
+        var thread = await runtime.SessionStore.ProjectThreadAsync(sessionId, first.ThreadId, ThreadProjectionPurpose.ThreadHistory);
         Assert.Equal(6, thread!.Messages.Count);
     }
 

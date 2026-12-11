@@ -16,7 +16,8 @@ public sealed class ControlInputTests
             .AddAgent("cancel-input-test", new AgentConfig { Name = "cancel-input-test" }
                 .WithChatClient(client))
             .BuildAsync();
-        var sessionId = await agent.CreateSessionAsync();
+        var created = (await agent.CreateSessionAsync()).Key;
+        var sessionId = created.SessionId;
         var started = new TaskCompletionSource<MessageTurnStartedEvent>(TaskCreationOptions.RunContinuationsAsynchronously);
         using var subscription = agent.Subscribe<MessageTurnStartedEvent>(evt => started.TrySetResult(evt));
 
@@ -27,7 +28,7 @@ public sealed class ControlInputTests
         var result = await agent.RunAsync(new CancelInputEvent
         {
             SessionId = sessionId,
-            ThreadId = "main",
+            ThreadId = created.ThreadId,
             ThreadExecutionId = execution.ThreadExecutionId,
             Reason = "stop pressed"
         });

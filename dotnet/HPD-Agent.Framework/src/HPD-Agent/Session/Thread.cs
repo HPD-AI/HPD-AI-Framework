@@ -112,8 +112,8 @@ public class Thread
     /// <summary>
     /// Full ancestry chain for multi-level fork tracking.
     /// Key: depth (0 = root), Value: thread ID at that depth.
-    /// Example: { "0": "main", "1": "experimental", "2": "formal" }
-    /// Enables UI to show "main → experimental → formal" lineage.
+    /// Example: { "0": "root", "1": "experimental", "2": "formal" }
+    /// Enables UI to show "root → experimental → formal" lineage.
     /// </summary>
     public Dictionary<string, string>? Ancestors { get; set; }
 

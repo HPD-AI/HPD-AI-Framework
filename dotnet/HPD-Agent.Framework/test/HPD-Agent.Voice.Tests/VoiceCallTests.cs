@@ -171,7 +171,7 @@ public sealed class VoiceCallTests
         Assert.Equal(1, endedEvent.AgentTurns);
         Assert.Equal([AgentId], endedEvent.Agents);
         Assert.Equal(OpenOrStoredSession(runtime), startedEvent.SessionId);
-        Assert.Equal("main", endedEvent.ThreadId);
+        Assert.Equal((await runtime.SessionStore.LoadSessionAsync(startedEvent.SessionId!))!.FirstThreadId, endedEvent.ThreadId);
         Assert.Equal(AgentModelTransportMode.Chat, Assert.Single(pipeline.Setups).Transport);
     }
 

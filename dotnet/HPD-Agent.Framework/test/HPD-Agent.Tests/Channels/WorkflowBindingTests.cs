@@ -53,7 +53,7 @@ public sealed class WorkflowBindingTests : IDisposable
         var channel = await runtime.Channels.GetOrOpenAsync(Slack, Triage);
         var started = Assert.IsType<AgentAdmission.Started>(await channel.SendAsync(Input("hi")));
         await Task.WhenAll(channel.Runs).WaitAsync(Wait);
-        var main = Main(channel);
+        var main = (await MainAsync(runtime, channel));
 
         var turn = (await runtime.SessionStore.CollectThreadEventsAsync(main) ?? [])
             .Where(evt => evt.ThreadExecutionId == started.ThreadExecutionId)
@@ -96,7 +96,7 @@ public sealed class WorkflowBindingTests : IDisposable
         await foreach (var thread in runtime.SessionStore.ListThreadsAsync(channel.Scope.SessionId, new ThreadListRequest()))
             threads.Add(thread);
         var root = Assert.Single(threads, thread => thread.Key.ThreadId.StartsWith("wfrun.triage.", StringComparison.Ordinal));
-        Assert.Equal(Main(channel), root.Parent);
+        Assert.Equal((await MainAsync(runtime, channel)), root.Parent);
         var node = Assert.Single(threads, thread => thread.Parent == root.Key);
         var nodeStart = Assert.Single((await runtime.SessionStore.CollectThreadEventsAsync(node.Key) ?? [])
             .OfType<ThreadExecutionStartedEvent>());
@@ -186,7 +186,7 @@ public sealed class WorkflowBindingTests : IDisposable
         Assert.True(turn.IsCompleted);
         Assert.True(node.Cancelled);
         Assert.Empty(channel.Runs);
-        var events = await runtime.SessionStore.CollectThreadEventsAsync(Main(channel)) ?? [];
+        var events = await runtime.SessionStore.CollectThreadEventsAsync((await MainAsync(runtime, channel))) ?? [];
         Assert.Equal(ThreadExecutionOutcome.Cancelled, Assert.Single(events.OfType<ThreadExecutionFinishedEvent>()).Outcome);
     }
 
@@ -201,7 +201,7 @@ public sealed class WorkflowBindingTests : IDisposable
             var channel = await runtime.Channels.GetOrOpenAsync(Slack, Triage);
             await channel.SendAsync(Input("hi"));
             turn = Assert.Single(channel.Runs);
-            main = Main(channel);
+            main = (await MainAsync(runtime, channel));
             await node.Called.WaitAsync(Wait);
         }
 
@@ -249,7 +249,7 @@ public sealed class WorkflowBindingTests : IDisposable
         else
             Assert.Equal(nameof(WorkflowRunFailedException), Assert.IsType<ChannelOutput.TurnFailed>(ended).SafeCode);
         var history = await runtime.SessionStore.ProjectThreadAsync(
-            channel.Scope.SessionId, "main", ThreadProjectionPurpose.ThreadHistory);
+            channel.Scope.SessionId, (await runtime.SessionStore.LoadSessionAsync(channel.Scope.SessionId))!.FirstThreadId!, ThreadProjectionPurpose.ThreadHistory);
         Assert.Equal(
             approve ? ["hi", "the draft"] : ["hi"],
             history!.Messages.Select(message => message.Text));
@@ -274,7 +274,7 @@ public sealed class WorkflowBindingTests : IDisposable
         Assert.Equal("m-1", taken.MessageId);
         Assert.False(channel.Completion.IsCompleted);
         var history = await runtime.SessionStore.ProjectThreadAsync(
-            channel.Scope.SessionId, "main", ThreadProjectionPurpose.ThreadHistory);
+            channel.Scope.SessionId, (await runtime.SessionStore.LoadSessionAsync(channel.Scope.SessionId))!.FirstThreadId!, ThreadProjectionPurpose.ThreadHistory);
         Assert.Equal(["hi", "the answer"], history!.Messages.Select(message => message.Text));
         Assert.Equal("m-1", history.Messages[0].MessageId);
     }
@@ -283,8 +283,8 @@ public sealed class WorkflowBindingTests : IDisposable
     public async Task AChannelAttachedToAThread_RefusesAWorkflowBinding()
     {
         await using var runtime = await BuildAsync(new AnswerClient("the answer"));
-        var session = await runtime.CreateSessionAsync();
-        var app = new ThreadKey(session, await runtime.CreateThreadAsync(session, "app"));
+        var session = (await runtime.CreateSessionAsync()).SessionId;
+        var app = new ThreadKey(session, (await runtime.CreateThreadAsync(session, "app")).ThreadId);
         var channel = await runtime.Channels.AttachAsync(Slack, app, Triage);
 
         await Assert.ThrowsAsync<NotSupportedException>(async () => await channel.SendAsync(Input("hi")));
@@ -337,7 +337,8 @@ public sealed class WorkflowBindingTests : IDisposable
     private static ChannelInput Input(string text, string? clientInputId = null) =>
         new() { Sender = Ada, Text = text, ClientInputId = clientInputId };
 
-    private static ThreadKey Main(AgentChannel channel) => new(channel.Scope.SessionId, "main");
+    private static async Task<ThreadKey> MainAsync(AgentRuntime runtime, AgentChannel channel) =>
+        new(channel.Scope.SessionId, (await runtime.SessionStore.LoadSessionAsync(channel.Scope.SessionId))!.FirstThreadId!);
 
     private static bool TurnEnded(ChannelOutput output) =>
         output is ChannelOutput.TurnFinished or ChannelOutput.TurnFailed;

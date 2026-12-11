@@ -31,7 +31,7 @@ public sealed class ChannelContextTests
         var client = ProbeThenAnswer();
         var recorder = new ChannelRecorder();
         await using var runtime = await BuildAsync(client, recorder);
-        var session = await runtime.CreateSessionAsync();
+        var session = (await runtime.CreateSessionAsync()).SessionId;
 
         await runtime.RunAsync("hi", sessionId: session).WaitAsync(Wait);
 
@@ -84,7 +84,7 @@ public sealed class ChannelContextTests
         await Task.WhenAll(channel.Runs).WaitAsync(Wait);
 
         var main = await runtime.SessionStore.ProjectThreadAsync(
-            channel.Scope.SessionId, "main", ThreadProjectionPurpose.ThreadHistory);
+            channel.Scope.SessionId, (await runtime.SessionStore.LoadSessionAsync(channel.Scope.SessionId))!.FirstThreadId!, ThreadProjectionPurpose.ThreadHistory);
         Assert.Equal(
             ["One moment.", "Your order shipped."],
             main!.Messages.Where(message => message.Role == ChatRole.Assistant && !string.IsNullOrEmpty(message.Text))
@@ -195,7 +195,7 @@ public sealed class ChannelContextTests
         var recorder = new ChannelRecorder();
         await using var runtime = await BuildAsync(client, recorder);
         var channel = await runtime.Channels.GetOrOpenAsync(Slack, new ChannelOptions());
-        var main = new ThreadKey(channel.Scope.SessionId, "main");
+        var main = new ThreadKey(channel.Scope.SessionId, (await runtime.SessionStore.LoadSessionAsync(channel.Scope.SessionId))!.FirstThreadId!);
 
         // A turn no channel started runs on the channel's thread, and the channel's message joins it.
         var first = runtime.RunAsync(new UserMessagesInputEvent

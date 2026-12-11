@@ -17,7 +17,6 @@ namespace HPD.Agent.TUI.Sample.Commands;
 /// </summary>
 internal sealed class SessionCommands
 {
-    private const string MainThread = "main";
     private readonly ChatApp _app;
 
     // Ids for argument completion. Completion runs synchronously while typing, so it reads these instead of the store.
@@ -149,18 +148,18 @@ internal sealed class SessionCommands
 
         if (threadId is null)
         {
-            // Open "main" when it exists, otherwise the thread used last.
+            // Open the session's first thread when it still exists, otherwise the thread used last.
             var threads = await Threads.ListThreadsAsync(sessionId);
             if (!await _app.SucceededAsync(threads.Status, threads.ErrorMessage, "Could not list the session's threads"))
                 return;
-            threadId = threads.Value!.FirstOrDefault(static thread => thread.Id == MainThread)?.Id
+            threadId = threads.Value!.FirstOrDefault(thread => thread.Id == session.FirstThreadId)?.Id
                        ?? threads.Value!.OrderByDescending(static thread => thread.LastActivity).FirstOrDefault()?.Id;
             if (threadId is null)
             {
-                var created = await Threads.CreateThreadAsync(sessionId, new CreateThreadRequest(MainThread, null, null, null));
+                var created = await Threads.CreateThreadAsync(sessionId, new CreateThreadRequest(string.Empty, null, null, null));
                 if (!await _app.SucceededAsync(created.Status, created.ErrorMessage, "Could not create a thread"))
                     return;
-                threadId = MainThread;
+                threadId = created.Value!.Id;
             }
         }
 
@@ -175,10 +174,9 @@ internal sealed class SessionCommands
     private async Task CreateSessionAsync(string title)
     {
         var metadata = title.Length > 0 ? new Dictionary<string, object> { ["title"] = title } : null;
+        // Creating the session creates its first thread; OpenSessionAsync creates one if the service did not.
         var session = await Sessions.CreateSessionAsync(new CreateSessionRequest(Metadata: metadata));
-        var created = await Threads.CreateThreadAsync(session.Id, new CreateThreadRequest(MainThread, null, null, null));
-        if (await _app.SucceededAsync(created.Status, created.ErrorMessage, "Could not create the session's thread"))
-            await OpenSessionAsync(session.Id, MainThread);
+        await OpenSessionAsync(session.Id, session.FirstThreadId);
     }
 
     private async Task RenameSessionAsync(string sessionId, string title)

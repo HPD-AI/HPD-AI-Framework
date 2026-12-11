@@ -163,9 +163,10 @@ public sealed class PreemptiveReplyTests
     {
         var scope = await runtime.ChannelStore.GetAsync(new ChannelKey("call", Caller));
         Assert.NotNull(scope);
+        var firstThreadId = (await runtime.SessionStore.LoadSessionAsync(scope.SessionId))!.FirstThreadId!;
         var events = new List<AgentEvent>();
         await foreach (var batch in runtime.SessionStore.ReadThreadEventsAsync(
-                           new ThreadKey(scope.SessionId, "main"), new ThreadEventReadRequest(ThreadJournalCursor.Start)))
+                           new ThreadKey(scope.SessionId, firstThreadId), new ThreadEventReadRequest(ThreadJournalCursor.Start)))
             events.AddRange(batch.Events);
         return events;
     }

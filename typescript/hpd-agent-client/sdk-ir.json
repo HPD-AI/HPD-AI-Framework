@@ -1,9 +1,9 @@
 {
   "irVersion": "1.0",
   "generatorVersion": "0.1.0",
-  "sourceOpenApiSha256": "sha256:506f2528ac6baf447cada73e3211d61e915a0526b0e6ddfc7cd31a8960cd7f75",
-  "eventDigest": "78f1a90291e955489a4ae6fb2eb6a8fa3f28201293bd5b2ec43f60c275bdc05e",
-  "inputDigest": "sha256:09bafb663650c22255fdae3cdcbe85596a174e8c344bda688b7d2f4129759046",
+  "sourceOpenApiSha256": "sha256:7c53413fd9c50760553225fc98142c7679d6df546d26071642a366cc1a5d8ad8",
+  "eventDigest": "a70ff9aa46cca77afd9f3884f319401ac98f58a2f1f4f9a05c17b347e08a8944",
+  "inputDigest": "sha256:6601e6f18271d0f5d8ef8d892588718b871a52a093a10a0044a8c2b63d3fe093",
   "api": {
     "title": "HPD Agent API",
     "apiVersion": "0.9.8",
@@ -2269,6 +2269,15 @@
               "kind": "reference",
               "nullable": true,
               "reference": "#/components/schemas/Inline_AgentClientsConfig_endOfTurn"
+            }
+          },
+          {
+            "name": "decision",
+            "required": false,
+            "type": {
+              "kind": "reference",
+              "nullable": true,
+              "reference": "#/components/schemas/Inline_AgentClientsConfig_decision"
             }
           }
         ],
@@ -7298,6 +7307,15 @@
               "nullable": true,
               "objectModel": true
             }
+          },
+          {
+            "name": "title",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": true
+            }
           }
         ],
         "objectModel": true
@@ -7524,6 +7542,57 @@
           "metadata",
           "registeredAt",
           "version"
+        ],
+        "objectModel": true
+      }
+    },
+    {
+      "componentId": "DecisionClientConfig",
+      "schema": {
+        "kind": "object",
+        "nullable": false,
+        "properties": [
+          {
+            "name": "provider",
+            "required": false,
+            "type": {
+              "kind": "reference",
+              "nullable": true,
+              "reference": "#/components/schemas/Inline_DecisionClientConfig_provider"
+            }
+          },
+          {
+            "name": "modelName",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": true
+            }
+          },
+          {
+            "name": "endpoint",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": true
+            }
+          },
+          {
+            "name": "customHeaders",
+            "required": false,
+            "type": {
+              "kind": "map",
+              "nullable": true,
+              "valueType": {
+                "kind": "primitive",
+                "primitive": "string",
+                "nullable": false
+              },
+              "objectModel": true
+            }
+          }
         ],
         "objectModel": true
       }
@@ -12882,7 +12951,7 @@
         ],
         "objectModel": true,
         "annotations": {
-          "x-hpd-event-contract-digest": "4f6197537184ec68e2a3acbe05c649d187107e2ce529f245c70f25826b7d7fc3",
+          "x-hpd-event-contract-digest": "6c29d38d256318477258c5f939bfe6213239f618ad96e7c33d66d8a0a4531f46",
           "x-hpd-event-discriminator": "AGENT_TURN_FINISHED",
           "x-hpd-event-durability": "Durable",
           "x-hpd-event-family": "turn",
@@ -13351,6 +13420,111 @@
           "x-hpd-event-module": "hpd.agent.core",
           "x-hpd-event-requires-durable": false
         }
+      }
+    },
+    {
+      "componentId": "HPD.Agent.CancelInputEvent",
+      "schema": {
+        "kind": "object",
+        "nullable": false,
+        "properties": [
+          {
+            "name": "operationId",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": true
+            }
+          },
+          {
+            "name": "reason",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": true
+            }
+          },
+          {
+            "name": "clientInputId",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": true
+            }
+          },
+          {
+            "name": "sessionId",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": true
+            }
+          },
+          {
+            "name": "threadId",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": true
+            }
+          },
+          {
+            "name": "agentId",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": true
+            }
+          },
+          {
+            "name": "runConfig",
+            "required": false,
+            "type": {
+              "kind": "reference",
+              "nullable": true,
+              "reference": "#/components/schemas/AgentRunConfig"
+            }
+          },
+          {
+            "name": "subAgentRunConfigs",
+            "required": false,
+            "type": {
+              "kind": "reference",
+              "nullable": true,
+              "reference": "#/components/schemas/SubAgentRunConfigCollection"
+            }
+          },
+          {
+            "name": "threadExecutionId",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": true
+            }
+          },
+          {
+            "name": "type",
+            "required": true,
+            "type": {
+              "kind": "enum",
+              "nullable": false,
+              "enumValues": [
+                "CANCEL_INPUT"
+              ]
+            }
+          }
+        ],
+        "requiredProperties": [
+          "type"
+        ],
+        "objectModel": true
       }
     },
     {
@@ -28499,7 +28673,7 @@
         ],
         "objectModel": true,
         "annotations": {
-          "x-hpd-event-contract-digest": "0e147b976c61f18aed0d7abb4d8593f99a3ed2bc87e8c3bc3f97697a65e8fe7e",
+          "x-hpd-event-contract-digest": "8b0e87530133dd4eb2c457fbd46d9fe14a35bb17a36891a8e9e0abf94a03479f",
           "x-hpd-event-discriminator": "PROVIDER_OPERATION_USAGE",
           "x-hpd-event-durability": "Durable",
           "x-hpd-event-family": "provider",
@@ -44008,6 +44182,288 @@
       }
     },
     {
+      "componentId": "Inline_AgentClientsConfig_decision",
+      "schema": {
+        "kind": "object",
+        "nullable": true,
+        "properties": [
+          {
+            "name": "provider",
+            "required": false,
+            "type": {
+              "kind": "reference",
+              "nullable": true,
+              "reference": "#/components/schemas/Inline_AgentClientsConfig_decision_provider"
+            }
+          },
+          {
+            "name": "modelName",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": true
+            }
+          },
+          {
+            "name": "endpoint",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": true
+            }
+          },
+          {
+            "name": "customHeaders",
+            "required": false,
+            "type": {
+              "kind": "map",
+              "nullable": true,
+              "valueType": {
+                "kind": "primitive",
+                "primitive": "string",
+                "nullable": false
+              },
+              "objectModel": true
+            }
+          }
+        ],
+        "objectModel": true
+      }
+    },
+    {
+      "componentId": "Inline_AgentClientsConfig_decision_provider",
+      "schema": {
+        "kind": "object",
+        "nullable": true,
+        "properties": [
+          {
+            "name": "key",
+            "required": true,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": false
+            }
+          },
+          {
+            "name": "backend",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": true
+            }
+          },
+          {
+            "name": "authentication",
+            "required": false,
+            "type": {
+              "kind": "union",
+              "nullable": true,
+              "objectModel": true,
+              "composition": "anyOf",
+              "branches": [
+                {
+                  "kind": "reference",
+                  "nullable": false,
+                  "reference": "#/components/schemas/Inline_AgentClientsConfig_decision_provider_authentication_anyOf_0"
+                },
+                {
+                  "kind": "reference",
+                  "nullable": false,
+                  "reference": "#/components/schemas/Inline_AgentClientsConfig_decision_provider_authentication_anyOf_1"
+                },
+                {
+                  "kind": "reference",
+                  "nullable": false,
+                  "reference": "#/components/schemas/Inline_AgentClientsConfig_decision_provider_authentication_anyOf_2"
+                },
+                {
+                  "kind": "reference",
+                  "nullable": false,
+                  "reference": "#/components/schemas/Inline_AgentClientsConfig_decision_provider_authentication_anyOf_3"
+                }
+              ],
+              "annotations": {
+                "discriminator": {
+                  "propertyName": "type",
+                  "mapping": {
+                    "api-key": "#/components/schemas/ProviderAuthenticationApiKeyProviderAuthentication",
+                    "oauth": "#/components/schemas/ProviderAuthenticationOAuthProviderAuthentication",
+                    "external-identity": "#/components/schemas/ProviderAuthenticationExternalIdentityProviderAuthentication",
+                    "anonymous": "#/components/schemas/ProviderAuthenticationAnonymousProviderAuthentication"
+                  }
+                }
+              }
+            }
+          }
+        ],
+        "requiredProperties": [
+          "key"
+        ],
+        "objectModel": true
+      }
+    },
+    {
+      "componentId": "Inline_AgentClientsConfig_decision_provider_authentication_anyOf_0",
+      "schema": {
+        "kind": "object",
+        "nullable": false,
+        "properties": [
+          {
+            "name": "type",
+            "required": true,
+            "type": {
+              "kind": "enum",
+              "nullable": false,
+              "enumValues": [
+                "api-key"
+              ]
+            }
+          },
+          {
+            "name": "secretKey",
+            "required": true,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": false
+            }
+          }
+        ],
+        "requiredProperties": [
+          "secretKey",
+          "type"
+        ],
+        "objectModel": true
+      }
+    },
+    {
+      "componentId": "Inline_AgentClientsConfig_decision_provider_authentication_anyOf_1",
+      "schema": {
+        "kind": "object",
+        "nullable": false,
+        "properties": [
+          {
+            "name": "type",
+            "required": true,
+            "type": {
+              "kind": "enum",
+              "nullable": false,
+              "enumValues": [
+                "oauth"
+              ]
+            }
+          },
+          {
+            "name": "accountId",
+            "required": true,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": false
+            }
+          },
+          {
+            "name": "scopes",
+            "required": false,
+            "type": {
+              "kind": "array",
+              "nullable": true,
+              "itemType": {
+                "kind": "primitive",
+                "primitive": "string",
+                "nullable": false
+              }
+            }
+          },
+          {
+            "name": "authorizationProfile",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": true
+            }
+          },
+          {
+            "name": "storeKey",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": true
+            }
+          }
+        ],
+        "requiredProperties": [
+          "accountId",
+          "type"
+        ],
+        "objectModel": true
+      }
+    },
+    {
+      "componentId": "Inline_AgentClientsConfig_decision_provider_authentication_anyOf_2",
+      "schema": {
+        "kind": "object",
+        "nullable": false,
+        "properties": [
+          {
+            "name": "type",
+            "required": true,
+            "type": {
+              "kind": "enum",
+              "nullable": false,
+              "enumValues": [
+                "external-identity"
+              ]
+            }
+          },
+          {
+            "name": "credentialName",
+            "required": true,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": false
+            }
+          }
+        ],
+        "requiredProperties": [
+          "credentialName",
+          "type"
+        ],
+        "objectModel": true
+      }
+    },
+    {
+      "componentId": "Inline_AgentClientsConfig_decision_provider_authentication_anyOf_3",
+      "schema": {
+        "kind": "object",
+        "nullable": false,
+        "properties": [
+          {
+            "name": "type",
+            "required": true,
+            "type": {
+              "kind": "enum",
+              "nullable": false,
+              "enumValues": [
+                "anonymous"
+              ]
+            }
+          }
+        ],
+        "requiredProperties": [
+          "type"
+        ],
+        "objectModel": true
+      }
+    },
+    {
       "componentId": "Inline_AgentClientsConfig_embeddings",
       "schema": {
         "kind": "object",
@@ -50546,6 +51002,237 @@
         "requiredProperties": [
           "percentage",
           "totalInputTokens"
+        ],
+        "objectModel": true
+      }
+    },
+    {
+      "componentId": "Inline_DecisionClientConfig_provider",
+      "schema": {
+        "kind": "object",
+        "nullable": true,
+        "properties": [
+          {
+            "name": "key",
+            "required": true,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": false
+            }
+          },
+          {
+            "name": "backend",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": true
+            }
+          },
+          {
+            "name": "authentication",
+            "required": false,
+            "type": {
+              "kind": "union",
+              "nullable": true,
+              "objectModel": true,
+              "composition": "anyOf",
+              "branches": [
+                {
+                  "kind": "reference",
+                  "nullable": false,
+                  "reference": "#/components/schemas/Inline_DecisionClientConfig_provider_authentication_anyOf_0"
+                },
+                {
+                  "kind": "reference",
+                  "nullable": false,
+                  "reference": "#/components/schemas/Inline_DecisionClientConfig_provider_authentication_anyOf_1"
+                },
+                {
+                  "kind": "reference",
+                  "nullable": false,
+                  "reference": "#/components/schemas/Inline_DecisionClientConfig_provider_authentication_anyOf_2"
+                },
+                {
+                  "kind": "reference",
+                  "nullable": false,
+                  "reference": "#/components/schemas/Inline_DecisionClientConfig_provider_authentication_anyOf_3"
+                }
+              ],
+              "annotations": {
+                "discriminator": {
+                  "propertyName": "type",
+                  "mapping": {
+                    "api-key": "#/components/schemas/ProviderAuthenticationApiKeyProviderAuthentication",
+                    "oauth": "#/components/schemas/ProviderAuthenticationOAuthProviderAuthentication",
+                    "external-identity": "#/components/schemas/ProviderAuthenticationExternalIdentityProviderAuthentication",
+                    "anonymous": "#/components/schemas/ProviderAuthenticationAnonymousProviderAuthentication"
+                  }
+                }
+              }
+            }
+          }
+        ],
+        "requiredProperties": [
+          "key"
+        ],
+        "objectModel": true
+      }
+    },
+    {
+      "componentId": "Inline_DecisionClientConfig_provider_authentication_anyOf_0",
+      "schema": {
+        "kind": "object",
+        "nullable": false,
+        "properties": [
+          {
+            "name": "type",
+            "required": true,
+            "type": {
+              "kind": "enum",
+              "nullable": false,
+              "enumValues": [
+                "api-key"
+              ]
+            }
+          },
+          {
+            "name": "secretKey",
+            "required": true,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": false
+            }
+          }
+        ],
+        "requiredProperties": [
+          "secretKey",
+          "type"
+        ],
+        "objectModel": true
+      }
+    },
+    {
+      "componentId": "Inline_DecisionClientConfig_provider_authentication_anyOf_1",
+      "schema": {
+        "kind": "object",
+        "nullable": false,
+        "properties": [
+          {
+            "name": "type",
+            "required": true,
+            "type": {
+              "kind": "enum",
+              "nullable": false,
+              "enumValues": [
+                "oauth"
+              ]
+            }
+          },
+          {
+            "name": "accountId",
+            "required": true,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": false
+            }
+          },
+          {
+            "name": "scopes",
+            "required": false,
+            "type": {
+              "kind": "array",
+              "nullable": true,
+              "itemType": {
+                "kind": "primitive",
+                "primitive": "string",
+                "nullable": false
+              }
+            }
+          },
+          {
+            "name": "authorizationProfile",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": true
+            }
+          },
+          {
+            "name": "storeKey",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": true
+            }
+          }
+        ],
+        "requiredProperties": [
+          "accountId",
+          "type"
+        ],
+        "objectModel": true
+      }
+    },
+    {
+      "componentId": "Inline_DecisionClientConfig_provider_authentication_anyOf_2",
+      "schema": {
+        "kind": "object",
+        "nullable": false,
+        "properties": [
+          {
+            "name": "type",
+            "required": true,
+            "type": {
+              "kind": "enum",
+              "nullable": false,
+              "enumValues": [
+                "external-identity"
+              ]
+            }
+          },
+          {
+            "name": "credentialName",
+            "required": true,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": false
+            }
+          }
+        ],
+        "requiredProperties": [
+          "credentialName",
+          "type"
+        ],
+        "objectModel": true
+      }
+    },
+    {
+      "componentId": "Inline_DecisionClientConfig_provider_authentication_anyOf_3",
+      "schema": {
+        "kind": "object",
+        "nullable": false,
+        "properties": [
+          {
+            "name": "type",
+            "required": true,
+            "type": {
+              "kind": "enum",
+              "nullable": false,
+              "enumValues": [
+                "anonymous"
+              ]
+            }
+          }
+        ],
+        "requiredProperties": [
+          "type"
         ],
         "objectModel": true
       }
@@ -160500,6 +161187,15 @@
               "primitive": "integer",
               "nullable": true
             }
+          },
+          {
+            "name": "decision",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "integer",
+              "nullable": true
+            }
           }
         ],
         "objectModel": true
@@ -160681,6 +161377,15 @@
               "kind": "reference",
               "nullable": true,
               "reference": "#/components/schemas/Inline_SubAgentRunConfigCollection_Item_clients_endOfTurn"
+            }
+          },
+          {
+            "name": "decision",
+            "required": false,
+            "type": {
+              "kind": "reference",
+              "nullable": true,
+              "reference": "#/components/schemas/Inline_SubAgentRunConfigCollection_Item_clients_decision"
             }
           }
         ],
@@ -161106,6 +161811,288 @@
               "nullable": true
             }
           }
+        ],
+        "objectModel": true
+      }
+    },
+    {
+      "componentId": "Inline_SubAgentRunConfigCollection_Item_clients_decision",
+      "schema": {
+        "kind": "object",
+        "nullable": true,
+        "properties": [
+          {
+            "name": "provider",
+            "required": false,
+            "type": {
+              "kind": "reference",
+              "nullable": true,
+              "reference": "#/components/schemas/Inline_SubAgentRunConfigCollection_Item_clients_decision_provider"
+            }
+          },
+          {
+            "name": "modelName",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": true
+            }
+          },
+          {
+            "name": "endpoint",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": true
+            }
+          },
+          {
+            "name": "customHeaders",
+            "required": false,
+            "type": {
+              "kind": "map",
+              "nullable": true,
+              "valueType": {
+                "kind": "primitive",
+                "primitive": "string",
+                "nullable": false
+              },
+              "objectModel": true
+            }
+          }
+        ],
+        "objectModel": true
+      }
+    },
+    {
+      "componentId": "Inline_SubAgentRunConfigCollection_Item_clients_decision_provider",
+      "schema": {
+        "kind": "object",
+        "nullable": true,
+        "properties": [
+          {
+            "name": "key",
+            "required": true,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": false
+            }
+          },
+          {
+            "name": "backend",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": true
+            }
+          },
+          {
+            "name": "authentication",
+            "required": false,
+            "type": {
+              "kind": "union",
+              "nullable": true,
+              "objectModel": true,
+              "composition": "anyOf",
+              "branches": [
+                {
+                  "kind": "reference",
+                  "nullable": false,
+                  "reference": "#/components/schemas/Inline_SubAgentRunConfigCollection_Item_clients_decision_provider_authentication_anyOf_0"
+                },
+                {
+                  "kind": "reference",
+                  "nullable": false,
+                  "reference": "#/components/schemas/Inline_SubAgentRunConfigCollection_Item_clients_decision_provider_authentication_anyOf_1"
+                },
+                {
+                  "kind": "reference",
+                  "nullable": false,
+                  "reference": "#/components/schemas/Inline_SubAgentRunConfigCollection_Item_clients_decision_provider_authentication_anyOf_2"
+                },
+                {
+                  "kind": "reference",
+                  "nullable": false,
+                  "reference": "#/components/schemas/Inline_SubAgentRunConfigCollection_Item_clients_decision_provider_authentication_anyOf_3"
+                }
+              ],
+              "annotations": {
+                "discriminator": {
+                  "propertyName": "type",
+                  "mapping": {
+                    "api-key": "#/components/schemas/ProviderAuthenticationApiKeyProviderAuthentication",
+                    "oauth": "#/components/schemas/ProviderAuthenticationOAuthProviderAuthentication",
+                    "external-identity": "#/components/schemas/ProviderAuthenticationExternalIdentityProviderAuthentication",
+                    "anonymous": "#/components/schemas/ProviderAuthenticationAnonymousProviderAuthentication"
+                  }
+                }
+              }
+            }
+          }
+        ],
+        "requiredProperties": [
+          "key"
+        ],
+        "objectModel": true
+      }
+    },
+    {
+      "componentId": "Inline_SubAgentRunConfigCollection_Item_clients_decision_provider_authentication_anyOf_0",
+      "schema": {
+        "kind": "object",
+        "nullable": false,
+        "properties": [
+          {
+            "name": "type",
+            "required": true,
+            "type": {
+              "kind": "enum",
+              "nullable": false,
+              "enumValues": [
+                "api-key"
+              ]
+            }
+          },
+          {
+            "name": "secretKey",
+            "required": true,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": false
+            }
+          }
+        ],
+        "requiredProperties": [
+          "secretKey",
+          "type"
+        ],
+        "objectModel": true
+      }
+    },
+    {
+      "componentId": "Inline_SubAgentRunConfigCollection_Item_clients_decision_provider_authentication_anyOf_1",
+      "schema": {
+        "kind": "object",
+        "nullable": false,
+        "properties": [
+          {
+            "name": "type",
+            "required": true,
+            "type": {
+              "kind": "enum",
+              "nullable": false,
+              "enumValues": [
+                "oauth"
+              ]
+            }
+          },
+          {
+            "name": "accountId",
+            "required": true,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": false
+            }
+          },
+          {
+            "name": "scopes",
+            "required": false,
+            "type": {
+              "kind": "array",
+              "nullable": true,
+              "itemType": {
+                "kind": "primitive",
+                "primitive": "string",
+                "nullable": false
+              }
+            }
+          },
+          {
+            "name": "authorizationProfile",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": true
+            }
+          },
+          {
+            "name": "storeKey",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": true
+            }
+          }
+        ],
+        "requiredProperties": [
+          "accountId",
+          "type"
+        ],
+        "objectModel": true
+      }
+    },
+    {
+      "componentId": "Inline_SubAgentRunConfigCollection_Item_clients_decision_provider_authentication_anyOf_2",
+      "schema": {
+        "kind": "object",
+        "nullable": false,
+        "properties": [
+          {
+            "name": "type",
+            "required": true,
+            "type": {
+              "kind": "enum",
+              "nullable": false,
+              "enumValues": [
+                "external-identity"
+              ]
+            }
+          },
+          {
+            "name": "credentialName",
+            "required": true,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": false
+            }
+          }
+        ],
+        "requiredProperties": [
+          "credentialName",
+          "type"
+        ],
+        "objectModel": true
+      }
+    },
+    {
+      "componentId": "Inline_SubAgentRunConfigCollection_Item_clients_decision_provider_authentication_anyOf_3",
+      "schema": {
+        "kind": "object",
+        "nullable": false,
+        "properties": [
+          {
+            "name": "type",
+            "required": true,
+            "type": {
+              "kind": "enum",
+              "nullable": false,
+              "enumValues": [
+                "anonymous"
+              ]
+            }
+          }
+        ],
+        "requiredProperties": [
+          "type"
         ],
         "objectModel": true
       }
@@ -170895,14 +171882,6 @@
       }
     },
     {
-      "componentId": "Inline_UpdateSessionRequest_metadata",
-      "schema": {
-        "kind": "object",
-        "nullable": false,
-        "objectModel": true
-      }
-    },
-    {
       "componentId": "Inline_VoiceActivityClientConfig_provider",
       "schema": {
         "kind": "object",
@@ -174323,6 +175302,15 @@
         "nullable": false,
         "properties": [
           {
+            "name": "thread",
+            "required": false,
+            "type": {
+              "kind": "reference",
+              "nullable": true,
+              "reference": "#/components/schemas/Inline_sessions__sessionId__threads__threadId__inputs_post_Response_202_application_json_result_anyOf_0_turnResult_thread"
+            }
+          },
+          {
             "name": "text",
             "required": false,
             "type": {
@@ -174373,24 +175361,6 @@
               "kind": "reference",
               "nullable": true,
               "reference": "#/components/schemas/Inline_sessions__sessionId__threads__threadId__inputs_post_Response_202_application_json_result_anyOf_0_turnResult_finished"
-            }
-          },
-          {
-            "name": "sessionId",
-            "required": false,
-            "type": {
-              "kind": "primitive",
-              "primitive": "string",
-              "nullable": true
-            }
-          },
-          {
-            "name": "threadId",
-            "required": false,
-            "type": {
-              "kind": "primitive",
-              "primitive": "string",
-              "nullable": true
             }
           },
           {
@@ -175559,6 +176529,34 @@
         "requiredProperties": [
           "agentId",
           "agentName"
+        ],
+        "objectModel": true
+      }
+    },
+    {
+      "componentId": "Inline_sessions__sessionId__threads__threadId__inputs_post_Response_202_application_json_result_anyOf_0_turnResult_thread",
+      "schema": {
+        "kind": "object",
+        "nullable": true,
+        "properties": [
+          {
+            "name": "sessionId",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": true
+            }
+          },
+          {
+            "name": "threadId",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": true
+            }
+          }
         ],
         "objectModel": true
       }
@@ -177434,11 +178432,126 @@
               "format": "date-time",
               "nullable": false
             }
+          },
+          {
+            "name": "thread",
+            "required": true,
+            "type": {
+              "kind": "reference",
+              "nullable": false,
+              "reference": "#/components/schemas/Inline_sessions__sessionId__threads__threadId__state_get_Response_200_application_json_pendingRequests_Item_thread"
+            }
           }
         ],
         "requiredProperties": [
           "createdAt",
-          "request"
+          "request",
+          "thread"
+        ],
+        "objectModel": true
+      }
+    },
+    {
+      "componentId": "Inline_sessions__sessionId__threads__threadId__state_get_Response_200_application_json_pendingRequests_Item_thread",
+      "schema": {
+        "kind": "object",
+        "nullable": false,
+        "properties": [
+          {
+            "name": "sessionId",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": true
+            }
+          },
+          {
+            "name": "threadId",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": true
+            }
+          }
+        ],
+        "objectModel": true
+      }
+    },
+    {
+      "componentId": "Inline_sessions__sessionId__threads__threadId__state_get_Response_400_application_problem_json",
+      "schema": {
+        "kind": "object",
+        "nullable": false,
+        "properties": [
+          {
+            "name": "type",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": true
+            }
+          },
+          {
+            "name": "title",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": true
+            }
+          },
+          {
+            "name": "status",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "integer",
+              "format": "int32",
+              "nullable": true,
+              "annotations": {
+                "pattern": "^-?(?:0|[1-9]\\d*)$"
+              }
+            }
+          },
+          {
+            "name": "detail",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": true
+            }
+          },
+          {
+            "name": "instance",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": true
+            }
+          },
+          {
+            "name": "errors",
+            "required": false,
+            "type": {
+              "kind": "map",
+              "nullable": true,
+              "valueType": {
+                "kind": "array",
+                "nullable": false,
+                "itemType": {
+                  "kind": "primitive",
+                  "primitive": "string",
+                  "nullable": false
+                }
+              },
+              "objectModel": true
+            }
+          }
         ],
         "objectModel": true
       }
@@ -181887,6 +183000,24 @@
               "nullable": true,
               "objectModel": true
             }
+          },
+          {
+            "name": "firstThreadId",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": true
+            }
+          },
+          {
+            "name": "title",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": true
+            }
           }
         ],
         "requiredProperties": [
@@ -184723,16 +185854,22 @@
         "properties": [
           {
             "name": "metadata",
-            "required": true,
+            "required": false,
             "type": {
-              "kind": "reference",
-              "nullable": false,
-              "reference": "#/components/schemas/Inline_UpdateSessionRequest_metadata"
+              "kind": "object",
+              "nullable": true,
+              "objectModel": true
+            }
+          },
+          {
+            "name": "title",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": true
             }
           }
-        ],
-        "requiredProperties": [
-          "metadata"
         ],
         "objectModel": true
       }
@@ -186488,6 +187625,25 @@
             "kind": "primitive",
             "primitive": "string",
             "nullable": false
+          }
+        },
+        {
+          "name": "hierarchy",
+          "location": "query",
+          "required": false,
+          "type": {
+            "kind": "enum",
+            "nullable": true,
+            "enumValues": [
+              "exactThread",
+              "directChildren",
+              "threadAndDirectChildren",
+              "descendants",
+              "threadAndDescendants"
+            ],
+            "annotations": {
+              "default": "exactThread"
+            }
           }
         }
       ],
@@ -188501,6 +189657,11 @@
             {
               "kind": "reference",
               "nullable": false,
+              "reference": "#/components/schemas/HPD.Agent.CancelInputEvent"
+            },
+            {
+              "kind": "reference",
+              "nullable": false,
               "reference": "#/components/schemas/HPD.Agent.ClientTools.ClientToolOperationOutcomeEvent"
             },
             {
@@ -188580,7 +189741,7 @@
       "method": "PATCH",
       "path": "/sessions/{sessionId}",
       "tag": "Sessions",
-      "summary": "Update session metadata with merge semantics",
+      "summary": "Rename a session or update its metadata; omitted fields are unchanged",
       "parameters": [
         {
           "name": "sessionId",
@@ -190108,6 +191269,15 @@
             "kind": "reference",
             "nullable": false,
             "reference": "#/components/schemas/HPD.Agent.AgentOperationNotificationInputEvent"
+          }
+        },
+        {
+          "componentId": "HPD.Agent.CancelInputEvent",
+          "discriminator": "CANCEL_INPUT",
+          "type": {
+            "kind": "reference",
+            "nullable": false,
+            "reference": "#/components/schemas/HPD.Agent.CancelInputEvent"
           }
         },
         {

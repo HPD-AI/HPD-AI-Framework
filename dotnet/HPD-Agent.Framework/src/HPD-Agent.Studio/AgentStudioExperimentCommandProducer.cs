@@ -274,11 +274,12 @@ internal sealed class AgentStudioExperimentCommandProducer(IServiceProvider serv
                     return CommandResult.Rejected;
                 SessionDto session = await sessions.CreateSessionAsync(
                     new CreateSessionRequest(), cancellationToken).ConfigureAwait(false);
+                var firstThreadId = session.FirstThreadId ?? string.Empty;
                 return CommandResult.Success(
-                    $"session.create\n{session.Id}\nmain",
+                    $"session.create\n{session.Id}\n{firstThreadId}",
                     Fields(
                         ("sessionId", writer => writer.WriteString("sessionId", session.Id)),
-                        ("threadId", writer => writer.WriteString("threadId", "main"))));
+                        ("threadId", writer => writer.WriteString("threadId", firstThreadId))));
             }
             case AgentStudioExperimentContracts.CreateThread:
             {

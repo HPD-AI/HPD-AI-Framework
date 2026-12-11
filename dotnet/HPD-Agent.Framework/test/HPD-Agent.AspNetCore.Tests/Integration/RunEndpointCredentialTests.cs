@@ -62,7 +62,7 @@ public sealed class RunEndpointCredentialTests : IDisposable
             }
         });
         var response = await client.PostAsync(
-            $"/sessions/{session!.Id}/threads/main/inputs",
+            $"/sessions/{session!.Id}/threads/{session.FirstThreadId}/inputs",
             new StringContent(json, Encoding.UTF8, "application/json"));
 
         if (response.StatusCode != HttpStatusCode.BadRequest)

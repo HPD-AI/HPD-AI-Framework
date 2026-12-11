@@ -19,7 +19,6 @@ namespace HPD.Agent.AspNetCore.Tests.Integration;
 public sealed class EntryPointParityTests : IClassFixture<TestWebApplicationFactory>
 {
     private const string AgentId = "test-agent";
-    private const string Thread = "main";
     private static readonly AgentInputCodec InputCodec = new(ProviderComposition.Create([]));
     private readonly TestWebApplicationFactory _factory;
     private readonly HttpClient _client;
@@ -37,7 +36,7 @@ public sealed class EntryPointParityTests : IClassFixture<TestWebApplicationFact
     {
         _factory.FakeChatClient.Clear();
         _factory.FakeChatClient.EnqueueTextResponse("direct reply");
-        var direct = await _agent.CreateSessionAsync();
+        var direct = (await _agent.CreateSessionAsync()).Key;
         var directRun = await _agent.RunAsync(Message(direct, "hello"));
         Assert.IsType<AgentInputResult.Completed>(directRun);
 
@@ -61,7 +60,7 @@ public sealed class EntryPointParityTests : IClassFixture<TestWebApplicationFact
         _factory.FakeChatClient.Clear();
         var gate = new TaskCompletionSource();
         _factory.FakeChatClient.EnqueueGatedTextResponse(gate.Task, "done");
-        var session = await _agent.CreateSessionAsync();
+        var session = (await _agent.CreateSessionAsync()).Key;
         var first = _agent.RunAsync(Message(session, "first"));
         var active = Assert.IsType<AgentAdmission.Started>(await first.Started.WaitAsync(TimeSpan.FromSeconds(10)));
 
@@ -83,27 +82,27 @@ public sealed class EntryPointParityTests : IClassFixture<TestWebApplicationFact
     [Fact]
     public async Task DeletingASession_RemovesItAndItsContentThroughBothEntryPoints()
     {
-        var direct = await _agent.CreateSessionAsync();
+        var direct = (await _agent.CreateSessionAsync()).Key;
         var hosted = await CreateSessionOverHttpAsync();
         foreach (var session in new[] { direct, hosted })
-            await _agent.Content.UploadAsync(new ThreadKey(session, Thread), new MemoryStream([1, 2, 3]), "notes.txt", "text/plain");
+            await _agent.Content.UploadAsync(session, new MemoryStream([1, 2, 3]), "notes.txt", "text/plain");
 
-        await _agent.DeleteSessionAsync(direct);
-        (await _client.DeleteAsync($"/sessions/{hosted}")).StatusCode.Should().Be(HttpStatusCode.NoContent);
+        await _agent.DeleteSessionAsync(direct.SessionId);
+        (await _client.DeleteAsync($"/sessions/{hosted.SessionId}")).StatusCode.Should().Be(HttpStatusCode.NoContent);
 
         foreach (var session in new[] { direct, hosted })
         {
-            (await _agent.SessionStore.LoadSessionAsync(session)).Should().BeNull();
-            (await _agent.Content.ListAsync(new ThreadKey(session, Thread))).Should().BeEmpty();
-            (await _client.GetAsync($"/sessions/{session}")).StatusCode.Should().Be(HttpStatusCode.NotFound);
+            (await _agent.SessionStore.LoadSessionAsync(session.SessionId)).Should().BeNull();
+            (await _agent.Content.ListAsync(session)).Should().BeEmpty();
+            (await _client.GetAsync($"/sessions/{session.SessionId}")).StatusCode.Should().Be(HttpStatusCode.NotFound);
         }
     }
 
     // A message joins the running turn; compaction is work that waits for it or is rejected.
-    private static CompactThreadInputEvent Compaction(string sessionId) => new()
+    private static CompactThreadInputEvent Compaction(ThreadKey thread) => new()
     {
-        SessionId = sessionId,
-        ThreadId = Thread,
+        SessionId = thread.SessionId,
+        ThreadId = thread.ThreadId,
         Request = new ThreadCompactionRequest
         {
             Compaction = new CompactionSpecification
@@ -114,43 +113,44 @@ public sealed class EntryPointParityTests : IClassFixture<TestWebApplicationFact
         }
     };
 
-    private static UserMessagesInputEvent Message(string sessionId, string text) => new()
+    private static UserMessagesInputEvent Message(ThreadKey thread, string text) => new()
     {
-        SessionId = sessionId,
-        ThreadId = Thread,
+        SessionId = thread.SessionId,
+        ThreadId = thread.ThreadId,
         Messages = [new ChatMessage(ChatRole.User, text)]
     };
 
     private static StringContent Json(AgentInputEvent input) =>
         new(InputCodec.Serialize(input with { SessionId = null, ThreadId = null }), Encoding.UTF8, "application/json");
 
-    private static string InputsRoute(string sessionId) =>
-        $"/sessions/{sessionId}/threads/{Thread}/inputs";
+    private static string InputsRoute(ThreadKey thread) =>
+        $"/sessions/{thread.SessionId}/threads/{thread.ThreadId}/inputs";
 
-    private async Task<string> CreateSessionOverHttpAsync()
+    private async Task<ThreadKey> CreateSessionOverHttpAsync()
     {
         var response = await _client.PostAsJsonAsync("/sessions", new CreateSessionRequest());
         response.StatusCode.Should().Be(HttpStatusCode.Created);
-        return (await response.Content.ReadFromJsonAsync<SessionDto>())!.Id;
+        var session = (await response.Content.ReadFromJsonAsync<SessionDto>())!;
+        return new ThreadKey(session.Id, session.FirstThreadId!);
     }
 
-    private async Task WaitForIdleAsync(string sessionId)
+    private async Task WaitForIdleAsync(ThreadKey thread)
     {
         var deadline = DateTimeOffset.UtcNow + TimeSpan.FromSeconds(15);
         while (true)
         {
-            var journal = await JournalAsync(sessionId);
+            var journal = await JournalAsync(thread);
             if (journal.OfType<ThreadExecutionFinishedEvent>().Any() &&
-                !(await _agent.Executions.GetActiveAsync(new ThreadKey(sessionId, Thread))).IsActive)
+                !(await _agent.Executions.GetActiveAsync(thread)).IsActive)
                 return;
             if (DateTimeOffset.UtcNow >= deadline)
-                throw new TimeoutException($"Session '{sessionId}' did not finish its execution.");
+                throw new TimeoutException($"Thread '{thread}' did not finish its execution.");
             await Task.Delay(20);
         }
     }
 
-    private async Task<IReadOnlyList<AgentEvent>> JournalAsync(string sessionId) =>
-        await _agent.SessionStore.CollectThreadEventsAsync(new ThreadKey(sessionId, Thread)) ?? [];
+    private async Task<IReadOnlyList<AgentEvent>> JournalAsync(ThreadKey thread) =>
+        await _agent.SessionStore.CollectThreadEventsAsync(thread) ?? [];
 
     /// <summary>The journal's event types in order: what was recorded, not the ids or text.</summary>
     private static IReadOnlyList<string> Shape(IReadOnlyList<AgentEvent> journal) =>

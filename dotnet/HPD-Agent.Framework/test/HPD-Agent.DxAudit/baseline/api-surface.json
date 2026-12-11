@@ -1,11 +1,11 @@
 {
   "TypeCount": 1473,
-  "MethodCount": 5671,
-  "ConstructorCount": 977,
-  "PropertyCount": 5109,
-  "FieldCount": 977,
+  "MethodCount": 5689,
+  "ConstructorCount": 976,
+  "PropertyCount": 5112,
+  "FieldCount": 975,
   "EventCount": 1,
-  "Fingerprint": "d27453babd90a9e418e58ba575c3db744d4f212f9f4d72da58417909e59a693d",
+  "Fingerprint": "97755218209a61dfe08747a1dc7a77fadbf32f7d675fa42e58ed7fa572d67b2b",
   "Types": [
     {
       "FullName": "AIDescriptionAttribute",
@@ -1318,6 +1318,7 @@
       ],
       "Properties": [
         "System.String[]HPD.Agent.ClientFamilyInheritanceMode Chat { get; init; }",
+        "System.String[]HPD.Agent.ClientFamilyInheritanceMode Decision { get; init; }",
         "System.String[]HPD.Agent.ClientFamilyInheritanceMode Embeddings { get; init; }",
         "System.String[]HPD.Agent.ClientFamilyInheritanceMode EndOfTurnDetection { get; init; }",
         "System.String[]HPD.Agent.ClientFamilyInheritanceMode HostedFiles { get; init; }",
@@ -1343,6 +1344,7 @@
         "System.String[]System.String[]HPD.Agent.Providers.ProviderClientExecutionIdentity? GetExecutionIdentity(System.String[]HPD.Agent.Providers.ProviderClientFamily family)",
         "System.String[]System.String[]System.Threading.Tasks.ValueTask DisposeAsync()",
         "System.String[]System.String[]System.Threading.Tasks.ValueTask\u003CMicrosoft.Extensions.AI.IChatClient\u003E GetChatAsync(System.String[]System.Threading.CancellationToken cancellationToken = null)",
+        "System.String[]System.String[]System.Threading.Tasks.ValueTask\u003CMicrosoft.Extensions.AI.IDecisionClient\u003E GetDecisionClientAsync(System.String[]System.Threading.CancellationToken cancellationToken = null)",
         "System.String[]System.String[]System.Threading.Tasks.ValueTask\u003CMicrosoft.Extensions.AI.IEmbeddingGenerator\u003E GetEmbeddingGeneratorAsync(System.String[]System.Threading.CancellationToken cancellationToken = null)",
         "System.String[]System.String[]System.Threading.Tasks.ValueTask\u003CMicrosoft.Extensions.AI.IHostedFileClient\u003E GetHostedFilesAsync(System.String[]System.Threading.CancellationToken cancellationToken = null)",
         "System.String[]System.String[]System.Threading.Tasks.ValueTask\u003CMicrosoft.Extensions.AI.IImageGenerator\u003E GetImageGeneratorAsync(System.String[]System.Threading.CancellationToken cancellationToken = null)",
@@ -1398,6 +1400,7 @@
       ],
       "Properties": [
         "System.String[]HPD.Agent.ChatClientConfig? Chat { get; set; }",
+        "System.String[]HPD.Agent.DecisionClientConfig? Decision { get; set; }",
         "System.String[]HPD.Agent.EmbeddingsClientConfig? Embeddings { get; set; }",
         "System.String[]HPD.Agent.EndOfTurnClientConfig? EndOfTurn { get; set; }",
         "System.String[]HPD.Agent.HostedFilesClientConfig? HostedFiles { get; set; }",
@@ -1544,6 +1547,7 @@
       "Methods": [
         "System.String[]System.String[]static HPD.Agent.AgentConfig AddCapabilitySource(System.String[]HPD.Agent.AgentConfig config,System.String[]HPD.Agent.AgentCapabilitySourceRegistration registration)",
         "System.String[]System.String[]static HPD.Agent.AgentConfig UseChatClientMiddleware(System.String[]HPD.Agent.AgentConfig config,System.String[]System.Func\u003CMicrosoft.Extensions.AI.IChatClient,System.IServiceProvider,Microsoft.Extensions.AI.IChatClient\u003E middleware)",
+        "System.String[]System.String[]static HPD.Agent.AgentConfig UseDecisionClientMiddleware(System.String[]HPD.Agent.AgentConfig config,System.String[]System.Func\u003CMicrosoft.Extensions.AI.IDecisionClient,System.IServiceProvider,Microsoft.Extensions.AI.IDecisionClient\u003E middleware)",
         "System.String[]System.String[]static HPD.Agent.AgentConfig UseEmbeddingGeneratorMiddleware(System.String[]HPD.Agent.AgentConfig config,System.String[]System.Func\u003CMicrosoft.Extensions.AI.IEmbeddingGenerator,System.IServiceProvider,Microsoft.Extensions.AI.IEmbeddingGenerator\u003E middleware)",
         "System.String[]System.String[]static HPD.Agent.AgentConfig UseHostedFileClientMiddleware(System.String[]HPD.Agent.AgentConfig config,System.String[]System.Func\u003CMicrosoft.Extensions.AI.IHostedFileClient,System.IServiceProvider,Microsoft.Extensions.AI.IHostedFileClient\u003E middleware)",
         "System.String[]System.String[]static HPD.Agent.AgentConfig UseImageGeneratorMiddleware(System.String[]HPD.Agent.AgentConfig config,System.String[]System.Func\u003CMicrosoft.Extensions.AI.IImageGenerator,System.IServiceProvider,Microsoft.Extensions.AI.IImageGenerator\u003E middleware)",
@@ -4185,6 +4189,8 @@
       "Methods": [
         "System.String[]System.String[]HPD.Agent.AgentRun RunAsync(System.String[]HPD.Agent.AgentInputEvent input,System.String[]HPD.Agent.AgentRunOptions? options,System.String[]System.Threading.CancellationToken cancellationToken = null)",
         "System.String[]System.String[]HPD.Agent.AgentRun RunAsync(System.String[]HPD.Agent.AgentInputEvent input,System.String[]System.Threading.CancellationToken cancellationToken = null)",
+        "System.String[]System.String[]HPD.Agent.ThreadHandle Thread(System.String[]HPD.Agent.ThreadKey key)",
+        "System.String[]System.String[]HPD.Agent.ThreadHandle Thread(System.String[]System.String sessionId,System.String[]System.String threadId)",
         "System.String[]System.String[]HPD.Agent.ThreadSetObservation Observe(System.String[]HPD.Agent.ThreadSetScope scope)",
         "System.String[]System.String[]HPD.Events.EventInbox\u003CTEvent\u003E Subscribe\u003CTEvent\u003E where TEvent : HPD.Agent.AgentEvent(System.String[]HPD.Agent.ThreadKey anchor,System.String[]HPD.Agent.AgentEventHierarchy hierarchy,System.String[]HPD.Events.EventInboxOptions? options = null)",
         "System.String[]System.String[]HPD.Events.EventInbox\u003CTEvent\u003E Subscribe\u003CTEvent\u003E where TEvent : HPD.Agent.AgentEvent(System.String[]HPD.Agent.ThreadKey thread,System.String[]HPD.Events.EventInboxOptions? options = null)",
@@ -4214,17 +4220,18 @@
         "System.String[]System.String[]System.Threading.Tasks.Task\u003CHPD.Agent.ThreadForkResult\u003E ForkThreadAsync(System.String[]System.String sessionId,System.String[]System.String sourceThreadId,System.String[]System.String newThreadId,System.String[]System.String? fromMessageId,System.String[]HPD.Agent.ThreadForkOptions forkOptions,System.String[]System.Threading.CancellationToken cancellationToken = null)",
         "System.String[]System.String[]System.Threading.Tasks.Task\u003CHPD.Agent.ThreadForkResult\u003E ForkThreadAsync(System.String[]System.String sessionId,System.String[]System.String sourceThreadId,System.String[]System.String newThreadId,System.String[]System.String? fromMessageId,System.String[]System.Collections.Generic.Dictionary\u003CSystem.String,System.Object\u003E? metadata = null,System.String[]System.Threading.CancellationToken cancellationToken = null)",
         "System.String[]System.String[]System.Threading.Tasks.Task\u003CHPD.Agent.ThreadGraph\u003E GetThreadGraphAsync(System.String[]System.String sessionId,System.String[]System.Threading.CancellationToken cancellationToken = null)",
-        "System.String[]System.String[]System.Threading.Tasks.Task\u003CSystem.String\u003E CreateSessionAsync(System.String[]System.String? sessionId = null,System.String[]System.Collections.Generic.Dictionary\u003CSystem.String,System.Object\u003E? metadata = null,System.String[]System.Threading.CancellationToken cancellationToken = null)",
-        "System.String[]System.String[]System.Threading.Tasks.Task\u003CSystem.String\u003E CreateThreadAsync(System.String[]System.String sessionId,System.String[]System.String? threadId = null,System.String[]System.String? name = null,System.String[]System.String? description = null,System.String[]System.Collections.Generic.IReadOnlyList\u003CSystem.String\u003E? tags = null,System.String[]System.Collections.Generic.IReadOnlyDictionary\u003CSystem.String,System.Object\u003E? metadata = null,System.String[]System.Nullable\u003CHPD.Agent.ThreadKey\u003E? parent = null,System.String[]System.Threading.CancellationToken cancellationToken = null)",
+        "System.String[]System.String[]System.Threading.Tasks.Task\u003CHPD.Agent.ThreadHandle\u003E CreateSessionAsync(System.String[]System.String? sessionId = null,System.String[]System.Collections.Generic.Dictionary\u003CSystem.String,System.Object\u003E? metadata = null,System.String[]System.Threading.CancellationToken cancellationToken = null)",
+        "System.String[]System.String[]System.Threading.Tasks.Task\u003CHPD.Agent.ThreadHandle\u003E CreateThreadAsync(System.String[]System.String sessionId,System.String[]System.String? threadId = null,System.String[]System.String? name = null,System.String[]System.String? description = null,System.String[]System.Collections.Generic.IReadOnlyList\u003CSystem.String\u003E? tags = null,System.String[]System.Collections.Generic.IReadOnlyDictionary\u003CSystem.String,System.Object\u003E? metadata = null,System.String[]System.Nullable\u003CHPD.Agent.ThreadKey\u003E? parent = null,System.String[]System.Threading.CancellationToken cancellationToken = null)",
+        "System.String[]System.String[]System.Threading.Tasks.Task\u003CHPD.Agent.ThreadHandle\u003E OpenSessionAsync(System.String[]System.String sessionId,System.String[]System.Threading.CancellationToken cancellationToken = null)",
         "System.String[]System.String[]System.Threading.Tasks.Task\u003CT\u003E RunStructuredAsync\u003CT\u003E where T : class(System.String[]HPD.Agent.AgentInputEvent input,System.String[]HPD.Agent.AgentRunOptions? options,System.String[]System.Threading.CancellationToken cancellationToken = null)",
         "System.String[]System.String[]System.Threading.Tasks.Task\u003CT\u003E RunStructuredAsync\u003CT\u003E where T : class(System.String[]HPD.Agent.AgentInputEvent input,System.String[]System.Threading.CancellationToken cancellationToken = null)",
         "System.String[]System.String[]System.Threading.Tasks.Task\u003CT\u003E RunStructuredAsync\u003CT\u003E where T : class(System.String[]System.String userMessage,System.String[]System.String? sessionId = null,System.String[]System.String? threadId = null,System.String[]System.String? agentId = null,System.String[]HPD.Agent.AgentRunConfig? runConfig = null,System.String[]System.Threading.CancellationToken cancellationToken = null)",
         "System.String[]System.String[]System.Threading.Tasks.Task\u003CTFeature\u003E GetOrAddFeatureAsync\u003CTFeature\u003E where TFeature : class,HPD.Agent.IAgentRuntimeFeature(System.String[]System.Func\u003CTFeature\u003E create,System.String[]System.Threading.CancellationToken cancellationToken = null)",
+        "System.String[]System.String[]System.Threading.Tasks.ValueTask AuthorizeRunSecurityAsync(System.String[]HPD.Agent.RunSecurityLooseningContext context,System.String[]System.Threading.CancellationToken cancellationToken = null)",
         "System.String[]System.String[]System.Threading.Tasks.ValueTask DisposeAsync()",
         "System.String[]System.String[]System.Threading.Tasks.ValueTask ReplaceMessageAsync(System.String[]HPD.Agent.ThreadKey thread,System.String[]System.String messageId,System.String[]Microsoft.Extensions.AI.ChatMessage replacement,System.String[]System.String reason,System.String[]HPD.Agent.AgentRunOptions? options = null,System.String[]System.String? agentId = null,System.String[]System.Threading.CancellationToken cancellationToken = null)",
         "System.String[]System.String[]System.Threading.Tasks.ValueTask RunAsync\u003CTEvent\u003E where TEvent : struct,HPD.Agent.AgentStructEvent(System.String[]TEvent input,System.String[]System.Threading.CancellationToken cancellationToken = null)",
         "System.String[]System.String[]System.Threading.Tasks.ValueTask SayAsync(System.String[]HPD.Agent.ThreadKey thread,System.String[]System.String text,System.String[]HPD.Agent.AgentRunOptions? options = null,System.String[]System.String? agentId = null,System.String[]System.Threading.CancellationToken cancellationToken = null)",
-        "System.String[]System.String[]System.Threading.Tasks.ValueTask AuthorizeRunSecurityAsync(System.String[]HPD.Agent.RunSecurityLooseningContext context,System.String[]System.Threading.CancellationToken cancellationToken = null)",
         "System.String[]System.String[]System.Threading.Tasks.ValueTask SupplyOperationInputAsync(System.String[]System.String operationId,System.String[]HPD.Agent.AgentOperationInput input,System.String[]System.Threading.CancellationToken cancellationToken = null)",
         "System.String[]System.String[]System.Threading.Tasks.ValueTask\u003CHPD.Agent.AgentCapabilityInspectionSnapshot\u003E InspectCapabilitiesAsync(System.String[]System.String agentId,System.String[]System.Threading.CancellationToken cancellationToken = null)",
         "System.String[]System.String[]System.Threading.Tasks.ValueTask\u003CHPD.Agent.AgentCapabilityRefreshResult\u003E RefreshCapabilitiesAsync(System.String[]System.String agentId,System.String[]System.Threading.CancellationToken cancellationToken = null)",
@@ -4907,11 +4914,11 @@
         "System.String[]System.String ProviderAttemptId { get; init; }",
         "System.String[]System.String? ModelId { get; init; }",
         "System.String[]System.String? ProviderKey { get; init; }",
+        "System.String[]System.String? ProviderRequestId { get; init; }",
         "System.String[]System.String? ResponseId { get; init; }"
       ],
       "Fields": [],
       "Events": []
-        "System.String[]System.String? ProviderRequestId { get; init; }",
     },
     {
       "FullName": "HPD.Agent.AgentTurnInput",
@@ -4954,7 +4961,8 @@
         "System.String[]System.String[]System.Boolean Equals(System.String[]HPD.Agent.AgentTurnResult? other)",
         "System.String[]System.String[]override System.Boolean Equals(System.String[]System.Object? obj)",
         "System.String[]System.String[]override System.Int32 GetHashCode()",
-        "System.String[]System.String[]override System.String ToString()"
+        "System.String[]System.String[]override System.String ToString()",
+        "System.String[]System.String[]static HPD.Agent.AgentTurnResult EmptyOn(System.String[]HPD.Agent.ThreadKey thread)"
       ],
       "Properties": [
         "System.String[]HPD.Agent.MessageTurnFinishedEvent? Finished { get; init; }",
@@ -4962,10 +4970,9 @@
         "System.String[]HPD.Agent.MessageTurnUsageSummary? Usage { get; }",
         "System.String[]System.Collections.Generic.IReadOnlyList\u003CHPD.Agent.AgentEvent\u003E Events { get; init; }",
         "System.String[]System.Collections.Generic.IReadOnlyList\u003CHPD.Agent.AgentToolCallResult\u003E ToolCalls { get; init; }",
+        "System.String[]System.Nullable\u003CHPD.Agent.ThreadKey\u003E? Thread { get; init; }",
         "System.String[]System.Nullable\u003CSystem.TimeSpan\u003E? Duration { get; }",
         "System.String[]System.String Text { get; init; }",
-        "System.String[]System.String? SessionId { get; }",
-        "System.String[]System.String? ThreadId { get; }",
         "System.String[]static HPD.Agent.AgentTurnResult Empty { get; }"
       ],
       "Fields": [],
@@ -5308,7 +5315,9 @@
     },
     {
       "FullName": "HPD.Agent.CancelInputEvent",
-      "Attributes": [],
+      "Attributes": [
+        "[AgentInputAttribute]"
+      ],
       "BaseType": "HPD.Agent.AgentInputEvent",
       "Interfaces": [
         "System.IEquatable\u003CHPD.Agent.AgentInputEvent\u003E",
@@ -5629,11 +5638,11 @@
         "System.IEquatable\u003CHPD.Agent.Channels.ChannelBinding\u003E"
       ],
       "Constructors": [
-        "System.String[].ctor(System.String[]System.String AgentId,System.String[]System.String ThreadId = \u0022main\u0022)"
+        "System.String[].ctor(System.String[]System.String AgentId,System.String[]System.String? ThreadId = null)"
       ],
       "Methods": [
         "System.String[]System.String[]System.Boolean Equals(System.String[]HPD.Agent.Channels.ChannelBinding\u002BAgent? other)",
-        "System.String[]System.String[]System.Void Deconstruct(System.String[]out System.String AgentId,System.String[]out System.String ThreadId)",
+        "System.String[]System.String[]System.Void Deconstruct(System.String[]out System.String AgentId,System.String[]out System.String? ThreadId)",
         "System.String[]System.String[]override System.Boolean Equals(System.String[]HPD.Agent.Channels.ChannelBinding? other)",
         "System.String[]System.String[]override System.Boolean Equals(System.String[]System.Object? obj)",
         "System.String[]System.String[]override System.Int32 GetHashCode()",
@@ -5642,7 +5651,7 @@
       ],
       "Properties": [
         "System.String[]System.String AgentId { get; init; }",
-        "System.String[]System.String ThreadId { get; init; }"
+        "System.String[]System.String? ThreadId { get; init; }"
       ],
       "Fields": [],
       "Events": []
@@ -6408,7 +6417,8 @@
         "System.String[]HPD.Agent.AgentRunOptions RunOptions { get; }",
         "System.String[]HPD.Agent.Channels.ChannelInput Input { get; }",
         "System.String[]System.Nullable\u003CHPD.Agent.AgentBusyBehavior\u003E? WhenBusy { get; }",
-        "System.String[]System.String SessionId { get; }"
+        "System.String[]System.String SessionId { get; }",
+        "System.String[]System.String ThreadId { get; }"
       ],
       "Fields": [],
       "Events": []
@@ -6462,7 +6472,7 @@
       "Constructors": [],
       "Methods": [
         "System.String[]System.String[]abstract System.Boolean CanHandle(System.String[]HPD.Agent.Channels.ChannelBinding binding)",
-        "System.String[]System.String[]abstract System.String GetThreadId(System.String[]HPD.Agent.Channels.ChannelBinding binding)",
+        "System.String[]System.String[]abstract System.String? GetThreadId(System.String[]HPD.Agent.Channels.ChannelBinding binding)",
         "System.String[]System.String[]abstract System.Threading.Tasks.ValueTask\u003CHPD.Agent.AgentAdmission\u003E SendAsync(System.String[]HPD.Agent.Channels.ChannelBinding binding,System.String[]HPD.Agent.Channels.ChannelSendContext context,System.String[]System.Threading.CancellationToken cancellationToken)"
       ],
       "Properties": [],
@@ -10637,10 +10647,6 @@
       "Events": []
     },
     {
-      "FullName": "HPD.Agent.CustomPIIDetector",
-      "Attributes": [],
-      "BaseType": "System.Object",
-    {
       "FullName": "HPD.Agent.ConversationItemDeletedRealtimeServerMessage",
       "Attributes": [],
       "BaseType": "Microsoft.Extensions.AI.RealtimeServerMessage",
@@ -10656,6 +10662,10 @@
       "Fields": [],
       "Events": []
     },
+    {
+      "FullName": "HPD.Agent.CustomPIIDetector",
+      "Attributes": [],
+      "BaseType": "System.Object",
       "Interfaces": [],
       "Constructors": [
         "System.String[].ctor(System.String[]System.String name,System.String[]System.Text.RegularExpressions.Regex pattern,System.String[]HPD.Agent.PIIStrategy strategy,System.String[]System.String? replacement = null)"
@@ -10668,6 +10678,23 @@
         "System.String[]System.String Name { get; }",
         "System.String[]System.String? Replacement { get; }",
         "System.String[]System.Text.RegularExpressions.Regex Pattern { get; }"
+      ],
+      "Fields": [],
+      "Events": []
+    },
+    {
+      "FullName": "HPD.Agent.DecisionClientConfig",
+      "Attributes": [],
+      "BaseType": "HPD.Agent.ProviderClientConfig",
+      "Interfaces": [],
+      "Constructors": [
+        "System.String[].ctor()"
+      ],
+      "Methods": [],
+      "Properties": [
+        "System.String[]HPD.Agent.IDecisionProviderOptions? ProviderOptions { get; set; }",
+        "System.String[]HPD.Agent.Providers.ClientOverride\u003CMicrosoft.Extensions.AI.IDecisionClient\u003E? Override { get; set; }",
+        "System.String[]System.Collections.Generic.List\u003CSystem.Func\u003CMicrosoft.Extensions.AI.IDecisionClient,System.IServiceProvider,Microsoft.Extensions.AI.IDecisionClient\u003E\u003E Middleware { get; set; }"
       ],
       "Fields": [],
       "Events": []
@@ -10718,6 +10745,21 @@
       "Events": []
     },
     {
+      "FullName": "HPD.Agent.DeleteConversationItemRealtimeClientMessage",
+      "Attributes": [],
+      "BaseType": "Microsoft.Extensions.AI.RealtimeClientMessage",
+      "Interfaces": [],
+      "Constructors": [
+        "System.String[].ctor(System.String[]System.String itemId)"
+      ],
+      "Methods": [],
+      "Properties": [
+        "System.String[]System.String ItemId { get; }"
+      ],
+      "Fields": [],
+      "Events": []
+    },
+    {
       "FullName": "HPD.Agent.DeltaSendingActivatedEvent",
       "Attributes": [
         "[EventTypeAttribute(\u0022DELTA_SENDING_ACTIVATED\u0022)]"
@@ -10738,21 +10780,6 @@
         "System.String[]System.String[]System.Void Deconstruct(System.String[]out System.String AgentName,System.String[]out System.Int32 MessageCountSent,System.String[]out System.DateTimeOffset Timestamp)",
         "System.String[]System.String[]override System.Boolean Equals(System.String[]HPD.Agent.AgentDiagnosticEvent? other)",
         "System.String[]System.String[]override System.Boolean Equals(System.String[]System.Object? obj)",
-    {
-      "FullName": "HPD.Agent.DeleteConversationItemRealtimeClientMessage",
-      "Attributes": [],
-      "BaseType": "Microsoft.Extensions.AI.RealtimeClientMessage",
-      "Interfaces": [],
-      "Constructors": [
-        "System.String[].ctor(System.String[]System.String itemId)"
-      ],
-      "Methods": [],
-      "Properties": [
-        "System.String[]System.String ItemId { get; }"
-      ],
-      "Fields": [],
-      "Events": []
-    },
         "System.String[]System.String[]override System.Int32 GetHashCode()",
         "System.String[]System.String[]override System.String ToString()",
         "System.String[]System.String[]virtual HPD.Agent.DeltaSendingActivatedEvent \u003CClone\u003E$()",
@@ -13782,6 +13809,19 @@
       "Events": []
     },
     {
+      "FullName": "HPD.Agent.IDecisionProviderOptions",
+      "Attributes": [],
+      "BaseType": null,
+      "Interfaces": [
+        "HPD.Agent.IProviderConfig"
+      ],
+      "Constructors": [],
+      "Methods": [],
+      "Properties": [],
+      "Fields": [],
+      "Events": []
+    },
+    {
       "FullName": "HPD.Agent.IEmbeddingGenerationProviderOptions",
       "Attributes": [],
       "BaseType": null,
@@ -13802,19 +13842,6 @@
       "Constructors": [],
       "Methods": [],
       "Properties": [
-    {
-      "FullName": "HPD.Agent.IDecisionProviderOptions",
-      "Attributes": [],
-      "BaseType": null,
-      "Interfaces": [
-        "HPD.Agent.IProviderConfig"
-      ],
-      "Constructors": [],
-      "Methods": [],
-      "Properties": [],
-      "Fields": [],
-      "Events": []
-    },
         "System.String[]System.Exception? Exception { get; }",
         "System.String[]System.String ErrorMessage { get; }"
       ],
@@ -13898,6 +13925,19 @@
       "Events": []
     },
     {
+      "FullName": "HPD.Agent.IRunSecurityLooseningAuthorizer",
+      "Attributes": [],
+      "BaseType": null,
+      "Interfaces": [],
+      "Constructors": [],
+      "Methods": [
+        "System.String[]System.String[]abstract System.Threading.Tasks.ValueTask AuthorizeAsync(System.String[]HPD.Agent.RunSecurityLooseningContext context,System.String[]System.Threading.CancellationToken cancellationToken = null)"
+      ],
+      "Properties": [],
+      "Fields": [],
+      "Events": []
+    },
+    {
       "FullName": "HPD.Agent.IRuntimeAgentExtensionSchemaStore",
       "Attributes": [],
       "BaseType": null,
@@ -13918,19 +13958,6 @@
       "Interfaces": [],
       "Constructors": [],
       "Methods": [
-    {
-      "FullName": "HPD.Agent.IRunSecurityLooseningAuthorizer",
-      "Attributes": [],
-      "BaseType": null,
-      "Interfaces": [],
-      "Constructors": [],
-      "Methods": [
-        "System.String[]System.String[]abstract System.Threading.Tasks.ValueTask AuthorizeAsync(System.String[]HPD.Agent.RunSecurityLooseningContext context,System.String[]System.Threading.CancellationToken cancellationToken = null)"
-      ],
-      "Properties": [],
-      "Fields": [],
-      "Events": []
-    },
         "System.String[]System.String[]abstract System.Threading.Tasks.ValueTask\u003CHPD.Agent.RuntimeAgentInputHandlingResult\u003E HandleAsync(System.String[]HPD.Agent.RuntimeAgentInputEvent input,System.String[]HPD.Agent.RuntimeAgentInputContext context,System.String[]System.Threading.CancellationToken cancellationToken)"
       ],
       "Properties": [],
@@ -14083,6 +14110,24 @@
       "Events": []
     },
     {
+      "FullName": "HPD.Agent.IThreadSetObservation",
+      "Attributes": [],
+      "BaseType": null,
+      "Interfaces": [
+        "System.IAsyncDisposable"
+      ],
+      "Constructors": [],
+      "Methods": [
+        "System.String[]System.String[]abstract System.Collections.Generic.IAsyncEnumerable\u003CHPD.Agent.ThreadSetDelivery\u003E ReadAsync(System.String[]HPD.Agent.ThreadSetReadStart? from = null,System.String[]System.Threading.CancellationToken cancellationToken = null)"
+      ],
+      "Properties": [
+        "System.String[]HPD.Agent.Serialization.AgentEventCodec EventCodec { get; }",
+        "System.String[]HPD.Agent.ThreadSetScope Scope { get; }"
+      ],
+      "Fields": [],
+      "Events": []
+    },
+    {
       "FullName": "HPD.Agent.IToolMetadata",
       "Attributes": [],
       "BaseType": null,
@@ -14103,24 +14148,6 @@
       "BaseType": null,
       "Interfaces": [
         "HPD.Agent.ISkillSource"
-    {
-      "FullName": "HPD.Agent.IThreadSetObservation",
-      "Attributes": [],
-      "BaseType": null,
-      "Interfaces": [
-        "System.IAsyncDisposable"
-      ],
-      "Constructors": [],
-      "Methods": [
-        "System.String[]System.String[]abstract System.Collections.Generic.IAsyncEnumerable\u003CHPD.Agent.ThreadSetDelivery\u003E ReadAsync(System.String[]HPD.Agent.ThreadSetReadStart? from = null,System.String[]System.Threading.CancellationToken cancellationToken = null)"
-      ],
-      "Properties": [
-        "System.String[]HPD.Agent.Serialization.AgentEventCodec EventCodec { get; }",
-        "System.String[]HPD.Agent.ThreadSetScope Scope { get; }"
-      ],
-      "Fields": [],
-      "Events": []
-    },
       ],
       "Constructors": [],
       "Methods": [
@@ -18188,6 +18215,7 @@
         "System.String[]System.DateTimeOffset CreatedAt { get; init; }",
         "System.String[]System.Nullable\u003CSystem.Text.Json.JsonElement\u003E? CanonicalRule { get; init; }",
         "System.String[]System.String RecordId { get; init; }",
+        "System.String[]System.String RequestId { get; init; }",
         "System.String[]System.String? RuleTypeId { get; init; }"
       ],
       "Fields": [],
@@ -18209,7 +18237,6 @@
         "System.String[]System.String[]System.Void Deconstruct(System.String[]out System.String SourceIdentity,System.String[]out System.String FunctionIdentity,System.String[]out System.String ContractFingerprint,System.String[]out System.String PolicyVersion,System.String[]out HPD.Agent.AgentInvocationMode Mode,System.String[]out HPD.Agent.FunctionInputContractKind InputContractKind,System.String[]out HPD.Agent.Permissions.PermissionInputValidation InputValidation,System.String[]out HPD.Agent.FunctionArgumentIngressProvenance IngressProvenance)",
         "System.String[]System.String[]override System.Boolean Equals(System.String[]System.Object? obj)",
         "System.String[]System.String[]override System.Int32 GetHashCode()",
-        "System.String[]System.String RequestId { get; init; }",
         "System.String[]System.String[]override System.String ToString()"
       ],
       "Properties": [
@@ -18282,6 +18309,7 @@
         "System.String[]System.String Domain { get; init; }",
         "System.String[]System.String OutcomeKind { get; init; }",
         "System.String[]System.String PolicyDescriptorId { get; init; }",
+        "System.String[]System.String RequestId { get; init; }",
         "System.String[]System.String? Action { get; init; }"
       ],
       "Fields": [],
@@ -18303,7 +18331,6 @@
         "System.IEquatable\u003CHPD.Agent.AgentEvent\u003E",
         "System.IEquatable\u003CHPD.Agent.AgentPermissionEvent\u003E",
         "System.IEquatable\u003CHPD.Agent.PermissionRequestEvent\u003E",
-        "System.String[]System.String RequestId { get; init; }",
         "System.IEquatable\u003CHPD.Events.Event\u003E"
       ],
       "Constructors": [
@@ -20038,6 +20065,7 @@
       "Fields": [
         "System.String[]System.Int32 value__",
         "System.String[]const HPD.Agent.ProviderOperationKind ChatModelResponse = 0",
+        "System.String[]const HPD.Agent.ProviderOperationKind Decision = 10",
         "System.String[]const HPD.Agent.ProviderOperationKind Embeddings = 6",
         "System.String[]const HPD.Agent.ProviderOperationKind EndOfTurnDetection = 9",
         "System.String[]const HPD.Agent.ProviderOperationKind HostedFileOperation = 7",
@@ -20109,6 +20137,7 @@
         "System.String[]System.String ProviderAttemptId { get; init; }",
         "System.String[]System.String? ModelId { get; init; }",
         "System.String[]System.String? ProviderKey { get; init; }",
+        "System.String[]System.String? ProviderRequestId { get; init; }",
         "System.String[]System.String? ResponseId { get; init; }"
       ],
       "Fields": [],
@@ -20131,7 +20160,6 @@
         "System.String[]System.String[]override System.Boolean Equals(System.String[]HPD.Agent.ProviderValuationObservation? other)",
         "System.String[]System.String[]override System.Boolean Equals(System.String[]System.Object? obj)",
         "System.String[]System.String[]override System.Int32 GetHashCode()",
-        "System.String[]System.String? ProviderRequestId { get; init; }",
         "System.String[]System.String[]override System.String ToString()",
         "System.String[]System.String[]virtual HPD.Agent.ProviderReportedMonetaryObservation \u003CClone\u003E$()"
       ],
@@ -20255,6 +20283,7 @@
         "System.String[]System.String SourceEventId { get; init; }",
         "System.String[]System.String? ModelId { get; init; }",
         "System.String[]System.String? ProviderKey { get; init; }",
+        "System.String[]System.String? ProviderRequestId { get; init; }",
         "System.String[]System.String? ResponseId { get; init; }"
       ],
       "Fields": [],
@@ -20277,7 +20306,6 @@
         "System.String[]System.String[]override System.Boolean Equals(System.String[]System.Object? obj)",
         "System.String[]System.String[]override System.Int32 GetHashCode()",
         "System.String[]System.String[]override System.String ToString()"
-        "System.String[]System.String? ProviderRequestId { get; init; }",
       ],
       "Properties": [
         "System.String[]System.Decimal Quantity { get; init; }",
@@ -20918,28 +20946,6 @@
       "Events": []
     },
     {
-      "FullName": "HPD.Agent.Providers.DeviceAuthorizationChallenge",
-      "Attributes": [],
-      "BaseType": "HPD.Agent.Providers.ProviderAuthorizationChallenge",
-      "Interfaces": [
-        "System.IEquatable\u003CHPD.Agent.Providers.DeviceAuthorizationChallenge\u003E",
-        "System.IEquatable\u003CHPD.Agent.Providers.ProviderAuthorizationChallenge\u003E"
-      ],
-      "Constructors": [
-        "System.String[].ctor()"
-      ],
-      "Methods": [
-        "System.String[]System.String[]System.Boolean Equals(System.String[]HPD.Agent.Providers.DeviceAuthorizationChallenge? other)",
-        "System.String[]System.String[]override System.Boolean Equals(System.String[]HPD.Agent.Providers.ProviderAuthorizationChallenge? other)",
-        "System.String[]System.String[]override System.Boolean Equals(System.String[]System.Object? obj)",
-        "System.String[]System.String[]override System.Int32 GetHashCode()",
-        "System.String[]System.String[]override System.String ToString()",
-        "System.String[]System.String[]virtual HPD.Agent.Providers.DeviceAuthorizationChallenge \u003CClone\u003E$()"
-      ],
-      "Properties": [
-        "System.String[]System.String UserCode { get; init; }",
-        "System.String[]System.Uri VerificationUri { get; init; }",
-    {
       "FullName": "HPD.Agent.Providers.DecisionRequestLimits",
       "Attributes": [],
       "BaseType": "System.Object",
@@ -20967,6 +20973,28 @@
       "Fields": [],
       "Events": []
     },
+    {
+      "FullName": "HPD.Agent.Providers.DeviceAuthorizationChallenge",
+      "Attributes": [],
+      "BaseType": "HPD.Agent.Providers.ProviderAuthorizationChallenge",
+      "Interfaces": [
+        "System.IEquatable\u003CHPD.Agent.Providers.DeviceAuthorizationChallenge\u003E",
+        "System.IEquatable\u003CHPD.Agent.Providers.ProviderAuthorizationChallenge\u003E"
+      ],
+      "Constructors": [
+        "System.String[].ctor()"
+      ],
+      "Methods": [
+        "System.String[]System.String[]System.Boolean Equals(System.String[]HPD.Agent.Providers.DeviceAuthorizationChallenge? other)",
+        "System.String[]System.String[]override System.Boolean Equals(System.String[]HPD.Agent.Providers.ProviderAuthorizationChallenge? other)",
+        "System.String[]System.String[]override System.Boolean Equals(System.String[]System.Object? obj)",
+        "System.String[]System.String[]override System.Int32 GetHashCode()",
+        "System.String[]System.String[]override System.String ToString()",
+        "System.String[]System.String[]virtual HPD.Agent.Providers.DeviceAuthorizationChallenge \u003CClone\u003E$()"
+      ],
+      "Properties": [
+        "System.String[]System.String UserCode { get; init; }",
+        "System.String[]System.Uri VerificationUri { get; init; }",
         "System.String[]System.Uri? VerificationUriComplete { get; init; }"
       ],
       "Fields": [],
@@ -23363,6 +23391,7 @@
       "Fields": [
         "System.String[]System.Int32 value__",
         "System.String[]const HPD.Agent.Providers.ProviderClientFamily Chat = 0",
+        "System.String[]const HPD.Agent.Providers.ProviderClientFamily Decision = 9",
         "System.String[]const HPD.Agent.Providers.ProviderClientFamily Embeddings = 5",
         "System.String[]const HPD.Agent.Providers.ProviderClientFamily EndOfTurnDetection = 8",
         "System.String[]const HPD.Agent.Providers.ProviderClientFamily HostedFiles = 6",
@@ -24835,6 +24864,33 @@
       "Events": []
     },
     {
+      "FullName": "HPD.Agent.Providers.SystemOneDecisionClient",
+      "Attributes": [],
+      "BaseType": "System.Object",
+      "Interfaces": [
+        "Microsoft.Extensions.AI.IDecisionClient",
+        "System.IDisposable"
+      ],
+      "Constructors": [
+        "System.String[].ctor(System.String[]System.Net.Http.HttpClient httpClient,System.String[]System.Uri baseUri,System.String[]System.String providerName = \u0022system-one\u0022,System.String[]System.String? defaultModelId = null,System.String[]HPD.Agent.Providers.DecisionRequestLimits? limits = null)"
+      ],
+      "Methods": [
+        "System.String[]System.String[]System.Object? GetService(System.String[]System.Type serviceType,System.String[]System.Object? serviceKey = null)",
+        "System.String[]System.String[]System.Threading.Tasks.Task\u003CMicrosoft.Extensions.AI.DecisionResponse\u003E GetDecisionAsync(System.String[]Microsoft.Extensions.AI.DecisionRequest request,System.String[]Microsoft.Extensions.AI.DecisionOptions? options = null,System.String[]System.Threading.CancellationToken cancellationToken = null)",
+        "System.String[]System.String[]System.Void Dispose()",
+        "System.String[]System.String[]static System.Uri ResolveRequestUri(System.String[]System.Uri baseUri)"
+      ],
+      "Properties": [
+        "System.String[]System.Uri RequestUri { get; }"
+      ],
+      "Fields": [
+        "System.String[]const System.String ConfidenceKey = \u0022confidence\u0022",
+        "System.String[]const System.String LegendKey = \u0022legend\u0022",
+        "System.String[]const System.String TemperatureKey = \u0022temperature\u0022"
+      ],
+      "Events": []
+    },
+    {
       "FullName": "HPD.Agent.QuestionAnswer",
       "Attributes": [],
       "BaseType": "System.Object",
@@ -25032,6 +25088,49 @@
       "Events": []
     },
     {
+      "FullName": "HPD.Agent.RealtimeCallAnswer",
+      "Attributes": [],
+      "BaseType": "System.Object",
+      "Interfaces": [],
+      "Constructors": [],
+      "Methods": [
+        "System.String[]System.String[]System.Collections.Generic.IAsyncEnumerable\u003CHPD.Agent.RealtimeCallAnswerTranscript\u003E ReadTranscriptAsync(System.String[]System.Threading.CancellationToken cancellationToken = null)",
+        "System.String[]System.String[]System.Threading.Tasks.ValueTask\u003CSystem.Boolean\u003E DeleteAsync(System.String[]System.Threading.CancellationToken cancellationToken = null)",
+        "System.String[]System.String[]System.Void ContinueAsTurn()"
+      ],
+      "Properties": [
+        "System.String[]System.String MessageId { get; }",
+        "System.String[]System.String? ItemId { get; internal set; }"
+      ],
+      "Fields": [],
+      "Events": []
+    },
+    {
+      "FullName": "HPD.Agent.RealtimeCallAnswerTranscript",
+      "Attributes": [],
+      "BaseType": "System.Object",
+      "Interfaces": [
+        "System.IEquatable\u003CHPD.Agent.RealtimeCallAnswerTranscript\u003E"
+      ],
+      "Constructors": [
+        "System.String[].ctor(System.String[]System.String Text,System.String[]System.Boolean IsFinal)"
+      ],
+      "Methods": [
+        "System.String[]System.String[]HPD.Agent.RealtimeCallAnswerTranscript \u003CClone\u003E$()",
+        "System.String[]System.String[]System.Boolean Equals(System.String[]HPD.Agent.RealtimeCallAnswerTranscript? other)",
+        "System.String[]System.String[]System.Void Deconstruct(System.String[]out System.String Text,System.String[]out System.Boolean IsFinal)",
+        "System.String[]System.String[]override System.Boolean Equals(System.String[]System.Object? obj)",
+        "System.String[]System.String[]override System.Int32 GetHashCode()",
+        "System.String[]System.String[]override System.String ToString()"
+      ],
+      "Properties": [
+        "System.String[]System.Boolean IsFinal { get; init; }",
+        "System.String[]System.String Text { get; init; }"
+      ],
+      "Fields": [],
+      "Events": []
+    },
+    {
       "FullName": "HPD.Agent.RealtimeCallSession",
       "Attributes": [],
       "BaseType": "System.Object",
@@ -25042,6 +25141,7 @@
         "System.String[].ctor(System.String[]System.Int32 sampleRate = 24000,System.String[]System.Nullable\u003CSystem.TimeSpan\u003E? maxBufferedAudio = null)"
       ],
       "Methods": [
+        "System.String[]System.String[]System.Collections.Generic.IAsyncEnumerable\u003CHPD.Agent.RealtimeCallerTranscript\u003E ReadCallerTranscriptsAsync(System.String[]System.Threading.CancellationToken cancellationToken = null)",
         "System.String[]System.String[]System.Threading.Tasks.ValueTask AppendAudioAsync(System.String[]System.ReadOnlyMemory\u003CSystem.Byte\u003E pcm16,System.String[]System.Threading.CancellationToken cancellationToken = null)",
         "System.String[]System.String[]System.Threading.Tasks.ValueTask CommitTurnAsync(System.String[]System.String messageId,System.String[]System.Threading.CancellationToken cancellationToken = null)",
         "System.String[]System.String[]System.Threading.Tasks.ValueTask DisposeAsync()",
@@ -25049,6 +25149,7 @@
       ],
       "Properties": [
         "System.String[]System.Boolean IsOpen { get; }",
+        "System.String[]System.Boolean PublishesCallerTranscripts { get; init; }",
         "System.String[]System.Int32 SampleRate { get; }",
         "System.String[]System.String MediaType { get; }",
         "System.String[]System.TimeSpan MaxBufferedAudio { get; }"
@@ -25056,6 +25157,34 @@
       "Fields": [
         "System.String[]const System.Int32 DefaultSampleRate = 24000"
       ],
+      "Events": []
+    },
+    {
+      "FullName": "HPD.Agent.RealtimeCallerTranscript",
+      "Attributes": [],
+      "BaseType": "System.Object",
+      "Interfaces": [
+        "System.IEquatable\u003CHPD.Agent.RealtimeCallerTranscript\u003E"
+      ],
+      "Constructors": [
+        "System.String[].ctor(System.String[]System.String MessageId,System.String[]System.String ItemId,System.String[]System.Nullable\u003CSystem.Int32\u003E? ContentIndex,System.String[]System.String Text,System.String[]System.Boolean IsFinal)"
+      ],
+      "Methods": [
+        "System.String[]System.String[]HPD.Agent.RealtimeCallerTranscript \u003CClone\u003E$()",
+        "System.String[]System.String[]System.Boolean Equals(System.String[]HPD.Agent.RealtimeCallerTranscript? other)",
+        "System.String[]System.String[]System.Void Deconstruct(System.String[]out System.String MessageId,System.String[]out System.String ItemId,System.String[]out System.Nullable\u003CSystem.Int32\u003E? ContentIndex,System.String[]out System.String Text,System.String[]out System.Boolean IsFinal)",
+        "System.String[]System.String[]override System.Boolean Equals(System.String[]System.Object? obj)",
+        "System.String[]System.String[]override System.Int32 GetHashCode()",
+        "System.String[]System.String[]override System.String ToString()"
+      ],
+      "Properties": [
+        "System.String[]System.Boolean IsFinal { get; init; }",
+        "System.String[]System.Nullable\u003CSystem.Int32\u003E? ContentIndex { get; init; }",
+        "System.String[]System.String ItemId { get; init; }",
+        "System.String[]System.String MessageId { get; init; }",
+        "System.String[]System.String Text { get; init; }"
+      ],
+      "Fields": [],
       "Events": []
     },
     {
@@ -25111,49 +25240,6 @@
         "System.IEquatable\u003CHPD.Agent.ReasoningDeltaEvent\u003E",
         "System.IEquatable\u003CHPD.Events.Event\u003E"
       ],
-    {
-      "FullName": "HPD.Agent.RealtimeCallAnswer",
-      "Attributes": [],
-      "BaseType": "System.Object",
-      "Interfaces": [],
-      "Constructors": [],
-      "Methods": [
-        "System.String[]System.String[]System.Collections.Generic.IAsyncEnumerable\u003CHPD.Agent.RealtimeCallAnswerTranscript\u003E ReadTranscriptAsync(System.String[]System.Threading.CancellationToken cancellationToken = null)",
-        "System.String[]System.String[]System.Threading.Tasks.ValueTask\u003CSystem.Boolean\u003E DeleteAsync(System.String[]System.Threading.CancellationToken cancellationToken = null)",
-        "System.String[]System.String[]System.Void ContinueAsTurn()"
-      ],
-      "Properties": [
-        "System.String[]System.String MessageId { get; }",
-        "System.String[]System.String? ItemId { get; internal set; }"
-      ],
-      "Fields": [],
-      "Events": []
-    },
-    {
-      "FullName": "HPD.Agent.RealtimeCallAnswerTranscript",
-      "Attributes": [],
-      "BaseType": "System.Object",
-      "Interfaces": [
-        "System.IEquatable\u003CHPD.Agent.RealtimeCallAnswerTranscript\u003E"
-      ],
-      "Constructors": [
-        "System.String[].ctor(System.String[]System.String Text,System.String[]System.Boolean IsFinal)"
-      ],
-      "Methods": [
-        "System.String[]System.String[]HPD.Agent.RealtimeCallAnswerTranscript \u003CClone\u003E$()",
-        "System.String[]System.String[]System.Boolean Equals(System.String[]HPD.Agent.RealtimeCallAnswerTranscript? other)",
-        "System.String[]System.String[]System.Void Deconstruct(System.String[]out System.String Text,System.String[]out System.Boolean IsFinal)",
-        "System.String[]System.String[]override System.Boolean Equals(System.String[]System.Object? obj)",
-        "System.String[]System.String[]override System.Int32 GetHashCode()",
-        "System.String[]System.String[]override System.String ToString()"
-      ],
-      "Properties": [
-        "System.String[]System.Boolean IsFinal { get; init; }",
-        "System.String[]System.String Text { get; init; }"
-      ],
-      "Fields": [],
-      "Events": []
-    },
       "Constructors": [
         "System.String[].ctor(System.String[]System.String Text,System.String[]System.String MessageId,System.String[]System.String? ProtectedData = null)"
       ],
@@ -25165,14 +25251,13 @@
         "System.String[]System.String[]override System.String ToString()",
         "System.String[]System.String[]virtual HPD.Agent.ReasoningDeltaEvent \u003CClone\u003E$()",
         "System.String[]System.String[]virtual System.Boolean Equals(System.String[]HPD.Agent.ReasoningDeltaEvent? other)"
-        "System.String[]System.String[]System.Collections.Generic.IAsyncEnumerable\u003CHPD.Agent.RealtimeCallerTranscript\u003E ReadCallerTranscriptsAsync(System.String[]System.Threading.CancellationToken cancellationToken = null)",
       ],
       "Properties": [
         "System.String[]HPD.Events.EventChannel Channel { get; init; }",
         "System.String[]System.String MessageId { get; init; }",
         "System.String[]System.String Text { get; init; }",
+        "System.String[]System.String? MessageTurnId { get; init; }",
         "System.String[]System.String? ProtectedData { get; init; }"
-        "System.String[]System.Boolean PublishesCallerTranscripts { get; init; }",
       ],
       "Fields": [],
       "Events": []
@@ -25182,34 +25267,6 @@
       "Attributes": [],
       "BaseType": "System.Enum",
       "Interfaces": [
-    {
-      "FullName": "HPD.Agent.RealtimeCallerTranscript",
-      "Attributes": [],
-      "BaseType": "System.Object",
-      "Interfaces": [
-        "System.IEquatable\u003CHPD.Agent.RealtimeCallerTranscript\u003E"
-      ],
-      "Constructors": [
-        "System.String[].ctor(System.String[]System.String MessageId,System.String[]System.String ItemId,System.String[]System.Nullable\u003CSystem.Int32\u003E? ContentIndex,System.String[]System.String Text,System.String[]System.Boolean IsFinal)"
-      ],
-      "Methods": [
-        "System.String[]System.String[]HPD.Agent.RealtimeCallerTranscript \u003CClone\u003E$()",
-        "System.String[]System.String[]System.Boolean Equals(System.String[]HPD.Agent.RealtimeCallerTranscript? other)",
-        "System.String[]System.String[]System.Void Deconstruct(System.String[]out System.String MessageId,System.String[]out System.String ItemId,System.String[]out System.Nullable\u003CSystem.Int32\u003E? ContentIndex,System.String[]out System.String Text,System.String[]out System.Boolean IsFinal)",
-        "System.String[]System.String[]override System.Boolean Equals(System.String[]System.Object? obj)",
-        "System.String[]System.String[]override System.Int32 GetHashCode()",
-        "System.String[]System.String[]override System.String ToString()"
-      ],
-      "Properties": [
-        "System.String[]System.Boolean IsFinal { get; init; }",
-        "System.String[]System.Nullable\u003CSystem.Int32\u003E? ContentIndex { get; init; }",
-        "System.String[]System.String ItemId { get; init; }",
-        "System.String[]System.String MessageId { get; init; }",
-        "System.String[]System.String Text { get; init; }"
-      ],
-      "Fields": [],
-      "Events": []
-    },
         "System.IComparable",
         "System.IConvertible",
         "System.IFormattable",
@@ -25280,7 +25337,6 @@
         "System.String[].ctor(System.String[]System.String MessageId,System.String[]System.String Role)"
       ],
       "Methods": [
-        "System.String[]System.String? MessageTurnId { get; init; }",
         "System.String[]System.String[]System.Void Deconstruct(System.String[]out System.String MessageId,System.String[]out System.String Role)",
         "System.String[]System.String[]override System.Boolean Equals(System.String[]HPD.Agent.AgentReasoningEvent? other)",
         "System.String[]System.String[]override System.Boolean Equals(System.String[]System.Object? obj)",
@@ -25986,6 +26042,72 @@
       "Events": []
     },
     {
+      "FullName": "HPD.Agent.RunSecurityLoosening",
+      "Attributes": [],
+      "BaseType": "System.Object",
+      "Interfaces": [
+        "System.IEquatable\u003CHPD.Agent.RunSecurityLoosening\u003E"
+      ],
+      "Constructors": [
+        "System.String[].ctor(System.String[]System.String Path,System.String[]System.String Setting)"
+      ],
+      "Methods": [
+        "System.String[]System.String[]HPD.Agent.RunSecurityLoosening \u003CClone\u003E$()",
+        "System.String[]System.String[]System.Boolean Equals(System.String[]HPD.Agent.RunSecurityLoosening? other)",
+        "System.String[]System.String[]System.Void Deconstruct(System.String[]out System.String Path,System.String[]out System.String Setting)",
+        "System.String[]System.String[]override System.Boolean Equals(System.String[]System.Object? obj)",
+        "System.String[]System.String[]override System.Int32 GetHashCode()",
+        "System.String[]System.String[]override System.String ToString()"
+      ],
+      "Properties": [
+        "System.String[]System.String Path { get; init; }",
+        "System.String[]System.String Setting { get; init; }"
+      ],
+      "Fields": [],
+      "Events": []
+    },
+    {
+      "FullName": "HPD.Agent.RunSecurityLooseningContext",
+      "Attributes": [],
+      "BaseType": "System.Object",
+      "Interfaces": [
+        "System.IEquatable\u003CHPD.Agent.RunSecurityLooseningContext\u003E"
+      ],
+      "Constructors": [
+        "System.String[].ctor()"
+      ],
+      "Methods": [
+        "System.String[]System.String[]HPD.Agent.RunSecurityLooseningContext \u003CClone\u003E$()",
+        "System.String[]System.String[]System.Boolean Equals(System.String[]HPD.Agent.RunSecurityLooseningContext? other)",
+        "System.String[]System.String[]override System.Boolean Equals(System.String[]System.Object? obj)",
+        "System.String[]System.String[]override System.Int32 GetHashCode()",
+        "System.String[]System.String[]override System.String ToString()"
+      ],
+      "Properties": [
+        "System.String[]HPD.Agent.Providers.ProviderSelectionSource Source { get; init; }",
+        "System.String[]System.Collections.Generic.IReadOnlyList\u003CHPD.Agent.RunSecurityLoosening\u003E Loosenings { get; init; }",
+        "System.String[]System.String? AgentId { get; init; }",
+        "System.String[]System.String? WorkflowId { get; init; }"
+      ],
+      "Fields": [],
+      "Events": []
+    },
+    {
+      "FullName": "HPD.Agent.RunSecurityLoosenings",
+      "Attributes": [],
+      "BaseType": "System.Object",
+      "Interfaces": [],
+      "Constructors": [],
+      "Methods": [
+        "System.String[]System.String[]static System.Collections.Generic.IReadOnlyList\u003CHPD.Agent.RunSecurityLoosening\u003E Find(System.String[]HPD.Agent.AgentRunConfig? runConfig,System.String[]System.Collections.Generic.IReadOnlyList\u003CHPD.Agent.SubAgentRunConfig\u003E? subAgentRunConfigs = null,System.String[]System.String runConfigPath = \u0022runConfig\u0022,System.String[]System.String subAgentRunConfigsPath = \u0022subAgentRunConfigs\u0022)"
+      ],
+      "Properties": [],
+      "Fields": [
+        "System.String[]const System.String NotAllowedCode = \u0022RunSecurityLooseningNotAllowed\u0022"
+      ],
+      "Events": []
+    },
+    {
       "FullName": "HPD.Agent.RuntimeAgentConfiguration",
       "Attributes": [],
       "BaseType": "HPD.Agent.SubAgentConfigurationSource",
@@ -26064,72 +26186,6 @@
       ],
       "Properties": [
         "System.String[]System.Collections.Generic.IReadOnlyList\u003CHPD.Agent.RuntimeAgentExtensionDescriptor\u003E Schemas { get; init; }",
-    {
-      "FullName": "HPD.Agent.RunSecurityLoosening",
-      "Attributes": [],
-      "BaseType": "System.Object",
-      "Interfaces": [
-        "System.IEquatable\u003CHPD.Agent.RunSecurityLoosening\u003E"
-      ],
-      "Constructors": [
-        "System.String[].ctor(System.String[]System.String Path,System.String[]System.String Setting)"
-      ],
-      "Methods": [
-        "System.String[]System.String[]HPD.Agent.RunSecurityLoosening \u003CClone\u003E$()",
-        "System.String[]System.String[]System.Boolean Equals(System.String[]HPD.Agent.RunSecurityLoosening? other)",
-        "System.String[]System.String[]System.Void Deconstruct(System.String[]out System.String Path,System.String[]out System.String Setting)",
-        "System.String[]System.String[]override System.Boolean Equals(System.String[]System.Object? obj)",
-        "System.String[]System.String[]override System.Int32 GetHashCode()",
-        "System.String[]System.String[]override System.String ToString()"
-      ],
-      "Properties": [
-        "System.String[]System.String Path { get; init; }",
-        "System.String[]System.String Setting { get; init; }"
-      ],
-      "Fields": [],
-      "Events": []
-    },
-    {
-      "FullName": "HPD.Agent.RunSecurityLooseningContext",
-      "Attributes": [],
-      "BaseType": "System.Object",
-      "Interfaces": [
-        "System.IEquatable\u003CHPD.Agent.RunSecurityLooseningContext\u003E"
-      ],
-      "Constructors": [
-        "System.String[].ctor()"
-      ],
-      "Methods": [
-        "System.String[]System.String[]HPD.Agent.RunSecurityLooseningContext \u003CClone\u003E$()",
-        "System.String[]System.String[]System.Boolean Equals(System.String[]HPD.Agent.RunSecurityLooseningContext? other)",
-        "System.String[]System.String[]override System.Boolean Equals(System.String[]System.Object? obj)",
-        "System.String[]System.String[]override System.Int32 GetHashCode()",
-        "System.String[]System.String[]override System.String ToString()"
-      ],
-      "Properties": [
-        "System.String[]HPD.Agent.Providers.ProviderSelectionSource Source { get; init; }",
-        "System.String[]System.Collections.Generic.IReadOnlyList\u003CHPD.Agent.RunSecurityLoosening\u003E Loosenings { get; init; }",
-        "System.String[]System.String? AgentId { get; init; }",
-        "System.String[]System.String? WorkflowId { get; init; }"
-      ],
-      "Fields": [],
-      "Events": []
-    },
-    {
-      "FullName": "HPD.Agent.RunSecurityLoosenings",
-      "Attributes": [],
-      "BaseType": "System.Object",
-      "Interfaces": [],
-      "Constructors": [],
-      "Methods": [
-        "System.String[]System.String[]static System.Collections.Generic.IReadOnlyList\u003CHPD.Agent.RunSecurityLoosening\u003E Find(System.String[]HPD.Agent.AgentRunConfig? runConfig,System.String[]System.Collections.Generic.IReadOnlyList\u003CHPD.Agent.SubAgentRunConfig\u003E? subAgentRunConfigs = null,System.String[]System.String runConfigPath = \u0022runConfig\u0022,System.String[]System.String subAgentRunConfigsPath = \u0022subAgentRunConfigs\u0022)"
-      ],
-      "Properties": [],
-      "Fields": [
-        "System.String[]const System.String NotAllowedCode = \u0022RunSecurityLooseningNotAllowed\u0022"
-      ],
-      "Events": []
-    },
         "System.String[]System.String Digest { get; init; }"
       ],
       "Fields": [],
@@ -27223,6 +27279,7 @@
         "[JsonSerializableAttribute(typeof(HPD.Agent.ContentStatResult))]",
         "[JsonSerializableAttribute(typeof(HPD.Agent.ContentToolReadResult))]",
         "[JsonSerializableAttribute(typeof(HPD.Agent.ContractValuationProvenance))]",
+        "[JsonSerializableAttribute(typeof(HPD.Agent.DecisionClientConfig))]",
         "[JsonSerializableAttribute(typeof(HPD.Agent.DeclaredSubAgentTarget))]",
         "[JsonSerializableAttribute(typeof(HPD.Agent.DirectSubAgentClientPropagation))]",
         "[JsonSerializableAttribute(typeof(HPD.Agent.EmbeddingsClientConfig))]",
@@ -27491,6 +27548,7 @@
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.ContentToolReadResult\u003E ContentToolReadResult { get; }",
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.ContextPercentageCompactionTrigger\u003E ContextPercentageCompactionTrigger { get; }",
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.ContractValuationProvenance\u003E ContractValuationProvenance { get; }",
+        "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.DecisionClientConfig\u003E DecisionClientConfig { get; }",
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.DeclaredSubAgentTarget\u003E DeclaredSubAgentTarget { get; }",
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.DirectSubAgentClientPropagation\u003E DirectSubAgentClientPropagation { get; }",
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.EmbeddingsClientConfig\u003E EmbeddingsClientConfig { get; }",
@@ -27757,6 +27815,7 @@
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CSystem.Nullable\u003CHPD.Agent.ReasoningOutput\u003E\u003E NullableReasoningOutput { get; }",
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CSystem.Nullable\u003CHPD.Agent.SubAgentOperationStatus\u003E\u003E NullableSubAgentOperationStatus { get; }",
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CSystem.Nullable\u003CHPD.Agent.ThreadJournalCursor\u003E\u003E NullableThreadJournalCursor { get; }",
+        "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CSystem.Nullable\u003CHPD.Agent.ThreadKey\u003E\u003E NullableThreadKey { get; }",
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CSystem.Nullable\u003CHPD.Agent.ToolCallType\u003E\u003E NullableToolCallType { get; }",
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CSystem.Nullable\u003CHPD.Agent.ToolOutputFailureMode\u003E\u003E NullableToolOutputFailureMode { get; }",
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CSystem.Nullable\u003CHPD.Agent.VoiceApprovals\u003E\u003E NullableVoiceApprovals { get; }",
@@ -28187,20 +28246,6 @@
       "Events": []
     },
     {
-      "FullName": "HPD.Agent.Serialization.EventTypes\u002BClarification",
-      "Attributes": [],
-      "BaseType": "System.Object",
-      "Interfaces": [],
-      "Constructors": [],
-      "Methods": [],
-      "Properties": [],
-      "Fields": [
-        "System.String[]const System.String CLARIFICATION_REQUEST = \u0022CLARIFICATION_REQUEST\u0022",
-        "System.String[]const System.String CLARIFICATION_RESPONSE = \u0022CLARIFICATION_RESPONSE\u0022"
-      ],
-      "Events": []
-    },
-    {
       "FullName": "HPD.Agent.Serialization.EventTypes\u002BClientTool",
       "Attributes": [],
       "BaseType": "System.Object",
@@ -28356,6 +28401,21 @@
       "Fields": [
         "System.String[]const System.String PERMISSION_REQUEST = \u0022PERMISSION_REQUEST\u0022",
         "System.String[]const System.String PERMISSION_RESPONSE = \u0022PERMISSION_RESPONSE\u0022"
+      ],
+      "Events": []
+    },
+    {
+      "FullName": "HPD.Agent.Serialization.EventTypes\u002BQuestion",
+      "Attributes": [],
+      "BaseType": "System.Object",
+      "Interfaces": [],
+      "Constructors": [],
+      "Methods": [],
+      "Properties": [],
+      "Fields": [
+        "System.String[]const System.String PARENT_QUESTION_REQUEST = \u0022PARENT_QUESTION_REQUEST\u0022",
+        "System.String[]const System.String QUESTION_RESPONSE = \u0022QUESTION_RESPONSE\u0022",
+        "System.String[]const System.String USER_QUESTION_REQUEST = \u0022USER_QUESTION_REQUEST\u0022"
       ],
       "Events": []
     },
@@ -28612,7 +28672,8 @@
         "System.String[]System.Collections.Generic.Dictionary\u003CSystem.String,System.String\u003E MiddlewareState { get; init; }",
         "System.String[]System.DateTime CreatedAt { get; init; }",
         "System.String[]System.DateTime LastActivity { get; set; }",
-        "System.String[]System.String Id { get; init; }"
+        "System.String[]System.String Id { get; init; }",
+        "System.String[]System.String? FirstThreadId { get; internal set; }"
       ],
       "Fields": [],
       "Events": []
@@ -30661,6 +30722,7 @@
         "System.String[]System.Collections.Generic.IReadOnlyList\u003CHPD.Agent.SubAgentPendingQuestion\u003E Questions { get; init; }",
         "System.String[]System.String? Child { get; init; }",
         "System.String[]System.String? InvocationId { get; init; }",
+        "System.String[]System.String? OperationId { get; init; }",
         "System.String[]System.String? Output { get; init; }",
         "System.String[]System.String? ThreadExecutionId { get; init; }"
       ],
@@ -30741,7 +30803,6 @@
         "System.String[]System.String[]override System.Boolean Equals(System.String[]System.Object? obj)",
         "System.String[]System.String[]override System.Int32 GetHashCode()",
         "System.String[]System.String[]override System.String ToString()"
-        "System.String[]System.String? OperationId { get; init; }",
       ],
       "Properties": [
         "System.String[]HPD.Agent.AgentQuestion[] Questions { get; init; }",
@@ -31200,6 +31261,7 @@
         "System.String[]System.DateTime LastActivity { get; set; }",
         "System.String[]System.Int32 MessageCount { get; }",
         "System.String[]System.Int32 TotalForks { get; }",
+        "System.String[]System.Nullable\u003CHPD.Agent.ThreadKey\u003E? ParentThread { get; internal set; }",
         "System.String[]System.Nullable\u003CSystem.Int32\u003E? ForkedAtMessageIndex { get; internal set; }",
         "System.String[]System.String Id { get; init; }",
         "System.String[]System.String SessionId { get; init; }",
@@ -31279,7 +31341,6 @@
         "System.String[]HPD.Agent.ThreadJournalCursor ActualCursor { get; }",
         "System.String[]HPD.Agent.ThreadJournalCursor ExpectedCursor { get; }",
         "System.String[]HPD.Agent.ThreadKey Thread { get; }"
-        "System.String[]System.Nullable\u003CHPD.Agent.ThreadKey\u003E? ParentThread { get; internal set; }",
       ],
       "Fields": [],
       "Events": []
@@ -31492,6 +31553,7 @@
         "System.String[]System.Collections.Generic.List\u003CSystem.String\u003E? ChildThreads { get; init; }",
         "System.String[]System.Collections.Generic.List\u003CSystem.String\u003E? Tags { get; init; }",
         "System.String[]System.DateTime CreatedAt { get; init; }",
+        "System.String[]System.Nullable\u003CHPD.Agent.ThreadKey\u003E? ParentThread { get; init; }",
         "System.String[]System.Nullable\u003CSystem.Int32\u003E? ForkedAtMessageIndex { get; init; }",
         "System.String[]System.String? Description { get; init; }",
         "System.String[]System.String? ForkedAtMessageId { get; init; }",
@@ -31571,7 +31633,6 @@
       "Constructors": [
         "System.String[].ctor(System.String[]HPD.Agent.ThreadKey Key,System.String[]System.String? Name,System.String[]System.String? Description,System.String[]System.Collections.Generic.IReadOnlyList\u003CSystem.String\u003E Tags,System.String[]System.DateTimeOffset CreatedAt,System.String[]System.DateTimeOffset UpdatedAt,System.String[]System.Int64 Head,System.String[]System.Int32 MessageCount,System.String[]HPD.Agent.ThreadForkDescriptor? Fork,System.String[]System.Nullable\u003CHPD.Agent.ThreadKey\u003E? Parent,System.String[]System.Collections.Generic.IReadOnlyDictionary\u003CSystem.String,System.Object\u003E Metadata)"
       ],
-        "System.String[]System.Nullable\u003CHPD.Agent.ThreadKey\u003E? ParentThread { get; init; }",
       "Methods": [
         "System.String[]System.String[]HPD.Agent.ThreadDescriptor \u003CClone\u003E$()",
         "System.String[]System.String[]System.Boolean Equals(System.String[]HPD.Agent.ThreadDescriptor? other)",
@@ -32362,6 +32423,7 @@
         "System.String[]System.Collections.Generic.IReadOnlyList\u003CSystem.String\u003E? Tags { get; init; }",
         "System.String[]System.String? AgentId { get; init; }",
         "System.String[]System.String? Description { get; init; }",
+        "System.String[]System.String? ForkId { get; init; }",
         "System.String[]System.String? Name { get; init; }",
         "System.String[]static HPD.Agent.ThreadForkOptions Default { get; }"
       ],
@@ -32421,6 +32483,42 @@
       "Events": []
     },
     {
+      "FullName": "HPD.Agent.ThreadHandle",
+      "Attributes": [],
+      "BaseType": "System.Object",
+      "Interfaces": [
+        "System.IEquatable\u003CHPD.Agent.ThreadHandle\u003E"
+      ],
+      "Constructors": [],
+      "Methods": [
+        "System.String[]System.String[]HPD.Agent.AgentRun RunAsync(System.String[]HPD.Agent.AgentInputEvent input,System.String[]HPD.Agent.AgentRunOptions? options = null,System.String[]System.Threading.CancellationToken cancellationToken = null)",
+        "System.String[]System.String[]HPD.Agent.ThreadHandle Sibling(System.String[]System.String threadId)",
+        "System.String[]System.String[]System.Boolean Equals(System.String[]HPD.Agent.ThreadHandle? other)",
+        "System.String[]System.String[]System.IDisposable Subscribe\u003CTEvent\u003E where TEvent : HPD.Agent.AgentEvent(System.String[]HPD.Agent.AgentEventHierarchy hierarchy,System.String[]System.Action\u003CTEvent\u003E handler)",
+        "System.String[]System.String[]System.IDisposable Subscribe\u003CTEvent\u003E where TEvent : HPD.Agent.AgentEvent(System.String[]HPD.Agent.AgentEventHierarchy hierarchy,System.String[]System.Func\u003CTEvent,System.Threading.Tasks.ValueTask\u003E handler)",
+        "System.String[]System.String[]System.IDisposable Subscribe\u003CTEvent\u003E where TEvent : HPD.Agent.AgentEvent(System.String[]System.Action\u003CTEvent\u003E handler)",
+        "System.String[]System.String[]System.IDisposable Subscribe\u003CTEvent\u003E where TEvent : HPD.Agent.AgentEvent(System.String[]System.Func\u003CTEvent,System.Threading.Tasks.ValueTask\u003E handler)",
+        "System.String[]System.String[]System.Threading.Tasks.Task DeleteAsync(System.String[]System.Boolean recursive = false,System.String[]System.Threading.CancellationToken cancellationToken = null)",
+        "System.String[]System.String[]System.Threading.Tasks.Task\u003CHPD.Agent.AgentTurnResult\u003E RunAsync(System.String[]System.String userMessage,System.String[]System.String? agentId = null,System.String[]HPD.Agent.AgentRunConfig? runConfig = null,System.String[]System.Collections.Generic.IReadOnlyList\u003CHPD.Agent.SubAgentRunConfig\u003E? subAgentRunConfigs = null,System.String[]System.Threading.CancellationToken cancellationToken = null)",
+        "System.String[]System.String[]System.Threading.Tasks.Task\u003CHPD.Agent.Thread\u003E ProjectAsync(System.String[]HPD.Agent.ThreadProjectionPurpose purpose = ThreadHistory,System.String[]System.Threading.CancellationToken cancellationToken = null)",
+        "System.String[]System.String[]System.Threading.Tasks.Task\u003CHPD.Agent.ThreadHandle\u003E CreateChildAsync(System.String[]System.String? threadId = null,System.String[]System.String? name = null,System.String[]System.Threading.CancellationToken cancellationToken = null)",
+        "System.String[]System.String[]System.Threading.Tasks.Task\u003CHPD.Agent.ThreadHandle\u003E ForkAsync(System.String[]System.String? newThreadId = null,System.String[]System.String? fromMessageId = null,System.String[]HPD.Agent.ThreadForkOptions? options = null,System.String[]System.Threading.CancellationToken cancellationToken = null)",
+        "System.String[]System.String[]System.Threading.Tasks.Task\u003CT\u003E RunStructuredAsync\u003CT\u003E where T : class(System.String[]System.String userMessage,System.String[]System.String? agentId = null,System.String[]HPD.Agent.AgentRunConfig? runConfig = null,System.String[]System.Threading.CancellationToken cancellationToken = null)",
+        "System.String[]System.String[]System.Threading.Tasks.ValueTask\u003CHPD.Agent.AgentInputResult\u003E RespondAsync(System.String[]HPD.Agent.AgentEvent response,System.String[]System.Threading.CancellationToken cancellationToken = null)",
+        "System.String[]System.String[]override System.Boolean Equals(System.String[]System.Object? obj)",
+        "System.String[]System.String[]override System.Int32 GetHashCode()",
+        "System.String[]System.String[]override System.String ToString()"
+      ],
+      "Properties": [
+        "System.String[]HPD.Agent.AgentRuntime Runtime { get; }",
+        "System.String[]HPD.Agent.ThreadKey Key { get; }",
+        "System.String[]System.String SessionId { get; }",
+        "System.String[]System.String ThreadId { get; }"
+      ],
+      "Fields": [],
+      "Events": []
+    },
+    {
       "FullName": "HPD.Agent.ThreadHasChildrenException",
       "Attributes": [],
       "BaseType": "System.InvalidOperationException",
@@ -32442,7 +32540,6 @@
       "FullName": "HPD.Agent.ThreadHistoryCompactionCheckpointEvent",
       "Attributes": [
         "[DurableEventAttribute(Required=true)]",
-        "System.String[]System.String? ForkId { get; init; }",
         "[EventTypeAttribute(\u0022THREAD_HISTORY_COMPACTION_CHECKPOINT\u0022)]"
       ],
       "BaseType": "HPD.Agent.AgentThreadEvent",
@@ -32817,6 +32914,7 @@
       "Attributes": [],
       "BaseType": "System.Object",
       "Interfaces": [
+        "HPD.Agent.IThreadSetObservation",
         "System.IAsyncDisposable"
       ],
       "Constructors": [],
@@ -32898,7 +32996,6 @@
     },
     {
       "FullName": "HPD.Agent.ThreadUpdatedEvent",
-        "HPD.Agent.IThreadSetObservation",
       "Attributes": [
         "[DurableEventAttribute(Required=true)]",
         "[EventTypeAttribute(\u0022THREAD_UPDATED\u0022)]",
@@ -32929,6 +33026,7 @@
         "System.String[]System.Collections.Generic.Dictionary\u003CSystem.String,System.String\u003E? Ancestors { get; init; }",
         "System.String[]System.Collections.Generic.List\u003CSystem.String\u003E? ChildThreads { get; init; }",
         "System.String[]System.Collections.Generic.List\u003CSystem.String\u003E? Tags { get; init; }",
+        "System.String[]System.Nullable\u003CHPD.Agent.ThreadKey\u003E? ParentThread { get; init; }",
         "System.String[]System.Nullable\u003CSystem.Int32\u003E? ForkedAtMessageIndex { get; init; }",
         "System.String[]System.String? Description { get; init; }",
         "System.String[]System.String? ForkedAtMessageId { get; init; }",
@@ -33009,7 +33107,6 @@
     },
     {
       "FullName": "HPD.Agent.ToolCallEndEvent",
-        "System.String[]System.Nullable\u003CHPD.Agent.ThreadKey\u003E? ParentThread { get; init; }",
       "Attributes": [
         "[DurableEventAttribute(Required=true)]",
         "[EventTypeAttribute(\u0022TOOL_CALL_END\u0022)]"
@@ -33078,6 +33175,7 @@
         "System.String[]System.Nullable\u003CHPD.Agent.ToolCallType\u003E? CallType { get; init; }",
         "System.String[]System.String CallId { get; init; }",
         "System.String[]System.String? MessageId { get; init; }",
+        "System.String[]System.String? MessageTurnId { get; init; }",
         "System.String[]System.String? Name { get; init; }",
         "System.String[]System.String? ToolHarnessName { get; init; }"
       ],
@@ -33116,6 +33214,7 @@
         "System.String[]System.String CallId { get; init; }",
         "System.String[]System.String MessageId { get; init; }",
         "System.String[]System.String Name { get; init; }",
+        "System.String[]System.String? MessageTurnId { get; init; }",
         "System.String[]System.String? ToolHarnessName { get; init; }"
       ],
       "Fields": [],
@@ -33159,7 +33258,6 @@
         "System.String[]System.String[]HPD.Agent.IConfig\u003CT\u003E CreateMiddlewareConfig\u003CT\u003E where T : class(System.String[]HPD.Agent.ConfigDefinition definition)",
         "System.String[]System.String[]HPD.Agent.ToolHarnessMiddlewareActivation GetRequiredServicesOwned\u003CTMiddleware\u003E where TMiddleware : class,HPD.Agent.Middleware.IToolHarnessMiddleware()",
         "System.String[]System.String[]System.String GetCanonicalWorkspaceIdentity()",
-        "System.String[]System.String? MessageTurnId { get; init; }",
         "System.String[]System.String[]T GetRequiredAgentResource\u003CT\u003E()",
         "System.String[]System.String[]T GetRequiredService\u003CT\u003E()",
         "System.String[]System.String[]T? GetService\u003CT\u003E()"
@@ -33198,7 +33296,6 @@
       "Attributes": [],
       "BaseType": "System.Object",
       "Interfaces": [
-        "System.String[]System.String? MessageTurnId { get; init; }",
         "System.IEquatable\u003CHPD.Agent.ToolHarnessAgentResourceDescriptor\u003E"
       ],
       "Constructors": [
@@ -35200,6 +35297,7 @@
         "[JsonSerializableAttribute(typeof(HPD.Agent.ContentStatResult))]",
         "[JsonSerializableAttribute(typeof(HPD.Agent.ContentToolReadResult))]",
         "[JsonSerializableAttribute(typeof(HPD.Agent.ContextPercentageCompactionTrigger))]",
+        "[JsonSerializableAttribute(typeof(HPD.Agent.DecisionClientConfig))]",
         "[JsonSerializableAttribute(typeof(HPD.Agent.DeclaredSubAgentTarget))]",
         "[JsonSerializableAttribute(typeof(HPD.Agent.DirectSubAgentClientPropagation))]",
         "[JsonSerializableAttribute(typeof(HPD.Agent.DisableThreadForkCompaction))]",
@@ -35529,6 +35627,7 @@
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.ContentStatResult\u003E ContentStatResult { get; }",
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.ContentToolReadResult\u003E ContentToolReadResult { get; }",
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.ContextPercentageCompactionTrigger\u003E ContextPercentageCompactionTrigger { get; }",
+        "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.DecisionClientConfig\u003E DecisionClientConfig { get; }",
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.DeclarativePIIDetector\u003E DeclarativePIIDetector { get; }",
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.DeclaredSubAgentTarget\u003E DeclaredSubAgentTarget { get; }",
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.DirectSubAgentClientPropagation\u003E DirectSubAgentClientPropagation { get; }",
@@ -35822,6 +35921,7 @@
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CSystem.Nullable\u003CHPD.Agent.ReadAloudMode\u003E\u003E NullableReadAloudMode { get; }",
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CSystem.Nullable\u003CHPD.Agent.ReasoningEffort\u003E\u003E NullableReasoningEffort { get; }",
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CSystem.Nullable\u003CHPD.Agent.ReasoningOutput\u003E\u003E NullableReasoningOutput { get; }",
+        "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CSystem.Nullable\u003CHPD.Agent.ThreadKey\u003E\u003E NullableThreadKey { get; }",
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CSystem.Nullable\u003CHPD.Agent.ToolCallType\u003E\u003E NullableToolCallType { get; }",
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CSystem.Nullable\u003CHPD.Agent.ToolOutputFailureMode\u003E\u003E NullableToolOutputFailureMode { get; }",
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CSystem.Nullable\u003CHPD.Agent.VoiceApprovals\u003E\u003E NullableVoiceApprovals { get; }",

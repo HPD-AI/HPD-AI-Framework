@@ -25,11 +25,11 @@ public sealed class PostCompactionContinuationTests
                 .WithChatClient(client))
             .BuildAsync();
         var agent = await Build();
-        await agent.CreateSessionAsync("continuation-session");
-        await agent.RunAsync("Remember the marker ORCHID-739; only inspect.", "continuation-session", "main");
+        var first = (await agent.CreateSessionAsync("continuation-session")).Key;
+        await agent.RunAsync("Remember the marker ORCHID-739; only inspect.", first.SessionId, first.ThreadId);
         await agent.RunAsync(new CompactThreadInputEvent
         {
-            SessionId = "continuation-session", ThreadId = "main",
+            SessionId = first.SessionId, ThreadId = first.ThreadId,
             Request = new ThreadCompactionRequest
             {
                 Compaction = new CompactionSpecification
@@ -44,7 +44,7 @@ public sealed class PostCompactionContinuationTests
             await agent.DisposeAsync();
             agent = await Build("replacement-agent");
         }
-        await agent.RunAsync("What do you remember?", "continuation-session", "main");
+        await agent.RunAsync("What do you remember?", first.SessionId, first.ThreadId);
         var request = client.Requests.Last();
         Assert.Contains(request, m => m.Role == ChatRole.Assistant && m.Text == CaptureClient.Summary);
         Assert.Contains(request, m => m.Role == ChatRole.User && m.Text == "What do you remember?");

@@ -32,10 +32,11 @@ public sealed class SessionPendingRequestTests
             .WithSessionStore(new InMemorySessionStore(TestEventApplication.Codec))
             .WithPermissions();
         await using var runtime = await builder.AddAgent("asker", config).BuildAsync();
-        var sessionId = await runtime.CreateSessionAsync();
-        var otherSession = await runtime.CreateSessionAsync();
-        var main = new ThreadKey(sessionId, "main");
-        var second = new ThreadKey(sessionId, await runtime.CreateThreadAsync(sessionId, "second"));
+        var main = (await runtime.CreateSessionAsync()).Key;
+        var sessionId = main.SessionId;
+        var otherSession = (await runtime.CreateSessionAsync()).SessionId;
+
+        var second = new ThreadKey(sessionId, (await runtime.CreateThreadAsync(sessionId, "second")).ThreadId);
         await using var requests = runtime.Subscribe<PermissionRequestEvent>(sessionId);
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
 

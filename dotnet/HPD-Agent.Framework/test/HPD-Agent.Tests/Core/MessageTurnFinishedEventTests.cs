@@ -179,14 +179,14 @@ public class MessageTurnFinishedEventTests : AgentTestBase
         fakeClient.EnqueueResponse("secret", 3, 2);
         var agent = CreateAgentWithMiddlewaresAndSessionStore(
             config, store, fakeClient, [new HistoryFinalizerMiddleware()]);
-        await agent.CreateSessionAsync("session-finalize", cancellationToken: TestCancellationToken);
+        var first = (await agent.CreateSessionAsync("session-finalize", cancellationToken: TestCancellationToken)).Key;
 
-        await agent.RunAsync("hi", "session-finalize", "main", cancellationToken: TestCancellationToken);
-        var events = await store.CollectThreadEventsAsync("session-finalize", "main", TestCancellationToken);
+        await agent.RunAsync("hi", first.SessionId, first.ThreadId, cancellationToken: TestCancellationToken);
+        var events = await store.CollectThreadEventsAsync(first.SessionId, first.ThreadId, TestCancellationToken);
         var replacement = Assert.Single(events!.OfType<ThreadMessageReplacedEvent>());
         Assert.Contains(events.OfType<TextMessageStartEvent>(), start => start.MessageId == replacement.MessageId);
         var projected = await store.ProjectThreadAsync(
-            "session-finalize", "main", ThreadProjectionPurpose.ThreadHistory, TestCancellationToken);
+            first.SessionId, first.ThreadId, ThreadProjectionPurpose.ThreadHistory, TestCancellationToken);
 
         Assert.Contains(events!, evt => evt is ThreadMessageReplacedEvent);
         Assert.Contains(projected!.Messages, message => message.Text == "redacted");
@@ -205,11 +205,11 @@ public class MessageTurnFinishedEventTests : AgentTestBase
         fakeClient.EnqueueResponse("done", 3, 2);
         var agent = CreateAgentWithMiddlewaresAndSessionStore(
             config, store, fakeClient, [new InvalidHistoryFinalizer(reorder)]);
-        await agent.CreateSessionAsync("session-invalid-history", cancellationToken: TestCancellationToken);
+        var first = (await agent.CreateSessionAsync("session-invalid-history", cancellationToken: TestCancellationToken)).Key;
         using var subscription = agent.Subscribe<AgentEvent>(evt => { events.Enqueue(evt); return ValueTask.CompletedTask; });
 
         await Assert.ThrowsAsync<InvalidOperationException>(
-            async () => await agent.RunAsync("hi", "session-invalid-history", "main", cancellationToken: TestCancellationToken));
+            async () => await agent.RunAsync("hi", first.SessionId, first.ThreadId, cancellationToken: TestCancellationToken));
 
         Assert.Contains(events, evt => evt is MessageTurnErrorEvent);
         Assert.DoesNotContain(events, evt => evt is MessageTurnFinishedEvent or AgentCompletionEvent);
@@ -225,11 +225,11 @@ public class MessageTurnFinishedEventTests : AgentTestBase
         fakeClient.EnqueueResponse("secret", 3, 2);
         var agent = CreateAgentWithMiddlewaresAndSessionStore(
             config, store, fakeClient, [new DuplicateIdentityFinalizer()]);
-        await agent.CreateSessionAsync("session-reconcile-failure", cancellationToken: TestCancellationToken);
+        var first = (await agent.CreateSessionAsync("session-reconcile-failure", cancellationToken: TestCancellationToken)).Key;
         using var subscription = agent.Subscribe<AgentEvent>(evt => { events.Enqueue(evt); return ValueTask.CompletedTask; });
 
         await Assert.ThrowsAsync<InvalidOperationException>(async () => await agent.RunAsync(
-            "hi", "session-reconcile-failure", "main", cancellationToken: TestCancellationToken));
+            "hi", first.SessionId, first.ThreadId, cancellationToken: TestCancellationToken));
 
         Assert.Contains(events, evt => evt is MessageTurnErrorEvent);
         Assert.DoesNotContain(events, evt => evt is MessageTurnFinishedEvent or AgentCompletionEvent);
@@ -255,8 +255,10 @@ public class MessageTurnFinishedEventTests : AgentTestBase
         var agent = CreateAgent(client: fakeClient);
         var result = await agent.RunAsync("hi", cancellationToken: TestCancellationToken);
 
-        result.SessionId.Should().NotBeNullOrWhiteSpace();
-        result.ThreadId.Should().Be("main");
+        // The run created a session and ran on its first thread, which has a generated id.
+        result.Thread.Should().NotBeNull();
+        result.Thread!.Value.SessionId.Should().NotBeNullOrWhiteSpace();
+        result.Thread!.Value.ThreadId.Should().NotBeNullOrWhiteSpace().And.NotBe("main");
 
         var attempt = result.Events.OfType<AgentTurnFinishedEvent>().Should().ContainSingle().Subject;
         attempt.ThreadSequenceNumber.Should().BeGreaterThan(0);
@@ -412,8 +414,8 @@ public class MessageTurnFinishedEventTests : AgentTestBase
     private async Task<AgentTurnResult> RunPersistedAsync(AgentRuntime agent, string text)
     {
         var sessionId = Guid.NewGuid().ToString("N");
-        await agent.CreateSessionAsync(sessionId, cancellationToken: TestCancellationToken);
-        return await agent.RunAsync(text, sessionId, "main", cancellationToken: TestCancellationToken);
+        var first = (await agent.CreateSessionAsync(sessionId, cancellationToken: TestCancellationToken)).Key;
+        return await agent.RunAsync(text, first.SessionId, first.ThreadId, cancellationToken: TestCancellationToken);
     }
 
     private static async Task WaitForAsync(Func<bool> predicate)

@@ -76,7 +76,7 @@ public sealed class WorkflowStoreTests
         Assert.Equal($"wf.post.{updated.Revision}.write", second.Threads.Single().AgentId);
         // The agent of the revision nothing uses any more is gone.
         var gone = runtime.RunAsync(
-            "hello", await runtime.CreateSessionAsync(), agentId: first.Threads.Single().AgentId);
+            "hello", (await runtime.CreateSessionAsync()).SessionId, agentId: first.Threads.Single().AgentId);
         await Assert.ThrowsAnyAsync<Exception>(() => gone.WaitAsync(Wait));
 
         Assert.Equal(updated.Revision, (await runtime.Workflows.GetAsync("post"))!.Revision);
@@ -207,7 +207,7 @@ public sealed class WorkflowStoreTests
 
         await runtime.RunAsync(
             "go",
-            await runtime.CreateSessionAsync(),
+            (await runtime.CreateSessionAsync()).SessionId,
             runConfig: new AgentRunConfig
             {
                 Security = new AgentSecurityRunConfig { Approval = AgentApprovalPolicy.AutoApprove }

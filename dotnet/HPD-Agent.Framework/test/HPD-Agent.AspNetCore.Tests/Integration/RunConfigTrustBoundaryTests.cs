@@ -275,7 +275,7 @@ public sealed class RunConfigTrustBoundaryTests : IDisposable
             SubAgentRunConfigs = subAgentRunConfigs
         });
         return await _client.PostAsync(
-            $"/sessions/{session!.Id}/threads/main/inputs",
+            $"/sessions/{session!.Id}/threads/{session.FirstThreadId}/inputs",
             new StringContent(json, Encoding.UTF8, "application/json"));
     }
 

@@ -67,7 +67,7 @@ public class ErrorHandlingTests : IClassFixture<TestWebApplicationFactory>
         // Act - Try to fork from a missing message id
         var forkRequest = new ForkThreadRequest("fork", "missing-message", null, null, null);
         var response = await _client.PostAsJsonAsync(
-            $"/sessions/{session!.Id}/threads/main/fork",
+            $"/sessions/{session!.Id}/threads/{session.FirstThreadId}/fork",
             forkRequest);
 
         // Assert
@@ -82,9 +82,9 @@ public class ErrorHandlingTests : IClassFixture<TestWebApplicationFactory>
         var session = await createResponse.Content.ReadFromJsonAsync<SessionDto>();
 
         // Act - Try to create duplicate thread
-        var request = new CreateThreadRequest("main", "Duplicate", null, null);
+        var request = new CreateThreadRequest(session!.FirstThreadId!, "Duplicate", null, null);
         var response = await _client.PostAsJsonAsync(
-            $"/sessions/{session!.Id}/threads",
+            $"/sessions/{session.Id}/threads",
             request);
 
         // Assert
@@ -162,7 +162,7 @@ public class ErrorHandlingTests : IClassFixture<TestWebApplicationFactory>
 
         // Act
         var response = await PostInputAsync(
-             $"/sessions/{session!.Id}/threads/main/inputs",
+             $"/sessions/{session!.Id}/threads/{session.FirstThreadId}/inputs",
             streamRequest);
 
         response.StatusCode.Should().Be(HttpStatusCode.Accepted);

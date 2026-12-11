@@ -35,9 +35,10 @@ public sealed class ThreadCallTests
         var chat = new ScriptedChatClient { Reply = "Hello Ada" };
         var pipeline = new FakePipeline();
         await using var runtime = await BuildAsync(client: chat, pipeline: pipeline);
-        var session = await runtime.CreateSessionAsync();
-        var thread = new ThreadKey(session, "main");
-        await runtime.RunAsync("My name is Ada.", session, "main");
+        var created = (await runtime.CreateSessionAsync()).Key;
+        var session = created.SessionId;
+        var thread = created;
+        await runtime.RunAsync("My name is Ada.", session, created.ThreadId);
 
         var call = new FakeCall(Caller);
         var key = new ChannelKey("call", call.Id);
@@ -63,7 +64,7 @@ public sealed class ThreadCallTests
         Assert.Empty(runtime.Channels.Open);
         Assert.Null(await runtime.ChannelStore.GetKeyAsync(key));
         var history = await runtime.SessionStore.ProjectThreadAsync(
-            session, "main", ThreadProjectionPurpose.ThreadHistory, CancellationToken.None);
+            session, created.ThreadId, ThreadProjectionPurpose.ThreadHistory, CancellationToken.None);
         Assert.Contains(history!.Messages, static message => message.Role == ChatRole.User && message.Text == "what is my name");
     }
 
@@ -76,16 +77,18 @@ public sealed class ThreadCallTests
             pipeline: new FakePipeline(), agentVoice: voice => voice with { Greeting = greeting }, middleware: hooks);
 
         // A thread with a text turn on it: the call continues that conversation.
-        var talking = await runtime.CreateSessionAsync();
-        await runtime.RunAsync("My name is Ada.", talking, "main");
-        Assert.Equal(0, await GreetingsAsync(runtime, talking));
-        await CallOnThreadAsync(runtime, new ThreadKey(talking, "main"));
-        Assert.Equal(0, await GreetingsAsync(runtime, talking));
+        var talkingThread = (await runtime.CreateSessionAsync()).Key;
+        var talking = talkingThread.SessionId;
+        await runtime.RunAsync("My name is Ada.", talking, talkingThread.ThreadId);
+        Assert.Equal(0, await GreetingsAsync(runtime, talkingThread));
+        await CallOnThreadAsync(runtime, talkingThread);
+        Assert.Equal(0, await GreetingsAsync(runtime, talkingThread));
 
         // An empty thread: greeted.
-        var fresh = await runtime.CreateSessionAsync();
-        await CallOnThreadAsync(runtime, new ThreadKey(fresh, "main"));
-        Assert.Equal(1, await GreetingsAsync(runtime, fresh));
+        var freshThread = (await runtime.CreateSessionAsync()).Key;
+        var fresh = freshThread.SessionId;
+        await CallOnThreadAsync(runtime, freshThread);
+        Assert.Equal(1, await GreetingsAsync(runtime, freshThread));
 
         var started = hooks.Started.ToArray();
         Assert.True(started[0].ContinuesConversation);
@@ -102,10 +105,10 @@ public sealed class ThreadCallTests
             await answering.WaitAsync(Wait);
         }
 
-        async Task<int> GreetingsAsync(AgentRuntime runtime, string session)
+        async Task<int> GreetingsAsync(AgentRuntime runtime, ThreadKey thread)
         {
             var history = await runtime.SessionStore.ProjectThreadAsync(
-                session, "main", ThreadProjectionPurpose.ThreadHistory, CancellationToken.None);
+                thread.SessionId, thread.ThreadId, ThreadProjectionPurpose.ThreadHistory, CancellationToken.None);
             return history?.Messages.Count(message => message.Role == ChatRole.Assistant && message.Text == greeting) ?? 0;
         }
     }
@@ -119,10 +122,11 @@ public sealed class ThreadCallTests
             Interlocked.Increment(ref asked);
             return ValueTask.FromResult<ChannelBinding>(new ChannelBinding.Agent(AgentId));
         });
-        var session = await runtime.CreateSessionAsync();
+        var created = (await runtime.CreateSessionAsync()).Key;
+        var session = created.SessionId;
 
         var call = new FakeCall(Caller);
-        var answering = runtime.AnswerCallAsync(call, new ThreadKey(session, "main"), Other);
+        var answering = runtime.AnswerCallAsync(call, created, Other);
         await WaitUntilAsync(() => runtime.Channels.TryGet(new ChannelKey("call", call.Id), out _), "the call's channel attaches");
         var channel = runtime.Channels.Open.Single();
         await WaitUntilAsync(() => channel.Context.GetCapability<ICallControl>() is not null, "the call is up");
@@ -143,8 +147,9 @@ public sealed class ThreadCallTests
                 contexts.Add(context);
             return ValueTask.FromResult<ChannelBinding>(new ChannelBinding.Agent(Other));
         });
-        var session = await runtime.CreateSessionAsync();
-        var thread = new ThreadKey(session, "main");
+        var created = (await runtime.CreateSessionAsync()).Key;
+        var session = created.SessionId;
+        var thread = created;
 
         var call = new FakeCall(Caller);
         var answering = runtime.AnswerCallAsync(call, thread);
@@ -167,8 +172,9 @@ public sealed class ThreadCallTests
     public async Task AnUnknownThreadOrAgent_OrALiveCallOnTheThread_IsRefused()
     {
         await using var runtime = await BuildAsync(pipeline: new FakePipeline());
-        var session = await runtime.CreateSessionAsync();
-        var thread = new ThreadKey(session, "main");
+        var created = (await runtime.CreateSessionAsync()).Key;
+        var session = created.SessionId;
+        var thread = created;
 
         await Assert.ThrowsAsync<InvalidOperationException>(() =>
             runtime.AnswerCallAsync(new FakeCall(Caller), new ThreadKey(session, "missing")));
@@ -202,11 +208,12 @@ public sealed class ThreadCallTests
         await using var running = await StartAppAsync(hooks);
         var app = running.App;
         var runtime = app.Services.GetRequiredService<HPDAgentHost>().Runtime;
-        var session = await runtime.CreateSessionAsync();
+        var created = (await runtime.CreateSessionAsync()).Key;
+        var session = created.SessionId;
         using var http = Client(app);
         await using var browser = await WebRtcAudioCall.OfferAsync(BrowserOptions);
 
-        using var post = new HttpRequestMessage(HttpMethod.Post, $"/sessions/{session}/threads/main/voice?agentId={Other}")
+        using var post = new HttpRequestMessage(HttpMethod.Post, $"/sessions/{session}/threads/{created.ThreadId}/voice?agentId={Other}")
         {
             Content = JsonContent.Create(new { sdp = browser.LocalDescription, type = "offer" })
         };
@@ -222,7 +229,7 @@ public sealed class ThreadCallTests
         await browser.AcceptAnswerAsync(answer.GetProperty("sdp").GetString()!);
         await WaitUntilAsync(() => runtime.Channels.TryGet(new ChannelKey("call", callId), out _), "the call joins the thread");
         var channel = runtime.Channels.Open.Single();
-        Assert.Equal(new ChannelScope.Thread(new ThreadKey(session, "main")), channel.Scope);
+        Assert.Equal(new ChannelScope.Thread(created), channel.Scope);
         Assert.Equal(new ChannelBinding.Agent(Other), (await channel.ResolveAsync(null)).Binding);
         await WaitUntilAsync(() => hooks.Started.Count == 1, "the call starts");
         var started = Assert.Single(hooks.Started);
@@ -230,7 +237,7 @@ public sealed class ThreadCallTests
         Assert.Equal("alice", started.Caller.Id);
 
         // The thread's path also takes the hang-up, as the realtime client sends it.
-        using var hangUp = new HttpRequestMessage(HttpMethod.Delete, $"/sessions/{session}/threads/main/voice")
+        using var hangUp = new HttpRequestMessage(HttpMethod.Delete, $"/sessions/{session}/threads/{created.ThreadId}/voice")
         {
             Content = JsonContent.Create(new { pc_id = callId })
         };
@@ -245,7 +252,8 @@ public sealed class ThreadCallTests
         await using var running = await StartAppAsync();
         var app = running.App;
         var runtime = app.Services.GetRequiredService<HPDAgentHost>().Runtime;
-        var session = await runtime.CreateSessionAsync();
+        var created = (await runtime.CreateSessionAsync()).Key;
+        var session = created.SessionId;
         using var http = Client(app);
         await using var browser = await WebRtcAudioCall.OfferAsync(BrowserOptions);
         var offer = new { sdp = browser.LocalDescription, type = "offer" };
@@ -253,17 +261,17 @@ public sealed class ThreadCallTests
         await AssertProblemAsync(await http.PostAsJsonAsync("/sessions/nope/threads/main/voice", offer), 404, "not_found");
         await AssertProblemAsync(await http.PostAsJsonAsync($"/sessions/{session}/threads/nope/voice", offer), 404, "not_found");
         await AssertProblemAsync(
-            await http.PostAsJsonAsync($"/sessions/{session}/threads/main/voice?agentId=nobody", offer), 404, "not_found");
+            await http.PostAsJsonAsync($"/sessions/{session}/threads/{created.ThreadId}/voice?agentId=nobody", offer), 404, "not_found");
         await AssertProblemAsync(
-            await http.PostAsync($"/sessions/{session}/threads/main/voice", new StringContent("{", System.Text.Encoding.UTF8, "application/json")),
+            await http.PostAsync($"/sessions/{session}/threads/{created.ThreadId}/voice", new StringContent("{", System.Text.Encoding.UTF8, "application/json")),
             400, "invalid_request");
         Assert.Equal(0, app.Services.GetRequiredService<AudioCallHost>().ActiveCalls);
 
         // A live call holds the thread: a second offer is refused before it is answered.
         var live = new FakeCall(Caller);
-        var answering = runtime.AnswerCallAsync(live, new ThreadKey(session, "main"));
+        var answering = runtime.AnswerCallAsync(live, created);
         await WaitUntilAsync(() => runtime.Channels.TryGet(new ChannelKey("call", live.Id), out _), "a call holds the thread");
-        await AssertProblemAsync(await http.PostAsJsonAsync($"/sessions/{session}/threads/main/voice", offer), 409, "invalid_state");
+        await AssertProblemAsync(await http.PostAsJsonAsync($"/sessions/{session}/threads/{created.ThreadId}/voice", offer), 409, "invalid_state");
         await live.HangUpAsync();
         await answering.WaitAsync(Wait);
     }
@@ -276,7 +284,8 @@ public sealed class ThreadCallTests
             .AddVoice()
             .AddWebRtcCalls(BrowserOptions)
             .BuildAsync();
-        var session = await runtime.CreateSessionAsync();
+        var created = (await runtime.CreateSessionAsync()).Key;
+        var session = created.SessionId;
         await using var browser = await WebRtcAudioCall.OfferAsync(BrowserOptions);
         var offer = new WebRtcOfferRequest { Sdp = browser.LocalDescription };
 
@@ -284,10 +293,10 @@ public sealed class ThreadCallTests
             runtime.AnswerWebRtcOfferAsync(offer, null, new ThreadKey(session, "missing")));
         Assert.Equal(AudioCallFailure.NotFound, refused.Reason);
 
-        var answer = await runtime.AnswerWebRtcOfferAsync(offer, null, new ThreadKey(session, "main"));
+        var answer = await runtime.AnswerWebRtcOfferAsync(offer, null, created);
         await browser.AcceptAnswerAsync(answer.Sdp);
         await WaitUntilAsync(() => runtime.Channels.TryGet(new ChannelKey("call", answer.PcId), out _), "the call joins the thread");
-        Assert.Equal(new ChannelScope.Thread(new ThreadKey(session, "main")), runtime.Channels.Open.Single().Scope);
+        Assert.Equal(new ChannelScope.Thread(created), runtime.Channels.Open.Single().Scope);
         await runtime.WebRtcCalls.HandleHangUpAsync(new WebRtcHangUpRequest { PcId = answer.PcId });
         await WaitUntilAsync(() => runtime.Channels.Open.Count == 0, "the call's channel closes");
     }

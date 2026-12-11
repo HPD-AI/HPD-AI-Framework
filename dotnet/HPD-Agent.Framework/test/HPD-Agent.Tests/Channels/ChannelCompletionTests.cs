@@ -56,7 +56,8 @@ public sealed class ChannelCompletionTests : IDisposable
 
         var child = read.Single(output => output.Source is { Event: ThreadExecutionStartedEvent, Route.Path.Count: 2 })
             .Source.Route.Origin;
-        Assert.NotEqual(Main(channel), child);
+        var main = await MainAsync(restarted, channel);
+        Assert.NotEqual(main, child);
         Assert.All(read.Where(output => output.Source.Route.Origin == child), output => Assert.IsType<ChannelOutput.Other>(output));
         Assert.Contains(read, output => output is ChannelOutput.Other
         {
@@ -67,7 +68,7 @@ public sealed class ChannelCompletionTests : IDisposable
         // The parent's turn is still the conversation, read from the stores alone.
         Assert.All(
             read.Where(output => output is not ChannelOutput.Other and not ChannelOutput.Request and not ChannelOutput.RequestClosed),
-            output => Assert.Equal(Main(channel), output.Source.Route.Origin));
+            output => Assert.Equal(main, output.Source.Route.Origin));
         var started = Assert.Single(read.OfType<ChannelOutput.TurnStarted>());
         Assert.Equal("parent", started.AgentId);
         Assert.Equal(("U1", "Ada"), (Assert.Single(started.Inputs).AuthorId, started.Inputs[0].AuthorName));
@@ -98,7 +99,7 @@ public sealed class ChannelCompletionTests : IDisposable
         var fork = new ThreadKey(channel.Scope.SessionId, "fork");
 
         // As Studio does: fork the conversation thread, then run a turn on the fork.
-        await runtime.ForkThreadAsync(fork.SessionId, "main", fork.ThreadId);
+        await runtime.ForkThreadAsync(fork.SessionId, (await MainAsync(runtime, channel)).ThreadId, fork.ThreadId);
         await runtime.RunAsync(new UserMessagesInputEvent
         {
             Messages = [new ChatMessage(ChatRole.User, "again")],
@@ -114,7 +115,8 @@ public sealed class ChannelCompletionTests : IDisposable
         var liveRead = await ReadUntilAsync(live, ForkTurnEnded);
         var replayed = await ReadUntilAsync(channel.ReadOutputAsync(ThreadSetReadStart.Beginning), ForkTurnEnded);
 
-        var mainTurn = replayed.OfType<ChannelOutput.TurnStarted>().First(started => started.Source.Route.Origin == Main(channel)).Source.Event.ThreadExecutionId;
+        var mainThread = await MainAsync(runtime, channel);
+        var mainTurn = replayed.OfType<ChannelOutput.TurnStarted>().First(started => started.Source.Route.Origin == mainThread).Source.Event.ThreadExecutionId;
         foreach (var (name, read) in new[] { ("live", liveRead), ("replayed", replayed) })
         {
             Assert.Contains(read, output => output.Source.Route.Origin == fork);
@@ -130,7 +132,7 @@ public sealed class ChannelCompletionTests : IDisposable
 
         // The channel's own turn is the only conversation turn.
         var started = Assert.Single(replayed.OfType<ChannelOutput.TurnStarted>());
-        Assert.Equal(Main(channel), started.Source.Route.Origin);
+        Assert.Equal((await MainAsync(runtime, channel)), started.Source.Route.Origin);
         Assert.Equal("on main", Assert.Single(replayed.OfType<ChannelOutput.TextCompleted>()).Text);
         Assert.Single(replayed.OfType<ChannelOutput.TurnFinished>());
     }
@@ -179,7 +181,7 @@ public sealed class ChannelCompletionTests : IDisposable
         var started = Assert.IsType<ChannelOutput.TurnStarted>(await NextAsync(outputs, output => output is ChannelOutput.TurnStarted));
         Assert.Equal("b", started.AgentId);
         var conversation = started.Source.Route.Origin;
-        Assert.Equal(Main(channel), conversation);
+        Assert.Equal((await MainAsync(runtime, channel)), conversation);
         var request = Assert.IsType<ChannelOutput.Request>(await NextAsync(outputs, output => output is ChannelOutput.Request));
 
         // The request is the subagent's, on its own thread beneath b's conversation thread.
@@ -229,7 +231,8 @@ public sealed class ChannelCompletionTests : IDisposable
             }.WithToolHarness<CatalogTestHarness>(), isDefault: true)
             .BuildAsync();
 
-    private static ThreadKey Main(AgentChannel channel) => new(channel.Scope.SessionId, "main");
+    private static async Task<ThreadKey> MainAsync(AgentRuntime runtime, AgentChannel channel) =>
+        new(channel.Scope.SessionId, (await runtime.SessionStore.LoadSessionAsync(channel.Scope.SessionId))!.FirstThreadId!);
 
     private static async Task<List<ChannelOutput>> ReadUntilAsync(
         IAsyncEnumerable<ChannelOutput> outputs,

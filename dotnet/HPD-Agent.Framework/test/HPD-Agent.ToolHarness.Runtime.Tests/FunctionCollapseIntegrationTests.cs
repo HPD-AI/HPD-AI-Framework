@@ -205,13 +205,13 @@ public sealed class FunctionCollapseIntegrationTests
                 .WithChatClient(new IdentifiedClient(client))
                 .WithToolHarness<FunctionCollapseTestHarness>(DefaultMetadata()))
             .BuildAsync().ForDefaultAgentAsync();
-        await agent.CreateSessionAsync("function-collapse-run-policy-session");
+        var created = await agent.CreateSessionAsync("function-collapse-run-policy-session");
 
         await agent.RunAsync(new UserMessagesInputEvent
         {
             Messages = [new(ChatRole.User, "expand the harness")],
-            SessionId = "function-collapse-run-policy-session",
-            ThreadId = "main",
+            SessionId = created.SessionId,
+            ThreadId = created.ThreadId,
             RunConfig = new AgentRunConfig
             {
                 Collapsing = new CollapsingRunPolicy
@@ -358,16 +358,16 @@ public sealed class FunctionCollapseIntegrationTests
                 .WithChatClient(new IdentifiedClient(client))
                 .WithToolHarness<FunctionCollapseTestHarness>(DefaultMetadata()))
             .BuildAsync().ForDefaultAgentAsync();
-        await agent.CreateSessionAsync("function-collapse-open");
-        await agent.CreateSessionAsync("function-collapse-closed");
+        var open = await agent.CreateSessionAsync("function-collapse-open");
+        var closed = await agent.CreateSessionAsync("function-collapse-closed");
 
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
         await Task.WhenAll(
             agent.RunAsync(new UserMessagesInputEvent
             {
                 Messages = [new(ChatRole.User, "open-policy")],
-                SessionId = "function-collapse-open",
-                ThreadId = "main",
+                SessionId = open.SessionId,
+                ThreadId = open.ThreadId,
                 RunConfig = new AgentRunConfig
                 {
                     Collapsing = new CollapsingRunPolicy
@@ -379,8 +379,8 @@ public sealed class FunctionCollapseIntegrationTests
             agent.RunAsync(new UserMessagesInputEvent
             {
                 Messages = [new(ChatRole.User, "closed-policy")],
-                SessionId = "function-collapse-closed",
-                ThreadId = "main",
+                SessionId = closed.SessionId,
+                ThreadId = closed.ThreadId,
                 RunConfig = new AgentRunConfig
                 {
                     Collapsing = new CollapsingRunPolicy

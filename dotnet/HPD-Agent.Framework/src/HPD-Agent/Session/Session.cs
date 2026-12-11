@@ -40,6 +40,13 @@ public class Session
     /// <summary>Last time any thread in this session was updated</summary>
     public DateTime LastActivity { get; set; }
 
+    /// <summary>
+    /// The thread the session was created with. A run that names the session but no thread runs here. It is set once
+    /// and never changes: when this thread is deleted, a run must name its thread. Null for a session created without
+    /// a thread until its first run creates one, and for sessions stored before the field existed.
+    /// </summary>
+    public string? FirstThreadId { get; internal set; }
+
     /// <summary>Session-level metadata (not thread-specific)</summary>
     public Dictionary<string, object> Metadata { get; init; }
 
@@ -99,9 +106,11 @@ public class Session
         DateTime createdAt,
         DateTime lastActivity,
         Dictionary<string, object> metadata,
-        Dictionary<string, string> middlewareState)
+        Dictionary<string, string> middlewareState,
+        string? firstThreadId = null)
     {
         Id = id;
+        FirstThreadId = firstThreadId;
         CreatedAt = createdAt;
         LastActivity = lastActivity;
         Metadata = metadata;

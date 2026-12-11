@@ -271,7 +271,8 @@ internal sealed class AgentChannels : IAgentChannels
         }
         else
         {
-            sessionId = await _runtime.CreateSessionAsync(cancellationToken: cancellationToken).ConfigureAwait(false);
+            sessionId = (await _runtime.CreateSessionAsync(cancellationToken: cancellationToken).ConfigureAwait(false))
+                .SessionId;
         }
 
         var scope = new ChannelScope.Session(sessionId);

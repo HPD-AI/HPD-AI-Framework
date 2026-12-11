@@ -257,11 +257,12 @@ public sealed class AgentRuntimeCompositionTests
         var definition = Definition();
         definition.WithToolHarness<NamedWeatherToolHarness>();
         await using var runtime = await Builder(client).AddAgent("assistant", definition).BuildAsync();
-        var sessionId = await runtime.CreateSessionAsync();
+        var first = (await runtime.CreateSessionAsync()).Key;
+        var sessionId = first.SessionId;
 
-        await runtime.RunAsync("weather?", sessionId, "main");
+        await runtime.RunAsync("weather?", sessionId, first.ThreadId);
 
-        var execution = Assert.Single((await runtime.Executions.ListAsync(new ThreadKey(sessionId, "main")))!);
+        var execution = Assert.Single((await runtime.Executions.ListAsync(first))!);
         Assert.Equal(
             [new ThreadExecutionModel("test", "model-a"), new ThreadExecutionModel("test", "model-b")],
             execution.Models);
@@ -280,21 +281,21 @@ public sealed class AgentRuntimeCompositionTests
                 ? new FileSessionStore(directory, TestEventApplication.Codec)
                 : _memory ??= new InMemorySessionStore(TestEventApplication.Codec);
 
-            string sessionId;
+            ThreadKey first;
             await using (var runtime = await Builder(new ScriptedModelsChatClient())
                              .WithSessionStore(Open())
                              .AddAgent("assistant", WeatherDefinition())
                              .BuildAsync())
             {
-                sessionId = await runtime.CreateSessionAsync();
-                await runtime.RunAsync("weather?", sessionId, "main");
+                first = (await runtime.CreateSessionAsync()).Key;
+                await runtime.RunAsync("weather?", first.SessionId, first.ThreadId);
             }
 
             await using var reopened = await Builder(new ScriptedModelsChatClient())
                 .WithSessionStore(Open())
                 .AddAgent("assistant", WeatherDefinition())
                 .BuildAsync();
-            var execution = Assert.Single((await reopened.Executions.ListAsync(new ThreadKey(sessionId, "main")))!);
+            var execution = Assert.Single((await reopened.Executions.ListAsync(first))!);
             Assert.Equal(
                 [new ThreadExecutionModel("test", "model-a"), new ThreadExecutionModel("test", "model-b")],
                 execution.Models);

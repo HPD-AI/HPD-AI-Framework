@@ -202,7 +202,7 @@ public sealed class ChannelOutputTests : IDisposable
         var started = Assert.IsType<AgentAdmission.Started>(await channel.SendAsync(new ChannelInput { Sender = Ada, Text = "hi" }));
         await client.Called.WaitAsync(Wait);
         Assert.True((await ThreadExecutionControllerRegistry.For(runtime.SessionStore)
-            .CancelAsync(Main(channel), started.ThreadExecutionId, "test")).Accepted);
+            .CancelAsync((await MainAsync(runtime, channel)), started.ThreadExecutionId, "test")).Accepted);
         var read = await ReadUntilAsync(outputs, TurnEnded);
 
         Assert.Equal(ThreadExecutionOutcome.Cancelled, Assert.IsType<ChannelOutput.TurnFinished>(read[^1]).Outcome);
@@ -218,9 +218,9 @@ public sealed class ChannelOutputTests : IDisposable
         var outputs = channel.ReadOutputAsync(ThreadSetReadStart.Beginning);
 
         await channel.SayAsync("Hello, how can I help?");
-        await runtime.SayAsync(Main(channel), "Said from outside.");
+        await runtime.SayAsync((await MainAsync(runtime, channel)), "Said from outside.");
         var history = await runtime.SessionStore.ProjectThreadAsync(
-            channel.Scope.SessionId, "main", ThreadProjectionPurpose.ThreadHistory);
+            channel.Scope.SessionId, (await runtime.SessionStore.LoadSessionAsync(channel.Scope.SessionId))!.FirstThreadId!, ThreadProjectionPurpose.ThreadHistory);
         var greeting = history!.Messages.First().MessageId!;
         await channel.ReplaceMessageAsync(greeting, "Hello", "heard");
         var read = await ReadUntilAsync(outputs, seen => seen.Count(TurnEnded) == 2);
@@ -296,10 +296,10 @@ public sealed class ChannelOutputTests : IDisposable
         client.EnqueueTextResponse("on a sibling");
         client.EnqueueTextResponse("on a child");
         await using var runtime = await BuildAsync(client);
-        var session = await runtime.CreateSessionAsync();
-        var app = new ThreadKey(session, await runtime.CreateThreadAsync(session, "app"));
-        var sibling = new ThreadKey(session, await runtime.CreateThreadAsync(session, "sibling"));
-        var child = new ThreadKey(session, await runtime.CreateThreadAsync(session, "child", parent: app));
+        var session = (await runtime.CreateSessionAsync()).SessionId;
+        var app = new ThreadKey(session, (await runtime.CreateThreadAsync(session, "app")).ThreadId);
+        var sibling = new ThreadKey(session, (await runtime.CreateThreadAsync(session, "sibling")).ThreadId);
+        var child = new ThreadKey(session, (await runtime.CreateThreadAsync(session, "child", parent: app)).ThreadId);
         var channel = await runtime.Channels.AttachAsync(Slack, app, new ChannelOptions());
         var outputs = channel.ReadOutputAsync(ThreadSetReadStart.Beginning);
 
@@ -424,7 +424,8 @@ public sealed class ChannelOutputTests : IDisposable
         return builder.AddAgent("first", configureAgent?.Invoke(config) ?? config, isDefault: true).BuildAsync();
     }
 
-    private static ThreadKey Main(AgentChannel channel) => new(channel.Scope.SessionId, "main");
+    private static async Task<ThreadKey> MainAsync(AgentRuntime runtime, AgentChannel channel) =>
+        new(channel.Scope.SessionId, (await runtime.SessionStore.LoadSessionAsync(channel.Scope.SessionId))!.FirstThreadId!);
 
     private static UserMessagesInputEvent Message(ThreadKey thread, string text) => new()
     {

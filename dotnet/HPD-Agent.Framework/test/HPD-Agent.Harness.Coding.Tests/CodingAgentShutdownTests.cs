@@ -52,7 +52,7 @@ public sealed class CodingAgentShutdownTests
         var build = new AgentInstanceBuilder(definition, runtime, "coding-shutdown-order", sourceDirectory: null);
         ReplaceWorkspaceResource(build, workspaces);
         var agent = await build.BuildAsync();
-        var sessionId = await runtime.CreateSessionAsync();
+        var sessionId = (await runtime.CreateSessionAsync()).SessionId;
         var run = agent.RunAsync("activate-coding", sessionId, runConfig: new AgentRunConfig
         {
             Security = new AgentSecurityRunConfig { Approval = AgentApprovalPolicy.AutoApprove },

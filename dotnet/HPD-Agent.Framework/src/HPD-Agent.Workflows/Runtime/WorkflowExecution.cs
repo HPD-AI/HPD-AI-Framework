@@ -84,8 +84,8 @@ internal sealed class WorkflowExecution(
 
         if (sessionId is null)
         {
-            sessionId = await context.Runtime.CreateSessionAsync(cancellationToken: cancellationToken)
-                .ConfigureAwait(false);
+            sessionId = (await context.Runtime.CreateSessionAsync(cancellationToken: cancellationToken)
+                .ConfigureAwait(false)).SessionId;
         }
         else if (await context.SessionStore.LoadSessionAsync(sessionId, cancellationToken).ConfigureAwait(false) is null)
         {
@@ -93,10 +93,10 @@ internal sealed class WorkflowExecution(
         }
 
         // The run root sits beneath the thread that started the run; a resumed root keeps the parent it was stored with.
-        var rootId = resumed?.Saved.RootThreadId ?? await context.Runtime.CreateThreadAsync(
+        var rootId = resumed?.Saved.RootThreadId ?? (await context.Runtime.CreateThreadAsync(
                 sessionId, $"wfrun.{workflow.Id}.{_runId}", $"{workflow.Id} run", parent: Parent,
                 cancellationToken: cancellationToken)
-            .ConfigureAwait(false);
+            .ConfigureAwait(false)).ThreadId;
         _root = new ThreadKey(sessionId, rootId);
         if (resumed is not null)
         {

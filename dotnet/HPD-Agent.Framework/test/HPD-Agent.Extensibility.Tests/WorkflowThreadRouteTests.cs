@@ -105,8 +105,8 @@ public sealed class WorkflowThreadRouteTests : IDisposable
                              .WithChatClient(ContentClient.Text("the report")))
                          .BuildAsync())
         {
-            sessionId = await runtime.CreateSessionAsync();
-            main = new ThreadKey(sessionId, "main");
+            main = (await runtime.CreateSessionAsync()).Key;
+            sessionId = main.SessionId;
             for (var turn = 0; turn < 2; turn++)
             {
                 await using var observation = ObserveLive(runtime, main);

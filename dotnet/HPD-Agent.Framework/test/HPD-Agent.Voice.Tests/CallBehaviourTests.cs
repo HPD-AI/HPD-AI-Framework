@@ -267,8 +267,9 @@ public sealed class CallBehaviourTests
     {
         var scope = await runtime.ChannelStore.GetAsync(new ChannelKey("call", Caller));
         Assert.NotNull(scope);
+        var firstThreadId = (await runtime.SessionStore.LoadSessionAsync(scope.SessionId))!.FirstThreadId!;
         var thread = await runtime.SessionStore.ProjectThreadAsync(
-            scope.SessionId, "main", ThreadProjectionPurpose.ThreadHistory, CancellationToken.None);
+            scope.SessionId, firstThreadId, ThreadProjectionPurpose.ThreadHistory, CancellationToken.None);
         return thread?.Messages.Count(message => message.Role == ChatRole.Assistant && message.Text == Greeting) ?? 0;
     }
 

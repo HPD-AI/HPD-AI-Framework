@@ -29,7 +29,7 @@ public sealed class PendingRequestRoutingTests
             .WithSessionStore(new InMemorySessionStore(TestEventApplication.Codec))
             .WithPermissions();
         await using var runtime = await builder.AddAgent("asker", config).BuildAsync();
-        var thread = new ThreadKey(await runtime.CreateSessionAsync(), "main");
+        var thread = (await runtime.CreateSessionAsync()).Key;
         await using var requests = runtime.Subscribe<PermissionRequestEvent>(thread);
 
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));

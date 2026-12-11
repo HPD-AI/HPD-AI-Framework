@@ -486,11 +486,11 @@ internal static class AuditSuite
                 sessions.Any(session => session.Id == "thread-lifecycle"),
                 "Created session was absent from SearchSessionsAsync.");
 
-            var branch = await agent.CreateThreadAsync(
+            var branch = (await agent.CreateThreadAsync(
                 "thread-lifecycle",
                 threadId: "branch",
                 name: "Branch",
-                cancellationToken: cancellationToken);
+                cancellationToken: cancellationToken)).ThreadId;
             Require(branch == "branch", $"CreateThreadAsync returned '{branch}'.");
             _ = await agent.RunAsync(
                 "Branch seed",

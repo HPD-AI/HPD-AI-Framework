@@ -9,9 +9,26 @@ namespace HPD.Agent;
 public sealed record AgentTurnResult
 {
     /// <summary>
-    /// Gets an empty result for inputs that do not execute a complete inline turn.
+    /// Gets an empty result with no thread: an input abandoned because its agent shut down. Every other result says
+    /// which thread it is for.
     /// </summary>
     public static AgentTurnResult Empty { get; } = new();
+
+    /// <summary>Returns an empty result for an input on <paramref name="thread"/> that completed without a turn.</summary>
+    public static AgentTurnResult EmptyOn(ThreadKey thread) => new() { Thread = thread };
+
+    /// <summary>An empty result on the input's thread, or <see cref="Empty"/> when the input names no thread.</summary>
+    internal static AgentTurnResult EmptyFor(AgentInputEvent input) =>
+        input.SessionId is { Length: > 0 } sessionId && input.ThreadId is { Length: > 0 } threadId
+            ? EmptyOn(new ThreadKey(sessionId, threadId))
+            : Empty;
+
+    /// <summary>
+    /// Gets the thread the turn ran on. A run without a session reports the session and first thread it created.
+    /// Null only for <see cref="Empty"/>. Results from <see cref="AgentRuntime.RunAsync(string, string?, string?, string?, AgentRunConfig?, IReadOnlyList{SubAgentRunConfig}?, CancellationToken)"/>
+    /// and <see cref="ThreadHandle"/> always have one.
+    /// </summary>
+    public ThreadKey? Thread { get; init; }
 
     /// <summary>
     /// Gets the concatenated assistant text emitted by the turn.
@@ -37,12 +54,6 @@ public sealed record AgentTurnResult
     /// Gets the turn completion event, when available.
     /// </summary>
     public MessageTurnFinishedEvent? Finished { get; init; }
-
-    /// <summary>Gets the session the turn ran in. A run without a session reports the session it created.</summary>
-    public string? SessionId => Started?.SessionId;
-
-    /// <summary>Gets the thread the turn ran on.</summary>
-    public string? ThreadId => Started?.ThreadId;
 
     /// <summary>
     /// Gets the heterogeneous usage summary for every provider operation in the message turn.
@@ -248,8 +259,11 @@ internal sealed class AgentTurnResultBuilder
         }
     }
 
-    public AgentTurnResult Build() => new()
+    public AgentTurnResult Build(ThreadKey? thread = null) => new()
     {
+        Thread = thread ?? (_started is { SessionId: { Length: > 0 } sessionId, ThreadId: { Length: > 0 } threadId }
+            ? new ThreadKey(sessionId, threadId)
+            : null),
         Text = string.Concat(_textMessageOrder
             .Where(messageId => !_toolCallMessageIds.Contains(messageId))
             .Select(messageId => _textByMessageId[messageId].ToString())),

@@ -624,24 +624,23 @@ public class ThreadOperationTests : AgentTestBase
     //──────────────────────────────────────────────────────────────────
 
     [Fact]
-    public async Task LoadSessionAndThread_SingleThread_DefaultsToMain()
+    public async Task LoadSessionAndThread_SingleThread_DefaultsToTheFirstThread()
     {
         var store = new InMemorySessionStore(HPD.Agent.Tests.TestEventApplication.Codec);
-        var session = new HPD.Agent.Session("test-session");
-        await store.SaveSessionAsync(session);
-        await store.SaveInitialThreadAsync("test-session", session.CreateThread("main"));
 
         var agent = new AgentRuntimeBuilder()
             .WithProviderRegistry(new TestProviderRegistry(new FakeChatClient()))
             .WithSessionStore(store)
             .AddAgent("HPD-Agent", DefaultConfig())
             .BuildAsync(CancellationToken.None).GetAwaiter().GetResult();
+        var created = await agent.CreateSessionAsync("test-session");
 
-        // No threadId specified, single thread → should default to "main"
+        // No threadId specified → the session's first thread, which has a generated id.
         var (loadedSession, thread) = await (await agent.GetAgentAsync()).LoadSessionAndThreadAsync("test-session");
 
         Assert.Equal("test-session", loadedSession.Id);
-        Assert.Equal("main", thread.Id);
+        Assert.Equal(created.ThreadId, thread.Id);
+        Assert.NotEqual("main", thread.Id);
     }
 
     [Fact]
@@ -668,7 +667,7 @@ var defaultAgent = await agent.GetAgentAsync();
     }
 
     [Fact]
-    public async Task LoadSessionAndThread_NoThreads_CreatesMainThread()
+    public async Task LoadSessionAndThread_NoThreads_CreatesAndRecordsTheFirstThread()
     {
         var store = new InMemorySessionStore(HPD.Agent.Tests.TestEventApplication.Codec);
         var session = new HPD.Agent.Session("test-session");
@@ -683,8 +682,10 @@ var defaultAgent = await agent.GetAgentAsync();
         var (loadedSession, thread) = await (await agent.GetAgentAsync()).LoadSessionAndThreadAsync("test-session");
 
         Assert.Equal("test-session", loadedSession.Id);
-        Assert.Equal("main", thread.Id);
-        Assert.NotNull(await store.GetThreadAsync(new ThreadKey("test-session", "main")));
+        Assert.False(string.IsNullOrWhiteSpace(thread.Id));
+        Assert.NotEqual("main", thread.Id);
+        Assert.NotNull(await store.GetThreadAsync(new ThreadKey("test-session", thread.Id)));
+        Assert.Equal(thread.Id, (await store.LoadSessionAsync("test-session"))!.FirstThreadId);
     }
 
     [Fact]
@@ -715,7 +716,7 @@ var defaultAgent = await agent.GetAgentAsync();
     }
 
     [Fact]
-    public async Task RunAsync_NoThreadId_CreatesMainThreadWhenSessionIsEmpty()
+    public async Task RunAsync_NoThreadId_CreatesTheFirstThreadWhenSessionIsEmpty()
     {
         var store = new InMemorySessionStore(HPD.Agent.Tests.TestEventApplication.Codec);
         var config = DefaultConfig();
@@ -727,9 +728,12 @@ var defaultAgent = await agent.GetAgentAsync();
 
         await agent.RunAsync("who are you", "test-session", cancellationToken: TestCancellationToken);
 
+        var firstThreadId = (await store.LoadSessionAsync(session.Id))!.FirstThreadId;
+        Assert.False(string.IsNullOrWhiteSpace(firstThreadId));
+        Assert.NotEqual("main", firstThreadId);
         var thread = await store.ProjectThreadAsync(
             session.Id,
-            "main",
+            firstThreadId!,
             ThreadProjectionPurpose.ThreadHistory,
             TestCancellationToken);
         Assert.NotNull(thread);
@@ -737,23 +741,21 @@ var defaultAgent = await agent.GetAgentAsync();
     }
 
     [Fact]
-    public async Task LoadSessionAndThread_MultipleThreads_NoThreadId_UsesMain()
+    public async Task LoadSessionAndThread_MultipleThreads_NoThreadId_UsesTheFirstThread()
     {
         var store = new InMemorySessionStore(HPD.Agent.Tests.TestEventApplication.Codec);
-        var session = new HPD.Agent.Session("test-session");
-        await store.SaveSessionAsync(session);
-        await store.SaveInitialThreadAsync("test-session", session.CreateThread("main"));
-        await store.SaveInitialThreadAsync("test-session", session.CreateThread("subagent/explore/explore-1/abc"));
 
         var agent = new AgentRuntimeBuilder()
             .WithProviderRegistry(new TestProviderRegistry(new FakeChatClient()))
             .WithSessionStore(store)
             .AddAgent("HPD-Agent", DefaultConfig())
             .BuildAsync(CancellationToken.None).GetAwaiter().GetResult();
+        var created = await agent.CreateSessionAsync("test-session");
+        await agent.CreateThreadAsync("test-session", "subagent/explore/explore-1/abc");
 
         var (_, thread) = await (await agent.GetAgentAsync()).LoadSessionAndThreadAsync("test-session");
 
-        Assert.Equal("main", thread.Id);
+        Assert.Equal(created.ThreadId, thread.Id);
     }
 
     [Fact]
@@ -778,7 +780,7 @@ var defaultAgent = await agent.GetAgentAsync();
         Assert.Equal("test-session", ex.SessionId);
         Assert.Contains("casual", ex.AvailableThreads);
         Assert.Contains("formal", ex.AvailableThreads);
-        Assert.Contains("no 'main' thread", ex.Message);
+        Assert.Contains("no first thread", ex.Message);
     }
 
     [Fact]

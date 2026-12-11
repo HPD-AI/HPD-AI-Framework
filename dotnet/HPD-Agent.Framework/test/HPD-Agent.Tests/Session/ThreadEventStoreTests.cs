@@ -620,10 +620,10 @@ public class ThreadEventStoreTests : AgentTestBase
         var agent = CreateAgentWithSessionStore(config, store, client);
         var sessionId = "session-1";
 
-        await agent.CreateSessionAsync(sessionId, cancellationToken: TestCancellationToken);
-        await agent.RunAsync("who are you", sessionId, "main", cancellationToken: TestCancellationToken);
+        var threadId = (await agent.CreateSessionAsync(sessionId, cancellationToken: TestCancellationToken)).ThreadId;
+        await agent.RunAsync("who are you", sessionId, threadId, cancellationToken: TestCancellationToken);
 
-        var document = await store.CollectThreadEventsAsync(sessionId, "main", TestCancellationToken);
+        var document = await store.CollectThreadEventsAsync(sessionId, threadId, TestCancellationToken);
         Assert.NotNull(document);
 
         var userMessages = document.OfType<UserMessageEvent>().ToList();
@@ -633,7 +633,7 @@ public class ThreadEventStoreTests : AgentTestBase
         Assert.Contains(textDeltas, e => e.Text == "hello human");
         Assert.DoesNotContain(textDeltas, e => e.Text == "who are you");
 
-        var loaded = await store.ProjectThreadAsync(sessionId, "main", ThreadProjectionPurpose.ThreadHistory, TestCancellationToken);
+        var loaded = await store.ProjectThreadAsync(sessionId, threadId, ThreadProjectionPurpose.ThreadHistory, TestCancellationToken);
         Assert.NotNull(loaded);
         Assert.Equal(2, loaded.Messages.Count);
         Assert.Equal("who are you", loaded.Messages[0].Text);

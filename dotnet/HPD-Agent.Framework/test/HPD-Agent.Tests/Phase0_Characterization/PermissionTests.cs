@@ -35,7 +35,7 @@ public class PermissionTests : AgentTestBase
         AgentRuntime agent, IEnumerable<ChatMessage> messages,
         [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken cancellationToken)
     {
-        var sessionId = await agent.CreateSessionAsync(cancellationToken: cancellationToken);
+        var sessionId = (await agent.CreateSessionAsync(cancellationToken: cancellationToken)).SessionId;
         var result = await agent.RunAsync(string.Join("\n", messages.Select(message => message.Text)),
             sessionId, cancellationToken: cancellationToken);
         foreach (var item in result.Events) yield return item;

@@ -14,7 +14,6 @@ public sealed class SubAgentRunTimeResolutionTests
 {
     private const string LiteralKey = "sk-literal-subagent-key-7c41e9";
     private const string ParentSession = "parent-session";
-    private static readonly ThreadKey ParentThread = new(ParentSession, "main");
 
     [Fact]
     public async Task LiteralKeyParent_RunsChildWithoutClient_AndWritesNoSecretToTheJournal()
@@ -135,6 +134,7 @@ public sealed class SubAgentRunTimeResolutionTests
         internal FakeChatClient Client { get; } = new();
         internal AgentInvocationResult? Result { get; private set; }
         internal ISessionStore Store => store;
+        internal ThreadKey ParentThread { get; private set; }
 
         internal string LocalId => Assert.IsType<SubAgentOperationResult>(Result!.ToolResult).Child!;
 
@@ -208,7 +208,7 @@ public sealed class SubAgentRunTimeResolutionTests
                 .WithSessionStore(store)
                 .AddAgent(parentConfig.Name, parentConfig)
                 .BuildAsync();
-            await parent.CreateSessionAsync(ParentSession);
+            ParentThread = (await parent.CreateSessionAsync(ParentSession)).Key;
             return parent;
         }
 

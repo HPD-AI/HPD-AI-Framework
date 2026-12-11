@@ -38,13 +38,13 @@ public class GoalRuntimeTests
                 .WithChatClient(client)
                 .WithGoals())
             .BuildAsync();
-        await agent.CreateSessionAsync("s1");
+        var thread = (await agent.CreateSessionAsync("s1")).Key;
         using var cancellation = new CancellationTokenSource();
-        var running = agent.RunAsync(new CreateGoalInputEvent { Objective = "Verify migration", SessionId = "s1", ThreadId = "main" }, cancellation.Token);
+        var running = agent.RunAsync(new CreateGoalInputEvent { Objective = "Verify migration", SessionId = thread.SessionId, ThreadId = thread.ThreadId }, cancellation.Token);
         await client.Started.Task.WaitAsync(TimeSpan.FromSeconds(5));
         cancellation.Cancel();
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => running.Completion.WaitAsync(TimeSpan.FromSeconds(10)));
-        var state = await GoalPersistence.ReadAsync(agent.SessionStore, new("s1", "main"), default);
+        var state = await GoalPersistence.ReadAsync(agent.SessionStore, thread, default);
         Assert.Equal(GoalStatus.Paused, state.Goal.Current!.Status);
         Assert.Null(state.Goal.Current.Continuation);
         Assert.Null(state.Goal.PendingExecution);
@@ -61,11 +61,11 @@ public class GoalRuntimeTests
                 .WithChatClient(client)
                 .WithGoals())
             .BuildAsync();
-        await agent.CreateSessionAsync("s1");
-        var running = agent.RunAsync(new CreateGoalInputEvent { Objective = "Verify cancellation", SessionId = "s1", ThreadId = "main" });
+        var thread = (await agent.CreateSessionAsync("s1")).Key;
+        var running = agent.RunAsync(new CreateGoalInputEvent { Objective = "Verify cancellation", SessionId = thread.SessionId, ThreadId = thread.ThreadId });
         await client.Started.Task.WaitAsync(TimeSpan.FromSeconds(5));
         var controller = ThreadExecutionControllerRegistry.For(agent.SessionStore);
-        var key = new ThreadKey("s1", "main");
+        var key = thread;
         if (shutdown)
         {
             using var drainLimit = new CancellationTokenSource(TimeSpan.FromMilliseconds(100));
@@ -109,7 +109,7 @@ public class GoalRuntimeTests
                 .WithChatClient(new IdentifiedClient(client))
                 .WithGoals())
             .BuildAsync();
-        await agent.CreateSessionAsync("s1");
+        var thread = (await agent.CreateSessionAsync("s1")).Key;
         var completed = new TaskCompletionSource<GoalCompletedEvent>(TaskCreationOptions.RunContinuationsAsynchronously);
         var diagnostics = new System.Collections.Concurrent.ConcurrentQueue<string>();
         using var diagnosticSubscription = agent.Subscribe<AgentEvent>(evt =>
@@ -123,7 +123,7 @@ public class GoalRuntimeTests
             completed.TrySetResult(evt);
             return ValueTask.CompletedTask;
         });
-        await agent.RunAsync(new CreateGoalInputEvent { Objective = "Verify migration", SessionId = "s1", ThreadId = "main" });
+        await agent.RunAsync(new CreateGoalInputEvent { Objective = "Verify migration", SessionId = thread.SessionId, ThreadId = thread.ThreadId });
         GoalCompletedEvent outcome;
         try { outcome = await completed.Task.WaitAsync(TimeSpan.FromSeconds(15)); }
         catch (TimeoutException)
@@ -148,13 +148,13 @@ public class GoalRuntimeTests
                 .WithChatClient(new IdentifiedClient(client))
                 .WithGoals())
             .BuildAsync();
-        await agent.CreateSessionAsync("s1");
-        await agent.RunAsync(new CreateGoalInputEvent { Objective = "Verify migration", SessionId = "s1", ThreadId = "main" });
-        var state = await GoalPersistence.ReadAsync(agent.SessionStore, new("s1", "main"), default);
+        var thread = (await agent.CreateSessionAsync("s1")).Key;
+        await agent.RunAsync(new CreateGoalInputEvent { Objective = "Verify migration", SessionId = thread.SessionId, ThreadId = thread.ThreadId });
+        var state = await GoalPersistence.ReadAsync(agent.SessionStore, thread, default);
         Assert.NotNull(state.Goal.Current);
         Assert.Contains(client.CapturedRequests[0], m => m.Text.Contains("PERSISTENT GOAL CONTEXT"));
         Assert.Single(client.CapturedRequests[0], m => m.Role == Microsoft.Extensions.AI.ChatRole.User && m.Text == "Verify migration");
-        var durable = await agent.SessionStore.ProjectThreadAsync("s1", "main", ThreadProjectionPurpose.ModelContext);
+        var durable = await agent.SessionStore.ProjectThreadAsync(thread.SessionId, thread.ThreadId, ThreadProjectionPurpose.ModelContext);
         Assert.DoesNotContain(durable!.Messages, m => m.Text.Contains("PERSISTENT GOAL CONTEXT"));
         Assert.Single(durable.Messages, m => m.Role == Microsoft.Extensions.AI.ChatRole.User && m.Text == "Verify migration");
     }
@@ -165,6 +165,7 @@ public class GoalRuntimeTests
         var store = new InMemorySessionStore(CoreAgentEventComposition.Instance.Codec);
         // The first agent stops while its goal turn is in flight; runtime shutdown keeps the goal active.
         var firstClient = new BlockingClient();
+        ThreadKey thread;
         await using (var first = await new AgentRuntimeBuilder()
             .WithSessionStore(store)
             .WithEventComposition(CoreAgentEventComposition.Instance)
@@ -173,8 +174,8 @@ public class GoalRuntimeTests
                 .WithGoals())
             .BuildAsync())
         {
-            await first.CreateSessionAsync("s1");
-            var running = first.RunAsync(new CreateGoalInputEvent { Objective = "Verify restart", SessionId = "s1", ThreadId = "main" });
+            thread = (await first.CreateSessionAsync("s1")).Key;
+            var running = first.RunAsync(new CreateGoalInputEvent { Objective = "Verify restart", SessionId = thread.SessionId, ThreadId = thread.ThreadId });
             await firstClient.Started.Task.WaitAsync(TimeSpan.FromSeconds(5));
             await first.DisposeAsync();
             await Assert.ThrowsAnyAsync<OperationCanceledException>(() => running.Completion.WaitAsync(TimeSpan.FromSeconds(10)));
@@ -200,7 +201,7 @@ public class GoalRuntimeTests
             .BuildAsync();
         var completion = new TaskCompletionSource<GoalCompletedEvent>(TaskCreationOptions.RunContinuationsAsynchronously);
         using var subscription = second.Subscribe<GoalCompletedEvent>(evt => { completion.TrySetResult(evt); return ValueTask.CompletedTask; });
-        await second.RestoreThreadAsync("s1", "main");
+        await second.RestoreThreadAsync(thread.SessionId, thread.ThreadId);
         var completed = await completion.Task.WaitAsync(TimeSpan.FromSeconds(10));
         Assert.Equal(2, completed.Goal.Accounting.ExecutionCount);
         Assert.Equal("Verified after restart", completed.AcceptedProposal!.Summary);
@@ -221,10 +222,10 @@ public class GoalRuntimeTests
                 .WithChatClient(new IdentifiedClient(client))
                 .WithGoals())
             .BuildAsync();
-        await agent.CreateSessionAsync("s1");
-        await agent.RunAsync(new UserMessagesInputEvent { SessionId = "s1", ThreadId = "main",
+        var thread = (await agent.CreateSessionAsync("s1")).Key;
+        await agent.RunAsync(new UserMessagesInputEvent { SessionId = thread.SessionId, ThreadId = thread.ThreadId,
             Messages = [new(Microsoft.Extensions.AI.ChatRole.User, "Create a persistent goal to verify conversational creation.")] });
-        var state = (await GoalPersistence.ReadAsync(agent.SessionStore, new("s1", "main"), default)).Goal;
+        var state = (await GoalPersistence.ReadAsync(agent.SessionStore, thread, default)).Goal;
         Assert.Equal("Verify conversational creation", state.Current!.Objective);
         Assert.Equal(1, state.Current.Accounting.ExecutionCount);
         Assert.Null(state.PendingExecution);
@@ -241,8 +242,8 @@ public class GoalRuntimeTests
                 .WithChatClient(new IdentifiedClient(client))
                 .WithGoals())
             .BuildAsync();
-        await agent.CreateSessionAsync("s1");
-        var input = new CreateGoalInputEvent { Objective = "Verify migration", SessionId = "s1", ThreadId = "main" };
+        var thread = (await agent.CreateSessionAsync("s1")).Key;
+        var input = new CreateGoalInputEvent { Objective = "Verify migration", SessionId = thread.SessionId, ThreadId = thread.ThreadId };
         await agent.RunAsync(input);
         await Assert.ThrowsAnyAsync<Exception>(async () => await agent.RunAsync(input with { Objective = "Replace it silently" }));
         Assert.Single(client.CapturedRequests);

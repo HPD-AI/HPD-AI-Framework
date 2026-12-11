@@ -341,6 +341,7 @@ export interface AgentClientsConfig {
   hostedFiles?: InlineAgentClientsConfigHostedFiles | null;
   voiceActivity?: InlineAgentClientsConfigVoiceActivity | null;
   endOfTurn?: InlineAgentClientsConfigEndOfTurn | null;
+  decision?: InlineAgentClientsConfigDecision | null;
 }
 
 export interface AgentConfig {
@@ -891,6 +892,7 @@ export interface CreateAgentRequest {
 export interface CreateSessionRequest {
   sessionId?: string | null;
   metadata?: unknown;
+  title?: string | null;
 }
 
 export interface CreateThreadRequest {
@@ -918,6 +920,13 @@ export interface DatasetVersionRecord {
   caseCount: number;
   registeredAt: string;
   metadata: unknown;
+}
+
+export interface DecisionClientConfig {
+  provider?: InlineDecisionClientConfigProvider | null;
+  modelName?: string | null;
+  endpoint?: string | null;
+  customHeaders?: Record<string, string> | null;
 }
 
 export interface DeclarativePIIDetector {
@@ -1537,6 +1546,19 @@ export interface HPDAgentAssistantAudioDeltaEvent {
   canInterrupt?: boolean | null;
   timestamp?: string | null;
   exchangeTimestampNs?: number | null;
+}
+
+export interface HPDAgentCancelInputEvent {
+  type: "CANCEL_INPUT";
+  operationId?: string | null;
+  reason?: string | null;
+  clientInputId?: string | null;
+  sessionId?: string | null;
+  threadId?: string | null;
+  agentId?: string | null;
+  runConfig?: AgentRunConfig | null;
+  subAgentRunConfigs?: Array<InlineSubAgentRunConfigCollectionItem> | null;
+  threadExecutionId?: string | null;
 }
 
 export interface HPDAgentCircuitBreakerTriggeredEvent {
@@ -4737,6 +4759,41 @@ export interface InlineAgentClientsConfigChatReasoning {
   output?: number | null;
 }
 
+export interface InlineAgentClientsConfigDecision {
+  provider?: InlineAgentClientsConfigDecisionProvider | null;
+  modelName?: string | null;
+  endpoint?: string | null;
+  customHeaders?: Record<string, string> | null;
+}
+
+export interface InlineAgentClientsConfigDecisionProvider {
+  key: string;
+  backend?: string | null;
+  authentication?: InlineAgentClientsConfigDecisionProviderAuthenticationAnyOf0 | InlineAgentClientsConfigDecisionProviderAuthenticationAnyOf1 | InlineAgentClientsConfigDecisionProviderAuthenticationAnyOf2 | InlineAgentClientsConfigDecisionProviderAuthenticationAnyOf3 | null;
+}
+
+export interface InlineAgentClientsConfigDecisionProviderAuthenticationAnyOf0 {
+  type: "api-key";
+  secretKey: string;
+}
+
+export interface InlineAgentClientsConfigDecisionProviderAuthenticationAnyOf1 {
+  type: "oauth";
+  accountId: string;
+  scopes?: Array<string> | null;
+  authorizationProfile?: string | null;
+  storeKey?: string | null;
+}
+
+export interface InlineAgentClientsConfigDecisionProviderAuthenticationAnyOf2 {
+  type: "external-identity";
+  credentialName: string;
+}
+
+export interface InlineAgentClientsConfigDecisionProviderAuthenticationAnyOf3 {
+  type: "anonymous";
+}
+
 export interface InlineAgentClientsConfigEmbeddings {
   dimensions?: number | null;
   provider?: InlineAgentClientsConfigEmbeddingsProvider | null;
@@ -5551,6 +5608,34 @@ export interface InlineCompactionTriggerAnyOf2 {
   $type?: "contextPercentage" | null;
   totalInputTokens: number;
   percentage: number;
+}
+
+export interface InlineDecisionClientConfigProvider {
+  key: string;
+  backend?: string | null;
+  authentication?: InlineDecisionClientConfigProviderAuthenticationAnyOf0 | InlineDecisionClientConfigProviderAuthenticationAnyOf1 | InlineDecisionClientConfigProviderAuthenticationAnyOf2 | InlineDecisionClientConfigProviderAuthenticationAnyOf3 | null;
+}
+
+export interface InlineDecisionClientConfigProviderAuthenticationAnyOf0 {
+  type: "api-key";
+  secretKey: string;
+}
+
+export interface InlineDecisionClientConfigProviderAuthenticationAnyOf1 {
+  type: "oauth";
+  accountId: string;
+  scopes?: Array<string> | null;
+  authorizationProfile?: string | null;
+  storeKey?: string | null;
+}
+
+export interface InlineDecisionClientConfigProviderAuthenticationAnyOf2 {
+  type: "external-identity";
+  credentialName: string;
+}
+
+export interface InlineDecisionClientConfigProviderAuthenticationAnyOf3 {
+  type: "anonymous";
 }
 
 export interface InlineEmbeddingsClientConfigProvider {
@@ -18750,6 +18835,7 @@ export interface InlineSubAgentRunConfigCollectionItemClientInheritance {
   hostedFiles?: number | null;
   voiceActivityDetection?: number | null;
   endOfTurnDetection?: number | null;
+  decision?: number | null;
 }
 
 export interface InlineSubAgentRunConfigCollectionItemClientPropagationAnyOf0 {
@@ -18776,6 +18862,7 @@ export interface InlineSubAgentRunConfigCollectionItemClients {
   hostedFiles?: InlineSubAgentRunConfigCollectionItemClientsHostedFiles | null;
   voiceActivity?: InlineSubAgentRunConfigCollectionItemClientsVoiceActivity | null;
   endOfTurn?: InlineSubAgentRunConfigCollectionItemClientsEndOfTurn | null;
+  decision?: InlineSubAgentRunConfigCollectionItemClientsDecision | null;
 }
 
 export interface InlineSubAgentRunConfigCollectionItemClientsChat {
@@ -18825,6 +18912,41 @@ export interface InlineSubAgentRunConfigCollectionItemClientsChatProviderAuthent
 export interface InlineSubAgentRunConfigCollectionItemClientsChatReasoning {
   effort?: number | null;
   output?: number | null;
+}
+
+export interface InlineSubAgentRunConfigCollectionItemClientsDecision {
+  provider?: InlineSubAgentRunConfigCollectionItemClientsDecisionProvider | null;
+  modelName?: string | null;
+  endpoint?: string | null;
+  customHeaders?: Record<string, string> | null;
+}
+
+export interface InlineSubAgentRunConfigCollectionItemClientsDecisionProvider {
+  key: string;
+  backend?: string | null;
+  authentication?: InlineSubAgentRunConfigCollectionItemClientsDecisionProviderAuthenticationAnyOf0 | InlineSubAgentRunConfigCollectionItemClientsDecisionProviderAuthenticationAnyOf1 | InlineSubAgentRunConfigCollectionItemClientsDecisionProviderAuthenticationAnyOf2 | InlineSubAgentRunConfigCollectionItemClientsDecisionProviderAuthenticationAnyOf3 | null;
+}
+
+export interface InlineSubAgentRunConfigCollectionItemClientsDecisionProviderAuthenticationAnyOf0 {
+  type: "api-key";
+  secretKey: string;
+}
+
+export interface InlineSubAgentRunConfigCollectionItemClientsDecisionProviderAuthenticationAnyOf1 {
+  type: "oauth";
+  accountId: string;
+  scopes?: Array<string> | null;
+  authorizationProfile?: string | null;
+  storeKey?: string | null;
+}
+
+export interface InlineSubAgentRunConfigCollectionItemClientsDecisionProviderAuthenticationAnyOf2 {
+  type: "external-identity";
+  credentialName: string;
+}
+
+export interface InlineSubAgentRunConfigCollectionItemClientsDecisionProviderAuthenticationAnyOf3 {
+  type: "anonymous";
 }
 
 export interface InlineSubAgentRunConfigCollectionItemClientsEmbeddings {
@@ -20046,9 +20168,6 @@ export interface InlineToolOutputRunPolicyRetrievalLimits {
 export interface InlineUpdateAgentRequestMetadata {
 }
 
-export interface InlineUpdateSessionRequestMetadata {
-}
-
 export interface InlineVoiceActivityClientConfigProvider {
   key: string;
   backend?: string | null;
@@ -20405,13 +20524,12 @@ export interface InlineSessionsSessionIdThreadsThreadIdInputsPostResponse202Appl
 }
 
 export interface InlineSessionsSessionIdThreadsThreadIdInputsPostResponse202ApplicationJsonResultAnyOf0TurnResult {
+  thread?: InlineSessionsSessionIdThreadsThreadIdInputsPostResponse202ApplicationJsonResultAnyOf0TurnResultThread | null;
   text?: string | null;
   events?: Array<InlineSessionsSessionIdThreadsThreadIdInputsPostResponse202ApplicationJsonResultAnyOf0TurnResultEventsItem> | null;
   toolCalls?: Array<InlineSessionsSessionIdThreadsThreadIdInputsPostResponse202ApplicationJsonResultAnyOf0TurnResultToolCallsItem> | null;
   started?: InlineSessionsSessionIdThreadsThreadIdInputsPostResponse202ApplicationJsonResultAnyOf0TurnResultStarted | null;
   finished?: InlineSessionsSessionIdThreadsThreadIdInputsPostResponse202ApplicationJsonResultAnyOf0TurnResultFinished | null;
-  sessionId?: string | null;
-  threadId?: string | null;
   usage?: InlineSessionsSessionIdThreadsThreadIdInputsPostResponse202ApplicationJsonResultAnyOf0TurnResultUsage | null;
   duration?: string | null;
 }
@@ -20540,6 +20658,11 @@ export interface InlineSessionsSessionIdThreadsThreadIdInputsPostResponse202Appl
   parentAgentId?: string | null;
   agentChain?: Array<string> | null;
   depth?: number | null;
+}
+
+export interface InlineSessionsSessionIdThreadsThreadIdInputsPostResponse202ApplicationJsonResultAnyOf0TurnResultThread {
+  sessionId?: string | null;
+  threadId?: string | null;
 }
 
 export interface InlineSessionsSessionIdThreadsThreadIdInputsPostResponse202ApplicationJsonResultAnyOf0TurnResultToolCallsItem {
@@ -20770,6 +20893,21 @@ export interface InlineSessionsSessionIdThreadsThreadIdStateGetResponse200Applic
 export interface InlineSessionsSessionIdThreadsThreadIdStateGetResponse200ApplicationJsonPendingRequestsItem {
   request: HPDAgentClientToolsClientToolInvokeRequestEvent | HPDAgentParentQuestionRequestEvent | HPDAgentPermissionRequestEvent | HPDAgentUserQuestionRequestEvent;
   createdAt: string;
+  thread: InlineSessionsSessionIdThreadsThreadIdStateGetResponse200ApplicationJsonPendingRequestsItemThread;
+}
+
+export interface InlineSessionsSessionIdThreadsThreadIdStateGetResponse200ApplicationJsonPendingRequestsItemThread {
+  sessionId?: string | null;
+  threadId?: string | null;
+}
+
+export interface InlineSessionsSessionIdThreadsThreadIdStateGetResponse400ApplicationProblemJson {
+  type?: string | null;
+  title?: string | null;
+  status?: number | null;
+  detail?: string | null;
+  instance?: string | null;
+  errors?: Record<string, Array<string>> | null;
 }
 
 export interface InlineSessionsSessionIdThreadsThreadIdStateGetResponse404ApplicationProblemJson {
@@ -21268,6 +21406,8 @@ export interface SessionDto {
   createdAt: string;
   lastActivity: string;
   metadata: unknown;
+  firstThreadId?: string | null;
+  title?: string | null;
 }
 
 export interface SkillRuntimeOptions {
@@ -21598,7 +21738,8 @@ export interface UpdateAgentRequest {
 }
 
 export interface UpdateSessionRequest {
-  metadata: InlineUpdateSessionRequestMetadata;
+  metadata?: unknown;
+  title?: string | null;
 }
 
 export interface UpdateThreadRequest {

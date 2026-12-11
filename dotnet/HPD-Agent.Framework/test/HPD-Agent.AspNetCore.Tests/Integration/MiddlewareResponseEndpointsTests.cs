@@ -24,11 +24,11 @@ public class MiddlewareResponseEndpointsTests : IClassFixture<TestWebApplication
         _client = factory.CreateClient();
     }
 
-    private async Task<string> CreateTestSession()
+    private async Task<(string SessionId, string ThreadId)> CreateTestSession()
     {
         var response = await _client.PostAsync("/sessions", null);
         var session = await response.Content.ReadFromJsonAsync<SessionDto>();
-        return session!.Id;
+        return (session!.Id, session.FirstThreadId!);
     }
 
     #region POST /sessions/{sid}/threads/{bid}/responses
@@ -37,7 +37,7 @@ public class MiddlewareResponseEndpointsTests : IClassFixture<TestWebApplication
     public async Task Respond_AcceptsPermissionResponseEvent_ReturnsTypedNotFoundWhenRequestIsAbsent()
     {
         // Arrange
-        var sessionId = await CreateTestSession();
+        var (sessionId, threadId) = await CreateTestSession();
         var evt = new PermissionResponseEvent(
             RequestId: "perm-123",
             SourceName: "TestSource",
@@ -46,7 +46,7 @@ public class MiddlewareResponseEndpointsTests : IClassFixture<TestWebApplication
 
         // Act
         var response = await PostEventAsync(
-            $"/sessions/{sessionId}/threads/main/responses",
+            $"/sessions/{sessionId}/threads/{threadId}/responses",
             evt);
 
         // Assert - the thread exists, but no live thread runtime is waiting for this response.
@@ -59,7 +59,7 @@ public class MiddlewareResponseEndpointsTests : IClassFixture<TestWebApplication
     public async Task Respond_AcceptsQuestionResponseEvent()
     {
         // Arrange
-        var sessionId = await CreateTestSession();
+        var (sessionId, threadId) = await CreateTestSession();
         var evt = new QuestionResponseEvent(
             RequestId: "clar-456",
             SourceName: "TestSource",
@@ -68,7 +68,7 @@ public class MiddlewareResponseEndpointsTests : IClassFixture<TestWebApplication
 
         // Act
         var response = await PostEventAsync(
-             $"/sessions/{sessionId}/threads/main/responses",
+             $"/sessions/{sessionId}/threads/{threadId}/responses",
             evt);
 
         // Assert
@@ -79,7 +79,7 @@ public class MiddlewareResponseEndpointsTests : IClassFixture<TestWebApplication
     public async Task Respond_AcceptsClientToolOutcomeEvent()
     {
         // Arrange
-        var sessionId = await CreateTestSession();
+        var (sessionId, threadId) = await CreateTestSession();
         var evt = new ClientToolInvokeOutcomeEvent
         {
             RequestId = "tool-req-123",
@@ -91,7 +91,7 @@ public class MiddlewareResponseEndpointsTests : IClassFixture<TestWebApplication
 
         // Act
         var response = await _client.PostAsync(
-            $"/sessions/{sessionId}/threads/main/responses",
+            $"/sessions/{sessionId}/threads/{threadId}/responses",
             new StringContent(json, Encoding.UTF8, "application/json"));
 
         // Assert
@@ -122,7 +122,7 @@ public class MiddlewareResponseEndpointsTests : IClassFixture<TestWebApplication
     public async Task Respond_Returns404_WhenThreadMissing()
     {
         // Arrange
-        var sessionId = await CreateTestSession();
+        var (sessionId, threadId) = await CreateTestSession();
         var evt = new PermissionResponseEvent(
             RequestId: "perm-missing-thread",
             SourceName: "TestSource",
@@ -141,12 +141,12 @@ public class MiddlewareResponseEndpointsTests : IClassFixture<TestWebApplication
     public async Task Respond_Returns400_ForNonResponseEvent()
     {
         // Arrange
-        var sessionId = await CreateTestSession();
+        var (sessionId, threadId) = await CreateTestSession();
         var evt = new TextDeltaEvent("not a response", "message-1");
 
         // Act
         var response = await PostEventAsync(
-             $"/sessions/{sessionId}/threads/main/responses",
+             $"/sessions/{sessionId}/threads/{threadId}/responses",
             evt);
 
         // Assert
@@ -157,11 +157,11 @@ public class MiddlewareResponseEndpointsTests : IClassFixture<TestWebApplication
     public async Task Respond_Returns400_ForInvalidEnvelope()
     {
         // Arrange
-        var sessionId = await CreateTestSession();
+        var (sessionId, threadId) = await CreateTestSession();
 
         // Act
         var response = await _client.PostAsync(
-            $"/sessions/{sessionId}/threads/main/responses",
+            $"/sessions/{sessionId}/threads/{threadId}/responses",
             new StringContent("{\"hello\":\"world\"}", Encoding.UTF8, "application/json"));
 
         // Assert

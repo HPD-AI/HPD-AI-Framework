@@ -345,8 +345,8 @@ public sealed partial class AgentRuntime : IAsyncDisposable
     /// <param name="userMessage">The user message to process.</param>
     /// <param name="sessionId">Optional durable session identifier.</param>
     /// <param name="threadId">
-    /// Optional durable thread identifier. When omitted, the session's sole thread is selected.
-    /// If the session has no threads, a default <c>main</c> thread is created. Multiple threads are ambiguous.
+    /// Optional durable thread identifier. When omitted, the session's first thread; once that thread is deleted,
+    /// required. Without a session, a new session and its first thread are created.
     /// </param>
     /// <param name="agentId">
     /// The agent that answers: a code or stored agent this runtime knows. Omitted, the default agent answers.
@@ -355,7 +355,11 @@ public sealed partial class AgentRuntime : IAsyncDisposable
     /// <param name="runConfig">Per-invocation configuration for the agent.</param>
     /// <param name="subAgentRunConfigs">Shared and exact-target configurations for direct children invoked by this input.</param>
     /// <param name="cancellationToken">Cancels input admission or execution.</param>
-    /// <returns>The completed turn result, including final text, emitted events, and completion metadata.</returns>
+    /// <returns>
+    /// The completed turn result, including final text, emitted events, and completion metadata. Its
+    /// <see cref="AgentTurnResult.Thread"/> is always set: continue there with <see cref="Thread(ThreadKey)"/>.
+    /// </returns>
+    /// <exception cref="OperationCanceledException">The agent shut down before the input ran.</exception>
     public async Task<AgentTurnResult> RunAsync(
         string userMessage,
         string? sessionId = null,
@@ -375,9 +379,12 @@ public sealed partial class AgentRuntime : IAsyncDisposable
             RunConfig = runConfig,
             SubAgentRunConfigs = subAgentRunConfigs
         }, cancellationToken).ConfigureAwait(false);
-        return result is AgentInputResult.Completed completed
-            ? completed.TurnResult
-            : throw new InvalidOperationException("Queued user input did not complete as a turn.");
+        return result switch
+        {
+            AgentInputResult.Completed { TurnResult.Thread: not null } completed => completed.TurnResult,
+            AgentInputResult.Completed => throw new OperationCanceledException("The agent shut down before the input ran."),
+            _ => throw new InvalidOperationException("Queued user input did not complete as a turn.")
+        };
     }
 
     /// <summary>Sends a process-local struct event to the default agent's struct event path.</summary>

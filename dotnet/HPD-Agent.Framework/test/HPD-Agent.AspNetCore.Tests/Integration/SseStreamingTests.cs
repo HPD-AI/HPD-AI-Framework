@@ -27,11 +27,11 @@ public class SseStreamingTests : IClassFixture<TestWebApplicationFactory>
         _client = factory.CreateClient();
     }
 
-    private async Task<string> CreateTestSession()
+    private async Task<(string SessionId, string ThreadId)> CreateTestSession()
     {
         var response = await _client.PostAsync("/sessions", null);
         var session = await response.Content.ReadFromJsonAsync<SessionDto>();
-        return session!.Id;
+        return (session!.Id, session.FirstThreadId!);
     }
 
     private static string CreateInputJson(string text, AgentRunConfig? runConfig = null, string? clientInputId = null) =>
@@ -55,9 +55,9 @@ public class SseStreamingTests : IClassFixture<TestWebApplicationFactory>
     [Fact]
     public async Task SubmitInput_ReturnsAccepted()
     {
-        var sessionId = await CreateTestSession();
+        var (sessionId, threadId) = await CreateTestSession();
 
-        var response = await PostInputAsync(sessionId, "main", CreateInputJson("Hello"));
+        var response = await PostInputAsync(sessionId, threadId, CreateInputJson("Hello"));
 
         response.StatusCode.Should().Be(HttpStatusCode.Accepted);
     }
@@ -65,11 +65,11 @@ public class SseStreamingTests : IClassFixture<TestWebApplicationFactory>
     [Fact]
     public async Task SubmitInput_PersistsDurableMessageThroughRuntime()
     {
-        var sessionId = await CreateTestSession();
+        var (sessionId, threadId) = await CreateTestSession();
 
         var response = await PostInputAsync(
             sessionId,
-            "main",
+            threadId,
             CreateInputJson("admit this text", clientInputId: "client-input-1"));
 
         response.StatusCode.Should().Be(HttpStatusCode.Accepted);
@@ -82,6 +82,7 @@ public class SseStreamingTests : IClassFixture<TestWebApplicationFactory>
 
         var threadEvents = await ObserveUntilAsync(
             sessionId,
+            threadId,
             events => events.OfType<UserMessageEvent>().Any(e => e.Text == "admit this text") &&
                       events.OfType<TextDeltaEvent>().Any());
 
@@ -94,11 +95,11 @@ public class SseStreamingTests : IClassFixture<TestWebApplicationFactory>
     [Fact]
     public async Task SubmitInput_RepeatedClientInputId_IsAdmittedAsDuplicate()
     {
-        var sessionId = await CreateTestSession();
-        (await PostInputAsync(sessionId, "main", CreateInputJson("once", clientInputId: "retry-1")))
+        var (sessionId, threadId) = await CreateTestSession();
+        (await PostInputAsync(sessionId, threadId, CreateInputJson("once", clientInputId: "retry-1")))
             .StatusCode.Should().Be(HttpStatusCode.Accepted);
 
-        var response = await PostInputAsync(sessionId, "main", CreateInputJson("once", clientInputId: "retry-1"));
+        var response = await PostInputAsync(sessionId, threadId, CreateInputJson("once", clientInputId: "retry-1"));
 
         response.StatusCode.Should().Be(HttpStatusCode.Accepted);
         var body = await response.Content.ReadAsStringAsync();
@@ -110,10 +111,10 @@ public class SseStreamingTests : IClassFixture<TestWebApplicationFactory>
     [Fact]
     public async Task SubmitInput_UsesRunConfig_WhenProvided()
     {
-        var sessionId = await CreateTestSession();
+        var (sessionId, threadId) = await CreateTestSession();
         _factory.FakeChatClient.Clear();
 
-        var response = await PostInputAsync(sessionId, "main", CreateInputJson("Test with config", new AgentRunConfig
+        var response = await PostInputAsync(sessionId, threadId, CreateInputJson("Test with config", new AgentRunConfig
         {
             Clients = new AgentClientsConfig { Chat = new ChatClientConfig
             {
@@ -139,13 +140,14 @@ public class SseStreamingTests : IClassFixture<TestWebApplicationFactory>
     [Fact]
     public async Task SubmitInput_AppendsMessagesToThread()
     {
-        var sessionId = await CreateTestSession();
+        var (sessionId, threadId) = await CreateTestSession();
 
-        var response = await PostInputAsync(sessionId, "main", CreateInputJson("Save this message"));
+        var response = await PostInputAsync(sessionId, threadId, CreateInputJson("Save this message"));
         response.StatusCode.Should().Be(HttpStatusCode.Accepted);
 
         var threadEvents = await ObserveUntilAsync(
             sessionId,
+            threadId,
             events => events.Any(e => e is TextDeltaEvent));
         threadEvents.Should().Contain(e => e is TextDeltaEvent);
     }
@@ -153,23 +155,23 @@ public class SseStreamingTests : IClassFixture<TestWebApplicationFactory>
     [Fact]
     public async Task ThreadState_ReturnsControlStateWithoutHistoryPayload()
     {
-        var sessionId = await CreateTestSession();
+        var (sessionId, threadId) = await CreateTestSession();
         var response = await PostInputAsync(
             sessionId,
-            "main",
+            threadId,
             CreateInputJson("state snapshot", clientInputId: "state-input"));
         response.StatusCode.Should().Be(HttpStatusCode.Accepted);
 
         await WaitUntilAsync(async () =>
         {
             var stateResponse = await _client.GetAsync(
-                $"/sessions/{sessionId}/threads/main/state");
+                $"/sessions/{sessionId}/threads/{threadId}/state");
             var state = await stateResponse.Content.ReadFromJsonAsync<ThreadRuntimeStateDto>();
             return state is { ObservedCursor.SequenceNumber: > 0 };
         });
 
         var finalResponse = await _client.GetAsync(
-            $"/sessions/{sessionId}/threads/main/state");
+            $"/sessions/{sessionId}/threads/{threadId}/state");
         var json = await finalResponse.Content.ReadAsStringAsync();
         var finalState = JsonSerializer.Deserialize<ThreadRuntimeStateDto>(json, new JsonSerializerOptions(JsonSerializerDefaults.Web));
         finalState.Should().NotBeNull();
@@ -180,10 +182,10 @@ public class SseStreamingTests : IClassFixture<TestWebApplicationFactory>
     [Fact]
     public async Task SubmitInput_Returns400_ForInvalidEnvelope()
     {
-        var sessionId = await CreateTestSession();
+        var (sessionId, threadId) = await CreateTestSession();
 
         var response = await _client.PostAsync(
-            $"/sessions/{sessionId}/threads/main/inputs",
+            $"/sessions/{sessionId}/threads/{threadId}/inputs",
             new StringContent("{\"type\":\"NOT_AN_AGENT_INPUT\",\"text\":\"Hello\"}", Encoding.UTF8, "application/json"));
 
         response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
@@ -202,7 +204,7 @@ public class SseStreamingTests : IClassFixture<TestWebApplicationFactory>
     [Fact]
     public async Task SubmitInput_Returns404_WhenThreadNotFound()
     {
-        var sessionId = await CreateTestSession();
+        var (sessionId, threadId) = await CreateTestSession();
 
         var response = await PostInputAsync(sessionId, "nonexistent", CreateInputJson("Test"));
 
@@ -237,12 +239,13 @@ public class SseStreamingTests : IClassFixture<TestWebApplicationFactory>
 
     private async Task<IReadOnlyList<AgentEvent>> ObserveUntilAsync(
         string sessionId,
+        string threadId,
         Func<IReadOnlyList<AgentEvent>, bool> completed)
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
         using var request = new HttpRequestMessage(
             HttpMethod.Get,
-            $"/sessions/{sessionId}/threads/main/events?after=0");
+            $"/sessions/{sessionId}/threads/{threadId}/events?after=0");
         request.Headers.Accept.ParseAdd("text/event-stream");
         using var response = await _client.SendAsync(
             request,

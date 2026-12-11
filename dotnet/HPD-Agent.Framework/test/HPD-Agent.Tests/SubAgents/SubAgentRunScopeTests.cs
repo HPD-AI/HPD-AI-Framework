@@ -38,8 +38,9 @@ public sealed class SubAgentRunScopeTests
                 Clients = new AgentClientsConfig { Chat = TestChatProviderComposition.Chat() }
             }.WithToolHarness<CatalogTestHarness>())
             .BuildAsync();
-        var session = await runtime.CreateSessionAsync();
-        var root = new ThreadKey(session, await runtime.CreateThreadAsync(session, "run-root"));
+        var first = (await runtime.CreateSessionAsync()).Key;
+        var session = first.SessionId;
+        var root = new ThreadKey(session, (await runtime.CreateThreadAsync(session, "run-root")).ThreadId);
         await using var underRoot = runtime.Subscribe<AgentEvent>(
             root, AgentEventHierarchy.ThreadAndDescendants, new HPD.Events.EventInboxOptions { Capacity = 10_000 });
 
@@ -48,7 +49,7 @@ public sealed class SubAgentRunScopeTests
             {
                 Messages = [new ChatMessage(ChatRole.User, "Please escalate this.")],
                 SessionId = session,
-                ThreadId = "main",
+                ThreadId = first.ThreadId,
                 RunConfig = new AgentRunConfig
                 {
                     Security = new AgentSecurityRunConfig { Approval = AgentApprovalPolicy.AutoApprove }
@@ -63,9 +64,9 @@ public sealed class SubAgentRunScopeTests
         var seen = new List<AgentEvent>();
         while (underRoot.Reader.TryRead(out var evt))
             seen.Add(evt);
-        var childEvents = seen.Where(evt => evt.ThreadId is not "main" and not "run-root").ToList();
+        var childEvents = seen.Where(evt => evt.ThreadId != first.ThreadId && evt.ThreadId != "run-root").ToList();
 
-        Assert.Contains(seen, evt => evt.ThreadId == "main");
+        Assert.Contains(seen, evt => evt.ThreadId == first.ThreadId);
         Assert.NotEmpty(childEvents);
         Assert.Contains(childEvents, evt => evt is TextDeltaEvent or ToolCallStartEvent);
         Assert.All(

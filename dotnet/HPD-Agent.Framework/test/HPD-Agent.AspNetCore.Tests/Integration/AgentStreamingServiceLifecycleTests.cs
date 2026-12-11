@@ -21,7 +21,6 @@ namespace HPD.Agent.AspNetCore.Tests.Integration;
 /// </summary>
 public sealed class AgentStreamingServiceLifecycleTests : IClassFixture<TestWebApplicationFactory>
 {
-    private const string Thread = "main";
     private static readonly AgentInputCodec InputCodec = new(ProviderComposition.Create([]));
 
     private readonly TestWebApplicationFactory _factory;
@@ -44,20 +43,20 @@ public sealed class AgentStreamingServiceLifecycleTests : IClassFixture<TestWebA
         _factory.FakeChatClient.EnqueueTextResponse("done");
         const string selectedAgent = "selected-executor";
         await _host.Runtime.Agents.CreateAsync(selectedAgent, TestAgentDefinitions.Create(selectedAgent));
-        var sessionId = await CreateSessionAsync("sc1-session");
+        var session = await CreateSessionAsync("sc1-session");
 
         var inputJson = InputCodec.Serialize(new UserMessagesInputEvent
         {
             AgentId = selectedAgent,
             Messages = [new ChatMessage(ChatRole.User, "hello")]
         });
-        var submitted = await SubmitAgentInputAsync(sessionId, inputJson);
+        var submitted = await SubmitAgentInputAsync(session, inputJson);
         submitted.StatusCode.Should().Be(HttpStatusCode.Accepted);
         var submission = await submitted.Content.ReadFromJsonAsync<InputSubmissionDto>();
         var threadExecutionId = submission!.Admission.Should().BeOfType<AgentAdmission.Started>().Subject.ThreadExecutionId;
 
         var finished = await WaitUntilAsync(
-            sessionId,
+            session,
             events => events.OfType<ThreadExecutionFinishedEvent>()
                 .Any(evt => evt.ThreadExecutionId == threadExecutionId),
             TimeSpan.FromSeconds(15));
@@ -71,7 +70,7 @@ public sealed class AgentStreamingServiceLifecycleTests : IClassFixture<TestWebA
         terminal.Outcome.Should().Be(ThreadExecutionOutcome.Succeeded);
         terminal.Error.Should().BeNull();
 
-        (await WaitForInactiveExecutionAsync(sessionId)).Should().BeTrue();
+        (await WaitForInactiveExecutionAsync(session)).Should().BeTrue();
     }
 
     [Fact]
@@ -82,9 +81,9 @@ public sealed class AgentStreamingServiceLifecycleTests : IClassFixture<TestWebA
         _factory.FakeChatClient.EnqueueGatedTextResponse(release.Task, "first answer");
         _factory.FakeChatClient.EnqueueTextResponse("second answer");
         const string agentId = "test-agent";
-        var sessionId = await CreateSessionAsync("sc2-session");
+        var session = await CreateSessionAsync("sc2-session");
 
-        var first = await SubmitAgentInputAsync(sessionId, InputCodec.Serialize(new UserMessagesInputEvent
+        var first = await SubmitAgentInputAsync(session, InputCodec.Serialize(new UserMessagesInputEvent
         {
             Messages = [new ChatMessage(ChatRole.User, "first")]
         }));
@@ -92,7 +91,7 @@ public sealed class AgentStreamingServiceLifecycleTests : IClassFixture<TestWebA
             .Should().BeOfType<AgentAdmission.Started>().Subject;
         await WaitUntilAsync(() => _factory.FakeChatClient.CapturedRequests.Count >= 1);
 
-        var second = await SubmitAgentInputAsync(sessionId, InputCodec.Serialize(new UserMessagesInputEvent
+        var second = await SubmitAgentInputAsync(session, InputCodec.Serialize(new UserMessagesInputEvent
         {
             Messages = [new ChatMessage(ChatRole.User, "joined")]
         }));
@@ -102,7 +101,7 @@ public sealed class AgentStreamingServiceLifecycleTests : IClassFixture<TestWebA
         joined.ThreadExecutionId.Should().Be(started.ThreadExecutionId);
 
         release.SetResult();
-        (await WaitForInactiveExecutionAsync(sessionId)).Should().BeTrue();
+        (await WaitForInactiveExecutionAsync(session)).Should().BeTrue();
         _factory.FakeChatClient.CapturedRequests.Should().HaveCount(2);
         _factory.FakeChatClient.CapturedRequests[1]
             .Should().Contain(message => message.Role == ChatRole.User && message.Text == "joined");
@@ -113,9 +112,9 @@ public sealed class AgentStreamingServiceLifecycleTests : IClassFixture<TestWebA
     {
         _factory.FakeChatClient.Clear();
         const string agentId = "test-agent";
-        var sessionId = await CreateSessionAsync("sc3-session");
+        var session = await CreateSessionAsync("sc3-session");
 
-        var submitted = await SubmitAgentInputAsync(sessionId, InputCodec.Serialize(new UserMessagesInputEvent
+        var submitted = await SubmitAgentInputAsync(session, InputCodec.Serialize(new UserMessagesInputEvent
         {
             ThreadExecutionId = "some-execution",
             Messages = [new ChatMessage(ChatRole.User, "hello")]
@@ -128,9 +127,9 @@ public sealed class AgentStreamingServiceLifecycleTests : IClassFixture<TestWebA
     [Fact]
     public async Task SubmitInputAsync_ClientToolResultForAnEndedOperationNamesNoExecution()
     {
-        var sessionId = await CreateSessionAsync("sc6-session");
+        var session = await CreateSessionAsync("sc6-session");
 
-        var submitted = await SubmitAgentInputAsync(sessionId, InputCodec.Serialize(new ClientToolOperationOutcomeEvent
+        var submitted = await SubmitAgentInputAsync(session, InputCodec.Serialize(new ClientToolOperationOutcomeEvent
         {
             ClientOperationId = "ended",
             State = ClientToolOperationOutcomeState.Completed
@@ -147,10 +146,10 @@ public sealed class AgentStreamingServiceLifecycleTests : IClassFixture<TestWebA
     [Fact]
     public async Task SubmitInputAsync_ControlOnAMissingThreadIsNotFound()
     {
-        var sessionId = await CreateSessionAsync("sc7-session");
+        var session = await CreateSessionAsync("sc7-session");
 
         var submitted = await _client.PostAsync(
-            $"/sessions/{sessionId}/threads/missing/inputs",
+            $"/sessions/{session.SessionId}/threads/missing/inputs",
             new StringContent(
                 InputCodec.Serialize(new ClientToolOperationOutcomeEvent
                 {
@@ -169,12 +168,12 @@ public sealed class AgentStreamingServiceLifecycleTests : IClassFixture<TestWebA
         _factory.FakeChatClient.Clear();
         _factory.FakeChatClient.EnqueueTextResponse("after the other execution");
         const string agentId = "test-agent";
-        var sessionId = await CreateSessionAsync("sc4-session");
+        var session = await CreateSessionAsync("sc4-session");
 
         // A lease taken directly on the controller is not a turn this runtime's agent can join.
-        var held = await AcquireExecutionAsync(agentId, sessionId);
+        var held = await AcquireExecutionAsync(agentId, session);
 
-        var submitted = await SubmitAgentInputAsync(sessionId, InputCodec.Serialize(new UserMessagesInputEvent
+        var submitted = await SubmitAgentInputAsync(session, InputCodec.Serialize(new UserMessagesInputEvent
         {
             Messages = [new ChatMessage(ChatRole.User, "hello")]
         }));
@@ -186,9 +185,9 @@ public sealed class AgentStreamingServiceLifecycleTests : IClassFixture<TestWebA
 
         await ThreadExecutionControllerRegistry.For(_host.Store)
             .ReleaseAsync(held, new ThreadExecutionTerminalResult(ThreadExecutionOutcome.Succeeded));
-        var thread = new ThreadKey(sessionId, Thread);
+        var thread = session;
         await WaitUntilAsync(() => StartedExecutionsAsync(thread).GetAwaiter().GetResult() == 2);
-        await WaitUntilAsync(() => !IsExecutionActiveAsync(sessionId).GetAwaiter().GetResult());
+        await WaitUntilAsync(() => !IsExecutionActiveAsync(session).GetAwaiter().GetResult());
     }
 
     [Fact]
@@ -196,12 +195,12 @@ public sealed class AgentStreamingServiceLifecycleTests : IClassFixture<TestWebA
     {
         _factory.FakeChatClient.Clear();
         const string agentId = "test-agent";
-        var sessionId = await CreateSessionAsync("sc4b-session");
-        var held = await AcquireExecutionAsync(agentId, sessionId);
+        var session = await CreateSessionAsync("sc4b-session");
+        var held = await AcquireExecutionAsync(agentId, session);
         using var request = new CancellationTokenSource();
 
         var submitted = await _client.PostAsync(
-            $"/sessions/{sessionId}/threads/{Thread}/inputs",
+            $"/sessions/{session.SessionId}/threads/{session.ThreadId}/inputs",
             new StringContent(InputCodec.Serialize(new CompactThreadInputEvent
             {
                 Request = new ThreadCompactionRequest
@@ -224,9 +223,9 @@ public sealed class AgentStreamingServiceLifecycleTests : IClassFixture<TestWebA
 
         await ThreadExecutionControllerRegistry.For(_host.Store)
             .ReleaseAsync(held, new ThreadExecutionTerminalResult(ThreadExecutionOutcome.Succeeded));
-        var thread = new ThreadKey(sessionId, Thread);
+        var thread = session;
         await WaitUntilAsync(() => StartedExecutionsAsync(thread).GetAwaiter().GetResult() == 2);
-        await WaitUntilAsync(() => !IsExecutionActiveAsync(sessionId).GetAwaiter().GetResult());
+        await WaitUntilAsync(() => !IsExecutionActiveAsync(session).GetAwaiter().GetResult());
     }
 
     [Fact]
@@ -235,9 +234,9 @@ public sealed class AgentStreamingServiceLifecycleTests : IClassFixture<TestWebA
         _factory.FakeChatClient.Clear();
         var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         _factory.FakeChatClient.EnqueueGatedTextResponse(release.Task, "never read");
-        var sessionId = await CreateSessionAsync("sc8-session");
+        var session = await CreateSessionAsync("sc8-session");
 
-        var first = await SubmitAgentInputAsync(sessionId, InputCodec.Serialize(new UserMessagesInputEvent
+        var first = await SubmitAgentInputAsync(session, InputCodec.Serialize(new UserMessagesInputEvent
         {
             Messages = [new ChatMessage(ChatRole.User, "long task")]
         }));
@@ -245,7 +244,7 @@ public sealed class AgentStreamingServiceLifecycleTests : IClassFixture<TestWebA
             .Should().BeOfType<AgentAdmission.Started>().Subject;
         await WaitUntilAsync(() => _factory.FakeChatClient.CapturedRequests.Count >= 1);
 
-        var cancelled = await SubmitAgentInputAsync(sessionId, InputCodec.Serialize(new CancelInputEvent
+        var cancelled = await SubmitAgentInputAsync(session, InputCodec.Serialize(new CancelInputEvent
         {
             ClientInputId = "stop-1",
             Reason = "user pressed stop"
@@ -259,7 +258,7 @@ public sealed class AgentStreamingServiceLifecycleTests : IClassFixture<TestWebA
         control.ThreadExecutionId.Should().Be(started.ThreadExecutionId);
 
         var events = await WaitUntilAsync(
-            sessionId,
+            session,
             journal => journal.OfType<ThreadExecutionFinishedEvent>()
                 .Any(evt => evt.ThreadExecutionId == started.ThreadExecutionId),
             TimeSpan.FromSeconds(15));
@@ -274,9 +273,9 @@ public sealed class AgentStreamingServiceLifecycleTests : IClassFixture<TestWebA
     [Fact]
     public async Task SubmitInputAsync_CancelNamingAnExecutionAndAnOperation_IsABadRequest()
     {
-        var sessionId = await CreateSessionAsync("sc9-session");
+        var session = await CreateSessionAsync("sc9-session");
 
-        var submitted = await SubmitAgentInputAsync(sessionId, InputCodec.Serialize(new CancelInputEvent
+        var submitted = await SubmitAgentInputAsync(session, InputCodec.Serialize(new CancelInputEvent
         {
             ThreadExecutionId = "execution",
             OperationId = "operation"
@@ -301,16 +300,16 @@ public sealed class AgentStreamingServiceLifecycleTests : IClassFixture<TestWebA
         const string agentId = "test-agent";
         const string marker = "probe-live-42";
         _factory.FakeChatClient.EnqueueStreamingResponse(marker);
-        var sessionId = await CreateSessionAsync("live-pre-runtime-session");
+        var session = await CreateSessionAsync("live-pre-runtime-session");
 
         // Precondition: the thread has no execution yet.
-        (await IsExecutionActiveAsync(sessionId)).Should().BeFalse();
+        (await IsExecutionActiveAsync(session)).Should().BeFalse();
 
         // Establish the live subscription BEFORE the runtime is constructed. Opening the SSE stream
         // installs the observed-event inbox (ObserveThreadEventsAsync -> CreateRuntimeEventInbox) but
         // never builds a runtime; the endpoint then drains the finite journal and parks on the inbox.
         var connected = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var observe = ReadThreadEventsUntilMarkerAsync(_client, sessionId, Thread, marker, connected);
+        var observe = ReadThreadEventsUntilMarkerAsync(_client, session.SessionId, session.ThreadId, marker, connected);
 
         // Wait until the observation is live (inbox installed, journal replayed, stream attached).
         await connected.Task.WaitAsync(TimeSpan.FromSeconds(15));
@@ -322,7 +321,7 @@ public sealed class AgentStreamingServiceLifecycleTests : IClassFixture<TestWebA
         {
             Messages = [new ChatMessage(ChatRole.User, "produce a live delta")]
         });
-        var submitted = await SubmitAgentInputAsync(sessionId, inputJson);
+        var submitted = await SubmitAgentInputAsync(session, inputJson);
         submitted.StatusCode.Should().Be(HttpStatusCode.Accepted);
 
         var observed = await observe;
@@ -331,9 +330,9 @@ public sealed class AgentStreamingServiceLifecycleTests : IClassFixture<TestWebA
                 "a TextDelta produced by the turn must be delivered to the SSE subscription opened before the runtime existed");
     }
 
-    private Task<HttpResponseMessage> SubmitAgentInputAsync(string sessionId, string json) =>
+    private Task<HttpResponseMessage> SubmitAgentInputAsync(ThreadKey thread, string json) =>
         _client.PostAsync(
-            $"/sessions/{sessionId}/threads/{Thread}/inputs",
+            $"/sessions/{thread.SessionId}/threads/{thread.ThreadId}/inputs",
             new StringContent(json, Encoding.UTF8, "application/json"));
 
     private static async Task<IReadOnlyList<AgentEvent>> ReadThreadEventsUntilMarkerAsync(
@@ -385,22 +384,23 @@ public sealed class AgentStreamingServiceLifecycleTests : IClassFixture<TestWebA
         return observed;
     }
 
-    private async Task<string> CreateSessionAsync(string sessionId)
+    private async Task<ThreadKey> CreateSessionAsync(string sessionId)
     {
         var response = await _client.PostAsJsonAsync("/sessions", new CreateSessionRequest(sessionId));
         response.StatusCode.Should().Be(HttpStatusCode.Created);
-        return sessionId;
+        var session = await response.Content.ReadFromJsonAsync<SessionDto>();
+        return new ThreadKey(sessionId, session!.FirstThreadId!);
     }
 
     private async Task<IReadOnlyList<AgentEvent>> WaitUntilAsync(
-        string sessionId,
+        ThreadKey thread,
         Func<IReadOnlyList<AgentEvent>, bool> completed,
         TimeSpan timeout)
     {
         var deadline = DateTimeOffset.UtcNow + timeout;
         while (true)
         {
-            var events = await _store.CollectThreadEventsAsync(new ThreadKey(sessionId, Thread));
+            var events = await _store.CollectThreadEventsAsync(thread);
             if (events is not null && completed(events))
                 return events;
             if (DateTimeOffset.UtcNow >= deadline)
@@ -409,18 +409,18 @@ public sealed class AgentStreamingServiceLifecycleTests : IClassFixture<TestWebA
         }
     }
 
-    private async Task<ThreadExecutionLease> AcquireExecutionAsync(string agentId, string sessionId)
+    private async Task<ThreadExecutionLease> AcquireExecutionAsync(string agentId, ThreadKey thread)
     {
         var agent = await _host.Runtime.GetAgentAsync(null);
         var acquired = await ThreadExecutionControllerRegistry.For(_host.Store).TryAcquireAsync(
-            new ThreadExecutionStartRequest(new ThreadKey(sessionId, Thread), Guid.NewGuid().ToString("N"), agent));
+            new ThreadExecutionStartRequest(thread, Guid.NewGuid().ToString("N"), agent));
         acquired.Acquired.Should().BeTrue();
         return acquired.Lease!;
     }
 
-    private async Task<bool> IsExecutionActiveAsync(string sessionId) =>
+    private async Task<bool> IsExecutionActiveAsync(ThreadKey thread) =>
         (await ThreadExecutionControllerRegistry.For(_host.Store)
-            .FindActiveAsync(new ThreadKey(sessionId, Thread))).IsActive;
+            .FindActiveAsync(thread)).IsActive;
 
     private static async Task WaitUntilAsync(Func<bool> condition)
     {
@@ -433,10 +433,10 @@ public sealed class AgentStreamingServiceLifecycleTests : IClassFixture<TestWebA
         }
     }
 
-    private async Task<bool> WaitForInactiveExecutionAsync(string sessionId)
+    private async Task<bool> WaitForInactiveExecutionAsync(ThreadKey thread)
     {
         var deadline = DateTimeOffset.UtcNow + TimeSpan.FromSeconds(10);
-        while (await IsExecutionActiveAsync(sessionId))
+        while (await IsExecutionActiveAsync(thread))
         {
             if (DateTimeOffset.UtcNow >= deadline)
                 return false;

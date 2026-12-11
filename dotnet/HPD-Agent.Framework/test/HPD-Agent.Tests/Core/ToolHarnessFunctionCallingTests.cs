@@ -37,14 +37,14 @@ public sealed class ToolHarnessFunctionCallingTests
                 .WithToolHarness<ArithmeticToolHarness>())
             .BuildAsync();
 
-        await agent.CreateSessionAsync("function-session");
+        var first = (await agent.CreateSessionAsync("function-session")).Key;
 
         await agent.RunAsync(
             "Use math tools to add 2 and 3, then multiply the result by 4.",
-            "function-session",
-            "main");
+            first.SessionId,
+            first.ThreadId);
 
-        var events = await store.CollectThreadEventsAsync("function-session", "main");
+        var events = await store.CollectThreadEventsAsync(first.SessionId, first.ThreadId);
         Assert.NotNull(events);
 
         var starts = events.OfType<ToolCallStartEvent>().ToArray();
@@ -102,7 +102,7 @@ public sealed class ToolHarnessFunctionCallingTests
                 Assert.Contains("20", result.Result.Text ?? string.Empty);
             });
 
-        var thread = await store.ProjectThreadAsync("function-session", "main", ThreadProjectionPurpose.ThreadHistory);
+        var thread = await store.ProjectThreadAsync(first.SessionId, first.ThreadId, ThreadProjectionPurpose.ThreadHistory);
         Assert.NotNull(thread);
         var finalAssistantMessage = Assert.Single(thread.Messages, message =>
             message.Role == ChatRole.Assistant &&

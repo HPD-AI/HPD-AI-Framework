@@ -140,8 +140,8 @@ public sealed class WorkflowSessionObservationTests : IDisposable
                              .WithChatClient(ContentClient.Text("the report")))
                          .BuildAsync())
         {
-            sessionId = await runtime.CreateSessionAsync();
-            main = new ThreadKey(sessionId, "main");
+            main = (await runtime.CreateSessionAsync()).Key;
+            sessionId = main.SessionId;
             var workflowDone = false;
             await using var observation = runtime.Observe(ThreadSetScope.Session(sessionId));
             var live = await ReadUntilAsync(

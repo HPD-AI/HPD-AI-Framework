@@ -148,7 +148,7 @@ internal sealed class AgentInputDispatcher
         if (before.Cancelled)
         {
             var cancelledResult = new AgentInputResult.Completed(
-                AgentTurnResult.Empty,
+                AgentTurnResult.EmptyFor(before.Input),
                 input.ThreadExecutionId);
             // What the hooks said is the cancelled input's only output, and is still committed.
             await CommitSaidAsync(before.Input, context, cancellationToken).ConfigureAwait(false);
@@ -206,7 +206,7 @@ internal sealed class AgentInputDispatcher
                         context,
                         result is AgentInputResult.Completed completed
                             ? completed.TurnResult
-                            : AgentTurnResult.Empty,
+                            : AgentTurnResult.EmptyFor(effectiveInput),
                         error,
                         cancelled: error is OperationCanceledException,
                         DateTimeOffset.UtcNow - startedAt,
@@ -415,5 +415,9 @@ internal sealed class ClientToolOperationOutcomeInputHandler :
 internal static class AgentInputResults
 {
     internal static AgentInputResult Completed(AgentInputEvent input, AgentTurnResult? turn = null)
-        => new AgentInputResult.Completed(turn ?? AgentTurnResult.Empty, input.ThreadExecutionId);
+        => new AgentInputResult.Completed(
+            turn is null ? AgentTurnResult.EmptyFor(input)
+            : turn.Thread is null ? turn with { Thread = AgentTurnResult.EmptyFor(input).Thread }
+            : turn,
+            input.ThreadExecutionId);
 }

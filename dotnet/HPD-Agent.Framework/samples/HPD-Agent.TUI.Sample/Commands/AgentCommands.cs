@@ -113,9 +113,19 @@ internal sealed class AgentCommands
             return;
         }
 
+        if (sessionId is not null && threadId is null)
+        {
+            threadId = (await _app.Services.Sessions.GetSessionAsync(sessionId))?.FirstThreadId;
+            if (threadId is null)
+            {
+                await _app.NoticeAsync($"Session {sessionId} has no first thread; name the thread to open", null, TranscriptSeverity.Warning);
+                return;
+            }
+        }
+
         var target = sessionId is null
             ? ThreadTarget.Draft(agentId)
-            : ThreadTarget.Existing(sessionId, threadId ?? "main", agentId);
+            : ThreadTarget.Existing(sessionId, threadId!, agentId);
         var navigated = await _app.Thread.Actions.NavigateAsync(target);
         if (await _app.SucceededAsync(navigated.Status, navigated.ErrorMessage, $"Could not switch to {agentId}"))
             await _app.NoticeAsync($"Now talking to {agentId}", sessionId is null ? "Your next message starts a new session." : null);

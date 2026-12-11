@@ -19,7 +19,7 @@ public sealed class OpenApiBuilderIntegrationTests
                 .WithOpenApi("petstore", specPath))
             .BuildAsync();
 
-        var sessionId = await agent.CreateSessionAsync();
+        var sessionId = (await agent.CreateSessionAsync()).SessionId;
         await agent.RunAsync("List the tools.", sessionId);
 
         Assert.Contains("petstore_listPets", client.ToolNames);
@@ -43,7 +43,7 @@ public sealed class OpenApiBuilderIntegrationTests
             .AddAgent(config.Name, config
                 .WithChatClient(client))
             .BuildAsync();
-        var sessionId = await agent.CreateSessionAsync();
+        var sessionId = (await agent.CreateSessionAsync()).SessionId;
         await agent.RunAsync("List the tools.", sessionId);
 
         Assert.Contains("petstore_listPets", client.ToolNames);
@@ -65,7 +65,7 @@ public sealed class OpenApiBuilderIntegrationTests
             }))
             .BuildAsync();
 
-        var sessionId = await agent.CreateSessionAsync();
+        var sessionId = (await agent.CreateSessionAsync()).SessionId;
         await agent.RunAsync("List the tools.", sessionId);
 
         Assert.Contains("OpenApi_petstore", client.ToolNames);
@@ -87,7 +87,7 @@ public sealed class OpenApiBuilderIntegrationTests
             }))
             .BuildAsync();
 
-        var sessionId = await agent.CreateSessionAsync();
+        var sessionId = (await agent.CreateSessionAsync()).SessionId;
         var result = await agent.RunAsync("Expand Petstore and list its tools.", sessionId);
 
         Assert.Equal("OpenAPI tools expanded.", result.Text);

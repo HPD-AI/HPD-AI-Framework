@@ -37,7 +37,7 @@ public sealed class GeneratedAgentCapabilityInvocationTests
             return ValueTask.CompletedTask;
         });
 
-        var sessionId = await agent.CreateSessionAsync(cancellationToken: CancellationToken.None);
+        var sessionId = (await agent.CreateSessionAsync(cancellationToken: CancellationToken.None)).SessionId;
         await agent.RunAsync(new UserMessagesInputEvent
         {
             Messages = [new ChatMessage(ChatRole.User, "Use the generated capabilities.")],

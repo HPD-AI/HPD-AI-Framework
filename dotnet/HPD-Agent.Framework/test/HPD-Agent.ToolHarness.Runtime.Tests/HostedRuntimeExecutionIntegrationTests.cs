@@ -18,8 +18,10 @@ public sealed class HostedRuntimeExecutionIntegrationTests
         await using var host = new HPDAgentHost(await BuildAgentAsync("hosted-isolation", store));
         var service = new AgentStreamingService(host);
         var definition = (Id: "hosted-isolation", Name: "hosted-isolation");
-        var first = (sessionId: await host.Runtime.CreateSessionAsync("hosted-first"), threadId: "main");
-        var second = (sessionId: await host.Runtime.CreateSessionAsync("hosted-second"), threadId: "main");
+        var firstHandle = await host.Runtime.CreateSessionAsync("hosted-first");
+        var first = (sessionId: firstHandle.SessionId, threadId: firstHandle.ThreadId);
+        var secondHandle = await host.Runtime.CreateSessionAsync("hosted-second");
+        var second = (sessionId: secondHandle.SessionId, threadId: secondHandle.ThreadId);
 
         var submissionsTask = Task.WhenAll(
             service.SubmitInputAsync(first.sessionId, first.threadId, Input("first") with { AgentId = definition.Id }),

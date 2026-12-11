@@ -191,7 +191,7 @@ public class SubAgentRuntimeTests
         var parentBuilderRuntime = new AgentRuntimeBuilder(TestChatProviderComposition.Create(client));
         parentBuilder.Functions = [(AIFunction)invoke];
         await using var parent = await parentBuilderRuntime.WithEventComposition(TestEventApplication.Composition).WithSessionStore(store).AddAgent(parentBuilder.Name, parentBuilder).BuildAsync();
-        await parent.CreateSessionAsync("parent-session");
+        var first = (await parent.CreateSessionAsync("parent-session")).Key;
         var childRun = new SubAgentRunConfig();
         childRun.Harnesses.For<SubAgentConfiguredHarness>().Override(
             new SubAgentHarnessSettingsOverrides { MaxItems = 5 });
@@ -201,7 +201,7 @@ public class SubAgentRuntimeTests
         {
             Messages = [new ChatMessage(ChatRole.User, "Review work.")],
             SessionId = "parent-session",
-            ThreadId = "main",
+            ThreadId = first.ThreadId,
             SubAgentRunConfigs = [childRun]
         }, timeout.Token);
 
@@ -258,13 +258,13 @@ public class SubAgentRuntimeTests
         var builderRuntime = new AgentRuntimeBuilder(TestChatProviderComposition.Create(client));
         builder.Functions = [(AIFunction)invoke];
         await using var parent = await builderRuntime.WithEventComposition(TestEventApplication.Composition).WithSessionStore(store).AddAgent(builder.Name, builder).BuildAsync();
-        await parent.CreateSessionAsync("parent-session");
+        var first = (await parent.CreateSessionAsync("parent-session")).Key;
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
         await parent.RunAsync(new UserMessagesInputEvent
         {
             Messages = [new ChatMessage(ChatRole.User, "Review work.")],
             SessionId = "parent-session",
-            ThreadId = "main"
+            ThreadId = first.ThreadId
         }, timeout.Token);
         return Assert.IsType<AgentInvocationResult>(result);
     }
@@ -274,14 +274,14 @@ public class SubAgentRuntimeTests
     {
         var store = new InMemorySessionStore(HPD.Agent.Tests.TestEventApplication.Codec);
         var agent = await BuildAgentAsync(store);
-        await agent.CreateSessionAsync("parent-session");
+        var first = (await agent.CreateSessionAsync("parent-session")).Key;
 
-        var parentThread = (await store.ProjectThreadAsync("parent-session", "main", ThreadProjectionPurpose.ThreadHistory))!;
+        var parentThread = (await store.ProjectThreadAsync(first.SessionId, first.ThreadId, ThreadProjectionPurpose.ThreadHistory))!;
         parentThread.AddMessage(new ChatMessage(ChatRole.User, "Parent context"));
         parentThread.AddMessage(new ChatMessage(ChatRole.Assistant, "Parent answer"));
         await AppendMessagesAsync(store, parentThread);
 
-        var context = await CreateFunctionContextAsync(store, "parent-session", "main");
+        var context = await CreateFunctionContextAsync(store, first.SessionId, first.ThreadId);
         var subAgent = SubAgent.FromConfig(
             "test/reviewer",
             "Reviewer",
@@ -301,11 +301,11 @@ public class SubAgentRuntimeTests
         childThread.Messages[0].Text.Should().Contain("Parent context").And.Contain("Parent answer");
         childThread.ForkedFrom.Should().BeNull();
         childThread.MiddlewareState.Should().BeEmpty();
-        childThread.ParentThread.Should().Be(new ThreadKey("parent-session", "main"));
+        childThread.ParentThread.Should().Be(first);
         childThread.Metadata.Should().BeEmpty();
 
         var descriptor = await store.GetThreadAsync(new ThreadKey(route.SessionId, route.ThreadId));
-        descriptor!.Parent.Should().Be(new ThreadKey("parent-session", "main"));
+        descriptor!.Parent.Should().Be(first);
 
         context.ResultMetadata.TryGet<string>("subAgentStatus", out var status).Should().BeTrue();
         status.Should().Be("started");
@@ -318,13 +318,13 @@ public class SubAgentRuntimeTests
     {
         var store = new InMemorySessionStore(HPD.Agent.Tests.TestEventApplication.Codec);
         var agent = await BuildAgentAsync(store);
-        await agent.CreateSessionAsync("parent-session");
+        var first = (await agent.CreateSessionAsync("parent-session")).Key;
 
-        var parentThread = (await store.ProjectThreadAsync("parent-session", "main", ThreadProjectionPurpose.ThreadHistory))!;
+        var parentThread = (await store.ProjectThreadAsync(first.SessionId, first.ThreadId, ThreadProjectionPurpose.ThreadHistory))!;
         parentThread.AddMessage(new ChatMessage(ChatRole.User, "This should not be copied"));
         await AppendMessagesAsync(store, parentThread);
 
-        var context = await CreateFunctionContextAsync(store, "parent-session", "main");
+        var context = await CreateFunctionContextAsync(store, first.SessionId, first.ThreadId);
         var subAgent = SubAgent.FromConfig(
             "test/researcher",
             "Researcher",
@@ -341,7 +341,7 @@ public class SubAgentRuntimeTests
         var childThread = await store.ProjectThreadAsync(route.SessionId, route.ThreadId, ThreadProjectionPurpose.ThreadHistory);
         childThread.Should().NotBeNull();
         childThread!.Messages.Should().BeEmpty();
-        childThread.ParentThread!.Value.ThreadId.Should().Be("main");
+        childThread.ParentThread!.Value.ThreadId.Should().Be(first.ThreadId);
         childThread.Metadata.Should().BeEmpty();
     }
 

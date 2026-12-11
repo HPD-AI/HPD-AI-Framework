@@ -100,13 +100,7 @@ public sealed class ReadAloudMiddleware : IAgentMiddleware
                         ContentType = audio.MediaType,
                         Name = $"read-aloud-{messageId}{Extension(audio.MediaType)}",
                         Origin = ContentSource.Agent,
-                        Tags = new Dictionary<string, string>
-                        {
-                            ["kind"] = "artifact",
-                            ["artifact-kind"] = "read-aloud",
-                            ["message-id"] = messageId,
-                            ["thread-id"] = context.ThreadId ?? "main"
-                        }
+                        Tags = ReadAloudTags(messageId, context.ThreadId)
                     },
                     new ContentWriteOptions { Mode = ContentWriteMode.Create },
                     cancellationToken)
@@ -148,6 +142,20 @@ public sealed class ReadAloudMiddleware : IAgentMiddleware
         TextContent text => text.AdditionalProperties?.ContainsKey(AudioContent.TranscribedFromPropertyKey) == true,
         _ => false
     });
+
+    // The artifact's tags; thread-id only when the turn has a thread.
+    private static Dictionary<string, string> ReadAloudTags(string messageId, string? threadId)
+    {
+        var tags = new Dictionary<string, string>
+        {
+            ["kind"] = "artifact",
+            ["artifact-kind"] = "read-aloud",
+            ["message-id"] = messageId
+        };
+        if (threadId is not null)
+            tags["thread-id"] = threadId;
+        return tags;
+    }
 
     private static string Extension(string mediaType) => mediaType.ToLowerInvariant() switch
     {

@@ -142,15 +142,18 @@ export class Sessions {
   ) {}
 
   /**
-   * Creates a session and its `main` thread. `agentId` selects the agent the returned thread handle
-   * runs; without it the handle uses the runtime's default agent.
+   * Creates a session and its first thread, and returns both. `agentId` selects the agent the returned
+   * thread handle runs; without it the handle uses the runtime's default agent.
    */
   async create(input: CreateSessionRequest = {}, options: ScopeOptions = {}) {
     const { agentId, ...requestOptions } = options;
     const dto = await this.api.sessions.createSession({ input }, requestOptions);
+    if (!dto.firstThreadId) {
+      throw new Error(`Session '${dto.id}' was created without a first thread.`);
+    }
     return {
       session: new Session(this.api, dto),
-      thread: new Thread(this.api, dto.id, 'main', agentId),
+      thread: new Thread(this.api, dto.id, dto.firstThreadId, agentId),
     };
   }
 

@@ -67,7 +67,7 @@ public sealed class WorkflowClientBorrowingTests
 
         var turn = await runtime.RunAsync(
             "Write the report.",
-            await runtime.CreateSessionAsync(),
+            (await runtime.CreateSessionAsync()).SessionId,
             runConfig: new AgentRunConfig
             {
                 Security = new AgentSecurityRunConfig { Approval = AgentApprovalPolicy.AutoApprove },

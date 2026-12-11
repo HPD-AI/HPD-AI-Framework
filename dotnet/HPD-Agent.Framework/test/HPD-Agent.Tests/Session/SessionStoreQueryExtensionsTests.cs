@@ -9,8 +9,8 @@ public sealed class SessionStoreQueryExtensionsTests
     {
         await using var agent = await BuildAsync();
         var store = agent.SessionStore;
-        var a = await agent.CreateSessionAsync(metadata: new() { ["user"] = "u-1" });
-        var b = await agent.CreateSessionAsync(metadata: new() { ["user"] = "u-1" });
+        var a = (await agent.CreateSessionAsync(metadata: new() { ["user"] = "u-1" })).SessionId;
+        var b = (await agent.CreateSessionAsync(metadata: new() { ["user"] = "u-1" })).SessionId;
         await agent.CreateSessionAsync(metadata: new() { ["user"] = "u-2" });
         await store.UpdateSessionAsync(a, new Dictionary<string, object?> { ["touched"] = "yes" });
 
@@ -25,7 +25,7 @@ public sealed class SessionStoreQueryExtensionsTests
     public async Task UpdateSessionMergesMetadataAndNullRemovesAKey()
     {
         await using var agent = await BuildAsync();
-        var id = await agent.CreateSessionAsync(metadata: new() { ["keep"] = "1", ["drop"] = "2" });
+        var id = (await agent.CreateSessionAsync(metadata: new() { ["keep"] = "1", ["drop"] = "2" })).SessionId;
 
         var updated = await agent.SessionStore.UpdateSessionAsync(
             id,
@@ -43,8 +43,8 @@ public sealed class SessionStoreQueryExtensionsTests
     public async Task UpdateThreadChangesOnlyTheGivenFields()
     {
         await using var agent = await BuildAsync();
-        var session = await agent.CreateSessionAsync();
-        var thread = await agent.CreateThreadAsync(session, threadId: "t", name: "first");
+        var session = (await agent.CreateSessionAsync()).SessionId;
+        var thread = (await agent.CreateThreadAsync(session, threadId: "t", name: "first")).ThreadId;
 
         var updated = await agent.SessionStore.UpdateThreadAsync(session, thread, tags: ["keep"]);
 

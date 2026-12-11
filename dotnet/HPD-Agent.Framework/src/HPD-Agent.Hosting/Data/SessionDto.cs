@@ -10,11 +10,16 @@ namespace HPD.Agent.Hosting.Data;
 /// <param name="CreatedAt">When this session was created</param>
 /// <param name="LastActivity">Last time any thread in this session was updated</param>
 /// <param name="Metadata">Session-level metadata (optional)</param>
+/// <param name="FirstThreadId">
+/// The thread the session was created with, where a run that names no thread goes. It never changes; once that thread
+/// is deleted, name the thread. Null for a session stored without one.
+/// </param>
 public record SessionDto(
     string Id,
     DateTime CreatedAt,
     DateTime LastActivity,
-    Dictionary<string, object>? Metadata)
+    Dictionary<string, object>? Metadata,
+    string? FirstThreadId = null)
 {
     /// <summary>The metadata key that holds a session's title.</summary>
     public const string TitleMetadataKey = "title";

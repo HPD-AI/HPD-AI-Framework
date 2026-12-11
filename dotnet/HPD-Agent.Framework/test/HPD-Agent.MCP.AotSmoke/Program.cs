@@ -111,7 +111,7 @@ try
                     "allow_once")
             });
         });
-        var sessionId = await agent.CreateSessionAsync();
+        var sessionId = (await agent.CreateSessionAsync()).SessionId;
         var result = await agent.RunAsync("Invoke both MCP declarations.", sessionId);
         if (result.Text != "Both MCP tools completed." ||
             !handler.InvokedTools.Contains("inline_echo", StringComparer.Ordinal) ||

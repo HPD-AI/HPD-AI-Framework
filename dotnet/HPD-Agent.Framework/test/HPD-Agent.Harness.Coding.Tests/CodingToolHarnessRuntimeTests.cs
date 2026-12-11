@@ -89,7 +89,7 @@ public class CodingToolHarnessRuntimeTests
                 .WithToolHarness<CodingToolHarness>())
             .BuildAsync();
 
-        var sessionId = await agent.CreateSessionAsync();
+        var sessionId = (await agent.CreateSessionAsync()).SessionId;
         await agent.RunAsync("List debugger sessions.", sessionId, runConfig: new AgentRunConfig
         {
             Security = new AgentSecurityRunConfig { Approval = AgentApprovalPolicy.AutoApprove }
@@ -125,7 +125,7 @@ public class CodingToolHarnessRuntimeTests
                     .WithToolHarness<CodingToolHarness>())
                 .BuildAsync();
 
-            var sessionId = await agent.CreateSessionAsync();
+            var sessionId = (await agent.CreateSessionAsync()).SessionId;
             await agent.RunAsync("Read the marker using the shell.", sessionId, runConfig: new AgentRunConfig
             {
                 Workspace = reference,

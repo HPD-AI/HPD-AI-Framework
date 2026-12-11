@@ -17,7 +17,7 @@ export interface AcpSessionState {
   acpSessionId: string;
   /** HPD server session ID */
   hpdSessionId: string;
-  /** HPD server thread ID (always 'main' for new sessions) */
+  /** HPD server thread ID: the session's first thread for new sessions */
   hpdThreadId: string;
   /** Working directory declared by the editor on session/new */
   cwd: string;

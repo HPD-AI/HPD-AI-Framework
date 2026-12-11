@@ -24,7 +24,6 @@ public sealed class AgentThread : IAsyncDisposable
 {
     private static readonly TimeSpan InitialBackoff = TimeSpan.FromMilliseconds(250);
     private static readonly TimeSpan MaxBackoff = TimeSpan.FromSeconds(5);
-    private const string MainThreadId = "main";
 
     private readonly HPDAgentHostingServices _services;
     private readonly IThreadDispatcher _dispatcher;
@@ -211,17 +210,21 @@ public sealed class AgentThread : IAsyncDisposable
         }
     }
 
-    /// <summary>Creates a session and returns its main thread.</summary>
+    /// <summary>Creates a session and returns its first thread.</summary>
     internal async Task<AgentServiceResult<ThreadDto>> CreateSessionThreadAsync(CancellationToken cancellationToken)
     {
         var session = await _services.Sessions.CreateSessionAsync(null, cancellationToken).ConfigureAwait(false);
-        var main = await _services.Threads.GetThreadAsync(session.Id, MainThreadId, cancellationToken).ConfigureAwait(false);
-        if (main.Status == AgentServiceStatus.Success && main.Value is not null)
-            return main;
-        // A session service that does not create the main thread with the session.
+        if (session.FirstThreadId is { } firstThreadId)
+        {
+            var first = await _services.Threads.GetThreadAsync(session.Id, firstThreadId, cancellationToken)
+                .ConfigureAwait(false);
+            if (first.Status == AgentServiceStatus.Success && first.Value is not null)
+                return first;
+        }
+        // A session service that does not create a thread with the session.
         return await _services.Threads.CreateThreadAsync(
                 session.Id,
-                new CreateThreadRequest(MainThreadId, MainThreadId, null, null),
+                new CreateThreadRequest(string.Empty, null, null, null),
                 cancellationToken)
             .ConfigureAwait(false);
     }

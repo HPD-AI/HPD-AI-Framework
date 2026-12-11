@@ -9,7 +9,6 @@ namespace HPD.Agent.Tests.Core;
 /// <summary>Which inputs a turn answers, who sent them, and that both are stored.</summary>
 public sealed class TurnInputsTests
 {
-    private const string Thread = "main";
     private static readonly TimeSpan Timeout = TimeSpan.FromSeconds(10);
 
     [Fact]
@@ -18,13 +17,13 @@ public sealed class TurnInputsTests
         var client = new GatedChatClient();
         client.ReleaseAll();
         await using var agent = await BuildAsync(client);
-        var sessionId = await agent.CreateSessionAsync();
+        var key = (await agent.CreateSessionAsync()).Key;
 
-        var run = agent.RunAsync(Message(sessionId, "hello", "input-1", "user-1", "Ada"));
+        var run = agent.RunAsync(Message(key, "hello", "input-1", "user-1", "Ada"));
         var started = Assert.IsType<AgentAdmission.Started>(await run.Started.WaitAsync(Timeout));
         await run.Completion.WaitAsync(Timeout);
 
-        var startedEvent = await StartedEventAsync(agent.SessionStore, sessionId, started.ThreadExecutionId);
+        var startedEvent = await StartedEventAsync(agent.SessionStore, key, started.ThreadExecutionId);
         Assert.Equal(new[] { new AgentTurnInput("input-1", "user-1", "Ada") }, startedEvent.Inputs);
     }
 
@@ -34,15 +33,15 @@ public sealed class TurnInputsTests
         var client = new GatedChatClient();
         client.ReleaseAll();
         await using var agent = await BuildAsync(client);
-        var sessionId = await agent.CreateSessionAsync();
+        var key = (await agent.CreateSessionAsync()).Key;
 
-        var run = agent.RunAsync(Message(sessionId, "hello"));
+        var run = agent.RunAsync(Message(key, "hello"));
         var started = Assert.IsType<AgentAdmission.Started>(await run.Started.WaitAsync(Timeout));
         await run.Completion.WaitAsync(Timeout);
 
         Assert.Equal(
             [new AgentTurnInput(null)],
-            (await StartedEventAsync(agent.SessionStore, sessionId, started.ThreadExecutionId)).Inputs);
+            (await StartedEventAsync(agent.SessionStore, key, started.ThreadExecutionId)).Inputs);
     }
 
     [Fact]
@@ -50,9 +49,9 @@ public sealed class TurnInputsTests
     {
         var client = new GatedChatClient();
         await using var agent = await BuildAsync(client);
-        var sessionId = await agent.CreateSessionAsync();
+        var key = (await agent.CreateSessionAsync()).Key;
 
-        var followUp = await RunFollowUpTurnAsync(agent, client, sessionId);
+        var followUp = await RunFollowUpTurnAsync(agent, client, key);
 
         Assert.Equal(
             new[] { new AgentTurnInput("input-1", "user-1", "Ada"), new AgentTurnInput("input-2", "user-2", "Grace") },
@@ -66,22 +65,22 @@ public sealed class TurnInputsTests
         try
         {
             var client = new GatedChatClient();
-            string sessionId;
+            ThreadKey key;
             string followUpExecutionId;
             await using (var agent = await BuildAsync(client, new FileSessionStore(directory, TestEventApplication.Codec)))
             {
-                sessionId = await agent.CreateSessionAsync();
-                followUpExecutionId = (await RunFollowUpTurnAsync(agent, client, sessionId)).ThreadExecutionId!;
+                key = (await agent.CreateSessionAsync()).Key;
+                followUpExecutionId = (await RunFollowUpTurnAsync(agent, client, key)).ThreadExecutionId!;
             }
 
             await using var restarted = await BuildAsync(client, new FileSessionStore(directory, TestEventApplication.Codec));
-            var started = await StartedEventAsync(restarted.SessionStore, sessionId, followUpExecutionId);
+            var started = await StartedEventAsync(restarted.SessionStore, key, followUpExecutionId);
             Assert.Equal(
                 new[] { new AgentTurnInput("input-1", "user-1", "Ada"), new AgentTurnInput("input-2", "user-2", "Grace") },
                 started.Inputs);
 
             var thread = await restarted.SessionStore.ProjectThreadAsync(
-                sessionId, Thread, ThreadProjectionPurpose.ThreadHistory);
+                key.SessionId, key.ThreadId, ThreadProjectionPurpose.ThreadHistory);
             Assert.NotNull(thread);
             var one = Assert.Single(thread.Messages, message => message.Text == "one");
             Assert.Equal("Ada", one.AuthorName);
@@ -103,16 +102,16 @@ public sealed class TurnInputsTests
         var client = new GatedChatClient();
         client.ReleaseAll();
         await using var agent = await BuildAsync(client);
-        var sessionId = await agent.CreateSessionAsync();
+        var key = (await agent.CreateSessionAsync()).Key;
 
-        await agent.RunAsync(Message(sessionId, "hello", "input-1", "user-1", "Ada")).Completion.WaitAsync(Timeout);
+        await agent.RunAsync(Message(key, "hello", "input-1", "user-1", "Ada")).Completion.WaitAsync(Timeout);
 
-        var events = await agent.SessionStore.CollectThreadEventsAsync(sessionId, Thread);
+        var events = await agent.SessionStore.CollectThreadEventsAsync(key);
         var stored = Assert.Single(events!.OfType<UserMessageEvent>());
         Assert.Equal("Ada", stored.AuthorName);
         Assert.Equal("user-1", stored.AuthorId);
 
-        var thread = await agent.SessionStore.ProjectThreadAsync(sessionId, Thread, ThreadProjectionPurpose.ThreadHistory);
+        var thread = await agent.SessionStore.ProjectThreadAsync(key.SessionId, key.ThreadId, ThreadProjectionPurpose.ThreadHistory);
         var message = Assert.Single(thread!.Messages, message => message.Role == ChatRole.User);
         Assert.Equal("Ada", message.AuthorName);
         Assert.Equal("user-1", message.GetAuthorId());
@@ -134,18 +133,18 @@ public sealed class TurnInputsTests
     private static async Task<ThreadExecutionStartedEvent> RunFollowUpTurnAsync(
         AgentRuntime agent,
         GatedChatClient client,
-        string sessionId)
+        ThreadKey key)
     {
-        var first = agent.RunAsync(Message(sessionId, "first", "input-0"));
+        var first = agent.RunAsync(Message(key, "first", "input-0"));
         var started = Assert.IsType<AgentAdmission.Started>(await first.Started.WaitAsync(Timeout));
         await client.WaitForCallAsync(1);
         Assert.IsType<AgentAdmission.Joined>(
-            await agent.RunAsync(Message(sessionId, "one", "input-1", "user-1", "Ada")).Started.WaitAsync(Timeout));
+            await agent.RunAsync(Message(key, "one", "input-1", "user-1", "Ada")).Started.WaitAsync(Timeout));
         Assert.IsType<AgentAdmission.Joined>(
-            await agent.RunAsync(Message(sessionId, "two", "input-2", "user-2", "Grace")).Started.WaitAsync(Timeout));
+            await agent.RunAsync(Message(key, "two", "input-2", "user-2", "Grace")).Started.WaitAsync(Timeout));
 
         var cancel = await ThreadExecutionControllerRegistry.For(agent.SessionStore)
-            .CancelAsync(new ThreadKey(sessionId, Thread), started.ThreadExecutionId, "test");
+            .CancelAsync(key, started.ThreadExecutionId, "test");
         Assert.True(cancel.Accepted);
         await Task.WhenAny(first.Completion).WaitAsync(Timeout);
         client.ReleaseAll();
@@ -154,7 +153,7 @@ public sealed class TurnInputsTests
         var deadline = DateTimeOffset.UtcNow + Timeout;
         while (true)
         {
-            var events = await agent.SessionStore.CollectThreadEventsAsync(sessionId, Thread) ?? [];
+            var events = await agent.SessionStore.CollectThreadEventsAsync(key) ?? [];
             var followUp = events.OfType<ThreadExecutionStartedEvent>()
                 .FirstOrDefault(evt => evt.ThreadExecutionId != started.ThreadExecutionId);
             if (followUp is not null && events.OfType<ThreadExecutionFinishedEvent>()
@@ -168,23 +167,23 @@ public sealed class TurnInputsTests
 
     private static async Task<ThreadExecutionStartedEvent> StartedEventAsync(
         ISessionStore store,
-        string sessionId,
+        ThreadKey key,
         string threadExecutionId)
     {
-        var events = await store.CollectThreadEventsAsync(sessionId, Thread);
+        var events = await store.CollectThreadEventsAsync(key);
         return Assert.Single(events!.OfType<ThreadExecutionStartedEvent>(),
             evt => evt.ThreadExecutionId == threadExecutionId);
     }
 
     private static UserMessagesInputEvent Message(
-        string sessionId,
+        ThreadKey key,
         string text,
         string? clientInputId = null,
         string? authorId = null,
         string? authorName = null) => new()
     {
-        SessionId = sessionId,
-        ThreadId = Thread,
+        SessionId = key.SessionId,
+        ThreadId = key.ThreadId,
         ClientInputId = clientInputId,
         Messages = [new ChatMessage(ChatRole.User, text) { AuthorName = authorName }.WithAuthorId(authorId)]
     };

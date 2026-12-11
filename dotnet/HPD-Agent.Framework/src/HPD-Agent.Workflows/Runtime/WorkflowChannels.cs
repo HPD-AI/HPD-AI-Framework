@@ -27,8 +27,11 @@ namespace HPD.Agent.Workflows;
 /// </para>
 /// </remarks>
 /// <param name="WorkflowId">The workflow that answers.</param>
-/// <param name="ThreadId">The conversation thread of the channel's session the turns run on. Session scope only.</param>
-public sealed record WorkflowBinding(string WorkflowId, string ThreadId = "main") : ChannelBinding;
+/// <param name="ThreadId">
+/// The conversation thread of the channel's session the turns run on; null, the session's first thread. Session scope
+/// only.
+/// </param>
+public sealed record WorkflowBinding(string WorkflowId, string? ThreadId = null) : ChannelBinding;
 
 /// <summary>
 /// A run of a workflow that answers a channel's turn ended without an answer: it failed, or it was cancelled while the
@@ -80,13 +83,10 @@ internal sealed class WorkflowBindingHandler : IChannelBindingHandler
 {
     public bool CanHandle(ChannelBinding binding) => binding is WorkflowBinding;
 
-    public string GetThreadId(ChannelBinding binding)
+    public string? GetThreadId(ChannelBinding binding)
     {
         var workflow = (WorkflowBinding)binding;
-        return string.IsNullOrWhiteSpace(workflow.ThreadId)
-            ? throw new InvalidOperationException(
-                $"The binding of workflow '{workflow.WorkflowId}' names no thread. Leave ThreadId out to answer on 'main'.")
-            : workflow.ThreadId;
+        return string.IsNullOrWhiteSpace(workflow.ThreadId) ? null : workflow.ThreadId;
     }
 
     public ValueTask<AgentAdmission> SendAsync(
@@ -105,7 +105,7 @@ internal sealed class WorkflowBindingHandler : IChannelBindingHandler
                 WorkflowId = workflow.WorkflowId,
                 Message = context.Input.ToUserMessage(),
                 SessionId = context.SessionId,
-                ThreadId = GetThreadId(workflow),
+                ThreadId = context.ThreadId,
                 ClientInputId = context.Input.ClientInputId
             },
             cancellationToken);
@@ -170,7 +170,7 @@ internal sealed class WorkflowReplyHandler(WorkflowFeature feature) : IAgentInpu
             await context.CommitMessagesAsync([new ChatMessage(ChatRole.Assistant, result.Output)], cancellationToken)
                 .ConfigureAwait(false);
         }
-        return new AgentInputResult.Completed(AgentTurnResult.Empty, input.ThreadExecutionId);
+        return new AgentInputResult.Completed(AgentTurnResult.EmptyFor(input), input.ThreadExecutionId);
     }
 }
 

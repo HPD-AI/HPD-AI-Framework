@@ -16,8 +16,8 @@ public sealed class ReplaceMessageTests
         client.EnqueueTextResponse("The full answer, which was cut off.");
         client.EnqueueTextResponse("Go on.");
         await using var runtime = await BuildAsync(client);
-        var session = await runtime.CreateSessionAsync();
-        var thread = new ThreadKey(session, "main");
+        var thread = (await runtime.CreateSessionAsync()).Key;
+        var session = thread.SessionId;
         await runtime.RunAsync("Tell me.", sessionId: session).WaitAsync(Timeout);
         var answer = (await MessagesAsync(runtime, thread)).Single(message => message.Role == ChatRole.Assistant);
 
@@ -55,8 +55,8 @@ public sealed class ReplaceMessageTests
             ThreadKey thread;
             await using (var runtime = await BuildAsync(client, new FileSessionStore(directory, TestEventApplication.Codec)))
             {
-                var session = await runtime.CreateSessionAsync();
-                thread = new ThreadKey(session, "main");
+                thread = (await runtime.CreateSessionAsync()).Key;
+                var session = thread.SessionId;
                 await runtime.RunAsync("Hi.", sessionId: session).WaitAsync(Timeout);
                 var answer = (await MessagesAsync(runtime, thread)).Single(message => message.Role == ChatRole.Assistant);
                 await runtime.ReplaceMessageAsync(
@@ -80,8 +80,8 @@ public sealed class ReplaceMessageTests
         var client = new FakeChatClient();
         client.EnqueueTextResponse("Long reply.");
         await using var runtime = await BuildAsync(client);
-        var session = await runtime.CreateSessionAsync();
-        var thread = new ThreadKey(session, "main");
+        var thread = (await runtime.CreateSessionAsync()).Key;
+        var session = thread.SessionId;
         await runtime.RunAsync("Hi.", sessionId: session).WaitAsync(Timeout);
         var answer = (await MessagesAsync(runtime, thread)).Single(message => message.Role == ChatRole.Assistant);
         var labels = new Dictionary<string, string> { ["channel.kind"] = "voice", ["channel.key"] = "call-1" };
@@ -113,8 +113,8 @@ public sealed class ReplaceMessageTests
     public async Task Replace_OfAMessageTheThreadDoesNotHold_IsRefusedAndWritesNoReplacement()
     {
         await using var runtime = await BuildAsync(new FakeChatClient());
-        var session = await runtime.CreateSessionAsync();
-        var thread = new ThreadKey(session, "main");
+        var thread = (await runtime.CreateSessionAsync()).Key;
+        var session = thread.SessionId;
         await runtime.SayAsync(thread, "Hello.").AsTask().WaitAsync(Timeout);
 
         var refused = await Assert.ThrowsAsync<ThreadMessageNotFoundException>(
@@ -133,11 +133,11 @@ public sealed class ReplaceMessageTests
     public async Task Replace_WithAnotherMessageIdOnTheReplacement_IsRefused()
     {
         await using var runtime = await BuildAsync(new FakeChatClient());
-        var session = await runtime.CreateSessionAsync();
+        var thread = (await runtime.CreateSessionAsync()).Key;
 
         await Assert.ThrowsAsync<ArgumentException>(
             () => runtime.ReplaceMessageAsync(
-                    new ThreadKey(session, "main"),
+                    thread,
                     "message-1",
                     new ChatMessage(ChatRole.Assistant, "x") { MessageId = "message-2" },
                     "heard")
@@ -149,8 +149,8 @@ public sealed class ReplaceMessageTests
     {
         var client = new GatedChatClient();
         await using var runtime = await BuildAsync(client);
-        var session = await runtime.CreateSessionAsync();
-        var thread = new ThreadKey(session, "main");
+        var thread = (await runtime.CreateSessionAsync()).Key;
+        var session = thread.SessionId;
         await runtime.SayAsync(thread, "Earlier words.").AsTask().WaitAsync(Timeout);
         var said = Assert.Single(await MessagesAsync(runtime, thread));
         var turn = runtime.RunAsync("hold", sessionId: session);

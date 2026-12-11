@@ -27,7 +27,8 @@ internal sealed class FFIConversationThread
     public FFIConversationThread()
     {
         Session = new Session();
-        Thread = Session.CreateThread("main");
+        Thread = Session.CreateThread(Guid.NewGuid().ToString("N"));
+        Session.FirstThreadId = Thread.Id;
     }
 }
 

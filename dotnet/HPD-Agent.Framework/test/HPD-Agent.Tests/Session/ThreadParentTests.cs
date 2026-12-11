@@ -55,9 +55,9 @@ public sealed class ThreadParentTests
             ThreadKey main, child;
             await using (var runtime = await BuildAsync(client, new FileSessionStore(directory, TestEventApplication.Codec)))
             {
-                sessionId = await runtime.CreateSessionAsync();
-                main = new ThreadKey(sessionId, "main");
-                child = new ThreadKey(sessionId, await runtime.CreateThreadAsync(sessionId, "child", parent: main));
+                main = (await runtime.CreateSessionAsync()).Key;
+                sessionId = main.SessionId;
+                child = new ThreadKey(sessionId, (await runtime.CreateThreadAsync(sessionId, "child", parent: main)).ThreadId);
 
                 var live = await RunAndObserveAsync(runtime, client, main, child);
 
@@ -93,7 +93,7 @@ public sealed class ThreadParentTests
     public async Task AParentMustExist_AndCannotBeTheThreadItself()
     {
         await using var runtime = await BuildAsync(new FakeChatClient(), new InMemorySessionStore(TestEventApplication.Codec));
-        var sessionId = await runtime.CreateSessionAsync();
+        var sessionId = (await runtime.CreateSessionAsync()).SessionId;
 
         await Assert.ThrowsAsync<SessionNotFoundException>(() =>
             runtime.CreateThreadAsync(sessionId, "child", parent: new ThreadKey(sessionId, "missing")));
@@ -107,9 +107,9 @@ public sealed class ThreadParentTests
     {
         var client = new FakeChatClient();
         await using var runtime = await BuildAsync(client, new InMemorySessionStore(TestEventApplication.Codec));
-        var caller = new ThreadKey(await runtime.CreateSessionAsync(), "main");
-        var sessionId = await runtime.CreateSessionAsync();
-        var child = new ThreadKey(sessionId, await runtime.CreateThreadAsync(sessionId, "child", parent: caller));
+        var caller = (await runtime.CreateSessionAsync()).Key;
+        var sessionId = (await runtime.CreateSessionAsync()).SessionId;
+        var child = new ThreadKey(sessionId, (await runtime.CreateThreadAsync(sessionId, "child", parent: caller)).ThreadId);
 
         var live = await RunAndObserveAsync(runtime, client, caller, child);
 
@@ -124,10 +124,10 @@ public sealed class ThreadParentTests
     {
         var client = new FakeChatClient();
         await using var runtime = await BuildAsync(client, new InMemorySessionStore(TestEventApplication.Codec));
-        var sessionId = await runtime.CreateSessionAsync();
-        var main = new ThreadKey(sessionId, "main");
-        var other = new ThreadKey(sessionId, await runtime.CreateThreadAsync(sessionId, "other"));
-        var child = new ThreadKey(sessionId, await runtime.CreateThreadAsync(sessionId, "child", parent: main));
+        var main = (await runtime.CreateSessionAsync()).Key;
+        var sessionId = main.SessionId;
+        var other = new ThreadKey(sessionId, (await runtime.CreateThreadAsync(sessionId, "other")).ThreadId);
+        var child = new ThreadKey(sessionId, (await runtime.CreateThreadAsync(sessionId, "child", parent: main)).ThreadId);
         await RunAndObserveAsync(runtime, client, main, child);
 
         await runtime.DeleteThreadAsync(sessionId, child.ThreadId);

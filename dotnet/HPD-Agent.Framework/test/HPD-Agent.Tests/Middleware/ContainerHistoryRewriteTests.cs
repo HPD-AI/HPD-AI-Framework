@@ -76,15 +76,15 @@ public sealed class ContainerHistoryRewriteTests
                 .WithNativeFunction(HPDAIFunctionFactory.Create((_, _, _) => Task.FromResult<object?>("visible result"),
                 new HPDAIFunctionFactoryOptions { Name = "Visible", Description = "Visible function" })))
             .BuildAsync();
-        await agent.CreateSessionAsync("rewrite-session");
-        await agent.RunAsync(new UserMessagesInputEvent { Messages = [new(ChatRole.User, "work")], SessionId = "rewrite-session", ThreadId = "main",
+        var first = (await agent.CreateSessionAsync("rewrite-session")).Key;
+        await agent.RunAsync(new UserMessagesInputEvent { Messages = [new(ChatRole.User, "work")], SessionId = first.SessionId, ThreadId = first.ThreadId,
             RunConfig = new() { Collapsing = new() { RecoveryHistoryMode = preserve ? ContainerRecoveryHistoryMode.Preserve : ContainerRecoveryHistoryMode.Rewrite } } });
         var store = agent.SessionStore!;
-        var events = (await store.CollectThreadEventsAsync(new("rewrite-session", "main")))!;
+        var events = (await store.CollectThreadEventsAsync(first))!;
         Assert.Contains(events, e => e is MessageTurnFinishedEvent);
         Assert.DoesNotContain(events, e => e is MessageTurnErrorEvent);
         Assert.Equal(preserve ? 0 : 2, events.OfType<ThreadMessageReplacedEvent>().Count());
-        var thread = await store.ProjectThreadAsync("rewrite-session", "main", ThreadProjectionPurpose.ThreadHistory);
+        var thread = await store.ProjectThreadAsync(first.SessionId, first.ThreadId, ThreadProjectionPurpose.ThreadHistory);
         var rewritten = thread!.Messages.SelectMany(m => m.Contents).OfType<FunctionCallContent>().Single(c => c.CallId == "recover");
         if (!preserve)
         {

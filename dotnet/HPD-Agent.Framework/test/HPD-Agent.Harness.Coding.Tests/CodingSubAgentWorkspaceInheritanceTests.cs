@@ -45,14 +45,14 @@ public sealed class CodingSubAgentWorkspaceInheritanceTests(Xunit.Abstractions.I
                     .WithToolHarness<CodingToolHarness>())
                 .BuildAsync();
 
-            var sessionId = await runtime.CreateSessionAsync();
+            var first = (await runtime.CreateSessionAsync()).Key;
             using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
             await runtime.RunAsync(
                 new UserMessagesInputEvent
                 {
                     Messages = [new ChatMessage(ChatRole.User, "Write a file.")],
-                    SessionId = sessionId,
-                    ThreadId = "main",
+                    SessionId = first.SessionId,
+                    ThreadId = first.ThreadId,
                     RunConfig = new AgentRunConfig { Workspace = new AgentWorkspaceReference("review") },
                     SubAgentRunConfigs = childWorkspace is null
                         ? null
@@ -105,7 +105,7 @@ public sealed class CodingSubAgentWorkspaceInheritanceTests(Xunit.Abstractions.I
                     .WithToolHarness<CodingToolHarness>())
                 .BuildAsync();
 
-            var sessionId = await runtime.CreateSessionAsync();
+            var sessionId = (await runtime.CreateSessionAsync()).SessionId;
             using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
             await runtime.RunAsync(
                 "Start background work.",

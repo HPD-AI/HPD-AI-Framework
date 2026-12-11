@@ -583,12 +583,12 @@ public sealed class McpAgentConfigurationTests
                 .WithChatClient(chat)
                 .WithMcpOptions(options => options.HttpClientFactory = _ => http))
             .BuildAsync();
-        await agent.CreateSessionAsync("mcp-policy-test");
+        var created = (await agent.CreateSessionAsync("mcp-policy-test")).Key;
 
         await agent.RunAsync(new UserMessagesInputEvent
         {
             Messages = [new ChatMessage(ChatRole.User, "Use the inline server.")],
-            SessionId = "mcp-policy-test", ThreadId = "main"
+            SessionId = created.SessionId, ThreadId = created.ThreadId
         }, CancellationToken.None);
 
         using var request = JsonDocument.Parse(Assert.Single(handler.ToolCallBodies));
@@ -647,12 +647,12 @@ public sealed class McpAgentConfigurationTests
                 if (remoteTask) options.AddTasksExtension();
             }))
             .BuildAsync();
-        await agent.CreateSessionAsync("mcp-background-test");
+        var created = (await agent.CreateSessionAsync("mcp-background-test")).Key;
 
         await agent.RunAsync(new UserMessagesInputEvent
         {
             Messages = [new ChatMessage(ChatRole.User, "Use the inline server.")],
-            SessionId = "mcp-background-test", ThreadId = "main"
+            SessionId = created.SessionId, ThreadId = created.ThreadId
         }, CancellationToken.None);
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
         while (handler.ToolCallBodies.Count == 0)

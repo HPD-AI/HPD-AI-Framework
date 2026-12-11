@@ -20,7 +20,6 @@ namespace HPD.Agent.Channels;
 /// </remarks>
 public sealed partial class AgentChannel : IAsyncDisposable
 {
-    private const string MainThreadId = "main";
 
     private readonly AgentChannels _owner;
     private readonly AgentRuntime _runtime;
@@ -122,7 +121,7 @@ public sealed partial class AgentChannel : IAsyncDisposable
             WhenBusy = input.WhenBusy ?? _options.WhenBusy,
             Labels = _labels,
             Channel = new AgentRunChannel(Key, input.Sender)
-        });
+        }, resolution.Thread.ThreadId);
         return resolution.Binding switch
         {
             ChannelBinding.None => new AgentAdmission.NoExecution(),
@@ -135,12 +134,13 @@ public sealed partial class AgentChannel : IAsyncDisposable
     /// <summary>
     /// Chooses who would answer <paramref name="input"/>, and on which thread, without sending it. It runs
     /// <see cref="ChannelOptions.Route"/> when set, else takes <see cref="ChannelOptions.Binding"/>, else the runtime's
-    /// default agent on thread <c>main</c>. Nothing is stored, so the choice is made again on every call.
+    /// default agent on the session's first thread. Nothing is stored, so the choice is made again on every call.
     /// </summary>
     /// <remarks>
-    /// In session scope the thread is the agent binding's thread, <c>main</c> for <see cref="ChannelBinding.None"/>,
-    /// and the handler's <see cref="IChannelBindingHandler.GetThreadId"/> for a package binding. In thread scope it is
-    /// always the attached thread, and package bindings are refused.
+    /// In session scope the thread is the agent binding's thread or the handler's
+    /// <see cref="IChannelBindingHandler.GetThreadId"/> for a package binding; a binding that names no thread, and
+    /// <see cref="ChannelBinding.None"/>, use the session's first thread. In thread scope it is always the attached
+    /// thread, and package bindings are refused.
     /// </remarks>
     /// <param name="input">The input to route; null for output sent without one, such as a greeting.</param>
     /// <param name="cancellationToken">Cancels the call.</param>
@@ -150,12 +150,18 @@ public sealed partial class AgentChannel : IAsyncDisposable
     /// no handler runs the package binding chosen.
     /// </exception>
     /// <exception cref="NotSupportedException">A package binding was chosen for a channel attached to a thread.</exception>
+    /// <exception cref="AmbiguousThreadException">
+    /// The binding names no thread and the session's first thread was deleted.
+    /// </exception>
     public async ValueTask<ChannelResolution> ResolveAsync(ChannelInput? input, CancellationToken cancellationToken = default)
     {
         ThrowIfClosed();
         cancellationToken.ThrowIfCancellationRequested();
         var binding = await ChooseBindingAsync(input).ConfigureAwait(false);
-        return new ChannelResolution(binding, new ThreadKey(Scope.SessionId, ThreadOf(binding)));
+        var threadId = ThreadOf(binding)
+            ?? await SessionFirstThread.ResolveAsync(_runtime.SessionStore, Scope.SessionId, cancellationToken)
+                .ConfigureAwait(false);
+        return new ChannelResolution(binding, new ThreadKey(Scope.SessionId, threadId));
     }
 
     /// <summary>
@@ -346,7 +352,8 @@ public sealed partial class AgentChannel : IAsyncDisposable
             "ChannelOptions.Route, or register a default agent with AgentRuntimeBuilder.AddAgent(id, config, isDefault: true)."));
     }
 
-    private string ThreadOf(ChannelBinding binding)
+    // The binding's thread, or null for the session's first thread.
+    private string? ThreadOf(ChannelBinding binding)
     {
         if (Scope is ChannelScope.Thread attached)
         {
@@ -360,11 +367,8 @@ public sealed partial class AgentChannel : IAsyncDisposable
 
         return binding switch
         {
-            ChannelBinding.Agent agent => string.IsNullOrWhiteSpace(agent.ThreadId)
-                ? throw new InvalidOperationException(
-                    $"The agent binding of channel '{Key}' names no thread. Leave ThreadId out to answer on 'main'.")
-                : agent.ThreadId,
-            ChannelBinding.None => MainThreadId,
+            ChannelBinding.Agent agent => string.IsNullOrWhiteSpace(agent.ThreadId) ? null : agent.ThreadId,
+            ChannelBinding.None => null,
             _ => _owner.GetBindingHandler(binding).GetThreadId(binding)
         };
     }
