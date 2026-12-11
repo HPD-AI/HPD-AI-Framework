@@ -16,6 +16,9 @@ using System.Runtime.CompilerServices;
 // Make internals visible to the Evaluations layer (judge Chat resolution, run-config snapshots)
 [assembly: InternalsVisibleTo("HPD-Agent.Evaluations")]
 
+// Make internals visible to the Workflows layer (whether a run entry assigned its security, even to auto-approve)
+[assembly: InternalsVisibleTo("HPD-Agent.Workflows")]
+
 // Make internals visible to the OpenAPI test project (needed for AgentContext helpers)
 [assembly: InternalsVisibleTo("HPD-Agent.OpenApi.Tests")]
 

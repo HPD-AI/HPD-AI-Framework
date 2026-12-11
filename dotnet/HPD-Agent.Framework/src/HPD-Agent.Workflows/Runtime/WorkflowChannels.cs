@@ -120,7 +120,7 @@ internal sealed record WorkflowReplyInputEvent : AgentInputEvent
     /// <summary>The input as the user message written to the thread.</summary>
     public required ChatMessage Message { get; init; }
 
-    protected override IReadOnlyList<ChatMessage> UserMessages => [Message];
+    protected internal override IReadOnlyList<ChatMessage> UserMessages => [Message];
 }
 
 /// <summary>
