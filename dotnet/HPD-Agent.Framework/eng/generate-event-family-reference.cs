@@ -5,7 +5,6 @@
 #:property GenerateDocumentationFile=false
 #:project ../src/HPD-Agent/HPD-Agent.csproj
 #:project ../src/HPD-Agent.Harness/HPD-Agent.Harness.Coding/HPD-Agent.Harness.Coding.csproj
-#:project ../src/HPD-Agent.Harness/HPD-Agent.Harness.Coding.TUI/HPD-Agent.Harness.Coding.TUI.csproj
 #:project ../src/HPD-Agent.Workflows/HPD-Agent.Workflows.csproj
 #:project ../src/HPD-Agent.Evaluations/HPD-Agent.Evaluations.csproj
 #:project ../src/HPD-Agent.Bots/HPD-Agent.Bots.Abstractions/HPD-Agent.Bots.Abstractions.csproj
@@ -25,7 +24,7 @@ if (args.Length != 1)
 
 string[] assemblies =
 [
-    "HPD-Agent", "HPD-Agent.Harness.Coding", "HPD-Agent.TUI.Legacy", "HPD-Agent.Harness.Coding.TUI",
+    "HPD-Agent", "HPD-Agent.Harness.Coding",
     "HPD-Agent.Workflows", "HPD-Agent.Evaluations", "HPD-Agent.Bots.Abstractions"
 ];
 foreach (var name in assemblies)

@@ -1,22 +1,21 @@
 using BenchmarkDotNet.Attributes;
-using HPD.Agent.TUI.Application;
 
-namespace HPD.Agent.ToolHarness.Coding.TUI.Benchmarks;
+namespace HPD.Agent.Harness.Coding.TUI.Benchmarks;
 
 [MemoryDiagnoser]
 public class ExplorationRenderBenchmark
 {
-    private AgentTuiSessionState _oneRead = null!;
-    private AgentTuiSessionState _manyReads = null!;
+    private CodingBenchmarkState _oneRead = null!;
+    private CodingBenchmarkState _manyReads = null!;
 
     [GlobalSetup]
-    public async Task Setup()
+    public void Setup()
     {
         _oneRead = CodingBenchmarkScenarios.CreateState();
-        await CodingBenchmarkScenarios.PopulateExplorationAsync(_oneRead, operations: 1);
+        CodingBenchmarkScenarios.PopulateExploration(_oneRead, operations: 1);
 
         _manyReads = CodingBenchmarkScenarios.CreateState();
-        await CodingBenchmarkScenarios.PopulateExplorationAsync(_manyReads, operations: 100);
+        CodingBenchmarkScenarios.PopulateExploration(_manyReads, operations: 100);
     }
 
     [Benchmark(Baseline = true)]

@@ -1,7 +1,6 @@
 using BenchmarkDotNet.Attributes;
-using HPD.Agent.TUI.Application;
 
-namespace HPD.Agent.ToolHarness.Coding.TUI.Benchmarks;
+namespace HPD.Agent.Harness.Coding.TUI.Benchmarks;
 
 [MemoryDiagnoser]
 public class CodingCommandStreamingBenchmark
@@ -10,18 +9,18 @@ public class CodingCommandStreamingBenchmark
     public int Chunks { get; set; }
 
     [Benchmark(Baseline = true)]
-    public async Task<AgentTuiSessionState> StdoutOnly()
+    public CodingBenchmarkState StdoutOnly()
     {
         var state = CodingBenchmarkScenarios.CreateState();
-        await CodingBenchmarkScenarios.PopulateCommandAsync(state, Chunks);
+        CodingBenchmarkScenarios.PopulateCommand(state, Chunks);
         return state;
     }
 
     [Benchmark]
-    public async Task<AgentTuiSessionState> StderrOnly()
+    public CodingBenchmarkState StderrOnly()
     {
         var state = CodingBenchmarkScenarios.CreateState();
-        await CodingBenchmarkScenarios.PopulateCommandAsync(
+        CodingBenchmarkScenarios.PopulateCommand(
             state,
             Chunks,
             ExecuteCommandStreamKind.Stderr);
@@ -29,14 +28,14 @@ public class CodingCommandStreamingBenchmark
     }
 
     [Benchmark]
-    public async Task<AgentTuiSessionState> MixedStreams()
+    public CodingBenchmarkState MixedStreams()
     {
         var state = CodingBenchmarkScenarios.CreateState();
-        await state.ApplyEventAsync(CodingBenchmarkScenarios.Started("dotnet test"));
+        state.Apply(CodingBenchmarkScenarios.Started("dotnet test"));
         for (var i = 0; i < Chunks; i++)
         {
             var stream = i % 2 == 0 ? ExecuteCommandStreamKind.Stdout : ExecuteCommandStreamKind.Stderr;
-            await state.ApplyEventAsync(CodingBenchmarkScenarios.Output($"line {i:D5} {new string('x', 80)}\n", stream));
+            state.Apply(CodingBenchmarkScenarios.Output($"line {i:D5} {new string('x', 80)}\n", stream));
         }
 
         return state;

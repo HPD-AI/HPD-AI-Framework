@@ -1,22 +1,21 @@
 using BenchmarkDotNet.Attributes;
-using HPD.Agent.TUI.Application;
 
-namespace HPD.Agent.ToolHarness.Coding.TUI.Benchmarks;
+namespace HPD.Agent.Harness.Coding.TUI.Benchmarks;
 
 [MemoryDiagnoser]
 public class CodingCommandRenderBenchmark
 {
-    private AgentTuiSessionState _normal = null!;
-    private AgentTuiSessionState _longLine = null!;
+    private CodingBenchmarkState _normal = null!;
+    private CodingBenchmarkState _longLine = null!;
 
     [GlobalSetup]
-    public async Task Setup()
+    public void Setup()
     {
         _normal = CodingBenchmarkScenarios.CreateState();
-        await CodingBenchmarkScenarios.PopulateCommandAsync(_normal, chunks: 1_000);
+        CodingBenchmarkScenarios.PopulateCommand(_normal, chunks: 1_000);
 
         _longLine = CodingBenchmarkScenarios.CreateState();
-        await CodingBenchmarkScenarios.PopulateCommandAsync(
+        CodingBenchmarkScenarios.PopulateCommand(
             _longLine,
             chunks: 100,
             line: $"{new string('a', 4_000)}middle{new string('z', 4_000)}\n");

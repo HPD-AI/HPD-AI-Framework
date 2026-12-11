@@ -40,7 +40,6 @@
 
   <ItemGroup>
     <InternalsVisibleTo Include="HPD-Agent.Harness.Coding.Tests" />
-    <InternalsVisibleTo Include="HPD-Agent.Harness.Coding.TUI.Tests" />
     <InternalsVisibleTo Include="HPD-Agent.Sandbox.HostContainers.Tests" />
   </ItemGroup>
 
@@ -56,18 +55,6 @@
       <None Include="$(CodingSourceGeneratorAssembly)" Pack="true" PackagePath="analyzers/dotnet/cs" Visible="false" />
       <None Include="../HPD-Agent.Harness.Coding.SourceGenerator/bin/$(Configuration)/netstandard2.0/Microsoft.CodeAnalysis.dll" Pack="true" PackagePath="analyzers/dotnet/cs" Visible="false" Condition="Exists('../HPD-Agent.Harness.Coding.SourceGenerator/bin/$(Configuration)/netstandard2.0/Microsoft.CodeAnalysis.dll')" />
       <None Include="../HPD-Agent.Harness.Coding.SourceGenerator/bin/$(Configuration)/netstandard2.0/Microsoft.CodeAnalysis.CSharp.dll" Pack="true" PackagePath="analyzers/dotnet/cs" Visible="false" Condition="Exists('../HPD-Agent.Harness.Coding.SourceGenerator/bin/$(Configuration)/netstandard2.0/Microsoft.CodeAnalysis.CSharp.dll')" />
-    </ItemGroup>
-  </Target>
-
-  <!-- Bundle coding TUI assemblies into this package instead of publishing a separate coding TUI package. -->
-  <Target Name="IncludeBundledCodingTui" BeforeTargets="_GetPackageFiles" Condition="'$(TargetFramework)' != ''">
-    <ItemGroup>
-      <None Include="../HPD-Agent.Harness.Coding.TUI/bin/$(Configuration)/$(TargetFramework)/HPD-Agent.Harness.Coding.TUI.dll" Pack="true" PackagePath="lib/$(TargetFramework)/" Visible="false" Condition="Exists('../HPD-Agent.Harness.Coding.TUI/bin/$(Configuration)/$(TargetFramework)/HPD-Agent.Harness.Coding.TUI.dll')" />
-      <None Include="../HPD-Agent.Harness.Coding.TUI/bin/$(Configuration)/$(TargetFramework)/HPD-Agent.Harness.Coding.TUI.xml" Pack="true" PackagePath="lib/$(TargetFramework)/" Visible="false" Condition="Exists('../HPD-Agent.Harness.Coding.TUI/bin/$(Configuration)/$(TargetFramework)/HPD-Agent.Harness.Coding.TUI.xml')" />
-      <None Include="../../HPD-Agent.TUI.Legacy/bin/$(Configuration)/$(TargetFramework)/HPD-Agent.TUI.Legacy.dll" Pack="true" PackagePath="lib/$(TargetFramework)/" Visible="false" Condition="Exists('../../HPD-Agent.TUI.Legacy/bin/$(Configuration)/$(TargetFramework)/HPD-Agent.TUI.Legacy.dll')" />
-      <None Include="../../HPD-Agent.TUI.Legacy/bin/$(Configuration)/$(TargetFramework)/HPD-Agent.TUI.Legacy.xml" Pack="true" PackagePath="lib/$(TargetFramework)/" Visible="false" Condition="Exists('../../HPD-Agent.TUI.Legacy/bin/$(Configuration)/$(TargetFramework)/HPD-Agent.TUI.Legacy.xml')" />
-      <None Include="../../../../HPD-TUI.Framework/src/bin/$(Configuration)/$(TargetFramework)/HPD.TUI.dll" Pack="true" PackagePath="lib/$(TargetFramework)/" Visible="false" Condition="Exists('../../../../HPD-TUI.Framework/src/bin/$(Configuration)/$(TargetFramework)/HPD.TUI.dll')" />
-      <None Include="../../../../HPD-TUI.Framework/src/bin/$(Configuration)/$(TargetFramework)/HPD.TUI.xml" Pack="true" PackagePath="lib/$(TargetFramework)/" Visible="false" Condition="Exists('../../../../HPD-TUI.Framework/src/bin/$(Configuration)/$(TargetFramework)/HPD.TUI.xml')" />
     </ItemGroup>
   </Target>
 

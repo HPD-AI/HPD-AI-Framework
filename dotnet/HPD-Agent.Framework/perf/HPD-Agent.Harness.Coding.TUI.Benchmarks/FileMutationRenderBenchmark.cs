@@ -1,27 +1,26 @@
 using BenchmarkDotNet.Attributes;
-using HPD.Agent.TUI.Application;
 
-namespace HPD.Agent.ToolHarness.Coding.TUI.Benchmarks;
+namespace HPD.Agent.Harness.Coding.TUI.Benchmarks;
 
 [MemoryDiagnoser]
 public class FileMutationRenderBenchmark
 {
-    private AgentTuiSessionState _smallDiff = null!;
-    private AgentTuiSessionState _largeDiff = null!;
-    private AgentTuiSessionState _withDiagnostics = null!;
+    private CodingBenchmarkState _smallDiff = null!;
+    private CodingBenchmarkState _largeDiff = null!;
+    private CodingBenchmarkState _withDiagnostics = null!;
 
     [GlobalSetup]
-    public async Task Setup()
+    public void Setup()
     {
         _smallDiff = CodingBenchmarkScenarios.CreateState();
-        await _smallDiff.ApplyEventAsync(CodingBenchmarkScenarios.Mutation(hunkCount: 1, linesPerHunk: 8));
+        _smallDiff.Apply(CodingBenchmarkScenarios.Mutation(hunkCount: 1, linesPerHunk: 8));
 
         _largeDiff = CodingBenchmarkScenarios.CreateState();
-        await _largeDiff.ApplyEventAsync(CodingBenchmarkScenarios.Mutation(hunkCount: 20, linesPerHunk: 20));
+        _largeDiff.Apply(CodingBenchmarkScenarios.Mutation(hunkCount: 20, linesPerHunk: 20));
 
         _withDiagnostics = CodingBenchmarkScenarios.CreateState();
-        await _withDiagnostics.ApplyEventAsync(CodingBenchmarkScenarios.Mutation(hunkCount: 20, linesPerHunk: 20));
-        await _withDiagnostics.ApplyEventAsync(CodingBenchmarkScenarios.Diagnostics(1_000));
+        _withDiagnostics.Apply(CodingBenchmarkScenarios.Mutation(hunkCount: 20, linesPerHunk: 20));
+        _withDiagnostics.Apply(CodingBenchmarkScenarios.Diagnostics(1_000));
     }
 
     [Benchmark(Baseline = true)]

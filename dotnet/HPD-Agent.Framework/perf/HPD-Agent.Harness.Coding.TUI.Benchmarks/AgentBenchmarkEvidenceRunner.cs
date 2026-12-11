@@ -2,9 +2,8 @@ using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.Json;
-using HPD.Agent.TUI.Application;
 
-namespace HPD.Agent.ToolHarness.Coding.TUI.Benchmarks;
+namespace HPD.Agent.Harness.Coding.TUI.Benchmarks;
 
 /// <summary>Emits the agent-level proposal scenarios in the compositor comparison schema.</summary>
 internal static class AgentBenchmarkEvidenceRunner
@@ -17,46 +16,46 @@ internal static class AgentBenchmarkEvidenceRunner
         var warmups = ReadInt(args, "--warmup", 5);
         var output = ReadString(args, "--output") ?? Path.Combine("BenchmarkDotNet.Artifacts", "hpd-agent-evidence.json");
         var history = CodingBenchmarkScenarios.CreateState();
-        await CodingBenchmarkScenarios.PopulateCommandAsync(history, 1_000);
+        CodingBenchmarkScenarios.PopulateCommand(history, 1_000);
         var live = CodingBenchmarkScenarios.CreateState();
-        await CodingBenchmarkScenarios.PopulateCommandAsync(live, 100);
+        CodingBenchmarkScenarios.PopulateCommand(live, 100);
         _ = CodingBenchmarkScenarios.RenderTranscript(history, 100, 18);
         _ = CodingBenchmarkScenarios.RenderTranscript(live, 100, 18);
         var sequence = 0;
 
         var results = new List<EvidenceResult>
         {
-            await MeasureAsync("transcript-1000-viewport-16", 100, 18, warmups, iterations,
-                () => ValueTask.FromResult(CodingBenchmarkScenarios.RenderTranscript(history, 100, 18))),
-            await MeasureAsync("transcript-append-final", 100, 18, warmups, iterations, async () =>
+            Measure("transcript-1000-viewport-16", 100, 18, warmups, iterations,
+                () => CodingBenchmarkScenarios.RenderTranscript(history, 100, 18)),
+            Measure("transcript-append-final", 100, 18, warmups, iterations, () =>
             {
-                await live.ApplyEventAsync(CodingBenchmarkScenarios.Output($"final-{sequence++}\n"));
+                live.Apply(CodingBenchmarkScenarios.Output($"final-{sequence++}\n"));
                 return CodingBenchmarkScenarios.RenderTranscript(live, 100, 18);
             }),
-            await MeasureAsync("transcript-live-tail", 100, 18, warmups, iterations, async () =>
+            Measure("transcript-live-tail", 100, 18, warmups, iterations, () =>
             {
-                await live.ApplyEventAsync(CodingBenchmarkScenarios.Output($"tail-{sequence++}\n"));
+                live.Apply(CodingBenchmarkScenarios.Output($"tail-{sequence++}\n"));
                 return CodingBenchmarkScenarios.RenderTranscript(live, 100, 18);
             }),
-            await MeasureAsync("transcript-non-visible", 100, 18, warmups, iterations, async () =>
+            Measure("transcript-non-visible", 100, 18, warmups, iterations, () =>
             {
-                await history.ApplyEventAsync(CodingBenchmarkScenarios.Output($"offscreen-{sequence++}\n"));
+                history.Apply(CodingBenchmarkScenarios.Output($"offscreen-{sequence++}\n"));
                 return CodingBenchmarkScenarios.RenderTranscript(history, 100, 18);
             }),
-            await MeasureAsync("status-only", 100, 18, warmups, iterations,
-                () => ValueTask.FromResult(CodingBenchmarkScenarios.RenderTranscript(history, 100, 18))),
-            await MeasureAsync("streaming-markdown-100kb", 100, 18, warmups, iterations, async () =>
+            Measure("status-only", 100, 18, warmups, iterations,
+                () => CodingBenchmarkScenarios.RenderTranscript(history, 100, 18)),
+            Measure("streaming-markdown-100kb", 100, 18, warmups, iterations, () =>
             {
                 var state = CodingBenchmarkScenarios.CreateState();
-                await CodingBenchmarkScenarios.PopulateCommandAsync(state, 1_000, line: $"**token** {new string('m', 90)}\n");
+                CodingBenchmarkScenarios.PopulateCommand(state, 1_000, line: $"**token** {new string('m', 90)}\n");
                 return CodingBenchmarkScenarios.RenderTranscript(state, 100, 18);
             }),
-            await MeasureAsync("transcript-scroll", 64, 48, warmups, iterations,
-                () => ValueTask.FromResult(CodingBenchmarkScenarios.RenderTranscript(history, 64, 48))),
-            await MeasureAsync("thread-switch-rehydrate", 100, 18, warmups, iterations,
-                () => ValueTask.FromResult(CodingBenchmarkScenarios.RenderTranscript((sequence++ & 1) == 0 ? history : live, 100, 18))),
-            await MeasureAsync("normal-terminal-scrollback", 120, 80, warmups, iterations,
-                () => ValueTask.FromResult(CodingBenchmarkScenarios.RenderTranscript(history, 120, 80)))
+            Measure("transcript-scroll", 64, 48, warmups, iterations,
+                () => CodingBenchmarkScenarios.RenderTranscript(history, 64, 48)),
+            Measure("thread-switch-rehydrate", 100, 18, warmups, iterations,
+                () => CodingBenchmarkScenarios.RenderTranscript((sequence++ & 1) == 0 ? history : live, 100, 18)),
+            Measure("normal-terminal-scrollback", 120, 80, warmups, iterations,
+                () => CodingBenchmarkScenarios.RenderTranscript(history, 120, 80))
         };
 
         var document = new EvidenceDocument(
@@ -72,9 +71,9 @@ internal static class AgentBenchmarkEvidenceRunner
         Console.WriteLine(Path.GetFullPath(output));
     }
 
-    private static async Task<EvidenceResult> MeasureAsync(string scenario, int width, int height, int warmups, int iterations, Func<ValueTask<string>> operation)
+    private static EvidenceResult Measure(string scenario, int width, int height, int warmups, int iterations, Func<string> operation)
     {
-        for (var i = 0; i < warmups; i++) _ = await operation();
+        for (var i = 0; i < warmups; i++) _ = operation();
         var samples = new long[iterations];
         long outputBytes = 0;
         var allocated = GC.GetTotalAllocatedBytes(precise: true);
@@ -82,7 +81,7 @@ internal static class AgentBenchmarkEvidenceRunner
         for (var i = 0; i < iterations; i++)
         {
             var start = Stopwatch.GetTimestamp();
-            var rendered = await operation();
+            var rendered = operation();
             samples[i] = (long)Stopwatch.GetElapsedTime(start).TotalNanoseconds;
             outputBytes += Encoding.UTF8.GetByteCount(rendered);
         }

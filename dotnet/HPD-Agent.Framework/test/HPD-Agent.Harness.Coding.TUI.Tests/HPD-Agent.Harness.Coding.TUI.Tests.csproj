@@ -1,8 +1,10 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
+    <HpdAgentApplication>true</HpdAgentApplication>
+    <HpdAgentEventPrecompileRequireAnalyzer>false</HpdAgentEventPrecompileRequireAnalyzer>
     <TargetFrameworks>net11.0;net10.0</TargetFrameworks>
-    <RootNamespace>HPD.Agent.ToolHarness.Coding.TUI.Tests</RootNamespace>
+    <RootNamespace>HPD.Agent.Harness.Coding.TUI.Tests</RootNamespace>
     <AssemblyName>HPD-Agent.Harness.Coding.TUI.Tests</AssemblyName>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
@@ -22,8 +24,23 @@
     <Using Include="FluentAssertions" />
   </ItemGroup>
 
+  <!-- The in-process agent host and event builders of HPD-Agent.TUI's tests, for the tests that open a real thread. -->
+  <ItemGroup>
+    <Compile Include="../HPD-Agent.TUI.Tests/Infrastructure/*.cs" Link="Shared/Infrastructure/%(Filename)%(Extension)" />
+    <Compile Include="../HPD-Agent.TUI.Tests/TestSupport.cs" Link="Shared/TestSupport.cs" />
+    <Compile Include="../HPD-Agent.TUI.Tests/Threads/Ev.cs" Link="Shared/Ev.cs" />
+  </ItemGroup>
+
   <ItemGroup>
     <ProjectReference Include="../../src/HPD-Agent.Harness/HPD-Agent.Harness.Coding.TUI/HPD-Agent.Harness.Coding.TUI.csproj" />
+    <ProjectReference Include="../../src/HPD-Agent.Harness/HPD-Agent.Harness.Coding/HPD-Agent.Harness.Coding.csproj" />
+    <ProjectReference Include="../../src/HPD-Agent.TUI/HPD-Agent.TUI.csproj" />
+    <ProjectReference Include="../../src/HPD-Agent.Hosting/HPD-Agent.Hosting.csproj" />
+    <ProjectReference Include="../../src/HPD-Agent/HPD-Agent.csproj" />
+    <ProjectReference Include="../../../HPD-TUI.Framework/src/HPD-TUI.csproj" />
+    <ProjectReference Include="../../src/HPD-Agent.SourceGenerator/HPD-Agent.SourceGenerator.csproj"
+                      OutputItemType="Analyzer"
+                      ReferenceOutputAssembly="false" />
   </ItemGroup>
 
 </Project>

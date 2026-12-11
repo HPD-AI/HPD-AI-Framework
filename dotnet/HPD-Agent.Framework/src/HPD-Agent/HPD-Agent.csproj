@@ -111,10 +111,8 @@
     <InternalsVisibleTo Include="HPD-Agent.TUI.Legacy" />
     <InternalsVisibleTo Include="HPD-Agent.FFI" />
     <InternalsVisibleTo Include="HPD-Agent.Harness.Coding" />
-    <InternalsVisibleTo Include="HPD-Agent.Harness.Coding.TUI" />
     <InternalsVisibleTo Include="HPD-Agent.Evaluations.Tests" />
     <InternalsVisibleTo Include="HPD-Agent.Harness.Coding.Tests" />
-    <InternalsVisibleTo Include="HPD-Agent.Harness.Coding.TUI.Tests" />
     <InternalsVisibleTo Include="HPD-Agent.Sandbox.HostContainers.Tests" />
     <InternalsVisibleTo Include="HPD-Agent.Sandbox.Tests" />
     <InternalsVisibleTo Include="HPD-Agent.AIFunctionContracts.AotSmoke" />

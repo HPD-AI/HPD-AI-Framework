@@ -1,51 +1,119 @@
-using HPD.Agent;
-using HPD.Agent.TUI;
-using HPD.Agent.TUI.Application;
-using HPD.Agent.TUI.Composition;
-using HPD.Agent.TUI.Models;
-using HPD.Agent.TUI.Runtime;
-using HPD.Agent.TUI.Views;
-using HPD.Agent.ToolHarness.Coding.TUI;
+using HPD.Agent.Harness.Coding.TUI.Threads;
+using HPD.Agent.TUI.Threads;
 using HPD.TUI.Rendering;
+using HPD.TUI.Transcript;
 using HPDOS.ToolHarnesses.Middleware;
 using MiddlewareFileMutationHunk = HPDOS.ToolHarnesses.Middleware.FileMutationHunk;
 
-namespace HPD.Agent.ToolHarness.Coding.TUI.Benchmarks;
+namespace HPD.Agent.Harness.Coding.TUI.Benchmarks;
+
+/// <summary>
+/// A thread projection with every coding extension and a transcript kept in step with its rows, the way
+/// <see cref="HPD.Agent.TUI.AgentTranscriptMapping"/> keeps one: a row's cell is created again only when the row changes.
+/// </summary>
+public sealed class CodingBenchmarkState
+{
+    private readonly Dictionary<string, long> _versions = new(StringComparer.Ordinal);
+    // One view per height, kept across draws as a terminal keeps its view.
+    private readonly Dictionary<int, TranscriptView> _views = [];
+
+    public CodingBenchmarkState()
+    {
+        Projection = new ThreadProjection(new ThreadProjectionOptions
+        {
+            Extensions =
+            [
+                new CodingExploration(), new CodingCommands(), new CodingFileChanges(), new CodingDebugger(),
+                new CodingLanguageServers(), new CodingSubAgents(), new CodingHarnessTools()
+            ]
+        });
+    }
+
+    public ThreadProjection Projection { get; }
+
+    public TranscriptModel Transcript { get; } = new();
+
+    public void Apply(AgentEvent @event)
+    {
+        Projection.Apply(@event);
+        Sync();
+    }
+
+    public string Render(int width, int height)
+    {
+        if (!_views.TryGetValue(height, out var view))
+        {
+            view = new TranscriptView(Transcript, CodingBenchmarkScenarios.Renderers,
+                new TranscriptViewOptions { Height = Math.Max(1, height - 2) });
+            _views[height] = view;
+        }
+        return TuiCapture.RenderToString(view, width, height, trimTrailingBlankLines: false);
+    }
+
+    private void Sync()
+    {
+        foreach (var item in Projection.Timeline)
+        {
+            switch (item)
+            {
+                case ThreadExtensionItem extension:
+                    Write(extension.Row);
+                    break;
+                case ThreadWorkItem work:
+                    foreach (var part in work.Work.Parts.OfType<ThreadExtensionPart>())
+                        Write(part.Row);
+                    break;
+            }
+        }
+    }
+
+    private void Write(ThreadExtensionRow row)
+    {
+        if (_versions.TryGetValue(row.ItemId, out var version) && version == row.Version)
+            return;
+        _versions[row.ItemId] = row.Version;
+        if (CodingBenchmarkScenarios.Cell(row.Payload) is { } cell)
+            Transcript.UpsertLive(new TranscriptEntry(row.ItemId, cell, row.ItemId, row.Depth, State: TranscriptEntryState.Live));
+    }
+}
 
 internal static class CodingBenchmarkScenarios
 {
-    public static AgentTuiTranscriptRendererRegistry Renderers { get; } = new HpdAgentTuiBuilder()
-        .AddDefaultTranscriptRenderers()
-        .AddCodingHarnessTui()
-        .Build()
-        .TranscriptRenderers;
+    public static TranscriptRenderers Renderers { get; } = new TranscriptRenderers().AddCodingCells();
 
-    public static AgentTuiSessionState CreateState()
-        => new(
-            new AgentTuiRuntimeScope("agent", "session", "main"),
-            new HpdAgentTuiBuilder()
-                .AddCodingHarnessTui()
-                .Build());
+    // The cells CodingTranscript.AddCodingItems creates.
+    public static TranscriptCell? Cell(object payload)
+        => payload switch
+        {
+            CodingExplorationRow row => new CodingExplorationCell(row),
+            CodingCommandRow row => new CodingCommandCell(row),
+            CodingFileChangeRow row => new CodingFileChangeCell(row),
+            CodingDiagnosticsRow row => new CodingDiagnosticsCell(row),
+            CodingHarnessToolsRow row => new CodingHarnessToolsCell(row),
+            CodingSubAgentRow row => new CodingSubAgentCell(row),
+            CodingDebugActivityRow row => new CodingDebugActivityCell(row),
+            CodingDebugStoppedRow row => new CodingDebugStoppedCell(row),
+            CodingDebugBreakpointsRow row => new CodingDebugBreakpointsCell(row),
+            _ => null
+        };
 
-    public static string RenderTranscript(AgentTuiSessionState state, int width = 100, int height = 24)
-        => TuiCapture.RenderToString(
-            new TranscriptView(state.Shell.Transcript, Renderers, height: Math.Max(1, height - 2)),
-            width: width,
-            height: height,
-            trimTrailingBlankLines: false);
+    public static CodingBenchmarkState CreateState() => new();
 
-    public static async Task PopulateCommandAsync(
-        AgentTuiSessionState state,
+    public static string RenderTranscript(CodingBenchmarkState state, int width = 100, int height = 24)
+        => state.Render(width, height);
+
+    private static long _combinedBytes;
+
+    public static void PopulateCommand(
+        CodingBenchmarkState state,
         int chunks,
         ExecuteCommandStreamKind stream = ExecuteCommandStreamKind.Stdout,
         string? line = null)
     {
-        await state.ApplyEventAsync(Started("dotnet test"));
+        state.Apply(Started("dotnet test"));
         var text = line ?? $"line {new string('x', 80)}\n";
         for (var i = 0; i < chunks; i++)
-        {
-            await state.ApplyEventAsync(Output($"{i:D4} {text}", stream));
-        }
+            state.Apply(Output($"{i:D4} {text}", stream));
     }
 
     public static ExecuteCommandProcessStartedEvent Started(string command)
@@ -83,20 +151,21 @@ internal static class CodingBenchmarkScenarios
             Stream = stream,
             Text = text,
             ObservedAt = DateTimeOffset.Parse("2026-06-06T12:00:01Z"),
-            StreamBytesObserved = text.Length,
-            CombinedBytesObserved = text.Length,
+            // Cumulative, as the harness counts: an output chunk is applied once by its count.
+            StreamBytesObserved = Interlocked.Add(ref _combinedBytes, text.Length),
+            CombinedBytesObserved = _combinedBytes,
             Truncated = false,
             Suppressed = false,
             Binary = false
         };
 
-    public static async Task PopulateExplorationAsync(AgentTuiSessionState state, int operations)
+    public static void PopulateExploration(CodingBenchmarkState state, int operations)
     {
         for (var i = 0; i < operations; i++)
         {
             var callId = $"call-read-{i:D3}";
-            await state.ApplyEventAsync(new ToolCallStartEvent(callId, "ReadFile", "msg-1"));
-            await state.ApplyEventAsync(new ToolCallArgsEvent(callId, $$"""{"path":"src/File{{i:D3}}.cs"}"""));
+            state.Apply(new ToolCallStartEvent(callId, "ReadFile", "msg-1"));
+            state.Apply(new ToolCallArgsEvent(callId, $$"""{"path":"src/File{{i:D3}}.cs"}"""));
         }
     }
 

@@ -72,7 +72,7 @@ Implement `ILanguageServerProvider` when a server needs custom root discovery, e
 
 Executable discovery checks `node_modules/.bin`, Python virtual-environment bins, Ruby bundle bins, project-local `bin`, and `PATH`. The harness does not install language servers automatically.
 
-When the coding TUI is installed with `AddCodingHarnessTui()`, live language-server state is shown in the footer and `/lsp` opens an inspect-only page containing each activated server, its root, status, and failure message. Status snapshots use the normal persisted event pipeline, but historical snapshots are deliberately not projected as live processes after hydration or a backend restart. Persisted diagnostics continue to replay normally.
+With the coding TUI, the `CodingLanguageServers` thread extension keeps the live language-server state, and `LanguageServerStatusPage` (opened by `/lsp`) lists each activated server with its root, status, and failure message. Nothing is shown in the footer. Status snapshots use the normal persisted event pipeline, but historical snapshots are deliberately not projected as live processes after hydration or a backend restart. Persisted diagnostics continue to replay normally.
 
 Real server smoke tests are opt-in. Set `HPD_LSP_SMOKE=1` for TypeScript (and optionally `HPD_LSP_SMOKE_TYPESCRIPT_ROOT`) or `HPD_LSP_SMOKE_CSHARP=1` with `csharp-ls` available on `PATH` for the C# startup, diagnostics-correction, UTF-16 document, and shutdown lifecycle test.
 

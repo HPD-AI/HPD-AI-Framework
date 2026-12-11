@@ -2,17 +2,19 @@
 
   <PropertyGroup>
     <IsPackable>true</IsPackable>
-    <RootNamespace>HPD.Agent.ToolHarness.Coding.TUI</RootNamespace>
+    <RootNamespace>HPD.Agent.Harness.Coding.TUI</RootNamespace>
     <AssemblyName>HPD-Agent.Harness.Coding.TUI</AssemblyName>
     <PackageId>HPD-Agent.Harness.Coding.TUI</PackageId>
-    <Description>Terminal UI contributions for the HPD-Agent coding toolharness.</Description>
+    <Description>Terminal UI for the HPD-Agent coding harness: thread extensions that fold coding events into rows and state, and the HPD-TUI cells, pages and theme that show them.</Description>
     <PackageTags>ai;agent;coding;tui;terminal;hpd-agent</PackageTags>
     <TreatWarningsAsErrors>false</TreatWarningsAsErrors>
   </PropertyGroup>
 
   <ItemGroup>
     <ProjectReference Include="../HPD-Agent.Harness.Coding/HPD-Agent.Harness.Coding.csproj" />
-    <ProjectReference Include="../../HPD-Agent.TUI.Legacy/HPD-Agent.TUI.Legacy.csproj" />
+    <ProjectReference Include="../../HPD-Agent.TUI/HPD-Agent.TUI.csproj" />
+    <ProjectReference Include="../../../../HPD-TUI.Framework/src/HPD-TUI.csproj" Condition="'$(UsePublishedHpdDependencies)' != 'true'" />
+    <PackageReference Include="HPD-TUI" Version="$(HPDTuiVersion)" Condition="'$(UsePublishedHpdDependencies)' == 'true'" />
     <PackageReference Include="Microsoft.CodeAnalysis.PublicApiAnalyzers" Version="3.3.4" PrivateAssets="all" />
     <AdditionalFiles Include="PublicAPI.Shipped.txt" />
     <AdditionalFiles Include="PublicAPI.Unshipped.txt" />

@@ -2,7 +2,7 @@ using BenchmarkDotNet.Configs;
 using BenchmarkDotNet.Exporters;
 using BenchmarkDotNet.Exporters.Json;
 using BenchmarkDotNet.Running;
-using HPD.Agent.ToolHarness.Coding.TUI.Benchmarks;
+using HPD.Agent.Harness.Coding.TUI.Benchmarks;
 
 if (args.Contains("--evidence", StringComparer.Ordinal))
 {

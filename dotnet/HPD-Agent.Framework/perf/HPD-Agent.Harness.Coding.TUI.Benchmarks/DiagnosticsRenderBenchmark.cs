@@ -1,25 +1,24 @@
 using BenchmarkDotNet.Attributes;
-using HPD.Agent.TUI.Application;
 
-namespace HPD.Agent.ToolHarness.Coding.TUI.Benchmarks;
+namespace HPD.Agent.Harness.Coding.TUI.Benchmarks;
 
 [MemoryDiagnoser]
 public class DiagnosticsRenderBenchmark
 {
-    private AgentTuiSessionState _none = null!;
-    private AgentTuiSessionState _ten = null!;
-    private AgentTuiSessionState _thousand = null!;
+    private CodingBenchmarkState _none = null!;
+    private CodingBenchmarkState _ten = null!;
+    private CodingBenchmarkState _thousand = null!;
 
     [GlobalSetup]
-    public async Task Setup()
+    public void Setup()
     {
         _none = CodingBenchmarkScenarios.CreateState();
 
         _ten = CodingBenchmarkScenarios.CreateState();
-        await _ten.ApplyEventAsync(CodingBenchmarkScenarios.Diagnostics(10));
+        _ten.Apply(CodingBenchmarkScenarios.Diagnostics(10));
 
         _thousand = CodingBenchmarkScenarios.CreateState();
-        await _thousand.ApplyEventAsync(CodingBenchmarkScenarios.Diagnostics(1_000));
+        _thousand.Apply(CodingBenchmarkScenarios.Diagnostics(1_000));
     }
 
     [Benchmark(Baseline = true)]

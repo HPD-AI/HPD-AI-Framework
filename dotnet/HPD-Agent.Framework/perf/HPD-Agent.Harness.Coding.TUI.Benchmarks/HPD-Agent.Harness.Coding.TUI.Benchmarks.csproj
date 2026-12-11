@@ -15,6 +15,8 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\src\HPD-Agent.Harness\HPD-Agent.Harness.Coding.TUI\HPD-Agent.Harness.Coding.TUI.csproj" />
+    <ProjectReference Include="..\..\src\HPD-Agent.TUI\HPD-Agent.TUI.csproj" />
+    <ProjectReference Include="..\..\..\HPD-TUI.Framework\src\HPD-TUI.csproj" />
   </ItemGroup>
 
 </Project>

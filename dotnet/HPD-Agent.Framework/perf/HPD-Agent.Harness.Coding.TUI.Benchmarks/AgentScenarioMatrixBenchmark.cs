@@ -1,23 +1,22 @@
 using BenchmarkDotNet.Attributes;
-using HPD.Agent.TUI.Application;
 
-namespace HPD.Agent.ToolHarness.Coding.TUI.Benchmarks;
+namespace HPD.Agent.Harness.Coding.TUI.Benchmarks;
 
 /// <summary>Exercises every agent-level scenario named by the compositor proposal.</summary>
 [MemoryDiagnoser]
 public sealed class AgentScenarioMatrixBenchmark
 {
-    private AgentTuiSessionState _history = null!;
-    private AgentTuiSessionState _live = null!;
+    private CodingBenchmarkState _history = null!;
+    private CodingBenchmarkState _live = null!;
     private int _sequence;
 
     [GlobalSetup]
-    public async Task Setup()
+    public void Setup()
     {
         _history = CodingBenchmarkScenarios.CreateState();
-        await CodingBenchmarkScenarios.PopulateCommandAsync(_history, 1_000);
+        CodingBenchmarkScenarios.PopulateCommand(_history, 1_000);
         _live = CodingBenchmarkScenarios.CreateState();
-        await CodingBenchmarkScenarios.PopulateCommandAsync(_live, 100);
+        CodingBenchmarkScenarios.PopulateCommand(_live, 100);
         _ = CodingBenchmarkScenarios.RenderTranscript(_history, 100, 18);
         _ = CodingBenchmarkScenarios.RenderTranscript(_live, 100, 18);
     }
@@ -26,23 +25,23 @@ public sealed class AgentScenarioMatrixBenchmark
     public string ThousandEntryViewport() => CodingBenchmarkScenarios.RenderTranscript(_history, 100, 18);
 
     [Benchmark(Description = "append final entry")]
-    public async Task<string> AppendFinalEntry()
+    public string AppendFinalEntry()
     {
-        await _live.ApplyEventAsync(CodingBenchmarkScenarios.Output($"final-{_sequence++}\n"));
+        _live.Apply(CodingBenchmarkScenarios.Output($"final-{_sequence++}\n"));
         return CodingBenchmarkScenarios.RenderTranscript(_live, 100, 18);
     }
 
     [Benchmark(Description = "update live viewport tail")]
-    public async Task<string> UpdateLiveTail()
+    public string UpdateLiveTail()
     {
-        await _live.ApplyEventAsync(CodingBenchmarkScenarios.Output($"tail-{_sequence++}\n"));
+        _live.Apply(CodingBenchmarkScenarios.Output($"tail-{_sequence++}\n"));
         return CodingBenchmarkScenarios.RenderTranscript(_live, 100, 18);
     }
 
     [Benchmark(Description = "update non-visible keyed entry")]
-    public async Task<string> UpdateNonVisibleEntry()
+    public string UpdateNonVisibleEntry()
     {
-        await _history.ApplyEventAsync(CodingBenchmarkScenarios.Output($"offscreen-{_sequence++}\n"));
+        _history.Apply(CodingBenchmarkScenarios.Output($"offscreen-{_sequence++}\n"));
         return CodingBenchmarkScenarios.RenderTranscript(_history, 100, 18);
     }
 
@@ -50,10 +49,10 @@ public sealed class AgentScenarioMatrixBenchmark
     public string StatusOnlyStableTranscript() => CodingBenchmarkScenarios.RenderTranscript(_history, 100, 18);
 
     [Benchmark(Description = "stream 100KB markdown-equivalent chunks")]
-    public async Task<string> StreamHundredKilobytes()
+    public string StreamHundredKilobytes()
     {
         var state = CodingBenchmarkScenarios.CreateState();
-        await CodingBenchmarkScenarios.PopulateCommandAsync(state, 1_000, line: $"**token** {new string('m', 90)}\n");
+        CodingBenchmarkScenarios.PopulateCommand(state, 1_000, line: $"**token** {new string('m', 90)}\n");
         return CodingBenchmarkScenarios.RenderTranscript(state, 100, 18);
     }
 

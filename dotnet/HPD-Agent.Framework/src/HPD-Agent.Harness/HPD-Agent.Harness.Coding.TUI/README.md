@@ -2,9 +2,10 @@
 
 [![NuGet](https://img.shields.io/nuget/v/HPD-Agent.Harness.Coding.TUI.svg)](https://www.nuget.org/packages/HPD-Agent.Harness.Coding.TUI)
 
-Coding-focused terminal presentation for HPD Agent. This package adds semantic
-transcript rows for coding tool calls, command execution, file edits, diagnostics,
-language-server status, debugging, and subagents.
+Coding-focused terminal presentation for HPD Agent. This package adds thread extensions
+that turn coding tool calls, command execution, file edits, diagnostics, language-server
+status, debugging, and subagents into transcript rows and state, and the cells and pages
+that show them.
 
 Use it with `HPD-Agent.TUI` and `HPD-Agent.Harness.Coding`. It supplies presentation;
 the host still owns the agent, provider, session store, workspace, and terminal.
@@ -15,65 +16,64 @@ the host still owns the agent, provider, session store, workspace, and terminal.
 dotnet add package HPD-Agent.Harness.Coding.TUI
 ```
 
-## Compose the coding agent
+## Compose the coding TUI
+
+Each coding feature is a thread extension. Pass the ones you want to the thread, show their rows in the transcript,
+and add the pages you want. Nothing is wired for you.
 
 ```csharp
-using HPD.Agent.Sandbox;
+using HPD.Agent.Harness.Coding.TUI;
+using HPD.Agent.Harness.Coding.TUI.Threads;
 using HPD.Agent.TUI;
-using HPD.Agent.TUI.Runtime;
-using HPD.Agent.ToolHarness.Coding;
-using HPD.Agent.ToolHarness.Coding.TUI;
-using HPD.Environment.HostProcess;
+using HPD.Agent.TUI.Threads;
+using HPD.TUI.Transcript;
 
-var scope = new AgentTuiRuntimeScope(agentId, sessionId, threadId);
+var exploration = new CodingExploration();
+var commands = new CodingCommands();
+var files = new CodingFileChanges();
+var debugger = new CodingDebugger();
+var servers = new CodingLanguageServers();
+var subAgents = new CodingSubAgents();
+var harness = new CodingHarnessTools();
 
-var definition = new AgentConfig()
-    .WithName("Coding agent")
-    .WithProvider("openrouter", modelId)
-    .WithToolHarness<CodingToolHarness>();
+var thread = await AgentThread.OpenAsync(services, app.AsThreadDispatcher(), target, new AgentThreadOptions
+{
+    Hierarchy = AgentEventHierarchy.ThreadAndDescendants,
+    Extensions = [exploration, commands, files, debugger, servers, subAgents, harness]
+});
 
-await using var runtime = await new AgentRuntimeBuilder()
-    .WithSandbox(new HostProcessProviderModule(), HostProcessSandbox.ForDirectory(workspacePath))
-    .WithPermissions()
-    .AddAgent(agentId, definition)
-    .BuildAsync();
+var theme = CodingHarnessTuiTheme.Default;
+thread.MapTranscript(transcript, new AgentTranscriptOptions().AddCodingItems());
+var renderers = new TranscriptRenderers().AddAgentCells().AddCodingCells(theme);
 
-await using var tuiRuntime = new InMemoryAgentTuiRuntime(runtime, scope);
-await using var app = HpdAgentTuiApp.Create(
-    tuiRuntime,
-    new DirectAgentTuiExecutionTarget(scope),
-    tui => tui
-        .AddAgentTuiDefaults()
-        .AddCodingHarnessTui());
-
-await app.RunAsync();
+pages.Add(new DebugStatusPage(thread.Projection, debugger, theme));
+pages.Add(new LanguageServerStatusPage(thread.Projection, servers, theme));
+pages.Add(new CodingCommandsPage(thread.Projection, commands, theme));
+pages.Add(new CodingBackgroundCommandsPage(thread.Projection, commands, theme));
+app.Commands.Register(DebugStatusPage.Command(navigation));
+app.Commands.Register(LanguageServerStatusPage.Command(navigation));
 ```
 
-`WithPermissions()` on the runtime builder is required when the selected coding capabilities are
-permission-governed. `AddAgentTuiDefaults()` supplies the permission dialog;
-`AddCodingHarnessTui()` supplies the coding presentation.
+## Features
 
-Configure `WithSandbox` with the app’s Environment provider and a default workspace or a workspace resolver. To select a registered workspace per input, set `AgentRunConfig.Workspace` to its `AgentWorkspaceReference`. The coding harness uses the workspace and process capabilities resolved by the sandbox.
+| Extension | Rows | State and pages |
+| --- | --- | --- |
+| `CodingExploration` | One row per assistant message folding its ReadFile, Grep, GlobSearch and ListDirectory calls (at most 64). | `CodingExplorationState` |
+| `CodingCommands` | One row per command: lifecycle, bounded output (400 lines, 64 KB), exit state. Background stop and output results update the earlier row. | `CodingCommandsState`; `CodingCommandsPage`, `CodingBackgroundCommandsPage` |
+| `CodingFileChanges` | One row per edit or write with its diff; diagnostics attach to the latest change of their file. | `CodingFileChangesState` |
+| `CodingLanguageServers` | None. | `CodingLanguageServersState`; `LanguageServerStatusPage` and `/lsp` |
+| `CodingDebugger` | Debug calls while they run, session start and completion, stops, and breakpoints as they resolve and are hit. | `CodingDebuggerState`; `DebugStatusPage` and `/debug` |
+| `CodingSubAgents` | One row per delegation. | `CodingSubAgentsState` |
+| `CodingHarnessTools` | One row per thread while the coding tools expand. | `CodingHarnessToolsState` |
 
-## What the TUI presents
+Each extension claims the tool calls it shows, so their default tool rows are hidden. Rows are keyed by id, so a
+reconnect that reads the journal again updates rows instead of adding them.
 
-- Collapsed and expanded coding tool activity.
-- Foreground and background command lifecycle, bounded output, and exit state.
-- Compact file diffs with add/remove styling.
-- Language-server diagnostics, activation state, and the `/lsp` inspection page.
-- Debugger lifecycle, breakpoints, stopped state, and the `/debug` inspection page.
-- Subagent invocation and navigation presentation.
-- Source views with line numbers, stable highlighting, and explicit truncation.
-
-The package accepts `CodingHarnessTuiTheme` when an application needs to replace
-the default coding colors. Transcript cells and renderer keys are public so an
-application can provide targeted renderer replacements without rebuilding the
-whole shell.
-
-## Composition boundaries
-
-`AddCodingHarnessTui()` is the standard entry point. The individual
-`AddCoding*Tui()` extension methods are available for selective composition.
+The row payloads in `HPD.Agent.Harness.Coding.TUI.Threads` are plain records with no terminal types, so other front
+ends can read the same state. The cells, renderers, views, pages and `CodingHarnessTuiTheme` are in
+`HPD.Agent.Harness.Coding.TUI`. To replace one cell's drawing, add a renderer for its cell type after
+`AddCodingCells`. Source excerpts (diffs, breakpoints and stops) use HPD-TUI's `AnnotatedSourceView` with
+`CodingHarnessTuiTheme.SourceTheme`.
 
 The coding TUI does not:
 
@@ -82,9 +82,6 @@ The coding TUI does not:
 - install language servers or debug adapters;
 - provide session durability;
 - bypass permission or sandbox policy.
-
-See the `HPD-Agent.TUI` package for terminal behavior, transcript history modes,
-cancellation, queueing, model selection, and embedding details.
 
 ## Documentation and source
 

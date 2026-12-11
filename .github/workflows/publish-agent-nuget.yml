@@ -200,9 +200,6 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y gcc gcc-aarch64-linux-gnu
 
-      - name: Build bundled coding TUI assets
-        run: dotnet build dotnet/HPD-Agent.Framework/src/HPD-Agent.Harness/HPD-Agent.Harness.Coding.TUI/HPD-Agent.Harness.Coding.TUI.csproj --configuration Release
-
       - name: Validate and pack Agent packages
         env:
           INPUT_HPD_ENVIRONMENT_VERSION: ${{ inputs.hpd_environment_version }}
@@ -406,6 +403,10 @@ jobs:
 
           unzip -l "$CODING_PACKAGE" | tee /tmp/hpd-coding-package.txt
           grep -q "analyzers/dotnet/cs/HPD-Agent.Harness.Coding.SourceGenerator.dll" /tmp/hpd-coding-package.txt
+          if grep -qE "lib/[^/]+/(HPD-Agent\.Harness\.Coding\.TUI|HPD-Agent\.TUI[^/]*|HPD\.TUI)\.dll" /tmp/hpd-coding-package.txt; then
+            echo "HPD-Agent.ToolHarness.Coding must not carry TUI assemblies; the coding TUI is its own package"
+            exit 1
+          fi
 
           unzip -l "$CODING_TUI_PACKAGE" | tee /tmp/hpd-coding-tui-package.txt
           grep -q "lib/net10.0/HPD-Agent.Harness.Coding.TUI.dll" /tmp/hpd-coding-tui-package.txt
