@@ -7,9 +7,15 @@ public enum HistoryChangePolicy
 {
     /// <summary>Leave the transcript unchanged and report <see cref="TranscriptMutationStatus.CannotRetract"/>.</summary>
     Reject,
-    /// <summary>Apply the change and start a new visible history epoch below the old scrollback.</summary>
+    /// <summary>
+    /// Apply the change and start a new visible history epoch below the old scrollback. The default: it works on every
+    /// terminal.
+    /// </summary>
     VisibleEpochBoundary,
-    /// <summary>Apply the change, clear terminal scrollback and write the history again.</summary>
+    /// <summary>
+    /// Apply the change, clear terminal scrollback and write the history again. Needs a terminal that can clear its
+    /// scrollback.
+    /// </summary>
     ClearAndReplay,
     /// <summary>Apply the change and switch to the alternate screen.</summary>
     SwitchToAlternateScreen
@@ -60,7 +66,7 @@ public sealed class TranscriptModel : TuiModel
     private TranscriptSequence _entries = TranscriptSequence.Empty;
     private readonly Dictionary<string, int> _entryKeys = new(StringComparer.Ordinal);
     private int _historyEpoch;
-    private HistoryChangePolicy _historyResetPolicy = HistoryChangePolicy.ClearAndReplay;
+    private HistoryChangePolicy _historyResetPolicy = HistoryChangePolicy.VisibleEpochBoundary;
     private int _committedCount;
     private string? _publishedPartialSource;
     private bool _publishedPartialFinal;
@@ -102,7 +108,7 @@ public sealed class TranscriptModel : TuiModel
     /// <summary>Adds a live entry, or replaces the entry with the same <see cref="TranscriptEntry.Key"/>.</summary>
     /// <param name="entry">The entry; it must have a key.</param>
     /// <param name="policy">What to do if the entry is already in scrollback.</param>
-    public TranscriptMutationResult UpsertLive(TranscriptEntry entry, HistoryChangePolicy policy = HistoryChangePolicy.ClearAndReplay)
+    public TranscriptMutationResult UpsertLive(TranscriptEntry entry, HistoryChangePolicy policy = HistoryChangePolicy.VisibleEpochBoundary)
     {
         ArgumentNullException.ThrowIfNull(entry);
         if (entry.Key is null) throw new ArgumentException("Live transcript entries require a key.", nameof(entry));
@@ -127,7 +133,7 @@ public sealed class TranscriptModel : TuiModel
     /// <param name="finalEntry">The final entry; its key is set to <paramref name="key"/>.</param>
     /// <param name="policy">What to do if the entry is already in scrollback.</param>
     public TranscriptMutationResult FinalizeLive(string key, TranscriptEntry finalEntry,
-        HistoryChangePolicy policy = HistoryChangePolicy.ClearAndReplay)
+        HistoryChangePolicy policy = HistoryChangePolicy.VisibleEpochBoundary)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(key);
         ArgumentNullException.ThrowIfNull(finalEntry);
@@ -186,7 +192,7 @@ public sealed class TranscriptModel : TuiModel
     /// <param name="predicate">Selects entries to remove.</param>
     /// <param name="policy">What to do if a matching entry is already in scrollback.</param>
     public TranscriptMutationResult RemoveWhere(Func<TranscriptEntry, bool> predicate,
-        HistoryChangePolicy policy = HistoryChangePolicy.ClearAndReplay)
+        HistoryChangePolicy policy = HistoryChangePolicy.VisibleEpochBoundary)
     {
         ArgumentNullException.ThrowIfNull(predicate);
 
@@ -216,7 +222,7 @@ public sealed class TranscriptModel : TuiModel
     /// <param name="replacement">The final entry to put in their place.</param>
     /// <param name="policy">What to do if a matching entry is already in scrollback.</param>
     public TranscriptMutationResult ReplaceWhereWith(Func<TranscriptEntry, bool> predicate, TranscriptEntry replacement,
-        HistoryChangePolicy policy = HistoryChangePolicy.ClearAndReplay)
+        HistoryChangePolicy policy = HistoryChangePolicy.VisibleEpochBoundary)
     {
         ArgumentNullException.ThrowIfNull(predicate);
         ArgumentNullException.ThrowIfNull(replacement);
@@ -237,7 +243,7 @@ public sealed class TranscriptModel : TuiModel
 
     /// <summary>Removes every entry and starts a new history epoch.</summary>
     /// <param name="policy">What to do if entries are already in scrollback.</param>
-    public TranscriptMutationResult ClearAll(HistoryChangePolicy policy = HistoryChangePolicy.ClearAndReplay)
+    public TranscriptMutationResult ClearAll(HistoryChangePolicy policy = HistoryChangePolicy.VisibleEpochBoundary)
     {
         if (PublishedEntryCount != 0 && policy == HistoryChangePolicy.Reject) return CannotRetract();
         var count = _entries.Count;
@@ -256,7 +262,7 @@ public sealed class TranscriptModel : TuiModel
     /// <param name="replacement">The entry that becomes the whole history.</param>
     /// <param name="policy">What to do if entries are already in scrollback.</param>
     public TranscriptMutationResult ReplaceHistoryWith(TranscriptEntry replacement,
-        HistoryChangePolicy policy = HistoryChangePolicy.ClearAndReplay)
+        HistoryChangePolicy policy = HistoryChangePolicy.VisibleEpochBoundary)
     {
         ArgumentNullException.ThrowIfNull(replacement);
 
