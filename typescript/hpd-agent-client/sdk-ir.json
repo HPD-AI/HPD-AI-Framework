@@ -1,8 +1,8 @@
 {
   "irVersion": "1.0",
   "generatorVersion": "0.1.0",
-  "sourceOpenApiSha256": "sha256:7c53413fd9c50760553225fc98142c7679d6df546d26071642a366cc1a5d8ad8",
-  "eventDigest": "a70ff9aa46cca77afd9f3884f319401ac98f58a2f1f4f9a05c17b347e08a8944",
+  "sourceOpenApiSha256": "sha256:389bd2a076086c43f2dd8139949c3a095dab169b127f219b49d96871f997ef5c",
+  "eventDigest": "345d0f6b41019245630047a6f4606072982586227ab598494ebf3e11ae1427ee",
   "inputDigest": "sha256:6601e6f18271d0f5d8ef8d892588718b871a52a093a10a0044a8c2b63d3fe093",
   "api": {
     "title": "HPD Agent API",
@@ -40139,11 +40139,33 @@
             }
           },
           {
-            "name": "isError",
+            "name": "disposition",
+            "required": true,
+            "type": {
+              "kind": "enum",
+              "nullable": false,
+              "enumValues": [
+                "Success",
+                "InvalidInput",
+                "UnknownTarget",
+                "Denied",
+                "ShortCircuited",
+                "Failed",
+                "Interrupted",
+                "Cancelled",
+                "TimedOut",
+                "BackgroundAccepted",
+                "OutputToolTerminated",
+                "EffectUnknown"
+              ]
+            }
+          },
+          {
+            "name": "dispositionReasonCode",
             "required": false,
             "type": {
               "kind": "primitive",
-              "primitive": "boolean",
+              "primitive": "string",
               "nullable": true
             }
           },
@@ -40319,12 +40341,13 @@
         ],
         "requiredProperties": [
           "callId",
+          "disposition",
           "result",
           "type"
         ],
         "objectModel": true,
         "annotations": {
-          "x-hpd-event-contract-digest": "c2a6305a98d61336deb6c1ec2dd90edbcf7abe520f58a508403a906d89320f83",
+          "x-hpd-event-contract-digest": "f0c194011add77e634e36e96364e083a02a55736451cbf84875d11c8b69e2a62",
           "x-hpd-event-discriminator": "TOOL_CALL_RESULT",
           "x-hpd-event-durability": "Durable",
           "x-hpd-event-family": "tool",

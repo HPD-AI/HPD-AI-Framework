@@ -4303,7 +4303,8 @@ export interface HPDAgentToolCallResultEvent {
   messageTurnId?: string | null;
   kind?: number | null;
   messageId?: string | null;
-  isError?: boolean | null;
+  disposition: "Success" | "InvalidInput" | "UnknownTarget" | "Denied" | "ShortCircuited" | "Failed" | "Interrupted" | "Cancelled" | "TimedOut" | "BackgroundAccepted" | "OutputToolTerminated" | "EffectUnknown";
+  dispositionReasonCode?: string | null;
   eventId?: string | null;
   threadSequenceNumber?: number | null;
   sessionId?: string | null;

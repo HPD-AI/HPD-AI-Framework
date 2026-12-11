@@ -1,11 +1,11 @@
 {
-  "TypeCount": 1474,
-  "MethodCount": 5689,
-  "ConstructorCount": 976,
-  "PropertyCount": 5112,
-  "FieldCount": 982,
+  "TypeCount": 1480,
+  "MethodCount": 5717,
+  "ConstructorCount": 979,
+  "PropertyCount": 5136,
+  "FieldCount": 998,
   "EventCount": 1,
-  "Fingerprint": "9559d532456a4f25392b3bf3742d4a4503543d830b5a5b56d59e3649998c1218",
+  "Fingerprint": "5d035a240f961e0437ab5674efe8ff67db90aecfa3bf864bf247d50e47ac3558",
   "Types": [
     {
       "FullName": "AIDescriptionAttribute",
@@ -1556,7 +1556,6 @@
         "System.String[]System.String[]static HPD.Agent.AgentConfig UseTextToSpeechClientMiddleware(System.String[]HPD.Agent.AgentConfig config,System.String[]System.Func\u003CMicrosoft.Extensions.AI.ITextToSpeechClient,System.IServiceProvider,Microsoft.Extensions.AI.ITextToSpeechClient\u003E middleware)",
         "System.String[]System.String[]static HPD.Agent.AgentConfig WithChatClient(System.String[]HPD.Agent.AgentConfig config,System.String[]Microsoft.Extensions.AI.IChatClient client)",
         "System.String[]System.String[]static HPD.Agent.AgentConfig WithDistributedCaching(System.String[]HPD.Agent.AgentConfig config,System.String[]Microsoft.Extensions.Caching.Distributed.IDistributedCache? storage = null,System.String[]System.Action\u003CMicrosoft.Extensions.AI.DistributedCachingChatClient\u003E? configure = null)",
-        "System.String[]System.String[]static HPD.Agent.AgentConfig WithErrorDetector(System.String[]HPD.Agent.AgentConfig config,System.String[]System.Func\u003CMicrosoft.Extensions.AI.FunctionResultContent,System.Boolean\u003E detector)",
         "System.String[]System.String[]static HPD.Agent.AgentConfig WithExternalPIIDetector(System.String[]HPD.Agent.AgentConfig config,System.String[]System.Func\u003CSystem.String,System.Threading.CancellationToken,System.Threading.Tasks.Task\u003CSystem.Collections.Generic.IEnumerable\u003CHPD.Agent.PIIMatch\u003E\u003E\u003E detector)",
         "System.String[]System.String[]static HPD.Agent.AgentConfig WithFunctionRetryStrategy(System.String[]HPD.Agent.AgentConfig config,System.String[]System.Func\u003CSystem.Exception,System.Int32,System.Threading.CancellationToken,System.Threading.Tasks.Task\u003CSystem.Nullable\u003CSystem.TimeSpan\u003E\u003E\u003E strategy)",
         "System.String[]System.String[]static HPD.Agent.AgentConfig WithInstructions(System.String[]HPD.Agent.AgentConfig config,System.String[]System.String instructions)",
@@ -11256,6 +11255,56 @@
       "Events": []
     },
     {
+      "FullName": "HPD.Agent.FunctionBodySettlement",
+      "Attributes": [
+        "[JsonConverterAttribute(typeof(System.Text.Json.Serialization.JsonStringEnumConverter\u003CHPD.Agent.FunctionBodySettlement\u003E))]"
+      ],
+      "BaseType": "System.Enum",
+      "Interfaces": [
+        "System.IComparable",
+        "System.IConvertible",
+        "System.IFormattable",
+        "System.ISpanFormattable"
+      ],
+      "Constructors": [],
+      "Methods": [],
+      "Properties": [],
+      "Fields": [
+        "System.String[]System.Int32 value__",
+        "System.String[]const HPD.Agent.FunctionBodySettlement NotStarted = 0",
+        "System.String[]const HPD.Agent.FunctionBodySettlement Settled = 1",
+        "System.String[]const HPD.Agent.FunctionBodySettlement Unsettled = 2"
+      ],
+      "Events": []
+    },
+    {
+      "FullName": "HPD.Agent.FunctionCallOutcome",
+      "Attributes": [],
+      "BaseType": "System.Object",
+      "Interfaces": [
+        "System.IEquatable\u003CHPD.Agent.FunctionCallOutcome\u003E"
+      ],
+      "Constructors": [
+        "System.String[].ctor(System.String[]System.String CallId,System.String[]System.String? FunctionName,System.String[]HPD.Agent.FunctionInvocationOutcome Outcome,System.String[]HPD.Agent.FunctionBodySettlement Settlement)"
+      ],
+      "Methods": [
+        "System.String[]System.String[]HPD.Agent.FunctionCallOutcome \u003CClone\u003E$()",
+        "System.String[]System.String[]System.Boolean Equals(System.String[]HPD.Agent.FunctionCallOutcome? other)",
+        "System.String[]System.String[]System.Void Deconstruct(System.String[]out System.String CallId,System.String[]out System.String? FunctionName,System.String[]out HPD.Agent.FunctionInvocationOutcome Outcome,System.String[]out HPD.Agent.FunctionBodySettlement Settlement)",
+        "System.String[]System.String[]override System.Boolean Equals(System.String[]System.Object? obj)",
+        "System.String[]System.String[]override System.Int32 GetHashCode()",
+        "System.String[]System.String[]override System.String ToString()"
+      ],
+      "Properties": [
+        "System.String[]HPD.Agent.FunctionBodySettlement Settlement { get; init; }",
+        "System.String[]HPD.Agent.FunctionInvocationOutcome Outcome { get; init; }",
+        "System.String[]System.String CallId { get; init; }",
+        "System.String[]System.String? FunctionName { get; init; }"
+      ],
+      "Fields": [],
+      "Events": []
+    },
+    {
       "FullName": "HPD.Agent.FunctionCollapseMetadata",
       "Attributes": [],
       "BaseType": "System.Object",
@@ -11383,6 +11432,91 @@
       "Properties": [
         "System.String[]HPD.Agent.FunctionInvocationAuditProjection Invocation { get; init; }",
         "System.String[]HPD.Events.EventKind Kind { get; init; }"
+      ],
+      "Fields": [],
+      "Events": []
+    },
+    {
+      "FullName": "HPD.Agent.FunctionInvocationDisposition",
+      "Attributes": [
+        "[JsonConverterAttribute(typeof(System.Text.Json.Serialization.JsonStringEnumConverter\u003CHPD.Agent.FunctionInvocationDisposition\u003E))]"
+      ],
+      "BaseType": "System.Enum",
+      "Interfaces": [
+        "System.IComparable",
+        "System.IConvertible",
+        "System.IFormattable",
+        "System.ISpanFormattable"
+      ],
+      "Constructors": [],
+      "Methods": [],
+      "Properties": [],
+      "Fields": [
+        "System.String[]System.Int32 value__",
+        "System.String[]const HPD.Agent.FunctionInvocationDisposition BackgroundAccepted = 9",
+        "System.String[]const HPD.Agent.FunctionInvocationDisposition Cancelled = 7",
+        "System.String[]const HPD.Agent.FunctionInvocationDisposition Denied = 3",
+        "System.String[]const HPD.Agent.FunctionInvocationDisposition EffectUnknown = 11",
+        "System.String[]const HPD.Agent.FunctionInvocationDisposition Failed = 5",
+        "System.String[]const HPD.Agent.FunctionInvocationDisposition Interrupted = 6",
+        "System.String[]const HPD.Agent.FunctionInvocationDisposition InvalidInput = 1",
+        "System.String[]const HPD.Agent.FunctionInvocationDisposition OutputToolTerminated = 10",
+        "System.String[]const HPD.Agent.FunctionInvocationDisposition ShortCircuited = 4",
+        "System.String[]const HPD.Agent.FunctionInvocationDisposition Success = 0",
+        "System.String[]const HPD.Agent.FunctionInvocationDisposition TimedOut = 8",
+        "System.String[]const HPD.Agent.FunctionInvocationDisposition UnknownTarget = 2"
+      ],
+      "Events": []
+    },
+    {
+      "FullName": "HPD.Agent.FunctionInvocationDispositionExtensions",
+      "Attributes": [],
+      "BaseType": "System.Object",
+      "Interfaces": [],
+      "Constructors": [],
+      "Methods": [
+        "System.String[]System.String[]static System.Boolean IsError(System.String[]HPD.Agent.FunctionInvocationDisposition disposition)",
+        "System.String[]System.String[]static System.Boolean IsSuccess(System.String[]HPD.Agent.FunctionInvocationDisposition disposition)"
+      ],
+      "Properties": [],
+      "Fields": [],
+      "Events": []
+    },
+    {
+      "FullName": "HPD.Agent.FunctionInvocationOutcome",
+      "Attributes": [],
+      "BaseType": "System.Object",
+      "Interfaces": [
+        "System.IEquatable\u003CHPD.Agent.FunctionInvocationOutcome\u003E"
+      ],
+      "Constructors": [
+        "System.String[].ctor(System.String[]HPD.Agent.FunctionInvocationDisposition Disposition,System.String[]System.String? ReasonCode = null)"
+      ],
+      "Methods": [
+        "System.String[]System.String[]HPD.Agent.FunctionInvocationOutcome \u003CClone\u003E$()",
+        "System.String[]System.String[]System.Boolean Equals(System.String[]HPD.Agent.FunctionInvocationOutcome? other)",
+        "System.String[]System.String[]System.Void Deconstruct(System.String[]out HPD.Agent.FunctionInvocationDisposition Disposition,System.String[]out System.String? ReasonCode)",
+        "System.String[]System.String[]override System.Boolean Equals(System.String[]System.Object? obj)",
+        "System.String[]System.String[]override System.Int32 GetHashCode()",
+        "System.String[]System.String[]override System.String ToString()",
+        "System.String[]System.String[]static HPD.Agent.FunctionInvocationOutcome BackgroundAccepted(System.String[]System.String? reasonCode = null)",
+        "System.String[]System.String[]static HPD.Agent.FunctionInvocationOutcome Cancelled(System.String[]System.String? reasonCode = null)",
+        "System.String[]System.String[]static HPD.Agent.FunctionInvocationOutcome Denied(System.String[]System.String? reasonCode = null)",
+        "System.String[]System.String[]static HPD.Agent.FunctionInvocationOutcome EffectUnknown(System.String[]System.String? reasonCode = null)",
+        "System.String[]System.String[]static HPD.Agent.FunctionInvocationOutcome Failed(System.String[]System.String? reasonCode = null)",
+        "System.String[]System.String[]static HPD.Agent.FunctionInvocationOutcome Interrupted(System.String[]System.String? reasonCode = null)",
+        "System.String[]System.String[]static HPD.Agent.FunctionInvocationOutcome InvalidInput(System.String[]System.String? reasonCode = null)",
+        "System.String[]System.String[]static HPD.Agent.FunctionInvocationOutcome OutputToolTerminated(System.String[]System.String? reasonCode = null)",
+        "System.String[]System.String[]static HPD.Agent.FunctionInvocationOutcome ShortCircuited(System.String[]System.String? reasonCode = null)",
+        "System.String[]System.String[]static HPD.Agent.FunctionInvocationOutcome TimedOut(System.String[]System.String? reasonCode = null)",
+        "System.String[]System.String[]static HPD.Agent.FunctionInvocationOutcome UnknownTarget(System.String[]System.String? reasonCode = null)"
+      ],
+      "Properties": [
+        "System.String[]HPD.Agent.FunctionInvocationDisposition Disposition { get; init; }",
+        "System.String[]System.Boolean IsError { get; }",
+        "System.String[]System.Boolean IsSuccess { get; }",
+        "System.String[]System.String? ReasonCode { get; init; }",
+        "System.String[]static HPD.Agent.FunctionInvocationOutcome Success { get; }"
       ],
       "Fields": [],
       "Events": []
@@ -15292,10 +15426,15 @@
         "HPD.Agent.IConfigContext"
       ],
       "Constructors": [],
-      "Methods": [],
+      "Methods": [
+        "System.String[]System.String[]System.Void SetOutcome(System.String[]HPD.Agent.FunctionInvocationOutcome outcome)"
+      ],
       "Properties": [
         "System.String[]HPD.Agent.AgentRunConfig RunConfig { get; }",
         "System.String[]HPD.Agent.CommittedToolBodyOperation? CommittedToolBodyOperation { get; private set; }",
+        "System.String[]HPD.Agent.FunctionBodySettlement Settlement { get; }",
+        "System.String[]HPD.Agent.FunctionInvocationOutcome OriginalOutcome { get; }",
+        "System.String[]HPD.Agent.FunctionInvocationOutcome Outcome { get; private set; }",
         "System.String[]HPD.Agent.Middleware.ToolInvocationInfo? Invocation { get; }",
         "System.String[]HPD.Agent.Middleware.ToolResultMetadata ResultMetadata { get; }",
         "System.String[]HPD.Agent.ResolvedFunctionInvocation? InvocationMode { get; }",
@@ -15304,6 +15443,7 @@
         "System.String[]System.Boolean IsSkillFunction { get; }",
         "System.String[]System.Boolean IsSuccess { get; }",
         "System.String[]System.Boolean IsToolHarnessFunction { get; }",
+        "System.String[]System.Boolean OutcomeChanged { get; }",
         "System.String[]System.Exception? Exception { get; set; }",
         "System.String[]System.Nullable\u003CSystem.Int32\u003E? ToolCallIndex { get; }",
         "System.String[]System.Object? OriginalResult { get; }",
@@ -15351,11 +15491,14 @@
         "HPD.Agent.IConfigContext"
       ],
       "Constructors": [],
-      "Methods": [],
+      "Methods": [
+        "System.String[]System.String[]HPD.Agent.FunctionCallOutcome? GetOutcome(System.String[]System.String callId)"
+      ],
       "Properties": [
         "System.String[]HPD.Agent.AgentRunConfig RunConfig { get; }",
         "System.String[]System.Boolean AllToolsSucceeded { get; }",
         "System.String[]System.Boolean AnyToolFailed { get; }",
+        "System.String[]System.Collections.Generic.IReadOnlyDictionary\u003CSystem.String,HPD.Agent.FunctionCallOutcome\u003E ToolOutcomes { get; }",
         "System.String[]System.Collections.Generic.IReadOnlyList\u003CMicrosoft.Extensions.AI.FunctionResultContent\u003E ToolResults { get; }",
         "System.String[]System.Int32 Iteration { get; }"
       ],
@@ -15877,24 +16020,31 @@
         "HPD.Agent.IConfigContext"
       ],
       "Constructors": [],
-      "Methods": [],
+      "Methods": [
+        "System.String[]System.String[]System.Void Block(System.String[]HPD.Agent.FunctionInvocationOutcome outcome,System.String[]System.Object? result,System.String[]HPD.Agent.FunctionBodySettlement settlement = NotStarted)",
+        "System.String[]System.String[]System.Void SetUnknownTargetResult(System.String[]System.Object? result,System.String[]System.String? reasonCode = null)"
+      ],
       "Properties": [
         "System.String[]HPD.Agent.AgentRunConfig RunConfig { get; }",
         "System.String[]HPD.Agent.ClientTools.IClientToolOperationRegistry? ClientToolOperations { get; }",
+        "System.String[]HPD.Agent.FunctionBodySettlement BlockSettlement { get; private set; }",
+        "System.String[]HPD.Agent.FunctionInvocationOutcome? BlockOutcome { get; private set; }",
         "System.String[]HPD.Agent.Middleware.ToolInvocationInfo? Invocation { get; }",
         "System.String[]HPD.Agent.Permissions.FunctionPermissionGrant? PermissionGrant { get; internal set; }",
         "System.String[]HPD.Agent.ResolvedFunctionInvocation? InvocationMode { get; }",
         "System.String[]Microsoft.Extensions.AI.AIFunction? Function { get; }",
-        "System.String[]System.Boolean BlockExecution { get; set; }",
+        "System.String[]System.Boolean IsBlocked { get; }",
         "System.String[]System.Boolean IsSkillFunction { get; }",
         "System.String[]System.Boolean IsToolHarnessFunction { get; }",
         "System.String[]System.Boolean PermissionRequired { get; internal set; }",
         "System.String[]System.Collections.Generic.IReadOnlyDictionary\u003CSystem.String,System.Object\u003E Arguments { get; }",
         "System.String[]System.Nullable\u003CSystem.Int32\u003E? ToolCallIndex { get; }",
-        "System.String[]System.Object? OverrideResult { get; set; }",
+        "System.String[]System.Object? BlockResult { get; private set; }",
+        "System.String[]System.Object? UnknownTargetResult { get; private set; }",
         "System.String[]System.String CallId { get; }",
         "System.String[]System.String? SkillName { get; }",
-        "System.String[]System.String? ToolHarnessName { get; }"
+        "System.String[]System.String? ToolHarnessName { get; }",
+        "System.String[]System.String? UnknownTargetReasonCode { get; private set; }"
       ],
       "Fields": [],
       "Events": []
@@ -16318,6 +16468,26 @@
       ],
       "Properties": [
         "System.String[]System.Boolean IncludeDetailedErrorsInChat { get; init; }"
+      ],
+      "Fields": [],
+      "Events": []
+    },
+    {
+      "FullName": "HPD.Agent.Middleware.Function.FunctionTimeoutException",
+      "Attributes": [],
+      "BaseType": "System.TimeoutException",
+      "Interfaces": [
+        "System.Runtime.Serialization.ISerializable"
+      ],
+      "Constructors": [
+        "System.String[].ctor(System.String[]System.String functionName,System.String[]System.TimeSpan timeout,System.String[]System.Threading.Tasks.Task bodyTask)"
+      ],
+      "Methods": [],
+      "Properties": [
+        "System.String[]HPD.Agent.FunctionBodySettlement Settlement { get; }",
+        "System.String[]System.String FunctionName { get; }",
+        "System.String[]System.Threading.Tasks.Task BodyTask { get; }",
+        "System.String[]System.TimeSpan Timeout { get; }"
       ],
       "Fields": [],
       "Events": []
@@ -17069,12 +17239,11 @@
         "System.String[]System.String[]override System.String ToString()"
       ],
       "Properties": [
+        "System.String[]HPD.Agent.FunctionBodySettlement Settlement { get; init; }",
+        "System.String[]HPD.Agent.FunctionInvocationOutcome Outcome { get; init; }",
         "System.String[]HPD.Agent.Middleware.ToolResultMetadata ResultMetadata { get; init; }",
         "System.String[]HPD.Agent.ToolResultPayload Payload { get; init; }",
-        "System.String[]System.Boolean Succeeded { get; init; }",
-        "System.String[]System.Boolean WasBlocked { get; init; }",
-        "System.String[]System.Boolean WasOutputTool { get; init; }",
-        "System.String[]System.Boolean WasUnknown { get; init; }",
+        "System.String[]System.Boolean Succeeded { get; }",
         "System.String[]System.Exception? Exception { get; init; }",
         "System.String[]System.Object? Result { get; init; }",
         "System.String[]System.String CallId { get; init; }",
@@ -19972,7 +20141,6 @@
         "System.String[]const System.String Client = \u0022client\u0022",
         "System.String[]const System.String ClientMiddleware = \u0022clientMiddleware\u0022",
         "System.String[]const System.String Credential = \u0022credential\u0022",
-        "System.String[]const System.String ErrorDetector = \u0022errorDetector\u0022",
         "System.String[]const System.String Function = \u0022function\u0022",
         "System.String[]const System.String HarnessContext = \u0022harnessContext\u0022",
         "System.String[]const System.String HarnessDependency = \u0022harnessDependency\u0022",
@@ -25917,7 +26085,6 @@
         "System.String[]HPD.Agent.ConsecutiveErrorPolicy? ConsecutiveErrors { get; set; }",
         "System.String[]HPD.Agent.RetryPolicySection? Retry { get; set; }",
         "System.String[]HPD.Agent.TotalErrorPolicy? TotalErrors { get; set; }",
-        "System.String[]System.Func\u003CMicrosoft.Extensions.AI.FunctionResultContent,System.Boolean\u003E? ErrorDetector { get; set; }",
         "System.String[]System.Func\u003CSystem.Exception,System.Int32,System.Threading.CancellationToken,System.Threading.Tasks.Task\u003CSystem.Nullable\u003CSystem.TimeSpan\u003E\u003E\u003E? FunctionRetryStrategy { get; set; }",
         "System.String[]System.Func\u003CSystem.Exception,System.Int32,System.Threading.CancellationToken,System.Threading.Tasks.Task\u003CSystem.Nullable\u003CSystem.TimeSpan\u003E\u003E\u003E? ModelRetryStrategy { get; set; }",
         "System.String[]System.Nullable\u003CSystem.TimeSpan\u003E? FunctionTimeout { get; set; }"
@@ -27308,8 +27475,12 @@
         "[JsonSerializableAttribute(typeof(HPD.Agent.DirectSubAgentClientPropagation))]",
         "[JsonSerializableAttribute(typeof(HPD.Agent.EmbeddingsClientConfig))]",
         "[JsonSerializableAttribute(typeof(HPD.Agent.EndOfTurnClientConfig))]",
+        "[JsonSerializableAttribute(typeof(HPD.Agent.FunctionBodySettlement))]",
+        "[JsonSerializableAttribute(typeof(HPD.Agent.FunctionCallOutcome))]",
         "[JsonSerializableAttribute(typeof(HPD.Agent.FunctionInvocationAuditProjection))]",
         "[JsonSerializableAttribute(typeof(HPD.Agent.FunctionInvocationAuditedEvent))]",
+        "[JsonSerializableAttribute(typeof(HPD.Agent.FunctionInvocationDisposition))]",
+        "[JsonSerializableAttribute(typeof(HPD.Agent.FunctionInvocationOutcome))]",
         "[JsonSerializableAttribute(typeof(HPD.Agent.Goals.CreateGoalInputEvent))]",
         "[JsonSerializableAttribute(typeof(HPD.Agent.HarnessRunOverride))]",
         "[JsonSerializableAttribute(typeof(HPD.Agent.HostedFilesClientConfig))]",
@@ -27578,8 +27749,12 @@
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.EmbeddingsClientConfig\u003E EmbeddingsClientConfig { get; }",
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.EndOfTurnClientConfig\u003E EndOfTurnClientConfig { get; }",
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.FunctionArgumentIngressProvenance\u003E FunctionArgumentIngressProvenance { get; }",
+        "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.FunctionBodySettlement\u003E FunctionBodySettlement { get; }",
+        "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.FunctionCallOutcome\u003E FunctionCallOutcome { get; }",
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.FunctionInvocationAuditProjection\u003E FunctionInvocationAuditProjection { get; }",
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.FunctionInvocationAuditedEvent\u003E FunctionInvocationAuditedEvent { get; }",
+        "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.FunctionInvocationDisposition\u003E FunctionInvocationDisposition { get; }",
+        "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.FunctionInvocationOutcome\u003E FunctionInvocationOutcome { get; }",
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.Goals.CreateGoalInputEvent\u003E CreateGoalInputEvent { get; }",
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.Goals.GoalPolicyOverrideConfig\u003E GoalPolicyOverrideConfig { get; }",
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.Goals.GoalRunConfig\u003E GoalRunConfig { get; }",
@@ -33193,11 +33368,12 @@
         "System.String[]System.String[]virtual System.Boolean Equals(System.String[]HPD.Agent.ToolCallResultEvent? other)"
       ],
       "Properties": [
+        "System.String[]HPD.Agent.FunctionInvocationDisposition Disposition { get; init; }",
         "System.String[]HPD.Agent.ToolResultPayload Result { get; init; }",
         "System.String[]HPD.Events.EventKind Kind { get; init; }",
-        "System.String[]System.Boolean IsError { get; init; }",
         "System.String[]System.Nullable\u003CHPD.Agent.ToolCallType\u003E? CallType { get; init; }",
         "System.String[]System.String CallId { get; init; }",
+        "System.String[]System.String? DispositionReasonCode { get; init; }",
         "System.String[]System.String? MessageId { get; init; }",
         "System.String[]System.String? MessageTurnId { get; init; }",
         "System.String[]System.String? Name { get; init; }",
@@ -34238,7 +34414,6 @@
         "System.String[]System.String[]System.Threading.Tasks.Task BeforeIterationAsync(System.String[]HPD.Agent.Middleware.BeforeIterationContext context,System.String[]System.Threading.CancellationToken cancellationToken)"
       ],
       "Properties": [
-        "System.String[]System.Func\u003CMicrosoft.Extensions.AI.FunctionResultContent,System.Boolean\u003E? CustomErrorDetector { get; set; }",
         "System.String[]System.Int32 MaxTotalErrors { get; set; }",
         "System.String[]System.String TerminationMessageTemplate { get; set; }"
       ],
