@@ -13,8 +13,8 @@
   </PropertyGroup>
   <ItemGroup>
     <FrameworkReference Include="Microsoft.AspNetCore.App" />
-    <PackageReference Include="Microsoft.Extensions.ServiceDiscovery" Version="10.7.0" />
-    <PackageReference Include="Microsoft.Extensions.ServiceDiscovery.Dns" Version="10.7.0" />
+    <PackageReference Include="Microsoft.Extensions.ServiceDiscovery" Version="10.11.1" />
+    <PackageReference Include="Microsoft.Extensions.ServiceDiscovery.Dns" Version="10.11.1" />
     <ProjectReference Include="../HPD.Gateway/HPD.Gateway.csproj" />
   </ItemGroup>
 </Project>

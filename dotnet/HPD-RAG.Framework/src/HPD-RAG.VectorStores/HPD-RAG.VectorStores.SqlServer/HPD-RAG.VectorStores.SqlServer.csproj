@@ -12,6 +12,9 @@
     <ProjectReference Include="..\..\HPD-RAG.Core\HPD-RAG.Core.csproj" />
   </ItemGroup>
   <ItemGroup>
-    <PackageReference Include="Microsoft.SemanticKernel.Connectors.SqlServer" Version="1.*-*" />
+    <PackageReference Include="Microsoft.SemanticKernel.Connectors.SqlServer" Version="1.74.1-preview" />
+    <!-- Lifts the SQL client's System.Security.Cryptography.Pkcs past GHSA-846f-f764-76mx. -->
+    <PackageReference Include="System.Security.Cryptography.Pkcs" Version="10.0.16" Condition="'$(TargetFramework)' == 'net10.0'" />
+    <PackageReference Include="System.Security.Cryptography.Pkcs" Version="11.0.1" Condition="'$(TargetFramework)' == 'net11.0'" />
   </ItemGroup>
 </Project>
