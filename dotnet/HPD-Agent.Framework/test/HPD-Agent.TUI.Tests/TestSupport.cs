@@ -32,8 +32,19 @@ internal static class TestSupport
     internal static Task<T> ReadAsync<T>(this AgentTestHost host, AgentThread thread, Func<ThreadProjection, T> read)
         => host.Dispatcher.Run(() => read(thread.Projection));
 
-    internal static Task WaitUntilAsync(this AgentTestHost host, AgentThread thread, Func<ThreadProjection, bool> condition, string because)
-        => host.Dispatcher.WaitUntilAsync(() => condition(thread.Projection), because);
+    internal static async Task WaitUntilAsync(this AgentTestHost host, AgentThread thread, Func<ThreadProjection, bool> condition, string because)
+    {
+        try
+        {
+            await host.Dispatcher.WaitUntilAsync(() => condition(thread.Projection), because);
+        }
+        catch (TimeoutException exception)
+        {
+            var messages = await host.ReadAsync(thread, projection => projection.Transcript.Select(message =>
+                $"{message.Id}[{message.Role},{message.Placement},{(message.IsStreaming ? "streaming" : "done")}]='{message.Text}'").ToArray());
+            throw new TimeoutException(exception.Message + " Transcript: " + string.Join(" | ", messages), exception);
+        }
+    }
 
     internal static Task WaitIdleAsync(this AgentTestHost host, AgentThread thread)
         => host.WaitUntilAsync(thread, projection => !projection.Activity.IsBusy, "the run ends");
@@ -52,6 +63,7 @@ internal static class TestSupport
             var entries = await host.EntriesAsync(transcript);
             throw new TimeoutException(
                 exception.Message + " Entries: " + string.Join(" | ", entries.Select(Describe)) +
+                $" [mode={host.Mode} chatCalls={host.Chat.Calls} observeCalls={host.Streaming.ObserveCalls} reads={host.Faults.Started}/{host.Faults.Open} submitted={host.Streaming.Submitted.Count}]" +
                 " Faults on dispatcher: " + string.Join(" | ", host.Dispatcher.Errors.Select(error => error.Message)));
         }
     }

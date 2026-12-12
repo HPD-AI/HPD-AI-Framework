@@ -2,8 +2,15 @@ using System.Collections.Concurrent;
 using System.Runtime.CompilerServices;
 using System.Threading.Channels;
 using HPD.Agent.Hosting.Data;
+using HPD.Agent.AspNetCore;
+using HPD.Agent.Client;
 using HPD.Agent.Hosting.Lifecycle;
+using HPD.Agent.Hosting.Remote;
 using HPD.Agent.Serialization;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.TestHost;
+using Microsoft.Extensions.DependencyInjection;
 using HPD.TUI.Controllers;
 using HPD.TUI.Flows;
 using HPD.TUI.Components;
@@ -11,19 +18,51 @@ using HPD.TUI.Core;
 
 namespace HPD.Agent.TUI.Tests.Infrastructure;
 
-/// <summary>An in-process runtime behind the hosting services, a dispatcher, and optional fakes around the services.</summary>
+/// <summary>How a test host reaches its runtime: the services over it, or HTTP to a server hosting it.</summary>
+public enum HostMode
+{
+    /// <summary><see cref="HPDAgentHostingServices.Create"/> over the runtime.</summary>
+    InProcess,
+
+    /// <summary><see cref="HPDAgentHostingServices"/>'s <c>ConnectAsync</c> over HTTP to an in-memory server hosting the runtime.</summary>
+    Remote
+}
+
+/// <summary>
+/// A runtime behind the hosting services (in-process, or remote over an in-memory server), a dispatcher, and optional
+/// fakes around the services. Both modes serve the same agent and model, so a scenario runs unchanged in either.
+/// </summary>
 public sealed class AgentTestHost : IAsyncDisposable
 {
     public const string AgentId = "assistant";
 
-    private AgentTestHost(ScriptedChatClient chat, HPDAgentHost host, HPDAgentHostingServices services)
+    private readonly IAsyncDisposable? _server;
+
+    private AgentTestHost(
+        HostMode mode,
+        ScriptedChatClient chat,
+        HPDAgentHost host,
+        HPDAgentHostingServices services,
+        ObservationFaultRegistry faults,
+        IAsyncDisposable? server)
     {
+        Mode = mode;
+        Faults = faults;
+        _server = server;
         Chat = chat;
         Host = host;
-        Streaming = new RecordingStreaming(services.Streaming);
+        Streaming = new RecordingStreaming(services.Streaming) { Faults = mode == HostMode.InProcess ? faults : null };
         Responses = new RecordingResponses(services.MiddlewareResponses);
         Services = services with { Streaming = Streaming, MiddlewareResponses = Responses };
     }
+
+    public HostMode Mode { get; }
+
+    /// <summary>The remote connection's handler (null in-process): delays or cuts event streams.</summary>
+    internal SseFaultHandler? Connection { get; private init; }
+
+    /// <summary>Cuts the open observations: as a lost connection, or as the server's fell-behind.</summary>
+    public IObservationFaults Faults { get; }
 
     public ScriptedChatClient Chat { get; }
 
@@ -41,7 +80,8 @@ public sealed class AgentTestHost : IAsyncDisposable
 
     public static async Task<AgentTestHost> CreateAsync(
         Action<AgentConfig>? configure = null,
-        bool permissions = false)
+        bool permissions = false,
+        HostMode mode = HostMode.InProcess)
     {
         var chat = new ScriptedChatClient();
         var config = new AgentConfig
@@ -51,6 +91,8 @@ public sealed class AgentTestHost : IAsyncDisposable
             AgenticLoop = new AgenticLoopConfig { MaxTurnDuration = TimeSpan.FromMinutes(1) }
         };
         configure?.Invoke(config);
+        if (mode == HostMode.Remote)
+            return await CreateRemoteAsync(chat, config, permissions);
         var builder = new AgentRuntimeBuilder(TestProviders.Create(chat))
             .WithEventComposition(CoreAgentEventComposition.Instance)
             .WithInMemorySessionStore();
@@ -58,7 +100,75 @@ public sealed class AgentTestHost : IAsyncDisposable
             builder.WithPermissions();
         var runtime = await builder.AddAgent(AgentId, config).BuildAsync();
         var host = new HPDAgentHost(runtime);
-        return new AgentTestHost(chat, host, HPDAgentHostingServices.Create(host));
+        return new AgentTestHost(mode, chat, host, HPDAgentHostingServices.Create(host), new ObservationFaultRegistry(), null);
+    }
+
+    /// <summary>
+    /// The runtime is hosted by an in-memory server mapping the HTTP API; the services are connected to it over HTTP
+    /// through a handler that can cut a thread's event stream.
+    /// </summary>
+    private static async Task<AgentTestHost> CreateRemoteAsync(ScriptedChatClient chat, AgentConfig config, bool permissions)
+    {
+        var providers = TestProviders.Create(chat);
+        var inputs = AgentInputCompositionHost.ResolveDefault();
+        var contentRoot = Path.Combine(Path.GetTempPath(), $"hpd-tui-tests-{Guid.NewGuid()}");
+        Directory.CreateDirectory(contentRoot);
+        var webHost = new WebHostBuilder()
+            .UseContentRoot(contentRoot)
+            .UseTestServer()
+            .ConfigureServices(services =>
+            {
+                services.AddRouting();
+                services.AddHPD(hpd => hpd
+                    .UseProviderComposition(providers)
+                    .UseEventComposition(CoreAgentEventComposition.Instance)
+                    .UseInputComposition(inputs));
+                services.AddHPDAgentRuntime(runtime =>
+                {
+                    runtime.WithEventComposition(CoreAgentEventComposition.Instance).WithInMemorySessionStore();
+                    if (permissions)
+                        runtime.WithPermissions();
+                    runtime.AddAgent(AgentId, config, isDefault: true);
+                });
+            })
+            .Configure(app =>
+            {
+                app.UseRouting();
+                app.UseEndpoints(endpoints => endpoints.MapGroup("").MapHPDAgent());
+            });
+        var server = new TestServer(webHost);
+        var faults = new ObservationFaultRegistry();
+        var handler = new SseFaultHandler(server.CreateHandler(), faults);
+        var http = new HttpClient(handler) { BaseAddress = new Uri("http://localhost/") };
+        try
+        {
+            var services = await HPDAgentHostingServices.ConnectAsync(new Uri("http://localhost/"), new RemoteHostingOptions
+            {
+                HttpClient = http,
+                ProviderComposition = providers,
+                EventComposition = CoreAgentEventComposition.Instance,
+                InputComposition = inputs,
+                Retry = new HpdAgentRetryOptions { MaxRetries = 1, InitialDelay = TimeSpan.FromMilliseconds(1), MaxDelay = TimeSpan.FromMilliseconds(5) }
+            });
+            var host = server.Services.GetRequiredService<HPDAgentHost>();
+            return new AgentTestHost(HostMode.Remote, chat, host, services, faults, new RemoteServer(server, http)) { Connection = handler };
+        }
+        catch
+        {
+            http.Dispose();
+            server.Dispose();
+            throw;
+        }
+    }
+
+    private sealed class RemoteServer(TestServer server, HttpClient http) : IAsyncDisposable
+    {
+        public ValueTask DisposeAsync()
+        {
+            http.Dispose();
+            server.Dispose();
+            return ValueTask.CompletedTask;
+        }
     }
 
     /// <summary>A dialog service whose changes run on the dispatcher, and its host.</summary>
@@ -70,6 +180,8 @@ public sealed class AgentTestHost : IAsyncDisposable
 
     public async ValueTask DisposeAsync()
     {
+        if (_server is not null)
+            await _server.DisposeAsync();
         await Host.DisposeAsync();
         Dispatcher.Dispose();
     }
@@ -79,6 +191,9 @@ public sealed class AgentTestHost : IAsyncDisposable
 public sealed class RecordingStreaming(IAgentStreamingService inner) : IAgentStreamingService
 {
     public int ObserveCalls;
+
+    /// <summary>When set, each observation's read can be cut by the test (the in-process counterpart of cutting the stream).</summary>
+    internal ObservationFaultRegistry? Faults { get; set; }
 
     public ConcurrentQueue<AgentInputEvent> Submitted { get; } = new();
 
@@ -100,9 +215,13 @@ public sealed class RecordingStreaming(IAgentStreamingService inner) : IAgentStr
         if (Observe is { } observe)
             return AgentServiceResult<IThreadSetObservation>.Success(observe(anchor));
         var result = await inner.ObserveThreadEventsAsync(anchor, hierarchy, cancellationToken);
-        return WrapObservation is { } wrap && result.Value is { } observation
-            ? AgentServiceResult<IThreadSetObservation>.Success(wrap(observation))
-            : result;
+        if (result.Value is not { } observed)
+            return result;
+        if (WrapObservation is { } wrap)
+            observed = wrap(observed);
+        if (Faults is { } faults)
+            observed = new FaultableObservation(observed, faults);
+        return AgentServiceResult<IThreadSetObservation>.Success(observed);
     }
 
     public Task<AgentServiceResult<InputSubmissionDto>> SubmitInputAsync(
