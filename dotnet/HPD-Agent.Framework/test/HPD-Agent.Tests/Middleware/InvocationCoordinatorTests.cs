@@ -184,10 +184,10 @@ public sealed class InvocationCoordinatorTests
         Assert.Null(probe.Views[0].View.Calls[1].Function);
     }
 
-    // ── Runtime executor ─────────────────────────────────────────────────────────────────────
+    // ── Scoped invocation ─────────────────────────────────────────────────────────────────────
 
     [Fact]
-    public async Task RuntimeExecutor_SubmitsItsCallsAsOneCoordinatorGroup()
+    public async Task RuntimeScope_SubmitsItsCallsAsOneCoordinatorGroup()
     {
         var probe = new GroupProbe();
         var tools = new[] { Tool("Alpha", null), Tool("Beta", null) };
@@ -203,8 +203,8 @@ public sealed class InvocationCoordinatorTests
         await agent.StartAsync();
         try
         {
-            var executor = Assert.IsAssignableFrom<IRuntimeFunctionExecutor>(probe.RuntimeExecutor);
-            var results = await executor.ExecuteFunctionCallsAsync(
+            var scope = Assert.IsAssignableFrom<IToolInvocationScope>(probe.RuntimeScope);
+            var results = await scope.SubmitGroupAsync(
             [
                 new FunctionCallContent("rt-1", "Alpha", new Dictionary<string, object?>()),
                 new FunctionCallContent("rt-2", "Beta", new Dictionary<string, object?>())
@@ -276,12 +276,12 @@ public sealed class InvocationCoordinatorTests
         public List<(string Name, InvocationGroupView View)> Views { get; } = [];
         public TimeSpan AdmissionDelay { get; init; }
         public string? TerminateAt { get; init; }
-        public IRuntimeFunctionExecutor? RuntimeExecutor { get; private set; }
+        public IToolInvocationScope? RuntimeScope { get; private set; }
 
         public Task AfterStartedAsync(AfterStartedContext context, CancellationToken cancellationToken)
         {
-            if (context.RuntimeCapabilities.TryGet<IRuntimeFunctionExecutor>(out var executor))
-                RuntimeExecutor = executor;
+            if (context.RuntimeCapabilities.TryGet<IToolInvocationScope>(out var scope))
+                RuntimeScope = scope;
             return Task.CompletedTask;
         }
 
