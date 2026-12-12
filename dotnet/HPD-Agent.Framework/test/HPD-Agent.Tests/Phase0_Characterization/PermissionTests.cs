@@ -220,8 +220,8 @@ public class PermissionTests : AgentTestBase
     }
 
     /// <summary>
-    /// Test 4: Parallel function execution with batch permission checking.
-    /// Verifies that BeforeParallelFunctionsAsync is called and permissions are checked once upfront.
+    /// Test 4: Parallel function execution with per-call permission admission.
+    /// Verifies that every call in the group is admitted serially through BeforeFunctionAsync before any body starts.
     /// </summary>
     [Fact]
     public async Task CurrentBehavior_ParallelFunctions_BatchPermissionCheck()
@@ -281,9 +281,9 @@ public class PermissionTests : AgentTestBase
         // Get captured events from handler
         var capturedEvents = permissionHandler.CapturedEvents;
 
-        // Assert - Three permission requests (one per tool in batch check)
+        // Assert - Three permission requests (one per tool, admitted in group order)
         permissionHandler.CapturedRequests.Should().HaveCount(3,
-            "BeforeParallelFunctionsAsync should check permission for each tool sequentially");
+            "BeforeFunctionAsync should check permission for each tool sequentially");
 
         // All tools should execute successfully
         var toolResults = capturedEvents.OfType<ToolCallResultEvent>().ToList();
@@ -296,7 +296,7 @@ public class PermissionTests : AgentTestBase
 
     /// <summary>
     /// Test 5: Parallel function execution with mixed approvals/denials.
-    /// Verifies that BeforeParallelFunctionsAsync correctly handles some approvals and some denials.
+    /// Verifies that group admission correctly handles some approvals and some denials.
     /// </summary>
     [Fact]
     public async Task ParallelFunctions_InterruptingDenialStopsAdmissionAndAllBodies()

@@ -11,7 +11,7 @@ internal sealed class AgentRuntimeFunctionExecutor : IRuntimeFunctionExecutor
     private readonly AgentChatClientResolver _chatClientResolver;
     private readonly AgentChatClientHandle? _defaultChatClient;
     private readonly MessageProcessor _messageProcessor;
-    private readonly FunctionExecutionCore _functionExecutionCore;
+    private readonly InvocationCoordinator _invocationCoordinator;
     private readonly Middleware.AgentRuntimeContext _runtimeContext;
     private readonly HPD.Events.IEventCoordinator _eventCoordinator;
 
@@ -22,7 +22,7 @@ internal sealed class AgentRuntimeFunctionExecutor : IRuntimeFunctionExecutor
         AgentChatClientResolver chatClientResolver,
         AgentChatClientHandle? defaultChatClient,
         MessageProcessor messageProcessor,
-        FunctionExecutionCore functionExecutionCore,
+        InvocationCoordinator invocationCoordinator,
         Middleware.AgentRuntimeContext runtimeContext,
         HPD.Events.IEventCoordinator eventCoordinator)
     {
@@ -32,7 +32,7 @@ internal sealed class AgentRuntimeFunctionExecutor : IRuntimeFunctionExecutor
         _chatClientResolver = chatClientResolver;
         _defaultChatClient = defaultChatClient;
         _messageProcessor = messageProcessor ?? throw new ArgumentNullException(nameof(messageProcessor));
-        _functionExecutionCore = functionExecutionCore ?? throw new ArgumentNullException(nameof(functionExecutionCore));
+        _invocationCoordinator = invocationCoordinator ?? throw new ArgumentNullException(nameof(invocationCoordinator));
         _runtimeContext = runtimeContext ?? throw new ArgumentNullException(nameof(runtimeContext));
         _eventCoordinator = eventCoordinator ?? throw new ArgumentNullException(nameof(eventCoordinator));
     }
@@ -95,26 +95,23 @@ internal sealed class AgentRuntimeFunctionExecutor : IRuntimeFunctionExecutor
             inputHandler: async (input, ct) =>
                 await _runtimeContext.RunAsync(input, ct).ConfigureAwait(false));
 
-        var results = new List<RuntimeFunctionExecutionResult>(calls.Count);
-        for (var i = 0; i < calls.Count; i++)
+        // Runtime callers submit their calls as one group; the coordinator owns admission, the checkpoint,
+        // bodies and completion exactly as for model calls.
+        var group = InvocationGroup.ForModelCalls(
+            calls.Select(FunctionExecutionCore.NormalizeProviderFunctionCall).ToList(),
+            InvocationCoordinator.ExecutionIdOf(agentContext));
+        var outcomes = await _invocationCoordinator.ExecuteGroupAsync(
+                group,
+                effectiveOptions,
+                effectiveRunConfig,
+                agentContext,
+                cancellationToken)
+            .ConfigureAwait(false);
+
+        var results = new List<RuntimeFunctionExecutionResult>(outcomes.Count);
+        foreach (var outcome in outcomes)
         {
-            var call = FunctionExecutionCore.NormalizeProviderFunctionCall(calls[i]);
-            var invocation = new ToolInvocationInfo(
-                call.CallId,
-                call.Name,
-                i);
-
-            var outcome = await _functionExecutionCore.ExecuteFunctionAsync(
-                    call,
-                    effectiveOptions,
-                    effectiveRunConfig,
-                    agentContext,
-                    invocation,
-                    cancellationToken)
-                .ConfigureAwait(false);
-
             results.Add(ToRuntimeResult(outcome));
-
             if (outcome.ShouldTerminate)
             {
                 break;

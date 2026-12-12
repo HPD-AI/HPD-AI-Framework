@@ -372,25 +372,6 @@ internal class AgentMiddlewarePipeline
     // FUNCTION LEVEL
     //
 
-    public async Task ExecuteBeforeParallelBatchAsync(
-        BeforeParallelBatchContext context,
-        CancellationToken cancellationToken)
-    {
-        context.Base.SetMiddlewareExecuting(true);
-        try
-        {
-            foreach (var middleware in _middlewares)
-            {
-                cancellationToken.ThrowIfCancellationRequested();
-                await middleware.BeforeParallelBatchAsync(context, cancellationToken).ConfigureAwait(false);
-            }
-        }
-        finally
-        {
-            context.Base.SetMiddlewareExecuting(false);
-        }
-    }
-
     public async Task ExecuteBeforeFunctionAsync(
         BeforeFunctionContext context,
         CancellationToken cancellationToken)
@@ -600,16 +581,6 @@ internal class AgentMiddlewarePipeline
         {
             ct.ThrowIfCancellationRequested();
             await m.BeforeToolExecutionAsync(context, ct).ConfigureAwait(false);
-        }
-    }
-
-    internal async Task DispatchBeforeParallelBatchAsync(
-        BeforeParallelBatchContext context, CancellationToken ct)
-    {
-        foreach (var m in _middlewares)
-        {
-            ct.ThrowIfCancellationRequested();
-            await m.BeforeParallelBatchAsync(context, ct).ConfigureAwait(false);
         }
     }
 

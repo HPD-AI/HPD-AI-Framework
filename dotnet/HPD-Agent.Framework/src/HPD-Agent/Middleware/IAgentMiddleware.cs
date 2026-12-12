@@ -23,10 +23,9 @@ namespace HPD.Agent.Middleware;
 ///   └─► [LOOP] BeforeIterationAsync(BeforeIterationContext)
 ///               └─► WrapModelTurnStreamingAsync(AgentModelTurnRequest) - streaming model turn
 ///               └─► BeforeToolExecutionAsync(BeforeToolExecutionContext)
-///                     └─► BeforeParallelBatchAsync(BeforeParallelBatchContext)
-///                     └─► [LOOP] BeforeFunctionAsync(BeforeFunctionContext)
-///                                  └─► WrapFunctionCallAsync(FunctionRequest)
-///                                  └─► AfterFunctionAsync(AfterFunctionContext)
+///                     └─► [GROUP] BeforeFunctionAsync(BeforeFunctionContext) for every call, serially in group order
+///                     └─► [GROUP] WrapFunctionCallAsync(FunctionRequest) per admitted call, under bounded concurrency
+///                     └─► [GROUP] AfterFunctionAsync(AfterFunctionContext) per call, serially in group order
 ///               └─► AfterIterationAsync(AfterIterationContext)
 ///   └─► AfterMessageTurnAsync(AfterMessageTurnContext)
 ///
@@ -308,20 +307,19 @@ public interface IAgentMiddleware
     //
 
     /// <summary>
-    /// Called BEFORE a batch of parallel functions execute.
-    /// Use for: Batch-level permission checks, rate limiting.
-    /// </summary>
-    /// <param name="context">Typed context with ParallelFunctions</param>
-    /// <param name="cancellationToken">Cancellation token</param>
-    Task BeforeParallelBatchAsync(
-        BeforeParallelBatchContext context,
-        CancellationToken cancellationToken)
-        => Task.CompletedTask;
-
-    /// <summary>
-    /// Called BEFORE each individual function executes.
+    /// Called BEFORE each individual function executes (admission).
     /// Use for: Argument validation, permission checks, logging.
     /// </summary>
+    /// <remarks>
+    /// Every call is admitted through this one hook, including a single call (a group of one).
+    /// Admission runs serially in group order, and every admission in a group finishes before any
+    /// function body in that group starts. If admission ends the execution, no body in the group starts and
+    /// the remaining calls are reported as not run.
+    /// A middleware that acts on the whole set (one combined approval, a quota, conflict detection) reads
+    /// <see cref="BeforeFunctionContext.Group"/>, decides when it admits the group's first call
+    /// (<see cref="InvocationGroupView.IsFirst"/>), and records the decision in middleware state; later calls
+    /// in the group read it.
+    /// </remarks>
     /// <param name="context">Typed context with Function, CallId, Arguments</param>
     /// <param name="cancellationToken">Cancellation token</param>
     Task BeforeFunctionAsync(

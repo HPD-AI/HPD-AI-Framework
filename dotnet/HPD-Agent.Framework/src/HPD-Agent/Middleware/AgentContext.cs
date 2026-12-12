@@ -710,14 +710,6 @@ public sealed class AgentContext
             toolOutcomes ?? System.Collections.Immutable.ImmutableDictionary<string, FunctionCallOutcome>.Empty, runConfig);
 
     /// <summary>
-    /// Creates a typed context for BeforeParallelBatch hook.
-    /// </summary>
-    internal BeforeParallelBatchContext AsBeforeParallelBatch(
-        IReadOnlyList<ParallelFunctionInfo> parallelFunctions,
-        AgentRunConfig runConfig)
-        => new(this, parallelFunctions, runConfig);
-
-    /// <summary>
     /// Creates a typed context for BeforeFunction hook.
     /// </summary>
     internal BeforeFunctionContext AsBeforeFunction(

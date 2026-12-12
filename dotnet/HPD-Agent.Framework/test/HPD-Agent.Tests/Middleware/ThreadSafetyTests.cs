@@ -253,13 +253,6 @@ public class ThreadSafetyTests
         await pipeline.ExecuteAfterIterationAsync(afterIterCtx, CancellationToken.None);
         AssertFlagCleared(context);
 
-        // Test ExecuteBeforeParallelBatchAsync
-        var beforeBatchCtx = context.AsBeforeParallelBatch(
-            new List<ParallelFunctionInfo>(),
-            new AgentRunConfig());
-        await pipeline.ExecuteBeforeParallelBatchAsync(beforeBatchCtx, CancellationToken.None);
-        AssertFlagCleared(context);
-
         // Test ExecuteBeforeFunctionAsync
         var beforeFuncCtx = context.AsBeforeFunction(
             null,
@@ -369,9 +362,6 @@ public class ThreadSafetyTests
             => Task.CompletedTask;
 
         public Task AfterIterationAsync(AfterIterationContext context, CancellationToken ct)
-            => Task.CompletedTask;
-
-        public Task BeforeParallelBatchAsync(BeforeParallelBatchContext context, CancellationToken ct)
             => Task.CompletedTask;
 
         public Task BeforeFunctionAsync(BeforeFunctionContext context, CancellationToken ct)

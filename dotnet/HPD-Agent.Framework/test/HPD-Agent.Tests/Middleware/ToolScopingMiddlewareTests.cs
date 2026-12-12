@@ -574,35 +574,6 @@ public class ContainerMiddlewareTests
     }
 
     [Fact]
-    public async Task BeforeParallelBatch_DispatchesOncePerRepresentedHarness()
-    {
-        var calls = 0;
-        var (container, members) = CreateCollapsedToolHarness("BatchHarness", "Batch", "First", "Second");
-        var factory = CreateRuntimeHarness("BatchHarness", members, typeof(BatchProbe),
-            _ => ToolHarnessMiddlewareActivation.ExecutionOwned(new BatchProbe(() => calls++)));
-        factory = factory with { EagerMiddleware = factory.Middleware, Middleware = [] };
-        var scope = ToolHarnessExecutionScope.Create(null);
-        var tools = new List<AITool> { container };
-        tools.AddRange(members);
-        var execution = new ToolHarnessExecutionMiddleware(
-            tools,
-            new Dictionary<string, ToolHarnessFactory> { [factory.Name] = factory });
-        await execution.BeforeMessageTurnAsync(
-            CreateBeforeMessageTurnContext(scope), CancellationToken.None);
-        var context = CreateBeforeParallelBatchContext(scope,
-        [
-            new ParallelFunctionInfo(members[0], "call-1", new Dictionary<string, object?>()),
-            new ParallelFunctionInfo(members[1], "call-2", new Dictionary<string, object?>())
-        ]);
-
-        await execution.BeforeParallelBatchAsync(context, CancellationToken.None);
-
-        Assert.Equal(1, calls);
-        await scope.ReleaseForegroundAsync(ToolHarnessDeactivationReason.Completed);
-        await scope.Completion;
-    }
-
-    [Fact]
     public async Task EagerMiddleware_ActivatesBeforeExpansion()
     {
         var probe = new ElapsedHookProbe();
@@ -814,7 +785,7 @@ public class ContainerMiddlewareTests
     public async Task ActivationFailure_PublishesNeitherExpansionNorVisibleMembers()
     {
         var (container, members) = CreateCollapsedToolHarness("FailingHarness", "Fails", "Hidden");
-        var factory = CreateRuntimeHarness("FailingHarness", members, typeof(BatchProbe),
+        var factory = CreateRuntimeHarness("FailingHarness", members, typeof(HarnessProbe),
             _ => throw new InvalidOperationException("activation failed"));
         var scope = ToolHarnessExecutionScope.Create(null);
         var tools = new List<AITool> { container };
@@ -857,7 +828,7 @@ public class ContainerMiddlewareTests
         var factory = CreateRuntimeHarness(
             "SequencedHarness",
             members,
-            typeof(BatchProbe),
+            typeof(HarnessProbe),
             _ =>
             {
                 var stateDuringActivation = expansion!.State.MiddlewareState
@@ -865,7 +836,7 @@ public class ContainerMiddlewareTests
                 activationObservedUncommittedState =
                     stateDuringActivation is null ||
                     !stateDuringActivation.ExpandedContainers.Contains("SequencedHarness");
-                return ToolHarnessMiddlewareActivation.ExecutionOwned(new BatchProbe(static () => { }));
+                return ToolHarnessMiddlewareActivation.ExecutionOwned(new HarnessProbe(static () => { }));
             });
         var scope = ToolHarnessExecutionScope.Create(null);
         var tools = new List<AITool> { container };
@@ -1622,11 +1593,6 @@ public class ContainerMiddlewareTests
         CreateAgentContext(scope: scope).AsBeforeMessageTurn(
             [new ChatMessage(ChatRole.User, "test")], [], new AgentRunConfig());
 
-    private static BeforeParallelBatchContext CreateBeforeParallelBatchContext(
-        ToolHarnessExecutionScope scope,
-        IReadOnlyList<ParallelFunctionInfo> functions) =>
-        CreateAgentContext(scope: scope).AsBeforeParallelBatch(functions, new AgentRunConfig());
-
     private static BeforeFunctionContext CreateBeforeFunctionContext(
         AIFunction function,
         AgentLoopState state,
@@ -1663,13 +1629,13 @@ public class ContainerMiddlewareTests
                 }
             ]);
 
-    private sealed class BatchProbe(Action onBatch) : IToolHarnessMiddleware
+    private sealed class HarnessProbe(Action onBeforeFunction) : IToolHarnessMiddleware
     {
-        public Task BeforeParallelBatchAsync(
-            BeforeParallelBatchContext context,
+        public Task BeforeFunctionAsync(
+            BeforeFunctionContext context,
             CancellationToken cancellationToken)
         {
-            onBatch();
+            onBeforeFunction();
             return Task.CompletedTask;
         }
     }

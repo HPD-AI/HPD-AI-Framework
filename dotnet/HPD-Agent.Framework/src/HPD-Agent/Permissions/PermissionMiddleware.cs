@@ -1,5 +1,3 @@
-using System.Collections.Concurrent;
-using System.Runtime.CompilerServices;
 using System.Text.Json;
 using HPD.Agent.Middleware;
 using Microsoft.Extensions.AI;
@@ -15,7 +13,6 @@ public sealed class PermissionMiddleware : IAgentMiddleware
     private readonly string? _stableAgentId;
     private readonly string _agentId;
     private readonly AuthorizationMode _mode;
-    private readonly ConditionalWeakTable<AgentContext, ConcurrentDictionary<string, PreparedAdmission>> _batches = new();
 
     internal PermissionMiddleware(string? agentId = null, string? agentName = null, string? middlewareName = null,
         IPermissionDescriptorCatalog? descriptorCatalog = null,
@@ -34,22 +31,6 @@ public sealed class PermissionMiddleware : IAgentMiddleware
 
     public Task BeforeIterationAsync(BeforeIterationContext context, CancellationToken cancellationToken) => Task.CompletedTask;
 
-    public async Task BeforeParallelBatchAsync(BeforeParallelBatchContext context, CancellationToken cancellationToken)
-    {
-        var cache = _batches.GetValue(context.Base, static _ => new(StringComparer.Ordinal));
-        foreach (var call in context.ParallelFunctions)
-        {
-            if (PermissionBindingResolver.IsPermissionExemptContainer(call.Function))
-                continue;
-            var result = await AuthorizeCallAsync(context, call.ResolvedFunction
-                ?? throw new InvalidOperationException("Permission binding was not resolved before batch admission."), call.CallId, call.Arguments,
-                call.ResolvedInvocation, context.RunConfig, cancellationToken).ConfigureAwait(false);
-            if (!cache.TryAdd(call.CallId, new(call.Function, Canonicalize(call.Arguments), result)))
-                throw new InvalidOperationException("PermissionRequestInvalid: duplicate function call ID.");
-            if (result is Reject) break;
-        }
-    }
-
     public async Task BeforeFunctionAsync(BeforeFunctionContext context, CancellationToken cancellationToken)
     {
         if (context.Function is null ||
@@ -58,18 +39,9 @@ public sealed class PermissionMiddleware : IAgentMiddleware
             context.PermissionRequired = false;
             return;
         }
-        CallDisposition result;
-        if (_batches.TryGetValue(context.Base, out var cache) && cache.TryRemove(context.CallId, out var prepared))
-        {
-            if (!ReferenceEquals(prepared.Function, context.Function) ||
-                !PermissionRecordIdentity.CanonicalEquals(prepared.Arguments, Canonicalize(context.Arguments)))
-                throw new InvalidOperationException("permission_authority_drift: prepared invocation changed.");
-            result = prepared.Disposition;
-        }
-        else
-            result = await AuthorizeCallAsync(context, context.ResolvedFunction
-                ?? throw new InvalidOperationException("Permission binding was not resolved before admission."), context.CallId,
-                context.Arguments, context.InvocationMode, context.RunConfig, cancellationToken).ConfigureAwait(false);
+        var result = await AuthorizeCallAsync(context, context.ResolvedFunction
+            ?? throw new InvalidOperationException("Permission binding was not resolved before admission."), context.CallId,
+            context.Arguments, context.InvocationMode, context.RunConfig, cancellationToken).ConfigureAwait(false);
         context.PermissionRequired = result is not Invoke { Grant: null };
         switch (result)
         {
@@ -320,5 +292,4 @@ public sealed class PermissionMiddleware : IAgentMiddleware
         PersistenceByChoice = new Dictionary<string, PermissionPersistenceProposal>
         { ["allow_session"] = new() { Kind = PermissionPersistenceKind.Session } }
     };
-    private sealed record PreparedAdmission(AIFunction Function, JsonElement Arguments, CallDisposition Disposition);
 }

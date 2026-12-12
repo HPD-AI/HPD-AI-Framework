@@ -133,14 +133,13 @@ public sealed class FunctionExecutionUnionValidationTests
             function.Name,
             ParseArguments(arguments)));
 
-        return await core.PrepareFunctionAsync(
+        return core.PrepareFunction(
             call,
             new ChatOptions { Tools = [function] },
             new AgentRunConfig(),
             context,
             invocation: null,
-            CancellationToken.None,
-            admit: false);
+            CancellationToken.None);
     }
 
     private static JsonElement Schema()

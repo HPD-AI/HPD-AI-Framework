@@ -135,11 +135,12 @@ public sealed class TypedToolOutcomeTests : AgentTestBase
         Assert.Empty(execution.Outcomes);
         Assert.Empty(execution.Message.Contents);
 
-        var core = new FunctionExecutionCore(new AgentMiddlewarePipeline([]));
-        var outcome = await core.ExecuteFunctionAsync(
-            new FunctionCallContent("call-out", "return_Answer", new Dictionary<string, object?>()),
-            new ChatOptions { Tools = [outputTool] }, new AgentRunConfig(), CreateAgentContext(), null,
-            CancellationToken.None);
+        var coordinator = new InvocationCoordinator(new FunctionExecutionCore(new AgentMiddlewarePipeline([])));
+        var outcome = Assert.Single(await coordinator.ExecuteGroupAsync(
+            InvocationGroup.ForModelCalls(
+                [new FunctionCallContent("call-out", "return_Answer", new Dictionary<string, object?>())], "execution"),
+            new ChatOptions { Tools = [outputTool] }, new AgentRunConfig(), CreateAgentContext(),
+            CancellationToken.None));
         Assert.Equal(FunctionInvocationDisposition.OutputToolTerminated, outcome.Outcome.Disposition);
         Assert.Equal(FunctionBodySettlement.NotStarted, outcome.Settlement);
     }
