@@ -38,48 +38,26 @@ internal static class MiddlewareResponseEndpoints
         AgentEventCodec codec,
         CancellationToken ct = default)
     {
+        string json;
+        using (var reader = new StreamReader(request.Body))
+            json = await reader.ReadToEndAsync(ct);
+        if (string.IsNullOrWhiteSpace(json))
+            return ServiceProblems.Validation("RequestResponse", "A response event envelope is required.");
+
+        AgentEvent evt;
         try
         {
-            using var reader = new StreamReader(request.Body);
-            var json = await reader.ReadToEndAsync(ct);
-            if (string.IsNullOrWhiteSpace(json))
-            {
-                return TypedResults.ValidationProblem(new Dictionary<string, string[]>
-                {
-                    ["RequestResponse"] = ["A response event envelope is required."]
-                });
-            }
-
-            AgentEvent evt;
-            try
-            {
-                evt = codec.DeserializeEvent(json);
-            }
-            catch
-            {
-                return TypedResults.ValidationProblem(new Dictionary<string, string[]>
-                {
-                    ["RequestResponse"] = ["The request body must be a valid agent event envelope."]
-                });
-            }
-
-            if (evt is not IAgentResponseEvent response)
-            {
-                return TypedResults.ValidationProblem(new Dictionary<string, string[]>
-                {
-                    ["RequestResponse"] = ["The event must implement IAgentResponseEvent."]
-                });
-            }
-
-            return ToHttpResult(await responses.AnswerRequestAsync(sessionId, threadId, response, ct));
+            evt = codec.DeserializeEvent(json);
         }
-        catch (Exception ex)
+        catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            return TypedResults.ValidationProblem(new Dictionary<string, string[]>
-            {
-                ["RequestResponseError"] = [ex.Message]
-            });
+            return ServiceProblems.Validation("RequestResponse", "The request body must be a valid agent event envelope.");
         }
+
+        if (evt is not IAgentResponseEvent response)
+            return ServiceProblems.Validation("RequestResponse", "The event must implement IAgentResponseEvent.");
+
+        return ToHttpResult(await responses.AnswerRequestAsync(sessionId, threadId, response, ct));
     }
 
     private static IResult ToHttpResult(AgentServiceResult<AgentRespondResult> result)
@@ -88,26 +66,9 @@ internal static class MiddlewareResponseEndpoints
         {
             AgentServiceStatus.Success => TypedResults.Ok(result.Value),
             AgentServiceStatus.NotFound => TypedResults.NotFound(),
-            AgentServiceStatus.Conflict when result.ErrorCode != null => TypedResults.Json(
-                new MiddlewareResponseConflictResponse(
-                    result.ErrorMessage ?? "Middleware response conflict.",
-                    result.Value,
-                    new Dictionary<string, string[]>
-                    {
-                        [result.ErrorCode] = [result.ErrorMessage ?? "Middleware response conflict."]
-                    }),
-                HPDAgentAspNetCoreJsonSerializerContext.Default.MiddlewareResponseConflictResponse,
-                statusCode: StatusCodes.Status409Conflict),
-            AgentServiceStatus.Conflict => TypedResults.Conflict(),
-            _ => TypedResults.ValidationProblem(new Dictionary<string, string[]>
-            {
-                [result.ErrorCode ?? "MiddlewareResponseError"] = [result.ErrorMessage ?? "Middleware response failed."]
-            })
+            AgentServiceStatus.Conflict => ServiceProblems.Conflict(
+                result, "MiddlewareResponseConflict", "Middleware response conflict."),
+            _ => ServiceProblems.Validation(result, "MiddlewareResponseError", "Middleware response failed.")
         };
     }
 }
-
-internal sealed record MiddlewareResponseConflictResponse(
-    string Title,
-    AgentRespondResult? Result,
-    Dictionary<string, string[]> Errors);
