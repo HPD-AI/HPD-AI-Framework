@@ -290,6 +290,26 @@ public sealed class ThreadSetObservationTests : IDisposable
     }
 
     [Fact]
+    public async Task AReplayThatReadsAFinishedMessage_DropsItsStaleLiveChunks()
+    {
+        var client = new FakeChatClient { ChunkDelay = TimeSpan.Zero };
+        await using var runtime = await BuildAsync(client, OpenStore());
+        var main = (await runtime.CreateSessionAsync()).Key;
+        // Opened first, so its inbox collects every live chunk; read only after the first turn has finished, so the
+        // replay already holds the whole message and the chunks waiting in the inbox are stale.
+        await using var watch = new Watch(runtime.Observe(ThreadSetScope.Session(main.SessionId)));
+
+        client.EnqueueStreamingResponse("First ", "answer.");
+        await runtime.RunAsync(Say(main, "one")).Completion.WaitAsync(Wait);
+        client.EnqueueStreamingResponse("Second.");
+        await runtime.RunAsync(Say(main, "two")).Completion.WaitAsync(Wait);
+        await watch.UntilAsync(seen => Task.FromResult(Finished(seen, main, turns: 2)));
+        await watch.UntilQuietAsync();
+
+        Assert.Equal("First answer.Second.", Text<TextDeltaEvent>(watch.Seen));
+    }
+
+    [Fact]
     public async Task AReplayingReadOpenedMidMessage_ReadsTheMessagesWholeTextOnce()
     {
         var client = new FakeChatClient { ChunkDelay = TimeSpan.FromMilliseconds(100) };

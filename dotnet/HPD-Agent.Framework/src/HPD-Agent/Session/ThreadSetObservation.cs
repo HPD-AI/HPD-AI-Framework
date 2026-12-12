@@ -197,6 +197,9 @@ public sealed class ThreadSetObservation : IThreadSetObservation
         // message was under way missed its early chunks: it drops the message's live chunks and reads its stored
         // deltas, so the text arrives whole.
         var fromHistory = new Dictionary<ThreadKey, HashSet<string>>();
+        // Messages whose end was replayed from history. A live chunk of one can still be in the inbox, published
+        // before the replay reached the message's end; it is stale, because the stored deltas were already read.
+        var endedInHistory = new Dictionary<ThreadKey, HashSet<string>>();
         while (replay && await ListUnreplayedAsync(lineage, replayed, cancellationToken).ConfigureAwait(false) is { Count: > 0 } threads)
         {
             foreach (var thread in threads)
@@ -219,6 +222,7 @@ public sealed class ThreadSetObservation : IThreadSetObservation
                     {
                         cursor = cursor.With(thread, new ThreadJournalCursor(evt.ThreadSequenceNumber));
                         TrackMessage(fromHistory, thread, evt);
+                        RememberEnd(endedInHistory, thread, evt);
                         yield return new ThreadSetDelivery(
                             new AgentEventDelivery(evt, new AgentEventRoute(thread, path, evt.ThreadExecutionId)),
                             IsLive: false,
@@ -241,6 +245,8 @@ public sealed class ThreadSetObservation : IThreadSetObservation
                     if (DeltaMessageId(delivery.Event) is { } streamedId)
                     {
                         if (fromHistory.TryGetValue(delivery.Route.Origin, out var partial) && partial.Contains(streamedId))
+                            continue;
+                        if (endedInHistory.TryGetValue(delivery.Route.Origin, out var ended) && ended.Contains(streamedId))
                             continue;
                         if (!streamed.TryGetValue(delivery.Route.Origin, out var messages))
                             streamed[delivery.Route.Origin] = messages = new HashSet<string>(StringComparer.Ordinal);
@@ -292,6 +298,22 @@ public sealed class ThreadSetObservation : IThreadSetObservation
                 yield return new ThreadSetDelivery(delivery, IsLive: true, cursor);
             }
         }
+    }
+
+    /// <summary>Remembers the message an end event closes, so its late live chunks are dropped.</summary>
+    private static void RememberEnd(Dictionary<ThreadKey, HashSet<string>> ended, ThreadKey thread, AgentEvent evt)
+    {
+        var id = evt switch
+        {
+            TextMessageEndEvent end => end.MessageId,
+            ReasoningMessageEndEvent end => end.MessageId,
+            _ => null
+        };
+        if (id is null)
+            return;
+        if (!ended.TryGetValue(thread, out var messages))
+            ended[thread] = messages = new HashSet<string>(StringComparer.Ordinal);
+        messages.Add(id);
     }
 
     /// <summary>Forgets a message at its end.</summary>
