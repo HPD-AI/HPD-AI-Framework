@@ -41,9 +41,14 @@ Missing against 048:
 1c (landed, see status below). Serialized lane per `AgentContext` invocation scope with re-entry diagnostic; move client tool dispatch from admission to body execution; coordinator-only child `FunctionExecutionContext` factory; replace `IRuntimeFunctionExecutor` consumers with scoped invocation.
 1d. Catalog capture and `replan_required` hooks (activation capability recovery) at the coordinator level.
 
-**Phase 2 - completion policy and notices (step 2).** Owner decision: no new middleware hooks. Policy lives in the existing `AfterFunctionAsync` (2a); PII, container, circuit breaker, error tracking, coding language server migrate from iteration data to per-invocation `AfterFunction` handling (2b). Notice channel on outcomes (2a).
+**Phase 2 - completion and notices (step 2).** Owner decision: no new middleware hooks and no migration of iteration-level middleware. Policy stays in the existing `AfterFunctionAsync`; `AfterFunctionContext` carries the group, identity and completed-sibling view; notices are added with `AddNotice` (2a, landed). Iteration-level middleware keeps seeing only the calls the model made; per-function middleware sees every call.
 
-**Phase 3 - sensitivity (step 3).** Labels on values, propagation, destination policy, host-owned declassification, redacted permission projections.
+**Phase 3 - removed.** Sensitivity labels, propagation, destination policy, declassification and protected permission projections are not part of this work (owner decision; neither Pydantic AI code mode nor Microsoft Agent Framework CodeAct has them).
+
+## Future ToolGraph items (not part of this work)
+
+- `execute_tool_graph` as an action function: `run` plus an `inspect` action that reads a plan's progress from events or the Graph journal. When `inspect` is shown is an open decision to make when the feature is built: (1) only once a background plan exists for the agent, or (2) only when background invocation is available for the function. Narrowing actions per iteration has precedent (Goal tool).
+- By default a plan returns only what it selects; 048 section 4.1 currently says a step without `show` returns a bounded summary, which should be revisited.
 
 ## Test strategy
 
