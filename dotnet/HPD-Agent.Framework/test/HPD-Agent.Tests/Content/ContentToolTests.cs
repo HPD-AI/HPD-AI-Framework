@@ -290,7 +290,7 @@ public sealed class ContentToolTests
             "call-content",
             new Dictionary<string, object?>(),
             runConfig);
-        return new FunctionExecutionContext(
+        return FunctionExecutionContext.CreateChild(
             before,
             new FunctionRequest
             {

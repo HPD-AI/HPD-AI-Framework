@@ -539,7 +539,7 @@ public sealed class DebugModelFacingTests
                 ContractFingerprint = null
             }
         };
-        return new FunctionExecutionContext(before, new FunctionRequest
+        return FunctionExecutionContext.CreateChild(before, new FunctionRequest
         {
             Function = function,
             CallId = callId,

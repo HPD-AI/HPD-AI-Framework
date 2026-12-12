@@ -125,7 +125,7 @@ public sealed class SubAgentControlRaceTests
             new AgentRunConfig(),
             toolharnessName: null,
             skillName: null);
-        return (new ThreadKey(session.Id, thread.Id), new FunctionExecutionContext(
+        return (new ThreadKey(session.Id, thread.Id), FunctionExecutionContext.CreateChild(
             before,
             new FunctionRequest
             {

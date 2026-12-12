@@ -107,12 +107,42 @@ public sealed partial class FunctionExecutionContext : IConfigContext
     private readonly AgentEventComposition? _eventComposition;
     private readonly ExecutionSaidOutput? _saidOutput;
 
-    internal FunctionExecutionContext(
+    /// <summary>
+    /// Creates the child context of one invocation. Construction is coordinator-only: this factory is the single
+    /// way a context comes into being, and it is internal, so tools cannot create contexts. Every invocation gets
+    /// its own context with its own invocation identity (and parent link), its own permission grant, its own
+    /// <see cref="ResultMetadata"/> and its own <see cref="Outputs"/>; nothing is shared with a sibling or parent call.
+    /// </summary>
+    /// <param name="hookContext">The admission context of the invocation.</param>
+    /// <param name="request">The frozen request the body runs with.</param>
+    /// <param name="identity">
+    /// The invocation identity assigned by the coordinator. When omitted, the identity published on
+    /// <paramref name="hookContext"/> by the coordinator is used.
+    /// </param>
+    internal static FunctionExecutionContext CreateChild(
         HookContext hookContext,
-        FunctionRequest request)
+        FunctionRequest request,
+        InvocationIdentity? identity = null)
     {
         ArgumentNullException.ThrowIfNull(hookContext);
         ArgumentNullException.ThrowIfNull(request);
+        identity ??= (hookContext as BeforeFunctionContext)?.Group.Current.Identity
+            ?? new InvocationIdentity(
+                Guid.NewGuid().ToString("N"),
+                hookContext.ThreadExecutionId ?? string.Empty,
+                null,
+                request.CallId,
+                Guid.NewGuid().ToString("N"),
+                0);
+        return new FunctionExecutionContext(hookContext, request, identity);
+    }
+
+    private FunctionExecutionContext(
+        HookContext hookContext,
+        FunctionRequest request,
+        InvocationIdentity identity)
+    {
+        InvocationIdentity = identity;
 
         InvocationSnapshot = new FunctionInvocationSnapshot
         {
@@ -164,6 +194,7 @@ public sealed partial class FunctionExecutionContext : IConfigContext
 
     private FunctionExecutionContext(FunctionExecutionContext source)
     {
+        InvocationIdentity = source.InvocationIdentity;
         InvocationSnapshot = source.InvocationSnapshot;
         InvocationMode = source.InvocationMode;
         Permission = source.Permission;
@@ -251,6 +282,12 @@ public sealed partial class FunctionExecutionContext : IConfigContext
     public string FunctionName => InvocationSnapshot.FunctionName;
 
     public ToolInvocationInfo? Invocation => InvocationSnapshot.Invocation;
+
+    /// <summary>
+    /// Gets the identity of this invocation: its runtime invocation id, the group it was released in and its
+    /// parent invocation, when it was spawned by one. Distinct for every invocation.
+    /// </summary>
+    public InvocationIdentity InvocationIdentity { get; }
 
     /// <summary>Gets the immutable action and invocation-mode facts resolved for this call.</summary>
     public ResolvedFunctionInvocation? InvocationMode { get; }

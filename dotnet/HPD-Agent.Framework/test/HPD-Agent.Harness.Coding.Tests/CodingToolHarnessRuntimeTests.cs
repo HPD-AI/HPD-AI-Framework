@@ -497,7 +497,7 @@ public class CodingToolHarnessRuntimeTests
             EventCoordinator = eventCoordinator
         };
 
-        return new FunctionExecutionContext(beforeContext, request);
+        return FunctionExecutionContext.CreateChild(beforeContext, request);
     }
 
     private sealed class TestProviderRegistry(IChatClient chatClient) : IProviderRegistry

@@ -170,7 +170,7 @@ public sealed class HarnessConstructorActivationTests
     private static ValueTask<object?> InvokeAsync(AIFunction function)
     {
         var request = MiddlewareTestHelpers.CreateFunctionRequest(function);
-        var context = new FunctionExecutionContext(MiddlewareTestHelpers.CreateBeforeIterationContext(), request);
+        var context = FunctionExecutionContext.CreateChild(MiddlewareTestHelpers.CreateBeforeIterationContext(), request);
         var arguments = new AIFunctionArguments();
         using var document = JsonDocument.Parse("{}");
         arguments.SetJson(document.RootElement.Clone());

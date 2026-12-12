@@ -124,7 +124,7 @@ public sealed class ComposedMiddlewareConfigTests
     {
         var tool = Assert.Single(agent.DefaultOptions!.Tools!.OfType<AIFunction>(), tool => tool.Name == "ReadComposedSettings");
         var request = MiddlewareTestHelpers.CreateFunctionRequest(tool) with { RunConfig = config };
-        return new FunctionExecutionContext(MiddlewareTestHelpers.CreateBeforeIterationContext(), request);
+        return FunctionExecutionContext.CreateChild(MiddlewareTestHelpers.CreateBeforeIterationContext(), request);
     }
 
     private static AgentConfig Builder(AgentConfig? config = null) =>
@@ -135,7 +135,7 @@ public sealed class ComposedMiddlewareConfigTests
         var tool = Assert.IsType<HPDAIFunctionFactory.HPDAIFunction>(Assert.Single(
             agent.DefaultOptions!.Tools!.OfType<AIFunction>(), tool => tool.Name == "ReadComposedSettings"));
         var request = MiddlewareTestHelpers.CreateFunctionRequest(tool) with { RunConfig = config };
-        var context = new FunctionExecutionContext(MiddlewareTestHelpers.CreateBeforeIterationContext(), request);
+        var context = FunctionExecutionContext.CreateChild(MiddlewareTestHelpers.CreateBeforeIterationContext(), request);
         var arguments = new AIFunctionArguments();
         using var json = JsonDocument.Parse("{}");
         arguments.SetJson(json.RootElement.Clone());

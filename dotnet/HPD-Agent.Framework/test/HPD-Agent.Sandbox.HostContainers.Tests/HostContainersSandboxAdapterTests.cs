@@ -480,7 +480,7 @@ public sealed class HostContainersSandboxAdapterTests
             new Dictionary<string, object?>(),
             config,
             "CodingToolHarness");
-        var context = new FunctionExecutionContext(
+        var context = FunctionExecutionContext.CreateChild(
             before,
             new FunctionRequest
             {

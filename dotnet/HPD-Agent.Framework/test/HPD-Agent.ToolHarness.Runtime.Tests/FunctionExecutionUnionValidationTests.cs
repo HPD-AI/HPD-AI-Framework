@@ -228,7 +228,7 @@ public sealed class FunctionExecutionUnionValidationTests
             new AgentRunConfig(),
             toolharnessName: null,
             skillName: null);
-        return new FunctionExecutionContext(
+        return FunctionExecutionContext.CreateChild(
             before,
             new FunctionRequest
             {

@@ -216,7 +216,7 @@ static global::HPD.Agent.Middleware.FunctionExecutionContext CreateContext(
         new AgentRunConfig(),
         toolharnessName: null,
         skillName: null);
-    return new global::HPD.Agent.Middleware.FunctionExecutionContext(
+    return global::HPD.Agent.Middleware.FunctionExecutionContext.CreateChild(
         before,
         new FunctionRequest
         {

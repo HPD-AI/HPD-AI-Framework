@@ -113,7 +113,7 @@ public sealed class SubAgentContinuationConcurrencyTests
             agentId: "parent-agent");
         var before = agentContext.AsBeforeFunction(
             function, "tool-call", new Dictionary<string, object?>(), new AgentRunConfig(), null, null);
-        var context = new FunctionExecutionContext(before, new FunctionRequest
+        var context = FunctionExecutionContext.CreateChild(before, new FunctionRequest
         {
             Function = function,
             CallId = "tool-call",

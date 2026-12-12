@@ -474,7 +474,7 @@ public class HPDAIFunctionFactoryResultMarshallingTests
             toolharnessName: null,
             skillName: null);
 
-        return new FunctionExecutionContext(
+        return FunctionExecutionContext.CreateChild(
             beforeContext,
             new FunctionRequest
             {

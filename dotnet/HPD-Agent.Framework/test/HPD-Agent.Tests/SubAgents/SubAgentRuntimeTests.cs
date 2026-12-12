@@ -396,7 +396,7 @@ public class SubAgentRuntimeTests
             toolharnessName: null,
             skillName: null);
 
-        return new FunctionExecutionContext(
+        return FunctionExecutionContext.CreateChild(
             beforeContext,
             new FunctionRequest
             {

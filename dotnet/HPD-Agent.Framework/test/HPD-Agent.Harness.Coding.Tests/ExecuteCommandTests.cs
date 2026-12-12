@@ -299,7 +299,7 @@ public sealed class ExecuteCommandTests : IDisposable
             EventCoordinator = coordinator,
             PermissionGrant = beforeContext.PermissionGrant
         };
-        var executionContext = new FunctionExecutionContext(beforeContext, request);
+        var executionContext = FunctionExecutionContext.CreateChild(beforeContext, request);
 
         var result = await CodingHarnessTestFactory.Create()
             .ExecuteCommandCore(context: executionContext, command: "node server.js")
@@ -1073,7 +1073,7 @@ public sealed class ExecuteCommandTests : IDisposable
 
         beforeContext.IsBlocked.Should().BeFalse();
         promptCount.Should().Be(0);
-        var executionContext = new FunctionExecutionContext(
+        var executionContext = FunctionExecutionContext.CreateChild(
             beforeContext,
             new FunctionRequest
             {
@@ -1438,7 +1438,7 @@ public sealed class ExecuteCommandTests : IDisposable
             EventCoordinator = eventCoordinator
         };
 
-        return new FunctionExecutionContext(beforeContext, request);
+        return FunctionExecutionContext.CreateChild(beforeContext, request);
     }
 
     private async Task<object> InvokeExecuteCommandThroughPermissionBoundaryAsync(
@@ -1508,7 +1508,7 @@ public sealed class ExecuteCommandTests : IDisposable
             ResultMetadata = new ToolResultMetadata(),
             EventCoordinator = coordinator
         };
-        var executionContext = new FunctionExecutionContext(beforeContext, request);
+        var executionContext = FunctionExecutionContext.CreateChild(beforeContext, request);
 
         return await CodingHarnessTestFactory.Create()
             .ExecuteCommandCore(context: executionContext, command: command)

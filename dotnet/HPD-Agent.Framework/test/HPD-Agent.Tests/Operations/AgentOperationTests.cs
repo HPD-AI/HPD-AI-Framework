@@ -755,7 +755,7 @@ public sealed class AgentOperationTests
         var function = AIFunctionFactory.Create(() => "ok", "operation_tool");
         var before = agentContext.AsBeforeFunction(
             function, "call", new Dictionary<string, object?>(), new AgentRunConfig());
-        var functionContext = new FunctionExecutionContext(before, new FunctionRequest
+        var functionContext = FunctionExecutionContext.CreateChild(before, new FunctionRequest
         {
             Function = function,
             CallId = "call",
@@ -819,7 +819,7 @@ public sealed class AgentOperationTests
         var function = AIFunctionFactory.Create(() => "ok", "operation_tool");
         var before = agentContext.AsBeforeFunction(
             function, "call", new Dictionary<string, object?>(), new AgentRunConfig());
-        var functionContext = new FunctionExecutionContext(before, new FunctionRequest
+        var functionContext = FunctionExecutionContext.CreateChild(before, new FunctionRequest
         {
             Function = function,
             CallId = "call",

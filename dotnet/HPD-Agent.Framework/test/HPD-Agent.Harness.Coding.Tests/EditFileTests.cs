@@ -1585,7 +1585,7 @@ public sealed class EditFileTests : IDisposable
             ["limit"] = limit
         });
 
-        var functionContext = new FunctionExecutionContext(beforeContext, request);
+        var functionContext = FunctionExecutionContext.CreateChild(beforeContext, request);
         var result = await toolharness.ReadFile(path, functionContext, offset, limit);
 
         var afterContext = agentContext.AsAfterFunction(
@@ -1639,7 +1639,7 @@ public sealed class EditFileTests : IDisposable
             ["edits"] = edits
         });
 
-        var functionContext = new FunctionExecutionContext(beforeContext, request);
+        var functionContext = FunctionExecutionContext.CreateChild(beforeContext, request);
         var result = await toolharness.EditFile(path, edits, functionContext);
 
         var afterContext = agentContext.AsAfterFunction(

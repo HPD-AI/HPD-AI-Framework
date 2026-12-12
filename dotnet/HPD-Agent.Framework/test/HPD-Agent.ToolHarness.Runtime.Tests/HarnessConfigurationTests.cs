@@ -265,7 +265,7 @@ public sealed class HarnessConfigurationTests
     {
         var tool = Assert.Single(agent.DefaultOptions!.Tools!.OfType<AIFunction>(), tool => tool.Name == "ReadSettings");
         var request = MiddlewareTestHelpers.CreateFunctionRequest(tool) with { RunConfig = config };
-        return new FunctionExecutionContext(MiddlewareTestHelpers.CreateBeforeIterationContext(), request);
+        return FunctionExecutionContext.CreateChild(MiddlewareTestHelpers.CreateBeforeIterationContext(), request);
     }
     private static async Task<object?> Invoke(Agent agent, AgentRunConfig config)
     {

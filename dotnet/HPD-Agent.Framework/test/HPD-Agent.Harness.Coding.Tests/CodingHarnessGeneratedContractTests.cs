@@ -187,7 +187,7 @@ public sealed class CodingHarnessGeneratedContractTests
             new AgentRunConfig(),
             toolharnessName: nameof(CodingToolHarness),
             skillName: null);
-        return new FunctionExecutionContext(
+        return FunctionExecutionContext.CreateChild(
             before,
             new FunctionRequest
             {

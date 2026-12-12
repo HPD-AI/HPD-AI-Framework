@@ -54,6 +54,7 @@ public sealed record FunctionRequest
     public CancellationToken? CancellationToken { get; init; }
     internal AgentContext? ExecutionContext { get; init; }
     internal FunctionOperationCommitGate? OperationCommitGate { get; init; }
+    internal FunctionBodyDisposition? BodyDisposition { get; init; }
     /// <summary>
     /// The function being invoked.
     ///   Always available (never NULL)
@@ -213,4 +214,25 @@ public sealed record FunctionRequest
     /// True if this function is part of a skill.
     /// </summary>
     public bool IsSkillFunction => SkillName != null;
+}
+
+/// <summary>
+/// Lets a function body (or a middleware that stands in for one) end the invocation with a typed outcome other than
+/// plain success, for example a client tool the client rejected or timed out. Without a recorded disposition a body
+/// that returns is a settled success and one that throws is classified from the exception.
+/// </summary>
+internal sealed class FunctionBodyDisposition
+{
+    private volatile FunctionInvocationOutcome? _outcome;
+    private volatile int _settlement;
+
+    internal FunctionInvocationOutcome? Outcome => _outcome;
+    internal FunctionBodySettlement Settlement => (FunctionBodySettlement)_settlement;
+
+    internal void Set(FunctionInvocationOutcome outcome, FunctionBodySettlement settlement)
+    {
+        ArgumentNullException.ThrowIfNull(outcome);
+        _settlement = (int)settlement;
+        _outcome = outcome;
+    }
 }
