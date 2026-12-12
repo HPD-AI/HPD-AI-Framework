@@ -517,3 +517,428 @@ public sealed record AIOutputPathResult
 
     internal static AIOutputPathResult Invalid(string code, string message) => new(false, code, message, []);
 }
+
+/// <summary>
+/// Renders a function's <see cref="AIFunctionDeclaration.ReturnJsonSchema"/> as compact, one-line
+/// type text for a tool description, e.g. <c>{ items?: { id: string, updated: datetime }[], total: integer }</c>.
+/// </summary>
+/// <remarks>
+/// <para>
+/// The text is a small notation, not JSON Schema, and carries no descriptions or titles. Each form
+/// corresponds to exactly one ToolGraph path form, and no other forms are written:
+/// </para>
+/// <list type="bullet">
+/// <item><c>{ a: T }</c>: an object with properties, in schema order. A name that is not a simple identifier is JSON-quoted.</item>
+/// <item><c>b?: U</c>: a property not listed in <c>required</c>. Without <c>required</c> every property is optional.</item>
+/// <item><c>U | null</c>: a value that may be null (<c>type: [.., "null"]</c>, a <c>{"type":"null"}</c> branch of
+/// <c>anyOf</c>/<c>oneOf</c>, a <c>null</c> enum value, or <c>nullable: true</c>). Optional and nullable are independent.</item>
+/// <item><c>T[]</c>: an array; a union element is parenthesised, <c>(a | b)[]</c>. Tuple <c>prefixItems</c> render as an
+/// array of the union of their items.</item>
+/// <item><c>{ [key]: T }</c>: an object whose free keys hold <c>T</c> (<c>additionalProperties</c> with a schema); beside
+/// properties it is the last member.</item>
+/// <item><c>"a" | "b"</c>: an enumeration; <c>const</c> renders like a one-value enumeration. Values are JSON literals.</item>
+/// <item>Scalars <c>string</c>, <c>integer</c>, <c>number</c>, <c>boolean</c>, <c>null</c>; a string <c>format</c> replaces
+/// <c>string</c> with its name, with <c>date-time</c> written <c>datetime</c>.</item>
+/// <item><c>unknown</c>: no schema, <c>{}</c>, <c>true</c>, <c>false</c>, an array without <c>items</c> (<c>unknown[]</c>), an
+/// object with neither properties nor a free-key schema, and anything not otherwise representable.</item>
+/// <item><c>a | b</c>: <c>anyOf</c>, <c>oneOf</c> and type arrays; duplicate members are written once. <c>allOf</c> of
+/// objects is merged into one object; any other <c>allOf</c> renders its single member or <c>unknown</c>.</item>
+/// <item><c>Name</c>: a <c>$ref</c> to a shape defined under <c>$defs</c> (or <c>definitions</c>). Each referenced
+/// definition is spelled out once after the main shape, in first-reference order, separated by <c>; </c>:
+/// <c>Issue[]; Issue = { id: string, parent?: Issue | null }</c>. Recursive definitions therefore terminate. A root that
+/// repeats one of its own definitions (as generated recursive results do) renders as that name. Other
+/// document-local references are rendered inline.</item>
+/// <item><c>…</c> (U+2026): an object or array nested deeper than the depth limit (each definition starts at
+/// depth 0), or the end of text cut at the character cap; cut text is never longer than the cap.</item>
+/// </list>
+/// <para>Rendering only walks the <see cref="JsonElement"/>, so it is deterministic and trimming/AOT safe.</para>
+/// </remarks>
+internal static class ResultShapeText
+{
+    /// <summary>The default number of nested object and array levels rendered before <c>…</c>.</summary>
+    internal const int DefaultMaxDepth = 6;
+
+    /// <summary>The default maximum length of the rendered text.</summary>
+    internal const int DefaultMaxChars = 600;
+
+    internal const string Unknown = "unknown";
+    internal const string Ellipsis = "…";
+
+    private static readonly JsonWriterOptions LiteralWriterOptions = new()
+    {
+        Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
+    };
+
+    /// <summary>Renders a result schema as compact type text.</summary>
+    /// <param name="schema">The result's JSON Schema; none renders <c>unknown</c>.</param>
+    /// <param name="maxDepth">How many levels of nested objects and arrays are rendered; deeper ones render <c>…</c>.</param>
+    /// <param name="maxChars">The maximum length of the text.</param>
+    /// <returns>The type text.</returns>
+    internal static string Render(JsonElement? schema, int maxDepth = DefaultMaxDepth, int maxChars = DefaultMaxChars)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegative(maxDepth);
+        ArgumentOutOfRangeException.ThrowIfLessThan(maxChars, 1);
+        if (schema is not { } root || root.ValueKind is JsonValueKind.Undefined or JsonValueKind.Null)
+            return Cap(Unknown, maxChars);
+
+        var renderer = new Renderer(root, maxDepth);
+        var text = new StringBuilder(renderer.RenderRoot());
+        for (var index = 0; index < renderer.Definitions.Count; index++)
+        {
+            var (name, body) = renderer.Definitions[index];
+            text.Append("; ").Append(name).Append(" = ").Append(renderer.Render(body, 0).Text);
+        }
+        return Cap(text.ToString(), maxChars);
+    }
+
+    /// <summary>Renders the description line for a result schema: <c>Returns: </c> and its type text.</summary>
+    /// <param name="schema">The result's JSON Schema; none renders <c>Returns: unknown</c>.</param>
+    /// <returns>The line.</returns>
+    internal static string DescriptionLine(JsonElement? schema) => "Returns: " + Render(schema);
+
+    private static string Cap(string text, int maxChars)
+    {
+        if (text.Length <= maxChars)
+            return text;
+        var cut = maxChars - 1;
+        if (cut > 0 && char.IsHighSurrogate(text[cut - 1]))
+            cut--;
+        return text.Substring(0, cut) + Ellipsis;
+    }
+
+    /// <summary>A rendered value: its non-null union members, and whether it also admits null.</summary>
+    private readonly record struct Piece(string[] Members, bool Nullable = false)
+    {
+        private int Count => Members.Length + (Nullable ? 1 : 0);
+        public string Text => Members.Length == 0
+            ? (Nullable ? "null" : Unknown)
+            : string.Join(" | ", Members) + (Nullable ? " | null" : string.Empty);
+        public string Grouped => Count > 1 ? "(" + Text + ")" : Text;
+        public static Piece Of(string member) => new([member]);
+    }
+
+    private sealed class Renderer(JsonElement root, int maxDepth)
+    {
+        private static readonly Piece NullOnly = new([], Nullable: true);
+        private readonly Dictionary<string, string> _names = new(StringComparer.Ordinal);
+        private readonly HashSet<string> _usedNames = new(StringComparer.Ordinal);
+
+        public List<(string Name, JsonElement Body)> Definitions { get; } = [];
+
+        public string RenderRoot()
+        {
+            // A generated recursive result repeats its definition at the root: name it instead.
+            if (root.ValueKind == JsonValueKind.Object)
+            {
+                foreach (var container in new[] { "$defs", "definitions" })
+                {
+                    if (!root.TryGetProperty(container, out var definitions) || definitions.ValueKind != JsonValueKind.Object)
+                        continue;
+                    foreach (var definition in definitions.EnumerateObject())
+                    {
+                        if (SameShape(root, definition.Value))
+                            return Name("#/" + container + "/" + Escape(definition.Name), definition.Name, definition.Value);
+                    }
+                }
+            }
+            return Render(root, 0).Text;
+        }
+
+        public Piece Render(JsonElement schema, int depth)
+        {
+            var piece = RenderCore(schema, depth);
+            return schema.ValueKind == JsonValueKind.Object &&
+                schema.TryGetProperty("nullable", out var nullable) && nullable.ValueKind == JsonValueKind.True
+                ? Union([piece], nullable: true)
+                : piece;
+        }
+
+        private Piece RenderCore(JsonElement schema, int depth)
+        {
+            if (schema.ValueKind != JsonValueKind.Object)
+                return Piece.Of(Unknown);
+
+            if (schema.TryGetProperty("$ref", out var reference) && reference.ValueKind == JsonValueKind.String)
+                return RenderReference(reference.GetString()!, depth);
+
+            if (schema.TryGetProperty("const", out var constant))
+                return constant.ValueKind == JsonValueKind.Null ? NullOnly : Piece.Of(Literal(constant));
+
+            if (schema.TryGetProperty("enum", out var values) && values.ValueKind == JsonValueKind.Array)
+            {
+                var literals = new List<Piece>();
+                var nullable = false;
+                foreach (var value in values.EnumerateArray())
+                {
+                    if (value.ValueKind == JsonValueKind.Null)
+                        nullable = true;
+                    else
+                        literals.Add(Piece.Of(Literal(value)));
+                }
+                return Union(literals, nullable);
+            }
+
+            foreach (var keyword in new[] { "anyOf", "oneOf" })
+            {
+                if (schema.TryGetProperty(keyword, out var branches) && branches.ValueKind == JsonValueKind.Array)
+                    return Union(branches.EnumerateArray().Select(branch => Render(branch, depth)).ToList(), nullable: false);
+            }
+
+            if (schema.TryGetProperty("allOf", out var all) && all.ValueKind == JsonValueKind.Array)
+                return RenderAllOf(all, depth);
+
+            if (schema.TryGetProperty("type", out var type))
+            {
+                if (type.ValueKind == JsonValueKind.String)
+                    return RenderTyped(schema, type.GetString()!, depth);
+                if (type.ValueKind == JsonValueKind.Array)
+                {
+                    var pieces = type.EnumerateArray()
+                        .Where(static item => item.ValueKind == JsonValueKind.String)
+                        .Select(item => RenderTyped(schema, item.GetString()!, depth))
+                        .ToList();
+                    return Union(pieces, nullable: false);
+                }
+            }
+
+            if (schema.TryGetProperty("properties", out _) || schema.TryGetProperty("additionalProperties", out _))
+                return RenderTyped(schema, "object", depth);
+            if (schema.TryGetProperty("items", out _) || schema.TryGetProperty("prefixItems", out _))
+                return RenderTyped(schema, "array", depth);
+            if (schema.TryGetProperty("format", out _))
+                return RenderTyped(schema, "string", depth);
+            return Piece.Of(Unknown);
+        }
+
+        private Piece RenderTyped(JsonElement schema, string type, int depth)
+        {
+            switch (type)
+            {
+                case "string":
+                    if (schema.TryGetProperty("format", out var format) && format.ValueKind == JsonValueKind.String &&
+                        format.GetString() is { Length: > 0 } name)
+                        return Piece.Of(name == "date-time" ? "datetime" : name);
+                    return Piece.Of("string");
+                case "integer" or "number" or "boolean":
+                    return Piece.Of(type);
+                case "null":
+                    return NullOnly;
+                case "array":
+                    return depth >= maxDepth ? Piece.Of(Ellipsis) : RenderArray(schema, depth + 1);
+                case "object":
+                    return depth >= maxDepth ? Piece.Of(Ellipsis) : RenderObject([schema], depth + 1);
+                default:
+                    return Piece.Of(Unknown);
+            }
+        }
+
+        private Piece RenderArray(JsonElement schema, int depth)
+        {
+            Piece element;
+            if (schema.TryGetProperty("prefixItems", out var prefix) && prefix.ValueKind == JsonValueKind.Array)
+                element = Union(prefix.EnumerateArray().Select(item => Render(item, depth)).ToList(), nullable: false);
+            else if (!schema.TryGetProperty("items", out var items))
+                element = Piece.Of(Unknown);
+            else if (items.ValueKind == JsonValueKind.Array)
+                element = Union(items.EnumerateArray().Select(item => Render(item, depth)).ToList(), nullable: false);
+            else
+                element = Render(items, depth);
+            return Piece.Of(element.Grouped + "[]");
+        }
+
+        private Piece RenderObject(IReadOnlyList<JsonElement> parts, int depth)
+        {
+            var members = new List<string>();
+            var required = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var part in parts)
+            {
+                if (part.TryGetProperty("required", out var names) && names.ValueKind == JsonValueKind.Array)
+                {
+                    foreach (var name in names.EnumerateArray())
+                    {
+                        if (name.ValueKind == JsonValueKind.String)
+                            required.Add(name.GetString()!);
+                    }
+                }
+            }
+
+            var seen = new HashSet<string>(StringComparer.Ordinal);
+            string? freeKeys = null;
+            foreach (var part in parts)
+            {
+                if (part.TryGetProperty("properties", out var properties) && properties.ValueKind == JsonValueKind.Object)
+                {
+                    foreach (var property in properties.EnumerateObject())
+                    {
+                        if (!seen.Add(property.Name))
+                            continue;
+                        var optional = required.Contains(property.Name) ? string.Empty : "?";
+                        members.Add(PropertyName(property.Name) + optional + ": " + Render(property.Value, depth).Text);
+                    }
+                }
+                if (freeKeys is null && part.TryGetProperty("additionalProperties", out var additional) &&
+                    additional.ValueKind == JsonValueKind.Object)
+                    freeKeys = "[key]: " + Render(additional, depth).Text;
+            }
+
+            if (freeKeys is not null)
+                members.Add(freeKeys);
+            return members.Count == 0 ? Piece.Of(Unknown) : Piece.Of("{ " + string.Join(", ", members) + " }");
+        }
+
+        private Piece RenderAllOf(JsonElement all, int depth)
+        {
+            var branches = all.EnumerateArray().ToList();
+            if (branches.Count == 1)
+                return Render(branches[0], depth);
+            // Merge object branches (directly or through a reference) into one object.
+            var parts = new List<JsonElement>();
+            foreach (var branch in branches)
+            {
+                var target = branch;
+                if (target.ValueKind == JsonValueKind.Object && target.TryGetProperty("$ref", out var reference) &&
+                    reference.ValueKind == JsonValueKind.String && !TryResolve(reference.GetString()!, out target))
+                    return Piece.Of(Unknown);
+                if (target.ValueKind != JsonValueKind.Object ||
+                    !(target.TryGetProperty("properties", out _) || target.TryGetProperty("additionalProperties", out _)))
+                    return Piece.Of(Unknown);
+                parts.Add(target);
+            }
+            if (parts.Count == 0)
+                return Piece.Of(Unknown);
+            return depth >= maxDepth ? Piece.Of(Ellipsis) : RenderObject(parts, depth + 1);
+        }
+
+        private Piece RenderReference(string reference, int depth)
+        {
+            if (TryDefinition(reference, out var name, out var body))
+                return Piece.Of(Name(reference, name, body));
+            if (depth >= maxDepth)
+                return Piece.Of(Ellipsis);
+            return TryResolve(reference, out var target) ? Render(target, depth + 1) : Piece.Of(Unknown);
+        }
+
+        private string Name(string reference, string name, JsonElement body)
+        {
+            if (_names.TryGetValue(reference, out var existing))
+                return existing;
+            var unique = name;
+            for (var suffix = 2; !_usedNames.Add(unique); suffix++)
+                unique = name + suffix.ToString(CultureInfo.InvariantCulture);
+            _names.Add(reference, unique);
+            Definitions.Add((unique, body));
+            return unique;
+        }
+
+        private bool TryDefinition(string reference, out string name, out JsonElement body)
+        {
+            name = string.Empty;
+            body = default;
+            foreach (var container in new[] { "$defs", "definitions" })
+            {
+                var prefix = "#/" + container + "/";
+                if (!reference.StartsWith(prefix, StringComparison.Ordinal))
+                    continue;
+                var encoded = reference.Substring(prefix.Length);
+                if (encoded.Length == 0 || encoded.Contains('/', StringComparison.Ordinal))
+                    return false;
+                name = Unescape(encoded);
+                return root.ValueKind == JsonValueKind.Object &&
+                    root.TryGetProperty(container, out var definitions) &&
+                    definitions.ValueKind == JsonValueKind.Object &&
+                    definitions.TryGetProperty(name, out body);
+            }
+            return false;
+        }
+
+        private bool TryResolve(string reference, out JsonElement target)
+        {
+            target = root;
+            if (!reference.StartsWith('#'))
+                return false;
+            if (reference.Length == 1)
+                return true;
+            if (reference[1] != '/')
+                return false;
+            foreach (var encoded in reference.Substring(2).Split('/'))
+            {
+                var segment = Unescape(encoded);
+                if (target.ValueKind == JsonValueKind.Object && target.TryGetProperty(segment, out var child))
+                    target = child;
+                else if (target.ValueKind == JsonValueKind.Array &&
+                    int.TryParse(segment, NumberStyles.None, CultureInfo.InvariantCulture, out var index) &&
+                    index < target.GetArrayLength())
+                    target = target[index];
+                else
+                    return false;
+            }
+            return true;
+        }
+
+        /// <summary>Joins members into one union, writing each member once and any null as a final <c>| null</c>.</summary>
+        private static Piece Union(List<Piece> pieces, bool nullable)
+        {
+            var members = new List<string>();
+            var seen = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var piece in pieces)
+            {
+                nullable |= piece.Nullable;
+                // A nested union contributes its members, so they stay flat and unique.
+                foreach (var member in piece.Members)
+                {
+                    if (seen.Add(member))
+                        members.Add(member);
+                }
+            }
+
+            if (members.Count == 0 && !nullable)
+                return Piece.Of(Unknown);
+            return new([.. members], nullable);
+        }
+
+        private static bool SameShape(JsonElement root, JsonElement definition)
+        {
+            if (definition.ValueKind != JsonValueKind.Object)
+                return false;
+            var rootMembers = Shape(root).ToList();
+            var definitionMembers = Shape(definition).ToList();
+            return rootMembers.Count == definitionMembers.Count &&
+                rootMembers.Zip(definitionMembers).All(static pair =>
+                    pair.First.Name == pair.Second.Name && JsonElement.DeepEquals(pair.First.Value, pair.Second.Value));
+
+            static IEnumerable<JsonProperty> Shape(JsonElement schema) =>
+                schema.EnumerateObject().Where(static property => property.Name is not
+                    ("$defs" or "definitions" or "$schema" or "$id" or "title" or "description"));
+        }
+
+        private static string PropertyName(string name)
+        {
+            var simple = name.Length != 0 && (char.IsAsciiLetter(name[0]) || name[0] is '_' or '$');
+            for (var index = 1; simple && index < name.Length; index++)
+                simple = char.IsAsciiLetterOrDigit(name[index]) || name[index] is '_' or '$';
+            return simple ? name : Literal(name);
+        }
+
+        private static string Literal(string value)
+        {
+            var buffer = new System.Buffers.ArrayBufferWriter<byte>();
+            using (var writer = new Utf8JsonWriter(buffer, LiteralWriterOptions))
+                writer.WriteStringValue(value);
+            return Encoding.UTF8.GetString(buffer.WrittenSpan);
+        }
+
+        private static string Literal(JsonElement value)
+        {
+            var buffer = new System.Buffers.ArrayBufferWriter<byte>();
+            using (var writer = new Utf8JsonWriter(buffer, LiteralWriterOptions))
+                value.WriteTo(writer);
+            return Encoding.UTF8.GetString(buffer.WrittenSpan);
+        }
+
+        private static string Escape(string segment) =>
+            segment.Replace("~", "~0", StringComparison.Ordinal).Replace("/", "~1", StringComparison.Ordinal);
+
+        private static string Unescape(string segment) =>
+            segment.Replace("~1", "/", StringComparison.Ordinal).Replace("~0", "~", StringComparison.Ordinal);
+    }
+}
