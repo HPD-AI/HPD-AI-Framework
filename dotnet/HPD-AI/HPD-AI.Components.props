@@ -113,6 +113,10 @@
       <HpdCandidateRole>runtime-library-candidate</HpdCandidateRole>
       <HpdReviewStatus>unreviewed</HpdReviewStatus>
     </HpdFrameworkComponent>
+    <HpdFrameworkComponent Include="../HPD-Agent.Framework/src/HPD-Agent.Hosting.Remote/HPD-Agent.Hosting.Remote.csproj">
+      <HpdCandidateRole>runtime-library-candidate</HpdCandidateRole>
+      <HpdReviewStatus>unreviewed</HpdReviewStatus>
+    </HpdFrameworkComponent>
     <HpdFrameworkComponent Include="../HPD-Agent.Framework/src/HPD-Agent.MCP/HPD-Agent.MCP.csproj">
       <HpdCandidateRole>runtime-library-candidate</HpdCandidateRole>
       <HpdReviewStatus>unreviewed</HpdReviewStatus>
