@@ -438,7 +438,8 @@ public sealed class InvocationLaneTests
             Assert.Equal(["s-3", "s-4"], results[1].Select(r => r.CallId));
             Assert.Equal(1, gauge.Max);
             Assert.Equal(1, probe.MaxActivePhases);
-            Assert.Equal(2, probe.GroupIds.Distinct().Count());
+            // Each runtime call is its own single-call group.
+            Assert.Equal(4, probe.GroupIds.Distinct().Count());
         }
         finally
         {

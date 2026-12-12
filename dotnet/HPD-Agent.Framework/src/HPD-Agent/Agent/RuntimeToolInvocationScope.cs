@@ -105,23 +105,25 @@ internal sealed class RuntimeToolInvocationScope : IToolInvocationScope
         // The submission joins the scope's lane and budget instead of owning a private pair.
         agentContext.UseInvocationScope(_scope);
 
-        // Runtime callers submit their calls as one group; the coordinator owns admission, the checkpoint,
-        // bodies and completion exactly as for model calls.
-        var group = InvocationGroup.ForModelCalls(
-            calls.Select(FunctionExecutionCore.NormalizeProviderFunctionCall).ToList(),
-            InvocationCoordinator.ExecutionIdOf(agentContext),
-            parentInvocation);
-        var outcomes = await _invocationCoordinator.ExecuteGroupAsync(
-                group,
-                effectiveOptions,
-                effectiveRunConfig,
-                agentContext,
-                cancellationToken)
-            .ConfigureAwait(false);
-
-        var results = new List<ToolInvocationResult>(outcomes.Count);
-        foreach (var outcome in outcomes)
+        // Runtime callers run strictly sequentially in submission order: each call is its own single-call group
+        // that completes (admit, body, complete) before the next starts, so one call's effects are visible to the
+        // next. Concurrency for runtime callers is deferred. Every group still goes through the coordinator.
+        var executionId = InvocationCoordinator.ExecutionIdOf(agentContext);
+        var results = new List<ToolInvocationResult>(calls.Count);
+        foreach (var call in calls)
         {
+            var group = InvocationGroup.ForModelCalls(
+                [FunctionExecutionCore.NormalizeProviderFunctionCall(call)],
+                executionId,
+                parentInvocation);
+            var outcomes = await _invocationCoordinator.ExecuteGroupAsync(
+                    group,
+                    effectiveOptions,
+                    effectiveRunConfig,
+                    agentContext,
+                    cancellationToken)
+                .ConfigureAwait(false);
+            var outcome = outcomes[0];
             results.Add(ToRuntimeResult(outcome));
             if (outcome.ShouldTerminate)
             {

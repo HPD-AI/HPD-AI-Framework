@@ -30,9 +30,10 @@ public sealed record ToolInvocationResult
 }
 
 /// <summary>
-/// Runtime-scoped capability for submitting tool invocations outside the chat protocol. A submission is an
-/// invocation group handled by the invocation coordinator: calls are prepared, admitted serially through the
-/// scope's lane, run their bodies under the scope's body budget and are completed serially. Every call goes through
+/// Runtime-scoped capability for submitting tool invocations outside the chat protocol. A submission runs its calls
+/// strictly sequentially in submission order, each as a single-call invocation group handled by the invocation
+/// coordinator (admission through the scope's lane, body under the scope's body budget, serial completion) that
+/// finishes before the next call starts. Concurrency for runtime callers is deferred. Every call goes through
 /// the agent's middleware-owned function pipeline, and every call of one scope shares the same lane and budget.
 /// </summary>
 /// <remarks>
@@ -42,8 +43,8 @@ public sealed record ToolInvocationResult
 public interface IToolInvocationScope
 {
     /// <summary>
-    /// Submits <paramref name="functionCalls"/> as one invocation group and returns one typed result per call, in
-    /// group order. Results after a call that interrupted the execution are not returned.
+    /// Runs <paramref name="functionCalls"/> sequentially in submission order and returns one typed result per call.
+    /// Results after a call that interrupted the execution are not returned.
     /// </summary>
     /// <param name="functionCalls">Calls that became ready together.</param>
     /// <param name="runConfig">Run configuration for the group; the runtime's current configuration when omitted.</param>

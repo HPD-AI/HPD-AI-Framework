@@ -187,7 +187,7 @@ public sealed class InvocationCoordinatorTests
     // ── Scoped invocation ─────────────────────────────────────────────────────────────────────
 
     [Fact]
-    public async Task RuntimeScope_SubmitsItsCallsAsOneCoordinatorGroup()
+    public async Task RuntimeScope_SubmitsItsCallsSequentiallyAsSingleCallGroups()
     {
         var probe = new GroupProbe();
         var tools = new[] { Tool("Alpha", null), Tool("Beta", null) };
@@ -213,15 +213,75 @@ public sealed class InvocationCoordinatorTests
             Assert.Equal(["rt-1", "rt-2"], results.Select(r => r.CallId));
             Assert.All(results, r => Assert.True(r.Succeeded));
             Assert.Equal(2, probe.Views.Count);
-            Assert.Equal(InvocationGroupKind.ModelBatch, probe.Views[0].View.Kind);
-            Assert.Equal(probe.Views[0].View.GroupId, probe.Views[1].View.GroupId);
-            Assert.Equal([0, 1], probe.Views.Select(v => v.View.Position));
-            Assert.Equal(["Alpha", "Beta"], probe.Views[0].View.Calls.Select(c => c.FunctionName));
+            // Runtime callers run sequentially: each call is its own single-call group.
+            Assert.All(probe.Views, v => Assert.Equal(InvocationGroupKind.Single, v.View.Kind));
+            Assert.NotEqual(probe.Views[0].View.GroupId, probe.Views[1].View.GroupId);
+            Assert.Equal([0, 0], probe.Views.Select(v => v.View.Position));
+            Assert.Equal(["Alpha", "Beta"], probe.Views.Select(v => v.View.Current.FunctionName));
         }
         finally
         {
             await agent.StopAsync(CancellationToken.None);
             await agent.DisposeAsync();
+        }
+    }
+
+    [Fact]
+    public async Task RuntimeScope_CallsNeverOverlapAndEarlierEffectsAreVisibleToLaterCalls()
+    {
+        var order = new List<string>();
+        var inFlight = 0;
+        var maxInFlight = 0;
+        var probe = new GroupProbe();
+        var seenByBeta = new List<string>();
+        var tools = new[]
+        {
+            Tool("Alpha", async () => await Track("Alpha")),
+            Tool("Beta", async () => { lock (order) seenByBeta.AddRange(order); await Track("Beta"); })
+        };
+        async Task Track(string name)
+        {
+            lock (order) { maxInFlight = Math.Max(maxInFlight, ++inFlight); order.Add($"body:{name}"); }
+            await Task.Delay(50);
+            lock (order) { inFlight--; order.Add($"bodyend:{name}"); }
+        }
+        var config = new AgentConfig { Name = "runtime-sequential-test" }.WithChatClient(new FakeChatClient());
+        foreach (var tool in tools) config.Functions.Add(tool);
+        await using var runtime = await new AgentRuntimeBuilder()
+            .WithEventComposition(TestEventApplication.Composition)
+            .BuildAsync();
+        var build = new AgentInstanceBuilder(config, runtime, config.Name, sourceDirectory: null);
+        build._middlewares.Add(probe);
+        build._middlewares.Add(new CompletionRecorder(order));
+        var agent = await build.BuildAsync();
+        await agent.StartAsync();
+        try
+        {
+            var scope = Assert.IsAssignableFrom<IToolInvocationScope>(probe.RuntimeScope);
+            var results = await scope.SubmitGroupAsync(
+            [
+                new FunctionCallContent("rt-1", "Alpha", new Dictionary<string, object?>()),
+                new FunctionCallContent("rt-2", "Beta", new Dictionary<string, object?>())
+            ]);
+
+            Assert.All(results, r => Assert.True(r.Succeeded));
+            Assert.Equal(1, maxInFlight);
+            // Call 1's body and its completion hook finished before call 2's body started.
+            Assert.Equal(["body:Alpha", "bodyend:Alpha", "complete:Alpha"], seenByBeta);
+        }
+        finally
+        {
+            await agent.StopAsync(CancellationToken.None);
+            await agent.DisposeAsync();
+        }
+    }
+
+    private sealed class CompletionRecorder(List<string> order) : IAgentMiddleware
+    {
+        public Task AfterFunctionAsync(AfterFunctionContext context, CancellationToken cancellationToken)
+        {
+            lock (order) order.Add($"complete:{context.Function?.Name}");
+            return Task.CompletedTask;
         }
     }
 
