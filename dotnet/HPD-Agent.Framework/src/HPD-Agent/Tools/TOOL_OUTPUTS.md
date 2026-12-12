@@ -149,6 +149,10 @@ inspection are unchanged, and with the setting off requests are unchanged.
 }
 ```
 
+An agent that sets `toolGraph` needs the HPD-ToolGraph package added to the
+runtime; without it, the definition fails validation with
+`agent_toolgraph_not_added`.
+
 ## Sensitivity levels
 
 `Public`, `Internal`, and `Restricted` classify how carefully content may be
