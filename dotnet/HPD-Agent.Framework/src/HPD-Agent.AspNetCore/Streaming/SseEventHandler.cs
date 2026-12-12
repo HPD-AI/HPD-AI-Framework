@@ -4,6 +4,7 @@ using HPD.Agent.AspNetCore.Serialization;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging;
 
 namespace HPD.Agent.AspNetCore.Streaming;
 
@@ -37,6 +38,27 @@ public delegate ValueTask<AgentSseProjection?> AgentSseProjector(
 /// sequence number while no other thread has a position, else the cursor's token. A client resumes with that id
 /// in the <c>after</c> query parameter or the <c>Last-Event-ID</c> header. The raw overload writes the framework's delivery envelope;
 /// <see cref="StreamProjectedEventsAsync"/> applies an application-owned projection.
+/// <para><b>Start position.</b> <c>after=&lt;cursor&gt;</c> replays what follows the cursor, then follows live events.
+/// <c>from=live</c> reads only events published after the stream opened: nothing is replayed. <c>from</c> and
+/// <c>after</c> together are refused; a non-empty <c>Last-Event-ID</c> header (an automatic reconnect) takes
+/// precedence over <c>from=live</c>, since it is a resume. With neither, the stream replays from the beginning.
+/// Any other <c>from</c> value is refused. <see cref="TryReadStart"/> validates these before a response begins.</para>
+/// <para><b>Wire format.</b> The response is <c>text/event-stream</c>. It opens with the comment <c>: connected</c>
+/// and sends <c>: heartbeat</c> comments while idle. Each projected event is
+/// <c>[id: &lt;cursor&gt;\n]event: &lt;name&gt;\ndata: &lt;json&gt;\n\n</c>; <c>id:</c> is written only for a committed event
+/// (one with a thread sequence number), never for a live-only chunk; the raw handler names events
+/// <c>agent-event</c> (replayed) and <c>live-agent-event</c> (live).</para>
+/// <para><b>Terminal events.</b> When reading ends abnormally after the stream began, the handler writes one
+/// terminal event, with no <c>id:</c>, and then ends the response normally (it does not abort the connection):</para>
+/// <list type="bullet">
+/// <item><description><c>event: fell-behind</c>, <c>data: {"cursor":"&lt;cursor&gt;"}</c>. The reader was too slow.
+/// <c>cursor</c> is the position after the last event read, in the same form as an <c>id:</c>, valid as <c>after</c>.
+/// Reconnect with <c>after=&lt;cursor&gt;</c>; committed events are replayed, live-only chunks are not.</description></item>
+/// <item><description><c>event: error</c>, <c>data: {"code":"&lt;code&gt;","message":"&lt;text&gt;"}</c>. Reading failed.
+/// <c>code</c> is <c>CursorBeyondHead</c> when the requested cursor is past a thread's journal head (do not retry with
+/// the same cursor), or <c>StreamFailed</c> for any other failure (the message is generic).</description></item>
+/// </list>
+/// <para>A stream that ends with neither event ended because the client disconnected or the host is stopping.</para>
 /// </remarks>
 public static class SseEventHandler
 {
@@ -83,7 +105,8 @@ public static class SseEventHandler
         var streamCancellationToken = streamLifetime.Token;
 
         var anchor = observation.Scope.Anchor;
-        var after = ReadCursor(context.Request, anchor);
+        if (!TryReadStart(context.Request, anchor, out var start, out var startProblem))
+            throw new BadHttpRequestException(startProblem!.Value.Message);
 
         context.Response.ContentType = "text/event-stream";
         context.Response.Headers.CacheControl = "no-cache";
@@ -96,7 +119,7 @@ public static class SseEventHandler
 
         // The reader's own token stops a pending read before the reader is disposed.
         using var reading = CancellationTokenSource.CreateLinkedTokenSource(streamCancellationToken);
-        var deliveries = observation.ReadAsync(ThreadSetReadStart.After(after), reading.Token).GetAsyncEnumerator(reading.Token);
+        var deliveries = observation.ReadAsync(start, reading.Token).GetAsyncEnumerator(reading.Token);
         Task<bool>? next = null;
         try
         {
@@ -161,36 +184,125 @@ public static class SseEventHandler
         {
             // The client disconnected or the host began graceful shutdown.
         }
-        catch (ThreadSetObservationFellBehindException)
+        catch (ThreadSetObservationFellBehindException ex)
         {
-            // The client read too slowly. Closing the connection makes it reconnect from its last applied cursor,
-            // and committed events are replayed from the journal.
-            context.Abort();
+            // The client read too slowly. A typed terminal event tells it where to resume: committed events are
+            // replayed from the journal after the cursor.
+            await TryWriteTerminalAsync(
+                context, "fell-behind",
+                WriteJson(writer => writer.WriteString("cursor", FormatCursor(ex.Cursor, anchor))),
+                streamCancellationToken).ConfigureAwait(false);
         }
-        catch
+        catch (ThreadCursorConflictException ex)
         {
-            // Headers are already committed. Closing the connection is the protocol error signal;
-            // clients reconnect from their last successfully applied cursor.
-            context.Abort();
-            throw;
+            await TryWriteTerminalAsync(
+                context, "error",
+                WriteJson(writer =>
+                {
+                    writer.WriteString("code", "CursorBeyondHead");
+                    writer.WriteString("message", ex.Message);
+                }),
+                streamCancellationToken).ConfigureAwait(false);
+        }
+        catch (Exception ex)
+        {
+            // Headers are already committed: tell the client in-band, and end the response normally.
+            context.RequestServices?.GetService<ILoggerFactory>()
+                ?.CreateLogger("HPD.Agent.AspNetCore.Streaming.SseEventHandler")
+                .LogError(ex, "The event stream failed.");
+            await TryWriteTerminalAsync(
+                context, "error",
+                WriteJson(writer =>
+                {
+                    writer.WriteString("code", "StreamFailed");
+                    writer.WriteString("message", "The event stream failed.");
+                }),
+                streamCancellationToken).ConfigureAwait(false);
         }
     }
 
-    /// <summary>Reads the resume cursor from the <c>after</c> query parameter, else the <c>Last-Event-ID</c> header.</summary>
-    private static ThreadSetCursor ReadCursor(HttpRequest request, ThreadKey? anchor)
+    private static string FormatCursor(ThreadSetCursor cursor, ThreadKey? anchor) =>
+        anchor is { } key ? cursor.ToString(key) : cursor.ToString();
+
+    private static string WriteJson(Action<Utf8JsonWriter> write)
     {
-        var value = request.Query.TryGetValue("after", out var queryValue)
-            ? queryValue.ToString()
-            : request.Headers.TryGetValue("Last-Event-ID", out var headerValue)
-                ? headerValue.ToString()
-                : string.Empty;
-        value = value.Trim();
+        var buffer = new System.Buffers.ArrayBufferWriter<byte>();
+        using (var writer = new Utf8JsonWriter(buffer))
+        {
+            writer.WriteStartObject();
+            write(writer);
+            writer.WriteEndObject();
+        }
+        return System.Text.Encoding.UTF8.GetString(buffer.WrittenSpan);
+    }
+
+    /// <summary>Writes a terminal event; a client that is already gone is not an error.</summary>
+    private static async Task TryWriteTerminalAsync(
+        HttpContext context, string eventName, string dataJson, CancellationToken cancellationToken)
+    {
+        try
+        {
+            await context.Response.WriteAsync($"event: {eventName}\ndata: {dataJson}\n\n", cancellationToken)
+                .ConfigureAwait(false);
+            await context.Response.Body.FlushAsync(cancellationToken).ConfigureAwait(false);
+        }
+        catch (Exception)
+        {
+            // The connection is closed; there is nobody to tell.
+        }
+    }
+
+    /// <summary>
+    /// Reads where a stream starts from the request: <c>from=live</c>, else the <c>after</c> query parameter, else the
+    /// <c>Last-Event-ID</c> header, else the beginning. Call it before a response begins to refuse a bad request.
+    /// </summary>
+    /// <param name="request">The stream request.</param>
+    /// <param name="anchor">The observed anchor thread, which cursors are written relative to.</param>
+    /// <param name="start">The start position when the request is valid.</param>
+    /// <param name="problem">The refusal's code (<c>InvalidStreamStart</c> or <c>InvalidCursor</c>) and message otherwise.</param>
+    public static bool TryReadStart(
+        HttpRequest request,
+        ThreadKey? anchor,
+        out ThreadSetReadStart start,
+        out (string Code, string Message)? problem)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        start = ThreadSetReadStart.Beginning;
+        problem = null;
+        var hasAfter = request.Query.TryGetValue("after", out var afterValue);
+        var hasHeader = request.Headers.TryGetValue("Last-Event-ID", out var headerValue) &&
+            !string.IsNullOrWhiteSpace(headerValue.ToString());
+        if (request.Query.TryGetValue("from", out var fromValue))
+        {
+            var from = fromValue.ToString().Trim();
+            if (!from.Equals("live", StringComparison.OrdinalIgnoreCase))
+            {
+                problem = ("InvalidStreamStart", $"Unknown stream start '{from}'. The only supported value is 'live'.");
+                return false;
+            }
+            if (hasAfter)
+            {
+                problem = ("InvalidStreamStart", "'from' and 'after' cannot be used together.");
+                return false;
+            }
+            if (!hasHeader)
+            {
+                start = ThreadSetReadStart.Live;
+                return true;
+            }
+        }
+
+        var value = (hasAfter ? afterValue.ToString() : hasHeader ? headerValue.ToString() : string.Empty).Trim();
         var parsed = anchor is { } key
             ? ThreadSetCursor.TryParse(value, key, out var cursor)
             : ThreadSetCursor.TryParse(value, out cursor);
-        return parsed
-            ? cursor!
-            : throw new BadHttpRequestException("The event cursor is not a journal sequence number or cursor token.");
+        if (!parsed)
+        {
+            problem = ("InvalidCursor", "The event cursor is not a journal sequence number or cursor token.");
+            return false;
+        }
+        start = ThreadSetReadStart.After(cursor!);
+        return true;
     }
 
     private static async Task ProjectAndWriteAsync(
@@ -208,7 +320,7 @@ public static class SseEventHandler
         if (projectionContext.Delivery.Event.ThreadSequenceNumber > 0)
         {
             await context.Response.WriteAsync(
-                $"id: {(anchor is { } key ? projectionContext.Cursor.ToString(key) : projectionContext.Cursor.ToString())}\n",
+                $"id: {FormatCursor(projectionContext.Cursor, anchor)}\n",
                 cancellationToken).ConfigureAwait(false);
         }
 

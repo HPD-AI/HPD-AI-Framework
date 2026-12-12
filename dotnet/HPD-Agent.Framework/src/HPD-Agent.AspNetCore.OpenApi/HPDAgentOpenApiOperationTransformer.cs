@@ -411,7 +411,10 @@ internal sealed class HPDAgentOpenApiOperationTransformer : IOpenApiOperationTra
             "Replays the committed events of every selected thread, child threads included, then remains " +
             "attached for live events. Each committed SSE event has an id: the anchor thread's journal sequence " +
             "number while only that thread has a position, otherwise an opaque token holding a position per " +
-            "observed thread. Reconnect with it in the after query parameter or Last-Event-ID header. " +
+            "observed thread. Reconnect with it in the after query parameter or Last-Event-ID header; " +
+            "from=live instead starts at the live edge with no replay. A stream that fails after it began ends " +
+            "with one terminal event and then closes normally: 'fell-behind' (data {\"cursor\":\"...\"}, reconnect " +
+            "with after=cursor) or 'error' (data {\"code\":\"...\",\"message\":\"...\"}). " +
             "Agent event payloads " +
             "are typed from the application's generated event composition; the catalog " +
             "operation provides the corresponding compatibility digest.";
@@ -440,6 +443,20 @@ internal sealed class HPDAgentOpenApiOperationTransformer : IOpenApiOperationTra
                 Required = false,
                 Description = "The id of the last applied committed event.",
                 Schema = StringSchema()
+            });
+        EnsureParameter(
+            operation,
+            new OpenApiParameter
+            {
+                Name = "from",
+                In = ParameterLocation.Query,
+                Required = false,
+                Description = "Start position other than a cursor: live reads only events published after the stream opened. Not combined with after.",
+                Schema = new OpenApiSchema
+                {
+                    Type = JsonSchemaType.String,
+                    Enum = [JsonValue.Create("live")!]
+                }
             });
         EnsureParameter(
             operation,
