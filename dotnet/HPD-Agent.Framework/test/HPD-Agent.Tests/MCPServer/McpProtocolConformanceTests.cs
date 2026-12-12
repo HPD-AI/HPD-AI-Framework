@@ -246,7 +246,7 @@ public sealed class McpProtocolConformanceTests
             "agent", state, new EventCoordinator(), session, thread, default);
         var before = agentContext.AsBeforeFunction(
             function, "call-1", new Dictionary<string, object?>(), new AgentRunConfig(), null, null);
-        return new FunctionExecutionContext(before, new FunctionRequest
+        return FunctionExecutionContext.CreateChild(before, new FunctionRequest
         {
             Function = function,
             CallId = "call-1",

@@ -29,6 +29,7 @@ namespace HPD.Agent.ClientTools;
 public class ClientToolMiddleware : IAgentMiddleware
 {
     private readonly ClientToolConfig _config;
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, ClientToolAugmentation> _pendingAugmentations = new(StringComparer.Ordinal);
 
     /// <summary>
     /// Creates a new ClientToolMiddleware with optional configuration.
@@ -640,23 +641,74 @@ public class ClientToolMiddleware : IAgentMiddleware
     // ============================================
 
     /// <summary>
-    /// Intercept Client tool calls - emit request and wait for outcome.
+    /// Admission of a Client tool call: validates the call against its client operation contract. Admission stays
+    /// fast and serial; the client request is sent and awaited in the body (<see cref="WrapFunctionCallAsync"/>), so
+    /// a slow client never holds the invocation lane.
     /// Detects Client tools by checking IsClientTool in AdditionalProperties.
     /// </summary>
-    public async Task BeforeFunctionAsync(BeforeFunctionContext context, CancellationToken ct)
+    public Task BeforeFunctionAsync(BeforeFunctionContext context, CancellationToken ct)
     {
-        // Check if this is a Client tool
-        if (context.Function?.AdditionalProperties?.TryGetValue("IsClientTool", out var isClientTool) != true
-            || isClientTool is not true)
+        if (!IsClientTool(context.Function))
+            return Task.CompletedTask; // Not a Client tool, let normal execution proceed
+
+        var tool = ReadClientToolDefinition(context.Function);
+        var invocation = context.InvocationMode
+            ?? throw new InvalidOperationException("Client tool invocation requires prepared execution facts.");
+        ClientToolResolvedOperation? operation;
+        try
         {
-            return; // Not a Client tool, let normal execution proceed
+            operation = tool?.ResolveOperation(context.Arguments);
+        }
+        catch (ArgumentException exception)
+        {
+            context.Block(
+                FunctionInvocationOutcome.InvalidInput("invalid_client_tool_operation"),
+                $"Client tool request rejected: {exception.Message}");
+            return Task.CompletedTask;
         }
 
+        var effectivePolicy = operation?.Policy ?? ClientToolPolicy.Resolve(tool?.DefaultPolicy);
+        if (!string.Equals(invocation.Action, operation?.Action, StringComparison.Ordinal) ||
+            invocation.Policy != effectivePolicy.InvocationModePolicy!.Value)
+            throw new InvalidOperationException("Client tool operation policy changed after preparation.");
+        return Task.CompletedTask;
+    }
+
+    private static bool IsClientTool(AIFunction? function) =>
+        function?.AdditionalProperties?.TryGetValue("IsClientTool", out var isClientTool) == true && isClientTool is true;
+
+    /// <summary>
+    /// Body of a Client tool call: emits the request and waits for the client's outcome. Runs under the invocation
+    /// scope's body budget with the lane released. A client outcome other than completion is recorded as the call's
+    /// typed disposition. Any other function passes through.
+    /// </summary>
+    public async Task<object?> WrapFunctionCallAsync(
+        FunctionRequest request,
+        Func<FunctionRequest, Task<object?>> handler,
+        CancellationToken cancellationToken)
+    {
+        if (!IsClientTool(request.Function))
+            return await handler(request).ConfigureAwait(false);
+
+        var agent = request.ExecutionContext
+            ?? throw new InvalidOperationException("Client tool invocation requires its execution context.");
+        var disposition = request.BodyDisposition
+            ?? throw new InvalidOperationException("Client tool invocation requires a body disposition.");
+        return await DispatchAsync(request, agent, disposition, cancellationToken).ConfigureAwait(false);
+    }
+
+    private async Task<object?> DispatchAsync(
+        FunctionRequest request,
+        AgentContext agent,
+        FunctionBodyDisposition disposition,
+        CancellationToken ct)
+    {
         var requestId = Guid.NewGuid().ToString();
-        var toolName = context.Function.Name;
-        var tool = ReadClientToolDefinition(context);
-        var sanitizedArguments = context.Arguments;
-        var invocation = context.InvocationMode
+        var function = request.Function;
+        var toolName = function.Name;
+        var tool = ReadClientToolDefinition(function);
+        var sanitizedArguments = request.Arguments;
+        var invocation = request.InvocationMode
             ?? throw new InvalidOperationException("Client tool invocation requires prepared execution facts.");
         var requestedMode = invocation.RequestedMode;
         ClientToolResolvedOperation? operation;
@@ -666,10 +718,9 @@ public class ClientToolMiddleware : IAgentMiddleware
         }
         catch (ArgumentException exception)
         {
-            context.Block(
-                FunctionInvocationOutcome.InvalidInput("invalid_client_tool_operation"),
-                $"Client tool request rejected: {exception.Message}");
-            return;
+            disposition.Set(FunctionInvocationOutcome.InvalidInput("invalid_client_tool_operation"),
+                FunctionBodySettlement.NotStarted);
+            return $"Client tool request rejected: {exception.Message}";
         }
         var effectivePolicy = operation?.Policy ?? ClientToolPolicy.Resolve(tool?.DefaultPolicy);
         if (!string.Equals(invocation.Action, operation?.Action, StringComparison.Ordinal) ||
@@ -679,11 +730,13 @@ public class ClientToolMiddleware : IAgentMiddleware
         var invocationModePolicy = invocation.Policy;
 
         ClientToolInvokeOutcomeEvent outcome;
-        var providerBinding = ReadProviderBinding(context);
+        var providerBinding = ReadProviderBinding(function);
         if (providerBinding is not null)
         {
             outcome = await InvokeProviderToolAsync(
-                context,
+                agent,
+                request.CallId,
+                function,
                 providerBinding,
                 requestId,
                 toolName,
@@ -699,47 +752,42 @@ public class ClientToolMiddleware : IAgentMiddleware
             // Wait for the client's immediate outcome.
             try
             {
-                outcome = await context.RequestAsync<ClientToolInvokeRequestEvent, ClientToolInvokeOutcomeEvent>(
+                outcome = await agent.RequestAsync<ClientToolInvokeRequestEvent, ClientToolInvokeOutcomeEvent>(
                     new ClientToolInvokeRequestEvent(
                         RequestId: requestId,
                         ToolName: toolName,
-                        CallId: context.CallId ?? string.Empty,
+                        CallId: request.CallId ?? string.Empty,
                         Arguments: sanitizedArguments,
                         ResolvedInvocationMode: resolvedMode,
-                        Description: context.Function.Description),
+                        Description: function.Description),
                     _config.InvokeTimeout);
             }
             catch (TimeoutException)
             {
                 // The client was asked and did not answer in time: what it did with the request is not known.
-                context.Block(FunctionInvocationOutcome.TimedOut("client_tool_timeout"), HandleTimeout(toolName),
-                    FunctionBodySettlement.Unsettled);
-                return;
+                disposition.Set(FunctionInvocationOutcome.TimedOut("client_tool_timeout"), FunctionBodySettlement.Unsettled);
+                return HandleTimeout(toolName);
             }
             catch (OperationCanceledException) when (
-                !ct.IsCancellationRequested && !context.Base.ExecutionCancellationToken.IsCancellationRequested)
+                !ct.IsCancellationRequested && !agent.ExecutionCancellationToken.IsCancellationRequested)
             {
                 // The request deadline elapsed: the event router ends an expired request as cancelled, but
                 // nothing cancelled this call.
-                context.Block(FunctionInvocationOutcome.TimedOut("client_tool_timeout"), HandleTimeout(toolName),
-                    FunctionBodySettlement.Unsettled);
-                return;
+                disposition.Set(FunctionInvocationOutcome.TimedOut("client_tool_timeout"), FunctionBodySettlement.Unsettled);
+                return HandleTimeout(toolName);
             }
             catch (OperationCanceledException)
             {
-                context.Block(
-                    FunctionInvocationOutcome.Cancelled("client_tool_cancelled"),
-                    $"Client tool '{toolName}' was cancelled.",
-                    FunctionBodySettlement.Unsettled);
-                return;
+                disposition.Set(FunctionInvocationOutcome.Cancelled("client_tool_cancelled"), FunctionBodySettlement.Unsettled);
+                return $"Client tool '{toolName}' was cancelled.";
             }
         }
 
-        // Block execution (we have the result from Client)
         if (outcome.Outcome == ClientToolInvokeOutcomeKind.AcceptedBackground)
         {
             var (backgroundOutcome, backgroundResult) = await HandleAcceptedBackgroundOutcomeAsync(
-                context,
+                agent,
+                request.CallId,
                 providerBinding,
                 tool,
                 toolName,
@@ -749,41 +797,52 @@ public class ClientToolMiddleware : IAgentMiddleware
                 effectivePolicy,
                 outcome,
                 ct).ConfigureAwait(false);
-            context.Block(backgroundOutcome, backgroundResult,
+            disposition.Set(backgroundOutcome,
                 backgroundOutcome.Disposition == FunctionInvocationDisposition.BackgroundAccepted
                     ? FunctionBodySettlement.Unsettled
                     : FunctionBodySettlement.Settled);
-            return;
+            return backgroundResult;
         }
 
         switch (outcome.Outcome)
         {
             case ClientToolInvokeOutcomeKind.Completed:
-                context.Block(FunctionInvocationOutcome.Success, HandleCompletedOutcome(context, outcome),
-                    FunctionBodySettlement.Settled);
-                break;
+                disposition.Set(FunctionInvocationOutcome.Success, FunctionBodySettlement.Settled);
+                RecordAugmentation(request.CallId, outcome.Augmentation);
+                return ConvertContentToResult(outcome.Content);
             case ClientToolInvokeOutcomeKind.Rejected:
-                context.Block(
-                    FunctionInvocationOutcome.Denied("client_tool_rejected"),
-                    $"Client tool request rejected: {FormatError(outcome.Error, outcome.ErrorMessage, "No reason provided.")}");
-                break;
+                disposition.Set(FunctionInvocationOutcome.Denied("client_tool_rejected"), FunctionBodySettlement.NotStarted);
+                return $"Client tool request rejected: {FormatError(outcome.Error, outcome.ErrorMessage, "No reason provided.")}";
             case ClientToolInvokeOutcomeKind.Failed:
-                context.Block(
-                    FunctionInvocationOutcome.Failed("client_tool_failed"),
-                    $"Client tool failed: {FormatError(outcome.Error, outcome.ErrorMessage, "Unknown error")}",
-                    FunctionBodySettlement.Settled);
-                break;
+                disposition.Set(FunctionInvocationOutcome.Failed("client_tool_failed"), FunctionBodySettlement.Settled);
+                return $"Client tool failed: {FormatError(outcome.Error, outcome.ErrorMessage, "Unknown error")}";
             default:
-                context.Block(
-                    FunctionInvocationOutcome.Failed("client_tool_unsupported_outcome"),
-                    $"Client tool failed: unsupported outcome '{outcome.Outcome}'.");
-                break;
+                disposition.Set(FunctionInvocationOutcome.Failed("client_tool_unsupported_outcome"), FunctionBodySettlement.NotStarted);
+                return $"Client tool failed: unsupported outcome '{outcome.Outcome}'.";
         }
     }
 
-    private static ClientToolDefinition? ReadClientToolDefinition(BeforeFunctionContext context)
+    /// <summary>
+    /// Commits the state change a client outcome asked for. State is only mutated in the serial completion phase,
+    /// never from a body.
+    /// </summary>
+    public Task AfterFunctionAsync(AfterFunctionContext context, CancellationToken ct)
     {
-        if (context.Function?.AdditionalProperties?.TryGetValue("ClientToolDefinition", out var value) == true &&
+        if (context.CallId is { } callId &&
+            _pendingAugmentations.TryRemove(callId, out var augmentation))
+            ApplyAugmentation(context, augmentation);
+        return Task.CompletedTask;
+    }
+
+    private void RecordAugmentation(string? callId, ClientToolAugmentation? augmentation)
+    {
+        if (augmentation is not null && callId is not null)
+            _pendingAugmentations[callId] = augmentation;
+    }
+
+    private static ClientToolDefinition? ReadClientToolDefinition(AIFunction? function)
+    {
+        if (function?.AdditionalProperties?.TryGetValue("ClientToolDefinition", out var value) == true &&
             value is ClientToolDefinition definition)
         {
             return definition;
@@ -792,9 +851,9 @@ public class ClientToolMiddleware : IAgentMiddleware
         return null;
     }
 
-    private static ClientToolProviderToolBinding? ReadProviderBinding(BeforeFunctionContext context)
+    private static ClientToolProviderToolBinding? ReadProviderBinding(AIFunction? function)
     {
-        if (context.Function?.AdditionalProperties?.TryGetValue("ClientToolProviderBinding", out var value) == true &&
+        if (function?.AdditionalProperties?.TryGetValue("ClientToolProviderBinding", out var value) == true &&
             value is ClientToolProviderToolBinding binding)
         {
             return binding;
@@ -804,7 +863,9 @@ public class ClientToolMiddleware : IAgentMiddleware
     }
 
     private async ValueTask<ClientToolInvokeOutcomeEvent> InvokeProviderToolAsync(
-        BeforeFunctionContext context,
+        AgentContext agent,
+        string? callId,
+        AIFunction function,
         ClientToolProviderToolBinding binding,
         string requestId,
         string toolName,
@@ -815,7 +876,7 @@ public class ClientToolMiddleware : IAgentMiddleware
         AgentInvocationMode resolvedMode,
         CancellationToken ct)
     {
-        var registry = context.Services?.GetService<IClientToolProviderRegistry>();
+        var registry = agent.Services?.GetService<IClientToolProviderRegistry>();
         if (registry is null)
         {
             return new ClientToolInvokeOutcomeEvent
@@ -831,24 +892,16 @@ public class ClientToolMiddleware : IAgentMiddleware
             {
                 Binding = binding,
                 RequestId = requestId,
-                CallId = context.CallId ?? string.Empty,
+                CallId = callId ?? string.Empty,
                 Arguments = sanitizedArguments,
                 Operation = operation,
                 RequiresFreshContext = requiresFreshContext,
                 RequestedInvocationMode = requestedMode,
                 ResolvedInvocationMode = resolvedMode,
-                Description = context.Function?.Description ?? string.Empty
+                Description = function.Description ?? string.Empty
             },
             _config.InvokeTimeout,
             ct).ConfigureAwait(false);
-    }
-
-    private static object? HandleCompletedOutcome(
-        BeforeFunctionContext context,
-        ClientToolInvokeOutcomeEvent outcome)
-    {
-        ApplyAugmentation(context, outcome.Augmentation);
-        return ConvertContentToResult(outcome.Content);
     }
 
     private static string FormatError(
@@ -863,7 +916,8 @@ public class ClientToolMiddleware : IAgentMiddleware
     }
 
     private async ValueTask<(FunctionInvocationOutcome Outcome, object? Result)> HandleAcceptedBackgroundOutcomeAsync(
-        BeforeFunctionContext context,
+        AgentContext agent,
+        string? callId,
         ClientToolProviderToolBinding? providerBinding,
         ClientToolDefinition? tool,
         string toolName,
@@ -885,10 +939,13 @@ public class ClientToolMiddleware : IAgentMiddleware
             return (FunctionInvocationOutcome.Failed("client_tool_background_missing_operation_id"),
                 "Client tool accepted background work without a clientOperationId.");
 
-        if (!context.RuntimeCapabilities.TryGet<AgentOperationRegistry>(out var operations) ||
-            string.IsNullOrWhiteSpace(context.SessionId) ||
-            string.IsNullOrWhiteSpace(context.ThreadId) ||
-            (providerBinding is null && context.ClientToolOperations is null))
+        var sessionId = agent.Session?.Id;
+        var threadId = agent.Thread?.Id;
+        agent.RuntimeCapabilities.TryGet<IClientToolOperationRegistry>(out var clientToolOperations);
+        if (!agent.RuntimeCapabilities.TryGet<AgentOperationRegistry>(out var operations) ||
+            string.IsNullOrWhiteSpace(sessionId) ||
+            string.IsNullOrWhiteSpace(threadId) ||
+            (providerBinding is null && clientToolOperations is null))
         {
             return (FunctionInvocationOutcome.Failed("background_registry_unavailable"),
                 AgentInvocationModes.CreateFailureResult(
@@ -898,7 +955,7 @@ public class ClientToolMiddleware : IAgentMiddleware
                     .ToToolResult());
         }
 
-        ApplyAugmentation(context, outcome.Augmentation);
+        RecordAugmentation(callId, outcome.Augmentation);
 
         var clientOperationId = outcome.ClientOperationId!;
         var metadata = new Dictionary<string, string>(StringComparer.Ordinal)
@@ -913,7 +970,7 @@ public class ClientToolMiddleware : IAgentMiddleware
         ClientToolProviderOperationRegistration? providerOperation = null;
         if (providerBinding is not null)
         {
-            var registry = context.Services?.GetService<IClientToolProviderRegistry>()
+            var registry = agent.Services?.GetService<IClientToolProviderRegistry>()
                 ?? throw new InvalidOperationException("Client app provider registry is not available.");
             providerOperation = registry.RegisterOperation(
                 new ClientToolProviderOperationDescriptor
@@ -922,9 +979,9 @@ public class ClientToolMiddleware : IAgentMiddleware
                     ClientOperationId = clientOperationId,
                     ToolName = toolName,
                     RequestId = requestId,
-                    CallId = context.CallId,
-                    SessionId = context.SessionId,
-                    ThreadId = context.ThreadId
+                    CallId = callId,
+                    SessionId = sessionId,
+                    ThreadId = threadId
                 });
         }
 
@@ -932,15 +989,18 @@ public class ClientToolMiddleware : IAgentMiddleware
             operations!,
             AgentOperationSourceKind.ProviderOperation,
             toolName,
-            AgentExecutionAddress.Of(context.AgentId, context.SessionId, context.ThreadId),
-            context.ThreadExecutionId,
+            AgentExecutionAddress.Of(agent.AgentId, sessionId, threadId),
+            agent.ThreadExecutionId,
             invocation: null,
             metadata: metadata,
             notification: effectivePolicy.OperationNotification ?? new AgentOperationNotificationPolicy(),
             work: async (operationId, runtimeToken) =>
             {
                 var result = await WaitForBackgroundOperationAsync(
-                    context,
+                    clientToolOperations,
+                    callId,
+                    sessionId,
+                    threadId,
                     providerBinding,
                     clientOperationId,
                     toolName,
@@ -990,7 +1050,10 @@ public class ClientToolMiddleware : IAgentMiddleware
     }
 
     private static async Task<ClientToolOperationResult> WaitForBackgroundOperationAsync(
-        BeforeFunctionContext context,
+        IClientToolOperationRegistry? clientToolOperations,
+        string? callId,
+        string? sessionId,
+        string? threadId,
         ClientToolProviderToolBinding? providerBinding,
         string clientOperationId,
         string toolName,
@@ -1008,24 +1071,24 @@ public class ClientToolMiddleware : IAgentMiddleware
             return await providerOperation.Completion.WaitAsync(runtimeToken).ConfigureAwait(false);
         }
 
-        var inlineOperation = context.ClientToolOperations!.RegisterClientToolOperation(
+        var inlineOperation = clientToolOperations!.RegisterClientToolOperation(
             new ClientToolOperationDescriptor
             {
                 ClientOperationId = clientOperationId,
                 ToolName = toolName,
                 RequestId = requestId,
-                CallId = context.CallId,
+                CallId = callId,
                 TaskId = taskId,
                 HandleId = handleId,
-                SessionId = context.SessionId,
-                ThreadId = context.ThreadId
+                SessionId = sessionId,
+                ThreadId = threadId
             });
 
         return await inlineOperation.Completion.WaitAsync(runtimeToken).ConfigureAwait(false);
     }
 
     private static void ApplyAugmentation(
-        BeforeFunctionContext context,
+        AfterFunctionContext context,
         ClientToolAugmentation? augmentation)
     {
         if (augmentation == null)

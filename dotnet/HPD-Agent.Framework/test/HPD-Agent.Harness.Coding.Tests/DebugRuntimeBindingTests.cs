@@ -468,7 +468,7 @@ public sealed class DebugRuntimeBindingTests
             ResultMetadata = new ToolResultMetadata(),
             EventCoordinator = coordinator
         };
-        return new FunctionExecutionContext(before, request);
+        return FunctionExecutionContext.CreateChild(before, request);
     }
 
     private sealed class ProbeProcessProvider : IProcessProvider

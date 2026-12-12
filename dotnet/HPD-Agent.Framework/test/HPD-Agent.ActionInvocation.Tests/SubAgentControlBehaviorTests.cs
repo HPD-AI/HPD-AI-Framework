@@ -94,7 +94,7 @@ public sealed class SubAgentControlBehaviorTests
             new AgentRunConfig(),
             toolharnessName: null,
             skillName: null);
-        return (store, new ThreadKey(session.Id, thread.Id), new FunctionExecutionContext(
+        return (store, new ThreadKey(session.Id, thread.Id), FunctionExecutionContext.CreateChild(
             before,
             new FunctionRequest
             {

@@ -113,7 +113,7 @@ public sealed partial class SubAgentRunConfigTests
             new AgentRunConfig(),
             null,
             null);
-        var context = new FunctionExecutionContext(before, new FunctionRequest
+        var context = FunctionExecutionContext.CreateChild(before, new FunctionRequest
         {
             Function = function,
             CallId = "tool-call",

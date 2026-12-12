@@ -243,7 +243,7 @@ public sealed class SubAgentCreationCrashRecoveryTests
             }]);
         var before = agentContext.AsBeforeFunction(
             function, "tool-call", new Dictionary<string, object?>(), new AgentRunConfig(), null, null);
-        return new FunctionExecutionContext(before, new FunctionRequest
+        return FunctionExecutionContext.CreateChild(before, new FunctionRequest
         {
             Function = function,
             CallId = "tool-call",

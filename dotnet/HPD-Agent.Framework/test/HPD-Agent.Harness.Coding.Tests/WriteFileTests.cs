@@ -540,7 +540,7 @@ public sealed class WriteFileTests : IDisposable
             ["limit"] = limit
         });
 
-        var functionContext = new FunctionExecutionContext(beforeContext, request);
+        var functionContext = FunctionExecutionContext.CreateChild(beforeContext, request);
         var result = await toolharness.ReadFile(path, functionContext, offset, limit);
 
         var afterContext = agentContext.AsAfterFunction(
@@ -576,7 +576,7 @@ public sealed class WriteFileTests : IDisposable
             ["content"] = content
         });
 
-        var functionContext = new FunctionExecutionContext(beforeContext, request);
+        var functionContext = FunctionExecutionContext.CreateChild(beforeContext, request);
         var result = await toolharness.WriteFile(path, content, functionContext);
 
         var afterContext = agentContext.AsAfterFunction(

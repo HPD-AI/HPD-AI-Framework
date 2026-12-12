@@ -156,7 +156,7 @@ static async Task<int> ContinueAfterRestartAsync(
         runtimeCapabilities: capabilities);
     var before = agentContext.AsBeforeFunction(
         function, "restart-tool-call", new Dictionary<string, object?>(), new AgentRunConfig(), null, null);
-    var functionContext = new FunctionExecutionContext(before, new FunctionRequest
+    var functionContext = FunctionExecutionContext.CreateChild(before, new FunctionRequest
     {
         Function = function,
         CallId = "restart-tool-call",

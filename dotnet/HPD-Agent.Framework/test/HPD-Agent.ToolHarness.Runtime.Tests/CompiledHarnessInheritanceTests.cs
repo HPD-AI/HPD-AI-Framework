@@ -105,7 +105,7 @@ public sealed class CompiledHarnessInheritanceTests
         var function = Assert.IsType<HPDAIFunctionFactory.HPDAIFunction>(
             Assert.Single(agent.DefaultOptions!.Tools!.OfType<AIFunction>(), function => function.Name == "Culture"));
         var request = MiddlewareTestHelpers.CreateFunctionRequest(function);
-        var context = new FunctionExecutionContext(MiddlewareTestHelpers.CreateBeforeIterationContext(), request);
+        var context = FunctionExecutionContext.CreateChild(MiddlewareTestHelpers.CreateBeforeIterationContext(), request);
         Assert.Equal("fr-FR", await function.InvokeAsync(Arguments("{}"), context));
         GC.KeepAlive(producer);
     }
@@ -196,7 +196,7 @@ public sealed class CompiledHarnessInheritanceTests
         {
             RunConfig = runConfig
         };
-        var context = new FunctionExecutionContext(
+        var context = FunctionExecutionContext.CreateChild(
             MiddlewareTestHelpers.CreateBeforeIterationContext(),
             request);
         return await function.InvokeAsync(Arguments("{}"), context);
@@ -765,7 +765,7 @@ public sealed class CompiledHarnessInheritanceTests
             echoMetadata.ImplementationIdentity);
         var arguments = new Dictionary<string, object?> { ["text"] = "sample" };
         var request = MiddlewareTestHelpers.CreateFunctionRequest(echo, arguments: arguments);
-        var context = new FunctionExecutionContext(MiddlewareTestHelpers.CreateBeforeIterationContext(), request);
+        var context = FunctionExecutionContext.CreateChild(MiddlewareTestHelpers.CreateBeforeIterationContext(), request);
         Assert.Equal("derived:sample", await echo.InvokeAsync(Arguments("""{"text":"sample"}"""), context));
 
         var registry = assembly.GetType("HPD.Agent.Generated.ToolHarnessRegistry")!;

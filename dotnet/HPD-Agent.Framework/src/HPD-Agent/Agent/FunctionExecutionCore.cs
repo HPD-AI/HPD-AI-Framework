@@ -608,6 +608,7 @@ internal sealed class FunctionExecutionCore
             }
 
             var resultMetadata = new ToolResultMetadata();
+            var bodyDisposition = new FunctionBodyDisposition();
             operationCommitGate = preparation.ResolvedInvocation is
                 { Mode: AgentInvocationMode.Background, Handling: AgentInvocationModeHandling.ToolBody }
                 ? new FunctionOperationCommitGate()
@@ -616,6 +617,7 @@ internal sealed class FunctionExecutionCore
             {
                 ExecutionContext = agentContext,
                 OperationCommitGate = operationCommitGate,
+                BodyDisposition = bodyDisposition,
                 Function = preparation.Function,
                 CallId = functionCall.CallId,
                 Arguments = preparation.Arguments,
@@ -685,7 +687,8 @@ internal sealed class FunctionExecutionCore
 
                     async Task<object?> InvokePreparedCoreAsync(Middleware.FunctionRequest effectiveRequest)
                     {
-                        var functionContext = new FunctionExecutionContext(beforeFunctionContext, effectiveRequest);
+                        var functionContext = FunctionExecutionContext.CreateChild(
+                            beforeFunctionContext, effectiveRequest, beforeFunctionContext.Group.Current.Identity);
                         var args = CreateInvocationArguments(
                             effectiveRequest.Arguments,
                             preparation.ResolvedInvocation is null
@@ -705,8 +708,8 @@ internal sealed class FunctionExecutionCore
                 executionResult,
                 resultMetadata,
                 Exception: null,
-                FunctionInvocationOutcome.Success,
-                FunctionBodySettlement.Settled,
+                bodyDisposition.Outcome ?? FunctionInvocationOutcome.Success,
+                bodyDisposition.Outcome is null ? FunctionBodySettlement.Settled : bodyDisposition.Settlement,
                 CommittedToolBodyOperation: operationCommitGate?.CommittedReceipt is { } committedReceipt
                     ? new CommittedToolBodyOperation
                     {

@@ -256,7 +256,7 @@ public sealed class SessionWorkspaceToolTests
             new Dictionary<string, object?>(),
             config,
             "CodingToolHarness");
-        var context = new FunctionExecutionContext(
+        var context = FunctionExecutionContext.CreateChild(
             before,
             new FunctionRequest
             {

@@ -490,7 +490,7 @@ public class PlanModeTests
             ResultMetadata = new ToolResultMetadata(),
             EventCoordinator = coordinator
         };
-        return new FunctionExecutionContext(before, request);
+        return FunctionExecutionContext.CreateChild(before, request);
     }
 
     private static int CountOccurrences(string text, string pattern)

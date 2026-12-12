@@ -137,7 +137,7 @@ internal sealed class TestCodingHarness(IConfig<CodingHarnessConfig> config) : C
             new Dictionary<string, object?>(),
             runConfig,
             toolharnessName: "CodingToolHarness");
-        return new FunctionExecutionContext(
+        return FunctionExecutionContext.CreateChild(
             before,
             new FunctionRequest
             {

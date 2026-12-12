@@ -251,7 +251,7 @@ public sealed class DebugExecutionStartOrchestratorV3Tests
             var function = AIFunctionFactory.Create(() => "ok", new AIFunctionFactoryOptions { Name = "Debug" });
             var before = agentContext.AsBeforeFunction(
                 function, "call", new Dictionary<string, object?>(), new AgentRunConfig(), null, null, null);
-            return new FunctionExecutionContext(before, new FunctionRequest
+            return FunctionExecutionContext.CreateChild(before, new FunctionRequest
             {
                 Function = function,
                 CallId = "call",

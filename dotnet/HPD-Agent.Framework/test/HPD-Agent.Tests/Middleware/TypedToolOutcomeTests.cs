@@ -338,43 +338,43 @@ public sealed class TypedToolOutcomeTests : AgentTestBase
         FunctionBodySettlement expectedSettlement)
     {
         using var coordinator = new EventCoordinator();
-        var context = ClientToolContext(coordinator, CancellationToken.None);
+        var (agentContext, request) = ClientToolRequest(coordinator, CancellationToken.None, out var disposition);
         await using var inbox = coordinator.CreateInbox<ClientToolInvokeRequestEvent>();
         var middleware = new ClientToolMiddleware();
 
-        var admission = middleware.BeforeFunctionAsync(context, CancellationToken.None);
-        var request = await inbox.Reader.ReadAsync(TestCancellationToken);
+        var body = middleware.WrapFunctionCallAsync(request, _ => Task.FromResult<object?>("unreachable"), CancellationToken.None);
+        var clientRequest = await inbox.Reader.ReadAsync(TestCancellationToken);
         coordinator.Respond(new ClientToolInvokeOutcomeEvent
         {
-            RequestId = request.RequestId,
+            RequestId = clientRequest.RequestId,
             Outcome = clientOutcome,
             ClientOperationId = "op-1",
             ErrorMessage = "client said so"
         });
-        await admission;
+        await body;
 
-        Assert.True(context.IsBlocked);
-        Assert.Equal(expected, context.BlockOutcome!.Disposition);
-        Assert.Equal(expectedSettlement, context.BlockSettlement);
+        Assert.NotNull(disposition.Outcome);
+        Assert.Equal(expected, disposition.Outcome!.Disposition);
+        Assert.Equal(expectedSettlement, disposition.Settlement);
         if (clientOutcome == ClientToolInvokeOutcomeKind.AcceptedBackground)
-            Assert.Equal("client_tool_background_resolved_synchronous", context.BlockOutcome.ReasonCode);
+            Assert.Equal("client_tool_background_resolved_synchronous", disposition.Outcome.ReasonCode);
     }
 
     [Fact]
     public async Task ClientTool_NoAnswer_EndsTimedOut_Unsettled()
     {
         using var coordinator = new EventCoordinator();
-        var context = ClientToolContext(coordinator, CancellationToken.None);
+        var (_, request) = ClientToolRequest(coordinator, CancellationToken.None, out var disposition);
         var middleware = new ClientToolMiddleware(new ClientToolConfig
         {
             InvokeTimeout = TimeSpan.FromMilliseconds(30),
             DisconnectionStrategy = ClientDisconnectionStrategy.FallbackMessage
         });
 
-        await middleware.BeforeFunctionAsync(context, CancellationToken.None);
+        await middleware.WrapFunctionCallAsync(request, _ => Task.FromResult<object?>("unreachable"), CancellationToken.None);
 
-        Assert.Equal(FunctionInvocationDisposition.TimedOut, context.BlockOutcome!.Disposition);
-        Assert.Equal(FunctionBodySettlement.Unsettled, context.BlockSettlement);
+        Assert.Equal(FunctionInvocationDisposition.TimedOut, disposition.Outcome!.Disposition);
+        Assert.Equal(FunctionBodySettlement.Unsettled, disposition.Settlement);
     }
 
     [Fact]
@@ -382,16 +382,16 @@ public sealed class TypedToolOutcomeTests : AgentTestBase
     {
         using var coordinator = new EventCoordinator();
         using var cancellation = new CancellationTokenSource();
-        var context = ClientToolContext(coordinator, cancellation.Token);
+        var (_, request) = ClientToolRequest(coordinator, cancellation.Token, out var disposition);
         await using var inbox = coordinator.CreateInbox<ClientToolInvokeRequestEvent>();
         var middleware = new ClientToolMiddleware();
 
-        var admission = middleware.BeforeFunctionAsync(context, CancellationToken.None);
+        var body = middleware.WrapFunctionCallAsync(request, _ => Task.FromResult<object?>("unreachable"), CancellationToken.None);
         await inbox.Reader.ReadAsync(TestCancellationToken);
         cancellation.Cancel();
-        await admission;
+        await body;
 
-        Assert.Equal(FunctionInvocationDisposition.Cancelled, context.BlockOutcome!.Disposition);
+        Assert.Equal(FunctionInvocationDisposition.Cancelled, disposition.Outcome!.Disposition);
     }
 
     // ── Helpers ──────────────────────────────────────────────────────────────────────────────
@@ -406,7 +406,10 @@ public sealed class TypedToolOutcomeTests : AgentTestBase
         return (new FunctionCallProcessor(new EventCoordinator(), pipeline, new FunctionExecutionCore(pipeline), 10), pipeline);
     }
 
-    private static BeforeFunctionContext ClientToolContext(EventCoordinator coordinator, CancellationToken cancellationToken)
+    private static (AgentContext Context, FunctionRequest Request) ClientToolRequest(
+        EventCoordinator coordinator,
+        CancellationToken cancellationToken,
+        out FunctionBodyDisposition disposition)
     {
         var definition = new ClientToolDefinition
         {
@@ -415,20 +418,30 @@ public sealed class TypedToolOutcomeTests : AgentTestBase
             ParametersSchema = JsonDocument.Parse("""{"type":"object","properties":{},"additionalProperties":false}""").RootElement
         };
         var function = ClientToolMiddleware.ConvertToolToAIFunction(definition, "client_harness", providerBinding: null);
+        var state = AgentLoopState.InitialSafe(Array.Empty<ChatMessage>(), "run", "TestAgent");
         var agentContext = new AgentContext(
             "TestAgent",
-            AgentLoopState.InitialSafe(Array.Empty<ChatMessage>(), "run", "TestAgent"),
+            state,
             coordinator,
             session: null,
             thread: null,
             cancellationToken);
-        return agentContext.AsBeforeFunction(function, "call-client", new Dictionary<string, object?>(), new AgentRunConfig(),
-            invocationMode: new ResolvedFunctionInvocation
+        disposition = new FunctionBodyDisposition();
+        return (agentContext, new FunctionRequest
+        {
+            ExecutionContext = agentContext,
+            BodyDisposition = disposition,
+            Function = function,
+            CallId = "call-client",
+            Arguments = new Dictionary<string, object?>(),
+            State = state,
+            InvocationMode = new ResolvedFunctionInvocation
             {
                 Mode = AgentInvocationMode.Synchronous,
                 Policy = ClientToolPolicy.Resolve(null).InvocationModePolicy!.Value,
                 Handling = AgentInvocationModeHandling.ToolBody
-            });
+            }
+        });
     }
 
     private sealed class DenyingMiddleware : IAgentMiddleware

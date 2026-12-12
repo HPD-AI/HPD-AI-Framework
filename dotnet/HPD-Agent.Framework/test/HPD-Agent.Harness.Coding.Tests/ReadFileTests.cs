@@ -234,7 +234,7 @@ public sealed class ReadFileTests : IDisposable
             ResultMetadata = new ToolResultMetadata(),
             EventCoordinator = context.EventCoordinator,
         };
-        var functionContext = new FunctionExecutionContext(before, request);
+        var functionContext = FunctionExecutionContext.CreateChild(before, request);
         object result = await harness.ReadFile(
             path,
             functionContext,
