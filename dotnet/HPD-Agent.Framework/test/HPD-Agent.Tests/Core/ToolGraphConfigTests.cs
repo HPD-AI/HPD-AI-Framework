@@ -270,6 +270,39 @@ public sealed class ToolGraphConfigTests
         Assert.Single(client.CapturedRequestSnapshots);
     }
 
+    [Fact]
+    public async Task RunSettingToolGraph_OnAnAgentWithoutToolGraph_IsRefusedBeforeAModelCall()
+    {
+        var client = new FakeChatClient();
+        client.EnqueueTextResponse("done");
+        await using var runtime = TestAgentFactory.Create(Definition(), client);
+
+        var refused = await Assert.ThrowsAsync<AgentRunConfigurationException>(() =>
+            runtime.RunAsync("hello", runConfig: new AgentRunConfig { ToolGraph = new ToolGraphRunPolicy { MaxSteps = 8 } }));
+
+        Assert.Equal("toolgraph_not_configured", refused.Code);
+        Assert.Equal("RunConfig.ToolGraph", refused.Path);
+        Assert.Contains(
+            "RunConfig.ToolGraph is set, but the agent does not use ToolGraph. Configure ToolGraph on the agent with WithToolGraph, or remove the run setting.",
+            refused.Message,
+            StringComparison.Ordinal);
+        Assert.Empty(client.CapturedRequestSnapshots);
+    }
+
+    [Fact]
+    public async Task RunSettingToolGraph_OnAToolGraphAgent_Runs()
+    {
+        var client = new FakeChatClient();
+        client.EnqueueTextResponse("done");
+        var builder = Builder(client).AddAgent("assistant", TestAgentFactory.CreateDefinition(Definition().WithToolGraph(), client));
+        builder.GetOrAddFeature(() => new FakeToolGraphFeature());
+        await using var runtime = await builder.BuildAsync();
+
+        await runtime.RunAsync("plan", runConfig: new AgentRunConfig { ToolGraph = new ToolGraphRunPolicy { MaxSteps = 8 } });
+
+        Assert.Single(client.CapturedRequestSnapshots);
+    }
+
     private static AgentRunConfig ResultShapesOff() =>
         new() { ToolOutputs = new ToolOutputRunPolicy { ShowResultShape = false } };
 

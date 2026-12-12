@@ -3434,6 +3434,13 @@ internal sealed partial class Agent : IAsyncDisposable
                 "RunConfig.ToolOutputs.ShowResultShape",
                 "RunConfig.ToolOutputs.ShowResultShape is false, but ToolGraph needs result shapes: a plan references fields of results before those tools run. Remove the setting or set it to true.");
         }
+        if (Config?.ToolGraph is null && input.RunConfig?.ToolGraph is not null)
+        {
+            throw new AgentRunConfigurationException(
+                "toolgraph_not_configured",
+                "RunConfig.ToolGraph",
+                "RunConfig.ToolGraph is set, but the agent does not use ToolGraph. Configure ToolGraph on the agent with WithToolGraph, or remove the run setting.");
+        }
         if (input.SubAgentRunConfigs is not null &&
             input is not (UserMessagesInputEvent or AgentOperationNotificationInputEvent or Goals.CreateGoalInputEvent or Goals.GoalContinuationInputEvent))
         {

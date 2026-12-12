@@ -32,8 +32,8 @@ public sealed record ToolGraphConfig
 }
 
 /// <summary>
-/// One run's overrides of the agent's <see cref="ToolGraphConfig"/>. A null member keeps the agent's value. Ignored for
-/// an agent that does not use ToolGraph.
+/// One run's overrides of the agent's <see cref="ToolGraphConfig"/>. A null member keeps the agent's value. A run of
+/// an agent that does not use ToolGraph cannot set it.
 /// </summary>
 public sealed record ToolGraphRunPolicy
 {
