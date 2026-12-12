@@ -33,6 +33,9 @@ public sealed record ToolInvocationResult
     public bool Succeeded => Outcome.Disposition == HPD.Agent.FunctionInvocationDisposition.Success;
 
     public ToolResultMetadata ResultMetadata { get; init; } = new();
+
+    /// <summary>Notices attached to this invocation by completion hooks, in emission order.</summary>
+    public IReadOnlyList<InvocationNotice> Notices { get; init; } = [];
 }
 
 /// <summary>Why a call in a replan-required group needs a new plan.</summary>

@@ -20,7 +20,8 @@ internal sealed record FunctionExecutionOutcome(
     ToolCallType? CallType,
     ToolResultMetadata ResultMetadata,
     ToolInvocationInfo? Invocation = null,
-    InvocationIdentity? Identity = null);
+    InvocationIdentity? Identity = null,
+    IReadOnlyList<InvocationNotice>? Notices = null);
 
 internal sealed record FunctionExecutionPreparation(
     FunctionCallContent FunctionCall,
@@ -940,6 +941,7 @@ internal sealed class FunctionExecutionCore
 
     internal async Task<FunctionExecutionOutcome> CompleteFunctionAsync(
         FunctionBodyExecutionResult bodyResult,
+        InvocationCompletionFrame frame,
         AgentRunConfig runConfig,
         AgentContext agentContext,
         CancellationToken cancellationToken)
@@ -987,6 +989,7 @@ internal sealed class FunctionExecutionCore
             outcome: bodyResult.Outcome,
             settlement: bodyResult.Settlement);
         afterFunctionContext.SetCommittedToolBodyOperation(bodyResult.CommittedToolBodyOperation);
+        afterFunctionContext.SetFrame(frame);
 
         try
         {
@@ -1029,14 +1032,20 @@ internal sealed class FunctionExecutionCore
             }
         }
 
+        // Everything downstream (normalization, offloading, events, payload, model message) is built from the value
+        // after AfterFunction, never from the raw body result.
         var normalizedResult = await NormalizeResultAsync(
             preparation, afterFunctionContext.Result, runConfig, agentContext, cancellationToken).ConfigureAwait(false);
+        var notices = frame.Notices.Notices;
+        var payload = normalizedResult.ToPayload();
+        if (notices.Count > 0)
+            payload = payload with { Notices = notices };
         return new FunctionExecutionOutcome(
             functionCall.CallId,
             functionCall.Name,
             preparation.Function,
             Result: normalizedResult.ToModelResult(),
-            ResultPayload: normalizedResult.ToPayload(),
+            ResultPayload: payload,
             Exception: afterFunctionContext.Exception,
             Outcome: afterFunctionContext.Outcome,
             Settlement: afterFunctionContext.Settlement,
@@ -1044,7 +1053,8 @@ internal sealed class FunctionExecutionCore
             ToolHarnessName: preparation.ToolHarnessName,
             CallType: preparation.CallType,
             ResultMetadata: afterFunctionContext.ResultMetadata,
-            Invocation: preparation.Invocation);
+            Invocation: preparation.Invocation,
+            Notices: notices);
     }
 
     private static async ValueTask<NormalizedToolResult> NormalizeResultAsync(
@@ -1078,7 +1088,12 @@ internal sealed class FunctionExecutionCore
     public static FunctionResultContent ToFunctionResultContent(FunctionExecutionOutcome outcome)
     {
         return FunctionResultOutcomes.Stamp(
-            new FunctionResultContent(outcome.CallId, outcome.Result)
+            // Notices ride in the same per-call result, after the result value, so provider responses stay individual per call.
+            new FunctionResultContent(
+                outcome.CallId,
+                outcome.Notices is { Count: > 0 } notices
+                    ? InvocationNoticeText.Fold(outcome.Result, notices)
+                    : outcome.Result)
             {
                 Exception = outcome.Exception
             },

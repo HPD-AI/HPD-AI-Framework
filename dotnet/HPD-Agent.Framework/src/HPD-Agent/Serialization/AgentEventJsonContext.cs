@@ -189,6 +189,8 @@ namespace HPD.Agent.Serialization;
 [JsonSerializable(typeof(FunctionInvocationSnapshot))]
 [JsonSerializable(typeof(ToolInvocationInfo))]
 [JsonSerializable(typeof(ToolResultPayload))]
+[JsonSerializable(typeof(HPD.Agent.Middleware.InvocationNotice))]
+[JsonSerializable(typeof(IReadOnlyList<HPD.Agent.Middleware.InvocationNotice>), TypeInfoPropertyName = "IReadOnlyListInvocationNotice")]
 [JsonSerializable(typeof(IReadOnlyList<ClientTools.IToolResultContent>), TypeInfoPropertyName = "IReadOnlyListIToolResultContent")]
 [JsonSerializable(typeof(List<ClientTools.IToolResultContent>))]
 [JsonSerializable(typeof(ToolCallType))]

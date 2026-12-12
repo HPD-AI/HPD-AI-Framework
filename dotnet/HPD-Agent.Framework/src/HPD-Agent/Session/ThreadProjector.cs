@@ -214,7 +214,7 @@ internal static class ThreadProjector
                 GetMessage(messages, messageOrder, messageId, ChatRole.Tool)
                     .SetMessageTurnId(data.MessageTurnId)
                     .Contents.Add(FunctionResultOutcomes.Stamp(
-                        new FunctionResultContent(data.CallId, ToResultObject(data.Result)),
+                        new FunctionResultContent(data.CallId, HPD.Agent.Middleware.InvocationNoticeText.Fold(ToResultObject(data.Result), data.Result.Notices ?? [])),
                         new FunctionInvocationOutcome(data.Disposition, data.DispositionReasonCode)));
                 thread.LastActivity = evt.Timestamp.UtcDateTime;
                 break;

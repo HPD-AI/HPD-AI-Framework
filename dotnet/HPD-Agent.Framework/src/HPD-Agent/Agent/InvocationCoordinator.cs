@@ -232,12 +232,35 @@ internal sealed class InvocationCoordinator
         return await scope.RunInLaneAsync(async () =>
         {
             var outcomes = new FunctionExecutionOutcome[preparations.Length];
+            var completed = new List<CompletedInvocation>(preparations.Length);
+            var noticeBudget = new GroupNoticeBudget();
             for (var index = 0; index < preparations.Length; index++)
             {
-                var outcome = preparations[index].ImmediateOutcome
-                    ?? await _core.CompleteFunctionAsync(
-                        bodyResults[index]!, runConfig, agentContext, cancellationToken).ConfigureAwait(false);
+                FunctionExecutionOutcome outcome;
+                if (preparations[index].ImmediateOutcome is { } immediate)
+                {
+                    outcome = immediate;
+                }
+                else
+                {
+                    // Earlier calls of the group only: completion is serial in group order.
+                    var frame = new InvocationCompletionFrame(
+                        identities[index],
+                        admission.View!.WithPosition(index),
+                        completed.ToArray(),
+                        new InvocationNoticeCollector(identities[index], noticeBudget));
+                    outcome = await _core.CompleteFunctionAsync(
+                        bodyResults[index]!, frame, runConfig, agentContext, cancellationToken).ConfigureAwait(false);
+                }
                 outcomes[index] = outcome with { Identity = identities[index] };
+                completed.Add(new CompletedInvocation(
+                    identities[index],
+                    outcome.CallId,
+                    outcome.FunctionName,
+                    outcome.Outcome,
+                    outcome.Settlement,
+                    outcome.ResultPayload,
+                    outcome.Notices ?? []));
             }
 
             return new GroupExecutionResult(outcomes, null);
@@ -248,7 +271,8 @@ internal sealed class InvocationCoordinator
     private sealed record AdmissionResult(
         FunctionExecutionPreparation[] Preparations,
         bool BodiesToRun,
-        ReplanRequiredInfo? Replan);
+        ReplanRequiredInfo? Replan,
+        InvocationGroupView? View = null);
 
     private static FunctionBodyExecutionResult RevokedBodyResult(FunctionExecutionPreparation preparation)
     {
@@ -296,7 +320,8 @@ internal sealed class InvocationCoordinator
             Exception = outcome.Exception,
             Outcome = outcome.Outcome,
             Settlement = outcome.Settlement,
-            ResultMetadata = outcome.ResultMetadata
+            ResultMetadata = outcome.ResultMetadata,
+            Notices = outcome.Notices ?? []
         };
 
     /// <summary>Phases 1-5: prepare, immediate outcomes, serial admission, interruption and the permission checkpoint.</summary>
@@ -356,7 +381,7 @@ internal sealed class InvocationCoordinator
                 preparationInterruption = terminated;
         }
 
-        PublishGroupView(group, identities, preparations);
+        var view = PublishGroupView(group, identities, preparations);
 
         // Phases 3-4: serial admission in group order. An admission that ends the execution starts no body.
         for (var index = 0; index < preparations.Length; index++)
@@ -391,7 +416,7 @@ internal sealed class InvocationCoordinator
             await PermissionStateCheckpoint.SaveAsync(agentContext, _stateFactories, cancellationToken)
                 .ConfigureAwait(false);
 
-        return new AdmissionResult(preparations, bodiesToRun, Replan: null);
+        return new AdmissionResult(preparations, bodiesToRun, Replan: null, view);
     }
 
     /// <summary>
@@ -509,7 +534,7 @@ internal sealed class InvocationCoordinator
     }
 
     /// <summary>Builds the read-only group view once every call has been prepared and hands it to each admission context.</summary>
-    private static void PublishGroupView(
+    private static InvocationGroupView PublishGroupView(
         InvocationGroup group,
         InvocationIdentity[] identities,
         FunctionExecutionPreparation[] preparations)
@@ -531,6 +556,7 @@ internal sealed class InvocationCoordinator
             group.GroupId, group.Kind, Array.AsReadOnly(groupCalls), 0, group.ParentInvocation);
         for (var i = 0; i < preparations.Length; i++)
             preparations[i].BeforeFunctionContext?.SetGroup(view.WithPosition(i));
+        return view;
     }
 
     private static FunctionExecutionPreparation NotRunPreparation(

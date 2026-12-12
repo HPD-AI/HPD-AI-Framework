@@ -1199,7 +1199,8 @@ public sealed record ToolResultPayload(
     string? Text = null,
     JsonElement? Json = null,
     IReadOnlyList<ClientTools.IToolResultContent>? Content = null,
-    string? ResultType = null)
+    string? ResultType = null,
+    IReadOnlyList<HPD.Agent.Middleware.InvocationNotice>? Notices = null)
 {
     internal static ToolResultPayload FromResult(object? result)
     {

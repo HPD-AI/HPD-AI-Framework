@@ -602,6 +602,40 @@ public sealed class AfterFunctionContext : HookContext
 
     internal void SetCommittedToolBodyOperation(CommittedToolBodyOperation? operation) =>
         CommittedToolBodyOperation = operation;
+
+    private InvocationCompletionFrame _frame = null!;
+
+    /// <summary>Identity of this invocation: the same identity <see cref="BeforeFunctionContext"/> admission saw.</summary>
+    public InvocationIdentity InvocationIdentity => _frame.Identity;
+
+    /// <summary>
+    /// Read-only view of the group this call was released in, positioned at this call (the same view
+    /// <see cref="BeforeFunctionContext.Group"/> carries). A single call is a group of one.
+    /// </summary>
+    public InvocationGroupView Group => _frame.Group;
+
+    /// <summary>
+    /// The calls of the group that already completed. Completion is serial in group order, so these are the calls
+    /// before this one and none after it. Their values are final and downstream-authorized; denied and not-run
+    /// siblings appear with their typed outcome. A hook still changes only its own call.
+    /// </summary>
+    public IReadOnlyList<CompletedInvocation> CompletedInvocations => _frame.Completed;
+
+    /// <summary>Notices attached to this invocation so far, including those result-policy hooks added.</summary>
+    public IReadOnlyList<InvocationNotice> Notices => _frame.Notices.Notices;
+
+    /// <summary>
+    /// Adds a notice that reaches the model with this call's result regardless of how the result is shown.
+    /// Bounded by <see cref="InvocationNoticeLimits"/>. The result value itself is not changed.
+    /// To end the execution from this hook, use <see cref="HookContext.UpdateState"/> with
+    /// <c>IsTerminated = true</c>, the same mechanism permission denial uses.
+    /// </summary>
+    public void AddNotice(string text, string? code = null) => _frame.Notices.Add(text, code);
+
+    internal InvocationCompletionFrame Frame => _frame;
+
+    internal void SetFrame(InvocationCompletionFrame frame) =>
+        _frame = frame ?? throw new ArgumentNullException(nameof(frame));
     /// <summary>
     /// The function that was invoked.
     ///   Can be NULL when an unknown function was called
@@ -751,6 +785,8 @@ public sealed class AfterFunctionContext : HookContext
         SkillName = skillName;
         RunConfig = runConfig ?? throw new ArgumentNullException(nameof(runConfig));
         InvocationMode = invocationMode;
+        // A context created outside a coordinator group is a group of one; the coordinator replaces this frame.
+        _frame = InvocationCompletionFrame.Standalone(baseContext, callId, function, null, invocationMode);
     }
 }
 
