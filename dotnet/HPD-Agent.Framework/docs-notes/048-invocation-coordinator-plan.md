@@ -1,0 +1,50 @@
+# 048 steps 1-3: invocation coordinator, gap analysis and phased plan
+
+Working note for the implementation of proposal 048 section 14, steps 1-3. Not a design document; the design is 048 section 9.
+
+## Where function execution lives today
+
+`src/HPD-Agent/Agent/FunctionExecutionCore.cs` already splits one call into the phases the proposal names:
+
+| Proposal 9.1 phase | Today |
+|---|---|
+| 1 resolve + freeze input | `PrepareFunctionAsync(admit:false)`: function lookup from `options.Tools`, envelope unwrap, canonical contract bind, action/mode resolution, `AsBeforeFunction` context. Output-tool and unknown-target are immediate outcomes. |
+| 2 immediate typed outcomes | `FunctionExecutionPreparation.ImmediateOutcome` |
+| 3 serial admission | `AdmitPreparedFunctionAsync` -> `BeforeFunctionAsync` pipeline |
+| 4 admission ends execution | open-coded in `Agent.ExecuteInParallelAsync` only (single path just breaks) |
+| 5 permission checkpoint | `PermissionStateCheckpoint.SaveAsync`, open-coded in both Agent paths and in the runtime executor path |
+| 6 bodies under concurrency | `ExecuteFunctionBodyAsync` + `WrapFunctionCallAsync`; semaphore open-coded in `Agent.ExecuteInParallelAsync` |
+| 7 serial completion | `CompleteFunctionAsync` -> `AfterFunctionAsync` |
+
+Three callers each orchestrate those phases themselves: `Agent.ExecuteSequentiallyAsync` (single), `Agent.ExecuteInParallelAsync` (batch, runs `BeforeParallelBatchAsync` between prepare and admit), and `AgentRuntimeFunctionExecutor` (runtime callers; builds a fresh `AgentContext`, calls `ExecuteFunctionAsync` per call in a loop, no group, no concurrency).
+
+Already in place and kept: typed dispositions (`FunctionInvocationOutcome`, `FunctionBodySettlement`), authority-drift verification (`VerifyPreparedAuthority`), per-call grants, `ToolInvocationInfo(CallId, FunctionName, ToolCallIndex)`.
+
+Missing against 048:
+
+- No coordinator type: orchestration is duplicated across three callers.
+- `BeforeParallelBatchAsync` / `BeforeParallelBatchContext` / `ParallelFunctionInfo` exist (IAgentMiddleware, TypedContexts, AgentMiddlewarePipeline, AgentContext, ToolHarnessExecutionMiddleware, PermissionMiddleware, tests, V2 docs). `PermissionMiddleware` uses it to pre-authorize and caches per call id.
+- No `BeforeFunctionContext.Group`.
+- No invocation identity beyond `ToolInvocationInfo`; no group id/order, execution id, parent invocation id.
+- No serialized admission/completion lane. `AgentContext.SetMiddlewareExecuting` is a plain boolean.
+- Client tool dispatch happens in `ClientToolMiddleware.BeforeFunctionAsync` (admission), so it blocks the serial admission phase.
+- `IRuntimeFunctionExecutor` builds an unrelated context. Child `FunctionExecutionContext` is constructed in `InvokePreparedCoreAsync`, not through a coordinator-only factory.
+- Body concurrency budget is local to one batch (`MaxParallelFunctions`), not per invocation scope.
+- Result mutations: `NormalizeResultAsync` / `ContentRuntime.ProjectAsync` (offload/limits) run after `AfterFunction`; PII, container, goal, coding language-server, circuit breaker and error tracking act on iteration-level `AfterIteration`/`BeforeToolExecution` data.
+- No sensitivity labels, no notice channel, no result-policy / model-projection hooks, no `replan_required`.
+
+## Phases (each lands green)
+
+**Phase 1 - coordinator, Group, lane, identity (048 step 1).**
+1a. `InvocationCoordinator` (internal first; public group entry point surface kept minimal) owning phases 1-7. `Agent` single/parallel paths and `AgentRuntimeFunctionExecutor` delegate. `InvocationGroup` + `InvocationIdentity` types. Body concurrency budget owned by the invocation scope.
+1b. Remove `BeforeParallelBatch*`; add `BeforeFunctionContext.Group`; `PermissionMiddleware` authorizes in `BeforeFunctionAsync` and loses its batch cache; harness middleware stops forwarding. Update tests and docs.
+1c. Serialized lane per `AgentContext` invocation scope with re-entry diagnostic; move client tool dispatch from admission to body execution; coordinator-only child `FunctionExecutionContext` factory; replace `IRuntimeFunctionExecutor` consumers with scoped invocation.
+1d. Catalog capture and `replan_required` hooks (activation capability recovery) at the coordinator level.
+
+**Phase 2 - result-policy and model-projection hooks, notices (step 2).** New middleware hooks after body; PII, container, goal, circuit breaker, error tracking, coding language server migrate from iteration data to per-invocation hooks; notice channel on outcomes.
+
+**Phase 3 - sensitivity (step 3).** Labels on values, propagation, destination policy, host-owned declassification, redacted permission projections.
+
+## Test strategy
+
+The existing suites (`HPD-Agent.Tests`, `Permissions.Tests`, `ActionInvocation.Tests`, `Extensibility.Tests`, `Harness.Coding.Tests`, `ToolHarness.Runtime.Tests`, `AIFunctionContracts.AotSmoke`) are the regression net and must stay green per commit. New tests per 048 section 14 Acceptance > Core and Middleware: Group correctness per kind, set-level decision on first call, no overlapping admission/completion, permission denial before any body, re-entry rejection, typed failures, individual provider responses preserved.
