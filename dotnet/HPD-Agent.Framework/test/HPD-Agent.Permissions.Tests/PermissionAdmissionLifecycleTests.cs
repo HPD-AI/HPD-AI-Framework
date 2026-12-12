@@ -435,7 +435,7 @@ public sealed class PermissionAdmissionLifecycleTests
             Mode = AgentInvocationMode.Synchronous,
             Policy = AgentInvocationModePolicy.SynchronousOnly,
             Handling = AgentInvocationModeHandling.Runtime,
-            IngressProvenance = FunctionArgumentIngressProvenance.DerivedPlanInput
+            IngressProvenance = FunctionArgumentIngressProvenance.Canonicalized
         };
         var derived = FunctionExecutionCore.FreezeDerivedPlanInput(new FunctionCallContent(
             "derived-call", fixture.Function.Name, new Dictionary<string, object?> { ["value"] = 1 }));
@@ -444,7 +444,7 @@ public sealed class PermissionAdmissionLifecycleTests
         var resolved = fixture.Middleware.ResolveFunction(fixture.Function, mode, config, agentConfig: null);
         var admission = Assert.IsType<Invoke>(await fixture.Middleware.AuthorizeCallAsync(
             context, resolved, "derived-call", arguments, mode, config, CancellationToken.None));
-        Assert.Equal(FunctionArgumentIngressProvenance.DerivedPlanInput, admission.Grant!.Key.Scope!.IngressProvenance);
+        Assert.Equal(FunctionArgumentIngressProvenance.Canonicalized, admission.Grant!.Key.Scope!.IngressProvenance);
 
         context.PermissionGrant = admission.Grant;
         context.PermissionRequired = true;

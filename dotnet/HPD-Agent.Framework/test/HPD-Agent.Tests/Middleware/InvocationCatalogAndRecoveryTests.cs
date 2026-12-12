@@ -339,7 +339,7 @@ public sealed class InvocationCatalogAndRecoveryTests
     // ── Input preparation ────────────────────────────────────────────────────────────────────
 
     [Fact]
-    public async Task NestedCalls_CarryDerivedPlanInputProvenance_ModelCallsDoNot()
+    public async Task NestedCalls_CarryTheSameProvenanceAsModelCalls()
     {
         var probe = new Probe();
         var tools = new[] { Tool("Nested", null), Tool("Model", null) };
@@ -349,12 +349,12 @@ public sealed class InvocationCatalogAndRecoveryTests
             new ChatOptions { Tools = [.. tools] }, new AgentRunConfig(), CreateAgentContext(), CancellationToken.None);
         await Run(coordinator, Group("Model"), tools, CreateAgentContext());
 
-        Assert.Equal(FunctionArgumentIngressProvenance.DerivedPlanInput, probe.Provenance["Nested"]);
-        Assert.NotEqual(FunctionArgumentIngressProvenance.DerivedPlanInput, probe.Provenance["Model"]);
+        Assert.Equal(FunctionArgumentIngressProvenance.Canonicalized, probe.Provenance["Nested"]);
+        Assert.Equal(probe.Provenance["Model"], probe.Provenance["Nested"]);
     }
 
     [Fact]
-    public void DerivedPlanInput_IsDetachedAndDeepFrozen()
+    public void NestedPlanInput_IsDetachedAndDeepFrozen()
     {
         var inner = new Dictionary<string, object?> { ["x"] = 1 };
         var list = new List<object?> { 1, 2 };
@@ -367,7 +367,7 @@ public sealed class InvocationCatalogAndRecoveryTests
         source["added"] = true;
 
         var arguments = Assert.IsType<AIFunctionArguments>(frozen.Arguments);
-        Assert.Equal(FunctionArgumentIngressProvenance.DerivedPlanInput, arguments.GetIngressProvenance());
+        Assert.Equal(FunctionArgumentIngressProvenance.Canonicalized, arguments.GetIngressProvenance());
         using var expected = JsonDocument.Parse("""{"inner":{"x":1},"list":[1,2],"text":"a"}""");
         Assert.True(JsonElement.DeepEquals(expected.RootElement, arguments.GetJson()));
         Assert.All(arguments.Values, value => Assert.IsType<JsonElement>(value));

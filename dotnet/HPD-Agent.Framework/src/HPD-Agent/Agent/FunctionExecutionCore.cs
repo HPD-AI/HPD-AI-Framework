@@ -250,8 +250,9 @@ internal sealed class FunctionExecutionCore
 
     /// <summary>
     /// Resolves the target against a captured catalog, freezes the canonical input and builds the admission context.
-    /// Never admits. With <paramref name="derivedPlanInput"/> the bound arguments are detached, deep-frozen and tagged
-    /// <see cref="FunctionArgumentIngressProvenance.DerivedPlanInput"/> instead of raw provider JSON.
+    /// Never admits. With <paramref name="derivedPlanInput"/> the bound arguments are detached and deep-frozen. They are tagged
+    /// <see cref="FunctionArgumentIngressProvenance.Canonicalized"/>, the same as any other reconstructed arguments, so
+    /// a nested call is an ordinary call everywhere (permission scopes included); only its parent link differs.
     /// </summary>
     internal FunctionExecutionPreparation PrepareFunction(
         FunctionCallContent functionCall,
@@ -866,7 +867,7 @@ internal sealed class FunctionExecutionCore
     /// <summary>
     /// Detaches a call's arguments from their source and deep-freezes them: every value becomes an immutable
     /// <see cref="JsonElement"/> clone and the document is tagged
-    /// <see cref="FunctionArgumentIngressProvenance.DerivedPlanInput"/>. Nothing the producer still holds can change them.
+    /// <see cref="FunctionArgumentIngressProvenance.Canonicalized"/>. Nothing the producer still holds can change them.
     /// </summary>
     internal static FunctionCallContent FreezeDerivedPlanInput(FunctionCallContent call)
     {
@@ -891,7 +892,7 @@ internal sealed class FunctionExecutionCore
         frozen.SetJson(json);
         if (call.Arguments is AIFunctionArguments source)
             frozen.SetJsonSerializerOptions(source.GetJsonSerializerOptions());
-        frozen.SetIngressProvenance(FunctionArgumentIngressProvenance.DerivedPlanInput);
+        frozen.SetIngressProvenance(FunctionArgumentIngressProvenance.Canonicalized);
         return new FunctionCallContent(call.CallId, call.Name, frozen);
     }
 
