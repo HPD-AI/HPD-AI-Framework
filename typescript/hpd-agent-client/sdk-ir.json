@@ -1,7 +1,7 @@
 {
   "irVersion": "1.0",
   "generatorVersion": "0.1.0",
-  "sourceOpenApiSha256": "sha256:389bd2a076086c43f2dd8139949c3a095dab169b127f219b49d96871f997ef5c",
+  "sourceOpenApiSha256": "sha256:b1f5cceb6909b6b82cf4adeba9e4ffea8b9307d4a1e9fa5cb052c29066ee92eb",
   "eventDigest": "345d0f6b41019245630047a6f4606072982586227ab598494ebf3e11ae1427ee",
   "inputDigest": "sha256:6601e6f18271d0f5d8ef8d892588718b871a52a093a10a0044a8c2b63d3fe093",
   "api": {
@@ -4338,6 +4338,28 @@
       }
     },
     {
+      "componentId": "BeginProviderSignInRequest",
+      "schema": {
+        "kind": "object",
+        "nullable": false,
+        "properties": [
+          {
+            "name": "flow",
+            "required": true,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": false
+            }
+          }
+        ],
+        "requiredProperties": [
+          "flow"
+        ],
+        "objectModel": true
+      }
+    },
+    {
       "componentId": "CapabilityActionDto",
       "schema": {
         "kind": "object",
@@ -6962,6 +6984,39 @@
             }
           }
         }
+      }
+    },
+    {
+      "componentId": "CompleteProviderBrowserSignInRequest",
+      "schema": {
+        "kind": "object",
+        "nullable": false,
+        "properties": [
+          {
+            "name": "transactionId",
+            "required": true,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": false
+            }
+          },
+          {
+            "name": "callbackUri",
+            "required": true,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "format": "uri",
+              "nullable": false
+            }
+          }
+        ],
+        "requiredProperties": [
+          "callbackUri",
+          "transactionId"
+        ],
+        "objectModel": true
       }
     },
     {
@@ -180752,6 +180807,69 @@
       }
     },
     {
+      "componentId": "ProviderAccountDto",
+      "schema": {
+        "kind": "object",
+        "nullable": false,
+        "properties": [
+          {
+            "name": "providerKey",
+            "required": true,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": false
+            }
+          },
+          {
+            "name": "backendKey",
+            "required": true,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": false
+            }
+          },
+          {
+            "name": "accountId",
+            "required": true,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": false
+            }
+          },
+          {
+            "name": "status",
+            "required": true,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": false
+            }
+          },
+          {
+            "name": "expiresAt",
+            "required": true,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "format": "date-time",
+              "nullable": true
+            }
+          }
+        ],
+        "requiredProperties": [
+          "accountId",
+          "backendKey",
+          "expiresAt",
+          "providerKey",
+          "status"
+        ],
+        "objectModel": true
+      }
+    },
+    {
       "componentId": "ProviderAuthentication",
       "schema": {
         "kind": "union",
@@ -180951,11 +181069,285 @@
       }
     },
     {
+      "componentId": "ProviderAuthorizationChallenge",
+      "schema": {
+        "kind": "union",
+        "nullable": false,
+        "objectModel": true,
+        "composition": "anyOf",
+        "branches": [
+          {
+            "kind": "reference",
+            "nullable": false,
+            "reference": "#/components/schemas/ProviderAuthorizationChallengeBrowserAuthorizationChallenge"
+          },
+          {
+            "kind": "reference",
+            "nullable": false,
+            "reference": "#/components/schemas/ProviderAuthorizationChallengeDeviceAuthorizationChallenge"
+          }
+        ],
+        "annotations": {
+          "discriminator": {
+            "propertyName": "type",
+            "mapping": {
+              "browser": "#/components/schemas/ProviderAuthorizationChallengeBrowserAuthorizationChallenge",
+              "device": "#/components/schemas/ProviderAuthorizationChallengeDeviceAuthorizationChallenge"
+            }
+          }
+        }
+      }
+    },
+    {
+      "componentId": "ProviderAuthorizationChallengeBrowserAuthorizationChallenge",
+      "schema": {
+        "kind": "object",
+        "nullable": false,
+        "properties": [
+          {
+            "name": "type",
+            "required": false,
+            "type": {
+              "kind": "enum",
+              "nullable": true,
+              "enumValues": [
+                "browser"
+              ]
+            }
+          },
+          {
+            "name": "authorizationUri",
+            "required": true,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "format": "uri",
+              "nullable": false
+            }
+          },
+          {
+            "name": "redirectUri",
+            "required": true,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "format": "uri",
+              "nullable": false
+            }
+          },
+          {
+            "name": "transactionId",
+            "required": true,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": false
+            }
+          },
+          {
+            "name": "providerKey",
+            "required": true,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": false
+            }
+          },
+          {
+            "name": "backendKey",
+            "required": true,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": false
+            }
+          },
+          {
+            "name": "accountId",
+            "required": true,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": false
+            }
+          },
+          {
+            "name": "expiresAt",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "format": "date-time",
+              "nullable": true
+            }
+          }
+        ],
+        "requiredProperties": [
+          "accountId",
+          "authorizationUri",
+          "backendKey",
+          "providerKey",
+          "redirectUri",
+          "transactionId"
+        ],
+        "objectModel": true
+      }
+    },
+    {
+      "componentId": "ProviderAuthorizationChallengeDeviceAuthorizationChallenge",
+      "schema": {
+        "kind": "object",
+        "nullable": false,
+        "properties": [
+          {
+            "name": "type",
+            "required": false,
+            "type": {
+              "kind": "enum",
+              "nullable": true,
+              "enumValues": [
+                "device"
+              ]
+            }
+          },
+          {
+            "name": "verificationUri",
+            "required": true,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "format": "uri",
+              "nullable": false
+            }
+          },
+          {
+            "name": "userCode",
+            "required": true,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": false
+            }
+          },
+          {
+            "name": "verificationUriComplete",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "format": "uri",
+              "nullable": true
+            }
+          },
+          {
+            "name": "transactionId",
+            "required": true,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": false
+            }
+          },
+          {
+            "name": "providerKey",
+            "required": true,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": false
+            }
+          },
+          {
+            "name": "backendKey",
+            "required": true,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": false
+            }
+          },
+          {
+            "name": "accountId",
+            "required": true,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": false
+            }
+          },
+          {
+            "name": "expiresAt",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "format": "date-time",
+              "nullable": true
+            }
+          }
+        ],
+        "requiredProperties": [
+          "accountId",
+          "backendKey",
+          "providerKey",
+          "transactionId",
+          "userCode",
+          "verificationUri"
+        ],
+        "objectModel": true
+      }
+    },
+    {
       "componentId": "ProviderClientFamily",
       "schema": {
         "kind": "primitive",
         "primitive": "integer",
         "nullable": false
+      }
+    },
+    {
+      "componentId": "ProviderConnectionTestResult",
+      "schema": {
+        "kind": "object",
+        "nullable": false,
+        "properties": [
+          {
+            "name": "succeeded",
+            "required": true,
+            "type": {
+              "kind": "primitive",
+              "primitive": "boolean",
+              "nullable": false
+            }
+          },
+          {
+            "name": "elapsed",
+            "required": true,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": false,
+              "annotations": {
+                "pattern": "^-?(\\d\u002B\\.)?\\d{2}:\\d{2}:\\d{2}(\\.\\d{1,7})?$"
+              }
+            }
+          },
+          {
+            "name": "failure",
+            "required": true,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": true
+            }
+          }
+        ],
+        "requiredProperties": [
+          "elapsed",
+          "failure",
+          "succeeded"
+        ],
+        "objectModel": true
       }
     },
     {
@@ -181052,6 +181444,108 @@
           "key",
           "models",
           "secretNames"
+        ],
+        "objectModel": true
+      }
+    },
+    {
+      "componentId": "ProviderDeviceAuthorizationStatus",
+      "schema": {
+        "kind": "object",
+        "nullable": false,
+        "properties": [
+          {
+            "name": "transactionId",
+            "required": true,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": false
+            }
+          },
+          {
+            "name": "status",
+            "required": true,
+            "type": {
+              "kind": "reference",
+              "nullable": false,
+              "reference": "#/components/schemas/ProviderDeviceAuthorizationStatusKind"
+            }
+          },
+          {
+            "name": "nextPollAt",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "format": "date-time",
+              "nullable": true
+            }
+          },
+          {
+            "name": "diagnosticCode",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": true
+            }
+          }
+        ],
+        "requiredProperties": [
+          "status",
+          "transactionId"
+        ],
+        "objectModel": true
+      }
+    },
+    {
+      "componentId": "ProviderDeviceAuthorizationStatusKind",
+      "schema": {
+        "kind": "primitive",
+        "primitive": "integer",
+        "nullable": false
+      }
+    },
+    {
+      "componentId": "ProviderDisconnectResult",
+      "schema": {
+        "kind": "object",
+        "nullable": false,
+        "properties": [
+          {
+            "name": "localStateDeleted",
+            "required": true,
+            "type": {
+              "kind": "primitive",
+              "primitive": "boolean",
+              "nullable": false
+            }
+          },
+          {
+            "name": "remoteRevocation",
+            "required": false,
+            "type": {
+              "kind": "union",
+              "nullable": true,
+              "composition": "oneOf",
+              "branches": [
+                {
+                  "kind": "primitive",
+                  "primitive": "null",
+                  "nullable": false
+                },
+                {
+                  "kind": "reference",
+                  "nullable": false,
+                  "reference": "#/components/schemas/ProviderRevocationResult"
+                }
+              ]
+            }
+          }
+        ],
+        "requiredProperties": [
+          "localStateDeleted"
         ],
         "objectModel": true
       }
@@ -181266,6 +181760,93 @@
         ],
         "requiredProperties": [
           "key"
+        ],
+        "objectModel": true
+      }
+    },
+    {
+      "componentId": "ProviderRevocationResult",
+      "schema": {
+        "kind": "object",
+        "nullable": true,
+        "properties": [
+          {
+            "name": "revoked",
+            "required": true,
+            "type": {
+              "kind": "primitive",
+              "primitive": "boolean",
+              "nullable": false
+            }
+          },
+          {
+            "name": "diagnosticCode",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": true
+            }
+          }
+        ],
+        "requiredProperties": [
+          "revoked"
+        ],
+        "objectModel": true
+      }
+    },
+    {
+      "componentId": "ProviderSignInMethodDto",
+      "schema": {
+        "kind": "object",
+        "nullable": false,
+        "properties": [
+          {
+            "name": "providerKey",
+            "required": true,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": false
+            }
+          },
+          {
+            "name": "backendKey",
+            "required": true,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": false
+            }
+          },
+          {
+            "name": "flows",
+            "required": true,
+            "type": {
+              "kind": "array",
+              "nullable": false,
+              "itemType": {
+                "kind": "primitive",
+                "primitive": "string",
+                "nullable": false
+              }
+            }
+          },
+          {
+            "name": "supportsRevocation",
+            "required": true,
+            "type": {
+              "kind": "primitive",
+              "primitive": "boolean",
+              "nullable": false
+            }
+          }
+        ],
+        "requiredProperties": [
+          "backendKey",
+          "flows",
+          "providerKey",
+          "supportsRevocation"
         ],
         "objectModel": true
       }
@@ -183610,6 +184191,38 @@
       }
     },
     {
+      "componentId": "TestProviderConnectionRequest",
+      "schema": {
+        "kind": "object",
+        "nullable": false,
+        "properties": [
+          {
+            "name": "authentication",
+            "required": true,
+            "type": {
+              "kind": "reference",
+              "nullable": false,
+              "reference": "#/components/schemas/ProviderAuthentication"
+            }
+          },
+          {
+            "name": "modelId",
+            "required": true,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": false
+            }
+          }
+        ],
+        "requiredProperties": [
+          "authentication",
+          "modelId"
+        ],
+        "objectModel": true
+      }
+    },
+    {
       "componentId": "TextToSpeechClientConfig",
       "schema": {
         "kind": "object",
@@ -183989,6 +184602,48 @@
           "sessionId",
           "tags",
           "totalForks"
+        ],
+        "objectModel": true
+      }
+    },
+    {
+      "componentId": "ThreadExecutionCancellationDto",
+      "schema": {
+        "kind": "object",
+        "nullable": false,
+        "properties": [
+          {
+            "name": "threadExecutionId",
+            "required": true,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": false
+            }
+          },
+          {
+            "name": "status",
+            "required": true,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": false
+            }
+          },
+          {
+            "name": "cancellationApplied",
+            "required": true,
+            "type": {
+              "kind": "primitive",
+              "primitive": "boolean",
+              "nullable": false
+            }
+          }
+        ],
+        "requiredProperties": [
+          "cancellationApplied",
+          "status",
+          "threadExecutionId"
         ],
         "objectModel": true
       }
@@ -186915,6 +187570,176 @@
   ],
   "operations": [
     {
+      "operationId": "AdvanceProviderDeviceSignIn",
+      "method": "POST",
+      "path": "/composition/providers/{providerKey}/backends/{backendKey}/accounts/{accountId}/sign-in/device/{transactionId}/advance",
+      "tag": "Composition",
+      "summary": "Advance a device sign-in by at most one provider step",
+      "parameters": [
+        {
+          "name": "accountId",
+          "location": "path",
+          "required": true,
+          "type": {
+            "kind": "primitive",
+            "primitive": "string",
+            "nullable": false
+          }
+        },
+        {
+          "name": "backendKey",
+          "location": "path",
+          "required": true,
+          "type": {
+            "kind": "primitive",
+            "primitive": "string",
+            "nullable": false
+          }
+        },
+        {
+          "name": "providerKey",
+          "location": "path",
+          "required": true,
+          "type": {
+            "kind": "primitive",
+            "primitive": "string",
+            "nullable": false
+          }
+        },
+        {
+          "name": "transactionId",
+          "location": "path",
+          "required": true,
+          "type": {
+            "kind": "primitive",
+            "primitive": "string",
+            "nullable": false
+          }
+        }
+      ],
+      "successStatus": "200",
+      "successMediaType": "application/json",
+      "successType": {
+        "kind": "reference",
+        "nullable": false,
+        "reference": "#/components/schemas/ProviderDeviceAuthorizationStatus"
+      },
+      "hasNotFoundResponse": false,
+      "contentKind": "json",
+      "replaySafe": false
+    },
+    {
+      "operationId": "BeginProviderSignIn",
+      "method": "POST",
+      "path": "/composition/providers/{providerKey}/backends/{backendKey}/accounts/{accountId}/sign-in",
+      "tag": "Composition",
+      "summary": "Start signing a provider account in and return the browser or device challenge to show the user",
+      "parameters": [
+        {
+          "name": "accountId",
+          "location": "path",
+          "required": true,
+          "type": {
+            "kind": "primitive",
+            "primitive": "string",
+            "nullable": false
+          }
+        },
+        {
+          "name": "backendKey",
+          "location": "path",
+          "required": true,
+          "type": {
+            "kind": "primitive",
+            "primitive": "string",
+            "nullable": false
+          }
+        },
+        {
+          "name": "providerKey",
+          "location": "path",
+          "required": true,
+          "type": {
+            "kind": "primitive",
+            "primitive": "string",
+            "nullable": false
+          }
+        }
+      ],
+      "requestBody": {
+        "required": true,
+        "mediaType": "application/json",
+        "type": {
+          "kind": "reference",
+          "nullable": false,
+          "reference": "#/components/schemas/BeginProviderSignInRequest"
+        }
+      },
+      "successStatus": "200",
+      "successMediaType": "application/json",
+      "successType": {
+        "kind": "reference",
+        "nullable": false,
+        "reference": "#/components/schemas/ProviderAuthorizationChallenge"
+      },
+      "hasNotFoundResponse": false,
+      "contentKind": "json",
+      "replaySafe": false
+    },
+    {
+      "operationId": "CancelProviderDeviceSignIn",
+      "method": "DELETE",
+      "path": "/composition/providers/{providerKey}/backends/{backendKey}/accounts/{accountId}/sign-in/device/{transactionId}",
+      "tag": "Composition",
+      "summary": "Cancel a device sign-in without changing an existing session",
+      "parameters": [
+        {
+          "name": "accountId",
+          "location": "path",
+          "required": true,
+          "type": {
+            "kind": "primitive",
+            "primitive": "string",
+            "nullable": false
+          }
+        },
+        {
+          "name": "backendKey",
+          "location": "path",
+          "required": true,
+          "type": {
+            "kind": "primitive",
+            "primitive": "string",
+            "nullable": false
+          }
+        },
+        {
+          "name": "providerKey",
+          "location": "path",
+          "required": true,
+          "type": {
+            "kind": "primitive",
+            "primitive": "string",
+            "nullable": false
+          }
+        },
+        {
+          "name": "transactionId",
+          "location": "path",
+          "required": true,
+          "type": {
+            "kind": "primitive",
+            "primitive": "string",
+            "nullable": false
+          }
+        }
+      ],
+      "successStatus": "204",
+      "hasNotFoundResponse": false,
+      "contentKind": "empty",
+      "replaySafe": false
+    },
+    {
       "operationId": "CancelThreadExecution",
       "method": "POST",
       "path": "/sessions/{sessionId}/threads/{threadId}/executions/{threadExecutionId}/cancel",
@@ -187010,6 +187835,58 @@
       },
       "hasNotFoundResponse": true,
       "contentKind": "json",
+      "replaySafe": false
+    },
+    {
+      "operationId": "CompleteProviderBrowserSignIn",
+      "method": "POST",
+      "path": "/composition/providers/{providerKey}/backends/{backendKey}/accounts/{accountId}/sign-in/browser/complete",
+      "tag": "Composition",
+      "summary": "Finish a browser sign-in with the URL the provider redirected the browser to",
+      "parameters": [
+        {
+          "name": "accountId",
+          "location": "path",
+          "required": true,
+          "type": {
+            "kind": "primitive",
+            "primitive": "string",
+            "nullable": false
+          }
+        },
+        {
+          "name": "backendKey",
+          "location": "path",
+          "required": true,
+          "type": {
+            "kind": "primitive",
+            "primitive": "string",
+            "nullable": false
+          }
+        },
+        {
+          "name": "providerKey",
+          "location": "path",
+          "required": true,
+          "type": {
+            "kind": "primitive",
+            "primitive": "string",
+            "nullable": false
+          }
+        }
+      ],
+      "requestBody": {
+        "required": true,
+        "mediaType": "application/json",
+        "type": {
+          "kind": "reference",
+          "nullable": false,
+          "reference": "#/components/schemas/CompleteProviderBrowserSignInRequest"
+        }
+      },
+      "successStatus": "204",
+      "hasNotFoundResponse": false,
+      "contentKind": "empty",
       "replaySafe": false
     },
     {
@@ -189269,6 +190146,50 @@
       "replaySafe": false
     },
     {
+      "operationId": "ListProviderAccounts",
+      "method": "GET",
+      "path": "/composition/provider-accounts",
+      "tag": "Composition",
+      "summary": "List the signed-in provider accounts with their status, never their tokens",
+      "parameters": [],
+      "successStatus": "200",
+      "successMediaType": "application/json",
+      "successType": {
+        "kind": "array",
+        "nullable": false,
+        "itemType": {
+          "kind": "reference",
+          "nullable": false,
+          "reference": "#/components/schemas/ProviderAccountDto"
+        }
+      },
+      "hasNotFoundResponse": false,
+      "contentKind": "json",
+      "replaySafe": false
+    },
+    {
+      "operationId": "ListProviderSignInMethods",
+      "method": "GET",
+      "path": "/composition/provider-sign-in-methods",
+      "tag": "Composition",
+      "summary": "List the OAuth sign-in methods of the composed providers",
+      "parameters": [],
+      "successStatus": "200",
+      "successMediaType": "application/json",
+      "successType": {
+        "kind": "array",
+        "nullable": false,
+        "itemType": {
+          "kind": "reference",
+          "nullable": false,
+          "reference": "#/components/schemas/ProviderSignInMethodDto"
+        }
+      },
+      "hasNotFoundResponse": false,
+      "contentKind": "json",
+      "replaySafe": false
+    },
+    {
       "operationId": "ListSessions",
       "method": "GET",
       "path": "/sessions",
@@ -189414,6 +190335,18 @@
           }
         },
         {
+          "name": "from",
+          "location": "query",
+          "required": false,
+          "type": {
+            "kind": "enum",
+            "nullable": true,
+            "enumValues": [
+              "live"
+            ]
+          }
+        },
+        {
           "name": "hierarchy",
           "location": "query",
           "required": false,
@@ -189497,7 +190430,7 @@
           "reference": "#/components/schemas/ThreadExecutionDto"
         }
       },
-      "hasNotFoundResponse": false,
+      "hasNotFoundResponse": true,
       "contentKind": "json",
       "replaySafe": false
     },
@@ -189637,6 +190570,55 @@
       "replaySafe": false
     },
     {
+      "operationId": "SignOutProviderAccount",
+      "method": "DELETE",
+      "path": "/composition/providers/{providerKey}/backends/{backendKey}/accounts/{accountId}",
+      "tag": "Composition",
+      "summary": "Sign a provider account out: revoke its grant where the provider supports it, then delete the local session",
+      "parameters": [
+        {
+          "name": "accountId",
+          "location": "path",
+          "required": true,
+          "type": {
+            "kind": "primitive",
+            "primitive": "string",
+            "nullable": false
+          }
+        },
+        {
+          "name": "backendKey",
+          "location": "path",
+          "required": true,
+          "type": {
+            "kind": "primitive",
+            "primitive": "string",
+            "nullable": false
+          }
+        },
+        {
+          "name": "providerKey",
+          "location": "path",
+          "required": true,
+          "type": {
+            "kind": "primitive",
+            "primitive": "string",
+            "nullable": false
+          }
+        }
+      ],
+      "successStatus": "200",
+      "successMediaType": "application/json",
+      "successType": {
+        "kind": "reference",
+        "nullable": false,
+        "reference": "#/components/schemas/ProviderDisconnectResult"
+      },
+      "hasNotFoundResponse": false,
+      "contentKind": "json",
+      "replaySafe": false
+    },
+    {
       "operationId": "SubmitAgentInput",
       "method": "POST",
       "path": "/sessions/{sessionId}/threads/{threadId}/inputs",
@@ -189718,6 +190700,54 @@
         "reference": "#/components/schemas/Inline_sessions__sessionId__threads__threadId__inputs_post_Response_202_application_json"
       },
       "hasNotFoundResponse": true,
+      "contentKind": "json",
+      "replaySafe": false
+    },
+    {
+      "operationId": "TestProviderConnection",
+      "method": "POST",
+      "path": "/composition/providers/{providerKey}/backends/{backendKey}/test-connection",
+      "tag": "Composition",
+      "summary": "Ask the model for a one-word reply with exactly one credential; the provider may bill the request",
+      "parameters": [
+        {
+          "name": "backendKey",
+          "location": "path",
+          "required": true,
+          "type": {
+            "kind": "primitive",
+            "primitive": "string",
+            "nullable": false
+          }
+        },
+        {
+          "name": "providerKey",
+          "location": "path",
+          "required": true,
+          "type": {
+            "kind": "primitive",
+            "primitive": "string",
+            "nullable": false
+          }
+        }
+      ],
+      "requestBody": {
+        "required": true,
+        "mediaType": "application/json",
+        "type": {
+          "kind": "reference",
+          "nullable": false,
+          "reference": "#/components/schemas/TestProviderConnectionRequest"
+        }
+      },
+      "successStatus": "200",
+      "successMediaType": "application/json",
+      "successType": {
+        "kind": "reference",
+        "nullable": false,
+        "reference": "#/components/schemas/ProviderConnectionTestResult"
+      },
+      "hasNotFoundResponse": false,
       "contentKind": "json",
       "replaySafe": false
     },
@@ -191387,11 +192417,19 @@
       "name": "composition",
       "available": true,
       "operations": [
+        "AdvanceProviderDeviceSignIn",
+        "BeginProviderSignIn",
+        "CancelProviderDeviceSignIn",
+        "CompleteProviderBrowserSignIn",
         "GetCompositionEvents",
         "GetCompositionInputs",
         "ListCompositionHarnesses",
         "ListCompositionMiddleware",
-        "ListCompositionProviders"
+        "ListCompositionProviders",
+        "ListProviderAccounts",
+        "ListProviderSignInMethods",
+        "SignOutProviderAccount",
+        "TestProviderConnection"
       ]
     },
     {
@@ -191477,8 +192515,12 @@
       "name": "json",
       "available": true,
       "operations": [
+        "AdvanceProviderDeviceSignIn",
+        "BeginProviderSignIn",
+        "CancelProviderDeviceSignIn",
         "CancelThreadExecution",
         "CompareStringEvaluationDatasetVersions",
+        "CompleteProviderBrowserSignIn",
         "ConnectClientToolProvider",
         "CreateAgent",
         "CreateSession",
@@ -191538,6 +192580,8 @@
         "ListCompositionProviders",
         "ListContent",
         "ListEvaluationDatasets",
+        "ListProviderAccounts",
+        "ListProviderSignInMethods",
         "ListSessions",
         "ListThreadExecutions",
         "ListThreads",
@@ -191546,7 +192590,9 @@
         "RegisterStringEvaluationDataset",
         "RespondToAgentRequest",
         "SearchSessions",
+        "SignOutProviderAccount",
         "SubmitAgentInput",
+        "TestProviderConnection",
         "UpdateAgent",
         "UpdateSession",
         "UpdateThread",

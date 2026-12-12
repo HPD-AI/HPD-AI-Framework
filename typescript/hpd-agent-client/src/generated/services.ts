@@ -57,6 +57,7 @@ import type {
   AnonymousProviderAuthentication,
   ApiKeyProviderAuthentication,
   AutomaticCompactionPolicy,
+  BeginProviderSignInRequest,
   CapabilityActionDto,
   CapabilityFunctionDto,
   ChatClientConfig,
@@ -99,6 +100,7 @@ import type {
   CompactionStrategyRemovalCompaction,
   CompactionStrategySummarizingCompaction,
   CompactionTrigger,
+  CompleteProviderBrowserSignInRequest,
   ConsecutiveErrorPolicy,
   ContentDto,
   ContentRetrievalLimits,
@@ -2515,14 +2517,23 @@ import type {
   PrivacyConfig,
   ProblemDetails,
   ProcessLocalPartDto,
+  ProviderAccountDto,
   ProviderAuthentication,
   ProviderAuthenticationAnonymousProviderAuthentication,
   ProviderAuthenticationApiKeyProviderAuthentication,
   ProviderAuthenticationExternalIdentityProviderAuthentication,
   ProviderAuthenticationOAuthProviderAuthentication,
+  ProviderAuthorizationChallenge,
+  ProviderAuthorizationChallengeBrowserAuthorizationChallenge,
+  ProviderAuthorizationChallengeDeviceAuthorizationChallenge,
+  ProviderConnectionTestResult,
   ProviderDescriptorDto,
+  ProviderDeviceAuthorizationStatus,
+  ProviderDisconnectResult,
   ProviderModelDescriptorDto,
   ProviderReference,
+  ProviderRevocationResult,
+  ProviderSignInMethodDto,
   RateResponse,
   RealtimeAudioFormatRunConfig,
   RealtimeClientConfig,
@@ -2556,9 +2567,11 @@ import type {
   StructuredOutputOptions,
   SummarizingCompaction,
   SystemInstructionsRunConfig,
+  TestProviderConnectionRequest,
   TextToSpeechClientConfig,
   ThreadComparisonResult,
   ThreadDto,
+  ThreadExecutionCancellationDto,
   ThreadExecutionDto,
   ThreadExecutionErrorDto,
   ThreadExecutionModelDto,
@@ -2612,6 +2625,7 @@ export type AgentEventsServiceObserveLiveEventsWithSseArgs = {
   sessionId: string;
   threadId: string;
   after?: string | null;
+  from?: "live" | null;
   hierarchy?: "exactThread" | "directChildren" | "threadAndDirectChildren" | "descendants" | "threadAndDescendants" | null;
   lastEventId?: string;
   onConnect?: () => void;
@@ -2625,6 +2639,9 @@ export class AgentEventsService {
     const query = new URLSearchParams();
     if (args.after !== undefined) {
       query.set("after", String(args.after));
+    }
+    if (args.from !== undefined) {
+      query.set("from", String(args.from));
     }
     if (args.hierarchy !== undefined) {
       query.set("hierarchy", String(args.hierarchy));
@@ -2803,6 +2820,34 @@ export class ClientToolsService {
 
 }
 
+export type CompositionServiceAdvanceProviderDeviceSignInArgs = {
+  accountId: string;
+  backendKey: string;
+  providerKey: string;
+  transactionId: string;
+};
+
+export type CompositionServiceBeginProviderSignInArgs = {
+  accountId: string;
+  backendKey: string;
+  providerKey: string;
+  input: BeginProviderSignInRequest;
+};
+
+export type CompositionServiceCancelProviderDeviceSignInArgs = {
+  accountId: string;
+  backendKey: string;
+  providerKey: string;
+  transactionId: string;
+};
+
+export type CompositionServiceCompleteProviderBrowserSignInArgs = {
+  accountId: string;
+  backendKey: string;
+  providerKey: string;
+  input: CompleteProviderBrowserSignInRequest;
+};
+
 export type CompositionServiceGetCompositionEventsArgs = {
 };
 
@@ -2818,8 +2863,50 @@ export type CompositionServiceListCompositionMiddlewareArgs = {
 export type CompositionServiceListCompositionProvidersArgs = {
 };
 
+export type CompositionServiceListProviderAccountsArgs = {
+};
+
+export type CompositionServiceListProviderSignInMethodsArgs = {
+};
+
+export type CompositionServiceSignOutProviderAccountArgs = {
+  accountId: string;
+  backendKey: string;
+  providerKey: string;
+};
+
+export type CompositionServiceTestProviderConnectionArgs = {
+  backendKey: string;
+  providerKey: string;
+  input: TestProviderConnectionRequest;
+};
+
 export class CompositionService {
   public constructor(private readonly transport: HpdTransport) {}
+
+  public async advanceProviderDeviceSignIn(args: CompositionServiceAdvanceProviderDeviceSignInArgs, options: RequestOptions = {}): Promise<ProviderDeviceAuthorizationStatus> {
+    const path = `/composition/providers/${encodeURIComponent(String(args.providerKey))}/backends/${encodeURIComponent(String(args.backendKey))}/accounts/${encodeURIComponent(String(args.accountId))}/sign-in/device/${encodeURIComponent(String(args.transactionId))}/advance`;
+    const query = new URLSearchParams();
+    return this.transport.requestJson<ProviderDeviceAuthorizationStatus>('POST', path, query, undefined, false, options);
+  }
+
+  public async beginProviderSignIn(args: CompositionServiceBeginProviderSignInArgs, options: RequestOptions = {}): Promise<ProviderAuthorizationChallenge> {
+    const path = `/composition/providers/${encodeURIComponent(String(args.providerKey))}/backends/${encodeURIComponent(String(args.backendKey))}/accounts/${encodeURIComponent(String(args.accountId))}/sign-in`;
+    const query = new URLSearchParams();
+    return this.transport.requestJson<ProviderAuthorizationChallenge>('POST', path, query, args.input, false, options);
+  }
+
+  public async cancelProviderDeviceSignIn(args: CompositionServiceCancelProviderDeviceSignInArgs, options: RequestOptions = {}): Promise<void> {
+    const path = `/composition/providers/${encodeURIComponent(String(args.providerKey))}/backends/${encodeURIComponent(String(args.backendKey))}/accounts/${encodeURIComponent(String(args.accountId))}/sign-in/device/${encodeURIComponent(String(args.transactionId))}`;
+    const query = new URLSearchParams();
+    await this.transport.requestJson<void>('DELETE', path, query, undefined, false, options);
+  }
+
+  public async completeProviderBrowserSignIn(args: CompositionServiceCompleteProviderBrowserSignInArgs, options: RequestOptions = {}): Promise<void> {
+    const path = `/composition/providers/${encodeURIComponent(String(args.providerKey))}/backends/${encodeURIComponent(String(args.backendKey))}/accounts/${encodeURIComponent(String(args.accountId))}/sign-in/browser/complete`;
+    const query = new URLSearchParams();
+    await this.transport.requestJson<void>('POST', path, query, args.input, false, options);
+  }
 
   public async getCompositionEvents(args: CompositionServiceGetCompositionEventsArgs, options: RequestOptions = {}): Promise<EventCatalogDto> {
     const path = `/composition/events`;
@@ -2849,6 +2936,30 @@ export class CompositionService {
     const path = `/composition/providers`;
     const query = new URLSearchParams();
     return this.transport.requestJson<Array<ProviderDescriptorDto>>('GET', path, query, undefined, false, options);
+  }
+
+  public async listProviderAccounts(args: CompositionServiceListProviderAccountsArgs, options: RequestOptions = {}): Promise<Array<ProviderAccountDto>> {
+    const path = `/composition/provider-accounts`;
+    const query = new URLSearchParams();
+    return this.transport.requestJson<Array<ProviderAccountDto>>('GET', path, query, undefined, false, options);
+  }
+
+  public async listProviderSignInMethods(args: CompositionServiceListProviderSignInMethodsArgs, options: RequestOptions = {}): Promise<Array<ProviderSignInMethodDto>> {
+    const path = `/composition/provider-sign-in-methods`;
+    const query = new URLSearchParams();
+    return this.transport.requestJson<Array<ProviderSignInMethodDto>>('GET', path, query, undefined, false, options);
+  }
+
+  public async signOutProviderAccount(args: CompositionServiceSignOutProviderAccountArgs, options: RequestOptions = {}): Promise<ProviderDisconnectResult> {
+    const path = `/composition/providers/${encodeURIComponent(String(args.providerKey))}/backends/${encodeURIComponent(String(args.backendKey))}/accounts/${encodeURIComponent(String(args.accountId))}`;
+    const query = new URLSearchParams();
+    return this.transport.requestJson<ProviderDisconnectResult>('DELETE', path, query, undefined, false, options);
+  }
+
+  public async testProviderConnection(args: CompositionServiceTestProviderConnectionArgs, options: RequestOptions = {}): Promise<ProviderConnectionTestResult> {
+    const path = `/composition/providers/${encodeURIComponent(String(args.providerKey))}/backends/${encodeURIComponent(String(args.backendKey))}/test-connection`;
+    const query = new URLSearchParams();
+    return this.transport.requestJson<ProviderConnectionTestResult>('POST', path, query, args.input, false, options);
   }
 
 }
