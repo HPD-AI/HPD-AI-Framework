@@ -16,6 +16,8 @@ internal static class AgentCompositionChecks
         CheckProviders(config, composition, errors);
         CheckHarnesses(config, composition, errors);
         CheckMiddleware(config, composition, errors);
+        if (config.ToolGraph is not null && !composition.HasToolGraph)
+            errors.Add($"{AgentCompositionErrorCodes.ToolGraphNotAdded}: ToolGraph is configured, but HPD-ToolGraph is not added to the runtime. Add the HPD-ToolGraph package and register it, or remove ToolGraph.");
     }
 
     private static void CheckProviders(AgentConfig config, AgentRuntimeComposition composition, List<string> errors)

@@ -20,8 +20,10 @@ public sealed class AgentRuntimeComposition
         IReadOnlyList<ProviderDescriptor> providers,
         AgentComponentCatalog components,
         AgentEventCatalog events,
-        AgentInputCatalog inputs)
+        AgentInputCatalog inputs,
+        bool hasToolGraph)
     {
+        HasToolGraph = hasToolGraph;
         Providers = providers;
         Components = components;
         ToolHarnesses = components.Harnesses.Values
@@ -60,6 +62,9 @@ public sealed class AgentRuntimeComposition
 
     /// <summary>The generated registrations behind the harness and middleware descriptors, which agents are built from.</summary>
     internal AgentComponentCatalog Components { get; }
+
+    /// <summary>Whether the runtime was built with an <see cref="IToolGraphFeature"/>, so it can run ToolGraph agents.</summary>
+    internal bool HasToolGraph { get; }
 
     /// <summary>Finds a provider by its key or one of its aliases, ignoring case.</summary>
     internal bool TryGetProvider(string keyOrAlias, out ProviderDescriptor provider) =>
@@ -154,4 +159,7 @@ public static class AgentCompositionErrorCodes
 
     /// <summary><c>middlewares[].name</c> is not the identity of a middleware of the composition.</summary>
     public const string MiddlewareUnknown = "agent_middleware_unknown";
+
+    /// <summary><c>toolGraph</c> is set, but the runtime was built without the HPD-ToolGraph feature (<see cref="IToolGraphFeature"/>).</summary>
+    public const string ToolGraphNotAdded = "agent_toolgraph_not_added";
 }
