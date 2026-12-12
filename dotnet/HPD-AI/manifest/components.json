@@ -143,6 +143,11 @@
       "review_status": "unreviewed"
     },
     {
+      "project": "../HPD-Agent.Framework/src/HPD-Agent.Hosting.Remote/HPD-Agent.Hosting.Remote.csproj",
+      "candidate_role": "runtime-library-candidate",
+      "review_status": "unreviewed"
+    },
+    {
       "project": "../HPD-Agent.Framework/src/HPD-Agent.MCP/HPD-Agent.MCP.csproj",
       "candidate_role": "runtime-library-candidate",
       "review_status": "unreviewed"

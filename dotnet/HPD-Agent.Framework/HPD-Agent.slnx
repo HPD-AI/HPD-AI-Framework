@@ -43,6 +43,7 @@
     <Project Path="src/HPD-Agent.Studio/HPD-Agent.Studio.csproj" />
     <Project Path="src/HPD-Agent.OpenApi/HPD-Agent.OpenApi.csproj" />
     <Project Path="src/HPD-Agent.Hosting/HPD-Agent.Hosting.csproj" />
+    <Project Path="src/HPD-Agent.Hosting.Remote/HPD-Agent.Hosting.Remote.csproj" />
   </Folder>
   <Folder Name="/Providers/">
     <Project Path="src/HPD-Agent.Providers/HPD-Agent.Providers.OpenAICompatible/HPD-Agent.Providers.OpenAICompatible.csproj" />
@@ -169,6 +170,7 @@
     <Project Path="test/HPD-Agent.Stores.HpdBase.Tests/HPD-Agent.Stores.HpdBase.Tests.csproj" />
     <Project Path="test/HPD-Agent.Providers.Tests/HPD-Agent.Providers.Tests.csproj" />
     <Project Path="test/HPD-Agent.Hosting.Tests/HPD-Agent.Hosting.Tests.csproj" />
+    <Project Path="test/HPD-Agent.Hosting.Remote.Tests/HPD-Agent.Hosting.Remote.Tests.csproj" />
     <Project Path="test/HPD-Agent.Studio.Tests/HPD-Agent.Studio.Tests.csproj" />
     <Project Path="test/HPD-Agent.Bots.Tests/HPD-Agent.Bots.Tests.csproj" />
     <Project Path="test/HPD-Agent.Voice.Tests/HPD-Agent.Voice.Tests.csproj" />
