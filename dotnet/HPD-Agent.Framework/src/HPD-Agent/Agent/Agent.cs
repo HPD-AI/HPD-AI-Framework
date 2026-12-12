@@ -64,6 +64,7 @@ internal sealed partial class Agent : IAsyncDisposable
     private readonly FunctionExecutionCore _functionExecutionCore;
     private readonly FunctionCallProcessor _functionCallProcessor;
     private readonly AgentTurn _agentTurn;
+    private readonly ResultShapedTools _resultShapedTools = new();
     private readonly ChatModelTurnExecutor _chatModelTurnExecutor;
     private readonly RealtimeProviderProtocolParticipantV1 _realtimeProviderProtocolParticipant;
     private readonly HPD.Events.IEventCoordinator _eventCoordinator;
@@ -470,7 +471,6 @@ internal sealed partial class Agent : IAsyncDisposable
             _name,
             _stateFactories);
         _agentTurn = new AgentTurn(
-            config,
             config.Clients.Chat?.ConfigureOptions,
             [.. config.Clients.Chat?.Middleware ?? [], .. derivedChatClientMiddleware ?? []],
             serviceProvider);
@@ -4228,7 +4228,8 @@ internal sealed partial class Agent : IAsyncDisposable
                             ChatModel = chatModel,
                             RealtimeModel = realtimeModel,
                             Messages = modelMessages,
-                            Options = CollapsedOptions,
+                            // Result shapes (058): the visible tools carry their Returns: line for both transports.
+                            Options = _resultShapedTools.Apply(CollapsedOptions, Config, effectiveRunConfig),
                             State = agentContext.State,
                             Iteration = state.Iteration,
                             EventFlows = eventCoordinator!.EventFlows,
@@ -10069,14 +10070,70 @@ internal class MessageProcessor
 
 #endregion
 
+#region ResultShapedTools
+/// <summary>
+/// Puts each tool's result shape on the description the model receives (058): when result shapes are on for the agent
+/// and run, every function of a model-turn request is replaced, for that request only, by an internal delegating
+/// function whose description ends with its <c>Returns:</c> line. Wrappers are cached per function, so repeated
+/// requests and reply speculation send the same tools.
+/// </summary>
+internal sealed class ResultShapedTools
+{
+    private readonly ConditionalWeakTable<AIFunctionDeclaration, AIFunctionDeclaration> _shaped = new();
+
+    /// <summary>
+    /// The options to send: <paramref name="options"/> itself when result shapes are off or it has no tools, otherwise
+    /// a copy whose functions carry their lines. Input schema, result schema, binding and invocation stay the
+    /// function's own.
+    /// </summary>
+    public ChatOptions Apply(ChatOptions options, AgentConfig? agent, AgentRunConfig? run)
+    {
+        if (options.Tools is not { Count: > 0 } tools || !ResultShapeSetting.ResultShapesOn(agent, run))
+            return options;
+        var shaped = new AITool[tools.Count];
+        for (var index = 0; index < tools.Count; index++)
+            shaped[index] = tools[index] is AIFunctionDeclaration declaration
+                ? _shaped.GetValue(declaration, static declaration => declaration is AIFunction function
+                    ? new ShapedFunction(function)
+                    : new ShapedDeclaration(declaration))
+                : tools[index];
+        var copy = options.Clone();
+        copy.Tools = shaped;
+        return copy;
+    }
+
+    private static string ShapedDescription(AIFunctionDeclaration declaration)
+    {
+        var line = ResultShapeText.DescriptionLine(declaration.ReturnJsonSchema);
+        return string.IsNullOrEmpty(declaration.Description) ? line : declaration.Description + "\n" + line;
+    }
+
+    private sealed class ShapedFunction(AIFunction inner) : DelegatingAIFunction(inner)
+    {
+        private readonly string _description = ShapedDescription(inner);
+        public override string Description => _description;
+    }
+
+    private sealed class ShapedDeclaration(AIFunctionDeclaration inner) : AIFunctionDeclaration
+    {
+        private readonly string _description = ShapedDescription(inner);
+        public override string Name => inner.Name;
+        public override string Description => _description;
+        public override JsonElement JsonSchema => inner.JsonSchema;
+        public override JsonElement? ReturnJsonSchema => inner.ReturnJsonSchema;
+        public override IReadOnlyDictionary<string, object?> AdditionalProperties => inner.AdditionalProperties;
+        public override object? GetService(Type serviceType, object? serviceKey = null) =>
+            base.GetService(serviceType, serviceKey) ?? inner.GetService(serviceType, serviceKey);
+    }
+}
+#endregion
+
 #region AgentTurn
 /// <summary>
 /// Manages a single streaming call to the LLM and translates the raw output into TurnEvents
 /// </summary>
 internal class AgentTurn
 {
-    private readonly AgentConfig? _agentConfig;
-    private readonly ConditionalWeakTable<AIFunctionDeclaration, AIFunctionDeclaration> _shapedTools = new();
     private readonly Action<ChatOptions>? _configureOptions;
     private readonly IReadOnlyList<Func<IChatClient, IServiceProvider?, IChatClient>>? _middleware;
     private readonly IServiceProvider? _serviceProvider;
@@ -10084,17 +10141,14 @@ internal class AgentTurn
     /// <summary>
     /// Initializes a new instance of AgentTurn
     /// </summary>
-    /// <param name="agentConfig">The agent's definition, which decides with the run whether tools show result shapes</param>
     /// <param name="configureOptions">Optional callback to configure options before each LLM call</param>
     /// <param name="middleware">Optional middleware to wrap the client dynamically on each request</param>
     /// <param name="serviceProvider">Optional service provider for middleware dependency injection</param>
     public AgentTurn(
-        AgentConfig? agentConfig = null,
         Action<ChatOptions>? configureOptions = null,
         IReadOnlyList<Func<IChatClient, IServiceProvider?, IChatClient>>? middleware = null,
         IServiceProvider? serviceProvider = null)
     {
-        _agentConfig = agentConfig;
         _configureOptions = configureOptions;
         _middleware = middleware;
         _serviceProvider = serviceProvider;
@@ -10112,7 +10166,7 @@ internal class AgentTurn
         ChatOptions? options = null,
         [EnumeratorCancellation] CancellationToken cancellationToken = default)
     {
-        await foreach (var update in RunAsyncCore(messages, options, overrideClient: null, runConfig: null, cancellationToken))
+        await foreach (var update in RunAsyncCore(messages, options, overrideClient: null, cancellationToken))
         {
             yield return update;
         }
@@ -10124,17 +10178,15 @@ internal class AgentTurn
     /// <param name="messages">The conversation history to send to the LLM</param>
     /// <param name="options">Optional chat options</param>
     /// <param name="overrideClient">Optional override client (for AgentRunConfig provider switching)</param>
-    /// <param name="runConfig">The run's configuration, which decides with the agent's whether tools show result shapes</param>
     /// <param name="cancellationToken">Cancellation token</param>
     /// <returns>Stream of ChatResponseUpdates representing the LLM's response</returns>
     public async IAsyncEnumerable<ChatResponseUpdate> RunAsync(
         IEnumerable<ChatMessage> messages,
         ChatOptions? options,
         IChatClient? overrideClient,
-        AgentRunConfig? runConfig,
         [EnumeratorCancellation] CancellationToken cancellationToken = default)
     {
-        await foreach (var update in RunAsyncCore(messages, options, overrideClient, runConfig, cancellationToken))
+        await foreach (var update in RunAsyncCore(messages, options, overrideClient, cancellationToken))
         {
             yield return update;
         }
@@ -10144,7 +10196,6 @@ internal class AgentTurn
         IEnumerable<ChatMessage> messages,
         ChatOptions? options,
         IChatClient? overrideClient,
-        AgentRunConfig? runConfig,
         [EnumeratorCancellation] CancellationToken cancellationToken)
     {
         // Apply runtime options configuration callback if configured
@@ -10174,9 +10225,6 @@ internal class AgentTurn
                 }
             }
         }
-
-        // Result shapes (058): the request's visible tools, chosen by ContainerMiddleware, carry their Returns: line.
-        options = WithResultShapes(options, runConfig);
 
         // Get the streaming response from the effective client (base or wrapped)
         var stream = effectiveClient.GetStreamingResponseAsync(messages, options, cancellationToken);
@@ -10232,50 +10280,6 @@ internal class AgentTurn
         }
     }
 
-    /// <summary>
-    /// Returns the request options with each function's description ending in its <c>Returns:</c> line when result
-    /// shapes are on for this agent and run (058); otherwise the options unchanged. The functions are replaced for this
-    /// request only: input schema, result schema, binding and invocation stay the function's own.
-    /// </summary>
-    private ChatOptions? WithResultShapes(ChatOptions? options, AgentRunConfig? runConfig)
-    {
-        if (options?.Tools is not { Count: > 0 } tools || !ResultShapeSetting.ResultShapesOn(_agentConfig, runConfig))
-            return options;
-        var shaped = new AITool[tools.Count];
-        for (var index = 0; index < tools.Count; index++)
-            shaped[index] = tools[index] is AIFunctionDeclaration declaration
-                ? _shapedTools.GetValue(declaration, static declaration => declaration is AIFunction function
-                    ? new ShapedFunction(function)
-                    : new ShapedDeclaration(declaration))
-                : tools[index];
-        var copy = options.Clone();
-        copy.Tools = shaped;
-        return copy;
-    }
-
-    private static string ShapedDescription(AIFunctionDeclaration declaration)
-    {
-        var line = ResultShapeText.DescriptionLine(declaration.ReturnJsonSchema);
-        return string.IsNullOrEmpty(declaration.Description) ? line : declaration.Description + "\n" + line;
-    }
-
-    private sealed class ShapedFunction(AIFunction inner) : DelegatingAIFunction(inner)
-    {
-        private readonly string _description = ShapedDescription(inner);
-        public override string Description => _description;
-    }
-
-    private sealed class ShapedDeclaration(AIFunctionDeclaration inner) : AIFunctionDeclaration
-    {
-        private readonly string _description = ShapedDescription(inner);
-        public override string Name => inner.Name;
-        public override string Description => _description;
-        public override JsonElement JsonSchema => inner.JsonSchema;
-        public override JsonElement? ReturnJsonSchema => inner.ReturnJsonSchema;
-        public override IReadOnlyDictionary<string, object?> AdditionalProperties => inner.AdditionalProperties;
-        public override object? GetService(Type serviceType, object? serviceKey = null) =>
-            base.GetService(serviceType, serviceKey) ?? inner.GetService(serviceType, serviceKey);
-    }
 }
 
 #endregion

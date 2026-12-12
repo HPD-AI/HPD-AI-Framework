@@ -516,8 +516,7 @@ public static class AgentConfigToolGraphExtensions
 {
     /// <summary>
     /// Sets how the agent runs ToolGraph plans (<see cref="AgentConfig.ToolGraph"/>): the most steps of one plan, how
-    /// many run at once, and how long one plan may run. Running the agent needs the HPD-ToolGraph package added to the
-    /// runtime.
+    /// many run at once, and how long one plan may run.
     /// </summary>
     /// <param name="config">The definition.</param>
     /// <param name="configure">

@@ -44,7 +44,9 @@ internal sealed partial class Agent
             var turn = await _messageProcessor.PrepareTurnAsync(
                 loaded, inputMessages, chatOptions, Name, cancellationToken, catalogLease?.Snapshot.Functions)
                 .ConfigureAwait(false);
-            var options = ComposeFirstIterationOptions(turn with { CatalogLease = catalogLease }, runConfig);
+            // The same tools a turn's request carries, result shapes included, so the turn can take this reply.
+            var options = _resultShapedTools.Apply(
+                ComposeFirstIterationOptions(turn with { CatalogLease = catalogLease }, runConfig), Config, runConfig);
             var messages = ProjectMessagesForModelHistory(turn.MessagesForLLM, Config?.IncludeReasoningInModelHistory == true);
 
             clientLease = await _chatClientResolver.ResolveAsync(
@@ -66,7 +68,7 @@ internal sealed partial class Agent
             clientLease = null;
             catalogLease = null;
             _ = speculation.FillAsync(
-                _agentTurn.RunAsync(messages, options, heldLease.Client, runConfig, speculation.Token),
+                _agentTurn.RunAsync(messages, options, heldLease.Client, speculation.Token),
                 async () =>
                 {
                     await heldLease.DisposeAsync().ConfigureAwait(false);

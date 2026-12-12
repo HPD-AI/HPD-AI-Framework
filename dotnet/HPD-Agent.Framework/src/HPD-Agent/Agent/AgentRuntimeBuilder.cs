@@ -741,8 +741,7 @@ public sealed partial class AgentRuntimeBuilder
             ProviderDescriptors(models),
             AgentComponentCatalog.Capture(_catalogAssemblies, _stateFactories, _loggerFactory?.CreateLogger<AgentRuntimeBuilder>()),
             eventComposition.Catalog,
-            (_inputComposition ?? AgentInputCompositionHost.ResolveDefault()).Catalog,
-            _features.OfType<IToolGraphFeature>().Any());
+            (_inputComposition ?? AgentInputCompositionHost.ResolveDefault()).Catalog);
         foreach (var agent in _agents)
         {
             // MCP declarations are checked first so their mistakes carry their codes and source locations.

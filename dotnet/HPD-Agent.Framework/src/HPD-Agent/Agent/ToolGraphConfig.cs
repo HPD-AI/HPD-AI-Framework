@@ -5,8 +5,7 @@ namespace HPD.Agent;
 /// <see cref="AgentConfigToolGraphExtensions.WithToolGraph"/>; override it per run with <see cref="AgentRunConfig.ToolGraph"/>.
 /// </summary>
 /// <remarks>
-/// Plain serializable data: the <c>toolGraph</c> section of an agent definition. Running plans needs the HPD-ToolGraph
-/// package added to the runtime (<see cref="IToolGraphFeature"/>).
+/// Plain serializable data: the <c>toolGraph</c> section of an agent definition.
 /// </remarks>
 public sealed record ToolGraphConfig
 {

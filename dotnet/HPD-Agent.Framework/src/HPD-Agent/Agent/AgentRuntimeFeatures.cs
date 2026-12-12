@@ -24,19 +24,6 @@ public interface IAgentRuntimeFeature : IAsyncDisposable
     ValueTask OnStartedAsync(CancellationToken cancellationToken) => ValueTask.CompletedTask;
 }
 
-/// <summary>
-/// The runtime feature of the HPD-ToolGraph package, which the package adds through
-/// <see cref="AgentRuntimeBuilder.GetOrAddFeature{TFeature}"/>. A runtime built with one can run agents whose definition
-/// sets <see cref="AgentConfig.ToolGraph"/>.
-/// </summary>
-/// <remarks>
-/// Add it on the builder: the runtime's composition is captured when it is built, so a feature added to a running
-/// runtime does not change it.
-/// </remarks>
-public interface IToolGraphFeature : IAgentRuntimeFeature
-{
-}
-
 /// <summary>What a runtime gives one of its features.</summary>
 public sealed class AgentRuntimeFeatureContext
 {

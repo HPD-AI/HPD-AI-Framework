@@ -174,8 +174,7 @@ public class AgentConfig
     public CompactionConfig? Compaction { get; set; }
 
     /// <summary>
-    /// Configuration for ToolGraph plans. Null means the agent does not use ToolGraph. Running an agent that sets it
-    /// needs the HPD-ToolGraph package added to the runtime (<see cref="IToolGraphFeature"/>).
+    /// Configuration for ToolGraph plans. Null means the agent does not use ToolGraph.
     /// </summary>
     public ToolGraphConfig? ToolGraph { get; set; }
 
