@@ -97,8 +97,8 @@ internal sealed partial class Agent
                 _clientSet,
                 runConfig,
                 _contentStore);
-            runtimeContext.RuntimeCapabilities.Set<IRuntimeFunctionExecutor>(
-                new AgentRuntimeFunctionExecutor(
+            runtimeContext.RuntimeCapabilities.Set<IToolInvocationScope>(
+                new RuntimeToolInvocationScope(
                     _name,
                     _serviceProvider,
                     Config,
@@ -107,7 +107,9 @@ internal sealed partial class Agent
                     _messageProcessor,
                     new InvocationCoordinator(_functionExecutionCore, _stateFactories, Config.AgenticLoop),
                     runtimeContext,
-                    runtimeCoordinator));
+                    runtimeCoordinator,
+                    new InvocationScope(Config.AgenticLoop?.MaxParallelFunctions
+                        ?? System.Environment.ProcessorCount * 4)));
             runtimeContext.RuntimeCapabilities.Set(_operationRegistry);
             runtimeContext.RuntimeCapabilities.Set<IClientToolOperationRegistry>(runtimeContext);
             runtimeNotificationDispatcher = new AgentOperationNotificationDispatcher(

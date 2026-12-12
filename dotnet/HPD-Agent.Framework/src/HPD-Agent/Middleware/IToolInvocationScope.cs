@@ -3,9 +3,9 @@ using Microsoft.Extensions.AI;
 namespace HPD.Agent.Middleware;
 
 /// <summary>
-/// Runtime-native result from executing a model-requested function outside the chat protocol.
+/// Typed result of one invocation submitted through an <see cref="IToolInvocationScope"/>.
 /// </summary>
-public sealed record RuntimeFunctionExecutionResult
+public sealed record ToolInvocationResult
 {
     public required string CallId { get; init; }
 
@@ -30,15 +30,29 @@ public sealed record RuntimeFunctionExecutionResult
 }
 
 /// <summary>
-/// Runtime-scoped capability for executing model-requested functions outside the chat protocol.
+/// Runtime-scoped capability for submitting tool invocations outside the chat protocol. A submission is an
+/// invocation group handled by the invocation coordinator: calls are prepared, admitted serially through the
+/// scope's lane, run their bodies under the scope's body budget and are completed serially. Every call goes through
+/// the agent's middleware-owned function pipeline, and every call of one scope shares the same lane and budget.
 /// </summary>
-public interface IRuntimeFunctionExecutor
+/// <remarks>
+/// Call this from function bodies or other runtime code. Calling it from inside an admission or completion hook
+/// on the same scope is rejected with <see cref="InvocationLaneReentryException"/>.
+/// </remarks>
+public interface IToolInvocationScope
 {
     /// <summary>
-    /// Executes function calls through the agent's middleware-owned function pipeline.
+    /// Submits <paramref name="functionCalls"/> as one invocation group and returns one typed result per call, in
+    /// group order. Results after a call that interrupted the execution are not returned.
     /// </summary>
-    Task<IReadOnlyList<RuntimeFunctionExecutionResult>> ExecuteFunctionCallsAsync(
+    /// <param name="functionCalls">Calls that became ready together.</param>
+    /// <param name="runConfig">Run configuration for the group; the runtime's current configuration when omitted.</param>
+    /// <param name="parentInvocation">The invocation that spawned this group, when there is one.</param>
+    /// <param name="cancellationToken">Cancels the submission.</param>
+    /// <exception cref="InvocationLaneReentryException">The caller is inside an admission or completion hook of this scope.</exception>
+    Task<IReadOnlyList<ToolInvocationResult>> SubmitGroupAsync(
         IReadOnlyList<FunctionCallContent> functionCalls,
         AgentRunConfig? runConfig = null,
+        InvocationIdentity? parentInvocation = null,
         CancellationToken cancellationToken = default);
 }

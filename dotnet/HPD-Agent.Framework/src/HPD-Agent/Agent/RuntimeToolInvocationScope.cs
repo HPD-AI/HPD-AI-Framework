@@ -3,7 +3,11 @@ using Microsoft.Extensions.AI;
 
 namespace HPD.Agent;
 
-internal sealed class AgentRuntimeFunctionExecutor : IRuntimeFunctionExecutor
+/// <summary>
+/// The runtime's <see cref="IToolInvocationScope"/>. It owns one <see cref="InvocationScope"/> (lane and body budget)
+/// that every submission shares; each submission is one group handled by the <see cref="InvocationCoordinator"/>.
+/// </summary>
+internal sealed class RuntimeToolInvocationScope : IToolInvocationScope
 {
     private readonly string _agentName;
     private readonly IServiceProvider? _serviceProvider;
@@ -14,8 +18,9 @@ internal sealed class AgentRuntimeFunctionExecutor : IRuntimeFunctionExecutor
     private readonly InvocationCoordinator _invocationCoordinator;
     private readonly Middleware.AgentRuntimeContext _runtimeContext;
     private readonly HPD.Events.IEventCoordinator _eventCoordinator;
+    private readonly InvocationScope _scope;
 
-    public AgentRuntimeFunctionExecutor(
+    public RuntimeToolInvocationScope(
         string agentName,
         IServiceProvider? serviceProvider,
         AgentConfig? config,
@@ -24,8 +29,10 @@ internal sealed class AgentRuntimeFunctionExecutor : IRuntimeFunctionExecutor
         MessageProcessor messageProcessor,
         InvocationCoordinator invocationCoordinator,
         Middleware.AgentRuntimeContext runtimeContext,
-        HPD.Events.IEventCoordinator eventCoordinator)
+        HPD.Events.IEventCoordinator eventCoordinator,
+        InvocationScope scope)
     {
+        _scope = scope ?? throw new ArgumentNullException(nameof(scope));
         _agentName = agentName ?? throw new ArgumentNullException(nameof(agentName));
         _serviceProvider = serviceProvider;
         _config = config;
@@ -37,9 +44,10 @@ internal sealed class AgentRuntimeFunctionExecutor : IRuntimeFunctionExecutor
         _eventCoordinator = eventCoordinator ?? throw new ArgumentNullException(nameof(eventCoordinator));
     }
 
-    public async Task<IReadOnlyList<RuntimeFunctionExecutionResult>> ExecuteFunctionCallsAsync(
+    public async Task<IReadOnlyList<ToolInvocationResult>> SubmitGroupAsync(
         IReadOnlyList<FunctionCallContent> functionCalls,
         AgentRunConfig? runConfig = null,
+        InvocationIdentity? parentInvocation = null,
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(functionCalls);
@@ -49,7 +57,7 @@ internal sealed class AgentRuntimeFunctionExecutor : IRuntimeFunctionExecutor
             .ToList();
         if (calls.Count == 0)
         {
-            return Array.Empty<RuntimeFunctionExecutionResult>();
+            return Array.Empty<ToolInvocationResult>();
         }
 
         var effectiveRunConfig = runConfig ?? _runtimeContext.RunConfig ?? new AgentRunConfig();
@@ -94,12 +102,15 @@ internal sealed class AgentRuntimeFunctionExecutor : IRuntimeFunctionExecutor
             structEvents: _runtimeContext.StructEvents,
             inputHandler: async (input, ct) =>
                 await _runtimeContext.RunAsync(input, ct).ConfigureAwait(false));
+        // The submission joins the scope's lane and budget instead of owning a private pair.
+        agentContext.UseInvocationScope(_scope);
 
         // Runtime callers submit their calls as one group; the coordinator owns admission, the checkpoint,
         // bodies and completion exactly as for model calls.
         var group = InvocationGroup.ForModelCalls(
             calls.Select(FunctionExecutionCore.NormalizeProviderFunctionCall).ToList(),
-            InvocationCoordinator.ExecutionIdOf(agentContext));
+            InvocationCoordinator.ExecutionIdOf(agentContext),
+            parentInvocation);
         var outcomes = await _invocationCoordinator.ExecuteGroupAsync(
                 group,
                 effectiveOptions,
@@ -108,7 +119,7 @@ internal sealed class AgentRuntimeFunctionExecutor : IRuntimeFunctionExecutor
                 cancellationToken)
             .ConfigureAwait(false);
 
-        var results = new List<RuntimeFunctionExecutionResult>(outcomes.Count);
+        var results = new List<ToolInvocationResult>(outcomes.Count);
         foreach (var outcome in outcomes)
         {
             results.Add(ToRuntimeResult(outcome));
@@ -127,9 +138,9 @@ internal sealed class AgentRuntimeFunctionExecutor : IRuntimeFunctionExecutor
            _config?.Clients.Chat?.Override is not null ||
            _defaultChatClient is not null;
 
-    private static RuntimeFunctionExecutionResult ToRuntimeResult(FunctionExecutionOutcome outcome)
+    private static ToolInvocationResult ToRuntimeResult(FunctionExecutionOutcome outcome)
     {
-        return new RuntimeFunctionExecutionResult
+        return new ToolInvocationResult
         {
             CallId = outcome.CallId,
             FunctionName = outcome.FunctionName,
