@@ -15,7 +15,9 @@ namespace HPD.Agent.Hosting.Remote;
 /// single message (one message) or to <c>ErrorMessages</c> (several). Any other map was a keyed refusal
 /// (<see cref="AgentServiceResult.Validation(IReadOnlyDictionary{string, string[]})"/>) and decodes with its
 /// <c>Errors</c>. A service that answered one message as a one-item <c>ErrorMessages</c> list therefore decodes as
-/// <c>ErrorMessage</c>: compare <c>ErrorMessage ?? ErrorMessages</c>, never one of them alone.
+/// <c>ErrorMessage</c>: compare <c>ErrorMessage ?? ErrorMessages</c>, never one of them alone. Likewise a keyed refusal
+/// with the single key <c>code</c> decodes without <c>Errors</c>, which <see cref="AgentServiceResult.Errors"/> documents
+/// as the same refusal.
 /// </remarks>
 internal sealed record RemoteFailure(
     AgentServiceStatus Status,

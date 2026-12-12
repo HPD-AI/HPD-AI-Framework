@@ -156,6 +156,12 @@ internal sealed class RemoteProviderAccountManagementService(RemoteContext conte
         $"/composition/providers/{RemoteContext.Segment(account.ProviderKey)}/backends/{RemoteContext.Segment(account.BackendKey)}" +
         $"/accounts/{RemoteContext.Segment(account.AccountId)}";
 
+    // A refusal's message is in its errors map; the problem's own title is generic.
+    private static string Describe(HpdAgentApiException exception) =>
+        exception.Errors is { Count: > 0 } errors
+            ? string.Join(" ", errors.Values.SelectMany(static messages => messages))
+            : exception.ProblemMessage ?? exception.Message;
+
     /// <summary>Sends one call and throws what the in-process service throws for each failure the server encodes.</summary>
     private static async ValueTask<T> Send<T>(
         ProviderAccountRequest? account,
@@ -169,7 +175,7 @@ internal sealed class RemoteProviderAccountManagementService(RemoteContext conte
         }
         catch (HpdAgentApiException exception) when (exception.StatusCode == HttpStatusCode.BadRequest)
         {
-            throw new ArgumentException(exception.ProblemMessage ?? exception.Message, exception);
+            throw new ArgumentException(Describe(exception), exception);
         }
         catch (HpdAgentApiException exception) when (
             exception.StatusCode == HttpStatusCode.Conflict && exception.Code == FailedCode)
@@ -184,7 +190,7 @@ internal sealed class RemoteProviderAccountManagementService(RemoteContext conte
                 account?.BackendKey ?? backendKey ?? string.Empty,
                 ProviderClientFamily.Chat,
                 account?.AccountId ?? string.Empty,
-                exception.ProblemMessage ?? exception.Message);
+                Describe(exception));
         }
         catch (HpdAgentApiException exception) when (exception.StatusCode == HttpStatusCode.NotImplemented)
         {

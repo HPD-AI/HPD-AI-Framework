@@ -23,8 +23,8 @@ internal static class Parity
         remoteStatus.Should().Be(inProcessStatus, because);
         remoteCode.Should().Be(inProcessCode, because);
         Messages(remoteMessage, remoteMessages).Should().Equal(Messages(inProcessMessage, inProcessMessages), because);
-        (remoteErrors ?? new Dictionary<string, string[]>()).Should().BeEquivalentTo(
-            inProcessErrors ?? new Dictionary<string, string[]>(), because);
+        Keyed(remoteCode, remoteMessage, remoteMessages, remoteErrors).Should().BeEquivalentTo(
+            Keyed(inProcessCode, inProcessMessage, inProcessMessages, inProcessErrors), because);
     }
 
     internal static void Same(AgentServiceResult inProcess, AgentServiceResult remote, string because = "") =>
@@ -61,6 +61,14 @@ internal static class Parity
             HPDJsonContext.Default
         }
     };
+
+    // A refusal with one key and no Errors map is the same as the map holding that key: Errors is documented null
+    // exactly when ErrorCode and the messages hold "the one key and its errors".
+    private static IReadOnlyDictionary<string, string[]> Keyed(
+        string? code, string? message, IReadOnlyList<string>? messages, IReadOnlyDictionary<string, string[]>? errors) =>
+        errors ?? (code is null
+            ? new Dictionary<string, string[]>()
+            : new Dictionary<string, string[]> { [code] = Messages(message, messages) });
 
     private static string[] Messages(string? message, IReadOnlyList<string>? messages) =>
         messages is { Count: > 0 } ? [.. messages] : message is null ? [] : [message];
