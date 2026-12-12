@@ -107,8 +107,8 @@ public sealed record ToolOutputConfig
     /// <summary>Gets retrieval limits.</summary>
     public ContentRetrievalLimits RetrievalLimits { get; init; } = new();
     /// <summary>
-    /// Gets whether the model sees each tool's result shape. When on, each tool that declares a result shape gets a
-    /// <c>Returns:</c> line appended to the description the model receives. Unset (null) means on when the agent uses
+    /// Gets whether the model sees each tool's result shape. When on, each tool's description ends with a
+    /// <c>Returns:</c> line giving its result shape (<c>Returns: unknown</c> when it declares none). Unset (null) means on when the agent uses
     /// ToolGraph (<see cref="AgentConfig.ToolGraph"/>), otherwise off.
     /// </summary>
     public bool? ShowResultShape { get; init; }
@@ -176,8 +176,8 @@ public sealed record ToolOutputRunPolicy
     /// <summary>Gets retrieval limit overrides.</summary>
     public ContentRetrievalLimits? RetrievalLimits { get; init; }
     /// <summary>
-    /// Gets whether the model sees each tool's result shape for this execution; null keeps the agent's setting. When on, each tool that declares a result shape gets a
-    /// <c>Returns:</c> line appended to the description the model receives. Unset (null) means on when the agent uses
+    /// Gets whether the model sees each tool's result shape for this execution; null keeps the agent's setting. When on, each tool's description ends with a
+    /// <c>Returns:</c> line giving its result shape (<c>Returns: unknown</c> when it declares none). Unset (null) means on when the agent uses
     /// ToolGraph (<see cref="AgentConfig.ToolGraph"/>), otherwise off.
     /// </summary>
     public bool? ShowResultShape { get; init; }

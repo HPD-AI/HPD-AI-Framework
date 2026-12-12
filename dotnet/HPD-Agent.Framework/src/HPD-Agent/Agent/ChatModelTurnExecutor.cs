@@ -35,6 +35,7 @@ internal sealed class ChatModelTurnExecutor : IAgentModelTurnExecutor
                            request.Messages,
                            request.Options,
                            request.ChatModel,
+                           request.RunConfig,
                            cancellationToken).ConfigureAwait(false))
         {
             yield return new AgentChatModelUpdate(update);

@@ -66,7 +66,7 @@ internal sealed partial class Agent
             clientLease = null;
             catalogLease = null;
             _ = speculation.FillAsync(
-                _agentTurn.RunAsync(messages, options, heldLease.Client, speculation.Token),
+                _agentTurn.RunAsync(messages, options, heldLease.Client, runConfig, speculation.Token),
                 async () =>
                 {
                     await heldLease.DisposeAsync().ConfigureAwait(false);
