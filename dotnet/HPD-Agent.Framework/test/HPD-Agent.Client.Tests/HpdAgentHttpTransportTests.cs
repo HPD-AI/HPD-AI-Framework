@@ -182,6 +182,82 @@ public sealed class HpdAgentHttpTransportTests
     }
 
     [Fact]
+    public void ApiException_Code_PrefersTheProblemCodeExtension()
+    {
+        var body =
+            """
+            {
+              "type": "https://hpd.example/problems/conflict",
+              "title": "Conflict",
+              "status": 409,
+              "detail": "The thread is running.",
+              "code": "ThreadExecutionActive",
+              "errors": { "ThreadExecutionActive": ["The thread is running."] }
+            }
+            """;
+        var error = new HpdAgentApiException(
+            HttpStatusCode.Conflict, body, new Dictionary<string, string[]>());
+
+        Assert.Equal("ThreadExecutionActive", error.Problem!.Code);
+        Assert.Equal("https://hpd.example/problems/conflict", error.Problem.Type);
+        Assert.Equal("ThreadExecutionActive", error.Code);
+
+        var withoutCode = new HpdAgentApiException(
+            HttpStatusCode.Conflict,
+            """{"type":"https://hpd.example/problems/x","status":409}""",
+            new Dictionary<string, string[]>());
+        Assert.Null(withoutCode.Problem!.Code);
+        Assert.Equal("https://hpd.example/problems/x", withoutCode.Code);
+    }
+
+    [Fact]
+    public async Task Delete409_WithThreadExecutionActiveCode_IsNotRetried()
+    {
+        var handler = new SequenceHandler(
+            _ => response(
+                HttpStatusCode.Conflict,
+                """{"title":"Conflict","status":409,"detail":"Running.","code":"ThreadExecutionActive"}""",
+                "application/problem+json"),
+            _ => response(HttpStatusCode.NoContent, "", "application/json"));
+        using var client = Client(handler);
+
+        var error = await Assert.ThrowsAsync<HpdAgentApiException>(() =>
+            client.Transport.SendAsync(
+                HttpMethod.Delete,
+                "/sessions/s/threads/t",
+                query: null,
+                body: null,
+                replaySafe: false,
+                CancellationToken.None));
+
+        Assert.Equal(1, handler.Calls);
+        Assert.Equal("ThreadExecutionActive", error.Code);
+        Assert.Equal("Running.", error.ProblemMessage);
+    }
+
+    [Fact]
+    public async Task Delete409_WithAnotherCode_IsStillRetried()
+    {
+        var handler = new SequenceHandler(
+            _ => response(
+                HttpStatusCode.Conflict,
+                """{"title":"Conflict","status":409,"code":"SessionLocked"}""",
+                "application/problem+json"),
+            _ => response(HttpStatusCode.NoContent, "", "application/json"));
+        using var client = Client(handler);
+
+        await client.Transport.SendAsync(
+            HttpMethod.Delete,
+            "/sessions/s/threads/t",
+            query: null,
+            body: null,
+            replaySafe: false,
+            CancellationToken.None);
+
+        Assert.Equal(2, handler.Calls);
+    }
+
+    [Fact]
     public async Task MultipartUpload_PreservesFieldFilenameAndContentType()
     {
         var handler = new CaptureRequestHandler(

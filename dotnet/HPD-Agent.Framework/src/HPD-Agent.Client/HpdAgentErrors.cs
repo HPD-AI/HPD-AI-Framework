@@ -25,8 +25,10 @@ public sealed class HpdAgentApiException : Exception
     /// <summary>Gets the RFC 9457 details when the server returned a problem document.</summary>
     public HpdAgentProblemDetails? Problem { get; }
 
-    /// <summary>A stable status-derived code, or the server problem type when present.</summary>
-    public string Code => Problem?.Type ?? HpdAgentProblemDetails.CodeFor(StatusCode);
+    /// <summary>
+    /// The server's stable <c>code</c> when the problem carries one, else the problem type, else a status-derived code.
+    /// </summary>
+    public string Code => Problem?.Code ?? Problem?.Type ?? HpdAgentProblemDetails.CodeFor(StatusCode);
 
     /// <summary>Gets a human-readable title or detail suitable for diagnostics.</summary>
     public string? ProblemMessage => Problem?.Detail ?? Problem?.Title;
@@ -43,7 +45,8 @@ public sealed record HpdAgentProblemDetails(
     string? Detail,
     string? Instance,
     IReadOnlyDictionary<string, string[]>? Errors,
-    JsonElement? Extensions)
+    JsonElement? Extensions,
+    string? Code = null)
 {
     internal static HpdAgentProblemDetails? TryParse(string body)
     {
@@ -82,7 +85,8 @@ public sealed record HpdAgentProblemDetails(
                 ReadString(root, "detail"),
                 instance,
                 errors,
-                extensions);
+                extensions,
+                ReadString(root, "code"));
         }
         catch (JsonException)
         {
