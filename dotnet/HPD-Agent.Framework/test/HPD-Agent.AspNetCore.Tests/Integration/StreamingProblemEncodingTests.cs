@@ -134,6 +134,20 @@ public sealed class StreamingProblemEncodingTests : IDisposable
         code.GetString().Should().BeOneOf("InternalInput", "InvalidInput");
     }
 
+    [Fact]
+    public async Task Inputs_ReservedInputWithAnUndeserializablePayload_IsInternalInputNot500()
+    {
+        // RespondInputEvent carries an abstract AgentEvent: the codec cannot read it, which used to surface as a 500.
+        var respond = _factory.Server.Services.GetRequiredService<HPDApplicationComposition>()
+            .Inputs.Inputs.First(input => input.InputType == typeof(RespondInputEvent));
+
+        var response = await PostAsync(
+            "/sessions/s/threads/t/inputs",
+            $$$"""{"version":"1.0","type":"{{{respond.Discriminator}}}","response":{"type":"permission-response"}}""");
+
+        await AssertProblemAsync(response, HttpStatusCode.BadRequest, "InternalInput");
+    }
+
     // --- /context-usage ---
 
     [Fact]
