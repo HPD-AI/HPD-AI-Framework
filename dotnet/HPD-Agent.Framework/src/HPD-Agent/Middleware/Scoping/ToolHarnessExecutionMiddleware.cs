@@ -100,30 +100,6 @@ public sealed class ToolHarnessExecutionMiddleware : IAgentMiddleware
         }
     }
 
-    public async Task BeforeParallelBatchAsync(
-        BeforeParallelBatchContext context,
-        CancellationToken cancellationToken)
-    {
-        var owners = context.ParallelFunctions
-            .Select(static function => function.FunctionName)
-            .Select(name => _itemToToolHarnessMap.TryGetValue(name, out var owner) ? owner : null)
-            .Where(static owner => owner is not null)
-            .Distinct(StringComparer.Ordinal)
-            .OrderBy(owner => _registrationOrder.GetValueOrDefault(owner!, int.MaxValue))
-            .ThenBy(static owner => owner, StringComparer.Ordinal);
-
-        foreach (var harnessName in owners)
-        {
-            await using var lease = await AcquireActiveAsync(
-                context,
-                harnessName!,
-                context.RunConfig,
-                cancellationToken).ConfigureAwait(false);
-            if (lease is not null)
-                await lease.Pipeline.DispatchBeforeParallelBatchAsync(context, cancellationToken).ConfigureAwait(false);
-        }
-    }
-
     public async Task BeforeFunctionAsync(
         BeforeFunctionContext context,
         CancellationToken cancellationToken)

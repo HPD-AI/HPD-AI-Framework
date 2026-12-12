@@ -19,7 +19,8 @@ internal sealed record FunctionExecutionOutcome(
     string? ToolHarnessName,
     ToolCallType? CallType,
     ToolResultMetadata ResultMetadata,
-    ToolInvocationInfo? Invocation = null);
+    ToolInvocationInfo? Invocation = null,
+    InvocationIdentity? Identity = null);
 
 internal sealed record FunctionExecutionPreparation(
     FunctionCallContent FunctionCall,
@@ -51,18 +52,8 @@ internal sealed record FunctionBodyExecutionResult(
     FunctionBodySettlement Settlement,
     CommittedToolBodyOperation? CommittedToolBodyOperation = null);
 
-internal interface IFunctionExecutionCore
-{
-    Task<FunctionExecutionOutcome> ExecuteFunctionAsync(
-        FunctionCallContent functionCall,
-        ChatOptions? options,
-        AgentRunConfig runConfig,
-        AgentContext agentContext,
-        ToolInvocationInfo? invocation,
-        CancellationToken cancellationToken);
-}
-
-internal sealed class FunctionExecutionCore : IFunctionExecutionCore
+/// <summary>Per-call phases of function execution. <see cref="InvocationCoordinator"/> orchestrates them for a group.</summary>
+internal sealed class FunctionExecutionCore
 {
     private readonly AgentMiddlewarePipeline _middlewarePipeline;
     private readonly ErrorHandlingConfig? _errorHandlingConfig;
@@ -234,45 +225,14 @@ internal sealed class FunctionExecutionCore : IFunctionExecutionCore
         };
     }
 
-    public async Task<FunctionExecutionOutcome> ExecuteFunctionAsync(
+    /// <summary>Resolves the target, freezes the canonical input and builds the admission context. Never admits.</summary>
+    internal FunctionExecutionPreparation PrepareFunction(
         FunctionCallContent functionCall,
         ChatOptions? options,
         AgentRunConfig runConfig,
         AgentContext agentContext,
         ToolInvocationInfo? invocation,
         CancellationToken cancellationToken)
-    {
-        var preparation = await PrepareFunctionAsync(
-            functionCall,
-            options,
-            runConfig,
-            agentContext,
-            invocation,
-            cancellationToken).ConfigureAwait(false);
-
-        if (preparation.ImmediateOutcome is { } immediateOutcome)
-            return immediateOutcome;
-
-        var bodyResult = await ExecuteFunctionBodyAsync(
-            preparation,
-            agentContext,
-            cancellationToken).ConfigureAwait(false);
-
-        return await CompleteFunctionAsync(
-            bodyResult,
-            runConfig,
-            agentContext,
-            cancellationToken).ConfigureAwait(false);
-    }
-
-    internal async Task<FunctionExecutionPreparation> PrepareFunctionAsync(
-        FunctionCallContent functionCall,
-        ChatOptions? options,
-        AgentRunConfig runConfig,
-        AgentContext agentContext,
-        ToolInvocationInfo? invocation,
-        CancellationToken cancellationToken,
-        bool admit = true)
     {
         if (string.IsNullOrEmpty(functionCall.Name))
         {
@@ -542,7 +502,7 @@ internal sealed class FunctionExecutionCore : IFunctionExecutionCore
         if (resolvedFunction is not null)
             beforeFunctionContext.ResolvedFunction = resolvedFunction;
 
-        var authorityPreparation = new FunctionExecutionPreparation(
+        return new FunctionExecutionPreparation(
             functionCall,
             invocation,
             function,
@@ -553,13 +513,6 @@ internal sealed class FunctionExecutionCore : IFunctionExecutionCore
             ImmediateOutcome: null,
             ToolHarnessName: toolharnessName,
             CallType: callType);
-
-        if (!admit)
-            return authorityPreparation;
-
-        return await AdmitPreparedFunctionAsync(
-            authorityPreparation,
-            cancellationToken).ConfigureAwait(false);
     }
 
     internal async Task<FunctionExecutionPreparation> AdmitPreparedFunctionAsync(

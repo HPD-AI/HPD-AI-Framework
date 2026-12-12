@@ -30,7 +30,6 @@ The V2 middleware architecture is **production-ready and deployed** as the defau
 - `CreateBeforeMessageTurnContext()` - Turn-level testing
 - `CreateAfterMessageTurnContext()` - Post-turn testing
 - `CreateBeforeToolExecutionContext()` - Tool execution testing
-- `CreateBeforeParallelBatchContext()` - Parallel batch testing
 - `CreateModelRequest()` - LLM request testing
 - `CreateFunctionRequest()` - Function request testing
 - `TestChatClient` - Mock IChatClient implementation

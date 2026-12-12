@@ -139,8 +139,8 @@ public sealed class CompoundClientToolContractTests
             new global::HPD.Events.Core.EventCoordinator(), null, null, CancellationToken.None);
         var core = new FunctionExecutionCore(new global::HPD.Agent.Middleware.AgentMiddlewarePipeline([]));
 
-        var preparation = await core.PrepareFunctionAsync(new FunctionCallContent("call", function.Name, arguments),
-            new ChatOptions { Tools = [function] }, new AgentRunConfig(), context, null, CancellationToken.None, admit: false);
+        var preparation = core.PrepareFunction(new FunctionCallContent("call", function.Name, arguments),
+            new ChatOptions { Tools = [function] }, new AgentRunConfig(), context, null, CancellationToken.None);
 
         if (rejected)
         {

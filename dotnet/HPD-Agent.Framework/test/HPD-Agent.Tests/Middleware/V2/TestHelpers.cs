@@ -197,20 +197,6 @@ public static class MiddlewareTestHelpers
     }
 
     /// <summary>
-    /// Creates a BeforeParallelBatchContext for testing.
-    /// </summary>
-    public static BeforeParallelBatchContext CreateBeforeParallelBatchContext(
-        List<ParallelFunctionInfo>? functions = null,
-        AgentLoopState? state = null,
-        string agentName = "TestAgent")
-    {
-        var context = CreateAgentContext(agentName: agentName, state: state);
-        functions ??= new List<ParallelFunctionInfo>();
-
-        return context.AsBeforeParallelBatch(functions, CreateDefaultRunConfig());
-    }
-
-    /// <summary>
     /// Creates a AgentModelTurnRequest for testing WrapModelTurnStreamingAsync.
     /// </summary>
     public static AgentModelTurnRequest CreateAgentModelTurnRequest(

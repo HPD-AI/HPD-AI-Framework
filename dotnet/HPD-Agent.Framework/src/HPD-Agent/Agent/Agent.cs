@@ -9599,6 +9599,7 @@ internal class FunctionCallProcessor
     private readonly IList<AITool>? _serverConfiguredTools;
     private readonly AgenticLoopConfig? _agenticLoopConfig;
     private readonly FunctionExecutionCore _functionExecutionCore;
+    private readonly InvocationCoordinator _invocationCoordinator;
     private readonly string _agentName;
     private readonly IReadOnlyDictionary<string, MiddlewareStateFactory> _stateFactories;
 
@@ -9621,6 +9622,8 @@ internal class FunctionCallProcessor
         _agenticLoopConfig = agenticLoopConfig;
         _agentName = agentName;
         _stateFactories = stateFactories ?? ImmutableDictionary<string, MiddlewareStateFactory>.Empty;
+        _invocationCoordinator = new InvocationCoordinator(
+            _functionExecutionCore, _stateFactories, agenticLoopConfig);
     }
 
     // Helpers moved here from FunctionMapBuilder to keep lookup logic next to caller
@@ -9670,9 +9673,9 @@ internal class FunctionCallProcessor
     }
 
     /// <summary>
-    /// Executes function calls with automatic routing between sequential/parallel execution.
-    /// Handles container detection, permission checking, and result aggregation.
-    /// This is the new consolidated API that replaces ToolScheduler.
+    /// Executes the calls of one model response as an invocation group. A single call is a group of one.
+    /// The <see cref="InvocationCoordinator"/> owns admission, the permission checkpoint, bodies and completion;
+    /// this method aggregates its typed outcomes into the tool message.
     /// </summary>
     /// <param name="currentHistory">Current conversation messages</param>
     /// <param name="toolRequests">Function calls to execute</param>
@@ -9694,290 +9697,18 @@ internal class FunctionCallProcessor
         bool outputToolCalled = toolRequests.Any(tr =>
             !string.IsNullOrEmpty(tr.Name) && IsOutputTool(FindFunction(tr.Name, functionMap)));
 
-        // Route to appropriate execution strategy
-        // For single tool calls, inline execution (no parallel overhead)
-        if (toolRequests.Count <= 1)
-        {
-            var result = await ExecuteSequentiallyAsync(
-                currentHistory, toolRequests, options, agentLoopState, runConfig, agentContext,
-                cancellationToken).ConfigureAwait(false);
-            return result with { OutputToolCalled = outputToolCalled };
-        }
+        var group = InvocationGroup.ForModelCalls(toolRequests, InvocationCoordinator.ExecutionIdOf(agentContext));
+        var isBatch = group.Kind == InvocationGroupKind.ModelBatch;
+        var beforeGroupState = agentContext.State.MiddlewareState;
 
-        // For multiple tools, use parallel execution with throttling
-        var parallelResult = await ExecuteInParallelAsync(
-            currentHistory, toolRequests, options, agentLoopState, runConfig, agentContext,
-            cancellationToken).ConfigureAwait(false);
-        return parallelResult with { OutputToolCalled = outputToolCalled };
-    }
+        var groupOutcomes = await _invocationCoordinator.ExecuteGroupAsync(
+            group, options, runConfig, agentContext, cancellationToken).ConfigureAwait(false);
 
-    /// <summary>
-    /// Executes tools sequentially (used for single tools).
-    /// No permission duplication - checks once per tool.
-    /// </summary>
-    private async Task<ToolExecutionResult> ExecuteSequentiallyAsync(
-        List<ChatMessage> currentHistory,
-        List<FunctionCallContent> toolRequests,
-        ChatOptions? options,
-        AgentLoopState agentLoopState,
-        AgentRunConfig runConfig,
-        Middleware.AgentContext agentContext,
-        CancellationToken cancellationToken)
-    {
         var allContents = new List<AIContent>();
         var resultPayloads = new Dictionary<string, ToolResultPayload>(StringComparer.Ordinal);
         var outcomes = new Dictionary<string, FunctionCallOutcome>(StringComparer.Ordinal);
-
-        for (var i = 0; i < toolRequests.Count; i++)
+        foreach (var outcome in groupOutcomes)
         {
-            var toolRequest = toolRequests[i];
-            if (string.IsNullOrEmpty(toolRequest.Name))
-                continue;
-
-            var invocation = new ToolInvocationInfo(
-                toolRequest.CallId,
-                toolRequest.Name,
-                i);
-
-            var preparation = await _functionExecutionCore.PrepareFunctionAsync(
-                toolRequest,
-                options,
-                runConfig,
-                agentContext,
-                invocation,
-                cancellationToken).ConfigureAwait(false);
-
-            var outcome = preparation.ImmediateOutcome;
-            if (outcome is null)
-            {
-                await HPD.Agent.Permissions.PermissionStateCheckpoint.SaveAsync(
-                    agentContext, _stateFactories, cancellationToken).ConfigureAwait(false);
-                var bodyResult = await _functionExecutionCore.ExecuteFunctionBodyAsync(
-                    preparation,
-                    agentContext,
-                    cancellationToken).ConfigureAwait(false);
-
-                outcome = await _functionExecutionCore.CompleteFunctionAsync(
-                    bodyResult,
-                    runConfig,
-                    agentContext,
-                    cancellationToken).ConfigureAwait(false);
-            }
-
-            if (outcome.ShouldTerminate)
-                break;
-
-            if (outcome.Outcome.Disposition == FunctionInvocationDisposition.OutputToolTerminated)
-                continue;
-
-            var functionResult = FunctionExecutionCore.ToFunctionResultContent(outcome);
-            allContents.Add(functionResult);
-            resultPayloads[outcome.CallId] = outcome.ResultPayload;
-            outcomes[outcome.CallId] = ToCallOutcome(outcome);
-        }
-
-        // Extract successful functions
-        var successfulFunctions = ExtractSuccessfulFunctions(outcomes);
-
-        return new ToolExecutionResult(
-            new ChatMessage(ChatRole.Tool, allContents),
-            successfulFunctions,
-            resultPayloads,
-            outcomes);
-    }
-
-    /// <summary>
-    /// Executes tools in parallel with throttling.
-    /// Permission checking is handled individually per tool via middleware pipeline.
-    /// </summary>
-    private async Task<ToolExecutionResult> ExecuteInParallelAsync(
-        List<ChatMessage> currentHistory,
-        List<FunctionCallContent> toolRequests,
-        ChatOptions? options,
-        AgentLoopState agentLoopState,
-        AgentRunConfig runConfig,
-        Middleware.AgentContext agentContext,
-        CancellationToken cancellationToken)
-    {
-        // Assign stable model-order invocation identities before authority preparation.
-        var invocationByCallId = new Dictionary<string, ToolInvocationInfo>(StringComparer.Ordinal);
-
-        for (var i = 0; i < toolRequests.Count; i++)
-        {
-            var toolRequest = toolRequests[i];
-            if (string.IsNullOrEmpty(toolRequest.Name))
-                continue;
-
-            var invocation = new ToolInvocationInfo(
-                toolRequest.CallId,
-                toolRequest.Name,
-                i);
-            invocationByCallId[toolRequest.CallId] = invocation;
-
-        }
-
-        // Constructor-free authority preparation completes in model order before batch mediation.
-        var preparations = new List<FunctionExecutionPreparation>(toolRequests.Count);
-        foreach (var toolRequest in toolRequests)
-        {
-            var invocation = invocationByCallId.GetValueOrDefault(toolRequest.CallId)
-                ?? new ToolInvocationInfo(toolRequest.CallId, toolRequest.Name, preparations.Count);
-            var preparation = await _functionExecutionCore.PrepareFunctionAsync(
-                toolRequest,
-                options,
-                runConfig,
-                agentContext,
-                invocation,
-                cancellationToken,
-                admit: false).ConfigureAwait(false);
-            preparations.Add(preparation);
-            if (preparation.ImmediateOutcome?.ShouldTerminate == true)
-                break;
-        }
-
-        var parallelFunctions = preparations
-            .Where(static preparation => preparation.Function is not null && preparation.ImmediateOutcome is null)
-            .Select(static preparation => new ParallelFunctionInfo(
-                preparation.Function!,
-                preparation.FunctionCall.CallId,
-                preparation.Arguments,
-                preparation.Invocation,
-                preparation.ResolvedInvocation)
-            { ResolvedFunction = preparation.BeforeFunctionContext?.ResolvedFunction })
-            .ToArray();
-
-        var batchContext = agentContext.AsBeforeParallelBatch(
-            parallelFunctions,
-            runConfig);
-
-        var beforeParallelBatchHookState = agentContext.State.MiddlewareState;
-        await agentContext.PublishAsync(Agent.BuildMiddlewareStateSnapshotEvent(
-            agentName: _agentName,
-            stateFactories: _stateFactories,
-            state: beforeParallelBatchHookState,
-            sessionId: agentContext.Session?.Id,
-            threadId: agentContext.Thread?.Id,
-            iteration: agentContext.State.Iteration,
-            phase: "before_parallel_batch",
-            functionCallId: null,
-            toolCallIndex: null));
-
-        // Execute BeforeParallelBatchAsync middleware hooks on the authoritative turn context.
-        await _middlewarePipeline.ExecuteBeforeParallelBatchAsync(
-            batchContext, cancellationToken).ConfigureAwait(false);
-
-        agentLoopState = agentContext.State;
-        await Agent.EmitMiddlewareStateChangedAsync(
-            agentName: _agentName,
-            stateFactories: _stateFactories,
-            agentContext,
-            beforeParallelBatchHookState,
-            agentLoopState.MiddlewareState,
-            phase: "before_parallel_batch",
-            functionCallId: null,
-            toolCallIndex: null);
-
-        var beforeParallelExecutionState = agentLoopState.MiddlewareState;
-
-        // Admission reuses the exact authority-prepared facts and runs serially in model order.
-        for (var index = 0; index < preparations.Count; index++)
-        {
-            preparations[index] = await _functionExecutionCore.AdmitPreparedFunctionAsync(
-                preparations[index], cancellationToken).ConfigureAwait(false);
-            if (preparations[index].ImmediateOutcome is { ShouldTerminate: true } interruption)
-            {
-                // No body may run after an admission interrupts the turn, including
-                // preparations that have not yet reached BeforeFunction admission.
-                for (var skipped = 0; skipped < preparations.Count; skipped++)
-                {
-                    var pending = preparations[skipped];
-                    if (pending.ImmediateOutcome is not null) continue;
-                    const string reason = "Execution skipped because permission admission interrupted the turn.";
-                    preparations[skipped] = pending with
-                    {
-                        ImmediateOutcome = interruption with
-                        {
-                            CallId = pending.FunctionCall.CallId, FunctionName = pending.FunctionCall.Name,
-                            Function = pending.Function, Invocation = pending.Invocation,
-                            Result = reason, ResultPayload = ToolResultPayload.FromResult(reason),
-                            Outcome = FunctionInvocationOutcome.Interrupted("admission_interrupted_turn"),
-                            Settlement = FunctionBodySettlement.NotStarted,
-                            ToolHarnessName = pending.ToolHarnessName, CallType = pending.CallType
-                        }
-                    };
-                }
-                break;
-            }
-        }
-
-        if (preparations.Any(static preparation => preparation.ImmediateOutcome is null))
-            await HPD.Agent.Permissions.PermissionStateCheckpoint.SaveAsync(
-                agentContext, _stateFactories, cancellationToken).ConfigureAwait(false);
-
-        // Function bodies and WrapFunctionCall middleware may run in parallel because they only receive
-        // FunctionRequest and the narrow FunctionExecutionContext, not a live mutable HookContext.
-        var maxParallel = _agenticLoopConfig?.MaxParallelFunctions ?? System.Environment.ProcessorCount * 4;
-        using var semaphore = new SemaphoreSlim(maxParallel);
-
-        var bodyTasks = preparations
-            .Select((preparation, index) => (Preparation: preparation, Index: index))
-            .Where(item => item.Preparation.ImmediateOutcome is null)
-            .Select(async item =>
-        {
-            await semaphore.WaitAsync(cancellationToken).ConfigureAwait(false);
-            try
-            {
-                var result = await _functionExecutionCore.ExecuteFunctionBodyAsync(
-                    item.Preparation,
-                    agentContext,
-                    cancellationToken).ConfigureAwait(false);
-                return (item.Index, Result: result);
-            }
-            catch (Exception ex)
-            {
-                // ExecuteFunctionBodyAsync settles its own failures, so this is a failure to start the body
-                // (for example cancellation while waiting for a parallel slot).
-                var (failureOutcome, _) = FunctionExecutionCore.ClassifyBodyException(ex, cancellationToken);
-                var result = new FunctionBodyExecutionResult(
-                    item.Preparation,
-                    $"Error executing tool: {ex.Message}",
-                    new ToolResultMetadata(),
-                    ex,
-                    failureOutcome,
-                    FunctionBodySettlement.NotStarted);
-                return (item.Index, Result: result);
-            }
-            finally
-            {
-                semaphore.Release();
-            }
-        }).ToArray();
-
-        var bodyResultsByIndex = new Dictionary<int, FunctionBodyExecutionResult>();
-        foreach (var completed in await Task.WhenAll(bodyTasks).ConfigureAwait(false))
-        {
-            bodyResultsByIndex[completed.Index] = completed.Result;
-        }
-
-        // AfterFunction runs serially in model order. This is the state commit phase.
-        var allContents = new List<AIContent>();
-        var resultPayloads = new Dictionary<string, ToolResultPayload>(StringComparer.Ordinal);
-        var outcomes = new Dictionary<string, FunctionCallOutcome>(StringComparer.Ordinal);
-        for (var i = 0; i < preparations.Count; i++)
-        {
-            var preparation = preparations[i];
-            var outcome = preparation.ImmediateOutcome;
-
-            if (outcome is null)
-            {
-                var bodyResult = bodyResultsByIndex[i];
-                outcome = await _functionExecutionCore.CompleteFunctionAsync(
-                    bodyResult,
-                    runConfig,
-                    agentContext,
-                    cancellationToken).ConfigureAwait(false);
-            }
-
             if (outcome.ShouldTerminate)
                 break;
 
@@ -9989,35 +9720,35 @@ internal class FunctionCallProcessor
             outcomes[outcome.CallId] = ToCallOutcome(outcome);
         }
 
-        // Extract successful functions
-        var successfulFunctions = ExtractSuccessfulFunctions(outcomes);
-
-        var afterParallelExecutionState = agentContext.State.MiddlewareState;
-        await agentContext.PublishAsync(Agent.BuildMiddlewareStateSnapshotEvent(
-            agentName: _agentName,
-            stateFactories: _stateFactories,
-            state: afterParallelExecutionState,
-            sessionId: agentContext.Session?.Id,
-            threadId: agentContext.Thread?.Id,
-            iteration: agentContext.State.Iteration,
-            phase: "after_parallel_batch",
-            functionCallId: null,
-            toolCallIndex: null));
-        await Agent.EmitMiddlewareStateChangedAsync(
-            agentName: _agentName,
-            stateFactories: _stateFactories,
-            agentContext,
-            beforeParallelExecutionState,
-            afterParallelExecutionState,
-            phase: "after_parallel_batch",
-            functionCallId: null,
-            toolCallIndex: null);
+        if (isBatch)
+        {
+            var afterGroupState = agentContext.State.MiddlewareState;
+            await agentContext.PublishAsync(Agent.BuildMiddlewareStateSnapshotEvent(
+                agentName: _agentName,
+                stateFactories: _stateFactories,
+                state: afterGroupState,
+                sessionId: agentContext.Session?.Id,
+                threadId: agentContext.Thread?.Id,
+                iteration: agentContext.State.Iteration,
+                phase: "after_parallel_batch",
+                functionCallId: null,
+                toolCallIndex: null));
+            await Agent.EmitMiddlewareStateChangedAsync(
+                agentName: _agentName,
+                stateFactories: _stateFactories,
+                agentContext,
+                beforeGroupState,
+                afterGroupState,
+                phase: "after_parallel_batch",
+                functionCallId: null,
+                toolCallIndex: null);
+        }
 
         return new ToolExecutionResult(
             new ChatMessage(ChatRole.Tool, allContents),
-            successfulFunctions,
+            ExtractSuccessfulFunctions(outcomes),
             resultPayloads,
-            outcomes);
+            outcomes) with { OutputToolCalled = outputToolCalled };
     }
 
     private static FunctionCallOutcome ToCallOutcome(FunctionExecutionOutcome outcome) =>

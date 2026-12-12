@@ -105,7 +105,7 @@ internal sealed partial class Agent
                     _chatClientResolver,
                     _defaultChatClientHandle,
                     _messageProcessor,
-                    _functionExecutionCore,
+                    new InvocationCoordinator(_functionExecutionCore, _stateFactories, Config.AgenticLoop),
                     runtimeContext,
                     runtimeCoordinator));
             runtimeContext.RuntimeCapabilities.Set(_operationRegistry);

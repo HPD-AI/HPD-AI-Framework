@@ -136,9 +136,9 @@ public sealed class ActionScopedFunctionInvocationTests
         var args = new AIFunctionArguments { ["value"] = 9 };
         args.SetJson(json.RootElement.Clone());
 
-        var preparation = await core.PrepareFunctionAsync(new FunctionCallContent("call-1", function.Name, args),
+        var preparation = core.PrepareFunction(new FunctionCallContent("call-1", function.Name, args),
             new ChatOptions { Tools = [function] }, new AgentRunConfig(), context, invocation: null,
-            CancellationToken.None, admit: false);
+            CancellationToken.None);
 
         Assert.Null(preparation.ImmediateOutcome);
         Assert.Equal(1, Assert.IsType<JsonElement>(preparation.Arguments["value"]).GetInt32());
@@ -169,8 +169,8 @@ public sealed class ActionScopedFunctionInvocationTests
         args.SetJson(input.RootElement.Clone());
         var call = new FunctionCallContent("call-1", function.Name, args);
 
-        var preparation = await core.PrepareFunctionAsync(call, new ChatOptions { Tools = [function] },
-            new AgentRunConfig(), context, invocation: null, CancellationToken.None, admit: false);
+        var preparation = core.PrepareFunction(call, new ChatOptions { Tools = [function] },
+            new AgentRunConfig(), context, invocation: null, CancellationToken.None);
 
         Assert.Null(preparation.ImmediateOutcome);
         Assert.Equal(expected, preparation.ResolvedInvocation!.Mode);
@@ -201,8 +201,8 @@ public sealed class ActionScopedFunctionInvocationTests
         var core = new FunctionExecutionCore(new global::HPD.Agent.Middleware.AgentMiddlewarePipeline([]));
         var call = FunctionExecutionCore.NormalizeProviderFunctionCall(new FunctionCallContent("call-1", function.Name, ParsedArguments(payload)));
 
-        var preparation = await core.PrepareFunctionAsync(call, new ChatOptions { Tools = [function] },
-            new AgentRunConfig(), context, invocation: null, CancellationToken.None, admit: false);
+        var preparation = core.PrepareFunction(call, new ChatOptions { Tools = [function] },
+            new AgentRunConfig(), context, invocation: null, CancellationToken.None);
 
         if (rejected)
         {
@@ -257,14 +257,13 @@ public sealed class ActionScopedFunctionInvocationTests
             function.Name,
             ParsedArguments("""{"arguments":{"request":{"action":"run","value":2}}}""")));
 
-        var preparation = await core.PrepareFunctionAsync(
+        var preparation = core.PrepareFunction(
             call,
             new ChatOptions { Tools = [function] },
             new AgentRunConfig(),
             agentContext,
             invocation: null,
-            CancellationToken.None,
-            admit: false);
+            CancellationToken.None);
 
         Assert.Null(preparation.ImmediateOutcome);
         Assert.Equal("run", preparation.ResolvedInvocation?.Action);
@@ -313,14 +312,13 @@ public sealed class ActionScopedFunctionInvocationTests
             function.Name,
             ParsedArguments("""{"request":{"action":"run","value":2}}"""));
 
-        var preparation = await core.PrepareFunctionAsync(
+        var preparation = core.PrepareFunction(
             call,
             new ChatOptions { Tools = [function] },
             new AgentRunConfig(),
             agentContext,
             invocation: null,
-            CancellationToken.None,
-            admit: false);
+            CancellationToken.None);
 
         var result = Assert.IsType<JsonElement>(preparation.ImmediateOutcome?.Result);
         Assert.Equal("raw_json_required", result.GetProperty("errors")[0].GetProperty("error_code").GetString());

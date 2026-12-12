@@ -393,38 +393,6 @@ public sealed class AfterIterationContext : HookContext
 //
 
 /// <summary>
-/// Context for BeforeParallelBatch hook.
-/// Available properties: ParallelFunctions, RunConfig
-/// </summary>
-public sealed class BeforeParallelBatchContext : HookContext
-{
-    /// <summary>
-    /// Information about functions being executed in parallel.
-    ///   Always available (never NULL, always has at least 2 functions)
-    /// </summary>
-    public IReadOnlyList<ParallelFunctionInfo> ParallelFunctions { get; }
-
-    /// <summary>
-    /// Original run options for this turn.
-    ///   Always available (never NULL)
-    /// READ-ONLY - represents the user's original intent for this run.
-    /// Use for rate limiting, batch-level validation, and parallel execution control based on user tier/context.
-    /// </summary>
-    public AgentRunConfig RunConfig { get; }
-    private protected override AgentRunConfig? CapturedRunConfig => RunConfig;
-
-    internal BeforeParallelBatchContext(
-        AgentContext baseContext,
-        IReadOnlyList<ParallelFunctionInfo> parallelFunctions,
-        AgentRunConfig runConfig)
-        : base(baseContext)
-    {
-        ParallelFunctions = parallelFunctions ?? throw new ArgumentNullException(nameof(parallelFunctions));
-        RunConfig = runConfig ?? throw new ArgumentNullException(nameof(runConfig));
-    }
-}
-
-/// <summary>
 /// Context for BeforeFunction hook.
 /// Available properties: Function, CallId, Arguments, ToolHarnessName, SkillName, RunConfig
 /// </summary>
@@ -460,6 +428,16 @@ public sealed class BeforeFunctionContext : HookContext
     /// Model order of this tool call within its batch, if available.
     /// </summary>
     public int? ToolCallIndex => Invocation?.ToolCallIndex;
+
+    /// <summary>
+    /// Read-only view of the invocation group this call is admitted in: stable group id, kind, the ordered
+    /// sibling calls (function, arguments, resolved invocation, call id), this call's position, and the parent
+    /// plan invocation when there is one. A single call is a group of one.
+    /// </summary>
+    public InvocationGroupView Group { get; private set; }
+
+    internal void SetGroup(InvocationGroupView group) =>
+        Group = group ?? throw new ArgumentNullException(nameof(group));
 
     /// <summary>
     /// Arguments passed to this function call.
@@ -597,6 +575,16 @@ public sealed class BeforeFunctionContext : HookContext
         RunConfig = runConfig ?? throw new ArgumentNullException(nameof(runConfig));
         InvocationMode = invocationMode;
         ClientToolOperations = clientToolOperations;
+        // A context created outside a coordinator group is a group of one; the coordinator replaces this view.
+        var identity = new InvocationIdentity(
+            Guid.NewGuid().ToString("N"), baseContext.ThreadExecutionId ?? string.Empty, null, callId,
+            Guid.NewGuid().ToString("N"), 0);
+        Group = new InvocationGroupView(
+            identity.GroupId,
+            InvocationGroupKind.Single,
+            [new InvocationGroupCall(identity, callId, function?.Name, function, arguments, invocationMode)],
+            0,
+            null);
     }
 }
 
@@ -865,22 +853,4 @@ public sealed class ToolResultMetadata
         value = default!;
         return false;
     }
-}
-
-/// <summary>
-/// Information about a function being executed in parallel.
-/// </summary>
-public sealed record ParallelFunctionInfo(
-    AIFunction Function,
-    string CallId,
-    IReadOnlyDictionary<string, object?> Arguments,
-    ToolInvocationInfo? Invocation = null,
-    ResolvedFunctionInvocation? ResolvedInvocation = null)
-{
-    /// <summary>
-    /// Name of the function being called.
-    /// </summary>
-    internal ResolvedFunction? ResolvedFunction { get; init; }
-
-    public string FunctionName => Function.Name;
 }
