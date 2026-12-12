@@ -1,0 +1,308 @@
+using HPD.Agent.Serialization;
+using HPD.Agent.Tests.Infrastructure;
+using HPD.Agent.Validation;
+
+namespace HPD.Agent.Tests.Core;
+
+/// <summary>How ToolGraph settings and the result-shape setting are written, resolved and checked.</summary>
+public sealed class ToolGraphConfigTests
+{
+    private const string ResultShapesMessage =
+        "ToolOutputs.ShowResultShape is false, but ToolGraph needs result shapes: a plan references fields of results before those tools run. Remove the setting or set it to true.";
+
+    // ── Effective value ──────────────────────────────────────────────────────
+
+    [Theory]
+    [InlineData(null, false, false)]
+    [InlineData(null, true, true)]
+    [InlineData(true, false, true)]
+    [InlineData(true, true, true)]
+    [InlineData(false, false, false)]
+    [InlineData(false, true, false)]
+    public void ResultShapesOn_FollowsTheAgentSetting_AndToolGraph(bool? setting, bool toolGraph, bool expected)
+    {
+        var agent = Agent(setting, toolGraph);
+
+        Assert.Equal(expected, ResultShapeSetting.ResultShapesOn(agent, run: null));
+        Assert.Equal(expected, ResultShapeSetting.ResultShapesOn(agent, new AgentRunConfig()));
+        Assert.Equal(expected, ResultShapeSetting.ResultShapesOn(agent, new AgentRunConfig { ToolOutputs = new ToolOutputRunPolicy() }));
+    }
+
+    [Theory]
+    [InlineData(null, false, true, true)]
+    [InlineData(false, false, true, true)]
+    [InlineData(true, false, false, false)]
+    [InlineData(null, true, false, false)]
+    [InlineData(true, true, false, false)]
+    public void ResultShapesOn_TheRunSettingWins(bool? agentSetting, bool toolGraph, bool runSetting, bool expected)
+    {
+        var run = new AgentRunConfig { ToolOutputs = new ToolOutputRunPolicy { ShowResultShape = runSetting } };
+
+        Assert.Equal(expected, ResultShapeSetting.ResultShapesOn(Agent(agentSetting, toolGraph), run));
+    }
+
+    [Fact]
+    public void ResultShapesOn_WithNoAgent_IsOff_UnlessTheRunTurnsItOn()
+    {
+        Assert.False(ResultShapeSetting.ResultShapesOn(null, null));
+        Assert.True(ResultShapeSetting.ResultShapesOn(null,
+            new AgentRunConfig { ToolOutputs = new ToolOutputRunPolicy { ShowResultShape = true } }));
+    }
+
+    [Fact]
+    public void ToolOutputRunPolicy_Resolve_CarriesShowResultShape()
+    {
+        var agent = new ToolOutputConfig { ShowResultShape = true };
+
+        Assert.True(new ToolOutputRunPolicy().Resolve(agent).ShowResultShape);
+        Assert.False(new ToolOutputRunPolicy { ShowResultShape = false }.Resolve(agent).ShowResultShape);
+        Assert.Null(new ToolOutputRunPolicy().Resolve(new ToolOutputConfig()).ShowResultShape);
+    }
+
+    // ── WithToolGraph ────────────────────────────────────────────────────────
+
+    [Fact]
+    public void ToolGraph_IsUnsetByDefault_AndHasItsDefaultsWhenAdded()
+    {
+        Assert.Null(new AgentConfig().ToolGraph);
+        Assert.Null(new AgentRunConfig().ToolGraph);
+
+        var toolGraph = new AgentConfig().WithToolGraph().ToolGraph!;
+
+        Assert.Equal(64, toolGraph.MaxSteps);
+        Assert.Equal(4, toolGraph.MaxConcurrency);
+        Assert.Equal(TimeSpan.FromMinutes(2), toolGraph.Timeout);
+    }
+
+    [Fact]
+    public void WithToolGraph_ChangesTheCurrentSettings()
+    {
+        var config = new AgentConfig()
+            .WithToolGraph(g => g with { MaxSteps = 32 })
+            .WithToolGraph(g => g with { MaxConcurrency = 2 });
+
+        Assert.Equal(new ToolGraphConfig { MaxSteps = 32, MaxConcurrency = 2 }, config.ToolGraph);
+        Assert.Equal(config.ToolGraph, config.WithToolGraph().ToolGraph);
+        var refused = Assert.Throws<InvalidOperationException>(() => new AgentConfig().WithToolGraph(_ => null!));
+        Assert.Equal(
+            "The WithToolGraph callback returned null. Return the settings to use, such as g => g with { ... }.",
+            refused.Message);
+    }
+
+    // ── JSON ─────────────────────────────────────────────────────────────────
+
+    [Fact]
+    public void Json_RoundTripsToolGraphAndShowResultShape()
+    {
+        var config = new AgentConfig
+        {
+            Name = "a",
+            ToolOutputs = new ToolOutputConfig { ShowResultShape = true }
+        }.WithToolGraph(g => g with { MaxSteps = 8, Timeout = TimeSpan.FromSeconds(30) });
+
+        var json = HpdAgentConfigSerializer.Serialize(config);
+        var read = HpdAgentConfigSerializer.Deserialize(json)!;
+
+        Assert.Contains("\"toolGraph\"", json, StringComparison.Ordinal);
+        Assert.Contains("\"showResultShape\"", json, StringComparison.Ordinal);
+        Assert.Equal(config.ToolGraph, read.ToolGraph);
+        Assert.True(read.ToolOutputs.ShowResultShape);
+
+        var written = HpdAgentConfigSerializer.Deserialize(
+            """{ "name": "a", "toolGraph": { "maxSteps": 16, "timeout": "00:01:00" }, "toolOutputs": { "showResultShape": false } }""")!;
+        Assert.Equal(new ToolGraphConfig { MaxSteps = 16, Timeout = TimeSpan.FromMinutes(1) }, written.ToolGraph);
+        Assert.False(written.ToolOutputs.ShowResultShape);
+        Assert.Null(HpdAgentConfigSerializer.Deserialize("""{ "name": "a" }""")!.ToolOutputs.ShowResultShape);
+    }
+
+    [Fact]
+    public void Json_RoundTripsTheRunOverride()
+    {
+        var run = new AgentRunConfig
+        {
+            ToolGraph = new ToolGraphRunPolicy { MaxConcurrency = 1 },
+            ToolOutputs = new ToolOutputRunPolicy { ShowResultShape = true }
+        };
+
+        var read = HpdAgentConfigSerializer.DeserializeRunConfig(HpdAgentConfigSerializer.Serialize(run))!;
+
+        Assert.Equal(run.ToolGraph, read.ToolGraph);
+        Assert.True(read.ToolOutputs!.ShowResultShape);
+    }
+
+    // ── Run overrides ────────────────────────────────────────────────────────
+
+    [Fact]
+    public void RunOverride_LayersAndIsCaptured_AndResolvesOverTheAgentSettings()
+    {
+        var layered = AgentRunConfig.Layer(
+            new AgentRunConfig { ToolGraph = new ToolGraphRunPolicy { MaxSteps = 10 } },
+            new AgentRunConfig(),
+            new AgentRunConfig { ToolGraph = new ToolGraphRunPolicy { MaxConcurrency = 1 } });
+
+        Assert.Equal(new ToolGraphRunPolicy { MaxConcurrency = 1 }, layered.ToolGraph);
+        Assert.Equal(new ToolGraphRunPolicy { MaxSteps = 10 },
+            AgentRunConfig.Layer(new AgentRunConfig { ToolGraph = new ToolGraphRunPolicy { MaxSteps = 10 } }, new AgentRunConfig()).ToolGraph);
+
+        var snapshot = AgentRunConfigSnapshot.Capture(layered, composition: null)!;
+        Assert.Equal(layered.ToolGraph, snapshot.ToolGraph);
+        Assert.Equal(layered.ToolGraph, AgentRunConfigSnapshot.Promote(snapshot).ToolGraph);
+
+        Assert.Equal(
+            new ToolGraphConfig { MaxSteps = 64, MaxConcurrency = 1, Timeout = TimeSpan.FromMinutes(2) },
+            layered.ToolGraph!.Resolve(new ToolGraphConfig()));
+    }
+
+    [Fact]
+    public void RunOverride_WithANonPositiveValue_IsRefusedAtCapture()
+    {
+        var refused = Assert.Throws<InvalidOperationException>(() => AgentRunConfigSnapshot.Capture(
+            new AgentRunConfig { ToolGraph = new ToolGraphRunPolicy { MaxSteps = 0, Timeout = TimeSpan.Zero } },
+            composition: null));
+
+        Assert.Contains("ToolGraph.MaxSteps must be positive.", refused.Message, StringComparison.Ordinal);
+        Assert.Contains("ToolGraph.Timeout must be positive.", refused.Message, StringComparison.Ordinal);
+    }
+
+    // ── Definition validation ────────────────────────────────────────────────
+
+    [Fact]
+    public void Validator_NamesEachBadToolGraphSetting()
+    {
+        var config = new AgentConfig { Name = "a" }.WithToolGraph(g => g with
+        {
+            MaxSteps = 0,
+            MaxConcurrency = -1,
+            Timeout = TimeSpan.Zero
+        });
+
+        var errors = AgentConfigValidator.Validate(config);
+
+        Assert.Contains("ToolGraph.MaxSteps must be positive.", errors);
+        Assert.Contains("ToolGraph.MaxConcurrency must be positive.", errors);
+        Assert.Contains("ToolGraph.Timeout must be positive.", errors);
+        Assert.Empty(AgentConfigValidator.Validate(new AgentConfig { Name = "a" }.WithToolGraph()));
+    }
+
+    [Fact]
+    public void Validator_RefusesResultShapesOff_OnlyWithToolGraph()
+    {
+        var off = new ToolOutputConfig { ShowResultShape = false };
+
+        Assert.Equal(
+            [ResultShapesMessage],
+            AgentConfigValidator.Validate(new AgentConfig { Name = "a", ToolOutputs = off }.WithToolGraph()));
+        Assert.Empty(AgentConfigValidator.Validate(new AgentConfig { Name = "a", ToolOutputs = off }));
+        Assert.Empty(AgentConfigValidator.Validate(
+            new AgentConfig { Name = "a", ToolOutputs = new ToolOutputConfig { ShowResultShape = true } }.WithToolGraph()));
+    }
+
+    // ── Composition ──────────────────────────────────────────────────────────
+
+    [Fact]
+    public async Task ToolGraphAgent_FailsAtBuildAsync_WithoutTheToolGraphFeature()
+    {
+        var client = new FakeChatClient();
+        var definition = TestAgentFactory.CreateDefinition(Definition().WithToolGraph(), client);
+
+        var refused = await Assert.ThrowsAsync<ValidationException>(() =>
+            Builder(client).AddAgent("assistant", definition).BuildAsync());
+
+        var error = Assert.Single(refused.Errors);
+        Assert.Equal(
+            $"{AgentCompositionErrorCodes.ToolGraphNotAdded}: ToolGraph is configured, but HPD-ToolGraph is not added to the runtime. Add the HPD-ToolGraph package and register it, or remove ToolGraph.",
+            error);
+    }
+
+    [Fact]
+    public async Task ToolGraphAgent_Builds_WithTheToolGraphFeature()
+    {
+        var client = new FakeChatClient();
+        var builder = Builder(client).AddAgent("assistant", TestAgentFactory.CreateDefinition(Definition().WithToolGraph(), client));
+        builder.GetOrAddFeature(() => new FakeToolGraphFeature());
+
+        await using var runtime = await builder.BuildAsync();
+
+        Assert.True(runtime.Composition.HasToolGraph);
+        Assert.Empty(runtime.Agents.Validate(Definition().WithToolGraph()));
+    }
+
+    [Fact]
+    public async Task StoredToolGraphAgent_IsRefused_WithoutTheToolGraphFeature()
+    {
+        await using var runtime = await Builder(new FakeChatClient()).BuildAsync();
+
+        Assert.False(runtime.Composition.HasToolGraph);
+        Assert.Contains(
+            runtime.Agents.Validate(Definition().WithToolGraph()),
+            error => error.StartsWith(AgentCompositionErrorCodes.ToolGraphNotAdded + ": ", StringComparison.Ordinal));
+    }
+
+    // ── Run validation ───────────────────────────────────────────────────────
+
+    [Fact]
+    public async Task RunWithResultShapesOff_OnAToolGraphAgent_IsRefusedBeforeAModelCall()
+    {
+        var client = new FakeChatClient();
+        client.EnqueueTextResponse("done");
+        var builder = Builder(client).AddAgent("assistant", TestAgentFactory.CreateDefinition(Definition().WithToolGraph(), client));
+        builder.GetOrAddFeature(() => new FakeToolGraphFeature());
+        await using var runtime = await builder.BuildAsync();
+
+        var refused = await Assert.ThrowsAsync<AgentRunConfigurationException>(() =>
+            runtime.RunAsync("plan", runConfig: ResultShapesOff()));
+
+        Assert.Equal("result_shapes_required", refused.Code);
+        Assert.Equal("RunConfig.ToolOutputs.ShowResultShape", refused.Path);
+        Assert.Contains("RunConfig." + ResultShapesMessage, refused.Message, StringComparison.Ordinal);
+        Assert.Empty(client.CapturedRequestSnapshots);
+    }
+
+    [Fact]
+    public async Task RunWithResultShapesOff_OnAnAgentWithoutToolGraph_Runs()
+    {
+        var client = new FakeChatClient();
+        client.EnqueueTextResponse("done");
+        await using var runtime = TestAgentFactory.Create(Definition(), client);
+
+        await runtime.RunAsync("hello", runConfig: ResultShapesOff());
+
+        Assert.Single(client.CapturedRequestSnapshots);
+    }
+
+    private static AgentRunConfig ResultShapesOff() =>
+        new() { ToolOutputs = new ToolOutputRunPolicy { ShowResultShape = false } };
+
+    private static AgentConfig Agent(bool? showResultShape, bool toolGraph)
+    {
+        var config = new AgentConfig { ToolOutputs = new ToolOutputConfig { ShowResultShape = showResultShape } };
+        return toolGraph ? config.WithToolGraph() : config;
+    }
+
+    private static AgentConfig Definition() => new()
+    {
+        Name = "assistant",
+        MaxAgenticIterations = 5,
+        Clients = new AgentClientsConfig
+        {
+            Chat = new ChatClientConfig
+            {
+                Provider = new HPD.Agent.Providers.ProviderReference { Key = "test" },
+                ModelName = "test-model"
+            }
+        }
+    };
+
+    private static AgentRuntimeBuilder Builder(FakeChatClient client) =>
+        new AgentRuntimeBuilder()
+            .WithProviderRegistry(new TestProviderRegistry(client))
+            .WithEventComposition(TestEventApplication.Composition);
+
+    private sealed class FakeToolGraphFeature : IToolGraphFeature
+    {
+        public ValueTask OnBuildingAsync(AgentRuntimeFeatureContext context, CancellationToken cancellationToken) =>
+            ValueTask.CompletedTask;
+
+        public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+    }
+}
