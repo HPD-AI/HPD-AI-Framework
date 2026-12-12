@@ -3426,6 +3426,13 @@ internal sealed partial class Agent : IAsyncDisposable
                 ?? throw new AgentRunConfigurationException("goals_not_enabled", "Goals", "Run configuration cannot enable an uninstalled Goal capability.");
             goals.ValidateRunConfig(goalRunConfig);
         }
+        if (Config?.ToolGraph is not null && input.RunConfig?.ToolOutputs?.ShowResultShape == false)
+        {
+            throw new AgentRunConfigurationException(
+                "result_shapes_required",
+                "RunConfig.ToolOutputs.ShowResultShape",
+                "RunConfig.ToolOutputs.ShowResultShape is false, but ToolGraph needs result shapes: a plan references fields of results before those tools run. Remove the setting or set it to true.");
+        }
         if (input.SubAgentRunConfigs is not null &&
             input is not (UserMessagesInputEvent or AgentOperationNotificationInputEvent or Goals.CreateGoalInputEvent or Goals.GoalContinuationInputEvent))
         {
