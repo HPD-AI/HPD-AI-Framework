@@ -1,6 +1,7 @@
 using System.Text.Json;
 using HPD.Agent.ClientTools;
 using HPD.Agent.Hosting.Data;
+using HPD.Agent.Hosting.Lifecycle;
 using HPD.Agent.Permissions;
 using HPD.Agent.TUI.Tests.Infrastructure;
 using HPD.Agent.TUI.Threads;
@@ -10,15 +11,22 @@ using static HPD.Agent.TUI.Tests.TestSupport;
 
 namespace HPD.Agent.TUI.Tests;
 
-public sealed class AgentRequestsTests
+/// <summary>
+/// The request scenarios that run the real runtime, written once and run in both hosting modes: in-process
+/// (<see cref="AgentRequestsTests"/>) and against a server over HTTP (<see cref="AgentRequestsRemoteTests"/>).
+/// </summary>
+public abstract class AgentRequestScenarios(HostMode mode)
 {
     private static readonly AgentRunConfig Questions = new() { AllowUserQuestions = true };
+
+    protected Task<AgentTestHost> CreateHostAsync(Action<AgentConfig>? configure = null, bool permissions = false)
+        => AgentTestHost.CreateAsync(configure, permissions, mode);
 
     [Fact]
     public async Task Permission_ShowsADialog_AndTheAnswerReachesTheAskingThread()
     {
         var erased = 0;
-        await using var host = await AgentTestHost.CreateAsync(
+        await using var host = await CreateHostAsync(
             config => config.WithNativeFunction(HPDAIFunctionFactory.Create(
                 (_, _, _) => { Interlocked.Increment(ref erased); return Task.FromResult<object?>("erased"); },
                 new HPDAIFunctionFactoryOptions
@@ -55,7 +63,7 @@ public sealed class AgentRequestsTests
     [Fact]
     public async Task Question_EscapeMinimizes_AndReopenAsksAgain()
     {
-        await using var host = await AgentTestHost.CreateAsync(config => config.AllowUserQuestions = true);
+        await using var host = await CreateHostAsync(config => config.AllowUserQuestions = true);
         AskOneQuestion(host);
         host.Chat.Text("thanks");
         var (thread, transcript) = await OpenMappedAsync(host, ThreadTarget.Draft(AgentTestHost.AgentId));
@@ -95,34 +103,9 @@ public sealed class AgentRequestsTests
     }
 
     [Fact]
-    public async Task AnsweredQuestion_LeavesAMarkerThatReadsAsText()
-    {
-        await using var host = await AgentTestHost.CreateAsync();
-        host.Responses.AcceptAll = true;
-        var (thread, observation) = await OpenScriptedAsync(host);
-        await using var _ = thread;
-        var transcript = new TranscriptModel();
-        await host.Dispatcher.Run(() => thread.MapTranscript(transcript));
-        var question = new UserQuestionRequestEvent("q-1", "questions",
-            [new AgentQuestion("color", "Which color?", Options: [new QuestionOption("r", "Red"), new QuestionOption("b", "Blue")])]);
-
-        observation.Send(question, sequence: 1);
-        await host.WaitForEntryAsync(transcript, entry => entry.Key == "request:q-1" && Plain(entry).Contains("Waiting"), "the waiting marker is shown");
-        observation.Send(new QuestionResponseEvent("q-1", "questions", QuestionOutcome.Answered,
-            [new QuestionAnswer("color", ["b"], "and a little green")]), sequence: 2);
-
-        await host.WaitForEntryAsync(transcript, entry => entry.Key == "request:q-1" && entry.State == TranscriptEntryState.Final,
-            "the marker shows the answer");
-        var marker = Plain(Assert.Single(await host.EntriesAsync(transcript), entry => entry.Key == "request:q-1"));
-        Assert.Contains("Which color?", marker);
-        Assert.Contains("Blue, and a little green", marker);
-        Assert.DoesNotContain("{", marker);
-    }
-
-    [Fact]
     public async Task RestoredPendingRequest_IsShownOnOpen()
     {
-        await using var host = await AgentTestHost.CreateAsync(config => config.AllowUserQuestions = true);
+        await using var host = await CreateHostAsync(config => config.AllowUserQuestions = true);
         AskOneQuestion(host);
         host.Chat.Text("thanks");
         ThreadKey key;
@@ -162,6 +145,154 @@ public sealed class AgentRequestsTests
         var (asker, response) = Assert.Single(host.Responses.Answers);
         Assert.Equal(key, asker);
         Assert.Equal("red", ((QuestionResponseEvent)response).Answers[0].CustomText);
+    }
+
+    private static Action<AgentConfig> EraseTool(Action onCall) => config => config.WithNativeFunction(HPDAIFunctionFactory.Create(
+        (_, _, _) => { onCall(); return Task.FromResult<object?>("erased"); },
+        new HPDAIFunctionFactoryOptions
+        {
+            Name = "erase",
+            Description = "Erases the disk.",
+            FunctionPermission = AIFunctionPermissionDeclaration.Required("Erase")
+        }));
+
+    [Fact]
+    public async Task Permission_PendingAfterReopen_AnsweredThroughActions_CompletesTheTurn()
+    {
+        var erased = 0;
+        await using var host = await CreateHostAsync(EraseTool(() => Interlocked.Increment(ref erased)), permissions: true);
+        host.Chat.ToolCall("erase", "call-1");
+        host.Chat.Text("done");
+        ThreadKey key;
+        string requestId;
+        {
+            var (first, _) = await OpenMappedAsync(host, ThreadTarget.Draft(AgentTestHost.AgentId));
+            await using var __ = first;
+            await first.Actions.SubmitAsync("erase it");
+            await host.Dispatcher.WaitUntilAsync(() => first.Projection.PendingRequests.Count == 1, "the permission is pending");
+            key = first.Key!.Value;
+            requestId = (await host.ReadAsync(first, projection => projection.PendingRequests[0].Id));
+        }
+
+        var (thread, transcript) = await OpenMappedAsync(host, ThreadTarget.Existing(key.SessionId, key.ThreadId, AgentTestHost.AgentId));
+        await using var _ = thread;
+        await host.Dispatcher.WaitUntilAsync(() => thread.Projection.PendingRequests.Count == 1, "the pending permission is visible after reopening");
+        var pending = await host.ReadAsync(thread, projection => projection.PendingRequests[0]);
+        Assert.Equal(requestId, pending.Id);
+        Assert.Equal(RuntimeRequestKind.Permission, pending.Kind);
+        Assert.Equal(key, pending.Thread);
+        Assert.Equal(0, erased);
+
+        var approved = await thread.Actions.ApproveAsync(requestId);
+
+        Assert.Equal(AgentServiceStatus.Success, approved.Status);
+        Assert.Equal(AgentRespondStatus.Accepted, approved.Value!.Status);
+        await host.WaitForEntryAsync(transcript, entry => IsFinalAssistant(entry, "done"), "the run completes");
+        await host.Dispatcher.WaitUntilAsync(() => thread.Projection.PendingRequests.Count == 0, "the request is no longer pending");
+        Assert.Equal(1, erased);
+        var (asker, response) = Assert.Single(host.Responses.Answers);
+        Assert.Equal(key, asker);
+        Assert.Equal("allow_once", Assert.IsType<PermissionResponseEvent>(response).ChoiceId);
+        await host.WaitUntilAsync(thread, projection => projection.Execution?.Status == ThreadExecutionViewStatus.Succeeded, "the run ends");
+    }
+
+    [Theory]
+    [InlineData(ObservationFaultKind.Drop)]
+    [InlineData(ObservationFaultKind.FellBehind)]
+    public async Task Permission_StaysPendingAcrossAReconnect_AndTheAnswerCompletesTheTurn(ObservationFaultKind fault)
+    {
+        var erased = 0;
+        await using var host = await CreateHostAsync(EraseTool(() => Interlocked.Increment(ref erased)), permissions: true);
+        host.Chat.ToolCall("erase", "call-1");
+        host.Chat.Text("done");
+        var (thread, transcript) = await OpenMappedAsync(host, ThreadTarget.Draft(AgentTestHost.AgentId));
+        await using var _ = thread;
+        await thread.Actions.SubmitAsync("erase it");
+        await host.Dispatcher.WaitUntilAsync(() => thread.Projection.PendingRequests.Count == 1, "the permission is pending");
+        var requestId = await host.ReadAsync(thread, projection => projection.PendingRequests[0].Id);
+        await host.Dispatcher.WaitUntilAsync(() => host.Faults.Open == 1, "one observation is being read");
+        var started = host.Faults.Started;
+
+        if (fault == ObservationFaultKind.Drop)
+            host.Faults.Drop();
+        else
+            host.Faults.FellBehind();
+        await host.Dispatcher.WaitUntilAsync(() => host.Faults.Started == started + 1 && host.Faults.Open == 1 && thread.Feed == AgentThreadFeed.Live,
+            "the thread reads again");
+
+        var pending = await host.ReadAsync(thread, projection => projection.PendingRequests.Select(request => request.Id).ToArray());
+        Assert.Equal([requestId], pending);
+        Assert.Equal(0, erased);
+        Assert.Equal(AgentServiceStatus.Success, (await thread.Actions.ApproveAsync(requestId)).Status);
+
+        await host.WaitForEntryAsync(transcript, entry => IsFinalAssistant(entry, "done"), "the run completes");
+        await host.Dispatcher.WaitUntilAsync(() => thread.Projection.PendingRequests.Count == 0, "the request is no longer pending");
+        Assert.Equal(1, erased);
+        Assert.Single(host.Responses.Answers);
+        Assert.Single(await host.EntriesAsync(transcript), entry => entry.Key!.StartsWith("assistant:", StringComparison.Ordinal) && IsFinalAssistant(entry, "done"));
+    }
+
+    [Fact]
+    public async Task Question_AnsweredThroughActions_CompletesTheTurn()
+    {
+        await using var host = await CreateHostAsync(config => config.AllowUserQuestions = true);
+        AskOneQuestion(host);
+        host.Chat.Text("thanks");
+        var (thread, transcript) = await OpenMappedAsync(host, ThreadTarget.Draft(AgentTestHost.AgentId));
+        await using var _ = thread;
+        thread.Actions.RunConfig = Questions;
+
+        await thread.Actions.SubmitAsync("ask me");
+        await host.Dispatcher.WaitUntilAsync(() => thread.Projection.PendingRequests.Count == 1, "the question is pending");
+        var pending = await host.ReadAsync(thread, projection => projection.PendingRequests[0]);
+        Assert.Equal(RuntimeRequestKind.Question, pending.Kind);
+        Assert.True(await host.ReadAsync(thread, projection => projection.Activity.IsBusy));
+
+        var answered = await thread.Actions.AnswerQuestionAsync(pending.Id, "blue");
+
+        Assert.Equal(AgentRespondStatus.Accepted, answered.Value!.Status);
+        await host.WaitForEntryAsync(transcript, entry => IsFinalAssistant(entry, "thanks"), "the run completes");
+        await host.Dispatcher.WaitUntilAsync(() => thread.Projection.PendingRequests.Count == 0, "the request is no longer pending");
+        var answer = Assert.IsType<QuestionResponseEvent>(Assert.Single(host.Responses.Answers).Response);
+        Assert.Equal(QuestionOutcome.Answered, answer.Outcome);
+        Assert.Equal("blue", Assert.Single(answer.Answers).CustomText);
+        var unknown = await thread.Actions.AnswerQuestionAsync("missing", "x");
+        Assert.Equal(AgentRespondStatus.NotFound, unknown.Value!.Status);
+    }
+
+    private static void AskOneQuestion(AgentTestHost host)
+        => host.Chat.ToolCall("AskUser", "ask", new Dictionary<string, object?>
+        {
+            ["questions"] = JsonDocument.Parse("""[{"id":"color","text":"Which color?"}]""").RootElement.Clone()
+        });
+}
+
+/// <summary>The scenarios against the in-process services, and those that script the observation itself.</summary>
+public sealed class AgentRequestsTests() : AgentRequestScenarios(HostMode.InProcess)
+{
+    [Fact]
+    public async Task AnsweredQuestion_LeavesAMarkerThatReadsAsText()
+    {
+        await using var host = await AgentTestHost.CreateAsync();
+        host.Responses.AcceptAll = true;
+        var (thread, observation) = await OpenScriptedAsync(host);
+        await using var _ = thread;
+        var transcript = new TranscriptModel();
+        await host.Dispatcher.Run(() => thread.MapTranscript(transcript));
+        var question = new UserQuestionRequestEvent("q-1", "questions",
+            [new AgentQuestion("color", "Which color?", Options: [new QuestionOption("r", "Red"), new QuestionOption("b", "Blue")])]);
+
+        observation.Send(question, sequence: 1);
+        await host.WaitForEntryAsync(transcript, entry => entry.Key == "request:q-1" && Plain(entry).Contains("Waiting"), "the waiting marker is shown");
+        observation.Send(new QuestionResponseEvent("q-1", "questions", QuestionOutcome.Answered,
+            [new QuestionAnswer("color", ["b"], "and a little green")]), sequence: 2);
+
+        await host.WaitForEntryAsync(transcript, entry => entry.Key == "request:q-1" && entry.State == TranscriptEntryState.Final,
+            "the marker shows the answer");
+        var marker = Plain(Assert.Single(await host.EntriesAsync(transcript), entry => entry.Key == "request:q-1"));
+        Assert.Contains("Which color?", marker);
+        Assert.Contains("Blue, and a little green", marker);
+        Assert.DoesNotContain("{", marker);
     }
 
     [Fact]
@@ -244,12 +375,6 @@ public sealed class AgentRequestsTests
         Assert.Contains("unknown", outcome.ErrorMessage);
     }
 
-    private static void AskOneQuestion(AgentTestHost host)
-        => host.Chat.ToolCall("AskUser", "ask", new Dictionary<string, object?>
-        {
-            ["questions"] = JsonDocument.Parse("""[{"id":"color","text":"Which color?"}]""").RootElement.Clone()
-        });
-
     private static async Task<(AgentThread Thread, ScriptedObservation Observation)> OpenScriptedAsync(AgentTestHost host)
     {
         var key = await CreateThreadAsync(host);
@@ -281,4 +406,9 @@ public sealed class AgentRequestsTests
         "call-" + id,
         new Dictionary<string, object?> { ["what"] = "apple" },
         AgentInvocationMode.Synchronous);
+}
+
+/// <summary>The same scenarios against a server over HTTP, through the remote hosting services.</summary>
+public sealed class AgentRequestsRemoteTests() : AgentRequestScenarios(HostMode.Remote)
+{
 }

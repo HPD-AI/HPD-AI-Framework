@@ -695,4 +695,30 @@ public sealed class AgentThreadTests() : AgentThreadScenarios(HostMode.InProcess
 /// <summary>The same scenarios against a server over HTTP, through the remote hosting services.</summary>
 public sealed class AgentThreadRemoteTests() : AgentThreadScenarios(HostMode.Remote)
 {
+    [Fact]
+    public async Task Services_AreTheRemoteOnes_OverTheSameRuntime()
+    {
+        await using var host = await AgentTestHost.CreateAsync(mode: HostMode.Remote);
+
+        Assert.StartsWith("Remote", host.Services.Threads.GetType().Name);
+        var created = await host.Services.Sessions.CreateSessionAsync(new CreateSessionRequest());
+        // What was created over HTTP is in the server's runtime.
+        Assert.NotNull(await HPDAgentHostingServices.Create(host.Host).Sessions.GetSessionAsync(created!.Id));
+    }
+
+    [Fact]
+    public async Task Draft_SlowEventStream_StillShowsTheWholeRun()
+    {
+        await using var host = await AgentTestHost.CreateAsync(mode: HostMode.Remote);
+        host.Connection!.ConnectDelay = TimeSpan.FromMilliseconds(400);
+        var (thread, transcript) = await OpenMappedAsync(host, ThreadTarget.Draft(AgentTestHost.AgentId));
+        await using var _ = thread;
+
+        await thread.Actions.SubmitAsync("hello");
+
+        // The run may finish before the event stream connects: its committed events are read from the journal.
+        await host.WaitForEntryAsync(transcript, entry => IsFinalAssistant(entry, "ok"), "the answer is shown");
+        Assert.Equal(["hello", "ok"], await host.ReadAsync(thread, projection => projection.Transcript.Select(message => message.Text).ToArray()));
+        Assert.Equal(2, (await host.EntriesAsync(transcript)).Count);
+    }
 }
