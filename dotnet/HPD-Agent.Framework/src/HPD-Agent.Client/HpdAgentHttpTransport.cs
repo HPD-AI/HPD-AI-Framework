@@ -515,7 +515,7 @@ public sealed class HpdAgentHttpTransport
         !IsRefusalConflict(api.StatusCode, api.Problem);
 
     /// <summary>
-    /// A 409 whose problem code says the server refused the request outright, rather than hit a transient lock, is
+    /// A 409 that carries a problem code (the server's own refusal, such as ThreadExecutionActive), rather than a transient lock, is
     /// returned to the caller: retrying cannot change the answer. The body is buffered, so the caller can still read it.
     /// </summary>
     private static async Task<bool> IsRefusalConflictAsync(HttpResponseMessage response, CancellationToken cancellationToken)
@@ -533,9 +533,7 @@ public sealed class HpdAgentHttpTransport
 
     private static bool IsRefusalConflict(HttpStatusCode statusCode, HpdAgentProblemDetails? problem) =>
         statusCode == HttpStatusCode.Conflict &&
-        string.Equals(problem?.Code, ThreadExecutionActiveCode, StringComparison.Ordinal);
-
-    private const string ThreadExecutionActiveCode = "ThreadExecutionActive";
+        !string.IsNullOrEmpty(problem?.Code);
 
     private TimeSpan RetryDelay(int attempt) =>
         RetryDelay(attempt, _retry.InitialDelay, _retry.MaxDelay);

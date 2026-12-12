@@ -211,7 +211,7 @@ public sealed class HpdAgentHttpTransportTests
     }
 
     [Fact]
-    public async Task Delete409_WithThreadExecutionActiveCode_IsNotRetried()
+    public async Task Delete409_WithProblemCode_IsNotRetried()
     {
         var handler = new SequenceHandler(
             _ => response(
@@ -236,12 +236,12 @@ public sealed class HpdAgentHttpTransportTests
     }
 
     [Fact]
-    public async Task Delete409_WithAnotherCode_IsStillRetried()
+    public async Task Delete409_WithoutProblemCode_IsStillRetried()
     {
         var handler = new SequenceHandler(
             _ => response(
                 HttpStatusCode.Conflict,
-                """{"title":"Conflict","status":409,"code":"SessionLocked"}""",
+                """{"title":"Conflict","status":409}""",
                 "application/problem+json"),
             _ => response(HttpStatusCode.NoContent, "", "application/json"));
         using var client = Client(handler);
