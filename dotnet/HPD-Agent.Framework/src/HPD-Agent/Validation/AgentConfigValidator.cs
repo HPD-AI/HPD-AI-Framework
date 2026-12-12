@@ -103,6 +103,12 @@ public static class AgentConfigValidator
             errors.AddRange(config.ToolOutputs.Validate("ToolOutputs"));
         if (config.Voice is { } voice)
             errors.AddRange(voice.Validate("Voice"));
+        if (config.ToolGraph is { } toolGraph)
+        {
+            errors.AddRange(toolGraph.Validate("ToolGraph"));
+            if (config.ToolOutputs?.ShowResultShape == false)
+                errors.Add("ToolOutputs.ShowResultShape is false, but ToolGraph needs result shapes: a plan references fields of results before those tools run. Remove the setting or set it to true.");
+        }
         ValidateMcp(config, errors);
 
         return errors;

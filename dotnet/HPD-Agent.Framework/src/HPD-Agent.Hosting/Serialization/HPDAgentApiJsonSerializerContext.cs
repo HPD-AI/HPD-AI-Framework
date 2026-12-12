@@ -72,6 +72,8 @@ namespace HPD.Agent.Hosting.Serialization;
 // Run config DTO graph used by StreamTextRequest
 [JsonSerializable(typeof(AgentRunConfig))]
 [JsonSerializable(typeof(CollapsingRunPolicy))]
+[JsonSerializable(typeof(ToolGraphConfig))]
+[JsonSerializable(typeof(ToolGraphRunPolicy))]
 [JsonSerializable(typeof(ContainerRecoveryHistoryMode))]
 [JsonSerializable(typeof(CompactionConfig))]
 [JsonSerializable(typeof(CompactionRunPolicy))]

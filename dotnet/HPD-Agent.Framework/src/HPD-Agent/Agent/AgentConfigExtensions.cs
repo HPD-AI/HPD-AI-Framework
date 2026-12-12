@@ -511,6 +511,33 @@ public static class AgentConfigVoiceExtensions
     }
 }
 
+/// <summary>Methods that write how an agent runs ToolGraph plans.</summary>
+public static class AgentConfigToolGraphExtensions
+{
+    /// <summary>
+    /// Sets how the agent runs ToolGraph plans (<see cref="AgentConfig.ToolGraph"/>): the most steps of one plan, how
+    /// many run at once, and how long one plan may run. Running the agent needs the HPD-ToolGraph package added to the
+    /// runtime.
+    /// </summary>
+    /// <param name="config">The definition.</param>
+    /// <param name="configure">
+    /// Receives the current settings (the defaults when none are set) and returns the settings to use, typically
+    /// <c>g =&gt; g with { MaxSteps = 32 }</c>. Null keeps them as they are.
+    /// </param>
+    /// <returns>The same definition.</returns>
+    /// <exception cref="InvalidOperationException"><paramref name="configure"/> returned null.</exception>
+    public static AgentConfig WithToolGraph(this AgentConfig config, Func<ToolGraphConfig, ToolGraphConfig>? configure = null)
+    {
+        ArgumentNullException.ThrowIfNull(config);
+        var toolGraph = config.ToolGraph ?? new ToolGraphConfig();
+        config.ToolGraph = configure is null
+            ? toolGraph
+            : configure(toolGraph) ?? throw new InvalidOperationException(
+                "The WithToolGraph callback returned null. Return the settings to use, such as g => g with { ... }.");
+        return config;
+    }
+}
+
 /// <summary>Methods that write an agent definition's optional framework communication capabilities.</summary>
 public static class AgentConfigCommunicationExtensions
 {

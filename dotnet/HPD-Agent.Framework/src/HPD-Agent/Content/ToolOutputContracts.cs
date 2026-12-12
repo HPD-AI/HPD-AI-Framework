@@ -106,6 +106,12 @@ public sealed record ToolOutputConfig
     public bool ContentRetrievalEnabled { get; init; } = true;
     /// <summary>Gets retrieval limits.</summary>
     public ContentRetrievalLimits RetrievalLimits { get; init; } = new();
+    /// <summary>
+    /// Gets whether the model sees each tool's result shape. When on, each tool that declares a result shape gets a
+    /// <c>Returns:</c> line appended to the description the model receives. Unset (null) means on when the agent uses
+    /// ToolGraph (<see cref="AgentConfig.ToolGraph"/>), otherwise off.
+    /// </summary>
+    public bool? ShowResultShape { get; init; }
 
     internal IReadOnlyList<string> Validate(string path)
     {
@@ -169,6 +175,12 @@ public sealed record ToolOutputRunPolicy
     public bool? ContentRetrievalEnabled { get; init; }
     /// <summary>Gets retrieval limit overrides.</summary>
     public ContentRetrievalLimits? RetrievalLimits { get; init; }
+    /// <summary>
+    /// Gets whether the model sees each tool's result shape for this execution; null keeps the agent's setting. When on, each tool that declares a result shape gets a
+    /// <c>Returns:</c> line appended to the description the model receives. Unset (null) means on when the agent uses
+    /// ToolGraph (<see cref="AgentConfig.ToolGraph"/>), otherwise off.
+    /// </summary>
+    public bool? ShowResultShape { get; init; }
 
     internal ToolOutputConfig Resolve(ToolOutputConfig defaults)
     {
@@ -179,7 +191,8 @@ public sealed record ToolOutputRunPolicy
             MaxInlineResultBytes = MaxInlineResultBytes ?? defaults.MaxInlineResultBytes,
             FailureMode = FailureMode ?? defaults.FailureMode,
             ContentRetrievalEnabled = ContentRetrievalEnabled ?? defaults.ContentRetrievalEnabled,
-            RetrievalLimits = RetrievalLimits ?? defaults.RetrievalLimits
+            RetrievalLimits = RetrievalLimits ?? defaults.RetrievalLimits,
+            ShowResultShape = ShowResultShape ?? defaults.ShowResultShape
         };
     }
 
@@ -210,6 +223,17 @@ public sealed record ToolOutputRunPolicy
             errors.Add($"{path}.MaxListCallsPerTurn must be positive.");
         return errors;
     }
+}
+
+/// <summary>Resolves whether tool descriptions carry result shapes.</summary>
+internal static class ResultShapeSetting
+{
+    /// <summary>
+    /// Whether the model sees result shapes: the run's <see cref="ToolOutputRunPolicy.ShowResultShape"/>, else the
+    /// agent's <see cref="ToolOutputConfig.ShowResultShape"/>; unset means on exactly when the agent uses ToolGraph.
+    /// </summary>
+    internal static bool ResultShapesOn(AgentConfig? agent, AgentRunConfig? run)
+        => run?.ToolOutputs?.ShowResultShape ?? agent?.ToolOutputs?.ShowResultShape ?? agent?.ToolGraph is not null;
 }
 
 /// <summary>Declares one serialized result property selected for offloading.</summary>

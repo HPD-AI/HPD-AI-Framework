@@ -11,6 +11,7 @@ public sealed record SubAgentRunDefaults
     public ToolOutputRunPolicy? ToolOutputs { get; init; }
     public AgentContextRunConfig? Context { get; init; }
     public CollapsingRunPolicy? Collapsing { get; init; }
+    public ToolGraphRunPolicy? ToolGraph { get; init; }
     public CompactionRunPolicy? Compaction { get; init; }
     public CompactionSpecification? HandoffCompaction { get; init; }
     public AgentSecurityRunConfig Security { get; init; } = new();
@@ -31,7 +32,7 @@ public sealed record SubAgentRunDefaults
             AllowUserQuestions = copy.AllowUserQuestions,
             Harnesses = copy.Harnesses.Select(static value => value.Capture()).ToList(),
             ToolOutputs = copy.ToolOutputs,
-            Context = copy.Context, Collapsing = copy.Collapsing,
+            Context = copy.Context, Collapsing = copy.Collapsing, ToolGraph = copy.ToolGraph,
             Compaction = copy.Compaction, HandoffCompaction = copy.HandoffCompaction,
             DescendantDefaults = copy
         };

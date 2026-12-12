@@ -63,6 +63,8 @@ namespace HPD.Agent.Serialization;
 [JsonSerializable(typeof(AgentSandboxEscapePolicy))]
 [JsonSerializable(typeof(CompactionRunPolicy))]
 [JsonSerializable(typeof(CollapsingRunPolicy))]
+[JsonSerializable(typeof(ToolGraphConfig))]
+[JsonSerializable(typeof(ToolGraphRunPolicy))]
 [JsonSerializable(typeof(ContainerRecoveryHistoryMode))]
 [JsonSerializable(typeof(CompactionSpecification))]
 [JsonSerializable(typeof(AutomaticCompactionPolicy))]

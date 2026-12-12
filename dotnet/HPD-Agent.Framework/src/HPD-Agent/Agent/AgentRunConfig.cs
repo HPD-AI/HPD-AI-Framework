@@ -295,6 +295,16 @@ public partial class AgentRunConfig
 
     #endregion
 
+    #region ToolGraph
+
+    /// <summary>
+    /// Gets or sets per-run overrides of the agent's ToolGraph limits. Null means use the agent's
+    /// <see cref="AgentConfig.ToolGraph"/>; ignored for an agent that does not use ToolGraph.
+    /// </summary>
+    public ToolGraphRunPolicy? ToolGraph { get; set; }
+
+    #endregion
+
     #region Structured Output
 
     /// <summary>

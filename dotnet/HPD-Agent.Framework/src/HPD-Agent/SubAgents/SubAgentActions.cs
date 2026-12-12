@@ -181,6 +181,7 @@ internal static class SubAgentRunConfigurations
         merged.Compaction = exact.Compaction ?? merged.Compaction;
         merged.Goals = exact.Goals ?? merged.Goals;
         merged.Collapsing = exact.Collapsing ?? merged.Collapsing;
+        merged.ToolGraph = exact.ToolGraph ?? merged.ToolGraph;
         merged.StructuredOutput = exact.StructuredOutput ?? merged.StructuredOutput;
         merged.HandoffCompaction = exact.HandoffCompaction ?? merged.HandoffCompaction;
         merged.DescendantDefaults = MergeDescendantDefaults(
@@ -241,6 +242,7 @@ internal static class SubAgentRunConfigurations
             ToolOutputs = exactSnapshot.ToolOutputs ?? sharedSnapshot.ToolOutputs,
             Context = exactSnapshot.Context ?? sharedSnapshot.Context,
             Collapsing = exactSnapshot.Collapsing ?? sharedSnapshot.Collapsing,
+            ToolGraph = exactSnapshot.ToolGraph ?? sharedSnapshot.ToolGraph,
             Compaction = exactSnapshot.Compaction ?? sharedSnapshot.Compaction,
             HandoffCompaction = exactSnapshot.HandoffCompaction ?? sharedSnapshot.HandoffCompaction,
             Security = SubAgentRuntime.IsDefaultSecurity(exactSnapshot.Security)

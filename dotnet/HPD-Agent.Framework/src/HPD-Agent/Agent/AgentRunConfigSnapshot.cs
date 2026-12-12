@@ -34,6 +34,7 @@ internal static class AgentRunConfigSnapshot
         nameof(AgentRunConfig.EnableParentCommunication),
         nameof(AgentRunConfig.SubAgentCatalogPin),
         nameof(AgentRunConfig.Collapsing),
+        nameof(AgentRunConfig.ToolGraph),
         nameof(AgentRunConfig.StructuredOutput),
         nameof(AgentRunConfig.RuntimeTools),
         nameof(AgentRunConfig.RuntimeToolMode),
@@ -51,6 +52,9 @@ internal static class AgentRunConfigSnapshot
         var voiceErrors = source.Voice?.Validate("Voice").ToArray() ?? [];
         if (voiceErrors.Length > 0)
             throw new InvalidOperationException(string.Join(" ", voiceErrors));
+        var toolGraphErrors = source.ToolGraph?.Validate("ToolGraph").ToArray() ?? [];
+        if (toolGraphErrors.Length > 0)
+            throw new InvalidOperationException(string.Join(" ", toolGraphErrors));
         var snapshot = CloneCore(source, composition);
         snapshot.Clients = CloneClients(source.Clients);
         SnapshotProviderPayloads(snapshot.Clients, composition);
@@ -109,6 +113,7 @@ internal static class AgentRunConfigSnapshot
             AllowUserQuestions = core.AllowUserQuestions,
             EnableParentCommunication = core.EnableParentCommunication,
             Collapsing = core.Collapsing,
+            ToolGraph = core.ToolGraph,
             StructuredOutput = core.StructuredOutput,
             Evaluations = core.Evaluations,
             ClientPropagation = propagation ?? SubAgentClientPropagation.DirectChildren
@@ -160,6 +165,7 @@ internal static class AgentRunConfigSnapshot
         EnableParentCommunication = source.EnableParentCommunication,
         SubAgentCatalogPin = source.SubAgentCatalogPin,
         Collapsing = CloneCollapsing(source.Collapsing),
+        ToolGraph = source.ToolGraph,
         StructuredOutput = CloneStructuredOutput(source.StructuredOutput),
         RuntimeTools = source.RuntimeTools is null ? null : new(source.RuntimeTools),
         RuntimeToolMode = source.RuntimeToolMode
