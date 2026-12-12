@@ -6,8 +6,13 @@ namespace HPD.Agent.TUI.Sample.Providers;
 internal sealed class ModelCatalog(
     ModelsDevStore store,
     IModelsDevProviderState state,
-    ModelsDevProviderMappings mappings)
+    ModelsDevProviderMappings mappings,
+    Func<IReadOnlyList<string>> providerKeys) : IModelSource
 {
+    public IReadOnlyList<string> ProviderKeys => providerKeys();
+
+    public string Origin => "models.dev";
+
     /// <summary>The providers models.dev knows that this app can use, with whether each is ready to call.</summary>
     public async Task<IReadOnlyList<ProviderChoice>> GetProvidersAsync(CancellationToken cancellationToken = default)
     {
@@ -61,6 +66,20 @@ internal sealed class ModelCatalog(
         _ => string.Join(' ', providerKey.Split('-', StringSplitOptions.RemoveEmptyEntries)
             .Select(static part => char.ToUpperInvariant(part[0]) + part[1..]))
     };
+}
+
+/// <summary>Where /model gets its providers and models: the models.dev catalog, or a server's composition.</summary>
+internal interface IModelSource
+{
+    /// <summary>Names the source in error notices.</summary>
+    string Origin { get; }
+
+    /// <summary>The provider keys that can be picked, for argument completion.</summary>
+    IReadOnlyList<string> ProviderKeys { get; }
+
+    Task<IReadOnlyList<ProviderChoice>> GetProvidersAsync(CancellationToken cancellationToken = default);
+
+    Task<IReadOnlyList<ModelChoice>> GetModelsAsync(string providerKey, CancellationToken cancellationToken = default);
 }
 
 /// <summary>A provider for the model picker.</summary>

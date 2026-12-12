@@ -14,12 +14,13 @@ internal static class DirectMode
 {
     private const string DataFolder = ".hpd-tui-sample";
     private const string Provider = "openrouter";
+    public const string DefaultModel = "qwen/qwen3.7-plus";
 
     public static async Task RunAsync(string[] args)
     {
         var options = Options.Parse(args, "agent", "session", "thread", "model");
         var agentId = options.Get("agent", "assistant");
-        var model = options.Get("model", "qwen/qwen3.7-plus");
+        var model = options.Get("model", DefaultModel);
         var providers = ProviderSetup.Create();
         var data = Path.Combine(Directory.GetCurrentDirectory(), DataFolder);
 
@@ -27,27 +28,27 @@ internal static class DirectMode
             .WithFileSessionStore(Path.Combine(data, "sessions"))
             .WithAgentStore(Path.Combine(data, "agents"))
             .WithPermissions()
-            .AddAgent(agentId, new AgentConfig { Name = agentId, AllowUserQuestions = true }
-                .WithInstructions("You are a direct in-process HPD Agent. Be concise and helpful.")
-                .WithProvider(Provider, model), isDefault: true)
+            .AddAgent(agentId, AssistantConfig(agentId, model), isDefault: true)
             .BuildAsync();
-        await using var host = new HPDAgentHost(runtime);
+        await using var backend = ChatBackend.InProcess(new HPDAgentHost(runtime), providers, agentId, "direct");
 
         // --session opens that session's first thread unless --thread names another; without it the first message
-        // starts a new session.
-        var target = options.Get("session") is { } session
-            ? ThreadTarget.Existing(
-                session,
-                options.Get("thread") ?? (await runtime.OpenSessionAsync(session)).ThreadId,
-                agentId)
-            : ThreadTarget.Draft(agentId);
-        var settings = new ChatSettings(
-            HPDAgentHostingServices.Create(host),
-            agentId,
-            target,
-            "direct",
-            new SelectedModel(Provider, model),
-            providers);
+        // starts a new session. The first thread comes from the sessions service, like any other client's would.
+        ThreadTarget target;
+        try
+        {
+            target = options.Get("session") is { } session
+                ? ThreadTarget.Existing(session, options.Get("thread") ?? await FirstThreadAsync(backend, session), agentId)
+                : ThreadTarget.Draft(agentId);
+        }
+        catch (InvalidOperationException exception)
+        {
+            Console.Error.WriteLine(exception.Message);
+            System.Environment.ExitCode = 1;
+            return;
+        }
+
+        var settings = backend.Settings(target, new SelectedModel(Provider, model));
 
         ChatApp app;
         try
@@ -63,5 +64,19 @@ internal static class DirectMode
 
         await using (app)
             await app.RunAsync();
+    }
+
+    /// <summary>The agent <c>direct</c> hosts, and <c>serve</c> hosts beside the demo agent.</summary>
+    public static AgentConfig AssistantConfig(string agentId, string model)
+        => new AgentConfig { Name = agentId, AllowUserQuestions = true }
+            .WithInstructions("You are a direct in-process HPD Agent. Be concise and helpful.")
+            .WithProvider(Provider, model);
+
+    private static async Task<string> FirstThreadAsync(ChatBackend backend, string sessionId)
+    {
+        var session = await backend.Services.Sessions.GetSessionAsync(sessionId)
+            ?? throw new InvalidOperationException($"No session {sessionId}.");
+        return session.FirstThreadId
+            ?? throw new InvalidOperationException($"Session {sessionId} has no thread; start one with /new.");
     }
 }

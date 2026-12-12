@@ -4,7 +4,7 @@ A terminal chat app for HPD Agent, built from three pieces:
 
 - **HPD-TUI** for the screen: transcript, prompt, dialogs, commands.
 - **HPD-Agent.TUI**, the glue: `AgentThread` turns the agent's events into transcript entries and its requests (permissions, questions) into dialogs.
-- **HPD-Agent** and **HPD-Agent.Hosting** for the agent runtime, running in the same process.
+- **HPD-Agent** and **HPD-Agent.Hosting** for the agent runtime, in the same process (`demo`, `direct`) or on a server (`connect`, through **HPD-Agent.Hosting.Remote**).
 
 The sample is meant to be copied and owned. Nothing in it is a framework API. Change the layout, drop commands you don't need and add your own. It uses only the public APIs of the packages above.
 
@@ -21,6 +21,14 @@ export OPENROUTER_API_KEY=...
 dotnet run --project samples/HPD-Agent.TUI.Sample -f net10.0 -- direct
 ```
 
+```bash
+# Host the demo agent (and an OpenRouter agent "assistant") over HTTP.
+dotnet run --project samples/HPD-Agent.TUI.Sample -f net10.0 -- serve [--urls http://localhost:5100]
+
+# In another terminal: the same chat app over that server's services.
+dotnet run --project samples/HPD-Agent.TUI.Sample -f net10.0 -- connect http://localhost:5100 [--header "Authorization=Bearer ..."]
+```
+
 `direct` takes these options:
 
 | Option | Default | Meaning |
@@ -34,7 +42,9 @@ dotnet run --project samples/HPD-Agent.TUI.Sample -f net10.0 -- direct
 
 In `demo` mode, type any message. The scripted model streams a reply and calls a tool that asks for your permission. Next it asks you a question, and then it finishes.
 
-The old test console's `server` and `coding` modes are gone. To host the runtime over HTTP, see HPD-Agent.Hosting. For the coding harness, see HPD-Agent.Harness.Coding.
+`connect <url>` takes `--agent ID` (default: the server's default agent), `--session ID`, `--thread ID`, and `--header Name=Value`, which can repeat. It fails at once if the server cannot be reached or its event and input compositions differ from this app's. `/model` lists the server's providers (`/composition/providers`), not this machine's secrets, so `/providers` and `/provider` are not available.
+
+Every mode builds one `HPDAgentHostingServices` bundle (`Shell/ChatBackend.cs`) and the chat app uses only that. For the coding harness, see HPD-Agent.Harness.Coding.
 
 ## Using it
 
@@ -81,6 +91,10 @@ An untitled session takes its title from the first message you send to it.
 | `Program.cs` | Picks the mode from the first argument |
 | `Modes/DemoMode.cs` | The demo runtime: one agent with a tool that needs permission, `AllowUserQuestions`, and the scripted model |
 | `Modes/DirectMode.cs` | The OpenRouter runtime with file-backed sessions, and the `--session`/`--thread` target |
+| `Modes/ServeMode.cs` | Hosts the demo and OpenRouter agents over HTTP with `MapHPDAgent` |
+| `Modes/ConnectMode.cs` | `connect <url>`: the chat app over the remote services |
+| `Shell/ChatBackend.cs` | The one place that creates the services bundle: in-process or `ConnectAsync` |
+| `Providers/CompositionModelSource.cs` | `/model`'s providers and models from the server's composition service |
 | `Modes/Options.cs` | `--name value` option parsing |
 | `Demo/DemoChatClient.cs` | The scripted `IChatClient` used by `demo` |
 | `Shell/ChatApp.cs` | The app: layout, the `AgentThread` wiring, prompt submit, Esc and Ctrl+C, faults, session titles |
