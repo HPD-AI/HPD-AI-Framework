@@ -33,7 +33,8 @@ public sealed class AgentContext
 
     private AgentLoopState _state;
     private readonly object _stateLock = new();
-    private volatile bool _middlewareExecuting = false;
+    private int _middlewareExecuting;
+    private InvocationScope? _invocationScope;
     private int _stateGeneration = 0;
     private readonly IEventCoordinator _events;
     private readonly IAgentEventPublisher? _threadEvents;
@@ -370,7 +371,7 @@ public sealed class AgentContext
     internal void SyncState(AgentLoopState newState)
     {
         // GUARD: Fail-fast on Agent.cs timing bugs
-        if (_middlewareExecuting)
+        if (Volatile.Read(ref _middlewareExecuting) > 0)
         {
             throw new InvalidOperationException(
                 "CRITICAL BUG: SyncState() called during middleware execution.\n\n" +
@@ -389,13 +390,54 @@ public sealed class AgentContext
     }
 
     /// <summary>
-    /// Sets the middleware execution flag.
+    /// Marks middleware as executing (or finished) on this context.
     /// Used by AgentMiddlewarePipeline to track when middleware is executing.
     /// </summary>
-    /// <param name="executing">True if middleware is executing, false otherwise</param>
+    /// <remarks>
+    /// The guard is a depth count, so a phase that ends cannot clear the mark of a phase that is still running.
+    /// Function admission and completion phases never overlap on one context: the invocation scope's serialized
+    /// lane runs them one at a time. An unmatched <c>false</c> leaves the guard clear.
+    /// </remarks>
+    /// <param name="executing">True when a middleware phase starts, false when it ends</param>
     internal void SetMiddlewareExecuting(bool executing)
     {
-        _middlewareExecuting = executing;
+        if (executing)
+        {
+            Interlocked.Increment(ref _middlewareExecuting);
+            return;
+        }
+
+        int current;
+        do
+        {
+            current = Volatile.Read(ref _middlewareExecuting);
+            if (current == 0) return;
+        }
+        while (Interlocked.CompareExchange(ref _middlewareExecuting, current - 1, current) != current);
+    }
+
+    /// <summary>
+    /// The invocation scope of this context: its serialized admission/completion lane and its one body-execution
+    /// budget. Created on first use; <paramref name="maxConcurrentBodies"/> sizes the budget when this call creates it.
+    /// </summary>
+    internal InvocationScope GetInvocationScope(int? maxConcurrentBodies = null) =>
+        Volatile.Read(ref _invocationScope) ?? CreateInvocationScope(maxConcurrentBodies);
+
+    private InvocationScope CreateInvocationScope(int? maxConcurrentBodies)
+    {
+        var size = maxConcurrentBodies
+            ?? _config?.AgenticLoop?.MaxParallelFunctions
+            ?? System.Environment.ProcessorCount * 4;
+        var created = new InvocationScope(size);
+        return Interlocked.CompareExchange(ref _invocationScope, created, null) ?? created;
+    }
+
+    /// <summary>Shares an existing scope (lane and budget) with this context. Call before the context is used.</summary>
+    internal void UseInvocationScope(InvocationScope scope)
+    {
+        ArgumentNullException.ThrowIfNull(scope);
+        if (Interlocked.CompareExchange(ref _invocationScope, scope, null) is not null)
+            throw new InvalidOperationException("The context already has an invocation scope.");
     }
 
     public async ValueTask<AgentEvent> PublishAsync(

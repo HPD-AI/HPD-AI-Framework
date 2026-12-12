@@ -35,15 +35,19 @@ internal sealed record InvocationGroup
     /// <summary>Calls in group order.</summary>
     public IReadOnlyList<FunctionCallContent> Calls { get; }
     public string ExecutionId { get; }
-    /// <summary>Plan invocation that released the group. Nothing sets it yet.</summary>
+    /// <summary>Invocation that released the group (a plan, or a body that submitted it through the scope).</summary>
     public InvocationIdentity? ParentInvocation { get; }
 
     /// <summary>Creates a group for calls that became ready together from one model response or runtime caller.</summary>
-    public static InvocationGroup ForModelCalls(IReadOnlyList<FunctionCallContent> calls, string executionId) =>
+    public static InvocationGroup ForModelCalls(
+        IReadOnlyList<FunctionCallContent> calls,
+        string executionId,
+        InvocationIdentity? parentInvocation = null) =>
         new(Guid.NewGuid().ToString("N"),
             calls.Count == 1 ? InvocationGroupKind.Single : InvocationGroupKind.ModelBatch,
             calls,
-            executionId);
+            executionId,
+            parentInvocation);
 }
 
 /// <summary>
@@ -51,7 +55,9 @@ internal sealed record InvocationGroup
 /// 1 prepare and freeze input in group order; 2 immediate typed outcomes; 3 serial BeforeFunction admission in
 /// group order, every admission finishing before any body starts; 4 an admission that ends the execution starts
 /// no body and records the rest as typed not-run outcomes; 5 the permission-state checkpoint; 6 bodies and
-/// WrapFunctionCall under bounded concurrency; 7 serial completion and AfterFunction in group order.
+/// WrapFunctionCall under the invocation scope's body budget; 7 serial completion and AfterFunction in group order.
+/// Phases 1-5 and phase 7 run through the serialized lane of the context's <see cref="InvocationScope"/>, shared
+/// across groups, outer calls and sibling plans; the lane is never held while a body runs.
 /// Returns exactly one typed outcome per submitted call, in group order.
 /// </summary>
 internal sealed class InvocationCoordinator
@@ -89,6 +95,12 @@ internal sealed class InvocationCoordinator
         if (calls.Count == 0)
             return Array.Empty<FunctionExecutionOutcome>();
 
+        var scope = agentContext.GetInvocationScope(_agenticLoopConfig?.MaxParallelFunctions);
+
+        // A body that submits nested work gives its budget permit back for the whole submission, so the
+        // orchestrator never holds a permit its children need.
+        await using var permitLoan = await scope.LendBodyPermitAsync().ConfigureAwait(false);
+
         var identities = new InvocationIdentity[calls.Count];
         for (var i = 0; i < calls.Count; i++)
         {
@@ -100,6 +112,77 @@ internal sealed class InvocationCoordinator
                 group.GroupId,
                 i);
         }
+
+        // Phases 1-5 run in the scope's serialized lane, shared with every other group on this context.
+        var (preparations, bodiesToRun) = await scope.RunInLaneAsync(
+            () => AdmitGroupAsync(group, identities, options, runConfig, agentContext, cancellationToken),
+            cancellationToken).ConfigureAwait(false);
+
+        // Phase 6: bodies and WrapFunctionCall run under the scope's body budget, outside the lane. They receive
+        // only FunctionRequest and the narrow FunctionExecutionContext, never a live mutable hook context.
+        var bodyResults = new FunctionBodyExecutionResult?[preparations.Length];
+        if (bodiesToRun)
+        {
+            var bodyTasks = new List<Task>(preparations.Length);
+            for (var index = 0; index < preparations.Length; index++)
+            {
+                if (preparations[index].ImmediateOutcome is not null) continue;
+                bodyTasks.Add(RunBodyAsync(index));
+            }
+            await Task.WhenAll(bodyTasks).ConfigureAwait(false);
+
+            async Task RunBodyAsync(int index)
+            {
+                var preparation = preparations[index];
+                try
+                {
+                    // The permit is taken only now: nothing waiting for the lane holds one.
+                    bodyResults[index] = await scope.RunBodyAsync(
+                        () => _core.ExecuteFunctionBodyAsync(preparation, agentContext, cancellationToken),
+                        cancellationToken).ConfigureAwait(false);
+                }
+                catch (Exception ex)
+                {
+                    // ExecuteFunctionBodyAsync settles its own failures, so this is a failure to start the body
+                    // (for example cancellation while waiting for a concurrency slot).
+                    var (failureOutcome, _) = FunctionExecutionCore.ClassifyBodyException(ex, cancellationToken);
+                    bodyResults[index] = new FunctionBodyExecutionResult(
+                        preparation,
+                        $"Error executing tool: {ex.Message}",
+                        new ToolResultMetadata(),
+                        ex,
+                        failureOutcome,
+                        FunctionBodySettlement.NotStarted);
+                }
+            }
+        }
+
+        // Phase 7: completion and AfterFunction run serially in group order, in the lane. This is the state commit phase.
+        return await scope.RunInLaneAsync(async () =>
+        {
+            var outcomes = new FunctionExecutionOutcome[preparations.Length];
+            for (var index = 0; index < preparations.Length; index++)
+            {
+                var outcome = preparations[index].ImmediateOutcome
+                    ?? await _core.CompleteFunctionAsync(
+                        bodyResults[index]!, runConfig, agentContext, cancellationToken).ConfigureAwait(false);
+                outcomes[index] = outcome with { Identity = identities[index] };
+            }
+
+            return (IReadOnlyList<FunctionExecutionOutcome>)outcomes;
+        }, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>Phases 1-5: prepare, immediate outcomes, serial admission, interruption and the permission checkpoint.</summary>
+    private async Task<(FunctionExecutionPreparation[] Preparations, bool BodiesToRun)> AdmitGroupAsync(
+        InvocationGroup group,
+        InvocationIdentity[] identities,
+        ChatOptions? options,
+        AgentRunConfig runConfig,
+        AgentContext agentContext,
+        CancellationToken cancellationToken)
+    {
+        var calls = group.Calls;
 
         // Phases 1-2: authority preparation completes in group order before any admission.
         var preparations = new FunctionExecutionPreparation[calls.Count];
@@ -154,61 +237,7 @@ internal sealed class InvocationCoordinator
             await PermissionStateCheckpoint.SaveAsync(agentContext, _stateFactories, cancellationToken)
                 .ConfigureAwait(false);
 
-        // Phase 6: bodies and WrapFunctionCall run under bounded concurrency. They receive only
-        // FunctionRequest and the narrow FunctionExecutionContext, never a live mutable hook context.
-        var bodyResults = new FunctionBodyExecutionResult?[preparations.Length];
-        if (bodiesToRun)
-        {
-            var maxParallel = Math.Max(1, _agenticLoopConfig?.MaxParallelFunctions ?? System.Environment.ProcessorCount * 4);
-            using var semaphore = new SemaphoreSlim(maxParallel);
-            var bodyTasks = new List<Task>(preparations.Length);
-            for (var index = 0; index < preparations.Length; index++)
-            {
-                if (preparations[index].ImmediateOutcome is not null) continue;
-                bodyTasks.Add(RunBodyAsync(index));
-            }
-            await Task.WhenAll(bodyTasks).ConfigureAwait(false);
-
-            async Task RunBodyAsync(int index)
-            {
-                var preparation = preparations[index];
-                await semaphore.WaitAsync(cancellationToken).ConfigureAwait(false);
-                try
-                {
-                    bodyResults[index] = await _core.ExecuteFunctionBodyAsync(
-                        preparation, agentContext, cancellationToken).ConfigureAwait(false);
-                }
-                catch (Exception ex)
-                {
-                    // ExecuteFunctionBodyAsync settles its own failures, so this is a failure to start the body
-                    // (for example cancellation while waiting for a concurrency slot).
-                    var (failureOutcome, _) = FunctionExecutionCore.ClassifyBodyException(ex, cancellationToken);
-                    bodyResults[index] = new FunctionBodyExecutionResult(
-                        preparation,
-                        $"Error executing tool: {ex.Message}",
-                        new ToolResultMetadata(),
-                        ex,
-                        failureOutcome,
-                        FunctionBodySettlement.NotStarted);
-                }
-                finally
-                {
-                    semaphore.Release();
-                }
-            }
-        }
-
-        // Phase 7: completion and AfterFunction run serially in group order. This is the state commit phase.
-        var outcomes = new FunctionExecutionOutcome[preparations.Length];
-        for (var index = 0; index < preparations.Length; index++)
-        {
-            var outcome = preparations[index].ImmediateOutcome
-                ?? await _core.CompleteFunctionAsync(
-                    bodyResults[index]!, runConfig, agentContext, cancellationToken).ConfigureAwait(false);
-            outcomes[index] = outcome with { Identity = identities[index] };
-        }
-
-        return outcomes;
+        return (preparations, bodiesToRun);
     }
 
     /// <summary>Builds the read-only group view once every call has been prepared and hands it to each admission context.</summary>
