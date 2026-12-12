@@ -107,6 +107,48 @@ controls access to existing and new references.
 development escape hatch. The inline budget is a final delivery guard, not an
 automatic offload selector.
 
+## Show result shapes
+
+When result shapes are on, each tool's description sent to the model ends with
+a `Returns:` line that gives the tool's result shape:
+
+```
+Search open issues by text and state.
+Returns: { items: { id: string, title: string, updated: datetime }[], total: integer }
+```
+
+Set `ToolOutputs.ShowResultShape` on the agent. A run may override it with
+`ToolOutputRunPolicy.ShowResultShape`; the run setting wins when set.
+
+| Setting | No `ToolGraph` | `ToolGraph` |
+| --- | --- | --- |
+| unset | off | on |
+| `true` | on | on |
+| `false` | off | validation error |
+
+ToolGraph needs shapes because a plan references fields of results before
+those tools run. A tool that declares no result schema shows `Returns: unknown`.
+
+The shape is compact type text, not JSON Schema. `name?:` means the field may
+be missing; `| null` means it may be null; the two are independent. `T[]` is an
+array, `{ [key]: T }` an object with free keys, and `"a" | "b"` an enumeration.
+String formats replace `string`, with `date-time` written `datetime`. A `$defs`
+reference renders as its name, and each named definition is spelled out once
+after the shape, separated by `; `, for example
+`Issue[]; Issue = { id: string, parent?: Issue | null }`. Deep nesting and text
+past the length cap are cut with `…`.
+
+Only the description changes. The input schema, invocation, events and
+inspection are unchanged, and with the setting off requests are unchanged.
+
+```json
+{
+  "name": "analyst",
+  "toolOutputs": { "showResultShape": true },
+  "toolGraph": { "maxSteps": 32 }
+}
+```
+
 ## Sensitivity levels
 
 `Public`, `Internal`, and `Restricted` classify how carefully content may be
