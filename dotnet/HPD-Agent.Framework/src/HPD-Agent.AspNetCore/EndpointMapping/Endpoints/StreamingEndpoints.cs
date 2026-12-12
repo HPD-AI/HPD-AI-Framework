@@ -39,7 +39,7 @@ internal static class StreamingEndpoints
 
         endpoints.MapPost("/sessions/{sessionId}/threads/{threadId}/context-usage",
                 async (string sessionId, string threadId, JsonElement? request, CancellationToken ct) =>
-                    await EstimateContextUsage(RouteValue.Decode(sessionId), RouteValue.Decode(threadId), request, streaming, ct))
+                    await EstimateContextUsage(RouteValue.Decode(sessionId), RouteValue.Decode(threadId), request, streaming, inputCodec, ct))
             .WithHostName(endpointName, "EstimateAgentThreadContextUsage")
             .WithSummary("Estimate model context usage for the current thread");
 
@@ -67,11 +67,13 @@ internal static class StreamingEndpoints
         AgentInputCodec inputCodec,
         CancellationToken ct = default)
     {
-        var input = ParseInputEvent(request, inputCodec);
-        if (input == null)
-            return TypedResults.BadRequest();
+        var parsed = ParseInputEvent(request, inputCodec);
+        if (parsed.Problem is not null)
+            return parsed.Problem;
 
-        var result = await streaming.SubmitInputAsync(sessionId, threadId, input, ct);
+        // The service decides whether an input is internal or unsupported, so a client reads the same
+        // InternalInput / UnsupportedInput codes whether it calls the service in-process or over HTTP.
+        var result = await streaming.SubmitInputAsync(sessionId, threadId, parsed.Input!, ct);
         return ToSubmissionHttpResult(result);
     }
 
@@ -84,10 +86,9 @@ internal static class StreamingEndpoints
         CancellationToken ct)
     {
         if (!TryParseHierarchy(context.Request.Query["hierarchy"].ToString(), out var hierarchy))
-            return TypedResults.ValidationProblem(new Dictionary<string, string[]>
-            {
-                ["InvalidEventHierarchy"] = ["Unknown hierarchy; use exactThread, directChildren, threadAndDirectChildren, descendants or threadAndDescendants."]
-            });
+            return ServiceProblems.Validation(
+                "InvalidEventHierarchy",
+                "Unknown hierarchy; use exactThread, directChildren, threadAndDirectChildren, descendants or threadAndDescendants.");
         return ToThreadStateHttpResult(
             await streaming.GetThreadStateAsync(new ThreadKey(sessionId, threadId), hierarchy, ct),
             eventCodec);
@@ -98,13 +99,27 @@ internal static class StreamingEndpoints
         string threadId,
         JsonElement? request,
         IAgentStreamingService streaming,
+        AgentInputCodec inputCodec,
         CancellationToken ct = default)
     {
-        var body = ParseContextUsageRequest(request);
-        var result = await streaming.EstimateContextUsageAsync(sessionId, threadId, body.RunConfig, ct);
+        AgentRunConfig? runConfig;
+        try
+        {
+            runConfig = request is { } body ? ParseRunConfig(body, inputCodec) : null;
+        }
+        catch (Exception ex) when (ex is JsonException or AgentRunConfigurationException)
+        {
+            return ServiceProblems.Validation(RunConfigErrorCode(ex), ex.Message);
+        }
+
+        var result = await streaming.EstimateContextUsageAsync(sessionId, threadId, runConfig, ct);
         return ToValueHttpResult(result);
     }
 
+    /// <summary>
+    /// Streams a thread's events over SSE. The wire format, including the terminal events, is documented on
+    /// <see cref="SseEventHandler"/>. A refusal before the stream starts is an ordinary HTTP problem.
+    /// </summary>
     private static async Task<IResult> ObserveEventsWithSse(
         string sessionId,
         string threadId,
@@ -113,13 +128,19 @@ internal static class StreamingEndpoints
         CancellationToken ct = default)
     {
         if (!TryParseHierarchy(context.Request.Query["hierarchy"].ToString(), out var hierarchy))
-            return TypedResults.BadRequest();
+            return ServiceProblems.Validation(
+                "InvalidEventHierarchy",
+                $"Unknown agent event hierarchy '{context.Request.Query["hierarchy"]}'.");
+
+        // Refuse a bad start position before opening an observation.
+        if (!SseEventHandler.TryReadStart(context.Request, new ThreadKey(sessionId, threadId), out _, out var startProblem))
+            return ServiceProblems.Validation(startProblem!.Value.Code, startProblem.Value.Message);
 
         var leaseResult = await streaming.ObserveThreadEventsAsync(new ThreadKey(sessionId, threadId), hierarchy, ct);
-        if (leaseResult.Status == AgentServiceStatus.NotFound)
-            return TypedResults.NotFound();
+        if (leaseResult.Status != AgentServiceStatus.Success || leaseResult.Value is null)
+            return ToValueHttpResult(leaseResult);
 
-        await using var observation = leaseResult.Value!;
+        await using var observation = leaseResult.Value;
         await SseEventHandler.StreamEventsAsync(context, observation, ct);
         return TypedResults.Empty;
     }
@@ -144,24 +165,32 @@ internal static class StreamingEndpoints
         return true;
     }
 
-    private static AgentInputEvent? ParseInputEvent(
+    private readonly record struct ParsedInput(AgentInputEvent? Input, IResult? Problem);
+
+    private static ParsedInput ParseInputEvent(
         JsonElement request,
         AgentInputCodec inputCodec)
     {
         if (request.ValueKind != JsonValueKind.Object)
-            return null;
+            return Refused("InvalidInput", "The request body must be an agent input event object.");
 
+        var typed = TryGetPropertyIgnoreCase(request, "type", out _);
         try
         {
-            return inputCodec.DeserializePublic(request.GetRawText());
+            // The full codec, not DeserializePublic: whether an input is internal is the service's answer.
+            return new ParsedInput(inputCodec.Deserialize(request.GetRawText()), null);
         }
-        catch (JsonException)
+        catch (UnknownAgentInputDiscriminatorException ex)
         {
-            // A typed but unknown/malformed envelope is an invalid request. An
-            // untyped object may still be the text convenience shape below.
+            return Refused("UnsupportedInput", ex.Message);
         }
-        if (TryGetPropertyIgnoreCase(request, "type", out _))
-            return null;
+        catch (Exception ex) when (ex is JsonException or AgentRunConfigurationException)
+        {
+            // A typed but malformed envelope is an invalid request. An untyped object may still be the text
+            // convenience shape below.
+            if (typed)
+                return Refused(RunConfigErrorCodeOr(ex, "InvalidInput"), ex.Message);
+        }
 
         var text = TryGetPropertyIgnoreCase(request, "text", out var textElement) && textElement.ValueKind == JsonValueKind.String
             ? textElement.GetString()
@@ -172,34 +201,41 @@ internal static class StreamingEndpoints
         var agentId = TryGetPropertyIgnoreCase(request, "agentId", out var agentElement) && agentElement.ValueKind == JsonValueKind.String
             ? agentElement.GetString()
             : null;
-        AgentRunConfig? runConfig = null;
-        if (TryGetPropertyIgnoreCase(request, "runConfig", out var runConfigElement) &&
-            runConfigElement.ValueKind is not JsonValueKind.Null and not JsonValueKind.Undefined)
+        AgentRunConfig? runConfig;
+        try
         {
-            runConfig = HpdAgentConfigSerializer.DeserializeRunConfig(
-                runConfigElement.GetRawText(), inputCodec.ProviderComposition);
+            runConfig = ParseRunConfig(request, inputCodec);
         }
-        return string.IsNullOrWhiteSpace(text)
-            ? null
-            : new UserMessagesInputEvent { Messages = [new ChatMessage(ChatRole.User, text)],
-                RunConfig = runConfig,
-                ClientInputId = clientInputId,
-                AgentId = agentId
-            };
+        catch (Exception ex) when (ex is JsonException or AgentRunConfigurationException)
+        {
+            return Refused(RunConfigErrorCode(ex), ex.Message);
+        }
+        if (string.IsNullOrWhiteSpace(text))
+            return Refused("InvalidInput", "An input needs a typed agent input envelope or a non-empty 'text'.");
+        return new ParsedInput(new UserMessagesInputEvent
+        {
+            Messages = [new ChatMessage(ChatRole.User, text)],
+            RunConfig = runConfig,
+            ClientInputId = clientInputId,
+            AgentId = agentId
+        }, null);
+
+        static ParsedInput Refused(string code, string message) =>
+            new(null, ServiceProblems.Validation(code, message));
     }
 
-    private static ContextUsageRequest ParseContextUsageRequest(JsonElement? request)
-    {
-        if (request is { ValueKind: JsonValueKind.Object } body)
-        {
-            return JsonSerializer.Deserialize(
-                    body.GetRawText(),
-                    HPDAgentApiJsonSerializerContext.Default.ContextUsageRequest)
-                ?? new ContextUsageRequest(null);
-        }
+    private static string RunConfigErrorCode(Exception ex) => RunConfigErrorCodeOr(ex, "InvalidRunConfig");
 
-        return new ContextUsageRequest(null);
-    }
+    private static string RunConfigErrorCodeOr(Exception ex, string fallback) =>
+        ex is AgentRunConfigurationException configuration ? configuration.Code : fallback;
+
+    /// <summary>Reads <c>runConfig</c> with the provider-aware serializer; the input and context-usage paths share it.</summary>
+    private static AgentRunConfig? ParseRunConfig(JsonElement request, AgentInputCodec inputCodec) =>
+        request.ValueKind == JsonValueKind.Object &&
+        TryGetPropertyIgnoreCase(request, "runConfig", out var runConfigElement) &&
+        runConfigElement.ValueKind is not JsonValueKind.Null and not JsonValueKind.Undefined
+            ? HpdAgentConfigSerializer.DeserializeRunConfig(runConfigElement.GetRawText(), inputCodec.ProviderComposition)
+            : null;
 
     private static bool TryGetPropertyIgnoreCase(JsonElement element, string name, out JsonElement value)
     {
@@ -240,14 +276,7 @@ internal static class StreamingEndpoints
         return result.Status switch
         {
             AgentServiceStatus.Success => TypedResults.Accepted(string.Empty, result.Value),
-            AgentServiceStatus.NotFound => TypedResults.NotFound(),
-            AgentServiceStatus.Conflict => ConflictProblem(result),
-            AgentServiceStatus.ValidationError => TypedResults.ValidationProblem(new Dictionary<string, string[]>
-            {
-                [result.ErrorCode ?? "ValidationError"] = result.ErrorMessages?.ToArray()
-                    ?? [result.ErrorMessage ?? "Validation failed."]
-            }),
-            _ => TypedResults.StatusCode(StatusCodes.Status500InternalServerError)
+            _ => ToFailureHttpResult(result)
         };
     }
 
@@ -256,32 +285,21 @@ internal static class StreamingEndpoints
         return result.Status switch
         {
             AgentServiceStatus.Success => TypedResults.Ok(result.Value),
-            AgentServiceStatus.NotFound => TypedResults.NotFound(),
-            AgentServiceStatus.Conflict => ConflictProblem(result),
-            AgentServiceStatus.ValidationError => TypedResults.ValidationProblem(new Dictionary<string, string[]>
-            {
-                [result.ErrorCode ?? "ValidationError"] = result.ErrorMessages?.ToArray()
-                    ?? [result.ErrorMessage ?? "Validation failed."]
-            }),
-            _ => TypedResults.StatusCode(StatusCodes.Status500InternalServerError)
+            _ => ToFailureHttpResult(result)
         };
     }
 
-    private static IResult ConflictProblem(AgentServiceResult result)
-        => Results.Json(new Dictionary<string, string[]>
+    private static IResult ToFailureHttpResult<T>(AgentServiceResult<T> result)
+    {
+        return result.Status switch
         {
-            [result.ErrorCode ?? "Conflict"] = result.ErrorMessages?.ToArray()
-                ?? [result.ErrorMessage ?? "The requested operation conflicts with the current thread state."]
-        }, HPDAgentAspNetCoreJsonSerializerContext.Default.DictionaryStringStringArray,
-            statusCode: StatusCodes.Status409Conflict);
-
-    private static IResult ConflictProblem<T>(AgentServiceResult<T> result)
-        => Results.Json(new Dictionary<string, string[]>
-        {
-            [result.ErrorCode ?? "Conflict"] = result.ErrorMessages?.ToArray()
-                ?? [result.ErrorMessage ?? "The requested operation conflicts with the current thread state."]
-        }, HPDAgentAspNetCoreJsonSerializerContext.Default.DictionaryStringStringArray,
-            statusCode: StatusCodes.Status409Conflict);
+            AgentServiceStatus.NotFound => TypedResults.NotFound(),
+            AgentServiceStatus.Conflict => ServiceProblems.Conflict(
+                result, "Conflict", "The requested operation conflicts with the current thread state."),
+            AgentServiceStatus.ValidationError => ServiceProblems.Validation(result, "ValidationError", "Validation failed."),
+            _ => TypedResults.StatusCode(StatusCodes.Status500InternalServerError)
+        };
+    }
 
 }
 

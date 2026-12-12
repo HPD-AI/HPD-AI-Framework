@@ -18,7 +18,6 @@ namespace HPD.Agent.AspNetCore.Serialization;
 [JsonSerializable(typeof(Dictionary<string, string[]>))]
 [JsonSerializable(typeof(Microsoft.AspNetCore.Mvc.ProblemDetails))]
 [JsonSerializable(typeof(Microsoft.AspNetCore.Http.HttpValidationProblemDetails))]
-[JsonSerializable(typeof(MiddlewareResponseConflictResponse))]
 // Microsoft.Extensions.AI payloads inside run/judge records
 [JsonSerializable(typeof(ChatMessage))]
 [JsonSerializable(typeof(List<ChatMessage>))]
