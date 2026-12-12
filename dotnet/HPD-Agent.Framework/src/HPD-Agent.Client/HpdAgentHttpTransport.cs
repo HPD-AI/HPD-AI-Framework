@@ -199,14 +199,22 @@ public sealed class HpdAgentHttpTransport
         var options = reconnectOptions ?? new HpdAgentSseReconnectOptions();
         var reconnects = 0;
         var currentAfter = lastEventId;
+        // With reconnect disabled the caller parses fell-behind and error itself, so they pass through unchanged.
+        var handleTerminalEvents = options.ReconnectOnEnd || options.MaxReconnects > 0;
         while (true)
         {
             cancellationToken.ThrowIfCancellationRequested();
             var attemptQuery = CopyQuery(query);
             if (currentAfter is not null)
+            {
+                // The server refuses from and after together; a resume position replaces the start selector.
+                attemptQuery.Remove("from");
                 attemptQuery["after"] = currentAfter;
+            }
             var receivedAny = false;
             string? terminalReason = null;
+            string? terminalCode = null;
+            var fellBehind = false;
             await using var enumerator = StreamSseOnceAsync(
                     path,
                     attemptQuery,
@@ -232,18 +240,44 @@ public sealed class HpdAgentHttpTransport
                     break;
                 }
 
+                if (handleTerminalEvents && IsTerminalEvent(current.EventName))
+                {
+                    // The server ends the response normally right after a terminal event.
+                    if (current.EventName == "fell-behind")
+                    {
+                        if (!TryReadFellBehindCursor(current.Data, out var cursor))
+                        {
+                            throw new HpdAgentStreamException(
+                                "The server's fell-behind event did not carry a valid cursor.");
+                        }
+                        currentAfter = cursor;
+                        fellBehind = true;
+                        break;
+                    }
+                    var (code, message) = ReadStreamError(current.Data);
+                    // The same cursor fails again, so reconnecting cannot help.
+                    if (code == "CursorBeyondHead")
+                        throw new HpdAgentStreamException(message, code);
+                    terminalReason = message;
+                    terminalCode = code;
+                    break;
+                }
+
                 receivedAny = true;
                 if (!string.IsNullOrWhiteSpace(current.Id))
                     currentAfter = current.Id;
                 yield return current;
             }
 
-            if (!options.ReconnectOnEnd && terminalReason is null)
+            if (!options.ReconnectOnEnd && terminalReason is null && !fellBehind)
                 yield break;
             if (reconnects >= options.MaxReconnects)
             {
                 if (terminalReason is not null)
-                    throw new HpdAgentStreamException(terminalReason);
+                    throw new HpdAgentStreamException(terminalReason, terminalCode);
+                if (fellBehind)
+                    throw new HpdAgentStreamException(
+                        "The stream fell behind and the reconnect budget is exhausted.", "FellBehind");
                 yield break;
             }
 
@@ -252,13 +286,42 @@ public sealed class HpdAgentHttpTransport
             onReconnect?.Invoke(new HpdAgentSseReconnectDiagnostic(
                 reconnects,
                 options.MaxReconnects,
-                terminalReason ?? (receivedAny ? "Stream ended." : "No events received."),
+                terminalReason ?? (fellBehind ? "Stream fell behind." : receivedAny ? "Stream ended." : "No events received."),
                 currentAfter,
                 delay,
                 terminalReason is null));
             if (delay > TimeSpan.Zero)
                 await Task.Delay(delay, cancellationToken).ConfigureAwait(false);
         }
+    }
+
+    private static bool IsTerminalEvent(string eventName) =>
+        eventName is "fell-behind" or "error";
+
+    private static bool TryReadFellBehindCursor(JsonElement data, out string cursor)
+    {
+        cursor = string.Empty;
+        if (data.ValueKind == JsonValueKind.Object &&
+            data.TryGetProperty("cursor", out var token) && token.ValueKind == JsonValueKind.String &&
+            HpdAgentSseAppliedCursor.TryParse(token.GetString(), out var parsed))
+        {
+            cursor = parsed.Value;
+            return true;
+        }
+        return false;
+    }
+
+    private static (string? Code, string Message) ReadStreamError(JsonElement data)
+    {
+        string? code = null, message = null;
+        if (data.ValueKind == JsonValueKind.Object)
+        {
+            if (data.TryGetProperty("code", out var c) && c.ValueKind == JsonValueKind.String)
+                code = c.GetString();
+            if (data.TryGetProperty("message", out var m) && m.ValueKind == JsonValueKind.String)
+                message = m.GetString();
+        }
+        return (code, string.IsNullOrWhiteSpace(message) ? $"The event stream failed ({code ?? "unknown"})." : message);
     }
 
     internal HttpRequestMessage CreateRequest(
@@ -578,6 +641,16 @@ public class HpdAgentStreamException : Exception
         : base(message)
     {
     }
+
+    /// <summary>Creates an exception for a server <c>error</c> terminal event.</summary>
+    public HpdAgentStreamException(string message, string? code)
+        : base(message)
+    {
+        Code = code;
+    }
+
+    /// <summary>The server's error code (<c>CursorBeyondHead</c>, <c>StreamFailed</c>), when the server reported one.</summary>
+    public string? Code { get; }
 
     public HpdAgentStreamException(string message, Exception innerException)
         : base(message, innerException)

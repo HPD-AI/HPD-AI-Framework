@@ -83,6 +83,107 @@ public sealed class HpdAgentHttpTransportTests
         Assert.Equal("1", handler.Requests[1].Headers.GetValues("Last-Event-ID").Single());
     }
 
+    private static readonly HpdAgentSseReconnectOptions FastReconnect = new()
+    {
+        MaxReconnects = 2,
+        InitialDelay = TimeSpan.Zero,
+        MaxDelay = TimeSpan.Zero
+    };
+
+    private static async Task<List<HpdAgentSseMessage>> ReadAll(
+        HpdAgentClientBase client,
+        IReadOnlyDictionary<string, string?>? query,
+        HpdAgentSseReconnectOptions options)
+    {
+        var messages = new List<HpdAgentSseMessage>();
+        await foreach (var message in client.Transport.StreamSseAsync(
+            "/events", query, lastEventId: null, options, onReconnect: null, CancellationToken.None))
+        {
+            messages.Add(message);
+        }
+        return messages;
+    }
+
+    [Fact]
+    public async Task SseFellBehind_ReconnectResumesFromCarriedCursor()
+    {
+        var handler = new SequenceHandler(
+            static _ => EventStream(
+                "event: agent-event\nid: 1\ndata: {\"value\":1}\n\n" +
+                "event: fell-behind\ndata: {\"cursor\":\"7\"}\n\n"),
+            static _ => EventStream("event: agent-event\nid: 8\ndata: {\"value\":8}\n\n"));
+        using var client = Client(handler);
+
+        var messages = await ReadAll(client, null, FastReconnect with { MaxReconnects = 1 });
+
+        Assert.Equal(["1", "8"], messages.Select(static m => m.Id));
+        Assert.Contains("after=7", handler.Requests[1].RequestUri!.Query, StringComparison.Ordinal);
+        Assert.Equal("7", handler.Requests[1].Headers.GetValues("Last-Event-ID").Single());
+    }
+
+    [Fact]
+    public async Task SseError_CursorBeyondHead_ThrowsAndDoesNotReconnect()
+    {
+        var handler = new SequenceHandler(
+            static _ => EventStream(
+                "event: error\ndata: {\"code\":\"CursorBeyondHead\",\"message\":\"past head\"}\n\n"),
+            static _ => EventStream("event: agent-event\nid: 1\ndata: {}\n\n"));
+        using var client = Client(handler);
+
+        var error = await Assert.ThrowsAsync<HpdAgentStreamException>(
+            () => ReadAll(client, null, FastReconnect));
+
+        Assert.Equal("CursorBeyondHead", error.Code);
+        Assert.Equal("past head", error.Message);
+        Assert.Single(handler.Requests);
+    }
+
+    [Fact]
+    public async Task SseError_StreamFailed_RetriesWithinBudgetThenThrowsWithCode()
+    {
+        var handler = new SequenceHandler(
+            static _ => EventStream("event: error\ndata: {\"code\":\"StreamFailed\",\"message\":\"boom\"}\n\n"));
+        using var client = Client(handler);
+
+        var error = await Assert.ThrowsAsync<HpdAgentStreamException>(
+            () => ReadAll(client, null, FastReconnect with { MaxReconnects = 1 }));
+
+        Assert.Equal("StreamFailed", error.Code);
+        Assert.Equal(2, handler.Requests.Count);
+    }
+
+    [Fact]
+    public async Task SseReconnect_DropsFromOnceACursorExists()
+    {
+        var handler = new SequenceHandler(
+            static _ => EventStream("event: agent-event\nid: 3\ndata: {\"value\":3}\n\n"),
+            static _ => EventStream("event: agent-event\nid: 4\ndata: {\"value\":4}\n\n"));
+        using var client = Client(handler);
+        var query = new Dictionary<string, string?> { ["from"] = "live" };
+
+        await ReadAll(client, query, FastReconnect with { MaxReconnects = 1 });
+
+        Assert.Contains("from=live", handler.Requests[0].RequestUri!.Query, StringComparison.Ordinal);
+        Assert.DoesNotContain("from=", handler.Requests[1].RequestUri!.Query, StringComparison.Ordinal);
+        Assert.Contains("after=3", handler.Requests[1].RequestUri!.Query, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task SseTerminalEvents_SurfaceUnchangedWhenReconnectDisabled()
+    {
+        var handler = new SequenceHandler(
+            static _ => EventStream(
+                "event: fell-behind\ndata: {\"cursor\":\"7\"}\n\n" +
+                "event: error\ndata: {\"code\":\"CursorBeyondHead\",\"message\":\"x\"}\n\n"));
+        using var client = Client(handler);
+
+        var messages = await ReadAll(client, null, HpdAgentSseReconnectOptions.Disabled);
+
+        Assert.Equal(["fell-behind", "error"], messages.Select(static m => m.EventName));
+        Assert.Equal("7", messages[0].Data.GetProperty("cursor").GetString());
+        Assert.Single(handler.Requests);
+    }
+
     [Fact]
     public async Task SseParsing_SkipsInvalidBlocksAndHandlesMultilineAndFinalEvents()
     {
