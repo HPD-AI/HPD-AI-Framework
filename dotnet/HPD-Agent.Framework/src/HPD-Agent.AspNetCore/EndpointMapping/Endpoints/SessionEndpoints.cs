@@ -84,10 +84,7 @@ internal static class SessionEndpoints
         }
         catch (Exception ex)
         {
-            return TypedResults.ValidationProblem(new Dictionary<string, string[]>
-            {
-                ["CreateSessionError"] = [ex.Message]
-            });
+            return ServiceProblems.Validation("CreateSessionError", ex.Message);
         }
     }
 
@@ -102,10 +99,7 @@ internal static class SessionEndpoints
         }
         catch (Exception ex)
         {
-            return TypedResults.ValidationProblem(new Dictionary<string, string[]>
-            {
-                ["SearchSessionsError"] = [ex.Message]
-            });
+            return ServiceProblems.Validation("SearchSessionsError", ex.Message);
         }
     }
 
@@ -125,10 +119,7 @@ internal static class SessionEndpoints
         }
         catch (Exception ex)
         {
-            return TypedResults.ValidationProblem(new Dictionary<string, string[]>
-            {
-                ["GetSessionError"] = [ex.Message]
-            });
+            return ServiceProblems.Validation("GetSessionError", ex.Message);
         }
     }
 
@@ -145,10 +136,7 @@ internal static class SessionEndpoints
         }
         catch (Exception ex)
         {
-            return TypedResults.ValidationProblem(new Dictionary<string, string[]>
-            {
-                ["UpdateSessionError"] = [ex.Message]
-            });
+            return ServiceProblems.Validation("UpdateSessionError", ex.Message);
         }
     }
 
@@ -167,10 +155,7 @@ internal static class SessionEndpoints
         }
         catch (Exception ex)
         {
-            return TypedResults.ValidationProblem(new Dictionary<string, string[]>
-            {
-                ["DeleteSessionError"] = [ex.Message]
-            });
+            return ServiceProblems.Validation("DeleteSessionError", ex.Message);
         }
     }
 
