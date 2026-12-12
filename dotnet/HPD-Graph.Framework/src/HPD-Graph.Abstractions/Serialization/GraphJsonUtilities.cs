@@ -1,7 +1,5 @@
-using System.Runtime.CompilerServices;
 using System.Text.Json;
 using System.Text.Json.Serialization;
-using System.Text.Json.Serialization.Metadata;
 
 namespace HPD.Graph.Abstractions.Serialization;
 
@@ -22,9 +20,6 @@ public static class GraphJsonUtilities
         options.TypeInfoResolverChain.Clear();
         options.TypeInfoResolverChain.Add(GraphConfigJsonSerializerContext.Default);
         options.TypeInfoResolverChain.Add(GraphJsonSerializerContext.Default);
-
-        if (RuntimeFeature.IsDynamicCodeSupported)
-            options.TypeInfoResolverChain.Add(new DefaultJsonTypeInfoResolver());
 
         if (makeReadOnly)
             options.MakeReadOnly();

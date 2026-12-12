@@ -14,7 +14,6 @@
     <RootNamespace>HPD.Graph.Abstractions</RootNamespace>
     <AssemblyName>HPD.Graph.Abstractions</AssemblyName>
     <IsPackable>true</IsPackable>
-    <NoWarn>$(NoWarn);IL2026;IL3050</NoWarn>
 
     <!-- Package metadata -->
     <PackageId>HPD-Graph.Abstractions</PackageId>
