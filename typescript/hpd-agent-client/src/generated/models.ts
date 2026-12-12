@@ -80,6 +80,8 @@ export type PreviousHistoryLimit = PreviousHistoryLimitPreviousItemCountLimit | 
 
 export type ProviderAuthentication = ProviderAuthenticationApiKeyProviderAuthentication | ProviderAuthenticationOAuthProviderAuthentication | ProviderAuthenticationExternalIdentityProviderAuthentication | ProviderAuthenticationAnonymousProviderAuthentication;
 
+export type ProviderAuthorizationChallenge = ProviderAuthorizationChallengeBrowserAuthorizationChallenge | ProviderAuthorizationChallengeDeviceAuthorizationChallenge;
+
 export type ThreadForkCompaction = ThreadForkCompactionInheritThreadForkCompaction | ThreadForkCompactionDisableThreadForkCompaction | ThreadForkCompactionApplyThreadForkCompaction;
 
 export type ToolCallContent = ToolCallContentFunctionCallContent | ToolCallContentMcpServerToolCallContent | ToolCallContentImageGenerationToolCallContent | ToolCallContentCodeInterpreterToolCallContent | ToolCallContentWebSearchToolCallContent | ToolCallContentBase;
@@ -556,6 +558,10 @@ export interface AutomaticCompactionPolicy {
   continuation?: number | null;
 }
 
+export interface BeginProviderSignInRequest {
+  flow: string;
+}
+
 export interface CapabilityActionDto {
   name: string;
   description: string;
@@ -847,6 +853,11 @@ export interface CompactionStrategySummarizingCompaction {
   summarizer?: null | ChatClientConfig;
   instructions?: string | null;
   evidence?: CompactionEvidenceOptions | null;
+}
+
+export interface CompleteProviderBrowserSignInRequest {
+  transactionId: string;
+  callbackUri: string;
 }
 
 export interface ConsecutiveErrorPolicy {
@@ -21165,6 +21176,14 @@ export interface ProcessLocalPartDto {
   details: Record<string, string>;
 }
 
+export interface ProviderAccountDto {
+  providerKey: string;
+  backendKey: string;
+  accountId: string;
+  status: string;
+  expiresAt: string | null;
+}
+
 export interface ProviderAuthenticationAnonymousProviderAuthentication {
   type: "anonymous";
 }
@@ -21187,6 +21206,35 @@ export interface ProviderAuthenticationOAuthProviderAuthentication {
   storeKey?: string | null;
 }
 
+export interface ProviderAuthorizationChallengeBrowserAuthorizationChallenge {
+  type?: "browser" | null;
+  authorizationUri: string;
+  redirectUri: string;
+  transactionId: string;
+  providerKey: string;
+  backendKey: string;
+  accountId: string;
+  expiresAt?: string | null;
+}
+
+export interface ProviderAuthorizationChallengeDeviceAuthorizationChallenge {
+  type?: "device" | null;
+  verificationUri: string;
+  userCode: string;
+  verificationUriComplete?: string | null;
+  transactionId: string;
+  providerKey: string;
+  backendKey: string;
+  accountId: string;
+  expiresAt?: string | null;
+}
+
+export interface ProviderConnectionTestResult {
+  succeeded: boolean;
+  elapsed: string;
+  failure: string | null;
+}
+
 export interface ProviderDescriptorDto {
   key: string;
   displayName: string;
@@ -21195,6 +21243,18 @@ export interface ProviderDescriptorDto {
   documentationUri: string | null;
   secretNames: Array<string>;
   models: Array<ProviderModelDescriptorDto>;
+}
+
+export interface ProviderDeviceAuthorizationStatus {
+  transactionId: string;
+  status: number;
+  nextPollAt?: string | null;
+  diagnosticCode?: string | null;
+}
+
+export interface ProviderDisconnectResult {
+  localStateDeleted: boolean;
+  remoteRevocation?: null | ProviderRevocationResult;
 }
 
 export interface ProviderModelDescriptorDto {
@@ -21217,6 +21277,18 @@ export interface ProviderReference {
   key: string;
   backend?: string | null;
   authentication?: null | ProviderAuthentication;
+}
+
+export interface ProviderRevocationResult {
+  revoked: boolean;
+  diagnosticCode?: string | null;
+}
+
+export interface ProviderSignInMethodDto {
+  providerKey: string;
+  backendKey: string;
+  flows: Array<string>;
+  supportsRevocation: boolean;
 }
 
 export interface RateResponse {
@@ -21486,6 +21558,11 @@ export interface SystemInstructionsRunConfig {
   append?: string | null;
 }
 
+export interface TestProviderConnectionRequest {
+  authentication: ProviderAuthentication;
+  modelId: string;
+}
+
 export interface TextToSpeechClientConfig {
   voiceId?: string | null;
   language?: string | null;
@@ -21523,6 +21600,12 @@ export interface ThreadDto {
   totalForks: number;
   metadata?: unknown;
   parentThread?: null | ThreadKey;
+}
+
+export interface ThreadExecutionCancellationDto {
+  threadExecutionId: string;
+  status: string;
+  cancellationApplied: boolean;
 }
 
 export interface ThreadExecutionDto {
