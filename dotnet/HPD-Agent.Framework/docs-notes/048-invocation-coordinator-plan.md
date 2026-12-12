@@ -48,3 +48,11 @@ Missing against 048:
 ## Test strategy
 
 The existing suites (`HPD-Agent.Tests`, `Permissions.Tests`, `ActionInvocation.Tests`, `Extensibility.Tests`, `Harness.Coding.Tests`, `ToolHarness.Runtime.Tests`, `AIFunctionContracts.AotSmoke`) are the regression net and must stay green per commit. New tests per 048 section 14 Acceptance > Core and Middleware: Group correctness per kind, set-level decision on first call, no overlapping admission/completion, permission denial before any body, re-entry rejection, typed failures, individual provider responses preserved.
+
+## Status: phase 1a/1b landed
+
+- `InvocationCoordinator` (internal, `Agent/InvocationCoordinator.cs`) owns phases 1-7. `FunctionCallProcessor` (single and parallel model calls) and `AgentRuntimeFunctionExecutor` both submit an `InvocationGroup`; a single call is a group of one. `FunctionExecutionCore` keeps the per-call phases (`PrepareFunction`, `AdmitPreparedFunctionAsync`, `ExecuteFunctionBodyAsync`, `CompleteFunctionAsync`); `ExecuteFunctionAsync` and the `admit` flag are gone.
+- `InvocationGroupView` (`BeforeFunctionContext.Group`), `InvocationGroupKind`, `InvocationGroupCall` and `InvocationIdentity` are public (`Middleware/InvocationGroupView.cs`). Identity lives on invocations only; no agent identity on thread records. Plan, step, item and attempt members exist and are unset.
+- `BeforeParallelBatchAsync`, `BeforeParallelBatchContext`, `ParallelFunctionInfo`, the pipeline execute/dispatch methods, the `before_parallel_batch` state events and the harness forwarding are removed. `PermissionMiddleware` authorizes in `BeforeFunctionAsync` only.
+- Kept: the `after_parallel_batch` state snapshot/changed events, emitted for model batches of two or more calls.
+- Deferred to 1c/1d and later: serialized lane, client tool dispatch move, child `FunctionExecutionContext` factory, `replan_required`, result-policy hooks, sensitivity. `test/HPD-Agent.DxAudit/baseline/api-surface.json` was already stale before this phase and still lists the removed hook types; regenerate it with the other drift.
