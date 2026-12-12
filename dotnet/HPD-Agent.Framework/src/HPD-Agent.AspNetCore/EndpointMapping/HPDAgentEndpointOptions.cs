@@ -21,5 +21,8 @@ public sealed class HPDAgentEndpointOptions
     public bool MapRuntimeExtensions { get; set; } = true;
     public bool MapRuntimeExtensionManagement { get; set; }
 
+    /// <summary>Maps the provider sign-in, account, and connection-test routes under <c>/composition/providers</c>.</summary>
+    public bool MapProviderAccounts { get; set; } = true;
+
     public Action<RouteGroupBuilder>? ConfigureRoutes { get; set; }
 }

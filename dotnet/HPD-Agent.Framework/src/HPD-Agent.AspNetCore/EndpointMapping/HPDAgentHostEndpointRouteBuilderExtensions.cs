@@ -76,13 +76,14 @@ public static class HPDAgentHostEndpointRouteBuilderExtensions
         MapRuntimeEndpoints(endpoints, routeGroup, name, options);
         if (options.MapClientToolProviders)
             MapClientToolProviderEndpoints(endpoints, routeGroup, ResolveEndpointName(name));
-        if (options.MapAgents || options.MapRuntimeExtensionManagement)
+        if (options.MapAgents || options.MapRuntimeExtensionManagement || options.MapProviderAccounts)
             MapAdministrationEndpoints(
                 endpoints,
                 routeGroup,
                 name,
                 mapAgentDefinitions: options.MapAgents,
-                mapRuntimeExtensionManagement: options.MapRuntimeExtensionManagement);
+                mapRuntimeExtensionManagement: options.MapRuntimeExtensionManagement,
+                mapProviderAccounts: options.MapProviderAccounts);
         options.ConfigureRoutes?.Invoke(routeGroup);
 
         // Record the mount for consumers in the same host, such as Agent Studio. Only an app-root
@@ -155,7 +156,8 @@ public static class HPDAgentHostEndpointRouteBuilderExtensions
             routeGroup,
             name,
             options.MapAgentDefinitions,
-            options.MapRuntimeExtensionManagement);
+            options.MapRuntimeExtensionManagement,
+            options.MapProviderAccounts);
         return routeGroup;
     }
 
@@ -232,10 +234,16 @@ public static class HPDAgentHostEndpointRouteBuilderExtensions
         RouteGroupBuilder routeGroup,
         string name,
         bool mapAgentDefinitions,
-        bool mapRuntimeExtensionManagement)
+        bool mapRuntimeExtensionManagement,
+        bool mapProviderAccounts)
     {
         if (mapRuntimeExtensionManagement)
             routeGroup.MapRuntimeAgentExtensionManagement();
+        if (mapProviderAccounts)
+            ProviderAccountEndpoints.Map(
+                routeGroup,
+                endpoints.ServiceProvider.GetRequiredService<IHPDAgentHostingServicesProvider>().Get(name).ProviderAccounts,
+                ResolveEndpointName(name));
         if (mapAgentDefinitions)
         {
             var hostingServices = endpoints.ServiceProvider

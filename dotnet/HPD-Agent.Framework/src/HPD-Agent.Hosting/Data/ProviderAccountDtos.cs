@@ -49,3 +49,17 @@ public sealed record ProviderConnectionTestRequest(
 /// <param name="Elapsed">How long the request took.</param>
 /// <param name="Failure">Why it failed, safe to show; null when it succeeded.</param>
 public sealed record ProviderConnectionTestResult(bool Succeeded, TimeSpan Elapsed, string? Failure);
+
+/// <summary>Starts a sign-in for the account named by the route.</summary>
+/// <param name="Flow">The <see cref="Providers.ProviderAuthorizationFlow"/> name, for example <c>AuthorizationCodePkce</c> or <c>DeviceAuthorization</c>.</param>
+public sealed record BeginProviderSignInRequest(string Flow);
+
+/// <summary>Finishes a browser sign-in for the account named by the route.</summary>
+/// <param name="TransactionId">The transaction id of the challenge that <c>BeginSignIn</c> returned.</param>
+/// <param name="CallbackUri">The URL the provider redirected the browser to. It carries the authorization code; never log it.</param>
+public sealed record CompleteProviderBrowserSignInRequest(string TransactionId, Uri CallbackUri);
+
+/// <summary>A connection test for the provider and backend named by the route.</summary>
+/// <param name="Authentication">The API key or account to use; never the key itself.</param>
+/// <param name="ModelId">The model to ask.</param>
+public sealed record TestProviderConnectionRequest(Providers.ProviderAuthentication Authentication, string ModelId);
