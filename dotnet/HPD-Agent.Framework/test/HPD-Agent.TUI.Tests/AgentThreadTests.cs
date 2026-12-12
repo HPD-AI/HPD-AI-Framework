@@ -718,6 +718,7 @@ public sealed class AgentThreadRemoteTests() : AgentThreadScenarios(HostMode.Rem
 
         // The run may finish before the event stream connects: its committed events are read from the journal.
         await host.WaitForEntryAsync(transcript, entry => IsFinalAssistant(entry, "ok"), "the answer is shown");
+        await host.WaitUntilAsync(thread, projection => projection.Execution?.Status == ThreadExecutionViewStatus.Succeeded, "the run ends");
         Assert.Equal(["hello", "ok"], await host.ReadAsync(thread, projection => projection.Transcript.Select(message => message.Text).ToArray()));
         Assert.Equal(2, (await host.EntriesAsync(transcript)).Count);
     }
