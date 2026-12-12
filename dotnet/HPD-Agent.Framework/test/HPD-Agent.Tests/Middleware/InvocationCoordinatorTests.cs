@@ -67,10 +67,6 @@ public sealed class InvocationCoordinatorTests
             Assert.Equal(outcomes[index].CallId, identity.ProviderCallId);
             Assert.NotEqual(identity.ProviderCallId, identity.InvocationId);
             Assert.Null(identity.ParentInvocationId);
-            Assert.Null(identity.PlanId);
-            Assert.Null(identity.StepId);
-            Assert.Null(identity.ItemId);
-            Assert.Null(identity.Attempt);
         }
     }
 

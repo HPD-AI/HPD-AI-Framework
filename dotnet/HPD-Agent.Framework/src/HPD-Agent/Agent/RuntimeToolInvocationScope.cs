@@ -44,7 +44,7 @@ internal sealed class RuntimeToolInvocationScope : IToolInvocationScope
         _eventCoordinator = eventCoordinator ?? throw new ArgumentNullException(nameof(eventCoordinator));
     }
 
-    public async Task<InvocationGroupResult> SubmitGroupAsync(
+    public async Task<IReadOnlyList<ToolInvocationResult>> SubmitGroupAsync(
         IReadOnlyList<FunctionCallContent> functionCalls,
         AgentRunConfig? runConfig = null,
         InvocationIdentity? parentInvocation = null,
@@ -57,7 +57,7 @@ internal sealed class RuntimeToolInvocationScope : IToolInvocationScope
             .ToList();
         if (calls.Count == 0)
         {
-            return new InvocationGroupResult([]);
+            return Array.Empty<ToolInvocationResult>();
         }
 
         var effectiveRunConfig = runConfig ?? _runtimeContext.RunConfig ?? new AgentRunConfig();
@@ -110,35 +110,28 @@ internal sealed class RuntimeToolInvocationScope : IToolInvocationScope
         // next. Concurrency for runtime callers is deferred. Every group still goes through the coordinator.
         var executionId = InvocationCoordinator.ExecutionIdOf(agentContext);
         var results = new List<ToolInvocationResult>(calls.Count);
-        ReplanRequiredInfo? replan = null;
         foreach (var call in calls)
         {
             var group = InvocationGroup.ForModelCalls(
                 [FunctionExecutionCore.NormalizeProviderFunctionCall(call)],
                 executionId,
                 parentInvocation);
-            var groupResult = await _invocationCoordinator.ExecuteGroupWithResultAsync(
+            var outcomes = await _invocationCoordinator.ExecuteGroupAsync(
                     group,
                     effectiveOptions,
                     effectiveRunConfig,
                     agentContext,
                     cancellationToken)
                 .ConfigureAwait(false);
-            var outcome = groupResult.Outcomes[0];
+            var outcome = outcomes[0];
             results.Add(InvocationCoordinator.ToPublicResult(outcome));
-            // A group that needs a new plan ends the submission, like a call that interrupts the execution.
-            if (groupResult.ReplanRequired is { } needed)
-            {
-                replan = needed;
-                break;
-            }
             if (outcome.ShouldTerminate)
             {
                 break;
             }
         }
 
-        return new InvocationGroupResult(results, replan);
+        return results;
     }
 
     private bool HasChatResolutionSource(AgentRunConfig runConfig)

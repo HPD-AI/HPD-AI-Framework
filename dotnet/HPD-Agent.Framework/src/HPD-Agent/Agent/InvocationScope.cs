@@ -39,7 +39,6 @@ internal sealed class InvocationScope
     private readonly SemaphoreSlim _budget;
     private readonly AsyncLocal<LaneHold?> _laneHold = new();
     private readonly AsyncLocal<BodyPermit?> _bodyPermit = new();
-    private readonly Dictionary<InvocationCatalog, int> _activeCatalogs = new();
 
     public InvocationScope(int maxConcurrentBodies)
     {
@@ -110,44 +109,6 @@ internal sealed class InvocationScope
         if (permit is null) return null;
         await permit.LendAsync().ConfigureAwait(false);
         return new PermitLoan(permit);
-    }
-
-    /// <summary>Tracks a captured catalog as live for the duration of a group submission.</summary>
-    internal IDisposable TrackCatalog(InvocationCatalog catalog)
-    {
-        lock (_activeCatalogs)
-            _activeCatalogs[catalog] = _activeCatalogs.GetValueOrDefault(catalog) + 1;
-        return new CatalogTracking(this, catalog);
-    }
-
-    /// <summary>
-    /// Revocation hook: names whose functions left the catalog. Every catalog captured by a submission that is still
-    /// running is revoked for them, so a prepared call for such a name fails with <c>catalog_revoked</c> instead of running.
-    /// </summary>
-    internal void RevokeCatalogEntries(IEnumerable<string> names)
-    {
-        ArgumentNullException.ThrowIfNull(names);
-        var list = names.ToArray();
-        InvocationCatalog[] live;
-        lock (_activeCatalogs) live = [.. _activeCatalogs.Keys];
-        foreach (var catalog in live)
-            catalog.Revoke(list);
-    }
-
-    private sealed class CatalogTracking(InvocationScope scope, InvocationCatalog catalog) : IDisposable
-    {
-        private int _disposed;
-
-        public void Dispose()
-        {
-            if (Interlocked.Exchange(ref _disposed, 1) != 0) return;
-            lock (scope._activeCatalogs)
-            {
-                var count = scope._activeCatalogs.GetValueOrDefault(catalog) - 1;
-                if (count <= 0) scope._activeCatalogs.Remove(catalog);
-                else scope._activeCatalogs[catalog] = count;
-            }
-        }
     }
 
     private sealed class LaneHold

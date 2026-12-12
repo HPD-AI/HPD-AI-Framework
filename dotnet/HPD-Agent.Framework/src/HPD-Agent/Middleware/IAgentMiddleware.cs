@@ -26,9 +26,8 @@ namespace HPD.Agent.Middleware;
 ///                     └─► [GROUP] BeforeFunctionAsync(BeforeFunctionContext) for every call, serially in group order
 ///                     └─► [GROUP] WrapFunctionCallAsync(FunctionRequest) per admitted call, under bounded concurrency
 ///                     └─► [GROUP] AfterFunctionAsync(AfterFunctionContext) per call, serially in group order;
-///                         sees Group, InvocationIdentity and the outcomes of earlier calls; may change only its own
-///                         call (Result, SetOutcome, AddNotice, stop via UpdateState); events, payload, normalization,
-///                         offloading and the model message are built from the value it leaves
+///                         sees Group and InvocationIdentity; may change only its own call; events, payload,
+///                         normalization, offloading and the model message are built from the value it leaves
 ///               └─► AfterIterationAsync(AfterIterationContext)
 ///   └─► AfterMessageTurnAsync(AfterMessageTurnContext)
 ///
@@ -365,18 +364,16 @@ public interface IAgentMiddleware
 
     /// <summary>
     /// Called AFTER a function completes, serially in group order inside the completion lane.
-    /// Use for: Result transformation and redaction, disposition changes, error handling, telemetry, notices.
+    /// Use for: Result transformation and redaction, disposition changes, error handling, telemetry.
     /// </summary>
     /// <remarks>
     /// This hook is the policy point for a call's value: normalization, offloading, tool events, the observable
     /// payload and the model message are all built from <see cref="AfterFunctionContext.Result"/> as the last hook left
     /// it, never from the raw body result (<see cref="AfterFunctionContext.OriginalResult"/>). The context carries
-    /// <see cref="AfterFunctionContext.Group"/>, <see cref="AfterFunctionContext.InvocationIdentity"/> and
-    /// <see cref="AfterFunctionContext.CompletedInvocations"/> (earlier calls of the group only). A hook changes only
-    /// its own call: the value, the disposition (<see cref="AfterFunctionContext.SetOutcome"/>) and its notices
-    /// (<see cref="AfterFunctionContext.AddNotice"/>). To end the execution, a hook updates the loop state
-    /// (<c>context.UpdateState(s =&gt; s with { IsTerminated = true })</c>); the result is committed first.
-    /// An exception from a hook is published as a <see cref="MiddlewareErrorEvent"/> and execution continues.
+    /// <see cref="AfterFunctionContext.Group"/> and <see cref="AfterFunctionContext.InvocationIdentity"/>. A hook changes only
+    /// its own call: the value and the disposition (<see cref="AfterFunctionContext.SetOutcome"/>). To end the execution,
+    /// a hook updates the loop state (<c>context.UpdateState(s =&gt; s with { IsTerminated = true })</c>); the result is
+    /// committed first. An exception from a hook is published as a <see cref="MiddlewareErrorEvent"/> and execution continues.
     /// </remarks>
     /// <param name="context">Typed context with Function, Result, Exception</param>
     /// <param name="cancellationToken">Cancellation token</param>

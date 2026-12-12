@@ -34,8 +34,6 @@ namespace HPD.Agent;
 [JsonSerializable(typeof(CompactionPreservationDescriptor))]
 [JsonSerializable(typeof(CompactionStrategyDescriptor))]
 [JsonSerializable(typeof(ToolResultPayload))]
-[JsonSerializable(typeof(HPD.Agent.Middleware.InvocationNotice))]
-[JsonSerializable(typeof(IReadOnlyList<HPD.Agent.Middleware.InvocationNotice>), TypeInfoPropertyName = "IReadOnlyListInvocationNotice")]
 
 // HPD-specific types
 [JsonSerializable(typeof(AgentLoopState))]

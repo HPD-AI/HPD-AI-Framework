@@ -7,12 +7,8 @@ public enum InvocationGroupKind
 {
     /// <summary>A single call: a group of one.</summary>
     Single = 0,
-    /// <summary>The calls of one model response, in model order.</summary>
-    ModelBatch,
-    /// <summary>One parallel layer of a plan.</summary>
-    PlanLayer,
-    /// <summary>The items of an <c>each</c> released together.</summary>
-    EachItems
+    /// <summary>Several calls released together in order: the calls of one model response, or a group a function body submits.</summary>
+    ModelBatch
 }
 
 /// <summary>
@@ -31,17 +27,7 @@ public sealed record InvocationIdentity(
     string? ParentInvocationId,
     string? ProviderCallId,
     string GroupId,
-    int GroupOrder)
-{
-    /// <summary>Plan this invocation belongs to. Not set yet.</summary>
-    public string? PlanId { get; init; }
-    /// <summary>Plan step this invocation belongs to. Not set yet.</summary>
-    public string? StepId { get; init; }
-    /// <summary>Item of an <c>each</c> this invocation belongs to. Not set yet.</summary>
-    public string? ItemId { get; init; }
-    /// <summary>Attempt number within a step. Not set yet.</summary>
-    public int? Attempt { get; init; }
-}
+    int GroupOrder);
 
 /// <summary>One call of an invocation group as seen by admission middleware.</summary>
 /// <param name="Identity">Invocation identity, including group id and order.</param>
@@ -89,7 +75,7 @@ public sealed class InvocationGroupView
     public int Position { get; }
     /// <summary>True for the first call of the group, where set-level decisions are made.</summary>
     public bool IsFirst => Position == 0;
-    /// <summary>The plan invocation that released this group, when there is one. Not set yet.</summary>
+    /// <summary>The invocation that released this group (a body that submitted it), when there is one.</summary>
     public InvocationIdentity? ParentInvocation { get; }
     /// <summary>This call's entry in <see cref="Calls"/>.</summary>
     public InvocationGroupCall Current => Calls[Position];

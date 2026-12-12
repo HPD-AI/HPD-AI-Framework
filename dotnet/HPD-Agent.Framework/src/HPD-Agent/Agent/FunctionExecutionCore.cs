@@ -20,8 +20,7 @@ internal sealed record FunctionExecutionOutcome(
     ToolCallType? CallType,
     ToolResultMetadata ResultMetadata,
     ToolInvocationInfo? Invocation = null,
-    InvocationIdentity? Identity = null,
-    IReadOnlyList<InvocationNotice>? Notices = null);
+    InvocationIdentity? Identity = null);
 
 internal sealed record FunctionExecutionPreparation(
     FunctionCallContent FunctionCall,
@@ -226,18 +225,7 @@ internal sealed class FunctionExecutionCore
         };
     }
 
-    /// <summary>
-    /// Captures the effective catalog for one group submission: the function map that name resolution runs
-    /// against. It is the only name-resolution authority; everything prepared from it resolves against it.
-    /// </summary>
-    internal InvocationCatalog CaptureCatalog(ChatOptions? options) =>
-        new(BuildMergedMap(options?.Tools));
-
-    /// <summary>Finds the single registered middleware of a type in this core's pipeline.</summary>
-    internal T? FindMiddleware<T>() where T : class =>
-        _middlewarePipeline.Middlewares.OfType<T>().SingleOrDefault();
-
-    /// <summary>Resolves the target against the options' effective catalog. Never admits.</summary>
+    /// <summary>Resolves the target against the options' tools, freezes the canonical input and builds the admission context. Never admits.</summary>
     internal FunctionExecutionPreparation PrepareFunction(
         FunctionCallContent functionCall,
         ChatOptions? options,
@@ -245,25 +233,24 @@ internal sealed class FunctionExecutionCore
         AgentContext agentContext,
         ToolInvocationInfo? invocation,
         CancellationToken cancellationToken) =>
-        PrepareFunction(functionCall, CaptureCatalog(options), runConfig, agentContext, invocation,
+        PrepareFunction(functionCall, options, runConfig, agentContext, invocation,
             derivedPlanInput: false, cancellationToken);
 
     /// <summary>
-    /// Resolves the target against a captured catalog, freezes the canonical input and builds the admission context.
+    /// Resolves the target against the options' tools, freezes the canonical input and builds the admission context.
     /// Never admits. With <paramref name="derivedPlanInput"/> the bound arguments are detached and deep-frozen. They are tagged
     /// <see cref="FunctionArgumentIngressProvenance.Canonicalized"/>, the same as any other reconstructed arguments, so
     /// a nested call is an ordinary call everywhere (permission scopes included); only its parent link differs.
     /// </summary>
     internal FunctionExecutionPreparation PrepareFunction(
         FunctionCallContent functionCall,
-        InvocationCatalog catalog,
+        ChatOptions? options,
         AgentRunConfig runConfig,
         AgentContext agentContext,
         ToolInvocationInfo? invocation,
         bool derivedPlanInput,
         CancellationToken cancellationToken)
     {
-        ArgumentNullException.ThrowIfNull(catalog);
         if (string.IsNullOrEmpty(functionCall.Name))
         {
             var outcome = new FunctionExecutionOutcome(
@@ -294,7 +281,8 @@ internal sealed class FunctionExecutionCore
                 CallType: null);
         }
 
-        var function = catalog.Find(functionCall.Name);
+        var functionMap = BuildMergedMap(options?.Tools);
+        var function = FindFunction(functionCall.Name, functionMap);
         var toolharnessName = LookupToolHarnessName(function);
         var callType = LookupToolCallType(function);
         if (derivedPlanInput)
@@ -581,10 +569,10 @@ internal sealed class FunctionExecutionCore
         return preparation;
     }
 
-    internal static FunctionExecutionPreparation CreatePreparationRejection(
+    private static FunctionExecutionPreparation CreatePreparationRejection(
         FunctionCallContent functionCall,
         ToolInvocationInfo? invocation,
-        AIFunction? function,
+        AIFunction function,
         string? toolharnessName,
         ToolCallType? callType,
         ValidationError error)
@@ -942,7 +930,8 @@ internal sealed class FunctionExecutionCore
 
     internal async Task<FunctionExecutionOutcome> CompleteFunctionAsync(
         FunctionBodyExecutionResult bodyResult,
-        InvocationCompletionFrame frame,
+        InvocationIdentity identity,
+        InvocationGroupView group,
         AgentRunConfig runConfig,
         AgentContext agentContext,
         CancellationToken cancellationToken)
@@ -990,7 +979,7 @@ internal sealed class FunctionExecutionCore
             outcome: bodyResult.Outcome,
             settlement: bodyResult.Settlement);
         afterFunctionContext.SetCommittedToolBodyOperation(bodyResult.CommittedToolBodyOperation);
-        afterFunctionContext.SetFrame(frame);
+        afterFunctionContext.SetInvocation(identity, group);
 
         try
         {
@@ -1037,16 +1026,12 @@ internal sealed class FunctionExecutionCore
         // after AfterFunction, never from the raw body result.
         var normalizedResult = await NormalizeResultAsync(
             preparation, afterFunctionContext.Result, runConfig, agentContext, cancellationToken).ConfigureAwait(false);
-        var notices = frame.Notices.Notices;
-        var payload = normalizedResult.ToPayload();
-        if (notices.Count > 0)
-            payload = payload with { Notices = notices };
         return new FunctionExecutionOutcome(
             functionCall.CallId,
             functionCall.Name,
             preparation.Function,
             Result: normalizedResult.ToModelResult(),
-            ResultPayload: payload,
+            ResultPayload: normalizedResult.ToPayload(),
             Exception: afterFunctionContext.Exception,
             Outcome: afterFunctionContext.Outcome,
             Settlement: afterFunctionContext.Settlement,
@@ -1054,8 +1039,7 @@ internal sealed class FunctionExecutionCore
             ToolHarnessName: preparation.ToolHarnessName,
             CallType: preparation.CallType,
             ResultMetadata: afterFunctionContext.ResultMetadata,
-            Invocation: preparation.Invocation,
-            Notices: notices);
+            Invocation: preparation.Invocation);
     }
 
     private static async ValueTask<NormalizedToolResult> NormalizeResultAsync(
@@ -1089,12 +1073,7 @@ internal sealed class FunctionExecutionCore
     public static FunctionResultContent ToFunctionResultContent(FunctionExecutionOutcome outcome)
     {
         return FunctionResultOutcomes.Stamp(
-            // Notices ride in the same per-call result, after the result value, so provider responses stay individual per call.
-            new FunctionResultContent(
-                outcome.CallId,
-                outcome.Notices is { Count: > 0 } notices
-                    ? InvocationNoticeText.Fold(outcome.Result, notices)
-                    : outcome.Result)
+            new FunctionResultContent(outcome.CallId, outcome.Result)
             {
                 Exception = outcome.Exception
             },
