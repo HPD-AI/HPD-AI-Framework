@@ -128,7 +128,13 @@ public sealed class ResultShapeTextTests
     [InlineData("""{"anyOf":[{"anyOf":[{"type":"string"},{"type":"integer"}]},{"type":"integer"},{"type":"boolean"}]}""", "string | integer | boolean")]
     [InlineData("""{"allOf":[{"type":"object","properties":{"a":{"type":"string"}},"required":["a"]},{"type":"object","properties":{"b":{"type":"integer"}}}]}""", "{ a: string, b?: integer }")]
     [InlineData("""{"allOf":[{"type":"string"}]}""", "string")]
-    [InlineData("""{"allOf":[{"type":"string"},{"minLength":1}]}""", "unknown")]
+    [InlineData("""{"allOf":[{"type":"string"},{"minLength":1}]}""", "string")]
+    [InlineData("""{"allOf":[{"type":"string"},{"type":"integer"}]}""", "unknown")]
+    [InlineData("""{"type":"string","allOf":[{"minLength":1}]}""", "string")]
+    [InlineData("""{"type":"string","anyOf":[{"minLength":1},{"pattern":"^a"}]}""", "string")]
+    [InlineData("""{"type":"object","properties":{"id":{"type":"string"}},"allOf":[{"required":["id"]}]}""", "{ id: string }")]
+    [InlineData("""{"type":"object","properties":{"id":{"type":"string"},"email":{"type":"string"}},"anyOf":[{"required":["id"]},{"required":["email"]}]}""", "{ id?: string, email?: string }")]
+    [InlineData("""{"type":"object","properties":{"id":{"type":"string"}},"allOf":[{"properties":{"n":{"type":"integer"}},"required":["n"]}]}""", "{ id?: string, n: integer }")]
     public void Unions(string schema, string expected) => Assert.Equal(expected, Render(schema));
 
     [Theory]

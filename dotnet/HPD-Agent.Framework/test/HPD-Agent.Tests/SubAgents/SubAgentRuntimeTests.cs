@@ -216,6 +216,54 @@ public class SubAgentRuntimeTests
     }
 
     [Fact]
+    public async Task SubAgentToolGraphSetting_IsIgnoredForAChildWithoutToolGraph()
+    {
+        // A ToolGraph run setting reaches every matching child; one that does not use ToolGraph runs without it
+        // instead of failing with toolgraph_not_configured.
+        var client = new FakeChatClient();
+        client.EnqueueToolCall("invoke_reviewer", "invoke-1", new Dictionary<string, object?>());
+        client.EnqueueToolCall("Parent", "report-1", new Dictionary<string, object?>
+        {
+            ["request"] = new Dictionary<string, object?> { ["action"] = "complete", ["report"] = "Review complete." }
+        });
+        client.EnqueueTextResponse("Parent finished.");
+        var store = new InMemorySessionStore(TestEventApplication.Codec);
+        AgentInvocationResult? result = null;
+        var definition = SubAgent.FromConfig("test/reviewer", "Reviewer", "Reviews work.", MinimalConfig());
+        var invoke = HPDAIFunctionFactory.Create(async (_, context, ct) =>
+        {
+            result = await SubAgentRuntime.InvokeAsync(new SubAgentRuntime.SubAgentInvocationRequest
+            {
+                Definition = definition,
+                Input = "Review this input.",
+                CapabilityId = CapabilityId.Create("test:reviewer"),
+                ParentContext = context
+            }, ct);
+            return result.Text;
+        }, new HPDAIFunctionFactoryOptions { Name = "invoke_reviewer" });
+        var parentConfig = MinimalConfig();
+        parentConfig.Name = "ParentAgent";
+        parentConfig.Functions = [(AIFunction)invoke];
+        await using var parent = await new AgentRuntimeBuilder(TestChatProviderComposition.Create(client))
+            .WithEventComposition(TestEventApplication.Composition).WithSessionStore(store)
+            .AddAgent(parentConfig.Name, parentConfig).BuildAsync();
+        var first = (await parent.CreateSessionAsync("parent-session")).Key;
+
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+        await parent.RunAsync(new UserMessagesInputEvent
+        {
+            Messages = [new ChatMessage(ChatRole.User, "Review work.")],
+            SessionId = "parent-session",
+            ThreadId = first.ThreadId,
+            SubAgentRunConfigs = [new SubAgentRunConfig { ToolGraph = new ToolGraphRunPolicy { MaxSteps = 8 } }]
+        }, timeout.Token);
+
+        result.Should().NotBeNull();
+        result!.ToolResult.Should().BeOfType<SubAgentOperationResult>()
+            .Which.Status.Should().Be(SubAgentOperationStatus.Completed);
+    }
+
+    [Fact]
     public async Task InvokeAsync_WithoutExplicitReport_StopsWithoutResult()
     {
         var result = await InvokeThroughParentAsync(client =>

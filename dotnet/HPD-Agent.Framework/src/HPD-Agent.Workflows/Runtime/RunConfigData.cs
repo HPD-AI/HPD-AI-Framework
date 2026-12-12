@@ -92,6 +92,7 @@ internal static class RunConfigData
             Compaction = from.Compaction,
             Goals = from.Goals,
             Collapsing = from.Collapsing,
+            ToolGraph = from.ToolGraph,
             StructuredOutput = from.StructuredOutput
         };
         // Assigning security is what makes it override, so it is assigned only when the entry says something.

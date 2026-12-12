@@ -678,14 +678,18 @@ internal static class ResultShapeText
                 return Union(literals, nullable);
             }
 
+            // Branches that only add constraints (such as "required" or "minLength") do not change the shape.
+            var ownFields = HasFields(schema);
             foreach (var keyword in new[] { "anyOf", "oneOf" })
             {
-                if (schema.TryGetProperty(keyword, out var branches) && branches.ValueKind == JsonValueKind.Array)
+                if (schema.TryGetProperty(keyword, out var branches) && branches.ValueKind == JsonValueKind.Array &&
+                    !branches.EnumerateArray().All(ConstraintOnly))
                     return Union(branches.EnumerateArray().Select(branch => Render(branch, depth)).ToList(), nullable: false);
             }
 
-            if (schema.TryGetProperty("allOf", out var all) && all.ValueKind == JsonValueKind.Array)
-                return RenderAllOf(all, depth);
+            if (schema.TryGetProperty("allOf", out var all) && all.ValueKind == JsonValueKind.Array &&
+                (ownFields || !all.EnumerateArray().All(ConstraintOnly)))
+                return RenderAllOf(ownFields ? schema : null, all, depth);
 
             if (schema.TryGetProperty("type", out var type))
             {
@@ -786,26 +790,31 @@ internal static class ResultShapeText
             return members.Count == 0 ? Piece.Of(Unknown) : Piece.Of("{ " + string.Join(", ", members) + " }");
         }
 
-        private Piece RenderAllOf(JsonElement all, int depth)
+        private Piece RenderAllOf(JsonElement? self, JsonElement all, int depth)
         {
-            var branches = all.EnumerateArray().ToList();
-            if (branches.Count == 1)
+            var branches = all.EnumerateArray().Where(static branch => !ConstraintOnly(branch)).ToList();
+            var constraints = all.EnumerateArray().Where(ConstraintOnly).ToList();
+            if (self is null && branches.Count == 1)
                 return Render(branches[0], depth);
-            // Merge object branches (directly or through a reference) into one object.
+            // Merge the schema's own fields and its object branches (directly or through a reference) into one
+            // object; branches that only add constraints are skipped.
             var parts = new List<JsonElement>();
+            if (self is { } own)
+                parts.Add(own);
             foreach (var branch in branches)
             {
                 var target = branch;
                 if (target.ValueKind == JsonValueKind.Object && target.TryGetProperty("$ref", out var reference) &&
                     reference.ValueKind == JsonValueKind.String && !TryResolve(reference.GetString()!, out target))
                     return Piece.Of(Unknown);
-                if (target.ValueKind != JsonValueKind.Object ||
-                    !(target.TryGetProperty("properties", out _) || target.TryGetProperty("additionalProperties", out _)))
+                if (!HasFields(target))
                     return Piece.Of(Unknown);
                 parts.Add(target);
             }
             if (parts.Count == 0)
                 return Piece.Of(Unknown);
+            // A constraint-only branch can still make fields required.
+            parts.AddRange(constraints);
             return depth >= maxDepth ? Piece.Of(Ellipsis) : RenderObject(parts, depth + 1);
         }
 
@@ -895,6 +904,17 @@ internal static class ResultShapeText
                 return Piece.Of(Unknown);
             return new([.. members], nullable);
         }
+
+        private static bool HasFields(JsonElement schema) =>
+            schema.ValueKind == JsonValueKind.Object &&
+            (schema.TryGetProperty("properties", out _) || schema.TryGetProperty("additionalProperties", out _));
+
+        /// <summary>Whether a branch only constrains values (such as <c>required</c>) and declares no shape of its own.</summary>
+        private static bool ConstraintOnly(JsonElement branch) =>
+            branch.ValueKind == JsonValueKind.Object &&
+            !branch.EnumerateObject().Any(static keyword => keyword.Name is
+                "type" or "properties" or "additionalProperties" or "items" or "prefixItems" or "$ref" or "enum" or
+                "const" or "anyOf" or "oneOf" or "allOf" or "format" or "nullable");
 
         private static bool SameShape(JsonElement root, JsonElement definition)
         {

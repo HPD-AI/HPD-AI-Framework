@@ -1055,6 +1055,9 @@ internal static class SubAgentRuntime
         var runConfig = AgentRunConfigSnapshot.Capture((AgentRunConfig?)childRun, childAgent.ProviderComposition)
             ?? new AgentRunConfig();
         InheritControllerBoundary(runConfig, controllingContext?.RunConfig);
+        // Subagent settings reach every matching child; a child that does not use ToolGraph has no limits to override.
+        if (childAgent.Config?.ToolGraph is null)
+            runConfig.ToolGraph = null;
         runConfig.HarnessOverridePath = "subAgentRunConfig.harnesses";
         runConfig.Compaction ??= new CompactionRunPolicy();
         SubAgentCompactionConfiguration.Validate(runConfig.Compaction.Automatic?.Compaction);
