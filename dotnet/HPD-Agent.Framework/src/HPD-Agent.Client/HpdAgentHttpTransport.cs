@@ -338,6 +338,9 @@ public sealed class HpdAgentHttpTransport
                     .ConfigureAwait(false);
                 if (attempt + 1 >= attempts || !IsRetryableStatus(response.StatusCode))
                     return response;
+                if (response.StatusCode == HttpStatusCode.Conflict &&
+                    await IsRefusalConflictAsync(response, cancellationToken).ConfigureAwait(false))
+                    return response;
 
                 var delay = RetryDelay(response, attempt + 1);
                 response.Dispose();
@@ -508,7 +511,31 @@ public sealed class HpdAgentHttpTransport
     private static bool IsReconnectFailure(Exception exception) =>
         exception is HttpRequestException or IOException or HpdAgentStreamException ||
         exception is HpdAgentApiException api &&
-        IsRetryableStatus(api.StatusCode);
+        IsRetryableStatus(api.StatusCode) &&
+        !IsRefusalConflict(api.StatusCode, api.Problem);
+
+    /// <summary>
+    /// A 409 whose problem code says the server refused the request outright, rather than hit a transient lock, is
+    /// returned to the caller: retrying cannot change the answer. The body is buffered, so the caller can still read it.
+    /// </summary>
+    private static async Task<bool> IsRefusalConflictAsync(HttpResponseMessage response, CancellationToken cancellationToken)
+    {
+        try
+        {
+            var body = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
+            return IsRefusalConflict(response.StatusCode, HpdAgentProblemDetails.TryParse(body));
+        }
+        catch (Exception exception) when (exception is HttpRequestException or IOException)
+        {
+            return false;
+        }
+    }
+
+    private static bool IsRefusalConflict(HttpStatusCode statusCode, HpdAgentProblemDetails? problem) =>
+        statusCode == HttpStatusCode.Conflict &&
+        string.Equals(problem?.Code, ThreadExecutionActiveCode, StringComparison.Ordinal);
+
+    private const string ThreadExecutionActiveCode = "ThreadExecutionActive";
 
     private TimeSpan RetryDelay(int attempt) =>
         RetryDelay(attempt, _retry.InitialDelay, _retry.MaxDelay);
