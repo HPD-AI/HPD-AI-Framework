@@ -200,6 +200,7 @@ internal sealed class RemoteContext
         json.TypeInfoResolverChain.Add(HPDAgentApiJsonSerializerContext.Default);
         json.TypeInfoResolverChain.Add(AgentEventJsonContext.Default);
         json.TypeInfoResolverChain.Add(HPDJsonContext.Default);
+        json.TypeInfoResolverChain.Add(RemoteJsonContext.Default);
         json.MakeReadOnly();
         return json;
     }

@@ -20,6 +20,10 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <InternalsVisibleTo Include="HPD-Agent.Hosting.Remote.Tests" />
+  </ItemGroup>
+
+  <ItemGroup>
     <ProjectReference Include="../HPD-Agent.Hosting/HPD-Agent.Hosting.csproj" />
     <ProjectReference Include="../HPD-Agent.Client/HPD-Agent.Client.csproj" />
   </ItemGroup>
