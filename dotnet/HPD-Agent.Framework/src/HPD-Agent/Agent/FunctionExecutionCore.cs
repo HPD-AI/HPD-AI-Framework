@@ -225,15 +225,43 @@ internal sealed class FunctionExecutionCore
         };
     }
 
-    /// <summary>Resolves the target, freezes the canonical input and builds the admission context. Never admits.</summary>
+    /// <summary>
+    /// Captures the effective catalog for one group submission: the function map that name resolution runs
+    /// against. It is the only name-resolution authority; everything prepared from it resolves against it.
+    /// </summary>
+    internal InvocationCatalog CaptureCatalog(ChatOptions? options) =>
+        new(BuildMergedMap(options?.Tools));
+
+    /// <summary>Finds the single registered middleware of a type in this core's pipeline.</summary>
+    internal T? FindMiddleware<T>() where T : class =>
+        _middlewarePipeline.Middlewares.OfType<T>().SingleOrDefault();
+
+    /// <summary>Resolves the target against the options' effective catalog. Never admits.</summary>
     internal FunctionExecutionPreparation PrepareFunction(
         FunctionCallContent functionCall,
         ChatOptions? options,
         AgentRunConfig runConfig,
         AgentContext agentContext,
         ToolInvocationInfo? invocation,
+        CancellationToken cancellationToken) =>
+        PrepareFunction(functionCall, CaptureCatalog(options), runConfig, agentContext, invocation,
+            derivedPlanInput: false, cancellationToken);
+
+    /// <summary>
+    /// Resolves the target against a captured catalog, freezes the canonical input and builds the admission context.
+    /// Never admits. With <paramref name="derivedPlanInput"/> the bound arguments are detached, deep-frozen and tagged
+    /// <see cref="FunctionArgumentIngressProvenance.DerivedPlanInput"/> instead of raw provider JSON.
+    /// </summary>
+    internal FunctionExecutionPreparation PrepareFunction(
+        FunctionCallContent functionCall,
+        InvocationCatalog catalog,
+        AgentRunConfig runConfig,
+        AgentContext agentContext,
+        ToolInvocationInfo? invocation,
+        bool derivedPlanInput,
         CancellationToken cancellationToken)
     {
+        ArgumentNullException.ThrowIfNull(catalog);
         if (string.IsNullOrEmpty(functionCall.Name))
         {
             var outcome = new FunctionExecutionOutcome(
@@ -264,10 +292,11 @@ internal sealed class FunctionExecutionCore
                 CallType: null);
         }
 
-        var functionMap = BuildMergedMap(options?.Tools);
-        var function = FindFunction(functionCall.Name, functionMap);
+        var function = catalog.Find(functionCall.Name);
         var toolharnessName = LookupToolHarnessName(function);
         var callType = LookupToolCallType(function);
+        if (derivedPlanInput)
+            functionCall = FreezeDerivedPlanInput(functionCall);
 
         if (IsOutputTool(function))
         {
@@ -550,10 +579,10 @@ internal sealed class FunctionExecutionCore
         return preparation;
     }
 
-    private static FunctionExecutionPreparation CreatePreparationRejection(
+    internal static FunctionExecutionPreparation CreatePreparationRejection(
         FunctionCallContent functionCall,
         ToolInvocationInfo? invocation,
-        AIFunction function,
+        AIFunction? function,
         string? toolharnessName,
         ToolCallType? callType,
         ValidationError error)
@@ -573,7 +602,8 @@ internal sealed class FunctionExecutionCore
     internal async Task<FunctionBodyExecutionResult> ExecuteFunctionBodyAsync(
         FunctionExecutionPreparation preparation,
         AgentContext agentContext,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        IToolInvocationScope? invocations = null)
     {
         PermissionStateCheckpoint.EnsureSaved(agentContext);
         if (preparation.ImmediateOutcome is { } immediateOutcome)
@@ -688,7 +718,8 @@ internal sealed class FunctionExecutionCore
                     async Task<object?> InvokePreparedCoreAsync(Middleware.FunctionRequest effectiveRequest)
                     {
                         var functionContext = FunctionExecutionContext.CreateChild(
-                            beforeFunctionContext, effectiveRequest, beforeFunctionContext.Group.Current.Identity);
+                            beforeFunctionContext, effectiveRequest, beforeFunctionContext.Group.Current.Identity,
+                            invocations);
                         var args = CreateInvocationArguments(
                             effectiveRequest.Arguments,
                             preparation.ResolvedInvocation is null
@@ -830,6 +861,38 @@ internal sealed class FunctionExecutionCore
                 ?? throw new InvalidOperationException(
                     $"No source-generated JSON metadata is available for '{value.GetType()}'."))
     };
+
+    /// <summary>
+    /// Detaches a call's arguments from their source and deep-freezes them: every value becomes an immutable
+    /// <see cref="JsonElement"/> clone and the document is tagged
+    /// <see cref="FunctionArgumentIngressProvenance.DerivedPlanInput"/>. Nothing the producer still holds can change them.
+    /// </summary>
+    internal static FunctionCallContent FreezeDerivedPlanInput(FunctionCallContent call)
+    {
+        JsonElement json;
+        if (call.Arguments is AIFunctionArguments supplied && supplied.GetJson().ValueKind != JsonValueKind.Undefined)
+        {
+            json = supplied.GetJson().Clone();
+        }
+        else
+        {
+            json = JsonSerializer.SerializeToElement(
+                (call.Arguments ?? new Dictionary<string, object?>())
+                    .ToDictionary(pair => pair.Key, pair => pair.Value, StringComparer.Ordinal),
+                HPDJsonContext.Default.DictionaryStringObject);
+        }
+
+        var values = new Dictionary<string, object?>(StringComparer.Ordinal);
+        if (json.ValueKind == JsonValueKind.Object)
+            foreach (var property in json.EnumerateObject())
+                values[property.Name] = property.Value.Clone();
+        var frozen = new AIFunctionArguments(values);
+        frozen.SetJson(json);
+        if (call.Arguments is AIFunctionArguments source)
+            frozen.SetJsonSerializerOptions(source.GetJsonSerializerOptions());
+        frozen.SetIngressProvenance(FunctionArgumentIngressProvenance.DerivedPlanInput);
+        return new FunctionCallContent(call.CallId, call.Name, frozen);
+    }
 
     internal static AIFunctionArguments CreateInvocationArguments(
         IReadOnlyDictionary<string, object?> arguments,

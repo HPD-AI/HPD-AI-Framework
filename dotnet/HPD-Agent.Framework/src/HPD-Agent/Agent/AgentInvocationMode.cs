@@ -172,7 +172,12 @@ public enum FunctionArgumentIngressProvenance
     /// <summary>The provider supplied the original JSON document.</summary>
     Original,
     /// <summary>HPD reconstructed a canonical document from already-parsed arguments.</summary>
-    Canonicalized
+    Canonicalized,
+    /// <summary>
+    /// A plan or nested group derived the arguments from other values. They were detached from their source
+    /// and frozen before admission, and are not raw provider JSON.
+    /// </summary>
+    DerivedPlanInput
 }
 
 /// <summary>Describes a ToolBody operation that committed before the tool call completed.</summary>

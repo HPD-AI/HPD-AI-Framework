@@ -122,7 +122,8 @@ public sealed partial class FunctionExecutionContext : IConfigContext
     internal static FunctionExecutionContext CreateChild(
         HookContext hookContext,
         FunctionRequest request,
-        InvocationIdentity? identity = null)
+        InvocationIdentity? identity = null,
+        IToolInvocationScope? invocations = null)
     {
         ArgumentNullException.ThrowIfNull(hookContext);
         ArgumentNullException.ThrowIfNull(request);
@@ -134,15 +135,17 @@ public sealed partial class FunctionExecutionContext : IConfigContext
                 request.CallId,
                 Guid.NewGuid().ToString("N"),
                 0);
-        return new FunctionExecutionContext(hookContext, request, identity);
+        return new FunctionExecutionContext(hookContext, request, identity, invocations);
     }
 
     private FunctionExecutionContext(
         HookContext hookContext,
         FunctionRequest request,
-        InvocationIdentity identity)
+        InvocationIdentity identity,
+        IToolInvocationScope? invocations)
     {
         InvocationIdentity = identity;
+        Invocations = invocations ?? ClosedInvocationScope.Instance;
 
         InvocationSnapshot = new FunctionInvocationSnapshot
         {
@@ -195,6 +198,8 @@ public sealed partial class FunctionExecutionContext : IConfigContext
     private FunctionExecutionContext(FunctionExecutionContext source)
     {
         InvocationIdentity = source.InvocationIdentity;
+        // An operation projection outlives the call, so it never carries the call's invocation handle.
+        Invocations = ClosedInvocationScope.Instance;
         InvocationSnapshot = source.InvocationSnapshot;
         InvocationMode = source.InvocationMode;
         Permission = source.Permission;
@@ -288,6 +293,14 @@ public sealed partial class FunctionExecutionContext : IConfigContext
     /// parent invocation, when it was spawned by one. Distinct for every invocation.
     /// </summary>
     public InvocationIdentity InvocationIdentity { get; }
+
+    /// <summary>
+    /// Gets the handle a function body uses to submit nested groups. Submissions go through the same coordinator,
+    /// invocation lane and body budget as this call's turn, are linked to this call as their parent invocation and
+    /// resolve against the catalog captured for this call. Submitting after this call completes is rejected with
+    /// <see cref="InvocationScopeClosedException"/>.
+    /// </summary>
+    public IToolInvocationScope Invocations { get; }
 
     /// <summary>Gets the immutable action and invocation-mode facts resolved for this call.</summary>
     public ResolvedFunctionInvocation? InvocationMode { get; }

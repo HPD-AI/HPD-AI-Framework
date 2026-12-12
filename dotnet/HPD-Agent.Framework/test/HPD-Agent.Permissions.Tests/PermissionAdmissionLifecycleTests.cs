@@ -425,6 +425,48 @@ public sealed class PermissionAdmissionLifecycleTests
             FunctionExecutionCore.VerifyPreparedAuthority(preparation, changedNumber));
     }
 
+    [Fact]
+    public async Task PlanDerivedInputBindsPermissionToFrozenArgumentsAndRejectsAChangeAfterAdmission()
+    {
+        await using var fixture = await Fixture.Create(mode: AuthorizationMode.Bypass);
+        var config = new AgentRunConfig();
+        var mode = new ResolvedFunctionInvocation
+        {
+            Mode = AgentInvocationMode.Synchronous,
+            Policy = AgentInvocationModePolicy.SynchronousOnly,
+            Handling = AgentInvocationModeHandling.Runtime,
+            IngressProvenance = FunctionArgumentIngressProvenance.DerivedPlanInput
+        };
+        var derived = FunctionExecutionCore.FreezeDerivedPlanInput(new FunctionCallContent(
+            "derived-call", fixture.Function.Name, new Dictionary<string, object?> { ["value"] = 1 }));
+        var arguments = Assert.IsAssignableFrom<IReadOnlyDictionary<string, object?>>(derived.Arguments);
+        var context = fixture.Context.AsBeforeFunction(fixture.Function, "derived-call", arguments, config);
+        var resolved = fixture.Middleware.ResolveFunction(fixture.Function, mode, config, agentConfig: null);
+        var admission = Assert.IsType<Invoke>(await fixture.Middleware.AuthorizeCallAsync(
+            context, resolved, "derived-call", arguments, mode, config, CancellationToken.None));
+        Assert.Equal(FunctionArgumentIngressProvenance.DerivedPlanInput, admission.Grant!.Key.Scope!.IngressProvenance);
+
+        context.PermissionGrant = admission.Grant;
+        context.PermissionRequired = true;
+        var preparation = new FunctionExecutionPreparation(derived, null, fixture.Function, arguments,
+            mode, null, context, null, null, null);
+        var request = new FunctionRequest
+        {
+            Function = fixture.Function, CallId = derived.CallId, Arguments = arguments,
+            State = fixture.Context.State, PermissionGrant = admission.Grant,
+            PermissionRequired = true, InvocationMode = mode
+        };
+        FunctionExecutionCore.VerifyPreparedAuthority(preparation, request);
+
+        var changed = request with
+        {
+            Arguments = new Dictionary<string, object?> { ["value"] = JsonDocument.Parse("2").RootElement.Clone() }
+        };
+        var error = Assert.Throws<InvalidOperationException>(
+            () => FunctionExecutionCore.VerifyPreparedAuthority(preparation, changed));
+        Assert.Contains("permission_authority_drift", error.Message);
+    }
+
     private sealed class ConstantPolicy(PermissionPolicyResult result) : IPermissionPolicy
     {
         public ValueTask<PermissionPolicyResult> EvaluateAsync(PreparedPermissionInput input,
