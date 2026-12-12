@@ -79,16 +79,13 @@ internal static class AgentEndpoints
                         $"{endpointName}.GetAgent",
                         ("agentId", result.Value!.Id)),
                     result.Value),
-                AgentServiceStatus.Conflict => Conflict(result.ErrorCode, result.ErrorMessage),
-                _ => ToValidation(result.Errors, result.ErrorCode, result.ErrorMessages, result.ErrorMessage, "CreateAgentError")
+                AgentServiceStatus.Conflict => ServiceProblems.Conflict(result, "agent_definition_conflict", "The agent definition conflicts with the runtime's agents."),
+                _ => ServiceProblems.Validation(result, "CreateAgentError", "Agent definition operation failed.")
             };
         }
         catch (Exception ex)
         {
-            return TypedResults.ValidationProblem(new Dictionary<string, string[]>
-            {
-                ["CreateAgentError"] = [ex.Message]
-            });
+            return ServiceProblems.Validation("CreateAgentError", ex.Message);
         }
     }
 
@@ -102,10 +99,7 @@ internal static class AgentEndpoints
         }
         catch (Exception ex)
         {
-            return TypedResults.ValidationProblem(new Dictionary<string, string[]>
-            {
-                ["ListAgentsError"] = [ex.Message]
-            });
+            return ServiceProblems.Validation("ListAgentsError", ex.Message);
         }
     }
 
@@ -124,10 +118,7 @@ internal static class AgentEndpoints
         }
         catch (Exception ex)
         {
-            return TypedResults.ValidationProblem(new Dictionary<string, string[]>
-            {
-                ["GetAgentError"] = [ex.Message]
-            });
+            return ServiceProblems.Validation("GetAgentError", ex.Message);
         }
     }
 
@@ -144,16 +135,13 @@ internal static class AgentEndpoints
             {
                 AgentServiceStatus.Success => TypedResults.Ok(result.Value!),
                 AgentServiceStatus.NotFound => TypedResults.NotFound(),
-                AgentServiceStatus.Conflict => Conflict(result.ErrorCode, result.ErrorMessage),
-                _ => ToValidation(result.Errors, result.ErrorCode, result.ErrorMessages, result.ErrorMessage, "UpdateAgentError")
+                AgentServiceStatus.Conflict => ServiceProblems.Conflict(result, "agent_definition_conflict", "The agent definition conflicts with the runtime's agents."),
+                _ => ServiceProblems.Validation(result, "UpdateAgentError", "Agent definition operation failed.")
             };
         }
         catch (Exception ex)
         {
-            return TypedResults.ValidationProblem(new Dictionary<string, string[]>
-            {
-                ["UpdateAgentError"] = [ex.Message]
-            });
+            return ServiceProblems.Validation("UpdateAgentError", ex.Message);
         }
     }
 
@@ -169,41 +157,13 @@ internal static class AgentEndpoints
             {
                 AgentServiceStatus.Success => TypedResults.NoContent(),
                 AgentServiceStatus.NotFound => TypedResults.NotFound(),
-                AgentServiceStatus.Conflict => Conflict(result.ErrorCode, result.ErrorMessage),
-                _ => ToValidation(result.Errors, result.ErrorCode, result.ErrorMessages, result.ErrorMessage, "DeleteAgentError")
+                AgentServiceStatus.Conflict => ServiceProblems.Conflict(result, "agent_definition_conflict", "The agent definition conflicts with the runtime's agents."),
+                _ => ServiceProblems.Validation(result, "DeleteAgentError", "Agent definition operation failed.")
             };
         }
         catch (Exception ex)
         {
-            return TypedResults.ValidationProblem(new Dictionary<string, string[]>
-            {
-                ["DeleteAgentError"] = [ex.Message]
-            });
+            return ServiceProblems.Validation("DeleteAgentError", ex.Message);
         }
-    }
-
-    /// <summary>A <c>409</c> problem whose <c>code</c> extension is the conflict's error code.</summary>
-    private static ProblemHttpResult Conflict(string? code, string? message) =>
-        TypedResults.Problem(
-            title: "The agent definition conflicts with the runtime's agents.",
-            detail: message,
-            statusCode: StatusCodes.Status409Conflict,
-            extensions: new Dictionary<string, object?> { ["code"] = code ?? "agent_definition_conflict" });
-
-    private static ValidationProblem ToValidation(
-        IReadOnlyDictionary<string, string[]>? errors,
-        string? errorCode,
-        IReadOnlyList<string>? errorMessages,
-        string? errorMessage,
-        string fallbackErrorCode)
-    {
-        if (errors is { Count: > 0 })
-            return TypedResults.ValidationProblem(errors);
-
-        return TypedResults.ValidationProblem(new Dictionary<string, string[]>
-        {
-            [errorCode ?? fallbackErrorCode] = errorMessages?.ToArray()
-                ?? [errorMessage ?? "Agent definition operation failed."]
-        });
     }
 }

@@ -1,6 +1,5 @@
 using HPD.Agent.Hosting.Data;
 using HPD.Agent.Hosting.Lifecycle;
-using HPD.Agent.AspNetCore.Serialization;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.HttpResults;
@@ -41,26 +40,23 @@ internal static class ThreadExecutionEndpoints
 
     }
 
-    private static async Task<Results<Ok<List<ThreadExecutionDto>>, NotFound, ValidationProblem>> ListExecutions(
+    private static async Task<Results<Ok<List<ThreadExecutionDto>>, NotFound, ProblemHttpResult, ValidationProblem>> ListExecutions(
         string sessionId,
         string threadId,
         IAgentThreadExecutionService threadExecutions,
         CancellationToken ct = default)
     {
-        try
+        var result = await threadExecutions.ListExecutionsAsync(sessionId, threadId, ct).ConfigureAwait(false);
+        return result.Status switch
         {
-            var result = await threadExecutions.ListExecutionsAsync(sessionId, threadId, ct).ConfigureAwait(false);
-            return result.Status == AgentServiceStatus.NotFound
-                ? TypedResults.NotFound()
-                : TypedResults.Ok(result.Value!.ToList());
-        }
-        catch (Exception ex)
-        {
-            return Validation("ListThreadExecutionsError", ex.Message);
-        }
+            AgentServiceStatus.Success => TypedResults.Ok(result.Value!.ToList()),
+            AgentServiceStatus.NotFound => TypedResults.NotFound(),
+            AgentServiceStatus.Conflict => ServiceProblems.Conflict(result, "ListThreadExecutionsError", "Listing executions was refused."),
+            _ => ServiceProblems.Validation(result, "ListThreadExecutionsError", "Listing executions was refused.")
+        };
     }
 
-    private static async Task<Results<Ok<List<ThreadExecutionDto>>, ValidationProblem>> QueryExecutions(
+    private static async Task<Results<Ok<List<ThreadExecutionDto>>, NotFound, ProblemHttpResult, ValidationProblem>> QueryExecutions(
         string agentId,
         string? sessionId,
         int? limit,
@@ -68,32 +64,33 @@ internal static class ThreadExecutionEndpoints
         CancellationToken ct = default)
     {
         var result = await threadExecutions.QueryExecutionsAsync(agentId, sessionId, limit, ct).ConfigureAwait(false);
-        return result.Status == AgentServiceStatus.Success
-            ? TypedResults.Ok(result.Value!.ToList())
-            : Validation(result.ErrorCode ?? "QueryExecutionsError", result.ErrorMessage ?? "The query was refused.");
+        return result.Status switch
+        {
+            AgentServiceStatus.Success => TypedResults.Ok(result.Value!.ToList()),
+            AgentServiceStatus.NotFound => TypedResults.NotFound(),
+            AgentServiceStatus.Conflict => ServiceProblems.Conflict(result, "QueryExecutionsError", "The query was refused."),
+            _ => ServiceProblems.Validation(result, "QueryExecutionsError", "The query was refused.")
+        };
     }
 
-    private static async Task<Results<Ok<ThreadExecutionDto>, NotFound, ValidationProblem>> GetExecution(
+    private static async Task<Results<Ok<ThreadExecutionDto>, NotFound, ProblemHttpResult, ValidationProblem>> GetExecution(
         string sessionId,
         string threadId,
         string threadExecutionId,
         IAgentThreadExecutionService threadExecutions,
         CancellationToken ct = default)
     {
-        try
+        var result = await threadExecutions.GetExecutionAsync(sessionId, threadId, threadExecutionId, ct).ConfigureAwait(false);
+        return result.Status switch
         {
-            var result = await threadExecutions.GetExecutionAsync(sessionId, threadId, threadExecutionId, ct).ConfigureAwait(false);
-            return result.Status == AgentServiceStatus.NotFound
-                ? TypedResults.NotFound()
-                : TypedResults.Ok(result.Value!);
-        }
-        catch (Exception ex)
-        {
-            return Validation("GetThreadExecutionError", ex.Message);
-        }
+            AgentServiceStatus.Success => TypedResults.Ok(result.Value!),
+            AgentServiceStatus.NotFound => TypedResults.NotFound(),
+            AgentServiceStatus.Conflict => ServiceProblems.Conflict(result, "GetThreadExecutionError", "Reading the execution was refused."),
+            _ => ServiceProblems.Validation(result, "GetThreadExecutionError", "Reading the execution was refused.")
+        };
     }
 
-    private static async Task<IResult> CancelExecution(
+    private static async Task<Results<Ok<ThreadExecutionCancellationDto>, NotFound, ProblemHttpResult, ValidationProblem>> CancelExecution(
         string sessionId,
         string threadId,
         string threadExecutionId,
@@ -105,29 +102,10 @@ internal static class ThreadExecutionEndpoints
             .ConfigureAwait(false);
         return result.Status switch
         {
-            AgentServiceStatus.Success => TypedResults.Ok(result.Value),
+            AgentServiceStatus.Success => TypedResults.Ok(result.Value!),
             AgentServiceStatus.NotFound => TypedResults.NotFound(),
-            AgentServiceStatus.Conflict => Conflict(
-                result.ErrorCode ?? "CancelThreadExecutionError",
-                result.ErrorMessage ?? "Cancellation was refused."),
-            _ => Validation(
-                result.ErrorCode ?? "CancelThreadExecutionError",
-                result.ErrorMessage ?? "Cancellation was refused.")
+            AgentServiceStatus.Conflict => ServiceProblems.Conflict(result, "CancelThreadExecutionError", "Cancellation was refused."),
+            _ => ServiceProblems.Validation(result, "CancelThreadExecutionError", "Cancellation was refused.")
         };
     }
-
-    private static IResult Conflict(string code, string message) =>
-        Results.Json(
-            new Dictionary<string, string[]>
-            {
-                [code] = [message]
-            },
-            HPDAgentAspNetCoreJsonSerializerContext.Default.DictionaryStringStringArray,
-            statusCode: StatusCodes.Status409Conflict);
-
-    private static ValidationProblem Validation(string code, string message) =>
-        TypedResults.ValidationProblem(new Dictionary<string, string[]>
-        {
-            [code] = [message]
-        });
 }

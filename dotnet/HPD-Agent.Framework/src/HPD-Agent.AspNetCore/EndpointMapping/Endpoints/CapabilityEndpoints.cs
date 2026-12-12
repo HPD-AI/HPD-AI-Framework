@@ -27,7 +27,7 @@ internal static class CapabilityEndpoints
             .WithSummary("Get the capabilities an agent exposes to its model, grouped by ToolHarness");
     }
 
-    private static async Task<Results<Ok<AgentCapabilitiesDto>, NotFound, ProblemHttpResult>> GetCapabilities(
+    private static async Task<Results<Ok<AgentCapabilitiesDto>, NotFound, ProblemHttpResult, ValidationProblem>> GetCapabilities(
         string agentId,
         IAgentCapabilityService capabilities,
         ILoggerFactory loggers,
@@ -36,9 +36,13 @@ internal static class CapabilityEndpoints
         try
         {
             var result = await capabilities.GetCapabilitiesAsync(agentId, ct);
-            return result.Status == AgentServiceStatus.Success
-                ? TypedResults.Ok(result.Value!)
-                : TypedResults.NotFound();
+            return result.Status switch
+            {
+                AgentServiceStatus.Success => TypedResults.Ok(result.Value!),
+                AgentServiceStatus.NotFound => TypedResults.NotFound(),
+                AgentServiceStatus.Conflict => ServiceProblems.Conflict(result, "GetCapabilitiesError", "Capability inspection failed."),
+                _ => ServiceProblems.Validation(result, "GetCapabilitiesError", "Capability inspection failed.")
+            };
         }
         catch (AgentBuildFailedException exception)
         {

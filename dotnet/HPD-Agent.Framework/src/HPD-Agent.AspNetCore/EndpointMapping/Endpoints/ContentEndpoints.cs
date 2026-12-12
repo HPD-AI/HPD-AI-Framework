@@ -59,7 +59,7 @@ internal static class ContentEndpoints
             .WithSummary("Delete content");
     }
 
-    private static async Task<Results<Created<ContentDto>, NotFound, ValidationProblem>> UploadContent(
+    private static async Task<Results<Created<ContentDto>, NotFound, ProblemHttpResult, ValidationProblem>> UploadContent(
         string sessionId,
         string threadId,
         HttpRequest request,
@@ -72,10 +72,7 @@ internal static class ContentEndpoints
         {
             if (!request.HasFormContentType)
             {
-                return TypedResults.ValidationProblem(new Dictionary<string, string[]>
-                {
-                    ["InvalidContentType"] = ["Request must be multipart/form-data."]
-                });
+                return ServiceProblems.Validation("InvalidContentType", "Request must be multipart/form-data.");
             }
 
             var form = await request.ReadFormAsync(ct);
@@ -83,10 +80,7 @@ internal static class ContentEndpoints
 
             if (file == null || file.Length == 0)
             {
-                return TypedResults.ValidationProblem(new Dictionary<string, string[]>
-                {
-                    ["NoFileProvided"] = ["No file was provided in the 'file' field."]
-                });
+                return ServiceProblems.Validation("NoFileProvided", "No file was provided in the 'file' field.");
             }
 
             await using var stream = file.OpenReadStream();
@@ -102,19 +96,17 @@ internal static class ContentEndpoints
                         ("contentId", result.Value!.ContentId)),
                     result.Value),
                 AgentServiceStatus.NotFound => TypedResults.NotFound(),
-                _ => TypedResults.ValidationProblem(ToValidation(result))
+                AgentServiceStatus.Conflict => ServiceProblems.Conflict(result, "ContentError", "Content operation failed."),
+                _ => ServiceProblems.Validation(result, "ContentError", "Content operation failed.")
             };
         }
         catch (Exception ex)
         {
-            return TypedResults.ValidationProblem(new Dictionary<string, string[]>
-            {
-                ["UploadContentError"] = [ex.Message]
-            });
+            return ServiceProblems.Validation("UploadContentError", ex.Message);
         }
     }
 
-    private static async Task<Results<Ok<List<ContentDto>>, NotFound, ValidationProblem>> ListContent(
+    private static async Task<Results<Ok<List<ContentDto>>, NotFound, ProblemHttpResult, ValidationProblem>> ListContent(
         string sessionId,
         string threadId,
         IAgentContentService content,
@@ -123,20 +115,21 @@ internal static class ContentEndpoints
         try
         {
             var result = await content.ListContentAsync(sessionId, threadId, ct);
-            return result.Status == AgentServiceStatus.NotFound
-                ? TypedResults.NotFound()
-                : TypedResults.Ok(result.Value!.ToList());
+            return result.Status switch
+            {
+                AgentServiceStatus.Success => TypedResults.Ok(result.Value!.ToList()),
+                AgentServiceStatus.NotFound => TypedResults.NotFound(),
+                AgentServiceStatus.Conflict => ServiceProblems.Conflict(result, "ListContentError", "Listing content failed."),
+                _ => ServiceProblems.Validation(result, "ListContentError", "Listing content failed.")
+            };
         }
         catch (Exception ex)
         {
-            return TypedResults.ValidationProblem(new Dictionary<string, string[]>
-            {
-                ["ListContentError"] = [ex.Message]
-            });
+            return ServiceProblems.Validation("ListContentError", ex.Message);
         }
     }
 
-    private static async Task<Results<FileContentHttpResult, NotFound, ValidationProblem>> DownloadContent(
+    private static async Task<Results<FileContentHttpResult, NotFound, ProblemHttpResult, ValidationProblem>> DownloadContent(
         string sessionId,
         string threadId,
         string contentId,
@@ -146,21 +139,21 @@ internal static class ContentEndpoints
         try
         {
             var result = await content.DownloadContentAsync(sessionId, threadId, contentId, ct);
-            if (result.Status == AgentServiceStatus.NotFound)
-                return TypedResults.NotFound();
-
-            return TypedResults.File(result.Value!.Data, result.Value.ContentType, result.Value.FileName);
+            return result.Status switch
+            {
+                AgentServiceStatus.Success => TypedResults.File(result.Value!.Data, result.Value.ContentType, result.Value.FileName),
+                AgentServiceStatus.NotFound => TypedResults.NotFound(),
+                AgentServiceStatus.Conflict => ServiceProblems.Conflict(result, "DownloadContentError", "Downloading content failed."),
+                _ => ServiceProblems.Validation(result, "DownloadContentError", "Downloading content failed.")
+            };
         }
         catch (Exception ex)
         {
-            return TypedResults.ValidationProblem(new Dictionary<string, string[]>
-            {
-                ["DownloadContentError"] = [ex.Message]
-            });
+            return ServiceProblems.Validation("DownloadContentError", ex.Message);
         }
     }
 
-    private static async Task<Results<NoContent, NotFound, ValidationProblem>> DeleteContent(
+    private static async Task<Results<NoContent, NotFound, ProblemHttpResult, ValidationProblem>> DeleteContent(
         string sessionId,
         string threadId,
         string contentId,
@@ -170,22 +163,17 @@ internal static class ContentEndpoints
         try
         {
             var result = await content.DeleteContentAsync(sessionId, threadId, contentId, ct);
-            return result.Status == AgentServiceStatus.NotFound
-                ? TypedResults.NotFound()
-                : TypedResults.NoContent();
+            return result.Status switch
+            {
+                AgentServiceStatus.Success => TypedResults.NoContent(),
+                AgentServiceStatus.NotFound => TypedResults.NotFound(),
+                AgentServiceStatus.Conflict => ServiceProblems.Conflict(result, "DeleteContentError", "Deleting content failed."),
+                _ => ServiceProblems.Validation(result, "DeleteContentError", "Deleting content failed.")
+            };
         }
         catch (Exception ex)
         {
-            return TypedResults.ValidationProblem(new Dictionary<string, string[]>
-            {
-                ["DeleteContentError"] = [ex.Message]
-            });
+            return ServiceProblems.Validation("DeleteContentError", ex.Message);
         }
     }
-
-    private static Dictionary<string, string[]> ToValidation<T>(AgentServiceResult<T> result) =>
-        new()
-        {
-            [result.ErrorCode ?? "ContentError"] = [result.ErrorMessage ?? "Content operation failed."]
-        };
 }
