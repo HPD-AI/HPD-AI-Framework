@@ -120,7 +120,7 @@ public class TestWebApplicationFactory : IDisposable
                 app.UseEndpoints(endpoints =>
                 {
                     // Map at root level (no prefix) for integration tests
-                    endpoints.MapGroup("").MapHPDAgent("test-agent");
+                    endpoints.MapGroup("").MapHPDAgent("test-agent", options => options.MapProviderAccounts = true);
                     endpoints.MapAuthorizedHPDClientToolProviderConnection(
                         "/authorized-client-tool-providers/connect");
                 });

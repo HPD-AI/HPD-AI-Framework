@@ -10732,7 +10732,7 @@ export interface InlineHPDAgentPermissionRequestEventInvocation {
   mode: "synchronous" | "background";
   inputContractKind: "HpdOwned" | "ExternalOwned" | "ProjectedSpecification";
   validation: "None" | "HpdCanonical" | "StructuralOnly";
-  ingressProvenance: "Original" | "Canonicalized";
+  ingressProvenance: "Original" | "Canonicalized" | "DerivedPlanInput";
 }
 
 export interface InlineHPDAgentPermissionRequestEventPermissionResource {

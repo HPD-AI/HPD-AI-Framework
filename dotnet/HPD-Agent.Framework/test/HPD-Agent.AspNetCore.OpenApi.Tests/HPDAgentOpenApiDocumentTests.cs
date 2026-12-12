@@ -431,7 +431,7 @@ public sealed class HPDAgentOpenApiDocumentTests
                 app.UseEndpoints(endpoints =>
                 {
                     endpoints.MapHPDAgentOpenApi();
-                    endpoints.MapGroup("").MapHPDAgent("full-feature");
+                    endpoints.MapGroup("").MapHPDAgent("full-feature", options => options.MapProviderAccounts = true);
                     endpoints.MapHPDAgentEvaluationApi();
                 });
             });

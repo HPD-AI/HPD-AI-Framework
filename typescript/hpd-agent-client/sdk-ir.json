@@ -1,7 +1,7 @@
 {
   "irVersion": "1.0",
   "generatorVersion": "0.1.0",
-  "sourceOpenApiSha256": "sha256:b1f5cceb6909b6b82cf4adeba9e4ffea8b9307d4a1e9fa5cb052c29066ee92eb",
+  "sourceOpenApiSha256": "sha256:6da74055c4bc853e647a2d250efb9b6c40f630cd2b5653155cfea515a7e98739",
   "eventDigest": "345d0f6b41019245630047a6f4606072982586227ab598494ebf3e11ae1427ee",
   "inputDigest": "sha256:6601e6f18271d0f5d8ef8d892588718b871a52a093a10a0044a8c2b63d3fe093",
   "api": {
@@ -93989,7 +93989,8 @@
               "nullable": false,
               "enumValues": [
                 "Original",
-                "Canonicalized"
+                "Canonicalized",
+                "DerivedPlanInput"
               ]
             }
           }
