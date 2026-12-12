@@ -84,7 +84,8 @@ internal sealed class ChatBackend : IAsyncDisposable
             throw;
         }
         catch (Exception exception) when (exception is HttpRequestException or RemoteCompositionMismatchException
-                                              or TaskCanceledException or HpdAgentApiException)
+                                              or HpdAgentApiException
+                                          || exception is TaskCanceledException && !cancellationToken.IsCancellationRequested)
         {
             http.Dispose();
             throw new ConnectException($"Could not connect to {url}: {exception.Message}");

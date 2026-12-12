@@ -21,8 +21,12 @@ public sealed class HPDAgentEndpointOptions
     public bool MapRuntimeExtensions { get; set; } = true;
     public bool MapRuntimeExtensionManagement { get; set; }
 
-    /// <summary>Maps the provider sign-in, account, and connection-test routes under <c>/composition/providers</c>.</summary>
-    public bool MapProviderAccounts { get; set; } = true;
+    /// <summary>
+    /// Maps the provider sign-in, account, and connection-test routes under <c>/composition/providers</c>. Off by
+    /// default, like runtime extension management: they sign accounts out and spend provider quota. Authorize the
+    /// group before turning them on.
+    /// </summary>
+    public bool MapProviderAccounts { get; set; }
 
     public Action<RouteGroupBuilder>? ConfigureRoutes { get; set; }
 }
