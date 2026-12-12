@@ -19,13 +19,20 @@ internal static class DemoMode
     {
         Options.Parse(args);
         var providers = ProviderSetup.Create();
-        await using var host = await CreateHostAsync(providers);
-        await using var app = await ChatApp.CreateAsync(Settings(host, providers), new ConsoleTerminal());
+        await using var backend = ChatBackend.InProcess(await CreateHostAsync(providers), providers, AgentId, "demo");
+        await using var app = await ChatApp.CreateAsync(Settings(backend), new ConsoleTerminal());
         await app.RunAsync();
     }
 
     /// <summary>The runtime behind the demo, with one agent that has a tool needing permission and can ask questions.</summary>
     public static async Task<HPDAgentHost> CreateHostAsync(ProviderSetup providers)
+    {
+        var runtime = await Configure(providers.CreateRuntimeBuilder()).BuildAsync();
+        return new HPDAgentHost(runtime);
+    }
+
+    /// <summary>The demo's runtime recipe: in memory, permissions, and the scripted agent. Shared with <c>serve</c>.</summary>
+    public static AgentRuntimeBuilder Configure(AgentRuntimeBuilder builder)
     {
         var saveNote = HPDAIFunctionFactory.Create(
             (_, _, _) => Task.FromResult<object?>("Saved."),
@@ -42,20 +49,12 @@ internal static class DemoMode
             .WithChatClient(new DemoChatClient())
             .WithNativeFunction(saveNote);
 
-        var runtime = await providers.CreateRuntimeBuilder()
+        return builder
             .WithInMemorySessionStore()
             .WithPermissions()
-            .AddAgent(AgentId, config, isDefault: true)
-            .BuildAsync();
-        return new HPDAgentHost(runtime);
+            .AddAgent(AgentId, config, isDefault: true);
     }
 
-    public static ChatSettings Settings(HPDAgentHost host, ProviderSetup providers)
-        => new(
-            HPDAgentHostingServices.Create(host),
-            AgentId,
-            ThreadTarget.Draft(AgentId),
-            "demo",
-            new SelectedModel(null, Model),
-            providers);
+    public static ChatSettings Settings(ChatBackend backend)
+        => backend.Settings(ThreadTarget.Draft(AgentId), new SelectedModel(null, Model));
 }

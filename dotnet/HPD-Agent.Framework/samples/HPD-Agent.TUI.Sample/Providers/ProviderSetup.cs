@@ -35,9 +35,12 @@ internal sealed class ProviderSetup
     /// <summary>Every chat provider compiled into the app.</summary>
     public IReadOnlyList<ProviderInfo> Providers { get; }
 
+    /// <summary>The provider composition compiled into this app.</summary>
+    public static ProviderComposition Composition => GeneratedProviderComposition.Composition;
+
     public static ProviderSetup Create()
     {
-        var composition = GeneratedProviderComposition.Composition;
+        var composition = Composition;
         var configuration = BuildConfiguration();
         var secrets = new ChainedSecretResolver(
             new EnvironmentSecretResolver(composition.SecretAliases),
@@ -47,20 +50,25 @@ internal sealed class ProviderSetup
             .AddSecretResolver(new ConfigurationSecretResolver(configuration))
             .ProviderRegistry;
         var state = new HpdModelsDevProviderState(registry, secrets);
-        var catalog = new ModelCatalog(new ModelsDevStore(new HttpClient()), state, ModelsDevProviderMappings.Default);
+        var providers = ListProviders(composition);
+        var catalog = new ModelCatalog(
+            new ModelsDevStore(new HttpClient()),
+            state,
+            ModelsDevProviderMappings.Default,
+            () => providers.Select(static provider => provider.Key).ToArray());
 
-        return new ProviderSetup(configuration, state, catalog, ListProviders(composition));
+        return new ProviderSetup(configuration, state, catalog, providers);
     }
 
     /// <summary>A runtime builder that knows every provider and reads secrets from this app's configuration.</summary>
     public AgentRuntimeBuilder CreateRuntimeBuilder()
-        => new AgentRuntimeBuilder(GeneratedProviderComposition.Composition)
+        => new AgentRuntimeBuilder(Composition)
             .AddSecretResolver(new ConfigurationSecretResolver(Configuration));
 
     public ProviderInfo? Find(string key)
         => Providers.FirstOrDefault(provider => string.Equals(provider.Key, key, StringComparison.OrdinalIgnoreCase));
 
-    private static IConfiguration BuildConfiguration()
+    public static IConfiguration BuildConfiguration()
     {
         var builder = new ConfigurationBuilder()
             .SetBasePath(AppContext.BaseDirectory)

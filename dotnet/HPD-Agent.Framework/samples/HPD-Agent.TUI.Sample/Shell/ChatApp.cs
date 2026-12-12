@@ -22,13 +22,15 @@ namespace HPD.Agent.TUI.Sample.Shell;
 /// <param name="Target">The thread to open: an existing one, or a draft created by the first message.</param>
 /// <param name="Mode">Shown in the welcome line, such as "demo".</param>
 /// <param name="Model">The provider and model the agent starts with, for the header.</param>
-/// <param name="Providers">The providers for /model and /providers; null when the mode has none.</param>
+/// <param name="Models">Where /model gets providers and models; null when the mode has none.</param>
+/// <param name="Providers">The local providers for /providers; null when they are not this machine's.</param>
 internal sealed record ChatSettings(
     HPDAgentHostingServices Services,
     string AgentId,
     ThreadTarget Target,
     string Mode,
     SelectedModel Model,
+    IModelSource? Models,
     ProviderSetup? Providers);
 
 /// <summary>A provider and model; <see cref="Provider"/> is null when the agent's own client is used.</summary>
@@ -130,11 +132,10 @@ internal sealed class ChatApp : IAsyncDisposable
         ChatCommands.Register(this);
         SessionCommands.Register(this);
         AgentCommands.Register(this);
+        if (settings.Models is { } models)
+            ModelPicker.Register(this, models);
         if (settings.Providers is { } providers)
-        {
-            ModelPicker.Register(this, providers);
             ProviderCommands.Register(this, providers);
-        }
 
         Notice($"{AppName} · {settings.Mode} mode. Type a message, or /help for commands.");
         Refresh();

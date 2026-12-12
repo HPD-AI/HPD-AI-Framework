@@ -19,20 +19,19 @@ internal static class ModelPicker
         public ModelChoice? Model;
     }
 
-    public static void Register(ChatApp app, ProviderSetup providers)
+    public static void Register(ChatApp app, IModelSource source)
     {
-        var keys = providers.Providers.Select(static provider => provider.Key).ToArray();
-        app.Commands.Register(new CommandDescriptor("model", (context, ct) => PickAsync(app, providers, CommandText.Args(context), ct).AsValueTask())
+        app.Commands.Register(new CommandDescriptor("model", (context, ct) => PickAsync(app, source, CommandText.Args(context), ct).AsValueTask())
         {
             Description = "Pick the model for the next messages",
             Category = "Model",
             ArgumentHint = "[<provider> <model>]",
-            CompleteArgumentsAsync = CommandText.Complete(() => keys),
+            CompleteArgumentsAsync = CommandText.Complete(() => source.ProviderKeys),
             Order = 40
         });
     }
 
-    private static async Task PickAsync(ChatApp app, ProviderSetup providers, string[] args, CancellationToken cancellationToken)
+    private static async Task PickAsync(ChatApp app, IModelSource source, string[] args, CancellationToken cancellationToken)
     {
         if (args is [var providerKey, var modelId])
         {
@@ -44,11 +43,11 @@ internal static class ModelPicker
         IReadOnlyList<ProviderChoice> choices;
         try
         {
-            choices = await providers.Catalog.GetProvidersAsync(cancellationToken);
+            choices = await source.GetProvidersAsync(cancellationToken);
         }
         catch (Exception exception) when (exception is not OperationCanceledException)
         {
-            await app.NoticeAsync("Could not load models.dev", $"{exception.Message}\nUse /model <provider> <model> instead.", TranscriptSeverity.Error);
+            await app.NoticeAsync($"Could not load models from {source.Origin}", $"{exception.Message}\nUse /model <provider> <model> instead.", TranscriptSeverity.Error);
             return;
         }
 
@@ -66,7 +65,15 @@ internal static class ModelPicker
             })
             .Step(async (dialogs, state, ct) =>
             {
-                var models = await providers.Catalog.GetModelsAsync(state.Provider!.Key, ct);
+                var models = await source.GetModelsAsync(state.Provider!.Key, ct);
+                if (models.Count == 0)
+                {
+                    // A server without a model catalog lists providers only: ask for the model id.
+                    var typed = await dialogs.InputAsync($"{state.Provider.Name} model id", cancellationToken: ct);
+                    state.Model = typed.IsSubmitted ? new ModelChoice(typed.Value!.Trim(), typed.Value.Trim(), true, false, true, null) : null;
+                    return typed.ToStep();
+                }
+
                 var model = await dialogs.SelectAsync(
                     $"{state.Provider.Name} model",
                     models,

@@ -18,6 +18,8 @@
                       OutputItemType="Analyzer"
                       ReferenceOutputAssembly="false" />
     <ProjectReference Include="../../src/HPD-Agent.Hosting/HPD-Agent.Hosting.csproj" />
+    <ProjectReference Include="../../src/HPD-Agent.Hosting.Remote/HPD-Agent.Hosting.Remote.csproj" />
+    <ProjectReference Include="../../src/HPD-Agent.AspNetCore/HPD-Agent.AspNetCore.csproj" />
     <ProjectReference Include="../../src/HPD-Agent.TUI/HPD-Agent.TUI.csproj" />
     <ProjectReference Include="../../src/HPD-Agent.ModelsDev/HPD-Agent.ModelsDev.csproj" />
     <ProjectReference Include="../../src/HPD-Agent.Providers/HPD-Agent.Providers.Anthropic/HPD-Agent.Providers.Anthropic.csproj" />
@@ -34,10 +36,7 @@
   </ItemGroup>
 
   <ItemGroup>
-    <PackageReference Include="Microsoft.Extensions.Configuration" Version="10.0.16" />
-    <PackageReference Include="Microsoft.Extensions.Configuration.EnvironmentVariables" Version="10.0.16" />
-    <PackageReference Include="Microsoft.Extensions.Configuration.Json" Version="10.0.16" />
-    <PackageReference Include="Microsoft.Extensions.Configuration.UserSecrets" Version="10.0.16" />
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
   </ItemGroup>
 
   <ItemGroup>
