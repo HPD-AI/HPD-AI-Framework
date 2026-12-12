@@ -237,7 +237,18 @@ internal sealed class RemoteContext
     // Forwards through a caller-owned client, so the caller's client keeps its own timeout and lifetime.
     private sealed class ForwardingHandler(HttpClient inner) : HttpMessageHandler
     {
-        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) =>
-            inner.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            // A request message is sent once; the inner client sends a copy that shares the content.
+            var forwarded = new HttpRequestMessage(request.Method, request.RequestUri)
+            {
+                Content = request.Content,
+                Version = request.Version,
+                VersionPolicy = request.VersionPolicy
+            };
+            foreach (var header in request.Headers)
+                forwarded.Headers.TryAddWithoutValidation(header.Key, header.Value);
+            return inner.SendAsync(forwarded, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
+        }
     }
 }
