@@ -71,6 +71,21 @@ public abstract record ThreadSetReadStart
     public static ThreadSetReadStart After(ThreadSetCursor cursor) =>
         new FromCursor(cursor ?? throw new ArgumentNullException(nameof(cursor)));
 
+    /// <summary>True when this start reads only events published after the observation was opened.</summary>
+    public bool IsLive => this is LiveOnly;
+
+    /// <summary>Gets the cursor a replay starts after; false for <see cref="Live"/>.</summary>
+    public bool TryGetCursor(out ThreadSetCursor cursor)
+    {
+        if (this is FromCursor from)
+        {
+            cursor = from.Cursor;
+            return true;
+        }
+        cursor = ThreadSetCursor.Start;
+        return false;
+    }
+
     internal sealed record FromCursor(ThreadSetCursor Cursor) : ThreadSetReadStart;
 
     internal sealed record LiveOnly : ThreadSetReadStart;

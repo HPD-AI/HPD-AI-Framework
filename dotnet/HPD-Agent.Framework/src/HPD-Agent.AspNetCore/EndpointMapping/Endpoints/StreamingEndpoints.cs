@@ -184,6 +184,11 @@ internal static class StreamingEndpoints
         {
             return Refused("UnsupportedInput", ex.Message);
         }
+        catch (NotSupportedException ex) when (typed)
+        {
+            // A reserved input whose payload a client cannot send (an abstract event, for example) is internal.
+            return Refused("InternalInput", ex.Message);
+        }
         catch (Exception ex) when (ex is JsonException or AgentRunConfigurationException)
         {
             // A typed but malformed envelope is an invalid request. An untyped object may still be the text

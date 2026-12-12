@@ -66,7 +66,7 @@ internal sealed class RemoteThreadSetObservation : IThreadSetObservation
         {
             ["hierarchy"] = HierarchyName(Scope.Hierarchy)
         };
-        if (ReferenceEquals(start, ThreadSetReadStart.Live))
+        if (start.IsLive)
         {
             query["from"] = "live";
         }
@@ -121,23 +121,10 @@ internal sealed class RemoteThreadSetObservation : IThreadSetObservation
         }
     }
 
-    /// <summary>
-    /// The cursor a start position replays after. <see cref="ThreadSetReadStart"/> exposes no accessor for it outside
-    /// HPD-Agent (its cases are internal), so it is read from the record's generated text,
-    /// <c>FromCursor { Cursor = &lt;token&gt; }</c>; a test pins that format. Replace it with a public accessor on
-    /// <see cref="ThreadSetReadStart"/> when one exists.
-    /// </summary>
-    internal static ThreadSetCursor StartCursor(ThreadSetReadStart start)
-    {
-        var text = start.ToString();
-        const string marker = "Cursor = ";
-        var begin = text.IndexOf(marker, StringComparison.Ordinal);
-        var end = text.LastIndexOf(" }", StringComparison.Ordinal);
-        if (begin < 0 || end < begin + marker.Length ||
-            !ThreadSetCursor.TryParse(text[(begin + marker.Length)..end], out var cursor))
-            throw new NotSupportedException($"The read start '{text}' is not one this observation understands.");
-        return cursor;
-    }
+    internal static ThreadSetCursor StartCursor(ThreadSetReadStart start) =>
+        start.TryGetCursor(out var cursor)
+            ? cursor
+            : throw new NotSupportedException($"The read start '{start}' is not one this observation understands.");
 
     private AgentEventDelivery Decode(JsonElement data)
     {
