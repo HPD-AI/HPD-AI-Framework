@@ -47,7 +47,7 @@ internal enum ToolGraphSchemaMode
 /// that one and returns <c>invalid_plan</c> for <c>upstream</c> anywhere else. <c>otherwise</c> is a branch member, not an
 /// expression.</item>
 /// <item>An option declared with values is an enum; one that may combine several (<c>matches.options</c>, a comma list in
-/// Graph) is a list of the values, which the checker joins into the comma separated text Graph reads.</item>
+/// Graph) is a list of the values (Graph reads a list of text there as it reads the comma separated text).</item>
 /// </list>
 /// </remarks>
 internal static class ToolGraphSchema
@@ -257,7 +257,7 @@ internal static class ToolGraphSchema
                 var schema = new JsonObject();
                 if (option.CommaList && option.Values.Count != 0)
                 {
-                    // Several values: a list of them (the checker joins it into the comma separated text Graph reads).
+                    // Several values: a list of them (Graph reads it as the comma separated text).
                     schema["type"] = "array";
                     schema["items"] = new JsonObject { ["type"] = "string", ["enum"] = Strings(option.Values) };
                 }

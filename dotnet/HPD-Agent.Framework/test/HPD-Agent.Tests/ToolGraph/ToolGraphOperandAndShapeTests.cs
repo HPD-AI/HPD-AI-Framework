@@ -109,6 +109,13 @@ public sealed class ToolGraphOperandAndShapeTests
         Reports("""@build,{"call":"Raw","when":{"matches":["${build.url}","^http",{"options":["nope"]}]}}""", "invalid_plan", "steps[1].when.matches[2]");
     }
 
+    [Fact]
+    public void AnIssueInABareArray_IsLocatedByTheArraysOwnIndexes()
+    {
+        Reports("""@build,{"call":"Raw","when":{"in":["${build.status}",["a","${build.nope}"]]}}""", "invalid_path", "steps[1].when.in[1][1]");
+        Reports("""@build,{"call":"Raw","when":{"in":["${build.status}",{"list":["a","${build.nope}"]}]}}""", "invalid_path", "steps[1].when.in[1].list[1]");
+    }
+
     // ---- data and value step shapes (D) ----
 
     private static string Read(string step, string reference) =>

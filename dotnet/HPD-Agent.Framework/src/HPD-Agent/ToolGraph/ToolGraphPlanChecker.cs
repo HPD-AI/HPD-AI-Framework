@@ -630,7 +630,6 @@ internal sealed class ToolGraphPlanChecker
             return null;
         }
         node = StripUpstream(node, at, allowUpstream);
-        JoinCommaOptions(node);
 
         Expression expression;
         try
@@ -707,7 +706,8 @@ internal sealed class ToolGraphPlanChecker
     private Typed WalkOperator(OperatorExpression op, string at, Context context)
     {
         var descriptor = _registry.Find(op.Operator);
-        var here = $"{at}.{op.Operator}";
+        // A list written as a bare array is located by the array's own indexes, as Graph's issue paths are: $.in[1][0].
+        var here = op.WrittenAsArray ? at : $"{at}.{op.Operator}";
         var typedArguments = new List<Typed>();
         var contexts = new List<Context>();
         for (var index = 0; index < op.Arguments.Count; index++)
@@ -840,36 +840,6 @@ internal sealed class ToolGraphPlanChecker
         }
     }
 
-    // A list option written as a list of its values ("options": ["ignoreCase", "multiline"]), which is how the plan schema shows
-    // an option Graph reads as comma separated text, is joined into that text before Graph reads it.
-    private void JoinCommaOptions(JsonNode? node)
-    {
-        switch (node)
-        {
-            case JsonArray list:
-                foreach (var child in list)
-                    JoinCommaOptions(child);
-                break;
-            case JsonObject { Count: 1 } obj:
-                var (key, value) = obj.First();
-                if (value is JsonArray arguments)
-                {
-                    if (_registry.Find(key) is { HasOptions: true } descriptor && arguments.Count != 0 && arguments[^1] is JsonObject options)
-                    {
-                        foreach (var option in descriptor.Options.Where(static option => option.CommaList))
-                        {
-                            if (options[option.Name] is JsonArray values && values.All(static item => item is JsonValue single && single.TryGetValue<string>(out _)))
-                                options[option.Name] = JsonValue.Create(string.Join(",", values.Select(static item => item!.GetValue<string>())));
-                        }
-                    }
-                    JoinCommaOptions(arguments);
-                }
-                else
-                    JoinCommaOptions(value);
-                break;
-        }
-    }
-
     // The operators of an expression that HPD Graph has but the agent's operator set does not enable, with Graph's issue paths.
     private void FindDisabled(Expression expression, string at, List<(string Name, string At)> found)
     {
@@ -880,7 +850,7 @@ internal sealed class ToolGraphPlanChecker
                     FindDisabled(text.Parts[index], $"{at}.text[{index}]", found);
                 break;
             case OperatorExpression op:
-                var here = $"{at}.{op.Operator}";
+                var here = op.WrittenAsArray ? at : $"{at}.{op.Operator}";
                 if (_operators.IsDisabled(op.Operator))
                     found.Add((op.Operator, here));
                 for (var index = 0; index < op.Arguments.Count; index++)
