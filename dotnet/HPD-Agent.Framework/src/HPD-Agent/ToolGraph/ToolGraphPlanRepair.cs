@@ -433,7 +433,7 @@ internal sealed class ToolGraphPlanRepair
 
     // ---- reserved names (048 section 4.2): rename and rewrite every reference ----
 
-    private static bool ReservedId(string name) => name == "item" || ToolGraphOperators.IsReservedName(name);
+    private static bool ReservedId(string name) => ToolGraphOperators.IsReservedName(name);
 
     private static bool ReservedAs(string name) => name != "item" && ToolGraphOperators.IsReservedName(name);
 

@@ -41,6 +41,10 @@ public sealed class ToolGraphPlanCheckerTests
     [InlineData("""@open,{"choose":[{"when":{"all":[{"upstream":"oneSuccess"},{"exists":["${open.total}"]}]},"steps":[{"call":"AddComment","args":{"id":"a","text":"b"}}]},{"otherwise":true,"steps":[]}]}""")]
     [InlineData("""{"id":"a","call":"AddComment","args":{"id":"x","text":"$${literal} ${b.id}"},"after":["b"]},{"id":"b","call":"AddComment","args":{"id":"x","text":"t"}}""")]
     [InlineData("""{"call":"AddComment","args":{"id":"x","text":"t"},"onError":{"fallback":[{"call":"AddComment","args":{"id":"y","text":"t"}}]}}""")]
+    // operator names are not reserved
+    [InlineData("""{"id":"all","value":1},{"id":"count","value":2},{"id":"equals","value":3},{"call":"AddComment","args":{"id":"${all}","text":"${count} ${equals}"}}""")]
+    [InlineData("""@open,{"each":"${open.items}","as":"not","call":"AddComment","args":{"id":"${not.id}","text":"t"}}""")]
+    [InlineData("""@open,{"each":"${open.items}","as":"item","call":"AddComment","args":{"id":"${item.id}","text":"t"}}""")]
     public void ValidPlans_HaveNoErrors(string steps) => Assert.Empty(Check(steps));
 
     [Theory]
@@ -61,10 +65,11 @@ public sealed class ToolGraphPlanCheckerTests
     [InlineData("""{"id":"item","call":"Raw"}""", "invalid_plan", "steps[0].id")]
     [InlineData("""{"id":"upstream","call":"Raw"}""", "invalid_plan", "steps[0].id")]
     [InlineData("""{"id":"count","value":1},{"id":"value","value":1}""", "invalid_plan", "steps[1].id")]
-    [InlineData("""{"id":"equals","call":"Raw"}""", "invalid_plan", "steps[0].id")]
-    [InlineData("""{"id":"not","call":"Raw"}""", "invalid_plan", "steps[0].id")]
+    [InlineData("""{"id":"literal","call":"Raw"}""", "invalid_plan", "steps[0].id")]
+    [InlineData("""{"id":"value","call":"Raw"}""", "invalid_plan", "steps[0].id")]
     [InlineData("""{"id":"a-b","call":"Raw"}""", "invalid_plan", "steps[0].id")]
     [InlineData("""@open,{"each":"${open.items}","as":"upstream","call":"Raw"}""", "invalid_plan", "steps[1].as")]
+    [InlineData("""@open,{"each":"${open.items}","as":"literal","call":"Raw"}""", "invalid_plan", "steps[1].as")]
     [InlineData("""@open,{"each":"${open.items}","as":"open","call":"Raw"}""", "invalid_plan", "steps[1].as")]
     [InlineData("""{"as":"x","call":"Raw"}""", "invalid_plan", "steps[0].as")]
     // references and paths

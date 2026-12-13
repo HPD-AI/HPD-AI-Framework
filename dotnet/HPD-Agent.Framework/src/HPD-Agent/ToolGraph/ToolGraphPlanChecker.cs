@@ -149,7 +149,7 @@ internal sealed class ToolGraphPlanChecker
                 continue;
             if (!IsName(id))
                 Add(ToolGraphPlanError.InvalidPlan, node.Path + ".id", $"'{id}' is not a valid id: use letters, digits and underscore.");
-            else if (id == "item" || ToolGraphOperators.IsReservedName(id))
+            else if (ToolGraphOperators.IsReservedName(id))
                 Add(ToolGraphPlanError.InvalidPlan, node.Path + ".id", $"'{id}' is a reserved name and cannot be a step id.", $"Rename it, for example '{id}_1'.");
             else if (!_ids.TryAdd(id, node))
                 Add(ToolGraphPlanError.InvalidPlan, node.Path + ".id", $"Step id '{id}' is used twice; the first is {_ids[id].Path}.", "Step ids must be unique across the whole plan.");

@@ -180,10 +180,22 @@ public sealed class ToolGraphPlanRepairTests
     public void ReservedIdAndAsOfTheSameName_GetDistinctNames()
     {
         var result = AssertRepairs(
-            """{"id":"all","call":"Raw"},{"each":"${all.items}","as":"all","call":"Raw","args":{"x":"${all.id}"}},{"call":"Raw","args":{"x":"${all}"}}""",
-            """{"id":"all_1","call":"Raw"},{"each":"${all_1.items}","as":"all_2","call":"Raw","args":{"x":"${all_2.id}"}},{"call":"Raw","args":{"x":"${all_1}"}}""");
+            """{"id":"literal","call":"Raw"},{"each":"${literal.items}","as":"literal","call":"Raw","args":{"x":"${literal.id}"}},{"call":"Raw","args":{"x":"${literal}"}}""",
+            """{"id":"literal_1","call":"Raw"},{"each":"${literal_1.items}","as":"literal_2","call":"Raw","args":{"x":"${literal_2.id}"}},{"call":"Raw","args":{"x":"${literal_1}"}}""");
 
         Assert.Equal(2, result.Applied.Count);
+    }
+
+    [Theory]
+    [InlineData("all")]
+    [InlineData("count")]
+    [InlineData("equals")]
+    [InlineData("not")]
+    public void OperatorNames_AreNotReserved(string name)
+    {
+        var steps = """{"id":"NAME","call":"Raw"},{"call":"Raw","args":{"x":"${NAME.x}"}}""".Replace("NAME", name, StringComparison.Ordinal);
+        var result = Repair(Wrap(steps));
+        Assert.Empty(result.Applied);
     }
 
     [Fact]

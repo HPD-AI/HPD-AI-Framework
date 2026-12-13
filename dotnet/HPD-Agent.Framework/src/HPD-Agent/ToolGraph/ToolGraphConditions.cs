@@ -42,9 +42,11 @@ internal static class ToolGraphOperators
     /// <summary>The combinators; their operands are conditions.</summary>
     public static readonly string[] Combinators = ["all", "any", "not"];
 
-    /// <summary>Names a step id or <c>as</c> name may not take (048 section 4.2).</summary>
-    public static bool IsReservedName(string name) =>
-        name is "upstream" or "value" || Array.IndexOf(Comparison, name) >= 0 || Array.IndexOf(Combinators, name) >= 0;
+    /// <summary>
+    /// Names a step id or <c>as</c> name may not take (048 section 4.2): <c>item</c> (allowed as an <c>as</c> name),
+    /// <c>upstream</c>, <c>value</c> and <c>literal</c>. Operator names are not reserved.
+    /// </summary>
+    public static bool IsReservedName(string name) => name is "item" or "upstream" or "value" or "literal";
 }
 
 /// <summary>An operator case: its key is the operator name (the type name without <c>Condition</c>, camel-cased), its value the operands.</summary>
