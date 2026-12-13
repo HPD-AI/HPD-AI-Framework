@@ -1,4 +1,5 @@
 using System.Diagnostics.CodeAnalysis;
+using System.Runtime.CompilerServices;
 using System.Text.Json;
 using HPD.Graph.Abstractions.Expressions;
 
@@ -15,20 +16,63 @@ public sealed record ExpressionIssue(ExpressionErrorCode Code, string Message, s
 
 /// <summary>
 /// Every operator an expression may use: the built-in operators, whose contracts are
-/// <see cref="ExpressionOperators.Descriptors"/>. Checks expressions when they are loaded: unknown operators, the number of
-/// arguments, options, the types of literal operands, and the depth and node limits.
+/// <see cref="ExpressionOperators.Descriptors"/>, and the functions a host registered. Checks expressions when they are
+/// loaded: unknown operators, the number of arguments, options, the types of literal operands, and the depth and node
+/// limits.
 /// </summary>
 public sealed class ExpressionRegistry
 {
-    private ExpressionRegistry()
+    private static readonly ConditionalWeakTable<IServiceProvider, ExpressionRegistry> ByServices = new();
+
+    private readonly Dictionary<string, IGraphFunction> _functions;
+
+    private ExpressionRegistry(Dictionary<string, IGraphFunction> functions)
     {
+        _functions = functions;
     }
 
-    /// <summary>The built-in operators.</summary>
-    public static ExpressionRegistry BuiltIn { get; } = new();
+    /// <summary>The built-in operators alone.</summary>
+    public static ExpressionRegistry BuiltIn { get; } = new(new Dictionary<string, IGraphFunction>(StringComparer.Ordinal));
 
-    /// <summary>The contract of the operator named <paramref name="name"/>, if there is one.</summary>
-    public OperatorDescriptor? Find(string name) => ExpressionOperators.Find(name);
+    /// <summary>The built-in operators and <paramref name="functions"/>.</summary>
+    /// <exception cref="ArgumentException">A function takes a built-in operator's name, a reserved key, or another
+    /// function's name.</exception>
+    public static ExpressionRegistry Create(IEnumerable<IGraphFunction> functions)
+    {
+        ArgumentNullException.ThrowIfNull(functions);
+        var byName = new Dictionary<string, IGraphFunction>(StringComparer.Ordinal);
+        foreach (var function in functions)
+        {
+            var descriptor = function.Descriptor ?? throw new ArgumentException("A function needs a descriptor.", nameof(functions));
+            var name = descriptor.Name;
+            if (string.IsNullOrWhiteSpace(name))
+                throw new ArgumentException("A function needs a name.", nameof(functions));
+            if (ExpressionJson.IsReservedKey(name) || ExpressionOperators.Find(name) is not null)
+                throw new ArgumentException($"The function '{name}' takes the name of a built-in operator.", nameof(functions));
+            if (descriptor.MinArity < 0 || descriptor.MaxArity < descriptor.MinArity)
+                throw new ArgumentException($"The function '{name}' has an impossible arity.", nameof(functions));
+            if (descriptor.HasOptions)
+                throw new ArgumentException($"The function '{name}' declares options; a function takes operands only.", nameof(functions));
+            if (!byName.TryAdd(name, function))
+                throw new ArgumentException($"Two functions are named '{name}'.", nameof(functions));
+        }
+        return byName.Count == 0 ? BuiltIn : new ExpressionRegistry(byName);
+    }
+
+    /// <summary>The registry of the functions registered in <paramref name="services"/>.</summary>
+    public static ExpressionRegistry For(IServiceProvider services)
+    {
+        ArgumentNullException.ThrowIfNull(services);
+        return ByServices.GetValue(services, static provider =>
+            Create(provider.GetService(typeof(IEnumerable<IGraphFunction>)) as IEnumerable<IGraphFunction> ?? []));
+    }
+
+    /// <summary>The functions registered besides the built-in operators.</summary>
+    public IReadOnlyCollection<IGraphFunction> Functions => _functions.Values;
+
+    /// <summary>The contract of the operator or function named <paramref name="name"/>, if there is one.</summary>
+    public OperatorDescriptor? Find(string name) =>
+        ExpressionOperators.Find(name) ?? (_functions.TryGetValue(name, out var function) ? function.Descriptor : null);
 
     internal bool TryResolve(
         string name,
@@ -36,12 +80,41 @@ public sealed class ExpressionRegistry
         [NotNullWhen(true)] out Func<OperatorCall, object?>? implementation)
     {
         descriptor = ExpressionOperators.Find(name);
+        if (descriptor is not null)
+            return BuiltInOperators.Implementations.TryGetValue(name, out implementation);
+        if (_functions.TryGetValue(name, out var function))
+        {
+            descriptor = function.Descriptor;
+            implementation = call => Call(function, call);
+            return true;
+        }
         implementation = null;
-        return descriptor is not null && BuiltInOperators.Implementations.TryGetValue(name, out implementation);
+        return false;
+    }
+
+    private static object? Call(IGraphFunction function, OperatorCall call)
+    {
+        var arguments = new JsonElement[call.Count];
+        for (var index = 0; index < call.Count; index++)
+            arguments[index] = ExpressionValues.ToJson(call.Value(index), call);
+        var result = function.Invoke(new GraphFunctionContext(arguments, call.Scope.Graph, call.Scope.Edge));
+        var kind = ExpressionValues.KindOf(result);
+        return (call.Descriptor.Result & ExpressionValues.TypeOf(kind)) != 0
+            ? result
+            : throw call.Error(ExpressionErrorCode.TypeMismatch,
+                $"The function '{call.Name}' returned {ExpressionValues.Describe(kind)}; it declares " +
+                $"{OperatorCall.DescribeTypes(call.Descriptor.Result)}.");
     }
 
     /// <summary>The problems an expression has, empty when it can run.</summary>
-    public IReadOnlyList<ExpressionIssue> Check(Expression expression, ExpressionLimits? limits = null)
+    /// <param name="unregisteredFunctions">
+    /// Names that are neither built-in operators nor registered functions are functions the host has yet to register,
+    /// not <c>unknown_operator</c>: for checking a graph before it runs, when its functions are not known.
+    /// </param>
+    public IReadOnlyList<ExpressionIssue> Check(
+        Expression expression,
+        ExpressionLimits? limits = null,
+        bool unregisteredFunctions = false)
     {
         ArgumentNullException.ThrowIfNull(expression);
         limits ??= ExpressionLimits.Default;
@@ -74,8 +147,11 @@ public sealed class ExpressionRegistry
                     var descriptor = Find(op.Operator);
                     if (descriptor is null)
                     {
-                        issues.Add(new ExpressionIssue(ExpressionErrorCode.UnknownOperator,
-                            $"No operator or registered function is named '{op.Operator}'.", here));
+                        if (ExpressionJson.IsReservedKey(op.Operator) || !unregisteredFunctions)
+                        {
+                            issues.Add(new ExpressionIssue(ExpressionErrorCode.UnknownOperator,
+                                $"No operator or registered function is named '{op.Operator}'.", here));
+                        }
                         foreach (var (argument, index) in op.Arguments.Select((argument, index) => (argument, index)))
                             Visit(argument, $"{here}[{index}]", depth + 1);
                         return;
@@ -171,9 +247,9 @@ public sealed class ExpressionRegistry
     }
 
     /// <summary>Throws the first problem an expression has, as an <see cref="ExpressionException"/>.</summary>
-    public void Validate(Expression expression, ExpressionLimits? limits = null)
+    public void Validate(Expression expression, ExpressionLimits? limits = null, bool unregisteredFunctions = false)
     {
-        if (Check(expression, limits) is [var first, ..])
+        if (Check(expression, limits, unregisteredFunctions) is [var first, ..])
             throw new ExpressionException(first.Code, $"{first.Message} (at {first.At})");
     }
 

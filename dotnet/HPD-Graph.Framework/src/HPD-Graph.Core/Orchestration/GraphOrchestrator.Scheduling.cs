@@ -143,9 +143,33 @@ public partial class GraphOrchestrator<TContext>
             }
 
             foreach (var edge in current.Edges
-                         .Select(edge => $"edge {edge.From}:{edge.FromPort}->{edge.To}:{edge.ToPort} {edge.Condition?.GetDescription()}")
+                         .Select(edge => $"edge {edge.From}:{edge.FromPort}->{edge.To}:{edge.ToPort} {edge.IsDefault} {edge.Upstream} {edge.When}")
                          .Order(StringComparer.Ordinal))
                 text.Append(edge).Append('\n');
+        }
+    }
+
+    // Expressions are checked against the registered functions before anything runs: an unknown operator or a wrong
+    // number of arguments is a load error, not something found on the way.
+    private static void ValidateExpressions(TContext context)
+    {
+        var registry = Expressions.ExpressionRegistry.For(context.Services);
+        var limits = context.Graph.ExpressionLimits;
+        foreach (var edge in context.Graph.Edges)
+        {
+            if (edge.When is { } when)
+                Check(when, $"the condition of the edge '{edge.From}' -> '{edge.To}'");
+        }
+        foreach (var node in context.Graph.Nodes)
+        {
+            if (node.Approval?.When is { } when)
+                Check(when, $"the approval condition of node '{node.Id}'");
+        }
+
+        void Check(Abstractions.Expressions.Expression expression, string where)
+        {
+            if (registry.Check(expression, limits) is [var issue, ..])
+                throw new Abstractions.Expressions.ExpressionException(issue.Code, $"In {where}: {issue.Message} (at {issue.At})");
         }
     }
 
@@ -159,6 +183,7 @@ public partial class GraphOrchestrator<TContext>
         }
 
         Validation.RecoveryValidation.Validate(context.Graph);
+        ValidateExpressions(context);
         context.Log("Orchestrator", $"Starting graph execution: {context.Graph.Name}", LogLevel.Information);
         var executionStartTime = DateTimeOffset.UtcNow;
         if (_partitionSnapshotCache.Count > 0)

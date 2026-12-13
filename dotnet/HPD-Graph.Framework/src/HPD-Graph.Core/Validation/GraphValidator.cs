@@ -322,23 +322,15 @@ public static class GraphValidator
 
         foreach (var edge in graph.Edges)
         {
-            var pending = new Stack<EdgeCondition>();
-            if (edge.Condition is not null)
-                pending.Push(edge.Condition);
-            while (pending.TryPop(out var condition))
+            foreach (var path in Paths(edge.When))
             {
-                foreach (var inner in condition.Conditions ?? [])
-                    pending.Push(inner);
-                foreach (var path in new[] { condition.Field, condition.ValuePath })
-                {
-                    if (path?.StartsWith("$nodes.", StringComparison.Ordinal) != true)
-                        continue;
-                    var parts = path.Split('.');
-                    if (parts.Length < 3)
-                        Report("CONDITION_BAD_PATH", $"'{path}' is not $nodes.{{node}}.{{field}}.");
-                    else if (!ids.Contains(parts[1]))
-                        Report("CONDITION_UNKNOWN_NODE", $"there is no node '{parts[1]}'.{Suggest(parts[1], ids)}");
-                }
+                if (!path.StartsWith("$nodes.", StringComparison.Ordinal))
+                    continue;
+                var parts = path.Split('.');
+                if (parts.Length < 3)
+                    Report("CONDITION_BAD_PATH", $"'{path}' is not $nodes.{{node}}.{{field}}.");
+                else if (!ids.Contains(parts[1]))
+                    Report("CONDITION_UNKNOWN_NODE", $"there is no node '{parts[1]}'.{Suggest(parts[1], ids)}");
             }
 
             void Report(string code, string message) => errors.Add(new GraphValidationError
@@ -398,10 +390,8 @@ public static class GraphValidator
                 Report("APPROVAL_WITH_FALLBACK", "approval cannot be combined with a fallback node.");
             if (approval.Timeout is { } timeout && timeout <= TimeSpan.Zero)
                 Report("APPROVAL_TIMEOUT", "the approval timeout must be positive; leave it out to wait.");
-            if (approval.When is { Type: ConditionType.Default })
-                Report("APPROVAL_CONDITION", "an approval cannot use the default condition.");
-            if (approval.When is { Type: ConditionType.Custom, Name: null or "" })
-                Report("CONDITION_NAME_REQUIRED", "a custom condition needs a name.");
+            foreach (var issue in ExpressionIssues(approval.When, graph.ExpressionLimits))
+                Report($"EXPRESSION_{issue.CodeName.ToUpperInvariant()}", $"the approval condition: {issue}");
 
             void Report(string code, string message) => errors.Add(new GraphValidationError
             {
@@ -455,22 +445,37 @@ public static class GraphValidator
             if (edge.MaxTraversals is <= 0)
                 Error("EDGE_MAX_TRAVERSALS", "the traversal limit must be positive.");
 
-            var pending = new Stack<EdgeCondition>();
-            if (edge.Condition is not null)
-                pending.Push(edge.Condition);
-            while (pending.TryPop(out var condition))
+            if (edge.IsDefault && (edge.When is not null || edge.Upstream is not null))
+                Error("DEFAULT_EDGE_CONDITION", "a default edge has no condition or upstream rule; it is followed when no other edge is.");
+            foreach (var issue in ExpressionIssues(edge.When, graph.ExpressionLimits))
+                Error($"EXPRESSION_{issue.CodeName.ToUpperInvariant()}", issue.ToString());
+        }
+    }
+
+    // A graph is checked before its functions are known, so names that are not built-in operators are taken to be
+    // functions; the run checks them against its registry.
+    private static IReadOnlyList<Expressions.ExpressionIssue> ExpressionIssues(
+        Abstractions.Expressions.Expression? expression, Abstractions.Expressions.ExpressionLimits limits) =>
+        expression is null
+            ? []
+            : Expressions.ExpressionRegistry.BuiltIn.Check(expression, limits, unregisteredFunctions: true);
+
+    private static IEnumerable<string> Paths(Abstractions.Expressions.Expression? expression)
+    {
+        var pending = new Stack<Abstractions.Expressions.Expression>();
+        if (expression is not null)
+            pending.Push(expression);
+        while (pending.TryPop(out var current))
+        {
+            switch (current)
             {
-                foreach (var inner in condition.Conditions ?? [])
-                    pending.Push(inner);
-                if (condition.Type == ConditionType.Custom && string.IsNullOrWhiteSpace(condition.Name))
-                    Error("CONDITION_NAME_REQUIRED", "a named condition needs its name.");
-                if (condition.Type is ConditionType.In or ConditionType.NotIn &&
-                    condition.ValuePath is null &&
-                    condition.Value is not (System.Collections.IEnumerable and not string) &&
-                    condition.Value is not System.Text.Json.JsonElement { ValueKind: System.Text.Json.JsonValueKind.Array })
-                    Error("CONDITION_LIST_REQUIRED", $"{condition.Type} needs a list of values.");
-                if (condition.Value is not null && condition.ValuePath is not null)
-                    Error("CONDITION_TWO_VALUES", "give a value or a value path, not both.");
+                case Abstractions.Expressions.PathExpression path:
+                    yield return path.Path;
+                    break;
+                case Abstractions.Expressions.OperatorExpression op:
+                    foreach (var argument in op.Arguments)
+                        pending.Push(argument);
+                    break;
             }
         }
     }
@@ -479,7 +484,7 @@ public static class GraphValidator
     {
         // Ensure only one default edge per source port and case group
         var defaultEdgesBySource = graph.Edges
-            .Where(e => e.Condition?.Type == ConditionType.Default)
+            .Where(e => e.IsDefault)
             .GroupBy(e => (e.From, Port: e.FromPort ?? 0, e.CaseGroup));
 
         foreach (var group in defaultEdgesBySource)

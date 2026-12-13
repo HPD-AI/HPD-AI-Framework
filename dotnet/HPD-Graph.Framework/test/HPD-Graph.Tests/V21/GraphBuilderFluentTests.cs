@@ -1,3 +1,5 @@
+using HPD.Graph.Tests.Helpers;
+using HPD.Graph.Abstractions.Expressions;
 using FluentAssertions;
 using System.Text.Json;
 using HPD.Graph.Abstractions.Artifacts;
@@ -331,9 +333,7 @@ public sealed class GraphBuilderFluentTests
         textEdge.From.Should().Be("router");
         textEdge.FromPort.Should().Be(1);
         textEdge.ToPort.Should().Be(0);
-        textEdge.Condition!.Type.Should().Be(ConditionType.FieldGreaterThanOrEqual);
-        textEdge.Condition.Field.Should().Be("score");
-        textEdge.Condition.Value.Should().Be(0.8);
+        textEdge.When.Should().Be(Expr.Op("gte", Expr.P("score"), Expr.V(0.8)));
         textEdge.Delay.Should().Be(TimeSpan.FromSeconds(2));
         textEdge.RetryPolicy.Should().BeEquivalentTo(retryPolicy);
         textEdge.Priority.Should().Be(0);
@@ -341,7 +341,7 @@ public sealed class GraphBuilderFluentTests
         textEdge.Metadata.Should().Contain("route", "text");
 
         var fallbackEdge = graph.Edges.Single(edge => edge.To == "fallback");
-        fallbackEdge.Condition!.Type.Should().Be(ConditionType.Default);
+        fallbackEdge.IsDefault.Should().BeTrue();
         fallbackEdge.Priority.Should().Be(99);
     }
 
@@ -391,10 +391,7 @@ public sealed class GraphBuilderFluentTests
         {
             edge.FromPort.Should().Be(1);
             edge.Priority.Should().Be(4);
-            edge.Condition.Should().NotBeNull();
-            edge.Condition!.Type.Should().Be(ConditionType.FieldEquals);
-            edge.Condition.Field.Should().Be("ready");
-            edge.Condition.Value.Should().Be(true);
+            edge.When.Should().Be(Expr.Op("equals", Expr.P("ready"), Expr.V(true)));
         }
     }
 
@@ -416,26 +413,20 @@ public sealed class GraphBuilderFluentTests
             .Build();
 
         var rag = graph.Edges.Single(edge => edge.To == "rag");
-        rag.Condition!.Type.Should().Be(ConditionType.FieldEquals);
-        rag.Condition.Field.Should().Be("intent");
-        rag.Condition.Value.Should().Be("rag");
+        rag.When.Should().Be(Expr.Op("equals", Expr.P("intent"), Expr.V("rag")));
 
         var agent = graph.Edges.Single(edge => edge.To == "agent");
-        agent.Condition!.Type.Should().Be(ConditionType.FieldEquals);
-        agent.Condition.Field.Should().Be("intent");
-        agent.Condition.Value.Should().Be("agent");
+        agent.When.Should().Be(Expr.Op("equals", Expr.P("intent"), Expr.V("agent")));
 
         graph.Edges.Single(edge => edge.To == "fallback")
-            .Condition!.Type.Should().Be(ConditionType.Default);
+            .IsDefault.Should().BeTrue();
     }
 
     [Theory]
     [MemberData(nameof(ConditionMethods))]
     public void FromTo_ConditionHelpers_CreateExpectedCondition(
         Func<EdgeTargetBuilder, EdgeTargetBuilder> configure,
-        ConditionType expectedType,
-        object? expectedValue,
-        string? expectedRegexOptions = null)
+        string expected)
     {
         var graph = new GraphBuilder()
             .WithName("conditions")
@@ -447,11 +438,7 @@ public sealed class GraphBuilderFluentTests
                 .Done()
             .Build();
 
-        var condition = graph.Edges.Single().Condition!;
-        condition.Type.Should().Be(expectedType);
-        condition.Field.Should().Be("field");
-        condition.Value.Should().BeEquivalentTo(expectedValue);
-        condition.RegexOptions.Should().Be(expectedRegexOptions);
+        graph.Edges.Single().When.Should().Be(Expr.Parse(expected));
     }
 
     [Fact]
@@ -530,14 +517,14 @@ public sealed class GraphBuilderFluentTests
         var edge = graph.Edges.Single();
 
         edge.Predicate.Should().NotBeNull();
-        ConditionEvaluator.Evaluate(
+        EdgeRouting.IsFollowed(
+            new GraphContext("predicate-true", graph, new ServiceCollection().BuildServiceProvider()),
             edge,
-            new Dictionary<string, object> { ["approved"] = true },
-            new GraphContext("predicate-true", graph, new ServiceCollection().BuildServiceProvider())).Should().BeTrue();
-        ConditionEvaluator.Evaluate(
+            new Dictionary<string, object> { ["approved"] = true }).Should().BeTrue();
+        EdgeRouting.IsFollowed(
+            new GraphContext("predicate-false", graph, new ServiceCollection().BuildServiceProvider()),
             edge,
-            new Dictionary<string, object> { ["approved"] = false },
-            new GraphContext("predicate-false", graph, new ServiceCollection().BuildServiceProvider())).Should().BeFalse();
+            new Dictionary<string, object> { ["approved"] = false }).Should().BeFalse();
     }
 
     [Fact]
@@ -574,26 +561,32 @@ public sealed class GraphBuilderFluentTests
         act.Should().Throw<ArgumentOutOfRangeException>();
     }
 
-    public static TheoryData<Func<EdgeTargetBuilder, EdgeTargetBuilder>, ConditionType, object?, string?> ConditionMethods()
+    public static TheoryData<Func<EdgeTargetBuilder, EdgeTargetBuilder>, string> ConditionMethods()
     {
-        return new TheoryData<Func<EdgeTargetBuilder, EdgeTargetBuilder>, ConditionType, object?, string?>
+        return new TheoryData<Func<EdgeTargetBuilder, EdgeTargetBuilder>, string>
         {
-            { edge => edge.WhenEquals("field", "x"), ConditionType.FieldEquals, "x", null },
-            { edge => edge.WhenNotEquals("field", "x"), ConditionType.FieldNotEquals, "x", null },
-            { edge => edge.WhenGreaterThan("field", 1), ConditionType.FieldGreaterThan, 1, null },
-            { edge => edge.WhenGreaterThanOrEqual("field", 1), ConditionType.FieldGreaterThanOrEqual, 1, null },
-            { edge => edge.WhenLessThan("field", 1), ConditionType.FieldLessThan, 1, null },
-            { edge => edge.WhenLessThanOrEqual("field", 1), ConditionType.FieldLessThanOrEqual, 1, null },
-            { edge => edge.WhenContains("field", "x"), ConditionType.FieldContains, "x", null },
-            { edge => edge.WhenContainsAny("field", "x", "y"), ConditionType.FieldContainsAny, new object[] { "x", "y" }, null },
-            { edge => edge.WhenContainsAll("field", "x", "y"), ConditionType.FieldContainsAll, new object[] { "x", "y" }, null },
-            { edge => edge.WhenStartsWith("field", "x", ignoreCase: true), ConditionType.FieldStartsWith, "x", "IgnoreCase" },
-            { edge => edge.WhenEndsWith("field", "x", ignoreCase: true), ConditionType.FieldEndsWith, "x", "IgnoreCase" },
-            { edge => edge.WhenMatchesRegex("field", "^x"), ConditionType.FieldMatchesRegex, "^x", null },
-            { edge => edge.WhenExists("field"), ConditionType.FieldExists, null, null },
-            { edge => edge.WhenNotExists("field"), ConditionType.FieldNotExists, null, null },
-            { edge => edge.WhenEmpty("field"), ConditionType.FieldIsEmpty, null, null },
-            { edge => edge.WhenNotEmpty("field"), ConditionType.FieldIsNotEmpty, null, null }
+            { edge => edge.WhenEquals("field", "x"), """{"equals": [{"path": "field"}, "x"]}""" },
+            { edge => edge.WhenEquals("field", null), """{"isNull": [{"path": "field"}]}""" },
+            { edge => edge.WhenNotEquals("field", "x"), """{"notEquals": [{"path": "field"}, "x"]}""" },
+            { edge => edge.WhenGreaterThan("field", 1), """{"gt": [{"path": "field"}, 1]}""" },
+            { edge => edge.WhenGreaterThanOrEqual("field", 1), """{"gte": [{"path": "field"}, 1]}""" },
+            { edge => edge.WhenLessThan("field", 1), """{"lt": [{"path": "field"}, 1]}""" },
+            { edge => edge.WhenLessThanOrEqual("field", 1), """{"lte": [{"path": "field"}, 1]}""" },
+            { edge => edge.WhenContains("field", "x"), """{"contains": [{"path": "field"}, "x"]}""" },
+            { edge => edge.WhenContainsAny("field", "x", "y"), """{"containsAny": [{"path": "field"}, {"literal": ["x", "y"]}]}""" },
+            { edge => edge.WhenContainsAll("field", "x", "y"), """{"containsAll": [{"path": "field"}, {"literal": ["x", "y"]}]}""" },
+            { edge => edge.WhenStartsWith("field", "x", ignoreCase: true), """{"startsWith": [{"path": "field"}, "x", {"ignoreCase": true}]}""" },
+            { edge => edge.WhenEndsWith("field", "x", ignoreCase: true), """{"endsWith": [{"path": "field"}, "x", {"ignoreCase": true}]}""" },
+            { edge => edge.WhenMatchesRegex("field", "^x"), """{"matches": [{"path": "field"}, "^x"]}""" },
+            { edge => edge.WhenExists("field"), """{"exists": [{"path": "field"}]}""" },
+            { edge => edge.WhenNotExists("field"), """{"notExists": [{"path": "field"}]}""" },
+            { edge => edge.WhenEmpty("field"), """{"isEmpty": [{"path": "field"}]}""" },
+            { edge => edge.WhenNotEmpty("field"), """{"isNotEmpty": [{"path": "field"}]}""" },
+            { edge => edge.WhenIn("field", "x", "y"), """{"in": [{"path": "field"}, {"literal": ["x", "y"]}]}""" },
+            { edge => edge.WhenNotIn("field", "x"), """{"notIn": [{"path": "field"}, {"literal": ["x"]}]}""" },
+            { edge => edge.WhenTrue("field"), """{"isTrue": [{"path": "field"}]}""" },
+            { edge => edge.WhenFalse("field"), """{"isFalse": [{"path": "field"}]}""" },
+            { edge => edge.When(Expr.Parse("""{"gt": [{"path": "a"}, {"path": "b"}]}""")), """{"gt": [{"path": "a"}, {"path": "b"}]}""" }
         };
     }
 }

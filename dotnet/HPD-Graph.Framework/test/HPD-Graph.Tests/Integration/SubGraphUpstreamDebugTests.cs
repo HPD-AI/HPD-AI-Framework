@@ -1,3 +1,4 @@
+using HPD.Graph.Abstractions.Expressions;
 using FluentAssertions;
 using HPD.Graph.Tests.Helpers;
 using HPD.Graph.Abstractions.Execution;
@@ -140,15 +141,16 @@ public class SubGraphUpstreamDebugTests
         _output.WriteLine($"SubGraph has {targetEdges.Count} incoming edges");
         foreach (var edge in targetEdges)
         {
-            _output.WriteLine($"  Edge {edge.From} -> {edge.To}: condition={edge.Condition?.Type}");
+            _output.WriteLine($"  Edge {edge.From} -> {edge.To}: condition={edge.DescribeCondition()}");
 
             // Manually evaluate condition to see what it returns
             var outputChannelName = $"node_output:{edge.From}:port:0";
             var outputs = context.Channels.Contains(outputChannelName)
                 ? context.Channels[outputChannelName].Get<Dictionary<string, object>>()
                 : null;
-            var conditionResult = HPD.Graph.Core.Orchestration.ConditionEvaluator.Evaluate(
-                edge.Condition, outputs, context, edge);
+            var conditionResult = edge.Upstream is { } rule
+                ? EdgeRouting.UpstreamHolds(context, edge, rule)
+                : Expr.Holds(edge.When, outputs, context, edge);
             _output.WriteLine($"    Condition evaluation result: {conditionResult}");
         }
 

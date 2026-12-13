@@ -57,13 +57,22 @@ public static class ExpressionErrors
 /// <summary>An expression that produced no value.</summary>
 public sealed class ExpressionException : Exception
 {
-    public ExpressionException(ExpressionErrorCode code, string message, string? @operator = null, string? limit = null)
-        : base($"{ExpressionErrors.Code(code)}: {message}")
+    public ExpressionException(
+        ExpressionErrorCode code,
+        string message,
+        string? @operator = null,
+        string? limit = null,
+        Exception? innerException = null)
+        : base($"{ExpressionErrors.Code(code)}: {message}", innerException)
     {
         Code = code;
+        Detail = message;
         Operator = @operator;
         Limit = limit;
     }
+
+    /// <summary>The message without its code.</summary>
+    public string Detail { get; }
 
     public ExpressionErrorCode Code { get; }
 

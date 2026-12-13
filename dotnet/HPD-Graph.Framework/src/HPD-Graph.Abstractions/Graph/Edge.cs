@@ -1,4 +1,5 @@
 using System.Text.Json.Serialization;
+using HPD.Graph.Abstractions.Expressions;
 
 namespace HPD.Graph.Abstractions.Graph;
 
@@ -39,10 +40,22 @@ public sealed record Edge
     public int? Priority { get; init; }
 
     /// <summary>
-    /// Optional condition for traversing this edge.
-    /// If null, edge is always traversed (unconditional).
+    /// The condition for following this edge: an expression that computes a boolean, over the source node's outputs.
+    /// Null follows it unconditionally. An expression that fails is an error, not false.
     /// </summary>
-    public EdgeCondition? Condition { get; init; }
+    public Expression? When { get; init; }
+
+    /// <summary>
+    /// How the target's upstream nodes must have settled for this edge to be followed. Both it and <see cref="When"/>
+    /// must hold.
+    /// </summary>
+    public UpstreamRule? Upstream { get; init; }
+
+    /// <summary>
+    /// The fallback edge of its source port and case group: followed only when no other conditional edge of them is.
+    /// A default edge has no <see cref="When"/> or <see cref="Upstream"/>.
+    /// </summary>
+    public bool IsDefault { get; init; }
 
     /// <summary>
     /// Edges from one node port that name the same group are alternatives: ordered by <see cref="Priority"/> and then
@@ -58,8 +71,8 @@ public sealed record Edge
 
     /// <summary>
     /// Runtime-only predicate for traversing this edge.
-    /// Not serialized to JSON/config. Use declarative <see cref="Condition"/> for persisted graphs.
-    /// When both <see cref="Condition"/> and <see cref="Predicate"/> are set, both must pass.
+    /// Not serialized to JSON/config. Use declarative <see cref="When"/> for persisted graphs.
+    /// When both <see cref="When"/> and <see cref="Predicate"/> are set, both must pass.
     /// </summary>
     [JsonIgnore]
     public Func<EdgePredicateContext, bool>? Predicate { get; init; }
@@ -95,4 +108,17 @@ public sealed record Edge
     /// </summary>
     public IReadOnlyDictionary<string, string> Metadata { get; init; } =
         new Dictionary<string, string>();
+
+    /// <summary>A readable form of what the edge needs to be followed, or null when it is unconditional.</summary>
+    public string? DescribeCondition()
+    {
+        if (IsDefault)
+            return "default";
+        var parts = new List<string>(2);
+        if (Upstream is { } upstream)
+            parts.Add($"upstream {upstream}");
+        if (When is { } when)
+            parts.Add(when.GetDescription());
+        return parts.Count == 0 ? null : string.Join(" and ", parts);
+    }
 }

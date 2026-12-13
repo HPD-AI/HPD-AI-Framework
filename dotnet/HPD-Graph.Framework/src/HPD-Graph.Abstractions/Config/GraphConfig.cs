@@ -1,4 +1,6 @@
 using System.Text.Json;
+using HPD.Graph.Abstractions.Expressions;
+using HPD.Graph.Abstractions.Graph;
 
 namespace HPD.Graph.Abstractions.Config;
 
@@ -28,6 +30,9 @@ public sealed record GraphConfig
     public TimeSpan? ExecutionTimeout { get; init; }
     public IterationOptionsConfig? IterationOptions { get; init; }
     public CloningPolicyConfig? CloningPolicy { get; init; }
+
+    /// <summary>The bounds on each of the graph's expressions. Null keeps <see cref="ExpressionLimits.Default"/>.</summary>
+    public ExpressionLimits? ExpressionLimits { get; init; }
     public IReadOnlyDictionary<string, NodeConfig> Nodes { get; init; } = new Dictionary<string, NodeConfig>();
     public IReadOnlyList<EdgeConfig> Edges { get; init; } = Array.Empty<EdgeConfig>();
     public IReadOnlyDictionary<string, string> Metadata { get; init; } = new Dictionary<string, string>();
@@ -95,36 +100,18 @@ public sealed record EdgeConfig
     /// <summary>See <see cref="HPD.Graph.Abstractions.Graph.Edge.MaxTraversals"/>.</summary>
     public int? MaxTraversals { get; init; }
 
-    public ConditionConfig? Condition { get; init; }
+    /// <summary>See <see cref="Edge.When"/>.</summary>
+    public Expression? When { get; init; }
+
+    /// <summary>See <see cref="Edge.Upstream"/>.</summary>
+    public UpstreamRule? Upstream { get; init; }
+
+    /// <summary>See <see cref="Edge.IsDefault"/>.</summary>
+    public bool IsDefault { get; init; }
     public TimeSpan? Delay { get; init; }
     public EdgeRetryPolicyConfig? RetryPolicy { get; init; }
     public CloningPolicyConfig? CloningPolicy { get; init; }
     public IReadOnlyDictionary<string, string> Metadata { get; init; } = new Dictionary<string, string>();
-}
-
-public sealed record ConditionConfig
-{
-    public required ConditionKindConfig Type { get; init; }
-    public string? Field { get; init; }
-    public JsonElement? Value { get; init; }
-    public IReadOnlyList<JsonElement>? Values { get; init; }
-    public string? Pattern { get; init; }
-    public bool IgnoreCase { get; init; }
-
-    /// <summary>Regular expression options, comma separated, besides <see cref="IgnoreCase"/>.</summary>
-    public string? RegexOptions { get; init; }
-
-    /// <summary>A path whose value is compared with, instead of <see cref="Value"/>.</summary>
-    public string? ValuePath { get; init; }
-
-    /// <summary>The named condition of a <see cref="ConditionKindConfig.Custom"/> condition.</summary>
-    public string? Name { get; init; }
-
-    /// <summary>Arguments handed to a named condition.</summary>
-    public JsonElement? Args { get; init; }
-    public IReadOnlyList<ConditionConfig>? All { get; init; }
-    public IReadOnlyList<ConditionConfig>? Any { get; init; }
-    public ConditionConfig? Not { get; init; }
 }
 
 public enum NodeKindConfig
@@ -137,45 +124,12 @@ public enum NodeKindConfig
     Map
 }
 
-public enum ConditionKindConfig
-{
-    Always,
-    Default,
-    FieldEquals,
-    FieldNotEquals,
-    FieldGreaterThan,
-    FieldGreaterThanOrEqual,
-    FieldLessThan,
-    FieldLessThanOrEqual,
-    FieldContains,
-    FieldContainsAny,
-    FieldContainsAll,
-    FieldStartsWith,
-    FieldEndsWith,
-    FieldMatchesRegex,
-    FieldExists,
-    FieldNotExists,
-    FieldEmpty,
-    FieldNotEmpty,
-    UpstreamOneSuccess,
-    UpstreamAllDone,
-    UpstreamAllDoneOneSuccess,
-    All,
-    Any,
-    Not,
-    In,
-    NotIn,
-    IsTrue,
-    IsFalse,
-    Custom
-}
-
 /// <summary>The saved form of a <see cref="HPD.Graph.Abstractions.Execution.NodeApproval"/>.</summary>
 public sealed record NodeApprovalConfig
 {
     public string? Message { get; init; }
     public string? Description { get; init; }
-    public ConditionConfig? When { get; init; }
+    public Expression? When { get; init; }
     public TimeSpan? Timeout { get; init; }
     public HPD.Graph.Abstractions.Execution.ApprovalTimeoutAction OnTimeout { get; init; }
 }

@@ -1,3 +1,4 @@
+using HPD.Graph.Abstractions.Expressions;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using FluentAssertions;
@@ -39,8 +40,8 @@ public class GraphDocumentTests
           - { from: research, to: write }
           - from: write
             cases:
-              - { when: { type: FieldEquals, field: verdict, value: revise }, to: research }
-              - { when: { type: IsTrue, field: risky }, to: check }
+              - { when: { equals: [ { path: verdict }, revise ] }, to: research }
+              - { when: { isTrue: { path: risky } }, to: check }
             default: END
             limit: 3
         """;
@@ -102,7 +103,7 @@ public class GraphDocumentTests
             .Output("c")
             .From("a").To("b").WhenIn("kind", "x", "y")
             .From("a").To("c").Otherwise()
-            .From("b").To("c").WhenCustom("ready", 3)
+            .From("b").To("c").When(Expression.Operator("ready", Expression.Constant(3)))
             .From("c").To("a").WhenTrue("again")
             .Done()
             .ToConfig();
@@ -169,12 +170,12 @@ public class GraphDocumentTests
     [InlineData("{ nodes: { a: { id: b, handler: y } } }", "another id")]
     [InlineData("{ nodes: { a: { handlerName: z } } }", "says 'handler'")]
     [InlineData("{ nodes: { a: { handler: y, config: {} } } }", "says 'with'")]
-    [InlineData("{ nodes: { a: { handler: y } }, edges: [ { from: a, to: a, condition: { type: Always } } ] }", "says 'when'")]
+    [InlineData("{ nodes: { a: { handler: y } }, edges: [ { from: a, to: a, condition: { isTrue: true } } ] }", "says 'when'")]
     [InlineData("{ nodes: { a: { handler: y } }, edges: [ { from: a, to: a, maxTraversals: 2 } ] }", "says 'limit'")]
     [InlineData("{ nodes: { a: { handler: y, tiemout: 1 } } }", "tiemout")]
     [InlineData("{ nodes: { a: { handler: y } }, edges: [ { from: a, default: a } ] }", "default but no cases")]
     [InlineData("{ nodes: { a: { handler: y } }, edges: [ { from: a, cases: [] } ] }", "at least one case")]
-    [InlineData("{ nodes: { a: { handler: y } }, edges: [ { from: a, to: a, cases: [ { to: a, when: { type: Always } } ] } ] }", "inside them")]
+    [InlineData("{ nodes: { a: { handler: y } }, edges: [ { from: a, to: a, cases: [ { to: a, when: { isTrue: true } } ] } ] }", "inside them")]
     [InlineData("{ start: 5, nodes: { a: { handler: y } } }", "node id or a list")]
     [InlineData("[", "YAML")]
     public void MistakesAreNamed(string yaml, string expected)
@@ -192,8 +193,8 @@ public class GraphDocumentTests
             output: writ
             nodes: { write: { handler: h }, review: { handler: h } }
             edges:
-              - { from: write, to: review, when: { type: FieldExists, field: $nodes.wrte.text } }
-              - { from: review, to: END, when: { type: FieldExists, field: $nodes.write } }
+              - { from: write, to: review, when: { exists: { path: $nodes.wrte.text } } }
+              - { from: review, to: END, when: { exists: { path: $nodes.write } } }
             """, HpdConfigFormat.Yaml)!;
 
         var errors = GraphValidator.Validate(new GraphConfigCompiler().Compile(config)).Errors;

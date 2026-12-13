@@ -1,3 +1,4 @@
+using HPD.Graph.Abstractions.Expressions;
 using FluentAssertions;
 using HPD.Graph.Tests.Helpers;
 using HPD.Graph.Abstractions.Graph;
@@ -429,8 +430,8 @@ public class GraphValidationTests
             .AddHandlerNode("handler3", "SuccessHandler")
             .AddEndNode()
             .AddEdge("start", "handler1")
-            .AddEdge("handler1", "handler2", new EdgeCondition { Type = ConditionType.Default })
-            .AddEdge("handler1", "handler3", new EdgeCondition { Type = ConditionType.Default })
+            .AddDefaultEdge("handler1", "handler2")
+            .AddDefaultEdge("handler1", "handler3")
             .AddEdge("handler2", "end")
             .AddEdge("handler3", "end")
             .Build();
@@ -457,13 +458,8 @@ public class GraphValidationTests
             .AddHandlerNode("handler3", "SuccessHandler")
             .AddEndNode()
             .AddEdge("start", "handler1")
-            .AddEdge("handler1", "handler2", new EdgeCondition
-            {
-                Type = ConditionType.FieldEquals,
-                Field = "status",
-                Value = "success"
-            })
-            .AddEdge("handler1", "handler3", new EdgeCondition { Type = ConditionType.Default })
+            .AddEdge("handler1", "handler2", Expr.Op("equals", Expr.P("status"), Expr.V("success")))
+            .AddDefaultEdge("handler1", "handler3")
             .AddEdge("handler2", "end")
             .AddEdge("handler3", "end")
             .Build();

@@ -1,3 +1,7 @@
+using System.Buffers;
+using System.Collections;
+using System.Globalization;
+using System.Numerics;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
@@ -19,6 +23,80 @@ public abstract record Expression
 
     /// <summary>A literal value.</summary>
     public static LiteralExpression Literal(JsonElement value) => new(value);
+
+    /// <summary>
+    /// A literal of a .NET value: null, a boolean, a number (written exactly), text (also a char, enum name, Guid or
+    /// Uri), a list of such values, a string-keyed dictionary of them, or a <see cref="JsonElement"/>.
+    /// </summary>
+    /// <exception cref="ArgumentException">The value has another type. Dates, date-times and durations are written
+    /// with their operators instead.</exception>
+    public static LiteralExpression Constant(object? value)
+    {
+        if (value is JsonElement json)
+            return new LiteralExpression(json);
+        var buffer = new ArrayBufferWriter<byte>();
+        using (var writer = new Utf8JsonWriter(buffer))
+            WriteConstant(writer, value);
+        using var document = JsonDocument.Parse(buffer.WrittenMemory);
+        return new LiteralExpression(document.RootElement);
+    }
+
+    private static void WriteConstant(Utf8JsonWriter writer, object? value)
+    {
+        switch (value)
+        {
+            case null:
+                writer.WriteNullValue();
+                return;
+            case JsonElement json:
+                json.WriteTo(writer);
+                return;
+            case bool flag:
+                writer.WriteBooleanValue(flag);
+                return;
+            case string or char or Enum or Guid or Uri:
+                writer.WriteStringValue(value.ToString());
+                return;
+            case byte or sbyte or short or ushort or int or uint or long or ulong or decimal or BigInteger or Int128 or UInt128:
+                writer.WriteRawValue(((IFormattable)value).ToString(null, CultureInfo.InvariantCulture), skipInputValidation: true);
+                return;
+            case double or float:
+                var number = Convert.ToDouble(value, CultureInfo.InvariantCulture);
+                if (!double.IsFinite(number))
+                    throw new ArgumentException($"{number} is not a finite number.", nameof(value));
+                writer.WriteRawValue(((IFormattable)value).ToString("R", CultureInfo.InvariantCulture), skipInputValidation: true);
+                return;
+            case IDictionary map:
+                writer.WriteStartObject();
+                foreach (DictionaryEntry entry in map)
+                {
+                    writer.WritePropertyName(entry.Key as string
+                        ?? throw new ArgumentException("A literal object has text keys.", nameof(value)));
+                    WriteConstant(writer, entry.Value);
+                }
+                writer.WriteEndObject();
+                return;
+            case IReadOnlyDictionary<string, object?> map:
+                writer.WriteStartObject();
+                foreach (var (key, item) in map)
+                {
+                    writer.WritePropertyName(key);
+                    WriteConstant(writer, item);
+                }
+                writer.WriteEndObject();
+                return;
+            case IEnumerable items:
+                writer.WriteStartArray();
+                foreach (var item in items)
+                    WriteConstant(writer, item);
+                writer.WriteEndArray();
+                return;
+            default:
+                throw new ArgumentException(
+                    $"A {value.GetType().Name} is not a literal; give a number, text, boolean, null, list or object.",
+                    nameof(value));
+        }
+    }
 
     /// <summary>A path into the graph's data.</summary>
     public static PathExpression Path(string path) => new(path);
@@ -108,6 +186,8 @@ public sealed record OperatorExpression : Expression
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(@operator);
         ArgumentNullException.ThrowIfNull(arguments);
+        if (ExpressionJson.IsReservedKey(@operator))
+            throw new ArgumentException($"'{@operator}' is not an operator.", nameof(@operator));
         if (arguments.Any(argument => argument is null))
             throw new ArgumentException("An argument cannot be null; use a null literal.", nameof(arguments));
         Operator = @operator;

@@ -2,6 +2,7 @@ using System.Text.Json;
 using FluentAssertions;
 using HPD.Graph.Abstractions.Config;
 using HPD.Graph.Abstractions.Execution;
+using HPD.Graph.Abstractions.Expressions;
 using HPD.Graph.Abstractions.Graph;
 using HPD.Graph.Abstractions.Handlers;
 using HPD.Graph.Abstractions.Serialization;
@@ -16,6 +17,9 @@ using Xunit;
 
 namespace HPD.Graph.Tests.Routing;
 
+/// <summary>
+/// The rules edge conditions follow, ported from the former condition types to the operators that replace them.
+/// </summary>
 public class ConditionRulesTests
 {
     private static readonly Dictionary<string, object> Outputs = new()
@@ -31,75 +35,96 @@ public class ConditionRulesTests
         ["dotted.key"] = "literal"
     };
 
-    private static bool Holds(ConditionType type, string? field, object? value = null, bool ignoreCase = false) =>
-        ConditionEvaluator.Evaluate(
-            new EdgeCondition { Type = type, Field = field, Value = value, IgnoreCase = ignoreCase }, Outputs, null, null);
+    // One operator over a field, with a value when the operator takes one.
+    private static Expression On(string op, string field, object? value = null, bool ignoreCase = false)
+    {
+        var arguments = new List<Expression> { Expr.P(field) };
+        if (ExpressionOperators.Find(op)!.MinArity > 1)
+            arguments.Add(Expr.V(value));
+        if (ignoreCase)
+            arguments.Add(Expr.IgnoreCase);
+        return Expr.Op(op, [.. arguments]);
+    }
 
+    private static bool Holds(string op, string field, object? value = null, bool ignoreCase = false) =>
+        Expr.Holds(On(op, field, value, ignoreCase), Outputs);
+
+    private static ExpressionErrorCode Fails(string op, string field, object? value = null)
+    {
+        var act = () => Holds(op, field, value);
+        return act.Should().Throw<ExpressionException>().Which.Code;
+    }
+
+    // Formerly every comparison of a missing field was silently false, even the negative ones. A failure is not false.
     [Theory]
-    [InlineData(ConditionType.FieldEquals)]
-    [InlineData(ConditionType.FieldNotEquals)]
-    [InlineData(ConditionType.FieldGreaterThan)]
-    [InlineData(ConditionType.FieldLessThanOrEqual)]
-    [InlineData(ConditionType.FieldContains)]
-    [InlineData(ConditionType.FieldStartsWith)]
-    [InlineData(ConditionType.FieldIsEmpty)]
-    [InlineData(ConditionType.FieldIsNotEmpty)]
-    [InlineData(ConditionType.In)]
-    [InlineData(ConditionType.NotIn)]
-    [InlineData(ConditionType.IsTrue)]
-    [InlineData(ConditionType.IsFalse)]
-    [InlineData(ConditionType.FieldExists)]
-    public void AMissingFieldFailsEveryComparison_IncludingTheNegativeOnes(ConditionType type) =>
-        Holds(type, "absent", new[] { "x" }).Should().BeFalse();
+    [InlineData("equals")]
+    [InlineData("notEquals")]
+    [InlineData("gt")]
+    [InlineData("lte")]
+    [InlineData("contains")]
+    [InlineData("startsWith")]
+    [InlineData("isEmpty")]
+    [InlineData("isNotEmpty")]
+    [InlineData("in")]
+    [InlineData("notIn")]
+    [InlineData("isTrue")]
+    [InlineData("isFalse")]
+    public void AMissingFieldIsMissingValue_ForEveryComparison_IncludingTheNegativeOnes(string op)
+    {
+        object value = op is "in" or "notIn" ? new[] { "x" } : op is "gt" or "lte" ? 1 : "x";
+
+        Fails(op, "absent", value).Should().Be(ExpressionErrorCode.MissingValue);
+    }
 
     [Fact]
-    public void OnlyNotExistsHoldsForAMissingField_AndNotNegatesWhatItWraps()
+    public void OnlyExistenceTestsHoldForAMissingField_AndNotDoesNotHideAFailure()
     {
-        Holds(ConditionType.FieldNotExists, "absent").Should().BeTrue();
-        ConditionEvaluator.Evaluate(
-            new EdgeCondition
-            {
-                Type = ConditionType.Not,
-                Conditions = [new EdgeCondition { Type = ConditionType.FieldEquals, Field = "absent", Value = "x" }]
-            },
-            Outputs, null, null).Should().BeTrue();
+        Holds("exists", "absent").Should().BeFalse();
+        Holds("notExists", "absent").Should().BeTrue();
+        Holds("isNull", "absent").Should().BeTrue();
+        var act = () => Expr.Holds(Expr.Op("not", On("equals", "absent", "x")), Outputs);
+        act.Should().Throw<ExpressionException>().Which.Code.Should().Be(ExpressionErrorCode.MissingValue);
     }
 
     [Fact]
     public void TextIsCaseSensitiveUnlessAskedOtherwise()
     {
-        foreach (var type in new[] { ConditionType.FieldEquals, ConditionType.FieldContains, ConditionType.FieldStartsWith })
+        foreach (var op in new[] { "equals", "contains", "startsWith" })
         {
-            Holds(type, "text", "ready").Should().BeFalse(type.ToString());
-            Holds(type, "text", "ready", ignoreCase: true).Should().BeTrue(type.ToString());
+            Holds(op, "text", "ready").Should().BeFalse(op);
+            Holds(op, "text", "ready", ignoreCase: true).Should().BeTrue(op);
         }
-        Holds(ConditionType.In, "text", new[] { "READY" }, ignoreCase: true).Should().BeTrue();
-        Holds(ConditionType.FieldMatchesRegex, "text", "^rea", ignoreCase: true).Should().BeTrue();
+        Holds("in", "text", new[] { "READY" }, ignoreCase: true).Should().BeTrue();
+        Expr.Holds(Expr.Op("matches", Expr.P("text"), Expr.V("^rea"), Expr.Options("ignoreCase")), Outputs).Should().BeTrue();
     }
 
+    // Formerly values of different kinds were neither equal nor unequal, so both were false. Now there is no implicit
+    // conversion: comparing them is type_mismatch.
     [Fact]
-    public void ValuesOfDifferentKindsAreNeitherEqualNorOrdered()
+    public void ValuesOfDifferentKindsAreTypeMismatch()
     {
-        Holds(ConditionType.FieldEquals, "number", "5").Should().BeFalse();
-        Holds(ConditionType.FieldNotEquals, "number", "5").Should().BeFalse();
-        Holds(ConditionType.FieldGreaterThan, "number", "1").Should().BeFalse();
-        Holds(ConditionType.FieldEquals, "flag", "True").Should().BeFalse();
+        Fails("equals", "number", "5").Should().Be(ExpressionErrorCode.TypeMismatch);
+        Fails("notEquals", "number", "5").Should().Be(ExpressionErrorCode.TypeMismatch);
+        Fails("gt", "number", "1").Should().Be(ExpressionErrorCode.TypeMismatch);
+        Fails("equals", "flag", "True").Should().Be(ExpressionErrorCode.TypeMismatch);
         // Numbers compare by value whatever their type.
-        Holds(ConditionType.FieldEquals, "number", 5L).Should().BeTrue();
-        Holds(ConditionType.FieldNotEquals, "number", 6.0).Should().BeTrue();
-        // Null is comparable with anything.
-        Holds(ConditionType.FieldNotEquals, "nothing", "x").Should().BeTrue();
-        Holds(ConditionType.FieldEquals, "nothing").Should().BeTrue();
+        Holds("equals", "number", 5L).Should().BeTrue();
+        Holds("notEquals", "number", 6.0).Should().BeTrue();
+        // Null is no longer comparable: test for it.
+        Fails("notEquals", "nothing", "x").Should().Be(ExpressionErrorCode.MissingValue);
+        Holds("isNull", "nothing").Should().BeTrue();
     }
 
+    // Formerly a single value was taken as a list of one; the second operand is now a list.
     [Fact]
-    public void ContainsAnyAndAllTakeASingleValueAsAListOfOne()
+    public void ContainsAnyAndAllTakeAList()
     {
-        Holds(ConditionType.FieldContainsAll, "tags", "a").Should().BeTrue();
-        Holds(ConditionType.FieldContainsAll, "tags", "zzz").Should().BeFalse();
-        Holds(ConditionType.FieldContainsAny, "tags", "a").Should().BeTrue();
-        Holds(ConditionType.FieldContainsAny, "tags", "zzz").Should().BeFalse();
-        Holds(ConditionType.FieldContainsAny, "text", JsonSerializer.SerializeToElement("Ready")).Should().BeTrue();
+        Holds("containsAll", "tags", new[] { "a" }).Should().BeTrue();
+        Holds("containsAll", "tags", new[] { "zzz" }).Should().BeFalse();
+        Holds("containsAny", "tags", new[] { "a" }).Should().BeTrue();
+        Holds("containsAny", "tags", new[] { "zzz" }).Should().BeFalse();
+        Holds("containsAny", "text", new[] { "Ready" }).Should().BeTrue();
+        Fails("containsAny", "tags", "a").Should().Be(ExpressionErrorCode.TypeMismatch);
     }
 
     [Theory]
@@ -118,57 +143,53 @@ public class ConditionRulesTests
         foreach (var actual in new[] { field, JsonSerializer.SerializeToElement(field, field.GetType()) })
         {
             var outputs = new Dictionary<string, object> { ["n"] = actual };
-            bool Number(ConditionType type) => ConditionEvaluator.Evaluate(
-                new EdgeCondition { Type = type, Field = "n", Value = value }, outputs, null, null);
+            bool Number(string op) => Expr.Holds(Expr.Op(op, Expr.P("n"), Expr.V(value)), outputs);
 
-            Number(ConditionType.FieldEquals).Should().Be(order == 0);
-            Number(ConditionType.FieldGreaterThan).Should().Be(order > 0);
-            Number(ConditionType.FieldLessThan).Should().Be(order < 0);
+            Number("equals").Should().Be(order == 0);
+            Number("gt").Should().Be(order > 0);
+            Number("lt").Should().Be(order < 0);
         }
     }
 
     [Theory]
-    [InlineData("1e-300", "2e-300", ConditionType.FieldLessThan)]
-    [InlineData("1e400", "2e400", ConditionType.FieldLessThan)]
-    [InlineData("9.99999999999999999999999999999999", "10", ConditionType.FieldLessThan)]
-    [InlineData("-10.01", "-10", ConditionType.FieldLessThan)]
-    [InlineData("100.00", "1e2", ConditionType.FieldEquals)]
-    [InlineData("-0e400", "0", ConditionType.FieldEquals)]
-    public void JsonNumbersCompareWithoutRoundingOrOverflow(string field, string value, ConditionType condition)
+    [InlineData("1e-300", "2e-300", "lt")]
+    [InlineData("1e400", "2e400", "lt")]
+    [InlineData("9.99999999999999999999999999999999", "10", "lt")]
+    [InlineData("-10.01", "-10", "lt")]
+    [InlineData("100.00", "1e2", "equals")]
+    [InlineData("-0e400", "0", "equals")]
+    public void JsonNumbersCompareWithoutRoundingOrOverflow(string field, string value, string op)
     {
         using var fieldDocument = JsonDocument.Parse(field);
-        using var valueDocument = JsonDocument.Parse(value);
         var outputs = new Dictionary<string, object> { ["n"] = fieldDocument.RootElement };
 
-        ConditionEvaluator.Evaluate(
-            new EdgeCondition { Type = condition, Field = "n", Value = valueDocument.RootElement },
-            outputs, null, null).Should().BeTrue();
+        Expr.Holds(Expr.Parse($$"""{"{{op}}": [{"path": "n"}, {{value}}]}"""), outputs).Should().BeTrue();
     }
 
     [Fact]
     public void MembershipBooleanAndEmptiness()
     {
-        Holds(ConditionType.In, "text", new[] { "Draft", "Ready" }).Should().BeTrue();
-        Holds(ConditionType.NotIn, "text", new[] { "Draft" }).Should().BeTrue();
-        Holds(ConditionType.NotIn, "text", new[] { "Ready" }).Should().BeFalse();
-        Holds(ConditionType.IsTrue, "flag").Should().BeTrue();
-        Holds(ConditionType.IsFalse, "flag").Should().BeFalse();
-        Holds(ConditionType.IsTrue, "text").Should().BeFalse();
-        Holds(ConditionType.FieldContains, "tags", "a").Should().BeTrue();
-        Holds(ConditionType.FieldContainsAll, "tags", new[] { "a", "b" }).Should().BeTrue();
-        Holds(ConditionType.FieldContainsAny, "tags", new[] { "z", "b" }).Should().BeTrue();
-        Holds(ConditionType.FieldIsEmpty, "empty").Should().BeTrue();
-        Holds(ConditionType.FieldIsNotEmpty, "tags").Should().BeTrue();
-        Holds(ConditionType.FieldNotExists, "nothing").Should().BeTrue();
+        Holds("in", "text", new[] { "Draft", "Ready" }).Should().BeTrue();
+        Holds("notIn", "text", new[] { "Draft" }).Should().BeTrue();
+        Holds("notIn", "text", new[] { "Ready" }).Should().BeFalse();
+        Holds("isTrue", "flag").Should().BeTrue();
+        Holds("isFalse", "flag").Should().BeFalse();
+        Fails("isTrue", "text").Should().Be(ExpressionErrorCode.TypeMismatch);
+        Holds("contains", "tags", "a").Should().BeTrue();
+        Holds("containsAll", "tags", new[] { "a", "b" }).Should().BeTrue();
+        Holds("containsAny", "tags", new[] { "z", "b" }).Should().BeTrue();
+        Holds("isEmpty", "empty").Should().BeTrue();
+        Holds("isNotEmpty", "tags").Should().BeTrue();
+        Holds("notExists", "nothing").Should().BeTrue();
     }
 
     [Fact]
     public void PathsReachNestedFields_AndPreferAKeyThatItselfHasDots()
     {
-        Holds(ConditionType.FieldEquals, "risk.level", "high").Should().BeTrue();
-        Holds(ConditionType.FieldGreaterThan, "json.score", 6).Should().BeTrue();
-        Holds(ConditionType.FieldEquals, "dotted.key", "literal").Should().BeTrue();
-        Holds(ConditionType.FieldExists, "risk.absent").Should().BeFalse();
+        Holds("equals", "risk.level", "high").Should().BeTrue();
+        Holds("gt", "json.score", 6).Should().BeTrue();
+        Holds("equals", "dotted.key", "literal").Should().BeTrue();
+        Holds("exists", "risk.absent").Should().BeFalse();
     }
 
     [Fact]
@@ -180,49 +201,72 @@ public class ConditionRulesTests
         context.Channels["node_output:plan:port:0"].Set(new Dictionary<string, object> { ["budget"] = 3 });
         context.Channels["input:limit"].Set(10);
 
-        bool Check(string valuePath) => ConditionEvaluator.Evaluate(
-            new EdgeCondition { Type = ConditionType.FieldGreaterThan, Field = "number", ValuePath = valuePath },
-            Outputs, context, null);
+        bool Check(string valuePath) => Expr.Holds(Expr.Op("gt", Expr.P("number"), Expr.P(valuePath)), Outputs, context);
 
         Check("$nodes.plan.budget").Should().BeTrue();
         Check("$input.limit").Should().BeFalse();
-        Check("$nodes.absent.budget").Should().BeFalse();
-        ConditionEvaluator.Evaluate(
-            new EdgeCondition { Type = ConditionType.FieldEquals, Field = "$nodes.plan.budget", Value = 3 },
-            Outputs, context, null).Should().BeTrue();
+        var absent = () => Check("$nodes.absent.budget");
+        absent.Should().Throw<ExpressionException>().Which.Code.Should().Be(ExpressionErrorCode.MissingValue);
+        Expr.Holds(Expr.Op("equals", Expr.P("$nodes.plan.budget"), Expr.V(3)), Outputs, context).Should().BeTrue();
     }
 
     [Fact]
-    public async Task ANamedConditionDecidesAnEdge_AndAnUnknownNameFails()
+    public async Task ARegisteredFunctionDecidesAnEdge_AndAnUnknownNameFailsBeforeAnythingRuns()
     {
         var services = TestServiceProvider.Create(s =>
         {
             s.AddSingleton<IGraphNodeHandler<GraphContext>>(new SuccessHandler());
-            s.AddSingleton<IGraphCondition, LongerThan>();
+            s.AddSingleton<IGraphFunction, LongerThan>();
         });
-        var graph = new TestGraphBuilder()
+        TestGraphBuilder Graph(string function) => new TestGraphBuilder()
             .AddStartNode()
             .AddHandlerNode("source", "SuccessHandler")
             .AddHandlerNode("long", "SuccessHandler")
             .AddHandlerNode("short", "SuccessHandler")
             .AddEndNode()
             .AddEdge("start", "source")
-            .AddEdge("source", "long", Custom("longer-than", 3))
-            .AddEdge("source", "short", new EdgeCondition { Type = ConditionType.Default })
+            .AddEdge("source", "long", Expr.Op(function, Expr.P("output"), Expr.V(3)))
+            .AddDefaultEdge("source", "short")
             .AddEdge("long", "end")
-            .AddEdge("short", "end")
-            .Build();
-        var context = new GraphContext("custom", graph, services);
+            .AddEdge("short", "end");
+        var context = new GraphContext("custom", Graph("longer-than").Build(), services);
 
         await new GraphOrchestrator<GraphContext>(services).ExecuteAsync(context);
 
         context.GetNodeExecutionCount("long").Should().Be(1);
         context.GetNodeExecutionCount("short").Should().Be(0);
-        var act = () => ConditionEvaluator.Evaluate(Custom("nope", 1), Outputs, context, graph.Edges[1]);
-        act.Should().Throw<InvalidOperationException>().WithMessage("*'nope'*");
 
-        static EdgeCondition Custom(string name, int length) =>
-            new() { Type = ConditionType.Custom, Name = name, Args = length };
+        var unknown = new GraphContext("unknown", Graph("nope").Build(), services);
+        var act = () => new GraphOrchestrator<GraphContext>(services).ExecuteAsync(unknown);
+        (await act.Should().ThrowAsync<ExpressionException>()).Which.Code.Should().Be(ExpressionErrorCode.UnknownOperator);
+        unknown.GetNodeExecutionCount("source").Should().Be(0);
+    }
+
+    [Fact]
+    public async Task AFailingConditionStopsTheGraph_ItIsNotTakenAsFalse()
+    {
+        var services = TestServiceProvider.Create(s => s.AddSingleton<IGraphNodeHandler<GraphContext>>(new SuccessHandler()));
+        var graph = new TestGraphBuilder()
+            .AddStartNode()
+            .AddHandlerNode("source", "SuccessHandler")
+            .AddHandlerNode("next", "SuccessHandler")
+            .AddHandlerNode("fallback", "SuccessHandler")
+            .AddEndNode()
+            .AddEdge("start", "source")
+            .AddEdge("source", "next", Expr.Op("gt", Expr.P("output"), Expr.V(4)))
+            .AddDefaultEdge("source", "fallback")
+            .AddEdge("next", "end")
+            .AddEdge("fallback", "end")
+            .Build();
+        var context = new GraphContext("failing", graph, services);
+
+        var act = () => new GraphOrchestrator<GraphContext>(services).ExecuteAsync(context);
+
+        var failure = (await act.Should().ThrowAsync<ExpressionException>()).Which;
+        failure.Code.Should().Be(ExpressionErrorCode.TypeMismatch);
+        failure.Message.Should().Contain("'source' -> 'next'");
+        context.GetNodeExecutionCount("next").Should().Be(0);
+        context.GetNodeExecutionCount("fallback").Should().Be(0);
     }
 
     [Theory]
@@ -249,13 +293,9 @@ public class ConditionRulesTests
             Edges =
             [
                 .. graph.Edges,
-                Case("second", 1, ConditionType.FieldStartsWith, "s"),
-                Case("first", 0, ConditionType.FieldEquals, "success"),
-                new Edge
-                {
-                    From = "source", To = "fallback", CaseGroup = "g", Priority = 2,
-                    Condition = new EdgeCondition { Type = ConditionType.Default }
-                }
+                Case("second", 1, "startsWith", "s"),
+                Case("first", 0, "equals", "success"),
+                new Edge { From = "source", To = "fallback", CaseGroup = "g", Priority = 2, IsDefault = true }
             ]
         };
         var context = new GraphContext("switch", routed, services);
@@ -266,13 +306,13 @@ public class ConditionRulesTests
         foreach (var node in new[] { "first", "second", "fallback" })
             context.GetNodeExecutionCount(node).Should().Be(node == expected ? 1 : 0, node);
 
-        static Edge Case(string to, int priority, ConditionType type, string value) => new()
+        static Edge Case(string to, int priority, string op, string value) => new()
         {
             From = "source",
             To = to,
             CaseGroup = "g",
             Priority = priority,
-            Condition = new EdgeCondition { Type = type, Field = "output", Value = value }
+            When = Expr.Op(op, Expr.P("output"), Expr.V(value))
         };
     }
 
@@ -294,12 +334,8 @@ public class ConditionRulesTests
             Edges =
             [
                 .. graph.Edges,
-                new Edge
-                {
-                    From = "work", To = "work", MaxTraversals = 2,
-                    Condition = new EdgeCondition { Type = ConditionType.FieldExists, Field = "output" }
-                },
-                new Edge { From = "work", To = "after", Condition = new EdgeCondition { Type = ConditionType.Default } }
+                new Edge { From = "work", To = "work", MaxTraversals = 2, When = Expr.Op("exists", Expr.P("output")) },
+                new Edge { From = "work", To = "after", IsDefault = true }
             ]
         };
         var context = new GraphContext("limit", looping, services);
@@ -311,7 +347,7 @@ public class ConditionRulesTests
     }
 
     [Fact]
-    public void ConfigCarriesEveryNewMemberThroughCompileAndExport()
+    public void ConfigCarriesEveryMemberThroughCompileAndExport()
     {
         var graph = new GraphBuilder()
             .WithName("routes")
@@ -324,12 +360,12 @@ public class ConditionRulesTests
             .AddSwitch(
                 "a",
                 [
-                    (new EdgeCondition { Type = ConditionType.In, Field = "kind", Value = new[] { "x", "y" }, IgnoreCase = true }, "b"),
-                    (new EdgeCondition { Type = ConditionType.Custom, Name = "risk", Args = 7 }, "c"),
-                    (new EdgeCondition { Type = ConditionType.FieldLessThan, Field = "cost", ValuePath = "$input.budget" }, "b"),
-                    (new EdgeCondition { Type = ConditionType.FieldMatchesRegex, Field = "id", Value = "^a", RegexOptions = "Multiline", IgnoreCase = true }, "c"),
-                    (new EdgeCondition { Type = ConditionType.IsTrue, Field = "ok" }, "b"),
-                    (new EdgeCondition { Type = ConditionType.IsFalse, Field = "ok" }, "c")
+                    (Expr.Op("in", Expr.P("kind"), Expr.V(new[] { "x", "y" }), Expr.IgnoreCase), "b"),
+                    (Expr.Op("risk", Expr.V(7)), "c"),
+                    (Expr.Op("lt", Expr.P("cost"), Expr.P("$input.budget")), "b"),
+                    (Expr.Op("matches", Expr.P("id"), Expr.V("^a"), Expr.Options("ignoreCase,multiline")), "c"),
+                    (Expr.Op("isTrue", Expr.P("ok")), "b"),
+                    (Expr.Op("isFalse", Expr.P("ok")), "c")
                 ],
                 defaultTo: "END",
                 maxTraversals: 4)
@@ -346,11 +382,14 @@ public class ConditionRulesTests
         routes.Should().HaveCount(7);
         routes.Should().OnlyContain(edge => edge.CaseGroup == "switch0" && edge.MaxTraversals == 4);
         routes.Select(edge => edge.Priority).Should().Equal(0, 1, 2, 3, 4, 5, 6);
-        routes[0].Condition!.IgnoreCase.Should().BeTrue();
-        routes[1].Condition!.Name.Should().Be("risk");
-        routes[2].Condition!.ValuePath.Should().Be("$input.budget");
-        routes[3].Condition!.RegexOptions.Should().Be("IgnoreCase,Multiline");
-        routes[3].Condition!.IgnoreCase.Should().BeTrue();
+        routes.Select(edge => edge.When).Should().Equal(graph.Edges.Where(edge => edge.From == "a").Select(edge => edge.When));
+        ExpressionSyntax.Options((OperatorExpression)routes[0].When!)!.Value.GetProperty("ignoreCase").GetBoolean().Should().BeTrue();
+        ((OperatorExpression)routes[1].When!).Operator.Should().Be("risk");
+        ((OperatorExpression)routes[2].When!).Arguments[1].Should().Be(Expr.P("$input.budget"));
+        ExpressionSyntax.Options((OperatorExpression)routes[3].When!)!.Value.GetProperty("options").GetString()
+            .Should().Be("ignoreCase,multiline");
+        routes[6].IsDefault.Should().BeTrue();
+        routes[6].When.Should().BeNull();
     }
 
     [Fact]
@@ -359,28 +398,23 @@ public class ConditionRulesTests
         var graph = new TestGraphBuilder()
             .AddStartNode()
             .AddEndNode()
-            .AddEdge("start", "end", new EdgeCondition { Type = ConditionType.Custom })
+            .AddEdge("start", "end", Expr.Op("equals", Expr.P("x")))
             .Build();
         var broken = graph with
         {
             Edges =
             [
                 .. graph.Edges,
-                new Edge
-                {
-                    From = "start", To = "end", MaxTraversals = 0,
-                    Condition = new EdgeCondition { Type = ConditionType.In, Field = "x", Value = "single" }
-                },
-                new Edge
-                {
-                    From = "start", To = "end",
-                    Condition = new EdgeCondition { Type = ConditionType.FieldEquals, Field = "x", Value = 1, ValuePath = "$input.y" }
-                }
+                new Edge { From = "start", To = "end", MaxTraversals = 0, When = Expr.Op("in", Expr.P("x"), Expr.V("single")) },
+                new Edge { From = "start", To = "end", IsDefault = true, When = Expr.Op("isTrue", Expr.P("x")) },
+                new Edge { From = "start", To = "end", When = Expr.Op("nope", Expr.V(1)) }
             ]
         };
 
+        // A graph is checked before its functions are registered, so an unknown name waits for the run.
         GraphValidator.Validate(broken).Errors.Select(error => error.Code).Should().Contain(
-            ["CONDITION_NAME_REQUIRED", "CONDITION_LIST_REQUIRED", "EDGE_MAX_TRAVERSALS", "CONDITION_TWO_VALUES"]);
+            ["EXPRESSION_ARITY", "EXPRESSION_TYPE_MISMATCH", "EDGE_MAX_TRAVERSALS", "DEFAULT_EDGE_CONDITION"])
+            .And.NotContain("EXPRESSION_UNKNOWN_OPERATOR");
     }
 
     private sealed class Counting : IGraphNodeHandler<GraphContext>
@@ -397,11 +431,14 @@ public class ConditionRulesTests
                 metadata: new NodeExecutionMetadata()));
     }
 
-    private sealed class LongerThan : IGraphCondition
+    private sealed class LongerThan : IGraphFunction
     {
-        public string Name => "longer-than";
+        public OperatorDescriptor Descriptor { get; } = new(
+            "longer-than", OperatorCategory.Function, 2, 2, [ExpressionTypes.Text, ExpressionTypes.Number],
+            ExpressionTypes.Boolean, Approximate: false, AcceptsMissing: false, Symbol: null,
+            "Whether text is longer than a length.", []);
 
-        public bool Evaluate(GraphConditionContext context) =>
-            context.NodeOutputs?["output"] is string text && text.Length > (int)context.Args!;
+        public JsonElement Invoke(GraphFunctionContext context) =>
+            JsonSerializer.SerializeToElement(context.Arguments[0].GetString()!.Length > context.Arguments[1].GetInt32());
     }
 }

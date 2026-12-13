@@ -1,5 +1,7 @@
+using System.Buffers;
 using System.Collections;
 using System.Globalization;
+using System.Text;
 using System.Text.Json;
 using HPD.Graph.Abstractions.Context;
 using HPD.Graph.Abstractions.Expressions;
@@ -251,4 +253,108 @@ internal static class ExpressionValues
         },
         _ => false
     };
+
+    /// <summary>
+    /// A value written as JSON: numbers exactly, date-times in ISO 8601 with their offset, dates as
+    /// <c>yyyy-MM-dd</c>, durations in ISO 8601 (<c>PT5M</c>). A missing value is written as null.
+    /// </summary>
+    internal static JsonElement ToJson(object? value, OperatorCall call)
+    {
+        var buffer = new ArrayBufferWriter<byte>();
+        using (var writer = new Utf8JsonWriter(buffer))
+            Write(writer, value, call);
+        using var document = JsonDocument.Parse(buffer.WrittenMemory);
+        return document.RootElement.Clone();
+    }
+
+    private static void Write(Utf8JsonWriter writer, object? value, OperatorCall call)
+    {
+        if (value is Missing)
+        {
+            writer.WriteNullValue();
+            return;
+        }
+        switch (KindOf(value))
+        {
+            case Kind.Null:
+                writer.WriteNullValue();
+                return;
+            case Kind.Boolean:
+                writer.WriteBooleanValue(Boolean(value!));
+                return;
+            case Kind.Number:
+                if (value is JsonElement number)
+                    number.WriteTo(writer);
+                else
+                    writer.WriteRawValue(Number(value!).ToString(), skipInputValidation: true);
+                return;
+            case Kind.Text:
+                writer.WriteStringValue(Text(value));
+                return;
+            case Kind.DateTime:
+                writer.WriteStringValue(value is DateTimeOffset offset
+                    ? offset.ToString("O", CultureInfo.InvariantCulture)
+                    : ((DateTime)value!).ToString("O", CultureInfo.InvariantCulture));
+                return;
+            case Kind.Date:
+                writer.WriteStringValue(((DateOnly)value!).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture));
+                return;
+            case Kind.Duration:
+                writer.WriteStringValue(IsoDuration((TimeSpan)value!));
+                return;
+            case Kind.List:
+                writer.WriteStartArray();
+                foreach (var item in Items(value))
+                    Write(writer, item, call);
+                writer.WriteEndArray();
+                return;
+            default:
+                if (value is JsonElement element)
+                {
+                    element.WriteTo(writer);
+                    return;
+                }
+                var members = Members(value) ?? throw call.Error(ExpressionErrorCode.TypeMismatch,
+                    $"A {value!.GetType().Name} cannot be written as JSON; pass its fields instead.");
+                writer.WriteStartObject();
+                foreach (var (name, member) in members)
+                {
+                    writer.WritePropertyName(name);
+                    Write(writer, member, call);
+                }
+                writer.WriteEndObject();
+                return;
+        }
+    }
+
+    /// <summary>A duration in ISO 8601: days, hours, minutes and seconds, such as <c>P1DT2H</c> or <c>PT0.5S</c>.</summary>
+    internal static string IsoDuration(TimeSpan duration)
+    {
+        if (duration == TimeSpan.Zero)
+            return "PT0S";
+        var builder = new StringBuilder();
+        if (duration < TimeSpan.Zero)
+        {
+            builder.Append('-');
+            duration = duration.Duration();
+        }
+        builder.Append('P');
+        if (duration.Days > 0)
+            builder.Append(duration.Days.ToString(CultureInfo.InvariantCulture)).Append('D');
+        var time = duration - TimeSpan.FromDays(duration.Days);
+        if (time > TimeSpan.Zero)
+        {
+            builder.Append('T');
+            if (time.Hours > 0)
+                builder.Append(time.Hours.ToString(CultureInfo.InvariantCulture)).Append('H');
+            if (time.Minutes > 0)
+                builder.Append(time.Minutes.ToString(CultureInfo.InvariantCulture)).Append('M');
+            var seconds = time - new TimeSpan(time.Hours, time.Minutes, 0);
+            if (seconds > TimeSpan.Zero)
+            {
+                builder.Append(ExactNumber.Create(seconds.Ticks, 7).ToString()).Append('S');
+            }
+        }
+        return builder.ToString();
+    }
 }

@@ -17,7 +17,7 @@ public sealed record NodeApproval
     public string? Description { get; init; }
 
     /// <summary>Asks only when this holds for the node's outputs. Without it, the approval is always asked.</summary>
-    public EdgeCondition? When { get; init; }
+    public Expressions.Expression? When { get; init; }
 
     /// <summary>How long to wait for an answer. Without it, the graph waits until it is answered or cancelled.</summary>
     public TimeSpan? Timeout { get; init; }

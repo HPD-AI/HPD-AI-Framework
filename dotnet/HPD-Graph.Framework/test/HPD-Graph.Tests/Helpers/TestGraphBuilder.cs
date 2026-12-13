@@ -1,3 +1,5 @@
+using HPD.Graph.Tests.Helpers;
+using HPD.Graph.Abstractions.Expressions;
 using System.Text.Json;
 using HPD.Graph.Abstractions.Graph;
 
@@ -208,10 +210,11 @@ public class TestGraphBuilder
     public TestGraphBuilder AddEdge(
         string from,
         string to,
-        EdgeCondition? condition = null,
+        Expression? when = null,
         int? fromPort = null,
         int? toPort = null,
-        int? priority = null)
+        int? priority = null,
+        UpstreamRule? upstream = null)
     {
         _edges.Add(new Edge
         {
@@ -220,8 +223,16 @@ public class TestGraphBuilder
             FromPort = fromPort,
             ToPort = toPort,
             Priority = priority,
-            Condition = condition
+            When = when,
+            Upstream = upstream
         });
+        return this;
+    }
+
+    /// <summary>Adds the fallback edge of a source port.</summary>
+    public TestGraphBuilder AddDefaultEdge(string from, string to, int? fromPort = null)
+    {
+        _edges.Add(new Edge { From = from, To = to, FromPort = fromPort, IsDefault = true });
         return this;
     }
 

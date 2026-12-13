@@ -1,3 +1,6 @@
+using HPD.Graph.Abstractions.Serialization;
+using HPD.Graph.Tests.Helpers;
+using HPD.Graph.Abstractions.Expressions;
 using System.Text.Json;
 using FluentAssertions;
 using HPD.Graph.Abstractions.Artifacts;
@@ -177,66 +180,58 @@ public sealed class GraphConfigExporterTests
     }
 
     [Theory]
-    [MemberData(nameof(SupportedConditionMappings))]
-    public void Export_MapsSupportedConditions(ConditionType runtimeType, ConditionKindConfig configKind)
+    [InlineData("""{"equals": [{"path": "field"}, 1]}""")]
+    [InlineData("""{"in": [{"path": "field"}, {"literal": [1, 2]}]}""")]
+    [InlineData("""{"matches": [{"path": "field"}, "^a", {"options": "ignoreCase,multiline"}]}""")]
+    [InlineData("""{"all": [{"exists": [{"path": "a"}]}, {"isNotEmpty": [{"path": "b"}]}]}""")]
+    [InlineData("""{"any": [{"exists": [{"path": "a"}]}, {"exists": [{"path": "b"}]}]}""")]
+    [InlineData("""{"not": [{"exists": [{"path": "a"}]}]}""")]
+    public void Export_WritesTheConditionExpression(string json)
     {
-        var graph = CreateSingleConditionGraph(new EdgeCondition
-        {
-            Type = runtimeType,
-            Field = "field",
-            Value = 1
-        });
+        var graph = CreateSingleConditionGraph(Expr.Parse(json));
 
         var config = _exporter.Export(graph);
 
-        config.Edges.Single().Condition!.Type.Should().Be(configKind);
+        config.Edges.Single().When.Should().Be(Expr.Parse(json));
+        config.Edges.Single().Upstream.Should().BeNull();
+        config.Edges.Single().IsDefault.Should().BeFalse();
     }
 
     [Fact]
-    public void Export_CompoundAndCondition_MapsToAll()
+    public void Export_WritesUpstreamRulesAndDefaults()
     {
-        var graph = CreateSingleConditionGraph(new EdgeCondition
+        var graph = CreateSingleConditionGraph(Expr.Parse("""{"isTrue": {"path": "ok"}}""")) with
         {
-            Type = ConditionType.And,
-            Conditions =
+            Edges =
             [
-                new EdgeCondition { Type = ConditionType.FieldExists, Field = "a" },
-                new EdgeCondition { Type = ConditionType.FieldIsNotEmpty, Field = "b" }
+                new Edge { From = "START", To = "work", Upstream = UpstreamRule.AllDoneOneSuccess, When = Expr.Parse("""{"isTrue": {"path": "ok"}}""") },
+                new Edge { From = "START", To = "END", IsDefault = true }
             ]
-        });
+        };
 
-        var condition = _exporter.Export(graph).Edges.Single().Condition!;
+        var edges = _exporter.Export(graph).Edges;
 
-        condition.Type.Should().Be(ConditionKindConfig.All);
-        condition.All.Should().HaveCount(2);
+        edges[0].Upstream.Should().Be(UpstreamRule.AllDoneOneSuccess);
+        edges[0].When.Should().Be(Expr.Parse("""{"isTrue": {"path": "ok"}}"""));
+        edges[1].IsDefault.Should().BeTrue();
+        edges[1].When.Should().BeNull();
     }
 
     [Fact]
-    public void Export_CompoundOrCondition_MapsToAny()
+    public void Export_CompileExportCompile_GivesTheSameExpressions()
     {
-        var graph = CreateSingleConditionGraph(new EdgeCondition
+        var graph = CreateSingleConditionGraph(Expr.Parse(
+            """{"all": [{"gt": [{"path": "a.count"}, 9007199254740993]}, {"equals": [{"path": "s"}, "open", {"ignoreCase": true}]}, {"contains": [{"path": "l"}, {"literal": {"k": [1, 2.50]}}]}]}""")) with
         {
-            Type = ConditionType.Or,
-            Conditions =
-            [
-                new EdgeCondition { Type = ConditionType.FieldExists, Field = "a" },
-                new EdgeCondition { Type = ConditionType.FieldExists, Field = "b" }
-            ]
-        });
+            Nodes = [StartNode(), new Node { Id = "work", Name = "Work", Type = NodeType.Handler, HandlerName = "work_handler" }, EndNode()]
+        };
 
-        _exporter.Export(graph).Edges.Single().Condition!.Type.Should().Be(ConditionKindConfig.Any);
-    }
+        var first = new GraphConfigCompiler().Compile(_exporter.Export(graph));
+        var json = JsonSerializer.Serialize(_exporter.Export(first), GraphJsonUtilities.DefaultOptions);
+        var second = new GraphConfigCompiler().Compile(JsonSerializer.Deserialize<GraphConfig>(json, GraphJsonUtilities.DefaultOptions)!);
 
-    [Fact]
-    public void Export_CompoundNotCondition_MapsToNot()
-    {
-        var graph = CreateSingleConditionGraph(new EdgeCondition
-        {
-            Type = ConditionType.Not,
-            Conditions = [new EdgeCondition { Type = ConditionType.FieldExists, Field = "a" }]
-        });
-
-        _exporter.Export(graph).Edges.Single().Condition!.Type.Should().Be(ConditionKindConfig.Not);
+        second.Edges.Single().When.Should().Be(graph.Edges.Single().When);
+        json.Should().Contain("9007199254740993");
     }
 
     [Fact]
@@ -317,34 +312,6 @@ public sealed class GraphConfigExporterTests
         roundTrip.Edges.Should().HaveCount(graph.Edges.Count);
     }
 
-    public static TheoryData<ConditionType, ConditionKindConfig> SupportedConditionMappings()
-    {
-        return new TheoryData<ConditionType, ConditionKindConfig>
-        {
-            { ConditionType.Always, ConditionKindConfig.Always },
-            { ConditionType.Default, ConditionKindConfig.Default },
-            { ConditionType.FieldEquals, ConditionKindConfig.FieldEquals },
-            { ConditionType.FieldNotEquals, ConditionKindConfig.FieldNotEquals },
-            { ConditionType.FieldGreaterThan, ConditionKindConfig.FieldGreaterThan },
-            { ConditionType.FieldGreaterThanOrEqual, ConditionKindConfig.FieldGreaterThanOrEqual },
-            { ConditionType.FieldLessThan, ConditionKindConfig.FieldLessThan },
-            { ConditionType.FieldLessThanOrEqual, ConditionKindConfig.FieldLessThanOrEqual },
-            { ConditionType.FieldContains, ConditionKindConfig.FieldContains },
-            { ConditionType.FieldContainsAny, ConditionKindConfig.FieldContainsAny },
-            { ConditionType.FieldContainsAll, ConditionKindConfig.FieldContainsAll },
-            { ConditionType.FieldStartsWith, ConditionKindConfig.FieldStartsWith },
-            { ConditionType.FieldEndsWith, ConditionKindConfig.FieldEndsWith },
-            { ConditionType.FieldMatchesRegex, ConditionKindConfig.FieldMatchesRegex },
-            { ConditionType.FieldExists, ConditionKindConfig.FieldExists },
-            { ConditionType.FieldNotExists, ConditionKindConfig.FieldNotExists },
-            { ConditionType.FieldIsEmpty, ConditionKindConfig.FieldEmpty },
-            { ConditionType.FieldIsNotEmpty, ConditionKindConfig.FieldNotEmpty },
-            { ConditionType.UpstreamOneSuccess, ConditionKindConfig.UpstreamOneSuccess },
-            { ConditionType.UpstreamAllDone, ConditionKindConfig.UpstreamAllDone },
-            { ConditionType.UpstreamAllDoneOneSuccess, ConditionKindConfig.UpstreamAllDoneOneSuccess }
-        };
-    }
-
     private RuntimeGraph CreateRuntimeGraph()
     {
         return new RuntimeGraph
@@ -381,12 +348,7 @@ public sealed class GraphConfigExporterTests
                         MaxWaitTime = TimeSpan.FromMinutes(2),
                         ExhaustedBehavior = EdgeRetryExhaustedBehavior.SkipNode
                     },
-                    Condition = new EdgeCondition
-                    {
-                        Type = ConditionType.FieldEquals,
-                        Field = "status",
-                        Value = "ready"
-                    },
+                    When = Expr.Op("equals", Expr.P("status"), Expr.V("ready")),
                     Metadata = new Dictionary<string, string> { ["edge"] = "metadata" }
                 },
                 new Edge { From = "work", To = "END" }
@@ -394,7 +356,7 @@ public sealed class GraphConfigExporterTests
         };
     }
 
-    private static RuntimeGraph CreateSingleConditionGraph(EdgeCondition condition)
+    private static RuntimeGraph CreateSingleConditionGraph(Expression condition)
     {
         return new RuntimeGraph
         {
@@ -403,7 +365,7 @@ public sealed class GraphConfigExporterTests
             EntryNodeId = "START",
             ExitNodeId = "END",
             Nodes = [StartNode(), WorkNode(), EndNode()],
-            Edges = [new Edge { From = "START", To = "work", Condition = condition }]
+            Edges = [new Edge { From = "START", To = "work", When = condition }]
         };
     }
 

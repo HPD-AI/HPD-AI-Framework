@@ -294,7 +294,7 @@ internal static class WorkflowCompiler
             var edges = graph.Edges.Where(edge => edge.From == node.Id && edge.To == target).ToList();
             if (edges.Count == 0)
                 errors.Add($"Node '{node.Id}': it can hand off to '{target}', but no edge leads there.");
-            else if (edges.Any(edge => edge.Condition is null or { Type: ConditionType.Always }))
+            else if (edges.Any(edge => edge.When is null && edge.Upstream is null && !edge.IsDefault))
                 errors.Add($"Node '{node.Id}': the edge to '{target}' needs a condition, such as handoff_target equals '{target}'.");
         }
     }
@@ -354,7 +354,7 @@ internal static class WorkflowCompiler
             .Where(node => !node.RecoveryOnly)
             .Where(node => graph.Edges
                 .Where(edge => edge.From == node.Id && edge.To != graph.ExitNodeId)
-                .All(edge => edge.Condition is { Type: not ConditionType.Always }))
+                .All(edge => edge.When is not null || edge.Upstream is not null || edge.IsDefault))
             .Select(node => node.Id)
             .ToList();
         if (HasLoop(graph, next) || finishers.Count != 1)

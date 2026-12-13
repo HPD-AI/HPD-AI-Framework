@@ -2,12 +2,14 @@ using System.Collections.Concurrent;
 using HPD.Graph.Abstractions.Execution;
 using HPD.Agent.Middleware;
 using HPD.Graph.Abstractions.Config;
+using HPD.Graph.Abstractions.Expressions;
 using HPD.Graph.Abstractions.Graph;
 using HPD.Graph.Abstractions.Handlers;
 using HPD.Graph.Abstractions.Journal;
 using HPD.Graph.Abstractions.Storage;
 using HPD.Graph.Core.Builders;
 using HPD.Graph.Core.Config;
+using HPD.Graph.Core.Expressions;
 using HPD.Graph.Core.Context;
 using GraphDefinition = HPD.Graph.Abstractions.Graph.Graph;
 
@@ -96,11 +98,14 @@ public static class WorkflowRuntimeExtensions
         return builder;
     }
 
-    /// <summary>Registers a condition that workflow edges name.</summary>
-    public static AgentRuntimeBuilder AddWorkflowCondition(this AgentRuntimeBuilder builder, IGraphCondition condition)
+    /// <summary>
+    /// Registers a function that workflow expressions call like an operator. A function that returns a boolean is a
+    /// condition.
+    /// </summary>
+    public static AgentRuntimeBuilder AddWorkflowFunction(this AgentRuntimeBuilder builder, IGraphFunction function)
     {
-        ArgumentNullException.ThrowIfNull(condition);
-        Feature(builder).AddCondition(condition);
+        ArgumentNullException.ThrowIfNull(function);
+        Feature(builder).AddFunction(function);
         return builder;
     }
 
@@ -158,7 +163,7 @@ internal sealed partial class WorkflowFeature : IAgentRuntimeFeature
     private readonly Dictionary<string, (GraphDefinition Graph, Dictionary<string, AgentConfig> Inline, IReadOnlyDictionary<string, string>? Directories, Dictionary<string, NodeCode>? Runs)> _registered =
         new(StringComparer.Ordinal);
     private readonly List<IGraphNodeHandler<GraphContext>> _handlers = [];
-    private readonly List<IGraphCondition> _conditions = [];
+    private readonly List<IGraphFunction> _functions = [];
     private readonly Dictionary<string, CompiledWorkflow> _workflows = new(StringComparer.Ordinal);
     private readonly ConcurrentDictionary<Task, byte> _running = new();
     private readonly CancellationTokenSource _disposing = new();
@@ -247,11 +252,18 @@ internal sealed partial class WorkflowFeature : IAgentRuntimeFeature
         _handlers.Add(handler);
     }
 
-    public void AddCondition(IGraphCondition condition)
+    public void AddFunction(IGraphFunction function)
     {
-        if (_conditions.Any(c => c.Name == condition.Name))
-            throw new InvalidOperationException($"A condition named '{condition.Name}' is already registered.");
-        _conditions.Add(condition);
+        // The registry refuses a name that is taken, by a built-in operator or another function.
+        try
+        {
+            ExpressionRegistry.Create([.. _functions, function]);
+        }
+        catch (ArgumentException exception)
+        {
+            throw new InvalidOperationException(exception.Message, exception);
+        }
+        _functions.Add(function);
     }
 
     public async ValueTask OnBuildingAsync(AgentRuntimeFeatureContext context, CancellationToken cancellationToken)
@@ -352,7 +364,7 @@ internal sealed partial class WorkflowFeature : IAgentRuntimeFeature
             // A run that answers a turn ends with that turn, so only a workflow run on its own is kept to resume.
             if (record is null && turn is null)
                 record = new RunRecord(Guid.NewGuid().ToString("N"), Journal, new GraphJournalOptions());
-            var execution = new WorkflowExecution(this, context, workflow, settings, _handlers, _conditions)
+            var execution = new WorkflowExecution(this, context, workflow, settings, _handlers, _functions)
             {
                 Record = record,
                 Parent = turn?.Parent,

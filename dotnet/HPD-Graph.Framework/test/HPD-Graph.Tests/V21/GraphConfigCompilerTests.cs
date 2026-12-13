@@ -1,3 +1,5 @@
+using HPD.Graph.Tests.Helpers;
+using HPD.Graph.Abstractions.Expressions;
 using System.Text.Json;
 using FluentAssertions;
 using HPD.Graph.Abstractions.Artifacts;
@@ -327,82 +329,99 @@ public sealed class GraphConfigCompilerTests
         edge.Metadata.Should().Contain("edge", "start-read");
     }
 
+    // Each former condition kind has its operator; a condition compiles to the same expression.
     [Theory]
-    [MemberData(nameof(SupportedConditionMappings))]
-    public void Compile_MapsSupportedConditions(ConditionKindConfig configKind, ConditionType runtimeType)
+    [InlineData("""{"equals": [{"path": "field"}, 1]}""")]
+    [InlineData("""{"notEquals": [{"path": "field"}, 1]}""")]
+    [InlineData("""{"gt": [{"path": "field"}, 1]}""")]
+    [InlineData("""{"gte": [{"path": "field"}, 1]}""")]
+    [InlineData("""{"lt": [{"path": "field"}, 1]}""")]
+    [InlineData("""{"lte": [{"path": "field"}, 1]}""")]
+    [InlineData("""{"contains": [{"path": "field"}, 1]}""")]
+    [InlineData("""{"containsAny": [{"path": "field"}, {"literal": [1]}]}""")]
+    [InlineData("""{"containsAll": [{"path": "field"}, {"literal": [1]}]}""")]
+    [InlineData("""{"startsWith": [{"path": "field"}, "a", {"ignoreCase": true}]}""")]
+    [InlineData("""{"endsWith": [{"path": "field"}, "a"]}""")]
+    [InlineData("""{"matches": [{"path": "field"}, "^a", {"options": "multiline"}]}""")]
+    [InlineData("""{"exists": [{"path": "field"}]}""")]
+    [InlineData("""{"notExists": [{"path": "field"}]}""")]
+    [InlineData("""{"isEmpty": [{"path": "field"}]}""")]
+    [InlineData("""{"isNotEmpty": [{"path": "field"}]}""")]
+    [InlineData("""{"in": [{"path": "field"}, {"literal": [1, 2]}]}""")]
+    [InlineData("""{"notIn": [{"path": "field"}, {"literal": [1, 2]}]}""")]
+    [InlineData("""{"isTrue": [{"path": "field"}]}""")]
+    [InlineData("""{"isFalse": [{"path": "field"}]}""")]
+    [InlineData("""{"all": [{"exists": [{"path": "a"}]}, {"isNotEmpty": [{"path": "b"}]}]}""")]
+    [InlineData("""{"any": [{"exists": [{"path": "a"}]}, {"exists": [{"path": "b"}]}]}""")]
+    [InlineData("""{"not": [{"exists": [{"path": "a"}]}]}""")]
+    [InlineData("""{"riskAbove": [{"path": "score"}, 7]}""")]
+    public void Compile_KeepsTheConditionExpression(string json)
     {
-        var condition = new ConditionConfig
-        {
-            Type = configKind,
-            Field = "field",
-            Value = JsonDocument.Parse("1").RootElement.Clone(),
-            Pattern = configKind == ConditionKindConfig.FieldMatchesRegex ? "^a" : null
-        };
+        var graph = CompileSingleEdge(new EdgeConfig { From = "START", To = "handler", When = Expr.Parse(json) });
 
-        var graph = CompileSingleCondition(condition);
+        graph.Edges.Single().When.Should().Be(Expr.Parse(json));
+    }
 
-        graph.Edges.Single().Condition!.Type.Should().Be(runtimeType);
+    [Theory]
+    [InlineData(UpstreamRule.OneSuccess)]
+    [InlineData(UpstreamRule.AllDone)]
+    [InlineData(UpstreamRule.AllDoneOneSuccess)]
+    public void Compile_MapsUpstreamRules(UpstreamRule rule)
+    {
+        var graph = CompileSingleEdge(new EdgeConfig { From = "START", To = "handler", Upstream = rule });
+
+        graph.Edges.Single().Upstream.Should().Be(rule);
+        graph.Edges.Single().When.Should().BeNull();
+    }
+
+    [Fact]
+    public void Compile_MapsDefaultEdges()
+    {
+        var graph = CompileSingleEdge(new EdgeConfig { From = "START", To = "handler", IsDefault = true });
+
+        graph.Edges.Single().IsDefault.Should().BeTrue();
     }
 
     [Fact]
     public void Compile_PreservesConditionNumbersOutsideClrRange()
     {
-        using var operand = JsonDocument.Parse("1e400");
-        var graph = CompileSingleCondition(new ConditionConfig
+        var graph = CompileSingleEdge(new EdgeConfig
         {
-            Type = ConditionKindConfig.FieldGreaterThan,
-            Field = "field",
-            Value = operand.RootElement
+            From = "START",
+            To = "handler",
+            When = Expr.Parse("""{"gt": [{"path": "field"}, 1e400]}""")
         });
 
-        graph.Edges.Single().Condition!.Value.Should().BeOfType<JsonElement>()
-            .Which.GetRawText().Should().Be("1e400");
+        ((LiteralExpression)((OperatorExpression)graph.Edges.Single().When!).Arguments[1]).Value.GetRawText()
+            .Should().Be("1e400");
+    }
+
+    [Theory]
+    [InlineData("""{"equals": [{"path": "field"}]}""", ExpressionErrorCode.Arity)]
+    [InlineData("""{"gt": [{"path": "field"}, "5", 4]}""", ExpressionErrorCode.Arity)]
+    [InlineData("""{"isTrue": "yes"}""", ExpressionErrorCode.TypeMismatch)]
+    [InlineData("""{"matches": [{"path": "f"}, "x", {"options": "bogus"}]}""", ExpressionErrorCode.InvalidArgument)]
+    public void Compile_RefusesConditionsThatCannotRun(string json, ExpressionErrorCode code)
+    {
+        var act = () => CompileSingleEdge(new EdgeConfig { From = "START", To = "handler", When = Expr.Parse(json) });
+
+        act.Should().Throw<ExpressionException>().Which.Code.Should().Be(code);
     }
 
     [Fact]
-    public void Compile_CompoundAllCondition_MapsToAnd()
+    public void Compile_TakesTheGraphsExpressionLimits()
     {
-        var graph = CompileSingleCondition(new ConditionConfig
+        var limits = ExpressionLimits.Default with { Depth = 2 };
+        var config = GraphConfigSerializationTests.CreateMinimalGraphConfig() with
         {
-            Type = ConditionKindConfig.All,
-            All =
-            [
-                new ConditionConfig { Type = ConditionKindConfig.FieldExists, Field = "a" },
-                new ConditionConfig { Type = ConditionKindConfig.FieldNotEmpty, Field = "b" }
-            ]
-        });
+            ExpressionLimits = limits,
+            Edges = [new EdgeConfig { From = "START", To = "handler", When = Expr.Parse("""{"not": {"not": {"not": true}}}""") }]
+        };
 
-        var condition = graph.Edges.Single().Condition!;
-        condition.Type.Should().Be(ConditionType.And);
-        condition.Conditions.Should().HaveCount(2);
-    }
+        var act = () => _compiler.Compile(config);
 
-    [Fact]
-    public void Compile_CompoundAnyCondition_MapsToOr()
-    {
-        var graph = CompileSingleCondition(new ConditionConfig
-        {
-            Type = ConditionKindConfig.Any,
-            Any =
-            [
-                new ConditionConfig { Type = ConditionKindConfig.FieldExists, Field = "a" },
-                new ConditionConfig { Type = ConditionKindConfig.FieldExists, Field = "b" }
-            ]
-        });
-
-        graph.Edges.Single().Condition!.Type.Should().Be(ConditionType.Or);
-    }
-
-    [Fact]
-    public void Compile_CompoundNotCondition_MapsToNot()
-    {
-        var graph = CompileSingleCondition(new ConditionConfig
-        {
-            Type = ConditionKindConfig.Not,
-            Not = new ConditionConfig { Type = ConditionKindConfig.FieldExists, Field = "a" }
-        });
-
-        graph.Edges.Single().Condition!.Type.Should().Be(ConditionType.Not);
+        act.Should().Throw<ExpressionException>().Which.Code.Should().Be(ExpressionErrorCode.LimitExceeded);
+        _compiler.Compile(config with { Edges = [] }).ExpressionLimits.Should().Be(limits);
     }
 
     [Theory]
@@ -461,48 +480,9 @@ public sealed class GraphConfigCompilerTests
         graph.Id.Should().Be("g");
     }
 
-    public static TheoryData<ConditionKindConfig, ConditionType> SupportedConditionMappings()
+    private RuntimeGraph CompileSingleEdge(EdgeConfig edge)
     {
-        return new TheoryData<ConditionKindConfig, ConditionType>
-        {
-            { ConditionKindConfig.Always, ConditionType.Always },
-            { ConditionKindConfig.Default, ConditionType.Default },
-            { ConditionKindConfig.FieldEquals, ConditionType.FieldEquals },
-            { ConditionKindConfig.FieldNotEquals, ConditionType.FieldNotEquals },
-            { ConditionKindConfig.FieldGreaterThan, ConditionType.FieldGreaterThan },
-            { ConditionKindConfig.FieldGreaterThanOrEqual, ConditionType.FieldGreaterThanOrEqual },
-            { ConditionKindConfig.FieldLessThan, ConditionType.FieldLessThan },
-            { ConditionKindConfig.FieldLessThanOrEqual, ConditionType.FieldLessThanOrEqual },
-            { ConditionKindConfig.FieldContains, ConditionType.FieldContains },
-            { ConditionKindConfig.FieldContainsAny, ConditionType.FieldContainsAny },
-            { ConditionKindConfig.FieldContainsAll, ConditionType.FieldContainsAll },
-            { ConditionKindConfig.FieldStartsWith, ConditionType.FieldStartsWith },
-            { ConditionKindConfig.FieldEndsWith, ConditionType.FieldEndsWith },
-            { ConditionKindConfig.FieldMatchesRegex, ConditionType.FieldMatchesRegex },
-            { ConditionKindConfig.FieldExists, ConditionType.FieldExists },
-            { ConditionKindConfig.FieldNotExists, ConditionType.FieldNotExists },
-            { ConditionKindConfig.FieldEmpty, ConditionType.FieldIsEmpty },
-            { ConditionKindConfig.FieldNotEmpty, ConditionType.FieldIsNotEmpty },
-            { ConditionKindConfig.UpstreamOneSuccess, ConditionType.UpstreamOneSuccess },
-            { ConditionKindConfig.UpstreamAllDone, ConditionType.UpstreamAllDone },
-            { ConditionKindConfig.UpstreamAllDoneOneSuccess, ConditionType.UpstreamAllDoneOneSuccess }
-        };
-    }
-
-    private RuntimeGraph CompileSingleCondition(ConditionConfig condition)
-    {
-        var config = GraphConfigSerializationTests.CreateMinimalGraphConfig() with
-        {
-            Edges =
-            [
-                new EdgeConfig
-                {
-                    From = "START",
-                    To = "handler",
-                    Condition = condition
-                }
-            ]
-        };
+        var config = GraphConfigSerializationTests.CreateMinimalGraphConfig() with { Edges = [edge] };
 
         return _compiler.Compile(config);
     }
