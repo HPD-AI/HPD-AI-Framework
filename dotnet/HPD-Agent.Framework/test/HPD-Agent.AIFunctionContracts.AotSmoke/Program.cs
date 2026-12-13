@@ -10,6 +10,27 @@ using HPD.Agent.Serialization;
 using HPD.Events.Core;
 using Microsoft.Extensions.AI;
 
+// Key-discriminated union, recursion and an open-key path condition, bound by generated code only.
+var conditionFunction = (HPDAIFunctionFactory.HPDAIFunction)ConditionSmokeHarnessRegistration.CreateToolHarness(new ConditionSmokeHarness()).Single();
+if (!conditionFunction.JsonSchema.GetRawText().Contains("propertyNames", StringComparison.Ordinal))
+    return 13;
+using var conditionDocument = JsonDocument.Parse("""{"when":{"all":[{"build.status":"succeeded"},{"not":{"n":{"in":[1,2]}}},{"upstream":"allDone"}]}}""");
+var conditionArguments = new AIFunctionArguments();
+conditionArguments.SetJson(conditionDocument.RootElement.Clone());
+var conditionResult = await conditionFunction.InvokeAsync(conditionArguments, CreateContext(conditionFunction), CancellationToken.None);
+if (conditionResult as string != "all(build.status:equals,not(n:in),upstream)")
+    return 14;
+
+using var twoKeys = JsonDocument.Parse("""{"when":{"a":1,"b":2}}""");
+using var unknownOperator = JsonDocument.Parse("""{"when":{"not":{"not":{"not":{"n":{"bogus":1}}}}}}""");
+using var tooDeep = JsonDocument.Parse("""{"when":{"not":{"not":{"not":{"not":{"a":1}}}}}}""");
+if (conditionFunction.ArgumentBinder!(twoKeys.RootElement.Clone()).Errors is not [{ ErrorCode: "open_key_requires_one_key" }] ||
+    conditionFunction.ArgumentBinder!(unknownOperator.RootElement.Clone()).Errors is not [{ ErrorCode: "max_depth_exceeded" or "open_key_unknown_operator" }] ||
+    conditionFunction.ArgumentBinder!(tooDeep.RootElement.Clone()).Errors is not [{ ErrorCode: "max_depth_exceeded" }])
+{
+    return 15;
+}
+
 var harness = new ContractSmokeHarness();
 var function = ContractSmokeHarnessRegistration.CreateToolHarness(harness).Single();
 var hpdFunction = (HPDAIFunctionFactory.HPDAIFunction)function;
@@ -274,3 +295,51 @@ public sealed record LaunchRequest(string Target, IReadOnlyList<int> Retries) : 
     InvocationModeHandling = AIFunctionActionInvocationModeHandling.ToolBody,
     Replay = ActionReplayPolicy.Never)]
 public sealed record ContinueRequest(string DebugTreeId, int? ThreadId = null) : OperationRequest;
+
+
+public sealed partial class ConditionSmokeHarness
+{
+    [AIFunction]
+    public string Check(Condition when) => Describe(when);
+
+    private static string Describe(Condition condition) => condition switch
+    {
+        AllCondition all => "all(" + string.Join(",", all.All.Select(Describe)) + ")",
+        NotCondition not => "not(" + Describe(not.Not) + ")",
+        UpstreamCondition => "upstream",
+        PathCondition path => path.Path + ":" + path.Operator,
+        _ => "unknown"
+    };
+}
+
+[AIKeyedUnion]
+[AIRecursiveContract(MaxDepth = 4)]
+[JsonDerivedType(typeof(AllCondition))]
+[JsonDerivedType(typeof(NotCondition))]
+[JsonDerivedType(typeof(UpstreamCondition))]
+[JsonDerivedType(typeof(PathCondition))]
+public abstract record Condition;
+
+public sealed record AllCondition : Condition
+{
+    [AIUnionKey] public required IReadOnlyList<Condition> All { get; init; }
+}
+
+public sealed record NotCondition : Condition
+{
+    [AIUnionKey] public required Condition Not { get; init; }
+}
+
+public sealed record UpstreamCondition : Condition
+{
+    [AIUnionKey] public required string Upstream { get; init; }
+}
+
+public enum ConditionOperator { equals, @in }
+
+public sealed record PathCondition : Condition
+{
+    [AIOpenKey] public required string Path { get; init; }
+    [AIOpenKeyOperator("equals")] public required ConditionOperator Operator { get; init; }
+    [AIOpenKeyValue] public required JsonElement Value { get; init; }
+}

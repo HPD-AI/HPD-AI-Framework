@@ -21,8 +21,8 @@ using OpenAI;
 namespace HPD.Agent.Providers.Tests.ToolGraphSchemas;
 
 /// <summary>
-/// Sends the tool schema of a step-list DSL (key-discriminated unions, recursive contracts and an
-/// opaque JSON value) through each provider's real request-building path and inspects what reaches the wire.
+/// Sends the tool schema of a step-list DSL (key-discriminated unions, recursive contracts, an
+/// opaque JSON value and an open-key path condition) through each provider's real request-building path and inspects what reaches the wire.
 /// </summary>
 public sealed class ToolGraphSchemaProviderTests
 {
@@ -48,6 +48,20 @@ public sealed class ToolGraphSchemaProviderTests
         Assert.Empty(step.GetProperty("oneOf")[0].GetProperty("properties").GetProperty("args").EnumerateObject());
     }
 
+    [Fact]
+    public void GeneratedSchema_PublishesThePathKeyConditionWithStandardKeywords()
+    {
+        var condition = PlanFunction.Value.JsonSchema.GetProperty("$defs").GetProperty("Condition").GetProperty("oneOf");
+
+        Assert.Equal(3, condition.GetArrayLength());
+        var open = condition[2];
+        Assert.Equal(1, open.GetProperty("minProperties").GetInt32());
+        Assert.Equal(1, open.GetProperty("maxProperties").GetInt32());
+        Assert.Equal(["all", "not"], open.GetProperty("propertyNames").GetProperty("not").GetProperty("enum").EnumerateArray().Select(static name => name.GetString()));
+        Assert.False(open.TryGetProperty("properties", out _));
+        Assert.Equal(6, open.GetProperty("additionalProperties").GetProperty("anyOf").GetArrayLength());
+    }
+
     [Theory]
     [MemberData(nameof(PassThroughProviders))]
     public async Task PassThroughProviders_SendTheSchemaUnchanged(string provider)
@@ -56,6 +70,10 @@ public sealed class ToolGraphSchemaProviderTests
 
         Assert.True(JsonElement.DeepEquals(PlanFunction.Value.JsonSchema, parameters),
             $"{provider} sent: {parameters.GetRawText()}");
+        // The open-key condition reaches the wire as published: propertyNames, minProperties, maxProperties and a typed additionalProperties.
+        var open = parameters.GetProperty("$defs").GetProperty("Condition").GetProperty("oneOf")[2];
+        Assert.True(JsonElement.DeepEquals(PlanFunction.Value.JsonSchema.GetProperty("$defs").GetProperty("Condition").GetProperty("oneOf")[2], open));
+        Assert.True(open.TryGetProperty("propertyNames", out _) && open.TryGetProperty("minProperties", out _) && open.TryGetProperty("maxProperties", out _));
     }
 
     [Fact]
@@ -95,6 +113,13 @@ public sealed class ToolGraphSchemaProviderTests
         Assert.All(references, reference => Assert.NotNull(Resolve(sent, reference)));
         Assert.Equal(3, definitions["Step"]!["oneOf"]!.AsArray().Count);
         Assert.Empty(definitions["Step"]!["oneOf"]![0]!["properties"]!["args"]!.AsObject());
+
+        // The open-key condition is relocated with the other definitions and keeps its keywords, with number values intact.
+        var original = JsonNode.Parse(PlanFunction.Value.JsonSchema.GetRawText())!["$defs"]!["Condition"]!["oneOf"]![2]!;
+        var sentOpen = definitions["Condition"]!["oneOf"]![2]!;
+        Assert.True(JsonNode.DeepEquals(original, sentOpen), sentOpen.ToJsonString());
+        Assert.Equal(1, sentOpen["minProperties"]!.GetValue<int>());
+        Assert.Equal(["all", "not"], sentOpen["propertyNames"]!["not"]!["enum"]!.AsArray().Select(static name => name!.GetValue<string>()));
     }
 
     [Fact]
@@ -333,7 +358,7 @@ public sealed record Branch
 [AIRecursiveContract(MaxDepth = 3)]
 [JsonDerivedType(typeof(AllCondition))]
 [JsonDerivedType(typeof(NotCondition))]
-[JsonDerivedType(typeof(EqualsCondition))]
+[JsonDerivedType(typeof(PathCondition))]
 public abstract record Condition;
 
 public sealed record AllCondition : Condition
@@ -346,10 +371,14 @@ public sealed record NotCondition : Condition
     [AIUnionKey] public required Condition Not { get; init; }
 }
 
-public sealed record EqualsCondition : Condition
+public enum ConditionOperator { equals, notEquals, gt, exists, @in, contains }
+
+/// <summary>A path-key condition: <c>{"build.status":"succeeded"}</c> or <c>{"build.status":{"in":["failed"]}}</c>.</summary>
+public sealed record PathCondition : Condition
 {
-    public required string Ref { get; init; }
-    [AIUnionKey, AIJsonValue, JsonPropertyName("equals")] public required JsonElement Expected { get; init; }
+    [AIOpenKey] public required string Path { get; init; }
+    [AIOpenKeyOperator("equals")] public required ConditionOperator Operator { get; init; }
+    [AIOpenKeyValue] public required JsonElement Value { get; init; }
 }
 
 public partial class PlanHarness
