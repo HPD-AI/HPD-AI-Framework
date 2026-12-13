@@ -49,6 +49,47 @@ public sealed class TypeScriptSdkGeneratorTests
     }
 
     [Fact]
+    public async Task Regeneration_KeepsFilesTheGeneratorDoesNotWrite()
+    {
+        var root = Path.Combine(
+            Path.GetTempPath(),
+            $"hpd-typescript-generator-keep-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(root);
+        try
+        {
+            var contractPath = Path.Combine(root, "contract.json");
+            await File.WriteAllTextAsync(contractPath, CSharpSdkGeneratorTests.Contract);
+            var output = Path.Combine(root, "typescript");
+            Directory.CreateDirectory(Path.Combine(output, "src", "generated"));
+            Directory.CreateDirectory(Path.Combine(output, "node_modules", "typescript"));
+            await File.WriteAllTextAsync(Path.Combine(output, "src", "extra.ts"), "// hand-written\n");
+            await File.WriteAllTextAsync(Path.Combine(output, "package-lock.json"), "{}\n");
+            await File.WriteAllTextAsync(Path.Combine(output, "node_modules", "typescript", "package.json"), "{}\n");
+            await File.WriteAllTextAsync(Path.Combine(output, "src", "generated", "stale.ts"), "// stale\n");
+            // The test contract has no session operations, so the session client files are stale here.
+            await File.WriteAllTextAsync(Path.Combine(output, "src", "client.ts"), "// stale\n");
+
+            await new TypeScriptSdkGenerator().GenerateAsync(
+                new TypeScriptGeneratorOptions(contractPath, output, "@example/generated-hpd"));
+
+            Assert.Equal("// hand-written\n", await File.ReadAllTextAsync(Path.Combine(output, "src", "extra.ts")));
+            Assert.True(File.Exists(Path.Combine(output, "package-lock.json")));
+            Assert.True(File.Exists(Path.Combine(output, "node_modules", "typescript", "package.json")));
+            Assert.False(File.Exists(Path.Combine(output, "src", "generated", "stale.ts")));
+            Assert.False(File.Exists(Path.Combine(output, "src", "client.ts")));
+            Assert.True(File.Exists(Path.Combine(output, "src", "generated", "models.ts")));
+            var package = await File.ReadAllTextAsync(Path.Combine(output, "package.json"));
+            Assert.DoesNotContain("./voice", package, StringComparison.Ordinal);
+            Assert.DoesNotContain("@hpd/realtime-media-client", package, StringComparison.Ordinal);
+        }
+        finally
+        {
+            if (Directory.Exists(root))
+                Directory.Delete(root, recursive: true);
+        }
+    }
+
+    [Fact]
     public async Task HostPrefixedOperationIds_AreAccepted()
     {
         var root = Path.Combine(

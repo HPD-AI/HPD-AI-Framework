@@ -58,7 +58,7 @@ public sealed class TypeScriptSdkGenerator
             ir.Capabilities.Select(static capability => capability.Name).ToArray());
         var files = new SortedDictionary<string, string>(StringComparer.Ordinal)
         {
-            ["package.json"] = RenderPackage(options.PackageName),
+            ["package.json"] = RenderPackage(options.PackageName, sessionClient: false),
             ["tsconfig.json"] = TsConfig,
             [".gitignore"] = "dist/\nnode_modules/\n",
             ["README.md"] = RenderReadme(manifest),
@@ -90,49 +90,63 @@ public sealed class TypeScriptSdkGenerator
             files["src/client.ts"] = ReadSdkSource("client.ts");
             files["src/authoring.ts"] = ReadSdkSource("authoring.ts");
             files["src/index.ts"] = ReadSdkSource("index.ts");
+            files["src/workflows.ts"] = ReadSdkSource("workflows.ts");
+            files["src/voice.ts"] = ReadSdkSource("voice.ts");
+            files["package.json"] = RenderPackage(options.PackageName, sessionClient: true);
             files["test/client.test.mjs"] = ReadSdkSource("client.test.mjs");
+            files["test/workflows.test.mjs"] = ReadSdkSource("workflows.test.mjs");
             files["test/types.ts"] = ReadSdkSource("types.ts");
             files["test/tsconfig.json"] = ReadSdkSource("tsconfig.json");
         }
 
-        var destination = Path.GetFullPath(options.OutputDirectory);
-        var parent = Path.GetDirectoryName(destination)
-            ?? throw new InvalidOperationException("TypeScript output has no parent directory.");
-        Directory.CreateDirectory(parent);
-        var staging = destination + $".staging-{Environment.ProcessId}-{Guid.NewGuid():N}";
-        var previous = destination + $".previous-{Environment.ProcessId}-{Guid.NewGuid():N}";
-        Directory.CreateDirectory(staging);
-        try
-        {
-            foreach (var file in files)
-            {
-                var path = Path.Combine(staging, file.Key);
-                Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-                await File.WriteAllTextAsync(path, file.Value, cancellationToken)
-                    .ConfigureAwait(false);
-            }
-            if (Directory.Exists(destination))
-                Directory.Move(destination, previous);
-            try
-            {
-                Directory.Move(staging, destination);
-            }
-            catch
-            {
-                if (!Directory.Exists(destination) && Directory.Exists(previous))
-                    Directory.Move(previous, destination);
-                throw;
-            }
-            if (Directory.Exists(previous))
-                Directory.Delete(previous, recursive: true);
-        }
-        catch
-        {
-            if (Directory.Exists(staging))
-                Directory.Delete(staging, recursive: true);
-            throw;
-        }
+        await WriteOwnedFilesAsync(Path.GetFullPath(options.OutputDirectory), files, cancellationToken)
+            .ConfigureAwait(false);
         return manifest;
+    }
+
+    // Paths the generator writes only when the contract supports the session client. A reduced contract removes them.
+    private static readonly string[] SessionClientFiles =
+    [
+        "src/observation.ts", "src/event-schema.ts", "src/projection.ts", "src/generated/event-schemas.ts",
+        "src/client.ts", "src/authoring.ts", "src/workflows.ts", "src/voice.ts",
+        "test/client.test.mjs", "test/workflows.test.mjs", "test/types.ts", "test/tsconfig.json"
+    ];
+
+    // Writes the generated files into the output directory in place. It removes only paths the generator owns
+    // (SessionClientFiles and anything under src/generated) that this run did not write, so a lockfile,
+    // node_modules, dist and any other file it does not generate survive a regeneration.
+    private static async Task WriteOwnedFilesAsync(
+        string destination,
+        IReadOnlyDictionary<string, string> files,
+        CancellationToken cancellationToken)
+    {
+        Directory.CreateDirectory(destination);
+        var generatedDirectory = Path.Combine(destination, "src", "generated");
+        var stale = SessionClientFiles
+            .Where(path => !files.ContainsKey(path))
+            .Select(path => Path.Combine(destination, path))
+            .Concat(Directory.Exists(generatedDirectory)
+                ? Directory.EnumerateFiles(generatedDirectory, "*", SearchOption.AllDirectories)
+                    .Where(path => !files.ContainsKey(
+                        Path.GetRelativePath(destination, path).Replace(Path.DirectorySeparatorChar, '/')))
+                : [])
+            .ToArray();
+        foreach (var path in stale.Where(File.Exists))
+            File.Delete(path);
+        foreach (var file in files)
+        {
+            var path = Path.Combine(destination, file.Key);
+            if (File.Exists(path) &&
+                string.Equals(
+                    await File.ReadAllTextAsync(path, cancellationToken).ConfigureAwait(false),
+                    file.Value,
+                    StringComparison.Ordinal))
+            {
+                continue;
+            }
+            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+            await File.WriteAllTextAsync(path, file.Value, cancellationToken).ConfigureAwait(false);
+        }
     }
 
     private static string RenderModels(HpdSdkIr ir, TypeScriptNames names)
@@ -519,8 +533,22 @@ public sealed class TypeScriptSdkGenerator
         for terminal stream or handler errors.
         """ + "\n";
 
-    private static string RenderPackage(string packageName) =>
-        $$"""
+    // The session client package also ships the hand-written `./voice` entry point, which imports the optional
+    // `@hpd/realtime-media-client` peer, and the workflow client test.
+    private static string RenderPackage(string packageName, bool sessionClient)
+    {
+        var voiceExport = sessionClient
+            ? ",\n    \"./voice\": {\n      \"types\": \"./dist/voice.d.ts\",\n      \"import\": \"./dist/voice.js\"\n    }"
+            : "";
+        var tests = sessionClient ? "test/client.test.mjs test/workflows.test.mjs" : "test/client.test.mjs";
+        var peerDependencies = sessionClient
+            ? "  \"peerDependencies\": {\n    \"@hpd/realtime-media-client\": \"^0.1.0\"\n  },\n" +
+              "  \"peerDependenciesMeta\": {\n    \"@hpd/realtime-media-client\": {\n      \"optional\": true\n    }\n  },\n"
+            : "";
+        var realtimeDevDependency = sessionClient
+            ? "\n    \"@hpd/realtime-media-client\": \"file:../hpd-realtime-media-client\","
+            : "";
+        return $$"""
         {
           "name": "{{packageName}}",
           "version": "0.1.0",
@@ -533,19 +561,19 @@ public sealed class TypeScriptSdkGenerator
             ".": {
               "types": "./dist/index.d.ts",
               "import": "./dist/index.js"
-            }
+            }{{voiceExport}}
           },
           "files": ["dist", "README.md", "sdk-ir.json", "hpd-client.generated.json"],
           "scripts": {
             "clean": "rm -rf dist",
             "build": "npm run clean && tsc",
             "check": "npm run build",
-            "test": "npm run build && node --test test/client.test.mjs",
+            "test": "npm run build && node --test {{tests}}",
             "type-test": "tsc -p test/tsconfig.json",
             "conformance": "node conformance.mjs",
             "prepublishOnly": "npm run build"
           },
-          "devDependencies": {
+        {{peerDependencies}}  "devDependencies": {{{realtimeDevDependency}}
             "typescript": "^5.0.0"
           },
           "engines": {
@@ -554,6 +582,7 @@ public sealed class TypeScriptSdkGenerator
           "license": "FSL-1.1-ALv2"
         }
         """ + "\n";
+    }
 
     private static IReadOnlyList<string> SupportedCapabilities(HpdSdkIr ir)
     {

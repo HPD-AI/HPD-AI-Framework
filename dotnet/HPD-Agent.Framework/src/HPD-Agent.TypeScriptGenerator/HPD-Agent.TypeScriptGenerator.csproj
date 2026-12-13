@@ -16,6 +16,8 @@
                       LogicalName="SdkSource.%(Filename)%(Extension)" />
     <EmbeddedResource Include="../../../../typescript/hpd-agent-client/test/client.test.mjs"
                       LogicalName="SdkSource.client.test.mjs" />
+    <EmbeddedResource Include="../../../../typescript/hpd-agent-client/test/workflows.test.mjs"
+                      LogicalName="SdkSource.workflows.test.mjs" />
     <EmbeddedResource Include="../../../../typescript/hpd-agent-client/test/types.ts"
                       LogicalName="SdkSource.types.ts" />
     <EmbeddedResource Include="../../../../typescript/hpd-agent-client/test/tsconfig.json"

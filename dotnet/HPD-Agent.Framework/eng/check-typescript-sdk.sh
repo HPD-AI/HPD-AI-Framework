@@ -18,7 +18,11 @@ HPD_FULL_FEATURE_OPENAPI_OUTPUT="$scratch/contract.json" \
 dotnet run --project "$framework/src/HPD-Agent.SDK.Generator" -- \
   --target typescript --input "$scratch/contract.json" --output "$scratch/client"
 
-diff -ru "$client/src" "$scratch/client/src"
-for file in sdk-ir.json hpd-client.generated.json README.md package.json conformance.mjs; do
-  diff -u "$client/$file" "$scratch/client/$file"
-done
+# Compare every file the generator writes, and no other: the checked-in package also holds files the generator
+# does not write, such as package-lock.json. src/generated is wholly generated, so a stale file there fails too.
+status=0
+while IFS= read -r file; do
+  diff -u "$client/$file" "$scratch/client/$file" || status=1
+done < <(cd "$scratch/client" && find . -type f | sort)
+diff -r "$client/src/generated" "$scratch/client/src/generated" || status=1
+exit "$status"

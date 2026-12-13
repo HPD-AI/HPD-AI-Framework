@@ -43,6 +43,14 @@ dotnet run --project "$framework/src/HPD-Agent.SDK.Generator" -- \
   --target typescript \
   --input "$contract" \
   --output "$scratch/typescript"
+# The client's voice entry point builds against @hpd/realtime-media-client, a file: dev dependency on the sibling
+# package, so place a built copy of that package next to the generated client.
+tar -C typescript --exclude=node_modules --exclude=dist -cf - hpd-realtime-media-client | tar -C "$scratch" -xf -
+(
+  cd "$scratch/hpd-realtime-media-client"
+  npm ci --ignore-scripts --no-audit --no-fund
+  npm run build
+)
 (
   cd "$scratch/typescript"
   npm install --ignore-scripts --no-audit --no-fund
