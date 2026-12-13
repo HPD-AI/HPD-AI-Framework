@@ -148,39 +148,60 @@ public sealed record LiteralExpression : Expression
 }
 
 /// <summary>
-/// A path into the graph's data: a field of the source node's outputs (nested fields separated by dots),
-/// <c>$nodes.{node}.{field}</c> for another node's outputs, or <c>$input.{name}</c> for the graph's input.
+/// A path into the graph's data, in the grammar of <see cref="ExpressionPath"/>: a field of the source node's outputs
+/// (<c>ticket.items[0].id</c>, <c>meta["content-type"]</c>), <c>$nodes.{node}.{field}</c> for another node's outputs,
+/// or <c>$input.{name}</c> for the graph's input.
 /// </summary>
 public sealed record PathExpression : Expression
 {
     public PathExpression(string path)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(path);
-        if (path.Contains('}'))
-            throw new ArgumentException("A path cannot contain '}'.", nameof(path));
-        if (path == ExpressionJson.ItemName || path.StartsWith(ExpressionJson.ItemName + ".", StringComparison.Ordinal))
+        ArgumentNullException.ThrowIfNull(path);
+        if (!ExpressionPath.TryParse(path, out var parsed, out var error))
+            throw new ArgumentException(error, nameof(path));
+        if (parsed!.Segments[0] is { Quoted: false, Name: ExpressionJson.ItemName })
             throw new ArgumentException("A path that starts with 'item' reads the current item; use an ItemExpression.", nameof(path));
         Path = path;
+        Parsed = parsed;
     }
 
     public new string Path { get; }
 
+    /// <summary>The segments of <see cref="Path"/>.</summary>
+    public ExpressionPath Parsed { get; }
+
+    public bool Equals(PathExpression? other) => other is not null && Path == other.Path;
+
+    public override int GetHashCode() => Path.GetHashCode(StringComparison.Ordinal);
 }
 
-/// <summary>The current item inside a list operator, or a field of it when <see cref="Path"/> is given.</summary>
+/// <summary>
+/// The current item inside a list operator, or a part of it when <see cref="Path"/> is given: a path relative to the
+/// item, such as <c>id</c>, <c>tags[0]</c> or <c>["content-type"]</c>.
+/// </summary>
 public sealed record ItemExpression : Expression
 {
     public ItemExpression(string? path)
     {
-        if (path is not null && string.IsNullOrWhiteSpace(path))
-            throw new ArgumentException("An item path cannot be blank; leave it out to read the item itself.", nameof(path));
-        if (path?.Contains('}') == true)
-            throw new ArgumentException("A path cannot contain '}'.", nameof(path));
+        if (path is not null)
+        {
+            if (path.Length == 0)
+                throw new ArgumentException("An item path cannot be empty; leave it out to read the item itself.", nameof(path));
+            if (!ExpressionPath.TryParseRelative(path, out var parsed, out var error))
+                throw new ArgumentException(error, nameof(path));
+            Parsed = parsed;
+        }
         Path = path;
     }
 
     public new string? Path { get; }
 
+    /// <summary>The segments of <see cref="Path"/>, or null for the item itself.</summary>
+    public ExpressionPath? Parsed { get; }
+
+    public bool Equals(ItemExpression? other) => other is not null && Path == other.Path;
+
+    public override int GetHashCode() => Path?.GetHashCode(StringComparison.Ordinal) ?? 0;
 }
 
 /// <summary>

@@ -638,7 +638,7 @@ public static partial class ExpressionOperators
     // ===== Objects =====
 
     [Op(C.Object, 2, 2, T.Any, Operands = [T.Object | T.List, T.Text],
-        Description = "The value at a path inside an object or list (fields and indexes separated by dots), or missing.")]
+        Description = "The value at a path inside an object or list (items.0.id, items[0].id, meta[\"content-type\"]), or missing.")]
     public const string Get = "get";
 
     [Op(C.Object, 1, 1, T.List, Operands = [T.Object], Description = "The field names of an object.")]

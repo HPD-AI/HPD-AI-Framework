@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Numerics;
 using System.Text.Json;
 using System.Text;
@@ -551,9 +552,10 @@ internal static partial class BuiltInOperators
         var kept = new Dictionary<string, object?>(StringComparer.Ordinal);
         foreach (var name in names)
         {
-            if (!ExpressionValues.TryReadFrom(item, name, out var value))
+            var segments = ExpressionPath.Parse(name, relative: true).Segments;
+            if (segments.Count == 0 || !ExpressionValues.TryReadFrom(item, segments, 0, out var value))
                 continue;
-            var parts = name.Split('.');
+            var parts = segments.Select(segment => segment.Name ?? segment.Index!.Value.ToString(CultureInfo.InvariantCulture)).ToArray();
             var target = kept;
             for (var index = 0; index < parts.Length - 1; index++)
             {

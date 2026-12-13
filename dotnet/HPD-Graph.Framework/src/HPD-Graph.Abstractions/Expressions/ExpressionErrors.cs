@@ -25,7 +25,13 @@ public enum ExpressionErrorCode
     UnknownOperator,
 
     /// <summary><c>arity</c>: the wrong number of arguments, or a malformed options object. Load time only.</summary>
-    Arity
+    Arity,
+
+    /// <summary><c>invalid_reference</c>: a <c>${</c> without its closing <c>}</c>, or an empty <c>${}</c>. Load time only.</summary>
+    InvalidReference,
+
+    /// <summary><c>invalid_path</c>: a path that breaks the path grammar (<see cref="ExpressionPath"/>).</summary>
+    InvalidPath
 }
 
 /// <summary>The wire names of <see cref="ExpressionErrorCode"/>.</summary>
@@ -39,6 +45,8 @@ public static class ExpressionErrors
     public const string LimitExceeded = "limit_exceeded";
     public const string UnknownOperator = "unknown_operator";
     public const string Arity = "arity";
+    public const string InvalidReference = "invalid_reference";
+    public const string InvalidPath = "invalid_path";
 
     public static string Code(ExpressionErrorCode code) => code switch
     {
@@ -50,6 +58,8 @@ public static class ExpressionErrors
         ExpressionErrorCode.LimitExceeded => LimitExceeded,
         ExpressionErrorCode.UnknownOperator => UnknownOperator,
         ExpressionErrorCode.Arity => Arity,
+        ExpressionErrorCode.InvalidReference => InvalidReference,
+        ExpressionErrorCode.InvalidPath => InvalidPath,
         _ => throw new ArgumentOutOfRangeException(nameof(code), code, null)
     };
 }

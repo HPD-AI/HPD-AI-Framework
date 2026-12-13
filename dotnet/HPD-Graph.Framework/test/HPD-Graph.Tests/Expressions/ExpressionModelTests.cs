@@ -130,7 +130,7 @@ public class ExpressionModelTests
     {
         Enum.GetValues<ExpressionErrorCode>().Select(ExpressionErrors.Code).Should().Equal(
             "type_mismatch", "missing_value", "division_by_zero", "invalid_argument", "number_out_of_range",
-            "limit_exceeded", "unknown_operator", "arity");
+            "limit_exceeded", "unknown_operator", "arity", "invalid_reference", "invalid_path");
         new ExpressionException(ExpressionErrorCode.LimitExceeded, "too deep", limit: ExpressionLimits.DepthName)
             .Message.Should().Be("limit_exceeded: too deep");
     }

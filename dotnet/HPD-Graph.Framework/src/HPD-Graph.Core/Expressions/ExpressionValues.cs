@@ -19,9 +19,9 @@ internal static class ExpressionValues
     internal enum Kind { Null, Boolean, Number, Text, DateTime, Date, Duration, List, Object }
 
     /// <summary>
-    /// Reads a path: a field of the source node's outputs (nested fields separated by dots), <c>$nodes.id.field</c>
-    /// for another node's output, or <c>$input.field</c> for the graph's input. A key that itself holds dots is
-    /// preferred over reading it as nested fields.
+    /// Reads a path (<see cref="ExpressionPath"/>): a field of the source node's outputs, <c>$nodes.{node}.{field}</c>
+    /// for another node's output, or <c>$input.{name}</c> for the graph's input. A path that does not parse reads
+    /// nothing.
     /// </summary>
     internal static bool TryRead(
         string? path,
@@ -30,77 +30,92 @@ internal static class ExpressionValues
         out object? value)
     {
         value = null;
-        if (string.IsNullOrWhiteSpace(path))
-            return false;
-
-        if (path.StartsWith("$nodes.", StringComparison.Ordinal))
-        {
-            var parts = path.Split('.', 3);
-            if (context is null || parts.Length < 3)
-                return false;
-            var channel = GraphOutputChannels.Name(parts[1]);
-            return context.Channels.Contains(channel) &&
-                context.Channels[channel].Get<Dictionary<string, object>>() is { } outputs &&
-                TryReadFrom(outputs, parts[2], out value);
-        }
-
-        if (path.StartsWith("$input.", StringComparison.Ordinal))
-        {
-            if (context is null)
-                return false;
-            var rest = path["$input.".Length..];
-            if (context.Channels.Contains($"input:{rest}"))
-            {
-                value = context.Channels[$"input:{rest}"].Get<object>();
-                return true;
-            }
-            var dot = rest.IndexOf('.');
-            return dot > 0 && context.Channels.Contains($"input:{rest[..dot]}") &&
-                TryReadFrom(context.Channels[$"input:{rest[..dot]}"].Get<object>(), rest[(dot + 1)..], out value);
-        }
-
-        return nodeOutputs is not null && TryReadFrom(nodeOutputs, path, out value);
+        return path is not null && ExpressionPath.TryParse(path, out var parsed, out _) &&
+            TryRead(parsed!, nodeOutputs, context, out value);
     }
+
+    /// <inheritdoc cref="TryRead(string?, IReadOnlyDictionary{string, object}?, IGraphContext?, out object?)"/>
+    internal static bool TryRead(
+        ExpressionPath path,
+        IReadOnlyDictionary<string, object>? nodeOutputs,
+        IGraphContext? context,
+        out object? value)
+    {
+        value = null;
+        var segments = path.Segments;
+        switch (segments[0])
+        {
+            case { Quoted: false, Name: NodesRoot }:
+                if (context is null || segments.Count < 3 || segments[1].Name is not { } node)
+                    return false;
+                var channel = GraphOutputChannels.Name(node);
+                return context.Channels.Contains(channel) &&
+                    context.Channels[channel].Get<Dictionary<string, object>>() is { } outputs &&
+                    TryReadFrom(outputs, segments, 2, out value);
+            case { Quoted: false, Name: InputRoot }:
+                if (context is null || segments.Count < 2 || segments[1].Name is not { } name ||
+                    !context.Channels.Contains($"input:{name}"))
+                    return false;
+                return TryReadFrom(context.Channels[$"input:{name}"].Get<object>(), segments, 2, out value);
+            default:
+                return nodeOutputs is not null && TryReadFrom(nodeOutputs, segments, 0, out value);
+        }
+    }
+
+    internal const string NodesRoot = "$nodes";
+    internal const string InputRoot = "$input";
 
     /// <summary>
-    /// Reads a field of a value: field names and list indexes separated by dots (<c>items.0.id</c>), and a field name
-    /// that is not letters, digits and underscores in brackets with quotes (<c>meta["content-type"]</c>). A key that
-    /// itself holds dots is preferred over reading it as nested fields.
+    /// Reads a part of a value by a path relative to it (<see cref="ExpressionPath.TryParseRelative"/>): <c>id</c>,
+    /// <c>items.0.id</c>, <c>items[0]</c>, <c>meta["content-type"]</c>. A path that does not parse is <c>invalid_path</c>.
     /// </summary>
-    internal static bool TryReadFrom(object? container, string path, out object? value)
-    {
-        value = null;
-        if (path.StartsWith("[\"", StringComparison.Ordinal))
-        {
-            var close = path.IndexOf("\"]", 2, StringComparison.Ordinal);
-            if (close < 0 || !TryMember(container, path[2..close], out var inner))
-                return false;
-            var after = path[(close + 2)..];
-            if (after.Length == 0)
-            {
-                value = inner;
-                return true;
-            }
-            return (after[0] == '.' ? TryReadFrom(inner, after[1..], out value) : after[0] == '[' && TryReadFrom(inner, after, out value));
-        }
+    internal static bool TryReadFrom(object? container, string path, out object? value) =>
+        TryReadFrom(container, ExpressionPath.Parse(path, relative: true).Segments, 0, out value);
 
-        if (TryMember(container, path, out value))
-            return true;
-        for (var index = 1; index < path.Length; index++)
+    /// <summary>
+    /// Reads <paramref name="segments"/> from <paramref name="start"/> on. A segment with an index reads a list; one
+    /// with a name reads an object; <c>a.0</c> has both and reads whichever the value is.
+    /// </summary>
+    internal static bool TryReadFrom(object? container, IReadOnlyList<PathSegment> segments, int start, out object? value)
+    {
+        value = container;
+        for (var index = start; index < segments.Count; index++)
         {
-            if (path[index] is not ('.' or '['))
-                continue;
-            var rest = path[index] == '.' ? path[(index + 1)..] : path[index..];
-            if (rest.Length > 0 && TryMember(container, path[..index], out var next) && TryReadFrom(next, rest, out value))
-                return true;
+            if (!TryStep(value, segments[index], out value))
+            {
+                value = null;
+                return false;
+            }
         }
-        value = null;
-        return false;
+        return true;
     }
 
-    private static bool TryMember(object? container, string name, out object? value)
+    private static bool TryStep(object? container, PathSegment segment, out object? value)
     {
         value = null;
+        if (segment.Index is { } position)
+        {
+            switch (container)
+            {
+                case JsonElement { ValueKind: JsonValueKind.Array } array:
+                    if (position >= array.GetArrayLength())
+                        return false;
+                    value = array[position];
+                    return true;
+                case IList list:
+                    if (position >= list.Count)
+                        return false;
+                    value = list[position];
+                    return true;
+                case IReadOnlyList<object?> list:
+                    if (position >= list.Count)
+                        return false;
+                    value = list[position];
+                    return true;
+            }
+        }
+        if (segment.Name is not { } name)
+            return false;
         switch (container)
         {
             case IReadOnlyDictionary<string, object> map when map.TryGetValue(name, out var found):
@@ -112,26 +127,13 @@ internal static class ExpressionValues
             case JsonElement { ValueKind: JsonValueKind.Object } element when element.TryGetProperty(name, out var property):
                 value = property;
                 return true;
-            case JsonElement { ValueKind: JsonValueKind.Array } array when IsIndex(name, out var index) && index < array.GetArrayLength():
-                value = array[index];
-                return true;
             case IDictionary map when map.Contains(name):
                 value = map[name];
-                return true;
-            case IList list when IsIndex(name, out var index) && index < list.Count:
-                value = list[index];
-                return true;
-            case IReadOnlyList<object?> list when IsIndex(name, out var index) && index < list.Count:
-                value = list[index];
                 return true;
             default:
                 return false;
         }
     }
-
-    private static bool IsIndex(string name, out int index) =>
-        int.TryParse(name, NumberStyles.None, CultureInfo.InvariantCulture, out index) &&
-        (name.Length == 1 || name[0] != '0');
 
     internal static Kind KindOf(object? value) => value switch
     {

@@ -145,7 +145,7 @@ internal sealed class Evaluation
             case LiteralExpression literal:
                 return literal.Value;
             case PathExpression path:
-                return ExpressionValues.TryRead(path.Path, Scope.Outputs, Scope.Graph, out var read) ? read : Missing.Value;
+                return ExpressionValues.TryRead(path.Parsed, Scope.Outputs, Scope.Graph, out var read) ? read : Missing.Value;
             case ItemExpression item:
                 if (_items.Count == 0)
                     throw new ExpressionException(ExpressionErrorCode.InvalidArgument,
@@ -153,7 +153,7 @@ internal sealed class Evaluation
                 var current = _items.Peek();
                 if (item.Path is null)
                     return current;
-                return ExpressionValues.TryReadFrom(current, item.Path, out var field) ? field : Missing.Value;
+                return ExpressionValues.TryReadFrom(current, item.Parsed!.Segments, 0, out var field) ? field : Missing.Value;
             case TextExpression text:
                 var builder = new System.Text.StringBuilder();
                 foreach (var part in text.Parts)

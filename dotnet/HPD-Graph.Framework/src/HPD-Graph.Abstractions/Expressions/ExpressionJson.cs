@@ -93,7 +93,7 @@ public static class ExpressionJson
     {
         PathExpression path => "${" + path.Path + "}",
         ItemExpression { Path: null } => "${" + ItemName + "}",
-        ItemExpression item => "${" + ItemName + "." + item.Path + "}",
+        ItemExpression item => "${" + ItemName + (item.Path!.StartsWith('[') ? "" : ".") + item.Path + "}",
         _ => throw new ArgumentException("Not a reference.", nameof(reference))
     };
 
@@ -139,20 +139,23 @@ public static class ExpressionJson
             }
             if (string.CompareOrdinal(text, index, "${", 0, 2) == 0)
             {
-                var end = text.IndexOf('}', index + 2);
+                var end = ExpressionPath.FindReferenceEnd(text, index + 2);
                 if (end < 0)
-                    throw new JsonException($"{at}: '${{' in \"{text}\" has no closing '}}'. Write '$${{' for a literal '${{'.");
-                var path = text[(index + 2)..end].Trim();
-                if (path.Length == 0)
-                    throw new JsonException($"{at}: \"{text}\" has an empty reference.");
+                    throw LoadError(ExpressionErrorCode.InvalidReference, at,
+                        $"'${{' in \"{text}\" has no closing '}}'. Write '$${{' for a literal '${{'.");
+                var inner = text[(index + 2)..end];
+                if (inner.Trim().Length == 0)
+                    throw LoadError(ExpressionErrorCode.InvalidReference, at, $"\"{text}\" has an empty reference '${{}}'.");
+                if (!ExpressionPath.TryParse(inner, out var path, out var error))
+                    throw LoadError(ExpressionErrorCode.InvalidPath, at, error!);
                 if (literal.Length > 0)
                 {
                     parts.Add(Text(literal.ToString()));
                     literal.Clear();
                 }
-                parts.Add(path == ItemName ? new ItemExpression(null)
-                    : path.StartsWith(ItemName + ".", StringComparison.Ordinal) ? new ItemExpression(path[(ItemName.Length + 1)..])
-                    : new PathExpression(path));
+                parts.Add(path!.Segments[0] is { Quoted: false, Name: ItemName }
+                    ? new ItemExpression(path.Segments.Count == 1 ? null : ExpressionPath.Rest(inner, path))
+                    : new PathExpression(inner));
                 index = end + 1;
                 continue;
             }
@@ -168,6 +171,13 @@ public static class ExpressionJson
             [PathExpression or ItemExpression] => parts[0],
             _ => new TextExpression(parts)
         };
+    }
+
+    // A reader error carries its expression error code: the message starts with the code and the inner exception holds it.
+    private static JsonException LoadError(ExpressionErrorCode code, string at, string message)
+    {
+        var inner = new ExpressionException(code, message);
+        return new JsonException($"{at}: {inner.Message}", inner);
     }
 
     private static LiteralExpression Text(string text) => new(JsonSerializer.SerializeToElement(text, ExpressionJsonContext.Default.String));

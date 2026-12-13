@@ -174,7 +174,9 @@ public class ListOperatorTests
     [InlineData("\"${numbers.7}\"", "6")]
     [InlineData("\"${lines.1.qty}\"", "3")]
     [InlineData("\"${meta[\\\"content-type\\\"]}\"", "\"text/plain\"")]
-    [InlineData("\"${meta.a.b}\"", "\"dotted\"")]
+    [InlineData("\"${meta[\\\"a.b\\\"]}\"", "\"dotted\"")]
+    [InlineData("\"${issues[2].labels[1]}\"", "\"perf\"")]
+    [InlineData("\"${issues[0][\\\"title\\\"]}\"", "\"Crash\"")]
     public void PathsReadListIndexesAndBracketedNames(string json, string expected) =>
         Of(json).Should().Be(expected);
 

@@ -1,3 +1,4 @@
+using HPD.Graph.Abstractions.Expressions;
 using HPD.Graph.Abstractions.Graph;
 using HPD.Graph.Abstractions.Validation;
 using GraphDefinition = HPD.Graph.Abstractions.Graph.Graph;
@@ -305,16 +306,18 @@ public static class GraphValidator
             }
         }
 
-        foreach (var node in graph.Nodes.Where(node => node.MapOver?.StartsWith("$nodes.", StringComparison.Ordinal) == true))
+        foreach (var node in graph.Nodes.Where(node => node.MapOver?.StartsWith("$nodes", StringComparison.Ordinal) == true))
         {
-            var parts = node.MapOver!.Split('.');
-            if (parts.Length < 3 || !ids.Contains(parts[1]))
+            var parts = ExpressionPath.TryParse(node.MapOver!, out var parsed, out _) ? parsed!.Segments : [];
+            if (parts is not [{ Quoted: false, Name: "$nodes" }, ..])
+                continue;
+            if (parts.Count < 3 || parts[1].Name is not { } target || !ids.Contains(target))
             {
                 errors.Add(new GraphValidationError
                 {
                     Code = "MAP_UNKNOWN_NODE",
                     Message = $"Map node '{node.Id}': '{node.MapOver}' names no node's field." +
-                        (parts.Length > 1 ? Suggest(parts[1], ids) : ""),
+                        (parts.Count > 1 && parts[1].Name is { } named ? Suggest(named, ids) : ""),
                     NodeId = node.Id
                 });
             }
@@ -324,13 +327,13 @@ public static class GraphValidator
         {
             foreach (var path in Paths(edge.When))
             {
-                if (!path.StartsWith("$nodes.", StringComparison.Ordinal))
+                var parts = path.Parsed.Segments;
+                if (parts[0] is not { Quoted: false, Name: "$nodes" })
                     continue;
-                var parts = path.Split('.');
-                if (parts.Length < 3)
-                    Report("CONDITION_BAD_PATH", $"'{path}' is not $nodes.{{node}}.{{field}}.");
-                else if (!ids.Contains(parts[1]))
-                    Report("CONDITION_UNKNOWN_NODE", $"there is no node '{parts[1]}'.{Suggest(parts[1], ids)}");
+                if (parts.Count < 3 || parts[1].Name is null)
+                    Report("CONDITION_BAD_PATH", $"'{path.Path}' is not $nodes.{{node}}.{{field}}.");
+                else if (!ids.Contains(parts[1].Name!))
+                    Report("CONDITION_UNKNOWN_NODE", $"there is no node '{parts[1].Name}'.{Suggest(parts[1].Name!, ids)}");
             }
 
             void Report(string code, string message) => errors.Add(new GraphValidationError
@@ -460,7 +463,7 @@ public static class GraphValidator
             ? []
             : Expressions.ExpressionRegistry.BuiltIn.Check(expression, limits, unregisteredFunctions: true);
 
-    private static IEnumerable<string> Paths(Abstractions.Expressions.Expression? expression)
+    private static IEnumerable<Abstractions.Expressions.PathExpression> Paths(Abstractions.Expressions.Expression? expression)
     {
         var pending = new Stack<Abstractions.Expressions.Expression>();
         if (expression is not null)
@@ -470,7 +473,7 @@ public static class GraphValidator
             switch (current)
             {
                 case Abstractions.Expressions.PathExpression path:
-                    yield return path.Path;
+                    yield return path;
                     break;
                 case Abstractions.Expressions.OperatorExpression op:
                     foreach (var argument in op.Arguments)

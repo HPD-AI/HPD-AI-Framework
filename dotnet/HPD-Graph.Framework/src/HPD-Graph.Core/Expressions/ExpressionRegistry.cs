@@ -180,6 +180,8 @@ public sealed class ExpressionRegistry
                     {
                         var operandAt = $"{here}[{index}]";
                         CheckOperandType(descriptor, index, operands[index], operandAt);
+                        if (descriptor.IsField(index) || (descriptor.Name == ExpressionOperators.Get && index == 1))
+                            CheckFieldPaths(operands[index], operandAt);
                         Visit(operands[index], operandAt, depth + 1, item || descriptor.IsPerItem(index));
                     }
                     CheckLiteralKinds(descriptor, operands, here);
@@ -235,6 +237,19 @@ public sealed class ExpressionRegistry
                 issues.Add(new ExpressionIssue(ExpressionErrorCode.TypeMismatch,
                     $"'{descriptor.Name}' takes {OperatorCall.DescribeTypes(type)} there, not " +
                     $"{OperatorCall.DescribeTypes(produced)}.", at));
+            }
+        }
+
+        // A field name or a path inside a value, written as a literal, follows the path grammar.
+        void CheckFieldPaths(Expression operand, string at)
+        {
+            if (operand is not LiteralExpression { Value: var value })
+                return;
+            IEnumerable<JsonElement> names = value.ValueKind == JsonValueKind.Array ? value.EnumerateArray() : [value];
+            foreach (var name in names.Where(name => name.ValueKind == JsonValueKind.String))
+            {
+                if (!ExpressionPath.TryParseRelative(name.GetString()!, out _, out var error))
+                    issues.Add(new ExpressionIssue(ExpressionErrorCode.InvalidPath, error!, at));
             }
         }
 

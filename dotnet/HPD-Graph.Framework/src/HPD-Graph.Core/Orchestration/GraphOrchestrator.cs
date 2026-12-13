@@ -237,7 +237,7 @@ public partial class GraphOrchestrator<TContext> : IGraphOrchestrator<TContext>
             switch (current)
             {
                 case Abstractions.Expressions.PathExpression path:
-                    return ExpressionValues.TryRead(path.Path, outputs, context, out var value) ? value : null;
+                    return ExpressionValues.TryRead(path.Parsed, outputs, context, out var value) ? value : null;
                 case Abstractions.Expressions.OperatorExpression op:
                     for (var index = op.Arguments.Count - 1; index >= 0; index--)
                         pending.Push(op.Arguments[index]);

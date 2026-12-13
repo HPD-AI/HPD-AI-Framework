@@ -184,11 +184,12 @@ public class ConditionRulesTests
     }
 
     [Fact]
-    public void PathsReachNestedFields_AndPreferAKeyThatItselfHasDots()
+    public void PathsReachNestedFields_AndAKeyWithDotsIsBracketed()
     {
         Holds("equals", "risk.level", "high").Should().BeTrue();
         Holds("gt", "json.score", 6).Should().BeTrue();
-        Holds("equals", "dotted.key", "literal").Should().BeTrue();
+        Holds("equals", "[\"dotted.key\"]", "literal").Should().BeTrue();
+        Holds("exists", "dotted.key").Should().BeFalse();
         Holds("exists", "risk.absent").Should().BeFalse();
     }
 
