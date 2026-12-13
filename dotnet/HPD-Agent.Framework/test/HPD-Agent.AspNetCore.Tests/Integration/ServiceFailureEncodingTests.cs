@@ -195,7 +195,7 @@ public class ServiceFailureEncodingTests
             {
                 Failure.NotFound => AgentServiceResult<T>.NotFound,
                 Failure.NotFoundWithDetail => AgentServiceResult<T>.NotFoundWith(Code, Message),
-                Failure.Conflict => WithCode ? AgentServiceResult<T>.ConflictWith(Code, Message) : AgentServiceResult<T>.Conflict,
+                Failure.Conflict => WithCode ? AgentServiceResult<T>.ConflictWith(Code, Message) : new AgentServiceResult<T>(AgentServiceStatus.Conflict, default),
                 Failure.Validation => AgentServiceResult<T>.Validation(Code, Message),
                 _ => AgentServiceResult<T>.Validation(Keyed)
             };
@@ -208,7 +208,7 @@ public class ServiceFailureEncodingTests
             {
                 Failure.NotFound => AgentServiceResult.NotFound,
                 Failure.NotFoundWithDetail => AgentServiceResult.NotFoundWith(Code, Message),
-                Failure.Conflict => WithCode ? AgentServiceResult.ConflictWith(Code, Message) : AgentServiceResult.Conflict,
+                Failure.Conflict => WithCode ? AgentServiceResult.ConflictWith(Code, Message) : new AgentServiceResult(AgentServiceStatus.Conflict),
                 Failure.Validation => AgentServiceResult.Validation(Code, Message),
                 _ => AgentServiceResult.Validation(Keyed)
             };
