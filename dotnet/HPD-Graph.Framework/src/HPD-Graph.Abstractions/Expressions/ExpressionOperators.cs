@@ -177,6 +177,109 @@ public static partial class ExpressionOperators
     [Option(IgnoreCase, T.Boolean, IgnoreCaseDescription)]
     public const string IndexOf = "indexOf";
 
+    // ===== Arithmetic =====
+
+    private const string Modes = "halfAwayFromZero, halfEven, halfUp, halfDown, up, down, ceiling or floor";
+
+    [Op(C.Arithmetic, 1, Op.Variadic, T.Number, Operands = [T.Number], Symbol = "+",
+        Description = "The sum of numbers, exact.")]
+    public const string Add = "add";
+
+    [Op(C.Arithmetic, 2, 2, T.Number, Operands = [T.Number], Symbol = "-",
+        Description = "The difference of two numbers, exact.")]
+    public const string Sub = "sub";
+
+    [Op(C.Arithmetic, 1, Op.Variadic, T.Number, Operands = [T.Number], Symbol = "*",
+        Description = "The product of numbers, exact.")]
+    public const string Mul = "mul";
+
+    [Op(C.Arithmetic, 2, 2, T.Number, Operands = [T.Number], Symbol = "/",
+        Description = "The quotient: exact when it terminates, otherwise rounded half even to 34 significant digits. A zero divisor is division_by_zero.")]
+    public const string Div = "div";
+
+    [Op(C.Arithmetic, 2, 2, T.Number, Operands = [T.Number],
+        Description = "The floored integer quotient: the largest integer at most the quotient.")]
+    public const string IntDiv = "intDiv";
+
+    [Op(C.Arithmetic, 2, 2, T.Number, Operands = [T.Number],
+        Description = "The floored modulo, with the sign of the divisor: mod(-7, 3) = 2.")]
+    public const string Mod = "mod";
+
+    [Op(C.Arithmetic, 2, 2, T.Number, Operands = [T.Number],
+        Description = "The truncated remainder, with the sign of the dividend: rem(-7, 3) = -1.")]
+    public const string Rem = "rem";
+
+    [Op(C.Arithmetic, 1, 1, T.Number, Operands = [T.Number], Description = "The number negated.")]
+    public const string Neg = "neg";
+
+    [Op(C.Arithmetic, 1, 1, T.Number, Operands = [T.Number], Description = "The absolute value.")]
+    public const string Abs = "abs";
+
+    [Op(C.Arithmetic, 1, 1, T.Number, Operands = [T.Number], Description = "-1, 0 or 1, by the number's sign.")]
+    public const string Sign = "sign";
+
+    // ===== Rounding =====
+
+    [Op(C.Rounding, 1, 3, T.Number, Operands = [T.Number, T.Number, T.Text],
+        Description = "A number rounded to a number of decimal places (default 0; negative rounds to tens, hundreds, ...), " +
+                      "by a mode: " + Modes + " (default halfAwayFromZero).")]
+    public const string Round = "round";
+
+    [Op(C.Rounding, 1, 2, T.Number, Operands = [T.Number],
+        Description = "A number rounded toward negative infinity, to a number of decimal places (default 0).")]
+    public const string Floor = "floor";
+
+    [Op(C.Rounding, 1, 2, T.Number, Operands = [T.Number],
+        Description = "A number rounded toward positive infinity, to a number of decimal places (default 0).")]
+    public const string Ceil = "ceil";
+
+    [Op(C.Rounding, 1, 2, T.Number, Operands = [T.Number],
+        Description = "A number rounded toward zero, to a number of decimal places (default 0).")]
+    public const string Truncate = "truncate";
+
+    [Op(C.Rounding, 3, 3, T.Number, Operands = [T.Number],
+        Description = "A number limited to a minimum and a maximum. A minimum above the maximum is invalid_argument.")]
+    public const string Clamp = "clamp";
+
+    // ===== Conversion =====
+
+    [Op(C.Conversion, 1, 1, T.Number, Operands = [T.Number | T.Text],
+        Description = "A number, or text that is a JSON number (no hex, no Infinity, no leading +), as a number.")]
+    public const string ToNumber = "toNumber";
+
+    [Op(C.Conversion, 1, 2, T.Number, Operands = [T.Number | T.Text, T.Text],
+        Description = "A whole number from a number or number text. A fraction is invalid_argument unless a rounding mode is given: " + Modes + ".")]
+    public const string ToInteger = "toInteger";
+
+    [Op(C.Conversion, 1, 1, T.Text, Operands = [T.Any],
+        Description = "A value as canonical text: numbers without exponent noise, ISO 8601 for dates and durations, " +
+                      "true/false, empty text for null, and compact JSON for lists and objects.")]
+    public const string ToText = "toText";
+
+    [Op(C.Conversion, 1, 1, T.Boolean, Operands = [T.Boolean | T.Text],
+        Description = "A boolean, or the text \"true\" or \"false\", as a boolean.")]
+    public const string ToBoolean = "toBoolean";
+
+    [Op(C.Conversion, 1, 2, T.Text, Operands = [T.Number],
+        Description = "A number as text with a fixed number of decimal places (rounded half away from zero), culture-invariant.")]
+    [Option("grouping", T.Boolean, "Separate thousands with commas.")]
+    public const string FormatNumber = "formatNumber";
+
+    // ===== Conditional values =====
+
+    [Op(C.Conditional, 3, 3, T.Any, Operands = [T.Boolean, T.Any, T.Any],
+        Description = "The second operand when the condition holds, otherwise the third. Only the one chosen is evaluated.")]
+    public const string If = "if";
+
+    [Op(C.Conditional, 1, Op.Variadic, T.Any, Operands = [T.Any], AcceptsMissing = true,
+        Description = "The first operand that is neither missing nor null, or null. Operands after it are not evaluated.")]
+    public const string Coalesce = "coalesce";
+
+    [Op(C.Conditional, 3, 3, T.Any, Operands = [T.Value, T.List, T.Any],
+        Description = "The result of the first case whose match equals the value, or the default. Cases are a list of " +
+                      "[match, result] pairs, written {\"list\": [{\"list\": [match, result]}, ...]}; only the result chosen is evaluated.")]
+    public const string Switch = "switch";
+
     // ===== Lists =====
 
     [Op(C.List, 0, Op.Variadic, T.List, Operands = [T.Any],

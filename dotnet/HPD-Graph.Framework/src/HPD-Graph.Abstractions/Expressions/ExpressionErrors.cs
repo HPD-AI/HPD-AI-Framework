@@ -15,10 +15,7 @@ public enum ExpressionErrorCode
     /// <summary><c>invalid_argument</c>: outside an operator's domain.</summary>
     InvalidArgument,
 
-    /// <summary>
-    /// <c>number_out_of_range</c>: a magnitude above the largest finite double, or more significant digits than the
-    /// limit.
-    /// </summary>
+    /// <summary><c>number_out_of_range</c>: a magnitude above the largest finite double.</summary>
     NumberOutOfRange,
 
     /// <summary><c>limit_exceeded</c>: depth, node count, list length or evaluation time over its limit.</summary>
@@ -89,10 +86,7 @@ public sealed class ExpressionException : Exception
     public string? Limit { get; }
 }
 
-/// <summary>
-/// Bounds on one expression. Exceeding one is <c>limit_exceeded</c>, naming it, except a number with more significant
-/// digits than <see cref="SignificantDigits"/>, which is <c>number_out_of_range</c>.
-/// </summary>
+/// <summary>Bounds on one expression. Exceeding one is <c>limit_exceeded</c>, naming it.</summary>
 public sealed record ExpressionLimits
 {
     public const string DepthName = "depth";
@@ -109,7 +103,7 @@ public sealed record ExpressionLimits
     /// <summary>Operator nodes in one expression.</summary>
     public int Nodes { get; init; } = 256;
 
-    /// <summary>Significant digits of a number (<c>number_out_of_range</c> beyond it).</summary>
+    /// <summary>Significant digits of a number an operator computes.</summary>
     public int SignificantDigits { get; init; } = 1000;
 
     /// <summary>Items in one list.</summary>

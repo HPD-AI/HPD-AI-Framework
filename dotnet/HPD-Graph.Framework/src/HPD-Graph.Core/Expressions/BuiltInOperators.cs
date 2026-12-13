@@ -54,6 +54,39 @@ internal static class BuiltInOperators
             [Ops.PadEnd] = call => Pad(call, atStart: false),
             [Ops.IndexOf] = call => (ExactNumber)call.Text(0).IndexOf(call.Text(1), call.Comparison),
 
+            // Arithmetic
+            [Ops.Add] = call => Fold(call, (sum, next) => sum + next),
+            [Ops.Sub] = call => call.Result(call.Number(0) - call.Number(1)),
+            [Ops.Mul] = call => Fold(call, (product, next) => product * next),
+            [Ops.Div] = call => call.Result(call.Number(0).Divide(call.Number(1))),
+            [Ops.IntDiv] = call => call.Result(call.Number(0).FloorDivide(call.Number(1))),
+            [Ops.Mod] = call => call.Result(call.Number(0).Modulo(call.Number(1))),
+            [Ops.Rem] = call => call.Result(call.Number(0).Remainder(call.Number(1))),
+            [Ops.Neg] = call => call.Number(0).Negate(),
+            [Ops.Abs] = call => call.Number(0).Abs(),
+            [Ops.Sign] = call => (ExactNumber)call.Number(0).Sign,
+
+            // Rounding
+            [Ops.Round] = call => call.Result(call.Number(0).Round(
+                call.Count > 1 ? call.Places(1) : 0,
+                call.Count > 2 ? call.Rounding(2) : NumberRounding.HalfAwayFromZero)),
+            [Ops.Floor] = call => call.Result(call.Number(0).Round(call.Count > 1 ? call.Places(1) : 0, NumberRounding.Floor)),
+            [Ops.Ceil] = call => call.Result(call.Number(0).Round(call.Count > 1 ? call.Places(1) : 0, NumberRounding.Ceiling)),
+            [Ops.Truncate] = call => call.Result(call.Number(0).Round(call.Count > 1 ? call.Places(1) : 0, NumberRounding.Down)),
+            [Ops.Clamp] = Clamp,
+
+            // Conversion
+            [Ops.ToNumber] = call => ToNumber(call, 0),
+            [Ops.ToInteger] = ToInteger,
+            [Ops.ToText] = call => ToText(call),
+            [Ops.ToBoolean] = ToBoolean,
+            [Ops.FormatNumber] = FormatNumber,
+
+            // Conditional values
+            [Ops.If] = call => call.Boolean(0) ? call.Value(1) : call.Value(2),
+            [Ops.Coalesce] = Coalesce,
+            [Ops.Switch] = Switch,
+
             // Lists
             [Ops.List] = call =>
             {
@@ -214,5 +247,138 @@ internal static class BuiltInOperators
             builder.Append(pad);
         builder.Length = length - text.Length;
         return atStart ? builder.Append(text).ToString() : text + builder;
+    }
+
+    private static object Fold(OperatorCall call, Func<ExactNumber, ExactNumber, ExactNumber> combine)
+    {
+        var result = call.Number(0);
+        for (var index = 1; index < call.Count; index++)
+            result = call.Result(combine(result, call.Number(index)));
+        return call.Result(result);
+    }
+
+    private static object Clamp(OperatorCall call)
+    {
+        var (value, minimum, maximum) = (call.Number(0), call.Number(1), call.Number(2));
+        if (minimum > maximum)
+            throw call.Error(ExpressionErrorCode.InvalidArgument, $"The minimum {minimum} is above the maximum {maximum}.");
+        return value < minimum ? minimum : value > maximum ? maximum : value;
+    }
+
+    private static ExactNumber ToNumber(OperatorCall call, int index)
+    {
+        if (call.Kind(index) == Kind.Number)
+            return call.Number(index);
+        var text = call.Text(index);
+        return ExactNumber.TryParse(text, out var number)
+            ? call.Result(number)
+            : throw call.Error(ExpressionErrorCode.InvalidArgument, $"\"{text}\" is not a JSON number.");
+    }
+
+    private static object ToInteger(OperatorCall call)
+    {
+        var number = ToNumber(call, 0);
+        if (number.IsInteger)
+            return number;
+        return call.Count > 1
+            ? call.Result(number.Round(0, call.Rounding(1)))
+            : throw call.Error(ExpressionErrorCode.InvalidArgument,
+                $"{number} is not a whole number; give a rounding mode to round it.");
+    }
+
+    private static object ToText(OperatorCall call)
+    {
+        var value = call.Value(0);
+        return KindOf(value) is Kind.List or Kind.Object
+            ? ToJson(value, call).GetRawText()
+            : ExpressionValues.ToText(value, call.Name);
+    }
+
+    private static object ToBoolean(OperatorCall call)
+    {
+        if (call.Kind(0) == Kind.Boolean)
+            return call.Boolean(0);
+        return call.Text(0) switch
+        {
+            "true" => true,
+            "false" => false,
+            var text => throw call.Error(ExpressionErrorCode.InvalidArgument, $"\"{text}\" is not \"true\" or \"false\".")
+        };
+    }
+
+    private static object FormatNumber(OperatorCall call)
+    {
+        var places = call.Count > 1 ? call.Places(1) : 0;
+        if (places < 0)
+            throw call.Error(ExpressionErrorCode.InvalidArgument, "A number is formatted with zero or more decimal places.");
+        var rounded = call.Number(0).Round(places, NumberRounding.HalfAwayFromZero);
+        var text = rounded.ToString();
+        var negative = text.StartsWith('-');
+        if (negative)
+            text = text[1..];
+        var point = text.IndexOf('.');
+        var whole = point < 0 ? text : text[..point];
+        var fraction = point < 0 ? "" : text[(point + 1)..];
+        fraction = fraction.PadRight(places, '0');
+        if (call.Options is { } options && options.TryGetProperty("grouping", out var grouping) &&
+            grouping.ValueKind == System.Text.Json.JsonValueKind.True)
+        {
+            var grouped = new StringBuilder();
+            for (var index = 0; index < whole.Length; index++)
+            {
+                if (index > 0 && (whole.Length - index) % 3 == 0)
+                    grouped.Append(',');
+                grouped.Append(whole[index]);
+            }
+            whole = grouped.ToString();
+        }
+        var result = (negative && !rounded.IsZero ? "-" : "") + whole + (places > 0 ? "." + fraction : "");
+        call.CheckLength(result.Length);
+        return result;
+    }
+
+    private static object? Coalesce(OperatorCall call)
+    {
+        for (var index = 0; index < call.Count; index++)
+        {
+            var value = call.Value(index);
+            if (value is not Missing && KindOf(value) != Kind.Null)
+                return value;
+        }
+        return null;
+    }
+
+    // Cases written as a list of two-item lists are evaluated lazily: a match at a time, and only the chosen result.
+    private static object? Switch(OperatorCall call)
+    {
+        var value = call.Value(0);
+        if (call.Operands[1] is OperatorExpression { Operator: Ops.List } cases &&
+            cases.Arguments.All(item => item is OperatorExpression { Operator: Ops.List, Arguments.Count: 2 }))
+        {
+            foreach (OperatorExpression pair in cases.Arguments)
+            {
+                if (Matches(call.Evaluate(pair.Arguments[0])))
+                    return Checked(call.Evaluate(pair.Arguments[1]));
+            }
+            return call.Value(2);
+        }
+
+        foreach (var item in call.List(1))
+        {
+            var pair = KindOf(item) == Kind.List ? Items(item) : null;
+            if (pair is not { Count: 2 })
+                throw call.Error(ExpressionErrorCode.TypeMismatch, "Each case is a [match, result] pair.");
+            if (Matches(pair[0]))
+                return pair[1];
+        }
+        return call.Value(2);
+
+        bool Matches(object? match) => match is Missing
+            ? throw call.Error(ExpressionErrorCode.MissingValue, "A case's match does not exist.")
+            : AreEqual(value, match, ignoreCase: false);
+
+        object? Checked(object? result) => result is Missing
+            ? throw call.Error(ExpressionErrorCode.MissingValue, "A case's result does not exist.")
+            : result;
     }
 }

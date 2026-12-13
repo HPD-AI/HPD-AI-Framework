@@ -123,17 +123,75 @@ public class ExactNumberTests
     }
 
     [Fact]
-    public void RangeIsTheLargestFiniteDouble_AndDigitsAreLimited()
+    public void RangeIsTheLargestFiniteDouble()
     {
-        ExactNumber.From(double.MaxValue).FitsIn(1000).Should().BeTrue();
-        N("-1.7976931348623157e308").FitsIn(1000).Should().BeTrue();
-        N("1.7976931348623158e308").FitsIn(1000).Should().BeFalse();
-        N("1e309").FitsIn(1000).Should().BeFalse();
-        (N("1e308") * 10).FitsIn(1000).Should().BeFalse("1e308 * 10 is number_out_of_range");
-        N("1e-400").FitsIn(1000).Should().BeTrue("only the magnitude is capped");
-        N("0." + new string('1', 1000)).FitsIn(1000).Should().BeTrue();
-        N("0." + new string('1', 1001)).FitsIn(1000).Should().BeFalse("it has 1,001 significant digits");
-        N("9007199254740993").FitsIn(1000).Should().BeTrue();
+        ExactNumber.From(double.MaxValue).IsInRange.Should().BeTrue();
+        N("-1.7976931348623157e308").IsInRange.Should().BeTrue();
+        N("1.7976931348623158e308").IsInRange.Should().BeFalse();
+        N("1e309").IsInRange.Should().BeFalse();
+        (N("1e308") * 10).IsInRange.Should().BeFalse("1e308 * 10 is number_out_of_range");
+        N("1e-400").IsInRange.Should().BeTrue("only the magnitude is capped");
+        N("9007199254740993").IsInRange.Should().BeTrue();
+    }
+
+    [Fact]
+    public void SignificantDigitsAreCounted()
+    {
+        N("0." + new string('1', 1000)).SignificantDigits.Should().Be(1000);
+        N("1e300").SignificantDigits.Should().Be(1);
+        N("-120.50").SignificantDigits.Should().Be(4);
+        ExactNumber.Zero.SignificantDigits.Should().Be(1);
+    }
+
+    // value, then floor, ceiling, down (truncate), up, halfAwayFromZero, halfEven, halfUp, halfDown
+    [Theory]
+    [InlineData("2.5", 2, 3, 2, 3, 3, 2, 3, 2)]
+    [InlineData("-2.5", -3, -2, -2, -3, -3, -2, -2, -3)]
+    [InlineData("3.5", 3, 4, 3, 4, 4, 4, 4, 3)]
+    [InlineData("-3.5", -4, -3, -3, -4, -4, -4, -3, -4)]
+    [InlineData("2.4", 2, 3, 2, 3, 2, 2, 2, 2)]
+    [InlineData("-2.6", -3, -2, -2, -3, -3, -3, -3, -3)]
+    [InlineData("2", 2, 2, 2, 2, 2, 2, 2, 2)]
+    [InlineData("-0.5", -1, 0, 0, -1, -1, 0, 0, -1)]
+    public void EveryRoundingModeMatchesTheTable(
+        string value, int floor, int ceiling, int down, int up, int halfAway, int halfEven, int halfUp, int halfDown)
+    {
+        var number = N(value);
+        number.Round(0, NumberRounding.Floor).Should().Be((ExactNumber)floor);
+        number.Round(0, NumberRounding.Ceiling).Should().Be((ExactNumber)ceiling);
+        number.Round(0, NumberRounding.Down).Should().Be((ExactNumber)down);
+        number.Round(0, NumberRounding.Up).Should().Be((ExactNumber)up);
+        number.Round(0, NumberRounding.HalfAwayFromZero).Should().Be((ExactNumber)halfAway);
+        number.Round(0, NumberRounding.HalfEven).Should().Be((ExactNumber)halfEven);
+        number.Round(0, NumberRounding.HalfUp).Should().Be((ExactNumber)halfUp);
+        number.Round(0, NumberRounding.HalfDown).Should().Be((ExactNumber)halfDown);
+    }
+
+    [Theory]
+    [InlineData("1.255", 2, "1.26")]
+    [InlineData("1.245", 2, "1.25")]
+    [InlineData("1234.5", -2, "1200")]
+    [InlineData("1250", -2, "1300")]
+    [InlineData("0.1", 5, "0.1")]
+    public void RoundingKeepsDecimalPlaces(string value, int digits, string rounded) =>
+        N(value).Round(digits, NumberRounding.HalfAwayFromZero).Should().Be(N(rounded));
+
+    // dividend, divisor, intDiv (floored), mod (sign of divisor), rem (sign of dividend)
+    [Theory]
+    [InlineData("7", "3", "2", "1", "1")]
+    [InlineData("-7", "3", "-3", "2", "-1")]
+    [InlineData("7", "-3", "-3", "-2", "1")]
+    [InlineData("-7", "-3", "2", "-1", "-1")]
+    [InlineData("6", "3", "2", "0", "0")]
+    [InlineData("-6", "3", "-2", "0", "0")]
+    [InlineData("5.5", "2", "2", "1.5", "1.5")]
+    [InlineData("-5.5", "2", "-3", "0.5", "-1.5")]
+    [InlineData("0.3", "0.1", "3", "0", "0")]
+    public void ModAndRemMatchTheTable(string dividend, string divisor, string intDiv, string mod, string rem)
+    {
+        N(dividend).FloorDivide(N(divisor)).Should().Be(N(intDiv));
+        N(dividend).Modulo(N(divisor)).Should().Be(N(mod));
+        N(dividend).Remainder(N(divisor)).Should().Be(N(rem));
     }
 
     [Fact]

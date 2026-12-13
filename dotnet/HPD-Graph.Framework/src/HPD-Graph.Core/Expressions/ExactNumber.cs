@@ -122,11 +122,13 @@ public readonly struct ExactNumber : IEquatable<ExactNumber>, IComparable<ExactN
     public static ExactNumber MaxMagnitude { get; } = From(double.MaxValue);
 
     /// <summary>
-    /// Whether the number is in range: its magnitude is at most the largest finite double, so any JSON consumer reads
-    /// it back as a finite number, and it has at most <paramref name="significantDigits"/> significant digits.
+    /// Whether the magnitude is at most the largest finite double, so any JSON consumer reads the number back as a
+    /// finite number.
     /// </summary>
-    public bool FitsIn(int significantDigits) =>
-        IsZero || (DigitCount(BigInteger.Abs(Unscaled)) <= significantDigits && Abs().CompareTo(MaxMagnitude) <= 0);
+    public bool IsInRange => IsZero || Abs().CompareTo(MaxMagnitude) <= 0;
+
+    /// <summary>The number of significant digits (1 for zero).</summary>
+    public int SignificantDigits => DigitCount(BigInteger.Abs(Unscaled));
 
     /// <summary>A short form for messages: the number, or its leading digits and exponent when it is long.</summary>
     public string Describe()
@@ -216,6 +218,58 @@ public readonly struct ExactNumber : IEquatable<ExactNumber>, IComparable<ExactN
                 quotient += 1;
         }
         return Create(sign * quotient, checked(scale + shift));
+    }
+
+    /// <summary>The number rounded to <paramref name="digits"/> decimal places (negative: to tens, hundreds, ...).</summary>
+    public ExactNumber Round(int digits, NumberRounding mode)
+    {
+        if (Scale <= digits)
+            return this;
+        var unit = Pow10(Scale - digits);
+        var kept = BigInteger.DivRem(Unscaled, unit, out var dropped);   // truncated toward zero
+        if (dropped.IsZero)
+            return Create(kept, digits);
+        var sign = Unscaled.Sign;
+        var twice = BigInteger.Abs(dropped) * 2;
+        var half = twice.CompareTo(unit);   // <0 below half, 0 exactly half, >0 above
+        var awayFromZero = mode switch
+        {
+            NumberRounding.Up => true,
+            NumberRounding.Down => false,
+            NumberRounding.Ceiling => sign > 0,
+            NumberRounding.Floor => sign < 0,
+            NumberRounding.HalfAwayFromZero => half >= 0,
+            NumberRounding.HalfEven => half > 0 || (half == 0 && !kept.IsEven),
+            NumberRounding.HalfUp => half > 0 || (half == 0 && sign > 0),
+            NumberRounding.HalfDown => half > 0 || (half == 0 && sign < 0),
+            _ => throw new ArgumentOutOfRangeException(nameof(mode), mode, null)
+        };
+        return Create(awayFromZero ? kept + sign : kept, digits);
+    }
+
+    /// <summary>The floored integer quotient: the largest integer at most this ÷ <paramref name="divisor"/>.</summary>
+    /// <exception cref="DivideByZeroException">The divisor is zero.</exception>
+    public ExactNumber FloorDivide(ExactNumber divisor)
+    {
+        if (divisor.IsZero)
+            throw new DivideByZeroException();
+        var (left, right, _) = Align(this, divisor);
+        var quotient = BigInteger.DivRem(left, right, out var remainder);
+        if (!remainder.IsZero && (remainder.Sign < 0) != (right.Sign < 0))
+            quotient -= 1;
+        return Create(quotient, 0);
+    }
+
+    /// <summary>The floored modulo, with the sign of the divisor: <c>mod(-7, 3) = 2</c>.</summary>
+    public ExactNumber Modulo(ExactNumber divisor) => Subtract(divisor.Multiply(FloorDivide(divisor)));
+
+    /// <summary>The truncated remainder, with the sign of the dividend: <c>rem(-7, 3) = -1</c>.</summary>
+    public ExactNumber Remainder(ExactNumber divisor)
+    {
+        if (divisor.IsZero)
+            throw new DivideByZeroException();
+        var (left, right, scale) = Align(this, divisor);
+        return Create(BigInteger.Remainder(left, right), scale);
     }
 
     public int CompareTo(ExactNumber other)
@@ -385,4 +439,32 @@ public readonly struct ExactNumber : IEquatable<ExactNumber>, IComparable<ExactN
 
         return index == text.Length;
     }
+}
+
+/// <summary>How a number is rounded.</summary>
+public enum NumberRounding
+{
+    /// <summary>To the nearest; a tie away from zero: 2.5 → 3, -2.5 → -3.</summary>
+    HalfAwayFromZero,
+
+    /// <summary>To the nearest; a tie to the even neighbour: 2.5 → 2, 3.5 → 4.</summary>
+    HalfEven,
+
+    /// <summary>To the nearest; a tie toward positive infinity: 2.5 → 3, -2.5 → -2.</summary>
+    HalfUp,
+
+    /// <summary>To the nearest; a tie toward negative infinity: 2.5 → 2, -2.5 → -3.</summary>
+    HalfDown,
+
+    /// <summary>Away from zero: 2.1 → 3, -2.1 → -3.</summary>
+    Up,
+
+    /// <summary>Toward zero: 2.9 → 2, -2.9 → -2.</summary>
+    Down,
+
+    /// <summary>Toward positive infinity: 2.1 → 3, -2.9 → -2.</summary>
+    Ceiling,
+
+    /// <summary>Toward negative infinity: 2.9 → 2, -2.1 → -3.</summary>
+    Floor
 }

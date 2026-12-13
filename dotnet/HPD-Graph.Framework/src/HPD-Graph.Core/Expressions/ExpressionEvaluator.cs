@@ -38,10 +38,17 @@ public static class ExpressionEvaluator
         ArgumentNullException.ThrowIfNull(expression);
         ArgumentNullException.ThrowIfNull(scope);
         var value = new Evaluation(scope).Evaluate(expression, depth: 0);
-        return value is Missing
-            ? throw new ExpressionException(ExpressionErrorCode.MissingValue,
-                $"'{ExpressionJson.Reference(expression)}' does not exist.")
-            : value;
+        return value switch
+        {
+            Missing => throw new ExpressionException(ExpressionErrorCode.MissingValue,
+                $"'{ExpressionJson.Reference(expression)}' does not exist."),
+            // Scalars come back as .NET values; lists and objects as they were read.
+            JsonElement { ValueKind: JsonValueKind.String } text => text.GetString(),
+            JsonElement { ValueKind: JsonValueKind.Number } number => ExpressionValues.Number(number),
+            JsonElement { ValueKind: JsonValueKind.True or JsonValueKind.False } flag => flag.GetBoolean(),
+            JsonElement { ValueKind: JsonValueKind.Null } => null,
+            _ => value
+        };
     }
 
     /// <summary>Whether a condition holds. A condition that does not compute a boolean is <c>type_mismatch</c>.</summary>
@@ -297,11 +304,52 @@ internal sealed class OperatorCall
 
     internal StringComparison Comparison => IgnoreCase ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
 
-    internal ExactNumber Result(ExactNumber number) =>
-        number.FitsIn(Limits.SignificantDigits)
-            ? number
-            : throw Error(ExpressionErrorCode.NumberOutOfRange,
-                $"'{Name}' computes {number.Describe()}, beyond the largest finite double or {Limits.SignificantDigits} significant digits.");
+    /// <summary>
+    /// A number an operator computed, checked: beyond the largest finite double is <c>number_out_of_range</c>, and more
+    /// significant digits than the limit is <c>limit_exceeded</c>.
+    /// </summary>
+    internal ExactNumber Result(ExactNumber number)
+    {
+        if (!number.IsInRange)
+            throw Error(ExpressionErrorCode.NumberOutOfRange,
+                $"'{Name}' computes {number.Describe()}, beyond the largest finite double.");
+        if (number.SignificantDigits > Limits.SignificantDigits)
+            throw new ExpressionException(ExpressionErrorCode.LimitExceeded,
+                $"'{Name}' computes a number of {number.SignificantDigits} significant digits; the limit is {Limits.SignificantDigits}.",
+                Name, ExpressionLimits.SignificantDigitsName);
+        return number;
+    }
+
+    /// <summary>Evaluates an expression inside this operator, such as a part of an operand evaluated lazily.</summary>
+    internal object? Evaluate(Expression expression) => _evaluation.Evaluate(expression, _depth);
+
+    /// <summary>A rounding mode named by the operand at <paramref name="index"/>.</summary>
+    internal NumberRounding Rounding(int index)
+    {
+        var name = Text(index);
+        return name switch
+        {
+            "halfAwayFromZero" => NumberRounding.HalfAwayFromZero,
+            "halfEven" => NumberRounding.HalfEven,
+            "halfUp" => NumberRounding.HalfUp,
+            "halfDown" => NumberRounding.HalfDown,
+            "up" => NumberRounding.Up,
+            "down" => NumberRounding.Down,
+            "ceiling" => NumberRounding.Ceiling,
+            "floor" => NumberRounding.Floor,
+            _ => throw Error(ExpressionErrorCode.InvalidArgument,
+                $"'{name}' is not a rounding mode: halfAwayFromZero, halfEven, halfUp, halfDown, up, down, ceiling or floor.")
+        };
+    }
+
+    /// <summary>A number of decimal places, between -1000 and 1000.</summary>
+    internal int Places(int index)
+    {
+        var number = Number(index);
+        return number.TryGetInt32(out var places) && places is >= -1000 and <= 1000
+            ? places
+            : throw Error(ExpressionErrorCode.InvalidArgument, $"{number} is not a number of decimal places between -1000 and 1000.");
+    }
 
     internal void CheckLength(int length)
     {
