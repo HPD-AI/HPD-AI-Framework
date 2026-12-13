@@ -3,6 +3,13 @@
   <ItemGroup>
     <ProjectReference Include="../../../shared/src/HPD-Events/HPD-Events.csproj" />
     <ProjectReference Include="../../../shared/src/HPD-Serialization/HPD-Serialization.csproj" />
+
+    <!-- Generates the built-in expression operator table from its attributes. -->
+    <ProjectReference Include="..\HPD-Graph.SourceGenerator\HPD-Graph.SourceGenerator.csproj"
+                      OutputItemType="Analyzer"
+                      ReferenceOutputAssembly="false"
+                      GlobalPropertiesToRemove="PublishAot;SelfContained;RuntimeIdentifier"
+                      AdditionalProperties="PublishAot=false;SelfContained=false;RuntimeIdentifier=" />
   </ItemGroup>
 
   <ItemGroup>
