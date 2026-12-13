@@ -3,13 +3,25 @@ using Microsoft.Extensions.AI;
 
 namespace HPD.Agent;
 
+/// <summary>An invocation handle that can submit a group of an explicit kind with plan links: what a plan run needs besides <see cref="IToolInvocationScope"/>.</summary>
+internal interface IPlanInvocationScope : IToolInvocationScope
+{
+    /// <summary>Submits a group of <paramref name="kind"/> with an optional plan link per call (same order as the calls).</summary>
+    Task<IReadOnlyList<ToolInvocationResult>> SubmitGroupAsync(
+        InvocationGroupKind kind,
+        IReadOnlyList<FunctionCallContent> functionCalls,
+        IReadOnlyList<PlanLink?>? planLinks,
+        AgentRunConfig? runConfig = null,
+        CancellationToken cancellationToken = default);
+}
+
 /// <summary>
 /// The body-facing invocation handle of one call (<see cref="FunctionExecutionContext.Invocations"/>). A nested
 /// group submitted through it goes through the same coordinator, serialized lane and body budget as the call's
 /// turn, is linked to the call as its parent invocation, and resolves every name against the tool list of the
 /// outer call's turn. It dies when the call's body returns.
 /// </summary>
-internal sealed class BodyInvocationScope : IToolInvocationScope
+internal sealed class BodyInvocationScope : IPlanInvocationScope
 {
     private readonly InvocationCoordinator _coordinator;
     private readonly ChatOptions? _options;
@@ -89,7 +101,7 @@ internal sealed class BodyInvocationScope : IToolInvocationScope
     /// the coordinator stamps onto the calls' identities. The group's parent invocation is this call.
     /// </summary>
     /// <exception cref="InvocationScopeClosedException">The call's body has returned.</exception>
-    internal async Task<IReadOnlyList<ToolInvocationResult>> SubmitGroupAsync(
+    public async Task<IReadOnlyList<ToolInvocationResult>> SubmitGroupAsync(
         InvocationGroupKind kind,
         IReadOnlyList<FunctionCallContent> functionCalls,
         IReadOnlyList<PlanLink?>? planLinks,
