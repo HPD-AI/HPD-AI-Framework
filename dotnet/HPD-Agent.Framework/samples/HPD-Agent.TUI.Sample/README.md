@@ -109,3 +109,16 @@ An untitled session takes its title from the first message you send to it.
 | `Providers/ModelCatalog.cs` | Providers and models from models.dev for `/model` |
 
 To add a command, register a `CommandDescriptor` on `app.Commands` (see `ChatCommands.Register`). Give it an `Order`, a `Description` and, if it takes arguments, `CompleteArgumentsAsync`. Commands typed before the app has drawn its first frame wait in the `CommandRouter` until then.
+
+## Driving the app in a pseudo-terminal
+
+`scripts/pty_drive.py` runs the app in a pty, sends keys one at a time (a fast burst of characters is read as a paste, so every key gets a short pause) and reads the screen with `pyte` (`pip install pyte`). It is a manual check, not a CI test; the same flows run in CI in `test/HPD-Agent.TUI.Sample.Tests` without a terminal. Start `serve` on a free port, then:
+
+```python
+from pty_drive import Session
+with Session(["dotnet", "bin/Debug/net10.0/HPD-Agent.TUI.Sample.dll", "connect", "http://127.0.0.1:5187"]) as s:
+    s.wait_for("Type a message")
+    s.type("hello"); s.key("enter")
+    s.wait_for("Allow once")
+    print(s.text())
+```

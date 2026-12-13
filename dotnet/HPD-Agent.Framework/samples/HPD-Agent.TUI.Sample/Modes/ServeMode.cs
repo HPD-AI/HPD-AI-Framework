@@ -18,6 +18,18 @@ internal static class ServeMode
     private const string DefaultUrls = "http://localhost:5100";
     private const string AssistantId = "assistant";
 
+    /// <summary>The agents <c>serve</c> hosts: the runtime, its secrets from this app's configuration, and the two agents.</summary>
+    public static void AddAgents(IServiceCollection services)
+    {
+        var configuration = ProviderSetup.BuildConfiguration();
+        services.AddHPDAgentRuntime(runtime =>
+        {
+            runtime.AddSecretResolver(new ConfigurationSecretResolver(configuration));
+            DemoMode.Configure(runtime)
+                .AddAgent(AssistantId, DirectMode.AssistantConfig(AssistantId, DirectMode.DefaultModel));
+        });
+    }
+
     public static async Task RunAsync(string[] args)
     {
         var options = Options.Parse(args, "urls");
@@ -26,13 +38,7 @@ internal static class ServeMode
         var builder = WebApplication.CreateSlimBuilder();
         builder.WebHost.UseUrls(urls);
         builder.Logging.SetMinimumLevel(LogLevel.Warning);
-        var configuration = ProviderSetup.BuildConfiguration();
-        builder.Services.AddHPDAgentRuntime(runtime =>
-        {
-            runtime.AddSecretResolver(new ConfigurationSecretResolver(configuration));
-            DemoMode.Configure(runtime)
-                .AddAgent(AssistantId, DirectMode.AssistantConfig(AssistantId, DirectMode.DefaultModel));
-        });
+        AddAgents(builder.Services);
 
         await using var app = builder.Build();
         app.MapHPDAgent();

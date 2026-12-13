@@ -24,7 +24,11 @@ internal static class ConnectMode
             var separator = header.IndexOf('=');
             if (separator <= 0)
                 throw new OptionException($"--header takes Name=Value, got: {header}");
-            headers[header[..separator].Trim()] = header[(separator + 1)..].Trim();
+            var name = header[..separator].Trim();
+            // The client drops a header it cannot send; say so here instead.
+            if (!new HttpRequestMessage().Headers.TryAddWithoutValidation(name, "x"))
+                throw new OptionException($"Not a valid HTTP header name: {name}");
+            headers[name] = header[(separator + 1)..].Trim();
         }
 
         ChatBackend backend;
@@ -55,8 +59,8 @@ internal static class ConnectMode
                 return;
             }
 
-            // The server's own model for the agent is not known here; the header says so until /model picks one.
-            var settings = backend.Settings(target, new SelectedModel(null, "server default"));
+            // The agent's own model, as the server reports it, until /model picks another.
+            var settings = backend.Settings(target, new SelectedModel(null, backend.AgentModel ?? "server default"));
             ChatApp app;
             try
             {
