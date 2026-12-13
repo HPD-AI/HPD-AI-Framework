@@ -2,10 +2,10 @@
   "TypeCount": 1498,
   "MethodCount": 5764,
   "ConstructorCount": 989,
-  "PropertyCount": 5192,
+  "PropertyCount": 5193,
   "FieldCount": 1011,
   "EventCount": 1,
-  "Fingerprint": "07df693fc9478dbb3fcbe327885e5d516c1c03e4715c578f6a7f3a230e625f1a",
+  "Fingerprint": "0583b447f5b1c10dc918dc7ce262882857b2708a47e60f8ab931791b55c1dcb4",
   "Types": [
     {
       "FullName": "AIDescriptionAttribute",
@@ -748,7 +748,9 @@
         "System.String[].ctor()"
       ],
       "Methods": [],
-      "Properties": [],
+      "Properties": [
+        "System.String[]System.String? SchemaKind { get; set; }"
+      ],
       "Fields": [],
       "Events": []
     },
