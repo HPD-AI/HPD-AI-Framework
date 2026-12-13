@@ -21,5 +21,6 @@ using System.Runtime.CompilerServices;
 
 // Make internals visible to the main test project (needed for Skill internals, session construction, and state assertions)
 [assembly: InternalsVisibleTo("HPD-Agent.Tests")]
+[assembly: InternalsVisibleTo("HPD-Agent.Providers.Tests")]
 [assembly: InternalsVisibleTo("HPD-Agent.EventComposition.AotSmoke")]
 

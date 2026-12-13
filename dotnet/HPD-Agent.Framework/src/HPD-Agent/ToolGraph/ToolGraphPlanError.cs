@@ -1,4 +1,5 @@
 using System.Text.Json;
+using HPD.Graph.Abstractions.Expressions;
 using Microsoft.Extensions.AI;
 
 namespace HPD.Agent.ToolGraph;
@@ -31,6 +32,8 @@ internal sealed record ToolGraphPlanError(
     public const string TypeMismatch = ToolGraphIssue.TypeMismatch;
     public const string ExcludedTool = "excluded_tool";
     public const string LimitExceeded = "limit_exceeded";
+    public const string UnknownOperator = ExpressionErrors.UnknownOperator;
+    public const string Arity = ExpressionErrors.Arity;
 }
 
 /// <summary>Resolves the tools a plan may name: the effective catalog of the call the plan runs in.</summary>

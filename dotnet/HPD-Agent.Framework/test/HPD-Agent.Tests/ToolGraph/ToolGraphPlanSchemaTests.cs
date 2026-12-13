@@ -36,14 +36,49 @@ public sealed class ToolGraphPlanSchemaTests
     }
 
     [Fact]
-    public void Schema_ConditionUnionIsTheOperatorSetInOnePlace()
+    public void Schema_ExpressionPositionsArePlaceholdersForTheComposer()
     {
-        var keys = Keys(Schema.GetProperty("$defs").GetProperty("Condition"));
+        Assert.False(Schema.GetProperty("$defs").TryGetProperty("Condition", out _));
+        var placeholders = new List<string>();
+        Collect(Schema, "$", placeholders);
 
-        Assert.Equal(["all", "any", "not", "upstream", .. ToolGraphOperators.Comparison], keys);
-        Assert.Equal(ToolGraphOperators.Comparison.Length + 4, keys.Length);
-        var upstream = Schema.GetProperty("$defs").GetProperty("Condition").GetProperty("oneOf")[3].GetProperty("properties").GetProperty("upstream");
-        Assert.Equal(["oneSuccess", "allDone", "allDoneOneSuccess"], upstream.GetProperty("enum").EnumerateArray().Select(static value => value.GetString()));
+        // when of every step kind and of a branch; filter, value, until and the aggregates take expressions. pick and sort stay open.
+        Assert.Equal(
+            [
+                "$.$defs.Step.oneOf[0].properties.repeat.properties.until=expression",
+                "$.$defs.Step.oneOf[0].properties.when=when",
+                "$.$defs.Step.oneOf[1].properties.avg=expression",
+                "$.$defs.Step.oneOf[1].properties.filter=expression",
+                "$.$defs.Step.oneOf[1].properties.max=expression",
+                "$.$defs.Step.oneOf[1].properties.min=expression",
+                "$.$defs.Step.oneOf[1].properties.sum=expression",
+                "$.$defs.Step.oneOf[1].properties.when=when",
+                "$.$defs.Step.oneOf[2].properties.value=expression",
+                "$.$defs.Step.oneOf[2].properties.when=when",
+                "$.$defs.Step.oneOf[3].properties.repeat.properties.until=expression",
+                "$.$defs.Step.oneOf[3].properties.when=when",
+                "$.$defs.Step.oneOf[4].properties.choose.items.properties.when=when",
+                "$.$defs.Step.oneOf[4].properties.when=when",
+            ],
+            placeholders.Order(StringComparer.Ordinal).ToArray());
+    }
+
+    private static void Collect(JsonElement node, string path, List<string> found)
+    {
+        if (node.ValueKind == JsonValueKind.Object)
+        {
+            if (node.TryGetProperty("x-hpd-schema", out var kind))
+                found.Add(path + "=" + kind.GetString());
+            else
+                foreach (var property in node.EnumerateObject())
+                    Collect(property.Value, path + "." + property.Name, found);
+        }
+        else if (node.ValueKind == JsonValueKind.Array)
+        {
+            var index = 0;
+            foreach (var item in node.EnumerateArray())
+                Collect(item, $"{path}[{index++}]", found);
+        }
     }
 
     [Fact]
@@ -90,15 +125,14 @@ public sealed class ToolGraphPlanSchemaTests
             step => Assert.Equal(5, Assert.IsType<DataStep>(step).Take),
             step => Assert.Equal(2, Assert.IsType<ChooseStep>(step).Choose.Count),
             step => Assert.Equal("issue", Assert.IsType<ToolStep>(step).As));
-        Assert.IsType<EqualsCondition>(((ChooseStep)plan.Steps[3]).Choose[0].When);
+        Assert.Equal(JsonValueKind.Object, ((ChooseStep)plan.Steps[3]).Choose[0].When!.Value.ValueKind);
+        Assert.Equal("Succeeded", ((ChooseStep)plan.Steps[3]).Choose[0].When!.Value.GetProperty("equals")[1].GetString());
     }
 
     [Theory]
     [InlineData("""{"steps":[{"call":"A","tool":"B"}]}""", "unknown_property", "steps[0].tool")]
     [InlineData("""{"steps":[{"id":"a"}]}""", "missing_union_key", "steps[0]")]
     [InlineData("""{"steps":[{"call":"A","from":"${x}"}]}""", "ambiguous_union_key", "steps[0]")]
-    [InlineData("""{"steps":[{"call":"A","when":{"build.status":"x"}}]}""", "missing_union_key", "steps[0].when")]
-    [InlineData("""{"steps":[{"call":"A","when":{"upstream":"sometimes"}}]}""", "invalid_enum_value", "steps[0].when.upstream")]
     [InlineData("""{"steps":[{"call":"A","repeat":{"until":{"isTrue":["${a}"]}}}]}""", "missing_required_property", "steps[0].repeat.max")]
     [InlineData("""{"steps":[{"choose":[{"otherwise":true}]}]}""", "missing_required_property", "steps[0].choose[0].steps")]
     [InlineData("""{"steps":[{"steps":[],"each":"${a}","parallel":"yes"}]}""", "invalid_json_kind", "steps[0].parallel")]
@@ -109,5 +143,17 @@ public sealed class ToolGraphPlanSchemaTests
 
         Assert.Equal(code, error.ErrorCode);
         Assert.Equal(property, error.Property);
+    }
+
+    [Theory]
+    // Conditions and expressions are opaque to the binder: Graph's reader and the checker judge them.
+    [InlineData("""{"steps":[{"call":"A","when":{"build.status":"x"}}]}""")]
+    [InlineData("""{"steps":[{"call":"A","when":{"upstream":"sometimes"}}]}""")]
+    [InlineData("""{"steps":[{"call":"A","when":"text"}]}""")]
+    public void Binder_LeavesConditionsToTheReader(string plan)
+    {
+        using var document = JsonDocument.Parse(plan);
+
+        Assert.Empty(ToolGraphPlan.AIContract.Bind(document.RootElement).Errors);
     }
 }

@@ -90,6 +90,27 @@ public sealed class ToolGraphPlanRepairTests
     public void ConditionShorthand_IsRewrittenToOperatorForm(string input, string expected) => AssertRepairs(input, expected);
 
     [Theory]
+    // operator names are HPD Graph's, not a ToolGraph list: any operator, nested in operands too, and in value steps
+    [InlineData("""{"id":"a","call":"Raw"},{"call":"Raw","when":{"GT":[{"ADD":["${a.x}",1]},5]}}""", """{"id":"a","call":"Raw"},{"call":"Raw","when":{"gt":[{"add":["${a.x}",1]},5]}}""")]
+    [InlineData("""{"id":"a","call":"Raw"},{"call":"Raw","when":{"in":["${a.x}",[{" Upper ":["b"]},"c"]]}}""", """{"id":"a","call":"Raw"},{"call":"Raw","when":{"in":["${a.x}",[{"upper":["b"]},"c"]]}}""")]
+    [InlineData("""{"id":"v","value":{"DATEADD":[{"NOW":[]},"P7D"]}}""", """{"id":"v","value":{"dateAdd":[{"now":[]},"P7D"]}}""")]
+    [InlineData("""{"id":"a","call":"Raw"},{"call":"Raw","when":{"EQ":[{"Lower":["${a.x}"]},"x"]}}""", """{"id":"a","call":"Raw"},{"call":"Raw","when":{"equals":[{"lower":["${a.x}"]},"x"]}}""")]
+    [InlineData("""{"id":"a","call":"Raw"},{"from":"${a.items}","filter":{"NotEquals":["${item.k}",1]}}""", """{"id":"a","call":"Raw"},{"from":"${a.items}","filter":{"notEquals":["${item.k}",1]}}""")]
+    public void OperatorSpelling_FollowsTheGraphOperatorTable(string input, string expected) => AssertRepairs(input, expected);
+
+    [Fact]
+    public void HostFunctionNames_AreOperatorNamesWhenTheyAreRegistered()
+    {
+        const string input = """{"id":"a","call":"Raw"},{"call":"Raw","when":{"RISKABOVE":["${a.x}",7]}}""";
+        using var document = JsonDocument.Parse(Wrap(input));
+        var registry = HPD.Graph.Core.Expressions.ExpressionRegistry.Create([new ToolGraphSchemaTests.RiskAbove()]);
+
+        Assert.Empty(ToolGraphPlanRepair.Repair(document.RootElement.Clone()).Applied);
+        var repaired = ToolGraphPlanRepair.Repair(document.RootElement.Clone(), registry);
+        AssertSame(Wrap("""{"id":"a","call":"Raw"},{"call":"Raw","when":{"riskAbove":["${a.x}",7]}}"""), repaired.Plan);
+    }
+
+    [Theory]
     // a key that is not a path of the plan, a unary operator without true, mixed keys: not repairable, left alone
     [InlineData("""{"call":"Raw","when":{"status":"x"}}""")]
     [InlineData("""{"id":"a","call":"Raw"},{"call":"Raw","when":{"a.x":{"exists":false}}}""")]

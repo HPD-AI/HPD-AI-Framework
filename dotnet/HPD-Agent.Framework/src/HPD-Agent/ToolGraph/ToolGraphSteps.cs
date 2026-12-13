@@ -5,9 +5,21 @@ using System.Text.Json.Serialization;
 namespace HPD.Agent.ToolGraph;
 
 // The ToolGraph plan DSL (048 section 4) as source-generated input contracts: the generator emits the plan schema and
-// the binder from these types. A step is told apart by which key it carries. Operand-shaped values (expressions, data-step
-// operands, show, onError) stay raw JSON because the expression registry (HPD Graph 010) does not exist yet; the plan
-// checker validates them. Descriptions are the model-facing ones of the companion document (section 3).
+// the binder from these types. A step is told apart by which key it carries. Expressions and conditions (HPD Graph 010)
+// are raw JSON: [AIJsonValue(SchemaKind = ...)] makes the generated schema hold a placeholder that ToolGraphSchema replaces
+// with the operator vocabulary built from Graph's operator table, and the plan checker reads them with Graph's expression
+// reader. Other operand-shaped values (show, onError, data-step field lists) are raw JSON the checker validates.
+// Descriptions are the model-facing ones of the companion document (section 3).
+
+/// <summary>Names a step id or <c>as</c> name may not take (048 section 4.2).</summary>
+internal static class ToolGraphNames
+{
+    /// <summary>
+    /// <c>item</c> (allowed as an <c>as</c> name), <c>upstream</c>, <c>value</c> and <c>literal</c>. Operator names are not
+    /// reserved: ids never appear as object keys.
+    /// </summary>
+    public static bool IsReserved(string name) => name is "item" or "upstream" or "value" or "literal";
+}
 
 /// <summary>The plan the model sends: <c>{steps, maxConcurrency?, timeout?}</c> (048 section 3).</summary>
 [AIInputContract]
@@ -33,14 +45,14 @@ internal sealed partial record ToolGraphPlan
 [JsonDerivedType(typeof(ChooseStep))]
 internal abstract record Step
 {
-    [Description("Name for this step, used by later ${...} references, after and show output. Letters, digits, underscore; not all, any, not, upstream or condition. Required only when referenced.")]
+    [Description("Name for this step, used by later ${...} references, after and show output. Letters, digits, underscore; not item, upstream, value or literal. Required only when referenced.")]
     public string? Id { get; init; }
 
     [Description("Step ids that must finish before this one, without passing data.")]
     public IReadOnlyList<string>? After { get; init; }
 
-    [Description("Condition; the step is skipped unless true.")]
-    public Condition? When { get; init; }
+    [AIJsonValue(SchemaKind = ToolGraphSchema.WhenKind), Description("Condition; the step is skipped unless true.")]
+    public JsonElement? When { get; init; }
 
     [AIJsonValue, Description("Fields of this step's result to return, as paths, or true for the whole result. Omitted returns only the step's status.")]
     public JsonElement? Show { get; init; }
@@ -84,8 +96,8 @@ internal sealed record DataStep : Step
     [AIUnionKey, AIJsonValue, Description("\"${path}\" or a list of them. Input list. A list of references concatenates them (merge).")]
     public required JsonElement From { get; init; }
 
-    [Description("Keep items where the condition is true; the item is \"${item...}\".")]
-    public Condition? Filter { get; init; }
+    [AIJsonValue(SchemaKind = ToolGraphSchema.ExpressionKind), Description("Keep items where the condition is true; the item is \"${item...}\".")]
+    public JsonElement? Filter { get; init; }
 
     [AIJsonValue, Description("true or path. Remove duplicates, whole item or by field.")]
     public JsonElement? Distinct { get; init; }
@@ -111,23 +123,23 @@ internal sealed record DataStep : Step
     [AIJsonValue, Description("true. Number of items.")]
     public JsonElement? Count { get; init; }
 
-    [AIJsonValue, Description("Field name or expression. Aggregate a numeric or date field, or a value computed per item from \"${item...}\".")]
+    [AIJsonValue(SchemaKind = ToolGraphSchema.ExpressionKind), Description("Field name or expression. Aggregate a numeric or date field, or a value computed per item from \"${item...}\".")]
     public JsonElement? Sum { get; init; }
 
-    [AIJsonValue, Description("Field name or expression. Aggregate a numeric or date field, or a value computed per item from \"${item...}\".")]
+    [AIJsonValue(SchemaKind = ToolGraphSchema.ExpressionKind), Description("Field name or expression. Aggregate a numeric or date field, or a value computed per item from \"${item...}\".")]
     public JsonElement? Avg { get; init; }
 
-    [AIJsonValue, Description("Field name or expression. Aggregate a numeric or date field, or a value computed per item from \"${item...}\".")]
+    [AIJsonValue(SchemaKind = ToolGraphSchema.ExpressionKind), Description("Field name or expression. Aggregate a numeric or date field, or a value computed per item from \"${item...}\".")]
     public JsonElement? Min { get; init; }
 
-    [AIJsonValue, Description("Field name or expression. Aggregate a numeric or date field, or a value computed per item from \"${item...}\".")]
+    [AIJsonValue(SchemaKind = ToolGraphSchema.ExpressionKind), Description("Field name or expression. Aggregate a numeric or date field, or a value computed per item from \"${item...}\".")]
     public JsonElement? Max { get; init; }
 }
 
 /// <summary>Computes one value.</summary>
 internal sealed record ValueStep : Step
 {
-    [AIUnionKey, AIJsonValue, Description("The computed value: a literal, a \"${path}\" reference or an expression {\"<operator>\":[...]}.")]
+    [AIUnionKey, AIJsonValue(SchemaKind = ToolGraphSchema.ExpressionKind), Description("The computed value: a literal, a \"${path}\" reference or an expression {\"<operator>\":[...]}.")]
     public required JsonElement Value { get; init; }
 }
 
@@ -151,8 +163,8 @@ internal sealed record ChooseStep : Step
 /// <summary>One branch of a choose step: a <c>when</c> or <c>otherwise</c> and its steps.</summary>
 internal sealed record Branch
 {
-    [Description("Condition for this branch.")]
-    public Condition? When { get; init; }
+    [AIJsonValue(SchemaKind = ToolGraphSchema.WhenKind), Description("Condition for this branch.")]
+    public JsonElement? When { get; init; }
 
     [Description("true marks the branch that runs when no other matches. At most one.")]
     public bool? Otherwise { get; init; }
@@ -164,8 +176,8 @@ internal sealed record Branch
 /// <summary>Repeats a step until a condition holds.</summary>
 internal sealed record Repeat
 {
-    [Description("Condition checked after each run; the step's own id refers to its latest result.")]
-    public required Condition Until { get; init; }
+    [AIJsonValue(SchemaKind = ToolGraphSchema.ExpressionKind), Description("Condition checked after each run; the step's own id refers to its latest result.")]
+    public required JsonElement Until { get; init; }
 
     [Description("Maximum runs. Required.")]
     public required int Max { get; init; }

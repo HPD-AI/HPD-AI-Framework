@@ -1,5 +1,7 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using HPD.Graph.Abstractions.Expressions;
+using HPD.Graph.Core.Expressions;
 
 namespace HPD.Agent.ToolGraph;
 
@@ -18,13 +20,11 @@ internal sealed record ToolGraphRepairResult(JsonElement Plan, IReadOnlyList<Too
 /// reference, bare paths, the path-keyed condition shorthand, operator case and whitespace, <c>"show":false</c>, and step
 /// ids or <c>as</c> names that clash with a reserved name. Deterministic and idempotent. A repair only ever rewrites a
 /// form the schema does not accept; the validator additionally repairs only plans that failed checking, so a valid plan
-/// is never touched. Not repaired yet: a bare field name used as an operand inside an item context (it needs operand
-/// types, which wait for the HPD Graph 010 expression registry).
+/// is never touched. Operator names are HPD Graph's (the built-in operators and the registered functions). Not repaired yet:
+/// a bare field name used as an operand inside an item context (it needs operand types, 6.4c).
 /// </summary>
 internal sealed class ToolGraphPlanRepair
 {
-    private static readonly string[] Unary = ["exists", "notExists", "isNull", "isEmpty", "isNotEmpty", "isTrue", "isFalse"];
-    private static readonly string[] AllOperators = [.. ToolGraphOperators.Comparison, .. ToolGraphOperators.Combinators, "upstream"];
     private static readonly string[] DataOperandFields = ["filter", "pick", "sort", "distinct", "flatten", "group", "sum", "avg", "min", "max"];
 
     private readonly List<ToolGraphRepair> _applied = [];
@@ -33,12 +33,31 @@ internal sealed class ToolGraphPlanRepair
     private readonly Dictionary<string, string> _idMap = new(StringComparer.Ordinal);
     private readonly Dictionary<string, string> _asMap = new(StringComparer.Ordinal);
 
-    private ToolGraphPlanRepair()
+    // Operator names by lower case (the first spelling wins), the comparison operators the path-key shorthand may use, and
+    // the ones that take only the reference ("p": {"exists": true}).
+    private readonly Dictionary<string, string> _operators = new(StringComparer.OrdinalIgnoreCase) { ["upstream"] = "upstream" };
+    private readonly HashSet<string> _comparison = new(StringComparer.Ordinal);
+    private readonly HashSet<string> _unary = new(StringComparer.Ordinal);
+
+    private ToolGraphPlanRepair(ExpressionRegistry registry)
     {
+        foreach (var descriptor in ExpressionOperators.Descriptors.Concat(registry.Functions.Select(static function => function.Descriptor)))
+        {
+            _operators.TryAdd(descriptor.Name, descriptor.Name);
+            if (descriptor.Category == OperatorCategory.Comparison)
+            {
+                _comparison.Add(descriptor.Name);
+                if (descriptor.MaxArity == 1)
+                    _unary.Add(descriptor.Name);
+            }
+        }
     }
 
-    /// <summary>Repairs a plan. A plan that is not an object, or needs nothing, is returned as it is.</summary>
-    public static ToolGraphRepairResult Repair(JsonElement plan)
+    /// <summary>
+    /// Repairs a plan. A plan that is not an object, or needs nothing, is returned as it is. <paramref name="registry"/> holds
+    /// the host functions whose names are operators too; null is the built-in operators alone.
+    /// </summary>
+    public static ToolGraphRepairResult Repair(JsonElement plan, ExpressionRegistry? registry = null)
     {
         if (plan.ValueKind != JsonValueKind.Object)
             return new(plan, []);
@@ -54,7 +73,7 @@ internal sealed class ToolGraphPlanRepair
         if (root is null)
             return new(plan, []);
 
-        var repair = new ToolGraphPlanRepair();
+        var repair = new ToolGraphPlanRepair(registry ?? ExpressionRegistry.BuiltIn);
         repair.Run(root);
         if (repair._applied.Count == 0)
             return new(plan, []);
@@ -153,7 +172,7 @@ internal sealed class ToolGraphPlanRepair
         }
         Replace(step, "each", BareReferences, path + ".each");
         Replace(step, "args", ArgumentValues, path + ".args");
-        Replace(step, "value", Value, path + ".value");
+        Replace(step, "value", Operand, path + ".value");
     }
 
     private void RepairBranch(Entry entry)
@@ -188,19 +207,18 @@ internal sealed class ToolGraphPlanRepair
 
     // ---- conditions (048 section 4.3) ----
 
-    private static string? Canonical(string key)
+    private string? Canonical(string key)
     {
         var text = key.Trim();
         if (string.Equals(text, "eq", StringComparison.OrdinalIgnoreCase))
-            return "equals";
-        foreach (var name in AllOperators)
-            if (string.Equals(text, name, StringComparison.OrdinalIgnoreCase))
-                return name;
+            return ExpressionOperators.Equals;
+        if (_operators.TryGetValue(text, out var name) && !ExpressionJson.IsReservedKey(name))
+            return name;
         return null;
     }
 
-    private static string? CanonicalComparison(string key) =>
-        Canonical(key) is { } name && Array.IndexOf(ToolGraphOperators.Comparison, name) >= 0 ? name : null;
+    private string? CanonicalComparison(string key) =>
+        Canonical(key) is { } name && _comparison.Contains(name) ? name : null;
 
     private JsonNode? Condition(JsonNode? node, string path)
     {
@@ -223,7 +241,7 @@ internal sealed class ToolGraphPlanRepair
             return node;
         }
 
-        if (keys.All(static key => Canonical(key) is not null))
+        if (keys.All(key => Canonical(key) is not null))
             return NormalizeOperatorCondition(obj, keys, path);
 
         if (keys.All(IsPathKey))
@@ -267,9 +285,15 @@ internal sealed class ToolGraphPlanRepair
             case "upstream":
                 break;
             default:
-                if (value is not null)
+                if (value is JsonArray operandList)
                 {
-                    var operands = Value(value, $"{path}.{name}");
+                    // Operands may be expressions of their own: fix their operator spelling too.
+                    for (var index = 0; index < operandList.Count; index++)
+                        ReplaceAt(operandList, index, Operand, $"{path}.{name}[{index}]");
+                }
+                else if (value is not null)
+                {
+                    var operands = Operand(value, $"{path}.{name}");
                     if (!ReferenceEquals(operands, value))
                         obj[key] = operands;
                 }
@@ -282,6 +306,22 @@ internal sealed class ToolGraphPlanRepair
         }
         return obj;
     }
+
+    // An operand: a one-key object whose key is an operator is an expression (fix its spelling); anything else is a value.
+    private JsonNode? Operand(JsonNode? node, string path)
+    {
+        if (node is JsonArray list)
+        {
+            for (var index = 0; index < list.Count; index++)
+                ReplaceAt(list, index, Operand, $"{path}[{index}]");
+            return node;
+        }
+        if (node is JsonObject { Count: 1 } obj && Canonical(obj.First().Key) is not null && !IsRefKey(obj.First().Key))
+            return NormalizeOperatorCondition(obj, [obj.First().Key], path);
+        return Value(node, path);
+    }
+
+    private static bool IsRefKey(string key) => key is "ref" or "$ref";
 
     private void ReplaceAt(JsonArray list, int index, Func<JsonNode?, string, JsonNode?> repair, string path)
     {
@@ -312,7 +352,7 @@ internal sealed class ToolGraphPlanRepair
     private JsonNode? Shorthand(string path, JsonNode? value, string at)
     {
         var reference = "${" + path + "}";
-        if (value is JsonObject ops && ops.Count != 0 && ops.All(static pair => CanonicalComparison(pair.Key) is not null))
+        if (value is JsonObject ops && ops.Count != 0 && ops.All(pair => CanonicalComparison(pair.Key) is not null))
         {
             var conditions = new List<JsonNode>();
             foreach (var (key, operand) in ops.ToList())
@@ -329,7 +369,7 @@ internal sealed class ToolGraphPlanRepair
     private JsonNode? Operator(string name, string reference, JsonNode? value, string path)
     {
         var operands = new JsonArray(JsonValue.Create(reference));
-        if (Array.IndexOf(Unary, name) >= 0)
+        if (_unary.Contains(name))
         {
             if (value is not JsonValue flag || !flag.TryGetValue<bool>(out var yes) || !yes)
                 return null;
@@ -433,9 +473,9 @@ internal sealed class ToolGraphPlanRepair
 
     // ---- reserved names (048 section 4.2): rename and rewrite every reference ----
 
-    private static bool ReservedId(string name) => ToolGraphOperators.IsReservedName(name);
+    private static bool ReservedId(string name) => ToolGraphNames.IsReserved(name);
 
-    private static bool ReservedAs(string name) => name != "item" && ToolGraphOperators.IsReservedName(name);
+    private static bool ReservedAs(string name) => name != "item" && ToolGraphNames.IsReserved(name);
 
     private sealed record Scope(string Name, string NewName, Scope? Parent);
 

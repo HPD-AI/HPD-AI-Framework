@@ -1,4 +1,7 @@
 using System.Text.Json;
+using System.Text.Json.Nodes;
+using HPD.Graph.Abstractions.Expressions;
+using HPD.Graph.Core.Expressions;
 using Microsoft.Extensions.AI;
 
 namespace HPD.Agent.ToolGraph;
@@ -8,9 +11,11 @@ namespace HPD.Agent.ToolGraph;
 /// result shapes, literal arguments, cycles and ceilings. Pure: it reads the catalog and returns every error it finds.
 /// </summary>
 /// <remarks>
-/// Not checked yet: operator operand counts and types (they need the HPD Graph 010 registry), arguments that contain
-/// references (validated when they are bound), and the shapes of data and value steps (derived with compilation, so only
-/// their whole values can be referenced).
+/// Conditions and expressions are read with HPD Graph's expression reader and checked with its registry (unknown
+/// operators, arity, options, literal operand types), after the checker has taken out the one form that is not an
+/// expression, <c>upstream</c>. Not checked yet: operand types against the shapes of the values they read (6.4c), arguments
+/// that contain references (validated when they are bound), and the shapes of data and value steps (derived with
+/// compilation, so only their whole values can be referenced).
 /// </remarks>
 internal sealed class ToolGraphPlanChecker
 {
@@ -20,36 +25,41 @@ internal sealed class ToolGraphPlanChecker
     private readonly IToolGraphCatalog _catalog;
     private readonly ToolGraphConfig _config;
     private readonly IReadOnlySet<string> _excluded;
+    private readonly ExpressionRegistry _registry;
     private readonly List<ToolGraphPlanError> _errors = [];
     private readonly List<Node> _nodes = [];
     private readonly Dictionary<string, Node> _ids = new(StringComparer.Ordinal);
 
-    private ToolGraphPlanChecker(IToolGraphCatalog catalog, ToolGraphConfig config, IReadOnlySet<string> excluded)
+    private ToolGraphPlanChecker(IToolGraphCatalog catalog, ToolGraphConfig config, IReadOnlySet<string> excluded, ExpressionRegistry registry)
     {
         _catalog = catalog;
         _config = config;
         _excluded = excluded;
+        _registry = registry;
     }
 
-    /// <summary>Binds a plan with the generated contract and checks it. Shape errors are reported as <c>invalid_plan</c>.</summary>
+    /// <summary>
+    /// Binds a plan with the generated contract and checks it. Shape errors are reported as <c>invalid_plan</c>.
+    /// <paramref name="registry"/> holds the host functions plans may call; null is the built-in operators alone.
+    /// </summary>
     public static IReadOnlyList<ToolGraphPlanError> Check(
-        JsonElement plan, IToolGraphCatalog catalog, ToolGraphConfig config, IReadOnlySet<string> excluded)
+        JsonElement plan, IToolGraphCatalog catalog, ToolGraphConfig config, IReadOnlySet<string> excluded, ExpressionRegistry? registry = null)
     {
         var bound = ToolGraphPlan.AIContract.Bind(plan);
         if (bound.Errors.Count != 0 || bound.Value is not ToolGraphPlan model)
             return bound.Errors.Select(static error => BinderError(error, null, null)).ToList();
-        return Check(model, catalog, config, excluded);
+        return Check(model, catalog, config, excluded, registry);
     }
 
     /// <summary>Checks a bound plan.</summary>
     public static IReadOnlyList<ToolGraphPlanError> Check(
-        ToolGraphPlan plan, IToolGraphCatalog catalog, ToolGraphConfig config, IReadOnlySet<string> excluded)
+        ToolGraphPlan plan, IToolGraphCatalog catalog, ToolGraphConfig config, IReadOnlySet<string> excluded, ExpressionRegistry? registry = null)
     {
         ArgumentNullException.ThrowIfNull(plan);
         ArgumentNullException.ThrowIfNull(catalog);
         ArgumentNullException.ThrowIfNull(config);
         ArgumentNullException.ThrowIfNull(excluded);
-        var checker = new ToolGraphPlanChecker(catalog, config, excluded);
+        var checker = new ToolGraphPlanChecker(catalog, config, excluded, registry ?? ExpressionRegistry.BuiltIn);
         checker.Run(plan);
         return checker._errors;
     }
@@ -149,7 +159,7 @@ internal sealed class ToolGraphPlanChecker
                 continue;
             if (!IsName(id))
                 Add(ToolGraphPlanError.InvalidPlan, node.Path + ".id", $"'{id}' is not a valid id: use letters, digits and underscore.");
-            else if (ToolGraphOperators.IsReservedName(id))
+            else if (ToolGraphNames.IsReserved(id))
                 Add(ToolGraphPlanError.InvalidPlan, node.Path + ".id", $"'{id}' is a reserved name and cannot be a step id.", $"Rename it, for example '{id}_1'.");
             else if (!_ids.TryAdd(id, node))
                 Add(ToolGraphPlanError.InvalidPlan, node.Path + ".id", $"Step id '{id}' is used twice; the first is {_ids[id].Path}.", "Step ids must be unique across the whole plan.");
@@ -166,7 +176,7 @@ internal sealed class ToolGraphPlanChecker
                 Add(ToolGraphPlanError.InvalidPlan, at, "'as' names the current item of 'each'; this step has no 'each'.");
             else if (!IsName(name))
                 Add(ToolGraphPlanError.InvalidPlan, at, $"'{name}' is not a valid name: use letters, digits and underscore.");
-            else if (name != "item" && ToolGraphOperators.IsReservedName(name))
+            else if (name != "item" && ToolGraphNames.IsReserved(name))
                 Add(ToolGraphPlanError.InvalidPlan, at, $"'{name}' is a reserved name and cannot name the item.", $"Rename it, for example '{name}_1'.");
             else if (_ids.ContainsKey(name))
                 Add(ToolGraphPlanError.InvalidPlan, at, $"'{name}' is also a step id; a path starting with it would be ambiguous.", "Use a different name for the item.");
@@ -191,8 +201,8 @@ internal sealed class ToolGraphPlanChecker
             else
                 node.Edges.Add(target);
         }
-        if (step.When is { } when)
-            ScanCondition(when, node.Path + ".when", context, allowUpstream: true);
+        if (Present(step.When) is { } when)
+            CheckExpression(when, node.Path + ".when", context, condition: true, allowUpstream: true);
 
         switch (step)
         {
@@ -203,7 +213,7 @@ internal sealed class ToolGraphPlanChecker
                 CheckData(node, data);
                 break;
             case ValueStep value:
-                ScanJson(value.Value, node.Path + ".value", context);
+                CheckExpression(value.Value, node.Path + ".value", context, condition: false, allowUpstream: false);
                 break;
             case ChooseStep choose:
                 CheckChoose(node, choose, context);
@@ -225,7 +235,7 @@ internal sealed class ToolGraphPlanChecker
         var inside = context with { AllowSelf = true };
         if (run.Repeat is { } repeat)
         {
-            ScanCondition(repeat.Until, node.Path + ".repeat.until", inside, allowUpstream: false);
+            CheckExpression(repeat.Until, node.Path + ".repeat.until", inside, condition: true, allowUpstream: false);
             if (repeat.Max < 1)
                 Add(ToolGraphPlanError.InvalidPlan, node.Path + ".repeat.max", "repeat.max must be at least 1.");
         }
@@ -242,15 +252,15 @@ internal sealed class ToolGraphPlanChecker
             var at = $"{node.Path}.choose[{index}]";
             if (branch.Otherwise is { } flag)
             {
-                if (!flag || branch.When is not null)
+                if (!flag || Present(branch.When) is not null)
                     Add(ToolGraphPlanError.InvalidPlan, at, "A branch has either 'when' or 'otherwise': true.");
                 else if (++otherwise > 1)
                     Add(ToolGraphPlanError.InvalidPlan, at + ".otherwise", "At most one branch may be 'otherwise'.");
             }
-            else if (branch.When is null)
+            else if (Present(branch.When) is null)
                 Add(ToolGraphPlanError.InvalidPlan, at, "A branch needs 'when' or 'otherwise': true.");
-            if (branch.When is { } when)
-                ScanCondition(when, at + ".when", context, allowUpstream: true);
+            if (Present(branch.When) is { } when)
+                CheckExpression(when, at + ".when", context, condition: true, allowUpstream: true);
         }
     }
 
@@ -287,8 +297,8 @@ internal sealed class ToolGraphPlanChecker
         }
         var data1 = context with { HasItem = true, Item = item };
 
-        if (data.Filter is { } filter)
-            ScanCondition(filter, at + ".filter", data1, allowUpstream: false);
+        if (Present(data.Filter) is { } filter)
+            CheckExpression(filter, at + ".filter", data1, condition: true, allowUpstream: false);
         if (data.Distinct is { } distinct)
             CheckFlag(distinct, at + ".distinct", data1);
         if (data.Flatten is { } flatten)
@@ -387,7 +397,7 @@ internal sealed class ToolGraphPlanChecker
     private void CheckFieldOrExpression(JsonElement value, string at, Context context)
     {
         if (value.ValueKind == JsonValueKind.Object)
-            ScanJson(value, at, context);
+            CheckExpression(value, at, context, condition: false, allowUpstream: false);
         else
             CheckField(value, at, context, descending: false);
     }
@@ -458,29 +468,185 @@ internal sealed class ToolGraphPlanChecker
         }
     }
 
-    private void ScanCondition(Condition condition, string at, Context context, bool allowUpstream)
+    private static JsonElement? Present(JsonElement? value) =>
+        value is { ValueKind: not (JsonValueKind.Null or JsonValueKind.Undefined) } present ? present : null;
+
+    // ---- expressions and conditions (048 section 4.3, HPD Graph 010) ----
+
+    private static readonly string[] UpstreamModes = ["oneSuccess", "allDone", "allDoneOneSuccess"];
+
+    private static readonly JsonElement EmptyList = JsonDocument.Parse("[]").RootElement;
+
+    /// <summary>
+    /// Checks one expression position: <c>upstream</c> is taken out first (it is not an expression: alone or in a top-level
+    /// <c>all</c> of a <c>when</c>, <c>invalid_plan</c> anywhere else), HPD Graph reads the rest and its registry checks
+    /// operators, arity and options, a condition must return a boolean, and every reference is resolved.
+    /// </summary>
+    private void CheckExpression(JsonElement json, string at, Context context, bool condition, bool allowUpstream)
     {
-        switch (condition)
+        JsonNode? node;
+        try
         {
-            case AllCondition all:
-                for (var index = 0; index < all.All.Count; index++)
-                    ScanCondition(all.All[index], $"{at}.all[{index}]", context, allowUpstream);
+            node = JsonNode.Parse(json.GetRawText());
+        }
+        catch (JsonException)
+        {
+            Add(ToolGraphPlanError.InvalidPlan, at, "Not a JSON value.");
+            return;
+        }
+        node = StripUpstream(node, at, allowUpstream);
+        using var document = JsonDocument.Parse(node?.ToJsonString() ?? "null");
+        var element = document.RootElement;
+
+        Expression expression;
+        try
+        {
+            expression = ExpressionJson.Read(element);
+        }
+        catch (JsonException error)
+        {
+            AddReadError(error, at);
+            return;
+        }
+
+        // Graph reads ${item...} only inside a list operator; in a plan, item is in scope by the step, and the resolver
+        // below says whether it is. Checking the expression as the per-item operand of map keeps Graph's other checks.
+        var wrapped = new OperatorExpression(ExpressionOperators.Map, [new LiteralExpression(EmptyList), expression]);
+        const string Prefix = "$." + ExpressionOperators.Map + "[1]";
+        foreach (var issue in _registry.Check(wrapped))
+        {
+            var where = issue.At.StartsWith(Prefix, StringComparison.Ordinal) ? issue.At[Prefix.Length..] : string.Empty;
+            AddIssue(issue, at + where);
+        }
+        if (condition && (_registry.ResultType(expression) & ExpressionTypes.Boolean) == 0)
+        {
+            Add(ToolGraphPlanError.TypeMismatch, at,
+                $"A condition returns true or false; this returns {DescribeTypes(_registry.ResultType(expression))}.",
+                "Compare the value, for example {\"gt\":[\"${a.count}\", 5]}.");
+        }
+        ScanJson(element.Clone(), at, context);
+    }
+
+    // Replaces each upstream object with true, so Graph reads the rest; reports where upstream may not stand or is malformed.
+    // Upstream may stand alone or in an all that is itself alone or inside such an all.
+    private JsonNode? StripUpstream(JsonNode? node, string at, bool allowUpstream)
+    {
+        switch (node)
+        {
+            case JsonObject { Count: 1 } obj:
+                var (key, value) = obj.First();
+                if (key == "upstream")
+                {
+                    if (!allowUpstream)
+                        Add(ToolGraphPlanError.InvalidPlan, at + ".upstream", "upstream can only be used in 'when', alone or inside a top-level all.");
+                    else if (value is not JsonValue mode || !mode.TryGetValue<string>(out var name) || Array.IndexOf(UpstreamModes, name) < 0)
+                        Add(ToolGraphPlanError.InvalidPlan, at + ".upstream", "upstream is oneSuccess, allDone or allDoneOneSuccess.");
+                    return JsonValue.Create(true);
+                }
+                if (key == ExpressionJson.LiteralKey)
+                    return node;
+                if (value is JsonArray arguments)
+                    StripEach(arguments, at + "." + key, allowUpstream && key == ExpressionOperators.All);
+                else if (value is JsonObject)
+                    obj[key] = StripUpstream(value, at + "." + key, allowUpstream: false);
+                return node;
+            case JsonArray list:
+                StripEach(list, at, allowUpstream: false);
+                return node;
+            default:
+                return node;
+        }
+    }
+
+    private void StripEach(JsonArray list, string at, bool allowUpstream)
+    {
+        for (var index = 0; index < list.Count; index++)
+        {
+            var current = list[index];
+            var replacement = StripUpstream(current, $"{at}[{index}]", allowUpstream);
+            if (!ReferenceEquals(replacement, current))
+                list[index] = replacement;
+        }
+    }
+
+    // A reader error is a JsonException "$.path: detail", and its inner exception holds the Graph error code.
+    private void AddReadError(JsonException error, string at)
+    {
+        var separator = error.Message.IndexOf(": ", StringComparison.Ordinal);
+        var path = separator > 0 && error.Message[0] == '$' ? error.Message[1..separator] : string.Empty;
+        var detail = error.InnerException is ExpressionException inner ? inner.Detail : separator > 0 ? error.Message[(separator + 2)..] : error.Message;
+        var code = error.InnerException is ExpressionException { Code: ExpressionErrorCode.InvalidReference or ExpressionErrorCode.InvalidPath } coded
+            ? coded.CodeName
+            : ToolGraphPlanError.InvalidPlan;
+        Add(code, at + path, detail);
+    }
+
+    private void AddIssue(ExpressionIssue issue, string at)
+    {
+        switch (issue.Code)
+        {
+            case ExpressionErrorCode.UnknownOperator:
+                var name = issue.Message.Split('\'') is [_, var quoted, ..] ? quoted : issue.At;
+                Add(ToolGraphPlanError.UnknownOperator, at, issue.Message, OperatorHint(name));
                 break;
-            case AnyCondition any:
-                for (var index = 0; index < any.Any.Count; index++)
-                    ScanCondition(any.Any[index], $"{at}.any[{index}]", context, false);
+            case ExpressionErrorCode.Arity:
+                Add(ToolGraphPlanError.Arity, at, issue.Message);
                 break;
-            case NotCondition not:
-                ScanCondition(not.Not, at + ".not", context, false);
+            case ExpressionErrorCode.TypeMismatch:
+                Add(ToolGraphPlanError.TypeMismatch, at, issue.Message);
                 break;
-            case UpstreamCondition when !allowUpstream:
-                Add(ToolGraphPlanError.InvalidPlan, at + ".upstream", "upstream can only be used in 'when', alone or inside a top-level all.");
+            case ExpressionErrorCode.LimitExceeded:
+                Add(ToolGraphPlanError.LimitExceeded, at, issue.Message);
                 break;
-            case IOperandCondition operands:
-                var name = condition.GetType().Name;
-                ScanJson(operands.Operands, $"{at}.{char.ToLowerInvariant(name[0])}{name[1..^"Condition".Length]}", context);
+            case ExpressionErrorCode.InvalidPath:
+                Add(ToolGraphPlanError.InvalidPath, at, issue.Message);
+                break;
+            default:
+                Add(ToolGraphPlanError.InvalidPlan, at, issue.CodeName + ": " + issue.Message);
                 break;
         }
+    }
+
+    // Close operator names, and for a key that is a path (an old shorthand) the form that compares it.
+    private string? OperatorHint(string name)
+    {
+        var known = ExpressionOperators.Descriptors.Select(static descriptor => descriptor.Name)
+            .Concat(_registry.Functions.Select(static function => function.Descriptor.Name));
+        var close = known.Where(candidate => EditDistance(name, candidate) <= (name.Length < 5 ? 1 : 2)).Take(3).ToList();
+        var hints = new List<string>();
+        if (close.Count != 0)
+            hints.Add("Did you mean " + string.Join(", ", close.Select(static candidate => $"'{candidate}'")) + "?");
+        if (ToolGraphPath.TryParse(name, out _, out _))
+            hints.Add($"A path is read as \"${{{name}}}\" inside an operator: {{\"equals\":[\"${{{name}}}\", value]}}.");
+        return hints.Count == 0 ? null : string.Join(" ", hints);
+    }
+
+    private static int EditDistance(string left, string right)
+    {
+        var previous = new int[right.Length + 1];
+        var current = new int[right.Length + 1];
+        for (var column = 0; column <= right.Length; column++)
+            previous[column] = column;
+        for (var row = 1; row <= left.Length; row++)
+        {
+            current[0] = row;
+            for (var column = 1; column <= right.Length; column++)
+            {
+                var same = char.ToLowerInvariant(left[row - 1]) == char.ToLowerInvariant(right[column - 1]) ? 0 : 1;
+                current[column] = Math.Min(Math.Min(current[column - 1] + 1, previous[column] + 1), previous[column - 1] + same);
+            }
+            (previous, current) = (current, previous);
+        }
+        return previous[right.Length];
+    }
+
+    private static string DescribeTypes(ExpressionTypes types)
+    {
+        var names = Enum.GetValues<ExpressionTypes>()
+            .Where(flag => flag is not (ExpressionTypes.None or ExpressionTypes.Any or ExpressionTypes.Value or ExpressionTypes.Ordered) && types.HasFlag(flag))
+            .Select(static flag => flag == ExpressionTypes.DateTime ? "a date-time" : flag.ToString().ToLowerInvariant())
+            .ToList();
+        return names.Count == 0 ? "nothing" : string.Join(" or ", names);
     }
 
     // Literals, references and expressions inside raw JSON: every string is read for references.

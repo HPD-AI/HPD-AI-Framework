@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using HPD.Graph.Core.Expressions;
 
 namespace HPD.Agent.ToolGraph;
 
@@ -36,24 +37,25 @@ internal static class ToolGraphPlanValidator
         IToolGraphActivation activation,
         ToolGraphConfig config,
         IReadOnlySet<string> excluded,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        ExpressionRegistry? registry = null)
     {
         ArgumentNullException.ThrowIfNull(catalog);
         ArgumentNullException.ThrowIfNull(activation);
         ArgumentNullException.ThrowIfNull(config);
         ArgumentNullException.ThrowIfNull(excluded);
 
-        var errors = ToolGraphPlanChecker.Check(rawPlan, catalog, config, excluded);
+        var errors = ToolGraphPlanChecker.Check(rawPlan, catalog, config, excluded, registry);
         if (errors.Count == 0)
             return new(errors, null, []);
 
-        var repair = ToolGraphPlanRepair.Repair(rawPlan);
+        var repair = ToolGraphPlanRepair.Repair(rawPlan, registry);
         var effective = rawPlan;
         var effectiveErrors = errors;
         if (repair.Applied.Count != 0)
         {
             effective = repair.Plan;
-            effectiveErrors = ToolGraphPlanChecker.Check(effective, catalog, config, excluded);
+            effectiveErrors = ToolGraphPlanChecker.Check(effective, catalog, config, excluded, registry);
             if (effectiveErrors.Count == 0)
                 return new([Corrected(repair)], repair.Plan, repair.Applied);
         }

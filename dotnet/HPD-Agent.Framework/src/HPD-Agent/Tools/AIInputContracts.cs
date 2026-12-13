@@ -317,8 +317,9 @@ internal sealed class CanonicalJsonInputContract : IAIInputContract
 
             if (!schema.TryGetProperty("oneOf", out _) && !schema.TryGetProperty("type", out _))
             {
-                // A schema without a type is an opaque JSON value: any JSON is accepted as is.
-                ValidateKeywords(schema, path, "description", "default");
+                // A schema without a type is an opaque JSON value: any JSON is accepted as is. x-hpd-schema names a schema the
+                // host composes at run time ([AIJsonValue(SchemaKind = ...)]); the value is still accepted as is.
+                ValidateKeywords(schema, path, "description", "default", "x-hpd-schema");
                 return new AnyValueNode(defaultValue);
             }
 
