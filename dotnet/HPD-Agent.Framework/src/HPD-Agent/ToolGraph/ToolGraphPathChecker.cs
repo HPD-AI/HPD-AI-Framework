@@ -18,7 +18,7 @@ internal enum ToolGraphPathState
 /// <summary>The outcome of checking a path from a cursor.</summary>
 /// <param name="State">How the walk ended.</param>
 /// <param name="Cursor">The shape at the path when <see cref="ToolGraphPathState.Valid"/>.</param>
-/// <param name="Issue">The problem when not valid. For <see cref="ToolGraphPathState.Unknown"/> in <see cref="ToolGraphPathChecker.Check"/> it is <c>unknown_shape</c>.</param>
+/// <param name="Issue">The problem when not valid. For <see cref="ToolGraphPathState.Unknown"/> in <see cref="ToolGraphPathChecker.Check(SchemaCursor, ToolGraphPath)"/> it is <c>unknown_shape</c>.</param>
 internal readonly record struct ToolGraphPathCheck(ToolGraphPathState State, SchemaCursor? Cursor, ToolGraphIssue? Issue)
 {
     public bool IsValid => State == ToolGraphPathState.Valid;
@@ -32,14 +32,22 @@ internal static class ToolGraphPathChecker
     /// </summary>
     /// <param name="start">The shape of the scope the path starts at (<see cref="SchemaCursor.Unknown"/> for a tool without a shape).</param>
     /// <param name="path">A scoped path; its scope names the value <paramref name="start"/> describes.</param>
-    public static ToolGraphPathCheck Check(SchemaCursor start, ToolGraphPath path)
+    public static ToolGraphPathCheck Check(SchemaCursor start, ToolGraphPath path) =>
+        Check(start, path.Segments, path.Text, path.Scope);
+
+    /// <summary>The plan rule for a walk that starts mid-path (after a list index of an <c>each</c> result, say).</summary>
+    /// <param name="start">The shape the segments start at.</param>
+    /// <param name="segments">The segments to walk.</param>
+    /// <param name="text">The path as written, for messages.</param>
+    /// <param name="prefix">The text of the path already walked.</param>
+    public static ToolGraphPathCheck Check(SchemaCursor start, IReadOnlyList<ToolGraphPathSegment> segments, string text, string prefix)
     {
-        var walk = Walk(start, path.Segments, path.Text, path.Scope);
+        var walk = Walk(start, segments, text, prefix);
         if (walk.State != ToolGraphPathState.Unknown)
             return walk;
         var known = walk.Issue!.Message;
         return new(ToolGraphPathState.Invalid, null, new(ToolGraphIssue.UnknownShape,
-            $"'{path.Text}' reads inside '{known}', whose shape is not declared; only the whole value can be used. " +
+            $"'{text}' reads inside '{known}', whose shape is not declared; only the whole value can be used. " +
             "Show that step and write the rest of the plan next turn."));
     }
 
