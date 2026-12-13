@@ -1,11 +1,11 @@
 {
-  "TypeCount": 1495,
-  "MethodCount": 5757,
-  "ConstructorCount": 988,
-  "PropertyCount": 5179,
-  "FieldCount": 1005,
+  "TypeCount": 1498,
+  "MethodCount": 5764,
+  "ConstructorCount": 989,
+  "PropertyCount": 5192,
+  "FieldCount": 1011,
   "EventCount": 1,
-  "Fingerprint": "825cd1c71c645074f47f99aeb7744241479c691458d8b7a9c7c747f7be4a5cf3",
+  "Fingerprint": "07df693fc9478dbb3fcbe327885e5d516c1c03e4715c578f6a7f3a230e625f1a",
   "Types": [
     {
       "FullName": "AIDescriptionAttribute",
@@ -38,6 +38,7 @@
       "Properties": [
         "System.String[]AIFunctionActionInvocationModeHandling InvocationModeHandling { get; set; }",
         "System.String[]AIFunctionActionInvocationModePolicy InvocationModePolicy { get; set; }",
+        "System.String[]ActionReadOnly ReadOnly { get; set; }",
         "System.String[]ActionReplayPolicy Replay { get; set; }",
         "System.String[]PermissionRequirement Permission { get; set; }",
         "System.String[]System.String Action { get; }",
@@ -105,6 +106,7 @@
         "System.String[]HPD.Agent.AgentInvocationModeHandling InvocationModeHandling { get; set; }",
         "System.String[]HPD.Agent.AgentInvocationModePolicy InvocationModePolicy { get; set; }",
         "System.String[]ReplayPolicy Replay { get; set; }",
+        "System.String[]System.Boolean ReadOnly { get; set; }",
         "System.String[]System.String? Description { get; set; }",
         "System.String[]System.String? Name { get; set; }",
         "System.String[]ToolKind Kind { get; set; }"
@@ -127,11 +129,33 @@
         "System.String[]HPD.Agent.AgentInvocationModeHandling InvocationModeHandling { get; set; }",
         "System.String[]HPD.Agent.AgentInvocationModePolicy InvocationModePolicy { get; set; }",
         "System.String[]ReplayPolicy Replay { get; set; }",
+        "System.String[]System.Boolean ReadOnly { get; set; }",
         "System.String[]System.String? Name { get; set; }",
         "System.String[]System.Type ContextType { get; }",
         "System.String[]ToolKind Kind { get; set; }"
       ],
       "Fields": [],
+      "Events": []
+    },
+    {
+      "FullName": "ActionReadOnly",
+      "Attributes": [],
+      "BaseType": "System.Enum",
+      "Interfaces": [
+        "System.IComparable",
+        "System.IConvertible",
+        "System.IFormattable",
+        "System.ISpanFormattable"
+      ],
+      "Constructors": [],
+      "Methods": [],
+      "Properties": [],
+      "Fields": [
+        "System.String[]System.Int32 value__",
+        "System.String[]const ActionReadOnly ChangesState = 2",
+        "System.String[]const ActionReadOnly Inherit = 0",
+        "System.String[]const ActionReadOnly ReadOnly = 1"
+      ],
       "Events": []
     },
     {
@@ -527,7 +551,8 @@
         "System.String[]HPD.Agent.AIFunctionPermissionDeclaration Permission { get; init; }",
         "System.String[]HPD.Agent.AgentInvocationModeHandling InvocationModeHandling { get; init; }",
         "System.String[]HPD.Agent.AgentInvocationModePolicy InvocationModePolicy { get; init; }",
-        "System.String[]ReplayPolicy Replay { get; init; }"
+        "System.String[]ReplayPolicy Replay { get; init; }",
+        "System.String[]System.Boolean ReadOnly { get; init; }"
       ],
       "Fields": [],
       "Events": []
@@ -1182,6 +1207,7 @@
         "System.String[]HPD.Agent.HPDCapabilityKind Kind { get; init; }",
         "System.String[]ReplayPolicy ReplayPolicy { get; init; }",
         "System.String[]System.Boolean IsSubAgent { get; init; }",
+        "System.String[]System.Boolean ReadOnly { get; init; }",
         "System.String[]System.Collections.Generic.IReadOnlyDictionary\u003CSystem.String,System.String\u003E ParameterDescriptions { get; init; }",
         "System.String[]System.Collections.Generic.IReadOnlyList\u003CHPD.Agent.AgentFunctionActionInspection\u003E Actions { get; init; }",
         "System.String[]System.Collections.Generic.IReadOnlyList\u003CHPD.Agent.CapabilityId\u003E ParentContainerIds { get; init; }",
@@ -2332,6 +2358,7 @@
         "System.String[]HPD.Agent.AgentInvocationModeHandling InvocationModeHandling { get; init; }",
         "System.String[]HPD.Agent.AgentInvocationModePolicy InvocationModePolicy { get; init; }",
         "System.String[]ReplayPolicy ReplayPolicy { get; init; }",
+        "System.String[]System.Boolean ReadOnly { get; init; }",
         "System.String[]System.String Description { get; init; }",
         "System.String[]System.String Name { get; init; }",
         "System.String[]System.Text.Json.JsonElement InputSchema { get; init; }"
@@ -11647,6 +11674,19 @@
       "Events": []
     },
     {
+      "FullName": "HPD.Agent.FunctionReadOnly",
+      "Attributes": [],
+      "BaseType": "System.Object",
+      "Interfaces": [],
+      "Constructors": [],
+      "Methods": [
+        "System.String[]System.String[]static System.Boolean Resolve(System.String[]Microsoft.Extensions.AI.AIFunction function,System.String[]System.String? action = null)"
+      ],
+      "Properties": [],
+      "Fields": [],
+      "Events": []
+    },
+    {
       "FullName": "HPD.Agent.FunctionRetryConfig",
       "Attributes": [],
       "BaseType": "HPD.Agent.RetryPolicyConfig",
@@ -13320,6 +13360,7 @@
         "System.String[]HPD.Agent.AgentInvocationModeHandling InvocationModeHandling { get; }",
         "System.String[]HPD.Agent.AgentInvocationModePolicy InvocationModePolicy { get; }",
         "System.String[]ReplayPolicy Replay { get; }",
+        "System.String[]System.Boolean ReadOnly { get; }",
         "System.String[]System.Collections.Generic.IReadOnlyDictionary\u003CSystem.String,System.Object\u003E AdditionalProperties { get; }",
         "System.String[]System.Collections.Generic.IReadOnlyDictionary\u003CSystem.String,System.String\u003E ParameterDescriptions { get; }",
         "System.String[]System.Func\u003CSystem.Text.Json.JsonElement,HPD.Agent.AIFunctionBindingResult\u003E? ArgumentBinder { get; }",
@@ -13352,6 +13393,7 @@
         "System.String[]HPD.Agent.FunctionInputContractKind InputContractKind { get; set; }",
         "System.String[]HPD.Agent.VerifiedAIFunctionActionComposition? VerifiedActionComposition { get; set; }",
         "System.String[]ReplayPolicy Replay { get; set; }",
+        "System.String[]System.Boolean ReadOnly { get; set; }",
         "System.String[]System.Collections.Generic.Dictionary\u003CSystem.String,System.Object\u003E? AdditionalProperties { get; set; }",
         "System.String[]System.Collections.Generic.Dictionary\u003CSystem.String,System.String\u003E? ParameterDescriptions { get; set; }",
         "System.String[]System.Func\u003CSystem.Object,System.Type,System.Threading.CancellationToken,System.Threading.Tasks.ValueTask\u003CSystem.Object\u003E\u003E? MarshalResult { get; set; }",
@@ -17206,7 +17248,9 @@
       "Properties": [],
       "Fields": [
         "System.String[]System.Int32 value__",
+        "System.String[]const HPD.Agent.Middleware.InvocationGroupKind EachItems = 3",
         "System.String[]const HPD.Agent.Middleware.InvocationGroupKind ModelBatch = 1",
+        "System.String[]const HPD.Agent.Middleware.InvocationGroupKind PlanLayer = 2",
         "System.String[]const HPD.Agent.Middleware.InvocationGroupKind Single = 0"
       ],
       "Events": []
@@ -17238,17 +17282,18 @@
         "System.IEquatable\u003CHPD.Agent.Middleware.InvocationIdentity\u003E"
       ],
       "Constructors": [
-        "System.String[].ctor(System.String[]System.String InvocationId,System.String[]System.String ExecutionId,System.String[]System.String? ParentInvocationId,System.String[]System.String? ProviderCallId,System.String[]System.String GroupId,System.String[]System.Int32 GroupOrder)"
+        "System.String[].ctor(System.String[]System.String InvocationId,System.String[]System.String ExecutionId,System.String[]System.String? ParentInvocationId,System.String[]System.String? ProviderCallId,System.String[]System.String GroupId,System.String[]System.Int32 GroupOrder,System.String[]HPD.Agent.Middleware.PlanLink? Plan = null)"
       ],
       "Methods": [
         "System.String[]System.String[]HPD.Agent.Middleware.InvocationIdentity \u003CClone\u003E$()",
         "System.String[]System.String[]System.Boolean Equals(System.String[]HPD.Agent.Middleware.InvocationIdentity? other)",
-        "System.String[]System.String[]System.Void Deconstruct(System.String[]out System.String InvocationId,System.String[]out System.String ExecutionId,System.String[]out System.String? ParentInvocationId,System.String[]out System.String? ProviderCallId,System.String[]out System.String GroupId,System.String[]out System.Int32 GroupOrder)",
+        "System.String[]System.String[]System.Void Deconstruct(System.String[]out System.String InvocationId,System.String[]out System.String ExecutionId,System.String[]out System.String? ParentInvocationId,System.String[]out System.String? ProviderCallId,System.String[]out System.String GroupId,System.String[]out System.Int32 GroupOrder,System.String[]out HPD.Agent.Middleware.PlanLink? Plan)",
         "System.String[]System.String[]override System.Boolean Equals(System.String[]System.Object? obj)",
         "System.String[]System.String[]override System.Int32 GetHashCode()",
         "System.String[]System.String[]override System.String ToString()"
       ],
       "Properties": [
+        "System.String[]HPD.Agent.Middleware.PlanLink? Plan { get; init; }",
         "System.String[]System.Int32 GroupOrder { get; init; }",
         "System.String[]System.String ExecutionId { get; init; }",
         "System.String[]System.String GroupId { get; init; }",
@@ -17436,6 +17481,33 @@
         "System.String[]System.Boolean IsSuccess { get; }",
         "System.String[]System.Collections.Generic.IReadOnlyList\u003CMicrosoft.Extensions.AI.FunctionCallContent\u003E ToolCalls { get; init; }",
         "System.String[]System.Exception? Error { get; init; }"
+      ],
+      "Fields": [],
+      "Events": []
+    },
+    {
+      "FullName": "HPD.Agent.Middleware.PlanLink",
+      "Attributes": [],
+      "BaseType": "System.Object",
+      "Interfaces": [
+        "System.IEquatable\u003CHPD.Agent.Middleware.PlanLink\u003E"
+      ],
+      "Constructors": [
+        "System.String[].ctor(System.String[]System.String PlanId,System.String[]System.String StepId,System.String[]System.String? ItemId,System.String[]System.Int32 Attempt)"
+      ],
+      "Methods": [
+        "System.String[]System.String[]HPD.Agent.Middleware.PlanLink \u003CClone\u003E$()",
+        "System.String[]System.String[]System.Boolean Equals(System.String[]HPD.Agent.Middleware.PlanLink? other)",
+        "System.String[]System.String[]System.Void Deconstruct(System.String[]out System.String PlanId,System.String[]out System.String StepId,System.String[]out System.String? ItemId,System.String[]out System.Int32 Attempt)",
+        "System.String[]System.String[]override System.Boolean Equals(System.String[]System.Object? obj)",
+        "System.String[]System.String[]override System.Int32 GetHashCode()",
+        "System.String[]System.String[]override System.String ToString()"
+      ],
+      "Properties": [
+        "System.String[]System.Int32 Attempt { get; init; }",
+        "System.String[]System.String PlanId { get; init; }",
+        "System.String[]System.String StepId { get; init; }",
+        "System.String[]System.String? ItemId { get; init; }"
       ],
       "Fields": [],
       "Events": []
