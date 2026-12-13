@@ -42,10 +42,7 @@ public sealed class GoogleJsonSchemaTests(ITestOutputHelper output)
         var expected = JsonNode.Parse(ToolGraphSchemaProviderTests.Plan.JsonSchema.GetRawText())!;
         var definitions = expected["$defs"]!;
         definitions["Step"]!["oneOf"]![0]!["properties"]!["args"] = JsonText(null);
-        // The open-key condition: array literals and operator operands are unconstrained values, so they are sent as JSON text.
-        var pathValue = definitions["Condition"]!["oneOf"]![2]!["additionalProperties"]!["anyOf"]!;
-        pathValue[4]!["items"] = JsonText(null);
-        pathValue[5]!["additionalProperties"] = JsonText(null);
+        definitions["Condition"]!["oneOf"]![2]!["properties"]!["equals"] = JsonText(null);
         definitions["Condition"]!["oneOf"]![1]!["required"] = new JsonArray();
         Assert.True(JsonNode.DeepEquals(expected, declaration["parametersJsonSchema"]), declaration["parametersJsonSchema"]!.ToJsonString());
         Assert.Equal("RunPlan", declaration["name"]!.GetValue<string>());
@@ -124,8 +121,8 @@ public sealed class GoogleJsonSchemaTests(ITestOutputHelper output)
             ResponseArguments = """
                 {"steps":[
                   {"call":"search","args":"{\"query\":\"HPD Graph\"}"},
-                  {"steps":[{"call":"fetch","args":"[1,{\"a\":2}]","when":{"not":{"r":{"in":"[\"ok\",1]"}}}}]},
-                  {"choose":[{"when":{"all":[{"n":{"gt":"3"}},{"s":"text"},{"l":["\"x\""]}]},"steps":[{"call":"deep","args":"{\"x\":{\"y\":[true]}}"}]}]},
+                  {"steps":[{"call":"fetch","args":"[1,{\"a\":2}]","when":{"not":{"equals":"\"ok\"","ref":"r"}}}]},
+                  {"choose":[{"when":{"all":[{"equals":"3","ref":"n"}]},"steps":[{"call":"deep","args":"{\"x\":{\"y\":[true]}}"}]}]},
                   {"call":"plain","args":"not json"},
                   {"call":"none"}
                 ]}
@@ -138,10 +135,8 @@ public sealed class GoogleJsonSchemaTests(ITestOutputHelper output)
         var steps = arguments["steps"]!;
         Assert.Equal("HPD Graph", steps[0]!["args"]!["query"]!.GetValue<string>());
         Assert.Equal(2, steps[1]!["steps"]![0]!["args"]![1]!["a"]!.GetValue<int>());
-        Assert.Equal("ok", steps[1]!["steps"]![0]!["when"]!["not"]!["r"]!["in"]![0]!.GetValue<string>());
-        Assert.Equal(3, steps[2]!["choose"]![0]!["when"]!["all"]![0]!["n"]!["gt"]!.GetValue<int>());
-        Assert.Equal("text", steps[2]!["choose"]![0]!["when"]!["all"]![1]!["s"]!.GetValue<string>());
-        Assert.Equal("x", steps[2]!["choose"]![0]!["when"]!["all"]![2]!["l"]![0]!.GetValue<string>());
+        Assert.Equal("ok", steps[1]!["steps"]![0]!["when"]!["not"]!["equals"]!.GetValue<string>());
+        Assert.Equal(3, steps[2]!["choose"]![0]!["when"]!["all"]![0]!["equals"]!.GetValue<int>());
         Assert.True(steps[2]!["choose"]![0]!["steps"]![0]!["args"]!["x"]!["y"]![0]!.GetValue<bool>());
         Assert.Equal("not json", steps[3]!["args"]!.GetValue<string>());
         Assert.Null(steps[4]!["args"]);

@@ -249,50 +249,11 @@ internal static class AICanonicalSchemaEmitter
             AppendObject(builder, union.Cases[index].Contract, definitions, discriminatorName: null, discriminatorValue: null, firstRequired: union.Cases[index].Key);
             builder.Append('}');
         }
-
-        if (union.OpenKey is { } openKey)
-        {
-            builder.Append(",{");
-            AppendOpenKeyBranch(builder, union, openKey);
-            builder.Append('}');
-        }
         builder.Append(']');
 
         if (union.AllowsNull)
         {
             builder.Append("},{\"type\":\"null\"}]");
-        }
-    }
-
-    /// <summary>
-    /// The open-key case: an object with exactly one key that is not a key of another case, whose value is a
-    /// literal that is not an object or an object with exactly one operator key.
-    /// </summary>
-    private static void AppendOpenKeyBranch(StringBuilder builder, KeyedUnionContractNode union, AIOpenKeyCase openKey)
-    {
-        builder.Append("\"type\":\"object\",\"minProperties\":1,\"maxProperties\":1,\"propertyNames\":{\"not\":{\"enum\":[");
-        AppendStrings(builder, union.Cases.Select(static unionCase => unionCase.Key));
-        builder.Append("]}},\"additionalProperties\":{\"anyOf\":[");
-        builder.Append("{\"type\":\"string\"},{\"type\":\"number\"},{\"type\":\"boolean\"},{\"type\":\"null\"},{\"type\":\"array\",\"items\":{}},");
-        builder.Append("{\"type\":\"object\",\"minProperties\":1,\"maxProperties\":1,\"propertyNames\":{\"enum\":[");
-        AppendStrings(builder, ((ScalarContractNode)openKey.Operator.Contract).AllowedValues);
-        builder.Append("]},\"additionalProperties\":{}}]}");
-        if (!string.IsNullOrWhiteSpace(openKey.Key.Description))
-        {
-            builder.Append(",\"description\":");
-            AppendString(builder, openKey.Key.Description!);
-        }
-    }
-
-    private static void AppendStrings(StringBuilder builder, IEnumerable<string> values)
-    {
-        var first = true;
-        foreach (var value in values)
-        {
-            if (!first)
-                builder.Append(',');
-            first = false;
-            AppendString(builder, value);
         }
     }
 

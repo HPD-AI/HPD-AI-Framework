@@ -19,9 +19,6 @@ internal static class AIContractAnalyzer
     private const string AIJsonValueAttribute = "HPD.Agent.AIJsonValueAttribute";
     private const string AIKeyedUnionAttribute = "HPD.Agent.AIKeyedUnionAttribute";
     private const string AIUnionKeyAttribute = "HPD.Agent.AIUnionKeyAttribute";
-    private const string AIOpenKeyAttribute = "HPD.Agent.AIOpenKeyAttribute";
-    private const string AIOpenKeyOperatorAttribute = "HPD.Agent.AIOpenKeyOperatorAttribute";
-    private const string AIOpenKeyValueAttribute = "HPD.Agent.AIOpenKeyValueAttribute";
     private const string AIRecursiveContractAttribute = "HPD.Agent.AIRecursiveContractAttribute";
     private const string JsonPolymorphicAttribute = "System.Text.Json.Serialization.JsonPolymorphicAttribute";
     private const string JsonDerivedTypeAttribute = "System.Text.Json.Serialization.JsonDerivedTypeAttribute";
@@ -87,8 +84,7 @@ internal static class AIContractAnalyzer
             if (output && !type.IsValueType && type.NullableAnnotation is NullableAnnotation.None)
                 allowsNull = true;
 
-            var jsonValueMember = member is not null &&
-                (HasAttribute(member, AIJsonValueAttribute) || HasAttribute(member, AIOpenKeyValueAttribute));
+            var jsonValueMember = member is not null && HasAttribute(member, AIJsonValueAttribute);
             var isJsonDom = IsJsonDomType(type);
             if (jsonValueMember)
             {
@@ -276,7 +272,6 @@ internal static class AIContractAnalyzer
                 return Invalid("list each case with [JsonDerivedType(typeof(Case))]");
 
             var cases = ImmutableArray.CreateBuilder<AIKeyedUnionCase>(derivedAttributes.Length);
-            AIOpenKeyCase? openKey = null;
             foreach (var attribute in derivedAttributes)
             {
                 if (attribute.ConstructorArguments.Length == 0 ||
@@ -290,19 +285,6 @@ internal static class AIContractAnalyzer
                 var caseResult = AnalyzeCase(concreteType, path, location);
                 if (caseResult.Contract is not ObjectContractNode objectContract)
                     return caseResult;
-
-                if (objectContract.Properties.Any(static property => HasAttribute(property.Symbol, AIOpenKeyAttribute)))
-                {
-                    if (output)
-                        return Invalid($"open-key case '{Display(concreteType)}' has no default result shape; it cannot appear in a tool result");
-                    if (openKey is not null)
-                        return Invalid($"more than one open-key case: '{Display(openKey.ConcreteType)}' and '{Display(concreteType)}'");
-                    var open = AnalyzeOpenKeyCase(concreteType, objectContract, out var reason);
-                    if (open is null)
-                        return Invalid(reason!);
-                    openKey = open;
-                    continue;
-                }
 
                 var keys = objectContract.Properties
                     .Where(static property => HasAttribute(property.Symbol, AIUnionKeyAttribute))
@@ -318,9 +300,6 @@ internal static class AIContractAnalyzer
                 cases.Add(new AIKeyedUnionCase(key.JsonName, concreteType, objectContract));
             }
 
-            if (cases.Count == 0)
-                return Invalid("a union needs at least one case with an [AIUnionKey] member besides its open-key case");
-
             foreach (var unionCase in cases)
             {
                 foreach (var other in cases)
@@ -334,68 +313,7 @@ internal static class AIContractAnalyzer
             }
 
             return AIContractAnalysisResult.Success(
-                new KeyedUnionContractNode(declaredType, allowsNull, description, cases.ToImmutable(), openKey));
-        }
-
-        private static AIOpenKeyCase? AnalyzeOpenKeyCase(
-            INamedTypeSymbol concreteType,
-            ObjectContractNode contract,
-            out string? reason)
-        {
-            reason = null;
-            var name = Display(concreteType);
-            string? failure = null;
-            AIContractProperty? Single(string attribute, string label)
-            {
-                var found = contract.Properties.Where(property => HasAttribute(property.Symbol, attribute)).ToArray();
-                if (found.Length == 1)
-                    return found[0];
-                failure = $"open-key case '{name}' must mark exactly one member with {label}";
-                return null;
-            }
-
-            var key = Single(AIOpenKeyAttribute, "[AIOpenKey]");
-            var op = key is null ? null : Single(AIOpenKeyOperatorAttribute, "[AIOpenKeyOperator]");
-            var value = op is null ? null : Single(AIOpenKeyValueAttribute, "[AIOpenKeyValue]");
-            if (key is null || op is null || value is null)
-            {
-                reason = failure;
-                return null;
-            }
-
-            if (contract.Properties.Length != 3)
-            {
-                reason = $"open-key case '{name}' must declare only its key, operator and value members";
-                return null;
-            }
-
-            if (key.Contract is not ScalarContractNode { Kind: AIScalarKind.String, AllowsNull: false } ||
-                key.Symbol is not IPropertySymbol { Type.SpecialType: SpecialType.System_String } || !key.IsRequired)
-            {
-                reason = $"the [AIOpenKey] member '{key.Symbol.Name}' of '{name}' must be a required non-nullable string";
-                return null;
-            }
-
-            if (op.Contract is not ScalarContractNode { Kind: AIScalarKind.Enum, AllowsNull: false } operatorEnum || !op.IsRequired)
-            {
-                reason = $"the [AIOpenKeyOperator] member '{op.Symbol.Name}' of '{name}' must be a required non-nullable enum";
-                return null;
-            }
-
-            var literal = GetAttribute(op.Symbol, AIOpenKeyOperatorAttribute)?.ConstructorArguments.FirstOrDefault().Value as string;
-            if (literal is null || !operatorEnum.AllowedValues.Contains(literal, StringComparer.Ordinal))
-            {
-                reason = $"the literal operator '{literal}' of '{name}' is not a member of enum '{Display(operatorEnum.Type)}'";
-                return null;
-            }
-
-            if (value.Contract is not JsonValueContractNode { AllowsNull: false } || !value.IsRequired)
-            {
-                reason = $"the [AIOpenKeyValue] member '{value.Symbol.Name}' of '{name}' must be a required non-nullable System.Text.Json.JsonElement";
-                return null;
-            }
-
-            return new AIOpenKeyCase(concreteType, contract, key, op, value, literal);
+                new KeyedUnionContractNode(declaredType, allowsNull, description, cases.ToImmutable()));
         }
 
         private AIContractAnalysisResult? TryAnalyzeUnion(

@@ -220,8 +220,6 @@ internal static class AIBindingSourceEmitter
             case KeyedUnionContractNode keyedUnion:
                 foreach (var @case in keyedUnion.Cases)
                     EmitNodeHelper(identity + "_key_" + @case.Key, @case.Contract, helpers, emittedHelpers);
-                if (keyedUnion.OpenKey is { } openKey)
-                    EmitOpenKeyHelper(identity + "_openkey", openKey, helpers, emittedHelpers);
                 break;
             case RecursiveContractNode recursive:
                 EmitDefinitionHelper(recursive.DefinitionId, recursive.MaxDepth, recursive.Body, helpers, emittedHelpers);
@@ -333,12 +331,6 @@ internal static class AIBindingSourceEmitter
             }
         }
 
-        EmitConstruction(builder, contract);
-    }
-
-    /// <summary>Emits the construction of a case object from its <c>bound_*</c> member variables.</summary>
-    private static void EmitConstruction(StringBuilder builder, ObjectContractNode contract)
-    {
         var constructor = contract.Construction.Constructor!;
         var constructorArguments = constructor.Parameters.Select(parameter =>
         {
@@ -392,19 +384,7 @@ internal static class AIBindingSourceEmitter
 
     private static void EmitKeyedUnionBody(string identity, StringBuilder builder, Emission emittedHelpers, KeyedUnionContractNode union)
     {
-        if (union.OpenKey is null)
-        {
-            builder.AppendLine($"            var key = global::HPD.Agent.HPDGeneratedToolArgumentBinder.SelectUnionKey(value, path{FormatNameArguments(union.Cases.Select(static @case => @case.Key))});");
-        }
-        else
-        {
-            var keys = union.Cases.Select(static @case => @case.Key).ToArray();
-            var companions = union.Cases
-                .SelectMany(static @case => @case.Contract.Properties.Select(static property => property.JsonName))
-                .Where(name => !keys.Contains(name, StringComparer.Ordinal))
-                .Distinct(StringComparer.Ordinal);
-            builder.AppendLine($"            var key = global::HPD.Agent.HPDGeneratedToolArgumentBinder.SelectOpenUnionKey(value, path, new string[] {{ {string.Join(", ", keys.Select(static name => "\"" + Escape(name) + "\""))} }}, new string[] {{ {string.Join(", ", companions.Select(static name => "\"" + Escape(name) + "\""))} }});");
-        }
+        builder.AppendLine($"            var key = global::HPD.Agent.HPDGeneratedToolArgumentBinder.SelectUnionKey(value, path{FormatNameArguments(union.Cases.Select(static @case => @case.Key))});");
         builder.AppendLine("            return key switch");
         builder.AppendLine("            {");
         foreach (var @case in union.Cases)
@@ -412,43 +392,8 @@ internal static class AIBindingSourceEmitter
             var helper = EmitNodeHelper(identity + "_key_" + @case.Key, @case.Contract, builder, emittedHelpers);
             builder.AppendLine($"                \"{Escape(@case.Key)}\" => {helper}(value, path, depths),");
         }
-        if (union.OpenKey is { } openKey)
-        {
-            var openKeyHelper = EmitOpenKeyHelper(identity + "_openkey", openKey, builder, emittedHelpers);
-            builder.AppendLine($"                null => {openKeyHelper}(value, path, depths),");
-        }
         builder.AppendLine("                _ => throw new global::System.InvalidOperationException(\"Unreachable union key.\")");
         builder.AppendLine("            };");
-    }
-
-    /// <summary>Emits the helper of an open-key case: one free key, and a literal or a one-operator object under it.</summary>
-    private static string EmitOpenKeyHelper(string identity, AIOpenKeyCase openKey, StringBuilder helpers, Emission emittedHelpers)
-    {
-        var methodName = "BindContract_" + Sanitize(identity) + "_" + StableSuffix(identity);
-        if (!emittedHelpers.Helpers.Add(methodName))
-            return methodName;
-
-        var operatorEnum = (ScalarContractNode)openKey.Operator.Contract;
-        var binder = "global::HPD.Agent.HPDGeneratedToolArgumentBinder";
-        var enumType = TypeName(UnwrapNullable(operatorEnum.Type));
-        var operators = FormatNameArguments(operatorEnum.AllowedValues);
-        helpers.AppendLine();
-        helpers.AppendLine($"        private static {TypeName(openKey.ConcreteType)} {methodName}(global::System.Text.Json.JsonElement value, string path, int[] depths)");
-        helpers.AppendLine("        {");
-        helpers.AppendLine($"            var key = {binder}.ReadOpenKeyEntry(value, path, out var entry);");
-        helpers.AppendLine($"            var entryPath = {binder}.Append(path, key);");
-        helpers.AppendLine($"            var operatorName = {binder}.SelectOpenKeyOperator(entry, entryPath, \"{Escape(openKey.LiteralOperator)}\", out var operand{operators});");
-        helpers.AppendLine($"            var bound_{Sanitize(openKey.Key.JsonName)} = key;");
-        helpers.AppendLine($"            var bound_{Sanitize(openKey.Operator.JsonName)} = operatorName switch");
-        helpers.AppendLine("            {");
-        foreach (var name in operatorEnum.AllowedValues)
-            helpers.AppendLine($"                \"{Escape(name)}\" => {enumType}.{EscapeIdentifier(name)},");
-        helpers.AppendLine($"                _ => throw {binder}.Error(entryPath, \"invalid_enum_value\", \"Unsupported operator.\")");
-        helpers.AppendLine("            };");
-        helpers.AppendLine($"            var bound_{Sanitize(openKey.Value.JsonName)} = {binder}.BindJsonValue(operand, entryPath);");
-        EmitConstruction(helpers, openKey.Contract);
-        helpers.AppendLine("        }");
-        return methodName;
     }
 
     private static string DefaultValue(AIContractProperty property, ObjectContractNode contract)
