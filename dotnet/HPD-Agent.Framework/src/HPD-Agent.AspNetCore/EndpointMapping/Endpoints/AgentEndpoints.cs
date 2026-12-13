@@ -51,14 +51,16 @@ internal static class AgentEndpoints
                 UpdateAgent(RouteValue.Decode(agentId), request, agents, ct))
             .WithHostName(endpointName, "UpdateAgent")
             .WithSummary("Patch a stored agent definition or its metadata and retire the built agent")
-            .ProducesProblem(StatusCodes.Status409Conflict);
+            .ProducesProblem(StatusCodes.Status409Conflict)
+            .ProducesProblem(StatusCodes.Status404NotFound);
 
         // DELETE /agents/{agentId} — delete definition + evict cached instance
         endpoints.MapDelete("/agents/{agentId}", (string agentId, CancellationToken ct) =>
                 DeleteAgent(RouteValue.Decode(agentId), agents, ct))
             .WithHostName(endpointName, "DeleteAgent")
             .WithSummary("Delete a stored agent definition and retire the built agent")
-            .ProducesProblem(StatusCodes.Status409Conflict);
+            .ProducesProblem(StatusCodes.Status409Conflict)
+            .ProducesProblem(StatusCodes.Status404NotFound);
     }
 
     private static async Task<Results<Created<AgentDefinitionDto>, ProblemHttpResult, ValidationProblem>> CreateAgent(

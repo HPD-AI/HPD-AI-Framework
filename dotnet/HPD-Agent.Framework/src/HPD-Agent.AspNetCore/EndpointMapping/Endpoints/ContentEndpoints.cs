@@ -38,25 +38,29 @@ internal static class ContentEndpoints
                     ct))
             .WithHostName(endpointName, "UploadContent")
             .WithSummary("Upload content (multipart/form-data)")
-            .DisableAntiforgery(); // Allow multipart uploads
+            .DisableAntiforgery()
+            .ProducesProblem(StatusCodes.Status404NotFound); // Allow multipart uploads
 
         // GET /sessions/{sessionId}/threads/{threadId}/content - List content for thread
         endpoints.MapGet("/sessions/{sessionId}/threads/{threadId}/content", (string sessionId, string threadId, CancellationToken ct) =>
                 ListContent(RouteValue.Decode(sessionId), RouteValue.Decode(threadId), content, ct))
             .WithHostName(endpointName, "ListContent")
-            .WithSummary("List all content in a thread");
+            .WithSummary("List all content in a thread")
+            .ProducesProblem(StatusCodes.Status404NotFound);
 
         // GET /sessions/{sessionId}/threads/{threadId}/content/{contentId} - Download content (returns binary)
         endpoints.MapGet("/sessions/{sessionId}/threads/{threadId}/content/{contentId}", (string sessionId, string threadId, string contentId, CancellationToken ct) =>
                 DownloadContent(RouteValue.Decode(sessionId), RouteValue.Decode(threadId), RouteValue.Decode(contentId), content, ct))
             .WithHostName(endpointName, "DownloadContent")
-            .WithSummary("Download content (returns binary content)");
+            .WithSummary("Download content (returns binary content)")
+            .ProducesProblem(StatusCodes.Status404NotFound);
 
         // DELETE /sessions/{sessionId}/threads/{threadId}/content/{contentId} - Delete content
         endpoints.MapDelete("/sessions/{sessionId}/threads/{threadId}/content/{contentId}", (string sessionId, string threadId, string contentId, CancellationToken ct) =>
                 DeleteContent(RouteValue.Decode(sessionId), RouteValue.Decode(threadId), RouteValue.Decode(contentId), content, ct))
             .WithHostName(endpointName, "DeleteContent")
-            .WithSummary("Delete content");
+            .WithSummary("Delete content")
+            .ProducesProblem(StatusCodes.Status404NotFound);
     }
 
     private static async Task<Results<Created<ContentDto>, ProblemHttpResult, ValidationProblem>> UploadContent(

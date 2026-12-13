@@ -18,25 +18,29 @@ internal static class ThreadExecutionEndpoints
                 (string agentId, string? sessionId, int? limit, CancellationToken ct) =>
                     QueryExecutions(agentId, sessionId, limit, threadExecutions, ct))
             .WithHostName(endpointName, "QueryExecutions")
-            .WithSummary("List one agent's executions across sessions, newest first");
+            .WithSummary("List one agent's executions across sessions, newest first")
+            .ProducesProblem(StatusCodes.Status404NotFound);
 
         endpoints.MapGet("/sessions/{sessionId}/threads/{threadId}/executions",
                 (string sessionId, string threadId, CancellationToken ct) =>
                     ListExecutions(RouteValue.Decode(sessionId), RouteValue.Decode(threadId), threadExecutions, ct))
             .WithHostName(endpointName, "ListThreadExecutions")
-            .WithSummary("List runtime-owned executions projected from a thread event log");
+            .WithSummary("List runtime-owned executions projected from a thread event log")
+            .ProducesProblem(StatusCodes.Status404NotFound);
 
         endpoints.MapGet("/sessions/{sessionId}/threads/{threadId}/executions/{threadExecutionId}",
                 (string sessionId, string threadId, string threadExecutionId, CancellationToken ct) =>
                     GetExecution(RouteValue.Decode(sessionId), RouteValue.Decode(threadId), RouteValue.Decode(threadExecutionId), threadExecutions, ct))
             .WithHostName(endpointName, "GetThreadExecution")
-            .WithSummary("Get a runtime-owned thread execution by ID");
+            .WithSummary("Get a runtime-owned thread execution by ID")
+            .ProducesProblem(StatusCodes.Status404NotFound);
 
         endpoints.MapPost("/sessions/{sessionId}/threads/{threadId}/executions/{threadExecutionId}/cancel",
                 (string sessionId, string threadId, string threadExecutionId, CancellationToken ct) =>
                     CancelExecution(RouteValue.Decode(sessionId), RouteValue.Decode(threadId), RouteValue.Decode(threadExecutionId), threadExecutions, ct))
             .WithHostName(endpointName, "CancelThreadExecution")
-            .WithSummary("Cancel one exact runtime-owned thread execution and await its terminal fact");
+            .WithSummary("Cancel one exact runtime-owned thread execution and await its terminal fact")
+            .ProducesProblem(StatusCodes.Status404NotFound);
 
     }
 

@@ -24,7 +24,8 @@ internal static class CapabilityEndpoints
         endpoints.MapGet("/agents/{agentId}/capabilities", (string agentId, ILoggerFactory loggers, CancellationToken ct) =>
                 GetCapabilities(RouteValue.Decode(agentId), capabilities, loggers, ct))
             .WithHostName(endpointName, "GetAgentCapabilities")
-            .WithSummary("Get the capabilities an agent exposes to its model, grouped by ToolHarness");
+            .WithSummary("Get the capabilities an agent exposes to its model, grouped by ToolHarness")
+            .ProducesProblem(StatusCodes.Status404NotFound);
     }
 
     private static async Task<Results<Ok<AgentCapabilitiesDto>, ProblemHttpResult, ValidationProblem>> GetCapabilities(

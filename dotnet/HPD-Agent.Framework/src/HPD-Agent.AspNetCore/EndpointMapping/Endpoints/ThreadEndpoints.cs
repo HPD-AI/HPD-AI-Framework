@@ -20,17 +20,20 @@ internal static class ThreadEndpoints
         endpoints.MapGet("/sessions/{sessionId}/threads", (string sessionId, CancellationToken ct) =>
                 ListThreads(RouteValue.Decode(sessionId), threads, ct))
             .WithHostName(endpointName, "ListThreads")
-            .WithSummary("List all threads in a session");
+            .WithSummary("List all threads in a session")
+            .ProducesProblem(StatusCodes.Status404NotFound);
 
         endpoints.MapGet("/sessions/{sessionId}/thread-graph", (string sessionId, CancellationToken ct) =>
                 GetThreadGraph(RouteValue.Decode(sessionId), threads, ct))
             .WithHostName(endpointName, "GetThreadGraph")
-            .WithSummary("Get threads and fork groups for a session");
+            .WithSummary("Get threads and fork groups for a session")
+            .ProducesProblem(StatusCodes.Status404NotFound);
 
         endpoints.MapGet("/sessions/{sessionId}/threads/{threadId}", (string sessionId, string threadId, CancellationToken ct) =>
                 GetThread(RouteValue.Decode(sessionId), RouteValue.Decode(threadId), threads, ct))
             .WithHostName(endpointName, "GetThread")
-            .WithSummary("Get thread metadata by ID");
+            .WithSummary("Get thread metadata by ID")
+            .ProducesProblem(StatusCodes.Status404NotFound);
 
         endpoints.MapPost("/sessions/{sessionId}/threads", (
                 string sessionId,
@@ -45,7 +48,8 @@ internal static class ThreadEndpoints
                     endpointName,
                     ct))
             .WithHostName(endpointName, "CreateThread")
-            .WithSummary("Create a new thread in a session");
+            .WithSummary("Create a new thread in a session")
+            .ProducesProblem(StatusCodes.Status404NotFound);
 
         endpoints.MapPost("/sessions/{sessionId}/threads/{threadId}/fork", (
                 string sessionId,
@@ -62,17 +66,20 @@ internal static class ThreadEndpoints
                     endpointName,
                     ct))
             .WithHostName(endpointName, "ForkThread")
-            .WithSummary("Fork an existing thread at a specific message id");
+            .WithSummary("Fork an existing thread at a specific message id")
+            .ProducesProblem(StatusCodes.Status404NotFound);
 
         endpoints.MapPatch("/sessions/{sessionId}/threads/{threadId}", (string sessionId, string threadId, UpdateThreadRequest request, CancellationToken ct) =>
                 UpdateThread(RouteValue.Decode(sessionId), RouteValue.Decode(threadId), request, threads, ct))
             .WithHostName(endpointName, "UpdateThread")
-            .WithSummary("Update thread name, description, or tags");
+            .WithSummary("Update thread name, description, or tags")
+            .ProducesProblem(StatusCodes.Status404NotFound);
 
         endpoints.MapDelete("/sessions/{sessionId}/threads/{threadId}", (string sessionId, string threadId, bool recursive = false, CancellationToken ct = default) =>
                 DeleteThread(RouteValue.Decode(sessionId), RouteValue.Decode(threadId), recursive, threads, ct))
             .WithHostName(endpointName, "DeleteThread")
-            .WithSummary("Delete a thread");
+            .WithSummary("Delete a thread")
+            .ProducesProblem(StatusCodes.Status404NotFound);
 
     }
 
