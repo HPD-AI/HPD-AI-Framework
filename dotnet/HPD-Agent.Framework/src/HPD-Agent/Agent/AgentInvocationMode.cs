@@ -77,6 +77,9 @@ public sealed record AIFunctionActionPolicy
 
     /// <summary>Gets the replay eligibility resolved for this action.</summary>
     public ReplayPolicy Replay { get; init; } = ReplayPolicy.Never;
+
+    /// <summary>Gets whether this action only reads state.</summary>
+    public bool ReadOnly { get; init; }
 }
 
 /// <summary>Identifies where an effective permission declaration originated.</summary>

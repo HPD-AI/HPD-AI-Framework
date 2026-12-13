@@ -971,6 +971,7 @@ internal static class CapabilityAnalyzer
         var invocationModePolicy = GetInvocationModePolicy(attrs);
         var invocationModeHandling = GetInvocationModeHandling(attrs);
         var replayPolicy = GetReplayPolicy(attrs);
+        var readOnly = GetReadOnly(attrs);
         var functionCollapse = AnalyzeFunctionCollapse(
             symbol,
             semanticModel.Compilation,
@@ -1007,6 +1008,7 @@ internal static class CapabilityAnalyzer
             InvocationModePolicy = invocationModePolicy,
             InvocationModeHandling = invocationModeHandling,
             Replay = replayPolicy,
+            ReadOnly = readOnly,
             FunctionCollapse = functionCollapse,
 
             // TODO Phase 2: Add validation data
@@ -1093,6 +1095,7 @@ internal static class CapabilityAnalyzer
             InvocationModePolicy = EnumSetting("InvocationModePolicy", "SynchronousOnly"),
             InvocationModeHandling = EnumSetting("InvocationModeHandling", "Runtime"),
             Replay = EnumSetting("Replay", "Never"),
+            ReadOnly = Setting("ReadOnly") is true,
             FunctionCollapse = functionCollapse
         };
     }
@@ -1500,7 +1503,7 @@ internal static class CapabilityAnalyzer
             }
             var declared = attributes[0].ConstructorArguments.FirstOrDefault().Value as string;
             foreach (var named in attributes[0].NamedArguments.Where(static named =>
-                named.Key is "InvocationModePolicy" or "InvocationModeHandling" or "Permission" or "Replay"))
+                named.Key is "InvocationModePolicy" or "InvocationModeHandling" or "Permission" or "Replay" or "ReadOnly"))
             {
                 var numeric = named.Value.Value is null
                     ? 0
@@ -1824,6 +1827,19 @@ internal static class CapabilityAnalyzer
             return memberAccess.Name.Identifier.ValueText;
 
         return "Runtime";
+    }
+
+    /// <summary>Extracts the read-only declaration from [AIFunction(ReadOnly = true)].</summary>
+    private static bool GetReadOnly(List<AttributeSyntax> attrs)
+    {
+        var aiFunctionAttr = attrs.FirstOrDefault(a =>
+            a.Name.ToString().Contains("AIFunction"));
+
+        var readOnlyArg = aiFunctionAttr?.ArgumentList?.Arguments
+            .FirstOrDefault(a => a.NameEquals?.Name.Identifier.ValueText == "ReadOnly");
+
+        return readOnlyArg?.Expression is LiteralExpressionSyntax literal &&
+            literal.IsKind(Microsoft.CodeAnalysis.CSharp.SyntaxKind.TrueLiteralExpression);
     }
 
     /// <summary>Extracts replay eligibility from [AIFunction(Replay = ...)].</summary>

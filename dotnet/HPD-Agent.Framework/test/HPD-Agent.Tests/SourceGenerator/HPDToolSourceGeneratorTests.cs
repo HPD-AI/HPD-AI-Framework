@@ -493,6 +493,46 @@ namespace TestToolHarnesses
     }
 
     [Fact]
+    public void GeneratedToolHarness_ReadOnly_IsEmittedForFunctionAndActions()
+    {
+        var source = """
+            using System.Text.Json.Serialization;
+            using HPD.Agent;
+            namespace GeneratedContracts
+            {
+                [JsonPolymorphic(TypeDiscriminatorPropertyName = "action")]
+                [JsonDerivedType(typeof(Read), "read")]
+                [JsonDerivedType(typeof(Write), "write")]
+                [JsonDerivedType(typeof(Inherit), "inherit")]
+                public abstract record Request;
+                [AIFunctionAction("read", ReadOnly = ActionReadOnly.ReadOnly)]
+                public sealed record Read(string Id) : Request;
+                [AIFunctionAction("write", ReadOnly = ActionReadOnly.ChangesState)]
+                public sealed record Write(string Id) : Request;
+                [AIFunctionAction("inherit")]
+                public sealed record Inherit(string Id) : Request;
+                [Collapse("Action", FunctionResult = "ok")]
+                public partial class Harness
+                {
+                    [AIFunction(ReadOnly = true)]
+                    public string Execute(Request request) => "ok";
+                    [AIFunction]
+                    public string Plain(string id) => id;
+                }
+            }
+            """;
+
+        var (generatedCode, diagnostics) = RunGenerator(source);
+
+        Assert.Empty(diagnostics.Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error));
+        Assert.Contains("[\"read\"] = new global::HPD.Agent.AIFunctionActionPolicy", generatedCode);
+        Assert.Matches(@"\[""read""\][^\n]*ReadOnly = true", generatedCode);
+        Assert.Matches(@"\[""write""\][^\n]*ReadOnly = false", generatedCode);
+        Assert.Matches(@"\[""inherit""\][^\n]*ReadOnly = true", generatedCode);
+        Assert.Equal(1, CountOccurrences(generatedCode!, "                ReadOnly = true,"));
+    }
+
+    [Fact]
     public void GeneratedToolHarness_ActionMismatch_ReportsDiagnostic()
     {
         var source = """

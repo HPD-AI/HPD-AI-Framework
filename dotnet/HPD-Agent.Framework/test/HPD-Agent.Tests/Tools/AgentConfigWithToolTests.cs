@@ -196,6 +196,7 @@ public class AgentConfigWithToolTests
         Assert.Equal("Gets the current weather for a city.", function.Description);
         Assert.Equal("The city to get weather for.", function.JsonSchema.GetProperty("properties").GetProperty("city").GetProperty("description").GetString());
         Assert.Equal(ReplayPolicy.Idempotent, Assert.IsType<HPDAIFunctionFactory.HPDAIFunction>(function).Replay);
+        Assert.True(FunctionReadOnly.Resolve(function));
     }
 
     [Fact]
@@ -523,7 +524,8 @@ public class ReflectionWeatherToolHarness
     [AIFunction(
         Name = "get_weather",
         Description = "Gets the current weather for a city.",
-        Replay = ReplayPolicy.Idempotent)]
+        Replay = ReplayPolicy.Idempotent,
+        ReadOnly = true)]
     public string ReflectWeather([AIDescription("The city to get weather for.")] string city)
     {
         return $"It is sunny and 72 F in {city}.";

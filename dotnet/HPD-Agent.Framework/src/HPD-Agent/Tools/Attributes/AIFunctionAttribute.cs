@@ -59,6 +59,19 @@ public enum ActionReplayPolicy
     Idempotent
 }
 
+/// <summary>Declares whether an action overrides its containing function's read-only declaration.</summary>
+public enum ActionReadOnly
+{
+    /// <summary>Uses the read-only declaration of the containing function.</summary>
+    Inherit,
+
+    /// <summary>The action only reads state.</summary>
+    ReadOnly,
+
+    /// <summary>The action changes state.</summary>
+    ChangesState
+}
+
 /// <summary>Associates one closed-union discriminator with invocation-mode overrides.</summary>
 [AttributeUsage(AttributeTargets.Class, AllowMultiple = false, Inherited = false)]
 public sealed class AIFunctionActionAttribute : Attribute
@@ -93,6 +106,10 @@ public sealed class AIFunctionActionAttribute : Attribute
     /// <summary>Gets or sets this action's replay-eligibility override.</summary>
     public ActionReplayPolicy Replay { get; set; }
         = ActionReplayPolicy.Inherit;
+
+    /// <summary>Gets or sets this action's read-only override.</summary>
+    public ActionReadOnly ReadOnly { get; set; }
+        = ActionReadOnly.Inherit;
 }
 
 /// <summary>
@@ -154,6 +171,11 @@ public sealed class AIFunctionAttribute<TMetadata> : Attribute where TMetadata :
     /// </summary>
     public ReplayPolicy Replay { get; set; } = ReplayPolicy.Never;
 
+    /// <summary>
+    /// Gets or sets whether this function only reads state. Default: false, the function is treated as
+    /// changing state. Replay safety does not imply read-only; it is stated separately.
+    /// </summary>
+    public bool ReadOnly { get; set; }
 }
 
 /// <summary>
@@ -196,4 +218,9 @@ public sealed class AIFunctionAttribute : Attribute
     /// </summary>
     public ReplayPolicy Replay { get; set; } = ReplayPolicy.Never;
 
+    /// <summary>
+    /// Gets or sets whether this function only reads state. Default: false, the function is treated as
+    /// changing state. Replay safety does not imply read-only; it is stated separately.
+    /// </summary>
+    public bool ReadOnly { get; set; }
 }

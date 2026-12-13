@@ -734,6 +734,7 @@ internal sealed partial class Agent : IAsyncDisposable
                     InvocationModePolicy = pair.Value.InvocationModePolicy,
                     InvocationModeHandling = pair.Value.InvocationModeHandling,
                     ReplayPolicy = pair.Value.Replay,
+                    ReadOnly = pair.Value.ReadOnly,
                     Permission = pair.Value.Permission
                 })
                 .ToArray();
@@ -750,6 +751,7 @@ internal sealed partial class Agent : IAsyncDisposable
             InvocationModePolicy = typed?.InvocationModePolicy ?? AgentInvocationModePolicy.SynchronousOnly,
             InvocationModeHandling = typed?.InvocationModeHandling ?? AgentInvocationModeHandling.Runtime,
             ReplayPolicy = typed?.Replay ?? ReplayPolicy.Never,
+            ReadOnly = typed?.ReadOnly ?? false,
             Permission = typed?.PermissionDeclaration,
             ActionArgumentName = contract?.ActionArgumentName,
             ActionDiscriminator = contract?.Discriminator,

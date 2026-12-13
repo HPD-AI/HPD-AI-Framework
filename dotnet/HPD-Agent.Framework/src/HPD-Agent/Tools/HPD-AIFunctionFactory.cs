@@ -231,6 +231,7 @@ public static class HPDAIFunctionFactory
             InvocationModePolicy = source.InvocationModePolicy,
             InvocationModeHandling = source.InvocationModeHandling,
             Replay = source.Replay,
+            ReadOnly = source.ReadOnly,
             OperationContract = source.OperationContract,
             VerifiedActionComposition = source.VerifiedActionComposition,
             OperationNotification = source.OperationNotification,
@@ -279,6 +280,9 @@ public static class HPDAIFunctionFactory
 
         /// <summary>Gets the immutable function-level replay eligibility snapshot.</summary>
         public ReplayPolicy Replay => HPDOptions.Replay;
+
+        /// <summary>Gets the immutable function-level read-only declaration snapshot.</summary>
+        public bool ReadOnly => HPDOptions.ReadOnly;
 
         /// <summary>Gets the immutable normalized closed-action contract snapshot.</summary>
         public AIFunctionOperationContract? OperationContract => HPDOptions.OperationContract;
@@ -841,6 +845,9 @@ public class HPDAIFunctionFactoryOptions
 
     /// <summary>Gets or sets whether the function is safe to replay automatically.</summary>
     public ReplayPolicy Replay { get; set; } = ReplayPolicy.Never;
+
+    /// <summary>Gets or sets whether the function only reads state. Undeclared functions change state.</summary>
+    public bool ReadOnly { get; set; }
 
     /// <summary>Gets or sets the generated closed-union action contract for this function.</summary>
     public AIFunctionOperationContract? OperationContract { get; set; }

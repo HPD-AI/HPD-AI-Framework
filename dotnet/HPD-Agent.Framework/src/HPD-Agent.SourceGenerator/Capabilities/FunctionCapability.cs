@@ -97,6 +97,9 @@ internal class FunctionCapability : BaseCapability
     /// <summary>Whether the function is safe to replay automatically.</summary>
     public string Replay { get; set; } = "Never";
 
+    /// <summary>Whether the function is declared read-only.</summary>
+    public bool ReadOnly { get; set; }
+
     /// <summary>
     /// Whether this function has any conditional parameters.
     /// </summary>
@@ -232,6 +235,8 @@ $@"({asyncKeyword} (arguments, functionContext, cancellationToken) =>
         options.AppendLine($"                InvocationModePolicy = global::HPD.Agent.AgentInvocationModePolicy.{InvocationModePolicy},");
         options.AppendLine($"                InvocationModeHandling = global::HPD.Agent.AgentInvocationModeHandling.{InvocationModeHandling},");
         options.AppendLine($"                Replay = global::ReplayPolicy.{Replay},");
+        if (ReadOnly)
+            options.AppendLine("                ReadOnly = true,");
         var operationContract = GenerateOperationContractCode(relevantParams);
         if (operationContract is not null)
         {
@@ -412,7 +417,8 @@ $@"HPDAIFunctionFactory.Create(
                 "Runtime", "ToolBody");
             var permission = ResolveActionPermissionOverride(attribute, unionCase.Discriminator);
             var replay = ResolveActionReplayOverride(attribute);
-            entries.Add($"[\"{Escape(unionCase.Discriminator)}\"] = new global::HPD.Agent.AIFunctionActionPolicy {{ InvocationModePolicy = global::HPD.Agent.AgentInvocationModePolicy.{policy}, InvocationModeHandling = global::HPD.Agent.AgentInvocationModeHandling.{handling}, Replay = global::ReplayPolicy.{replay}, Permission = {permission} }}");
+            var readOnly = ResolveActionReadOnlyOverride(attribute) ? "true" : "false";
+            entries.Add($"[\"{Escape(unionCase.Discriminator)}\"] = new global::HPD.Agent.AIFunctionActionPolicy {{ InvocationModePolicy = global::HPD.Agent.AgentInvocationModePolicy.{policy}, InvocationModeHandling = global::HPD.Agent.AgentInvocationModeHandling.{handling}, Replay = global::ReplayPolicy.{replay}, ReadOnly = {readOnly}, Permission = {permission} }}");
         }
         return $"new global::HPD.Agent.AIFunctionOperationContract {{ ActionArgumentName = \"{Escape(parameter.JsonName)}\", Discriminator = \"{Escape(union.DiscriminatorPropertyName)}\", Actions = new global::System.Collections.Generic.Dictionary<string, global::HPD.Agent.AIFunctionActionPolicy>(global::System.StringComparer.Ordinal) {{ {string.Join(", ", entries)} }} }}";
     }
@@ -466,6 +472,22 @@ $@"HPDAIFunctionFactory.Create(
             1 => "Never",
             2 => "Idempotent",
             _ => throw new InvalidOperationException($"Unsupported Replay value '{numeric}'.")
+        };
+    }
+
+    private bool ResolveActionReadOnlyOverride(AttributeData attribute)
+    {
+        var argument = attribute.NamedArguments.FirstOrDefault(pair => pair.Key == "ReadOnly");
+        if (argument.Key is null || argument.Value.Value is null)
+            return ReadOnly;
+
+        var numeric = Convert.ToInt32(argument.Value.Value, System.Globalization.CultureInfo.InvariantCulture);
+        return numeric switch
+        {
+            0 => ReadOnly,
+            1 => true,
+            2 => false,
+            _ => throw new InvalidOperationException($"Unsupported ReadOnly value '{numeric}'.")
         };
     }
 

@@ -26,6 +26,8 @@ public sealed record AgentCapabilityInspection
     public required AgentInvocationModeHandling InvocationModeHandling { get; init; }
     /// <summary>Gets the exact function-level replay policy.</summary>
     public required ReplayPolicy ReplayPolicy { get; init; }
+    /// <summary>Gets whether the function is declared read-only.</summary>
+    public bool ReadOnly { get; init; }
     /// <summary>Gets the function-level permission declaration, when declared.</summary>
     public AIFunctionPermissionDeclaration? Permission { get; init; }
     /// <summary>Gets the exact serialized action-union argument name.</summary>
@@ -70,6 +72,8 @@ public sealed record AgentFunctionActionInspection
     public required AgentInvocationModeHandling InvocationModeHandling { get; init; }
     /// <summary>Gets the resolved action replay policy.</summary>
     public required ReplayPolicy ReplayPolicy { get; init; }
+    /// <summary>Gets whether the action is read-only.</summary>
+    public bool ReadOnly { get; init; }
     /// <summary>Gets the complete resolved action permission declaration.</summary>
     public required AIFunctionPermissionDeclaration Permission { get; init; }
 }
