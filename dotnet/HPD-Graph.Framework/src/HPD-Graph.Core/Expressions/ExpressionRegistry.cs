@@ -184,7 +184,8 @@ public sealed class ExpressionRegistry
                         Visit(text.Parts[index], $"{at}.text[{index}]", depth, item);
                     return;
                 case OperatorExpression op:
-                    var here = $"{at}.{op.Operator}";
+                    // A bare array's elements are at the array's own indexes: $.in[1][0], not $.in[1].list[0].
+                    var here = op.WrittenAsArray ? at : $"{at}.{op.Operator}";
                     if (depth >= limits.Depth)
                     {
                         issues.Add(new ExpressionIssue(ExpressionErrorCode.LimitExceeded,
@@ -248,17 +249,25 @@ public sealed class ExpressionRegistry
                     continue;
                 }
                 var kind = ExpressionValues.KindOf(property.Value);
-                if ((option.Type & ExpressionValues.TypeOf(kind)) == 0)
+                // A comma-list option may also be written as a list of text: ["ignoreCase", "multiline"].
+                var listed = option.CommaList && kind == ExpressionValues.Kind.List;
+                if (listed ? property.Value.EnumerateArray().Any(element => element.ValueKind != JsonValueKind.String)
+                           : (option.Type & ExpressionValues.TypeOf(kind)) == 0)
                 {
                     issues.Add(new ExpressionIssue(ExpressionErrorCode.TypeMismatch,
-                        $"The option '{option.Name}' of '{descriptor.Name}' takes {OperatorCall.DescribeTypes(option.Type)}.",
-                        at));
+                        $"The option '{option.Name}' of '{descriptor.Name}' takes {OperatorCall.DescribeTypes(option.Type)}" +
+                        (option.CommaList ? " or a list of text." : "."),
+                        at, descriptor.Name));
                     continue;
                 }
-                if (option.Values.Count > 0 && kind == ExpressionValues.Kind.Text)
+                if (option.Values.Count > 0 && (kind == ExpressionValues.Kind.Text || listed))
                 {
-                    var text = property.Value.GetString()!;
-                    foreach (var part in option.CommaList ? text.Split(',', StringSplitOptions.TrimEntries) : [text])
+                    IEnumerable<string> parts = listed
+                        ? property.Value.EnumerateArray().Select(element => element.GetString()!)
+                        : option.CommaList
+                            ? property.Value.GetString()!.Split(',', StringSplitOptions.TrimEntries)
+                            : [property.Value.GetString()!];
+                    foreach (var part in parts)
                     {
                         if (!option.Values.Contains(part))
                         {

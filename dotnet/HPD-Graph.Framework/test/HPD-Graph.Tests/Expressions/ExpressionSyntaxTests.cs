@@ -46,10 +46,31 @@ public class ExpressionSyntaxTests
     }
 
     [Fact]
-    public void ABareArrayIsWrittenAsAList_AndALiteralListStaysLiteral()
+    public void EachListSpellingIsWrittenBackAsItWasRead()
     {
-        ExpressionJson.ToJson(ExpressionJson.Parse("""["a", "${b}"]""")).Should().Be("""{"list":["a","${b}"]}""");
+        ExpressionJson.ToJson(ExpressionJson.Parse("""["a", "${b}"]""")).Should().Be("""["a","${b}"]""");
+        ExpressionJson.ToJson(ExpressionJson.Parse("""{"list": ["a", "${b}"]}""")).Should().Be("""{"list":["a","${b}"]}""");
         ExpressionJson.ToJson(ExpressionJson.Parse("""{"literal": ["a", "${b}"]}""")).Should().Be("""{"literal":["a","${b}"]}""");
+        ExpressionJson.ToJson(Expression.Operator("list", Expression.Constant(1))).Should().Be("""{"list":[1]}""");
+    }
+
+    [Theory]
+    [InlineData("""{"in": ["${x}", ["a", {"nope": []}]]}""", "$.in[1][1].nope")]
+    [InlineData("""{"in": ["${x}", {"list": ["a", {"nope": []}]}]}""", "$.in[1].list[1].nope")]
+    [InlineData("""[1, [2, {"nope": []}]]""", "$[1][1].nope")]
+    [InlineData("""{"list": [1, {"list": [2, {"nope": []}]}]}""", "$.list[1].list[1].nope")]
+    [InlineData("""{"switch": ["${s}", [["a", {"nope": []}]], 0]}""", "$.switch[1][0][1].nope")]
+    public void IssueLocationsFollowTheJsonAsWritten(string json, string at) =>
+        ExpressionRegistry.BuiltIn.Check(ExpressionJson.Parse(json))
+            .Should().ContainSingle().Which.At.Should().Be(at);
+
+    [Fact]
+    public void AnIssueInsideABareArrayLocatesTheElement()
+    {
+        var issue = ExpressionRegistry.BuiltIn.Check(ExpressionJson.Parse("""{"pick": ["${xs}", ["ok", {"length": 5}]]}"""))
+            .Should().ContainSingle().Which;
+        issue.At.Should().Be("$.pick[1][1].length[0]");
+        issue.Operator.Should().Be("length");
     }
 
     [Fact]
@@ -231,6 +252,36 @@ public class ExpressionSyntaxTests
 
     // Metadata for checkers
 
+    [Theory]
+    [InlineData("""{"options": "ignoreCase,multiline"}""")]
+    [InlineData("""{"options": ["ignoreCase", "multiline"]}""")]
+    public void ACommaListOptionIsTextOrAListOfText(string options)
+    {
+        var json = $$"""{"matches": ["${text}", "^b", {{options}}]}""";
+        var expression = ExpressionJson.Parse(json);
+
+        ExpressionRegistry.BuiltIn.Check(expression).Should().BeEmpty();
+        Expr.Holds(expression, new Dictionary<string, object> { ["text"] = "a\nB" }).Should().BeTrue();
+        ExpressionJson.Parse(ExpressionJson.ToJson(expression)).Should().Be(expression);
+    }
+
+    [Theory]
+    [InlineData("""{"options": ["ignoreCase", "loud"]}""", ExpressionErrorCode.InvalidArgument)]
+    [InlineData("""{"options": ["ignoreCase", 1]}""", ExpressionErrorCode.TypeMismatch)]
+    [InlineData("""{"options": true}""", ExpressionErrorCode.TypeMismatch)]
+    public void EachListedValueIsChecked(string options, ExpressionErrorCode code)
+    {
+        var expression = ExpressionJson.Parse($$"""{"matches": ["${text}", "^b", {{options}}]}""");
+        ExpressionRegistry.BuiltIn.Check(expression).Should().ContainSingle(issue => issue.Code == code && issue.Operator == "matches");
+        var run = () => Expr.Holds(expression, new Dictionary<string, object> { ["text"] = "b" });
+        run.Should().Throw<ExpressionException>().Which.Code.Should().Be(code);
+    }
+
+    [Fact]
+    public void OnlyACommaListOptionTakesAList() =>
+        ExpressionRegistry.BuiltIn.Check(ExpressionJson.Parse("""{"equals": ["${a}", "b", {"ignoreCase": [true]}]}"""))
+            .Should().ContainSingle(issue => issue.Code == ExpressionErrorCode.TypeMismatch && issue.Operator == "equals");
+
     [Fact]
     public void AnOptionSaysWhetherItsValuesCombineInACommaList()
     {
@@ -243,6 +294,7 @@ public class ExpressionSyntaxTests
             ["anyOf"]![1]!["prefixItems"]![2]!["properties"]!["options"]!;
         schema["x-hpd-comma-list"]!.GetValue<bool>().Should().BeTrue();
         schema["enum"].Should().BeNull();
+        schema["anyOf"]![1]!["items"]!["enum"]!.AsArray().Should().HaveCount(5);
 
         ExpressionRegistry.BuiltIn.Check(Expr.Parse("""{"matches": ["${a}", "x", {"options": "ignoreCase, multiline"}]}"""))
             .Should().BeEmpty();

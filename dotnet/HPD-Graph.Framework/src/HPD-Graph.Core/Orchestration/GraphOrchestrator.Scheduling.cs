@@ -201,6 +201,7 @@ public partial class GraphOrchestrator<TContext>
             Gates = new(),
             Bodies = context.Graph.MaxParallelExecutions is { } limit ? new SemaphoreSlim(limit, limit) : null
         };
+        string? recorderKey = null;
         try
         {
             IReadOnlyList<string>? unchanged;
@@ -220,8 +221,11 @@ public partial class GraphOrchestrator<TContext>
 
             // Expressions read now as the start recorded in the journal, so a resumed run sees the same value.
             context.Channels[Expressions.ExpressionScope.NowChannel].Set(journal.Started!.At);
-            context.Channels[Expressions.ExpressionScope.ExecutionChannel].Set(context.ExecutionId);
-            Expressions.ExpressionRecorder.Open(context.ExecutionId, journal);
+            // The recorder is found by a key of this run alone: two runs may share an execution id, as a run and the
+            // resume of it can.
+            recorderKey = $"{context.ExecutionId}#{Guid.NewGuid():N}";
+            context.Channels[Expressions.ExpressionScope.ExecutionChannel].Set(recorderKey);
+            Expressions.ExpressionRecorder.Open(recorderKey, journal);
             EmitGraphStartedEvent(context, startedSequence);
             var passes = await RunGraphAsync(context, run, unchanged, deadline.Token).ConfigureAwait(false);
 
@@ -273,7 +277,8 @@ public partial class GraphOrchestrator<TContext>
         finally
         {
             run.Bodies?.Dispose();
-            Expressions.ExpressionRecorder.Close(context.ExecutionId);
+            if (recorderKey is not null)
+                Expressions.ExpressionRecorder.Close(recorderKey);
         }
     }
 
@@ -645,10 +650,11 @@ public partial class GraphOrchestrator<TContext>
 
     private static TContext Isolate(TContext context) => (TContext)context.CreateIsolatedCopy();
 
-    private static string RootExecutionId(IGraphContext context) =>
+    // The key of the run's expression recorder; a context outside a journaled run has none.
+    private static string RecorderKey(IGraphContext context) =>
         context.Channels.Contains(Expressions.ExpressionScope.ExecutionChannel)
             ? context.Channels[Expressions.ExpressionScope.ExecutionChannel].Get<string>()!
-            : context.ExecutionId;
+            : "";
 
     private static async Task DrainAsync(IEnumerable<Task<BodyResult>> tasks)
     {
@@ -700,7 +706,7 @@ public partial class GraphOrchestrator<TContext>
                 else
                 {
                     // What the conditions that led here read from non-deterministic functions is recorded first.
-                    if (Expressions.ExpressionRecorder.Of(RootExecutionId(copy)) is { } recorder)
+                    if (Expressions.ExpressionRecorder.Of(RecorderKey(copy)) is { } recorder)
                         await recorder.FlushAsync(run.Journal, cancellationToken).ConfigureAwait(false);
                     nodeRun.StartedSequence = await run.Journal.AppendAsync(new NodeStartedEntry
                     {

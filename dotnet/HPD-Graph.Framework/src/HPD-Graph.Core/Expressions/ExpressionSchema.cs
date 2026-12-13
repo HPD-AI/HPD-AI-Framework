@@ -205,7 +205,18 @@ public static class ExpressionSchema
                 // One value is an enum; a comma list of several is text whose parts are the values.
                 schema["x-hpd-values"] = new JsonArray([.. option.Values.Select(value => (JsonNode?)value)]);
                 if (option.CommaList)
+                {
+                    // Comma-separated text, or a list of the values.
+                    schema.Remove("type");
                     schema["x-hpd-comma-list"] = true;
+                    schema["anyOf"] = new JsonArray(
+                        new JsonObject { ["type"] = "string" },
+                        new JsonObject
+                        {
+                            ["type"] = "array",
+                            ["items"] = new JsonObject { ["enum"] = new JsonArray([.. option.Values.Select(value => (JsonNode?)value)]) }
+                        });
+                }
                 else
                     schema["enum"] = new JsonArray([.. option.Values.Select(value => (JsonNode?)value)]);
             }
