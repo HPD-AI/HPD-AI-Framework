@@ -1,3 +1,4 @@
+using HPD.Graph.Core.Expressions;
 using System.Collections.Concurrent;
 using System.Runtime.CompilerServices;
 using System.Threading.Channels;
@@ -210,8 +211,8 @@ public partial class GraphOrchestrator<TContext> : IGraphOrchestrator<TContext>
                 {
                     SourceNodeId = backEdge.SourceNodeId,
                     TargetNodeId = backEdge.TargetNodeId,
-                    ConditionDescription = backEdge.Condition?.GetDescription(),
-                    TriggerValue = GetTriggerValue(backEdge.Condition, outputs),
+                    ConditionDescription = backEdge.Edge.DescribeCondition(),
+                    TriggerValue = GetTriggerValue(backEdge.When, outputs, context),
                     IterationIndex = iteration,
                     GraphContext = CreateGraphExecutionContext(context)
                 });
@@ -225,13 +226,29 @@ public partial class GraphOrchestrator<TContext> : IGraphOrchestrator<TContext>
         return (triggeredNodes, triggeredEdges);
     }
 
-    private static object? GetTriggerValue(EdgeCondition? condition, Dictionary<string, object> outputs)
+    // The value of the first path the condition reads.
+    private static object? GetTriggerValue(Abstractions.Expressions.Expression? condition, Dictionary<string, object> outputs, TContext context)
     {
-        if (condition?.Field == null)
-            return null;
-
-        outputs.TryGetValue(condition.Field, out var value);
-        return value;
+        var pending = new Stack<Abstractions.Expressions.Expression>();
+        if (condition is not null)
+            pending.Push(condition);
+        while (pending.TryPop(out var current))
+        {
+            switch (current)
+            {
+                case Abstractions.Expressions.PathExpression path:
+                    return ExpressionValues.TryRead(path.Parsed, outputs, context, out var value) ? value : null;
+                case Abstractions.Expressions.OperatorExpression op:
+                    for (var index = op.Arguments.Count - 1; index >= 0; index--)
+                        pending.Push(op.Arguments[index]);
+                    break;
+                case Abstractions.Expressions.TextExpression text:
+                    for (var index = text.Parts.Count - 1; index >= 0; index--)
+                        pending.Push(text.Parts[index]);
+                    break;
+            }
+        }
+        return null;
     }
 
     #endregion
@@ -765,6 +782,7 @@ public partial class GraphOrchestrator<TContext> : IGraphOrchestrator<TContext>
         // NEW: Pre-execution condition check - skip if no incoming edge conditions are met
         // PHASE 4: Now async to support temporal operators (delay, schedule, retry)
         var (shouldSkip, skipDetails) = await EvaluateSkipConditions(context, node, cancellationToken);
+        await RecordExpressionValuesAsync(context, cancellationToken);
         if (shouldSkip)
         {
             context.Log("Orchestrator",
@@ -959,6 +977,29 @@ public partial class GraphOrchestrator<TContext> : IGraphOrchestrator<TContext>
 
     private const string ApprovalTimedOut = "APPROVAL_TIMEOUT";
 
+    // The results of non-deterministic functions the node's conditions read are journaled before the node acts on them.
+    private static async Task RecordExpressionValuesAsync(TContext context, CancellationToken cancellationToken)
+    {
+        if (NodeRunOf(context)?.Run.Journal is { } journal &&
+            Expressions.ExpressionRecorder.Of(RootExecutionId(context)) is { } recorder)
+            await recorder.FlushAsync(journal, cancellationToken).ConfigureAwait(false);
+    }
+
+    private static bool ApprovalApplies(
+        TContext context, Node node, Abstractions.Expressions.Expression when, Dictionary<string, object> outputs)
+    {
+        try
+        {
+            return ExpressionEvaluator.Test(when, ExpressionScope.ForApproval(context, outputs, node.Id));
+        }
+        catch (Abstractions.Expressions.ExpressionException exception)
+        {
+            throw new Abstractions.Expressions.ExpressionException(exception.Code,
+                $"The approval condition of node '{node.Id}' ({when.GetDescription()}) failed: {exception.Detail}",
+                exception.Operator, exception.Limit, exception);
+        }
+    }
+
     // Turns a node's success into what its approval allows: the success itself, a skip when it is rejected, or a
     // failure when nobody answers in time.
     private async Task<NodeExecutionResult> ApproveAsync(
@@ -971,8 +1012,9 @@ public partial class GraphOrchestrator<TContext> : IGraphOrchestrator<TContext>
             return result;
 
         var outputs = success.PortOutputs.TryGetValue(0, out var port) ? port : new Dictionary<string, object>();
-        if (approval.When is { } when &&
-            !ConditionEvaluator.Evaluate(when, outputs, context, new Edge { From = node.Id, To = node.Id }))
+        var applies = approval.When is not { } when || ApprovalApplies(context, node, when, outputs);
+        await RecordExpressionValuesAsync(context, cancellationToken);
+        if (!applies)
             return result;
 
         // The node has run. What it produced is journaled before anyone is asked, so that an execution resumed while
@@ -1409,7 +1451,7 @@ public partial class GraphOrchestrator<TContext> : IGraphOrchestrator<TContext>
                     if (rawOutputs != null)
                     {
                         // Conditional edges first, so a default edge supplies the outputs only when no other does.
-                        foreach (var edge in portGroup.OrderBy(e => e.Condition?.Type == ConditionType.Default))
+                        foreach (var edge in portGroup.OrderBy(e => e.IsDefault))
                         {
                             if (EdgeRouting.IsFollowed(context, edge, rawOutputs))
                             {
@@ -1426,7 +1468,7 @@ public partial class GraphOrchestrator<TContext> : IGraphOrchestrator<TContext>
                             {
                                 // Condition not met - skip this edge
                                 context.Log("Orchestrator",
-                                    $"Edge condition not met: {edge.From}:port{fromPort} -> {edge.To} ({edge.Condition?.GetDescription() ?? "N/A"})",
+                                    $"Edge condition not met: {edge.From}:port{fromPort} -> {edge.To} ({edge.DescribeCondition() ?? "N/A"})",
                                     LogLevel.Debug, nodeId: node.Id);
                             }
                         }
@@ -2227,6 +2269,8 @@ public partial class GraphOrchestrator<TContext> : IGraphOrchestrator<TContext>
     /// - All source nodes have completed
     /// - No incoming edge conditions evaluate to true (including unconditional and default edges)
     /// </remarks>
+    private static bool IsUnconditional(Edge edge) => edge.When is null && edge.Upstream is null && !edge.IsDefault;
+
     private async Task<(bool ShouldSkip, string Details)> EvaluateSkipConditions(TContext context, Node node, CancellationToken cancellationToken)
     {
         // Get all incoming edges
@@ -2345,7 +2389,7 @@ public partial class GraphOrchestrator<TContext> : IGraphOrchestrator<TContext>
                 var sourcePolicy = context.ExecutionLedger.TerminalPolicies.TryGetValue(edge.From, out var terminalPolicy)
                     ? terminalPolicy : context.Graph.GetNode(edge.From)?.ErrorPolicy;
                 if (sourcePolicy?.Mode == PropagationMode.Isolate && context.InternalFailedNodes.ContainsKey(edge.From)
-                    && (edge.Condition is null || edge.Condition.Type == ConditionType.Always))
+                    && IsUnconditional(edge))
                     return (false, "Unconditional dependency on an isolated terminal failure.");
                 evaluatedEdges.Add($"{edge.From}→{edge.To}: no outputs");
                 failedEdgeSources.Add(edge.From);
@@ -2359,7 +2403,7 @@ public partial class GraphOrchestrator<TContext> : IGraphOrchestrator<TContext>
                 nodeId: node.Id);
 
             // Unconditional edge (no condition) = active path exists, unless it is a case or its limit is used up
-            if (edge.Condition == null)
+            if (IsUnconditional(edge))
             {
                 var predicateMet = EdgeRouting.IsFollowed(context, edge, outputs);
                 if (!predicateMet)
@@ -2384,7 +2428,7 @@ public partial class GraphOrchestrator<TContext> : IGraphOrchestrator<TContext>
             }
 
             // Default edge = followed only when no other edge of its group is
-            if (edge.Condition.Type == ConditionType.Default)
+            if (edge.IsDefault)
             {
                 var followed = EdgeRouting.IsFollowed(context, edge, outputs);
                 if (!followed)
@@ -2411,12 +2455,11 @@ public partial class GraphOrchestrator<TContext> : IGraphOrchestrator<TContext>
 
             // Evaluate the condition (use new overload that supports upstream conditions)
             var conditionMet = EdgeRouting.IsFollowed(context, edge, outputs);
-            var conditionDesc = edge.Condition.GetDescription() ?? edge.Condition.Type.ToString();
+            var conditionDesc = edge.DescribeCondition()!;
 
             // Emit condition evaluation diagnostic
-            var actualVal = outputs != null && edge.Condition?.Field != null && outputs.TryGetValue(edge.Condition.Field, out var fv) ? fv?.ToString() : "(not found)";
             context.EmitDebug("EvaluateSkipConditions",
-                $"Condition {conditionDesc}: field={edge.Condition?.Field}, actual='{actualVal}', expected='{edge.Condition?.Value}', result={conditionMet}",
+                $"Condition {conditionDesc}: result={conditionMet}",
                 nodeId: node.Id);
 
             if (conditionMet)
@@ -2440,22 +2483,12 @@ public partial class GraphOrchestrator<TContext> : IGraphOrchestrator<TContext>
                 evaluatedEdges.Add($"{edge.From}→{edge.To}: {conditionDesc} (not met)");
                 failedEdgeSources.Add(edge.From);
 
-                // Get actual value for debugging
-                string? actualValue = null;
-                if (edge.Condition.Field != null && outputs != null &&
-                    outputs.TryGetValue(edge.Condition.Field, out var fieldValue))
-                {
-                    actualValue = fieldValue?.ToString();
-                }
-
                 // Emit edge condition failed event
                 Emit(context, new Abstractions.Events.EdgeConditionFailedEvent
                 {
                     FromNodeId = edge.From,
                     ToNodeId = edge.To,
                     ConditionDescription = conditionDesc,
-                    ActualValue = actualValue,
-                    ExpectedValue = edge.Condition.Value?.ToString(),
                     GraphContext = CreateGraphExecutionContext(context)
                 });
             }
@@ -2771,7 +2804,10 @@ public partial class GraphOrchestrator<TContext> : IGraphOrchestrator<TContext>
     // An inner graph runs on behalf of the outer one, so the run's inputs are its inputs too.
     private static void CopyGraphInputs(TContext from, Context.GraphContext to)
     {
-        foreach (var name in from.Channels.ChannelNames.Where(name => name.StartsWith("input:", StringComparison.Ordinal)).ToList())
+        // Inputs, and what expressions read of the execution: its journaled start and its recorder.
+        foreach (var name in from.Channels.ChannelNames.Where(name =>
+                     name.StartsWith("input:", StringComparison.Ordinal) ||
+                     name.StartsWith(Expressions.ExpressionScope.ChannelPrefix, StringComparison.Ordinal)).ToList())
         {
             if (from.Channels[name].Get<object>() is { } value)
                 to.Channels[name].Set(value);
@@ -2849,7 +2885,7 @@ public partial class GraphOrchestrator<TContext> : IGraphOrchestrator<TContext>
                 .Where(context.Channels.Contains)
                 .Select(name => context.Channels[name].Get<Dictionary<string, object>>())
                 .FirstOrDefault(values => values is not null);
-            if (!ConditionValues.TryRead(node.MapOver, before, context, out over) || over is null)
+            if (!ExpressionValues.TryRead(node.MapOver, before, context, out over) || over is null)
                 throw new InvalidOperationException($"Map node '{node.Id}' found nothing at '{node.MapOver}'.");
             inputChannelName = node.MapOver;
         }

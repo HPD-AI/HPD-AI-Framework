@@ -88,6 +88,9 @@ public sealed record Graph
     /// </summary>
     public Execution.CloningPolicy CloningPolicy { get; init; } = Execution.CloningPolicy.LazyClone;
 
+    /// <summary>The bounds on each of the graph's expressions: edge conditions and approval conditions.</summary>
+    public Expressions.ExpressionLimits ExpressionLimits { get; init; } = Expressions.ExpressionLimits.Default;
+
     /// <summary>
     /// Get a node by ID.
     /// </summary>
@@ -361,9 +364,9 @@ public sealed record Graph
         // Add edges with labels for conditions
         foreach (var edge in Edges)
         {
-            if (edge.Condition != null)
+            if (edge.DescribeCondition() is { } description)
             {
-                var conditionLabel = EscapeMermaidLabel(edge.Condition.GetDescription() ?? "condition");
+                var conditionLabel = EscapeMermaidLabel(description);
                 sb.AppendLine($"    {edge.From} -->|{conditionLabel}| {edge.To}");
             }
             else

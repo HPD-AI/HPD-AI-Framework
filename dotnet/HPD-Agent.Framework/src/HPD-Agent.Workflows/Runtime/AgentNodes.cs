@@ -3,6 +3,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using HPD.Graph.Abstractions.Execution;
+using HPD.Graph.Abstractions.Expressions;
 using HPD.Graph.Abstractions.Graph;
 using HPD.Graph.Abstractions.Serialization;
 using HPD.Graph.Core.Builders;
@@ -185,7 +186,7 @@ public sealed class AgentNodeSettings
         string message = NodeApproval.DefaultMessage,
         TimeSpan? timeout = null,
         ApprovalTimeoutAction onTimeout = ApprovalTimeoutAction.Fail,
-        EdgeCondition? when = null,
+        Expression? when = null,
         string? description = null)
     {
         Approval = new NodeApproval

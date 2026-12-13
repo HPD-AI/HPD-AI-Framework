@@ -1,5 +1,7 @@
+using HPD.Graph.Core.Expressions;
 using System.Globalization;
 using System.Text.Json;
+using HPD.Graph.Abstractions.Expressions;
 using HPD.Graph.Abstractions.Artifacts;
 using HPD.Graph.Abstractions.Caching;
 using HPD.Graph.Abstractions.Config;
@@ -30,9 +32,10 @@ public sealed class GraphConfigCompiler
         ArgumentNullException.ThrowIfNull(config);
 
         ValidateGraphConfig(config);
+        var limits = config.ExpressionLimits ?? ExpressionLimits.Default;
 
         var nodes = config.Nodes.Values
-            .Select(CompileNode)
+            .Select(node => CompileNode(node, limits))
             .ToList();
 
         EnsureEndpointNode(nodes, config.EntryNodeId, NodeType.Start, "Start");
@@ -44,7 +47,7 @@ public sealed class GraphConfigCompiler
             Name = config.Name,
             Version = config.GraphVersion,
             Nodes = nodes,
-            Edges = config.Edges.Select(CompileEdge).ToList(),
+            Edges = config.Edges.Select(edge => CompileEdge(edge, limits)).ToList(),
             EntryNodeId = config.EntryNodeId,
             ExitNodeId = config.ExitNodeId,
             OutputNodes = config.OutputNodes,
@@ -54,7 +57,8 @@ public sealed class GraphConfigCompiler
             MaxParallelExecutions = config.MaxParallelExecutions,
             ExecutionTimeout = config.ExecutionTimeout,
             CloningPolicy = CompileCloningPolicy(config.CloningPolicy),
-            IterationOptions = CompileIterationOptions(config.IterationOptions)
+            IterationOptions = CompileIterationOptions(config.IterationOptions),
+            ExpressionLimits = limits
         };
         RecoveryValidation.Validate(graph);
         return graph;
@@ -110,7 +114,7 @@ public sealed class GraphConfigCompiler
         return Compile(subGraph);
     }
 
-    private Node CompileNode(NodeConfig config)
+    private Node CompileNode(NodeConfig config, ExpressionLimits limits)
     {
         return new Node
         {
@@ -130,7 +134,7 @@ public sealed class GraphConfigCompiler
                 {
                     Message = approval.Message ?? NodeApproval.DefaultMessage,
                     Description = approval.Description,
-                    When = CompileCondition(approval.When),
+                    When = CompileExpression(approval.When, limits, $"the approval condition of node '{config.Id}'"),
                     Timeout = approval.Timeout,
                     OnTimeout = approval.OnTimeout
                 }
@@ -181,7 +185,7 @@ public sealed class GraphConfigCompiler
         return config?.Clone();
     }
 
-    private static Edge CompileEdge(EdgeConfig config)
+    private static Edge CompileEdge(EdgeConfig config, ExpressionLimits limits)
     {
         return new Edge
         {
@@ -192,7 +196,9 @@ public sealed class GraphConfigCompiler
             Priority = config.Priority,
             CaseGroup = config.CaseGroup,
             MaxTraversals = config.MaxTraversals,
-            Condition = CompileCondition(config.Condition),
+            When = CompileExpression(config.When, limits, $"the condition of the edge '{config.From}' -> '{config.To}'"),
+            Upstream = config.Upstream,
+            IsDefault = config.IsDefault,
             Delay = config.Delay,
             RetryPolicy = CompileEdgeRetryPolicy(config.RetryPolicy),
             CloningPolicy = config.CloningPolicy is null ? null : CompileCloningPolicy(config.CloningPolicy),
@@ -286,63 +292,13 @@ public sealed class GraphConfigCompiler
         };
     }
 
-    private static EdgeCondition? CompileCondition(ConditionConfig? config)
+    // Operators, arity, options and literal operand types are checked when the graph is loaded. Names that are not
+    // built-in operators are taken to be functions the host registers; the run checks them against its registry.
+    private static Expression? CompileExpression(Expression? expression, ExpressionLimits limits, string where)
     {
-        if (config is null)
-        {
-            return null;
-        }
-
-        return config.Type switch
-        {
-            ConditionKindConfig.Always => new EdgeCondition { Type = ConditionType.Always },
-            ConditionKindConfig.Default => new EdgeCondition { Type = ConditionType.Default },
-            ConditionKindConfig.FieldEquals => FieldCondition(ConditionType.FieldEquals, config),
-            ConditionKindConfig.FieldNotEquals => FieldCondition(ConditionType.FieldNotEquals, config),
-            ConditionKindConfig.FieldGreaterThan => FieldCondition(ConditionType.FieldGreaterThan, config),
-            ConditionKindConfig.FieldGreaterThanOrEqual => FieldCondition(ConditionType.FieldGreaterThanOrEqual, config),
-            ConditionKindConfig.FieldLessThan => FieldCondition(ConditionType.FieldLessThan, config),
-            ConditionKindConfig.FieldLessThanOrEqual => FieldCondition(ConditionType.FieldLessThanOrEqual, config),
-            ConditionKindConfig.FieldContains => FieldCondition(ConditionType.FieldContains, config),
-            ConditionKindConfig.FieldContainsAny => FieldCondition(ConditionType.FieldContainsAny, config),
-            ConditionKindConfig.FieldContainsAll => FieldCondition(ConditionType.FieldContainsAll, config),
-            ConditionKindConfig.FieldStartsWith => TextCondition(ConditionType.FieldStartsWith, config),
-            ConditionKindConfig.FieldEndsWith => TextCondition(ConditionType.FieldEndsWith, config),
-            ConditionKindConfig.FieldMatchesRegex => TextCondition(ConditionType.FieldMatchesRegex, config),
-            ConditionKindConfig.In => FieldCondition(ConditionType.In, config),
-            ConditionKindConfig.NotIn => FieldCondition(ConditionType.NotIn, config),
-            ConditionKindConfig.IsTrue => FieldCondition(ConditionType.IsTrue, config),
-            ConditionKindConfig.IsFalse => FieldCondition(ConditionType.IsFalse, config),
-            ConditionKindConfig.Custom => new EdgeCondition
-            {
-                Type = ConditionType.Custom,
-                Name = config.Name,
-                Args = config.Args
-            },
-            ConditionKindConfig.FieldExists => FieldCondition(ConditionType.FieldExists, config),
-            ConditionKindConfig.FieldNotExists => FieldCondition(ConditionType.FieldNotExists, config),
-            ConditionKindConfig.FieldEmpty => FieldCondition(ConditionType.FieldIsEmpty, config),
-            ConditionKindConfig.FieldNotEmpty => FieldCondition(ConditionType.FieldIsNotEmpty, config),
-            ConditionKindConfig.UpstreamOneSuccess => new EdgeCondition { Type = ConditionType.UpstreamOneSuccess },
-            ConditionKindConfig.UpstreamAllDone => new EdgeCondition { Type = ConditionType.UpstreamAllDone },
-            ConditionKindConfig.UpstreamAllDoneOneSuccess => new EdgeCondition { Type = ConditionType.UpstreamAllDoneOneSuccess },
-            ConditionKindConfig.All => new EdgeCondition
-            {
-                Type = ConditionType.And,
-                Conditions = config.All?.Select(CompileCondition).Where(c => c != null).Cast<EdgeCondition>().ToList()
-            },
-            ConditionKindConfig.Any => new EdgeCondition
-            {
-                Type = ConditionType.Or,
-                Conditions = config.Any?.Select(CompileCondition).Where(c => c != null).Cast<EdgeCondition>().ToList()
-            },
-            ConditionKindConfig.Not => new EdgeCondition
-            {
-                Type = ConditionType.Not,
-                Conditions = config.Not is null ? Array.Empty<EdgeCondition>() : new[] { CompileCondition(config.Not)! }
-            },
-            _ => throw new ArgumentOutOfRangeException(nameof(config), config.Type, "Unsupported condition type.")
-        };
+        if (expression is not null && ExpressionRegistry.BuiltIn.Check(expression, limits, unregisteredFunctions: true) is [var issue, ..])
+            throw new ExpressionException(issue.Code, $"In {where}: {issue.Message} (at {issue.At})");
+        return expression;
     }
 
     private static MapErrorMode? CompileMapErrorMode(MapErrorModeConfig? config)
@@ -711,55 +667,6 @@ public sealed class GraphConfigCompiler
         return commaIndex < 0
             ? typeName
             : typeName[..commaIndex].Trim();
-    }
-
-    // Text matches also say "IgnoreCase" among their regular expression options.
-    private static EdgeCondition TextCondition(ConditionType type, ConditionConfig config) =>
-        FieldCondition(type, config) with
-        {
-            RegexOptions = config.IgnoreCase
-                ? config.RegexOptions is null ? "IgnoreCase" : "IgnoreCase," + config.RegexOptions
-                : config.RegexOptions
-        };
-
-    private static EdgeCondition FieldCondition(ConditionType type, ConditionConfig config)
-    {
-        return new EdgeCondition
-        {
-            Type = type,
-            Field = config.Field,
-            Value = GetConditionValue(config),
-            ValuePath = config.ValuePath,
-            IgnoreCase = config.IgnoreCase,
-            RegexOptions = config.RegexOptions
-        };
-    }
-
-    private static object? GetConditionValue(ConditionConfig config)
-    {
-        if (config.Values is { Count: > 0 })
-        {
-            return config.Values.Select(ReadConditionValue).ToArray();
-        }
-
-        if (config.Pattern is not null)
-        {
-            return config.Pattern;
-        }
-
-        return config.Value is null ? null : ReadConditionValue(config.Value.Value);
-    }
-
-    private static object? ReadConditionValue(JsonElement value)
-    {
-        if (value.ValueKind == JsonValueKind.Array)
-            return value.EnumerateArray().Select(ReadConditionValue).ToList();
-
-        var converted = GraphJsonValue.ToObject(value);
-        // Preserve the original JSON only when converting it would round a comparison operand.
-        return value.ValueKind == JsonValueKind.Number && !ConditionValues.AreEqual(value, converted, ignoreCase: false)
-            ? value.Clone()
-            : converted;
     }
 
     private static EdgeRetryPolicy? CompileEdgeRetryPolicy(EdgeRetryPolicyConfig? config)

@@ -1,3 +1,5 @@
+using HPD.Graph.Tests.Helpers;
+using HPD.Graph.Abstractions.Expressions;
 using FluentAssertions;
 using HPD.Events.Core;
 using HPD.Graph.Abstractions.Events;
@@ -94,7 +96,7 @@ public class NodeApprovalTests
         var approver = Answers(false);
 
         var (ran, _) = await Run(node => node.RequiresApproval(
-            when: new EdgeCondition { Type = ConditionType.FieldEquals, Field = "text", Value = "something else" }), approver);
+            when: Expr.Op("equals", Expr.P("text"), Expr.V("something else"))), approver);
 
         approver.Asked.Should().BeEmpty();
         ran.Should().Equal("draft", "publish");
@@ -189,7 +191,7 @@ public class NodeApprovalTests
                   message: Publish?
                   timeout: "00:05:00"
                   onTimeout: Approve
-                  when: { type: FieldEquals, field: text, value: draft }
+                  when: { equals: [ "${text}", draft ] }
               plain:
                 handler: publish
                 approval: {}
@@ -206,7 +208,7 @@ public class NodeApprovalTests
         approval.Message.Should().Be("Publish?");
         approval.Timeout.Should().Be(TimeSpan.FromMinutes(5));
         approval.OnTimeout.Should().Be(ApprovalTimeoutAction.Approve);
-        approval.When!.Field.Should().Be("text");
+        ((OperatorExpression)approval.When!).Arguments[0].Should().Be(Expression.Path("text"));
         graph.GetNode("plain")!.Approval.Should().Be(new NodeApproval());
         GraphValidator.Validate(graph).Errors.Should().BeEmpty();
     }

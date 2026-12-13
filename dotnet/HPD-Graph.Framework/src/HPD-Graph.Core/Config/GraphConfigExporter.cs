@@ -34,6 +34,9 @@ public sealed class GraphConfigExporter
             ExecutionTimeout = graph.ExecutionTimeout,
             CloningPolicy = ExportCloningPolicy(graph.CloningPolicy),
             IterationOptions = ExportIterationOptions(graph.IterationOptions),
+            ExpressionLimits = graph.ExpressionLimits == HPD.Graph.Abstractions.Expressions.ExpressionLimits.Default
+                ? null
+                : graph.ExpressionLimits,
             Nodes = graph.Nodes
                 .Where(node => node.Id != graph.EntryNodeId && node.Id != graph.ExitNodeId)
                 .ToDictionary(node => node.Id, ExportNode, StringComparer.Ordinal),
@@ -62,7 +65,7 @@ public sealed class GraphConfigExporter
                 {
                     Message = approval.Message,
                     Description = approval.Description,
-                    When = ExportCondition(approval.When),
+                    When = approval.When,
                     Timeout = approval.Timeout,
                     OnTimeout = approval.OnTimeout
                 }
@@ -116,7 +119,9 @@ public sealed class GraphConfigExporter
             Priority = edge.Priority,
             CaseGroup = edge.CaseGroup,
             MaxTraversals = edge.MaxTraversals,
-            Condition = ExportCondition(edge.Condition),
+            When = edge.When,
+            Upstream = edge.Upstream,
+            IsDefault = edge.IsDefault,
             Delay = edge.Delay,
             RetryPolicy = ExportEdgeRetryPolicy(edge.RetryPolicy),
             CloningPolicy = edge.CloningPolicy is null ? null : ExportCloningPolicy(edge.CloningPolicy.Value),
@@ -368,88 +373,6 @@ public sealed class GraphConfigExporter
             AffectedNodes = policy.AffectedNodes,
             ExhaustionMode = policy.ExhaustionMode is null ? null : Enum.Parse<PropagationModeConfig>(policy.ExhaustionMode.Value.ToString()),
             FallbackNodeId = policy.FallbackNodeId
-        };
-    }
-
-    private static ConditionConfig? ExportCondition(EdgeCondition? condition)
-    {
-        if (condition is null)
-        {
-            return null;
-        }
-
-        return condition.Type switch
-        {
-            ConditionType.Always => new ConditionConfig { Type = ConditionKindConfig.Always },
-            ConditionType.Default => new ConditionConfig { Type = ConditionKindConfig.Default },
-            ConditionType.FieldEquals => FieldCondition(ConditionKindConfig.FieldEquals, condition),
-            ConditionType.FieldNotEquals => FieldCondition(ConditionKindConfig.FieldNotEquals, condition),
-            ConditionType.FieldGreaterThan => FieldCondition(ConditionKindConfig.FieldGreaterThan, condition),
-            ConditionType.FieldGreaterThanOrEqual => FieldCondition(ConditionKindConfig.FieldGreaterThanOrEqual, condition),
-            ConditionType.FieldLessThan => FieldCondition(ConditionKindConfig.FieldLessThan, condition),
-            ConditionType.FieldLessThanOrEqual => FieldCondition(ConditionKindConfig.FieldLessThanOrEqual, condition),
-            ConditionType.FieldContains => FieldCondition(ConditionKindConfig.FieldContains, condition),
-            ConditionType.FieldContainsAny => FieldCondition(ConditionKindConfig.FieldContainsAny, condition),
-            ConditionType.FieldContainsAll => FieldCondition(ConditionKindConfig.FieldContainsAll, condition),
-            ConditionType.FieldStartsWith => FieldCondition(ConditionKindConfig.FieldStartsWith, condition),
-            ConditionType.FieldEndsWith => FieldCondition(ConditionKindConfig.FieldEndsWith, condition),
-            ConditionType.FieldMatchesRegex => FieldCondition(ConditionKindConfig.FieldMatchesRegex, condition),
-            ConditionType.In => FieldCondition(ConditionKindConfig.In, condition),
-            ConditionType.NotIn => FieldCondition(ConditionKindConfig.NotIn, condition),
-            ConditionType.IsTrue => FieldCondition(ConditionKindConfig.IsTrue, condition),
-            ConditionType.IsFalse => FieldCondition(ConditionKindConfig.IsFalse, condition),
-            ConditionType.Custom => new ConditionConfig
-            {
-                Type = ConditionKindConfig.Custom,
-                Name = condition.Name,
-                Args = condition.Args is null
-                    ? null
-                    : GraphJsonValue.ToJsonElement(condition.Args, $"arguments of condition '{condition.Name}'")
-            },
-            ConditionType.FieldExists => FieldCondition(ConditionKindConfig.FieldExists, condition),
-            ConditionType.FieldNotExists => FieldCondition(ConditionKindConfig.FieldNotExists, condition),
-            ConditionType.FieldIsEmpty => FieldCondition(ConditionKindConfig.FieldEmpty, condition),
-            ConditionType.FieldIsNotEmpty => FieldCondition(ConditionKindConfig.FieldNotEmpty, condition),
-            ConditionType.UpstreamOneSuccess => new ConditionConfig { Type = ConditionKindConfig.UpstreamOneSuccess },
-            ConditionType.UpstreamAllDone => new ConditionConfig { Type = ConditionKindConfig.UpstreamAllDone },
-            ConditionType.UpstreamAllDoneOneSuccess => new ConditionConfig { Type = ConditionKindConfig.UpstreamAllDoneOneSuccess },
-            ConditionType.And => new ConditionConfig
-            {
-                Type = ConditionKindConfig.All,
-                All = condition.Conditions?.Select(ExportCondition).Where(c => c != null).Cast<ConditionConfig>().ToList()
-            },
-            ConditionType.Or => new ConditionConfig
-            {
-                Type = ConditionKindConfig.Any,
-                Any = condition.Conditions?.Select(ExportCondition).Where(c => c != null).Cast<ConditionConfig>().ToList()
-            },
-            ConditionType.Not => new ConditionConfig
-            {
-                Type = ConditionKindConfig.Not,
-                Not = condition.Conditions?.Select(ExportCondition).FirstOrDefault(c => c != null)
-            },
-            _ => throw new NotSupportedException($"Condition '{condition.Type}' cannot be exported.")
-        };
-    }
-
-    private static ConditionConfig FieldCondition(ConditionKindConfig type, EdgeCondition condition)
-    {
-        // "IgnoreCase" may arrive as a regular expression option; it is written as the condition's own flag.
-        var options = (condition.RegexOptions ?? "")
-            .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
-            .ToList();
-        var ignoreCase = condition.IgnoreCase |
-            options.RemoveAll(option => string.Equals(option, "IgnoreCase", StringComparison.OrdinalIgnoreCase)) > 0;
-        return new ConditionConfig
-        {
-            ValuePath = condition.ValuePath,
-            IgnoreCase = ignoreCase,
-            RegexOptions = options.Count == 0 ? null : string.Join(",", options),
-            Type = type,
-            Field = condition.Field,
-            Value = condition.Value is null
-                ? null
-                : GraphJsonValue.ToJsonElement(condition.Value, $"edge condition '{condition.Field ?? condition.Type.ToString()}'")
         };
     }
 

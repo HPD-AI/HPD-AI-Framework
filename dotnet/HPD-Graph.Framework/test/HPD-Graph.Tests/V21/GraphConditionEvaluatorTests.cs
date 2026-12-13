@@ -1,3 +1,5 @@
+using HPD.Graph.Tests.Helpers;
+using HPD.Graph.Abstractions.Expressions;
 using FluentAssertions;
 using HPD.Graph.Abstractions.Graph;
 using HPD.Graph.Core.Orchestration;
@@ -12,16 +14,11 @@ public sealed class GraphConditionEvaluatorTests
     [InlineData(9, 10, false)]
     public void Evaluate_FieldGreaterThanOrEqual_UsesInclusiveNumericComparison(int actual, int threshold, bool expected)
     {
-        var condition = new EdgeCondition
-        {
-            Type = ConditionType.FieldGreaterThanOrEqual,
-            Field = "score",
-            Value = threshold
-        };
+        var condition = Expr.Op("gte", Expr.P("score"), Expr.V(threshold));
 
         var outputs = new Dictionary<string, object> { ["score"] = actual };
 
-        ConditionEvaluator.Evaluate(condition, outputs, null, null).Should().Be(expected);
+        Expr.Holds(condition, outputs, null, null).Should().Be(expected);
     }
 
     [Theory]
@@ -30,16 +27,11 @@ public sealed class GraphConditionEvaluatorTests
     [InlineData(11, 10, false)]
     public void Evaluate_FieldLessThanOrEqual_UsesInclusiveNumericComparison(int actual, int threshold, bool expected)
     {
-        var condition = new EdgeCondition
-        {
-            Type = ConditionType.FieldLessThanOrEqual,
-            Field = "score",
-            Value = threshold
-        };
+        var condition = Expr.Op("lte", Expr.P("score"), Expr.V(threshold));
 
         var outputs = new Dictionary<string, object> { ["score"] = actual };
 
-        ConditionEvaluator.Evaluate(condition, outputs, null, null).Should().Be(expected);
+        Expr.Holds(condition, outputs, null, null).Should().Be(expected);
     }
 
     [Fact]
@@ -51,31 +43,16 @@ public sealed class GraphConditionEvaluatorTests
             ["score"] = document.RootElement.GetProperty("score").Clone()
         };
 
-        var condition = new EdgeCondition
-        {
-            Type = ConditionType.FieldGreaterThanOrEqual,
-            Field = "score",
-            Value = 10
-        };
+        var condition = Expr.Op("gte", Expr.P("score"), Expr.V(10));
 
-        ConditionEvaluator.Evaluate(condition, outputs, null, null).Should().BeTrue();
+        Expr.Holds(condition, outputs, null, null).Should().BeTrue();
     }
 
     [Fact]
     public void EdgeCondition_GetDescription_DescribesInclusiveComparisons()
     {
-        new EdgeCondition
-        {
-            Type = ConditionType.FieldGreaterThanOrEqual,
-            Field = "score",
-            Value = 10
-        }.GetDescription().Should().Be("score >= 10");
+        Expr.Op("gte", Expr.P("score"), Expr.V(10)).GetDescription().Should().Be("score >= 10");
 
-        new EdgeCondition
-        {
-            Type = ConditionType.FieldLessThanOrEqual,
-            Field = "score",
-            Value = 10
-        }.GetDescription().Should().Be("score <= 10");
+        Expr.Op("lte", Expr.P("score"), Expr.V(10)).GetDescription().Should().Be("score <= 10");
     }
 }

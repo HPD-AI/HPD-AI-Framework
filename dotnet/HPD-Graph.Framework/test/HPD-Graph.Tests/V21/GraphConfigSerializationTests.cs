@@ -1,3 +1,4 @@
+using HPD.Graph.Abstractions.Expressions;
 using System.Text.Json;
 using HPD.Graph.Abstractions.Config;
 using HPD.Graph.Abstractions.Graph;
@@ -125,12 +126,7 @@ internal static class GraphConfigSerializationTests
                     MaxWaitTime = TimeSpan.FromMinutes(1),
                     ExhaustedBehavior = EdgeRetryExhaustedBehaviorConfig.SkipNode,
                 },
-                Condition = new ConditionConfig
-                {
-                    Type = ConditionKindConfig.FieldEquals,
-                    Field = "status",
-                    Value = JsonDocument.Parse("\"ready\"").RootElement.Clone(),
-                },
+                When = Expression.Operator("equals", Expression.Path("status"), Expression.Constant("ready")),
                 Metadata = new Dictionary<string, string> { ["edge"] = "start-read" },
             },
         ],

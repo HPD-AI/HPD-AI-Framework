@@ -1,3 +1,4 @@
+using HPD.Graph.Abstractions.Expressions;
 using FluentAssertions;
 using HPD.Graph.Tests.Helpers;
 using HPD.Graph.Abstractions.Graph;
@@ -168,18 +169,8 @@ public class EndToEndWorkflowTests
             .AddHandlerNode("failure_path", "SuccessHandler")
             .AddEndNode()
             .AddEdge("start", "decision")
-            .AddEdge("decision", "success_path", new EdgeCondition
-            {
-                Type = ConditionType.FieldEquals,
-                Field = "output",
-                Value = "success"
-            })
-            .AddEdge("decision", "failure_path", new EdgeCondition
-            {
-                Type = ConditionType.FieldNotEquals,
-                Field = "output",
-                Value = "success"
-            })
+            .AddEdge("decision", "success_path", Expr.Op("equals", Expr.P("output"), Expr.V("success")))
+            .AddEdge("decision", "failure_path", Expr.Op("notEquals", Expr.P("output"), Expr.V("success")))
             .AddEdge("success_path", "end")
             .AddEdge("failure_path", "end")
             .Build();
@@ -207,18 +198,8 @@ public class EndToEndWorkflowTests
             .AddHandlerNode("high_path", "SuccessHandler")
             .AddEndNode()
             .AddEdge("start", "counter")
-            .AddEdge("counter", "low_path", new EdgeCondition
-            {
-                Type = ConditionType.FieldLessThan,
-                Field = "count",
-                Value = 5
-            })
-            .AddEdge("counter", "high_path", new EdgeCondition
-            {
-                Type = ConditionType.FieldGreaterThan,
-                Field = "count",
-                Value = 5
-            })
+            .AddEdge("counter", "low_path", Expr.Op("lt", Expr.P("count"), Expr.V(5)))
+            .AddEdge("counter", "high_path", Expr.Op("gt", Expr.P("count"), Expr.V(5)))
             .AddEdge("low_path", "end")
             .AddEdge("high_path", "end")
             .Build();
@@ -403,12 +384,7 @@ public class EndToEndWorkflowTests
             .AddEndNode()
             .AddEdge("start", "router")
             .AddEdge("router", "always_path")  // Unconditional
-            .AddEdge("router", "conditional_path", new EdgeCondition
-            {
-                Type = ConditionType.FieldEquals,
-                Field = "output",
-                Value = "success"
-            })
+            .AddEdge("router", "conditional_path", Expr.Op("equals", Expr.P("output"), Expr.V("success")))
             .AddEdge("always_path", "merge")
             .AddEdge("conditional_path", "merge")
             .AddEdge("merge", "end")

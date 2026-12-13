@@ -1,3 +1,4 @@
+using HPD.Graph.Abstractions.Expressions;
 using HPD.Agent;
 using HPD.Agent.Workflows;
 using HPD.RAG.Core.Pipeline;
@@ -142,8 +143,8 @@ public sealed class RagGraphBuilderExtensionsTests
 
         var edge = pipeline.Graph.Edges.Single(edge => edge.From == "read" && edge.To == "fallback");
 
-        Assert.NotNull(edge.Condition);
-        Assert.Equal(ConditionType.Default, edge.Condition!.Type);
+        Assert.True(edge.IsDefault);
+        Assert.Null(edge.When);
     }
 
     [Fact]
@@ -171,10 +172,9 @@ public sealed class RagGraphBuilderExtensionsTests
             pipeline.Graph.Edges.Where(edge => edge.From is "a" or "b"),
             edge =>
             {
-                Assert.NotNull(edge.Condition);
-                Assert.Equal(ConditionType.FieldEquals, edge.Condition!.Type);
-                Assert.Equal("ready", edge.Condition.Field);
-                Assert.Equal(true, edge.Condition.Value);
+                Assert.Equal(
+                    Expression.Operator("equals", Expression.Path("ready"), Expression.Constant(true)),
+                    edge.When);
             });
     }
 

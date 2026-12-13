@@ -65,7 +65,7 @@ Load the file with `AgentWorkflow.FromFile("report.yaml")` and register its `Gra
 
 ## Routing, outputs, and approvals
 
-HPD-Graph supplies conditional edges, loops, maps, subgraphs, failure handling, and approvals. Agent nodes add structured output, handoffs, input templates, thread retention, and per-run agent settings. Register code steps with `AddWorkflowHandler` and conditions with `AddWorkflowCondition`.
+HPD-Graph supplies conditional edges, loops, maps, subgraphs, failure handling, and approvals. Agent nodes add structured output, handoffs, input templates, thread retention, and per-run agent settings. Register code steps with `AddWorkflowHandler`, and functions that expressions call (a function that returns a boolean is a condition) with `AddWorkflowFunction`.
 
 Observe a run through its root thread and descendants. Approval and permission requests use the runtime's ordinary event and response mechanisms. Workflows and their agents use the runtime's composition and authorization rules.
 

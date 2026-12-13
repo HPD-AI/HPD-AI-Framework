@@ -1,3 +1,4 @@
+using HPD.Graph.Abstractions.Expressions;
 using FluentAssertions;
 using HPD.Graph.Tests.Helpers;
 using HPD.Graph.Abstractions.Execution;
@@ -34,18 +35,8 @@ public class IterativeExecutionTests
             .AddHandlerNode("process", "RetryHandler")
             .AddEndNode()
             .AddEdge("start", "process")
-            .AddEdge("process", "process", new EdgeCondition
-            {
-                Type = ConditionType.FieldEquals,
-                Field = "retry",
-                Value = true
-            })
-            .AddEdge("process", "end", new EdgeCondition
-            {
-                Type = ConditionType.FieldEquals,
-                Field = "retry",
-                Value = false
-            })
+            .AddEdge("process", "process", Expr.Op("equals", Expr.P("retry"), Expr.V(true)))
+            .AddEdge("process", "end", Expr.Op("equals", Expr.P("retry"), Expr.V(false)))
             .Build();
 
         var context = new GraphContext("retry-test", graph, services);
@@ -76,16 +67,8 @@ public class IterativeExecutionTests
             .AddEndNode()
             .AddEdge("start", "init")
             .AddEdge("init", "counter")
-            .AddEdge("counter", "counter", new EdgeCondition
-            {
-                Type = ConditionType.FieldLessThan,
-                Field = "count",
-                Value = 3
-            })
-            .AddEdge("counter", "end", new EdgeCondition
-            {
-                Type = ConditionType.Default
-            })
+            .AddEdge("counter", "counter", Expr.Op("lt", Expr.P("count"), Expr.V(3)))
+            .AddDefaultEdge("counter", "end")
             .Build();
 
         var context = new GraphContext("counting-test", graph, services);
@@ -145,18 +128,8 @@ public class IterativeExecutionTests
             .AddHandlerNode("loop", "InfiniteRetryHandler")
             .AddEndNode()
             .AddEdge("start", "loop")
-            .AddEdge("loop", "loop", new EdgeCondition
-            {
-                Type = ConditionType.FieldEquals,
-                Field = "continue",
-                Value = true
-            })
-            .AddEdge("loop", "end", new EdgeCondition
-            {
-                Type = ConditionType.FieldEquals,
-                Field = "continue",
-                Value = false
-            })
+            .AddEdge("loop", "loop", Expr.Op("equals", Expr.P("continue"), Expr.V(true)))
+            .AddEdge("loop", "end", Expr.Op("equals", Expr.P("continue"), Expr.V(false)))
             .Build();
 
         // Set max iterations to 5
@@ -194,18 +167,8 @@ public class IterativeExecutionTests
             .AddEndNode()
             .AddEdge("start", "A")
             .AddEdge("A", "D")
-            .AddEdge("D", "A", new EdgeCondition
-            {
-                Type = ConditionType.FieldEquals,
-                Field = "iterate",
-                Value = true
-            })
-            .AddEdge("D", "end", new EdgeCondition
-            {
-                Type = ConditionType.FieldEquals,
-                Field = "iterate",
-                Value = false
-            })
+            .AddEdge("D", "A", Expr.Op("equals", Expr.P("iterate"), Expr.V(true)))
+            .AddEdge("D", "end", Expr.Op("equals", Expr.P("iterate"), Expr.V(false)))
             .Build();
 
         // Verify graph has back-edges
@@ -250,18 +213,8 @@ public class IterativeExecutionTests
             .AddEdge("A", "C")
             .AddEdge("B", "D")
             .AddEdge("C", "D")
-            .AddEdge("D", "A", new EdgeCondition
-            {
-                Type = ConditionType.FieldEquals,
-                Field = "iterate",
-                Value = true
-            })
-            .AddEdge("D", "end", new EdgeCondition
-            {
-                Type = ConditionType.FieldEquals,
-                Field = "iterate",
-                Value = false
-            })
+            .AddEdge("D", "A", Expr.Op("equals", Expr.P("iterate"), Expr.V(true)))
+            .AddEdge("D", "end", Expr.Op("equals", Expr.P("iterate"), Expr.V(false)))
             .Build();
 
         // Verify graph structure
@@ -316,18 +269,8 @@ public class IterativeExecutionTests
             .AddEdge("A", "B")
             .AddEdge("B", "C")
             .AddEdge("C", "D")
-            .AddEdge("D", "C", new EdgeCondition
-            {
-                Type = ConditionType.FieldEquals,
-                Field = "retry",
-                Value = true
-            })
-            .AddEdge("D", "end", new EdgeCondition
-            {
-                Type = ConditionType.FieldEquals,
-                Field = "retry",
-                Value = false
-            })
+            .AddEdge("D", "C", Expr.Op("equals", Expr.P("retry"), Expr.V(true)))
+            .AddEdge("D", "end", Expr.Op("equals", Expr.P("retry"), Expr.V(false)))
             .Build();
 
         var context = new GraphContext("partial-retry-test", graph, services);
@@ -362,18 +305,8 @@ public class IterativeExecutionTests
             .AddHandlerNode("loop", "IterationCountingHandler")
             .AddEndNode()
             .AddEdge("start", "loop")
-            .AddEdge("loop", "loop", new EdgeCondition
-            {
-                Type = ConditionType.FieldEquals,
-                Field = "continue",
-                Value = true
-            })
-            .AddEdge("loop", "end", new EdgeCondition
-            {
-                Type = ConditionType.FieldEquals,
-                Field = "continue",
-                Value = false
-            })
+            .AddEdge("loop", "loop", Expr.Op("equals", Expr.P("continue"), Expr.V(true)))
+            .AddEdge("loop", "end", Expr.Op("equals", Expr.P("continue"), Expr.V(false)))
             .Build();
 
         var context = new GraphContext("iter-count-test", graph, services);
@@ -401,18 +334,8 @@ public class IterativeExecutionTests
             .AddHandlerNode("process", "SuccessHandler")
             .AddEndNode()
             .AddEdge("start", "process")
-            .AddEdge("process", "process", new EdgeCondition
-            {
-                Type = ConditionType.FieldEquals,
-                Field = "output",
-                Value = "never_happens"
-            })
-            .AddEdge("process", "end", new EdgeCondition
-            {
-                Type = ConditionType.FieldEquals,
-                Field = "output",
-                Value = "success"
-            })
+            .AddEdge("process", "process", Expr.Op("equals", Expr.P("output"), Expr.V("never_happens")))
+            .AddEdge("process", "end", Expr.Op("equals", Expr.P("output"), Expr.V("success")))
             .Build();
 
         var context = new GraphContext("no-trigger-test", graph, services);
@@ -445,16 +368,8 @@ public class IterativeExecutionTests
             .AddEdge("start", "A")
             .AddEdge("A", "B")
             // Back-edge from B to A with a condition
-            .AddEdge("B", "A", new EdgeCondition
-            {
-                Type = ConditionType.FieldLessThan,
-                Field = "executions",
-                Value = 3
-            })
-            .AddEdge("B", "end", new EdgeCondition
-            {
-                Type = ConditionType.Default
-            })
+            .AddEdge("B", "A", Expr.Op("lt", Expr.P("executions"), Expr.V(3)))
+            .AddDefaultEdge("B", "end")
             .Build();
 
         var context = new GraphContext("multi-back-edge-test", graph, services);
@@ -498,18 +413,8 @@ public class IterativeExecutionTests
             .AddEdge("C", "D")
             .AddEdge("D", "E")
             .AddEdge("E", "F")
-            .AddEdge("F", "A", new EdgeCondition
-            {
-                Type = ConditionType.FieldEquals,
-                Field = "iterate",
-                Value = true
-            })
-            .AddEdge("F", "end", new EdgeCondition
-            {
-                Type = ConditionType.FieldEquals,
-                Field = "iterate",
-                Value = false
-            })
+            .AddEdge("F", "A", Expr.Op("equals", Expr.P("iterate"), Expr.V(true)))
+            .AddEdge("F", "end", Expr.Op("equals", Expr.P("iterate"), Expr.V(false)))
             .Build();
 
         var context = new GraphContext("deep-chain-test", graph, services);
@@ -557,18 +462,8 @@ public class IterativeExecutionTests
             .AddEdge("B", "merge")
             .AddEdge("C", "merge")
             .AddEdge("merge", "D")
-            .AddEdge("D", "split", new EdgeCondition
-            {
-                Type = ConditionType.FieldEquals,
-                Field = "iterate",
-                Value = true
-            })
-            .AddEdge("D", "end", new EdgeCondition
-            {
-                Type = ConditionType.FieldEquals,
-                Field = "iterate",
-                Value = false
-            })
+            .AddEdge("D", "split", Expr.Op("equals", Expr.P("iterate"), Expr.V(true)))
+            .AddEdge("D", "end", Expr.Op("equals", Expr.P("iterate"), Expr.V(false)))
             .Build();
 
         var context = new GraphContext("nested-diamond-test", graph, services);
@@ -614,31 +509,11 @@ public class IterativeExecutionTests
             .AddEdge("A", "B")
             .AddEdge("A", "D")
             .AddEdge("B", "C")
-            .AddEdge("C", "B", new EdgeCondition
-            {
-                Type = ConditionType.FieldEquals,
-                Field = "iterate",
-                Value = true
-            })
-            .AddEdge("C", "end", new EdgeCondition
-            {
-                Type = ConditionType.FieldEquals,
-                Field = "iterate",
-                Value = false
-            })
+            .AddEdge("C", "B", Expr.Op("equals", Expr.P("iterate"), Expr.V(true)))
+            .AddEdge("C", "end", Expr.Op("equals", Expr.P("iterate"), Expr.V(false)))
             .AddEdge("D", "E")
-            .AddEdge("E", "D", new EdgeCondition
-            {
-                Type = ConditionType.FieldEquals,
-                Field = "iterate",
-                Value = true
-            })
-            .AddEdge("E", "end", new EdgeCondition
-            {
-                Type = ConditionType.FieldEquals,
-                Field = "iterate",
-                Value = false
-            })
+            .AddEdge("E", "D", Expr.Op("equals", Expr.P("iterate"), Expr.V(true)))
+            .AddEdge("E", "end", Expr.Op("equals", Expr.P("iterate"), Expr.V(false)))
             .Build();
 
         var context = new GraphContext("parallel-threads-test", graph, services);
@@ -672,18 +547,8 @@ public class IterativeExecutionTests
             .AddHandlerNode("loop", "IterationCountingHandler")
             .AddEndNode()
             .AddEdge("start", "loop")
-            .AddEdge("loop", "loop", new EdgeCondition
-            {
-                Type = ConditionType.FieldEquals,
-                Field = "continue",
-                Value = true
-            })
-            .AddEdge("loop", "end", new EdgeCondition
-            {
-                Type = ConditionType.FieldEquals,
-                Field = "continue",
-                Value = false
-            })
+            .AddEdge("loop", "loop", Expr.Op("equals", Expr.P("continue"), Expr.V(true)))
+            .AddEdge("loop", "end", Expr.Op("equals", Expr.P("continue"), Expr.V(false)))
             .Build();
 
         // Override MaxIterations to allow 50 iterations
@@ -733,18 +598,8 @@ public class IterativeExecutionTests
         var graph = builder
             .AddEdge("start", "A")
             .AddEdge("merge", "D")
-            .AddEdge("D", "A", new EdgeCondition
-            {
-                Type = ConditionType.FieldEquals,
-                Field = "iterate",
-                Value = true
-            })
-            .AddEdge("D", "end", new EdgeCondition
-            {
-                Type = ConditionType.FieldEquals,
-                Field = "iterate",
-                Value = false
-            })
+            .AddEdge("D", "A", Expr.Op("equals", Expr.P("iterate"), Expr.V(true)))
+            .AddEdge("D", "end", Expr.Op("equals", Expr.P("iterate"), Expr.V(false)))
             .Build();
 
         var context = new GraphContext("wide-parallel-test", graph, services);
@@ -782,18 +637,8 @@ public class IterativeExecutionTests
             .AddEndNode()
             .AddEdge("start", "accumulator")
             .AddEdge("accumulator", "controller")
-            .AddEdge("controller", "accumulator", new EdgeCondition
-            {
-                Type = ConditionType.FieldEquals,
-                Field = "iterate",
-                Value = true
-            })
-            .AddEdge("controller", "end", new EdgeCondition
-            {
-                Type = ConditionType.FieldEquals,
-                Field = "iterate",
-                Value = false
-            })
+            .AddEdge("controller", "accumulator", Expr.Op("equals", Expr.P("iterate"), Expr.V(true)))
+            .AddEdge("controller", "end", Expr.Op("equals", Expr.P("iterate"), Expr.V(false)))
             .Build();
 
         var context = new GraphContext("channel-reset-test", graph, services);

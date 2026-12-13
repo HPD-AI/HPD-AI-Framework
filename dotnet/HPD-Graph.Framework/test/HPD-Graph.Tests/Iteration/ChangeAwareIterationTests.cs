@@ -1,3 +1,4 @@
+using HPD.Graph.Abstractions.Expressions;
 using FluentAssertions;
 using HPD.Graph.Tests.Helpers;
 using HPD.Graph.Abstractions.Events;
@@ -35,18 +36,8 @@ public class ChangeAwareIterationTests
             .AddHandlerNode("loop", "IterationControlHandler")
             .AddEndNode()
             .AddEdge("start", "loop")
-            .AddEdge("loop", "loop", new EdgeCondition
-            {
-                Type = ConditionType.FieldEquals,
-                Field = "iterate",
-                Value = true
-            })
-            .AddEdge("loop", "end", new EdgeCondition
-            {
-                Type = ConditionType.FieldEquals,
-                Field = "iterate",
-                Value = false
-            })
+            .AddEdge("loop", "loop", Expr.Op("equals", Expr.P("iterate"), Expr.V(true)))
+            .AddEdge("loop", "end", Expr.Op("equals", Expr.P("iterate"), Expr.V(false)))
             .Build();
 
         var graphWithOptions = graph with
@@ -83,18 +74,8 @@ public class ChangeAwareIterationTests
             .AddHandlerNode("loop", "ConvergingHandler")
             .AddEndNode()
             .AddEdge("start", "loop")
-            .AddEdge("loop", "loop", new EdgeCondition
-            {
-                Type = ConditionType.FieldEquals,
-                Field = "continue",
-                Value = true
-            })
-            .AddEdge("loop", "end", new EdgeCondition
-            {
-                Type = ConditionType.FieldEquals,
-                Field = "continue",
-                Value = false
-            })
+            .AddEdge("loop", "loop", Expr.Op("equals", Expr.P("continue"), Expr.V(true)))
+            .AddEdge("loop", "end", Expr.Op("equals", Expr.P("continue"), Expr.V(false)))
             .Build();
 
         // Enable auto-convergence
@@ -134,18 +115,8 @@ public class ChangeAwareIterationTests
             .AddHandlerNode("loop", "TimestampHandler")
             .AddEndNode()
             .AddEdge("start", "loop")
-            .AddEdge("loop", "loop", new EdgeCondition
-            {
-                Type = ConditionType.FieldEquals,
-                Field = "continue",
-                Value = true
-            })
-            .AddEdge("loop", "end", new EdgeCondition
-            {
-                Type = ConditionType.FieldEquals,
-                Field = "continue",
-                Value = false
-            })
+            .AddEdge("loop", "loop", Expr.Op("equals", Expr.P("continue"), Expr.V(true)))
+            .AddEdge("loop", "end", Expr.Op("equals", Expr.P("continue"), Expr.V(false)))
             .Build();
 
         // Ignore volatile timestamp fields during convergence checks.
@@ -195,18 +166,8 @@ public class ChangeAwareIterationTests
             .AddEdge("start", "B")
             .AddEdge("B", "C")
             .AddEdge("C", "D")
-            .AddEdge("D", "B", new EdgeCondition
-            {
-                Type = ConditionType.FieldEquals,
-                Field = "iterate",
-                Value = true
-            })
-            .AddEdge("D", "end", new EdgeCondition
-            {
-                Type = ConditionType.FieldEquals,
-                Field = "iterate",
-                Value = false
-            })
+            .AddEdge("D", "B", Expr.Op("equals", Expr.P("iterate"), Expr.V(true)))
+            .AddEdge("D", "end", Expr.Op("equals", Expr.P("iterate"), Expr.V(false)))
             .Build();
 
         var graphWithOptions = graph with
@@ -244,18 +205,8 @@ public class ChangeAwareIterationTests
             .AddHandlerNode("loop", "ConvergingHandler")
             .AddEndNode()
             .AddEdge("start", "loop")
-            .AddEdge("loop", "loop", new EdgeCondition
-            {
-                Type = ConditionType.FieldEquals,
-                Field = "continue",
-                Value = true
-            })
-            .AddEdge("loop", "end", new EdgeCondition
-            {
-                Type = ConditionType.FieldEquals,
-                Field = "continue",
-                Value = false
-            })
+            .AddEdge("loop", "loop", Expr.Op("equals", Expr.P("continue"), Expr.V(true)))
+            .AddEdge("loop", "end", Expr.Op("equals", Expr.P("continue"), Expr.V(false)))
             .Build();
 
         var graphWithOptions = graph with
@@ -296,18 +247,8 @@ public class ChangeAwareIterationTests
             .AddHandlerNode("loop", "IterationControlHandler")
             .AddEndNode()
             .AddEdge("start", "loop")
-            .AddEdge("loop", "loop", new EdgeCondition
-            {
-                Type = ConditionType.FieldEquals,
-                Field = "iterate",
-                Value = true
-            })
-            .AddEdge("loop", "end", new EdgeCondition
-            {
-                Type = ConditionType.FieldEquals,
-                Field = "iterate",
-                Value = false
-            })
+            .AddEdge("loop", "loop", Expr.Op("equals", Expr.P("iterate"), Expr.V(true)))
+            .AddEdge("loop", "end", Expr.Op("equals", Expr.P("iterate"), Expr.V(false)))
             .Build();
 
         var graphWithOptions = graph with

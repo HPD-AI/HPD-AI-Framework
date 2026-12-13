@@ -568,4 +568,106 @@ public sealed class JournalExecutionTests
         (await JournalAsync()).OfType<NodeSettledEntry>().Select(entry => entry.NodePath)
             .Should().Equal("sub/first", "sub/second", "sub");
     }
+
+    /// <summary>Records the date-time each call is given.</summary>
+    private sealed class SeesNow : HPD.Graph.Abstractions.Expressions.IGraphFunction
+    {
+        public ConcurrentQueue<string> Seen { get; } = new();
+
+        public HPD.Graph.Abstractions.Expressions.OperatorDescriptor Descriptor { get; } = new(
+            "seesNow", HPD.Graph.Abstractions.Expressions.OperatorCategory.Function, 1, 1,
+            [HPD.Graph.Abstractions.Expressions.ExpressionTypes.DateTime], HPD.Graph.Abstractions.Expressions.ExpressionTypes.Boolean,
+            Approximate: false, AcceptsMissing: false, Symbol: null, "Records now.", [], [], []);
+
+        public System.Text.Json.JsonElement Invoke(HPD.Graph.Abstractions.Expressions.GraphFunctionContext context)
+        {
+            Seen.Enqueue(context.Arguments[0].GetString()!);
+            return System.Text.Json.JsonDocument.Parse("true").RootElement.Clone();
+        }
+    }
+
+    [Fact]
+    public async Task NowIsTheJournaledStartTime_SoAResumedExecutionSeesTheSameValue()
+    {
+        var seen = new SeesNow();
+        var collection = new ServiceCollection();
+        foreach (var name in new[] { "a", "b" })
+            collection.AddSingleton<IGraphNodeHandler<GraphContext>>(new Step(name, _runs, Returns()));
+        collection.AddSingleton<HPD.Graph.Abstractions.Expressions.IGraphFunction>(seen);
+        var services = collection.BuildServiceProvider();
+        var graph = new GraphBuilder().WithName("now")
+            .AddHandlerNode("a", "a", "a")
+            .AddHandlerNode("b", "b", "b")
+            .Start("a")
+            .From("a").To("b").When(HPD.Graph.Abstractions.Expressions.ExpressionJson.Parse("""{"seesNow": {"now": []}}"""))
+            .Done()
+            .Build();
+
+        await CrashAsync(graph, services, entry => Settled(entry, "b"));
+        await Task.Delay(20);
+        var context = await ResumeAsync(graph, services);
+
+        context.CompletedNodes.Should().Contain("b");
+        var started = (await JournalAsync()).OfType<ExecutionStartedEntry>().Single().At;
+        seen.Seen.Should().HaveCountGreaterThanOrEqualTo(2);
+        seen.Seen.Distinct().Should().ContainSingle().Which.Should().Be(
+            HPD.Graph.Core.Expressions.DateValues.Write(started));
+    }
+
+    /// <summary>A function whose result changes on every call, as a clock or random source would.</summary>
+    private sealed class Counter(bool deterministic) : HPD.Graph.Abstractions.Expressions.IGraphFunction
+    {
+        private int _calls;
+
+        public int Calls => _calls;
+
+        public bool IsDeterministic => deterministic;
+
+        public HPD.Graph.Abstractions.Expressions.OperatorDescriptor Descriptor { get; } = new(
+            "counter", HPD.Graph.Abstractions.Expressions.OperatorCategory.Function, 0, 0, [],
+            HPD.Graph.Abstractions.Expressions.ExpressionTypes.Number,
+            Approximate: false, AcceptsMissing: false, Symbol: null, "Counts its calls.", [], [], []);
+
+        public System.Text.Json.JsonElement Invoke(HPD.Graph.Abstractions.Expressions.GraphFunctionContext context) =>
+            System.Text.Json.JsonDocument.Parse(Interlocked.Increment(ref _calls).ToString()).RootElement.Clone();
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ANonDeterministicFunctionsResultIsJournaled_AndAResumedRunReadsIt(bool deterministic)
+    {
+        var counter = new Counter(deterministic);
+        var collection = new ServiceCollection();
+        foreach (var name in new[] { "a", "b" })
+            collection.AddSingleton<IGraphNodeHandler<GraphContext>>(new Step(name, _runs, Returns()));
+        collection.AddSingleton<HPD.Graph.Abstractions.Expressions.IGraphFunction>(counter);
+        var services = collection.BuildServiceProvider();
+        var graph = new GraphBuilder().WithName("counter")
+            .AddHandlerNode("a", "a", "a")
+            .AddHandlerNode("b", "b", "b")
+            .Start("a")
+            .From("a").To("b").When(HPD.Graph.Abstractions.Expressions.ExpressionJson.Parse("""{"equals": [{"counter": []}, 1]}"""))
+            .Done()
+            .Build();
+
+        await CrashAsync(graph, services, entry => Settled(entry, "b"));
+        var context = await ResumeAsync(graph, services);
+
+        var recorded = (await JournalAsync()).OfType<ExpressionValueRecordedEntry>().ToList();
+        if (deterministic)
+        {
+            // Nothing is recorded: each evaluation, before and after the resume, calls the function again.
+            recorded.Should().BeEmpty();
+            counter.Calls.Should().BeGreaterThan(2);
+        }
+        else
+        {
+            // Called once: every later evaluation, on resume too, reads the journaled result.
+            recorded.Should().ContainSingle().Which.Function.Should().Be("counter");
+            recorded[0].Value.GetInt32().Should().Be(1);
+            counter.Calls.Should().Be(1);
+            context.CompletedNodes.Should().Contain("b");
+        }
+    }
 }

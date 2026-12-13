@@ -2,6 +2,7 @@ using System.Text.Json;
 using HPD.Graph.Abstractions.Artifacts;
 using HPD.Graph.Abstractions.Config;
 using HPD.Graph.Abstractions.Execution;
+using HPD.Graph.Abstractions.Expressions;
 using HPD.Graph.Abstractions.Graph;
 using HPD.Graph.Abstractions.Context;
 using HPD.Graph.Abstractions.Serialization;
@@ -327,7 +328,7 @@ public class GraphBuilder
     /// <param name="maxTraversals">How many times each of these edges may be followed; null does not limit them.</param>
     public GraphBuilder AddSwitch(
         string from,
-        IReadOnlyList<(EdgeCondition When, string To)> cases,
+        IReadOnlyList<(Expression When, string To)> cases,
         string? defaultTo = null,
         int? maxTraversals = null)
     {
@@ -337,17 +338,19 @@ public class GraphBuilder
             throw new ArgumentException("A switch needs at least one case.", nameof(cases));
         // One node may have several switches; each is its own group.
         var group = $"switch{_edges.Count(edge => edge.From == from && edge.CaseGroup is not null)}";
-        var all = cases.Select(item => (item.When, item.To))
-            .Concat(defaultTo is null
-                ? []
-                : [(When: new EdgeCondition { Type = ConditionType.Default }, To: defaultTo)])
+        var all = cases.Select(item => ((Expression?)item.When, item.To))
+            .Concat(defaultTo is null ? [] : [((Expression?)null, defaultTo)])
             .ToList();
         for (var index = 0; index < all.Count; index++)
         {
             var (when, to) = all[index];
             AddEdge(from, to, edge =>
             {
-                edge.WithCondition(when).InCaseGroup(group).WithPriority(index);
+                if (when is null)
+                    edge.AsDefault();
+                else
+                    edge.When(when);
+                edge.InCaseGroup(group).WithPriority(index);
                 if (maxTraversals is { } limit)
                     edge.WithMaxTraversals(limit);
             });
@@ -415,61 +418,23 @@ public class GraphBuilder
     // ========================================
 
     /// <summary>
-    /// Set upstream state condition on all incoming edges to a node.
-    /// WARNING: This will replace any existing data-based conditions on those edges.
+    /// Sets how the upstream nodes of <paramref name="targetNodeId"/> must have settled, on every edge into it.
+    /// The edges keep their conditions; both must hold.
     /// </summary>
-    /// <param name="targetNodeId">Node ID to apply condition to</param>
-    /// <param name="upstreamCondition">Upstream condition type</param>
-    /// <returns>This builder for chaining</returns>
-    /// <exception cref="ArgumentException">If condition is not an upstream condition type</exception>
-    /// <exception cref="InvalidOperationException">If node has no incoming edges or edges have conflicting conditions</exception>
-    public GraphBuilder WithUpstreamCondition(string targetNodeId, ConditionType upstreamCondition)
+    /// <exception cref="InvalidOperationException">The node has no incoming edges, or one of them is a default edge.</exception>
+    public GraphBuilder WithUpstream(string targetNodeId, UpstreamRule rule)
     {
-        if (upstreamCondition != ConditionType.UpstreamOneSuccess &&
-            upstreamCondition != ConditionType.UpstreamAllDone &&
-            upstreamCondition != ConditionType.UpstreamAllDoneOneSuccess)
-        {
-            throw new ArgumentException(
-                $"Condition type must be upstream condition, got: {upstreamCondition}",
-                nameof(upstreamCondition));
-        }
-
-        // Find all edges pointing to targetNodeId
-        var incomingEdges = _edges.Where(e => e.To == targetNodeId).ToList();
-
-        if (incomingEdges.Count == 0)
+        var incoming = _edges.Where(e => e.To == targetNodeId).ToList();
+        if (incoming.Count == 0)
             throw new InvalidOperationException($"Node {targetNodeId} has no incoming edges");
-
-        // Check if any edges already have non-default conditions
-        var edgesWithConditions = incomingEdges
-            .Where(e => e.Condition != null &&
-                        e.Condition.Type != ConditionType.Always)
-            .ToList();
-
-        if (edgesWithConditions.Count > 0)
-        {
-            var edgeList = string.Join(", ", edgesWithConditions.Select(e => $"{e.From} → {e.To}"));
+        if (incoming.FirstOrDefault(e => e.IsDefault) is { } fallback)
             throw new InvalidOperationException(
-                $"Cannot set upstream condition on node {targetNodeId}: " +
-                $"The following edges already have conditions: {edgeList}. " +
-                "Upstream conditions replace existing edge conditions. " +
-                "Remove existing conditions first or use separate nodes for different conditions.");
-        }
+                $"Cannot set an upstream rule on node {targetNodeId}: the edge {fallback.From} → {fallback.To} is a default edge.");
 
-        // Set condition on all incoming edges
-        for (int i = 0; i < _edges.Count; i++)
+        for (var i = 0; i < _edges.Count; i++)
         {
-            var edge = _edges[i];
-            if (edge.To == targetNodeId)
-            {
-                _edges[i] = edge with
-                {
-                    Condition = new EdgeCondition
-                    {
-                        Type = upstreamCondition
-                    }
-                };
-            }
+            if (_edges[i].To == targetNodeId)
+                _edges[i] = _edges[i] with { Upstream = rule };
         }
 
         return this;
@@ -482,7 +447,7 @@ public class GraphBuilder
     /// <returns>This builder for chaining</returns>
     public GraphBuilder RequireOneSuccess(string targetNodeId)
     {
-        return WithUpstreamCondition(targetNodeId, ConditionType.UpstreamOneSuccess);
+        return WithUpstream(targetNodeId, UpstreamRule.OneSuccess);
     }
 
     /// <summary>
@@ -492,7 +457,7 @@ public class GraphBuilder
     /// <returns>This builder for chaining</returns>
     public GraphBuilder RequireAllDone(string targetNodeId)
     {
-        return WithUpstreamCondition(targetNodeId, ConditionType.UpstreamAllDone);
+        return WithUpstream(targetNodeId, UpstreamRule.AllDone);
     }
 
     /// <summary>
@@ -502,7 +467,7 @@ public class GraphBuilder
     /// <returns>This builder for chaining</returns>
     public GraphBuilder RequirePartialSuccess(string targetNodeId)
     {
-        return WithUpstreamCondition(targetNodeId, ConditionType.UpstreamAllDoneOneSuccess);
+        return WithUpstream(targetNodeId, UpstreamRule.AllDoneOneSuccess);
     }
 
     /// <summary>
@@ -943,7 +908,7 @@ public class NodeBuilder
         string message = Abstractions.Execution.NodeApproval.DefaultMessage,
         TimeSpan? timeout = null,
         Abstractions.Execution.ApprovalTimeoutAction onTimeout = Abstractions.Execution.ApprovalTimeoutAction.Fail,
-        EdgeCondition? when = null,
+        Expression? when = null,
         string? description = null) =>
         RequiresApproval(new Abstractions.Execution.NodeApproval
         {
@@ -1125,7 +1090,9 @@ public class EdgeBuilder
 {
     private readonly string _from;
     private readonly string _to;
-    private EdgeCondition? _condition;
+    private Expression? _when;
+    private UpstreamRule? _upstream;
+    private bool _isDefault;
     private Func<EdgePredicateContext, bool>? _predicate;
     private readonly Dictionary<string, string> _metadata = new();
     private string? _caseGroup;
@@ -1143,12 +1110,24 @@ public class EdgeBuilder
         _to = to;
     }
 
-    /// <summary>
-    /// Sets the edge condition.
-    /// </summary>
-    public EdgeBuilder WithCondition(EdgeCondition condition)
+    /// <summary>Follows the edge when <paramref name="condition"/>, an expression computing a boolean, holds.</summary>
+    public EdgeBuilder When(Expression condition)
     {
-        _condition = condition;
+        _when = condition ?? throw new ArgumentNullException(nameof(condition));
+        return this;
+    }
+
+    /// <summary>Follows the edge only when the target's upstream nodes have settled as <paramref name="rule"/> says.</summary>
+    public EdgeBuilder WithUpstream(UpstreamRule rule)
+    {
+        _upstream = rule;
+        return this;
+    }
+
+    /// <summary>Makes the edge the fallback of its source port and case group.</summary>
+    public EdgeBuilder AsDefault()
+    {
+        _isDefault = true;
         return this;
     }
 
@@ -1303,7 +1282,9 @@ public class EdgeBuilder
             Priority = _priority,
             CaseGroup = _caseGroup,
             MaxTraversals = _maxTraversals,
-            Condition = _condition,
+            When = _when,
+            Upstream = _upstream,
+            IsDefault = _isDefault,
             Predicate = _predicate,
             CloningPolicy = _cloningPolicy,
             Delay = _delay,
@@ -1413,53 +1394,54 @@ public sealed class EdgeTargetBuilder
         return this;
     }
 
+    // Each of these writes one operator over a field of the source's outputs; When(Expression) writes any expression.
+
     public EdgeTargetBuilder WhenEquals(string field, object? value) =>
-        WithFieldCondition(ConditionType.FieldEquals, field, value);
+        value is null ? On(ExpressionOperators.IsNull, field) : On(ExpressionOperators.Equals, field, value);
 
     public EdgeTargetBuilder WhenNotEquals(string field, object? value) =>
-        WithFieldCondition(ConditionType.FieldNotEquals, field, value);
+        value is null ? On(ExpressionOperators.Exists, field) : On(ExpressionOperators.NotEquals, field, value);
 
-    public EdgeTargetBuilder WhenGreaterThan(string field, IComparable value) =>
-        WithFieldCondition(ConditionType.FieldGreaterThan, field, value);
+    public EdgeTargetBuilder WhenGreaterThan(string field, IComparable value) => On(ExpressionOperators.Gt, field, value);
 
-    public EdgeTargetBuilder WhenGreaterThanOrEqual(string field, IComparable value) =>
-        WithFieldCondition(ConditionType.FieldGreaterThanOrEqual, field, value);
+    public EdgeTargetBuilder WhenGreaterThanOrEqual(string field, IComparable value) => On(ExpressionOperators.Gte, field, value);
 
-    public EdgeTargetBuilder WhenLessThan(string field, IComparable value) =>
-        WithFieldCondition(ConditionType.FieldLessThan, field, value);
+    public EdgeTargetBuilder WhenLessThan(string field, IComparable value) => On(ExpressionOperators.Lt, field, value);
 
-    public EdgeTargetBuilder WhenLessThanOrEqual(string field, IComparable value) =>
-        WithFieldCondition(ConditionType.FieldLessThanOrEqual, field, value);
+    public EdgeTargetBuilder WhenLessThanOrEqual(string field, IComparable value) => On(ExpressionOperators.Lte, field, value);
 
-    public EdgeTargetBuilder WhenContains(string field, object value) =>
-        WithFieldCondition(ConditionType.FieldContains, field, value);
+    public EdgeTargetBuilder WhenContains(string field, object value) => On(ExpressionOperators.Contains, field, value);
 
     public EdgeTargetBuilder WhenContainsAny(string field, params object[] values) =>
-        WithFieldCondition(ConditionType.FieldContainsAny, field, values);
+        On(ExpressionOperators.ContainsAny, field, (object)values);
 
     public EdgeTargetBuilder WhenContainsAll(string field, params object[] values) =>
-        WithFieldCondition(ConditionType.FieldContainsAll, field, values);
+        On(ExpressionOperators.ContainsAll, field, (object)values);
 
     public EdgeTargetBuilder WhenStartsWith(string field, string value, bool ignoreCase = false) =>
-        WithFieldCondition(ConditionType.FieldStartsWith, field, value, ignoreCase);
+        On(ExpressionOperators.StartsWith, field, value, ignoreCase);
 
     public EdgeTargetBuilder WhenEndsWith(string field, string value, bool ignoreCase = false) =>
-        WithFieldCondition(ConditionType.FieldEndsWith, field, value, ignoreCase);
+        On(ExpressionOperators.EndsWith, field, value, ignoreCase);
 
-    public EdgeTargetBuilder WhenMatchesRegex(string field, string pattern) =>
-        WithFieldCondition(ConditionType.FieldMatchesRegex, field, pattern);
+    public EdgeTargetBuilder WhenMatchesRegex(string field, string pattern) => On(ExpressionOperators.Matches, field, pattern);
 
-    public EdgeTargetBuilder WhenExists(string field) =>
-        WithFieldCondition(ConditionType.FieldExists, field, null);
+    public EdgeTargetBuilder WhenExists(string field) => On(ExpressionOperators.Exists, field);
 
-    public EdgeTargetBuilder WhenNotExists(string field) =>
-        WithFieldCondition(ConditionType.FieldNotExists, field, null);
+    public EdgeTargetBuilder WhenNotExists(string field) => On(ExpressionOperators.NotExists, field);
 
-    public EdgeTargetBuilder WhenEmpty(string field) =>
-        WithFieldCondition(ConditionType.FieldIsEmpty, field, null);
+    public EdgeTargetBuilder WhenEmpty(string field) => On(ExpressionOperators.IsEmpty, field);
 
-    public EdgeTargetBuilder WhenNotEmpty(string field) =>
-        WithFieldCondition(ConditionType.FieldIsNotEmpty, field, null);
+    public EdgeTargetBuilder WhenNotEmpty(string field) => On(ExpressionOperators.IsNotEmpty, field);
+
+    /// <summary>Follows these edges when <paramref name="condition"/>, an expression computing a boolean, holds.</summary>
+    public EdgeTargetBuilder When(Expression condition)
+    {
+        ArgumentNullException.ThrowIfNull(condition);
+        foreach (var edgeBuilder in _edgeBuilders)
+            edgeBuilder.When(condition);
+        return this;
+    }
 
     /// <summary>
     /// Sets a runtime-only predicate for this edge.
@@ -1477,7 +1459,9 @@ public sealed class EdgeTargetBuilder
 
     public EdgeTargetBuilder AsDefault()
     {
-        return WithCondition(new EdgeCondition { Type = ConditionType.Default });
+        foreach (var edgeBuilder in _edgeBuilders)
+            edgeBuilder.AsDefault();
+        return this;
     }
 
     public EdgeTargetBuilder WithDelay(TimeSpan delay)
@@ -1566,25 +1550,24 @@ public sealed class EdgeTargetBuilder
         return _graphBuilder.From(sourceNodeIds);
     }
 
-    public EdgeTargetBuilder WhenIn(string field, params object[] values) =>
-        WithFieldCondition(ConditionType.In, field, values);
+    public EdgeTargetBuilder WhenIn(string field, params object[] values) => On(ExpressionOperators.In, field, (object)values);
 
-    public EdgeTargetBuilder WhenNotIn(string field, params object[] values) =>
-        WithFieldCondition(ConditionType.NotIn, field, values);
+    public EdgeTargetBuilder WhenNotIn(string field, params object[] values) => On(ExpressionOperators.NotIn, field, (object)values);
 
-    public EdgeTargetBuilder WhenTrue(string field) => WithFieldCondition(ConditionType.IsTrue, field, null);
+    public EdgeTargetBuilder WhenTrue(string field) => On(ExpressionOperators.IsTrue, field);
 
-    public EdgeTargetBuilder WhenFalse(string field) => WithFieldCondition(ConditionType.IsFalse, field, null);
-
-    /// <summary>Follows these edges when the named <see cref="IGraphCondition"/> holds.</summary>
-    public EdgeTargetBuilder WhenCustom(string name, object? args = null)
-    {
-        ArgumentException.ThrowIfNullOrWhiteSpace(name);
-        return WithCondition(new EdgeCondition { Type = ConditionType.Custom, Name = name, Args = args });
-    }
+    public EdgeTargetBuilder WhenFalse(string field) => On(ExpressionOperators.IsFalse, field);
 
     /// <summary>Follows these edges when no other conditional edge from the node is followed.</summary>
-    public EdgeTargetBuilder Otherwise() => WithCondition(new EdgeCondition { Type = ConditionType.Default });
+    public EdgeTargetBuilder Otherwise() => AsDefault();
+
+    /// <summary>Follows these edges only when the targets' upstream nodes have settled as <paramref name="rule"/> says.</summary>
+    public EdgeTargetBuilder WithUpstream(UpstreamRule rule)
+    {
+        foreach (var edgeBuilder in _edgeBuilders)
+            edgeBuilder.WithUpstream(rule);
+        return this;
+    }
 
     public EdgeTargetBuilder To(string nextTargetNodeId)
     {
@@ -1604,28 +1587,17 @@ public sealed class EdgeTargetBuilder
         return _graphBuilder;
     }
 
-    private EdgeTargetBuilder WithFieldCondition(ConditionType type, string field, object? value, bool ignoreCase = false)
+    private EdgeTargetBuilder On(string op, string field, object? value = null, bool ignoreCase = false)
     {
         if (string.IsNullOrWhiteSpace(field))
             throw new ArgumentException("Field is required.", nameof(field));
-
-        return WithCondition(new EdgeCondition
-        {
-            Type = type,
-            Field = field,
-            Value = value,
-            RegexOptions = ignoreCase ? "IgnoreCase" : null
-        });
-    }
-
-    private EdgeTargetBuilder WithCondition(EdgeCondition condition)
-    {
-        foreach (var edgeBuilder in _edgeBuilders)
-        {
-            edgeBuilder.WithCondition(condition);
-        }
-
-        return this;
+        var descriptor = ExpressionOperators.Descriptor(op)!;
+        var arguments = new List<Expression> { Expression.Path(field) };
+        if (descriptor.MinArity > 1)
+            arguments.Add(Expression.Constant(value));
+        if (ignoreCase)
+            arguments.Add(Expression.Constant(new Dictionary<string, object?> { ["ignoreCase"] = true }));
+        return When(new OperatorExpression(op, arguments));
     }
 
     private void Commit()
@@ -1673,7 +1645,7 @@ public sealed class FieldRouteBuilder
     public FieldRouteBuilder WhenAny(IEnumerable<object?> values, params string[] targetNodeIds)
     {
         ArgumentNullException.ThrowIfNull(values);
-        _chainBuilder.To(targetNodeIds).WhenContainsAny(_field, values.ToArray()).Done();
+        _chainBuilder.To(targetNodeIds).WhenIn(_field, values.ToArray()!).Done();
         return this;
     }
 

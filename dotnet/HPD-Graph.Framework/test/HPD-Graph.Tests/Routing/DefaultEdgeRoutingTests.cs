@@ -1,3 +1,4 @@
+using HPD.Graph.Abstractions.Expressions;
 using FluentAssertions;
 using HPD.Graph.Abstractions.Graph;
 using HPD.Graph.Abstractions.Handlers;
@@ -22,13 +23,8 @@ public class DefaultEdgeRoutingTests
             .AddHandlerNode("fallback", "SuccessHandler")
             .AddEndNode()
             .AddEdge("start", "source")
-            .AddEdge("source", "matched", new EdgeCondition
-            {
-                Type = ConditionType.FieldEquals,
-                Field = "output",
-                Value = "success"
-            })
-            .AddEdge("source", "fallback", new EdgeCondition { Type = ConditionType.Default })
+            .AddEdge("source", "matched", Expr.Op("equals", Expr.P("output"), Expr.V("success")))
+            .AddDefaultEdge("source", "fallback")
             .AddEdge("matched", "end")
             .AddEdge("fallback", "end")
             .Build();
