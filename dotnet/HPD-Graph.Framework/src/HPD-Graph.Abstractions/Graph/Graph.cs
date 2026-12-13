@@ -451,6 +451,8 @@ public sealed record Graph
                 structureBuilder.AppendLine($"  Timeout:{node.Timeout}");
             if (node.MaxExecutions.HasValue)
                 structureBuilder.AppendLine($"  MaxExecutions:{node.MaxExecutions}");
+            if (node.Join != NodeJoin.Any)
+                structureBuilder.AppendLine($"  Join:{node.Join}");
             if (node.OutputPortCount > 1)
                 structureBuilder.AppendLine($"  OutputPortCount:{node.OutputPortCount}");
         }

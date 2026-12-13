@@ -189,6 +189,12 @@ public sealed record NodeSkippedEvent : GraphEvent
     /// </summary>
     public IReadOnlyList<string>? PotentialSourceNodes { get; init; }
 
+    /// <summary>Why the node was skipped, as a code: <c>ConditionNotMet</c>, <c>DependencySkipped</c> or <c>DependencyFailed</c>.</summary>
+    public HPD.Graph.Abstractions.Execution.SkipReason Code { get; init; } = HPD.Graph.Abstractions.Execution.SkipReason.ConditionNotMet;
+
+    /// <summary>The dependency whose skip or failure skipped this node, for a node that joins with all succeeded.</summary>
+    public string? Dependency { get; init; }
+
     /// <summary>
     /// Override Kind to Diagnostic.
     /// </summary>

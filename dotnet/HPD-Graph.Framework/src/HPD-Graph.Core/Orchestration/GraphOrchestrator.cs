@@ -779,6 +779,24 @@ public partial class GraphOrchestrator<TContext> : IGraphOrchestrator<TContext>
             return;
         }
 
+        // A node that joins on all its dependencies succeeding is skipped, without evaluating its edges, when one did not.
+        if (JoinBlocked(context, node) is { } blocked)
+        {
+            context.Log("Orchestrator", $"Skipping {node.Id}: {blocked.Message}", LogLevel.Information, nodeId: node.Id);
+            Emit(context, new Abstractions.Events.NodeSkippedEvent
+            {
+                NodeId = node.Id,
+                Reason = blocked.Message!,
+                Code = blocked.Reason,
+                Dependency = blocked.Dependency,
+                PotentialSourceNodes = [blocked.Dependency!],
+                GraphContext = CreateGraphExecutionContext(context)
+            });
+            HandleSkipped(context, node, blocked);
+            context.Channels[$"skip_reason:{node.Id}"].Set(blocked.Reason);
+            return;
+        }
+
         // NEW: Pre-execution condition check - skip if no incoming edge conditions are met
         // PHASE 4: Now async to support temporal operators (delay, schedule, retry)
         var (shouldSkip, skipDetails) = await EvaluateSkipConditions(context, node, cancellationToken);
@@ -2233,6 +2251,45 @@ public partial class GraphOrchestrator<TContext> : IGraphOrchestrator<TContext>
 
         NodeRunOf(context)?.Settle(Abstractions.Journal.GraphNodeOutcome.Cancelled);
         throw new GraphNodeCancelledException($"Node {node.Id} was cancelled: {cancelled.Reason}");
+    }
+
+    /// <summary>
+    /// For a node that joins with <see cref="NodeJoin.AllSucceeded"/>, the skip it settles as when a dependency (the
+    /// source of an incoming edge, back edges aside) was skipped or failed; null when it may go on to its edges. An
+    /// incoming edge with an upstream rule hands the decision to the edges.
+    /// </summary>
+    private static NodeExecutionResult.Skipped? JoinBlocked(TContext context, Node node)
+    {
+        if (node.Join != NodeJoin.AllSucceeded)
+            return null;
+        var backEdges = context.Graph.GetBackEdges();
+        var incoming = context.Graph.GetIncomingEdges(node.Id)
+            .Where(edge => edge.From != node.Id && !backEdges.Any(back => back.Edge == edge))
+            .ToList();
+        if (incoming.Any(edge => edge.Upstream is not null))
+            return null;
+
+        foreach (var dependency in incoming.Select(edge => edge.From).Distinct(StringComparer.Ordinal))
+        {
+            if (!context.IsNodeComplete(dependency))
+                continue;
+            var result = context.Channels.Contains($"node_result:{dependency}")
+                ? context.Channels[$"node_result:{dependency}"].Get<NodeExecutionResult>()
+                : null;
+            if (context.InternalFailedNodes.ContainsKey(dependency) || result is NodeExecutionResult.Failure)
+            {
+                return new NodeExecutionResult.Skipped(SkipReason.DependencyFailed,
+                    $"Dependency '{dependency}' failed, and '{node.Id}' runs only when all its dependencies succeed.",
+                    dependency);
+            }
+            if (result is NodeExecutionResult.Skipped)
+            {
+                return new NodeExecutionResult.Skipped(SkipReason.DependencySkipped,
+                    $"Dependency '{dependency}' was skipped, and '{node.Id}' runs only when all its dependencies succeed.",
+                    dependency);
+            }
+        }
+        return null;
     }
 
     /// <summary>

@@ -68,6 +68,9 @@ public sealed record Node
     /// </summary>
     public int? MaxExecutions { get; init; }
 
+    /// <summary>When the node runs, given how the nodes it depends on settled. Default <see cref="NodeJoin.Any"/>.</summary>
+    public NodeJoin Join { get; init; }
+
     /// <summary>
     /// Sub-graph definition (for NodeType.SubGraph).
     /// Either embedded or referenced via SubGraphRef.

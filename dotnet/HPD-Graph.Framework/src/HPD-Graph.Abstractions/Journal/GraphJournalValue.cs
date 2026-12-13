@@ -170,8 +170,8 @@ public sealed class GraphJournalValue
                 writer.WriteString("reason", skipped.Reason.ToString());
                 if (skipped.Message is not null)
                     writer.WriteString("message", skipped.Message);
-                if (skipped.UpstreamFailedNode is not null)
-                    writer.WriteString("upstream", skipped.UpstreamFailedNode);
+                if (skipped.Dependency is not null)
+                    writer.WriteString("upstream", skipped.Dependency);
                 break;
             case NodeExecutionResult.Cancelled cancelled:
                 writer.WriteString("kind", "cancelled");

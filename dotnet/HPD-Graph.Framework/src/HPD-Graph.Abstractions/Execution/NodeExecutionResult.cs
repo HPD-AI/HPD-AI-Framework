@@ -66,7 +66,7 @@ public abstract record NodeExecutionResult
     public sealed record Skipped(
         SkipReason Reason,
         string? Message = null,
-        string? UpstreamFailedNode = null
+        string? Dependency = null
     ) : NodeExecutionResult;
 
     /// <summary>

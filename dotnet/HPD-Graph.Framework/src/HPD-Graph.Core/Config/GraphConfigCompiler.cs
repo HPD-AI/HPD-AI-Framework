@@ -140,6 +140,7 @@ public sealed class GraphConfigCompiler
                 }
                 : null,
             MaxExecutions = config.MaxExecutions,
+            Join = config.Join,
             MaxParallelExecutions = config.MaxParallelExecutions,
             Replay = config.Replay,
             OutputPortCount = config.OutputPortCount,
