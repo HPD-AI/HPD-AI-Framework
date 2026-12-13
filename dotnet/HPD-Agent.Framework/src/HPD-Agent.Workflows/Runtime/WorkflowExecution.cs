@@ -324,6 +324,10 @@ internal sealed class WorkflowExecution(
             settings.Config,
             new AgentRunConfig { FeatureRunConfigs = runSettings.Inherited },
             shape.RunConfig());
+        // Workflow settings reach every node; a node whose agent does not use ToolGraph has no limits to override.
+        if (config.ToolGraph is not null &&
+            (await context.Runtime.Agents.GetAsync(plan.AgentId, cancellationToken).ConfigureAwait(false))?.Config.ToolGraph is null)
+            config.ToolGraph = null;
         if (Caller is not null)
         {
             config.Clients = await Caller

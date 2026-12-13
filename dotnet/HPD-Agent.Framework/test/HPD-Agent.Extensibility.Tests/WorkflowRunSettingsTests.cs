@@ -98,6 +98,34 @@ public sealed class WorkflowRunSettingsTests
         Assert.DoesNotContain("Today only.", research.Instructions);
     }
 
+    [Fact]
+    public async Task ToolGraphSetting_ReachesToolGraphNodes_AndIsIgnoredForTheOthers()
+    {
+        // A workflow's run settings reach every node; a node whose agent does not use ToolGraph runs without the
+        // ToolGraph setting instead of failing with toolgraph_not_configured.
+        var probe = new SettingsProbe();
+        var researcher = ContentClient.Text("facts");
+        var writer = ContentClient.Text("report");
+        await using var runtime = await new AgentRuntimeBuilder()
+            .WithEventApplicationIdentity(typeof(WorkflowRunSettingsTests).Assembly.GetName().Name!)
+            .AddAgent("researcher", new AgentConfig { Name = "researcher" }.WithChatClient(researcher), isDefault: true)
+            .AddAgent("writer", new AgentConfig { Name = "writer" }.WithChatClient(writer).WithToolGraph())
+            .WithMiddleware(probe)
+            .AddWorkflow("report", Chain())
+            .BuildAsync();
+
+        var result = await runtime.RunWorkflowAsync("report", "go", runConfigs:
+            [new WorkflowRunConfig { ToolGraph = new ToolGraphRunPolicy { MaxSteps = 8 } }]).Completion.WaitAsync(Wait);
+
+        Assert.True(result.Success, result.Error);
+        Assert.Single(researcher.Calls);
+        Assert.Single(writer.Calls);
+        var seen = probe.Seen.Select(static entry => entry.RunConfig.ToolGraph).ToList();
+        Assert.Equal(2, seen.Count);
+        Assert.Contains(seen, static toolGraph => toolGraph is null);
+        Assert.Contains(seen, static toolGraph => toolGraph?.MaxSteps == 8);
+    }
+
     [Theory]
     [InlineData("{}")]
     [InlineData("{\"permissionOverrides\":[]}")]
