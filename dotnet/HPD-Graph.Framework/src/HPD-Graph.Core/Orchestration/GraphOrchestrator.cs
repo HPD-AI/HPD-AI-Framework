@@ -981,7 +981,7 @@ public partial class GraphOrchestrator<TContext> : IGraphOrchestrator<TContext>
     private static async Task RecordExpressionValuesAsync(TContext context, CancellationToken cancellationToken)
     {
         if (NodeRunOf(context)?.Run.Journal is { } journal &&
-            Expressions.ExpressionRecorder.Of(RootExecutionId(context)) is { } recorder)
+            Expressions.ExpressionRecorder.Of(RecorderKey(context)) is { } recorder)
             await recorder.FlushAsync(journal, cancellationToken).ConfigureAwait(false);
     }
 

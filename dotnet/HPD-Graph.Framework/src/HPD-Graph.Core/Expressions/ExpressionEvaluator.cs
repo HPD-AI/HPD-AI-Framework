@@ -34,7 +34,7 @@ public sealed record ExpressionScope
     /// <summary>The channel the orchestrator puts the execution's journaled start time in, for <see cref="Now"/>.</summary>
     internal const string NowChannel = "expression:now";
 
-    /// <summary>The id of the top-level execution, whose journal records function results.</summary>
+    /// <summary>The key of the top-level run, whose journal records function results: its execution id and a run token.</summary>
     internal const string ExecutionChannel = "expression:execution";
 
     /// <summary>The channel holding the path of a nested graph, which prefixes where its expressions are evaluated.</summary>
@@ -63,8 +63,9 @@ public sealed record ExpressionScope
         Registry = ExpressionRegistry.For(context.Services),
         Now = context.Channels.Contains(NowChannel) ? context.Channels[NowChannel].Get<DateTimeOffset>() : null,
         Site = (context.Channels.Contains(SiteChannel) ? context.Channels[SiteChannel].Get<string>() : "") + site,
-        Recorder = ExpressionRecorder.Of(
-            context.Channels.Contains(ExecutionChannel) ? context.Channels[ExecutionChannel].Get<string>()! : context.ExecutionId)
+        Recorder = context.Channels.Contains(ExecutionChannel)
+            ? ExpressionRecorder.Of(context.Channels[ExecutionChannel].Get<string>()!)
+            : null
     };
 }
 

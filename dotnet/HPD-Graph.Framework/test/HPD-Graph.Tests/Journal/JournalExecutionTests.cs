@@ -670,4 +670,38 @@ public sealed class JournalExecutionTests
             context.CompletedNodes.Should().Contain("b");
         }
     }
+
+    [Fact]
+    public async Task RunsThatShareAnExecutionIdKeepTheirOwnRecordedResults()
+    {
+        // Each run records into its own journal; one run ending must not take the recorder of another with the same id.
+        async Task<(int Calls, IReadOnlyList<ExpressionValueRecordedEntry> Recorded)> RunAsync()
+        {
+            var counter = new Counter(deterministic: false);
+            var store = new InMemoryGraphJournalStore();
+            var collection = new ServiceCollection();
+            foreach (var name in new[] { "a", "b", "c" })
+                collection.AddSingleton<IGraphNodeHandler<GraphContext>>(new Step(name, new ConcurrentDictionary<string, int>(), Returns()));
+            collection.AddSingleton<HPD.Graph.Abstractions.Expressions.IGraphFunction>(counter);
+            var services = collection.BuildServiceProvider();
+            var condition = HPD.Graph.Abstractions.Expressions.ExpressionJson.Parse("""{"equals": [{"counter": []}, 1]}""");
+            var graph = new GraphBuilder().WithName("shared")
+                .AddHandlerNode("a", "a", "a")
+                .AddHandlerNode("b", "b", "b")
+                .AddHandlerNode("c", "c", "c")
+                .Start("a")
+                .From("a").To("b").When(condition).Done()
+                .From("b").To("c").When(condition).Done()
+                .Build();
+
+            await ExecuteAsync(graph, services, store);
+            return (counter.Calls, (await store.ReadAsync(Run)).OfType<ExpressionValueRecordedEntry>().ToList());
+        }
+
+        var results = await Task.WhenAll(Enumerable.Range(0, 16).Select(_ => Task.Run(RunAsync)));
+
+        // Every call went through the run's own recorder: one journaled result per call, numbered from 1.
+        results.Should().OnlyContain(result => result.Calls == result.Recorded.Count && result.Calls > 0 &&
+            result.Recorded.Select(entry => entry.Value.GetInt32()).Order().SequenceEqual(Enumerable.Range(1, result.Calls)));
+    }
 }
