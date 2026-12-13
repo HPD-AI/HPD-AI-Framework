@@ -53,6 +53,61 @@ public sealed class GoogleJsonSchemaTests(ITestOutputHelper output)
     }
 
     [Fact]
+    public async Task ComposedPlan_IsSentWhole_OnlyOpenValuesBecomeJsonText_AndRecursiveRequiredMembersOptional()
+    {
+        var plan = ToolGraphSchemaProviderTests.ComposedPlan;
+        var sdk = new SdkSimulation();
+
+        var started = System.Diagnostics.Stopwatch.StartNew();
+        await sdk.Client.GetResponseAsync(Messages(), new ChatOptions { Tools = [plan] });
+        started.Stop();
+
+        var sent = sdk.SingleDeclaration()["parametersJsonSchema"]!;
+        var composed = JsonNode.Parse(plan.JsonSchema.GetRawText())!;
+        var differences = ToolGraphSchemaProviderTests.Differences(composed, sent, "$", int.MaxValue);
+        // An open value {} becomes {"type":"string","description":"... Write this value as JSON text."}: a type is added.
+        var openValues = differences.Where(static d => d.Contains(".type: added \"string\"", StringComparison.Ordinal)).ToList();
+        var described = differences.Where(static d => d.Contains(".description", StringComparison.Ordinal)).ToList();
+        var required = differences.Where(static d => d.Contains(".required", StringComparison.Ordinal)).ToList();
+        var other = differences.Except(openValues).Except(required).Except(described).ToList();
+        output.WriteLine($"gemini: {differences.Count} differences from the composed schema: {openValues.Count} open values as JSON text, "
+            + $"{required.Count} required lists relaxed, {other.Count} other; request built in {started.ElapsedMilliseconds} ms; live acceptance: untested live");
+        foreach (var line in openValues.Concat(required).Concat(other).Take(40))
+            output.WriteLine("  " + line);
+
+        Assert.Empty(other);
+        // The relaxed lists: repeat.until (twice) and the value step's key, which a union branch without a required key no longer tells apart.
+        Assert.Equal(3, required.Count);
+        Assert.Equal(composed["$defs"]!.AsObject().Count, sent["$defs"]!.AsObject().Count);
+        Assert.Equal(
+            composed["$defs"]!["expression"]!["anyOf"]!.AsArray().Count, sent["$defs"]!["expression"]!["anyOf"]!.AsArray().Count);
+        Assert.Equal(2, sent["$defs"]!["op.equals"]!["properties"]!["equals"]!["minItems"]!.GetValue<int>());
+        // literal's value is the one open value of the vocabulary; it travels as JSON text.
+        Assert.Equal("string", sent["$defs"]!["literal"]!["properties"]!["literal"]!["type"]!.GetValue<string>());
+        Assert.Equal(0, sdk.Registry.Count);
+    }
+
+    [Fact]
+    public async Task ComposedPlan_OpenValuesInCalls_AreDecodedThroughTheExpressionUnion()
+    {
+        var sdk = new SdkSimulation
+        {
+            ResponseArguments = """
+                {"steps":[
+                  {"call":"fetch","args":"{\"q\":1}","when":{"equals":["${a.meta}",{"literal":"{\"k\":[1,2]}"}]}},
+                  {"id":"v","value":{"in":["${a}",["x",{"literal":"[true]"}]]}}
+                ]}
+                """
+        };
+
+        var call = await sdk.CallAsync(streaming: false, ToolGraphSchemaProviderTests.ComposedPlan);
+
+        Assert.Equal(
+            """{"steps":[{"call":"fetch","args":{"q":1},"when":{"equals":["${a.meta}",{"literal":{"k":[1,2]}}]}},{"id":"v","value":{"in":["${a}",["x",{"literal":[true]}]]}}]}""",
+            JsonSerializer.Serialize(call.Arguments));
+    }
+
+    [Fact]
     public async Task ExistingUnionTool_IsSentUnchanged()
     {
         var goal = GoalFunction();

@@ -24,7 +24,7 @@ namespace HPD.Agent.Providers.Tests.ToolGraphSchemas;
 /// Sends the tool schema of a step-list DSL (key-discriminated unions, recursive contracts and an
 /// opaque JSON value and a closed operator-keyed condition union) through each provider's real request-building path and inspects what reaches the wire.
 /// </summary>
-public sealed class ToolGraphSchemaProviderTests
+public sealed partial class ToolGraphSchemaProviderTests
 {
     private static readonly Lazy<AIFunction> PlanFunction = new(() =>
         Assert.Single(PlanHarnessRegistration.CreateToolHarness(new PlanHarness())));
@@ -153,19 +153,19 @@ public sealed class ToolGraphSchemaProviderTests
         return node;
     }
 
-    private static Task<JsonElement> CaptureParameters(string provider) => provider switch
+    private static Task<JsonElement> CaptureParameters(string provider, AIFunction? tool = null) => provider switch
     {
-        "openai-chat" => Parameters(OpenAIChat(false), "function", "parameters"),
-        "openai-chat-strict" => Parameters(OpenAIChat(true), "function", "parameters"),
-        "openai-responses" => Parameters(OpenAIResponses(false), "parameters"),
-        "openai-responses-strict" => Parameters(OpenAIResponses(true), "parameters"),
-        "anthropic" => Parameters(Anthropic(), "input_schema"),
-        "openai-compatible-strict" => Parameters(OpenAICompatibleStrict(), "function", "parameters"),
-        "openrouter" => Parameters(Task.FromResult(OpenRouter()), "function", "parameters"),
-        "ollama" => Parameters(Ollama(), "function", "parameters"),
-        "mistral" => Parameters(Sdk(http => { var c = new global::Mistral.MistralClient(http, Fixture, null, false); c.AuthorizeUsingBearer("test"); return c; }), "function", "parameters"),
-        "cohere" => Parameters(Sdk(http => { var c = new global::Cohere.CohereClient(http, Fixture, null, false); c.AuthorizeUsingBearer("test"); return c; }), "function", "parameters"),
-        "together" => Parameters(Sdk(http => { var c = new global::Together.TogetherClient(http, Fixture, null, false); c.AuthorizeUsingBearer("test"); return c; }), "function", "parameters"),
+        "openai-chat" => Parameters(OpenAIChat(false, tool), "function", "parameters"),
+        "openai-chat-strict" => Parameters(OpenAIChat(true, tool), "function", "parameters"),
+        "openai-responses" => Parameters(OpenAIResponses(false, tool), "parameters"),
+        "openai-responses-strict" => Parameters(OpenAIResponses(true, tool), "parameters"),
+        "anthropic" => Parameters(Anthropic(tool), "input_schema"),
+        "openai-compatible-strict" => Parameters(OpenAICompatibleStrict(tool), "function", "parameters"),
+        "openrouter" => Parameters(Task.FromResult(OpenRouter(tool)), "function", "parameters"),
+        "ollama" => Parameters(Ollama(tool), "function", "parameters"),
+        "mistral" => Parameters(Sdk(http => { var c = new global::Mistral.MistralClient(http, Fixture, null, false); c.AuthorizeUsingBearer("test"); return c; }, tool), "function", "parameters"),
+        "cohere" => Parameters(Sdk(http => { var c = new global::Cohere.CohereClient(http, Fixture, null, false); c.AuthorizeUsingBearer("test"); return c; }, tool), "function", "parameters"),
+        "together" => Parameters(Sdk(http => { var c = new global::Together.TogetherClient(http, Fixture, null, false); c.AuthorizeUsingBearer("test"); return c; }, tool), "function", "parameters"),
         _ => throw new ArgumentOutOfRangeException(nameof(provider))
     };
 
@@ -179,9 +179,9 @@ public sealed class ToolGraphSchemaProviderTests
         return element.Clone();
     }
 
-    private static ChatOptions Options(bool strict = false)
+    private static ChatOptions Options(bool strict = false, AIFunction? tool = null)
     {
-        var options = new ChatOptions { Tools = [PlanFunction.Value], ModelId = "fixture" };
+        var options = new ChatOptions { Tools = [tool ?? PlanFunction.Value], ModelId = "fixture" };
         if (strict)
             options.AdditionalProperties = new AdditionalPropertiesDictionary { ["strict"] = true };
         return options;
@@ -189,34 +189,34 @@ public sealed class ToolGraphSchemaProviderTests
 
     private static ChatMessage[] Messages() => [new(ChatRole.User, "plan")];
 
-    private static async Task<string> OpenAIChat(bool strict)
+    private static async Task<string> OpenAIChat(bool strict, AIFunction? tool = null)
     {
         using var capture = new CaptureRequest();
         using var http = new HttpClient(capture);
         var sdk = new OpenAIClient(new ApiKeyCredential("test"), new OpenAIClientOptions { Transport = new HttpClientPipelineTransport(http) });
         using var client = sdk.GetChatClient("fixture").AsIChatClient();
-        return await FirstTool(client, capture, strict);
+        return await FirstTool(client, capture, strict, tool);
     }
 
-    private static async Task<string> OpenAIResponses(bool strict)
+    private static async Task<string> OpenAIResponses(bool strict, AIFunction? tool = null)
     {
         using var capture = new CaptureRequest();
         using var http = new HttpClient(capture);
         var sdk = new OpenAIClient(new ApiKeyCredential("test"), new OpenAIClientOptions { Transport = new HttpClientPipelineTransport(http) });
         using var client = sdk.GetResponsesClient().AsIChatClient("fixture");
-        return await FirstTool(client, capture, strict);
+        return await FirstTool(client, capture, strict, tool);
     }
 
-    private static async Task<string> Anthropic()
+    private static async Task<string> Anthropic(AIFunction? tool = null)
     {
         using var capture = new CaptureRequest();
         using var http = new HttpClient(capture);
         using var sdk = new AnthropicClient(new ClientOptions { ApiKey = "test", HttpClient = http });
         using var client = sdk.AsIChatClient("fixture", 4096);
-        return await FirstTool(client, capture, strict: false);
+        return await FirstTool(client, capture, strict: false, tool);
     }
 
-    private static async Task<string> OpenAICompatibleStrict()
+    private static async Task<string> OpenAICompatibleStrict(AIFunction? tool = null)
     {
         using var capture = new CaptureRequest();
         using var http = new HttpClient(capture) { BaseAddress = Fixture };
@@ -228,38 +228,38 @@ public sealed class ToolGraphSchemaProviderTests
             DefaultModelId = "fixture",
             RequestProfile = OpenAICompatibleRequestProfile.All
         });
-        return await FirstTool(client, capture, strict: true);
+        return await FirstTool(client, capture, strict: true, tool);
     }
 
-    private static string OpenRouter()
+    private static string OpenRouter(AIFunction? tool = null)
     {
         using var http = new HttpClient { BaseAddress = new Uri("https://openrouter.ai/api/v1/") };
         var client = new OpenRouterChatClient(http, "fixture");
         var method = typeof(OpenRouterChatClient).GetMethod("BuildRequestBody", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!;
-        var request = (OpenRouterChatRequest)method.Invoke(client, [Messages(), Options(), false])!;
+        var request = (OpenRouterChatRequest)method.Invoke(client, [Messages(), Options(tool: tool), false])!;
         return JsonDocument.Parse(JsonSerializer.Serialize(request, OpenRouterJsonContext.Default.OpenRouterChatRequest))
             .RootElement.GetProperty("tools")[0].GetRawText();
     }
 
-    private static async Task<string> Ollama()
+    private static async Task<string> Ollama(AIFunction? tool = null)
     {
         using var capture = new CaptureRequest();
         using var http = new HttpClient(capture) { BaseAddress = new Uri("http://fixture.invalid/") };
         using var client = new OllamaApiClient(http, "fixture");
-        return await FirstTool(client, capture, strict: false);
+        return await FirstTool(client, capture, strict: false, tool);
     }
 
-    private static async Task<string> Sdk(Func<HttpClient, IChatClient> create)
+    private static async Task<string> Sdk(Func<HttpClient, IChatClient> create, AIFunction? tool = null)
     {
         using var capture = new CaptureRequest();
         using var http = new HttpClient(capture) { BaseAddress = Fixture };
         using var client = create(http);
-        return await FirstTool(client, capture, strict: false);
+        return await FirstTool(client, capture, strict: false, tool);
     }
 
-    private static async Task<string> FirstTool(IChatClient client, CaptureRequest capture, bool strict)
+    private static async Task<string> FirstTool(IChatClient client, CaptureRequest capture, bool strict, AIFunction? tool)
     {
-        await Assert.ThrowsAnyAsync<Exception>(() => client.GetResponseAsync(Messages(), Options(strict)));
+        await Assert.ThrowsAnyAsync<Exception>(() => client.GetResponseAsync(Messages(), Options(strict, tool)));
         return JsonDocument.Parse(Assert.IsType<string>(capture.Body)).RootElement.GetProperty("tools")[0].GetRawText();
     }
 
