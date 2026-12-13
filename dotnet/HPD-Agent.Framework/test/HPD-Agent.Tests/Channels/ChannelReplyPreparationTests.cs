@@ -97,6 +97,30 @@ public sealed class ChannelReplyPreparationTests
     }
 
     [Fact]
+    public async Task WithResultShapesOn_APreparedReply_IsStillAdopted_WithoutASecondModelCall()
+    {
+        // 058: the turn's request carries shaped tools; the speculation shapes its own with the same cache, so the
+        // turn's tools match the held reply's.
+        var client = new ScriptedClient();
+        var tool = HPDAIFunctionFactory.Create(
+            (_, _, _) => Task.FromResult<object?>("3 p.m."),
+            new HPDAIFunctionFactoryOptions { Name = "lookup", Description = "Looks it up." });
+        await using var runtime = await BuildAsync(client, tool, showResultShape: true);
+        var channel = await runtime.Channels.GetOrOpenAsync(Phone, new ChannelOptions());
+
+        await using var prepared = await channel.PrepareReplyAsync(Input("m1", "What time is it?"), Timeout.InfiniteTimeSpan);
+        Assert.NotNull(prepared);
+        await client.WaitForCallsAsync(1);
+
+        await SendAndFinishAsync(channel, Input("m1", "What time is it?"));
+
+        Assert.Equal(ChannelReplyPreparationOutcome.Adopted, await prepared.Outcome.WaitAsync(Wait));
+        Assert.Equal(1, client.Calls);
+        var description = Assert.Single(Assert.Single(client.ToolDescriptions), static text => text.StartsWith("Looks it up.", StringComparison.Ordinal));
+        Assert.Equal("Looks it up.\nReturns: unknown", description);
+    }
+
+    [Fact]
     public async Task AReplyNotTakenInTime_IsWithdrawn_AndTheTurnCallsTheModel()
     {
         var client = new ScriptedClient();
@@ -148,9 +172,15 @@ public sealed class ChannelReplyPreparationTests
     private static async Task<IReadOnlyList<AgentEvent>> JournalAsync(AgentRuntime runtime, AgentChannel channel) =>
         await runtime.SessionStore.CollectThreadEventsAsync(new ThreadKey(channel.Scope.SessionId, (await runtime.SessionStore.LoadSessionAsync(channel.Scope.SessionId))!.FirstThreadId!)) ?? [];
 
-    private static async Task<AgentRuntime> BuildAsync(ScriptedClient client, HPDAIFunctionFactory.HPDAIFunction? tool = null)
+    private static async Task<AgentRuntime> BuildAsync(
+        ScriptedClient client, HPDAIFunctionFactory.HPDAIFunction? tool = null, bool? showResultShape = null)
     {
-        var config = new AgentConfig { Name = "agent", Clients = new AgentClientsConfig { Chat = TestChatProviderComposition.Chat() } };
+        var config = new AgentConfig
+        {
+            Name = "agent",
+            Clients = new AgentClientsConfig { Chat = TestChatProviderComposition.Chat() },
+            ToolOutputs = new ToolOutputConfig { ShowResultShape = showResultShape }
+        };
         if (tool is not null)
             config = config.WithNativeFunction(tool);
         return await new AgentRuntimeBuilder(TestChatProviderComposition.Create(client))
@@ -169,6 +199,9 @@ public sealed class ChannelReplyPreparationTests
         public int Calls => Volatile.Read(ref _calls);
 
         public ConcurrentQueue<IReadOnlyList<ChatMessage>> Requests { get; } = new();
+
+        /// <summary>The descriptions of the functions each call was offered.</summary>
+        public ConcurrentQueue<IReadOnlyList<string>> ToolDescriptions { get; } = new();
 
         public async Task WaitForCallsAsync(int count)
         {
@@ -192,6 +225,7 @@ public sealed class ChannelReplyPreparationTests
             [EnumeratorCancellation] CancellationToken cancellationToken = default)
         {
             Requests.Enqueue([.. messages]);
+            ToolDescriptions.Enqueue([.. (options?.Tools ?? []).OfType<AIFunctionDeclaration>().Select(static tool => tool.Description)]);
             var call = Interlocked.Increment(ref _calls);
             await Task.Yield();
             if (FirstCallsTool && call == 1)

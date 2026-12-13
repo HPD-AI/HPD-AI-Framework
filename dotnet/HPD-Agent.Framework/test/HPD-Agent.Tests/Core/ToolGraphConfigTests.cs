@@ -200,42 +200,19 @@ public sealed class ToolGraphConfigTests
     // ── Composition ──────────────────────────────────────────────────────────
 
     [Fact]
-    public async Task ToolGraphAgent_FailsAtBuildAsync_WithoutTheToolGraphFeature()
+    public async Task ToolGraphAgent_Builds_WithoutAnyFeature()
     {
+        // ToolGraph is in core (048): no runtime feature is needed to build or validate a ToolGraph agent.
         var client = new FakeChatClient();
-        var definition = TestAgentFactory.CreateDefinition(Definition().WithToolGraph(), client);
+        client.EnqueueTextResponse("done");
 
-        var refused = await Assert.ThrowsAsync<ValidationException>(() =>
-            Builder(client).AddAgent("assistant", definition).BuildAsync());
+        await using var runtime = await Builder(client)
+            .AddAgent("assistant", TestAgentFactory.CreateDefinition(Definition().WithToolGraph(), client))
+            .BuildAsync();
 
-        var error = Assert.Single(refused.Errors);
-        Assert.Equal(
-            $"{AgentCompositionErrorCodes.ToolGraphNotAdded}: ToolGraph is configured, but HPD-ToolGraph is not added to the runtime. Add the HPD-ToolGraph package and register it, or remove ToolGraph.",
-            error);
-    }
-
-    [Fact]
-    public async Task ToolGraphAgent_Builds_WithTheToolGraphFeature()
-    {
-        var client = new FakeChatClient();
-        var builder = Builder(client).AddAgent("assistant", TestAgentFactory.CreateDefinition(Definition().WithToolGraph(), client));
-        builder.GetOrAddFeature(() => new FakeToolGraphFeature());
-
-        await using var runtime = await builder.BuildAsync();
-
-        Assert.True(runtime.Composition.HasToolGraph);
         Assert.Empty(runtime.Agents.Validate(Definition().WithToolGraph()));
-    }
-
-    [Fact]
-    public async Task StoredToolGraphAgent_IsRefused_WithoutTheToolGraphFeature()
-    {
-        await using var runtime = await Builder(new FakeChatClient()).BuildAsync();
-
-        Assert.False(runtime.Composition.HasToolGraph);
-        Assert.Contains(
-            runtime.Agents.Validate(Definition().WithToolGraph()),
-            error => error.StartsWith(AgentCompositionErrorCodes.ToolGraphNotAdded + ": ", StringComparison.Ordinal));
+        await runtime.RunAsync("plan");
+        Assert.Single(client.CapturedRequestSnapshots);
     }
 
     // ── Run validation ───────────────────────────────────────────────────────
@@ -246,7 +223,6 @@ public sealed class ToolGraphConfigTests
         var client = new FakeChatClient();
         client.EnqueueTextResponse("done");
         var builder = Builder(client).AddAgent("assistant", TestAgentFactory.CreateDefinition(Definition().WithToolGraph(), client));
-        builder.GetOrAddFeature(() => new FakeToolGraphFeature());
         await using var runtime = await builder.BuildAsync();
 
         var refused = await Assert.ThrowsAsync<AgentRunConfigurationException>(() =>
@@ -295,7 +271,6 @@ public sealed class ToolGraphConfigTests
         var client = new FakeChatClient();
         client.EnqueueTextResponse("done");
         var builder = Builder(client).AddAgent("assistant", TestAgentFactory.CreateDefinition(Definition().WithToolGraph(), client));
-        builder.GetOrAddFeature(() => new FakeToolGraphFeature());
         await using var runtime = await builder.BuildAsync();
 
         await runtime.RunAsync("plan", runConfig: new AgentRunConfig { ToolGraph = new ToolGraphRunPolicy { MaxSteps = 8 } });
@@ -330,12 +305,4 @@ public sealed class ToolGraphConfigTests
         new AgentRuntimeBuilder()
             .WithProviderRegistry(new TestProviderRegistry(client))
             .WithEventComposition(TestEventApplication.Composition);
-
-    private sealed class FakeToolGraphFeature : IToolGraphFeature
-    {
-        public ValueTask OnBuildingAsync(AgentRuntimeFeatureContext context, CancellationToken cancellationToken) =>
-            ValueTask.CompletedTask;
-
-        public ValueTask DisposeAsync() => ValueTask.CompletedTask;
-    }
 }

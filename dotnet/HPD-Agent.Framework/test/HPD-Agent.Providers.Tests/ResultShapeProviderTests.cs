@@ -24,7 +24,7 @@ using OpenAI;
 namespace HPD.Agent.Providers.Tests.ToolGraphSchemas;
 
 /// <summary>
-/// Result shapes in tool descriptions (058): the request AgentTurn sends goes through each provider's real
+/// Result shapes in tool descriptions (058): the options ResultShapedTools shapes, sent by AgentTurn, go through each provider's real
 /// request-building path, and the tool description on the wire carries the <c>Returns:</c> line exactly when the
 /// setting is on.
 /// </summary>
@@ -138,16 +138,21 @@ public sealed class ResultShapeProviderTests
 
     private static string[] Path(params string[] path) => path;
 
-    /// <summary>Sends the request through AgentTurn to <paramref name="client"/>, which may fail once it has sent it.</summary>
+    /// <summary>Shapes the request as the agent does (ResultShapedTools) and sends it through AgentTurn to <paramref name="client"/>, which may fail once it has sent it.</summary>
     private static async Task Send(IChatClient client, bool on, bool strict = false)
     {
         var options = new ChatOptions { Tools = [LookupFunction.Value], ModelId = "fixture" };
         if (strict)
             options.AdditionalProperties = new AdditionalPropertiesDictionary { ["strict"] = true };
-        var turn = new AgentTurn(new AgentConfig { ToolOutputs = new ToolOutputConfig { ShowResultShape = on } });
+        var shaped = new ResultShapedTools().Apply(
+            options, new AgentConfig { ToolOutputs = new ToolOutputConfig { ShowResultShape = on } }, null);
+        if (on)
+            Assert.NotSame(options, shaped);
+        else
+            Assert.Same(options, shaped);
         try
         {
-            await foreach (var _ in turn.RunAsync([new ChatMessage(ChatRole.User, "look up A-1")], options, client, runConfig: null))
+            await foreach (var _ in new AgentTurn().RunAsync([new ChatMessage(ChatRole.User, "look up A-1")], shaped, client))
             {
             }
         }

@@ -1,4 +1,6 @@
+using System.Runtime.CompilerServices;
 using System.Text.Json;
+using HPD.Agent.Middleware;
 using HPD.Agent.Tests.Infrastructure;
 using Microsoft.Extensions.AI;
 
@@ -6,7 +8,7 @@ namespace HPD.Agent.Tests.Tools;
 
 /// <summary>
 /// Result shapes in tool descriptions (058): what the model call receives when the setting is on or off, through a
-/// real agent run, and how AgentTurn shapes a request.
+/// real agent run, and how ResultShapedTools shapes a request.
 /// </summary>
 public sealed class ResultShapeModelCallTests
 {
@@ -130,7 +132,7 @@ public sealed class ResultShapeModelCallTests
         var client = new CapturingChatClient();
         client.Fake.EnqueueTextResponse("done");
 
-        await RunAsync(client, Definition().WithToolGraph(), toolGraph: true);
+        await RunAsync(client, Definition().WithToolGraph());
 
         var tools = Assert.Single(client.Tools);
         Assert.Equal(
@@ -167,44 +169,76 @@ public sealed class ResultShapeModelCallTests
         Assert.Equal(original.JsonSchema.GetRawText(), child.JsonSchema.GetRawText());
     }
 
-    // ── AgentTurn ────────────────────────────────────────────────────────────
+    [Fact]
+    public async Task SettingOff_TheModelTurnGetsTheIterationsOptionsInstance()
+    {
+        var off = new CapturingChatClient();
+        off.Fake.EnqueueTextResponse("done");
+        var offSpy = new OptionsSpy();
+        await RunAsync(off, Definition(), middleware: offSpy);
+
+        var collapsed = Assert.Single(offSpy.IterationOptions);
+        var request = Assert.Single(offSpy.RequestOptions);
+        Assert.Same(collapsed, request);
+        Assert.Same(collapsed, Assert.Single(off.Options));
+
+        var on = new CapturingChatClient();
+        on.Fake.EnqueueTextResponse("done");
+        var onSpy = new OptionsSpy();
+        await RunAsync(on, Definition(showResultShape: true), middleware: onSpy);
+
+        var onCollapsed = Assert.Single(onSpy.IterationOptions);
+        var onRequest = Assert.Single(onSpy.RequestOptions);
+        Assert.NotSame(onCollapsed, onRequest);
+        Assert.Same(onRequest, Assert.Single(on.Options));
+        Assert.All(onCollapsed.Tools!.OfType<AIFunctionDeclaration>(), tool => Assert.False(IsShaped(tool)));
+        Assert.All(onRequest.Tools!.OfType<AIFunctionDeclaration>(), tool => Assert.True(IsShaped(tool)));
+    }
+
+    // ── ResultShapedTools ────────────────────────────────────────────────────
 
     [Fact]
-    public async Task AgentTurn_SettingOff_PassesTheSameOptionsThrough()
+    public void Apply_SettingOff_ReturnsTheSameOptions()
     {
-        var client = new CapturingChatClient();
-        client.Fake.EnqueueTextResponse("done");
         var options = new ChatOptions { Tools = [Originals[LookupName], Originals[FireName]] };
+        var shapedTools = new ResultShapedTools();
 
-        await DrainAsync(new AgentTurn(new AgentConfig()).RunAsync(Messages(), options, client, runConfig: null));
-
-        Assert.Same(options, Assert.Single(client.Options));
+        Assert.Same(options, shapedTools.Apply(options, new AgentConfig(), null));
+        Assert.Same(options, shapedTools.Apply(options, null, null));
+        Assert.Same(options, shapedTools.Apply(options, new AgentConfig { ToolOutputs = new ToolOutputConfig { ShowResultShape = false } }, null));
         Assert.Same(Originals[LookupName], options.Tools[0]);
-        Assert.Same(Originals[LookupName], client.Tools[0][0]);
-        Assert.Same(Originals[FireName], client.Tools[0][1]);
+        Assert.Same(Originals[FireName], options.Tools[1]);
+
+        // On, but nothing to shape.
+        var on = new AgentConfig { ToolOutputs = new ToolOutputConfig { ShowResultShape = true } };
+        var empty = new ChatOptions();
+        Assert.Same(empty, shapedTools.Apply(empty, on, null));
+        var noTools = new ChatOptions { Tools = [] };
+        Assert.Same(noTools, shapedTools.Apply(noTools, on, null));
     }
 
     [Fact]
-    public async Task AgentTurn_SettingOn_ShapesACopy_AndReusesTheWrapper()
+    public async Task Apply_SettingOn_ShapesACopy_AndReusesTheWrapper()
     {
-        var client = new CapturingChatClient();
-        client.Fake.EnqueueTextResponse("one");
-        client.Fake.EnqueueTextResponse("two");
         var nonFunction = new HostedWebSearchTool();
         var options = new ChatOptions { Tools = [Originals[LookupName], nonFunction], ModelId = "m" };
-        var turn = new AgentTurn(new AgentConfig { ToolOutputs = new ToolOutputConfig { ShowResultShape = true } });
+        var agent = new AgentConfig { ToolOutputs = new ToolOutputConfig { ShowResultShape = true } };
+        var shapedTools = new ResultShapedTools();
 
-        await DrainAsync(turn.RunAsync(Messages(), options, client, runConfig: null));
-        await DrainAsync(turn.RunAsync(Messages(), options, client, runConfig: null));
+        var first = shapedTools.Apply(options, agent, null);
+        var second = shapedTools.Apply(options, agent, null);
 
-        Assert.Equal(2, client.Options.Count);
-        Assert.NotSame(options, client.Options[0]);
-        Assert.Equal("m", client.Options[0]!.ModelId);
+        Assert.NotSame(options, first);
+        Assert.NotSame(first, second);
+        Assert.Equal("m", first.ModelId);
         Assert.Same(Originals[LookupName], options.Tools[0]);
+        Assert.Same(nonFunction, options.Tools[1]);
+        Assert.Equal(2, options.Tools.Count);
         Assert.Equal(LookupDescription, options.Tools[0].Description);
-        var shaped = Assert.IsAssignableFrom<AIFunction>(client.Tools[0][0]);
-        Assert.Same(shaped, client.Tools[1][0]);
-        Assert.Same(nonFunction, client.Tools[0][1]);
+        var shaped = Assert.IsAssignableFrom<AIFunction>(first.Tools![0]);
+        Assert.Same(shaped, second.Tools![0]);
+        Assert.Same(nonFunction, first.Tools[1]);
+        Assert.True(IsShaped(shaped));
         Assert.Equal(LookupName, shaped.Name);
         Assert.Equal(LookupDescription + "\n" + ResultShapeText.DescriptionLine(Originals[LookupName].ReturnJsonSchema), shaped.Description);
 
@@ -212,39 +246,35 @@ public sealed class ResultShapeModelCallTests
         // the function it wraps, and a plain function runs through it.
         Assert.Same(Originals[LookupName], shaped.GetService(Originals[LookupName].GetType()));
         var echo = AIFunctionFactory.Create((string id) => "echo " + id, "echo", "Echoes an id.");
-        var echoClient = new CapturingChatClient();
-        echoClient.Fake.EnqueueTextResponse("echo");
-        await DrainAsync(turn.RunAsync(Messages(), new ChatOptions { Tools = [echo] }, echoClient, runConfig: null));
-        var shapedEcho = Assert.IsAssignableFrom<AIFunction>(Assert.Single(echoClient.Tools[0]));
+        var shapedEcho = Assert.IsAssignableFrom<AIFunction>(
+            Assert.Single(shapedTools.Apply(new ChatOptions { Tools = [echo] }, agent, null).Tools!));
         Assert.StartsWith("Echoes an id.\nReturns: ", shapedEcho.Description, StringComparison.Ordinal);
         var result = await shapedEcho.InvokeAsync(new AIFunctionArguments { ["id"] = "B-2" });
         var text = result is JsonElement element ? element.GetRawText() : result?.ToString();
         Assert.Contains("echo B-2", text, StringComparison.Ordinal);
 
-        var off = new CapturingChatClient();
-        off.Fake.EnqueueTextResponse("off");
-        await DrainAsync(turn.RunAsync(Messages(), options, off,
+        // The run's setting turns it off again.
+        Assert.Same(options, shapedTools.Apply(options, agent,
             new AgentRunConfig { ToolOutputs = new ToolOutputRunPolicy { ShowResultShape = false } }));
-        Assert.Same(options, Assert.Single(off.Options));
     }
 
     [Fact]
-    public async Task AgentTurn_DeclarationWithoutDescription_GetsOnlyTheLine()
+    public void Apply_DeclarationWithoutDescription_GetsOnlyTheLine()
     {
-        var client = new CapturingChatClient();
-        client.Fake.EnqueueTextResponse("done");
         var declaration = new BareDeclaration();
         var options = new ChatOptions { Tools = [declaration] };
 
-        await DrainAsync(new AgentTurn(new AgentConfig { ToolOutputs = new ToolOutputConfig { ShowResultShape = true } })
-            .RunAsync(Messages(), options, client, runConfig: null));
+        var shapedOptions = new ResultShapedTools()
+            .Apply(options, new AgentConfig { ToolOutputs = new ToolOutputConfig { ShowResultShape = true } }, null);
 
-        var sent = Assert.IsAssignableFrom<AIFunctionDeclaration>(Assert.Single(client.Tools[0]));
+        var sent = Assert.IsAssignableFrom<AIFunctionDeclaration>(Assert.Single(shapedOptions.Tools!));
         Assert.IsNotAssignableFrom<AIFunction>(sent);
+        Assert.True(IsShaped(sent));
         Assert.Equal("bare", sent.Name);
         Assert.Equal("Returns: string", sent.Description);
         Assert.Equal(declaration.JsonSchema.GetRawText(), sent.JsonSchema.GetRawText());
         Assert.Equal(declaration.ReturnJsonSchema!.Value.GetRawText(), sent.ReturnJsonSchema!.Value.GetRawText());
+        Assert.Same(declaration, Assert.Single(options.Tools));
     }
 
     // ── Helpers ──────────────────────────────────────────────────────────────
@@ -260,16 +290,7 @@ public sealed class ResultShapeModelCallTests
     private static AIFunctionDeclaration Function(IReadOnlyList<AITool> tools, string name) =>
         Assert.Single(tools.OfType<AIFunctionDeclaration>(), tool => tool.Name == name);
 
-    private static bool IsShaped(AITool tool) => tool.GetType().DeclaringType == typeof(AgentTurn);
-
-    private static ChatMessage[] Messages() => [new(ChatRole.User, "hi")];
-
-    private static async Task DrainAsync(IAsyncEnumerable<ChatResponseUpdate> updates)
-    {
-        await foreach (var _ in updates)
-        {
-        }
-    }
+    private static bool IsShaped(AITool tool) => tool.GetType().DeclaringType == typeof(ResultShapedTools);
 
     private static AgentConfig Definition(bool? showResultShape = null) => new AgentConfig
     {
@@ -287,15 +308,15 @@ public sealed class ResultShapeModelCallTests
     }.WithToolHarness<ShapeTools>();
 
     private static async Task RunAsync(
-        CapturingChatClient client, AgentConfig config, AgentRunConfig? runConfig = null, bool toolGraph = false)
+        CapturingChatClient client, AgentConfig config, AgentRunConfig? runConfig = null, IAgentMiddleware? middleware = null)
     {
         var builder = new AgentRuntimeBuilder()
             .WithProviderRegistry(new TestProviderRegistry(client))
             .WithEventComposition(TestEventApplication.Composition)
             .WithHostAutoApproval()
             .AddAgent("assistant", TestAgentFactory.CreateDefinition(config, client));
-        if (toolGraph)
-            builder.GetOrAddFeature(() => new FakeToolGraphFeature());
+        if (middleware is not null)
+            builder.WithMiddleware(middleware);
         await using var runtime = await builder.BuildAsync();
         await runtime.RunAsync("go", runConfig: runConfig);
     }
@@ -336,12 +357,28 @@ public sealed class ResultShapeModelCallTests
         public override JsonElement? ReturnJsonSchema { get; } = JsonDocument.Parse("""{"type":"string"}""").RootElement.Clone();
     }
 
-    private sealed class FakeToolGraphFeature : IToolGraphFeature
+    /// <summary>The options each iteration's middleware saw (the turn's collapsed options) and each model-turn request's.</summary>
+    private sealed class OptionsSpy : IAgentMiddleware
     {
-        public ValueTask OnBuildingAsync(AgentRuntimeFeatureContext context, CancellationToken cancellationToken) =>
-            ValueTask.CompletedTask;
+        public List<ChatOptions> IterationOptions { get; } = [];
+        public List<ChatOptions> RequestOptions { get; } = [];
 
-        public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+        public Task BeforeIterationAsync(BeforeIterationContext context, CancellationToken cancellationToken)
+        {
+            IterationOptions.Add(context.Options);
+            return Task.CompletedTask;
+        }
+
+        // An iterator, so the pipeline's probe call records nothing; the request is recorded when the turn runs.
+        public async IAsyncEnumerable<AgentModelUpdate>? WrapModelTurnStreamingAsync(
+            AgentModelTurnRequest request,
+            Func<AgentModelTurnRequest, IAsyncEnumerable<AgentModelUpdate>> handler,
+            [EnumeratorCancellation] CancellationToken cancellationToken)
+        {
+            RequestOptions.Add(request.Options);
+            await foreach (var update in handler(request).WithCancellation(cancellationToken))
+                yield return update;
+        }
     }
 }
 
