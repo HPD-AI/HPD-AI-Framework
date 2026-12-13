@@ -99,7 +99,11 @@ public sealed class ExpressionRegistry
         var arguments = new JsonElement[call.Count];
         for (var index = 0; index < call.Count; index++)
             arguments[index] = ExpressionValues.ToJson(call.Value(index), call);
-        var result = function.Invoke(new GraphFunctionContext(arguments, call.Scope.Graph, call.Scope.Edge));
+        JsonElement Invoke() => function.Invoke(new GraphFunctionContext(arguments, call.Scope.Graph, call.Scope.Edge));
+        // A non-deterministic result is recorded in the journal, so that a resumed run reads the same one.
+        var result = !function.IsDeterministic && call.Scope.Recorder is { } recorder && call.NextCallKey() is { } key
+            ? recorder.Record(key, call.Name, Invoke)
+            : Invoke();
         var kind = ExpressionValues.KindOf(result);
         return (call.Descriptor.Result & ExpressionValues.TypeOf(kind)) != 0
             ? result

@@ -9,8 +9,8 @@ namespace HPD.Graph.Abstractions.Expressions;
 /// A function that returns a boolean is a condition. Register implementations in the graph's services.
 /// </summary>
 /// <remarks>
-/// A function may be called more than once for the same edge, so it must answer without side effects, and give the
-/// same answer for the same arguments.
+/// A function may be called more than once for the same edge, so it must answer without side effects, and, unless it
+/// declares <see cref="IsDeterministic"/> false, give the same answer for the same arguments.
 /// </remarks>
 public interface IGraphFunction
 {
@@ -20,6 +20,13 @@ public interface IGraphFunction
     /// it before <see cref="Invoke"/> is called, under the same error codes as built-in operators.
     /// </summary>
     OperatorDescriptor Descriptor { get; }
+
+    /// <summary>
+    /// Whether the same arguments always give the same result. A function that reads the wall clock or a random source
+    /// declares false: a running graph then records each result in its execution journal, and a resumed run reads
+    /// the recorded result instead of calling the function again.
+    /// </summary>
+    bool IsDeterministic => true;
 
     /// <summary>
     /// Computes the function's value from its arguments, each written as JSON (numbers exactly, date-times and dates

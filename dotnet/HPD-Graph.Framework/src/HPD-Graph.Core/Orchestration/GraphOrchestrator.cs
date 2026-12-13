@@ -782,6 +782,7 @@ public partial class GraphOrchestrator<TContext> : IGraphOrchestrator<TContext>
         // NEW: Pre-execution condition check - skip if no incoming edge conditions are met
         // PHASE 4: Now async to support temporal operators (delay, schedule, retry)
         var (shouldSkip, skipDetails) = await EvaluateSkipConditions(context, node, cancellationToken);
+        await RecordExpressionValuesAsync(context, cancellationToken);
         if (shouldSkip)
         {
             context.Log("Orchestrator",
@@ -976,12 +977,20 @@ public partial class GraphOrchestrator<TContext> : IGraphOrchestrator<TContext>
 
     private const string ApprovalTimedOut = "APPROVAL_TIMEOUT";
 
+    // The results of non-deterministic functions the node's conditions read are journaled before the node acts on them.
+    private static async Task RecordExpressionValuesAsync(TContext context, CancellationToken cancellationToken)
+    {
+        if (NodeRunOf(context)?.Run.Journal is { } journal &&
+            Expressions.ExpressionRecorder.Of(RootExecutionId(context)) is { } recorder)
+            await recorder.FlushAsync(journal, cancellationToken).ConfigureAwait(false);
+    }
+
     private static bool ApprovalApplies(
         TContext context, Node node, Abstractions.Expressions.Expression when, Dictionary<string, object> outputs)
     {
         try
         {
-            return ExpressionEvaluator.Test(when, ExpressionScope.For(context, outputs, edge: null));
+            return ExpressionEvaluator.Test(when, ExpressionScope.ForApproval(context, outputs, node.Id));
         }
         catch (Abstractions.Expressions.ExpressionException exception)
         {
@@ -1003,7 +1012,9 @@ public partial class GraphOrchestrator<TContext> : IGraphOrchestrator<TContext>
             return result;
 
         var outputs = success.PortOutputs.TryGetValue(0, out var port) ? port : new Dictionary<string, object>();
-        if (approval.When is { } when && !ApprovalApplies(context, node, when, outputs))
+        var applies = approval.When is not { } when || ApprovalApplies(context, node, when, outputs);
+        await RecordExpressionValuesAsync(context, cancellationToken);
+        if (!applies)
             return result;
 
         // The node has run. What it produced is journaled before anyone is asked, so that an execution resumed while
@@ -2793,7 +2804,10 @@ public partial class GraphOrchestrator<TContext> : IGraphOrchestrator<TContext>
     // An inner graph runs on behalf of the outer one, so the run's inputs are its inputs too.
     private static void CopyGraphInputs(TContext from, Context.GraphContext to)
     {
-        foreach (var name in from.Channels.ChannelNames.Where(name => name.StartsWith("input:", StringComparison.Ordinal)).ToList())
+        // Inputs, and what expressions read of the execution: its journaled start and its recorder.
+        foreach (var name in from.Channels.ChannelNames.Where(name =>
+                     name.StartsWith("input:", StringComparison.Ordinal) ||
+                     name.StartsWith(Expressions.ExpressionScope.ChannelPrefix, StringComparison.Ordinal)).ToList())
         {
             if (from.Channels[name].Get<object>() is { } value)
                 to.Channels[name].Set(value);

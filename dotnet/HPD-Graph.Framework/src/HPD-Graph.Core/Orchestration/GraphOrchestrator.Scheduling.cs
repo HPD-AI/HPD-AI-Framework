@@ -220,6 +220,8 @@ public partial class GraphOrchestrator<TContext>
 
             // Expressions read now as the start recorded in the journal, so a resumed run sees the same value.
             context.Channels[Expressions.ExpressionScope.NowChannel].Set(journal.Started!.At);
+            context.Channels[Expressions.ExpressionScope.ExecutionChannel].Set(context.ExecutionId);
+            Expressions.ExpressionRecorder.Open(context.ExecutionId, journal);
             EmitGraphStartedEvent(context, startedSequence);
             var passes = await RunGraphAsync(context, run, unchanged, deadline.Token).ConfigureAwait(false);
 
@@ -271,6 +273,7 @@ public partial class GraphOrchestrator<TContext>
         finally
         {
             run.Bodies?.Dispose();
+            Expressions.ExpressionRecorder.Close(context.ExecutionId);
         }
     }
 
@@ -642,6 +645,11 @@ public partial class GraphOrchestrator<TContext>
 
     private static TContext Isolate(TContext context) => (TContext)context.CreateIsolatedCopy();
 
+    private static string RootExecutionId(IGraphContext context) =>
+        context.Channels.Contains(Expressions.ExpressionScope.ExecutionChannel)
+            ? context.Channels[Expressions.ExpressionScope.ExecutionChannel].Get<string>()!
+            : context.ExecutionId;
+
     private static async Task DrainAsync(IEnumerable<Task<BodyResult>> tasks)
     {
         foreach (var task in tasks.ToList())
@@ -691,6 +699,9 @@ public partial class GraphOrchestrator<TContext>
                 }
                 else
                 {
+                    // What the conditions that led here read from non-deterministic functions is recorded first.
+                    if (Expressions.ExpressionRecorder.Of(RootExecutionId(copy)) is { } recorder)
+                        await recorder.FlushAsync(run.Journal, cancellationToken).ConfigureAwait(false);
                     nodeRun.StartedSequence = await run.Journal.AppendAsync(new NodeStartedEntry
                     {
                         NodePath = nodeRun.Path,
@@ -891,6 +902,7 @@ public partial class GraphOrchestrator<TContext>
     internal async Task RunNestedAsync(TContext context, NodeRun container, string path, CancellationToken cancellationToken)
     {
         var nested = container.Run.Nested(path, container.StartedSequence, context.Graph.MaxParallelExecutions);
+        context.Channels[Expressions.ExpressionScope.SiteChannel].Set(nested.Prefix);
         try
         {
             await RunGraphAsync(context, nested, null, cancellationToken).ConfigureAwait(false);

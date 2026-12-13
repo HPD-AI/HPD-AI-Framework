@@ -28,18 +28,43 @@ public sealed record ExpressionScope
     /// </summary>
     public DateTimeOffset? Now { get; init; }
 
+    /// <summary>The prefix of the channels that carry what expressions read of the execution into nested graphs.</summary>
+    internal const string ChannelPrefix = "expression:";
+
     /// <summary>The channel the orchestrator puts the execution's journaled start time in, for <see cref="Now"/>.</summary>
     internal const string NowChannel = "expression:now";
 
-    /// <summary>The scope of an expression a running graph evaluates.</summary>
-    internal static ExpressionScope For(IGraphContext context, IReadOnlyDictionary<string, object>? outputs, Edge? edge) => new()
+    /// <summary>The id of the top-level execution, whose journal records function results.</summary>
+    internal const string ExecutionChannel = "expression:execution";
+
+    /// <summary>The channel holding the path of a nested graph, which prefixes where its expressions are evaluated.</summary>
+    internal const string SiteChannel = "expression:site";
+
+    /// <summary>Where the expression is evaluated, for recording non-deterministic function results; null outside a run.</summary>
+    internal string? Site { get; init; }
+
+    internal ExpressionRecorder? Recorder { get; init; }
+
+    /// <summary>The scope of an edge's condition in a running graph.</summary>
+    internal static ExpressionScope For(IGraphContext context, IReadOnlyDictionary<string, object>? outputs, Edge edge) =>
+        For(context, outputs, edge,
+            $"{edge.From}:{edge.FromPort ?? 0}->{edge.To}:{edge.ToPort ?? 0}@{context.GetNodeExecutionCount(edge.From)}");
+
+    /// <summary>The scope of a node's approval condition in a running graph.</summary>
+    internal static ExpressionScope ForApproval(IGraphContext context, IReadOnlyDictionary<string, object>? outputs, string nodeId) =>
+        For(context, outputs, edge: null, $"approval:{nodeId}@{context.GetNodeExecutionCount(nodeId)}");
+
+    private static ExpressionScope For(IGraphContext context, IReadOnlyDictionary<string, object>? outputs, Edge? edge, string site) => new()
     {
         Outputs = outputs,
         Graph = context,
         Edge = edge,
         Limits = context.Graph.ExpressionLimits,
         Registry = ExpressionRegistry.For(context.Services),
-        Now = context.Channels.Contains(NowChannel) ? context.Channels[NowChannel].Get<DateTimeOffset>() : null
+        Now = context.Channels.Contains(NowChannel) ? context.Channels[NowChannel].Get<DateTimeOffset>() : null,
+        Site = (context.Channels.Contains(SiteChannel) ? context.Channels[SiteChannel].Get<string>() : "") + site,
+        Recorder = ExpressionRecorder.Of(
+            context.Channels.Contains(ExecutionChannel) ? context.Channels[ExecutionChannel].Get<string>()! : context.ExecutionId)
     };
 }
 
@@ -101,6 +126,7 @@ internal sealed class Evaluation
     private readonly long _started = Stopwatch.GetTimestamp();
     private readonly Stack<object?> _items = new();
     private int _nodes;
+    private int _calls;
 
     internal Evaluation(ExpressionScope scope)
     {
@@ -187,6 +213,9 @@ internal sealed class Evaluation
                 $"'{op.Operator}' computes a number out of range.", op.Operator);
         }
     }
+
+    /// <summary>The key of the next function call, for recording its result; null outside a running graph.</summary>
+    internal string? NextCallKey() => Scope.Site is { } site ? $"{site}#{++_calls}" : null;
 
     /// <summary>Evaluates <paramref name="expression"/> with <paramref name="item"/> as the current item.</summary>
     internal object? WithItem(object? item, Expression expression, int depth)
@@ -385,6 +414,8 @@ internal sealed class OperatorCall
                 Name, ExpressionLimits.SignificantDigitsName);
         return number;
     }
+
+    internal string? NextCallKey() => _evaluation.NextCallKey();
 
     /// <summary>Evaluates an expression inside this operator, such as a part of an operand evaluated lazily.</summary>
     internal object? Evaluate(Expression expression) => _evaluation.Evaluate(expression, _depth);
