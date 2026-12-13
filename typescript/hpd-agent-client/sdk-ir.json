@@ -1,7 +1,7 @@
 {
   "irVersion": "1.0",
   "generatorVersion": "0.1.0",
-  "sourceOpenApiSha256": "sha256:6da74055c4bc853e647a2d250efb9b6c40f630cd2b5653155cfea515a7e98739",
+  "sourceOpenApiSha256": "sha256:57a561cc2d24917068e9d7c2b1c43611a504e6ae885ee7cdf896e362c9b4a218",
   "eventDigest": "345d0f6b41019245630047a6f4606072982586227ab598494ebf3e11ae1427ee",
   "inputDigest": "sha256:6601e6f18271d0f5d8ef8d892588718b871a52a093a10a0044a8c2b63d3fe093",
   "api": {
@@ -2523,6 +2523,27 @@
             }
           },
           {
+            "name": "toolGraph",
+            "required": false,
+            "type": {
+              "kind": "union",
+              "nullable": true,
+              "composition": "oneOf",
+              "branches": [
+                {
+                  "kind": "primitive",
+                  "primitive": "null",
+                  "nullable": false
+                },
+                {
+                  "kind": "reference",
+                  "nullable": false,
+                  "reference": "#/components/schemas/ToolGraphConfig"
+                }
+              ]
+            }
+          },
+          {
             "name": "goals",
             "required": false,
             "type": {
@@ -2951,6 +2972,15 @@
               "kind": "reference",
               "nullable": true,
               "reference": "#/components/schemas/CompactionConfig"
+            }
+          },
+          {
+            "name": "toolGraph",
+            "required": false,
+            "type": {
+              "kind": "reference",
+              "nullable": true,
+              "reference": "#/components/schemas/ToolGraphConfig"
             }
           },
           {
@@ -3976,6 +4006,27 @@
                   "kind": "reference",
                   "nullable": false,
                   "reference": "#/components/schemas/CollapsingRunPolicy"
+                }
+              ]
+            }
+          },
+          {
+            "name": "toolGraph",
+            "required": false,
+            "type": {
+              "kind": "union",
+              "nullable": true,
+              "composition": "anyOf",
+              "branches": [
+                {
+                  "kind": "primitive",
+                  "primitive": "null",
+                  "nullable": false
+                },
+                {
+                  "kind": "reference",
+                  "nullable": false,
+                  "reference": "#/components/schemas/ToolGraphRunPolicy"
                 }
               ]
             }
@@ -93989,8 +94040,7 @@
               "nullable": false,
               "enumValues": [
                 "Original",
-                "Canonicalized",
-                "DerivedPlanInput"
+                "Canonicalized"
               ]
             }
           }
@@ -161168,6 +161218,15 @@
             }
           },
           {
+            "name": "toolGraph",
+            "required": false,
+            "type": {
+              "kind": "reference",
+              "nullable": true,
+              "reference": "#/components/schemas/Inline_SubAgentRunConfigCollection_Item_toolGraph"
+            }
+          },
+          {
             "name": "structuredOutput",
             "required": false,
             "type": {
@@ -165180,6 +165239,15 @@
             }
           },
           {
+            "name": "toolGraph",
+            "required": false,
+            "type": {
+              "kind": "reference",
+              "nullable": true,
+              "reference": "#/components/schemas/Inline_SubAgentRunConfigCollection_Item_descendantDefaults_toolGraph"
+            }
+          },
+          {
             "name": "compaction",
             "required": false,
             "type": {
@@ -167558,6 +167626,54 @@
       }
     },
     {
+      "componentId": "Inline_SubAgentRunConfigCollection_Item_descendantDefaults_toolGraph",
+      "schema": {
+        "kind": "object",
+        "nullable": true,
+        "properties": [
+          {
+            "name": "maxSteps",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "integer",
+              "format": "int32",
+              "nullable": true,
+              "annotations": {
+                "pattern": "^-?(?:0|[1-9]\\d*)$"
+              }
+            }
+          },
+          {
+            "name": "maxConcurrency",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "integer",
+              "format": "int32",
+              "nullable": true,
+              "annotations": {
+                "pattern": "^-?(?:0|[1-9]\\d*)$"
+              }
+            }
+          },
+          {
+            "name": "timeout",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": true,
+              "annotations": {
+                "pattern": "^-?(\\d\u002B\\.)?\\d{2}:\\d{2}:\\d{2}(\\.\\d{1,7})?$"
+              }
+            }
+          }
+        ],
+        "objectModel": true
+      }
+    },
+    {
       "componentId": "Inline_SubAgentRunConfigCollection_Item_descendantDefaults_toolOutputs",
       "schema": {
         "kind": "object",
@@ -167610,6 +167726,15 @@
               "kind": "reference",
               "nullable": true,
               "reference": "#/components/schemas/Inline_SubAgentRunConfigCollection_Item_descendantDefaults_toolOutputs_retrievalLimits"
+            }
+          },
+          {
+            "name": "showResultShape",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "boolean",
+              "nullable": true
             }
           }
         ],
@@ -169709,6 +169834,54 @@
       }
     },
     {
+      "componentId": "Inline_SubAgentRunConfigCollection_Item_toolGraph",
+      "schema": {
+        "kind": "object",
+        "nullable": true,
+        "properties": [
+          {
+            "name": "maxSteps",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "integer",
+              "format": "int32",
+              "nullable": true,
+              "annotations": {
+                "pattern": "^-?(?:0|[1-9]\\d*)$"
+              }
+            }
+          },
+          {
+            "name": "maxConcurrency",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "integer",
+              "format": "int32",
+              "nullable": true,
+              "annotations": {
+                "pattern": "^-?(?:0|[1-9]\\d*)$"
+              }
+            }
+          },
+          {
+            "name": "timeout",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": true,
+              "annotations": {
+                "pattern": "^-?(\\d\u002B\\.)?\\d{2}:\\d{2}:\\d{2}(\\.\\d{1,7})?$"
+              }
+            }
+          }
+        ],
+        "objectModel": true
+      }
+    },
+    {
       "componentId": "Inline_SubAgentRunConfigCollection_Item_toolOutputs",
       "schema": {
         "kind": "object",
@@ -169761,6 +169934,15 @@
               "kind": "reference",
               "nullable": true,
               "reference": "#/components/schemas/Inline_SubAgentRunConfigCollection_Item_toolOutputs_retrievalLimits"
+            }
+          },
+          {
+            "name": "showResultShape",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "boolean",
+              "nullable": true
             }
           }
         ],
@@ -185958,6 +186140,102 @@
       }
     },
     {
+      "componentId": "ToolGraphConfig",
+      "schema": {
+        "kind": "object",
+        "nullable": true,
+        "properties": [
+          {
+            "name": "maxSteps",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "integer",
+              "format": "int32",
+              "nullable": true,
+              "annotations": {
+                "pattern": "^-?(?:0|[1-9]\\d*)$"
+              }
+            }
+          },
+          {
+            "name": "maxConcurrency",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "integer",
+              "format": "int32",
+              "nullable": true,
+              "annotations": {
+                "pattern": "^-?(?:0|[1-9]\\d*)$"
+              }
+            }
+          },
+          {
+            "name": "timeout",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": true,
+              "annotations": {
+                "pattern": "^-?(\\d\u002B\\.)?\\d{2}:\\d{2}:\\d{2}(\\.\\d{1,7})?$"
+              }
+            }
+          }
+        ],
+        "objectModel": true
+      }
+    },
+    {
+      "componentId": "ToolGraphRunPolicy",
+      "schema": {
+        "kind": "object",
+        "nullable": false,
+        "properties": [
+          {
+            "name": "maxSteps",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "integer",
+              "format": "int32",
+              "nullable": true,
+              "annotations": {
+                "pattern": "^-?(?:0|[1-9]\\d*)$"
+              }
+            }
+          },
+          {
+            "name": "maxConcurrency",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "integer",
+              "format": "int32",
+              "nullable": true,
+              "annotations": {
+                "pattern": "^-?(?:0|[1-9]\\d*)$"
+              }
+            }
+          },
+          {
+            "name": "timeout",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": true,
+              "annotations": {
+                "pattern": "^-?(\\d\u002B\\.)?\\d{2}:\\d{2}:\\d{2}(\\.\\d{1,7})?$"
+              }
+            }
+          }
+        ],
+        "objectModel": true
+      }
+    },
+    {
       "componentId": "ToolHarnessCapabilitiesDto",
       "schema": {
         "kind": "object",
@@ -186276,6 +186554,15 @@
               "nullable": true,
               "reference": "#/components/schemas/ContentRetrievalLimits"
             }
+          },
+          {
+            "name": "showResultShape",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "boolean",
+              "nullable": true
+            }
           }
         ],
         "objectModel": true
@@ -186342,6 +186629,15 @@
               "kind": "reference",
               "nullable": true,
               "reference": "#/components/schemas/Inline_ToolOutputRunPolicy_retrievalLimits"
+            }
+          },
+          {
+            "name": "showResultShape",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "boolean",
+              "nullable": true
             }
           }
         ],

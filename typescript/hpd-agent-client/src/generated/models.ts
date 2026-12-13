@@ -363,6 +363,7 @@ export interface AgentConfig {
   resilience?: null | ResilienceConfig;
   privacy?: null | PrivacyConfig;
   compaction?: null | CompactionConfig;
+  toolGraph?: null | ToolGraphConfig;
   goals?: null | GoalConfig;
   planMode?: null | PlanModeConfig;
   enableParentCommunication?: boolean | null;
@@ -399,6 +400,7 @@ export interface AgentConfigUpdate {
   resilience?: ResilienceConfig | null;
   privacy?: PrivacyConfig | null;
   compaction?: CompactionConfig | null;
+  toolGraph?: ToolGraphConfig | null;
   goals?: GoalConfig | null;
   planMode?: PlanModeConfig | null;
   permissions?: AgentPermissionsConfig | null;
@@ -506,6 +508,7 @@ export interface AgentRunConfig {
   compaction?: null | CompactionRunPolicy;
   goals?: null | GoalRunConfig;
   collapsing?: null | CollapsingRunPolicy;
+  toolGraph?: null | ToolGraphRunPolicy;
   structuredOutput?: null | StructuredOutputOptions;
 }
 
@@ -10732,7 +10735,7 @@ export interface InlineHPDAgentPermissionRequestEventInvocation {
   mode: "synchronous" | "background";
   inputContractKind: "HpdOwned" | "ExternalOwned" | "ProjectedSpecification";
   validation: "None" | "HpdCanonical" | "StructuralOnly";
-  ingressProvenance: "Original" | "Canonicalized" | "DerivedPlanInput";
+  ingressProvenance: "Original" | "Canonicalized";
 }
 
 export interface InlineHPDAgentPermissionRequestEventPermissionResource {
@@ -18834,6 +18837,7 @@ export interface InlineSubAgentRunConfigCollectionItem {
   compaction?: InlineSubAgentRunConfigCollectionItemCompaction | null;
   goals?: InlineSubAgentRunConfigCollectionItemGoals | null;
   collapsing?: InlineSubAgentRunConfigCollectionItemCollapsing | null;
+  toolGraph?: InlineSubAgentRunConfigCollectionItemToolGraph | null;
   structuredOutput?: InlineSubAgentRunConfigCollectionItemStructuredOutput | null;
 }
 
@@ -19328,6 +19332,7 @@ export interface InlineSubAgentRunConfigCollectionItemDescendantDefaults {
   toolOutputs?: InlineSubAgentRunConfigCollectionItemDescendantDefaultsToolOutputs | null;
   context?: InlineSubAgentRunConfigCollectionItemDescendantDefaultsContext | null;
   collapsing?: InlineSubAgentRunConfigCollectionItemDescendantDefaultsCollapsing | null;
+  toolGraph?: InlineSubAgentRunConfigCollectionItemDescendantDefaultsToolGraph | null;
   compaction?: InlineSubAgentRunConfigCollectionItemDescendantDefaultsCompaction | null;
   handoffCompaction?: InlineSubAgentRunConfigCollectionItemDescendantDefaultsHandoffCompaction | null;
   security?: InlineSubAgentRunConfigCollectionItemDescendantDefaultsSecurity | null;
@@ -19621,12 +19626,19 @@ export interface InlineSubAgentRunConfigCollectionItemDescendantDefaultsSecurity
   escape?: number | null;
 }
 
+export interface InlineSubAgentRunConfigCollectionItemDescendantDefaultsToolGraph {
+  maxSteps?: number | null;
+  maxConcurrency?: number | null;
+  timeout?: string | null;
+}
+
 export interface InlineSubAgentRunConfigCollectionItemDescendantDefaultsToolOutputs {
   enabled?: boolean | null;
   maxInlineResultBytes?: number | null;
   failureMode?: number | null;
   contentRetrievalEnabled?: boolean | null;
   retrievalLimits?: InlineSubAgentRunConfigCollectionItemDescendantDefaultsToolOutputsRetrievalLimits | null;
+  showResultShape?: boolean | null;
 }
 
 export interface InlineSubAgentRunConfigCollectionItemDescendantDefaultsToolOutputsRetrievalLimits {
@@ -19895,12 +19907,19 @@ export interface InlineSubAgentRunConfigCollectionItemTargetAnyOf2 {
   memberName: string;
 }
 
+export interface InlineSubAgentRunConfigCollectionItemToolGraph {
+  maxSteps?: number | null;
+  maxConcurrency?: number | null;
+  timeout?: string | null;
+}
+
 export interface InlineSubAgentRunConfigCollectionItemToolOutputs {
   enabled?: boolean | null;
   maxInlineResultBytes?: number | null;
   failureMode?: number | null;
   contentRetrievalEnabled?: boolean | null;
   retrievalLimits?: InlineSubAgentRunConfigCollectionItemToolOutputsRetrievalLimits | null;
+  showResultShape?: boolean | null;
 }
 
 export interface InlineSubAgentRunConfigCollectionItemToolOutputsRetrievalLimits {
@@ -21753,6 +21772,18 @@ export interface ToolCallContentWebSearchToolCallContent {
   additionalProperties?: unknown;
 }
 
+export interface ToolGraphConfig {
+  maxSteps?: number | null;
+  maxConcurrency?: number | null;
+  timeout?: string | null;
+}
+
+export interface ToolGraphRunPolicy {
+  maxSteps?: number | null;
+  maxConcurrency?: number | null;
+  timeout?: string | null;
+}
+
 export interface ToolHarnessCapabilitiesDto {
   id: string;
   name: string;
@@ -21785,6 +21816,7 @@ export interface ToolOutputConfig {
   failureMode?: number | null;
   contentRetrievalEnabled?: boolean | null;
   retrievalLimits?: ContentRetrievalLimits | null;
+  showResultShape?: boolean | null;
 }
 
 export interface ToolOutputRunPolicy {
@@ -21793,6 +21825,7 @@ export interface ToolOutputRunPolicy {
   failureMode?: number | null;
   contentRetrievalEnabled?: boolean | null;
   retrievalLimits?: InlineToolOutputRunPolicyRetrievalLimits | null;
+  showResultShape?: boolean | null;
 }
 
 export interface ToolSelectionConfig {
