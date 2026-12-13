@@ -1,3 +1,4 @@
+using System.Numerics;
 using System.Text.Json;
 using System.Text;
 using System.Text.RegularExpressions;
@@ -75,6 +76,55 @@ internal static class BuiltInOperators
             [Ops.Ceil] = call => call.Result(call.Number(0).Round(call.Count > 1 ? call.Places(1) : 0, NumberRounding.Ceiling)),
             [Ops.Truncate] = call => call.Result(call.Number(0).Round(call.Count > 1 ? call.Places(1) : 0, NumberRounding.Down)),
             [Ops.Clamp] = Clamp,
+
+            // Powers and logarithms
+            [Ops.Pow] = Pow,
+            [Ops.Sqrt] = call => Root(call, 2),
+            [Ops.Cbrt] = call => Root(call, 3),
+            [Ops.Exp] = call => Approximate(call, Math.Exp(call.Number(0).ToDouble())),
+            [Ops.Ln] = call => Approximate(call, Math.Log(Positive(call, 0))),
+            [Ops.Log10] = call => Approximate(call, Math.Log10(Positive(call, 0))),
+            [Ops.Log2] = call => Approximate(call, Math.Log2(Positive(call, 0))),
+            [Ops.Log] = call =>
+            {
+                var value = Positive(call, 0);
+                var logBase = Positive(call, 1);
+                return logBase == 1
+                    ? throw call.Error(ExpressionErrorCode.InvalidArgument, "A logarithm's base is not 1.")
+                    : Approximate(call, Math.Log(value) / Math.Log(logBase));
+            },
+            [Ops.Hypot] = call => Approximate(call, Hypot(call.Number(0).ToDouble(), call.Number(1).ToDouble())),
+
+            // Trigonometry
+            [Ops.Sin] = call => Approximate(call, Math.Sin(call.Number(0).ToDouble())),
+            [Ops.Cos] = call => Approximate(call, Math.Cos(call.Number(0).ToDouble())),
+            [Ops.Tan] = call => Approximate(call, Math.Tan(call.Number(0).ToDouble())),
+            [Ops.Asin] = call => Approximate(call, Math.Asin(UnitInterval(call))),
+            [Ops.Acos] = call => Approximate(call, Math.Acos(UnitInterval(call))),
+            [Ops.Atan] = call => Approximate(call, Math.Atan(call.Number(0).ToDouble())),
+            [Ops.Atan2] = call => Approximate(call, Math.Atan2(call.Number(0).ToDouble(), call.Number(1).ToDouble())),
+            [Ops.Sinh] = call => Approximate(call, Math.Sinh(call.Number(0).ToDouble())),
+            [Ops.Cosh] = call => Approximate(call, Math.Cosh(call.Number(0).ToDouble())),
+            [Ops.Tanh] = call => Approximate(call, Math.Tanh(call.Number(0).ToDouble())),
+            [Ops.Degrees] = call => Approximate(call, call.Number(0).ToDouble() * (180 / Math.PI)),
+            [Ops.Radians] = call => Approximate(call, call.Number(0).ToDouble() * (Math.PI / 180)),
+            [Ops.Pi] = call => Approximate(call, Math.PI),
+            [Ops.E] = call => Approximate(call, Math.E),
+
+            // Bit operations and integer functions
+            [Ops.BitAnd] = call => Whole(call).Aggregate((left, right) => left & right),
+            [Ops.BitOr] = call => call.Result(Whole(call).Aggregate((left, right) => left | right)),
+            [Ops.BitXor] = call => call.Result(Whole(call).Aggregate((left, right) => left ^ right)),
+            [Ops.BitNot] = call => (ExactNumber)(~WholeNumber(call, 0)),
+            [Ops.ShiftLeft] = ShiftLeft,
+            [Ops.ShiftRight] = call => (ExactNumber)(WholeNumber(call, 0) >> Bits(call)),
+            [Ops.Gcd] = call => (ExactNumber)Whole(call).Aggregate(BigInteger.GreatestCommonDivisor),
+            [Ops.Lcm] = call => call.Result(Whole(call).Aggregate((left, right) => left.IsZero || right.IsZero
+                ? BigInteger.Zero
+                : BigInteger.Abs(left / BigInteger.GreatestCommonDivisor(left, right) * right))),
+            [Ops.Factorial] = Factorial,
+            [Ops.IsEven] = call => WholeNumber(call, 0).IsEven,
+            [Ops.IsOdd] = call => !WholeNumber(call, 0).IsEven,
 
             // Conversion
             [Ops.ToNumber] = call => ToNumber(call, 0),
@@ -739,5 +789,150 @@ internal static class BuiltInOperators
             built[call.Text(index)] = call.Value(index + 1);
         }
         return built;
+    }
+
+    // An approximate result: computed in binary floating point, finite, returned as a decimal.
+    private static ExactNumber Approximate(OperatorCall call, double value) => double.IsFinite(value)
+        ? call.Result(ExactNumber.From(value))
+        : throw call.Error(ExpressionErrorCode.NumberOutOfRange, $"'{call.Name}' computes a number beyond the largest finite double.");
+
+    private static double Hypot(double x, double y)
+    {
+        // Scaled, so that squaring neither overflows nor underflows.
+        (x, y) = (Math.Abs(x), Math.Abs(y));
+        var scale = Math.Max(x, y);
+        if (scale == 0)
+            return 0;
+        (x, y) = (x / scale, y / scale);
+        return scale * Math.Sqrt(x * x + y * y);
+    }
+
+    private static double Positive(OperatorCall call, int index)
+    {
+        var number = call.Number(index);
+        return number.Sign > 0
+            ? number.ToDouble()
+            : throw call.Error(ExpressionErrorCode.InvalidArgument, $"'{call.Name}' takes a positive number, not {number}.");
+    }
+
+    private static double UnitInterval(OperatorCall call)
+    {
+        var number = call.Number(0);
+        return number.Abs() <= ExactNumber.One
+            ? number.ToDouble()
+            : throw call.Error(ExpressionErrorCode.InvalidArgument, $"'{call.Name}' takes a number from -1 to 1, not {number}.");
+    }
+
+    // A root: exact when the number is an exact power, otherwise approximate.
+    private static ExactNumber Root(OperatorCall call, int degree)
+    {
+        var number = call.Number(0);
+        if (degree % 2 == 0 && number.Sign < 0)
+            throw call.Error(ExpressionErrorCode.InvalidArgument, $"'{call.Name}' of a negative number, {number}.");
+        if (number.IsZero)
+            return number;
+        var (unscaled, scale) = (BigInteger.Abs(number.Unscaled), number.Scale);
+        var shift = ((scale % degree) + degree) % degree;
+        if (shift != 0)
+        {
+            unscaled *= BigInteger.Pow(10, degree - shift);
+            scale += degree - shift;
+        }
+        var root = IntegerRoot(unscaled, degree);
+        if (BigInteger.Pow(root, degree) == unscaled)
+            return ExactNumber.Create(number.Sign * root, scale / degree);
+        var value = number.ToDouble();
+        return Approximate(call, degree == 2 ? Math.Sqrt(value) : Math.Cbrt(value));
+    }
+
+    // The integer root, rounded down, by Newton's method.
+    private static BigInteger IntegerRoot(BigInteger value, int degree)
+    {
+        if (value < 2)
+            return value;
+        var guess = BigInteger.One << (int)((value.GetBitLength() + degree - 1) / degree);
+        while (true)
+        {
+            var next = ((degree - 1) * guess + value / BigInteger.Pow(guess, degree - 1)) / degree;
+            if (next >= guess)
+                return guess;
+            guess = next;
+        }
+    }
+
+    private static object Pow(OperatorCall call)
+    {
+        var (number, exponent) = (call.Number(0), call.Number(1));
+        if (!exponent.IsInteger)
+        {
+            if (number.Sign < 0)
+                throw call.Error(ExpressionErrorCode.InvalidArgument,
+                    $"A negative number, {number}, to a fractional power, {exponent}, is not a real number.");
+            if (number.IsZero)
+                return exponent.Sign > 0 ? ExactNumber.Zero : throw new DivideByZeroException();
+            return Approximate(call, Math.Pow(number.ToDouble(), exponent.ToDouble()));
+        }
+
+        if (number.IsZero)
+            return exponent.Sign switch { > 0 => ExactNumber.Zero, 0 => ExactNumber.One, _ => throw new DivideByZeroException() };
+        if (!exponent.Abs().TryGetInt32(out var power))
+            return OutOfRange();
+        if (number.Abs() == ExactNumber.One)
+            return number.Sign < 0 && power % 2 != 0 ? number : ExactNumber.One;
+        // Too large or too precise is known from the size of the result, before computing it.
+        var magnitude = Math.Log10(Math.Abs(number.ToDouble())) * power;
+        if (exponent.Sign > 0 && magnitude > 309)
+            return OutOfRange();
+        // A power has at least (digits - 1) × power + 1 digits; a reciprocal of a vast power is not worth computing.
+        if ((long)(number.SignificantDigits - 1) * power + 1 > call.Limits.SignificantDigits ||
+            (exponent.Sign < 0 && Math.Abs(magnitude) > 10 * call.Limits.SignificantDigits))
+            throw new ExpressionException(ExpressionErrorCode.LimitExceeded,
+                $"'{call.Name}' computes a number of more than {call.Limits.SignificantDigits} significant digits.",
+                call.Name, ExpressionLimits.SignificantDigitsName);
+        var raised = ExactNumber.Create(BigInteger.Pow(number.Unscaled, power), checked(number.Scale * power));
+        return call.Result(exponent.Sign > 0 ? raised : ExactNumber.One.Divide(raised));
+
+        ExactNumber OutOfRange() => throw call.Error(ExpressionErrorCode.NumberOutOfRange,
+            $"{number} to the power {exponent} is beyond the largest finite double.");
+    }
+
+    private static BigInteger WholeNumber(OperatorCall call, int index)
+    {
+        var number = call.Number(index);
+        return number.TryGetInteger(out var integer)
+            ? integer
+            : throw call.Error(ExpressionErrorCode.InvalidArgument, $"'{call.Name}' takes whole numbers, not {number}.");
+    }
+
+    private static IEnumerable<BigInteger> Whole(OperatorCall call) =>
+        Enumerable.Range(0, call.Count).Select(index => WholeNumber(call, index)).ToList();
+
+    private static int Bits(OperatorCall call)
+    {
+        var bits = WholeNumber(call, 1);
+        return bits >= 0 && bits <= 1100
+            ? (int)bits
+            : throw call.Error(ExpressionErrorCode.InvalidArgument, $"A shift is from 0 to 1100 bits, not {bits}.");
+    }
+
+    private static object ShiftLeft(OperatorCall call)
+    {
+        var value = WholeNumber(call, 0);
+        var bits = Bits(call);
+        return value.IsZero ? ExactNumber.Zero : call.Result(value << bits);
+    }
+
+    private static object Factorial(OperatorCall call)
+    {
+        var n = WholeNumber(call, 0);
+        if (n.Sign < 0)
+            throw call.Error(ExpressionErrorCode.InvalidArgument, $"'factorial' takes a whole number from 0, not {n}.");
+        // 171! is the first above the largest finite double.
+        if (n > 170)
+            throw call.Error(ExpressionErrorCode.NumberOutOfRange, $"{n}! is beyond the largest finite double.");
+        var result = BigInteger.One;
+        for (var factor = 2; factor <= (int)n; factor++)
+            result *= factor;
+        return call.Result(result);
     }
 }

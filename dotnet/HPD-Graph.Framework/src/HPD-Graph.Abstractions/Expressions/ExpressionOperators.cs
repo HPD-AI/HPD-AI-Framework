@@ -242,6 +242,144 @@ public static partial class ExpressionOperators
         Description = "A number limited to a minimum and a maximum. A minimum above the maximum is invalid_argument.")]
     public const string Clamp = "clamp";
 
+    // ===== Powers, logarithms and trigonometry (approximate unless exact) =====
+
+    [Op(C.Power, 2, 2, T.Number, Operands = [T.Number], Approximate = true,
+        Description = "A number to a power: exact for a whole exponent within range, otherwise approximate. A negative base to a fractional power is invalid_argument; 0 to a negative power is division_by_zero.")]
+    public const string Pow = "pow";
+
+    [Op(C.Power, 1, 1, T.Number, Operands = [T.Number], Approximate = true,
+        Description = "The square root: exact when it is exact, otherwise approximate. A negative number is invalid_argument.")]
+    public const string Sqrt = "sqrt";
+
+    [Op(C.Power, 1, 1, T.Number, Operands = [T.Number], Approximate = true,
+        Description = "The cube root: exact when it is exact, otherwise approximate.")]
+    public const string Cbrt = "cbrt";
+
+    [Op(C.Power, 1, 1, T.Number, Operands = [T.Number], Approximate = true,
+        Description = "e to a power.")]
+    public const string Exp = "exp";
+
+    [Op(C.Power, 1, 1, T.Number, Operands = [T.Number], Approximate = true,
+        Description = "The natural logarithm of a positive number.")]
+    public const string Ln = "ln";
+
+    [Op(C.Power, 1, 1, T.Number, Operands = [T.Number], Approximate = true,
+        Description = "The base-10 logarithm of a positive number.")]
+    public const string Log10 = "log10";
+
+    [Op(C.Power, 1, 1, T.Number, Operands = [T.Number], Approximate = true,
+        Description = "The base-2 logarithm of a positive number.")]
+    public const string Log2 = "log2";
+
+    [Op(C.Power, 2, 2, T.Number, Operands = [T.Number], Approximate = true,
+        Description = "The logarithm of a positive number to a positive base other than 1.")]
+    public const string Log = "log";
+
+    [Op(C.Power, 2, 2, T.Number, Operands = [T.Number], Approximate = true,
+        Description = "The square root of the sum of two squares.")]
+    public const string Hypot = "hypot";
+
+    [Op(C.Trigonometry, 1, 1, T.Number, Operands = [T.Number], Approximate = true,
+        Description = "The sine of an angle in radians.")]
+    public const string Sin = "sin";
+
+    [Op(C.Trigonometry, 1, 1, T.Number, Operands = [T.Number], Approximate = true,
+        Description = "The cosine of an angle in radians.")]
+    public const string Cos = "cos";
+
+    [Op(C.Trigonometry, 1, 1, T.Number, Operands = [T.Number], Approximate = true,
+        Description = "The tangent of an angle in radians.")]
+    public const string Tan = "tan";
+
+    [Op(C.Trigonometry, 1, 1, T.Number, Operands = [T.Number], Approximate = true,
+        Description = "The arcsine, in radians, of a number from -1 to 1.")]
+    public const string Asin = "asin";
+
+    [Op(C.Trigonometry, 1, 1, T.Number, Operands = [T.Number], Approximate = true,
+        Description = "The arccosine, in radians, of a number from -1 to 1.")]
+    public const string Acos = "acos";
+
+    [Op(C.Trigonometry, 1, 1, T.Number, Operands = [T.Number], Approximate = true,
+        Description = "The arctangent, in radians.")]
+    public const string Atan = "atan";
+
+    [Op(C.Trigonometry, 1, 1, T.Number, Operands = [T.Number], Approximate = true,
+        Description = "The hyperbolic sine.")]
+    public const string Sinh = "sinh";
+
+    [Op(C.Trigonometry, 1, 1, T.Number, Operands = [T.Number], Approximate = true,
+        Description = "The hyperbolic cosine.")]
+    public const string Cosh = "cosh";
+
+    [Op(C.Trigonometry, 1, 1, T.Number, Operands = [T.Number], Approximate = true,
+        Description = "The hyperbolic tangent.")]
+    public const string Tanh = "tanh";
+
+    [Op(C.Trigonometry, 1, 1, T.Number, Operands = [T.Number], Approximate = true,
+        Description = "Radians in degrees.")]
+    public const string Degrees = "degrees";
+
+    [Op(C.Trigonometry, 1, 1, T.Number, Operands = [T.Number], Approximate = true,
+        Description = "Degrees in radians.")]
+    public const string Radians = "radians";
+
+    [Op(C.Trigonometry, 2, 2, T.Number, Operands = [T.Number], Approximate = true,
+        Description = "The angle, in radians, of the point (x, y), given y then x.")]
+    public const string Atan2 = "atan2";
+
+    [Op(C.Trigonometry, 0, 0, T.Number, Operands = [T.Number], Approximate = true,
+        Description = "The constant pi.")]
+    public const string Pi = "pi";
+
+    [Op(C.Trigonometry, 0, 0, T.Number, Operands = [T.Number], Approximate = true,
+        Description = "The constant e.")]
+    public const string E = "e";
+
+    [Op(C.Bit, 2, Op.Variadic, T.Number, Operands = [T.Number],
+        Description = "The bitwise and of whole numbers (two's complement).")]
+    public const string BitAnd = "bitAnd";
+
+    [Op(C.Bit, 2, Op.Variadic, T.Number, Operands = [T.Number],
+        Description = "The bitwise or of whole numbers (two's complement).")]
+    public const string BitOr = "bitOr";
+
+    [Op(C.Bit, 2, Op.Variadic, T.Number, Operands = [T.Number],
+        Description = "The bitwise exclusive or of whole numbers (two's complement).")]
+    public const string BitXor = "bitXor";
+
+    [Op(C.Bit, 1, 1, T.Number, Operands = [T.Number],
+        Description = "The bitwise complement of a whole number: -n - 1.")]
+    public const string BitNot = "bitNot";
+
+    [Op(C.Bit, 2, 2, T.Number, Operands = [T.Number],
+        Description = "A whole number shifted left by a number of bits: n × 2^bits.")]
+    public const string ShiftLeft = "shiftLeft";
+
+    [Op(C.Bit, 2, 2, T.Number, Operands = [T.Number],
+        Description = "A whole number shifted right by a number of bits, rounding toward negative infinity.")]
+    public const string ShiftRight = "shiftRight";
+
+    [Op(C.Integer, 2, Op.Variadic, T.Number, Operands = [T.Number],
+        Description = "The greatest common divisor of whole numbers (non-negative).")]
+    public const string Gcd = "gcd";
+
+    [Op(C.Integer, 2, Op.Variadic, T.Number, Operands = [T.Number],
+        Description = "The least common multiple of whole numbers (non-negative).")]
+    public const string Lcm = "lcm";
+
+    [Op(C.Integer, 1, 1, T.Number, Operands = [T.Number],
+        Description = "n! of a whole number from 0; beyond the range is number_out_of_range.")]
+    public const string Factorial = "factorial";
+
+    [Op(C.Integer, 1, 1, T.Boolean, Operands = [T.Number],
+        Description = "Whether a whole number is even.")]
+    public const string IsEven = "isEven";
+
+    [Op(C.Integer, 1, 1, T.Boolean, Operands = [T.Number],
+        Description = "Whether a whole number is odd.")]
+    public const string IsOdd = "isOdd";
+
     // ===== Conversion =====
 
     [Op(C.Conversion, 1, 1, T.Number, Operands = [T.Number | T.Text],
