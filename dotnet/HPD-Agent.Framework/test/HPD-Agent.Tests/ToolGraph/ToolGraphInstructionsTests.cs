@@ -19,13 +19,6 @@ public sealed class ToolGraphInstructionsTests(ITestOutputHelper output)
     /// <summary>Operators named in the diagram that do not exist in ExpressionOperators.Descriptors.</summary>
     private static readonly string[] KnownPhantomOperators = [];
 
-    /// <summary>
-    /// Default-set operators the diagram never names in an operator node. "pick" is a real expression operator (a built-in in
-    /// the Objects/List group) but the diagram only mentions it as a step key and as a place values are used ("used in args,
-    /// value, pick, aggregates"), never as an operator with arguments. Reported to the owner; the diagram is not edited.
-    /// </summary>
-    private static readonly string[] KnownMissingDefaultOperators = ["pick"];
-
     /// <summary>Diagram arity mentions that differ from the descriptor: operator, what the diagram shows, the real min and max.</summary>
     private static readonly string[] KnownArityDisagreements = [];
 
@@ -84,7 +77,7 @@ public sealed class ToolGraphInstructionsTests(ITestOutputHelper output)
     {
         var named = AllNames(Diagram).ToHashSet(StringComparer.Ordinal);
         var missing = ToolGraphOperatorSet.Default.Descriptors().Select(static d => d.Name).Where(name => !named.Contains(name)).Order(StringComparer.Ordinal).ToArray();
-        Assert.Equal(KnownMissingDefaultOperators.Order(StringComparer.Ordinal), missing);
+        Assert.Empty(missing);
         Assert.True(ToolGraphOperatorSet.Default.Descriptors().Count() - missing.Length > 0);
     }
 
@@ -95,10 +88,10 @@ public sealed class ToolGraphInstructionsTests(ITestOutputHelper output)
         Assert.Equal(ToolGraphOperatorSet.MathExtras.Order(StringComparer.Ordinal), byNode["V7"].Order(StringComparer.Ordinal));
         foreach (var (id, names) in byNode.Where(static p => p.Key != "V7"))
             Assert.Empty(names.Intersect(ToolGraphOperatorSet.MathExtras));
-        // With the extras enabled, every built-in operator is named (apart from the allow-listed omissions).
+        // With the extras enabled, every built-in operator is named.
         var named = AllNames(Diagram).ToHashSet(StringComparer.Ordinal);
         var missing = ExpressionOperators.Descriptors.Select(static d => d.Name).Where(name => !named.Contains(name)).Order(StringComparer.Ordinal).ToArray();
-        Assert.Equal(KnownMissingDefaultOperators.Order(StringComparer.Ordinal), missing);
+        Assert.Empty(missing);
         Assert.Equal(146, ToolGraphOperatorSet.WithMathExtras.Descriptors().Count());
     }
 
@@ -255,8 +248,8 @@ public sealed class ToolGraphInstructionsTests(ITestOutputHelper output)
     {
         using var stream = typeof(ToolGraphInstructions).Assembly.GetManifestResourceStream(ToolGraphInstructions.ResourceName);
         Assert.NotNull(stream);
-        Assert.Equal(9574, stream.Length);
-        Assert.Equal("919b626f7395104c0450cda4e35fcd40a772075f", ToolGraphInstructions.SourceDocsCommit);
+        Assert.Equal(9607, stream.Length);
+        Assert.Equal("e5080e872eb03f1240f0e7e7ef4481b970aa7cb4", ToolGraphInstructions.SourceDocsCommit);
         Assert.StartsWith("flowchart TD", Diagram, StringComparison.Ordinal);
     }
 
