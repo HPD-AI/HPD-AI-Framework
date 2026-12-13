@@ -80,6 +80,11 @@
     <PackageReference Include="HPD-Serialization" Version="$(HPDSerializationVersion)" Condition="'$(UsePublishedHpdDependencies)' == 'true'" />
   </ItemGroup>
 
+  <!-- The model-facing instructions of execute_tool_graph (048 6.4d): the owner's Mermaid diagram, read by ToolGraphInstructions. -->
+  <ItemGroup>
+    <EmbeddedResource Include="ToolGraph/Instructions/toolgraph-instructions.mmd" LogicalName="HPD.Agent.ToolGraph.toolgraph-instructions.mmd" />
+  </ItemGroup>
+
   <ItemGroup>
     <None Update="Skills/README.md" Pack="true" PackagePath="Skills/" Visible="false" />
   </ItemGroup>
