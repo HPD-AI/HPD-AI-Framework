@@ -21,7 +21,7 @@ public sealed class AgentThreadService : IAgentThreadService
         CancellationToken cancellationToken = default)
     {
         if (await _host.Store.LoadSessionAsync(sessionId, cancellationToken) == null)
-            return AgentServiceResult<IReadOnlyList<ThreadDto>>.NotFound;
+            return AgentServiceResult<IReadOnlyList<ThreadDto>>.NotFoundWith(ThreadServiceErrorCodes.SessionNotFound, $"Session '{sessionId}' was not found.");
 
         var threads = await _host.Store.CollectThreadDescriptorsAsync(
             sessionId,
@@ -40,7 +40,7 @@ public sealed class AgentThreadService : IAgentThreadService
     {
         var graph = await _host.Runtime.GetThreadGraphAsync(sessionId, cancellationToken).ConfigureAwait(false);
         if (graph is null)
-            return AgentServiceResult<ThreadGraphDto>.NotFound;
+            return AgentServiceResult<ThreadGraphDto>.NotFoundWith(ThreadServiceErrorCodes.SessionNotFound, $"Session '{sessionId}' was not found.");
 
         var threads = graph.Threads;
         var childCounts = CountDirectForks(threads);
@@ -59,7 +59,7 @@ public sealed class AgentThreadService : IAgentThreadService
         var thread = await _host.Store.GetThreadAsync(
             new ThreadKey(sessionId, threadId), cancellationToken);
         if (thread is null)
-            return AgentServiceResult<ThreadDto>.NotFound;
+            return AgentServiceResult<ThreadDto>.NotFoundWith(ThreadServiceErrorCodes.ThreadNotFound, $"Thread '{threadId}' was not found in session '{sessionId}'.");
 
         var descriptors = await _host.Store.CollectThreadDescriptorsAsync(
             sessionId,
@@ -92,11 +92,13 @@ public sealed class AgentThreadService : IAgentThreadService
         }
         catch (SessionNotFoundException)
         {
-            return AgentServiceResult<ThreadDto>.NotFound;
+            return AgentServiceResult<ThreadDto>.NotFoundWith(ThreadServiceErrorCodes.SessionNotFound, $"Session '{sessionId}' was not found.");
         }
         catch (ThreadExistsException)
         {
-            return AgentServiceResult<ThreadDto>.Conflict;
+            return AgentServiceResult<ThreadDto>.ConflictWith(
+                ThreadServiceErrorCodes.ThreadAlreadyExists,
+                $"Thread '{threadId}' already exists in session '{sessionId}'.");
         }
 
         var descriptor = await _host.Store.GetThreadAsync(
@@ -114,14 +116,16 @@ public sealed class AgentThreadService : IAgentThreadService
         CancellationToken cancellationToken = default)
     {
         if (await _host.Store.LoadSessionAsync(sessionId, cancellationToken) == null)
-            return AgentServiceResult<ThreadForkResultDto>.NotFound;
+            return AgentServiceResult<ThreadForkResultDto>.NotFoundWith(ThreadServiceErrorCodes.SessionNotFound, $"Session '{sessionId}' was not found.");
         if (request.AgentId is { } agentId &&
             !await CanResolveAgentAsync(agentId, cancellationToken).ConfigureAwait(false))
-            return AgentServiceResult<ThreadForkResultDto>.NotFound;
+            return AgentServiceResult<ThreadForkResultDto>.NotFoundWith(
+                ThreadServiceErrorCodes.AgentNotFound,
+                $"Agent '{agentId}' was not found.");
 
         if (await _host.Store.GetThreadAsync(
                 new ThreadKey(sessionId, threadId), cancellationToken).ConfigureAwait(false) == null)
-            return AgentServiceResult<ThreadForkResultDto>.NotFound;
+            return AgentServiceResult<ThreadForkResultDto>.NotFoundWith(ThreadServiceErrorCodes.ThreadNotFound, $"Thread '{threadId}' was not found in session '{sessionId}'.");
 
         var newThreadId = string.IsNullOrWhiteSpace(request.NewThreadId)
             ? Guid.NewGuid().ToString()
@@ -188,7 +192,7 @@ public sealed class AgentThreadService : IAgentThreadService
             request.Metadata,
             cancellationToken).ConfigureAwait(false);
         return thread is null
-            ? AgentServiceResult<ThreadDto>.NotFound
+            ? AgentServiceResult<ThreadDto>.NotFoundWith(ThreadServiceErrorCodes.ThreadNotFound, $"Thread '{threadId}' was not found in session '{sessionId}'.")
             : AgentServiceResult<ThreadDto>.Success(thread.ToDto(sessionId));
     }
 
@@ -208,7 +212,7 @@ public sealed class AgentThreadService : IAgentThreadService
         }
         catch (KeyNotFoundException)
         {
-            return AgentServiceResult.NotFound;
+            return AgentServiceResult.NotFoundWith(ThreadServiceErrorCodes.ThreadNotFound, $"Thread '{threadId}' was not found in session '{sessionId}'.");
         }
         catch (ThreadHasChildrenException exception) when (recursive)
         {

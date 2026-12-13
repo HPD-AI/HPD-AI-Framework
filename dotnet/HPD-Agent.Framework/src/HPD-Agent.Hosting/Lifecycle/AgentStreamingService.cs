@@ -36,11 +36,11 @@ public sealed class AgentStreamingService : IAgentStreamingService
                 "InvalidEventHierarchy",
                 $"Unknown agent event hierarchy value '{(int)hierarchy}'.");
 
-        if (await _host.Store.LoadSessionAsync(anchor.SessionId, cancellationToken) == null)
-            return AgentServiceResult<IThreadSetObservation>.NotFound;
-
+        // A thread in a missing session is a missing thread, the answer the thread route gives a remote caller.
         if (await _host.Store.GetThreadAsync(anchor, cancellationToken).ConfigureAwait(false) == null)
-            return AgentServiceResult<IThreadSetObservation>.NotFound;
+            return AgentServiceResult<IThreadSetObservation>.NotFoundWith(
+                ThreadServiceErrorCodes.ThreadNotFound,
+                $"Thread '{anchor.ThreadId}' was not found in session '{anchor.SessionId}'.");
 
         return AgentServiceResult<IThreadSetObservation>.Success(
             _host.Runtime.Observe(ThreadSetScope.Thread(anchor, hierarchy)));

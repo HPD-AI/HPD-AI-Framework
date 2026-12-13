@@ -76,7 +76,7 @@ internal static class ThreadEndpoints
 
     }
 
-    private static async Task<Results<Ok<List<ThreadDto>>, NotFound, ProblemHttpResult, ValidationProblem>> ListThreads(
+    private static async Task<Results<Ok<List<ThreadDto>>, ProblemHttpResult, ValidationProblem>> ListThreads(
         string sessionId,
         IAgentThreadService threads,
         CancellationToken ct = default)
@@ -85,13 +85,13 @@ internal static class ThreadEndpoints
         return result.Status switch
         {
             AgentServiceStatus.Success => TypedResults.Ok(result.Value!.ToList()),
-            AgentServiceStatus.NotFound => TypedResults.NotFound(),
+            AgentServiceStatus.NotFound => ServiceProblems.NotFound(result),
             AgentServiceStatus.Conflict => ServiceProblems.Conflict(result, "ListThreadsError", "List threads failed."),
             _ => ServiceProblems.Validation(result, "ListThreadsError", "List threads failed.")
         };
     }
 
-    private static async Task<Results<Ok<ThreadGraphDto>, NotFound, ProblemHttpResult, ValidationProblem>> GetThreadGraph(
+    private static async Task<Results<Ok<ThreadGraphDto>, ProblemHttpResult, ValidationProblem>> GetThreadGraph(
         string sessionId,
         IAgentThreadService threads,
         CancellationToken ct = default)
@@ -100,13 +100,13 @@ internal static class ThreadEndpoints
         return result.Status switch
         {
             AgentServiceStatus.Success => TypedResults.Ok(result.Value!),
-            AgentServiceStatus.NotFound => TypedResults.NotFound(),
+            AgentServiceStatus.NotFound => ServiceProblems.NotFound(result),
             AgentServiceStatus.Conflict => ServiceProblems.Conflict(result, "GetThreadGraphError", "Get thread graph failed."),
             _ => ServiceProblems.Validation(result, "GetThreadGraphError", "Get thread graph failed.")
         };
     }
 
-    private static async Task<Results<Ok<ThreadDto>, NotFound, ProblemHttpResult, ValidationProblem>> GetThread(
+    private static async Task<Results<Ok<ThreadDto>, ProblemHttpResult, ValidationProblem>> GetThread(
         string sessionId,
         string threadId,
         IAgentThreadService threads,
@@ -122,7 +122,7 @@ internal static class ThreadEndpoints
         }
     }
 
-    private static async Task<Results<Created<ThreadDto>, NotFound, ProblemHttpResult, ValidationProblem>> CreateThread(
+    private static async Task<Results<Created<ThreadDto>, ProblemHttpResult, ValidationProblem>> CreateThread(
         string sessionId,
         CreateThreadRequest request,
         IAgentThreadService threads,
@@ -142,7 +142,7 @@ internal static class ThreadEndpoints
                         ("sessionId", sessionId),
                         ("threadId", result.Value!.Id)),
                     result.Value),
-                AgentServiceStatus.NotFound => TypedResults.NotFound(),
+                AgentServiceStatus.NotFound => ServiceProblems.NotFound(result),
                 AgentServiceStatus.Conflict => ServiceProblems.Conflict(result, "CreateThreadError", "Create thread failed."),
                 _ => ServiceProblems.Validation(result, "CreateThreadError", "Create thread failed.")
             };
@@ -153,7 +153,7 @@ internal static class ThreadEndpoints
         }
     }
 
-    private static async Task<Results<Created<ThreadForkResultDto>, NotFound, ProblemHttpResult, ValidationProblem>> ForkThread(
+    private static async Task<Results<Created<ThreadForkResultDto>, ProblemHttpResult, ValidationProblem>> ForkThread(
         string sessionId,
         string threadId,
         ForkThreadRequest request,
@@ -174,7 +174,7 @@ internal static class ThreadEndpoints
                         ("sessionId", sessionId),
                         ("threadId", result.Value!.Target.Id)),
                     result.Value),
-                AgentServiceStatus.NotFound => TypedResults.NotFound(),
+                AgentServiceStatus.NotFound => ServiceProblems.NotFound(result),
                 AgentServiceStatus.Conflict => ServiceProblems.Conflict(result, "ForkThreadError", "Fork thread failed."),
                 _ => ServiceProblems.Validation(result, "ForkThreadError", "Fork thread failed.")
             };
@@ -185,7 +185,7 @@ internal static class ThreadEndpoints
         }
     }
 
-    private static async Task<Results<Ok<ThreadDto>, NotFound, ProblemHttpResult, ValidationProblem>> UpdateThread(
+    private static async Task<Results<Ok<ThreadDto>, ProblemHttpResult, ValidationProblem>> UpdateThread(
         string sessionId,
         string threadId,
         UpdateThreadRequest request,
@@ -202,7 +202,7 @@ internal static class ThreadEndpoints
         }
     }
 
-    private static async Task<Results<NoContent, NotFound, ProblemHttpResult, ValidationProblem>> DeleteThread(
+    private static async Task<Results<NoContent, ProblemHttpResult, ValidationProblem>> DeleteThread(
         string sessionId,
         string threadId,
         bool recursive,
@@ -215,7 +215,7 @@ internal static class ThreadEndpoints
             return result.Status switch
             {
                 AgentServiceStatus.Success => TypedResults.NoContent(),
-                AgentServiceStatus.NotFound => TypedResults.NotFound(),
+                AgentServiceStatus.NotFound => ServiceProblems.NotFound(result),
                 AgentServiceStatus.Conflict => ServiceProblems.Conflict(result, "DeleteThreadError", "Delete thread failed."),
                 _ => ServiceProblems.Validation(result, "DeleteThreadError", "Delete thread failed.")
             };
@@ -226,14 +226,14 @@ internal static class ThreadEndpoints
         }
     }
 
-    private static Results<Ok<ThreadDto>, NotFound, ProblemHttpResult, ValidationProblem> ToOkNotFoundConflictValidation(
+    private static Results<Ok<ThreadDto>, ProblemHttpResult, ValidationProblem> ToOkNotFoundConflictValidation(
         AgentServiceResult<ThreadDto> result,
         string fallbackErrorCode)
     {
         return result.Status switch
         {
             AgentServiceStatus.Success => TypedResults.Ok(result.Value!),
-            AgentServiceStatus.NotFound => TypedResults.NotFound(),
+            AgentServiceStatus.NotFound => ServiceProblems.NotFound(result),
             AgentServiceStatus.Conflict => ServiceProblems.Conflict(result, fallbackErrorCode, "Thread operation failed."),
             _ => ServiceProblems.Validation(result, fallbackErrorCode, "Thread operation failed.")
         };

@@ -65,7 +65,7 @@ internal static class MiddlewareResponseEndpoints
         return result.Status switch
         {
             AgentServiceStatus.Success => TypedResults.Ok(result.Value),
-            AgentServiceStatus.NotFound => TypedResults.NotFound(),
+            AgentServiceStatus.NotFound => ServiceProblems.NotFound(result),
             AgentServiceStatus.Conflict => ServiceProblems.Conflict(
                 result, "MiddlewareResponseConflict", "Middleware response conflict."),
             _ => ServiceProblems.Validation(result, "MiddlewareResponseError", "Middleware response failed.")

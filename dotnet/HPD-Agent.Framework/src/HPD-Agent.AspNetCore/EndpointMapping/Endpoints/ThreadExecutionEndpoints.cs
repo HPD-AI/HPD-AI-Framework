@@ -40,7 +40,7 @@ internal static class ThreadExecutionEndpoints
 
     }
 
-    private static async Task<Results<Ok<List<ThreadExecutionDto>>, NotFound, ProblemHttpResult, ValidationProblem>> ListExecutions(
+    private static async Task<Results<Ok<List<ThreadExecutionDto>>, ProblemHttpResult, ValidationProblem>> ListExecutions(
         string sessionId,
         string threadId,
         IAgentThreadExecutionService threadExecutions,
@@ -50,13 +50,13 @@ internal static class ThreadExecutionEndpoints
         return result.Status switch
         {
             AgentServiceStatus.Success => TypedResults.Ok(result.Value!.ToList()),
-            AgentServiceStatus.NotFound => TypedResults.NotFound(),
+            AgentServiceStatus.NotFound => ServiceProblems.NotFound(result),
             AgentServiceStatus.Conflict => ServiceProblems.Conflict(result, "ListThreadExecutionsError", "Listing executions was refused."),
             _ => ServiceProblems.Validation(result, "ListThreadExecutionsError", "Listing executions was refused.")
         };
     }
 
-    private static async Task<Results<Ok<List<ThreadExecutionDto>>, NotFound, ProblemHttpResult, ValidationProblem>> QueryExecutions(
+    private static async Task<Results<Ok<List<ThreadExecutionDto>>, ProblemHttpResult, ValidationProblem>> QueryExecutions(
         string agentId,
         string? sessionId,
         int? limit,
@@ -67,13 +67,13 @@ internal static class ThreadExecutionEndpoints
         return result.Status switch
         {
             AgentServiceStatus.Success => TypedResults.Ok(result.Value!.ToList()),
-            AgentServiceStatus.NotFound => TypedResults.NotFound(),
+            AgentServiceStatus.NotFound => ServiceProblems.NotFound(result),
             AgentServiceStatus.Conflict => ServiceProblems.Conflict(result, "QueryExecutionsError", "The query was refused."),
             _ => ServiceProblems.Validation(result, "QueryExecutionsError", "The query was refused.")
         };
     }
 
-    private static async Task<Results<Ok<ThreadExecutionDto>, NotFound, ProblemHttpResult, ValidationProblem>> GetExecution(
+    private static async Task<Results<Ok<ThreadExecutionDto>, ProblemHttpResult, ValidationProblem>> GetExecution(
         string sessionId,
         string threadId,
         string threadExecutionId,
@@ -84,13 +84,13 @@ internal static class ThreadExecutionEndpoints
         return result.Status switch
         {
             AgentServiceStatus.Success => TypedResults.Ok(result.Value!),
-            AgentServiceStatus.NotFound => TypedResults.NotFound(),
+            AgentServiceStatus.NotFound => ServiceProblems.NotFound(result),
             AgentServiceStatus.Conflict => ServiceProblems.Conflict(result, "GetThreadExecutionError", "Reading the execution was refused."),
             _ => ServiceProblems.Validation(result, "GetThreadExecutionError", "Reading the execution was refused.")
         };
     }
 
-    private static async Task<Results<Ok<ThreadExecutionCancellationDto>, NotFound, ProblemHttpResult, ValidationProblem>> CancelExecution(
+    private static async Task<Results<Ok<ThreadExecutionCancellationDto>, ProblemHttpResult, ValidationProblem>> CancelExecution(
         string sessionId,
         string threadId,
         string threadExecutionId,
@@ -103,7 +103,7 @@ internal static class ThreadExecutionEndpoints
         return result.Status switch
         {
             AgentServiceStatus.Success => TypedResults.Ok(result.Value!),
-            AgentServiceStatus.NotFound => TypedResults.NotFound(),
+            AgentServiceStatus.NotFound => ServiceProblems.NotFound(result),
             AgentServiceStatus.Conflict => ServiceProblems.Conflict(result, "CancelThreadExecutionError", "Cancellation was refused."),
             _ => ServiceProblems.Validation(result, "CancelThreadExecutionError", "Cancellation was refused.")
         };
