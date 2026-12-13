@@ -32,7 +32,7 @@ public sealed class ToolSchemaCompatibilityTests
     public void TheComposedToolGraphPlan_IsHostedUnderStepsNotTheIntegerProperty_AndEveryReferenceResolves()
     {
         var original = ToolGraphPlan.AIContract.JsonSchema;
-        var composed = ToolGraphSchema.Compose(original);
+        var composed = ToolGraphSchema.Compose(original, mode: ToolGraphSchemaMode.Full);
         var sent = JsonNode.Parse(Relocating.Adapt("execute_tool_graph", composed).GetRawText())!;
 
         var properties = sent["properties"]!.AsObject();

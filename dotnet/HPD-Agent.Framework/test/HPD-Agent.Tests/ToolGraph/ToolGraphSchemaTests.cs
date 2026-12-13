@@ -13,7 +13,7 @@ public sealed class ToolGraphSchemaTests
     // The tests of this class read the full vocabulary with its descriptions; the defaults of the composer (the default operator
     // set, no descriptions) are covered by ToolGraphOperatorSetTests.
     private static JsonElement Compose(IReadOnlyCollection<IGraphFunction>? functions = null, bool descriptions = true) =>
-        ToolGraphSchema.Compose(Base, functions, descriptions, ToolGraphOperatorSet.WithMathExtras);
+        ToolGraphSchema.Compose(Base, functions, descriptions, ToolGraphOperatorSet.WithMathExtras, mode: ToolGraphSchemaMode.Full);
 
     internal sealed class RiskAbove : IGraphFunction
     {
@@ -65,8 +65,8 @@ public sealed class ToolGraphSchemaTests
     {
         var plain = JsonDocument.Parse("""{"type":"object","properties":{"a":{"type":"string"}}}""").RootElement;
 
-        Assert.Equal(plain.GetRawText(), ToolGraphSchema.Compose(plain).GetRawText());
-        Assert.Throws<InvalidOperationException>(() => ToolGraphSchema.Compose(JsonDocument.Parse("""{"properties":{"a":{"x-hpd-schema":"nope"}}}""").RootElement));
+        Assert.Equal(plain.GetRawText(), ToolGraphSchema.Compose(plain, mode: ToolGraphSchemaMode.Full).GetRawText());
+        Assert.Throws<InvalidOperationException>(() => ToolGraphSchema.Compose(JsonDocument.Parse("""{"properties":{"a":{"x-hpd-schema":"nope"}}}""").RootElement, mode: ToolGraphSchemaMode.Full));
     }
 
     [Fact]
@@ -101,7 +101,7 @@ public sealed class ToolGraphSchemaTests
     [InlineData("""{"equals":["${a.meta}",{"literal":{"k":"v"}}]}""")]
     // options last
     [InlineData("""{"equals":["${a}","B",{"ignoreCase":true}]}""")]
-    [InlineData("""{"matches":["${t}","^fix",{"options":"ignoreCase,multiline"}]}""")]
+    [InlineData("""{"matches":["${t}","^fix",{"options":["ignoreCase","multiline"]}]}""")]
     [InlineData("""{"stddev":["${xs}",{"sample":true}]}""")]
     public void TheExpressionDefinition_AcceptsWhatTheReaderReads(string expression)
     {
@@ -210,8 +210,39 @@ public sealed class ToolGraphSchemaTests
         foreach (var name in new[] { "equals", "notEquals", "gt", "gte", "lt", "lte", "startsWith", "endsWith" })
             Assert.Contains("#/$defs/options.ignoreCase", definitions.GetProperty("op." + name).GetRawText(), StringComparison.Ordinal);
         var matches = definitions.GetProperty("options.options").GetProperty("properties").GetProperty("options");
-        Assert.Equal("string", matches.GetProperty("type").GetString());
-        Assert.Contains("multiline", matches.GetProperty("description").GetString(), StringComparison.Ordinal);
+        // A comma list in Graph is a list of its values in the schema.
+        Assert.Equal("array", matches.GetProperty("type").GetString());
+        Assert.Equal("string", matches.GetProperty("items").GetProperty("type").GetString());
+        Assert.Contains("multiline", matches.GetProperty("items").GetProperty("enum").EnumerateArray().Select(static v => v.GetString()));
+    }
+
+    [Fact]
+    public void Minimal_IsThePlainJsonPlan_AndTheDefault()
+    {
+        var minimal = ToolGraphSchema.Compose(Base);
+
+        Assert.Equal(minimal.GetRawText(), ToolGraphSchema.Compose(Base, mode: ToolGraphSchemaMode.Minimal).GetRawText());
+        Assert.Equal(
+            """{"type":"object","properties":{"steps":{"type":"array","items":{"type":"object"}},"maxConcurrency":{"type":"integer"},"timeout":{"type":"string"}},"required":["steps"]}""",
+            minimal.GetRawText());
+        var text = minimal.GetRawText();
+        Assert.DoesNotContain("$defs", text, StringComparison.Ordinal);
+        Assert.DoesNotContain("description", text, StringComparison.Ordinal);
+        Assert.DoesNotContain("x-", text, StringComparison.Ordinal);
+        // The plan the model writes as a plain object is what the schema describes; the checker binds it with the generated contract.
+        Assert.True(MiniJsonSchema.IsValid(minimal, minimal, """{"steps":[{"call":"a"},{"value":1}],"timeout":"5s"}"""));
+        Assert.False(MiniJsonSchema.IsValid(minimal, minimal, """{"steps":"text"}"""));
+    }
+
+    [Fact]
+    public void Full_LeavesEveryDescriptionOutUnlessAskedFor()
+    {
+        var bare = ToolGraphSchema.Compose(Base, mode: ToolGraphSchemaMode.Full);
+        var described = ToolGraphSchema.Compose(Base, includeDescriptions: true, mode: ToolGraphSchemaMode.Full);
+
+        Assert.DoesNotContain("\"description\":", bare.GetRawText(), StringComparison.Ordinal);
+        Assert.Contains("\"description\":", described.GetRawText(), StringComparison.Ordinal);
+        Assert.Contains("$defs", bare.GetRawText(), StringComparison.Ordinal);
     }
 
     [Fact]

@@ -88,6 +88,21 @@ public sealed class GoogleJsonSchemaTests(ITestOutputHelper output)
     }
 
     [Fact]
+    public async Task MinimalPlan_IsSentUnchanged_AnOpenObjectIsNotRewrittenToJsonText()
+    {
+        var plan = ToolGraphSchemaProviderTests.MinimalPlan;
+        var sdk = new SdkSimulation();
+
+        await sdk.Client.GetResponseAsync(Messages(), new ChatOptions { Tools = [plan] });
+
+        var sent = sdk.SingleDeclaration()["parametersJsonSchema"]!;
+        var differences = ToolGraphSchemaProviderTests.Differences(JsonNode.Parse(plan.JsonSchema.GetRawText()), sent, "$", int.MaxValue);
+        output.WriteLine("gemini (minimal): request shape: the schema is sent byte for byte (items {\"type\":\"object\"} stays an object, it is not rewritten to JSON text as the empty open value {} is); live acceptance: untested live");
+        Assert.Empty(differences);
+        Assert.Equal(0, sdk.Registry.Count);
+    }
+
+    [Fact]
     public async Task ComposedPlan_OpenValuesInCalls_AreDecodedThroughTheExpressionUnion()
     {
         var sdk = new SdkSimulation

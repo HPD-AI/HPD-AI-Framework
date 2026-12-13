@@ -9,7 +9,7 @@ using Xunit.Abstractions;
 namespace HPD.Agent.Tests.ToolGraph;
 
 /// <summary>
-/// Measures the composed plan schema (048 6.4b) so the owner can choose operator subsets from numbers. Prints the tables
+/// Measures the plan input schema in both modes (048 6.4b, 6.4c) so the owner can choose operator subsets from numbers. Prints the tables
 /// through the test output and asserts only loose sanity bounds, never exact sizes.
 /// </summary>
 public sealed class ToolGraphSchemaMeasurementTests(ITestOutputHelper output)
@@ -26,53 +26,28 @@ public sealed class ToolGraphSchemaMeasurementTests(ITestOutputHelper output)
         string.Create(CultureInfo.InvariantCulture,
             $"| {label,-52} | {size.Bytes / 1024.0,8:0.0} | {size.Bytes / 4.0,9:0} | {size.Chars / 3.5,9:0} |");
 
-    internal static JsonElement WithoutDescriptions(JsonElement schema)
-    {
-        var node = JsonNode.Parse(schema.GetRawText())!;
-        Strip(node);
-        return JsonDocument.Parse(node.ToJsonString(new JsonSerializerOptions { Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping })).RootElement.Clone();
-    }
-
-    private static void Strip(JsonNode? node)
-    {
-        switch (node)
-        {
-            case JsonObject obj:
-                // "description" is a keyword unless it sits in a "properties" map, where it would be a property name.
-                if (obj["description"] is JsonValue)
-                    obj.Remove("description");
-                foreach (var child in obj.Select(static pair => pair.Value).ToList())
-                    Strip(child);
-                break;
-            case JsonArray array:
-                foreach (var child in array)
-                    Strip(child);
-                break;
-        }
-    }
-
     [Fact]
     public void MeasureTheComposedPlanSchema()
     {
         var baseSize = Size(Base);
         var all = ToolGraphOperatorSet.WithMathExtras;
-        var full = ToolGraphSchema.Compose(Base, null, includeDescriptions: true, all);
-        var operatorsBare = ToolGraphSchema.Compose(Base, null, includeDescriptions: false, all);
-        var bare = WithoutDescriptions(full);
-        var defaults = ToolGraphSchema.Compose(Base);
-        var defaultsDescribed = ToolGraphSchema.Compose(Base, null, includeDescriptions: true);
+        var minimal = ToolGraphSchema.Compose(Base);
+        var full = ToolGraphSchema.Compose(Base, null, includeDescriptions: true, all, ToolGraphSchemaMode.Full);
+        var bare = ToolGraphSchema.Compose(Base, null, includeDescriptions: false, all, ToolGraphSchemaMode.Full);
+        var defaults = ToolGraphSchema.Compose(Base, mode: ToolGraphSchemaMode.Full);
+        var defaultsDescribed = ToolGraphSchema.Compose(Base, null, includeDescriptions: true, mode: ToolGraphSchemaMode.Full);
 
         var builder = new StringBuilder();
         builder.AppendLine();
-        builder.AppendLine("| Composed plan schema                                 |       KB | tok bytes/4 | tok chars/3.5 |");
+        builder.AppendLine("| Plan input schema                                    |       KB | tok bytes/4 | tok chars/3.5 |");
         builder.AppendLine("|------------------------------------------------------|----------|-----------|-----------|");
-        builder.AppendLine(Row("base: plan without expressions (placeholders)", baseSize));
-        builder.AppendLine(Row("DEFAULT: 114 operators, no op/option descriptions", Size(defaults)));
-        builder.AppendLine(Row("114 operators, with descriptions", Size(defaultsDescribed)));
-        builder.AppendLine(Row("full 146 operators, with descriptions (reference)", Size(full)));
-        builder.AppendLine(Row("full 146 operators, op/option descriptions off", Size(operatorsBare)));
-        builder.AppendLine(Row("full 146 operators, no descriptions anywhere", Size(bare)));
-        builder.AppendLine(Row("math extras (32), delta without descriptions", (Size(operatorsBare).Bytes - Size(defaults).Bytes, Size(operatorsBare).Chars - Size(defaults).Chars)));
+        builder.AppendLine(Row("generated base: plan with placeholders (no mode)", baseSize));
+        builder.AppendLine(Row("MINIMAL (default): the plan as plain JSON", Size(minimal)));
+        builder.AppendLine(Row("FULL: 114 operators (default set), no descriptions", Size(defaults)));
+        builder.AppendLine(Row("FULL: 114 operators, with descriptions (reference)", Size(defaultsDescribed)));
+        builder.AppendLine(Row("FULL: 146 operators, no descriptions", Size(bare)));
+        builder.AppendLine(Row("FULL: 146 operators, with descriptions (reference)", Size(full)));
+        builder.AppendLine(Row("math extras (32), delta without descriptions", (Size(bare).Bytes - Size(defaults).Bytes, Size(bare).Chars - Size(defaults).Chars)));
         builder.AppendLine(Row("math extras (32), delta with descriptions", (Size(full).Bytes - Size(defaultsDescribed).Bytes, Size(full).Chars - Size(defaultsDescribed).Chars)));
 
         var definitions = full.GetProperty("$defs");
@@ -83,7 +58,7 @@ public sealed class ToolGraphSchemaMeasurementTests(ITestOutputHelper output)
             $"{definitions.EnumerateObject().Count() - operatorCount - optionCount} other)");
         builder.AppendLine($"$ref hops from the plan root to the deepest definition (recursion cut): {Depth(full)}");
 
-        foreach (var (title, schema) in new[] { ("with descriptions", full), ("without descriptions", bare) })
+        foreach (var (title, schema) in new[] { ("FULL with descriptions", full), ("FULL without descriptions", bare) })
         {
             var table = ByCategory(schema);
             builder.AppendLine();
@@ -101,8 +76,10 @@ public sealed class ToolGraphSchemaMeasurementTests(ITestOutputHelper output)
         // Loose sanity only: the sizes are what the owner reads, not a contract.
         Assert.InRange(baseSize.Bytes, 2_000, 60_000);
         Assert.InRange(Size(full).Bytes, 20_000, 600_000);
-        Assert.True(Size(bare).Bytes < Size(operatorsBare).Bytes && Size(operatorsBare).Bytes < Size(full).Bytes);
-        Assert.True(Size(defaults).Bytes < Size(operatorsBare).Bytes && Size(defaults).Bytes < Size(defaultsDescribed).Bytes);
+        Assert.InRange(Size(minimal).Bytes, 100, 400);
+        Assert.True(Size(minimal).Bytes * 50 < Size(defaults).Bytes);
+        Assert.True(Size(bare).Bytes < Size(full).Bytes);
+        Assert.True(Size(defaults).Bytes < Size(bare).Bytes && Size(defaults).Bytes < Size(defaultsDescribed).Bytes);
         Assert.True(operatorCount >= 100);
         Assert.InRange(Depth(full), 3, 12);
     }

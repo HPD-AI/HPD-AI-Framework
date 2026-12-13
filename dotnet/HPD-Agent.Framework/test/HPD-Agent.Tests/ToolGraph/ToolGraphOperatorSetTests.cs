@@ -49,33 +49,33 @@ public sealed class ToolGraphOperatorSetTests
     public void TheDefaultSchema_HasNoMathExtras_AndHostFunctionsStay()
     {
         var registry = ExpressionRegistry.Create([new ToolGraphSchemaTests.RiskAbove()]);
-        var names = Operators(ToolGraphSchema.Compose(Base, registry.Functions));
+        var names = Operators(ToolGraphSchema.Compose(Base, registry.Functions, mode: ToolGraphSchemaMode.Full));
 
         Assert.Equal(115, names.Count);
         Assert.Contains("riskAbove", names);
         Assert.Contains("isEven", names);
         Assert.Contains("add", names);
         Assert.Empty(names.Intersect(ToolGraphOperatorSet.MathExtras));
-        Assert.Equal(114, Operators(ToolGraphSchema.Compose(Base)).Count);
+        Assert.Equal(114, Operators(ToolGraphSchema.Compose(Base, mode: ToolGraphSchemaMode.Full)).Count);
     }
 
     [Fact]
     public void WithMathExtras_TheSchemaHasEveryBuiltIn_AndHostFunctionsStay()
     {
         var registry = ExpressionRegistry.Create([new ToolGraphSchemaTests.RiskAbove()]);
-        var composed = ToolGraphSchema.Compose(Base, registry.Functions, operators: ToolGraphOperatorSet.WithMathExtras);
+        var composed = ToolGraphSchema.Compose(Base, registry.Functions, operators: ToolGraphOperatorSet.WithMathExtras, mode: ToolGraphSchemaMode.Full);
         var names = Operators(composed);
 
         Assert.Equal(147, names.Count);
         Assert.Contains("riskAbove", names);
-        Assert.Equal(146, Operators(ToolGraphSchema.Compose(Base, null, operators: ToolGraphOperatorSet.WithMathExtras)).Count);
+        Assert.Equal(146, Operators(ToolGraphSchema.Compose(Base, null, operators: ToolGraphOperatorSet.WithMathExtras, mode: ToolGraphSchemaMode.Full)).Count);
         Assert.All(ToolGraphOperatorSet.MathExtras, name => Assert.Contains(name, names));
     }
 
     [Fact]
     public void TheDefaultSchema_EveryReferenceResolves()
     {
-        var composed = ToolGraphSchema.Compose(Base);
+        var composed = ToolGraphSchema.Compose(Base, mode: ToolGraphSchemaMode.Full);
         var definitions = composed.GetProperty("$defs");
         var text = composed.GetRawText();
         for (var at = text.IndexOf("#/$defs/", StringComparison.Ordinal); at >= 0; at = text.IndexOf("#/$defs/", at + 1, StringComparison.Ordinal))
@@ -89,8 +89,8 @@ public sealed class ToolGraphOperatorSetTests
     [Fact]
     public void Descriptions_AreOffByDefault_AndOnWithTheSwitch()
     {
-        var off = ToolGraphSchema.Compose(Base).GetProperty("$defs");
-        var on = ToolGraphSchema.Compose(Base, includeDescriptions: true).GetProperty("$defs");
+        var off = ToolGraphSchema.Compose(Base, mode: ToolGraphSchemaMode.Full).GetProperty("$defs");
+        var on = ToolGraphSchema.Compose(Base, includeDescriptions: true, mode: ToolGraphSchemaMode.Full).GetProperty("$defs");
 
         foreach (var definition in off.EnumerateObject().Where(static d => d.Name.StartsWith("op.", StringComparison.Ordinal)))
             Assert.False(definition.Value.TryGetProperty("description", out _), definition.Name);

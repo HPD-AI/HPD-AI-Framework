@@ -16,7 +16,7 @@ public sealed partial class ToolGraphSchemaProviderTests(ITestOutputHelper outpu
 {
     /// <summary>The composed plan tool: the generated plan schema with the operator vocabulary.</summary>
     internal static AIFunction ComposedPlan { get; } = new SchemaFunction(
-        "execute_tool_graph", "Runs a plan of tool calls.", ToolGraphSchema.Compose(ToolGraphPlan.AIContract.JsonSchema));
+        "execute_tool_graph", "Runs a plan of tool calls.", ToolGraphSchema.Compose(ToolGraphPlan.AIContract.JsonSchema, mode: ToolGraphSchemaMode.Full));
 
     private sealed class SchemaFunction(string name, string description, JsonElement schema) : AIFunction
     {
