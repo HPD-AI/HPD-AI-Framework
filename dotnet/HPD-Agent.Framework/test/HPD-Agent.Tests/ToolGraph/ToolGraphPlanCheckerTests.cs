@@ -35,8 +35,8 @@ public sealed class ToolGraphPlanCheckerTests
     [InlineData("""{"id":"poll","call":"GetBuildStatus","args":{"buildId":"b"},"repeat":{"until":{"equals":["${poll.status}","Succeeded"]},"max":3,"delay":"2s"}}""")]
     [InlineData("""{"id":"g","steps":[@open,@build]},{"call":"GetBuildLogs","args":{"buildId":"${g.url}"}}""")]
     [InlineData("""@open,{"id":"many","each":"${open.items}","call":"GetBuildStatus","args":{"buildId":"${item.id}"}},{"call":"AddComment","args":{"id":"${many.0.status}","text":"${many[1].url}"}}""")]
-    [InlineData("""@open,{"from":"${open.items}","filter":{"contains":["${item.labels}","bug"]},"sort":["-title","id"],"pick":{"x":"id","y":{"mul":["${item.id}",2]}},"distinct":"title","group":"id"}""")]
-    [InlineData("""@open,@top,{"id":"more","from":["${top}","${open.items}"],"pick":["whatever"]},{"id":"due","value":{"add":["${open.total}",1]}},{"call":"AddComment","args":{"id":"${due}","text":"${more}"}}""")]
+    [InlineData("""@open,{"from":"${open.items}","filter":{"contains":["${item.labels}","bug"]},"sort":["-title","id"],"pick":{"id":"id","y":{"mul":[{"length":["${item.title}"]},2]}},"distinct":"title","group":"id"}""")]
+    [InlineData("""@open,@top,{"id":"ids","from":"${open.items}","pick":"id"},{"id":"more","from":["${top}","${ids}"],"pick":["whatever"]},{"id":"due","value":{"add":["${open.total}",1]}},{"call":"AddComment","args":{"id":"${due}","text":"${more}"}}""")]
     [InlineData("""@open,@raw,{"call":"AddComment","args":{"id":"${raw}","text":"t"}},{"id":"s","from":"${open.items}","show":true},{"id":"x","value":1,"show":true}""")]
     [InlineData("""@open,{"choose":[{"when":{"all":[{"upstream":"oneSuccess"},{"exists":["${open.total}"]}]},"steps":[{"call":"AddComment","args":{"id":"a","text":"b"}}]},{"otherwise":true,"steps":[]}]}""")]
     [InlineData("""{"id":"a","call":"AddComment","args":{"id":"x","text":"$${literal} ${b.id}"},"after":["b"]},{"id":"b","call":"AddComment","args":{"id":"x","text":"t"}}""")]
@@ -45,6 +45,10 @@ public sealed class ToolGraphPlanCheckerTests
     [InlineData("""{"id":"all","value":1},{"id":"count","value":2},{"id":"equals","value":3},{"call":"AddComment","args":{"id":"${all}","text":"${count} ${equals}"}}""")]
     [InlineData("""@open,{"each":"${open.items}","as":"not","call":"AddComment","args":{"id":"${not.id}","text":"t"}}""")]
     [InlineData("""@open,{"each":"${open.items}","as":"item","call":"AddComment","args":{"id":"${item.id}","text":"t"}}""")]
+    // derived shapes of data and value steps: paths into them are checked, and ids inside a branch are readable by their own ids
+    [InlineData("""@open,@top,{"call":"AddComment","args":{"id":"${top.0.id}","text":"t"}}""")]
+    [InlineData("""{"id":"v","value":{"add":[1,2]}},{"call":"AddComment","args":{"id":"x","text":"${v}"}}""")]
+    [InlineData("""@open,{"choose":[{"when":{"isTrue":[true]},"steps":[{"id":"inner","call":"AddComment","args":{"id":"a","text":"b"}}]}]},{"call":"AddComment","args":{"id":"${inner.id}","text":"t"}}""")]
     public void ValidPlans_HaveNoErrors(string steps) => Assert.Empty(Check(steps));
 
     [Theory]
@@ -82,6 +86,8 @@ public sealed class ToolGraphPlanCheckerTests
     [InlineData("""@open,{"call":"AddComment","args":{"id":"${open.nothing}","text":"t"}}""", "invalid_path", "steps[1].args.id")]
     [InlineData("""@open,{"call":"AddComment","args":{"id":"${open.items.0.idd}","text":"t"}}""", "invalid_path", "steps[1].args.id")]
     [InlineData("""@open,{"call":"AddComment","args":{"id":"${open.total.x}","text":"t"}}""", "invalid_path", "steps[1].args.id")]
+    [InlineData("""{"id":"v","value":1},{"call":"Raw","when":{"exists":["${v.x}"]}}""", "invalid_path", "steps[1].when.exists[0]")]
+    [InlineData("""@open,@top,{"call":"AddComment","args":{"id":"${top.0.nope}","text":"t"}}""", "invalid_path", "steps[2].args.id")]
     [InlineData("""{"id":"b","call":"GetBuildStatus","args":{"buildId":"b"},"show":["status","nothing"]}""", "invalid_path", "steps[0].show[1]")]
     [InlineData("""{"id":"b","call":"GetBuildStatus","args":{"buildId":"b"},"show":"status"}""", "invalid_plan", "steps[0].show")]
     [InlineData("""@open,{"each":"${open.items}","as":"q","call":"AddComment","args":{"id":"${q.nope}","text":"t"}}""", "invalid_path", "steps[1].args.id")]
@@ -95,8 +101,7 @@ public sealed class ToolGraphPlanCheckerTests
     [InlineData("""@raw,{"call":"AddComment","args":{"id":"a","text":"${raw.0}"}}""", "unknown_shape", "steps[1].args.text")]
     [InlineData("""@raw,{"from":"${raw}","take":1}""", "unknown_shape", "steps[1].from")]
     [InlineData("""@raw,{"id":"b","call":"Raw","show":["x"]}""", "unknown_shape", "steps[1].show[0]")]
-    [InlineData("""@open,@top,{"call":"AddComment","args":{"id":"${top.0.id}","text":"t"}}""", "unknown_shape", "steps[2].args.id")]
-    [InlineData("""{"id":"v","value":1},{"call":"Raw","when":{"exists":["${v.x}"]}}""", "unknown_shape", "steps[1].when.exists[0]")]
+    [InlineData("""{"id":"c","choose":[{"otherwise":true,"steps":[]}]},{"call":"Raw","when":{"exists":["${c.x}"]}}""", "unknown_shape", "steps[1].when.exists[0]")]
     // types
     [InlineData("""@open,{"call":"AddComment","args":{"id":"a","text":"x ${open.items}"}}""", "type_mismatch", "steps[1].args.text")]
     [InlineData("""@build,{"each":"${build.status}","call":"Raw"}""", "type_mismatch", "steps[1].each")]

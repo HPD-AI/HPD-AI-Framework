@@ -23,6 +23,8 @@ internal sealed class ToolGraphTestCatalog : IToolGraphCatalog
         public sealed record Done(string Id);
         public sealed record TestResults(int Passed, int Failed);
         public sealed record BuildLogs(string Text);
+        public sealed record Owner(string Name, string Email);
+        public sealed record Work(string Id, Owner Owner, int? Estimate, System.DateTimeOffset Due);
 
         public partial class PlanHarness
         {
@@ -30,6 +32,7 @@ internal sealed class ToolGraphTestCatalog : IToolGraphCatalog
             [AIFunction(ReadOnly = true)] public Task<Build> GetBuildStatus(string buildId) => Task.FromResult(new Build());
             [AIFunction(ReadOnly = true)] public Task<TestResults> GetTestResults(string buildId) => Task.FromResult(new TestResults(1, 0));
             [AIFunction(ReadOnly = true)] public Task<BuildLogs> GetBuildLogs(string buildId, int tail = 100) => Task.FromResult(new BuildLogs(""));
+            [AIFunction(ReadOnly = true)] public Task<IReadOnlyList<Work>> ListWork() => Task.FromResult<IReadOnlyList<Work>>([]);
             [AIFunction] public Task<Done> AddComment(string id, string text) => Task.FromResult(new Done(id));
             [AIFunction] public Task<Done> SetLabels(string id, IReadOnlyList<string> labels, int priority = 1) => Task.FromResult(new Done(id));
             [AIFunction] public Task<Done> CloseAll(IReadOnlyList<string> ids) => Task.FromResult(new Done(""));

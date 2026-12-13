@@ -13,9 +13,13 @@ namespace HPD.Agent.ToolGraph;
 /// <remarks>
 /// Conditions and expressions are read with HPD Graph's expression reader and checked with its registry (unknown
 /// operators, arity, options, literal operand types), after the checker has taken out the one form that is not an
-/// expression, <c>upstream</c>. Not checked yet: operand types against the shapes of the values they read (6.4c), arguments
-/// that contain references (validated when they are bound), and the shapes of data and value steps (derived with
-/// compilation, so only their whole values can be referenced).
+/// expression, <c>upstream</c>. The checker then walks the expression itself with the operator descriptors: a reference
+/// operand's type comes from the shape it reads (a JSON schema type mapped to <see cref="ExpressionTypes"/>) and is checked
+/// against the operand type of its position, <c>item</c> is the element of the list operand at the positions evaluated per
+/// item, and field positions take field names relative to that item. Data and value steps have derived result shapes
+/// (<see cref="ToolGraphShapes"/>), so paths into them are checked too; what cannot be derived stays unknown (whole value
+/// only). A nullable value is a value (048 4.7): it is not reported at an operand that does not take null. Not checked
+/// yet: arguments that contain references against the tool's input types (validated when they are bound).
 /// </remarks>
 internal sealed class ToolGraphPlanChecker
 {
@@ -28,7 +32,9 @@ internal sealed class ToolGraphPlanChecker
     private readonly ExpressionRegistry _registry;
     private readonly ToolGraphOperatorSet _operators;
     private readonly List<ToolGraphPlanError> _errors = [];
+    private readonly List<ToolGraphFix> _fixes = [];
     private readonly List<Node> _nodes = [];
+    private int _quiet;
     private readonly Dictionary<string, Node> _ids = new(StringComparer.Ordinal);
 
     private ToolGraphPlanChecker(IToolGraphCatalog catalog, ToolGraphConfig config, IReadOnlySet<string> excluded, ExpressionRegistry registry, ToolGraphOperatorSet operators)
@@ -48,18 +54,29 @@ internal sealed class ToolGraphPlanChecker
     /// </summary>
     public static IReadOnlyList<ToolGraphPlanError> Check(
         JsonElement plan, IToolGraphCatalog catalog, ToolGraphConfig config, IReadOnlySet<string> excluded, ExpressionRegistry? registry = null,
+        ToolGraphOperatorSet operators = default) =>
+        Analyze(plan, catalog, config, excluded, registry, operators).Errors;
+
+    /// <summary>Checks a plan and also returns the fixes the checker can offer (a bare field name that should read the item).</summary>
+    public static (IReadOnlyList<ToolGraphPlanError> Errors, IReadOnlyList<ToolGraphFix> Fixes) Analyze(
+        JsonElement plan, IToolGraphCatalog catalog, ToolGraphConfig config, IReadOnlySet<string> excluded, ExpressionRegistry? registry = null,
         ToolGraphOperatorSet operators = default)
     {
         var bound = ToolGraphPlan.AIContract.Bind(plan);
         if (bound.Errors.Count != 0 || bound.Value is not ToolGraphPlan model)
-            return bound.Errors.Select(static error => BinderError(error, null, null)).ToList();
-        return Check(model, catalog, config, excluded, registry, operators);
+            return (bound.Errors.Select(static error => BinderError(error, null, null)).ToList(), []);
+        return Analyze(model, catalog, config, excluded, registry, operators);
     }
 
     /// <summary>Checks a bound plan.</summary>
     public static IReadOnlyList<ToolGraphPlanError> Check(
         ToolGraphPlan plan, IToolGraphCatalog catalog, ToolGraphConfig config, IReadOnlySet<string> excluded, ExpressionRegistry? registry = null,
-        ToolGraphOperatorSet operators = default)
+        ToolGraphOperatorSet operators = default) =>
+        Analyze(plan, catalog, config, excluded, registry, operators).Errors;
+
+    private static (IReadOnlyList<ToolGraphPlanError> Errors, IReadOnlyList<ToolGraphFix> Fixes) Analyze(
+        ToolGraphPlan plan, IToolGraphCatalog catalog, ToolGraphConfig config, IReadOnlySet<string> excluded, ExpressionRegistry? registry,
+        ToolGraphOperatorSet operators)
     {
         ArgumentNullException.ThrowIfNull(plan);
         ArgumentNullException.ThrowIfNull(catalog);
@@ -67,7 +84,7 @@ internal sealed class ToolGraphPlanChecker
         ArgumentNullException.ThrowIfNull(excluded);
         var checker = new ToolGraphPlanChecker(catalog, config, excluded, registry ?? ExpressionRegistry.BuiltIn, operators);
         checker.Run(plan);
-        return checker._errors;
+        return (checker._errors, checker._fixes);
     }
 
     private void Run(ToolGraphPlan plan)
@@ -84,8 +101,12 @@ internal sealed class ToolGraphPlanChecker
         CheckLimits(plan);
     }
 
-    private void Add(string code, string path, string message, string? hint = null) =>
-        _errors.Add(new ToolGraphPlanError(code, path, message, hint));
+    // A step's shape is derived with reporting off (_quiet): its own check reports the errors once.
+    private void Add(string code, string path, string message, string? hint = null)
+    {
+        if (_quiet == 0)
+            _errors.Add(new ToolGraphPlanError(code, path, message, hint));
+    }
 
     // ---- collection: every step with its path, nested steps and fallbacks included ----
 
@@ -270,7 +291,11 @@ internal sealed class ToolGraphPlanChecker
         }
     }
 
-    private void CheckData(Node node, DataStep data)
+    private void CheckData(Node node, DataStep data) => AnalyzeData(node, data);
+
+    // Checks a data step and derives its result shape (048 4.4, 4.7). The operations apply in a fixed order, and each one reads
+    // the item shape the one before it left: pick changes the item, flatten changes it again, an aggregate ends the list.
+    private ResultShape AnalyzeData(Node node, DataStep data)
     {
         var at = node.Path;
         var context = new Context(node, false, null, false);
@@ -290,48 +315,64 @@ internal sealed class ToolGraphPlanChecker
         else
             Add(ToolGraphPlanError.InvalidPlan, at + ".from", "'from' is a reference such as \"${open.items}\" or a list of references.");
 
-        ResultShape? item = null;
+        var bounds = new List<ResultShape?>();
         for (var index = 0; index < sources.Count; index++)
         {
-            var source = sources[index];
-            if (source is null)
-                continue;
             var where = data.From.ValueKind == JsonValueKind.Array ? $"{at}.from[{index}]" : at + ".from";
-            var bound = ItemOf(source.Value, where, "from", listRequired: true);
-            if (sources.Count == 1)
-                item = bound;
+            bounds.Add(sources[index] is { } source ? ItemOf(source, where, "from", listRequired: true) : null);
         }
-        var data1 = context with { HasItem = true, Item = item };
 
+        // One source: its item. Several are concatenated: their items when they all agree, else unchecked.
+        ResultShape? current = null;
+        if (bounds.Count == 1)
+            current = bounds[0];
+        else if (bounds.Count > 1 && bounds.All(static bound => bound is { Cursor: { IsUnknown: false } }) &&
+                 bounds.Skip(1).All(bound => ToolGraphShapes.Same(bounds[0]!.Value.Cursor!, bound!.Value.Cursor!)))
+            current = bounds[0];
+
+        var stage = context with { HasItem = true, Item = current };
         if (Present(data.Filter) is { } filter)
-            CheckExpression(filter, at + ".filter", data1, condition: true, allowUpstream: false);
+            CheckExpression(filter, at + ".filter", stage, condition: true, allowUpstream: false);
         if (data.Distinct is { } distinct)
-            CheckFlag(distinct, at + ".distinct", data1);
-        if (data.Flatten is { } flatten)
-            CheckFlag(flatten, at + ".flatten", data1);
+            CheckFlag(distinct, at + ".distinct", stage);
         if (data.Sort is { } sort)
         {
             if (sort.ValueKind == JsonValueKind.Array)
             {
                 var index = 0;
-                foreach (var field in sort.EnumerateArray())
-                    CheckField(field, $"{at}.sort[{index++}]", data1, descending: true);
+                foreach (var key in sort.EnumerateArray())
+                    CheckSortKey(key, $"{at}.sort[{index++}]", stage);
             }
             else
-                CheckField(sort, at + ".sort", data1, descending: true);
+                CheckSortKey(sort, at + ".sort", stage);
         }
         if (data.Skip is < 0)
             Add(ToolGraphPlanError.InvalidPlan, at + ".skip", "skip cannot be negative.");
         if (data.Take is < 0)
             Add(ToolGraphPlanError.InvalidPlan, at + ".take", "take cannot be negative.");
         if (data.Pick is { } pick)
-            CheckPick(pick, at + ".pick", data1);
-        if (data.Group is { } group)
-            CheckFieldName(group, at + ".group", data1, descending: false);
+        {
+            current = AnalyzePick(pick, at + ".pick", stage);
+            stage = context with { HasItem = true, Item = current };
+        }
+        if (data.Flatten is { } flatten)
+        {
+            current = AnalyzeFlatten(flatten, at + ".flatten", stage);
+            stage = context with { HasItem = true, Item = current };
+        }
 
         var aggregates = new List<string>();
-        if (data.Group is not null)
+        ResultShape? result = null;
+        if (data.Group is { } group)
+        {
             aggregates.Add("group");
+            var key = CheckFieldName(group, at + ".group", stage, descending: false);
+            result = new ResultShape(ToolGraphShapes.ListOf(ToolGraphShapes.ObjectSchema(
+            [
+                KeyValuePair.Create("key", SchemaOf(key)),
+                KeyValuePair.Create("items", SchemaOf(ListShape(current)))
+            ])), false);
+        }
         foreach (var (name, value) in new[] { ("count", data.Count), ("sum", data.Sum), ("avg", data.Avg), ("min", data.Min), ("max", data.Max) })
         {
             if (value is not { } aggregate)
@@ -341,13 +382,35 @@ internal sealed class ToolGraphPlanChecker
             {
                 if (aggregate.ValueKind != JsonValueKind.True)
                     Add(ToolGraphPlanError.InvalidPlan, at + ".count", "count must be true.");
+                result = new ResultShape(ToolGraphShapes.Scalar("integer"), false);
             }
             else
-                CheckFieldOrExpression(aggregate, $"{at}.{name}", data1);
+            {
+                var read = CheckFieldOrExpression(aggregate, $"{at}.{name}", stage);
+                result = name is "min" or "max" ? read ?? new ResultShape(SchemaCursor.Unknown, false) : new ResultShape(ToolGraphShapes.Scalar("number"), false);
+            }
         }
         if (aggregates.Count > 1)
             Add(ToolGraphPlanError.InvalidPlan, at + "." + aggregates[1], $"A data step takes at most one of group, count, sum, avg, min, max; this one has {string.Join(", ", aggregates)}.");
+        return result ?? ListShape(current);
     }
+
+    // A list of the item shape; the items are unknown when the item is not known.
+    private static ResultShape ListShape(ResultShape? item) =>
+        new(ToolGraphShapes.ListOf(item is { Cursor: { IsUnknown: false } cursor } ? cursor.ToSchema() : null), false);
+
+    // The schema of a shape to embed in a derived one; {} (unknown) for a shape that is not known.
+    private static JsonNode SchemaOf(ResultShape? shape) => shape switch
+    {
+        { Cursor: { } cursor, PerItem: true } => ToolGraphShapes.ListOf(cursor.IsUnknown ? null : cursor.ToSchema()).ToSchema(),
+        { Cursor: { } cursor } => cursor.ToSchema(),
+        _ => new JsonObject()
+    };
+
+    private ResultShape ShapeFromTyped(Typed typed) =>
+        typed.Shape is { Cursor: not null } shape && !shape.Cursor!.IsUnknown
+            ? shape
+            : new ResultShape(ToolGraphShapes.Of(ToolGraphShapes.FromTypes(typed.Types)), false);
 
     private ResultShape? InvalidFrom(string at)
     {
@@ -393,6 +456,18 @@ internal sealed class ToolGraphPlanChecker
         return new ResultShape(cursor.Items() ?? SchemaCursor.Unknown, false);
     }
 
+    // The item shape of a list operand, without reporting (the operand's own type check reports a non-list); null = unchecked.
+    private static ResultShape? ElementOf(ResultShape? list)
+    {
+        if (list is not { Cursor: { } cursor } shape)
+            return null;
+        if (shape.PerItem)
+            return new ResultShape(cursor, false);
+        if (cursor.IsUnknown)
+            return new ResultShape(SchemaCursor.Unknown, false);
+        return cursor.IsArray ? new ResultShape(cursor.Items() ?? SchemaCursor.Unknown, false) : null;
+    }
+
     private void CheckFlag(JsonElement value, string at, Context context)
     {
         if (value.ValueKind == JsonValueKind.True)
@@ -400,54 +475,106 @@ internal sealed class ToolGraphPlanChecker
         CheckField(value, at, context, descending: false);
     }
 
-    private void CheckFieldOrExpression(JsonElement value, string at, Context context)
+    // A sort key: a field name ("-field" is descending), or an expression over item such as {"desc": "field"}.
+    private void CheckSortKey(JsonElement key, string at, Context context)
     {
-        if (value.ValueKind == JsonValueKind.Object)
-            CheckExpression(value, at, context, condition: false, allowUpstream: false);
+        if (key.ValueKind == JsonValueKind.Object)
+            CheckExpression(key, at, context, condition: false, allowUpstream: false);
         else
-            CheckField(value, at, context, descending: false);
+            CheckField(key, at, context, descending: true);
     }
 
-    private void CheckPick(JsonElement pick, string at, Context context)
+    private ResultShape? CheckFieldOrExpression(JsonElement value, string at, Context context) =>
+        value.ValueKind == JsonValueKind.Object
+            ? CheckExpression(value, at, context, condition: false, allowUpstream: false) is { } typed ? ShapeFromTyped(typed) : null
+            : CheckField(value, at, context, descending: false);
+
+    // pick: a list of paths keeps those fields (nested paths keep their nesting), one path returns that field's values, an object
+    // renames or computes. Returns the item shape after the pick; null when it cannot be known.
+    private ResultShape? AnalyzePick(JsonElement pick, string at, Context context)
     {
         switch (pick.ValueKind)
         {
             case JsonValueKind.Array:
+                var properties = new JsonObject();
                 var index = 0;
                 foreach (var field in pick.EnumerateArray())
-                    CheckField(field, $"{at}[{index++}]", context, descending: false);
-                break;
+                {
+                    var where = $"{at}[{index++}]";
+                    var shape = CheckField(field, where, context, descending: false);
+                    if (field.ValueKind == JsonValueKind.String)
+                        AddPicked(properties, field.GetString()!, SchemaOf(shape));
+                }
+                return new ResultShape(ToolGraphShapes.Of(new JsonObject { ["type"] = "object", ["properties"] = properties, ["additionalProperties"] = false }), false);
             case JsonValueKind.Object:
+                var renamed = new List<KeyValuePair<string, JsonNode>>();
                 foreach (var property in pick.EnumerateObject())
-                    CheckFieldOrExpression(property.Value, at + "." + property.Name, context);
-                break;
+                    renamed.Add(KeyValuePair.Create(property.Name, SchemaOf(CheckFieldOrExpression(property.Value, at + "." + property.Name, context))));
+                return new ResultShape(ToolGraphShapes.ObjectOf(renamed), false);
             default:
-                CheckField(pick, at, context, descending: false);
-                break;
+                return CheckField(pick, at, context, descending: false);
         }
     }
 
-    // A field name relative to the item of a data step.
-    private void CheckField(JsonElement value, string at, Context context, bool descending)
+    // Adds a picked path to an object schema, keeping its nesting: "b.c" is { b: { c } }. A path with an index or no plain names
+    // is kept flat under its text.
+    private static void AddPicked(JsonObject properties, string text, JsonNode leaf)
+    {
+        if (!ToolGraphPath.TryParseRelative(text, out var path, out _) || path!.Segments.Count == 0 ||
+            path.Segments.Any(static segment => segment.Name is null || segment.Index is not null && !segment.Quoted))
+        {
+            properties[text] = leaf;
+            return;
+        }
+        var current = properties;
+        for (var index = 0; index < path.Segments.Count - 1; index++)
+        {
+            var name = path.Segments[index].Name!;
+            if (current[name] is not JsonObject { } child || child["properties"] is not JsonObject inner)
+            {
+                inner = [];
+                current[name] = new JsonObject { ["type"] = "object", ["properties"] = inner, ["additionalProperties"] = false };
+            }
+            current = inner;
+        }
+        current[path.Segments[^1].Name!] = leaf;
+    }
+
+    // flatten: true makes the item lists into their items; a field makes the items of the list at that field.
+    private ResultShape? AnalyzeFlatten(JsonElement flatten, string at, Context context)
+    {
+        if (flatten.ValueKind == JsonValueKind.True)
+        {
+            if (context.Item is { Cursor: { IsUnknown: false } itemCursor } && !itemCursor.IsArray)
+                Add(ToolGraphPlanError.TypeMismatch, at, $"flatten needs items that are lists; the items are {ToolGraphLiteralChecker.Describe(itemCursor)}.");
+            return ElementOf(context.Item);
+        }
+        var field = CheckField(flatten, at, context, descending: false);
+        if (field is { PerItem: false, Cursor: { IsUnknown: false } cursor } && !cursor.IsArray)
+            Add(ToolGraphPlanError.TypeMismatch, at, $"flatten needs the list at '{flatten.GetString()}'; it is {ToolGraphLiteralChecker.Describe(cursor)}.");
+        return ElementOf(field);
+    }
+
+    // A field name relative to the item of a data step; its shape.
+    private ResultShape? CheckField(JsonElement value, string at, Context context, bool descending)
     {
         if (value.ValueKind != JsonValueKind.String)
         {
             Add(ToolGraphPlanError.InvalidPlan, at, "A field name is a string, for example \"updated\".");
-            return;
+            return null;
         }
-        CheckFieldName(value.GetString()!, at, context, descending);
+        return CheckFieldName(value.GetString()!, at, context, descending);
     }
 
-    private void CheckFieldName(string text, string at, Context context, bool descending)
+    private ResultShape? CheckFieldName(string text, string at, Context context, bool descending)
     {
         var field = descending && text.StartsWith('-') ? text[1..] : text;
         if (!ToolGraphPath.TryParseRelative(field, out var path, out var issue))
         {
             Add(issue!.Code, at, issue.Message);
-            return;
+            return null;
         }
-        if (context.Item is { } item)
-            Walk(item, path!.Segments, field, string.Empty, at);
+        return context.Item is { } item ? Walk(item, path!.Segments, field, string.Empty, at) : null;
     }
 
     private void CheckShow(Node node)
@@ -486,9 +613,11 @@ internal sealed class ToolGraphPlanChecker
     /// <summary>
     /// Checks one expression position: <c>upstream</c> is taken out first (it is not an expression: alone or in a top-level
     /// <c>all</c> of a <c>when</c>, <c>invalid_plan</c> anywhere else), HPD Graph reads the rest and its registry checks
-    /// operators, arity and options, a condition must return a boolean, and every reference is resolved.
+    /// operators, arity and options, then the checker walks it: references are resolved, reference operands are typed against
+    /// their position, and a condition must be able to return a boolean. Returns what the expression produces, null when it
+    /// could not be read.
     /// </summary>
-    private void CheckExpression(JsonElement json, string at, Context context, bool condition, bool allowUpstream)
+    private Typed? CheckExpression(JsonElement json, string at, Context context, bool condition, bool allowUpstream)
     {
         JsonNode? node;
         try
@@ -498,24 +627,23 @@ internal sealed class ToolGraphPlanChecker
         catch (JsonException)
         {
             Add(ToolGraphPlanError.InvalidPlan, at, "Not a JSON value.");
-            return;
+            return null;
         }
         node = StripUpstream(node, at, allowUpstream);
-        using var document = JsonDocument.Parse(node?.ToJsonString() ?? "null");
-        var element = document.RootElement;
+        JoinCommaOptions(node);
 
         Expression expression;
         try
         {
-            expression = ExpressionJson.Read(element);
+            expression = ExpressionJson.Read(node);
         }
         catch (JsonException error)
         {
             AddReadError(error, at);
-            return;
+            return null;
         }
 
-        // A plan scopes item by the step; the resolver below says whether it is in scope. Graph reads it as per-item.
+        // A plan scopes item by the step; the walk below says whether it is in scope.
         var disabled = new List<(string Name, string At)>();
         FindDisabled(expression, "$", disabled);
         foreach (var (name, here) in disabled)
@@ -529,13 +657,217 @@ internal sealed class ToolGraphPlanChecker
                 continue;
             AddIssue(issue, at + issue.At["$".Length..]);
         }
-        if (condition && (_registry.ResultType(expression) & ExpressionTypes.Boolean) == 0)
+
+        var typed = WalkExpression(expression, at, context);
+        if (condition && (typed.Types & ExpressionTypes.Boolean) == 0)
         {
             Add(ToolGraphPlanError.TypeMismatch, at,
-                $"A condition returns true or false; this returns {DescribeTypes(_registry.ResultType(expression))}.",
+                $"A condition returns true or false; this returns {DescribeTypes(typed.Types)}.",
                 "Compare the value, for example {\"gt\":[\"${a.count}\", 5]}.");
         }
-        ScanJson(element.Clone(), at, context);
+        return typed;
+    }
+
+    // What an expression produces: the types it may have, and the shape when it is a reference.
+    private readonly record struct Typed(ExpressionTypes Types, ResultShape? Shape);
+
+    private static ExpressionTypes TypesOf(ResultShape? shape) => shape switch
+    {
+        { PerItem: true } => ExpressionTypes.List,
+        { Cursor: { } cursor } => cursor.Types,
+        _ => ExpressionTypes.Any
+    };
+
+    // Walks an expression with the operator descriptors (HPD Graph has no hook for the types of paths): references are
+    // resolved against their shape, a reference operand is checked against the type of its position, item is the element of the
+    // list operand at the positions evaluated per item, and field positions take field names relative to that item.
+    private Typed WalkExpression(Expression expression, string at, Context context)
+    {
+        switch (expression)
+        {
+            case LiteralExpression literal:
+                return new(_registry.ResultType(literal), null);
+            case TextExpression text:
+                foreach (var part in text.Parts.Where(static part => part is PathExpression or ItemExpression))
+                    ResolveReference(part, at, context, template: true);
+                return new(ExpressionTypes.Text, null);
+            case PathExpression or ItemExpression:
+                var shape = ResolveReference(expression, at, context, template: false);
+                return new(TypesOf(shape), shape);
+            case OperatorExpression op:
+                return WalkOperator(op, at, context);
+            default:
+                return new(ExpressionTypes.Any, null);
+        }
+    }
+
+    private ResultShape? ResolveReference(Expression reference, string at, Context context, bool template) =>
+        Resolve(ToolGraphPath.FromReference(ExpressionReference.Collect(reference)[0]), at, context, template);
+
+    private Typed WalkOperator(OperatorExpression op, string at, Context context)
+    {
+        var descriptor = _registry.Find(op.Operator);
+        var here = $"{at}.{op.Operator}";
+        var typedArguments = new List<Typed>();
+        var contexts = new List<Context>();
+        for (var index = 0; index < op.Arguments.Count; index++)
+        {
+            var argument = op.Arguments[index];
+            var where = $"{here}[{index}]";
+            var inner = context;
+            ResultShape? itemShape = null;
+            if (descriptor?.IsPerItem(index) == true)
+            {
+                // The list the position reads items of is the first operand; the first operand itself is per item inside an operator
+                // that already has an item (desc inside a sort key).
+                itemShape = index == 0 ? (context.HasItem ? context.Item : null) : ElementOf(typedArguments[0].Shape);
+                inner = context with { HasItem = true, Item = itemShape };
+            }
+            contexts.Add(inner);
+
+            var field = descriptor?.FieldShape(index) ?? FieldShapes.None;
+            if (field != FieldShapes.None && CheckFieldOperand(argument, field, descriptor!.IsPerItem(index) ? itemShape : typedArguments.Count != 0 ? typedArguments[0].Shape : null, where))
+            {
+                typedArguments.Add(new(ExpressionTypes.Any, null));
+                continue;
+            }
+
+            var typed = WalkExpression(argument, where, inner);
+            typedArguments.Add(typed);
+            if (descriptor is not null && argument is PathExpression or ItemExpression)
+            {
+                var expected = descriptor.OperandType(index);
+                if ((typed.Types & expected) == 0)
+                {
+                    var written = ExpressionJson.Reference(argument);
+                    Add(ToolGraphPlanError.TypeMismatch, where,
+                        $"'{descriptor.Name}' takes {DescribeTypes(expected)} there; '{written[2..^1]}' is {DescribeTypes(typed.Types)}.",
+                        "Use a value of the type the operator takes, or another operator.");
+                }
+            }
+        }
+        if (descriptor is not null)
+        {
+            CheckComparedKinds(op, descriptor, here, typedArguments);
+            if (op.Operator != ExpressionOperators.List)
+                SuggestItemFields(op, descriptor, here, typedArguments, contexts);
+        }
+        return new(descriptor?.Result ?? ExpressionTypes.Any, null);
+    }
+
+    // Comparisons take operands of one type (Graph checks literals against each other; here the types of references join in).
+    private void CheckComparedKinds(OperatorExpression op, OperatorDescriptor descriptor, string here, List<Typed> typed)
+    {
+        if (descriptor.Category != OperatorCategory.Comparison || descriptor.Operands.Count != 1 ||
+            descriptor.Operands[0] is not (ExpressionTypes.Value or ExpressionTypes.Ordered))
+            return;
+        var kinds = new List<ExpressionTypes>();
+        var involvesReference = false;
+        for (var index = 0; index < typed.Count; index++)
+        {
+            var known = typed[index].Types & ~ExpressionTypes.Null;
+            if (known == ExpressionTypes.None || (known & (known - 1)) != 0 || op.Arguments[index] is OperatorExpression)
+                continue;
+            kinds.Add(known);
+            involvesReference |= op.Arguments[index] is PathExpression or ItemExpression;
+        }
+        if (involvesReference && kinds.Distinct().Count() > 1)
+        {
+            Add(ToolGraphPlanError.TypeMismatch, here,
+                $"'{descriptor.Name}' compares {string.Join(" with ", kinds.Distinct().Select(DescribeTypes))}.",
+                "Compare values of one type.");
+        }
+    }
+
+    // A field position takes a field name (or a list of them, or an object of new names to them) relative to the item shape; true
+    // when the operand was read that way (it is then not an expression to resolve).
+    private bool CheckFieldOperand(Expression argument, FieldShapes shapes, ResultShape? relativeTo, string at)
+    {
+        var paths = new List<string>();
+        switch (argument)
+        {
+            case LiteralExpression { Value.ValueKind: JsonValueKind.String } text:
+                paths.Add(text.Value.GetString()!);
+                break;
+            case LiteralExpression { Value.ValueKind: JsonValueKind.Array } list when shapes.HasFlag(FieldShapes.PathList):
+                paths.AddRange(list.Value.EnumerateArray().Where(static element => element.ValueKind == JsonValueKind.String).Select(static element => element.GetString()!));
+                break;
+            case OperatorExpression { Operator: ExpressionOperators.List } list when shapes.HasFlag(FieldShapes.PathList):
+                paths.AddRange(list.Arguments.OfType<LiteralExpression>().Where(static literal => literal.Value.ValueKind == JsonValueKind.String).Select(static literal => literal.Value.GetString()!));
+                break;
+            case LiteralExpression { Value.ValueKind: JsonValueKind.Object } renames when shapes.HasFlag(FieldShapes.Renames):
+                paths.AddRange(renames.Value.EnumerateObject().Where(static pair => pair.Value.ValueKind == JsonValueKind.String).Select(static pair => pair.Value.GetString()!));
+                break;
+            case OperatorExpression { Operator: ExpressionOperators.Object } renames when shapes.HasFlag(FieldShapes.Renames):
+                paths.AddRange(renames.Arguments.Where((_, index) => index % 2 == 1).OfType<LiteralExpression>()
+                    .Where(static literal => literal.Value.ValueKind == JsonValueKind.String).Select(static literal => literal.Value.GetString()!));
+                break;
+            default:
+                return false;
+        }
+        foreach (var text in paths)
+        {
+            // A path that does not parse is reported by Graph's check.
+            if (relativeTo is { } shape && ToolGraphPath.TryParseRelative(text, out var path, out _))
+                Walk(shape, path!.Segments, text, string.Empty, at);
+        }
+        return true;
+    }
+
+    // 048 8.3: a bare field name used as an operand inside an item context, where text is not what the operator takes, is the item's
+    // field: offer "${item.name}". Only offered for names that are fields of the item; the validator applies it only when the
+    // corrected plan checks clean.
+    private void SuggestItemFields(OperatorExpression op, OperatorDescriptor descriptor, string here, List<Typed> typed, List<Context> contexts)
+    {
+        if (_quiet != 0)
+            return;
+        for (var index = 0; index < op.Arguments.Count; index++)
+        {
+            if (op.Arguments[index] is not LiteralExpression { Value.ValueKind: JsonValueKind.String } literal || descriptor.IsField(index) ||
+                contexts[index] is not { HasItem: true, Item.Cursor: { IsUnknown: false } item })
+                continue;
+            var text = literal.Value.GetString()!;
+            if (text.Length == 0 || text.Any(static c => !(char.IsLetterOrDigit(c) || c is '_' or '.' or '-')) || !char.IsLetter(text[0]) && text[0] != '_' ||
+                !ToolGraphPath.TryParseRelative(text, out var path, out _) ||
+                !ToolGraphPathChecker.Walk(item, path!.Segments, text, string.Empty).IsValid)
+                continue;
+            var takesText = (descriptor.OperandType(index) & ExpressionTypes.Text) != 0;
+            var others = typed.Where((_, other) => other != index).Select(static argument => argument.Types).ToList();
+            var disagrees = descriptor.Category == OperatorCategory.Comparison &&
+                others.Any(static types => types != ExpressionTypes.Any && (types & ExpressionTypes.Text) == 0);
+            if (!takesText || disagrees)
+                _fixes.Add(new ToolGraphFix($"{here}[{index}]", text, "${item." + text + "}"));
+        }
+    }
+
+    // A list option written as a list of its values ("options": ["ignoreCase", "multiline"]), which is how the plan schema shows
+    // an option Graph reads as comma separated text, is joined into that text before Graph reads it.
+    private void JoinCommaOptions(JsonNode? node)
+    {
+        switch (node)
+        {
+            case JsonArray list:
+                foreach (var child in list)
+                    JoinCommaOptions(child);
+                break;
+            case JsonObject { Count: 1 } obj:
+                var (key, value) = obj.First();
+                if (value is JsonArray arguments)
+                {
+                    if (_registry.Find(key) is { HasOptions: true } descriptor && arguments.Count != 0 && arguments[^1] is JsonObject options)
+                    {
+                        foreach (var option in descriptor.Options.Where(static option => option.CommaList))
+                        {
+                            if (options[option.Name] is JsonArray values && values.All(static item => item is JsonValue single && single.TryGetValue<string>(out _)))
+                                options[option.Name] = JsonValue.Create(string.Join(",", values.Select(static item => item!.GetValue<string>())));
+                        }
+                    }
+                    JoinCommaOptions(arguments);
+                }
+                else
+                    JoinCommaOptions(value);
+                break;
+        }
     }
 
     // The operators of an expression that HPD Graph has but the agent's operator set does not enable, with Graph's issue paths.
@@ -783,25 +1115,56 @@ internal sealed class ToolGraphPlanChecker
         ? "No step has an id; give the step an id to reference it."
         : "Available ids: " + string.Join(", ", _ids.Keys) + ".";
 
-    // What a step's result looks like to a reference: a tool's declared return shape (a list of it for each); the last
-    // step of a group; data, value and choose steps are not derived yet (null cursor).
+    // What a step's result looks like to a reference: a tool's declared return shape (a list of it for each); the last step of a
+    // group; a data or value step's derived shape (048 4.7); a choose step has no result of its own (unknown: whole value only).
+    // The steps inside a branch have their own shapes, read by their own ids.
     private ResultShape ShapeOf(Node node)
     {
         if (node.Shape is { } cached)
             return cached;
-        var shape = node.Step switch
+        var unknown = new ResultShape(SchemaCursor.Unknown, false);
+        if (node.Computing)
+            return unknown;
+        node.Computing = true;
+        try
         {
-            ToolStep when node.Tool is { } tool => new ResultShape(AIOutputContract.TryGet(tool, out var output) ? output.Cursor : SchemaCursor.Unknown, false),
-            ToolStep => new ResultShape(SchemaCursor.Unknown, false),
-            GroupStep when node.Children.Count != 0 => ShapeOf(node.Children[^1]),
-            GroupStep => new ResultShape(SchemaCursor.Unknown, false),
-            _ => new ResultShape(null, false)
-        };
-        if (node.Step is RunStep { Each: not null })
-            shape = shape.PerItem ? new ResultShape(SchemaCursor.Unknown, false) : shape with { PerItem = shape.Cursor is not null };
-        node.Shape = shape;
-        return shape;
+            var shape = node.Step switch
+            {
+                ToolStep when node.Tool is { } tool => new ResultShape(AIOutputContract.TryGet(tool, out var output) ? output.Cursor : SchemaCursor.Unknown, false),
+                GroupStep when node.Children.Count != 0 => ShapeOf(node.Children[^1]),
+                DataStep data => Quietly(() => AnalyzeData(node, data)),
+                ValueStep value => Quietly(() => AnalyzeValue(node, value)),
+                _ => unknown
+            };
+            if (node.Step is RunStep { Each: not null })
+                shape = shape.PerItem ? unknown : shape with { PerItem = shape.Cursor is not null };
+            node.Shape = shape;
+            return shape;
+        }
+        finally
+        {
+            node.Computing = false;
+        }
     }
+
+    private ResultShape Quietly(Func<ResultShape> derive)
+    {
+        _quiet++;
+        try
+        {
+            return derive();
+        }
+        finally
+        {
+            _quiet--;
+        }
+    }
+
+    // A value step's shape: the shape it reads when it is a reference, else the coarse type of its expression.
+    private ResultShape AnalyzeValue(Node node, ValueStep value) =>
+        CheckExpression(value.Value, node.Path + ".value", new Context(node, false, null, false), condition: false, allowUpstream: false) is { } typed
+            ? ShapeFromTyped(typed)
+            : new ResultShape(SchemaCursor.Unknown, false);
 
     // ---- dependency cycles ----
 
@@ -928,7 +1291,7 @@ internal sealed class ToolGraphPlanChecker
 
     // ---- types ----
 
-    /// <summary>The shape of a value: a cursor into a declared schema (null for a derived shape not computed yet) and
+    /// <summary>The shape of a value: a cursor into a declared or derived schema (null when there is nothing to check against) and
     /// whether it is a list of per-item results of an <c>each</c> step.</summary>
     private readonly record struct ResultShape(SchemaCursor? Cursor, bool PerItem);
 
@@ -944,6 +1307,9 @@ internal sealed class ToolGraphPlanChecker
         public HashSet<Node> Edges { get; } = [];
         public AIFunction? Tool { get; set; }
         public ResultShape? Shape { get; set; }
+
+        /// <summary>Set while the shape is being derived, so steps that read each other get an unknown shape instead of recursing.</summary>
+        public bool Computing { get; set; }
 
         /// <summary>Whether this step binds the current item of its <c>each</c> to <see cref="AsName"/>.</summary>
         public bool Binds { get; set; }

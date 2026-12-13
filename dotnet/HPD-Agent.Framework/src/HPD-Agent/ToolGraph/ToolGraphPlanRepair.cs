@@ -10,6 +10,12 @@ namespace HPD.Agent.ToolGraph;
 /// <param name="Description">What was changed, written for the model.</param>
 internal sealed record ToolGraphRepair(string Path, string Description);
 
+/// <summary>
+/// A repair the plan checker can offer because it knows the item shape: the string at <paramref name="Path"/> (a JSON path of the plan:
+/// <c>steps[1].filter.gt[0]</c>) is a bare field name that should read the item.
+/// </summary>
+internal sealed record ToolGraphFix(string Path, string From, string To);
+
 /// <summary>A plan after repair and the repairs that produced it.</summary>
 /// <param name="Plan">The repaired plan; the input itself when nothing was repaired.</param>
 /// <param name="Applied">The repairs, in the order they were made; empty when the plan was left alone.</param>
@@ -20,8 +26,9 @@ internal sealed record ToolGraphRepairResult(JsonElement Plan, IReadOnlyList<Too
 /// reference, bare paths, the path-keyed condition shorthand, operator case and whitespace, <c>"show":false</c>, and step
 /// ids or <c>as</c> names that clash with a reserved name. Deterministic and idempotent. A repair only ever rewrites a
 /// form the schema does not accept; the validator additionally repairs only plans that failed checking, so a valid plan
-/// is never touched. Operator names are HPD Graph's (the built-in operators and the registered functions). Not repaired yet:
-/// a bare field name used as an operand inside an item context (it needs operand types, 6.4c).
+/// is never touched. Operator names are HPD Graph's (the built-in operators and the registered functions). The repair that needs
+/// the shape of the item (a bare field name used where the item's field is meant, 048 8.3) is decided by the plan checker, which
+/// knows the operand types and item shapes, and applied with <see cref="ApplyFixes"/>.
 /// </summary>
 internal sealed class ToolGraphPlanRepair
 {
@@ -79,6 +86,71 @@ internal sealed class ToolGraphPlanRepair
             return new(plan, []);
         using var document = JsonDocument.Parse(root.ToJsonString());
         return new(document.RootElement.Clone(), repair._applied);
+    }
+
+    /// <summary>
+    /// Applies the fixes the checker offered: each rewrites the string at its path when that string is still the bare field name.
+    /// A fix whose path does not lead to that string is skipped.
+    /// </summary>
+    public static ToolGraphRepairResult ApplyFixes(JsonElement plan, IReadOnlyList<ToolGraphFix> fixes)
+    {
+        JsonNode? root;
+        try
+        {
+            root = JsonNode.Parse(plan.GetRawText());
+        }
+        catch (ArgumentException)
+        {
+            return new(plan, []);
+        }
+        var applied = new List<ToolGraphRepair>();
+        foreach (var fix in fixes)
+        {
+            if (root is not null && TryReplace(root, fix))
+                applied.Add(new ToolGraphRepair(fix.Path, $"rewrote the field name \"{fix.From}\" as \"{fix.To}\" (inside this item context a bare name is text, not the item's field)"));
+        }
+        if (applied.Count == 0)
+            return new(plan, []);
+        using var document = JsonDocument.Parse(root!.ToJsonString());
+        return new(document.RootElement.Clone(), applied);
+    }
+
+    // Follows steps[0].filter.lt[1] through objects and arrays and replaces the string found there.
+    private static bool TryReplace(JsonNode root, ToolGraphFix fix)
+    {
+        JsonNode? current = root;
+        JsonNode? parent = null;
+        string? key = null;
+        var position = -1;
+        foreach (var part in fix.Path.Split('.'))
+        {
+            var bracket = part.IndexOf('[', StringComparison.Ordinal);
+            var name = bracket < 0 ? part : part[..bracket];
+            if (name.Length != 0)
+            {
+                if (current is not JsonObject obj || !obj.TryGetPropertyValue(name, out var child))
+                    return false;
+                (parent, key, position, current) = (obj, name, -1, child);
+            }
+            for (var at = bracket; at >= 0 && at < part.Length;)
+            {
+                var close = part.IndexOf(']', at);
+                if (close < 0 || !int.TryParse(part[(at + 1)..close], System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var index) ||
+                    current is not JsonArray array || index >= array.Count)
+                    return false;
+                (parent, key, position, current) = (array, null, index, array[index]);
+                at = close + 1;
+            }
+        }
+        if (Text(current) != fix.From)
+            return false;
+        if (parent is JsonObject owner && key is not null)
+            owner[key] = JsonValue.Create(fix.To);
+        else if (parent is JsonArray list && position >= 0)
+            list[position] = JsonValue.Create(fix.To);
+        else
+            return false;
+        return true;
     }
 
     private void Run(JsonObject root)

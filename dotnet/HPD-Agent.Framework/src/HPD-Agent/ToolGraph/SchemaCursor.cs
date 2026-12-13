@@ -1,5 +1,7 @@
 using System.Globalization;
 using System.Text.Json;
+using System.Text.Json.Nodes;
+using HPD.Graph.Abstractions.Expressions;
 
 namespace HPD.Agent.ToolGraph;
 
@@ -135,6 +137,130 @@ internal sealed class SchemaCursor
             }
         }
         return found ? builder.Build() : null;
+    }
+
+    /// <summary>
+    /// The expression types a value here may have (HPD Graph's operand types): a string is text, <c>integer</c> and <c>number</c> are
+    /// numbers, and so on; <see langword="null"/> is added when <see cref="AllowsNull"/>. An unknown position is
+    /// <see cref="ExpressionTypes.Any"/>. A <c>format: date-time</c> string is still text.
+    /// </summary>
+    public ExpressionTypes Types
+    {
+        get
+        {
+            if (IsUnknown)
+                return ExpressionTypes.Any;
+            var types = AllowsNull ? ExpressionTypes.Null : ExpressionTypes.None;
+            foreach (var schema in _schemas)
+                types |= TypesOf(schema);
+            return types == ExpressionTypes.None ? ExpressionTypes.Any : types;
+        }
+    }
+
+    private static ExpressionTypes TypesOf(JsonElement schema)
+    {
+        if (schema.ValueKind != JsonValueKind.Object)
+            return ExpressionTypes.Any;
+        var types = ExpressionTypes.None;
+        if (schema.TryGetProperty("type", out var declared))
+        {
+            if (declared.ValueKind == JsonValueKind.String)
+                types |= OfType(declared.GetString());
+            else if (declared.ValueKind == JsonValueKind.Array)
+                foreach (var name in declared.EnumerateArray())
+                    types |= OfType(name.GetString());
+        }
+        else if (schema.TryGetProperty("properties", out _))
+            types |= ExpressionTypes.Object;
+        else if (schema.TryGetProperty("items", out _))
+            types |= ExpressionTypes.List;
+        if (types == ExpressionTypes.None)
+        {
+            if (schema.TryGetProperty("enum", out var values) && values.ValueKind == JsonValueKind.Array)
+                foreach (var value in values.EnumerateArray())
+                    types |= OfKind(value.ValueKind);
+            else if (schema.TryGetProperty("const", out var constant))
+                types |= OfKind(constant.ValueKind);
+        }
+        if (schema.TryGetProperty("nullable", out var nullable) && nullable.ValueKind == JsonValueKind.True)
+            types |= ExpressionTypes.Null;
+        return types == ExpressionTypes.None ? ExpressionTypes.Any : types;
+    }
+
+    private static ExpressionTypes OfType(string? name) => name switch
+    {
+        "string" => ExpressionTypes.Text,
+        "integer" or "number" => ExpressionTypes.Number,
+        "boolean" => ExpressionTypes.Boolean,
+        "array" => ExpressionTypes.List,
+        "object" => ExpressionTypes.Object,
+        "null" => ExpressionTypes.Null,
+        _ => ExpressionTypes.None
+    };
+
+    private static ExpressionTypes OfKind(JsonValueKind kind) => kind switch
+    {
+        JsonValueKind.String => ExpressionTypes.Text,
+        JsonValueKind.Number => ExpressionTypes.Number,
+        JsonValueKind.True or JsonValueKind.False => ExpressionTypes.Boolean,
+        JsonValueKind.Array => ExpressionTypes.List,
+        JsonValueKind.Object => ExpressionTypes.Object,
+        JsonValueKind.Null => ExpressionTypes.Null,
+        _ => ExpressionTypes.None
+    };
+
+    /// <summary>
+    /// This position as a self-contained schema: <c>$ref</c>s are inlined (a shape deeper than a dozen levels, or that refers to
+    /// itself, becomes an unknown <c>{}</c> there), so it can be embedded in a derived schema with another root.
+    /// </summary>
+    public JsonNode ToSchema()
+    {
+        if (IsUnknown)
+            return new JsonObject();
+        var branches = new List<JsonNode>(_schemas.Select(schema => Inline(_root, schema, 0)));
+        if (AllowsNull && !_schemas.Any(SchemaAllowsNull))
+            branches.Add(new JsonObject { ["type"] = "null" });
+        return branches.Count switch
+        {
+            0 => new JsonObject(),
+            1 => branches[0],
+            _ => new JsonObject { ["anyOf"] = new JsonArray([.. branches]) }
+        };
+    }
+
+    private static JsonNode Inline(JsonElement root, JsonElement schema, int depth)
+    {
+        if (depth > 12)
+            return new JsonObject();
+        if (schema.ValueKind != JsonValueKind.Object)
+            return schema.ValueKind == JsonValueKind.True ? new JsonObject() : JsonNode.Parse(schema.GetRawText())!;
+        if (schema.TryGetProperty("$ref", out var reference))
+            return Inline(root, Resolve(root, reference.GetString()!), depth + 1);
+        var result = new JsonObject();
+        foreach (var property in schema.EnumerateObject())
+        {
+            switch (property.Name)
+            {
+                case "$defs" or "definitions":
+                    break;
+                case "properties" when property.Value.ValueKind == JsonValueKind.Object:
+                    var properties = new JsonObject();
+                    foreach (var child in property.Value.EnumerateObject())
+                        properties[child.Name] = Inline(root, child.Value, depth + 1);
+                    result["properties"] = properties;
+                    break;
+                case "items" or "additionalProperties" when property.Value.ValueKind == JsonValueKind.Object:
+                    result[property.Name] = Inline(root, property.Value, depth + 1);
+                    break;
+                case "anyOf" or "oneOf" or "allOf" when property.Value.ValueKind == JsonValueKind.Array:
+                    result[property.Name] = new JsonArray([.. property.Value.EnumerateArray().Select(branch => Inline(root, branch, depth + 1))]);
+                    break;
+                default:
+                    result[property.Name] = JsonNode.Parse(property.Value.GetRawText());
+                    break;
+            }
+        }
+        return result;
     }
 
     /// <summary>A cursor over one candidate of this one (it keeps <see cref="AllowsNull"/> so messages describe the whole position).</summary>

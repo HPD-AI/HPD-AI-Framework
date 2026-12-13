@@ -1,5 +1,6 @@
 using System.Text.Json;
 using HPD.Agent.ToolGraph;
+using HPD.Graph.Abstractions.Expressions;
 
 namespace HPD.Agent.Tests.ToolGraph;
 
@@ -186,5 +187,55 @@ public sealed class SchemaCursorTests
     {
         var schema = JsonDocument.Parse("""{"$ref":"#/$defs/A","$defs":{"A":{"$ref":"#/$defs/A"}}}""").RootElement;
         Assert.Throws<InvalidOperationException>(() => SchemaCursor.Create(schema));
+    }
+
+    [Theory]
+    [InlineData("total", ExpressionTypes.Number)]
+    [InlineData("status", ExpressionTypes.Text)]
+    [InlineData("note", ExpressionTypes.Text | ExpressionTypes.Null)]
+    [InlineData("owner", ExpressionTypes.Object | ExpressionTypes.Null)]
+    [InlineData("items", ExpressionTypes.List)]
+    [InlineData("counts", ExpressionTypes.Object)]
+    [InlineData("raw", ExpressionTypes.Any)]
+    [InlineData("anything", ExpressionTypes.Any)]
+    [InlineData("result", ExpressionTypes.Object)]
+    public void Types_MapASchemaToExpressionTypes(string property, ExpressionTypes expected) =>
+        Assert.Equal(expected, SchemaCursor.Create(JsonDocument.Parse(Schema).RootElement).Property(property)!.Types);
+
+    [Fact]
+    public void Types_MapScalarsAndSeveralCandidates()
+    {
+        SchemaCursor Of(string schema) => SchemaCursor.Create(JsonDocument.Parse(schema).RootElement);
+
+        Assert.Equal(ExpressionTypes.Text, Of("""{"type":"string","format":"date-time"}""").Types);
+        Assert.Equal(ExpressionTypes.Number, Of("""{"type":"integer"}""").Types);
+        Assert.Equal(ExpressionTypes.Boolean, Of("""{"type":"boolean"}""").Types);
+        Assert.Equal(ExpressionTypes.Number | ExpressionTypes.Text, Of("""{"anyOf":[{"type":"number"},{"type":"string"}]}""").Types);
+        Assert.Equal(ExpressionTypes.Text | ExpressionTypes.Null, Of("""{"type":"string","nullable":true}""").Types);
+        Assert.Equal(ExpressionTypes.Any, SchemaCursor.Unknown.Types);
+    }
+
+    [Fact]
+    public void ToSchema_InlinesReferences_SoItCanBeEmbeddedElsewhere()
+    {
+        var items = SchemaCursor.Create(JsonDocument.Parse(Schema).RootElement).Property("items")!.Items()!;
+
+        var inlined = items.ToSchema().ToJsonString();
+
+        Assert.DoesNotContain("$ref", inlined, StringComparison.Ordinal);
+        var rebuilt = ToolGraphShapes.ListOf(items.ToSchema());
+        Assert.NotNull(rebuilt.Items()!.Property("id"));
+        Assert.True(ToolGraphShapes.Same(items, rebuilt.Items()!));
+    }
+
+    [Fact]
+    public void ToSchema_CutsARecursiveShapeToAnUnknownValue()
+    {
+        var tree = SchemaCursor.Create(JsonDocument.Parse(Schema).RootElement).Property("tree")!;
+
+        var rebuilt = ToolGraphShapes.Of(tree.ToSchema());
+
+        Assert.NotNull(rebuilt);
+        Assert.DoesNotContain("$ref", tree.ToSchema().ToJsonString(), StringComparison.Ordinal);
     }
 }

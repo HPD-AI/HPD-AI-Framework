@@ -70,6 +70,7 @@ public sealed class ToolGraphExpressionCheckTests
     [InlineData("""{"call":"Raw","when":"text"}""", "type_mismatch", "steps[1].when")]
     [InlineData("""{"call":"Raw","when":{"add":[1,2]}}""", "type_mismatch", "steps[1].when")]
     [InlineData("""{"call":"Raw","when":1}""", "type_mismatch", "steps[1].when")]
+    [InlineData("""@open,{"call":"Raw","when":"${open.total}"}""", "type_mismatch", "steps[2].when")]
     [InlineData("""{"call":"Raw","repeat":{"until":{"sum":[[1,2]]},"max":2}}""", "type_mismatch", "steps[1].repeat.until")]
     [InlineData("""@open,{"from":"${open.items}","filter":{"lower":["x"]}}""", "type_mismatch", "steps[2].filter")]
     // literal operand types
@@ -82,7 +83,7 @@ public sealed class ToolGraphExpressionCheckTests
     public void Matrix_ReportsTheCodeAtTheJsonPath(string steps, string code, string path)
     {
         // The value step v is step 0 of every plan, so the plans' own steps start at 1.
-        var errors = Check("""{"id":"v","value":1},""" + steps);
+        var errors = Check("""{"id":"v","call":"Raw"},""" + steps);
 
         Assert.Single(errors, error => error.Code == code && error.Path == path);
     }
@@ -94,7 +95,7 @@ public sealed class ToolGraphExpressionCheckTests
     [InlineData("""{"call":"Raw","when":{"all":[{"all":[{"upstream":"allDone"}]},{"exists":["${v}"]}]}}""")]
     [InlineData("""{"call":"Raw","when":{"not":{"isNull":["${v}"]}}}""")]
     [InlineData("""{"call":"Raw","when":true}""")]
-    [InlineData("""@open,{"call":"Raw","when":"${open.total}"}""")]
+    [InlineData("""{"call":"Raw","when":"${v}"}""")]
     [InlineData("""{"call":"Raw","when":{"matches":["${v}","^fix",{"options":"ignoreCase,multiline"}]}}""")]
     [InlineData("""{"call":"Raw","when":{"in":["${v}",["a","b"]]}}""")]
     [InlineData("""{"call":"Raw","when":{"in":["${v}",["a",{"upper":["b"]},["x"]]]}}""")]
@@ -105,14 +106,14 @@ public sealed class ToolGraphExpressionCheckTests
     [InlineData("""{"call":"Raw","when":{"equals":["${v}",{"literal":{"k":"v"}}]}}""")]
     [InlineData("""{"call":"Raw","when":{"gte":[{"dateDiff":["${v}",{"now":[]},"days"]},7]}}""")]
     [InlineData("""{"call":"Raw","when":{"all":[{"exists":["${v}"]},{"any":[{"gt":["${v}",1]},{"lt":["${v}",-1]}]}]}}""")]
-    [InlineData("""@open,{"from":"${open.items}","filter":{"all":[{"contains":["${item.labels}","bug"]},{"gt":[{"length":["${item.title}"]},3]}]},"sum":{"mul":["${item.id}",2]},"pick":{"n":{"upper":["${item.title}"]}}}""")]
+    [InlineData("""@open,{"from":"${open.items}","filter":{"all":[{"contains":["${item.labels}","bug"]},{"gt":[{"length":["${item.title}"]},3]}]},"sum":{"mul":[{"length":["${item.title}"]},2]},"pick":{"title":{"upper":["${item.title}"]}}}""")]
     [InlineData("""{"id":"d","value":{"dateAdd":[{"now":[]},"P7D"]}},{"call":"Raw","repeat":{"until":{"equals":["${d}","x"]},"max":2}}""")]
-    public void ValidExpressions_HaveNoErrors(string steps) => Assert.Empty(Check("""{"id":"v","value":1},""" + steps));
+    public void ValidExpressions_HaveNoErrors(string steps) => Assert.Empty(Check("""{"id":"v","call":"Raw"},""" + steps));
 
     [Fact]
     public void ALiteralKindMismatch_IsATypeMismatch()
     {
-        var error = Assert.Single(Check("""{"id":"v","value":1},{"call":"Raw","when":{"equals":["a",1]}}"""));
+        var error = Assert.Single(Check("""{"id":"v","call":"Raw"},{"call":"Raw","when":{"equals":["a",1]}}"""));
 
         Assert.Equal(("type_mismatch", "steps[1].when.equals"), (error.Code, error.Path));
     }
@@ -120,15 +121,15 @@ public sealed class ToolGraphExpressionCheckTests
     [Fact]
     public void HostFunctions_AreOperatorsOnlyWhenRegistered()
     {
-        var plan = """{"id":"v","value":1},{"call":"Raw","when":{"all":[{"riskAbove":["${v}",7]},{"scoreOf":[]}]}}""";
+        var plan = """{"id":"v","call":"Raw"},{"call":"Raw","when":{"all":[{"riskAbove":["${v}",7]},{"scoreOf":[]}]}}""";
         var registry = ExpressionRegistry.Create([new ToolGraphSchemaTests.RiskAbove()]);
 
         Assert.Equal(("unknown_operator", "steps[1].when.all[0].riskAbove"), (Check(plan)[0].Code, Check(plan)[0].Path));
         var errors = Check(plan, registry);
         Assert.Equal(("unknown_operator", "steps[1].when.all[1].scoreOf"), (errors.Single().Code, errors.Single().Path));
-        Assert.Empty(Check("""{"id":"v","value":1},{"call":"Raw","when":{"riskAbove":["${v}",7]}}""", registry));
+        Assert.Empty(Check("""{"id":"v","call":"Raw"},{"call":"Raw","when":{"riskAbove":["${v}",7]}}""", registry));
         // a registered function has its arity too
-        Assert.Equal("arity", Check("""{"id":"v","value":1},{"call":"Raw","when":{"riskAbove":["${v}"]}}""", registry).Single().Code);
+        Assert.Equal("arity", Check("""{"id":"v","call":"Raw"},{"call":"Raw","when":{"riskAbove":["${v}"]}}""", registry).Single().Code);
     }
 
     [Fact]

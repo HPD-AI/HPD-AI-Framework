@@ -46,19 +46,33 @@ internal static class ToolGraphPlanValidator
         ArgumentNullException.ThrowIfNull(config);
         ArgumentNullException.ThrowIfNull(excluded);
 
-        var errors = ToolGraphPlanChecker.Check(rawPlan, catalog, config, excluded, registry, operators);
+        var (errors, fixes) = ToolGraphPlanChecker.Analyze(rawPlan, catalog, config, excluded, registry, operators);
         if (errors.Count == 0)
             return new(errors, null, []);
 
         var repair = ToolGraphPlanRepair.Repair(rawPlan, registry, operators);
         var effective = rawPlan;
         var effectiveErrors = errors;
+        var applied = new List<ToolGraphRepair>();
         if (repair.Applied.Count != 0)
         {
             effective = repair.Plan;
-            effectiveErrors = ToolGraphPlanChecker.Check(effective, catalog, config, excluded, registry, operators);
+            applied.AddRange(repair.Applied);
+            (effectiveErrors, fixes) = ToolGraphPlanChecker.Analyze(effective, catalog, config, excluded, registry, operators);
             if (effectiveErrors.Count == 0)
-                return new([Corrected(repair)], repair.Plan, repair.Applied);
+                return new([Corrected(effective, applied)], effective, applied);
+        }
+
+        // Repairs that need the item shapes are the checker's (a bare field name that should read the item).
+        if (fixes.Count != 0)
+        {
+            var fixedPlan = ToolGraphPlanRepair.ApplyFixes(effective, fixes);
+            if (fixedPlan.Applied.Count != 0 &&
+                ToolGraphPlanChecker.Check(fixedPlan.Plan, catalog, config, excluded, registry, operators).Count == 0)
+            {
+                applied.AddRange(fixedPlan.Applied);
+                return new([Corrected(fixedPlan.Plan, applied)], fixedPlan.Plan, applied);
+            }
         }
 
         if (effectiveErrors.Any(static error => error.Code == ToolGraphPlanError.UnknownTool))
@@ -70,12 +84,12 @@ internal static class ToolGraphPlanValidator
         return new(errors, null, []);
     }
 
-    private static ToolGraphPlanError Corrected(ToolGraphRepairResult repair) => new(
+    private static ToolGraphPlanError Corrected(JsonElement plan, IReadOnlyList<ToolGraphRepair> repairs) => new(
         ToolGraphPlanError.InvalidPlan,
         "steps",
         "The plan is not valid as written. A corrected plan is attached; nothing ran.",
-        "Send the corrected plan. Changes: " + string.Join("; ", repair.Applied.Select(static r => $"{r.Path}: {r.Description}")) + ".",
-        repair.Plan);
+        "Send the corrected plan. Changes: " + string.Join("; ", repairs.Select(static r => $"{r.Path}: {r.Description}")) + ".",
+        plan);
 
     // Null when nothing was activated: the caller keeps its errors (with failures noted).
     private static async Task<IReadOnlyList<ToolGraphPlanError>?> RecoverAsync(
