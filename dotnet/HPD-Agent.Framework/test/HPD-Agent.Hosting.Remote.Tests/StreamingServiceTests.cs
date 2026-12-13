@@ -88,6 +88,11 @@ public sealed class StreamingServiceTests : IAsyncLifetime
         await Same("missing agent", session, thread, Say("x", agentId: "nobody"));
         await Same("an execution id", session, thread, Say("x") with { ThreadExecutionId = "e" });
         await Same("ambiguous cancel", session, thread, new CancelInputEvent { ThreadExecutionId = "e", OperationId = "o" });
+        var missingThread = await r.SubmitInputAsync(session, "missing", r.ApplyRouteScope(Say("x"), session, "missing"));
+        missingThread.ErrorCode.Should().Be("ThreadNotFound");
+        missingThread.ErrorMessage.Should().Contain("missing");
+        (await r.SubmitInputAsync("missing", thread, r.ApplyRouteScope(Say("x"), "missing", thread)))
+            .ErrorCode.Should().Be("SessionNotFound");
         (await r.SubmitInputAsync(session, thread, new RespondInputEvent { Response = new PermissionResponseEvent("p", "s", "x") }))
             .ErrorCode.Should().Be("InternalInput");
     }

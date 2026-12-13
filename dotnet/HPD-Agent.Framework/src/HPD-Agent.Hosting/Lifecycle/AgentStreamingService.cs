@@ -218,7 +218,9 @@ public sealed class AgentStreamingService : IAgentStreamingService
         // Reading the state finishes executions interrupted without a live owner.
         var state = await _host.Runtime.Executions.GetStateAsync(anchor, cancellationToken).ConfigureAwait(false);
         if (state is null)
-            return AgentServiceResult<ThreadRuntimeStateDto>.NotFound;
+            return AgentServiceResult<ThreadRuntimeStateDto>.NotFoundWith(
+                ThreadServiceErrorCodes.ThreadNotFound,
+                $"Thread '{anchor.ThreadId}' was not found in session '{anchor.SessionId}'.");
         // The anchor's active execution, whichever agent runs it.
         var activeExecution = ToExecutionDto(state.Active, anchor.SessionId, anchor.ThreadId);
 
@@ -315,12 +317,16 @@ public sealed class AgentStreamingService : IAgentStreamingService
         CancellationToken cancellationToken = default)
     {
         if (await _host.Store.LoadSessionAsync(sessionId, cancellationToken) == null)
-            return AgentServiceResult<ThreadContextUsage>.NotFound;
+            return AgentServiceResult<ThreadContextUsage>.NotFoundWith(
+                ThreadServiceErrorCodes.SessionNotFound,
+                $"Session '{sessionId}' was not found.");
 
         var thread = await _host.Store.ProjectThreadAsync(sessionId, threadId, ThreadProjectionPurpose.ThreadHistory, cancellationToken)
             .ConfigureAwait(false);
         if (thread == null)
-            return AgentServiceResult<ThreadContextUsage>.NotFound;
+            return AgentServiceResult<ThreadContextUsage>.NotFoundWith(
+                ThreadServiceErrorCodes.ThreadNotFound,
+                $"Thread '{threadId}' was not found in session '{sessionId}'.");
 
         var estimator = new ThreadContextUsageEstimator();
         var usage = await estimator.EstimateAsync(thread, runConfig ?? new AgentRunConfig(), cancellationToken)
@@ -357,6 +363,11 @@ public sealed class AgentStreamingService : IAgentStreamingService
                 [])
             : null;
 
+    private static AgentServiceResult SessionMissing(string sessionId) =>
+        AgentServiceResult.NotFoundWith(
+            ThreadServiceErrorCodes.SessionNotFound,
+            $"Session '{sessionId}' was not found.");
+
     /// <summary>
     /// Checks that the session, the thread, and a named agent exist. An input that names no agent runs on the thread's
     /// running execution or the default agent; in a runtime without one it is refused as <c>AgentIdRequired</c>.
@@ -368,13 +379,17 @@ public sealed class AgentStreamingService : IAgentStreamingService
         CancellationToken cancellationToken)
     {
         if (await _host.Store.LoadSessionAsync(sessionId, cancellationToken).ConfigureAwait(false) == null)
-            return AgentServiceResult.NotFound;
+            return SessionMissing(sessionId);
         if (await _host.Store.GetThreadAsync(new ThreadKey(sessionId, threadId), cancellationToken)
                 .ConfigureAwait(false) == null)
-            return AgentServiceResult.NotFound;
+            return AgentServiceResult.NotFoundWith(
+                ThreadServiceErrorCodes.ThreadNotFound,
+                $"Thread '{threadId}' was not found in session '{sessionId}'.");
         if (agentId is not null &&
             await _host.Runtime.Agents.GetAsync(agentId, cancellationToken).ConfigureAwait(false) is null)
-            return AgentServiceResult.NotFound;
+            return AgentServiceResult.NotFoundWith(
+                ThreadServiceErrorCodes.AgentNotFound,
+                $"Agent '{agentId}' was not found.");
         return AgentServiceResult.Success;
     }
 
