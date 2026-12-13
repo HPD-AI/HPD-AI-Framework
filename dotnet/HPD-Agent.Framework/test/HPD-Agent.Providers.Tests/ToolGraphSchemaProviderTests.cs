@@ -22,7 +22,7 @@ namespace HPD.Agent.Providers.Tests.ToolGraphSchemas;
 
 /// <summary>
 /// Sends the tool schema of a step-list DSL (key-discriminated unions, recursive contracts and an
-/// opaque JSON value) through each provider's real request-building path and inspects what reaches the wire.
+/// opaque JSON value and a closed operator-keyed condition union) through each provider's real request-building path and inspects what reaches the wire.
 /// </summary>
 public sealed class ToolGraphSchemaProviderTests
 {
@@ -46,6 +46,20 @@ public sealed class ToolGraphSchemaProviderTests
         Assert.Equal(3, step.GetProperty("oneOf").GetArrayLength());
         Assert.Equal("#/$defs/Step", schema.GetProperty("properties").GetProperty("steps").GetProperty("items").GetProperty("$ref").GetString());
         Assert.Empty(step.GetProperty("oneOf")[0].GetProperty("properties").GetProperty("args").EnumerateObject());
+    }
+
+    [Fact]
+    public void GeneratedSchema_PublishesTheConditionAsAClosedOneOfOfOperatorObjects()
+    {
+        var condition = PlanFunction.Value.JsonSchema.GetProperty("$defs").GetProperty("Condition").GetProperty("oneOf");
+
+        Assert.Equal(["all", "not", "equals", "gt", "in", "exists"], condition.EnumerateArray().Select(static branch => branch.GetProperty("required")[0].GetString()));
+        Assert.All(condition.EnumerateArray(), static branch =>
+        {
+            Assert.False(branch.GetProperty("additionalProperties").GetBoolean());
+            Assert.False(branch.TryGetProperty("propertyNames", out _));
+            Assert.False(branch.TryGetProperty("minProperties", out _));
+        });
     }
 
     [Theory]
@@ -95,6 +109,9 @@ public sealed class ToolGraphSchemaProviderTests
         Assert.All(references, reference => Assert.NotNull(Resolve(sent, reference)));
         Assert.Equal(3, definitions["Step"]!["oneOf"]!.AsArray().Count);
         Assert.Empty(definitions["Step"]!["oneOf"]![0]!["properties"]!["args"]!.AsObject());
+        // The closed condition union is relocated whole: six closed one-key objects, operator operands unconstrained.
+        var original = JsonNode.Parse(PlanFunction.Value.JsonSchema.GetRawText())!["$defs"]!["Condition"]!;
+        Assert.True(JsonNode.DeepEquals(original, RewriteRefs(definitions["Condition"]!)), definitions["Condition"]!.ToJsonString());
     }
 
     [Fact]
@@ -124,6 +141,9 @@ public sealed class ToolGraphSchemaProviderTests
         JsonArray array => array.SelectMany(References),
         _ => []
     };
+
+    private static JsonNode RewriteRefs(JsonNode node) =>
+        JsonNode.Parse(node.ToJsonString().Replace("#/properties/steps/$defs/", "#/$defs/", StringComparison.Ordinal))!;
 
     private static JsonNode? Resolve(JsonNode root, string reference)
     {
@@ -334,6 +354,9 @@ public sealed record Branch
 [JsonDerivedType(typeof(AllCondition))]
 [JsonDerivedType(typeof(NotCondition))]
 [JsonDerivedType(typeof(EqualsCondition))]
+[JsonDerivedType(typeof(GtCondition))]
+[JsonDerivedType(typeof(InCondition))]
+[JsonDerivedType(typeof(ExistsCondition))]
 public abstract record Condition;
 
 public sealed record AllCondition : Condition
@@ -346,10 +369,25 @@ public sealed record NotCondition : Condition
     [AIUnionKey] public required Condition Not { get; init; }
 }
 
+/// <summary>Operator cases: one required key, the operator, whose value is its operand list. The union has no free key.</summary>
 public sealed record EqualsCondition : Condition
 {
-    public required string Ref { get; init; }
-    [AIUnionKey, AIJsonValue, JsonPropertyName("equals")] public required JsonElement Expected { get; init; }
+    [AIUnionKey, AIJsonValue, JsonPropertyName("equals")] public required JsonElement Operands { get; init; }
+}
+
+public sealed record GtCondition : Condition
+{
+    [AIUnionKey, AIJsonValue, JsonPropertyName("gt")] public required JsonElement Operands { get; init; }
+}
+
+public sealed record InCondition : Condition
+{
+    [AIUnionKey, AIJsonValue, JsonPropertyName("in")] public required JsonElement Operands { get; init; }
+}
+
+public sealed record ExistsCondition : Condition
+{
+    [AIUnionKey, AIJsonValue, JsonPropertyName("exists")] public required JsonElement Operands { get; init; }
 }
 
 public partial class PlanHarness

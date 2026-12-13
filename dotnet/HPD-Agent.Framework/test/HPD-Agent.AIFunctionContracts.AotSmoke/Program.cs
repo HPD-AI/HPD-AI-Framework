@@ -10,22 +10,22 @@ using HPD.Agent.Serialization;
 using HPD.Events.Core;
 using Microsoft.Extensions.AI;
 
-// Key-discriminated union, recursion and an open-key path condition, bound by generated code only.
+// Key-discriminated union, recursion and closed operator-keyed conditions, bound by generated code only.
 var conditionFunction = (HPDAIFunctionFactory.HPDAIFunction)ConditionSmokeHarnessRegistration.CreateToolHarness(new ConditionSmokeHarness()).Single();
-if (!conditionFunction.JsonSchema.GetRawText().Contains("propertyNames", StringComparison.Ordinal))
+if (conditionFunction.JsonSchema.GetRawText().Contains("propertyNames", StringComparison.Ordinal))
     return 13;
-using var conditionDocument = JsonDocument.Parse("""{"when":{"all":[{"build.status":"succeeded"},{"not":{"n":{"in":[1,2]}}},{"upstream":"allDone"}]}}""");
+using var conditionDocument = JsonDocument.Parse("""{"when":{"all":[{"equals":["${build.status}","succeeded"]},{"not":{"in":["${n}",[1,2]]}},{"upstream":"allDone"}]}}""");
 var conditionArguments = new AIFunctionArguments();
 conditionArguments.SetJson(conditionDocument.RootElement.Clone());
 var conditionResult = await conditionFunction.InvokeAsync(conditionArguments, CreateContext(conditionFunction), CancellationToken.None);
-if (conditionResult as string != "all(build.status:equals,not(n:in),upstream)")
+if (conditionResult as string != "all(equals,not(in),upstream)")
     return 14;
 
-using var twoKeys = JsonDocument.Parse("""{"when":{"a":1,"b":2}}""");
-using var unknownOperator = JsonDocument.Parse("""{"when":{"not":{"not":{"not":{"n":{"bogus":1}}}}}}""");
-using var tooDeep = JsonDocument.Parse("""{"when":{"not":{"not":{"not":{"not":{"a":1}}}}}}""");
-if (conditionFunction.ArgumentBinder!(twoKeys.RootElement.Clone()).Errors is not [{ ErrorCode: "open_key_requires_one_key" }] ||
-    conditionFunction.ArgumentBinder!(unknownOperator.RootElement.Clone()).Errors is not [{ ErrorCode: "max_depth_exceeded" or "open_key_unknown_operator" }] ||
+using var freeKey = JsonDocument.Parse("""{"when":{"build.status":"succeeded"}}""");
+using var mixedKeys = JsonDocument.Parse("""{"when":{"equals":[1,2],"in":[1,[1]]}}""");
+using var tooDeep = JsonDocument.Parse("""{"when":{"not":{"not":{"not":{"not":{"equals":[1,2]}}}}}}""");
+if (conditionFunction.ArgumentBinder!(freeKey.RootElement.Clone()).Errors is not [{ ErrorCode: "missing_union_key" }] ||
+    conditionFunction.ArgumentBinder!(mixedKeys.RootElement.Clone()).Errors is not [{ ErrorCode: "ambiguous_union_key" }] ||
     conditionFunction.ArgumentBinder!(tooDeep.RootElement.Clone()).Errors is not [{ ErrorCode: "max_depth_exceeded" }])
 {
     return 15;
@@ -307,7 +307,8 @@ public sealed partial class ConditionSmokeHarness
         AllCondition all => "all(" + string.Join(",", all.All.Select(Describe)) + ")",
         NotCondition not => "not(" + Describe(not.Not) + ")",
         UpstreamCondition => "upstream",
-        PathCondition path => path.Path + ":" + path.Operator,
+        EqualsCondition => "equals",
+        InCondition => "in",
         _ => "unknown"
     };
 }
@@ -317,7 +318,8 @@ public sealed partial class ConditionSmokeHarness
 [JsonDerivedType(typeof(AllCondition))]
 [JsonDerivedType(typeof(NotCondition))]
 [JsonDerivedType(typeof(UpstreamCondition))]
-[JsonDerivedType(typeof(PathCondition))]
+[JsonDerivedType(typeof(EqualsCondition))]
+[JsonDerivedType(typeof(InCondition))]
 public abstract record Condition;
 
 public sealed record AllCondition : Condition
@@ -335,11 +337,12 @@ public sealed record UpstreamCondition : Condition
     [AIUnionKey] public required string Upstream { get; init; }
 }
 
-public enum ConditionOperator { equals, @in }
-
-public sealed record PathCondition : Condition
+public sealed record EqualsCondition : Condition
 {
-    [AIOpenKey] public required string Path { get; init; }
-    [AIOpenKeyOperator("equals")] public required ConditionOperator Operator { get; init; }
-    [AIOpenKeyValue] public required JsonElement Value { get; init; }
+    [AIUnionKey, AIJsonValue, JsonPropertyName("equals")] public required JsonElement Operands { get; init; }
+}
+
+public sealed record InCondition : Condition
+{
+    [AIUnionKey, AIJsonValue, JsonPropertyName("in")] public required JsonElement Operands { get; init; }
 }
