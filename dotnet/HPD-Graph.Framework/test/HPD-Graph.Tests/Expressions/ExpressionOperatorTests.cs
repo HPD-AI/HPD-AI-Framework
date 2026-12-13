@@ -353,14 +353,14 @@ public class ExpressionRegistryTests
     {
         var expression = (OperatorExpression)ExpressionJson.Parse("""{"equals": ["${a}", "x", {"ignoreCase": true}]}""");
 
-        ExpressionSyntax.Options(expression)!.Value.GetProperty("ignoreCase").GetBoolean().Should().BeTrue();
-        ExpressionSyntax.Operands(expression, ExpressionOperators.Descriptor("equals")).Should().HaveCount(2);
+        expression.Options!.Value.GetProperty("ignoreCase").GetBoolean().Should().BeTrue();
+        expression.Arguments.Should().HaveCount(2);
         ExpressionJson.ToJson(expression).Should().Be("""{"equals":["${a}","x",{"ignoreCase":true}]}""");
         expression.GetDescription().Should().Be("""a == "x" [ignoreCase]""");
 
         // In operand position an object is an operand, written as a literal.
         var operand = (OperatorExpression)ExpressionJson.Parse("""{"equals": ["${a}", {"literal": {"ignoreCase": true}}]}""");
-        ExpressionSyntax.Options(operand).Should().BeNull();
+        operand.Options.Should().BeNull();
         ExpressionJson.ToJson(operand).Should().Be("""{"equals":["${a}",{"literal":{"ignoreCase":true}}]}""");
     }
 

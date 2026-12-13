@@ -1,6 +1,7 @@
 using System.Buffers;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
 
 namespace HPD.Graph.Abstractions.Expressions;
@@ -19,9 +20,17 @@ public static class ExpressionJson
     /// <summary>Reads an expression. A malformed one throws <see cref="JsonException"/>.</summary>
     public static Expression Read(JsonElement json) => Read(json, "$");
 
+    /// <summary>Reads an expression from a JSON node; a null node is the null literal.</summary>
+    public static Expression Read(JsonNode? json)
+    {
+        using var document = JsonDocument.Parse(json?.ToJsonString() ?? "null");
+        return Read(document.RootElement);
+    }
+
     /// <summary>Reads an expression from its JSON text.</summary>
     public static Expression Parse(string json)
     {
+        ArgumentNullException.ThrowIfNull(json);
         using var document = JsonDocument.Parse(json);
         return Read(document.RootElement);
     }
@@ -51,17 +60,12 @@ public static class ExpressionJson
                 writer.WriteStringValue(Template(text));
                 break;
             case OperatorExpression op:
-                var options = ExpressionSyntax.Options(op);
                 writer.WriteStartObject();
                 writer.WritePropertyName(op.Operator);
                 writer.WriteStartArray();
-                for (var index = 0; index < op.Arguments.Count; index++)
-                {
-                    if (options is not null && index == op.Arguments.Count - 1)
-                        options.Value.WriteTo(writer);
-                    else
-                        Write(writer, op.Arguments[index]);
-                }
+                foreach (var argument in op.Arguments)
+                    Write(writer, argument);
+                op.Options?.WriteTo(writer);
                 writer.WriteEndArray();
                 writer.WriteEndObject();
                 break;
@@ -191,8 +195,9 @@ public static class ExpressionJson
             case JsonValueKind.Number or JsonValueKind.True or JsonValueKind.False or JsonValueKind.Null:
                 return new LiteralExpression(json);
             case JsonValueKind.Array:
-                throw new JsonException(
-                    $"{at}: a list is written {{\"literal\": [...]}}, or {{\"list\": [...]}} to build one from expressions.");
+                // A list of expressions, the same as {"list": [...]}.
+                return new OperatorExpression(ExpressionOperators.List,
+                    [.. json.EnumerateArray().Select((element, index) => Read(element, $"{at}[{index}]"))]);
             case JsonValueKind.Object:
                 break;
             default:
@@ -224,18 +229,35 @@ public static class ExpressionJson
         if (string.IsNullOrWhiteSpace(name))
             throw new JsonException($"{at}: an operator needs a name.");
 
+        // The operator's own value array is its argument list; any other value is its one argument.
         var elements = value.ValueKind == JsonValueKind.Array ? [.. value.EnumerateArray()] : new[] { value };
-        var descriptor = ExpressionOperators.Descriptor(name);
+        JsonElement? options = null;
+        if (elements.Length > 0 && ExpressionOperators.Descriptor(name) is { HasOptions: true } descriptor &&
+            IsOptionsObject(descriptor, elements[^1]))
+        {
+            options = elements[^1];
+            elements = elements[..^1];
+        }
         var arguments = new List<Expression>(elements.Length);
         for (var index = 0; index < elements.Length; index++)
+            arguments.Add(Read(elements[index], $"{at}.{name}[{index}]"));
+        return new OperatorExpression(name, arguments, options);
+    }
+
+    /// <summary>
+    /// Whether the last argument of an operator is its options: the operator declares options and every key of the
+    /// object is one of them. Option names are never operator names, so an options object never reads as an operator.
+    /// </summary>
+    private static bool IsOptionsObject(OperatorDescriptor descriptor, JsonElement json)
+    {
+        if (json.ValueKind != JsonValueKind.Object)
+            return false;
+        foreach (var property in json.EnumerateObject())
         {
-            var element = elements[index];
-            arguments.Add(index == elements.Length - 1 && descriptor is { HasOptions: true } &&
-                          ExpressionSyntax.IsOptionsObject(descriptor, element)
-                ? new LiteralExpression(element)
-                : Read(element, $"{at}.{name}[{index}]"));
+            if (descriptor.Option(property.Name) is null)
+                return false;
         }
-        return new OperatorExpression(name, arguments);
+        return true;
     }
 }
 
@@ -254,58 +276,6 @@ public sealed class ExpressionJsonConverter : JsonConverter<Expression>
     internal static string ToJson(Expression expression) => ExpressionJson.ToJson(expression);
 }
 
-/// <summary>How an operator's arguments divide into operands and an options object.</summary>
-public static class ExpressionSyntax
-{
-    /// <summary>
-    /// The options object of an operator expression, when it has one: the last argument of an operator that declares
-    /// options, when it is a literal object of declared options that is not needed as an operand.
-    /// </summary>
-    public static JsonElement? Options(OperatorExpression expression) =>
-        ExpressionOperators.Descriptor(expression.Operator) is { } descriptor ? Options(expression, descriptor) : null;
-
-    /// <inheritdoc cref="Options(OperatorExpression)"/>
-    public static JsonElement? Options(OperatorExpression expression, OperatorDescriptor descriptor)
-    {
-        if (!descriptor.HasOptions || expression.Arguments.Count == 0 ||
-            expression.Arguments[^1] is not LiteralExpression literal || !IsOptionsObject(descriptor, literal.Value))
-            return null;
-        // The object is options when the arguments before it are enough operands, and it could not be an operand
-        // itself: there is no room for one more, or the operand there cannot be an object.
-        var operands = expression.Arguments.Count - 1;
-        if (operands < descriptor.MinArity)
-            return null;
-        if (descriptor.MaxArity is { } max)
-        {
-            if (operands > max)
-                return null;
-            if (operands == max)
-                return literal.Value;
-        }
-        return descriptor.OperandType(operands).HasFlag(ExpressionTypes.Object) ? null : literal.Value;
-    }
-
-    /// <summary>The operands of an operator expression: its arguments without the options object.</summary>
-    public static IReadOnlyList<Expression> Operands(OperatorExpression expression, OperatorDescriptor? descriptor)
-    {
-        var options = descriptor is null ? null : Options(expression, descriptor);
-        return options is null ? expression.Arguments : expression.Arguments.Take(expression.Arguments.Count - 1).ToList();
-    }
-
-    /// <summary>Whether a JSON value is an object every key of which is an option the operator declares.</summary>
-    public static bool IsOptionsObject(OperatorDescriptor descriptor, JsonElement json)
-    {
-        if (json.ValueKind != JsonValueKind.Object)
-            return false;
-        foreach (var property in json.EnumerateObject())
-        {
-            if (descriptor.Option(property.Name) is null)
-                return false;
-        }
-        return true;
-    }
-}
-
 /// <summary>Writes the readable form of an expression.</summary>
 internal static class ExpressionDescription
 {
@@ -322,7 +292,7 @@ internal static class ExpressionDescription
                 builder.Append(path.Path);
                 return;
             case ItemExpression item:
-                builder.Append(item.Path is null ? "item" : $"item.{item.Path}");
+                builder.Append(item.Path is null ? "item" : item.Path.StartsWith('[') ? $"item{item.Path}" : $"item.{item.Path}");
                 return;
             case TextExpression text:
                 builder.Append('"');
@@ -332,8 +302,8 @@ internal static class ExpressionDescription
                 return;
             case OperatorExpression op:
                 var descriptor = ExpressionOperators.Descriptor(op.Operator);
-                var options = descriptor is null ? null : ExpressionSyntax.Options(op, descriptor);
-                var operands = ExpressionSyntax.Operands(op, descriptor);
+                var options = op.Options;
+                var operands = op.Arguments;
                 if (descriptor?.Symbol is { } symbol && operands.Count >= 1)
                 {
                     if (nested)

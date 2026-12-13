@@ -309,7 +309,7 @@ public static class GraphValidator
         foreach (var node in graph.Nodes.Where(node => node.MapOver?.StartsWith("$nodes", StringComparison.Ordinal) == true))
         {
             var parts = ExpressionPath.TryParse(node.MapOver!, out var parsed, out _) ? parsed!.Segments : [];
-            if (parts is not [{ Quoted: false, Name: "$nodes" }, ..])
+            if (parts is not [{ Quoted: false, Name: ExpressionReference.NodesRoot }, ..])
                 continue;
             if (parts.Count < 3 || parts[1].Name is not { } target || !ids.Contains(target))
             {
@@ -325,15 +325,13 @@ public static class GraphValidator
 
         foreach (var edge in graph.Edges)
         {
-            foreach (var path in Paths(edge.When))
+            var references = edge.When is null ? [] : ExpressionReference.Collect(edge.When);
+            foreach (var reference in references.Where(reference => reference.Kind == ExpressionReferenceKind.Node))
             {
-                var parts = path.Parsed.Segments;
-                if (parts[0] is not { Quoted: false, Name: "$nodes" })
-                    continue;
-                if (parts.Count < 3 || parts[1].Name is null)
-                    Report("CONDITION_BAD_PATH", $"'{path.Path}' is not $nodes.{{node}}.{{field}}.");
-                else if (!ids.Contains(parts[1].Name!))
-                    Report("CONDITION_UNKNOWN_NODE", $"there is no node '{parts[1].Name}'.{Suggest(parts[1].Name!, ids)}");
+                if (reference.Name is null || reference.Path.Count == 0)
+                    Report("CONDITION_BAD_PATH", $"'{((PathExpression)reference.Reference).Path}' is not $nodes.{{node}}.{{field}}.");
+                else if (!ids.Contains(reference.Name))
+                    Report("CONDITION_UNKNOWN_NODE", $"there is no node '{reference.Name}'.{Suggest(reference.Name, ids)}");
             }
 
             void Report(string code, string message) => errors.Add(new GraphValidationError
@@ -462,30 +460,6 @@ public static class GraphValidator
         expression is null
             ? []
             : Expressions.ExpressionRegistry.BuiltIn.Check(expression, limits, unregisteredFunctions: true);
-
-    private static IEnumerable<Abstractions.Expressions.PathExpression> Paths(Abstractions.Expressions.Expression? expression)
-    {
-        var pending = new Stack<Abstractions.Expressions.Expression>();
-        if (expression is not null)
-            pending.Push(expression);
-        while (pending.TryPop(out var current))
-        {
-            switch (current)
-            {
-                case Abstractions.Expressions.PathExpression path:
-                    yield return path;
-                    break;
-                case Abstractions.Expressions.OperatorExpression op:
-                    foreach (var argument in op.Arguments)
-                        pending.Push(argument);
-                    break;
-                case Abstractions.Expressions.TextExpression text:
-                    foreach (var part in text.Parts)
-                        pending.Push(part);
-                    break;
-            }
-        }
-    }
 
     private static void ValidateDefaultEdges(GraphDefinition graph, List<GraphValidationError> errors)
     {

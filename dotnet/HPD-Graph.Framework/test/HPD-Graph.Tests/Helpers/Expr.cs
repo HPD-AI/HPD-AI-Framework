@@ -1,3 +1,4 @@
+using System.Text.Json;
 using HPD.Graph.Abstractions.Context;
 using HPD.Graph.Abstractions.Expressions;
 using HPD.Graph.Abstractions.Graph;
@@ -14,10 +15,9 @@ internal static class Expr
 
     public static Expression V(object? value) => Expression.Constant(value);
 
-    public static Expression IgnoreCase { get; } = Expression.Constant(new Dictionary<string, object?> { ["ignoreCase"] = true });
-
-    public static Expression Options(string options) =>
-        Expression.Constant(new Dictionary<string, object?> { ["options"] = options });
+    /// <summary>An operator with options, such as <c>{"ignoreCase": true}</c>.</summary>
+    public static Expression OpWith(string name, string options, params Expression[] arguments) =>
+        Expression.Operator(name, JsonDocument.Parse(options).RootElement.Clone(), arguments);
 
     public static Expression Parse(string json) => ExpressionJson.Parse(json);
 

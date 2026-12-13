@@ -59,12 +59,10 @@ public class ExpressionModelTests
     }
 
     [Theory]
-    [InlineData("[1, 2]", "literal")]
     [InlineData("""{"a": 1, "b": 2}""", "exactly one key")]
     [InlineData("{}", "exactly one key")]
     [InlineData("\"${ticket\"", "closing")]
     [InlineData("\"a ${} b\"", "empty reference")]
-    [InlineData("""{"gt": ["${a}", [1]]}""", "literal")]
     public void MalformedExpressionsDoNotRead(string json, string message)
     {
         var act = () => ExpressionJson.Parse(json);

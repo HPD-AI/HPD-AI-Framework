@@ -496,7 +496,7 @@ public static partial class ExpressionOperators
     private const string FieldOrExpression = "a field name of the item, or an expression over ${item}";
 
     [Op(C.List, 0, Op.Variadic, T.List, Operands = [T.Any],
-        Description = "A list of the values of its operands, which may be null.")]
+        Description = "A list of the values of its operands, which may be null. A JSON array in operand position is the same list.")]
     public const string List = "list";
 
     [Op(C.List, 2, 2, T.List, Operands = [T.List, T.Boolean], PerItem = [1],

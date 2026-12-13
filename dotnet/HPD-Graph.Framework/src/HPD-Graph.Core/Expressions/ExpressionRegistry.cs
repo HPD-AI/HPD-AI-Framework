@@ -31,12 +31,16 @@ public sealed class ExpressionRegistry
         _functions = functions;
     }
 
+    // Option names are never operator names, so a trailing options object never reads as an operator.
+    private static readonly HashSet<string> OptionNames =
+        [.. ExpressionOperators.Descriptors.SelectMany(descriptor => descriptor.Options).Select(option => option.Name)];
+
     /// <summary>The built-in operators alone.</summary>
     public static ExpressionRegistry BuiltIn { get; } = new(new Dictionary<string, IGraphFunction>(StringComparer.Ordinal));
 
     /// <summary>The built-in operators and <paramref name="functions"/>.</summary>
-    /// <exception cref="ArgumentException">A function takes a built-in operator's name, a reserved key, or another
-    /// function's name.</exception>
+    /// <exception cref="ArgumentException">A function takes a built-in operator's name, an option's name, a reserved
+    /// key, or another function's name.</exception>
     public static ExpressionRegistry Create(IEnumerable<IGraphFunction> functions)
     {
         ArgumentNullException.ThrowIfNull(functions);
@@ -49,6 +53,10 @@ public sealed class ExpressionRegistry
                 throw new ArgumentException("A function needs a name.", nameof(functions));
             if (ExpressionJson.IsReservedKey(name) || ExpressionOperators.Descriptor(name) is not null)
                 throw new ArgumentException($"The function '{name}' takes the name of a built-in operator.", nameof(functions));
+            if (OptionNames.Contains(name))
+                throw new ArgumentException(
+                    $"The function '{name}' takes the name of an operator option; an options object would read as a call to it.",
+                    nameof(functions));
             if (descriptor.MinArity < 0 || descriptor.MaxArity < descriptor.MinArity)
                 throw new ArgumentException($"The function '{name}' has an impossible arity.", nameof(functions));
             if (descriptor.HasOptions || descriptor.PerItem.Count > 0 || descriptor.Fields.Count > 0)
@@ -71,6 +79,28 @@ public sealed class ExpressionRegistry
 
     /// <summary>The functions registered besides the built-in operators.</summary>
     public IReadOnlyCollection<IGraphFunction> Functions => _functions.Values;
+
+    /// <summary>
+    /// The types an expression is known to produce, from the operators' declared result types: a literal's own type,
+    /// text for a template, and <see cref="ExpressionTypes.Any"/> for a reference or an unknown operator.
+    /// </summary>
+    public ExpressionTypes ResultType(Expression expression)
+    {
+        ArgumentNullException.ThrowIfNull(expression);
+        return expression switch
+        {
+            LiteralExpression literal => ExpressionValues.TypeOf(ExpressionValues.KindOf(literal.Value)),
+            TextExpression => ExpressionTypes.Text,
+            OperatorExpression op => Find(op.Operator)?.Result ?? ExpressionTypes.Any,
+            _ => ExpressionTypes.Any
+        };
+    }
+
+    /// <summary>
+    /// Whether an expression is known to produce a boolean, so it can be a condition: its <see cref="ResultType"/> is
+    /// exactly <see cref="ExpressionTypes.Boolean"/>. A reference is not known to be one.
+    /// </summary>
+    public bool ReturnsBoolean(Expression expression) => ResultType(expression) == ExpressionTypes.Boolean;
 
     /// <summary>The contract of the operator or function named <paramref name="name"/>, if there is one.</summary>
     public OperatorDescriptor? Find(string name) =>
@@ -167,14 +197,14 @@ public sealed class ExpressionRegistry
                         return;
                     }
 
-                    var operands = ExpressionSyntax.Operands(op, descriptor);
+                    var operands = op.Arguments;
                     if (operands.Count < descriptor.MinArity || (descriptor.MaxArity is { } max && operands.Count > max))
                     {
                         issues.Add(new ExpressionIssue(ExpressionErrorCode.Arity,
                             $"'{op.Operator}' takes {DescribeArity(descriptor)}, not {operands.Count}.", here));
                     }
-                    if (ExpressionSyntax.Options(op, descriptor) is { } options)
-                        CheckOptions(descriptor, options, $"{here}[{op.Arguments.Count - 1}]");
+                    if (op.Options is { } options)
+                        CheckOptions(descriptor, options, $"{here}[{op.Arguments.Count}]");
 
                     for (var index = 0; index < operands.Count; index++)
                     {
@@ -191,9 +221,20 @@ public sealed class ExpressionRegistry
 
         void CheckOptions(OperatorDescriptor descriptor, JsonElement options, string at)
         {
+            if (!descriptor.HasOptions)
+            {
+                issues.Add(new ExpressionIssue(ExpressionErrorCode.Arity, $"'{descriptor.Name}' takes no options.", at));
+                return;
+            }
             foreach (var property in options.EnumerateObject())
             {
-                var option = descriptor.Option(property.Name)!;
+                if (descriptor.Option(property.Name) is not { } option)
+                {
+                    issues.Add(new ExpressionIssue(ExpressionErrorCode.Arity,
+                        $"'{descriptor.Name}' has no option '{property.Name}'; it takes " +
+                        $"{string.Join(", ", descriptor.Options.Select(declared => declared.Name))}.", at));
+                    continue;
+                }
                 var kind = ExpressionValues.KindOf(property.Value);
                 if ((option.Type & ExpressionValues.TypeOf(kind)) == 0)
                 {

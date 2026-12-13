@@ -41,9 +41,7 @@ public class ConditionRulesTests
         var arguments = new List<Expression> { Expr.P(field) };
         if (ExpressionOperators.Descriptor(op)!.MinArity > 1)
             arguments.Add(Expr.V(value));
-        if (ignoreCase)
-            arguments.Add(Expr.IgnoreCase);
-        return Expr.Op(op, [.. arguments]);
+        return ignoreCase ? Expr.OpWith(op, """{"ignoreCase": true}""", [.. arguments]) : Expr.Op(op, [.. arguments]);
     }
 
     private static bool Holds(string op, string field, object? value = null, bool ignoreCase = false) =>
@@ -95,7 +93,7 @@ public class ConditionRulesTests
             Holds(op, "text", "ready", ignoreCase: true).Should().BeTrue(op);
         }
         Holds("in", "text", new[] { "READY" }, ignoreCase: true).Should().BeTrue();
-        Expr.Holds(Expr.Op("matches", Expr.P("text"), Expr.V("^rea"), Expr.Options("ignoreCase")), Outputs).Should().BeTrue();
+        Expr.Holds(Expr.OpWith("matches", """{"options": "ignoreCase"}""", Expr.P("text"), Expr.V("^rea")), Outputs).Should().BeTrue();
     }
 
     // Formerly values of different kinds were neither equal nor unequal, so both were false. Now there is no implicit
@@ -361,10 +359,10 @@ public class ConditionRulesTests
             .AddSwitch(
                 "a",
                 [
-                    (Expr.Op("in", Expr.P("kind"), Expr.V(new[] { "x", "y" }), Expr.IgnoreCase), "b"),
+                    (Expr.OpWith("in", """{"ignoreCase": true}""", Expr.P("kind"), Expr.V(new[] { "x", "y" })), "b"),
                     (Expr.Op("risk", Expr.V(7)), "c"),
                     (Expr.Op("lt", Expr.P("cost"), Expr.P("$input.budget")), "b"),
-                    (Expr.Op("matches", Expr.P("id"), Expr.V("^a"), Expr.Options("ignoreCase,multiline")), "c"),
+                    (Expr.OpWith("matches", """{"options": "ignoreCase,multiline"}""", Expr.P("id"), Expr.V("^a")), "c"),
                     (Expr.Op("isTrue", Expr.P("ok")), "b"),
                     (Expr.Op("isFalse", Expr.P("ok")), "c")
                 ],
@@ -384,10 +382,10 @@ public class ConditionRulesTests
         routes.Should().OnlyContain(edge => edge.CaseGroup == "switch0" && edge.MaxTraversals == 4);
         routes.Select(edge => edge.Priority).Should().Equal(0, 1, 2, 3, 4, 5, 6);
         routes.Select(edge => edge.When).Should().Equal(graph.Edges.Where(edge => edge.From == "a").Select(edge => edge.When));
-        ExpressionSyntax.Options((OperatorExpression)routes[0].When!)!.Value.GetProperty("ignoreCase").GetBoolean().Should().BeTrue();
+        ((OperatorExpression)routes[0].When!).Options!.Value.GetProperty("ignoreCase").GetBoolean().Should().BeTrue();
         ((OperatorExpression)routes[1].When!).Operator.Should().Be("risk");
         ((OperatorExpression)routes[2].When!).Arguments[1].Should().Be(Expr.P("$input.budget"));
-        ExpressionSyntax.Options((OperatorExpression)routes[3].When!)!.Value.GetProperty("options").GetString()
+        ((OperatorExpression)routes[3].When!).Options!.Value.GetProperty("options").GetString()
             .Should().Be("ignoreCase,multiline");
         routes[6].IsDefault.Should().BeTrue();
         routes[6].When.Should().BeNull();
