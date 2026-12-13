@@ -302,6 +302,13 @@ public sealed partial class FunctionExecutionContext : IConfigContext
     /// </summary>
     public IToolInvocationScope Invocations { get; }
 
+    /// <summary>
+    /// The internal view of this call's live handle: the outer call's tool list as a name lookup, activation of
+    /// collapsed capabilities, and nested groups with an explicit kind and plan links. Null when the call has no live
+    /// handle (contexts built outside the coordinator, operation projections).
+    /// </summary>
+    internal BodyInvocationScope? BodyInvocations => Invocations as BodyInvocationScope;
+
     /// <summary>Gets the immutable action and invocation-mode facts resolved for this call.</summary>
     public ResolvedFunctionInvocation? InvocationMode { get; }
 

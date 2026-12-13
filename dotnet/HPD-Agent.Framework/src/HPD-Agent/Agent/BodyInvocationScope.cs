@@ -35,28 +35,83 @@ internal sealed class BodyInvocationScope : IToolInvocationScope
     /// <summary>Ends the handle: later submissions are rejected.</summary>
     public void Close() => Interlocked.Exchange(ref _closed, 1);
 
-    public async Task<IReadOnlyList<ToolInvocationResult>> SubmitGroupAsync(
+    /// <summary>
+    /// Resolves a tool of the outer call's tool list by exact name, the same merged list nested submissions resolve
+    /// against, or null when the name is not in it. Returns the function itself (schema, return schema).
+    /// </summary>
+    /// <exception cref="InvocationScopeClosedException">The call's body has returned.</exception>
+    internal AIFunction? FindTool(string name)
+    {
+        ArgumentNullException.ThrowIfNull(name);
+        ThrowIfClosed();
+        return FunctionExecutionCore.FindFunction(name, _coordinator.BuildToolMap(_options));
+    }
+
+    /// <summary>
+    /// Activates the collapsed capabilities the names are hidden behind or name directly, through the ordinary
+    /// activation lifecycle, and returns one outcome per capability. Unknown, ambiguous and merely qualified names do
+    /// not expand anything. The new tools show in the next model iteration, not in this call's tool list.
+    /// </summary>
+    /// <exception cref="InvocationScopeClosedException">The call's body has returned.</exception>
+    internal Task<IReadOnlyList<ActivationOutcome>> ActivateAsync(
+        IReadOnlyCollection<string> names, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(names);
+        ThrowIfClosed();
+        return _coordinator.ActivateAsync(names, _options, _runConfig, _agentContext, cancellationToken);
+    }
+
+    private void ThrowIfClosed()
+    {
+        if (Volatile.Read(ref _closed) != 0)
+            throw new InvocationScopeClosedException();
+    }
+
+    public Task<IReadOnlyList<ToolInvocationResult>> SubmitGroupAsync(
         IReadOnlyList<FunctionCallContent> functionCalls,
         AgentRunConfig? runConfig = null,
         InvocationIdentity? parentInvocation = null,
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(functionCalls);
-        if (Volatile.Read(ref _closed) != 0)
-            throw new InvocationScopeClosedException();
+        ThrowIfClosed();
         if (parentInvocation is not null &&
             !string.Equals(parentInvocation.InvocationId, _parent.InvocationId, StringComparison.Ordinal))
             throw new ArgumentException(
                 "A nested group is always parented to the call whose body submits it.", nameof(parentInvocation));
+        return SubmitGroupAsync(
+            functionCalls.Count == 1 ? InvocationGroupKind.Single : InvocationGroupKind.ModelBatch,
+            functionCalls, planLinks: null, runConfig, cancellationToken);
+    }
+
+    /// <summary>
+    /// Submits a nested group of an explicit kind, with an optional plan link per call (same order as the calls) that
+    /// the coordinator stamps onto the calls' identities. The group's parent invocation is this call.
+    /// </summary>
+    /// <exception cref="InvocationScopeClosedException">The call's body has returned.</exception>
+    internal async Task<IReadOnlyList<ToolInvocationResult>> SubmitGroupAsync(
+        InvocationGroupKind kind,
+        IReadOnlyList<FunctionCallContent> functionCalls,
+        IReadOnlyList<PlanLink?>? planLinks,
+        AgentRunConfig? runConfig = null,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(functionCalls);
+        ThrowIfClosed();
+        if (planLinks is not null && planLinks.Count != functionCalls.Count)
+            throw new ArgumentException("Supply one plan link per call, or none.", nameof(planLinks));
         if (functionCalls.Count == 0)
             return [];
 
         var group = new InvocationGroup(
             Guid.NewGuid().ToString("N"),
-            functionCalls.Count == 1 ? InvocationGroupKind.Single : InvocationGroupKind.ModelBatch,
+            kind,
             functionCalls.Select(FunctionExecutionCore.NormalizeProviderFunctionCall).ToList(),
             _parent.ExecutionId,
-            _parent);
+            _parent)
+        {
+            PlanLinks = planLinks
+        };
         var outcomes = await _coordinator.ExecuteGroupAsync(
             group, _options, runConfig ?? _runConfig, _agentContext, cancellationToken).ConfigureAwait(false);
         return outcomes.Select(InvocationCoordinator.ToPublicResult).ToList();

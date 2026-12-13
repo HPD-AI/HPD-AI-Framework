@@ -123,6 +123,10 @@ internal sealed class FunctionExecutionCore
         }
     }
 
+    /// <summary>Finds the single registered middleware of a type in this core's pipeline.</summary>
+    internal T? FindMiddleware<T>() where T : class =>
+        _middlewarePipeline.Middlewares.OfType<T>().SingleOrDefault();
+
     public static AIFunction? FindFunction(
         string name,
         Dictionary<string, AIFunction>? map)

@@ -37,6 +37,8 @@ internal sealed record InvocationGroup
     public string ExecutionId { get; }
     /// <summary>Invocation that released the group (a body that submitted it through the scope), when there is one.</summary>
     public InvocationIdentity? ParentInvocation { get; }
+    /// <summary>The plan link stamped on each call's identity, in group order, or null when none carries one.</summary>
+    public IReadOnlyList<PlanLink?>? PlanLinks { get; init; }
 
     /// <summary>Creates a group for calls that became ready together from one model response or runtime caller.</summary>
     public static InvocationGroup ForModelCalls(
@@ -110,7 +112,8 @@ internal sealed class InvocationCoordinator
                 group.ParentInvocation?.InvocationId,
                 calls[i].CallId,
                 group.GroupId,
-                i);
+                i,
+                group.PlanLinks?[i]);
         }
 
         // Phases 1-5 run in the scope's serialized lane, shared with every other group on this context.
@@ -187,6 +190,61 @@ internal sealed class InvocationCoordinator
         FunctionExecutionPreparation[] Preparations,
         bool BodiesToRun,
         InvocationGroupView View);
+
+    /// <summary>The merged tool map (server and request tools) a call resolves its target against.</summary>
+    internal Dictionary<string, AIFunction>? BuildToolMap(ChatOptions? options) =>
+        _core.BuildMergedMap(options?.Tools);
+
+    /// <summary>
+    /// Activates, for a body, the capabilities that the given names are hidden behind or name directly, through the
+    /// ordinary activation lifecycle. Names are deduplicated; only exact names of a registered collapsed capability or
+    /// of a tool hidden behind one that the outer call's tool list does not show can expand anything, so unknown,
+    /// ambiguous and merely qualified-looking names do nothing. The state change runs in the invocation lane,
+    /// serialized with every admission and completion phase; the calling body does not hold the lane, so this never
+    /// re-enters it. Returns one outcome per capability, in ordinal order.
+    /// </summary>
+    internal async Task<IReadOnlyList<ActivationOutcome>> ActivateAsync(
+        IReadOnlyCollection<string> names,
+        ChatOptions? options,
+        AgentRunConfig runConfig,
+        AgentContext agentContext,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(names);
+        var container = _core.FindMiddleware<ContainerMiddleware>();
+        var distinct = names.Where(static name => !string.IsNullOrEmpty(name))
+            .Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToArray();
+        if (container is null || !container.IsEnabled || distinct.Length == 0)
+            return [];
+
+        var visible = BuildToolMap(options);
+        var scope = new ContainerGroupScope(name => visible?.ContainsKey(name) == true);
+        var calls = distinct.Select((name, index) =>
+            new FunctionCallContent($"activation-{index}", name, new Dictionary<string, object?>())).ToList();
+
+        return await agentContext.GetInvocationScope(_agenticLoopConfig?.MaxParallelFunctions).RunInLaneAsync(async () =>
+        {
+            var context = agentContext.AsBeforeToolExecution(new ChatMessage(ChatRole.Assistant, []), calls, runConfig);
+            var state = context.GetMiddlewareState<ContainerMiddlewareState>() ?? new ContainerMiddlewareState();
+            var plan = container.PlanExpansion(calls, state, runConfig, scope);
+
+            var outcomes = new Dictionary<string, ActivationOutcome>(StringComparer.Ordinal);
+            foreach (var capability in container.FindAlreadyActive(distinct, state, scope)
+                         .Concat(plan.ContainersToExpand.Where(state.ExpandedContainers.Contains)))
+                outcomes[capability] = new ActivationOutcome(capability, ActivationStatus.AlreadyActive);
+            foreach (var capability in plan.ContainersToExpand.Where(name => !state.ExpandedContainers.Contains(name))
+                         .Order(StringComparer.Ordinal))
+            {
+                var failure = await container.ActivateContainerAsync(context, plan, capability, cancellationToken)
+                    .ConfigureAwait(false);
+                outcomes[capability] = failure is null
+                    ? new ActivationOutcome(capability, ActivationStatus.Activated)
+                    : new ActivationOutcome(capability, ActivationStatus.Failed, failure);
+            }
+
+            return (IReadOnlyList<ActivationOutcome>)outcomes.Values.OrderBy(o => o.Capability, StringComparer.Ordinal).ToList();
+        }, cancellationToken).ConfigureAwait(false);
+    }
 
     /// <summary>Converts a typed outcome to the public per-call result.</summary>
     internal static ToolInvocationResult ToPublicResult(FunctionExecutionOutcome outcome) =>

@@ -295,26 +295,69 @@ public class ContainerMiddleware : IAgentMiddleware
         if (!_config.Enabled || context.ToolCalls.Count == 0)
             return;
 
-        // Get current state to check which containers are already expanded
         var currentState = context.GetMiddlewareState<ContainerMiddlewareState>() ?? new ContainerMiddlewareState();
-        var recoveryEnabled = ResolveErrorRecoveryEnabled(context.RunConfig);
+        var plan = PlanExpansion(context.ToolCalls, currentState, context.RunConfig);
+        if (plan.IsEmpty)
+            return;
 
+        if (_execution is null)
+            CommitExpansion(context, plan, containers: null);
+        else
+            await _execution.ActivateAndCommitExpansionAsync(
+                context,
+                plan.ContainersToExpand,
+                plan.RecoveredCalls,
+                plan.ActivationCalls,
+                () => CommitExpansion(context, plan, containers: null),
+                cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>True when collapsing is enabled for this middleware.</summary>
+    internal bool IsEnabled => _config.Enabled;
+
+    /// <summary>
+    /// Decides which containers the calls expand: activation calls, hidden items and qualified names. The decision
+    /// is shared by the ordinary model-batch hook and by body-requested activation; it only reads state and never changes it.
+    /// </summary>
+    /// <param name="toolCalls">The calls to inspect, in order.</param>
+    /// <param name="currentState">The current container state.</param>
+    /// <param name="runConfig">The run configuration (recovery is a run-level setting).</param>
+    /// <param name="group">
+    /// Set for a group submitted under a parent invocation. Body-requested activation is stricter than model-batch recovery:
+    /// only exact names that resolve to a registered capability authorize expansion. Unknown, excluded, ambiguous
+    /// and merely qualified-looking names never do.
+    /// </param>
+    internal ContainerExpansionPlan PlanExpansion(
+        IReadOnlyList<FunctionCallContent> toolCalls,
+        ContainerMiddlewareState currentState,
+        AgentRunConfig runConfig,
+        ContainerGroupScope? group = null)
+    {
+        var recoveryEnabled = ResolveErrorRecoveryEnabled(runConfig);
         var containersToExpand = new HashSet<string>();
         var containerInstructions = new Dictionary<string, ContainerInstructionSet>();
         var recoveredCalls = new Dictionary<string, RecoveryInfo>();
         var activationCalls = new Dictionary<string, string>(StringComparer.Ordinal);
 
-        foreach (var toolCall in context.ToolCalls)
+        if (!_config.Enabled)
+            return new ContainerExpansionPlan(containersToExpand, containerInstructions, recoveredCalls, activationCalls);
+
+        foreach (var toolCall in toolCalls)
         {
+            if (group is not null && string.IsNullOrEmpty(toolCall.Name))
+                continue;
+
             // 1. Standard Expansion Check (Is it a container?)
             // We use the existing DetectContainers logic just for this single tool call
             var turnTools = currentState.TurnCapabilityFunctions.IsDefaultOrEmpty
                 ? _initialTools
                 : currentState.TurnCapabilityFunctions.Cast<AITool>().ToList();
-            var (expansions, instructions) = DetectContainers(
-                new[] { toolCall },
-                turnTools,
-                currentState.ExpandedContainers);
+            var (expansions, instructions) = group is not null && !group.IsVisible(toolCall.Name)
+                ? (new HashSet<string>(), new Dictionary<string, ContainerInstructionSet>())
+                : DetectContainers(
+                    new[] { toolCall },
+                    turnTools,
+                    currentState.ExpandedContainers);
 
             if (expansions.Count > 0)
             {
@@ -363,6 +406,10 @@ public class ContainerMiddleware : IAgentMiddleware
             // 2. Recovery Check A: Hidden Item? (e.g., "Add" -> "MathToolHarness")
             if (_itemToContainerMap.TryGetValue(toolCall.Name, out var parentContainer))
             {
+                // A group never recovers an inexact or ambiguous name, or a name the catalog already shows.
+                if (group is not null && (group.IsVisible(toolCall.Name) || !IsUniqueExactFunctionName(toolCall.Name)))
+                    continue;
+
                 // Check if container is already expanded - if so, this is a VALID call, not a recovery
                 if (currentState.ExpandedContainers.Contains(parentContainer))
                 {
@@ -384,6 +431,10 @@ public class ContainerMiddleware : IAgentMiddleware
                     toolCall.Name);
                 continue;
             }
+
+            // Qualified-name recovery matches loosely by design; a group never lets a loose match authorize expansion.
+            if (group is not null)
+                continue;
 
             // 3. Recovery Check B: Qualified Name? (e.g., "MathToolHarness.Add", "MathToolHarness:Add", "Add-MathToolHarness")
             // Check all known containers to see if any appear in the tool call name with word boundaries
@@ -408,36 +459,97 @@ public class ContainerMiddleware : IAgentMiddleware
             }
         }
 
-        if (containersToExpand.Count == 0 && recoveredCalls.Count == 0)
-            return;
-
-        void CommitExpansion()
-        {
-            context.UpdateMiddlewareState<ContainerMiddlewareState>(state =>
-            {
-                foreach (var container in containersToExpand)
-                    state = state.WithExpandedContainer(container);
-                foreach (var (name, instr) in containerInstructions)
-                    state = state.WithContainerInstructions(name, instr);
-                foreach (var (callId, container) in activationCalls)
-                    state = state.WithActivationCall(callId, container);
-                foreach (var (callId, recovery) in recoveredCalls)
-                    state = state.WithRecoveredFunction(callId, recovery);
-                return state;
-            });
-        }
-
-        if (_execution is null)
-            CommitExpansion();
-        else
-            await _execution.ActivateAndCommitExpansionAsync(
-                context,
-                containersToExpand,
-                recoveredCalls,
-                activationCalls,
-                CommitExpansion,
-                cancellationToken).ConfigureAwait(false);
+        return new ContainerExpansionPlan(containersToExpand, containerInstructions, recoveredCalls, activationCalls);
     }
+
+    /// <summary>
+    /// Activates one container of a plan through the ordinary activation lifecycle (harness pipeline lease,
+    /// state commit, expansion notification). Returns a stable failure code, or null on success. A body asks for
+    /// the activation, not a model call: only the expansion and its instructions are committed, no call is
+    /// recorded as recovered or rewritten in history.
+    /// </summary>
+    internal async Task<string?> ActivateContainerAsync(
+        BeforeToolExecutionContext context,
+        ContainerExpansionPlan plan,
+        string containerName,
+        CancellationToken cancellationToken)
+    {
+        var only = new[] { containerName };
+        var requested = plan with
+        {
+            RecoveredCalls = new Dictionary<string, RecoveryInfo>(),
+            ActivationCalls = new Dictionary<string, string>(StringComparer.Ordinal)
+        };
+        try
+        {
+            if (_execution is null)
+                CommitExpansion(context, requested, only);
+            else
+                await _execution.ActivateAndCommitExpansionAsync(
+                    context,
+                    only,
+                    requested.RecoveredCalls,
+                    requested.ActivationCalls,
+                    () => CommitExpansion(context, requested, only),
+                    cancellationToken).ConfigureAwait(false);
+            return null;
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception exception)
+        {
+            _logger?.LogWarning(exception, "Activation of '{Container}' failed during body-requested activation", containerName);
+            return "activation_failed";
+        }
+    }
+
+    /// <summary>
+    /// The capabilities that exact, unique names refer to which the thread already expanded and the scope no longer
+    /// shows: an activation capability, or a tool hidden behind one. A name the scope still shows is not reported.
+    /// </summary>
+    internal IReadOnlyCollection<string> FindAlreadyActive(
+        IEnumerable<string> names,
+        ContainerMiddlewareState state,
+        ContainerGroupScope scope)
+    {
+        var active = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var name in names)
+        {
+            if (string.IsNullOrEmpty(name) || scope.IsVisible(name) || !IsUniqueExactFunctionName(name))
+                continue;
+            if (state.ExpandedContainers.Contains(name) && _knownContainerNames.Contains(name))
+                active.Add(name);
+            else if (_itemToContainerMap.TryGetValue(name, out var parent) && state.ExpandedContainers.Contains(parent))
+                active.Add(parent);
+        }
+        return active;
+    }
+
+    private static void CommitExpansion(
+        BeforeToolExecutionContext context,
+        ContainerExpansionPlan plan,
+        IReadOnlyCollection<string>? containers)
+    {
+        bool Selected(string container) => containers is null || containers.Contains(container);
+        context.UpdateMiddlewareState<ContainerMiddlewareState>(state =>
+        {
+            foreach (var container in plan.ContainersToExpand.Where(Selected))
+                state = state.WithExpandedContainer(container);
+            foreach (var (name, instr) in plan.Instructions.Where(pair => Selected(pair.Key)))
+                state = state.WithContainerInstructions(name, instr);
+            foreach (var (callId, container) in plan.ActivationCalls.Where(pair => Selected(pair.Value)))
+                state = state.WithActivationCall(callId, container);
+            foreach (var (callId, recovery) in plan.RecoveredCalls.Where(pair => Selected(pair.Value.ContainerName)))
+                state = state.WithRecoveredFunction(callId, recovery);
+            return state;
+        });
+    }
+
+    /// <summary>True when exactly one registered function carries this exact (case-sensitive) name.</summary>
+    private bool IsUniqueExactFunctionName(string name) =>
+        _initialTools.OfType<AIFunction>().Count(function => string.Equals(function.Name, name, StringComparison.Ordinal)) == 1;
 
     //═════════════════════════════════════════════════════════════════════════════════════════════════
     // BEFORE FUNCTION: Handle recovered qualified name calls
@@ -1606,3 +1718,16 @@ internal enum RecoveryType
     /// <summary>Container called with arguments (e.g., "MathToolHarness(a: 5, b: 10)" should be "MathToolHarness()")</summary>
     ContainerWithArguments
 }
+
+/// <summary>The containers a set of calls expands, as decided by <see cref="ContainerMiddleware.PlanExpansion"/>.</summary>
+internal sealed record ContainerExpansionPlan(
+    HashSet<string> ContainersToExpand,
+    Dictionary<string, ContainerInstructionSet> Instructions,
+    Dictionary<string, RecoveryInfo> RecoveredCalls,
+    Dictionary<string, string> ActivationCalls)
+{
+    public bool IsEmpty => ContainersToExpand.Count == 0 && RecoveredCalls.Count == 0;
+}
+
+/// <summary>What a body-requested activation knows about names: which ones the outer call's tool list already shows.</summary>
+internal sealed record ContainerGroupScope(Func<string, bool> IsVisible);

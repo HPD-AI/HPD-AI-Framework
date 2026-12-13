@@ -8,8 +8,21 @@ public enum InvocationGroupKind
     /// <summary>A single call: a group of one.</summary>
     Single = 0,
     /// <summary>Several calls released together in order: the calls of one model response, or a group a function body submits.</summary>
-    ModelBatch
+    ModelBatch,
+    /// <summary>The steps of one plan layer: the plan steps that became ready together.</summary>
+    PlanLayer,
+    /// <summary>The items of one plan <c>each</c> step released together.</summary>
+    EachItems
 }
+
+/// <summary>
+/// Links an invocation to the plan step that produced it. Set only by the plan runtime; ordinary calls have none.
+/// </summary>
+/// <param name="PlanId">Id of the plan run.</param>
+/// <param name="StepId">Id of the step within the plan.</param>
+/// <param name="ItemId">Id of the <c>each</c> item, when the step runs once per item.</param>
+/// <param name="Attempt">Zero-based attempt of the step or item, for repeated or retried runs.</param>
+public sealed record PlanLink(string PlanId, string StepId, string? ItemId, int Attempt);
 
 /// <summary>
 /// Identity of one invocation. The runtime invocation id is distinct from the provider call id.
@@ -21,13 +34,15 @@ public enum InvocationGroupKind
 /// <param name="ProviderCallId">The id the model provider assigned to the call, when the call came from a model.</param>
 /// <param name="GroupId">Stable id of the group this invocation was released in.</param>
 /// <param name="GroupOrder">Zero-based position within the group.</param>
+/// <param name="Plan">The plan step that produced this invocation, or null for an ordinary call.</param>
 public sealed record InvocationIdentity(
     string InvocationId,
     string ExecutionId,
     string? ParentInvocationId,
     string? ProviderCallId,
     string GroupId,
-    int GroupOrder);
+    int GroupOrder,
+    PlanLink? Plan = null);
 
 /// <summary>One call of an invocation group as seen by admission middleware.</summary>
 /// <param name="Identity">Invocation identity, including group id and order.</param>
