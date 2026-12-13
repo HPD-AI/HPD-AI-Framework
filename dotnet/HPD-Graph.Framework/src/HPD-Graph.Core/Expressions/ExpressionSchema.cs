@@ -14,6 +14,12 @@ public static class ExpressionSchema
     public const string ExpressionDefinition = "expression";
 
     /// <summary>
+    /// The definition of an expression that is not a bare list: what an operator's value may be when it is its one
+    /// argument, since an array there is always the argument list.
+    /// </summary>
+    public const string SingleDefinition = "single";
+
+    /// <summary>
     /// A schema whose <c>$defs</c> hold <c>expression</c>, <c>literal</c> and one definition per operator
     /// (<c>op.{name}</c>), each with its description, its arguments and options, and <c>x-hpd-result</c>,
     /// <c>x-hpd-approximate</c> and <c>x-hpd-category</c> annotations.
@@ -28,6 +34,18 @@ public static class ExpressionSchema
         var definitions = new JsonObject
         {
             [ExpressionDefinition] = new JsonObject
+            {
+                ["description"] = "An expression: a list of expressions, or a single one.",
+                ["anyOf"] = new JsonArray(
+                    Reference(SingleDefinition),
+                    new JsonObject
+                    {
+                        ["type"] = "array",
+                        ["description"] = "A list of expressions, the same as {\"list\": [...]}.",
+                        ["items"] = Reference(ExpressionDefinition)
+                    })
+            },
+            [SingleDefinition] = new JsonObject
             {
                 ["description"] = "A literal, a \"${path}\" reference, text with ${...} references, or an operator applied to arguments.",
                 ["anyOf"] = new JsonArray(
@@ -66,29 +84,33 @@ public static class ExpressionSchema
 
     private static JsonObject Operator(OperatorDescriptor descriptor)
     {
-        var arguments = new JsonObject { ["type"] = "array" };
-        var prefix = new JsonArray();
-        var positional = descriptor.MaxArity ?? Math.Max(descriptor.MinArity, descriptor.Operands.Count);
-        for (var position = 0; position < positional; position++)
-            prefix.Add((JsonNode?)Operand(descriptor, position));
-        if (prefix.Count > 0)
-            arguments["prefixItems"] = prefix;
-        arguments["minItems"] = descriptor.MinArity;
-        if (descriptor.MaxArity is { } max)
-        {
-            arguments["maxItems"] = max + (descriptor.HasOptions ? 1 : 0);
-            arguments["items"] = descriptor.HasOptions ? Options(descriptor) : (JsonNode)false;
-        }
+        // The argument list: the operands, then the options object when the operator has options. Options are the
+        // last element exactly when every key is a declared option, and option names are never operator names, so an
+        // options object never matches an operand that is an operator expression.
+        JsonObject arguments;
+        if (!descriptor.HasOptions)
+            arguments = Arguments(descriptor, withOptions: false, count: null);
+        else if (descriptor.MaxArity is { } max)
+            arguments = new JsonObject
+            {
+                ["anyOf"] = new JsonArray(
+                [
+                    Arguments(descriptor, withOptions: false, count: null),
+                    .. Enumerable.Range(descriptor.MinArity, max - descriptor.MinArity + 1)
+                        .Select(count => (JsonNode?)Arguments(descriptor, withOptions: true, count))
+                ])
+            };
         else
-        {
-            arguments["items"] = descriptor.HasOptions
-                ? new JsonObject { ["anyOf"] = new JsonArray(Operand(descriptor, positional), Options(descriptor)) }
-                : Operand(descriptor, positional);
-        }
+            arguments = new JsonObject
+            {
+                ["anyOf"] = new JsonArray(
+                    Arguments(descriptor, withOptions: false, count: null),
+                    Arguments(descriptor, withOptions: true, count: null))
+            };
 
-        // One argument may be written without the list.
+        // One argument may be written without the list, unless it is itself a list.
         JsonNode value = descriptor.MinArity <= 1 && descriptor.MaxArity is null or >= 1
-            ? new JsonObject { ["anyOf"] = new JsonArray(arguments, Reference(ExpressionDefinition)) }
+            ? new JsonObject { ["anyOf"] = new JsonArray(arguments, Reference(SingleDefinition)) }
             : arguments;
 
         return new JsonObject
@@ -102,6 +124,48 @@ public static class ExpressionSchema
             ["x-hpd-result"] = Types(descriptor.Result),
             ["x-hpd-approximate"] = descriptor.Approximate
         };
+    }
+
+    /// <summary>
+    /// An argument list. Without options: every arity the operator takes. With options and a <paramref name="count"/>:
+    /// exactly that many operands and then the options. With options and no count (a variadic operator): operands, any
+    /// of which may be options; JSON Schema cannot say "only the last", and the reader reads an options object anywhere
+    /// else as an operand, which fails.
+    /// </summary>
+    private static JsonObject Arguments(OperatorDescriptor descriptor, bool withOptions, int? count)
+    {
+        var arguments = new JsonObject { ["type"] = "array" };
+        var prefix = new JsonArray();
+        if (count is { } operands)
+        {
+            for (var position = 0; position < operands; position++)
+                prefix.Add((JsonNode?)Operand(descriptor, position));
+            prefix.Add((JsonNode?)Options(descriptor));
+            arguments["prefixItems"] = prefix;
+            arguments["minItems"] = operands + 1;
+            arguments["maxItems"] = operands + 1;
+            return arguments;
+        }
+
+        JsonNode At(int position) => withOptions && position >= descriptor.MinArity
+            ? new JsonObject { ["anyOf"] = new JsonArray(Operand(descriptor, position), Options(descriptor)) }
+            : Operand(descriptor, position);
+        var positional = descriptor.MaxArity ?? Math.Max(descriptor.MinArity, descriptor.Operands.Count);
+        for (var position = 0; position < positional; position++)
+            prefix.Add((JsonNode?)At(position));
+        if (prefix.Count > 0)
+            arguments["prefixItems"] = prefix;
+        arguments["minItems"] = descriptor.MinArity + (withOptions ? 1 : 0);
+        if (descriptor.MaxArity is { } max)
+        {
+            arguments["maxItems"] = max;
+            arguments["items"] = false;
+        }
+        else
+        {
+            arguments["items"] = At(positional);
+        }
+        return arguments;
     }
 
     private static JsonObject Operand(OperatorDescriptor descriptor, int position)

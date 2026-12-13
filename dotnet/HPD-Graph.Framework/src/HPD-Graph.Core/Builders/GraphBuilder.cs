@@ -1587,6 +1587,8 @@ public sealed class EdgeTargetBuilder
         return _graphBuilder;
     }
 
+    private static readonly JsonElement IgnoreCaseOption = JsonDocument.Parse("""{"ignoreCase": true}""").RootElement.Clone();
+
     private EdgeTargetBuilder On(string op, string field, object? value = null, bool ignoreCase = false)
     {
         if (string.IsNullOrWhiteSpace(field))
@@ -1595,9 +1597,7 @@ public sealed class EdgeTargetBuilder
         var arguments = new List<Expression> { Expression.Path(field) };
         if (descriptor.MinArity > 1)
             arguments.Add(Expression.Constant(value));
-        if (ignoreCase)
-            arguments.Add(Expression.Constant(new Dictionary<string, object?> { ["ignoreCase"] = true }));
-        return When(new OperatorExpression(op, arguments));
+        return When(new OperatorExpression(op, arguments, ignoreCase ? IgnoreCaseOption : null));
     }
 
     private void Commit()

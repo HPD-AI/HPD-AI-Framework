@@ -45,14 +45,14 @@ internal static class ExpressionValues
         var segments = path.Segments;
         switch (segments[0])
         {
-            case { Quoted: false, Name: NodesRoot }:
+            case { Quoted: false, Name: ExpressionReference.NodesRoot }:
                 if (context is null || segments.Count < 3 || segments[1].Name is not { } node)
                     return false;
                 var channel = GraphOutputChannels.Name(node);
                 return context.Channels.Contains(channel) &&
                     context.Channels[channel].Get<Dictionary<string, object>>() is { } outputs &&
                     TryReadFrom(outputs, segments, 2, out value);
-            case { Quoted: false, Name: InputRoot }:
+            case { Quoted: false, Name: ExpressionReference.InputRoot }:
                 if (context is null || segments.Count < 2 || segments[1].Name is not { } name ||
                     !context.Channels.Contains($"input:{name}"))
                     return false;
@@ -61,9 +61,6 @@ internal static class ExpressionValues
                 return nodeOutputs is not null && TryReadFrom(nodeOutputs, segments, 0, out value);
         }
     }
-
-    internal const string NodesRoot = "$nodes";
-    internal const string InputRoot = "$input";
 
     /// <summary>
     /// Reads a part of a value by a path relative to it (<see cref="ExpressionPath.TryParseRelative"/>): <c>id</c>,

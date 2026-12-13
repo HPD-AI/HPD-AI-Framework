@@ -310,7 +310,7 @@ public class ConditionalRoutingTests
 
         // Assert - Case insensitive
         result.Should().BeFalse();
-        Expr.Holds(Expr.Op("contains", Expr.P("message"), Expr.V("error"), Expr.IgnoreCase), outputs, null, null).Should().BeTrue();
+        Expr.Holds(Expr.OpWith("contains", """{"ignoreCase": true}""", Expr.P("message"), Expr.V("error")), outputs, null, null).Should().BeTrue();
     }
 
     [Fact]
@@ -713,7 +713,7 @@ public class ConditionalRoutingTests
     [Fact]
     public void Evaluate_FieldMatchesRegex_IgnoreCase_ReturnsTrue()
     {
-        var condition = Expr.Op("matches", Expr.P("intent"), Expr.V("^yes$"), Expr.Options("ignoreCase"));
+        var condition = Expr.OpWith("matches", """{"options": "ignoreCase"}""", Expr.P("intent"), Expr.V("^yes$"));
         var outputs = new Dictionary<string, object> { ["intent"] = "YES" };
 
         Expr.Holds(condition, outputs, null, null).Should().BeTrue();

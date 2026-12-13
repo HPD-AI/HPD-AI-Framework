@@ -10,10 +10,15 @@ namespace HPD.Graph.Abstractions.Expressions;
 
 /// <summary>
 /// A value computed from literals, the graph's data and operators. A condition is an expression that returns a
-/// boolean. Written as JSON: a literal is a number, string, boolean or null (an object or list is
+/// boolean. Written as JSON: a literal is a number, string, boolean or null (a literal object or list is
 /// <c>{"literal": ...}</c>), a reference is a string that is exactly <c>"${path}"</c> (<c>"${item.field}"</c> for the
-/// current item of a list operator), a string with <c>${...}</c> among other text builds text, and an operator is a
-/// one-key object whose value is its argument list: <c>{"gt": ["${score}", 10]}</c>.
+/// current item of a list operator), a string with <c>${...}</c> among other text builds text, an array is a list of
+/// expressions (the same as <c>{"list": [...]}</c>), and an operator is a one-key object whose value is its argument
+/// list: <c>{"in": ["${status}", ["open", "new"]]}</c>. The operator's own array is always its argument list, so one
+/// list argument is written <c>{"length": [[1, 2, 3]]}</c>; any other value is its one argument. When the operator
+/// declares options, the last element is its options object exactly when every key is a declared option:
+/// <c>{"equals": ["${a}", "x", {"ignoreCase": true}]}</c>. Option names are never operator names. A JSON date string
+/// is text; <c>dateTime</c> and <c>date</c> read it as a date.
 /// </summary>
 [JsonConverter(typeof(ExpressionJsonConverter))]
 public abstract record Expression
@@ -107,6 +112,10 @@ public abstract record Expression
 
     /// <summary>An operator applied to arguments.</summary>
     public static OperatorExpression Operator(string name, params Expression[] arguments) => new(name, arguments);
+
+    /// <summary>An operator applied to arguments, with options such as <c>{"ignoreCase": true}</c>.</summary>
+    public static OperatorExpression Operator(string name, JsonElement options, params Expression[] arguments) =>
+        new(name, arguments, options);
 
     /// <summary>A readable form of the expression, for logs, events and diagrams.</summary>
     public string GetDescription()
@@ -237,12 +246,12 @@ public sealed record TextExpression : Expression
 }
 
 /// <summary>
-/// An operator applied to arguments. When the operator declares options, an options object may follow its operands
-/// as the last argument, a <see cref="LiteralExpression"/> holding a JSON object.
+/// An operator applied to its operands (<see cref="Arguments"/>), with its options object when it has one. In JSON the
+/// options object is the last element of the argument list.
 /// </summary>
 public sealed record OperatorExpression : Expression
 {
-    public OperatorExpression(string @operator, IReadOnlyList<Expression> arguments)
+    public OperatorExpression(string @operator, IReadOnlyList<Expression> arguments, JsonElement? options = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(@operator);
         ArgumentNullException.ThrowIfNull(arguments);
@@ -250,16 +259,24 @@ public sealed record OperatorExpression : Expression
             throw new ArgumentException($"'{@operator}' is not an operator.", nameof(@operator));
         if (arguments.Any(argument => argument is null))
             throw new ArgumentException("An argument cannot be null; use a null literal.", nameof(arguments));
+        if (options is { ValueKind: not JsonValueKind.Object })
+            throw new ArgumentException("Options are a JSON object.", nameof(options));
         Operator = @operator;
         Arguments = [.. arguments];
+        Options = options?.Clone();
     }
 
     public new string Operator { get; }
 
+    /// <summary>The operands, without the options object.</summary>
     public IReadOnlyList<Expression> Arguments { get; }
 
+    /// <summary>The options object, such as <c>{"ignoreCase": true}</c>, or null.</summary>
+    public JsonElement? Options { get; }
+
     public bool Equals(OperatorExpression? other) =>
-        other is not null && Operator == other.Operator && Arguments.SequenceEqual(other.Arguments);
+        other is not null && Operator == other.Operator && Arguments.SequenceEqual(other.Arguments) &&
+        (Options is { } options ? other.Options is { } others && JsonElement.DeepEquals(options, others) : other.Options is null);
 
     public override int GetHashCode()
     {
@@ -267,7 +284,9 @@ public sealed record OperatorExpression : Expression
         hash.Add(Operator);
         foreach (var argument in Arguments)
             hash.Add(argument);
+        if (Options is { } options)
+            foreach (var property in options.EnumerateObject())
+                hash.Add(property.Name);
         return hash.ToHashCode();
     }
-
 }

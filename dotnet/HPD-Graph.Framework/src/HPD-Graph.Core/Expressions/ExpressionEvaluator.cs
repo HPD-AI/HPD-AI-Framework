@@ -190,11 +190,13 @@ internal sealed class Evaluation
         if (!Scope.Registry.TryResolve(op.Operator, out var descriptor, out var implementation))
             throw new ExpressionException(ExpressionErrorCode.UnknownOperator,
                 $"No operator or registered function is named '{op.Operator}'.", op.Operator);
-        var operands = ExpressionSyntax.Operands(op, descriptor);
+        var operands = op.Arguments;
         if (operands.Count < descriptor.MinArity || (descriptor.MaxArity is { } max && operands.Count > max))
             throw new ExpressionException(ExpressionErrorCode.Arity,
                 $"'{op.Operator}' takes {ExpressionRegistry.DescribeArity(descriptor)}, not {operands.Count}.", op.Operator);
-        var call = new OperatorCall(this, descriptor, operands, ExpressionSyntax.Options(op, descriptor), depth + 1);
+        if (op.Options is not null && !descriptor.HasOptions)
+            throw new ExpressionException(ExpressionErrorCode.Arity, $"'{op.Operator}' takes no options.", op.Operator);
+        var call = new OperatorCall(this, descriptor, operands, op.Options, depth + 1);
         try
         {
             return implementation(call);
