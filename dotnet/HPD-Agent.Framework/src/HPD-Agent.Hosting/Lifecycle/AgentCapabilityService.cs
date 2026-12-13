@@ -33,7 +33,9 @@ public sealed class AgentCapabilityService : IAgentCapabilityService
         ArgumentException.ThrowIfNullOrWhiteSpace(agentId);
         var runtime = _host.Runtime;
         if (await runtime.Agents.GetAsync(agentId, cancellationToken).ConfigureAwait(false) is null)
-            return AgentServiceResult<AgentCapabilitiesDto>.NotFound;
+            return AgentServiceResult<AgentCapabilitiesDto>.NotFoundWith(
+                ThreadServiceErrorCodes.AgentNotFound,
+                $"Agent '{agentId}' was not found.");
 
         var snapshot = await runtime.InspectCapabilitiesAsync(agentId, cancellationToken).ConfigureAwait(false);
 

@@ -170,7 +170,9 @@ public sealed class AgentStreamingService : IAgentStreamingService
                 operation.Address.Thread == thread);
             return owned
                 ? AgentServiceResult<CancelInputEvent?>.Success(cancel)
-                : AgentServiceResult<CancelInputEvent?>.NotFound;
+                : AgentServiceResult<CancelInputEvent?>.NotFoundWith(
+                    ThreadServiceErrorCodes.OperationNotFound,
+                    $"Operation '{cancel.OperationId}' was not found on thread '{thread.ThreadId}'.");
         }
         if (hasExecution)
             return AgentServiceResult<CancelInputEvent?>.Success(cancel);

@@ -49,7 +49,10 @@ public sealed class DefinitionServiceTests : IClassFixture<RemoteServerFixture>
             await _server.Remote.Agents.UpdateAgentAsync("missing-agent", update));
         Parity.Same(await _server.InProcess.Agents.DeleteAgentAsync("missing-agent"),
             await _server.Remote.Agents.DeleteAgentAsync("missing-agent"));
-        (await _server.Remote.Agents.DeleteAgentAsync("missing-agent")).Status.Should().Be(AgentServiceStatus.NotFound);
+        var deleted = await _server.Remote.Agents.DeleteAgentAsync("missing-agent");
+        deleted.Status.Should().Be(AgentServiceStatus.NotFound);
+        deleted.ErrorCode.Should().Be("AgentDefinitionNotFound");
+        deleted.ErrorMessage.Should().Contain("missing-agent");
     }
 
     [Fact]

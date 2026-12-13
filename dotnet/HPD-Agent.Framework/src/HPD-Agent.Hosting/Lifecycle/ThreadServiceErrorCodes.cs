@@ -15,6 +15,12 @@ public static class ThreadServiceErrorCodes
     /// <summary>The thread execution does not exist.</summary>
     public const string ThreadExecutionNotFound = "ThreadExecutionNotFound";
 
+    /// <summary>The agent definition does not exist.</summary>
+    public const string AgentDefinitionNotFound = "AgentDefinitionNotFound";
+
+    /// <summary>The operation named by a cancel does not exist on the thread.</summary>
+    public const string OperationNotFound = "OperationNotFound";
+
     /// <summary>The content does not exist in the thread.</summary>
     public const string ContentNotFound = "ContentNotFound";
 
