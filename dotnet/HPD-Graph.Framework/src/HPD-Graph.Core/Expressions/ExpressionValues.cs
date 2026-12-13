@@ -62,14 +62,36 @@ internal static class ExpressionValues
         return nodeOutputs is not null && TryReadFrom(nodeOutputs, path, out value);
     }
 
-    /// <summary>Reads a field, or nested fields separated by dots, of a value.</summary>
+    /// <summary>
+    /// Reads a field of a value: field names and list indexes separated by dots (<c>items.0.id</c>), and a field name
+    /// that is not letters, digits and underscores in brackets with quotes (<c>meta["content-type"]</c>). A key that
+    /// itself holds dots is preferred over reading it as nested fields.
+    /// </summary>
     internal static bool TryReadFrom(object? container, string path, out object? value)
     {
+        value = null;
+        if (path.StartsWith("[\"", StringComparison.Ordinal))
+        {
+            var close = path.IndexOf("\"]", 2, StringComparison.Ordinal);
+            if (close < 0 || !TryMember(container, path[2..close], out var inner))
+                return false;
+            var after = path[(close + 2)..];
+            if (after.Length == 0)
+            {
+                value = inner;
+                return true;
+            }
+            return (after[0] == '.' ? TryReadFrom(inner, after[1..], out value) : after[0] == '[' && TryReadFrom(inner, after, out value));
+        }
+
         if (TryMember(container, path, out value))
             return true;
-        for (var dot = path.IndexOf('.'); dot > 0; dot = path.IndexOf('.', dot + 1))
+        for (var index = 1; index < path.Length; index++)
         {
-            if (TryMember(container, path[..dot], out var next) && TryReadFrom(next, path[(dot + 1)..], out value))
+            if (path[index] is not ('.' or '['))
+                continue;
+            var rest = path[index] == '.' ? path[(index + 1)..] : path[index..];
+            if (rest.Length > 0 && TryMember(container, path[..index], out var next) && TryReadFrom(next, rest, out value))
                 return true;
         }
         value = null;
@@ -90,13 +112,26 @@ internal static class ExpressionValues
             case JsonElement { ValueKind: JsonValueKind.Object } element when element.TryGetProperty(name, out var property):
                 value = property;
                 return true;
+            case JsonElement { ValueKind: JsonValueKind.Array } array when IsIndex(name, out var index) && index < array.GetArrayLength():
+                value = array[index];
+                return true;
             case IDictionary map when map.Contains(name):
                 value = map[name];
+                return true;
+            case IList list when IsIndex(name, out var index) && index < list.Count:
+                value = list[index];
+                return true;
+            case IReadOnlyList<object?> list when IsIndex(name, out var index) && index < list.Count:
+                value = list[index];
                 return true;
             default:
                 return false;
         }
     }
+
+    private static bool IsIndex(string name, out int index) =>
+        int.TryParse(name, NumberStyles.None, CultureInfo.InvariantCulture, out index) &&
+        (name.Length == 1 || name[0] != '0');
 
     internal static Kind KindOf(object? value) => value switch
     {

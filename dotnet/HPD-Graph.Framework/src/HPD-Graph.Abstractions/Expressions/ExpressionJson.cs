@@ -215,7 +215,7 @@ public static class ExpressionJson
             throw new JsonException($"{at}: an operator needs a name.");
 
         var elements = value.ValueKind == JsonValueKind.Array ? [.. value.EnumerateArray()] : new[] { value };
-        var descriptor = ExpressionOperators.Find(name);
+        var descriptor = ExpressionOperators.Descriptor(name);
         var arguments = new List<Expression>(elements.Length);
         for (var index = 0; index < elements.Length; index++)
         {
@@ -252,7 +252,7 @@ public static class ExpressionSyntax
     /// options, when it is a literal object of declared options that is not needed as an operand.
     /// </summary>
     public static JsonElement? Options(OperatorExpression expression) =>
-        ExpressionOperators.Find(expression.Operator) is { } descriptor ? Options(expression, descriptor) : null;
+        ExpressionOperators.Descriptor(expression.Operator) is { } descriptor ? Options(expression, descriptor) : null;
 
     /// <inheritdoc cref="Options(OperatorExpression)"/>
     public static JsonElement? Options(OperatorExpression expression, OperatorDescriptor descriptor)
@@ -321,7 +321,7 @@ internal static class ExpressionDescription
                 builder.Append('"');
                 return;
             case OperatorExpression op:
-                var descriptor = ExpressionOperators.Find(op.Operator);
+                var descriptor = ExpressionOperators.Descriptor(op.Operator);
                 var options = descriptor is null ? null : ExpressionSyntax.Options(op, descriptor);
                 var operands = ExpressionSyntax.Operands(op, descriptor);
                 if (descriptor?.Symbol is { } symbol && operands.Count >= 1)

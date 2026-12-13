@@ -1,3 +1,4 @@
+using System.Text.Json;
 using System.Text;
 using System.Text.RegularExpressions;
 using HPD.Graph.Abstractions.Expressions;
@@ -42,7 +43,7 @@ internal static class BuiltInOperators
             [Ops.Not] = call => !call.Boolean(0),
 
             // Text
-            [Ops.Concat] = Concat,
+            [Ops.Concat] = call => call.Kind(0) == Kind.List ? ConcatLists(call) : Concat(call),
             [Ops.Lower] = call => call.Text(0).ToLowerInvariant(),
             [Ops.Upper] = call => call.Text(0).ToUpperInvariant(),
             [Ops.Trim] = call => call.Text(0).Trim(),
@@ -92,7 +93,57 @@ internal static class BuiltInOperators
             {
                 call.CheckLength(call.Count);
                 return Enumerable.Range(0, call.Count).Select(call.Value).ToList();
-            }
+            },
+            [Ops.Filter] = call => call.ResultList(call.List(0).Where(item => call.HoldsFor(1, item)).ToList()),
+            [Ops.Map] = call => call.ResultList(call.List(0).Select(item => Present(call, call.EvaluateFor(call.Operands[1], item))).ToList()),
+            [Ops.Pick] = Pick,
+            [Ops.Sort] = Sort,
+            [Ops.Desc] = call => throw call.Error(ExpressionErrorCode.InvalidArgument, "'desc' marks a key of sort, and means nothing elsewhere."),
+            [Ops.Distinct] = Distinct,
+            [Ops.Take] = call => call.List(0).Take(call.Integer(1)).ToList(),
+            [Ops.Skip] = call => call.List(0).Skip(call.Integer(1)).ToList(),
+            [Ops.First] = call => call.List(0) is [var first, ..] ? first : null,
+            [Ops.Last] = call => call.List(0) is [.., var last] ? last : null,
+            [Ops.At] = At,
+            [Ops.Flatten] = call => call.ResultList(Flatten(call.List(0), call.Count > 1 ? call.Integer(1) : 1)),
+            [Ops.Group] = Group,
+            [Ops.Reverse] = call => call.List(0).Reverse().ToList(),
+            [Ops.Zip] = Zip,
+            [Ops.Range] = Range,
+            [Ops.Find] = call => call.List(0).FirstOrDefault(item => call.HoldsFor(1, item)),
+            [Ops.FindIndex] = call =>
+            {
+                var items = call.List(0);
+                for (var index = 0; index < items.Count; index++)
+                {
+                    if (call.HoldsFor(1, items[index]))
+                        return (ExactNumber)index;
+                }
+                return (ExactNumber)(-1);
+            },
+            [Ops.Some] = call => call.List(0).Any(item => call.HoldsFor(1, item)),
+            [Ops.Every] = call => call.List(0).All(item => call.HoldsFor(1, item)),
+            [Ops.None] = call => !call.List(0).Any(item => call.HoldsFor(1, item)),
+            [Ops.Length] = call => (ExactNumber)(call.Kind(0) == Kind.List ? call.List(0).Count : call.Text(0).Length),
+
+            // Aggregates
+            [Ops.Sum] = call => Numbers(call).Aggregate(ExactNumber.Zero, (sum, next) => call.Result(sum + next)),
+            [Ops.Product] = call => Numbers(call).Aggregate(ExactNumber.One, (product, next) => call.Result(product * next)),
+            [Ops.Avg] = call => Mean(call, NonEmpty(call, Numbers(call))),
+            [Ops.Median] = Median,
+            [Ops.Min] = call => Extreme(call, sign: -1),
+            [Ops.Max] = call => Extreme(call, sign: 1),
+            [Ops.Count] = call => (ExactNumber)(call.Count > 1 ? call.List(0).Count(item => call.HoldsFor(1, item)) : call.List(0).Count),
+            [Ops.Variance] = call => Variance(call),
+            [Ops.Stddev] = call => call.Result(ExactNumber.From(Math.Sqrt(Variance(call).ToDouble()))),
+            [Ops.Percentile] = Percentile,
+
+            // Objects
+            [Ops.Get] = call => ExpressionValues.TryReadFrom(call.Value(0), call.Text(1), out var found) ? found : Missing.Value,
+            [Ops.Keys] = call => call.ResultList(Members(call.Value(0))!.Select(pair => (object?)pair.Key).ToList()),
+            [Ops.Values] = call => call.ResultList(Members(call.Value(0))!.Select(pair => pair.Value).ToList()),
+            [Ops.Merge] = Merge,
+            [Ops.Object] = BuildObject
         };
 
     private static bool AreEqualChecked(OperatorCall call)
@@ -380,5 +431,313 @@ internal static class BuiltInOperators
         object? Checked(object? result) => result is Missing
             ? throw call.Error(ExpressionErrorCode.MissingValue, "A case's result does not exist.")
             : result;
+    }
+
+    // A value an item expression computed: missing is missing_value.
+    private static object? Present(OperatorCall call, object? value) => value is Missing
+        ? throw call.Error(ExpressionErrorCode.MissingValue, "An item's value does not exist.")
+        : value;
+
+    private static object ConcatLists(OperatorCall call)
+    {
+        var joined = new List<object?>();
+        for (var index = 0; index < call.Count; index++)
+        {
+            if (call.Kind(index) != Kind.List)
+                throw call.Error(ExpressionErrorCode.TypeMismatch, "'concat' joins all texts or all lists.");
+            joined.AddRange(call.List(index));
+            call.CheckLength(joined.Count);
+        }
+        return joined;
+    }
+
+    // pick: one field name gives values, a list of field names keeps fields, an object renames.
+    private static object? Pick(OperatorCall call)
+    {
+        var source = call.Value(0);
+        var fields = call.Operands[1];
+        Func<object?, object?> pick = fields switch
+        {
+            LiteralExpression { Value.ValueKind: JsonValueKind.String } => item => call.KeyFor(fields, item, field: true),
+            LiteralExpression { Value.ValueKind: JsonValueKind.Array } names => item => Keep(call, item,
+                names.Value.EnumerateArray().Select(name => name.ValueKind == JsonValueKind.String
+                    ? name.GetString()!
+                    : throw call.Error(ExpressionErrorCode.TypeMismatch, "'pick' keeps fields named by text.")).ToList()),
+            OperatorExpression { Operator: Ops.List } names => item => Keep(call, item, names.Arguments.Select(name =>
+                name is LiteralExpression { Value.ValueKind: JsonValueKind.String } text
+                    ? text.Value.GetString()!
+                    : throw call.Error(ExpressionErrorCode.TypeMismatch, "'pick' keeps fields named by text.")).ToList()),
+            LiteralExpression { Value.ValueKind: JsonValueKind.Object } renames => item => renames.Value.EnumerateObject()
+                .ToDictionary(pair => pair.Name, pair => call.KeyFor(new LiteralExpression(pair.Value), item, field: true)),
+            OperatorExpression { Operator: Ops.Object } renames => item => Renamed(call, renames, item),
+            _ => throw call.Error(ExpressionErrorCode.TypeMismatch,
+                "'pick' takes a field name, a list of field names, or an object that renames.")
+        };
+        return KindOf(source) == Kind.List
+            ? call.ResultList(Items(source).Select(pick).ToList())
+            : pick(source);
+    }
+
+    // Keeps the named fields, nested ones nested; a field an item lacks is left out.
+    private static Dictionary<string, object?> Keep(OperatorCall call, object? item, IReadOnlyList<string> names)
+    {
+        var kept = new Dictionary<string, object?>(StringComparer.Ordinal);
+        foreach (var name in names)
+        {
+            if (!ExpressionValues.TryReadFrom(item, name, out var value))
+                continue;
+            var parts = name.Split('.');
+            var target = kept;
+            for (var index = 0; index < parts.Length - 1; index++)
+            {
+                if (!target.TryGetValue(parts[index], out var next) || next is not Dictionary<string, object?> nested)
+                    target[parts[index]] = nested = new Dictionary<string, object?>(StringComparer.Ordinal);
+                target = nested;
+            }
+            target[parts[^1]] = value;
+        }
+        return kept;
+    }
+
+    private static Dictionary<string, object?> Renamed(OperatorCall call, OperatorExpression renames, object? item)
+    {
+        if (renames.Arguments.Count % 2 != 0)
+            throw call.Error(ExpressionErrorCode.Arity, "'object' takes key and value pairs.");
+        var result = new Dictionary<string, object?>(StringComparer.Ordinal);
+        for (var index = 0; index < renames.Arguments.Count; index += 2)
+        {
+            var key = call.EvaluateFor(renames.Arguments[index], item);
+            if (KindOf(key) != Kind.Text)
+                throw call.Error(ExpressionErrorCode.TypeMismatch, "An object's keys are text.");
+            result[Text(key)!] = call.KeyFor(renames.Arguments[index + 1], item, field: true);
+        }
+        return result;
+    }
+
+    // sort: keys are a field name or an expression, {"desc": key} for descending; several keys in a list.
+    private static object Sort(OperatorCall call)
+    {
+        var items = call.List(0);
+        var keysOperand = call.Operands[1];
+        var keys = keysOperand switch
+        {
+            OperatorExpression { Operator: Ops.List } list => list.Arguments,
+            LiteralExpression { Value.ValueKind: JsonValueKind.Array } names =>
+                names.Value.EnumerateArray().Select(name => (Expression)new LiteralExpression(name)).ToList(),
+            _ => [keysOperand]
+        };
+        var order = keys.Select(key => key is OperatorExpression { Operator: Ops.Desc, Arguments.Count: 1 } desc
+            ? (Key: desc.Arguments[0], Descending: true)
+            : (Key: key, Descending: false)).ToList();
+
+        var values = items.Select(item => order.Select(key => call.KeyFor(key.Key, item, field: true)).ToArray()).ToList();
+        for (var position = 0; position < order.Count; position++)
+        {
+            var kinds = values.Select(row => KindOf(row[position])).Distinct().ToList();
+            if (kinds.Count > 1)
+                throw call.Error(ExpressionErrorCode.TypeMismatch,
+                    $"'sort' compares keys of different types: {string.Join(", ", kinds.Select(Describe))}.");
+            if (kinds is [var kind] && (TypeOf(kind) & ExpressionTypes.Ordered) == 0)
+                throw call.Error(ExpressionErrorCode.TypeMismatch, $"'sort' orders numbers, text, dates and durations, not {Describe(kind)}.");
+        }
+        return Enumerable.Range(0, items.Count)
+            .OrderBy(index => index, Comparer<int>.Create((left, right) =>
+            {
+                for (var position = 0; position < order.Count; position++)
+                {
+                    var compared = Compare(values[left][position], values[right][position], ignoreCase: false)!.Value;
+                    if (compared != 0)
+                        return order[position].Descending ? -compared : compared;
+                }
+                return 0;
+            }))
+            .Select(index => items[index])
+            .ToList();
+    }
+
+    private static object Distinct(OperatorCall call)
+    {
+        var kept = new List<object?>();
+        var seen = new List<object?>();
+        foreach (var item in call.List(0))
+        {
+            var key = call.Count > 1 ? call.KeyFor(call.Operands[1], item, field: true) : item;
+            if (seen.Any(other => AreEqual(other, key, ignoreCase: false)))
+                continue;
+            seen.Add(key);
+            kept.Add(item);
+        }
+        return kept;
+    }
+
+    private static object? At(OperatorCall call)
+    {
+        var items = call.List(0);
+        var number = call.Number(1);
+        if (!number.TryGetInt32(out var index))
+            throw call.Error(ExpressionErrorCode.InvalidArgument, $"{number} is not an index.");
+        if (index < 0)
+            index += items.Count;
+        return index >= 0 && index < items.Count ? items[index] : null;
+    }
+
+    private static List<object?> Flatten(IReadOnlyList<object?> items, int depth)
+    {
+        var flat = new List<object?>();
+        foreach (var item in items)
+        {
+            if (depth > 0 && KindOf(item) == Kind.List)
+                flat.AddRange(Flatten(Items(item), depth - 1));
+            else
+                flat.Add(item);
+        }
+        return flat;
+    }
+
+    private static object Group(OperatorCall call)
+    {
+        var groups = new List<(object? Key, List<object?> Items)>();
+        foreach (var item in call.List(0))
+        {
+            var key = call.KeyFor(call.Operands[1], item, field: true);
+            var index = groups.FindIndex(group => AreEqual(group.Key, key, ignoreCase: false));
+            if (index < 0)
+                groups.Add((key, [item]));
+            else
+                groups[index].Items.Add(item);
+        }
+        return groups.Select(group => (object?)(call.Count > 2
+            ? new Dictionary<string, object?> { ["key"] = group.Key, ["value"] = Present(call, call.EvaluateFor(call.Operands[2], group.Items)) }
+            : new Dictionary<string, object?> { ["key"] = group.Key, ["items"] = group.Items })).ToList();
+    }
+
+    private static object Zip(OperatorCall call)
+    {
+        var lists = Enumerable.Range(0, call.Count).Select(call.List).ToList();
+        var length = lists.Min(list => list.Count);
+        return Enumerable.Range(0, length).Select(index => (object?)lists.Select(list => list[index]).ToList()).ToList();
+    }
+
+    private static object Range(OperatorCall call)
+    {
+        var (start, end) = (call.Number(0), call.Number(1));
+        var step = call.Count > 2 ? call.Number(2) : ExactNumber.One;
+        if (step.IsZero)
+            throw call.Error(ExpressionErrorCode.InvalidArgument, "A range's step is not 0.");
+        var span = (end - start).Divide(step);
+        var count = span.Sign <= 0 ? 0 : span.Round(0, NumberRounding.Ceiling);
+        if (count > call.Limits.ListLength)
+            call.CheckLength(call.Limits.ListLength + 1);
+        count.TryGetInt32(out var length);
+        var result = new List<object?>(length);
+        for (var index = 0; index < length; index++)
+            result.Add(call.Result(start + step * index));
+        return result;
+    }
+
+    // The numbers an aggregate is over: one list (through an optional item expression) or its operands.
+    private static List<ExactNumber> Numbers(OperatorCall call, int keyIndex = 1)
+    {
+        var values = Values(call, keyIndex);
+        return values.Select(value => KindOf(value) switch
+        {
+            Kind.Number => ExpressionValues.Number(value!),
+            Kind.Null => throw call.Error(ExpressionErrorCode.MissingValue, $"'{call.Name}' meets a null."),
+            var kind => throw call.Error(ExpressionErrorCode.TypeMismatch, $"'{call.Name}' takes numbers, not {Describe(kind)}.")
+        }).ToList();
+    }
+
+    private static List<object?> Values(OperatorCall call, int keyIndex = 1)
+    {
+        if (call.Kind(0) == Kind.List)
+        {
+            if (keyIndex == 1 && call.Count > 2)
+                throw call.Error(ExpressionErrorCode.Arity, $"'{call.Name}' over a list takes the list and one item expression.");
+            var items = call.List(0);
+            return call.Count > keyIndex
+                ? items.Select(item => call.KeyFor(call.Operands[keyIndex], item, field: true)).ToList()
+                : items.ToList();
+        }
+        return Enumerable.Range(0, call.Count).Select(call.Value).ToList();
+    }
+
+    private static List<ExactNumber> NonEmpty(OperatorCall call, List<ExactNumber> numbers) => numbers.Count > 0
+        ? numbers
+        : throw call.Error(ExpressionErrorCode.InvalidArgument, $"'{call.Name}' of an empty list.");
+
+    private static ExactNumber Mean(OperatorCall call, List<ExactNumber> numbers) =>
+        call.Result(numbers.Aggregate(ExactNumber.Zero, (sum, next) => sum + next).Divide(numbers.Count));
+
+    private static object Median(OperatorCall call)
+    {
+        var sorted = NonEmpty(call, Numbers(call)).Order().ToList();
+        var middle = sorted.Count / 2;
+        return sorted.Count % 2 == 1 ? sorted[middle] : call.Result((sorted[middle - 1] + sorted[middle]).Divide(2));
+    }
+
+    private static object? Extreme(OperatorCall call, int sign)
+    {
+        var values = Values(call);
+        if (values.Count == 0)
+            throw call.Error(ExpressionErrorCode.InvalidArgument, $"'{call.Name}' of an empty list.");
+        var kinds = values.Select(KindOf).Distinct().ToList();
+        if (kinds.Contains(Kind.Null))
+            throw call.Error(ExpressionErrorCode.MissingValue, $"'{call.Name}' meets a null.");
+        if (kinds.Count > 1 || (TypeOf(kinds[0]) & ExpressionTypes.Ordered) == 0)
+            throw call.Error(ExpressionErrorCode.TypeMismatch,
+                $"'{call.Name}' compares values of one ordered type, not {string.Join(", ", kinds.Select(Describe))}.");
+        return values.Aggregate((best, next) => Compare(next, best, ignoreCase: false) * sign > 0 ? next : best);
+    }
+
+    private static ExactNumber Variance(OperatorCall call)
+    {
+        var numbers = NonEmpty(call, Numbers(call));
+        var sample = call.Options is { } options && options.TryGetProperty("sample", out var flag) && flag.ValueKind == JsonValueKind.True;
+        if (sample && numbers.Count < 2)
+            throw call.Error(ExpressionErrorCode.InvalidArgument, "A sample variance needs at least two values.");
+        var mean = Mean(call, numbers);
+        var squares = numbers.Aggregate(ExactNumber.Zero, (sum, next) => call.Result(sum + (next - mean) * (next - mean)));
+        return call.Result(squares.Divide(sample ? numbers.Count - 1 : numbers.Count));
+    }
+
+    private static object Percentile(OperatorCall call)
+    {
+        var p = call.Number(1);
+        if (p < ExactNumber.Zero || p > (ExactNumber)100)
+            throw call.Error(ExpressionErrorCode.InvalidArgument, $"A percentile is between 0 and 100, not {p}.");
+        var sorted = NonEmpty(call, Numbers(call, keyIndex: 2)).Order().ToList();
+        var rank = p.Divide(100) * (sorted.Count - 1);
+        var lower = rank.Round(0, NumberRounding.Floor);
+        lower.TryGetInt32(out var index);
+        var fraction = rank - lower;
+        return fraction.IsZero
+            ? sorted[index]
+            : call.Result(sorted[index] + fraction * (sorted[index + 1] - sorted[index]));
+    }
+
+    private static object Merge(OperatorCall call)
+    {
+        var merged = new Dictionary<string, object?>(StringComparer.Ordinal);
+        for (var index = 0; index < call.Count; index++)
+        {
+            foreach (var (key, value) in Members(call.Value(index)) ?? throw call.Error(ExpressionErrorCode.TypeMismatch,
+                         "'merge' merges objects whose fields can be read."))
+                merged[key] = value;
+        }
+        return merged;
+    }
+
+    private static object BuildObject(OperatorCall call)
+    {
+        if (call.Count % 2 != 0)
+            throw call.Error(ExpressionErrorCode.Arity, "'object' takes key and value pairs.");
+        var built = new Dictionary<string, object?>(StringComparer.Ordinal);
+        for (var index = 0; index < call.Count; index += 2)
+        {
+            if (call.Kind(index) != Kind.Text)
+                throw call.Error(ExpressionErrorCode.TypeMismatch, "An object's keys are text.");
+            built[call.Text(index)] = call.Value(index + 1);
+        }
+        return built;
     }
 }

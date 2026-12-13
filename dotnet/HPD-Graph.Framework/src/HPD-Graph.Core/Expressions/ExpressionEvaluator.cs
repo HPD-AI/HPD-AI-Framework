@@ -41,7 +41,9 @@ public static class ExpressionEvaluator
         return value switch
         {
             Missing => throw new ExpressionException(ExpressionErrorCode.MissingValue,
-                $"'{ExpressionJson.Reference(expression)}' does not exist."),
+                expression is PathExpression or ItemExpression
+                    ? $"'{ExpressionJson.Reference(expression)}' does not exist."
+                    : $"'{expression.GetDescription()}' reads a value that does not exist."),
             // Scalars come back as .NET values; lists and objects as they were read.
             JsonElement { ValueKind: JsonValueKind.String } text => text.GetString(),
             JsonElement { ValueKind: JsonValueKind.Number } number => ExpressionValues.Number(number),
@@ -291,8 +293,52 @@ internal sealed class OperatorCall
                 $"{Describe(index)} is {number}; '{Name}' takes a whole number of at least {minimum} there.");
     }
 
-    /// <summary>Evaluates an operand with a current item, for list operators.</summary>
-    internal object? ValueFor(int index, object? item) => _evaluation.WithItem(item, Operands[index], _depth);
+    /// <summary>Evaluates an expression with a current item, for list operators.</summary>
+    internal object? EvaluateFor(Expression expression, object? item) => _evaluation.WithItem(item, expression, _depth);
+
+    /// <summary>
+    /// The key of an item: a field of it when <paramref name="key"/> is plain text where the operator takes a field
+    /// name, otherwise the value of <paramref name="key"/> with the item current. A missing or null key is
+    /// <c>missing_value</c>.
+    /// </summary>
+    internal object? KeyFor(Expression key, object? item, bool field)
+    {
+        object? value;
+        if (field && key is LiteralExpression { Value.ValueKind: JsonValueKind.String } name)
+        {
+            var path = name.Value.GetString()!;
+            if (!ExpressionValues.TryReadFrom(item, path, out value))
+                throw Error(ExpressionErrorCode.MissingValue, $"An item has no field '{path}'.");
+        }
+        else
+        {
+            value = EvaluateFor(key, item);
+            if (value is Missing)
+                throw Error(ExpressionErrorCode.MissingValue, $"'{key.GetDescription()}' does not exist for an item.");
+        }
+        return ExpressionValues.KindOf(value) == ExpressionValues.Kind.Null
+            ? throw Error(ExpressionErrorCode.MissingValue, $"'{key.GetDescription()}' is null for an item.")
+            : value;
+    }
+
+    /// <summary>Whether a condition holds for an item; a condition that is not a boolean is <c>type_mismatch</c>.</summary>
+    internal bool HoldsFor(int index, object? item)
+    {
+        var value = EvaluateFor(Operands[index], item);
+        return value is Missing
+            ? throw Error(ExpressionErrorCode.MissingValue, $"'{Operands[index].GetDescription()}' does not exist for an item.")
+            : ExpressionValues.KindOf(value) == ExpressionValues.Kind.Boolean
+                ? ExpressionValues.Boolean(value!)
+                : throw Error(ExpressionErrorCode.TypeMismatch,
+                    $"'{Operands[index].GetDescription()}' is {ExpressionValues.Describe(ExpressionValues.KindOf(value))}, not a condition.");
+    }
+
+    /// <summary>A list the operator computed, checked against the list-length limit.</summary>
+    internal List<object?> ResultList(List<object?> list)
+    {
+        CheckLength(list.Count);
+        return list;
+    }
 
     internal bool IgnoreCase =>
         Options is { } options && options.TryGetProperty("ignoreCase", out var value) && value.ValueKind == JsonValueKind.True;

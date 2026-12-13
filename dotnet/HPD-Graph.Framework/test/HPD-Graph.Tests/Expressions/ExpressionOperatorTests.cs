@@ -293,7 +293,7 @@ public class ExpressionRegistryTests
         foreach (var field in fields)
         {
             var attribute = (ExpressionOperatorAttribute)field.GetCustomAttributes(typeof(ExpressionOperatorAttribute), false)[0];
-            var descriptor = ExpressionOperators.Find((string)field.GetRawConstantValue()!)!;
+            var descriptor = ExpressionOperators.Descriptor((string)field.GetRawConstantValue()!)!;
             descriptor.Category.Should().Be(attribute.Category);
             descriptor.MinArity.Should().Be(attribute.MinArity);
             descriptor.MaxArity.Should().Be(attribute.MaxArity < 0 ? null : attribute.MaxArity);
@@ -354,7 +354,7 @@ public class ExpressionRegistryTests
         var expression = (OperatorExpression)ExpressionJson.Parse("""{"equals": ["${a}", "x", {"ignoreCase": true}]}""");
 
         ExpressionSyntax.Options(expression)!.Value.GetProperty("ignoreCase").GetBoolean().Should().BeTrue();
-        ExpressionSyntax.Operands(expression, ExpressionOperators.Find("equals")).Should().HaveCount(2);
+        ExpressionSyntax.Operands(expression, ExpressionOperators.Descriptor("equals")).Should().HaveCount(2);
         ExpressionJson.ToJson(expression).Should().Be("""{"equals":["${a}","x",{"ignoreCase":true}]}""");
         expression.GetDescription().Should().Be("""a == "x" [ignoreCase]""");
 

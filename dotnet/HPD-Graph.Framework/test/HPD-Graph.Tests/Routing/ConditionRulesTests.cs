@@ -39,7 +39,7 @@ public class ConditionRulesTests
     private static Expression On(string op, string field, object? value = null, bool ignoreCase = false)
     {
         var arguments = new List<Expression> { Expr.P(field) };
-        if (ExpressionOperators.Find(op)!.MinArity > 1)
+        if (ExpressionOperators.Descriptor(op)!.MinArity > 1)
             arguments.Add(Expr.V(value));
         if (ignoreCase)
             arguments.Add(Expr.IgnoreCase);
@@ -436,7 +436,7 @@ public class ConditionRulesTests
         public OperatorDescriptor Descriptor { get; } = new(
             "longer-than", OperatorCategory.Function, 2, 2, [ExpressionTypes.Text, ExpressionTypes.Number],
             ExpressionTypes.Boolean, Approximate: false, AcceptsMissing: false, Symbol: null,
-            "Whether text is longer than a length.", []);
+            "Whether text is longer than a length.", [], [], []);
 
         public JsonElement Invoke(GraphFunctionContext context) =>
             JsonSerializer.SerializeToElement(context.Arguments[0].GetString()!.Length > context.Arguments[1].GetInt32());

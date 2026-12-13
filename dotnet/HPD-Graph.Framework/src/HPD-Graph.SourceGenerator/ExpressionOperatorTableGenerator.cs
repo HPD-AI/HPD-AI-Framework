@@ -9,7 +9,7 @@ using Microsoft.CodeAnalysis.Text;
 namespace HPD.Graph.SourceGenerator;
 
 /// <summary>
-/// Generates <c>ExpressionOperators.Descriptors</c> and <c>ExpressionOperators.Find</c> from the <c>[ExpressionOperator]</c>
+/// Generates <c>ExpressionOperators.Descriptors</c> and <c>ExpressionOperators.Descriptor</c> from the <c>[ExpressionOperator]</c>
 /// and <c>[ExpressionOption]</c> attributes on the operator name constants, in the compilation that declares
 /// <c>HPD.Graph.Abstractions.Expressions.ExpressionOperators</c>. The attributes are the only declaration of the
 /// built-in operators; other generators read the same attributes from metadata.
@@ -64,7 +64,7 @@ public sealed class ExpressionOperatorTableGenerator : IIncrementalGenerator
         builder.AppendLine("    public static global::System.Collections.Generic.IReadOnlyList<OperatorDescriptor> Descriptors => _all;");
         builder.AppendLine();
         builder.AppendLine("    /// <summary>The built-in operator named <paramref name=\"name\"/>, if there is one.</summary>");
-        builder.AppendLine("    public static OperatorDescriptor? Find(string name) => _byName.TryGetValue(name, out var descriptor) ? descriptor : null;");
+        builder.AppendLine("    public static OperatorDescriptor? Descriptor(string name) => _byName.TryGetValue(name, out var descriptor) ? descriptor : null;");
         builder.AppendLine("}");
         return builder.ToString();
     }
@@ -85,6 +85,9 @@ public sealed class ExpressionOperatorTableGenerator : IIncrementalGenerator
         var acceptsMissing = named.TryGetValue("AcceptsMissing", out var missingValue) && (bool)missingValue.Value!;
         var symbol = named.TryGetValue("Symbol", out var symbolValue) ? symbolValue.Value as string : null;
         var description = named.TryGetValue("Description", out var descriptionValue) ? descriptionValue.Value as string ?? "" : "";
+        string Positions(string name) => named.TryGetValue(name, out var positions) && !positions.IsNull
+            ? string.Join(", ", positions.Values.Select(value => ((int)value.Value!).ToString(CultureInfo.InvariantCulture)))
+            : "";
 
         var options = field.GetAttributes()
             .Where(data => data.AttributeClass?.ToDisplayString() == OptionAttribute)
@@ -97,7 +100,7 @@ public sealed class ExpressionOperatorTableGenerator : IIncrementalGenerator
                $"[{string.Join(", ", operands)}], {Types(result)}, " +
                $"{(approximate ? "true" : "false")}, {(acceptsMissing ? "true" : "false")}, " +
                $"{(symbol is null ? "null" : Literal(symbol))}, {Literal(description)}, " +
-               $"[{string.Join(", ", options)}])";
+               $"[{string.Join(", ", options)}], [{Positions("PerItem")}], [{Positions("Fields")}])";
     }
 
     private static string Option(AttributeData data)

@@ -47,12 +47,14 @@ public sealed class ExpressionRegistry
             var name = descriptor.Name;
             if (string.IsNullOrWhiteSpace(name))
                 throw new ArgumentException("A function needs a name.", nameof(functions));
-            if (ExpressionJson.IsReservedKey(name) || ExpressionOperators.Find(name) is not null)
+            if (ExpressionJson.IsReservedKey(name) || ExpressionOperators.Descriptor(name) is not null)
                 throw new ArgumentException($"The function '{name}' takes the name of a built-in operator.", nameof(functions));
             if (descriptor.MinArity < 0 || descriptor.MaxArity < descriptor.MinArity)
                 throw new ArgumentException($"The function '{name}' has an impossible arity.", nameof(functions));
-            if (descriptor.HasOptions)
-                throw new ArgumentException($"The function '{name}' declares options; a function takes operands only.", nameof(functions));
+            if (descriptor.HasOptions || descriptor.PerItem.Count > 0 || descriptor.Fields.Count > 0)
+                throw new ArgumentException(
+                    $"The function '{name}' declares options, per-item operands or field names; a function takes plain operands only.",
+                    nameof(functions));
             if (!byName.TryAdd(name, function))
                 throw new ArgumentException($"Two functions are named '{name}'.", nameof(functions));
         }
@@ -72,14 +74,14 @@ public sealed class ExpressionRegistry
 
     /// <summary>The contract of the operator or function named <paramref name="name"/>, if there is one.</summary>
     public OperatorDescriptor? Find(string name) =>
-        ExpressionOperators.Find(name) ?? (_functions.TryGetValue(name, out var function) ? function.Descriptor : null);
+        ExpressionOperators.Descriptor(name) ?? (_functions.TryGetValue(name, out var function) ? function.Descriptor : null);
 
     internal bool TryResolve(
         string name,
         [NotNullWhen(true)] out OperatorDescriptor? descriptor,
         [NotNullWhen(true)] out Func<OperatorCall, object?>? implementation)
     {
-        descriptor = ExpressionOperators.Find(name);
+        descriptor = ExpressionOperators.Descriptor(name);
         if (descriptor is not null)
             return BuiltInOperators.Implementations.TryGetValue(name, out implementation);
         if (_functions.TryGetValue(name, out var function))
@@ -120,20 +122,20 @@ public sealed class ExpressionRegistry
         limits ??= ExpressionLimits.Default;
         var issues = new List<ExpressionIssue>();
         var nodes = 0;
-        Visit(expression, "$", 0);
+        Visit(expression, "$", 0, item: false);
         return issues;
 
-        void Visit(Expression current, string at, int depth)
+        void Visit(Expression current, string at, int depth, bool item)
         {
             switch (current)
             {
-                case ItemExpression:
+                case ItemExpression when !item:
                     issues.Add(new ExpressionIssue(ExpressionErrorCode.InvalidArgument,
                         "An item is read only inside a list operator.", at));
                     return;
                 case TextExpression text:
                     for (var index = 0; index < text.Parts.Count; index++)
-                        Visit(text.Parts[index], $"{at}.text[{index}]", depth);
+                        Visit(text.Parts[index], $"{at}.text[{index}]", depth, item);
                     return;
                 case OperatorExpression op:
                     var here = $"{at}.{op.Operator}";
@@ -157,7 +159,7 @@ public sealed class ExpressionRegistry
                                 $"No operator or registered function is named '{op.Operator}'.", here));
                         }
                         foreach (var (argument, index) in op.Arguments.Select((argument, index) => (argument, index)))
-                            Visit(argument, $"{here}[{index}]", depth + 1);
+                            Visit(argument, $"{here}[{index}]", depth + 1, item);
                         return;
                     }
 
@@ -174,7 +176,7 @@ public sealed class ExpressionRegistry
                     {
                         var operandAt = $"{here}[{index}]";
                         CheckOperandType(descriptor, index, operands[index], operandAt);
-                        Visit(operands[index], operandAt, depth + 1);
+                        Visit(operands[index], operandAt, depth + 1, item || descriptor.IsPerItem(index));
                     }
                     CheckLiteralKinds(descriptor, operands, here);
                     return;

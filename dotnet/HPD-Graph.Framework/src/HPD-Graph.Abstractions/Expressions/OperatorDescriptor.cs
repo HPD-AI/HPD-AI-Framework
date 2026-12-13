@@ -88,6 +88,18 @@ public sealed class ExpressionOperatorAttribute : Attribute
     /// <summary>An infix symbol for descriptions, such as <c>&gt;</c>.</summary>
     public string? Symbol { get; set; }
 
+    /// <summary>
+    /// The positions of operands evaluated once per item of the first operand, a list; there <c>${item...}</c> reads
+    /// the current item. A position past the last applies to every operand after it.
+    /// </summary>
+    public int[] PerItem { get; set; } = [];
+
+    /// <summary>
+    /// The positions of operands where plain text names a field of the item instead of being literal text: the only
+    /// places a plain string names data.
+    /// </summary>
+    public int[] Fields { get; set; } = [];
+
     public string Description { get; set; } = "";
 }
 
@@ -127,8 +139,16 @@ public sealed record OperatorDescriptor(
     bool AcceptsMissing,
     string? Symbol,
     string Description,
-    IReadOnlyList<OptionDescriptor> Options)
+    IReadOnlyList<OptionDescriptor> Options,
+    IReadOnlyList<int> PerItem,
+    IReadOnlyList<int> Fields)
 {
+    /// <summary>Whether the operand at <paramref name="position"/> is evaluated once per item.</summary>
+    public bool IsPerItem(int position) => PerItem.Contains(position);
+
+    /// <summary>Whether plain text at <paramref name="position"/> names a field of the item.</summary>
+    public bool IsField(int position) => Fields.Contains(position);
+
     /// <summary>Whether an options object may follow the operands.</summary>
     public bool HasOptions => Options.Count > 0;
 

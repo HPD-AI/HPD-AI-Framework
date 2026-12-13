@@ -1591,7 +1591,7 @@ public sealed class EdgeTargetBuilder
     {
         if (string.IsNullOrWhiteSpace(field))
             throw new ArgumentException("Field is required.", nameof(field));
-        var descriptor = ExpressionOperators.Find(op)!;
+        var descriptor = ExpressionOperators.Descriptor(op)!;
         var arguments = new List<Expression> { Expression.Path(field) };
         if (descriptor.MinArity > 1)
             arguments.Add(Expression.Constant(value));

@@ -8,7 +8,7 @@ namespace HPD.Graph.Abstractions.Expressions;
 /// <summary>
 /// The built-in operators. Each is a constant holding its name, declared by an <see cref="ExpressionOperatorAttribute"/>
 /// and any <see cref="ExpressionOptionAttribute"/>s, so that source generators can enumerate them from metadata.
-/// <see cref="Descriptors"/> and <see cref="Find"/> are generated from the same attributes.
+/// <see cref="Descriptors"/> and <see cref="Descriptor"/> are generated from the same attributes.
 /// </summary>
 /// <remarks>
 /// An operand that is null, or a path that does not exist, is <c>missing_value</c>, unless the operand's type includes
@@ -136,7 +136,8 @@ public static partial class ExpressionOperators
 
     // ===== Text =====
 
-    [Op(C.Text, 1, Op.Variadic, T.Text, Operands = [T.Text], Description = "The texts joined end to end.")]
+    [Op(C.Text, 1, Op.Variadic, T.Text | T.List, Operands = [T.Text | T.List],
+        Description = "Texts joined end to end, or lists joined into one; the operands are all texts or all lists.")]
     public const string Concat = "concat";
 
     [Op(C.Text, 1, 1, T.Text, Operands = [T.Text], Description = "Text in lower case (invariant).")]
@@ -282,7 +283,165 @@ public static partial class ExpressionOperators
 
     // ===== Lists =====
 
+    private const string FieldOrExpression = "a field name of the item, or an expression over ${item}";
+
     [Op(C.List, 0, Op.Variadic, T.List, Operands = [T.Any],
         Description = "A list of the values of its operands, which may be null.")]
     public const string List = "list";
+
+    [Op(C.List, 2, 2, T.List, Operands = [T.List, T.Boolean], PerItem = [1],
+        Description = "The items for which a condition over ${item} holds.")]
+    public const string Filter = "filter";
+
+    [Op(C.List, 2, 2, T.List, Operands = [T.List, T.Any], PerItem = [1],
+        Description = "One value per item: an expression over ${item}.")]
+    public const string Map = "map";
+
+    [Op(C.List, 2, 2, T.List | T.Object, Operands = [T.List | T.Object, T.Any], PerItem = [1], Fields = [1],
+        Description = "Fields of each item (or of an object): a list of field names keeps those fields, nested ones " +
+                      "nested, and leaves out those an item lacks; one field name gives that field's values; an object " +
+                      "operator renames, each value " + FieldOrExpression + ".")]
+    public const string Pick = "pick";
+
+    [Op(C.List, 2, 2, T.List, Operands = [T.List, T.Any], PerItem = [1], Fields = [1],
+        Description = "The items in order of a key, or a list of keys: each " + FieldOrExpression +
+                      ", or {\"desc\": key} for descending. Stable; keys of different types are type_mismatch.")]
+    public const string Sort = "sort";
+
+    [Op(C.List, 1, 1, T.Any, Operands = [T.Any], PerItem = [0], Fields = [0],
+        Description = "Marks a sort key as descending; meaningful only as a key of sort.")]
+    public const string Desc = "desc";
+
+    [Op(C.List, 1, 2, T.List, Operands = [T.List, T.Any], PerItem = [1], Fields = [1],
+        Description = "The items without repeats, the first kept; by the whole item, or by a key, " + FieldOrExpression + ".")]
+    public const string Distinct = "distinct";
+
+    [Op(C.List, 2, 2, T.List, Operands = [T.List, T.Number], Description = "The first n items.")]
+    public const string Take = "take";
+
+    [Op(C.List, 2, 2, T.List, Operands = [T.List, T.Number], Description = "The items after the first n.")]
+    public const string Skip = "skip";
+
+    [Op(C.List, 1, 1, T.Any, Operands = [T.List], Description = "The first item, or null for an empty list.")]
+    public const string First = "first";
+
+    [Op(C.List, 1, 1, T.Any, Operands = [T.List], Description = "The last item, or null for an empty list.")]
+    public const string Last = "last";
+
+    [Op(C.List, 2, 2, T.Any, Operands = [T.List, T.Number],
+        Description = "The item at an index from 0 (negative counts from the end), or null beyond the list.")]
+    public const string At = "at";
+
+    [Op(C.List, 1, 2, T.List, Operands = [T.List, T.Number],
+        Description = "Lists inside the list spliced into it, to a depth (default 1).")]
+    public const string Flatten = "flatten";
+
+    [Op(C.List, 2, 3, T.List, Operands = [T.List, T.Any, T.Any], PerItem = [1, 2], Fields = [1],
+        Description = "The items grouped by a key, " + FieldOrExpression + ", in order of first appearance: a list of " +
+                      "{key, items}, or of {key, value} when an aggregate over the group's items (as ${item}) is given.")]
+    public const string Group = "group";
+
+    [Op(C.List, 1, 1, T.List, Operands = [T.List], Description = "The items in reverse order.")]
+    public const string Reverse = "reverse";
+
+    [Op(C.List, 2, Op.Variadic, T.List, Operands = [T.List],
+        Description = "Lists paired item by item: a list of lists, as long as the shortest.")]
+    public const string Zip = "zip";
+
+    [Op(C.List, 2, 3, T.List, Operands = [T.Number],
+        Description = "Numbers from a start up to an end (not included), by a step (default 1; not 0).")]
+    public const string Range = "range";
+
+    [Op(C.List, 2, 2, T.Any, Operands = [T.List, T.Boolean], PerItem = [1],
+        Description = "The first item for which a condition over ${item} holds, or null.")]
+    public const string Find = "find";
+
+    [Op(C.List, 2, 2, T.Number, Operands = [T.List, T.Boolean], PerItem = [1],
+        Description = "The index of the first item for which a condition over ${item} holds, or -1.")]
+    public const string FindIndex = "findIndex";
+
+    [Op(C.List, 2, 2, T.Boolean, Operands = [T.List, T.Boolean], PerItem = [1],
+        Description = "Whether a condition over ${item} holds for at least one item.")]
+    public const string Some = "some";
+
+    [Op(C.List, 2, 2, T.Boolean, Operands = [T.List, T.Boolean], PerItem = [1],
+        Description = "Whether a condition over ${item} holds for every item (true for an empty list).")]
+    public const string Every = "every";
+
+    [Op(C.List, 2, 2, T.Boolean, Operands = [T.List, T.Boolean], PerItem = [1],
+        Description = "Whether a condition over ${item} holds for no item.")]
+    public const string None = "none";
+
+    [Op(C.List, 1, 1, T.Number, Operands = [T.List | T.Text], Description = "The number of items of a list, or characters of text.")]
+    public const string Length = "length";
+
+    // ===== Aggregates =====
+    // Each takes one list and an optional item expression, or numbers as operands.
+
+    private const string Over = " Over one list, with an optional " + FieldOrExpression + ", or over its operands.";
+
+    [Op(C.Aggregate, 1, Op.Variadic, T.Number, Operands = [T.List | T.Number, T.Any], PerItem = [1], Fields = [1],
+        Description = "The sum, exact; 0 for an empty list." + Over)]
+    public const string Sum = "sum";
+
+    [Op(C.Aggregate, 1, Op.Variadic, T.Number, Operands = [T.List | T.Number, T.Any], PerItem = [1], Fields = [1],
+        Description = "The product, exact; 1 for an empty list." + Over)]
+    public const string Product = "product";
+
+    [Op(C.Aggregate, 1, Op.Variadic, T.Number, Operands = [T.List | T.Number, T.Any], PerItem = [1], Fields = [1],
+        Description = "The mean." + Over)]
+    public const string Avg = "avg";
+
+    [Op(C.Aggregate, 1, Op.Variadic, T.Number, Operands = [T.List | T.Number, T.Any], PerItem = [1], Fields = [1],
+        Description = "The median: the middle value, or the mean of the two middle values." + Over)]
+    public const string Median = "median";
+
+    [Op(C.Aggregate, 1, Op.Variadic, T.Ordered, Operands = [T.List | T.Ordered, T.Any], PerItem = [1], Fields = [1],
+        Description = "The least value of one type: numbers, text, date-times, dates or durations." + Over)]
+    public const string Min = "min";
+
+    [Op(C.Aggregate, 1, Op.Variadic, T.Ordered, Operands = [T.List | T.Ordered, T.Any], PerItem = [1], Fields = [1],
+        Description = "The greatest value of one type: numbers, text, date-times, dates or durations." + Over)]
+    public const string Max = "max";
+
+    [Op(C.Aggregate, 1, 2, T.Number, Operands = [T.List, T.Boolean], PerItem = [1],
+        Description = "The number of items, or of those for which a condition over ${item} holds.")]
+    public const string Count = "count";
+
+    // The item expression of an aggregate with options is not an object, so a last object is the options.
+    [Op(C.Aggregate, 1, Op.Variadic, T.Number, Operands = [T.List | T.Number, T.Any & ~T.Object], PerItem = [1], Fields = [1],
+        Description = "The variance, of the population or with the sample option of a sample." + Over)]
+    [Option("sample", T.Boolean, "Divide by n - 1, for a sample, instead of n.")]
+    public const string Variance = "variance";
+
+    [Op(C.Aggregate, 1, Op.Variadic, T.Number, Operands = [T.List | T.Number, T.Any & ~T.Object], PerItem = [1], Fields = [1],
+        Approximate = true,
+        Description = "The standard deviation, of the population or with the sample option of a sample." + Over)]
+    [Option("sample", T.Boolean, "Divide by n - 1, for a sample, instead of n.")]
+    public const string Stddev = "stddev";
+
+    [Op(C.Aggregate, 2, 3, T.Number, Operands = [T.List, T.Number, T.Any], PerItem = [2], Fields = [2],
+        Description = "The p-th percentile (0 to 100), interpolated linearly between the closest ranks, over one list " +
+                      "with an optional " + FieldOrExpression + ".")]
+    public const string Percentile = "percentile";
+
+    // ===== Objects =====
+
+    [Op(C.Object, 2, 2, T.Any, Operands = [T.Object | T.List, T.Text],
+        Description = "The value at a path inside an object or list (fields and indexes separated by dots), or missing.")]
+    public const string Get = "get";
+
+    [Op(C.Object, 1, 1, T.List, Operands = [T.Object], Description = "The field names of an object.")]
+    public const string Keys = "keys";
+
+    [Op(C.Object, 1, 1, T.List, Operands = [T.Object], Description = "The field values of an object.")]
+    public const string Values = "values";
+
+    [Op(C.Object, 1, Op.Variadic, T.Object, Operands = [T.Object],
+        Description = "Objects merged into one, shallowly; a later object's field replaces an earlier one's.")]
+    public const string Merge = "merge";
+
+    [Op(C.Object, 0, Op.Variadic, T.Object, Operands = [T.Text, T.Any],
+        Description = "An object built from key and value pairs: object(key1, value1, key2, value2, ...).")]
+    public const string Object = "object";
 }
