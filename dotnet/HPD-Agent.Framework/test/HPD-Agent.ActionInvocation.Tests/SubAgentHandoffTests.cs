@@ -48,29 +48,29 @@ public class SubAgentHandoffTests
         var client = new FakeChatClient();
         if (extraSummary) client.EnqueueTextResponse("CHILD BRIEFING");
         await using var agent = await Build(client);
-        await agent.CreateSessionAsync("parent");
+        var main = (await agent.CreateSessionAsync("parent")).ThreadId;
         var store = agent.SessionStore;
-        var parent = (await store.ProjectThreadAsync("parent", "main", ThreadProjectionPurpose.ModelContext))!;
+        var parent = (await store.ProjectThreadAsync("parent", main, ThreadProjectionPurpose.ModelContext))!;
         var original = new ChatMessage(ChatRole.User, "ORIGINAL HISTORY MUST NOT RETURN") { MessageId = "old" };
-        await store.AppendThreadEventsAsync(new("parent", "main"), ThreadMessageEventConverter.ToThreadEvents("parent", "main", original));
+        await store.AppendThreadEventsAsync(new("parent", main), ThreadMessageEventConverter.ToThreadEvents("parent", main, original));
         parent.Messages.Add(original);
         var summarizer = new FakeChatClient(); summarizer.EnqueueTextResponse("EXISTING SUMMARY");
         var prepared = (await new ThreadCompactionEngine().PrepareAsync(
             new(parent, parent.Messages, null, summarizer), SummarySpec))!;
-        await store.AppendThreadEventAsync("parent", "main", prepared.Checkpoint);
-        await store.AppendThreadEventsAsync(new("parent", "main"), ThreadMessageEventConverter.ToThreadEvents("parent", "main",
+        await store.AppendThreadEventAsync("parent", main, prepared.Checkpoint);
+        await store.AppendThreadEventsAsync(new("parent", main), ThreadMessageEventConverter.ToThreadEvents("parent", main,
             new ChatMessage(ChatRole.User, "RECENT CORRECTION") { MessageId = "recent" }));
-        await store.AppendThreadEventAsync("parent", "main", ThreadEventFactory.ThreadMiddlewareStateCommitted(
-            "parent", "main", new Dictionary<string, string> { ["parent-task"] = "{}" }));
-        var before = await store.GetThreadAsync(new("parent", "main"));
-        var handoff = await (await agent.GetAgentAsync(null)).PrepareSubAgentContextAsync(new("parent", "main"),
+        await store.AppendThreadEventAsync("parent", main, ThreadEventFactory.ThreadMiddlewareStateCommitted(
+            "parent", main, new Dictionary<string, string> { ["parent-task"] = "{}" }));
+        var before = await store.GetThreadAsync(new("parent", main));
+        var handoff = await (await agent.GetAgentAsync(null)).PrepareSubAgentContextAsync(new("parent", main),
             extraSummary ? SummarySpec with { Strategy = new SummarizingCompaction
             { Summarizer = new ChatClientConfig { Provider = new() { Key = "test" }, ModelName = "summary" } } } : null, default);
         Assert.DoesNotContain("ORIGINAL HISTORY", handoff.Text);
         if (extraSummary) Assert.Contains("CHILD BRIEFING", handoff.Text);
         else { Assert.Contains("EXISTING SUMMARY", handoff.Text); Assert.Contains("RECENT CORRECTION", handoff.Text); }
-        Assert.Equal(before!.Head, (await store.GetThreadAsync(new("parent", "main")))!.Head);
-        await SubAgentRuntime.CreateEmptyThreadAsync(await agent.GetAgentAsync(null), "parent", "child", new("parent", "main"), default, handoff);
+        Assert.Equal(before!.Head, (await store.GetThreadAsync(new("parent", main)))!.Head);
+        await SubAgentRuntime.CreateEmptyThreadAsync(await agent.GetAgentAsync(null), "parent", "child", new("parent", main), default, handoff);
         var events = (await store.CollectThreadEventsAsync(new("parent", "child")))!;
         Assert.Equal(2, events.Count);
         Assert.Single(events.OfType<SubAgentContextReceivedEvent>());

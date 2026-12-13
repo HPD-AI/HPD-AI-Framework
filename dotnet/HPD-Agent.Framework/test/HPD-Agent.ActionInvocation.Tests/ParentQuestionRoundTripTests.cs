@@ -22,6 +22,7 @@ public sealed class ParentQuestionRoundTripTests
         var models = new ModelRouter();
         AgentRuntime parent = null!;
         var childKey = new ThreadKey("session", "child");
+        var parentKey = default(ThreadKey);
         string? requestedExecution = null;
         var childClient = new ScriptedClient(step => step switch
         {
@@ -40,7 +41,7 @@ public sealed class ParentQuestionRoundTripTests
                 var child = RuntimeAgent(parent, "worker");
                 var request = Assert.Single(PendingRequests(parent, child, childKey).Select(p => p.Request).OfType<ParentQuestionRequestEvent>());
                 requestedExecution = request.ThreadExecutionId;
-                Assert.Equal(new ThreadKey("session", "main"), request.Parent);
+                Assert.Equal(parentKey, request.Parent);
                 Assert.Equal("waiting for parent", ThreadActivityReader.ReadAsync(store, childKey).GetAwaiter().GetResult().Status);
                 return Call("SubAgents", "answer", """{"arguments":{"request":{"action":"answer","child":"worker-1","requestId":"REQUEST","outcome":"Answered","answers":[{"questionId":"choice","selectedOptionIds":[],"customText":"staging"}]}}}""".Replace("REQUEST", request.RequestId));
             }
@@ -62,7 +63,7 @@ public sealed class ParentQuestionRoundTripTests
                     Input = "Do work", CapabilityId = CapabilityId.Create("test:worker"), ParentContext = context,
                     RequestedMode = background ? AgentInvocationMode.Background : AgentInvocationMode.Synchronous
                 }, token);
-                childKey = (await new SubAgentChildRegistry(store).ProjectAsync(new("session", "main"))).Children.Single().Value.ChildThread;
+                childKey = (await new SubAgentChildRegistry(store).ProjectAsync(parentKey)).Children.Single().Value.ChildThread;
                 return (SubAgentActionResult)result.ToolResult!;
             }, new HPDAIFunctionFactoryOptions
             {
@@ -74,13 +75,13 @@ public sealed class ParentQuestionRoundTripTests
         else definition.WithNativeFunction(Control("StartChild", "continue", """{"child":"worker-1","input":"Do work"}""", background));
         definition.WithNativeFunction(Control("WaitChild", "wait", """{"children":["worker-1"],"mode":"all","timeoutSeconds":5}"""));
         await using var runtime = parent = await builder.AddAgent("parent", definition).BuildAsync();
-        await parent.CreateSessionAsync("session");
+        parentKey = (await parent.CreateSessionAsync("session")).Key;
         if (!initial)
         {
         await parent.Agents.CreateAsync("worker", Worker("worker"));
         await store.AppendThreadEventsAsync(childKey,
-            [new ThreadCreatedEvent(null, null, null, null, DateTime.UtcNow,new ThreadKey("session", "main"))]);
-        await new SubAgentChildRegistry(store).RegisterAsync(new("session", "main"), new SubAgentChildReference
+            [new ThreadCreatedEvent(null, null, null, null, DateTime.UtcNow, parentKey)]);
+        await new SubAgentChildRegistry(store).RegisterAsync(parentKey, new SubAgentChildReference
         {
             LocalId = new("worker-1"), RoleName = "worker", CapabilityId = CapabilityId.Create("test:worker"),
             AgentId = "worker", ChildThread = childKey, CreationContext = SubAgentCreationContext.Fresh,
@@ -91,7 +92,7 @@ public sealed class ParentQuestionRoundTripTests
         await parent.RunAsync(
             "Delegate",
             sessionId: "session",
-            threadId: "main",
+            threadId: parentKey.ThreadId,
             cancellationToken: timeout.Token);
         var history = (await store.CollectThreadEventsAsync(childKey))!;
         Assert.True(history.OfType<SubAgentResultSubmittedEvent>().Any(),
@@ -142,11 +143,11 @@ public sealed class ParentQuestionRoundTripTests
             .WithEventComposition(CoreAgentEventComposition.Instance)
             .AddAgent("parent", definition)
             .BuildAsync();
-        await runtime.CreateSessionAsync("session");
+        var parentKey = (await runtime.CreateSessionAsync("session")).Key;
         await runtime.Agents.CreateAsync("worker", Worker("worker"));
         await store.AppendThreadEventsAsync(childKey,
-            [new ThreadCreatedEvent(null, null, null, null, DateTime.UtcNow,new ThreadKey("session", "main"))]);
-        await new SubAgentChildRegistry(store).RegisterAsync(new("session", "main"), new SubAgentChildReference
+            [new ThreadCreatedEvent(null, null, null, null, DateTime.UtcNow, parentKey)]);
+        await new SubAgentChildRegistry(store).RegisterAsync(parentKey, new SubAgentChildReference
         {
             LocalId = new("worker-1"), RoleName = "worker", CapabilityId = CapabilityId.Create("test:worker"),
             AgentId = "worker", ChildThread = childKey, CreationContext = SubAgentCreationContext.Fresh,
@@ -158,7 +159,7 @@ public sealed class ParentQuestionRoundTripTests
         });
 
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
-        await runtime.RunAsync("Delegate", sessionId: "session", threadId: "main", cancellationToken: timeout.Token);
+        await runtime.RunAsync("Delegate", sessionId: "session", threadId: parentKey.ThreadId, cancellationToken: timeout.Token);
 
         Assert.Equal(AgentRespondStatus.Accepted, answered?.Status);
         var history = (await store.CollectThreadEventsAsync(childKey))!;
@@ -206,14 +207,14 @@ public sealed class ParentQuestionRoundTripTests
             .BuildAsync();
         await root.Agents.CreateAsync("supervisor", Worker("supervisor"));
         await root.Agents.CreateAsync("worker", Worker("worker"));
-        await root.CreateSessionAsync("nested");
-        await Register(new("nested", "main"), supervisorKey, "supervisor");
+        var rootKey = (await root.CreateSessionAsync("nested")).Key;
+        await Register(rootKey, supervisorKey, "supervisor");
         await Register(supervisorKey, workerKey, "worker");
         using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(15));
         await root.RunAsync(
             "Delegate",
             sessionId: "nested",
-            threadId: "main",
+            threadId: rootKey.ThreadId,
             cancellationToken: deadline.Token);
         foreach (var key in new[] { supervisorKey, workerKey })
         {

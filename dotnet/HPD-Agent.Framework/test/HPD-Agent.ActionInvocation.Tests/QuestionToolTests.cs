@@ -56,9 +56,8 @@ public sealed class QuestionToolTests
             }
                 .WithChatClient(new IdentifiedClient(client)))
             .BuildAsync();
-        await agent.CreateSessionAsync("session");
+        var key = (await agent.CreateSessionAsync("session")).Key;
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
-        var key = new ThreadKey("session", "main");
         var run = agent.RunAsync("Ask", sessionId: key.SessionId, threadId: key.ThreadId,
             runConfig: new() { AllowUserQuestions = true }, cancellationToken: timeout.Token);
         UserQuestionRequestEvent? question = null;
@@ -125,10 +124,9 @@ public sealed class QuestionToolTests
             }
                 .WithChatClient(new IdentifiedClient(client)))
             .BuildAsync();
-        await agent.CreateSessionAsync("deadline");
+        var key = (await agent.CreateSessionAsync("deadline")).Key;
         using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(10));
         await agent.RunAsync("Ask", sessionId: "deadline", runConfig: new() { AllowUserQuestions = true }, cancellationToken: deadline.Token);
-        var key = new ThreadKey("deadline", "main");
         Assert.Empty(agent.GetPendingRequests(key));
         var events = (await agent.SessionStore.CollectThreadEventsAsync(key))!;
         Assert.Single(events.OfType<UserQuestionRequestEvent>());
