@@ -465,6 +465,7 @@ public sealed class GoSdkGenerator
         	"encoding/json"
         	"net/http"
         	"net/http/httptest"
+        	"net/url"
         	"strings"
         	"testing"
         )
@@ -507,6 +508,63 @@ public sealed class GoSdkGenerator
         		t.Fatal(err)
         	}
         	if result.Value != "ok" || attempts != 2 { t.Fatalf("value=%q attempts=%d", result.Value, attempts) }
+        }
+
+        func serveSSE(t *testing.T, bodies ...string) (*httptest.Server, *[]string) {
+        	requests := &[]string{}
+        	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+        		*requests = append(*requests, r.URL.RawQuery)
+        		w.Header().Set("Content-Type", "text/event-stream")
+        		index := len(*requests) - 1
+        		if index >= len(bodies) { index = len(bodies) - 1 }
+        		_, _ = w.Write([]byte(bodies[index]))
+        	}))
+        	t.Cleanup(server.Close)
+        	return server, requests
+        }
+
+        func queryOf(key, value string) url.Values {
+        	query := url.Values{}
+        	query.Set(key, value)
+        	return query
+        }
+
+        func readSSE(t *testing.T, transport *Transport, query url.Values) []HpdSseMessage {
+        	messages, err := transport.StreamSSE(context.Background(), http.MethodGet, "/events", query, "")
+        	if err != nil { t.Fatal(err) }
+        	var all []HpdSseMessage
+        	for message := range messages { all = append(all, message) }
+        	return all
+        }
+
+        func TestStreamResumesAfterFellBehindWithoutFrom(t *testing.T) {
+        	server, requests := serveSSE(t,
+        		"id: 1\nevent: agent-event\ndata: {\"n\":1}\n\nevent: fell-behind\ndata: {\"cursor\":\"4\"}\n\n",
+        		"id: 5\nevent: agent-event\ndata: {\"n\":5}\n\n")
+        	all := readSSE(t, NewTransport(server.URL, ClientOptions{}), queryOf("from", "live"))
+        	if len(all) != 2 || *all[0].ID != "1" || *all[1].ID != "5" { t.Fatalf("messages: %+v", all) }
+        	if len(*requests) != 2 || (*requests)[0] != "from=live" || (*requests)[1] != "after=4" { t.Fatalf("requests: %v", *requests) }
+        }
+
+        func TestStreamCursorBeyondHeadIsDeliveredAndNotRetried(t *testing.T) {
+        	server, requests := serveSSE(t, "event: error\ndata: {\"code\":\"CursorBeyondHead\",\"message\":\"past head\"}\n\n")
+        	all := readSSE(t, NewTransport(server.URL, ClientOptions{}), queryOf("after", "9"))
+        	if len(all) != 1 || all[0].Event != "error" { t.Fatalf("messages: %+v", all) }
+        	if code, text := ReadStreamError(all[0]); code != "CursorBeyondHead" || text != "past head" { t.Fatalf("%s %s", code, text) }
+        	if len(*requests) != 1 { t.Fatalf("requests: %v", *requests) }
+        }
+
+        func TestStreamFailedRetriesWithinBudgetThenDeliversError(t *testing.T) {
+        	server, requests := serveSSE(t, "event: error\ndata: {\"code\":\"StreamFailed\",\"message\":\"failed\"}\n\n")
+        	all := readSSE(t, NewTransport(server.URL, ClientOptions{SSEMaxReconnects: 1}), nil)
+        	if len(all) != 1 || all[0].Event != "error" { t.Fatalf("messages: %+v", all) }
+        	if len(*requests) != 2 { t.Fatalf("requests: %v", *requests) }
+        }
+
+        func TestStreamForwardsTerminalEventsWhenResumingIsDisabled(t *testing.T) {
+        	server, _ := serveSSE(t, "event: fell-behind\ndata: {\"cursor\":\"4\"}\n\n")
+        	all := readSSE(t, NewTransport(server.URL, ClientOptions{SSEMaxReconnects: -1}), nil)
+        	if len(all) != 1 || all[0].Event != "fell-behind" { t.Fatalf("messages: %+v", all) }
         }
         """ + "\n";
     }
@@ -761,6 +819,10 @@ public sealed class GoSdkGenerator
         	HTTPClient *http.Client
         	Headers    map[string]string
         	MaxRetries int
+        	// SSEMaxReconnects is how many times a stream resumes after the server ends it with a fell-behind or
+        	// retryable error event. Zero means the default of 5; a negative value disables resuming, so those
+        	// events are forwarded like any other.
+        	SSEMaxReconnects int
         }
 
         type HpdApiError struct {
@@ -778,6 +840,7 @@ public sealed class GoSdkGenerator
         	httpClient *http.Client
         	headers    map[string]string
         	maxRetries int
+        	sseMaxReconnects int
         }
 
         func NewTransport(baseURL string, options ClientOptions) *Transport {
@@ -789,7 +852,9 @@ public sealed class GoSdkGenerator
         	if retries < 0 { retries = 0 }
         	headers := map[string]string{"Accept": "application/json"}
         	for key, value := range options.Headers { headers[key] = value }
-        	return &Transport{baseURL: parsed, httpClient: client, headers: headers, maxRetries: retries}
+        	reconnects := options.SSEMaxReconnects
+        	if reconnects == 0 { reconnects = 5 } else if reconnects < 0 { reconnects = 0 }
+        	return &Transport{baseURL: parsed, httpClient: client, headers: headers, maxRetries: retries, sseMaxReconnects: reconnects}
         }
 
         func (t *Transport) RequestJSON(ctx context.Context, method, path string, query url.Values, body any, target any, replaySafe bool) error {
@@ -1090,7 +1155,79 @@ public sealed class GoSdkGenerator
         	return hpdThreadKey{SessionID: *envelope.Route.Origin.SessionID, ThreadID: *envelope.Route.Origin.ThreadID}
         }
 
+        // StreamSSE streams server-sent events. The server ends an abnormal read with a terminal event: fell-behind carries
+        // the cursor to resume after, error carries a code. Unless resuming is disabled, fell-behind and StreamFailed resume
+        // with after=<cursor> (never from) within the reconnect budget, and those events are not delivered. A
+        // CursorBeyondHead error, an unusable fell-behind, or an exhausted budget delivers the terminal event itself as the
+        // last message and closes the channel; read its code with ReadStreamError.
         func (t *Transport) StreamSSE(ctx context.Context, method, path string, query url.Values, lastEventID string) (<-chan HpdSseMessage, error) {
+        	source, err := t.streamSSEOnce(ctx, method, path, query, lastEventID)
+        	if err != nil || t.sseMaxReconnects == 0 { return source, err }
+        	messages := make(chan HpdSseMessage)
+        	go func() {
+        		defer close(messages)
+        		after := ""
+        		var terminal *HpdSseMessage
+        		for reconnects := 0; ; reconnects++ {
+        			terminal = nil
+        			for message := range source {
+        				if message.Event == "fell-behind" || message.Event == "error" {
+        					terminal = &message
+        					for range source {}
+        					break
+        				}
+        				if message.ID != nil && *message.ID != "" { after = *message.ID }
+        				select {
+        				case messages <- message:
+        				case <-ctx.Done():
+        					return
+        				}
+        			}
+        			if terminal == nil { return }
+        			if terminal.Event == "fell-behind" {
+        				var payload struct { Cursor string `json:"cursor"` }
+        				if json.Unmarshal(terminal.Data, &payload) != nil || payload.Cursor == "" { break }
+        				after = payload.Cursor
+        			} else if code, _ := ReadStreamError(*terminal); code == "CursorBeyondHead" {
+        				// The same cursor fails again, so resuming cannot help.
+        				break
+        			}
+        			if reconnects >= t.sseMaxReconnects { break }
+        			delay := time.Duration(250*(1<<reconnects)) * time.Millisecond
+        			if delay > 5*time.Second { delay = 5 * time.Second }
+        			select {
+        			case <-time.After(delay):
+        			case <-ctx.Done():
+        				return
+        			}
+        			// The server refuses from and after together; a resume position replaces the start selector.
+        			resume := url.Values{}
+        			for key, values := range query { resume[key] = values }
+        			resume.Del("from")
+        			resume.Set("after", after)
+        			next, err := t.streamSSEOnce(ctx, method, path, resume, "")
+        			if err != nil { break }
+        			source = next
+        		}
+        		select {
+        		case messages <- *terminal:
+        		case <-ctx.Done():
+        		}
+        	}()
+        	return messages, nil
+        }
+
+        // ReadStreamError reads the code and message of an error event.
+        func ReadStreamError(message HpdSseMessage) (code, text string) {
+        	var payload struct {
+        		Code    string `json:"code"`
+        		Message string `json:"message"`
+        	}
+        	_ = json.Unmarshal(message.Data, &payload)
+        	return payload.Code, payload.Message
+        }
+
+        func (t *Transport) streamSSEOnce(ctx context.Context, method, path string, query url.Values, lastEventID string) (<-chan HpdSseMessage, error) {
         	relative, _ := url.Parse(strings.TrimLeft(path, "/"))
         	endpoint := t.baseURL.ResolveReference(relative)
         	if len(query) > 0 { endpoint.RawQuery = query.Encode() }

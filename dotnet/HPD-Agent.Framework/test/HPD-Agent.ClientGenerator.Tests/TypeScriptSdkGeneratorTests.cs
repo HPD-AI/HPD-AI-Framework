@@ -40,6 +40,8 @@ public sealed class TypeScriptSdkGeneratorTests
                 Path.Combine(output, "src", "runtime.ts"));
             Assert.Contains("HpdSseState", runtime, StringComparison.Ordinal);
             Assert.Contains("ClientToolRegistry", runtime, StringComparison.Ordinal);
+            Assert.Contains("sseMaxReconnects", runtime, StringComparison.Ordinal);
+            Assert.Contains("'fell-behind'", runtime, StringComparison.Ordinal);
         }
         finally
         {

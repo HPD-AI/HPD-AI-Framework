@@ -40,6 +40,10 @@ public sealed class GoSdkGeneratorTests
             var runtime = await File.ReadAllTextAsync(Path.Combine(output, "runtime.go"));
             Assert.Contains("HpdSseState", runtime, StringComparison.Ordinal);
             Assert.Contains("ClientToolRegistry", runtime, StringComparison.Ordinal);
+            Assert.Contains("SSEMaxReconnects", runtime, StringComparison.Ordinal);
+            Assert.Contains("fell-behind", runtime, StringComparison.Ordinal);
+            var tests = await File.ReadAllTextAsync(Path.Combine(output, "sdk_test.go"));
+            Assert.Contains("TestStreamResumesAfterFellBehindWithoutFrom", tests, StringComparison.Ordinal);
         }
         finally
         {

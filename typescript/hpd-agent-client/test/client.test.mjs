@@ -755,3 +755,63 @@ test('a message for a thread another agent is running is queued behind it', asyn
   assert.equal(result.admission.activeThreadExecutionId, 'other-agent-turn');
   assert.equal(result.execution, undefined);
 });
+
+async function readSse(transport, query, lastEventId) {
+  const messages = [];
+  for await (const message of transport.streamSse('GET', '/events', query, lastEventId)) messages.push(message);
+  return messages;
+}
+
+test('a stream that fell behind resumes after the carried cursor without from', async () => {
+  const { HpdTransport } = await import('../dist/runtime.js');
+  const requests = [];
+  const transport = new HpdTransport('https://example.test', {
+    fetch: async url => {
+      requests.push(url.searchParams.toString());
+      return requests.length === 1
+        ? new Response('id: 1\nevent: agent-event\ndata: {"n":1}\n\nevent: fell-behind\ndata: {"cursor":"4"}\n\n')
+        : new Response('id: 5\nevent: agent-event\ndata: {"n":5}\n\n');
+    },
+  });
+  const messages = await readSse(transport, new URLSearchParams({ from: 'live' }));
+  assert.deepEqual(messages.map(message => message.id), ['1', '5']);
+  assert.deepEqual(requests, ['from=live', 'after=4']);
+});
+
+test('CursorBeyondHead throws with its code and never reconnects', async () => {
+  const { HpdTransport } = await import('../dist/runtime.js');
+  let requests = 0;
+  const transport = new HpdTransport('https://example.test', {
+    fetch: async () => {
+      requests++;
+      return new Response('event: error\ndata: {"code":"CursorBeyondHead","message":"past head"}\n\n');
+    },
+  });
+  await assert.rejects(readSse(transport, new URLSearchParams({ after: '9' })),
+    error => error.name === 'Error' && error.code === 'CursorBeyondHead' && error.message === 'past head');
+  assert.equal(requests, 1);
+});
+
+test('StreamFailed retries within the budget and then throws', async () => {
+  const { HpdTransport } = await import('../dist/runtime.js');
+  let requests = 0;
+  const transport = new HpdTransport('https://example.test', {
+    sseMaxReconnects: 1,
+    fetch: async () => {
+      requests++;
+      return new Response('event: error\ndata: {"code":"StreamFailed","message":"failed"}\n\n');
+    },
+  });
+  await assert.rejects(readSse(transport, new URLSearchParams()), error => error.code === 'StreamFailed');
+  assert.equal(requests, 2);
+});
+
+test('with resuming disabled terminal events are forwarded raw', async () => {
+  const { HpdTransport } = await import('../dist/runtime.js');
+  const transport = new HpdTransport('https://example.test', {
+    sseMaxReconnects: 0,
+    fetch: async () => new Response('event: fell-behind\ndata: {"cursor":"4"}\n\n'),
+  });
+  const messages = await readSse(transport, new URLSearchParams());
+  assert.deepEqual(messages, [{ event: 'fell-behind', data: { cursor: '4' } }]);
+});

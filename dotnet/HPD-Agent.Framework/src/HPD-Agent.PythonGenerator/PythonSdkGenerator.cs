@@ -254,9 +254,9 @@ public sealed class PythonSdkGenerator
         }
         builder.AppendLine("class HpdAgentClient:")
             .AppendLine("    def __init__(self, base_url: str, *, headers: dict[str, str] | None = None,")
-            .AppendLine("                 timeout: float = 60.0, max_retries: int = 3) -> None:")
-            .AppendLine("        self._transport = HpdTransport(base_url, headers=headers,")
-            .AppendLine("                                     timeout=timeout, max_retries=max_retries)");
+            .AppendLine("                 timeout: float = 60.0, max_retries: int = 3, sse_max_reconnects: int = 5) -> None:")
+            .AppendLine("        self._transport = HpdTransport(base_url, headers=headers, timeout=timeout,")
+            .AppendLine("                                     max_retries=max_retries, sse_max_reconnects=sse_max_reconnects)");
         foreach (var group in ir.Operations
                      .GroupBy(static operation => operation.Tag, StringComparer.Ordinal)
                      .OrderBy(static group => group.Key, StringComparer.Ordinal))
@@ -272,9 +272,9 @@ public sealed class PythonSdkGenerator
             .AppendLine()
             .AppendLine("class AsyncHpdAgentClient:")
             .AppendLine("    def __init__(self, base_url: str, *, headers: dict[str, str] | None = None,")
-            .AppendLine("                 timeout: float = 60.0, max_retries: int = 3) -> None:")
-            .AppendLine("        self._sync = HpdAgentClient(base_url, headers=headers,")
-            .AppendLine("                                    timeout=timeout, max_retries=max_retries)");
+            .AppendLine("                 timeout: float = 60.0, max_retries: int = 3, sse_max_reconnects: int = 5) -> None:")
+            .AppendLine("        self._sync = HpdAgentClient(base_url, headers=headers, timeout=timeout,")
+            .AppendLine("                                    max_retries=max_retries, sse_max_reconnects=sse_max_reconnects)");
         foreach (var group in ir.Operations
                      .GroupBy(static operation => operation.Tag, StringComparer.Ordinal)
                      .OrderBy(static group => group.Key, StringComparer.Ordinal))
@@ -624,6 +624,8 @@ public sealed class PythonSdkGenerator
 
         import argparse
         import json
+        import threading
+        from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
         from pathlib import Path
 
         from {{package}} import (
@@ -636,6 +638,7 @@ public sealed class PythonSdkGenerator
             HpdStreamError,
         )
         from {{package}}.models import chat_user_message
+        from {{package}}.runtime import HpdTransport
 
 
         def main() -> None:
@@ -656,6 +659,7 @@ public sealed class PythonSdkGenerator
                     raise AssertionError(f"unsupported fixture kind {kind}")
                 executed += 1
             assert executed == len(document["fixtures"])
+            run_stream_resume()
             print(f"Python conformance passed: {executed} fixtures")
 
 
@@ -714,6 +718,63 @@ public sealed class PythonSdkGenerator
                 assert result.content == [content], result.content
             if message := fixture.get("expectedErrorMessageContains"):
                 assert message in (result.error_message or ""), result.error_message
+
+
+        def _serve(bodies: list[str]) -> tuple[ThreadingHTTPServer, list[str]]:
+            requests: list[str] = []
+
+            class Handler(BaseHTTPRequestHandler):
+                def do_GET(self) -> None:
+                    requests.append(self.path)
+                    body = bodies[min(len(requests), len(bodies)) - 1].encode("utf-8")
+                    self.send_response(200)
+                    self.send_header("Content-Type", "text/event-stream")
+                    self.send_header("Content-Length", str(len(body)))
+                    self.end_headers()
+                    self.wfile.write(body)
+
+                def log_message(self, *args) -> None:
+                    pass
+
+            server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+            threading.Thread(target=server.serve_forever, daemon=True).start()
+            return server, requests
+
+
+        def run_stream_resume() -> None:
+            fell_behind = 'id: 1\nevent: agent-event\ndata: {"n":1}\n\nevent: fell-behind\ndata: {"cursor":"4"}\n\n'
+            server, requests = _serve([fell_behind, 'id: 5\nevent: agent-event\ndata: {"n":5}\n\n'])
+            transport = HpdTransport(f"http://127.0.0.1:{server.server_port}")
+            messages = list(transport.stream_sse("GET", "events", params={"from": "live"}))
+            server.shutdown()
+            assert [m.id for m in messages] == ["1", "5"], messages
+            assert requests == ["/events?from=live", "/events?after=4"], requests
+
+            server, requests = _serve(['event: error\ndata: {"code":"CursorBeyondHead","message":"past head"}\n\n'])
+            transport = HpdTransport(f"http://127.0.0.1:{server.server_port}")
+            try:
+                list(transport.stream_sse("GET", "events", params={"after": "9"}))
+                raise AssertionError("CursorBeyondHead did not raise")
+            except HpdStreamError as error:
+                assert error.code == "CursorBeyondHead" and str(error) == "past head", error
+            server.shutdown()
+            assert len(requests) == 1, requests
+
+            server, requests = _serve(['event: error\ndata: {"code":"StreamFailed","message":"failed"}\n\n'])
+            transport = HpdTransport(f"http://127.0.0.1:{server.server_port}", sse_max_reconnects=1)
+            try:
+                list(transport.stream_sse("GET", "events"))
+                raise AssertionError("StreamFailed did not raise")
+            except HpdStreamError as error:
+                assert error.code == "StreamFailed", error
+            server.shutdown()
+            assert len(requests) == 2, requests
+
+            server, requests = _serve(['event: fell-behind\ndata: {"cursor":"4"}\n\n'])
+            transport = HpdTransport(f"http://127.0.0.1:{server.server_port}", sse_max_reconnects=0)
+            messages = list(transport.stream_sse("GET", "events"))
+            server.shutdown()
+            assert [(m.event, m.data) for m in messages] == [("fell-behind", {"cursor": "4"})], messages
 
 
         def _message(fixture: dict) -> HpdSseMessage:
@@ -917,7 +978,9 @@ public sealed class PythonSdkGenerator
 
 
         class HpdStreamError(Exception):
-            pass
+            def __init__(self, message: str = "", code: str | None = None) -> None:
+                super().__init__(message)
+                self.code = code
 
 
         _BASE64URL = frozenset(string.ascii_letters + string.digits + "-_")
@@ -1120,8 +1183,10 @@ public sealed class PythonSdkGenerator
                 headers: dict[str, str] | None = None,
                 timeout: float = 60.0,
                 max_retries: int = 3,
+                sse_max_reconnects: int = 5,
             ) -> None:
                 self.base_url = base_url.rstrip("/") + "/"
+                self.sse_max_reconnects = max(0, sse_max_reconnects)
                 self.headers = {"Accept": "application/json", **(headers or {})}
                 self.timeout = timeout
                 self.max_retries = max(0, max_retries)
@@ -1167,6 +1232,59 @@ public sealed class PythonSdkGenerator
                 *,
                 params: dict[str, Any] | None = None,
                 last_event_id: str | None = None,
+            ) -> Iterator[HpdSseMessage]:
+                # The server ends an abnormal read with a terminal event: `fell-behind` carries the cursor to
+                # resume after, `error` carries a code. Unless `sse_max_reconnects` is zero, `fell-behind` and
+                # `StreamFailed` resume with `after=<cursor>` (never `from`) within that budget, and
+                # `CursorBeyondHead`, or an exhausted budget, raises HpdStreamError carrying the code. Terminal
+                # events are not yielded while resuming is enabled; with zero they pass through raw.
+                if self.sse_max_reconnects == 0:
+                    yield from self._stream_sse_once(method, path, params, last_event_id)
+                    return
+                after: str | None = None
+                reconnects = 0
+                while True:
+                    attempt = params
+                    if after is not None:
+                        # The server refuses from and after together; a resume position replaces the start selector.
+                        attempt = {key: value for key, value in (params or {}).items() if key != "from"}
+                        attempt["after"] = after
+                    failure: HpdStreamError | None = None
+                    for message in self._stream_sse_once(
+                        method, path, attempt, last_event_id if after is None else None
+                    ):
+                        if message.event == "fell-behind":
+                            cursor = message.data.get("cursor") if isinstance(message.data, dict) else None
+                            if not isinstance(cursor, str) or not cursor:
+                                raise HpdStreamError("The server's fell-behind event did not carry a cursor")
+                            after = cursor
+                            failure = HpdStreamError("The stream fell behind", "FellBehind")
+                            break
+                        if message.event == "error":
+                            data = message.data if isinstance(message.data, dict) else {}
+                            code = data.get("code") if isinstance(data.get("code"), str) else None
+                            text = data.get("message") or f"The event stream failed ({code or 'unknown'})."
+                            # The same cursor fails again, so resuming cannot help.
+                            if code == "CursorBeyondHead":
+                                raise HpdStreamError(text, code)
+                            failure = HpdStreamError(text, code)
+                            break
+                        if message.id:
+                            after = message.id
+                        yield message
+                    if failure is None:
+                        return
+                    if reconnects >= self.sse_max_reconnects:
+                        raise failure
+                    time.sleep(min(0.25 * (2 ** reconnects), 5.0))
+                    reconnects += 1
+
+            def _stream_sse_once(
+                self,
+                method: str,
+                path: str,
+                params: dict[str, Any] | None,
+                last_event_id: str | None,
             ) -> Iterator[HpdSseMessage]:
                 url = self._url(path, params)
                 headers = {
