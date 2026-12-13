@@ -91,6 +91,9 @@ internal sealed partial class ToolGraphCompiler
     {
         foreach (var unit in container.Units)
         {
+            if (unit.HasWhenGate)
+                nodes.Add(unit.WhenGateId, Structural(unit.WhenGateId, "when", NodeKindConfig.Handler, ToolGraphKinds.Branch,
+                    new JsonObject { ["path"] = unit.Path + ".when" }, SkipDependents(null)));
             if (unit.Step is ChooseStep choose)
                 AddChooseNodes(unit, choose, nodes);
             else
@@ -161,7 +164,8 @@ internal sealed partial class ToolGraphCompiler
 
         var inner = new Scope($"{scope.GraphId}/{unit.NodeId}.{(each is not null ? "each" : "repeat")}");
         inner.Edges.Add(new EdgeSpec { From = ToolGraphKinds.EntryNodeId, To = unit.NodeId });
-        inner.Edges.Add(new EdgeSpec { From = unit.NodeId, To = ToolGraphKinds.ExitNodeId });
+        // With a loop the way out is the default edge: Graph follows it only when the loop edge does not hold (until holds, or max).
+        inner.Edges.Add(new EdgeSpec { From = unit.NodeId, To = ToolGraphKinds.ExitNodeId, IsDefault = repeat is { Max: > 1 } });
         if (repeat is { Max: > 1 } loop)
         {
             var (until, _) = ReadWhen(loop.Until, unit, inner, self: unit);

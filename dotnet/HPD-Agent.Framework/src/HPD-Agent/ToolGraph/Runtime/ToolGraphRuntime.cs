@@ -41,8 +41,8 @@ internal sealed class ToolGraphNodeRun(string path, Node node, ToolGraphStepEntr
     /// <summary>For a tool step: why it cannot be called, found before the call was submitted.</summary>
     public ToolGraphStepException? Failure { get; set; }
 
-    /// <summary>For a tool step: the call's result, when the group it was submitted in finished.</summary>
-    public Task<ToolInvocationResult>? Call { get; set; }
+    /// <summary>For a tool step: the batch of its ready set, which submits the call once the body runs.</summary>
+    public ToolGraphBatch? Batch { get; set; }
 
     public FunctionCallContent? Content { get; set; }
     public PlanLink? Link { get; set; }
@@ -93,7 +93,7 @@ internal sealed class ToolGraphRuntime
         {
             var prefix = string.Join('/', segments.Take(index + 1));
             if (State.Eaches.TryGetValue(prefix, out var each) && int.TryParse(segments[index + 1], out var item) && item < each.List.GetArrayLength())
-                bound.Add((each.As, each.List[item], item));
+                bound.Add((ToolGraphItems.BoundName(each.As), each.List[item], item));
         }
         return bound.Count == 0 ? ToolGraphItems.None : new ToolGraphItems(bound);
     }

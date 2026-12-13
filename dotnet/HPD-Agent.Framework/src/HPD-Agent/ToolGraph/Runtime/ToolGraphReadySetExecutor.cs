@@ -61,27 +61,21 @@ internal sealed class ToolGraphReadySetExecutor(ToolGraphRuntime runtime) : IGra
             toRun.Add((node, run));
         }
 
-        var submitted = calls.Where(static call => call.Failure is null).ToList();
-        Task? pump = null;
-        if (submitted.Count != 0)
-            pump = SubmitAsync(submitted, cancellationToken);
+        // A call is submitted by its handler once the body runs: Graph may still skip a node of the set when it starts.
+        var batch = new ToolGraphBatch(runtime, calls.Count, cancellationToken);
+        foreach (var call in calls)
+            call.Batch = batch;
 
         foreach (var (node, run) in toRun)
         {
             runtime.Current = run;
-            running.Add(node.RunAsync());
+            Task started = node.RunAsync();
+            if (run is not null && calls.Contains(run))
+                started = started.ContinueWith(_ => batch.Ended(run), CancellationToken.None, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
+            running.Add(started);
         }
         runtime.Current = null;
-
-        try
-        {
-            await Task.WhenAll(running).ConfigureAwait(false);
-        }
-        finally
-        {
-            if (pump is not null)
-                await pump.ConfigureAwait(false);
-        }
+        await Task.WhenAll(running).ConfigureAwait(false);
     }
 
     // The list an each step runs over: its items are bound by their journal paths.
@@ -130,42 +124,6 @@ internal sealed class ToolGraphReadySetExecutor(ToolGraphRuntime runtime) : IGra
         catch (ToolGraphStepException error)
         {
             run.Failure = error;
-        }
-    }
-
-    // One group for the calls of the ready set, in node order, as the plan layer or the items of an each; at most the plan's
-    // concurrency at a time. A call's task completes when its group has finished.
-    private async Task SubmitAsync(List<ToolGraphNodeRun> calls, CancellationToken cancellationToken)
-    {
-        var sources = calls.Select(static _ => new TaskCompletionSource<ToolInvocationResult>(TaskCreationOptions.RunContinuationsAsynchronously)).ToList();
-        for (var index = 0; index < calls.Count; index++)
-            calls[index].Call = sources[index].Task;
-
-        var kind = calls.All(static call => call.Step.Each) ? InvocationGroupKind.EachItems : InvocationGroupKind.PlanLayer;
-        var size = Math.Max(1, runtime.Compilation.Graph.MaxParallelExecutions ?? calls.Count);
-        for (var start = 0; start < calls.Count; start += size)
-        {
-            var chunk = calls.Skip(start).Take(size).ToList();
-            try
-            {
-                if (runtime.Ended)
-                    throw new ToolGraphStepException("not_run", "The execution ended before this step started.");
-                var results = await runtime.Scope.SubmitGroupAsync(
-                    kind, [.. chunk.Select(static call => call.Content!)], [.. chunk.Select(static call => call.Link)],
-                    runtime.Options.RunConfig, cancellationToken).ConfigureAwait(false);
-                for (var index = 0; index < chunk.Count; index++)
-                {
-                    if (index < results.Count)
-                        sources[start + index].TrySetResult(results[index]);
-                    else
-                        sources[start + index].TrySetException(new ToolGraphStepException("not_run", "The call returned no result."));
-                }
-            }
-            catch (Exception error)
-            {
-                foreach (var source in sources.Skip(start).Take(chunk.Count))
-                    source.TrySetException(error);
-            }
         }
     }
 }

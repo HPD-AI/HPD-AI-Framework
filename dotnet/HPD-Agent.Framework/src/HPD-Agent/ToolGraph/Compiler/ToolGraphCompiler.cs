@@ -186,6 +186,9 @@ internal sealed partial class ToolGraphCompiler
         public OnErrorMode OnError { get; set; }
         public string? AsName => Run is { Each: not null } run ? run.As ?? ExpressionJson.ItemName : null;
         public string JoinId => Path + ".join";
+        // Graph does not read the condition of an edge from the start of a graph: a step that starts a graph and has a when is reached through this node.
+        public string WhenGateId => Path + ".when";
+        public bool HasWhenGate { get; set; }
         public string FallbackId => Path + ".onError.fallback";
         public string GateId(int branch) => $"{Path}.choose[{branch}]";
         public bool IsChoose => Step is ChooseStep;
@@ -553,6 +556,12 @@ internal sealed partial class ToolGraphCompiler
             if (!scope.Edges.Exists(edge => edge.To == unit.Entry))
             {
                 var from = container.Kind == ContainerKind.Branch ? container.Owner!.GateId(container.Branch) : ToolGraphKinds.EntryNodeId;
+                if (from == ToolGraphKinds.EntryNodeId && HasCondition(unit.Step.When))
+                {
+                    unit.HasWhenGate = true;
+                    scope.Edges.Add(new EdgeSpec { From = from, To = unit.WhenGateId });
+                    from = unit.WhenGateId;
+                }
                 scope.Edges.Add(new EdgeSpec { From = from, To = unit.Entry });
             }
         }

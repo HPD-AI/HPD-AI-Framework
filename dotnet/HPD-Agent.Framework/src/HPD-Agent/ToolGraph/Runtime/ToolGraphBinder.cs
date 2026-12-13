@@ -24,8 +24,14 @@ internal sealed class ToolGraphItems
     /// <summary>The index of the innermost item, or null outside an each.</summary>
     public int? Index => Bound.Count == 0 ? null : Bound[^1].Index;
 
+    /// <summary>
+    /// The name an item is bound under. Graph reads a path starting at <c>item</c> as the current item of a list operator, so an
+    /// each that keeps the default name binds it as <c>$item</c> (no step id has a <c>$</c>).
+    /// </summary>
+    public static string BoundName(string name) => name == ExpressionJson.ItemName ? "$item" : name;
+
     /// <summary>The name of the innermost item: what <c>${item...}</c> reads in the step's own expressions.</summary>
-    public string Name => Bound.Count == 0 ? ExpressionJson.ItemName : Bound[^1].Name;
+    public string Name => Bound.Count == 0 ? BoundName(ExpressionJson.ItemName) : Bound[^1].Name;
 }
 
 /// <summary>

@@ -587,7 +587,10 @@ internal sealed class ToolGraphPlanChecker
             Add(ToolGraphPlanError.InvalidPlan, at, "show is a list of paths of the result, or true for the whole result.");
             return;
         }
+        // On a list (an each step's results, a list result) the paths select fields of each item, like pick.
         var shape = ShapeOf(node);
+        if (ElementOf(shape) is { } item)
+            shape = item;
         var index = 0;
         foreach (var element in show.EnumerateArray())
         {
@@ -1106,6 +1109,20 @@ internal sealed class ToolGraphPlanChecker
                 ValueStep value => Quietly(() => AnalyzeValue(node, value)),
                 _ => unknown
             };
+            // A step that failed with onError continue is read as {"error": {"code", "message"}} (048 4.5): either shape.
+            if (node.Step is ToolStep { OnError: { ValueKind: JsonValueKind.String } mode } && mode.GetString() == "continue" &&
+                shape.Cursor is { IsUnknown: false } known)
+            {
+                var error = ToolGraphShapes.ObjectSchema(
+                [
+                    KeyValuePair.Create("error", (JsonNode)ToolGraphShapes.ObjectSchema(
+                    [
+                        KeyValuePair.Create("code", (JsonNode)new JsonObject { ["type"] = "string" }),
+                        KeyValuePair.Create("message", (JsonNode)new JsonObject { ["type"] = "string" })
+                    ]))
+                ]);
+                shape = new ResultShape(ToolGraphShapes.Of(new JsonObject { ["anyOf"] = new JsonArray(known.ToSchema(), error) }), false);
+            }
             if (node.Step is RunStep { Each: not null })
                 shape = shape.PerItem ? unknown : shape with { PerItem = shape.Cursor is not null };
             node.Shape = shape;

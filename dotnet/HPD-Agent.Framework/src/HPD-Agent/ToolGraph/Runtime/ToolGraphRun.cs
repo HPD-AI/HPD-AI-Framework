@@ -25,32 +25,38 @@ internal static class ToolGraphRun
 
         var handlers = new[] { ToolGraphKinds.Call, ToolGraphKinds.Data, ToolGraphKinds.Value, ToolGraphKinds.Choose, ToolGraphKinds.Branch, ToolGraphKinds.Join, ToolGraphKinds.Fallback }
             .Select(name => (IGraphNodeHandler<GraphContext>)new ToolGraphHandler(name, runtime)).ToArray();
-        var services = new RunServices(handlers);
+        var executor = new ToolGraphReadySetExecutor(runtime);
+        // Nested graphs (groups, items, loops) run in orchestrators that find the executor through the services.
+        var services = new RunServices(handlers, executor);
+        var skips = new ToolGraphSkips();
         var store = new InMemoryGraphJournalStore();
         var executionId = runtime.PlanId;
         var cancelled = false;
         try
         {
-            var context = new GraphContext(executionId, graph, services);
-            await new GraphOrchestrator<GraphContext>(services, journalStore: store, readySetExecutor: new ToolGraphReadySetExecutor(runtime))
+            var context = new GraphContext(executionId, graph, services) { EventCoordinator = skips.Coordinator };
+            await new GraphOrchestrator<GraphContext>(services, journalStore: store, readySetExecutor: executor)
                 .ExecuteAsync(context, cancellationToken).ConfigureAwait(false);
         }
         catch (OperationCanceledException)
         {
             cancelled = true;
         }
-        catch (Exception) when (runtime.State.Terminated)
+        catch (Exception)
         {
-            // A step ended the execution: what ran is reported.
+            // A step stopped the plan (onError stop) or Graph gave up on it: the journal and the records say how far it got.
         }
+        await skips.DisposeAsync().ConfigureAwait(false);
         var journal = await store.ReadAsync(executionId, 0, CancellationToken.None).ConfigureAwait(false);
-        return new ToolGraphResultBuilder(runtime, journal, cancelled).Build();
+        return new ToolGraphResultBuilder(runtime, journal, skips, cancelled).Build();
     }
 
     // The orchestrator finds its handlers through its services; a run supplies its own.
-    private sealed class RunServices(IGraphNodeHandler<GraphContext>[] handlers) : IServiceProvider
+    private sealed class RunServices(IGraphNodeHandler<GraphContext>[] handlers, IGraphReadySetExecutor executor) : IServiceProvider
     {
         public object? GetService(Type serviceType) =>
-            serviceType == typeof(IEnumerable<IGraphNodeHandler<GraphContext>>) ? handlers : null;
+            serviceType == typeof(IEnumerable<IGraphNodeHandler<GraphContext>>) ? handlers
+            : serviceType == typeof(IGraphReadySetExecutor) ? executor
+            : null;
     }
 }

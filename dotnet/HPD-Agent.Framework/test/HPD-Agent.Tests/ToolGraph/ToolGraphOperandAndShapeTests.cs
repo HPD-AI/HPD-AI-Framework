@@ -116,6 +116,23 @@ public sealed class ToolGraphOperandAndShapeTests
         Reports("""@build,{"call":"Raw","when":{"in":["${build.status}",{"list":["a","${build.nope}"]}]}}""", "invalid_path", "steps[1].when.in[1].list[1]");
     }
 
+    [Fact]
+    public void Show_OnAList_SelectsFieldsOfEachItem()
+    {
+        Clean("""@open,{"id":"s","from":"${open.items}","take":2,"show":["id","title"]}""");
+        Clean("""@open,{"each":"${open.items}","call":"GetBuildStatus","args":{"buildId":"${item.id}"},"show":["status"]}""");
+        Reports("""@open,{"id":"s","from":"${open.items}","take":2,"show":["nope"]}""", "invalid_path", "steps[1].show[0]");
+    }
+
+    [Fact]
+    public void AStepThatContinuesOnError_IsReadAsItsResultOrAsItsError()
+    {
+        const string Step = """{"id":"w","call":"AddComment","args":{"id":"1","text":"t"},"onError":"continue"}""";
+        Clean(Step + "," + """{"call":"AddComment","args":{"id":"${w.error.code}","text":"${w.error.message}"}}""");
+        Clean(Step + "," + """{"call":"AddComment","args":{"id":"${w.id}","text":"t"}}""");
+        Reports("""{"id":"w","call":"AddComment","args":{"id":"1","text":"t"}},{"call":"AddComment","args":{"id":"${w.error.code}","text":"t"}}""", "invalid_path", "steps[1].args.id");
+    }
+
     // ---- data and value step shapes (D) ----
 
     private static string Read(string step, string reference) =>

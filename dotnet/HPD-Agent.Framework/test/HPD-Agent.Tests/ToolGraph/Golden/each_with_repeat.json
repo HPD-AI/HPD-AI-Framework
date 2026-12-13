@@ -92,6 +92,11 @@
                   }
                 ]
               }
+            },
+            {
+              "from": "r",
+              "to": "$end",
+              "isDefault": true
             }
           ]
         },

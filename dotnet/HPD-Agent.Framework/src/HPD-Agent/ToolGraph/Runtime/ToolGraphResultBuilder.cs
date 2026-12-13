@@ -1,5 +1,7 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using System.Text.Json.Nodes;
+using HPD.Graph.Abstractions.Execution;
 using HPD.Graph.Abstractions.Journal;
 
 namespace HPD.Agent.ToolGraph;
@@ -9,7 +11,7 @@ namespace HPD.Agent.ToolGraph;
 /// what Graph's journal says about the nodes that never ran (skipped, or not started). A result never exposes another step's output
 /// except through <c>show</c>.
 /// </summary>
-internal sealed class ToolGraphResultBuilder(ToolGraphRuntime runtime, IReadOnlyList<GraphJournalEntry> journal, bool cancelled)
+internal sealed class ToolGraphResultBuilder(ToolGraphRuntime runtime, IReadOnlyList<GraphJournalEntry> journal, ToolGraphSkips skips, bool cancelled)
 {
     private readonly ToolGraphStepMap _steps = runtime.Compilation.Steps;
     private readonly ToolGraphRunState _state = runtime.State;
@@ -104,7 +106,7 @@ internal sealed class ToolGraphResultBuilder(ToolGraphRuntime runtime, IReadOnly
             case GraphNodeOutcome.Cancelled:
                 return (ToolGraphStatus.Failed, "cancelled", new ToolGraphErrorInfo("cancelled", "The step was cancelled."));
             default:
-                var code = settle.Error?.Code ?? "error";
+                var code = settle.Error?.Code ?? (settle.Error?.Type?.Contains("Timeout", StringComparison.Ordinal) == true ? "timeout" : "error");
                 return (ToolGraphStatus.Failed, code, new ToolGraphErrorInfo(code, settle.Error?.Message ?? "The step failed."));
         }
     }
@@ -112,15 +114,15 @@ internal sealed class ToolGraphResultBuilder(ToolGraphRuntime runtime, IReadOnly
     private NodeSettledEntry? GateSettle(ToolGraphStepEntry entry) =>
         entry.ParentPath is { } parent && entry.Branch is { } branch && _steps.ByPath(parent) is { BranchNodeIds: { } gates } ? SettleOf(gates[branch]) : null;
 
-    // Graph's skip codes as stable result reasons.
-    private static string ReasonOf(NodeSettledEntry settle) => (settle.Error?.Code ?? "") switch
+    // Graph's skip reasons as stable result reasons; a node the executor blocked is a step that did not start.
+    private string ReasonOf(NodeSettledEntry settle) => skips.Of(Last(settle.NodePath))?.Reason switch
     {
-        "ConditionNotMet" => "condition_false",
-        "DependencyFailed" => "dependency_failed",
-        "DependencySkipped" => "dependency_skipped",
-        "not_run" => "not_run",
-        "" => "skipped",
-        var other => other
+        SkipReason.ConditionNotMet => "condition_false",
+        SkipReason.DependencyFailed => "dependency_failed",
+        SkipReason.DependencySkipped => "dependency_skipped",
+        SkipReason.ManualSkip => "not_run",
+        null => "skipped",
+        var other => other.ToString()!
     };
 
     private ToolGraphStepResult ChooseResult(ToolGraphStepEntry entry, NodeSettledEntry? settle)
@@ -174,21 +176,49 @@ internal sealed class ToolGraphResultBuilder(ToolGraphRuntime runtime, IReadOnly
     {
         if (!_state.TryGetResult(entry.Id ?? entry.NodeId, out var value))
             return null;
-        if (show.All || show.Paths.Count == 0)
-            return value;
-        var expression = new JsonObject
+        return show.All || show.Paths.Count == 0 ? value : Pick(value, show.Paths);
+    }
+
+    private static JsonElement Pick(JsonElement value, IReadOnlyList<string> paths)
+    {
+        if (value.ValueKind == JsonValueKind.Array)
+            return ToolGraphJson.ToElement(new JsonArray([.. value.EnumerateArray().Select(item => (JsonNode?)JsonNode.Parse(Pick(item, paths).GetRawText()))]));
+        var result = new JsonObject();
+        foreach (var path in paths)
         {
-            ["pick"] = new JsonArray(
-                new JsonObject { [HPD.Graph.Abstractions.Expressions.ExpressionJson.LiteralKey] = JsonNode.Parse(value.GetRawText()) },
-                new JsonArray([.. show.Paths.Select(static path => (JsonNode)JsonValue.Create(path))]))
-        };
-        try
-        {
-            return runtime.Binder.Evaluate(expression, ToolGraphItems.None);
+            if (!ToolGraphPath.TryParseRelative(path, out var parsed, out _) || parsed!.Segments.Count == 0 || !TryRead(value, parsed.Segments, out var found))
+                continue;
+            // Plain names keep their nesting (a.b is {a: {b}}); a path with an index or a quoted name is kept under its text.
+            if (parsed.Segments.Any(static segment => segment.Name is null || segment.Index is not null && !segment.Quoted || segment.Quoted))
+            {
+                result[path] = JsonNode.Parse(found.GetRawText());
+                continue;
+            }
+            var target = result;
+            for (var index = 0; index < parsed.Segments.Count - 1; index++)
+            {
+                var name = parsed.Segments[index].Name!;
+                if (target[name] is not JsonObject next)
+                    target[name] = next = [];
+                target = next;
+            }
+            target[parsed.Segments[^1].Name!] = JsonNode.Parse(found.GetRawText());
         }
-        catch (ToolGraphStepException)
+        return ToolGraphJson.ToElement(result);
+    }
+
+    private static bool TryRead(JsonElement value, IReadOnlyList<ToolGraphPathSegment> segments, out JsonElement found)
+    {
+        found = value;
+        foreach (var segment in segments)
         {
-            return null;
+            if (found.ValueKind == JsonValueKind.Object && segment.Name is { } name && found.TryGetProperty(name, out var property))
+                found = property;
+            else if (found.ValueKind == JsonValueKind.Array && segment.Index is { } position && position < found.GetArrayLength())
+                found = found[position];
+            else
+                return false;
         }
+        return true;
     }
 }

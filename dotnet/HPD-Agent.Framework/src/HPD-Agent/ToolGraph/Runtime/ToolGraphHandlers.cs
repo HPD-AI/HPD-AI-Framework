@@ -62,7 +62,7 @@ internal sealed class ToolGraphHandler(string name, ToolGraphRuntime runtime) : 
         ToolInvocationResult result;
         try
         {
-            result = await run.Call!.WaitAsync(cancellationToken).ConfigureAwait(false);
+            result = await run.Batch!.Add(run).WaitAsync(cancellationToken).ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {

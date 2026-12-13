@@ -39,12 +39,24 @@
         "join": "AllSucceeded",
         "replay": "Never",
         "graph": {
+          "start": "steps[1].steps[0].when",
           "output": "steps[1].steps[0]",
           "name": "toolgraph/steps[1]",
           "entryNodeId": "$start",
           "exitNodeId": "$end",
           "maxParallelExecutions": 4,
           "nodes": {
+            "steps[1].steps[0].when": {
+              "name": "when",
+              "handler": "toolgraph.branch",
+              "with": {
+                "path": "steps[1].steps[0].when"
+              },
+              "errorPolicy": {
+                "mode": "SkipDependents"
+              },
+              "join": "AllSucceeded"
+            },
             "steps[1].steps[0]": {
               "name": "AddComment",
               "handler": "toolgraph.call",
@@ -67,7 +79,7 @@
           },
           "edges": [
             {
-              "from": "$start",
+              "from": "steps[1].steps[0].when",
               "to": "steps[1].steps[0]",
               "when": {
                 "gt": [
@@ -75,10 +87,6 @@
                   1
                 ]
               }
-            },
-            {
-              "from": "steps[1].steps[0]",
-              "to": "$end"
             }
           ]
         }
