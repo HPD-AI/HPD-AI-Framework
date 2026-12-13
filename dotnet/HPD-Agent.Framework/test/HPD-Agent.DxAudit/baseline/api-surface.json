@@ -1,11 +1,11 @@
 {
-  "TypeCount": 1501,
-  "MethodCount": 5767,
-  "ConstructorCount": 992,
-  "PropertyCount": 5193,
+  "TypeCount": 1498,
+  "MethodCount": 5764,
+  "ConstructorCount": 989,
+  "PropertyCount": 5192,
   "FieldCount": 1011,
   "EventCount": 1,
-  "Fingerprint": "e1f21f49e18e3b6dcbaaed96c540829ebf2a5ebdad861becc4cbec88d91c8846",
+  "Fingerprint": "07df693fc9478dbb3fcbe327885e5d516c1c03e4715c578f6a7f3a230e625f1a",
   "Types": [
     {
       "FullName": "AIDescriptionAttribute",
@@ -756,53 +756,6 @@
       "FullName": "HPD.Agent.AIKeyedUnionAttribute",
       "Attributes": [
         "[AttributeUsageAttribute(1028,Inherited=false)]"
-      ],
-      "BaseType": "System.Attribute",
-      "Interfaces": [],
-      "Constructors": [
-        "System.String[].ctor()"
-      ],
-      "Methods": [],
-      "Properties": [],
-      "Fields": [],
-      "Events": []
-    },
-    {
-      "FullName": "HPD.Agent.AIOpenKeyAttribute",
-      "Attributes": [
-        "[AttributeUsageAttribute(128,Inherited=false)]"
-      ],
-      "BaseType": "System.Attribute",
-      "Interfaces": [],
-      "Constructors": [
-        "System.String[].ctor()"
-      ],
-      "Methods": [],
-      "Properties": [],
-      "Fields": [],
-      "Events": []
-    },
-    {
-      "FullName": "HPD.Agent.AIOpenKeyOperatorAttribute",
-      "Attributes": [
-        "[AttributeUsageAttribute(128,Inherited=false)]"
-      ],
-      "BaseType": "System.Attribute",
-      "Interfaces": [],
-      "Constructors": [
-        "System.String[].ctor(System.String[]System.String literalOperator)"
-      ],
-      "Methods": [],
-      "Properties": [
-        "System.String[]System.String LiteralOperator { get; }"
-      ],
-      "Fields": [],
-      "Events": []
-    },
-    {
-      "FullName": "HPD.Agent.AIOpenKeyValueAttribute",
-      "Attributes": [
-        "[AttributeUsageAttribute(128,Inherited=false)]"
       ],
       "BaseType": "System.Attribute",
       "Interfaces": [],
@@ -13615,10 +13568,7 @@
         "System.String[]System.String[]static System.String Append(System.String[]System.String path,System.String[]System.String property)",
         "System.String[]System.String[]static System.String AppendIndex(System.String[]System.String path,System.String[]System.Int32 index)",
         "System.String[]System.String[]static System.String BindString(System.String[]System.Text.Json.JsonElement value,System.String[]System.String path)",
-        "System.String[]System.String[]static System.String ReadOpenKeyEntry(System.String[]System.Text.Json.JsonElement value,System.String[]System.String path,System.String[]out System.Text.Json.JsonElement entry)",
-        "System.String[]System.String[]static System.String SelectOpenKeyOperator(System.String[]System.Text.Json.JsonElement test,System.String[]System.String path,System.String[]System.String literalOperator,System.String[]out System.Text.Json.JsonElement operand,System.String[]params System.String[] operators)",
         "System.String[]System.String[]static System.String SelectUnionKey(System.String[]System.Text.Json.JsonElement value,System.String[]System.String path,System.String[]params System.String[] keys)",
-        "System.String[]System.String[]static System.String? SelectOpenUnionKey(System.String[]System.Text.Json.JsonElement value,System.String[]System.String path,System.String[]System.String[] keys,System.String[]System.String[] companions)",
         "System.String[]System.String[]static System.Text.Json.JsonElement BindJsonValue(System.String[]System.Text.Json.JsonElement value,System.String[]System.String path)",
         "System.String[]System.String[]static System.Text.Json.JsonElement GetRequiredProperty(System.String[]System.Text.Json.JsonElement value,System.String[]System.String name,System.String[]System.String path)",
         "System.String[]System.String[]static System.TimeOnly BindTimeOnly(System.String[]System.Text.Json.JsonElement value,System.String[]System.String path)",
