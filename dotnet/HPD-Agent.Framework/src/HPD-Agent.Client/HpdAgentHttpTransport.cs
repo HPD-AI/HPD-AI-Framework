@@ -271,6 +271,9 @@ public sealed class HpdAgentHttpTransport
 
             if (!options.ReconnectOnEnd && terminalReason is null && !fellBehind)
                 yield break;
+            // An attempt that delivered something was healthy: the budget and the backoff start over.
+            if (receivedAny)
+                reconnects = 0;
             if (reconnects >= options.MaxReconnects)
             {
                 if (terminalReason is not null)

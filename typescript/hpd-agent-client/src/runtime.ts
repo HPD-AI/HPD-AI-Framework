@@ -414,7 +414,8 @@ export class HpdTransport {
    * `after=<cursor>` (never `from`) within that budget; `CursorBeyondHead`, or an exhausted budget, throws an
    * {@link HpdStreamError} carrying the code. Terminal events are not yielded while resuming is enabled. A response
    * that ends with no terminal event is a dropped connection and resumes the same way, after the last id seen (or
-   * with the original query when none was); once the budget is spent that plain end just ends the stream.
+   * with the original query when none was); once the budget is spent that plain end just ends the stream. The budget and backoff restart after any attempt that
+   * delivered a message, so only attempts that deliver nothing consume it.
    */
   public async *streamSse(
     method: string,
@@ -428,7 +429,8 @@ export class HpdTransport {
       return;
     }
     let after: string | undefined;
-    for (let reconnects = 0; ; reconnects++) {
+    let reconnects = 0;
+    while (true) {
       let attemptQuery = query;
       if (after !== undefined) {
         // The server refuses `from` and `after` together; a resume position replaces the start selector.
@@ -438,6 +440,7 @@ export class HpdTransport {
       }
       let failure: HpdStreamError | undefined;
       let ended = false;
+      let progressed = false;
       for await (const message of this.streamSseOnce(
         method, path, attemptQuery, after === undefined ? lastEventId : undefined, options)) {
         if (message.event === 'fell-behind') {
@@ -454,10 +457,13 @@ export class HpdTransport {
           failure = new HpdStreamError(text, { code });
           break;
         }
+        progressed = true;
         if (message.id) after = message.id;
         yield message;
       }
       if (failure === undefined) ended = true;
+      // An attempt that delivered something was healthy: the budget and the backoff start over.
+      if (progressed) reconnects = 0;
       if (reconnects >= this.sseMaxReconnects) {
         if (ended) return;
         throw failure;
@@ -469,6 +475,7 @@ export class HpdTransport {
         const abort = () => { clearTimeout(timer); reject(signal?.reason); };
         if (signal?.aborted) abort(); else signal?.addEventListener('abort', abort, { once: true });
       });
+      reconnects++;
     }
   }
 

@@ -540,10 +540,10 @@ public sealed class GoSdkGenerator
         func TestStreamResumesAfterPlainEndFromLastID(t *testing.T) {
         	server, requests := serveSSE(t,
         		"id: 1\nevent: agent-event\ndata: {\"n\":1}\n\n",
-        		"id: 2\nevent: agent-event\ndata: {\"n\":2}\n\n")
+        		"id: 2\nevent: agent-event\ndata: {\"n\":2}\n\n", "")
         	all := readSSE(t, NewTransport(server.URL, ClientOptions{SSEMaxReconnects: 1}), queryOf("from", "live"))
         	if len(all) != 2 || *all[0].ID != "1" || *all[1].ID != "2" { t.Fatalf("messages: %+v", all) }
-        	if len(*requests) != 2 || (*requests)[0] != "from=live" || (*requests)[1] != "after=1" { t.Fatalf("requests: %v", *requests) }
+        	if len(*requests) != 3 || (*requests)[0] != "from=live" || (*requests)[1] != "after=1" || (*requests)[2] != "after=2" { t.Fatalf("requests: %v", *requests) }
         }
 
         func TestStreamPlainEndBeforeAnyIDReusesQueryAndEndsWhenBudgetIsSpent(t *testing.T) {
@@ -552,6 +552,26 @@ public sealed class GoSdkGenerator
         	if len(all) != 0 { t.Fatalf("messages: %+v", all) }
         	if len(*requests) != 3 { t.Fatalf("requests: %v", *requests) }
         	for _, request := range *requests { if request != "from=live" { t.Fatalf("requests: %v", *requests) } }
+        }
+
+        func TestStreamProgressRestartsTheBudget(t *testing.T) {
+        	server, requests := serveSSE(t,
+        		"id: 1\nevent: agent-event\ndata: {\"n\":1}\n\n",
+        		"id: 2\nevent: agent-event\ndata: {\"n\":2}\n\n",
+        		"id: 3\nevent: agent-event\ndata: {\"n\":3}\n\n",
+        		"id: 4\nevent: agent-event\ndata: {\"n\":4}\n\n", "")
+        	all := readSSE(t, NewTransport(server.URL, ClientOptions{SSEMaxReconnects: 1}), nil)
+        	if len(all) != 4 || len(*requests) != 5 { t.Fatalf("messages: %+v requests: %v", all, *requests) }
+        }
+
+        func TestStreamTerminalEventsAfterProgressRestartTheBudget(t *testing.T) {
+        	server, requests := serveSSE(t,
+        		"id: 1\nevent: agent-event\ndata: {\"n\":1}\n\nevent: fell-behind\ndata: {\"cursor\":\"4\"}\n\n",
+        		"id: 5\nevent: agent-event\ndata: {\"n\":5}\n\nevent: error\ndata: {\"code\":\"StreamFailed\",\"message\":\"failed\"}\n\n",
+        		"id: 6\nevent: agent-event\ndata: {\"n\":6}\n\nevent: fell-behind\ndata: {\"cursor\":\"8\"}\n\n",
+        		"event: error\ndata: {\"code\":\"StreamFailed\",\"message\":\"failed\"}\n\n")
+        	all := readSSE(t, NewTransport(server.URL, ClientOptions{SSEMaxReconnects: 1}), nil)
+        	if len(all) != 4 || all[3].Event != "error" || len(*requests) != 4 { t.Fatalf("messages: %+v requests: %v", all, *requests) }
         }
 
         func TestStreamPlainEndIsNotResumedWhenResumingIsDisabled(t *testing.T) {
@@ -563,10 +583,10 @@ public sealed class GoSdkGenerator
         func TestStreamResumesAfterFellBehindWithoutFrom(t *testing.T) {
         	server, requests := serveSSE(t,
         		"id: 1\nevent: agent-event\ndata: {\"n\":1}\n\nevent: fell-behind\ndata: {\"cursor\":\"4\"}\n\n",
-        		"id: 5\nevent: agent-event\ndata: {\"n\":5}\n\n")
+        		"id: 5\nevent: agent-event\ndata: {\"n\":5}\n\n", "")
         	all := readSSE(t, NewTransport(server.URL, ClientOptions{SSEMaxReconnects: 1}), queryOf("from", "live"))
         	if len(all) != 2 || *all[0].ID != "1" || *all[1].ID != "5" { t.Fatalf("messages: %+v", all) }
-        	if len(*requests) != 2 || (*requests)[0] != "from=live" || (*requests)[1] != "after=4" { t.Fatalf("requests: %v", *requests) }
+        	if (*requests)[0] != "from=live" || len(*requests) != 3 || (*requests)[1] != "after=4" || (*requests)[2] != "after=5" { t.Fatalf("requests: %v", *requests) }
         }
 
         func TestStreamCursorBeyondHeadIsDeliveredAndNotRetried(t *testing.T) {
@@ -1193,14 +1213,16 @@ public sealed class GoSdkGenerator
         		defer close(messages)
         		after := ""
         		var terminal *HpdSseMessage
-        		for reconnects := 0; ; reconnects++ {
+        		for reconnects := 0; ; {
         			terminal = nil
+        			progressed := false
         			for message := range source {
         				if message.Event == "fell-behind" || message.Event == "error" {
         					terminal = &message
         					for range source {}
         					break
         				}
+        				progressed = true
         				if message.ID != nil && *message.ID != "" { after = *message.ID }
         				select {
         				case messages <- message:
@@ -1208,6 +1230,8 @@ public sealed class GoSdkGenerator
         					return
         				}
         			}
+        			// An attempt that delivered something was healthy: the budget and the backoff start over.
+        			if progressed { reconnects = 0 }
         			if terminal == nil {
         				if reconnects >= t.sseMaxReconnects { return }
         			} else if terminal.Event == "fell-behind" {
@@ -1226,6 +1250,7 @@ public sealed class GoSdkGenerator
         			case <-ctx.Done():
         				return
         			}
+        			reconnects++
         			// The server refuses from and after together; a resume position replaces the start selector.
         			resume, resumeID := query, lastEventID
         			if after != "" {

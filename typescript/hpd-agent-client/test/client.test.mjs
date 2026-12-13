@@ -771,12 +771,12 @@ test('a stream that fell behind resumes after the carried cursor without from', 
       requests.push(url.searchParams.toString());
       return requests.length === 1
         ? new Response('id: 1\nevent: agent-event\ndata: {"n":1}\n\nevent: fell-behind\ndata: {"cursor":"4"}\n\n')
-        : new Response('id: 5\nevent: agent-event\ndata: {"n":5}\n\n');
+        : new Response(requests.length === 2 ? 'id: 5\nevent: agent-event\ndata: {"n":5}\n\n' : '');
     },
   });
   const messages = await readSse(transport, new URLSearchParams({ from: 'live' }));
   assert.deepEqual(messages.map(message => message.id), ['1', '5']);
-  assert.deepEqual(requests, ['from=live', 'after=4']);
+  assert.deepEqual(requests, ['from=live', 'after=4', 'after=5']);
 });
 
 test('CursorBeyondHead throws with its code and never reconnects', async () => {
@@ -825,13 +825,13 @@ test('a stream that ends without a terminal event resumes after the last id seen
       requests.push([url.searchParams.toString(), init.headers.get('Last-Event-ID')]);
       return requests.length === 1
         ? new Response('id: 1\nevent: agent-event\ndata: {"n":1}\n\n')
-        : new Response('id: 2\nevent: agent-event\ndata: {"n":2}\n\n', );
+        : new Response(requests.length === 2 ? 'id: 2\nevent: agent-event\ndata: {"n":2}\n\n' : '');
     },
     sseMaxReconnects: 1,
   });
   const messages = await readSse(transport, new URLSearchParams({ from: 'live' }), '0');
   assert.deepEqual(messages.map(message => message.id), ['1', '2']);
-  assert.deepEqual(requests, [['from=live', '0'], ['after=1', null]]);
+  assert.deepEqual(requests, [['from=live', '0'], ['after=1', null], ['after=2', null]]);
 });
 
 test('a plain end before any id reconnects with the original query and ends once the budget is spent', async () => {
@@ -860,4 +860,36 @@ test('with resuming disabled a plain end is not resumed', async () => {
   });
   assert.equal((await readSse(transport, new URLSearchParams())).length, 1);
   assert.equal(requests, 1);
+});
+
+test('a stream that keeps delivering before it ends resumes past the budget and an empty end stops it', async () => {
+  const { HpdTransport } = await import('../dist/runtime.js');
+  const requests = [];
+  const transport = new HpdTransport('https://example.test', {
+    sseMaxReconnects: 1,
+    fetch: async url => {
+      requests.push(url.searchParams.toString());
+      const n = requests.length;
+      return new Response(n <= 4 ? `id: ${n}\nevent: agent-event\ndata: {"n":${n}}\n\n` : '');
+    },
+  });
+  const messages = await readSse(transport, new URLSearchParams());
+  assert.deepEqual(messages.map(message => message.id), ['1', '2', '3', '4']);
+  assert.deepEqual(requests, ['', 'after=1', 'after=2', 'after=3', 'after=4']);
+});
+
+test('fell-behind and StreamFailed after progress do not consume the budget', async () => {
+  const { HpdTransport } = await import('../dist/runtime.js');
+  const bodies = [
+    'id: 1\nevent: agent-event\ndata: {"n":1}\n\nevent: fell-behind\ndata: {"cursor":"4"}\n\n',
+    'id: 5\nevent: agent-event\ndata: {"n":5}\n\nevent: error\ndata: {"code":"StreamFailed","message":"failed"}\n\n',
+    'id: 6\nevent: agent-event\ndata: {"n":6}\n\nevent: fell-behind\ndata: {"cursor":"8"}\n\n',
+  ];
+  let requests = 0;
+  const transport = new HpdTransport('https://example.test', {
+    sseMaxReconnects: 1,
+    fetch: async () => new Response(bodies[requests++] ?? 'event: error\ndata: {"code":"StreamFailed","message":"failed"}\n\n'),
+  });
+  await assert.rejects(readSse(transport, new URLSearchParams()), error => error.code === 'StreamFailed');
+  assert.equal(requests, 4);
 });

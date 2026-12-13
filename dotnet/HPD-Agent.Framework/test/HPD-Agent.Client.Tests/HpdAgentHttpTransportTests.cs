@@ -53,7 +53,8 @@ public sealed class HpdAgentHttpTransportTests
     {
         var handler = new SequenceHandler(
             static _ => EventStream("event: agent-event\nid: 1\ndata: {\"value\":1}\n\n"),
-            static _ => EventStream("event: agent-event\nid: 2\ndata: {\"value\":2}\n\n"));
+            static _ => EventStream("event: agent-event\nid: 2\ndata: {\"value\":2}\n\n"),
+            static _ => EventStream(""));
         using var client = Client(handler);
         var diagnostics = new List<HpdAgentSseReconnectDiagnostic>();
         var messages = new List<HpdAgentSseMessage>();
@@ -76,7 +77,7 @@ public sealed class HpdAgentHttpTransportTests
 
         Assert.Equal(2, messages.Count);
         Assert.Equal(["1", "2"], messages.Select(static value => value.Id));
-        var diagnostic = Assert.Single(diagnostics);
+        var diagnostic = diagnostics[0];
         Assert.Equal("1", diagnostic.LastEventId);
         Assert.True(diagnostic.StreamEnded);
         Assert.Contains("after=1", handler.Requests[1].RequestUri!.Query, StringComparison.Ordinal);
@@ -111,7 +112,8 @@ public sealed class HpdAgentHttpTransportTests
             static _ => EventStream(
                 "event: agent-event\nid: 1\ndata: {\"value\":1}\n\n" +
                 "event: fell-behind\ndata: {\"cursor\":\"7\"}\n\n"),
-            static _ => EventStream("event: agent-event\nid: 8\ndata: {\"value\":8}\n\n"));
+            static _ => EventStream("event: agent-event\nid: 8\ndata: {\"value\":8}\n\n"),
+            static _ => EventStream(""));
         using var client = Client(handler);
 
         var messages = await ReadAll(client, null, FastReconnect with { MaxReconnects = 1 });
@@ -153,11 +155,55 @@ public sealed class HpdAgentHttpTransportTests
     }
 
     [Fact]
+    public async Task SseReconnect_BudgetRestartsAfterAnAttemptThatDeliveredEvents()
+    {
+        var handler = new SequenceHandler(
+            static _ => EventStream("event: agent-event\nid: 1\ndata: {}\n\n"),
+            static _ => EventStream("event: agent-event\nid: 2\ndata: {}\n\n"),
+            static _ => EventStream("event: agent-event\nid: 3\ndata: {}\n\n"),
+            static _ => EventStream("event: agent-event\nid: 4\ndata: {}\n\n"),
+            static _ => EventStream(""));
+        using var client = Client(handler);
+        var diagnostics = new List<HpdAgentSseReconnectDiagnostic>();
+        var messages = new List<HpdAgentSseMessage>();
+
+        await foreach (var message in client.Transport.StreamSseAsync(
+            "/events", null, null, FastReconnect with { MaxReconnects = 1 }, diagnostics.Add, CancellationToken.None))
+            messages.Add(message);
+
+        Assert.Equal(["1", "2", "3", "4"], messages.Select(static m => m.Id));
+        Assert.Equal(5, handler.Calls);
+        // The backoff exponent restarts too: every reconnect is the first of its run.
+        Assert.All(diagnostics, static d => Assert.Equal(1, d.Attempt));
+    }
+
+    [Fact]
+    public async Task SseReconnect_TerminalEventsAfterProgressRestartTheBudget()
+    {
+        var handler = new SequenceHandler(
+            static _ => EventStream(
+                "event: agent-event\nid: 1\ndata: {}\n\nevent: fell-behind\ndata: {\"cursor\":\"4\"}\n\n"),
+            static _ => EventStream(
+                "event: agent-event\nid: 5\ndata: {}\n\nevent: error\ndata: {\"code\":\"StreamFailed\",\"message\":\"boom\"}\n\n"),
+            static _ => EventStream(
+                "event: agent-event\nid: 6\ndata: {}\n\nevent: fell-behind\ndata: {\"cursor\":\"8\"}\n\n"),
+            static _ => EventStream("event: error\ndata: {\"code\":\"StreamFailed\",\"message\":\"boom\"}\n\n"));
+        using var client = Client(handler);
+
+        var error = await Assert.ThrowsAsync<HpdAgentStreamException>(
+            () => ReadAll(client, null, FastReconnect with { MaxReconnects = 1 }));
+
+        Assert.Equal("StreamFailed", error.Code);
+        Assert.Equal(4, handler.Calls);
+    }
+
+    [Fact]
     public async Task SseReconnect_DropsFromOnceACursorExists()
     {
         var handler = new SequenceHandler(
             static _ => EventStream("event: agent-event\nid: 3\ndata: {\"value\":3}\n\n"),
-            static _ => EventStream("event: agent-event\nid: 4\ndata: {\"value\":4}\n\n"));
+            static _ => EventStream("event: agent-event\nid: 4\ndata: {\"value\":4}\n\n"),
+            static _ => EventStream(""));
         using var client = Client(handler);
         var query = new Dictionary<string, string?> { ["from"] = "live" };
 

@@ -743,20 +743,45 @@ public sealed class PythonSdkGenerator
 
         def run_stream_resume() -> None:
             fell_behind = 'id: 1\nevent: agent-event\ndata: {"n":1}\n\nevent: fell-behind\ndata: {"cursor":"4"}\n\n'
-            server, requests = _serve([fell_behind, 'id: 5\nevent: agent-event\ndata: {"n":5}\n\n'])
+            server, requests = _serve([fell_behind, 'id: 5\nevent: agent-event\ndata: {"n":5}\n\n', ""])
             transport = HpdTransport(f"http://127.0.0.1:{server.server_port}", sse_max_reconnects=1)
             messages = list(transport.stream_sse("GET", "events", params={"from": "live"}))
             server.shutdown()
             assert [m.id for m in messages] == ["1", "5"], messages
-            assert requests == ["/events?from=live", "/events?after=4"], requests
+            assert requests == ["/events?from=live", "/events?after=4", "/events?after=5"], requests
 
             # A response that ends without a terminal event resumes after the last id seen.
-            server, requests = _serve(['id: 1\nevent: agent-event\ndata: {"n":1}\n\n', 'id: 2\nevent: agent-event\ndata: {"n":2}\n\n'])
+            server, requests = _serve(['id: 1\nevent: agent-event\ndata: {"n":1}\n\n', 'id: 2\nevent: agent-event\ndata: {"n":2}\n\n', ""])
             transport = HpdTransport(f"http://127.0.0.1:{server.server_port}", sse_max_reconnects=1)
             messages = list(transport.stream_sse("GET", "events", params={"from": "live"}))
             server.shutdown()
             assert [m.id for m in messages] == ["1", "2"], messages
-            assert requests == ["/events?from=live", "/events?after=1"], requests
+            assert requests == ["/events?from=live", "/events?after=1", "/events?after=2"], requests
+
+            # An attempt that delivered something restarts the budget: four such streams outlast a budget of one,
+            # and the empty end after them still stops.
+            server, requests = _serve(['id: ' + str(n) + '\nevent: agent-event\ndata: {"n":1}\n\n' for n in range(1, 5)] + [""])
+            transport = HpdTransport(f"http://127.0.0.1:{server.server_port}", sse_max_reconnects=1)
+            messages = list(transport.stream_sse("GET", "events"))
+            server.shutdown()
+            assert [m.id for m in messages] == ["1", "2", "3", "4"], messages
+            assert len(requests) == 5, requests
+
+            # fell-behind and StreamFailed after progress also restart it.
+            server, requests = _serve([
+                'id: 1\nevent: agent-event\ndata: {"n":1}\n\nevent: fell-behind\ndata: {"cursor":"4"}\n\n',
+                'id: 5\nevent: agent-event\ndata: {"n":5}\n\nevent: error\ndata: {"code":"StreamFailed","message":"failed"}\n\n',
+                'id: 6\nevent: agent-event\ndata: {"n":6}\n\nevent: fell-behind\ndata: {"cursor":"8"}\n\n',
+                'event: error\ndata: {"code":"StreamFailed","message":"failed"}\n\n',
+            ])
+            transport = HpdTransport(f"http://127.0.0.1:{server.server_port}", sse_max_reconnects=1)
+            try:
+                list(transport.stream_sse("GET", "events"))
+                raise AssertionError("StreamFailed did not raise")
+            except HpdStreamError as error:
+                assert error.code == "StreamFailed", error
+            server.shutdown()
+            assert len(requests) == 4, requests
 
             # No id seen: the original query is sent again, and a spent budget ends the stream without an error.
             server, requests = _serve([""])
@@ -1262,7 +1287,7 @@ public sealed class PythonSdkGenerator
                 # events are not yielded while resuming is enabled; with zero they pass through raw. A response that
                 # ends with no terminal event is a dropped connection and resumes the same way, after the last id
                 # seen (or with the original query when none was); once the budget is spent that plain end just
-                # ends the stream.
+                # ends the stream. Only attempts that deliver nothing consume the budget.
                 if self.sse_max_reconnects == 0:
                     yield from self._stream_sse_once(method, path, params, last_event_id)
                     return
@@ -1275,6 +1300,7 @@ public sealed class PythonSdkGenerator
                         attempt = {key: value for key, value in (params or {}).items() if key != "from"}
                         attempt["after"] = after
                     failure: HpdStreamError | None = None
+                    progressed = False
                     for message in self._stream_sse_once(
                         method, path, attempt, last_event_id if after is None else None
                     ):
@@ -1294,9 +1320,13 @@ public sealed class PythonSdkGenerator
                                 raise HpdStreamError(text, code)
                             failure = HpdStreamError(text, code)
                             break
+                        progressed = True
                         if message.id:
                             after = message.id
                         yield message
+                    # An attempt that delivered something was healthy: the budget and the backoff start over.
+                    if progressed:
+                        reconnects = 0
                     if reconnects >= self.sse_max_reconnects:
                         if failure is None:
                             return
