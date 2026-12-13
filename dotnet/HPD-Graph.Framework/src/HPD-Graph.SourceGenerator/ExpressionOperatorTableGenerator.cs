@@ -115,9 +115,16 @@ public sealed class ExpressionOperatorTableGenerator : IIncrementalGenerator
         var acceptsMissing = named.TryGetValue("AcceptsMissing", out var missingValue) && (bool)missingValue.Value!;
         var symbol = named.TryGetValue("Symbol", out var symbolValue) ? symbolValue.Value as string : null;
         var description = named.TryGetValue("Description", out var descriptionValue) ? descriptionValue.Value as string ?? "" : "";
-        string Positions(string name) => named.TryGetValue(name, out var positions) && !positions.IsNull
-            ? string.Join(", ", positions.Values.Select(value => ((int)value.Value!).ToString(CultureInfo.InvariantCulture)))
-            : "";
+        List<int> PositionList(string name) => named.TryGetValue(name, out var positions) && !positions.IsNull
+            ? positions.Values.Select(value => (int)value.Value!).ToList()
+            : new List<int>();
+        string Positions(string name) =>
+            string.Join(", ", PositionList(name).Select(position => position.ToString(CultureInfo.InvariantCulture)));
+        // FieldShapes: Path = 1, PathList = 2, Renames = 4.
+        var lists = PositionList("FieldLists");
+        var renames = PositionList("FieldRenames");
+        var fields = string.Join(", ", PositionList("Fields").Select(position =>
+            $"new FieldOperand({position.ToString(CultureInfo.InvariantCulture)}, (FieldShapes){(1 | (lists.Contains(position) ? 2 : 0) | (renames.Contains(position) ? 4 : 0)).ToString(CultureInfo.InvariantCulture)})"));
 
         var options = field.GetAttributes()
             .Where(data => data.AttributeClass?.ToDisplayString() == OptionAttribute)
@@ -130,18 +137,20 @@ public sealed class ExpressionOperatorTableGenerator : IIncrementalGenerator
                $"[{string.Join(", ", operands)}], {Types(result)}, " +
                $"{(approximate ? "true" : "false")}, {(acceptsMissing ? "true" : "false")}, " +
                $"{(symbol is null ? "null" : Literal(symbol))}, {Literal(description)}, " +
-               $"[{string.Join(", ", options)}], [{Positions("PerItem")}], [{Positions("Fields")}])";
+               $"[{string.Join(", ", options)}], [{Positions("PerItem")}], [{fields}])";
     }
 
     private static string Option(AttributeData data)
     {
         var arguments = data.ConstructorArguments;
         var values = data.NamedArguments.FirstOrDefault(pair => pair.Key == "Values").Value;
+        var commaList = data.NamedArguments.FirstOrDefault(pair => pair.Key == "CommaList").Value;
         var valueList = values.IsNull || values.Kind != TypedConstantKind.Array
             ? ImmutableArray<TypedConstant>.Empty
             : values.Values;
         return $"new OptionDescriptor({Literal((string)arguments[0].Value!)}, {Types((int)arguments[1].Value!)}, " +
-               $"{Literal((string)arguments[2].Value!)}, [{string.Join(", ", valueList.Select(value => Literal((string)value.Value!)))}])";
+               $"{Literal((string)arguments[2].Value!)}, [{string.Join(", ", valueList.Select(value => Literal((string)value.Value!)))}], " +
+               $"{(commaList.Value is true ? "true" : "false")})";
     }
 
     private static string Types(int value) => $"(ExpressionTypes){value.ToString(CultureInfo.InvariantCulture)}";

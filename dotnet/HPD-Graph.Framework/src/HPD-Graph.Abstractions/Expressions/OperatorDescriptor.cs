@@ -95,10 +95,16 @@ public sealed class ExpressionOperatorAttribute : Attribute
     public int[] PerItem { get; set; } = [];
 
     /// <summary>
-    /// The positions of operands where plain text names a field of the item instead of being literal text: the only
-    /// places a plain string names data.
+    /// The positions of operands where plain text is a path relative to a value instead of literal text: a field of
+    /// each item, or for <c>get</c> a path inside its first operand. The only places a plain string names data.
     /// </summary>
     public int[] Fields { get; set; } = [];
+
+    /// <summary>Field positions that also take a list of field names: <c>["a", "b"]</c>.</summary>
+    public int[] FieldLists { get; set; } = [];
+
+    /// <summary>Field positions that also take an object of new names to field names: <c>{"literal": {"to": "from"}}</c>.</summary>
+    public int[] FieldRenames { get; set; } = [];
 
     public string Description { get; set; } = "";
 }
@@ -122,7 +128,29 @@ public sealed class ExpressionOptionAttribute : Attribute
 
     /// <summary>The values a text option takes, when it takes a fixed set.</summary>
     public string[] Values { get; set; } = [];
+
+    /// <summary>Several of <see cref="Values"/> may be combined in one comma-separated text: <c>"ignoreCase,multiline"</c>.</summary>
+    public bool CommaList { get; set; }
 }
+
+/// <summary>What an operand at a field position may be written as, besides an expression evaluated per item.</summary>
+[Flags]
+public enum FieldShapes
+{
+    None = 0,
+
+    /// <summary>Text that is a path: <c>"owner.name"</c>.</summary>
+    Path = 1,
+
+    /// <summary>A list of paths: <c>["id", "owner.name"]</c>.</summary>
+    PathList = 2,
+
+    /// <summary>An object of new names to paths: <c>{"literal": {"who": "owner.name"}}</c>.</summary>
+    Renames = 4
+}
+
+/// <summary>An operand position where plain text is a path, and the shapes it may be written in.</summary>
+public sealed record FieldOperand(int Position, FieldShapes Shapes);
 
 /// <summary>An operator's contract: what it takes and what it returns.</summary>
 /// <param name="Name">The key it is written with.</param>
@@ -141,13 +169,22 @@ public sealed record OperatorDescriptor(
     string Description,
     IReadOnlyList<OptionDescriptor> Options,
     IReadOnlyList<int> PerItem,
-    IReadOnlyList<int> Fields)
+    IReadOnlyList<FieldOperand> Fields)
 {
     /// <summary>Whether the operand at <paramref name="position"/> is evaluated once per item.</summary>
     public bool IsPerItem(int position) => PerItem.Contains(position);
 
-    /// <summary>Whether plain text at <paramref name="position"/> names a field of the item.</summary>
-    public bool IsField(int position) => Fields.Contains(position);
+    /// <summary>Whether plain text at <paramref name="position"/> is a path rather than literal text.</summary>
+    public bool IsField(int position) => FieldShape(position) != FieldShapes.None;
+
+    /// <summary>The shapes a field operand at <paramref name="position"/> may take, or none when it is not a field.</summary>
+    public FieldShapes FieldShape(int position) =>
+        Fields.FirstOrDefault(field => field.Position == position)?.Shapes ?? FieldShapes.None;
+
+    /// <summary>
+    /// Whether the operator returns a boolean, by its declared result type, so it can stand where a condition goes.
+    /// </summary>
+    public bool ReturnsBoolean => Result == ExpressionTypes.Boolean;
 
     /// <summary>Whether an options object may follow the operands.</summary>
     public bool HasOptions => Options.Count > 0;
@@ -161,4 +198,10 @@ public sealed record OperatorDescriptor(
 }
 
 /// <summary>An option of an operator's options object.</summary>
-public sealed record OptionDescriptor(string Name, ExpressionTypes Type, string Description, IReadOnlyList<string> Values);
+/// <param name="CommaList">Several of <paramref name="Values"/> may be combined in one comma-separated text.</param>
+public sealed record OptionDescriptor(
+    string Name,
+    ExpressionTypes Type,
+    string Description,
+    IReadOnlyList<string> Values,
+    bool CommaList = false);

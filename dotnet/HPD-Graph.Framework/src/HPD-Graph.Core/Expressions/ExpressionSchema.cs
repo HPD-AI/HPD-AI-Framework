@@ -122,6 +122,7 @@ public static class ExpressionSchema
             ["additionalProperties"] = false,
             ["x-hpd-category"] = descriptor.Category.ToString(),
             ["x-hpd-result"] = Types(descriptor.Result),
+            ["x-hpd-returns-boolean"] = descriptor.ReturnsBoolean,
             ["x-hpd-approximate"] = descriptor.Approximate
         };
     }
@@ -174,8 +175,16 @@ public static class ExpressionSchema
         operand["x-hpd-type"] = Types(descriptor.OperandType(position));
         if (descriptor.IsPerItem(position))
             operand["x-hpd-per-item"] = true;
-        if (descriptor.IsField(position))
+        if (descriptor.FieldShape(position) is var shape and not FieldShapes.None)
+        {
             operand["x-hpd-field"] = true;
+            operand["x-hpd-field-shapes"] = new JsonArray(
+            [
+                .. new[] { (FieldShapes.Path, "path"), (FieldShapes.PathList, "pathList"), (FieldShapes.Renames, "renames") }
+                    .Where(pair => shape.HasFlag(pair.Item1))
+                    .Select(pair => (JsonNode?)pair.Item2)
+            ]);
+        }
         return operand;
     }
 
@@ -192,7 +201,14 @@ public static class ExpressionSchema
             else if (option.Type == ExpressionTypes.Number)
                 schema["type"] = "number";
             if (option.Values.Count > 0)
+            {
+                // One value is an enum; a comma list of several is text whose parts are the values.
                 schema["x-hpd-values"] = new JsonArray([.. option.Values.Select(value => (JsonNode?)value)]);
+                if (option.CommaList)
+                    schema["x-hpd-comma-list"] = true;
+                else
+                    schema["enum"] = new JsonArray([.. option.Values.Select(value => (JsonNode?)value)]);
+            }
             properties[option.Name] = schema;
         }
         return new JsonObject

@@ -118,7 +118,7 @@ public static partial class ExpressionOperators
     [Op(C.Comparison, 2, 2, T.Boolean, Operands = [T.Text],
         Description = "Whether text matches a .NET regular expression. A pattern that does not parse is invalid_argument.")]
     [Option("options", T.Text, "Regular expression options, comma separated.",
-        Values = ["ignoreCase", "multiline", "singleline", "explicitCapture", "ignorePatternWhitespace"])]
+        Values = ["ignoreCase", "multiline", "singleline", "explicitCapture", "ignorePatternWhitespace"], CommaList = true)]
     public const string Matches = "matches";
 
     // ===== Logic =====
@@ -488,7 +488,7 @@ public static partial class ExpressionOperators
 
     [Op(C.Conditional, 3, 3, T.Any, Operands = [T.Value, T.List, T.Any],
         Description = "The result of the first case whose match equals the value, or the default. Cases are a list of " +
-                      "[match, result] pairs, written {\"list\": [{\"list\": [match, result]}, ...]}; only the result chosen is evaluated.")]
+                      "[match, result] pairs, written [[match, result], ...]; only the result chosen is evaluated.")]
     public const string Switch = "switch";
 
     // ===== Lists =====
@@ -508,12 +508,13 @@ public static partial class ExpressionOperators
     public const string Map = "map";
 
     [Op(C.List, 2, 2, T.List | T.Object, Operands = [T.List | T.Object, T.Any], PerItem = [1], Fields = [1],
+        FieldLists = [1], FieldRenames = [1],
         Description = "Fields of each item (or of an object): a list of field names keeps those fields, nested ones " +
                       "nested, and leaves out those an item lacks; one field name gives that field's values; an object " +
                       "operator renames, each value " + FieldOrExpression + ".")]
     public const string Pick = "pick";
 
-    [Op(C.List, 2, 2, T.List, Operands = [T.List, T.Any], PerItem = [1], Fields = [1],
+    [Op(C.List, 2, 2, T.List, Operands = [T.List, T.Any], PerItem = [1], Fields = [1], FieldLists = [1],
         Description = "The items in order of a key, or a list of keys: each " + FieldOrExpression +
                       ", or {\"desc\": key} for descending. Stable; keys of different types are type_mismatch.")]
     public const string Sort = "sort";
@@ -637,7 +638,7 @@ public static partial class ExpressionOperators
 
     // ===== Objects =====
 
-    [Op(C.Object, 2, 2, T.Any, Operands = [T.Object | T.List, T.Text],
+    [Op(C.Object, 2, 2, T.Any, Operands = [T.Object | T.List, T.Text], Fields = [1],
         Description = "The value at a path inside an object or list (items.0.id, items[0].id, meta[\"content-type\"]), or missing.")]
     public const string Get = "get";
 

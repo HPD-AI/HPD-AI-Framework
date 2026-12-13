@@ -229,6 +229,120 @@ public class ExpressionSyntaxTests
         registry.ResultType(ExpressionJson.Parse("\"n=${n}\"")).Should().Be(ExpressionTypes.Text);
     }
 
+    // Metadata for checkers
+
+    [Fact]
+    public void AnOptionSaysWhetherItsValuesCombineInACommaList()
+    {
+        var options = ExpressionOperators.Descriptor("matches")!.Option("options")!;
+        options.CommaList.Should().BeTrue();
+        options.Values.Should().Contain("multiline");
+        ExpressionOperators.Descriptor("equals")!.Option("ignoreCase")!.CommaList.Should().BeFalse();
+
+        var schema = ExpressionSchema.Generate(ExpressionRegistry.BuiltIn)["$defs"]!["op.matches"]!["properties"]!["matches"]!
+            ["anyOf"]![1]!["prefixItems"]![2]!["properties"]!["options"]!;
+        schema["x-hpd-comma-list"]!.GetValue<bool>().Should().BeTrue();
+        schema["enum"].Should().BeNull();
+
+        ExpressionRegistry.BuiltIn.Check(Expr.Parse("""{"matches": ["${a}", "x", {"options": "ignoreCase, multiline"}]}"""))
+            .Should().BeEmpty();
+        ExpressionRegistry.BuiltIn.Check(Expr.Parse("""{"matches": ["${a}", "x", {"options": "ignoreCase,loud"}]}"""))
+            .Should().ContainSingle(issue => issue.Code == ExpressionErrorCode.InvalidArgument && issue.Operator == "matches");
+    }
+
+    [Fact]
+    public void ADescriptorSaysWhetherItReturnsABoolean()
+    {
+        ExpressionOperators.Descriptor("gt")!.ReturnsBoolean.Should().BeTrue();
+        ExpressionOperators.Descriptor("all")!.ReturnsBoolean.Should().BeTrue();
+        ExpressionOperators.Descriptor("add")!.ReturnsBoolean.Should().BeFalse();
+        ExpressionOperators.Descriptor("if")!.ReturnsBoolean.Should().BeFalse();
+        new Named("isVip").Descriptor.ReturnsBoolean.Should().BeTrue();
+
+        var definitions = ExpressionSchema.Generate(ExpressionRegistry.BuiltIn)["$defs"]!;
+        definitions["op.gt"]!["x-hpd-returns-boolean"]!.GetValue<bool>().Should().BeTrue();
+        definitions["op.add"]!["x-hpd-returns-boolean"]!.GetValue<bool>().Should().BeFalse();
+    }
+
+    [Fact]
+    public void FieldPositionsAndTheirShapesAreInTheDescriptor()
+    {
+        ExpressionOperators.Descriptor("get")!.FieldShape(1).Should().Be(FieldShapes.Path);
+        ExpressionOperators.Descriptor("get")!.FieldShape(0).Should().Be(FieldShapes.None);
+        ExpressionOperators.Descriptor("pick")!.FieldShape(1).Should().Be(FieldShapes.Path | FieldShapes.PathList | FieldShapes.Renames);
+        ExpressionOperators.Descriptor("sort")!.FieldShape(1).Should().Be(FieldShapes.Path | FieldShapes.PathList);
+        ExpressionOperators.Descriptor("sum")!.FieldShape(1).Should().Be(FieldShapes.Path);
+        ExpressionOperators.Descriptor("filter")!.IsField(1).Should().BeFalse();
+
+        var get = ExpressionSchema.Generate(ExpressionRegistry.BuiltIn)["$defs"]!["op.get"]!["properties"]!["get"]!;
+        get["prefixItems"]![1]!["x-hpd-field-shapes"]!.AsArray().Select(shape => shape!.GetValue<string>())
+            .Should().Equal("path");
+    }
+
+    [Theory]
+    [InlineData("""{"get": ["${m}", "a.."]}""", "get")]
+    [InlineData("""{"pick": ["${xs}", ["ok", "a."]]}""", "pick")]
+    [InlineData("""{"pick": ["${xs}", {"literal": ["ok", "a."]}]}""", "pick")]
+    [InlineData("""{"pick": ["${xs}", {"literal": {"who": "a[x]"}}]}""", "pick")]
+    [InlineData("""{"pick": ["${xs}", {"object": ["who", "a[x]"]}]}""", "pick")]
+    [InlineData("""{"sort": ["${xs}", ["id", "a..b"]]}""", "sort")]
+    [InlineData("""{"sort": ["${xs}", {"desc": "a..b"}]}""", "desc")]
+    [InlineData("""{"sum": ["${xs}", "a..b"]}""", "sum")]
+    public void PathsAtFieldPositionsAreCheckedInEveryShape(string json, string op) =>
+        ExpressionRegistry.BuiltIn.Check(Expr.Parse(json))
+            .Should().ContainSingle(issue => issue.Code == ExpressionErrorCode.InvalidPath && issue.Operator == op);
+
+    [Fact]
+    public void AListIsNotReadAsPathsWhereOnlyOnePathGoes() =>
+        ExpressionRegistry.BuiltIn.Check(Expr.Parse("""{"sum": ["${xs}", ["a..b"]]}"""))
+            .Should().NotContain(issue => issue.Code == ExpressionErrorCode.InvalidPath);
+
+    // Checking in item context, and the operator an issue concerns
+
+    [Fact]
+    public void AnExpressionCanBeCheckedAsIfEvaluatedPerItem()
+    {
+        var perItem = Expr.Parse("""{"gt": ["${item.estimate}", 5]}""");
+
+        ExpressionRegistry.BuiltIn.Check(perItem, inItem: true).Should().BeEmpty();
+        var outside = ExpressionRegistry.BuiltIn.Check(perItem).Should().ContainSingle().Which;
+        outside.Code.Should().Be(ExpressionErrorCode.InvalidArgument);
+        outside.At.Should().Be("$.gt[0]");
+        outside.Operator.Should().BeNull();
+
+        var validate = () => ExpressionRegistry.BuiltIn.Validate(perItem, inItem: true);
+        validate.Should().NotThrow();
+    }
+
+    [Fact]
+    public void AnIssueNamesTheOperatorItConcerns()
+    {
+        var issues = ExpressionRegistry.BuiltIn.Check(Expr.Parse(
+            """{"all": [{"nope": []}, {"gt": [1]}, {"length": 5}, {"equals": ["${a}", "x", {"loud": true}]}, {"gt": [1, "x"]}]}"""));
+
+        issues.Select(issue => (issue.Code, issue.Operator, issue.At)).Should().Equal(
+            (ExpressionErrorCode.UnknownOperator, "nope", "$.all[0].nope"),
+            (ExpressionErrorCode.Arity, "gt", "$.all[1].gt"),
+            (ExpressionErrorCode.TypeMismatch, "all", "$.all[2]"), // length returns a number, all takes booleans
+            (ExpressionErrorCode.TypeMismatch, "length", "$.all[2].length[0]"),
+            // {"loud": true} is not a declared option, so it is a third operand: a call to an operator named loud.
+            (ExpressionErrorCode.Arity, "equals", "$.all[3].equals"),
+            (ExpressionErrorCode.UnknownOperator, "loud", "$.all[3].equals[2].loud"),
+            (ExpressionErrorCode.TypeMismatch, "gt", "$.all[4].gt"));
+
+        var validate = () => ExpressionRegistry.BuiltIn.Validate(Expr.Parse("""{"gt": [1]}"""));
+        validate.Should().Throw<ExpressionException>().Which.Operator.Should().Be("gt");
+    }
+
+    [Fact]
+    public void SwitchCasesAreWrittenAsBareArrays()
+    {
+        ExpressionOperators.Descriptor("switch")!.Description.Should().Contain("[[match, result], ...]");
+        var choose = """{"switch": ["${s}", [["a", 1], ["b", 2]], 0]}""";
+        Evaluate(choose, new Dictionary<string, object> { ["s"] = "b" }).Should().Be("2");
+        Evaluate(choose, new Dictionary<string, object> { ["s"] = "z" }).Should().Be("0");
+    }
+
     private sealed class Named(string name) : IGraphFunction
     {
         public OperatorDescriptor Descriptor { get; } = new(
