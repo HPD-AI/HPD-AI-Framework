@@ -181,6 +181,9 @@ export async function observeThread(
             throw new ObservationApplicationError(error);
           }
         }
+        // The transport already resumed a stream that ended without a terminal event until its budget was spent.
+        if (signal.aborted) break;
+        throw new HpdStreamError('SSE reconnect attempts exhausted');
       } catch (error) {
         if (signal.aborted) break;
         if (error instanceof ObservationApplicationError) throw error.cause;

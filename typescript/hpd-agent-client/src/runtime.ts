@@ -412,7 +412,9 @@ export class HpdTransport {
    * response: `fell-behind` carries the cursor to resume after, and `error` carries a code. Unless
    * `sseMaxReconnects` is zero, a `fell-behind` or `StreamFailed` ends the response and the stream resumes with
    * `after=<cursor>` (never `from`) within that budget; `CursorBeyondHead`, or an exhausted budget, throws an
-   * {@link HpdStreamError} carrying the code. Terminal events are not yielded while resuming is enabled.
+   * {@link HpdStreamError} carrying the code. Terminal events are not yielded while resuming is enabled. A response
+   * that ends with no terminal event is a dropped connection and resumes the same way, after the last id seen (or
+   * with the original query when none was); once the budget is spent that plain end just ends the stream.
    */
   public async *streamSse(
     method: string,
@@ -435,6 +437,7 @@ export class HpdTransport {
         attemptQuery.set('after', after);
       }
       let failure: HpdStreamError | undefined;
+      let ended = false;
       for await (const message of this.streamSseOnce(
         method, path, attemptQuery, after === undefined ? lastEventId : undefined, options)) {
         if (message.event === 'fell-behind') {
@@ -454,8 +457,11 @@ export class HpdTransport {
         if (message.id) after = message.id;
         yield message;
       }
-      if (failure === undefined) return;
-      if (reconnects >= this.sseMaxReconnects) throw failure;
+      if (failure === undefined) ended = true;
+      if (reconnects >= this.sseMaxReconnects) {
+        if (ended) return;
+        throw failure;
+      }
       await new Promise<void>((resolve, reject) => {
         const signal = options.signal;
         const timer = setTimeout(() => { signal?.removeEventListener('abort', abort); resolve(); },

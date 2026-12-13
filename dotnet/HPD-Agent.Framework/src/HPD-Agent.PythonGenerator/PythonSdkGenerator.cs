@@ -744,11 +744,33 @@ public sealed class PythonSdkGenerator
         def run_stream_resume() -> None:
             fell_behind = 'id: 1\nevent: agent-event\ndata: {"n":1}\n\nevent: fell-behind\ndata: {"cursor":"4"}\n\n'
             server, requests = _serve([fell_behind, 'id: 5\nevent: agent-event\ndata: {"n":5}\n\n'])
-            transport = HpdTransport(f"http://127.0.0.1:{server.server_port}")
+            transport = HpdTransport(f"http://127.0.0.1:{server.server_port}", sse_max_reconnects=1)
             messages = list(transport.stream_sse("GET", "events", params={"from": "live"}))
             server.shutdown()
             assert [m.id for m in messages] == ["1", "5"], messages
             assert requests == ["/events?from=live", "/events?after=4"], requests
+
+            # A response that ends without a terminal event resumes after the last id seen.
+            server, requests = _serve(['id: 1\nevent: agent-event\ndata: {"n":1}\n\n', 'id: 2\nevent: agent-event\ndata: {"n":2}\n\n'])
+            transport = HpdTransport(f"http://127.0.0.1:{server.server_port}", sse_max_reconnects=1)
+            messages = list(transport.stream_sse("GET", "events", params={"from": "live"}))
+            server.shutdown()
+            assert [m.id for m in messages] == ["1", "2"], messages
+            assert requests == ["/events?from=live", "/events?after=1"], requests
+
+            # No id seen: the original query is sent again, and a spent budget ends the stream without an error.
+            server, requests = _serve([""])
+            transport = HpdTransport(f"http://127.0.0.1:{server.server_port}", sse_max_reconnects=2)
+            assert list(transport.stream_sse("GET", "events", params={"from": "live"})) == []
+            server.shutdown()
+            assert requests == ["/events?from=live"] * 3, requests
+
+            # With resuming disabled a plain end is not resumed.
+            server, requests = _serve(['id: 1\nevent: agent-event\ndata: {"n":1}\n\n'])
+            transport = HpdTransport(f"http://127.0.0.1:{server.server_port}", sse_max_reconnects=0)
+            assert len(list(transport.stream_sse("GET", "events"))) == 1
+            server.shutdown()
+            assert len(requests) == 1, requests
 
             server, requests = _serve(['event: error\ndata: {"code":"CursorBeyondHead","message":"past head"}\n\n'])
             transport = HpdTransport(f"http://127.0.0.1:{server.server_port}")
@@ -1237,7 +1259,10 @@ public sealed class PythonSdkGenerator
                 # resume after, `error` carries a code. Unless `sse_max_reconnects` is zero, `fell-behind` and
                 # `StreamFailed` resume with `after=<cursor>` (never `from`) within that budget, and
                 # `CursorBeyondHead`, or an exhausted budget, raises HpdStreamError carrying the code. Terminal
-                # events are not yielded while resuming is enabled; with zero they pass through raw.
+                # events are not yielded while resuming is enabled; with zero they pass through raw. A response that
+                # ends with no terminal event is a dropped connection and resumes the same way, after the last id
+                # seen (or with the original query when none was); once the budget is spent that plain end just
+                # ends the stream.
                 if self.sse_max_reconnects == 0:
                     yield from self._stream_sse_once(method, path, params, last_event_id)
                     return
@@ -1272,9 +1297,9 @@ public sealed class PythonSdkGenerator
                         if message.id:
                             after = message.id
                         yield message
-                    if failure is None:
-                        return
                     if reconnects >= self.sse_max_reconnects:
+                        if failure is None:
+                            return
                         raise failure
                     time.sleep(min(0.25 * (2 ** reconnects), 5.0))
                     reconnects += 1

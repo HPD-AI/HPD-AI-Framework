@@ -44,6 +44,8 @@ public sealed class GoSdkGeneratorTests
             Assert.Contains("fell-behind", runtime, StringComparison.Ordinal);
             var tests = await File.ReadAllTextAsync(Path.Combine(output, "sdk_test.go"));
             Assert.Contains("TestStreamResumesAfterFellBehindWithoutFrom", tests, StringComparison.Ordinal);
+            Assert.Contains("TestStreamResumesAfterPlainEndFromLastID", tests, StringComparison.Ordinal);
+            Assert.Contains("TestStreamPlainEndBeforeAnyIDReusesQueryAndEndsWhenBudgetIsSpent", tests, StringComparison.Ordinal);
         }
         finally
         {

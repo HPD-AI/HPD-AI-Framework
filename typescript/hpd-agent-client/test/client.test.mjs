@@ -766,6 +766,7 @@ test('a stream that fell behind resumes after the carried cursor without from', 
   const { HpdTransport } = await import('../dist/runtime.js');
   const requests = [];
   const transport = new HpdTransport('https://example.test', {
+    sseMaxReconnects: 1,
     fetch: async url => {
       requests.push(url.searchParams.toString());
       return requests.length === 1
@@ -814,4 +815,49 @@ test('with resuming disabled terminal events are forwarded raw', async () => {
   });
   const messages = await readSse(transport, new URLSearchParams());
   assert.deepEqual(messages, [{ event: 'fell-behind', data: { cursor: '4' } }]);
+});
+
+test('a stream that ends without a terminal event resumes after the last id seen', async () => {
+  const { HpdTransport } = await import('../dist/runtime.js');
+  const requests = [];
+  const transport = new HpdTransport('https://example.test', {
+    fetch: async (url, init) => {
+      requests.push([url.searchParams.toString(), init.headers.get('Last-Event-ID')]);
+      return requests.length === 1
+        ? new Response('id: 1\nevent: agent-event\ndata: {"n":1}\n\n')
+        : new Response('id: 2\nevent: agent-event\ndata: {"n":2}\n\n', );
+    },
+    sseMaxReconnects: 1,
+  });
+  const messages = await readSse(transport, new URLSearchParams({ from: 'live' }), '0');
+  assert.deepEqual(messages.map(message => message.id), ['1', '2']);
+  assert.deepEqual(requests, [['from=live', '0'], ['after=1', null]]);
+});
+
+test('a plain end before any id reconnects with the original query and ends once the budget is spent', async () => {
+  const { HpdTransport } = await import('../dist/runtime.js');
+  const requests = [];
+  const transport = new HpdTransport('https://example.test', {
+    sseMaxReconnects: 2,
+    fetch: async url => {
+      requests.push(url.searchParams.toString());
+      return new Response('');
+    },
+  });
+  assert.deepEqual(await readSse(transport, new URLSearchParams({ from: 'live' })), []);
+  assert.deepEqual(requests, ['from=live', 'from=live', 'from=live']);
+});
+
+test('with resuming disabled a plain end is not resumed', async () => {
+  const { HpdTransport } = await import('../dist/runtime.js');
+  let requests = 0;
+  const transport = new HpdTransport('https://example.test', {
+    sseMaxReconnects: 0,
+    fetch: async () => {
+      requests++;
+      return new Response('id: 1\nevent: agent-event\ndata: {"n":1}\n\n');
+    },
+  });
+  assert.equal((await readSse(transport, new URLSearchParams())).length, 1);
+  assert.equal(requests, 1);
 });

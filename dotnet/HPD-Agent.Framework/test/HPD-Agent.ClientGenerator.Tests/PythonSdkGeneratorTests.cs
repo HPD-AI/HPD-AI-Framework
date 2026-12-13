@@ -29,6 +29,11 @@ public sealed class PythonSdkGeneratorTests
                 "\"sample-family\": frozenset({\"EVENT_A\"})",
                 await File.ReadAllTextAsync(Path.Combine(output, "generated_hpd", "models.py")));
 
+            var runtime = await File.ReadAllTextAsync(Path.Combine(output, "generated_hpd", "runtime.py"));
+            Assert.Contains("sse_max_reconnects", runtime, StringComparison.Ordinal);
+            Assert.Contains("if failure is None:", runtime, StringComparison.Ordinal);
+            Assert.Contains("a spent budget ends the stream", await File.ReadAllTextAsync(Path.Combine(output, "conformance_runner.py")), StringComparison.Ordinal);
+
             var compile = await RunAsync(
                 "python3",
                 "-m",

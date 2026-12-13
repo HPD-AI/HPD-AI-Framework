@@ -537,11 +537,34 @@ public sealed class GoSdkGenerator
         	return all
         }
 
+        func TestStreamResumesAfterPlainEndFromLastID(t *testing.T) {
+        	server, requests := serveSSE(t,
+        		"id: 1\nevent: agent-event\ndata: {\"n\":1}\n\n",
+        		"id: 2\nevent: agent-event\ndata: {\"n\":2}\n\n")
+        	all := readSSE(t, NewTransport(server.URL, ClientOptions{SSEMaxReconnects: 1}), queryOf("from", "live"))
+        	if len(all) != 2 || *all[0].ID != "1" || *all[1].ID != "2" { t.Fatalf("messages: %+v", all) }
+        	if len(*requests) != 2 || (*requests)[0] != "from=live" || (*requests)[1] != "after=1" { t.Fatalf("requests: %v", *requests) }
+        }
+
+        func TestStreamPlainEndBeforeAnyIDReusesQueryAndEndsWhenBudgetIsSpent(t *testing.T) {
+        	server, requests := serveSSE(t, "")
+        	all := readSSE(t, NewTransport(server.URL, ClientOptions{SSEMaxReconnects: 2}), queryOf("from", "live"))
+        	if len(all) != 0 { t.Fatalf("messages: %+v", all) }
+        	if len(*requests) != 3 { t.Fatalf("requests: %v", *requests) }
+        	for _, request := range *requests { if request != "from=live" { t.Fatalf("requests: %v", *requests) } }
+        }
+
+        func TestStreamPlainEndIsNotResumedWhenResumingIsDisabled(t *testing.T) {
+        	server, requests := serveSSE(t, "id: 1\nevent: agent-event\ndata: {\"n\":1}\n\n")
+        	all := readSSE(t, NewTransport(server.URL, ClientOptions{SSEMaxReconnects: -1}), nil)
+        	if len(all) != 1 || len(*requests) != 1 { t.Fatalf("messages: %+v requests: %v", all, *requests) }
+        }
+
         func TestStreamResumesAfterFellBehindWithoutFrom(t *testing.T) {
         	server, requests := serveSSE(t,
         		"id: 1\nevent: agent-event\ndata: {\"n\":1}\n\nevent: fell-behind\ndata: {\"cursor\":\"4\"}\n\n",
         		"id: 5\nevent: agent-event\ndata: {\"n\":5}\n\n")
-        	all := readSSE(t, NewTransport(server.URL, ClientOptions{}), queryOf("from", "live"))
+        	all := readSSE(t, NewTransport(server.URL, ClientOptions{SSEMaxReconnects: 1}), queryOf("from", "live"))
         	if len(all) != 2 || *all[0].ID != "1" || *all[1].ID != "5" { t.Fatalf("messages: %+v", all) }
         	if len(*requests) != 2 || (*requests)[0] != "from=live" || (*requests)[1] != "after=4" { t.Fatalf("requests: %v", *requests) }
         }
@@ -1159,7 +1182,9 @@ public sealed class GoSdkGenerator
         // the cursor to resume after, error carries a code. Unless resuming is disabled, fell-behind and StreamFailed resume
         // with after=<cursor> (never from) within the reconnect budget, and those events are not delivered. A
         // CursorBeyondHead error, an unusable fell-behind, or an exhausted budget delivers the terminal event itself as the
-        // last message and closes the channel; read its code with ReadStreamError.
+        // last message and closes the channel; read its code with ReadStreamError. A response that ends with no terminal
+        // event is a dropped connection and resumes the same way, after the last id seen (or with the original query when
+        // none was); once the budget is spent that plain end just closes the channel.
         func (t *Transport) StreamSSE(ctx context.Context, method, path string, query url.Values, lastEventID string) (<-chan HpdSseMessage, error) {
         	source, err := t.streamSSEOnce(ctx, method, path, query, lastEventID)
         	if err != nil || t.sseMaxReconnects == 0 { return source, err }
@@ -1183,8 +1208,9 @@ public sealed class GoSdkGenerator
         					return
         				}
         			}
-        			if terminal == nil { return }
-        			if terminal.Event == "fell-behind" {
+        			if terminal == nil {
+        				if reconnects >= t.sseMaxReconnects { return }
+        			} else if terminal.Event == "fell-behind" {
         				var payload struct { Cursor string `json:"cursor"` }
         				if json.Unmarshal(terminal.Data, &payload) != nil || payload.Cursor == "" { break }
         				after = payload.Cursor
@@ -1192,7 +1218,7 @@ public sealed class GoSdkGenerator
         				// The same cursor fails again, so resuming cannot help.
         				break
         			}
-        			if reconnects >= t.sseMaxReconnects { break }
+        			if terminal != nil && reconnects >= t.sseMaxReconnects { break }
         			delay := time.Duration(250*(1<<reconnects)) * time.Millisecond
         			if delay > 5*time.Second { delay = 5 * time.Second }
         			select {
@@ -1201,12 +1227,18 @@ public sealed class GoSdkGenerator
         				return
         			}
         			// The server refuses from and after together; a resume position replaces the start selector.
-        			resume := url.Values{}
-        			for key, values := range query { resume[key] = values }
-        			resume.Del("from")
-        			resume.Set("after", after)
-        			next, err := t.streamSSEOnce(ctx, method, path, resume, "")
-        			if err != nil { break }
+        			resume, resumeID := query, lastEventID
+        			if after != "" {
+        				resume, resumeID = url.Values{}, ""
+        				for key, values := range query { resume[key] = values }
+        				resume.Del("from")
+        				resume.Set("after", after)
+        			}
+        			next, err := t.streamSSEOnce(ctx, method, path, resume, resumeID)
+        			if err != nil {
+        				if terminal == nil { return }
+        				break
+        			}
         			source = next
         		}
         		select {

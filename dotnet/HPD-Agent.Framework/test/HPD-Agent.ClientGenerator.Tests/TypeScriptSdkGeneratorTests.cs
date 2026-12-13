@@ -42,6 +42,7 @@ public sealed class TypeScriptSdkGeneratorTests
             Assert.Contains("ClientToolRegistry", runtime, StringComparison.Ordinal);
             Assert.Contains("sseMaxReconnects", runtime, StringComparison.Ordinal);
             Assert.Contains("'fell-behind'", runtime, StringComparison.Ordinal);
+            Assert.Contains("if (ended) return;", runtime, StringComparison.Ordinal);
         }
         finally
         {
