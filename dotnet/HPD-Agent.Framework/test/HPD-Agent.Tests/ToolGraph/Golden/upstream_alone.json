@@ -29,6 +29,7 @@
             "d"
           ]
         },
+        "join": "AllSucceeded",
         "replay": "Never"
       },
       "b": {
@@ -48,6 +49,7 @@
           "mode": "SkipDependents",
           "affectedNodes": []
         },
+        "join": "AllSucceeded",
         "replay": "Never"
       },
       "c": {
@@ -61,8 +63,7 @@
           "args": {
             "query": "q"
           },
-          "readOnly": true,
-          "join": "oneSuccess"
+          "readOnly": true
         },
         "errorPolicy": {
           "mode": "SkipDependents"
@@ -85,6 +86,7 @@
         "errorPolicy": {
           "mode": "SkipDependents"
         },
+        "join": "AllSucceeded",
         "replay": "Never"
       }
     },

@@ -16,6 +16,7 @@
         "errorPolicy": {
           "mode": "SkipDependents"
         },
+        "join": "AllSucceeded",
         "replay": "Never",
         "graph": {
           "start": "poll",
@@ -49,6 +50,7 @@
               "errorPolicy": {
                 "mode": "SkipDependents"
               },
+              "join": "AllSucceeded",
               "replay": "Never"
             }
           }

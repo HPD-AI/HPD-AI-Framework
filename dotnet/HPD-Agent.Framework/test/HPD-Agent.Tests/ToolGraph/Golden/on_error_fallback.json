@@ -37,6 +37,7 @@
           "exhaustionMode": "SkipDependents",
           "fallbackNodeId": "steps[0].onError.fallback"
         },
+        "join": "AllSucceeded",
         "replay": "Never"
       },
       "steps[0].onError.fallback": {
@@ -85,6 +86,7 @@
               "errorPolicy": {
                 "mode": "SkipDependents"
               },
+              "join": "AllSucceeded",
               "replay": "Never"
             },
             "steps[0].onError.fallback[1]": {
@@ -105,6 +107,7 @@
               "errorPolicy": {
                 "mode": "SkipDependents"
               },
+              "join": "AllSucceeded",
               "replay": "Never"
             }
           },
@@ -132,6 +135,7 @@
         "errorPolicy": {
           "mode": "SkipDependents"
         },
+        "join": "AllSucceeded",
         "replay": "Never"
       }
     },

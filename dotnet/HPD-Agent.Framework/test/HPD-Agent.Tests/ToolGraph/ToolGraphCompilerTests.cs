@@ -152,6 +152,24 @@ public sealed class ToolGraphCompilerTests
     }
 
     [Fact]
+    public void EveryNode_JoinsByAllSucceeded_ExceptTheEndOfAChoose_AndAStepThatJoinsByUpstream()
+    {
+        foreach (var name in ToolGraphCompilerCases.All.Keys)
+        {
+            var graph = CompileCase(name).Graph;
+            foreach (var g in Graphs(graph))
+            {
+                var upstream = g.Edges.Where(static e => e.Upstream is not null).Select(static e => e.To).ToHashSet();
+                foreach (var node in g.Nodes.Values.Where(static n => !n.RecoveryOnly))
+                {
+                    var any = node.HandlerName == ToolGraphKinds.Join || upstream.Contains(node.Id);
+                    Assert.True((node.Join == NodeJoin.Any) == any, $"{name}: {node.Id} joins by {node.Join}");
+                }
+            }
+        }
+    }
+
+    [Fact]
     public void ImplicitOrder_ChainsStateChangingStepsOnly()
     {
         var edges = CompileCase("reads_between_writes").Graph.Edges.Where(static e => e.From != "$start" && e.To != "$end").Select(static e => (e.From, e.To)).ToList();

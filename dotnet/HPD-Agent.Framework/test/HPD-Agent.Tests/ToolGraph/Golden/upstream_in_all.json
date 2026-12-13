@@ -27,6 +27,7 @@
           "mode": "SkipDependents",
           "affectedNodes": []
         },
+        "join": "AllSucceeded",
         "replay": "Never"
       },
       "b": {
@@ -46,6 +47,7 @@
           "mode": "SkipDependents",
           "affectedNodes": []
         },
+        "join": "AllSucceeded",
         "replay": "Never"
       },
       "steps[2]": {
@@ -58,8 +60,7 @@
           "args": {
             "query": "q"
           },
-          "readOnly": true,
-          "join": "allDoneOneSuccess"
+          "readOnly": true
         },
         "errorPolicy": {
           "mode": "SkipDependents"

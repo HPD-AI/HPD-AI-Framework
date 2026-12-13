@@ -24,6 +24,7 @@
         "errorPolicy": {
           "mode": "SkipDependents"
         },
+        "join": "AllSucceeded",
         "replay": "Never"
       },
       "steps[1]": {
@@ -37,6 +38,7 @@
         "errorPolicy": {
           "mode": "StopGraph"
         },
+        "join": "AllSucceeded",
         "replay": "Never",
         "mapProcessorGraph": {
           "start": "steps[1]",
@@ -62,6 +64,7 @@
               "errorPolicy": {
                 "mode": "StopGraph"
               },
+              "join": "AllSucceeded",
               "replay": "Never"
             }
           }

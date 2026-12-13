@@ -28,6 +28,7 @@
         "errorPolicy": {
           "mode": "SkipDependents"
         },
+        "join": "AllSucceeded",
         "replay": "Never"
       },
       "build": {
@@ -46,6 +47,7 @@
         "errorPolicy": {
           "mode": "SkipDependents"
         },
+        "join": "AllSucceeded",
         "replay": "Never"
       },
       "top": {
@@ -64,7 +66,8 @@
         },
         "errorPolicy": {
           "mode": "SkipDependents"
-        }
+        },
+        "join": "AllSucceeded"
       },
       "steps[3]": {
         "name": "choose",
@@ -85,7 +88,8 @@
         },
         "errorPolicy": {
           "mode": "SkipDependents"
-        }
+        },
+        "join": "AllSucceeded"
       },
       "steps[3].choose[0]": {
         "name": "branch 0",
@@ -96,7 +100,8 @@
         },
         "errorPolicy": {
           "mode": "SkipDependents"
-        }
+        },
+        "join": "AllSucceeded"
       },
       "steps[3].choose[0].steps[0]": {
         "name": "GetTestResults",
@@ -113,6 +118,7 @@
         "errorPolicy": {
           "mode": "SkipDependents"
         },
+        "join": "AllSucceeded",
         "replay": "Never"
       },
       "steps[3].choose[1]": {
@@ -125,7 +131,8 @@
         },
         "errorPolicy": {
           "mode": "SkipDependents"
-        }
+        },
+        "join": "AllSucceeded"
       },
       "steps[3].choose[1].steps[0]": {
         "name": "GetBuildLogs",
@@ -143,6 +150,7 @@
         "errorPolicy": {
           "mode": "SkipDependents"
         },
+        "join": "AllSucceeded",
         "replay": "Never"
       },
       "steps[3].join": {
@@ -167,6 +175,7 @@
         "errorPolicy": {
           "mode": "SkipDependents"
         },
+        "join": "AllSucceeded",
         "replay": "Never",
         "mapProcessorGraph": {
           "start": "steps[4]",
@@ -192,6 +201,7 @@
               "errorPolicy": {
                 "mode": "SkipDependents"
               },
+              "join": "AllSucceeded",
               "replay": "Never"
             }
           }

@@ -25,6 +25,7 @@
         "errorPolicy": {
           "mode": "SkipDependents"
         },
+        "join": "AllSucceeded",
         "replay": "Never"
       },
       "top": {
@@ -49,7 +50,8 @@
         },
         "errorPolicy": {
           "mode": "SkipDependents"
-        }
+        },
+        "join": "AllSucceeded"
       }
     },
     "edges": [

@@ -17,6 +17,7 @@
         "errorPolicy": {
           "mode": "SkipDependents"
         },
+        "join": "AllSucceeded",
         "replay": "Never",
         "graph": {
           "start": [
@@ -42,6 +43,7 @@
               "errorPolicy": {
                 "mode": "SkipDependents"
               },
+              "join": "AllSucceeded",
               "replay": "Never",
               "graph": {
                 "start": [
@@ -73,6 +75,7 @@
                     "errorPolicy": {
                       "mode": "SkipDependents"
                     },
+                    "join": "AllSucceeded",
                     "replay": "Never"
                   },
                   "y": {
@@ -91,6 +94,7 @@
                     "errorPolicy": {
                       "mode": "SkipDependents"
                     },
+                    "join": "AllSucceeded",
                     "replay": "Never"
                   }
                 }
@@ -112,6 +116,7 @@
               "errorPolicy": {
                 "mode": "SkipDependents"
               },
+              "join": "AllSucceeded",
               "replay": "Never"
             }
           }
@@ -133,6 +138,7 @@
         "errorPolicy": {
           "mode": "SkipDependents"
         },
+        "join": "AllSucceeded",
         "replay": "Never"
       }
     },

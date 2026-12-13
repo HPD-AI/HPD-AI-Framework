@@ -21,6 +21,7 @@
         "errorPolicy": {
           "mode": "SkipDependents"
         },
+        "join": "AllSucceeded",
         "replay": "Never"
       },
       "steps[1]": {
@@ -32,6 +33,7 @@
         "errorPolicy": {
           "mode": "SkipDependents"
         },
+        "join": "AllSucceeded",
         "replay": "Never",
         "graph": {
           "start": [
@@ -59,6 +61,7 @@
               "errorPolicy": {
                 "mode": "SkipDependents"
               },
+              "join": "AllSucceeded",
               "replay": "Never"
             },
             "steps[1].steps[1]": {
@@ -76,7 +79,8 @@
               },
               "errorPolicy": {
                 "mode": "SkipDependents"
-              }
+              },
+              "join": "AllSucceeded"
             },
             "steps[1].steps[1].choose[0]": {
               "name": "branch 0",
@@ -87,7 +91,8 @@
               },
               "errorPolicy": {
                 "mode": "SkipDependents"
-              }
+              },
+              "join": "AllSucceeded"
             },
             "steps[1].steps[1].choose[0].steps[0]": {
               "name": "SearchIssues",
@@ -104,6 +109,7 @@
               "errorPolicy": {
                 "mode": "SkipDependents"
               },
+              "join": "AllSucceeded",
               "replay": "Never"
             },
             "steps[1].steps[1].choose[0].steps[1]": {
@@ -115,6 +121,7 @@
               "errorPolicy": {
                 "mode": "SkipDependents"
               },
+              "join": "AllSucceeded",
               "replay": "Never",
               "graph": {
                 "start": "steps[1].steps[1].choose[0].steps[1].steps[0]",
@@ -139,6 +146,7 @@
                     "errorPolicy": {
                       "mode": "SkipDependents"
                     },
+                    "join": "AllSucceeded",
                     "replay": "Never"
                   }
                 }
@@ -212,7 +220,8 @@
         },
         "errorPolicy": {
           "mode": "SkipDependents"
-        }
+        },
+        "join": "AllSucceeded"
       },
       "steps[2].choose[0]": {
         "name": "branch 0",
@@ -224,7 +233,8 @@
         },
         "errorPolicy": {
           "mode": "SkipDependents"
-        }
+        },
+        "join": "AllSucceeded"
       },
       "steps[2].choose[0].steps[0]": {
         "outputContract": {
@@ -256,6 +266,7 @@
           "exhaustionMode": "SkipDependents",
           "fallbackNodeId": "steps[2].choose[0].steps[0].onError.fallback"
         },
+        "join": "AllSucceeded",
         "replay": "Never"
       },
       "steps[2].choose[0].steps[0].onError.fallback": {
@@ -303,6 +314,7 @@
               "errorPolicy": {
                 "mode": "SkipDependents"
               },
+              "join": "AllSucceeded",
               "replay": "Never"
             }
           }

@@ -24,6 +24,7 @@
         "errorPolicy": {
           "mode": "SkipDependents"
         },
+        "join": "AllSucceeded",
         "replay": "Never"
       },
       "many": {
@@ -38,6 +39,7 @@
         "errorPolicy": {
           "mode": "SkipDependents"
         },
+        "join": "AllSucceeded",
         "replay": "Never",
         "mapProcessorGraph": {
           "start": "many",
@@ -63,6 +65,7 @@
               "errorPolicy": {
                 "mode": "SkipDependents"
               },
+              "join": "AllSucceeded",
               "replay": "Never"
             }
           }
@@ -82,7 +85,8 @@
         },
         "errorPolicy": {
           "mode": "SkipDependents"
-        }
+        },
+        "join": "AllSucceeded"
       },
       "steps[3]": {
         "name": "AddComment",
@@ -100,6 +104,7 @@
         "errorPolicy": {
           "mode": "SkipDependents"
         },
+        "join": "AllSucceeded",
         "replay": "Never"
       }
     },

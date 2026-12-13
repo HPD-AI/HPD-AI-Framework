@@ -24,6 +24,7 @@
         "errorPolicy": {
           "mode": "SkipDependents"
         },
+        "join": "AllSucceeded",
         "replay": "Never"
       },
       "steps[1]": {
@@ -37,6 +38,7 @@
         "errorPolicy": {
           "mode": "SkipDependents"
         },
+        "join": "AllSucceeded",
         "replay": "Never",
         "mapProcessorGraph": {
           "start": "steps[1]",
@@ -55,6 +57,7 @@
               "errorPolicy": {
                 "mode": "SkipDependents"
               },
+              "join": "AllSucceeded",
               "replay": "Never",
               "graph": {
                 "output": "steps[1].steps[0]",
@@ -79,6 +82,7 @@
                     "errorPolicy": {
                       "mode": "SkipDependents"
                     },
+                    "join": "AllSucceeded",
                     "replay": "Never"
                   }
                 },

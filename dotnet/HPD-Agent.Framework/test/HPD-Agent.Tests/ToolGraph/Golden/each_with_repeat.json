@@ -24,6 +24,7 @@
         "errorPolicy": {
           "mode": "SkipDependents"
         },
+        "join": "AllSucceeded",
         "replay": "Never"
       },
       "r": {
@@ -38,6 +39,7 @@
         "errorPolicy": {
           "mode": "SkipDependents"
         },
+        "join": "AllSucceeded",
         "replay": "Never",
         "mapProcessorGraph": {
           "start": "r",
@@ -72,6 +74,7 @@
                 "mode": "SkipDependents"
               },
               "maxExecutions": 2,
+              "join": "AllSucceeded",
               "replay": "Never"
             }
           },

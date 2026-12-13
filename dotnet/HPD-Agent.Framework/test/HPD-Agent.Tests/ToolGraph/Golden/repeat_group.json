@@ -16,6 +16,7 @@
         "errorPolicy": {
           "mode": "SkipDependents"
         },
+        "join": "AllSucceeded",
         "replay": "Never",
         "graph": {
           "start": "g",
@@ -45,6 +46,7 @@
                 "mode": "SkipDependents"
               },
               "maxExecutions": 3,
+              "join": "AllSucceeded",
               "replay": "Never",
               "graph": {
                 "start": [
@@ -73,6 +75,7 @@
                     "errorPolicy": {
                       "mode": "SkipDependents"
                     },
+                    "join": "AllSucceeded",
                     "replay": "Never"
                   },
                   "st": {
@@ -91,6 +94,7 @@
                     "errorPolicy": {
                       "mode": "SkipDependents"
                     },
+                    "join": "AllSucceeded",
                     "replay": "Never"
                   }
                 }

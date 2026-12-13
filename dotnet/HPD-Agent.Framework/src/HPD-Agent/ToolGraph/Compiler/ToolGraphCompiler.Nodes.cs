@@ -53,6 +53,14 @@ internal sealed partial class ToolGraphCompiler
             .ThenBy(static p => p.index)
             .Select(static p => p.edge)
             .ToList();
+        // 048 4.5: a step runs only when every dependency succeeded (Graph's AllSucceeded). The end of a choose settles whichever
+        // branch ran, and a step that joins by upstream is decided by its edges.
+        var joining = scope.Edges.Where(static e => e.Upstream is not null).Select(static e => e.To).ToHashSet(StringComparer.Ordinal);
+        foreach (var (id, node) in nodes.ToList())
+        {
+            if (!node.RecoveryOnly && node.HandlerName != ToolGraphKinds.Join && !joining.Contains(id))
+                nodes[id] = node with { Join = NodeJoin.AllSucceeded };
+        }
         return new GraphConfig
         {
             GraphId = scope.GraphId,
@@ -104,7 +112,6 @@ internal sealed partial class ToolGraphCompiler
         var config = Common(unit);
         config["branches"] = branches;
         config["joinNode"] = unit.JoinId;
-        Join(config, unit, scope);
         nodes.Add(unit.NodeId, Structural(unit.NodeId, "choose", NodeKindConfig.Router, ToolGraphKinds.Choose, config, Policy(unit, scope, scope)));
 
         for (var index = 0; index < choose.Choose.Count; index++)
@@ -197,7 +204,6 @@ internal sealed partial class ToolGraphCompiler
         config["as"] = unit.AsName;
         if (run.MaxConcurrency is { } stepMax)
             config["maxConcurrency"] = stepMax;
-        Join(config, unit, scope);
         nodes.Add(unit.NodeId, new NodeConfig
         {
             Id = unit.NodeId,
@@ -250,7 +256,6 @@ internal sealed partial class ToolGraphCompiler
                     config["parallel"] = true;
                 break;
         }
-        Join(config, unit, scope);
 
         var policy = Policy(unit, wrapped ? null : scope, scope, body: true);
         var replay = ReplayOf(unit);
@@ -346,20 +351,6 @@ internal sealed partial class ToolGraphCompiler
             }
         }
         return config;
-    }
-
-    // A step whose when uses upstream joins by it; any other step joins when everything it waits for succeeded. Graph's own rule
-    // is that a node runs when any edge into it holds, so the runtime has to enforce "all" (see the notes).
-    private static void Join(JsonObject config, Unit unit, Scope scope)
-    {
-        var rule = scope.Edges.Where(edge => edge.To == unit.Entry).Select(static edge => edge.Upstream).FirstOrDefault(static rule => rule is not null);
-        if (rule is { } found)
-            config["join"] = found switch
-            {
-                UpstreamRule.OneSuccess => "oneSuccess",
-                UpstreamRule.AllDone => "allDone",
-                _ => "allDoneOneSuccess"
-            };
     }
 
     private NodeConfig Recovery(Unit unit)

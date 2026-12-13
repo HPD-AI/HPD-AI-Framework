@@ -24,6 +24,7 @@
         "errorPolicy": {
           "mode": "SkipDependents"
         },
+        "join": "AllSucceeded",
         "replay": "Never"
       },
       "steps[1]": {
@@ -37,6 +38,7 @@
         "errorPolicy": {
           "mode": "SkipDependents"
         },
+        "join": "AllSucceeded",
         "replay": "Never",
         "mapProcessorGraph": {
           "output": "steps[1]",
@@ -75,6 +77,7 @@
                 "exhaustionMode": "SkipDependents",
                 "fallbackNodeId": "steps[1].onError.fallback"
               },
+              "join": "AllSucceeded",
               "replay": "Never"
             },
             "steps[1].onError.fallback": {
@@ -120,7 +123,8 @@
                     },
                     "errorPolicy": {
                       "mode": "SkipDependents"
-                    }
+                    },
+                    "join": "AllSucceeded"
                   }
                 }
               }

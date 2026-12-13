@@ -23,6 +23,7 @@
         "errorPolicy": {
           "mode": "SkipDependents"
         },
+        "join": "AllSucceeded",
         "replay": "Never"
       },
       "steps[1]": {
@@ -34,6 +35,7 @@
         "errorPolicy": {
           "mode": "SkipDependents"
         },
+        "join": "AllSucceeded",
         "replay": "Never",
         "graph": {
           "start": "steps[1].steps[0]",
@@ -57,7 +59,8 @@
               },
               "errorPolicy": {
                 "mode": "SkipDependents"
-              }
+              },
+              "join": "AllSucceeded"
             },
             "steps[1].steps[0].choose[0]": {
               "name": "branch 0",
@@ -68,7 +71,8 @@
               },
               "errorPolicy": {
                 "mode": "SkipDependents"
-              }
+              },
+              "join": "AllSucceeded"
             },
             "steps[1].steps[0].choose[0].steps[0]": {
               "name": "AddComment",
@@ -86,6 +90,7 @@
               "errorPolicy": {
                 "mode": "SkipDependents"
               },
+              "join": "AllSucceeded",
               "replay": "Never"
             },
             "steps[1].steps[0].join": {

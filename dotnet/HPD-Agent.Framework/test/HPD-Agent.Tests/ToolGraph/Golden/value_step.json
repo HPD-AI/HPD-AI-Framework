@@ -24,6 +24,7 @@
         "errorPolicy": {
           "mode": "SkipDependents"
         },
+        "join": "AllSucceeded",
         "replay": "Never"
       },
       "due": {
@@ -41,7 +42,8 @@
         },
         "errorPolicy": {
           "mode": "SkipDependents"
-        }
+        },
+        "join": "AllSucceeded"
       },
       "steps[2]": {
         "name": "AddComment",
@@ -59,6 +61,7 @@
         "errorPolicy": {
           "mode": "SkipDependents"
         },
+        "join": "AllSucceeded",
         "replay": "Never"
       }
     },

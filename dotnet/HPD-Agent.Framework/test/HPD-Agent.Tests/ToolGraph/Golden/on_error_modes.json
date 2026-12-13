@@ -24,6 +24,7 @@
         "errorPolicy": {
           "mode": "SkipDependents"
         },
+        "join": "AllSucceeded",
         "replay": "Never"
       },
       "stop": {
@@ -43,6 +44,7 @@
         "errorPolicy": {
           "mode": "StopGraph"
         },
+        "join": "AllSucceeded",
         "replay": "Never"
       },
       "cont": {
@@ -62,6 +64,7 @@
         "errorPolicy": {
           "mode": "Isolate"
         },
+        "join": "AllSucceeded",
         "replay": "Never"
       },
       "skip": {
@@ -81,6 +84,7 @@
         "errorPolicy": {
           "mode": "SkipDependents"
         },
+        "join": "AllSucceeded",
         "replay": "Never"
       },
       "after": {
@@ -99,6 +103,7 @@
         "errorPolicy": {
           "mode": "SkipDependents"
         },
+        "join": "AllSucceeded",
         "replay": "Never"
       }
     },

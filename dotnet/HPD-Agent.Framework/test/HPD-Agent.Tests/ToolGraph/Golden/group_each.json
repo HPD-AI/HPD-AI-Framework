@@ -24,6 +24,7 @@
         "errorPolicy": {
           "mode": "SkipDependents"
         },
+        "join": "AllSucceeded",
         "replay": "Never"
       },
       "steps[1]": {
@@ -37,6 +38,7 @@
         "errorPolicy": {
           "mode": "SkipDependents"
         },
+        "join": "AllSucceeded",
         "replay": "Never",
         "mapProcessorGraph": {
           "start": "steps[1]",
@@ -55,6 +57,7 @@
               "errorPolicy": {
                 "mode": "SkipDependents"
               },
+              "join": "AllSucceeded",
               "replay": "Never",
               "graph": {
                 "start": [
@@ -84,6 +87,7 @@
                     "errorPolicy": {
                       "mode": "SkipDependents"
                     },
+                    "join": "AllSucceeded",
                     "replay": "Never"
                   },
                   "steps[1].steps[1]": {
@@ -101,6 +105,7 @@
                     "errorPolicy": {
                       "mode": "SkipDependents"
                     },
+                    "join": "AllSucceeded",
                     "replay": "Never"
                   }
                 }
