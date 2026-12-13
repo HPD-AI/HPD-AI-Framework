@@ -618,7 +618,7 @@ public class ConditionalRoutingTests
     }
 
     [Theory]
-    [InlineData("""{"all": [{"equals": [{"path": "a"}, "x"]}, {"default": []}]}""")]
+    [InlineData("""{"all": [{"equals": ["${a}", "x"]}, {"default": []}]}""")]
     [InlineData("""{"any": {"default": []}}""")]
     [InlineData("""{"not": {"default": []}}""")]
     public void Default_IsNotAnExpression_SoItCannotBeNested(string json)

@@ -40,8 +40,8 @@ public class GraphDocumentTests
           - { from: research, to: write }
           - from: write
             cases:
-              - { when: { equals: [ { path: verdict }, revise ] }, to: research }
-              - { when: { isTrue: { path: risky } }, to: check }
+              - { when: { equals: [ "${verdict}", revise ] }, to: research }
+              - { when: { isTrue: "${risky}" }, to: check }
             default: END
             limit: 3
         """;
@@ -193,8 +193,8 @@ public class GraphDocumentTests
             output: writ
             nodes: { write: { handler: h }, review: { handler: h } }
             edges:
-              - { from: write, to: review, when: { exists: { path: $nodes.wrte.text } } }
-              - { from: review, to: END, when: { exists: { path: $nodes.write } } }
+              - { from: write, to: review, when: { exists: "${$nodes.wrte.text}" } }
+              - { from: review, to: END, when: { exists: "${$nodes.write}" } }
             """, HpdConfigFormat.Yaml)!;
 
         var errors = GraphValidator.Validate(new GraphConfigCompiler().Compile(config)).Errors;

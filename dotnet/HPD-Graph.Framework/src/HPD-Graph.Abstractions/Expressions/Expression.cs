@@ -11,8 +11,9 @@ namespace HPD.Graph.Abstractions.Expressions;
 /// <summary>
 /// A value computed from literals, the graph's data and operators. A condition is an expression that returns a
 /// boolean. Written as JSON: a literal is a number, string, boolean or null (an object or list is
-/// <c>{"literal": ...}</c>), a reference is <c>{"path": "..."}</c> or <c>{"item": "..."}</c>, and an operator is a
-/// one-key object whose value is its argument list: <c>{"gt": [{"path": "score"}, 10]}</c>.
+/// <c>{"literal": ...}</c>), a reference is a string that is exactly <c>"${path}"</c> (<c>"${item.field}"</c> for the
+/// current item of a list operator), a string with <c>${...}</c> among other text builds text, and an operator is a
+/// one-key object whose value is its argument list: <c>{"gt": ["${score}", 10]}</c>.
 /// </summary>
 [JsonConverter(typeof(ExpressionJsonConverter))]
 public abstract record Expression
@@ -155,6 +156,10 @@ public sealed record PathExpression : Expression
     public PathExpression(string path)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(path);
+        if (path.Contains('}'))
+            throw new ArgumentException("A path cannot contain '}'.", nameof(path));
+        if (path == ExpressionJson.ItemName || path.StartsWith(ExpressionJson.ItemName + ".", StringComparison.Ordinal))
+            throw new ArgumentException("A path that starts with 'item' reads the current item; use an ItemExpression.", nameof(path));
         Path = path;
     }
 
@@ -169,11 +174,45 @@ public sealed record ItemExpression : Expression
     {
         if (path is not null && string.IsNullOrWhiteSpace(path))
             throw new ArgumentException("An item path cannot be blank; leave it out to read the item itself.", nameof(path));
+        if (path?.Contains('}') == true)
+            throw new ArgumentException("A path cannot contain '}'.", nameof(path));
         Path = path;
     }
 
     public new string? Path { get; }
 
+}
+
+/// <summary>
+/// Text built from literal text and references, written as a string with <c>${...}</c> among other text:
+/// <c>"Ticket ${ticket.id} is ${ticket.status}"</c>. Each reference is inserted as text: strings as they are, numbers
+/// without exponent noise, booleans as <c>true</c>/<c>false</c>, dates in ISO 8601 and null as empty text; a list or
+/// object is <c>type_mismatch</c>.
+/// </summary>
+public sealed record TextExpression : Expression
+{
+    public TextExpression(IReadOnlyList<Expression> parts)
+    {
+        ArgumentNullException.ThrowIfNull(parts);
+        if (parts.Any(part => part is not (PathExpression or ItemExpression or
+                LiteralExpression { Value.ValueKind: JsonValueKind.String })))
+            throw new ArgumentException("A text's parts are literal text and references.", nameof(parts));
+        if (!parts.Any(part => part is PathExpression or ItemExpression))
+            throw new ArgumentException("A text without references is a literal.", nameof(parts));
+        Parts = [.. parts];
+    }
+
+    public IReadOnlyList<Expression> Parts { get; }
+
+    public bool Equals(TextExpression? other) => other is not null && Parts.SequenceEqual(other.Parts);
+
+    public override int GetHashCode()
+    {
+        var hash = new HashCode();
+        foreach (var part in Parts)
+            hash.Add(part);
+        return hash.ToHashCode();
+    }
 }
 
 /// <summary>

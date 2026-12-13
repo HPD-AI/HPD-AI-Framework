@@ -5,7 +5,7 @@ using HPD.Graph.Abstractions.Graph;
 namespace HPD.Graph.Abstractions.Expressions;
 
 /// <summary>
-/// A function a host registers, called in expressions like an operator: <c>{"riskAbove": [{"path": "score"}, 7]}</c>.
+/// A function a host registers, called in expressions like an operator: <c>{"riskAbove": ["${score}", 7]}</c>.
 /// A function that returns a boolean is a condition. Register implementations in the graph's services.
 /// </summary>
 /// <remarks>

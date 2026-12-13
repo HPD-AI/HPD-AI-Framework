@@ -118,19 +118,24 @@ public readonly struct ExactNumber : IEquatable<ExactNumber>, IComparable<ExactN
         return true;
     }
 
+    /// <summary>The largest finite double, the largest magnitude a number may have.</summary>
+    public static ExactNumber MaxMagnitude { get; } = From(double.MaxValue);
+
     /// <summary>
-    /// Whether the number fits an integer size: its digits take at most <paramref name="integerBits"/> bits, and
-    /// so does its integer part; a fraction has at most as many decimal places as such an integer has digits.
+    /// Whether the number is in range: its magnitude is at most the largest finite double, so any JSON consumer reads
+    /// it back as a finite number, and it has at most <paramref name="significantDigits"/> significant digits.
     /// </summary>
-    public bool FitsIn(int integerBits)
+    public bool FitsIn(int significantDigits) =>
+        IsZero || (DigitCount(BigInteger.Abs(Unscaled)) <= significantDigits && Abs().CompareTo(MaxMagnitude) <= 0);
+
+    /// <summary>A short form for messages: the number, or its leading digits and exponent when it is long.</summary>
+    public string Describe()
     {
-        if (IsZero)
-            return true;
-        // log2 of the integer part, which has floor(log2) + 1 bits.
-        var log2 = (double)(Unscaled.GetBitLength() - 1);
-        if (Scale < 0)
-            log2 += -(double)Scale / Log10Of2;
-        return log2 < integerBits && Scale <= integerBits * Log10Of2;
+        var digits = BigInteger.Abs(Unscaled).ToString(CultureInfo.InvariantCulture);
+        if (digits.Length + Math.Abs(Scale) <= 40)
+            return ToString();
+        var exponent = (long)digits.Length - 1 - Scale;
+        return $"{(Sign < 0 ? "-" : "")}{digits[0]}.{digits[1..Math.Min(digits.Length, 8)]}e{exponent} ({digits.Length} digits)";
     }
 
     public ExactNumber Negate() => new(-Unscaled, Scale);

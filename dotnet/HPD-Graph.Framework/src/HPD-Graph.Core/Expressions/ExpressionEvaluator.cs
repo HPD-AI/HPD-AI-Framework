@@ -40,7 +40,7 @@ public static class ExpressionEvaluator
         var value = new Evaluation(scope).Evaluate(expression, depth: 0);
         return value is Missing
             ? throw new ExpressionException(ExpressionErrorCode.MissingValue,
-                $"'{((PathExpression)expression).Path}' does not exist.")
+                $"'{ExpressionJson.Reference(expression)}' does not exist.")
             : value;
     }
 
@@ -99,6 +99,25 @@ internal sealed class Evaluation
                 if (item.Path is null)
                     return current;
                 return ExpressionValues.TryReadFrom(current, item.Path, out var field) ? field : Missing.Value;
+            case TextExpression text:
+                var builder = new System.Text.StringBuilder();
+                foreach (var part in text.Parts)
+                {
+                    if (part is LiteralExpression literal)
+                    {
+                        builder.Append(literal.Value.GetString());
+                        continue;
+                    }
+                    var value = Evaluate(part, depth);
+                    builder.Append(value is Missing
+                        ? throw new ExpressionException(ExpressionErrorCode.MissingValue,
+                            $"'{ExpressionJson.Reference(part)}' does not exist.")
+                        : ExpressionValues.ToText(value, ExpressionJson.Reference(part)));
+                    if (builder.Length > Limits.ListLength)
+                        throw Exceeded(ExpressionLimits.ListLengthName,
+                            $"Text is built to at most {Limits.ListLength} characters.");
+                }
+                return builder.ToString();
             case OperatorExpression op:
                 if (depth >= Limits.Depth)
                     throw Exceeded(ExpressionLimits.DepthName, $"Expressions nest at most {Limits.Depth} deep.");
@@ -279,10 +298,10 @@ internal sealed class OperatorCall
     internal StringComparison Comparison => IgnoreCase ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
 
     internal ExactNumber Result(ExactNumber number) =>
-        number.FitsIn(Limits.IntegerBits)
+        number.FitsIn(Limits.SignificantDigits)
             ? number
             : throw Error(ExpressionErrorCode.NumberOutOfRange,
-                $"'{Name}' computes a number larger than {Limits.IntegerBits} bits.");
+                $"'{Name}' computes {number.Describe()}, beyond the largest finite double or {Limits.SignificantDigits} significant digits.");
 
     internal void CheckLength(int length)
     {
@@ -308,7 +327,9 @@ internal sealed class OperatorCall
     internal ExpressionException Error(ExpressionErrorCode code, string message) => new(code, message, Name);
 
     private string Describe(int index) =>
-        Operands[index] is PathExpression path ? $"'{path.Path}'" : $"Operand {index + 1} of '{Name}'";
+        Operands[index] is PathExpression or ItemExpression
+            ? $"'{ExpressionJson.Reference(Operands[index])}'"
+            : $"Operand {index + 1} of '{Name}'";
 
     internal static string DescribeTypes(ExpressionTypes types)
     {

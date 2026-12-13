@@ -163,7 +163,7 @@ public class ConditionRulesTests
         using var fieldDocument = JsonDocument.Parse(field);
         var outputs = new Dictionary<string, object> { ["n"] = fieldDocument.RootElement };
 
-        Expr.Holds(Expr.Parse($$"""{"{{op}}": [{"path": "n"}, {{value}}]}"""), outputs).Should().BeTrue();
+        Expr.Holds(Expr.Parse($$"""{"{{op}}": ["${n}", {{value}}]}"""), outputs).Should().BeTrue();
     }
 
     [Fact]

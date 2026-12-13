@@ -357,4 +357,24 @@ internal static class ExpressionValues
         }
         return builder.ToString();
     }
+
+    /// <summary>
+    /// A value as text, for text built with <c>${...}</c>: strings as they are, numbers without exponent noise,
+    /// booleans as <c>true</c>/<c>false</c>, date-times, dates and durations in ISO 8601, and null as empty text.
+    /// A list or object is <c>type_mismatch</c>.
+    /// </summary>
+    internal static string ToText(object? value, string what) => KindOf(value) switch
+    {
+        Kind.Null => "",
+        Kind.Text => Text(value)!,
+        Kind.Number => Number(value!).ToString(),
+        Kind.Boolean => Boolean(value!) ? "true" : "false",
+        Kind.DateTime => value is DateTimeOffset offset
+            ? offset.ToString("O", CultureInfo.InvariantCulture)
+            : ((DateTime)value!).ToString("O", CultureInfo.InvariantCulture),
+        Kind.Date => ((DateOnly)value!).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
+        Kind.Duration => IsoDuration((TimeSpan)value!),
+        var kind => throw new ExpressionException(ExpressionErrorCode.TypeMismatch,
+            $"'{what}' is {Describe(kind)}, which is not inserted into text; pass it as a whole value instead.")
+    };
 }

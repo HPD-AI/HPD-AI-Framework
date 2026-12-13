@@ -242,6 +242,10 @@ public partial class GraphOrchestrator<TContext> : IGraphOrchestrator<TContext>
                     for (var index = op.Arguments.Count - 1; index >= 0; index--)
                         pending.Push(op.Arguments[index]);
                     break;
+                case Abstractions.Expressions.TextExpression text:
+                    for (var index = text.Parts.Count - 1; index >= 0; index--)
+                        pending.Push(text.Parts[index]);
+                    break;
             }
         }
         return null;

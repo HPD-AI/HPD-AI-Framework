@@ -131,6 +131,10 @@ public sealed class ExpressionRegistry
                     issues.Add(new ExpressionIssue(ExpressionErrorCode.InvalidArgument,
                         "An item is read only inside a list operator.", at));
                     return;
+                case TextExpression text:
+                    for (var index = 0; index < text.Parts.Count; index++)
+                        Visit(text.Parts[index], $"{at}.text[{index}]", depth);
+                    return;
                 case OperatorExpression op:
                     var here = $"{at}.{op.Operator}";
                     if (depth >= limits.Depth)
@@ -211,6 +215,7 @@ public sealed class ExpressionRegistry
             var produced = operand switch
             {
                 LiteralExpression literal => ExpressionValues.TypeOf(ExpressionValues.KindOf(literal.Value)),
+                TextExpression => ExpressionTypes.Text,
                 OperatorExpression op when Find(op.Operator) is { } inner => inner.Result,
                 _ => ExpressionTypes.Any
             };

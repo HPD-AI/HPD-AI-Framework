@@ -9,11 +9,12 @@ namespace HPD.Graph.Abstractions.Expressions;
 public static class ExpressionJson
 {
     public const string LiteralKey = "literal";
-    public const string PathKey = "path";
-    public const string ItemKey = "item";
 
-    /// <summary>Whether a name is one of the keys that are not operators.</summary>
-    public static bool IsReservedKey(string name) => name is LiteralKey or PathKey or ItemKey;
+    /// <summary>The name a reference starts with to read the current item of a list operator.</summary>
+    public const string ItemName = "item";
+
+    /// <summary>Whether a name is a key that is not an operator.</summary>
+    public static bool IsReservedKey(string name) => name is LiteralKey;
 
     /// <summary>Reads an expression. A malformed one throws <see cref="JsonException"/>.</summary>
     public static Expression Read(JsonElement json) => Read(json, "$");
@@ -37,21 +38,17 @@ public static class ExpressionJson
                 literal.Value.WriteTo(writer);
                 writer.WriteEndObject();
                 break;
+            case LiteralExpression { Value.ValueKind: JsonValueKind.String } text:
+                writer.WriteStringValue(Escape(text.Value.GetString()!));
+                break;
             case LiteralExpression literal:
                 literal.Value.WriteTo(writer);
                 break;
-            case PathExpression path:
-                writer.WriteStartObject();
-                writer.WriteString(PathKey, path.Path);
-                writer.WriteEndObject();
+            case PathExpression or ItemExpression:
+                writer.WriteStringValue(Reference(expression));
                 break;
-            case ItemExpression item:
-                writer.WriteStartObject();
-                if (item.Path is null)
-                    writer.WriteNull(ItemKey);
-                else
-                    writer.WriteString(ItemKey, item.Path);
-                writer.WriteEndObject();
+            case TextExpression text:
+                writer.WriteStringValue(Template(text));
                 break;
             case OperatorExpression op:
                 var options = ExpressionSyntax.Options(op);
@@ -89,11 +86,99 @@ public static class ExpressionJson
         return document.RootElement.Clone();
     }
 
+    /// <summary>
+    /// The written form of a reference: <c>${path}</c>, or <c>${item}</c> and <c>${item.field}</c> for the current item.
+    /// </summary>
+    public static string Reference(Expression reference) => reference switch
+    {
+        PathExpression path => "${" + path.Path + "}",
+        ItemExpression { Path: null } => "${" + ItemName + "}",
+        ItemExpression item => "${" + ItemName + "." + item.Path + "}",
+        _ => throw new ArgumentException("Not a reference.", nameof(reference))
+    };
+
+    /// <summary>Literal text as written: each <c>${</c> doubled to <c>$${</c>.</summary>
+    private static string Escape(string text) => text.Replace("${", "$${", StringComparison.Ordinal);
+
+    private static string Template(TextExpression text)
+    {
+        var builder = new StringBuilder();
+        foreach (var part in text.Parts)
+        {
+            if (part is LiteralExpression literal)
+            {
+                builder.Append(Escape(literal.Value.GetString()!));
+                continue;
+            }
+            // Literal text ending in '$' would join the reference after it into an escape.
+            if (builder.Length > 0 && builder[^1] == '$')
+                throw new ArgumentException("Text cannot have '$' just before a reference; it would read as an escape.");
+            builder.Append(Reference(part));
+        }
+        return builder.ToString();
+    }
+
+    /// <summary>
+    /// Reads a string: exactly one <c>${path}</c> is that reference, text with <c>${...}</c> among other text is a
+    /// <see cref="TextExpression"/>, <c>$${</c> is a literal <c>${</c>, and any other string is literal text.
+    /// </summary>
+    private static Expression ReadString(string text, string at)
+    {
+        if (!text.Contains("${", StringComparison.Ordinal))
+            return Text(text);
+
+        var parts = new List<Expression>();
+        var literal = new StringBuilder();
+        for (var index = 0; index < text.Length;)
+        {
+            if (string.CompareOrdinal(text, index, "$${", 0, 3) == 0)
+            {
+                literal.Append("${");
+                index += 3;
+                continue;
+            }
+            if (string.CompareOrdinal(text, index, "${", 0, 2) == 0)
+            {
+                var end = text.IndexOf('}', index + 2);
+                if (end < 0)
+                    throw new JsonException($"{at}: '${{' in \"{text}\" has no closing '}}'. Write '$${{' for a literal '${{'.");
+                var path = text[(index + 2)..end].Trim();
+                if (path.Length == 0)
+                    throw new JsonException($"{at}: \"{text}\" has an empty reference.");
+                if (literal.Length > 0)
+                {
+                    parts.Add(Text(literal.ToString()));
+                    literal.Clear();
+                }
+                parts.Add(path == ItemName ? new ItemExpression(null)
+                    : path.StartsWith(ItemName + ".", StringComparison.Ordinal) ? new ItemExpression(path[(ItemName.Length + 1)..])
+                    : new PathExpression(path));
+                index = end + 1;
+                continue;
+            }
+            literal.Append(text[index]);
+            index++;
+        }
+        if (literal.Length > 0)
+            parts.Add(Text(literal.ToString()));
+
+        return parts switch
+        {
+            [LiteralExpression only] => only,
+            [PathExpression or ItemExpression] => parts[0],
+            _ => new TextExpression(parts)
+        };
+    }
+
+    private static LiteralExpression Text(string text) => new(JsonSerializer.SerializeToElement(text, ExpressionJsonContext.Default.String));
+
     private static Expression Read(JsonElement json, string at)
     {
         switch (json.ValueKind)
         {
-            case JsonValueKind.Number or JsonValueKind.String or JsonValueKind.True or JsonValueKind.False or JsonValueKind.Null:
+            case JsonValueKind.String:
+                return ReadString(json.GetString()!, at);
+            case JsonValueKind.Number or JsonValueKind.True or JsonValueKind.False or JsonValueKind.Null:
                 return new LiteralExpression(json);
             case JsonValueKind.Array:
                 throw new JsonException(
@@ -114,7 +199,7 @@ public static class ExpressionJson
         if (count != 1)
         {
             throw new JsonException(
-                $"{at}: an expression object has exactly one key (an operator, \"path\", \"item\" or \"literal\"). " +
+                $"{at}: an expression object has exactly one key (an operator or \"literal\"). " +
                 "An object value is written {\"literal\": {...}}.");
         }
 
@@ -124,18 +209,6 @@ public static class ExpressionJson
         {
             case LiteralKey:
                 return new LiteralExpression(value);
-            case PathKey:
-                return value.ValueKind == JsonValueKind.String && !string.IsNullOrWhiteSpace(value.GetString())
-                    ? new PathExpression(value.GetString()!)
-                    : throw new JsonException($"{at}: \"path\" takes a path text.");
-            case ItemKey:
-                return value.ValueKind switch
-                {
-                    JsonValueKind.Null => new ItemExpression(null),
-                    JsonValueKind.String when !string.IsNullOrWhiteSpace(value.GetString()) =>
-                        new ItemExpression(value.GetString()),
-                    _ => throw new JsonException($"{at}: \"item\" takes a path text, or null for the item itself.")
-                };
         }
 
         if (string.IsNullOrWhiteSpace(name))
@@ -241,6 +314,12 @@ internal static class ExpressionDescription
             case ItemExpression item:
                 builder.Append(item.Path is null ? "item" : $"item.{item.Path}");
                 return;
+            case TextExpression text:
+                builder.Append('"');
+                foreach (var part in text.Parts)
+                    builder.Append(part is LiteralExpression literal ? literal.Value.GetString() : ExpressionJson.Reference(part));
+                builder.Append('"');
+                return;
             case OperatorExpression op:
                 var descriptor = ExpressionOperators.Find(op.Operator);
                 var options = descriptor is null ? null : ExpressionSyntax.Options(op, descriptor);
@@ -294,3 +373,6 @@ internal static class ExpressionDescription
         }
     }
 }
+
+[JsonSerializable(typeof(string))]
+internal sealed partial class ExpressionJsonContext : JsonSerializerContext;

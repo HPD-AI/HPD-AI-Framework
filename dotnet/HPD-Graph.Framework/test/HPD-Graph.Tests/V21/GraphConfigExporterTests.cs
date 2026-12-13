@@ -180,12 +180,12 @@ public sealed class GraphConfigExporterTests
     }
 
     [Theory]
-    [InlineData("""{"equals": [{"path": "field"}, 1]}""")]
-    [InlineData("""{"in": [{"path": "field"}, {"literal": [1, 2]}]}""")]
-    [InlineData("""{"matches": [{"path": "field"}, "^a", {"options": "ignoreCase,multiline"}]}""")]
-    [InlineData("""{"all": [{"exists": [{"path": "a"}]}, {"isNotEmpty": [{"path": "b"}]}]}""")]
-    [InlineData("""{"any": [{"exists": [{"path": "a"}]}, {"exists": [{"path": "b"}]}]}""")]
-    [InlineData("""{"not": [{"exists": [{"path": "a"}]}]}""")]
+    [InlineData("""{"equals": ["${field}", 1]}""")]
+    [InlineData("""{"in": ["${field}", {"literal": [1, 2]}]}""")]
+    [InlineData("""{"matches": ["${field}", "^a", {"options": "ignoreCase,multiline"}]}""")]
+    [InlineData("""{"all": [{"exists": ["${a}"]}, {"isNotEmpty": ["${b}"]}]}""")]
+    [InlineData("""{"any": [{"exists": ["${a}"]}, {"exists": ["${b}"]}]}""")]
+    [InlineData("""{"not": [{"exists": ["${a}"]}]}""")]
     public void Export_WritesTheConditionExpression(string json)
     {
         var graph = CreateSingleConditionGraph(Expr.Parse(json));
@@ -200,11 +200,11 @@ public sealed class GraphConfigExporterTests
     [Fact]
     public void Export_WritesUpstreamRulesAndDefaults()
     {
-        var graph = CreateSingleConditionGraph(Expr.Parse("""{"isTrue": {"path": "ok"}}""")) with
+        var graph = CreateSingleConditionGraph(Expr.Parse("""{"isTrue": "${ok}"}""")) with
         {
             Edges =
             [
-                new Edge { From = "START", To = "work", Upstream = UpstreamRule.AllDoneOneSuccess, When = Expr.Parse("""{"isTrue": {"path": "ok"}}""") },
+                new Edge { From = "START", To = "work", Upstream = UpstreamRule.AllDoneOneSuccess, When = Expr.Parse("""{"isTrue": "${ok}"}""") },
                 new Edge { From = "START", To = "END", IsDefault = true }
             ]
         };
@@ -212,7 +212,7 @@ public sealed class GraphConfigExporterTests
         var edges = _exporter.Export(graph).Edges;
 
         edges[0].Upstream.Should().Be(UpstreamRule.AllDoneOneSuccess);
-        edges[0].When.Should().Be(Expr.Parse("""{"isTrue": {"path": "ok"}}"""));
+        edges[0].When.Should().Be(Expr.Parse("""{"isTrue": "${ok}"}"""));
         edges[1].IsDefault.Should().BeTrue();
         edges[1].When.Should().BeNull();
     }
@@ -221,7 +221,7 @@ public sealed class GraphConfigExporterTests
     public void Export_CompileExportCompile_GivesTheSameExpressions()
     {
         var graph = CreateSingleConditionGraph(Expr.Parse(
-            """{"all": [{"gt": [{"path": "a.count"}, 9007199254740993]}, {"equals": [{"path": "s"}, "open", {"ignoreCase": true}]}, {"contains": [{"path": "l"}, {"literal": {"k": [1, 2.50]}}]}]}""")) with
+            """{"all": [{"gt": ["${a.count}", 9007199254740993]}, {"equals": ["${s}", "open", {"ignoreCase": true}]}, {"contains": ["${l}", {"literal": {"k": [1, 2.50]}}]}]}""")) with
         {
             Nodes = [StartNode(), new Node { Id = "work", Name = "Work", Type = NodeType.Handler, HandlerName = "work_handler" }, EndNode()]
         };

@@ -36,22 +36,22 @@ public class ExpressionOperatorTests
     private static bool Holds(string json) => (bool)Eval(json)!;
 
     [Theory]
-    [InlineData("""{"equals": [{"path": "text"}, "Ready"]}""", true)]
-    [InlineData("""{"equals": [{"path": "text"}, "ready"]}""", false)]
-    [InlineData("""{"equals": [{"path": "text"}, "ready", {"ignoreCase": true}]}""", true)]
-    [InlineData("""{"notEquals": [{"path": "text"}, "Draft"]}""", true)]
-    [InlineData("""{"equals": [{"path": "number"}, 5.0]}""", true)]
-    [InlineData("""{"equals": [{"path": "tags"}, {"literal": ["a", "b"]}]}""", true)]
-    [InlineData("""{"equals": [{"path": "risk"}, {"literal": {"level": "high"}}]}""", true)]
-    [InlineData("""{"equals": [{"path": "json.labels"}, {"list": ["bug", "ui"]}]}""", true)]
-    [InlineData("""{"gt": [{"path": "number"}, 4]}""", true)]
-    [InlineData("""{"gte": [{"path": "number"}, 5]}""", true)]
-    [InlineData("""{"lt": [{"path": "json.score"}, 7]}""", false)]
-    [InlineData("""{"lte": [{"path": "json.score"}, 7]}""", true)]
-    [InlineData("""{"gt": [{"path": "text"}, "Draft"]}""", true)]
-    [InlineData("""{"lt": [{"path": "text"}, "ready", {"ignoreCase": true}]}""", false)]
-    [InlineData("""{"between": [{"path": "number"}, 5, 10]}""", true)]
-    [InlineData("""{"between": [{"path": "number"}, 6, 10]}""", false)]
+    [InlineData("""{"equals": ["${text}", "Ready"]}""", true)]
+    [InlineData("""{"equals": ["${text}", "ready"]}""", false)]
+    [InlineData("""{"equals": ["${text}", "ready", {"ignoreCase": true}]}""", true)]
+    [InlineData("""{"notEquals": ["${text}", "Draft"]}""", true)]
+    [InlineData("""{"equals": ["${number}", 5.0]}""", true)]
+    [InlineData("""{"equals": ["${tags}", {"literal": ["a", "b"]}]}""", true)]
+    [InlineData("""{"equals": ["${risk}", {"literal": {"level": "high"}}]}""", true)]
+    [InlineData("""{"equals": ["${json.labels}", {"list": ["bug", "ui"]}]}""", true)]
+    [InlineData("""{"gt": ["${number}", 4]}""", true)]
+    [InlineData("""{"gte": ["${number}", 5]}""", true)]
+    [InlineData("""{"lt": ["${json.score}", 7]}""", false)]
+    [InlineData("""{"lte": ["${json.score}", 7]}""", true)]
+    [InlineData("""{"gt": ["${text}", "Draft"]}""", true)]
+    [InlineData("""{"lt": ["${text}", "ready", {"ignoreCase": true}]}""", false)]
+    [InlineData("""{"between": ["${number}", 5, 10]}""", true)]
+    [InlineData("""{"between": ["${number}", 6, 10]}""", false)]
     public void ComparisonsCompareValuesOfOneType(string json, bool expected) =>
         Holds(json).Should().Be(expected);
 
@@ -66,110 +66,110 @@ public class ExpressionOperatorTests
             ["longer"] = TimeSpan.FromHours(1)
         };
 
-        ((bool)Eval("""{"lt": [{"path": "earlier"}, {"path": "when"}]}""", outputs)!).Should().BeTrue();
-        ((bool)Eval("""{"equals": [{"path": "sameInstant"}, {"path": "when"}]}""", outputs)!).Should().BeTrue();
-        ((bool)Eval("""{"gt": [{"path": "day"}, {"path": "yesterday"}]}""", outputs)!).Should().BeTrue();
-        ((bool)Eval("""{"lt": [{"path": "took"}, {"path": "longer"}]}""", outputs)!).Should().BeTrue();
-        Fails("""{"lt": [{"path": "day"}, {"path": "when"}]}""", outputs).Code.Should().Be(ExpressionErrorCode.TypeMismatch);
+        ((bool)Eval("""{"lt": ["${earlier}", "${when}"]}""", outputs)!).Should().BeTrue();
+        ((bool)Eval("""{"equals": ["${sameInstant}", "${when}"]}""", outputs)!).Should().BeTrue();
+        ((bool)Eval("""{"gt": ["${day}", "${yesterday}"]}""", outputs)!).Should().BeTrue();
+        ((bool)Eval("""{"lt": ["${took}", "${longer}"]}""", outputs)!).Should().BeTrue();
+        Fails("""{"lt": ["${day}", "${when}"]}""", outputs).Code.Should().Be(ExpressionErrorCode.TypeMismatch);
     }
 
     [Theory]
     [InlineData("""{"gt": ["5", 4]}""")]
-    [InlineData("""{"gt": [{"path": "text"}, 4]}""")]
-    [InlineData("""{"equals": [{"path": "number"}, "5"]}""")]
-    [InlineData("""{"notEquals": [{"path": "number"}, "5"]}""")]
-    [InlineData("""{"equals": [{"path": "flag"}, "true"]}""")]
-    [InlineData("""{"gt": [{"path": "flag"}, false]}""")]
-    [InlineData("""{"gt": [{"path": "tags"}, {"literal": []}]}""")]
-    [InlineData("""{"isTrue": {"path": "text"}}""")]
-    [InlineData("""{"startsWith": [{"path": "number"}, "5"]}""")]
-    [InlineData("""{"contains": [{"path": "text"}, 5]}""")]
-    [InlineData("""{"in": [{"path": "text"}, "Ready"]}""")]
-    [InlineData("""{"containsAny": [{"path": "tags"}, "a"]}""")]
-    [InlineData("""{"isEmpty": {"path": "number"}}""")]
+    [InlineData("""{"gt": ["${text}", 4]}""")]
+    [InlineData("""{"equals": ["${number}", "5"]}""")]
+    [InlineData("""{"notEquals": ["${number}", "5"]}""")]
+    [InlineData("""{"equals": ["${flag}", "true"]}""")]
+    [InlineData("""{"gt": ["${flag}", false]}""")]
+    [InlineData("""{"gt": ["${tags}", {"literal": []}]}""")]
+    [InlineData("""{"isTrue": "${text}"}""")]
+    [InlineData("""{"startsWith": ["${number}", "5"]}""")]
+    [InlineData("""{"contains": ["${text}", 5]}""")]
+    [InlineData("""{"in": ["${text}", "Ready"]}""")]
+    [InlineData("""{"containsAny": ["${tags}", "a"]}""")]
+    [InlineData("""{"isEmpty": "${number}"}""")]
     [InlineData("""{"all": [true, "yes"]}""")]
     [InlineData("""{"concat": ["a", 1]}""")]
     public void ThereIsNoImplicitConversion(string json) =>
         Fails(json).Code.Should().Be(ExpressionErrorCode.TypeMismatch);
 
     [Theory]
-    [InlineData("""{"equals": [{"path": "absent"}, "x"]}""")]
-    [InlineData("""{"notEquals": [{"path": "absent"}, "x"]}""")]
-    [InlineData("""{"gt": [{"path": "absent"}, 1]}""")]
-    [InlineData("""{"in": [{"path": "absent"}, {"literal": ["x"]}]}""")]
-    [InlineData("""{"notIn": [{"path": "absent"}, {"literal": ["x"]}]}""")]
-    [InlineData("""{"isTrue": {"path": "absent"}}""")]
-    [InlineData("""{"isFalse": {"path": "absent"}}""")]
-    [InlineData("""{"isEmpty": {"path": "absent"}}""")]
-    [InlineData("""{"isNotEmpty": {"path": "absent"}}""")]
-    [InlineData("""{"contains": [{"path": "absent"}, "x"]}""")]
-    [InlineData("""{"startsWith": [{"path": "absent"}, "x"]}""")]
-    [InlineData("""{"matches": [{"path": "absent"}, "x"]}""")]
-    [InlineData("""{"equals": [{"path": "nothing"}, "x"]}""")]
-    [InlineData("""{"isTrue": {"path": "nothing"}}""")]
-    [InlineData("""{"not": {"equals": [{"path": "absent"}, "x"]}}""")]
-    [InlineData("""{"path": "absent"}""")]
+    [InlineData("""{"equals": ["${absent}", "x"]}""")]
+    [InlineData("""{"notEquals": ["${absent}", "x"]}""")]
+    [InlineData("""{"gt": ["${absent}", 1]}""")]
+    [InlineData("""{"in": ["${absent}", {"literal": ["x"]}]}""")]
+    [InlineData("""{"notIn": ["${absent}", {"literal": ["x"]}]}""")]
+    [InlineData("""{"isTrue": "${absent}"}""")]
+    [InlineData("""{"isFalse": "${absent}"}""")]
+    [InlineData("""{"isEmpty": "${absent}"}""")]
+    [InlineData("""{"isNotEmpty": "${absent}"}""")]
+    [InlineData("""{"contains": ["${absent}", "x"]}""")]
+    [InlineData("""{"startsWith": ["${absent}", "x"]}""")]
+    [InlineData("""{"matches": ["${absent}", "x"]}""")]
+    [InlineData("""{"equals": ["${nothing}", "x"]}""")]
+    [InlineData("""{"isTrue": "${nothing}"}""")]
+    [InlineData("""{"not": {"equals": ["${absent}", "x"]}}""")]
+    [InlineData("\"${absent}\"")]
     public void AMissingOrNullOperandIsMissingValue_NotFalse(string json) =>
         Fails(json).Code.Should().Be(ExpressionErrorCode.MissingValue);
 
     [Fact]
     public void OnlyExistenceTestsAcceptAMissingPath()
     {
-        Holds("""{"exists": {"path": "text"}}""").Should().BeTrue();
-        Holds("""{"exists": {"path": "absent"}}""").Should().BeFalse();
-        Holds("""{"exists": {"path": "nothing"}}""").Should().BeFalse();
-        Holds("""{"notExists": {"path": "absent"}}""").Should().BeTrue();
-        Holds("""{"notExists": {"path": "nothing"}}""").Should().BeTrue();
-        Holds("""{"notExists": {"path": "risk.level"}}""").Should().BeFalse();
-        Holds("""{"isNull": {"path": "nothing"}}""").Should().BeTrue();
-        Holds("""{"isNull": {"path": "absent"}}""").Should().BeTrue();
-        Holds("""{"isNull": {"path": "number"}}""").Should().BeFalse();
+        Holds("""{"exists": "${text}"}""").Should().BeTrue();
+        Holds("""{"exists": "${absent}"}""").Should().BeFalse();
+        Holds("""{"exists": "${nothing}"}""").Should().BeFalse();
+        Holds("""{"notExists": "${absent}"}""").Should().BeTrue();
+        Holds("""{"notExists": "${nothing}"}""").Should().BeTrue();
+        Holds("""{"notExists": "${risk.level}"}""").Should().BeFalse();
+        Holds("""{"isNull": "${nothing}"}""").Should().BeTrue();
+        Holds("""{"isNull": "${absent}"}""").Should().BeTrue();
+        Holds("""{"isNull": "${number}"}""").Should().BeFalse();
     }
 
     [Fact]
     public void MembershipBooleanAndEmptiness()
     {
-        Holds("""{"in": [{"path": "text"}, {"literal": ["Draft", "Ready"]}]}""").Should().BeTrue();
-        Holds("""{"in": [{"path": "text"}, {"literal": ["READY"]}, {"ignoreCase": true}]}""").Should().BeTrue();
-        Holds("""{"in": [{"path": "number"}, {"literal": ["5", 5.0]}]}""").Should().BeTrue();
-        Holds("""{"notIn": [{"path": "text"}, {"literal": ["Draft"]}]}""").Should().BeTrue();
-        Holds("""{"notIn": [{"path": "text"}, {"literal": ["Ready"]}]}""").Should().BeFalse();
-        Holds("""{"isTrue": {"path": "flag"}}""").Should().BeTrue();
-        Holds("""{"isFalse": {"path": "flag"}}""").Should().BeFalse();
-        Holds("""{"isEmpty": {"path": "empty"}}""").Should().BeTrue();
+        Holds("""{"in": ["${text}", {"literal": ["Draft", "Ready"]}]}""").Should().BeTrue();
+        Holds("""{"in": ["${text}", {"literal": ["READY"]}, {"ignoreCase": true}]}""").Should().BeTrue();
+        Holds("""{"in": ["${number}", {"literal": ["5", 5.0]}]}""").Should().BeTrue();
+        Holds("""{"notIn": ["${text}", {"literal": ["Draft"]}]}""").Should().BeTrue();
+        Holds("""{"notIn": ["${text}", {"literal": ["Ready"]}]}""").Should().BeFalse();
+        Holds("""{"isTrue": "${flag}"}""").Should().BeTrue();
+        Holds("""{"isFalse": "${flag}"}""").Should().BeFalse();
+        Holds("""{"isEmpty": "${empty}"}""").Should().BeTrue();
         Holds("""{"isEmpty": "  "}""").Should().BeTrue();
         Holds("""{"isEmpty": {"literal": {}}}""").Should().BeTrue();
-        Holds("""{"isNotEmpty": {"path": "tags"}}""").Should().BeTrue();
-        Holds("""{"isNotEmpty": {"path": "risk"}}""").Should().BeTrue();
+        Holds("""{"isNotEmpty": "${tags}"}""").Should().BeTrue();
+        Holds("""{"isNotEmpty": "${risk}"}""").Should().BeTrue();
     }
 
     [Fact]
     public void ContainmentCoversTextAndLists()
     {
-        Holds("""{"contains": [{"path": "text"}, "ead"]}""").Should().BeTrue();
-        Holds("""{"contains": [{"path": "text"}, "EAD"]}""").Should().BeFalse();
-        Holds("""{"contains": [{"path": "text"}, "EAD", {"ignoreCase": true}]}""").Should().BeTrue();
-        Holds("""{"contains": [{"path": "tags"}, "a"]}""").Should().BeTrue();
-        Holds("""{"contains": [{"path": "json.labels"}, "bug"]}""").Should().BeTrue();
-        Holds("""{"contains": [{"path": "tags"}, "z"]}""").Should().BeFalse();
-        Holds("""{"containsAny": [{"path": "tags"}, {"literal": ["z", "b"]}]}""").Should().BeTrue();
-        Holds("""{"containsAny": [{"path": "tags"}, {"literal": ["z"]}]}""").Should().BeFalse();
-        Holds("""{"containsAll": [{"path": "tags"}, {"literal": ["a", "b"]}]}""").Should().BeTrue();
-        Holds("""{"containsAll": [{"path": "tags"}, {"literal": ["a", "z"]}]}""").Should().BeFalse();
-        Holds("""{"containsAny": [{"path": "text"}, {"literal": ["xyz", "dy"]}]}""").Should().BeTrue();
-        Holds("""{"containsAll": [{"path": "text"}, {"literal": ["Re", "dy"]}]}""").Should().BeTrue();
-        Holds("""{"startsWith": [{"path": "text"}, "Rea"]}""").Should().BeTrue();
-        Holds("""{"startsWith": [{"path": "text"}, "rea"]}""").Should().BeFalse();
-        Holds("""{"startsWith": [{"path": "text"}, "rea", {"ignoreCase": true}]}""").Should().BeTrue();
-        Holds("""{"endsWith": [{"path": "text"}, "DY", {"ignoreCase": true}]}""").Should().BeTrue();
+        Holds("""{"contains": ["${text}", "ead"]}""").Should().BeTrue();
+        Holds("""{"contains": ["${text}", "EAD"]}""").Should().BeFalse();
+        Holds("""{"contains": ["${text}", "EAD", {"ignoreCase": true}]}""").Should().BeTrue();
+        Holds("""{"contains": ["${tags}", "a"]}""").Should().BeTrue();
+        Holds("""{"contains": ["${json.labels}", "bug"]}""").Should().BeTrue();
+        Holds("""{"contains": ["${tags}", "z"]}""").Should().BeFalse();
+        Holds("""{"containsAny": ["${tags}", {"literal": ["z", "b"]}]}""").Should().BeTrue();
+        Holds("""{"containsAny": ["${tags}", {"literal": ["z"]}]}""").Should().BeFalse();
+        Holds("""{"containsAll": ["${tags}", {"literal": ["a", "b"]}]}""").Should().BeTrue();
+        Holds("""{"containsAll": ["${tags}", {"literal": ["a", "z"]}]}""").Should().BeFalse();
+        Holds("""{"containsAny": ["${text}", {"literal": ["xyz", "dy"]}]}""").Should().BeTrue();
+        Holds("""{"containsAll": ["${text}", {"literal": ["Re", "dy"]}]}""").Should().BeTrue();
+        Holds("""{"startsWith": ["${text}", "Rea"]}""").Should().BeTrue();
+        Holds("""{"startsWith": ["${text}", "rea"]}""").Should().BeFalse();
+        Holds("""{"startsWith": ["${text}", "rea", {"ignoreCase": true}]}""").Should().BeTrue();
+        Holds("""{"endsWith": ["${text}", "DY", {"ignoreCase": true}]}""").Should().BeTrue();
     }
 
     [Fact]
     public void RegularExpressionsMatch_WithOptions_AndABadPatternIsInvalid()
     {
-        Holds("""{"matches": [{"path": "text"}, "^Rea"]}""").Should().BeTrue();
-        Holds("""{"matches": [{"path": "text"}, "^rea"]}""").Should().BeFalse();
-        Holds("""{"matches": [{"path": "text"}, "^rea", {"options": "ignoreCase"}]}""").Should().BeTrue();
+        Holds("""{"matches": ["${text}", "^Rea"]}""").Should().BeTrue();
+        Holds("""{"matches": ["${text}", "^rea"]}""").Should().BeFalse();
+        Holds("""{"matches": ["${text}", "^rea", {"options": "ignoreCase"}]}""").Should().BeTrue();
         Holds("""{"matches": ["a\nb", "^b$", {"options": "multiline"}]}""").Should().BeTrue();
         Holds("""{"matches": ["a\nb", "^b$"]}""").Should().BeFalse();
         Fails("""{"matches": ["a", "("]}""").Code.Should().Be(ExpressionErrorCode.InvalidArgument);
@@ -178,24 +178,24 @@ public class ExpressionOperatorTests
     [Fact]
     public void LogicShortCircuits()
     {
-        Holds("""{"all": [{"isTrue": {"path": "flag"}}, {"gt": [{"path": "number"}, 1]}]}""").Should().BeTrue();
-        Holds("""{"all": [{"isFalse": {"path": "flag"}}, {"gt": [{"path": "absent"}, 1]}]}""").Should().BeFalse();
-        Holds("""{"any": [{"isTrue": {"path": "flag"}}, {"gt": [{"path": "absent"}, 1]}]}""").Should().BeTrue();
+        Holds("""{"all": [{"isTrue": "${flag}"}, {"gt": ["${number}", 1]}]}""").Should().BeTrue();
+        Holds("""{"all": [{"isFalse": "${flag}"}, {"gt": ["${absent}", 1]}]}""").Should().BeFalse();
+        Holds("""{"any": [{"isTrue": "${flag}"}, {"gt": ["${absent}", 1]}]}""").Should().BeTrue();
         Holds("""{"any": [false, false]}""").Should().BeFalse();
-        Holds("""{"not": {"isTrue": {"path": "flag"}}}""").Should().BeFalse();
-        Fails("""{"any": [false, {"gt": [{"path": "absent"}, 1]}]}""").Code.Should().Be(ExpressionErrorCode.MissingValue);
+        Holds("""{"not": {"isTrue": "${flag}"}}""").Should().BeFalse();
+        Fails("""{"any": [false, {"gt": ["${absent}", 1]}]}""").Code.Should().Be(ExpressionErrorCode.MissingValue);
     }
 
     [Theory]
-    [InlineData("""{"concat": ["a", {"path": "text"}, "!"]}""", "aReady!")]
-    [InlineData("""{"lower": {"path": "text"}}""", "ready")]
-    [InlineData("""{"upper": {"path": "text"}}""", "READY")]
+    [InlineData("""{"concat": ["a", "${text}", "!"]}""", "aReady!")]
+    [InlineData("""{"lower": "${text}"}""", "ready")]
+    [InlineData("""{"upper": "${text}"}""", "READY")]
     [InlineData("""{"trim": "  x  "}""", "x")]
-    [InlineData("""{"substring": [{"path": "text"}, 1]}""", "eady")]
-    [InlineData("""{"substring": [{"path": "text"}, 1, 3]}""", "ead")]
-    [InlineData("""{"substring": [{"path": "text"}, 5]}""", "")]
+    [InlineData("""{"substring": ["${text}", 1]}""", "eady")]
+    [InlineData("""{"substring": ["${text}", 1, 3]}""", "ead")]
+    [InlineData("""{"substring": ["${text}", 5]}""", "")]
     [InlineData("""{"join": [{"split": ["a,b,c", ","]}, "-"]}""", "a-b-c")]
-    [InlineData("""{"join": [{"path": "json.labels"}, ", "]}""", "bug, ui")]
+    [InlineData("""{"join": ["${json.labels}", ", "]}""", "bug, ui")]
     [InlineData("""{"replace": ["a-b-c", "-", "+"]}""", "a+b+c")]
     [InlineData("""{"padStart": ["7", 3, "0"]}""", "007")]
     [InlineData("""{"padStart": ["7", 4, "ab"]}""", "aba7")]
@@ -207,9 +207,9 @@ public class ExpressionOperatorTests
     [Fact]
     public void TextOperatorsReportTheirDomain()
     {
-        Eval("""{"indexOf": [{"path": "text"}, "ady"]}""").Should().Be((ExactNumber)2);
-        Eval("""{"indexOf": [{"path": "text"}, "ADY", {"ignoreCase": true}]}""").Should().Be((ExactNumber)2);
-        Eval("""{"indexOf": [{"path": "text"}, "z"]}""").Should().Be((ExactNumber)(-1));
+        Eval("""{"indexOf": ["${text}", "ady"]}""").Should().Be((ExactNumber)2);
+        Eval("""{"indexOf": ["${text}", "ADY", {"ignoreCase": true}]}""").Should().Be((ExactNumber)2);
+        Eval("""{"indexOf": ["${text}", "z"]}""").Should().Be((ExactNumber)(-1));
         Eval("""{"split": ["a,b", ","]}""").Should().BeEquivalentTo(new object[] { "a", "b" });
         Fails("""{"substring": ["abc", 4]}""").Code.Should().Be(ExpressionErrorCode.InvalidArgument);
         Fails("""{"substring": ["abc", 1, 3]}""").Code.Should().Be(ExpressionErrorCode.InvalidArgument);
@@ -223,22 +223,22 @@ public class ExpressionOperatorTests
     [Fact]
     public void ListBuildsAListFromExpressions()
     {
-        var list = (IReadOnlyList<object?>)Eval("""{"list": [{"path": "text"}, 1, null]}""")!;
+        var list = (IReadOnlyList<object?>)Eval("""{"list": ["${text}", 1, null]}""")!;
         list.Should().HaveCount(3);
         list[0].Should().Be("Ready");
         ((JsonElement)list[1]!).GetRawText().Should().Be("1");
         ((JsonElement)list[2]!).ValueKind.Should().Be(JsonValueKind.Null);
         Eval("""{"list": []}""").Should().BeEquivalentTo(Array.Empty<object>());
-        Fails("""{"list": [{"path": "absent"}]}""").Code.Should().Be(ExpressionErrorCode.MissingValue);
+        Fails("""{"list": ["${absent}"]}""").Code.Should().Be(ExpressionErrorCode.MissingValue);
     }
 
     [Fact]
     public void AConditionMustComputeABoolean()
     {
-        var act = () => ExpressionEvaluator.Test(ExpressionJson.Parse("""{"path": "text"}"""), new ExpressionScope { Outputs = Outputs });
+        var act = () => ExpressionEvaluator.Test(ExpressionJson.Parse("\"${text}\""), new ExpressionScope { Outputs = Outputs });
 
         act.Should().Throw<ExpressionException>().Which.Code.Should().Be(ExpressionErrorCode.TypeMismatch);
-        ExpressionEvaluator.Test(ExpressionJson.Parse("""{"path": "flag"}"""), new ExpressionScope { Outputs = Outputs })
+        ExpressionEvaluator.Test(ExpressionJson.Parse("\"${flag}\""), new ExpressionScope { Outputs = Outputs })
             .Should().BeTrue();
     }
 
@@ -313,7 +313,7 @@ public class ExpressionRegistryTests
     {
         var names = ExpressionOperators.Descriptors.Select(descriptor => descriptor.Name).ToHashSet();
 
-        names.Should().NotContain(["literal", "path", "item"]);
+        names.Should().NotContain(["literal", "item"]);
         ExpressionOperators.Descriptors.SelectMany(descriptor => descriptor.Options).Select(option => option.Name)
             .Should().NotIntersectWith(names, "an options object is told from an operator by its keys");
     }
@@ -327,16 +327,16 @@ public class ExpressionRegistryTests
     [InlineData("""{"gt": ["5", 4]}""", ExpressionErrorCode.TypeMismatch)]
     [InlineData("""{"isTrue": "yes"}""", ExpressionErrorCode.TypeMismatch)]
     [InlineData("""{"isTrue": {"concat": ["a"]}}""", ExpressionErrorCode.TypeMismatch)]
-    [InlineData("""{"equals": [{"path": "a"}, null]}""", ExpressionErrorCode.MissingValue)]
-    [InlineData("""{"equals": [{"path": "a"}, "x", {"ignoreCase": "yes"}]}""", ExpressionErrorCode.TypeMismatch)]
-    [InlineData("""{"matches": [{"path": "a"}, "x", {"options": "multiline,bogus"}]}""", ExpressionErrorCode.InvalidArgument)]
-    [InlineData("""{"equals": [{"item": "x"}, 1]}""", ExpressionErrorCode.InvalidArgument)]
+    [InlineData("""{"equals": ["${a}", null]}""", ExpressionErrorCode.MissingValue)]
+    [InlineData("""{"equals": ["${a}", "x", {"ignoreCase": "yes"}]}""", ExpressionErrorCode.TypeMismatch)]
+    [InlineData("""{"matches": ["${a}", "x", {"options": "multiline,bogus"}]}""", ExpressionErrorCode.InvalidArgument)]
+    [InlineData("""{"equals": ["${item.x}", 1]}""", ExpressionErrorCode.InvalidArgument)]
     public void ProblemsAreFoundWhenLoaded(string json, ExpressionErrorCode code) =>
         Check(json).Select(issue => issue.Code).Should().Contain(code);
 
     [Fact]
     public void AValidExpressionHasNoProblems() =>
-        Check("""{"all": [{"equals": [{"path": "s"}, "open", {"ignoreCase": true}]}, {"isNull": null}, {"gt": [{"path": "n"}, 1]}]}""")
+        Check("""{"all": [{"equals": ["${s}", "open", {"ignoreCase": true}]}, {"isNull": null}, {"gt": ["${n}", 1]}]}""")
             .Should().BeEmpty();
 
     [Fact]
@@ -351,26 +351,26 @@ public class ExpressionRegistryTests
     [Fact]
     public void AnOptionsObjectIsTheLastArgumentAndRoundTrips()
     {
-        var expression = (OperatorExpression)ExpressionJson.Parse("""{"equals": [{"path": "a"}, "x", {"ignoreCase": true}]}""");
+        var expression = (OperatorExpression)ExpressionJson.Parse("""{"equals": ["${a}", "x", {"ignoreCase": true}]}""");
 
         ExpressionSyntax.Options(expression)!.Value.GetProperty("ignoreCase").GetBoolean().Should().BeTrue();
         ExpressionSyntax.Operands(expression, ExpressionOperators.Find("equals")).Should().HaveCount(2);
-        ExpressionJson.ToJson(expression).Should().Be("""{"equals":[{"path":"a"},"x",{"ignoreCase":true}]}""");
+        ExpressionJson.ToJson(expression).Should().Be("""{"equals":["${a}","x",{"ignoreCase":true}]}""");
         expression.GetDescription().Should().Be("""a == "x" [ignoreCase]""");
 
         // In operand position an object is an operand, written as a literal.
-        var operand = (OperatorExpression)ExpressionJson.Parse("""{"equals": [{"path": "a"}, {"literal": {"ignoreCase": true}}]}""");
+        var operand = (OperatorExpression)ExpressionJson.Parse("""{"equals": ["${a}", {"literal": {"ignoreCase": true}}]}""");
         ExpressionSyntax.Options(operand).Should().BeNull();
-        ExpressionJson.ToJson(operand).Should().Be("""{"equals":[{"path":"a"},{"literal":{"ignoreCase":true}}]}""");
+        ExpressionJson.ToJson(operand).Should().Be("""{"equals":["${a}",{"literal":{"ignoreCase":true}}]}""");
     }
 
     [Fact]
     public void DescriptionsAreGeneratedFromTheRegistry()
     {
-        ExpressionJson.Parse("""{"gte": [{"path": "score"}, 10]}""").GetDescription().Should().Be("score >= 10");
-        ExpressionJson.Parse("""{"all": [{"equals": [{"path": "s"}, "open"]}, {"not": {"isTrue": {"path": "ok"}}}]}""")
+        ExpressionJson.Parse("""{"gte": ["${score}", 10]}""").GetDescription().Should().Be("score >= 10");
+        ExpressionJson.Parse("""{"all": [{"equals": ["${s}", "open"]}, {"not": {"isTrue": "${ok}"}}]}""")
             .GetDescription().Should().Be("""(s == "open") and (not isTrue(ok))""");
-        ExpressionJson.Parse("""{"between": [{"path": "n"}, 1, 5]}""").GetDescription().Should().Be("between(n, 1, 5)");
-        ExpressionJson.Parse("""{"custom": [{"item": "x"}]}""").GetDescription().Should().Be("custom(item.x)");
+        ExpressionJson.Parse("""{"between": ["${n}", 1, 5]}""").GetDescription().Should().Be("between(n, 1, 5)");
+        ExpressionJson.Parse("""{"custom": ["${item.x}"]}""").GetDescription().Should().Be("custom(item.x)");
     }
 }

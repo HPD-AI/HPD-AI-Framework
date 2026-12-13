@@ -123,15 +123,17 @@ public class ExactNumberTests
     }
 
     [Fact]
-    public void SizeIsBoundedByTheIntegerSizeLimit()
+    public void RangeIsTheLargestFiniteDouble_AndDigitsAreLimited()
     {
-        ((ExactNumber)BigInteger.Pow(2, 4095)).FitsIn(4096).Should().BeTrue();
-        ((ExactNumber)BigInteger.Pow(2, 4096)).FitsIn(4096).Should().BeFalse();
-        N("1e1233").FitsIn(4096).Should().BeTrue();
-        N("1e1234").FitsIn(4096).Should().BeFalse();
-        N("1e-1233").FitsIn(4096).Should().BeTrue();
-        N("1e-1234").FitsIn(4096).Should().BeFalse();
-        N("1e309").FitsIn(4096).Should().BeTrue();
+        ExactNumber.From(double.MaxValue).FitsIn(1000).Should().BeTrue();
+        N("-1.7976931348623157e308").FitsIn(1000).Should().BeTrue();
+        N("1.7976931348623158e308").FitsIn(1000).Should().BeFalse();
+        N("1e309").FitsIn(1000).Should().BeFalse();
+        (N("1e308") * 10).FitsIn(1000).Should().BeFalse("1e308 * 10 is number_out_of_range");
+        N("1e-400").FitsIn(1000).Should().BeTrue("only the magnitude is capped");
+        N("0." + new string('1', 1000)).FitsIn(1000).Should().BeTrue();
+        N("0." + new string('1', 1001)).FitsIn(1000).Should().BeFalse("it has 1,001 significant digits");
+        N("9007199254740993").FitsIn(1000).Should().BeTrue();
     }
 
     [Fact]

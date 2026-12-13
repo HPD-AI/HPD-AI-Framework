@@ -331,30 +331,30 @@ public sealed class GraphConfigCompilerTests
 
     // Each former condition kind has its operator; a condition compiles to the same expression.
     [Theory]
-    [InlineData("""{"equals": [{"path": "field"}, 1]}""")]
-    [InlineData("""{"notEquals": [{"path": "field"}, 1]}""")]
-    [InlineData("""{"gt": [{"path": "field"}, 1]}""")]
-    [InlineData("""{"gte": [{"path": "field"}, 1]}""")]
-    [InlineData("""{"lt": [{"path": "field"}, 1]}""")]
-    [InlineData("""{"lte": [{"path": "field"}, 1]}""")]
-    [InlineData("""{"contains": [{"path": "field"}, 1]}""")]
-    [InlineData("""{"containsAny": [{"path": "field"}, {"literal": [1]}]}""")]
-    [InlineData("""{"containsAll": [{"path": "field"}, {"literal": [1]}]}""")]
-    [InlineData("""{"startsWith": [{"path": "field"}, "a", {"ignoreCase": true}]}""")]
-    [InlineData("""{"endsWith": [{"path": "field"}, "a"]}""")]
-    [InlineData("""{"matches": [{"path": "field"}, "^a", {"options": "multiline"}]}""")]
-    [InlineData("""{"exists": [{"path": "field"}]}""")]
-    [InlineData("""{"notExists": [{"path": "field"}]}""")]
-    [InlineData("""{"isEmpty": [{"path": "field"}]}""")]
-    [InlineData("""{"isNotEmpty": [{"path": "field"}]}""")]
-    [InlineData("""{"in": [{"path": "field"}, {"literal": [1, 2]}]}""")]
-    [InlineData("""{"notIn": [{"path": "field"}, {"literal": [1, 2]}]}""")]
-    [InlineData("""{"isTrue": [{"path": "field"}]}""")]
-    [InlineData("""{"isFalse": [{"path": "field"}]}""")]
-    [InlineData("""{"all": [{"exists": [{"path": "a"}]}, {"isNotEmpty": [{"path": "b"}]}]}""")]
-    [InlineData("""{"any": [{"exists": [{"path": "a"}]}, {"exists": [{"path": "b"}]}]}""")]
-    [InlineData("""{"not": [{"exists": [{"path": "a"}]}]}""")]
-    [InlineData("""{"riskAbove": [{"path": "score"}, 7]}""")]
+    [InlineData("""{"equals": ["${field}", 1]}""")]
+    [InlineData("""{"notEquals": ["${field}", 1]}""")]
+    [InlineData("""{"gt": ["${field}", 1]}""")]
+    [InlineData("""{"gte": ["${field}", 1]}""")]
+    [InlineData("""{"lt": ["${field}", 1]}""")]
+    [InlineData("""{"lte": ["${field}", 1]}""")]
+    [InlineData("""{"contains": ["${field}", 1]}""")]
+    [InlineData("""{"containsAny": ["${field}", {"literal": [1]}]}""")]
+    [InlineData("""{"containsAll": ["${field}", {"literal": [1]}]}""")]
+    [InlineData("""{"startsWith": ["${field}", "a", {"ignoreCase": true}]}""")]
+    [InlineData("""{"endsWith": ["${field}", "a"]}""")]
+    [InlineData("""{"matches": ["${field}", "^a", {"options": "multiline"}]}""")]
+    [InlineData("""{"exists": ["${field}"]}""")]
+    [InlineData("""{"notExists": ["${field}"]}""")]
+    [InlineData("""{"isEmpty": ["${field}"]}""")]
+    [InlineData("""{"isNotEmpty": ["${field}"]}""")]
+    [InlineData("""{"in": ["${field}", {"literal": [1, 2]}]}""")]
+    [InlineData("""{"notIn": ["${field}", {"literal": [1, 2]}]}""")]
+    [InlineData("""{"isTrue": ["${field}"]}""")]
+    [InlineData("""{"isFalse": ["${field}"]}""")]
+    [InlineData("""{"all": [{"exists": ["${a}"]}, {"isNotEmpty": ["${b}"]}]}""")]
+    [InlineData("""{"any": [{"exists": ["${a}"]}, {"exists": ["${b}"]}]}""")]
+    [InlineData("""{"not": [{"exists": ["${a}"]}]}""")]
+    [InlineData("""{"riskAbove": ["${score}", 7]}""")]
     public void Compile_KeepsTheConditionExpression(string json)
     {
         var graph = CompileSingleEdge(new EdgeConfig { From = "START", To = "handler", When = Expr.Parse(json) });
@@ -389,7 +389,7 @@ public sealed class GraphConfigCompilerTests
         {
             From = "START",
             To = "handler",
-            When = Expr.Parse("""{"gt": [{"path": "field"}, 1e400]}""")
+            When = Expr.Parse("""{"gt": ["${field}", 1e400]}""")
         });
 
         ((LiteralExpression)((OperatorExpression)graph.Edges.Single().When!).Arguments[1]).Value.GetRawText()
@@ -397,10 +397,10 @@ public sealed class GraphConfigCompilerTests
     }
 
     [Theory]
-    [InlineData("""{"equals": [{"path": "field"}]}""", ExpressionErrorCode.Arity)]
-    [InlineData("""{"gt": [{"path": "field"}, "5", 4]}""", ExpressionErrorCode.Arity)]
+    [InlineData("""{"equals": ["${field}"]}""", ExpressionErrorCode.Arity)]
+    [InlineData("""{"gt": ["${field}", "5", 4]}""", ExpressionErrorCode.Arity)]
     [InlineData("""{"isTrue": "yes"}""", ExpressionErrorCode.TypeMismatch)]
-    [InlineData("""{"matches": [{"path": "f"}, "x", {"options": "bogus"}]}""", ExpressionErrorCode.InvalidArgument)]
+    [InlineData("""{"matches": ["${f}", "x", {"options": "bogus"}]}""", ExpressionErrorCode.InvalidArgument)]
     public void Compile_RefusesConditionsThatCannotRun(string json, ExpressionErrorCode code)
     {
         var act = () => CompileSingleEdge(new EdgeConfig { From = "START", To = "handler", When = Expr.Parse(json) });

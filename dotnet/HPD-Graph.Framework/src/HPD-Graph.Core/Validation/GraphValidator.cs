@@ -476,6 +476,10 @@ public static class GraphValidator
                     foreach (var argument in op.Arguments)
                         pending.Push(argument);
                     break;
+                case Abstractions.Expressions.TextExpression text:
+                    foreach (var part in text.Parts)
+                        pending.Push(part);
+                    break;
             }
         }
     }

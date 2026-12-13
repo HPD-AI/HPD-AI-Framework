@@ -15,7 +15,10 @@ public enum ExpressionErrorCode
     /// <summary><c>invalid_argument</c>: outside an operator's domain.</summary>
     InvalidArgument,
 
-    /// <summary><c>number_out_of_range</c>: beyond the integer size limit, or not representable.</summary>
+    /// <summary>
+    /// <c>number_out_of_range</c>: a magnitude above the largest finite double, or more significant digits than the
+    /// limit.
+    /// </summary>
     NumberOutOfRange,
 
     /// <summary><c>limit_exceeded</c>: depth, node count, list length or evaluation time over its limit.</summary>
@@ -86,12 +89,15 @@ public sealed class ExpressionException : Exception
     public string? Limit { get; }
 }
 
-/// <summary>Bounds on one expression. Exceeding one is <c>limit_exceeded</c>, naming it.</summary>
+/// <summary>
+/// Bounds on one expression. Exceeding one is <c>limit_exceeded</c>, naming it, except a number with more significant
+/// digits than <see cref="SignificantDigits"/>, which is <c>number_out_of_range</c>.
+/// </summary>
 public sealed record ExpressionLimits
 {
     public const string DepthName = "depth";
     public const string NodesName = "nodes";
-    public const string IntegerBitsName = "integerBits";
+    public const string SignificantDigitsName = "significantDigits";
     public const string ListLengthName = "listLength";
     public const string EvaluationTimeName = "evaluationTime";
 
@@ -103,8 +109,8 @@ public sealed record ExpressionLimits
     /// <summary>Operator nodes in one expression.</summary>
     public int Nodes { get; init; } = 256;
 
-    /// <summary>The size of an integer, in bits (<c>number_out_of_range</c> beyond it).</summary>
-    public int IntegerBits { get; init; } = 4096;
+    /// <summary>Significant digits of a number (<c>number_out_of_range</c> beyond it).</summary>
+    public int SignificantDigits { get; init; } = 1000;
 
     /// <summary>Items in one list.</summary>
     public int ListLength { get; init; } = 100_000;

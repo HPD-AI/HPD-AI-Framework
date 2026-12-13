@@ -16,10 +16,14 @@ public class ExpressionModelTests
     [InlineData("null")]
     [InlineData("{\"literal\":{\"a\":1}}")]
     [InlineData("{\"literal\":[1,\"x\"]}")]
-    [InlineData("{\"path\":\"ticket.status\"}")]
-    [InlineData("{\"item\":\"price\"}")]
-    [InlineData("{\"item\":null}")]
-    [InlineData("{\"gt\":[{\"add\":[{\"path\":\"a.count\"},{\"path\":\"b.count\"}]},10]}")]
+    [InlineData("\"${ticket.status}\"")]
+    [InlineData("\"${$nodes.plan.budget}\"")]
+    [InlineData("\"${item.price}\"")]
+    [InlineData("\"${item}\"")]
+    [InlineData("\"Ticket ${ticket.id} is ${ticket.status}.\"")]
+    [InlineData("\"cost: $${price}\"")]
+    [InlineData("\"$$${x}\"")]
+    [InlineData("{\"gt\":[{\"add\":[\"${a.count}\",\"${b.count}\"]},10]}")]
     [InlineData("{\"now\":[]}")]
     public void TheJsonFormRoundTrips(string json)
     {
@@ -33,7 +37,7 @@ public class ExpressionModelTests
     public void TheModelHasFourShapes()
     {
         var expression = ExpressionJson.Parse(
-            """{"all": [{"equals": [{"path": "ticket.status"}, "open"]}, {"contains": [{"item": "labels"}, {"literal": ["bug"]}]}]}""");
+            """{"all": [{"equals": ["${ticket.status}", "open"]}, {"contains": ["${item.labels}", {"literal": ["bug"]}]}]}""");
 
         var all = expression.Should().BeOfType<OperatorExpression>().Subject;
         all.Operator.Should().Be("all");
@@ -48,25 +52,46 @@ public class ExpressionModelTests
     [Fact]
     public void ASingleArgumentMayBeWrittenWithoutTheList()
     {
-        var shorthand = ExpressionJson.Parse("""{"not": {"isTrue": {"path": "ok"}}}""");
+        var shorthand = ExpressionJson.Parse("""{"not": {"isTrue": "${ok}"}}""");
 
-        shorthand.Should().Be(ExpressionJson.Parse("""{"not": [{"isTrue": [{"path": "ok"}]}]}"""));
-        ExpressionJson.ToJson(shorthand).Should().Be("""{"not":[{"isTrue":[{"path":"ok"}]}]}""");
+        shorthand.Should().Be(ExpressionJson.Parse("""{"not": [{"isTrue": ["${ok}"]}]}"""));
+        ExpressionJson.ToJson(shorthand).Should().Be("""{"not":[{"isTrue":["${ok}"]}]}""");
     }
 
     [Theory]
     [InlineData("[1, 2]", "literal")]
     [InlineData("""{"a": 1, "b": 2}""", "exactly one key")]
     [InlineData("{}", "exactly one key")]
-    [InlineData("""{"path": 1}""", "path")]
-    [InlineData("""{"path": ""}""", "path")]
-    [InlineData("""{"item": 3}""", "item")]
-    [InlineData("""{"gt": [{"path": "a"}, [1]]}""", "literal")]
+    [InlineData("\"${ticket\"", "closing")]
+    [InlineData("\"a ${} b\"", "empty reference")]
+    [InlineData("""{"gt": ["${a}", [1]]}""", "literal")]
     public void MalformedExpressionsDoNotRead(string json, string message)
     {
         var act = () => ExpressionJson.Parse(json);
 
         act.Should().Throw<JsonException>().WithMessage($"*{message}*");
+    }
+
+    [Fact]
+    public void StringsAreLiteralUnlessTheyHoldAReference()
+    {
+        ExpressionJson.Parse("\"open\"").Should().BeOfType<LiteralExpression>().Which.Value.GetString().Should().Be("open");
+        ExpressionJson.Parse("\"ticket.status\"").Should().BeOfType<LiteralExpression>("a plain string never names data");
+        ExpressionJson.Parse("\"${ticket.status}\"").Should().Be(new PathExpression("ticket.status"));
+        ExpressionJson.Parse("\"${item}\"").Should().Be(new ItemExpression(null));
+        ExpressionJson.Parse("\"${item.price}\"").Should().Be(new ItemExpression("price"));
+        ExpressionJson.Parse("\"$${x}\"").Should().BeOfType<LiteralExpression>().Which.Value.GetString().Should().Be("${x}");
+        ExpressionJson.Parse("\"Hi ${name}!\"").Should().Be(new TextExpression(
+            [Expression.Constant("Hi "), new PathExpression("name"), Expression.Constant("!")]));
+    }
+
+    [Fact]
+    public void LiteralTextThatLooksLikeAReferenceIsEscapedWhenWritten()
+    {
+        var literal = Expression.Constant("${not a reference}");
+
+        ExpressionJson.ToJson(literal).Should().Be("\"$${not a reference}\"");
+        ExpressionJson.Parse(ExpressionJson.ToJson(literal)).Should().Be(literal);
     }
 
     [Fact]
@@ -82,22 +107,22 @@ public class ExpressionModelTests
     [Fact]
     public void ExpressionsAreValues()
     {
-        var first = ExpressionJson.Parse("""{"in": [{"path": "kind"}, {"literal": ["x", "y"]}]}""");
+        var first = ExpressionJson.Parse("""{"in": ["${kind}", {"literal": ["x", "y"]}]}""");
         var second = Expression.Operator("in",
             Expression.Path("kind"), Expression.Literal(JsonSerializer.SerializeToElement(new[] { "x", "y" })));
 
         second.Should().Be(first);
         second.GetHashCode().Should().Be(first.GetHashCode());
-        first.ToString().Should().Be("""{"in":[{"path":"kind"},{"literal":["x","y"]}]}""");
+        first.ToString().Should().Be("""{"in":["${kind}",{"literal":["x","y"]}]}""");
     }
 
     [Fact]
     public void TheConverterServesSystemTextJson()
     {
-        var expression = JsonSerializer.Deserialize<Expression>("""{"isTrue": {"path": "ok"}}""");
+        var expression = JsonSerializer.Deserialize<Expression>("""{"isTrue": "${ok}"}""");
 
         expression.Should().Be(Expression.Operator("isTrue", Expression.Path("ok")));
-        JsonSerializer.Serialize(expression).Should().Be("""{"isTrue":[{"path":"ok"}]}""");
+        JsonSerializer.Serialize(expression).Should().Be("""{"isTrue":["${ok}"]}""");
     }
 
     [Fact]
@@ -117,7 +142,7 @@ public class ExpressionModelTests
 
         limits.Depth.Should().Be(32);
         limits.Nodes.Should().Be(256);
-        limits.IntegerBits.Should().Be(4096);
+        limits.SignificantDigits.Should().Be(1000);
         limits.ListLength.Should().Be(100_000);
         limits.EvaluationTime.Should().Be(TimeSpan.FromMilliseconds(100));
     }

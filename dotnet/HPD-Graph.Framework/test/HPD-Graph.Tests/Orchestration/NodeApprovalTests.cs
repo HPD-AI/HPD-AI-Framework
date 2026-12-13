@@ -191,7 +191,7 @@ public class NodeApprovalTests
                   message: Publish?
                   timeout: "00:05:00"
                   onTimeout: Approve
-                  when: { equals: [ { path: text }, draft ] }
+                  when: { equals: [ "${text}", draft ] }
               plain:
                 handler: publish
                 approval: {}
