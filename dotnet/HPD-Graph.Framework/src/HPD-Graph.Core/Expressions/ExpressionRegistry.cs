@@ -6,8 +6,11 @@ using HPD.Graph.Abstractions.Expressions;
 namespace HPD.Graph.Core.Expressions;
 
 /// <summary>A problem an expression has before it runs.</summary>
-/// <param name="At">Where in the expression: a JSON-path-like location such as <c>$.all[1].gt</c>.</param>
-public sealed record ExpressionIssue(ExpressionErrorCode Code, string Message, string At)
+/// <param name="At">
+/// Where in the checked expression, from its root <c>$</c>: a JSON-path-like location such as <c>$.all[1].gt</c>.
+/// </param>
+/// <param name="Operator">The operator or function the problem concerns, or null when it concerns none.</param>
+public sealed record ExpressionIssue(ExpressionErrorCode Code, string Message, string At, string? Operator = null)
 {
     public string CodeName => ExpressionErrors.Code(Code);
 
@@ -100,7 +103,11 @@ public sealed class ExpressionRegistry
     /// Whether an expression is known to produce a boolean, so it can be a condition: its <see cref="ResultType"/> is
     /// exactly <see cref="ExpressionTypes.Boolean"/>. A reference is not known to be one.
     /// </summary>
-    public bool ReturnsBoolean(Expression expression) => ResultType(expression) == ExpressionTypes.Boolean;
+    public bool ReturnsBoolean(Expression expression) => expression switch
+    {
+        OperatorExpression op => Find(op.Operator)?.ReturnsBoolean ?? false,
+        _ => ResultType(expression) == ExpressionTypes.Boolean
+    };
 
     /// <summary>The contract of the operator or function named <paramref name="name"/>, if there is one.</summary>
     public OperatorDescriptor? Find(string name) =>
@@ -147,16 +154,21 @@ public sealed class ExpressionRegistry
     /// Names that are neither built-in operators nor registered functions are functions the host has yet to register,
     /// not <c>unknown_operator</c>: for checking a graph before it runs, when its functions are not known.
     /// </param>
+    /// <param name="inItem">
+    /// The expression is evaluated per item, as an operand of a list operator is, so <c>${item}</c> may be read
+    /// anywhere in it.
+    /// </param>
     public IReadOnlyList<ExpressionIssue> Check(
         Expression expression,
         ExpressionLimits? limits = null,
-        bool unregisteredFunctions = false)
+        bool unregisteredFunctions = false,
+        bool inItem = false)
     {
         ArgumentNullException.ThrowIfNull(expression);
         limits ??= ExpressionLimits.Default;
         var issues = new List<ExpressionIssue>();
         var nodes = 0;
-        Visit(expression, "$", 0, item: false);
+        Visit(expression, "$", 0, item: inItem);
         return issues;
 
         void Visit(Expression current, string at, int depth, bool item)
@@ -176,13 +188,13 @@ public sealed class ExpressionRegistry
                     if (depth >= limits.Depth)
                     {
                         issues.Add(new ExpressionIssue(ExpressionErrorCode.LimitExceeded,
-                            $"Expressions nest at most {limits.Depth} deep.", here));
+                            $"Expressions nest at most {limits.Depth} deep.", here, op.Operator));
                         return;
                     }
                     if (++nodes == limits.Nodes + 1)
                     {
                         issues.Add(new ExpressionIssue(ExpressionErrorCode.LimitExceeded,
-                            $"An expression has at most {limits.Nodes} operators.", here));
+                            $"An expression has at most {limits.Nodes} operators.", here, op.Operator));
                     }
                     var descriptor = Find(op.Operator);
                     if (descriptor is null)
@@ -190,7 +202,7 @@ public sealed class ExpressionRegistry
                         if (ExpressionJson.IsReservedKey(op.Operator) || !unregisteredFunctions)
                         {
                             issues.Add(new ExpressionIssue(ExpressionErrorCode.UnknownOperator,
-                                $"No operator or registered function is named '{op.Operator}'.", here));
+                                $"No operator or registered function is named '{op.Operator}'.", here, op.Operator));
                         }
                         foreach (var (argument, index) in op.Arguments.Select((argument, index) => (argument, index)))
                             Visit(argument, $"{here}[{index}]", depth + 1, item);
@@ -201,7 +213,7 @@ public sealed class ExpressionRegistry
                     if (operands.Count < descriptor.MinArity || (descriptor.MaxArity is { } max && operands.Count > max))
                     {
                         issues.Add(new ExpressionIssue(ExpressionErrorCode.Arity,
-                            $"'{op.Operator}' takes {DescribeArity(descriptor)}, not {operands.Count}.", here));
+                            $"'{op.Operator}' takes {DescribeArity(descriptor)}, not {operands.Count}.", here, op.Operator));
                     }
                     if (op.Options is { } options)
                         CheckOptions(descriptor, options, $"{here}[{op.Arguments.Count}]");
@@ -210,8 +222,8 @@ public sealed class ExpressionRegistry
                     {
                         var operandAt = $"{here}[{index}]";
                         CheckOperandType(descriptor, index, operands[index], operandAt);
-                        if (descriptor.IsField(index) || (descriptor.Name == ExpressionOperators.Get && index == 1))
-                            CheckFieldPaths(operands[index], operandAt);
+                        if (descriptor.FieldShape(index) is var shape and not FieldShapes.None)
+                            CheckFieldPaths(descriptor, shape, operands[index], operandAt);
                         Visit(operands[index], operandAt, depth + 1, item || descriptor.IsPerItem(index));
                     }
                     CheckLiteralKinds(descriptor, operands, here);
@@ -223,7 +235,7 @@ public sealed class ExpressionRegistry
         {
             if (!descriptor.HasOptions)
             {
-                issues.Add(new ExpressionIssue(ExpressionErrorCode.Arity, $"'{descriptor.Name}' takes no options.", at));
+                issues.Add(new ExpressionIssue(ExpressionErrorCode.Arity, $"'{descriptor.Name}' takes no options.", at, descriptor.Name));
                 return;
             }
             foreach (var property in options.EnumerateObject())
@@ -232,7 +244,7 @@ public sealed class ExpressionRegistry
                 {
                     issues.Add(new ExpressionIssue(ExpressionErrorCode.Arity,
                         $"'{descriptor.Name}' has no option '{property.Name}'; it takes " +
-                        $"{string.Join(", ", descriptor.Options.Select(declared => declared.Name))}.", at));
+                        $"{string.Join(", ", descriptor.Options.Select(declared => declared.Name))}.", at, descriptor.Name));
                     continue;
                 }
                 var kind = ExpressionValues.KindOf(property.Value);
@@ -245,13 +257,14 @@ public sealed class ExpressionRegistry
                 }
                 if (option.Values.Count > 0 && kind == ExpressionValues.Kind.Text)
                 {
-                    foreach (var part in property.Value.GetString()!.Split(',', StringSplitOptions.TrimEntries))
+                    var text = property.Value.GetString()!;
+                    foreach (var part in option.CommaList ? text.Split(',', StringSplitOptions.TrimEntries) : [text])
                     {
                         if (!option.Values.Contains(part))
                         {
                             issues.Add(new ExpressionIssue(ExpressionErrorCode.InvalidArgument,
                                 $"The option '{option.Name}' of '{descriptor.Name}' takes {string.Join(", ", option.Values)}; " +
-                                $"not '{part}'.", at));
+                                $"not '{part}'.", at, descriptor.Name));
                         }
                     }
                 }
@@ -271,26 +284,43 @@ public sealed class ExpressionRegistry
             if (produced == ExpressionTypes.Null && !type.HasFlag(ExpressionTypes.Null) && !descriptor.AcceptsMissing)
             {
                 issues.Add(new ExpressionIssue(ExpressionErrorCode.MissingValue,
-                    $"'{descriptor.Name}' does not take null there; test for null with isNull or exists.", at));
+                    $"'{descriptor.Name}' does not take null there; test for null with isNull or exists.", at, descriptor.Name));
             }
             else if ((produced & type) == 0)
             {
                 issues.Add(new ExpressionIssue(ExpressionErrorCode.TypeMismatch,
                     $"'{descriptor.Name}' takes {OperatorCall.DescribeTypes(type)} there, not " +
-                    $"{OperatorCall.DescribeTypes(produced)}.", at));
+                    $"{OperatorCall.DescribeTypes(produced)}.", at, descriptor.Name));
             }
         }
 
-        // A field name or a path inside a value, written as a literal, follows the path grammar.
-        void CheckFieldPaths(Expression operand, string at)
+        // A path written as literal text at a field position follows the path grammar, in each shape the position takes.
+        void CheckFieldPaths(OperatorDescriptor descriptor, FieldShapes shape, Expression operand, string at)
         {
-            if (operand is not LiteralExpression { Value: var value })
-                return;
-            IEnumerable<JsonElement> names = value.ValueKind == JsonValueKind.Array ? value.EnumerateArray() : [value];
-            foreach (var name in names.Where(name => name.ValueKind == JsonValueKind.String))
+            var paths = new List<JsonElement>();
+            switch (operand)
             {
-                if (!ExpressionPath.TryParseRelative(name.GetString()!, out _, out var error))
-                    issues.Add(new ExpressionIssue(ExpressionErrorCode.InvalidPath, error!, at));
+                case LiteralExpression { Value.ValueKind: JsonValueKind.String } text:
+                    paths.Add(text.Value);
+                    break;
+                case LiteralExpression { Value.ValueKind: JsonValueKind.Array } list when shape.HasFlag(FieldShapes.PathList):
+                    paths.AddRange(list.Value.EnumerateArray());
+                    break;
+                case OperatorExpression { Operator: ExpressionOperators.List } list when shape.HasFlag(FieldShapes.PathList):
+                    paths.AddRange(list.Arguments.OfType<LiteralExpression>().Select(literal => literal.Value));
+                    break;
+                case LiteralExpression { Value.ValueKind: JsonValueKind.Object } renames when shape.HasFlag(FieldShapes.Renames):
+                    paths.AddRange(renames.Value.EnumerateObject().Select(pair => pair.Value));
+                    break;
+                case OperatorExpression { Operator: ExpressionOperators.Object } renames when shape.HasFlag(FieldShapes.Renames):
+                    paths.AddRange(renames.Arguments.Where((_, index) => index % 2 == 1)
+                        .OfType<LiteralExpression>().Select(literal => literal.Value));
+                    break;
+            }
+            foreach (var path in paths.Where(path => path.ValueKind == JsonValueKind.String))
+            {
+                if (!ExpressionPath.TryParseRelative(path.GetString()!, out _, out var error))
+                    issues.Add(new ExpressionIssue(ExpressionErrorCode.InvalidPath, error!, at, descriptor.Name));
             }
         }
 
@@ -308,16 +338,20 @@ public sealed class ExpressionRegistry
             if (kinds.Count > 1)
             {
                 issues.Add(new ExpressionIssue(ExpressionErrorCode.TypeMismatch,
-                    $"'{descriptor.Name}' compares {string.Join(" with ", kinds.Select(ExpressionValues.Describe))}.", at));
+                    $"'{descriptor.Name}' compares {string.Join(" with ", kinds.Select(ExpressionValues.Describe))}.", at, descriptor.Name));
             }
         }
     }
 
     /// <summary>Throws the first problem an expression has, as an <see cref="ExpressionException"/>.</summary>
-    public void Validate(Expression expression, ExpressionLimits? limits = null, bool unregisteredFunctions = false)
+    public void Validate(
+        Expression expression,
+        ExpressionLimits? limits = null,
+        bool unregisteredFunctions = false,
+        bool inItem = false)
     {
-        if (Check(expression, limits, unregisteredFunctions) is [var first, ..])
-            throw new ExpressionException(first.Code, $"{first.Message} (at {first.At})");
+        if (Check(expression, limits, unregisteredFunctions, inItem) is [var first, ..])
+            throw new ExpressionException(first.Code, $"{first.Message} (at {first.At})", first.Operator);
     }
 
     internal static string DescribeArity(OperatorDescriptor descriptor) => descriptor.MaxArity switch
