@@ -274,6 +274,12 @@ public sealed record OperatorExpression : Expression
     /// <summary>The options object, such as <c>{"ignoreCase": true}</c>, or null.</summary>
     public JsonElement? Options { get; }
 
+    /// <summary>
+    /// A <c>list</c> read from a bare JSON array, <c>["a", "b"]</c>, rather than <c>{"list": ["a", "b"]}</c>. It is
+    /// written back the same way and locations inside it follow the array; it is not part of equality.
+    /// </summary>
+    public bool WrittenAsArray { get; internal init; }
+
     public bool Equals(OperatorExpression? other) =>
         other is not null && Operator == other.Operator && Arguments.SequenceEqual(other.Arguments) &&
         (Options is { } options ? other.Options is { } others && JsonElement.DeepEquals(options, others) : other.Options is null);

@@ -256,8 +256,7 @@ internal static partial class BuiltInOperators
     private static object Matches(OperatorCall call)
     {
         var options = RegexOptions.None;
-        foreach (var name in (call.TextOption("options") ?? "").Split(',',
-                     StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+        foreach (var name in call.ListOption("options"))
         {
             options |= name switch
             {

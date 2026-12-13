@@ -395,10 +395,22 @@ internal sealed class OperatorCall
     internal bool IgnoreCase =>
         Options is { } options && options.TryGetProperty("ignoreCase", out var value) && value.ValueKind == JsonValueKind.True;
 
-    internal string? TextOption(string name) =>
-        Options is { } options && options.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.String
-            ? value.GetString()
-            : null;
+    /// <summary>
+    /// The values of a comma-list option, written as comma-separated text or as a list of text; empty when absent.
+    /// </summary>
+    internal IReadOnlyList<string> ListOption(string name)
+    {
+        if (Options is not { } options || !options.TryGetProperty(name, out var value))
+            return [];
+        return value.ValueKind switch
+        {
+            JsonValueKind.String => value.GetString()!.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries),
+            JsonValueKind.Array => [.. value.EnumerateArray().Select(element => element.ValueKind == JsonValueKind.String
+                ? element.GetString()!
+                : throw Error(ExpressionErrorCode.TypeMismatch, $"The option '{name}' of '{Name}' lists text."))],
+            _ => throw Error(ExpressionErrorCode.TypeMismatch, $"The option '{name}' of '{Name}' takes text or a list of text.")
+        };
+    }
 
     internal StringComparison Comparison => IgnoreCase ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
 

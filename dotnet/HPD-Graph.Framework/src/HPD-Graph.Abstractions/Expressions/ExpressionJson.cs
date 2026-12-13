@@ -59,6 +59,12 @@ public static class ExpressionJson
             case TextExpression text:
                 writer.WriteStringValue(Template(text));
                 break;
+            case OperatorExpression { WrittenAsArray: true } list:
+                writer.WriteStartArray();
+                foreach (var item in list.Arguments)
+                    Write(writer, item);
+                writer.WriteEndArray();
+                break;
             case OperatorExpression op:
                 writer.WriteStartObject();
                 writer.WritePropertyName(op.Operator);
@@ -197,7 +203,10 @@ public static class ExpressionJson
             case JsonValueKind.Array:
                 // A list of expressions, the same as {"list": [...]}.
                 return new OperatorExpression(ExpressionOperators.List,
-                    [.. json.EnumerateArray().Select((element, index) => Read(element, $"{at}[{index}]"))]);
+                    [.. json.EnumerateArray().Select((element, index) => Read(element, $"{at}[{index}]"))])
+                {
+                    WrittenAsArray = true
+                };
             case JsonValueKind.Object:
                 break;
             default:
