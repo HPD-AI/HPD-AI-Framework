@@ -71,14 +71,7 @@ internal static class EdgeRouting
     {
         try
         {
-            return ExpressionEvaluator.Test(when, new ExpressionScope
-            {
-                Outputs = outputs,
-                Graph = context,
-                Edge = edge,
-                Limits = context.Graph.ExpressionLimits,
-                Registry = ExpressionRegistry.For(context.Services)
-            });
+            return ExpressionEvaluator.Test(when, ExpressionScope.For(context, outputs, edge));
         }
         catch (ExpressionException exception)
         {

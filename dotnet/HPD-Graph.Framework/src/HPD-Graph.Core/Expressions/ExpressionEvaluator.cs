@@ -21,6 +21,26 @@ public sealed record ExpressionScope
     public ExpressionLimits Limits { get; init; } = ExpressionLimits.Default;
 
     public ExpressionRegistry Registry { get; init; } = ExpressionRegistry.BuiltIn;
+
+    /// <summary>
+    /// What <c>now</c> is: the execution's start time recorded in its journal, so that a resumed run sees the same
+    /// value. Without it, <c>now</c> and <c>today</c> are <c>invalid_argument</c>.
+    /// </summary>
+    public DateTimeOffset? Now { get; init; }
+
+    /// <summary>The channel the orchestrator puts the execution's journaled start time in, for <see cref="Now"/>.</summary>
+    internal const string NowChannel = "expression:now";
+
+    /// <summary>The scope of an expression a running graph evaluates.</summary>
+    internal static ExpressionScope For(IGraphContext context, IReadOnlyDictionary<string, object>? outputs, Edge? edge) => new()
+    {
+        Outputs = outputs,
+        Graph = context,
+        Edge = edge,
+        Limits = context.Graph.ExpressionLimits,
+        Registry = ExpressionRegistry.For(context.Services),
+        Now = context.Channels.Contains(NowChannel) ? context.Channels[NowChannel].Get<DateTimeOffset>() : null
+    };
 }
 
 /// <summary>

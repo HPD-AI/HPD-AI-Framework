@@ -981,13 +981,7 @@ public partial class GraphOrchestrator<TContext> : IGraphOrchestrator<TContext>
     {
         try
         {
-            return ExpressionEvaluator.Test(when, new ExpressionScope
-            {
-                Outputs = outputs,
-                Graph = context,
-                Limits = context.Graph.ExpressionLimits,
-                Registry = ExpressionRegistry.For(context.Services)
-            });
+            return ExpressionEvaluator.Test(when, ExpressionScope.For(context, outputs, edge: null));
         }
         catch (Abstractions.Expressions.ExpressionException exception)
         {

@@ -9,7 +9,7 @@ using Ops = HPD.Graph.Abstractions.Expressions.ExpressionOperators;
 namespace HPD.Graph.Core.Expressions;
 
 /// <summary>The implementations of the built-in operators, by name.</summary>
-internal static class BuiltInOperators
+internal static partial class BuiltInOperators
 {
     internal static readonly IReadOnlyDictionary<string, Func<OperatorCall, object?>> Implementations =
         new Dictionary<string, Func<OperatorCall, object?>>(StringComparer.Ordinal)
@@ -57,10 +57,10 @@ internal static class BuiltInOperators
             [Ops.IndexOf] = call => (ExactNumber)call.Text(0).IndexOf(call.Text(1), call.Comparison),
 
             // Arithmetic
-            [Ops.Add] = call => Fold(call, (sum, next) => sum + next),
-            [Ops.Sub] = call => call.Result(call.Number(0) - call.Number(1)),
-            [Ops.Mul] = call => Fold(call, (product, next) => product * next),
-            [Ops.Div] = call => call.Result(call.Number(0).Divide(call.Number(1))),
+            [Ops.Add] = Add,
+            [Ops.Sub] = Sub,
+            [Ops.Mul] = Mul,
+            [Ops.Div] = Div,
             [Ops.IntDiv] = call => call.Result(call.Number(0).FloorDivide(call.Number(1))),
             [Ops.Mod] = call => call.Result(call.Number(0).Modulo(call.Number(1))),
             [Ops.Rem] = call => call.Result(call.Number(0).Remainder(call.Number(1))),
@@ -125,6 +125,23 @@ internal static class BuiltInOperators
             [Ops.Factorial] = Factorial,
             [Ops.IsEven] = call => WholeNumber(call, 0).IsEven,
             [Ops.IsOdd] = call => !WholeNumber(call, 0).IsEven,
+
+            // Dates and durations
+            [Ops.Now] = call => NowOf(call),
+            [Ops.Today] = Today,
+            [Ops.Date] = ToDate,
+            [Ops.DateTime] = ToDateTime,
+            [Ops.Duration] = call => DurationOf(call, 0),
+            [Ops.DateAdd] = call => DateShift(call, subtract: false),
+            [Ops.DateSub] = call => DateShift(call, subtract: true),
+            [Ops.DateDiff] = DateDiff,
+            [Ops.DatePart] = DatePart,
+            [Ops.StartOf] = call => Boundary(call, end: false),
+            [Ops.EndOf] = call => Boundary(call, end: true),
+            [Ops.ToUnix] = ToUnix,
+            [Ops.FromUnix] = FromUnix,
+            [Ops.InZone] = call => DateValues.InZone(call.Value(0)!, DateValues.Zone(call.Text(1), call)),
+            [Ops.ParseDate] = ParseDate,
 
             // Conversion
             [Ops.ToNumber] = call => ToNumber(call, 0),

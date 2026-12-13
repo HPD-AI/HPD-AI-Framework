@@ -218,6 +218,8 @@ public partial class GraphOrchestrator<TContext>
                     .ConfigureAwait(false);
             }
 
+            // Expressions read now as the start recorded in the journal, so a resumed run sees the same value.
+            context.Channels[Expressions.ExpressionScope.NowChannel].Set(journal.Started!.At);
             EmitGraphStartedEvent(context, startedSequence);
             var passes = await RunGraphAsync(context, run, unchanged, deadline.Token).ConfigureAwait(false);
 

@@ -182,20 +182,24 @@ public static partial class ExpressionOperators
 
     private const string Modes = "halfAwayFromZero, halfEven, halfUp, halfDown, up, down, ceiling or floor";
 
-    [Op(C.Arithmetic, 1, Op.Variadic, T.Number, Operands = [T.Number], Symbol = "+",
-        Description = "The sum of numbers, exact.")]
+    [Op(C.Arithmetic, 1, Op.Variadic, T.Number | T.DateTime | T.Date | T.Duration,
+        Operands = [T.Number | T.DateTime | T.Date | T.Duration], Symbol = "+",
+        Description = "The sum of numbers, exact; also a date or date-time plus durations, and durations added.")]
     public const string Add = "add";
 
-    [Op(C.Arithmetic, 2, 2, T.Number, Operands = [T.Number], Symbol = "-",
-        Description = "The difference of two numbers, exact.")]
+    [Op(C.Arithmetic, 2, 2, T.Number | T.DateTime | T.Date | T.Duration,
+        Operands = [T.Number | T.DateTime | T.Date | T.Duration], Symbol = "-",
+        Description = "The difference of two numbers, exact; also a date or date-time minus a duration, the duration " +
+                      "between two dates or date-times, and the difference of durations.")]
     public const string Sub = "sub";
 
-    [Op(C.Arithmetic, 1, Op.Variadic, T.Number, Operands = [T.Number], Symbol = "*",
-        Description = "The product of numbers, exact.")]
+    [Op(C.Arithmetic, 1, Op.Variadic, T.Number | T.Duration, Operands = [T.Number | T.Duration], Symbol = "*",
+        Description = "The product of numbers, exact; also a duration times numbers.")]
     public const string Mul = "mul";
 
-    [Op(C.Arithmetic, 2, 2, T.Number, Operands = [T.Number], Symbol = "/",
-        Description = "The quotient: exact when it terminates, otherwise rounded half even to 34 significant digits. A zero divisor is division_by_zero.")]
+    [Op(C.Arithmetic, 2, 2, T.Number | T.Duration, Operands = [T.Number | T.Duration], Symbol = "/",
+        Description = "The quotient: exact when it terminates, otherwise rounded half even to 34 significant digits; also " +
+                      "a duration divided by a number, or by a duration. A zero divisor is division_by_zero.")]
     public const string Div = "div";
 
     [Op(C.Arithmetic, 2, 2, T.Number, Operands = [T.Number],
@@ -379,6 +383,74 @@ public static partial class ExpressionOperators
     [Op(C.Integer, 1, 1, T.Boolean, Operands = [T.Number],
         Description = "Whether a whole number is odd.")]
     public const string IsOdd = "isOdd";
+
+    // ===== Dates and durations (UTC unless a time zone is given) =====
+
+    private const string Zone = "an IANA time zone such as Europe/Paris";
+    private const string Units = "years, quarters, months, weeks, days, hours, minutes, seconds or milliseconds";
+
+    [Op(C.Date, 0, 0, T.DateTime,
+        Description = "The execution's start time, recorded in its journal: the same value on every evaluation and after a resume.")]
+    public const string Now = "now";
+
+    [Op(C.Date, 0, 1, T.Date, Operands = [T.Text], Description = "The date of now, in UTC or in " + Zone + ".")]
+    public const string Today = "today";
+
+    [Op(C.Date, 1, 1, T.Date, Operands = [T.Text | T.Date | T.DateTime],
+        Description = "A date from ISO 8601 text (2026-12-13), or the date of a date-time (in its zone, or at its offset).")]
+    public const string Date = "date";
+
+    [Op(C.Date, 1, 1, T.DateTime, Operands = [T.Text | T.Date | T.DateTime],
+        Description = "A date-time from ISO 8601 text (2026-12-13T09:00:00Z; UTC without an offset), or midnight UTC of a date.")]
+    public const string DateTime = "dateTime";
+
+    [Op(C.Date, 1, 1, T.Duration, Operands = [T.Text | T.Duration],
+        Description = "A duration from ISO 8601 text: P7D, PT30M, P1Y2M, P1W.")]
+    public const string Duration = "duration";
+
+    [Op(C.Date, 2, 2, T.DateTime | T.Date, Operands = [T.DateTime | T.Date, T.Duration | T.Text],
+        Description = "A date or date-time plus a duration (or ISO 8601 duration text): months clamp to the month end, " +
+                      "days follow the wall clock of a zoned date-time.")]
+    public const string DateAdd = "dateAdd";
+
+    [Op(C.Date, 2, 2, T.DateTime | T.Date, Operands = [T.DateTime | T.Date, T.Duration | T.Text],
+        Description = "A date or date-time minus a duration (or ISO 8601 duration text).")]
+    public const string DateSub = "dateSub";
+
+    [Op(C.Date, 3, 3, T.Number, Operands = [T.DateTime | T.Date, T.DateTime | T.Date, T.Text],
+        Description = "Whole units from the first to the second (negative when the second is earlier), truncated: " + Units + ".")]
+    public const string DateDiff = "dateDiff";
+
+    [Op(C.Date, 2, 3, T.Number, Operands = [T.DateTime | T.Date, T.Text, T.Text],
+        Description = "A part of a date or date-time: year, quarter, month, day, hour, minute, second, millisecond, " +
+                      "weekday (1 Monday to 7 Sunday), dayOfYear or isoWeek; optionally in " + Zone + ".")]
+    public const string DatePart = "datePart";
+
+    [Op(C.Date, 2, 3, T.DateTime | T.Date, Operands = [T.DateTime | T.Date, T.Text, T.Text],
+        Description = "The start of the day, week (Monday), month, quarter or year a date or date-time is in; optionally in " + Zone + ".")]
+    public const string StartOf = "startOf";
+
+    [Op(C.Date, 2, 3, T.DateTime | T.Date, Operands = [T.DateTime | T.Date, T.Text, T.Text],
+        Description = "The last date, or last instant (to the 100-nanosecond tick), of the day, week, month, quarter or " +
+                      "year a date or date-time is in; optionally in " + Zone + ".")]
+    public const string EndOf = "endOf";
+
+    [Op(C.Date, 1, 2, T.Number, Operands = [T.DateTime, T.Text],
+        Description = "Seconds (default) or milliseconds since 1970-01-01T00:00:00Z, exact.")]
+    public const string ToUnix = "toUnix";
+
+    [Op(C.Date, 1, 2, T.DateTime, Operands = [T.Number, T.Text],
+        Description = "The UTC date-time a number of seconds (default) or milliseconds after 1970-01-01T00:00:00Z.")]
+    public const string FromUnix = "fromUnix";
+
+    [Op(C.Date, 2, 2, T.DateTime, Operands = [T.DateTime, T.Text],
+        Description = "The same instant in " + Zone + ", whose wall clock later calendar arithmetic follows.")]
+    public const string InZone = "inZone";
+
+    [Op(C.Conversion, 2, 2, T.DateTime | T.Date, Operands = [T.Text],
+        Description = "A date-time or date from text in a .NET custom format (culture-invariant); a format without a time " +
+                      "gives a date, and a date-time without an offset is UTC.")]
+    public const string ParseDate = "parseDate";
 
     // ===== Conversion =====
 

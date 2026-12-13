@@ -148,9 +148,9 @@ internal static class ExpressionValues
         bool => Kind.Boolean,
         ExactNumber or byte or sbyte or short or ushort or int or uint or long or ulong or float or double or decimal
             or System.Numerics.BigInteger or Int128 or UInt128 => Kind.Number,
-        DateTime or DateTimeOffset => Kind.DateTime,
+        DateTime or DateTimeOffset or ZonedDateTime => Kind.DateTime,
         DateOnly => Kind.Date,
-        TimeSpan => Kind.Duration,
+        TimeSpan or IsoDuration => Kind.Duration,
         string or char or Enum or Guid or Uri or TimeOnly => Kind.Text,
         IDictionary or IReadOnlyDictionary<string, object> => Kind.Object,
         IEnumerable => Kind.List,
@@ -228,7 +228,9 @@ internal static class ExpressionValues
             Kind.Number => CompareNumbers(left!, right!) == 0,
             Kind.Text => string.Equals(
                 Text(left), Text(right), ignoreCase ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal),
-            Kind.DateTime or Kind.Date or Kind.Duration => Compare(left, right, ignoreCase) == 0,
+            Kind.Duration => DateValues.Duration(left!) is var first && DateValues.Duration(right!) is var second &&
+                (first.IsFixed && second.IsFixed ? first.Length == second.Length : first == second),
+            Kind.DateTime or Kind.Date => Compare(left, right, ignoreCase) == 0,
             Kind.List => Items(left) is var first && Items(right) is var second && first.Count == second.Count &&
                 first.Zip(second).All(pair => AreEqual(pair.First, pair.Second, ignoreCase)),
             _ => ObjectsAreEqual(left!, right!, ignoreCase)
@@ -258,21 +260,13 @@ internal static class ExpressionValues
             Kind.Number => CompareNumbers(left!, right!),
             Kind.Text => Math.Sign(string.Compare(
                 Text(left), Text(right), ignoreCase ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal)),
-            Kind.DateTime => Instant(left!).CompareTo(Instant(right!)),
+            Kind.DateTime => DateValues.Instant(left!).CompareTo(DateValues.Instant(right!)),
             Kind.Date => ((DateOnly)left!).CompareTo((DateOnly)right!),
-            Kind.Duration => ((TimeSpan)left!).CompareTo((TimeSpan)right!),
+            Kind.Duration => DateValues.Duration(left!).CompareTo(DateValues.Duration(right!)),
             _ => null
         };
     }
 
-    // A date-time without an offset is taken as UTC.
-    private static DateTimeOffset Instant(object value) => value switch
-    {
-        DateTimeOffset offset => offset,
-        DateTime { Kind: DateTimeKind.Unspecified } time => new DateTimeOffset(time, TimeSpan.Zero),
-        DateTime time => new DateTimeOffset(time.ToUniversalTime(), TimeSpan.Zero),
-        _ => throw new InvalidOperationException($"{value} is not a date-time.")
-    };
 
     /// <summary>Null, blank text, an empty list or an object without fields.</summary>
     internal static bool IsEmpty(object? value) => KindOf(value) switch
@@ -326,16 +320,8 @@ internal static class ExpressionValues
             case Kind.Text:
                 writer.WriteStringValue(Text(value));
                 return;
-            case Kind.DateTime:
-                writer.WriteStringValue(value is DateTimeOffset offset
-                    ? offset.ToString("O", CultureInfo.InvariantCulture)
-                    : ((DateTime)value!).ToString("O", CultureInfo.InvariantCulture));
-                return;
-            case Kind.Date:
-                writer.WriteStringValue(((DateOnly)value!).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture));
-                return;
-            case Kind.Duration:
-                writer.WriteStringValue(IsoDuration((TimeSpan)value!));
+            case Kind.DateTime or Kind.Date or Kind.Duration:
+                writer.WriteStringValue(ToText(value, ""));
                 return;
             case Kind.List:
                 writer.WriteStartArray();
@@ -362,36 +348,6 @@ internal static class ExpressionValues
         }
     }
 
-    /// <summary>A duration in ISO 8601: days, hours, minutes and seconds, such as <c>P1DT2H</c> or <c>PT0.5S</c>.</summary>
-    internal static string IsoDuration(TimeSpan duration)
-    {
-        if (duration == TimeSpan.Zero)
-            return "PT0S";
-        var builder = new StringBuilder();
-        if (duration < TimeSpan.Zero)
-        {
-            builder.Append('-');
-            duration = duration.Duration();
-        }
-        builder.Append('P');
-        if (duration.Days > 0)
-            builder.Append(duration.Days.ToString(CultureInfo.InvariantCulture)).Append('D');
-        var time = duration - TimeSpan.FromDays(duration.Days);
-        if (time > TimeSpan.Zero)
-        {
-            builder.Append('T');
-            if (time.Hours > 0)
-                builder.Append(time.Hours.ToString(CultureInfo.InvariantCulture)).Append('H');
-            if (time.Minutes > 0)
-                builder.Append(time.Minutes.ToString(CultureInfo.InvariantCulture)).Append('M');
-            var seconds = time - new TimeSpan(time.Hours, time.Minutes, 0);
-            if (seconds > TimeSpan.Zero)
-            {
-                builder.Append(ExactNumber.Create(seconds.Ticks, 7).ToString()).Append('S');
-            }
-        }
-        return builder.ToString();
-    }
 
     /// <summary>
     /// A value as text, for text built with <c>${...}</c>: strings as they are, numbers without exponent noise,
@@ -404,11 +360,9 @@ internal static class ExpressionValues
         Kind.Text => Text(value)!,
         Kind.Number => Number(value!).ToString(),
         Kind.Boolean => Boolean(value!) ? "true" : "false",
-        Kind.DateTime => value is DateTimeOffset offset
-            ? offset.ToString("O", CultureInfo.InvariantCulture)
-            : ((DateTime)value!).ToString("O", CultureInfo.InvariantCulture),
-        Kind.Date => ((DateOnly)value!).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
-        Kind.Duration => IsoDuration((TimeSpan)value!),
+        Kind.DateTime => value is ZonedDateTime zoned ? zoned.ToString() : DateValues.Write(DateValues.Instant(value!)),
+        Kind.Date => DateValues.Write((DateOnly)value!),
+        Kind.Duration => DateValues.Duration(value!).ToString(),
         var kind => throw new ExpressionException(ExpressionErrorCode.TypeMismatch,
             $"'{what}' is {Describe(kind)}, which is not inserted into text; pass it as a whole value instead.")
     };
