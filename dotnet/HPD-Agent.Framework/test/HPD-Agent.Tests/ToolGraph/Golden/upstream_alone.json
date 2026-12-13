@@ -1,0 +1,193 @@
+{
+  "graph": {
+    "start": [
+      "a",
+      "b"
+    ],
+    "name": "toolgraph",
+    "entryNodeId": "$start",
+    "exitNodeId": "$end",
+    "maxParallelExecutions": 4,
+    "executionTimeout": "00:02:00",
+    "nodes": {
+      "a": {
+        "name": "GetBuildStatus",
+        "handler": "toolgraph.call",
+        "with": {
+          "path": "steps[0]",
+          "id": "a",
+          "onError": "skipDependents",
+          "tool": "GetBuildStatus",
+          "args": {
+            "buildId": "a"
+          },
+          "readOnly": true
+        },
+        "errorPolicy": {
+          "mode": "SkipDependents",
+          "affectedNodes": [
+            "d"
+          ]
+        },
+        "replay": "Never"
+      },
+      "b": {
+        "name": "GetBuildStatus",
+        "handler": "toolgraph.call",
+        "with": {
+          "path": "steps[1]",
+          "id": "b",
+          "onError": "skipDependents",
+          "tool": "GetBuildStatus",
+          "args": {
+            "buildId": "b"
+          },
+          "readOnly": true
+        },
+        "errorPolicy": {
+          "mode": "SkipDependents",
+          "affectedNodes": []
+        },
+        "replay": "Never"
+      },
+      "c": {
+        "name": "SearchIssues",
+        "handler": "toolgraph.call",
+        "with": {
+          "path": "steps[2]",
+          "id": "c",
+          "onError": "skipDependents",
+          "tool": "SearchIssues",
+          "args": {
+            "query": "q"
+          },
+          "readOnly": true,
+          "join": "oneSuccess"
+        },
+        "errorPolicy": {
+          "mode": "SkipDependents"
+        },
+        "replay": "Never"
+      },
+      "d": {
+        "name": "SearchIssues",
+        "handler": "toolgraph.call",
+        "with": {
+          "path": "steps[3]",
+          "id": "d",
+          "onError": "skipDependents",
+          "tool": "SearchIssues",
+          "args": {
+            "query": "d"
+          },
+          "readOnly": true
+        },
+        "errorPolicy": {
+          "mode": "SkipDependents"
+        },
+        "replay": "Never"
+      }
+    },
+    "edges": [
+      {
+        "from": "a",
+        "to": "c",
+        "upstream": "OneSuccess"
+      },
+      {
+        "from": "a",
+        "to": "d"
+      },
+      {
+        "from": "b",
+        "to": "c",
+        "upstream": "OneSuccess"
+      }
+    ]
+  },
+  "steps": [
+    {
+      "path": "steps[0]",
+      "id": "a",
+      "node": "a",
+      "kind": "Tool",
+      "place": "Plan",
+      "index": 0,
+      "graph": "toolgraph",
+      "tool": "GetBuildStatus",
+      "result": "a",
+      "resultKey": "output"
+    },
+    {
+      "path": "steps[1]",
+      "id": "b",
+      "node": "b",
+      "kind": "Tool",
+      "place": "Plan",
+      "index": 1,
+      "graph": "toolgraph",
+      "tool": "GetBuildStatus",
+      "result": "b",
+      "resultKey": "output"
+    },
+    {
+      "path": "steps[2]",
+      "id": "c",
+      "node": "c",
+      "kind": "Tool",
+      "place": "Plan",
+      "index": 2,
+      "graph": "toolgraph",
+      "tool": "SearchIssues",
+      "result": "c",
+      "resultKey": "output"
+    },
+    {
+      "path": "steps[3]",
+      "id": "d",
+      "node": "d",
+      "kind": "Tool",
+      "place": "Plan",
+      "index": 3,
+      "graph": "toolgraph",
+      "tool": "SearchIssues",
+      "result": "d",
+      "resultKey": "output"
+    }
+  ],
+  "schedule": {
+    "waves": [
+      {
+        "wave": 0,
+        "steps": [
+          {
+            "step": "a"
+          },
+          {
+            "step": "b"
+          }
+        ]
+      },
+      {
+        "wave": 1,
+        "steps": [
+          {
+            "step": "c",
+            "waits": [
+              "a",
+              "b"
+            ]
+          },
+          {
+            "step": "d",
+            "waits": [
+              "a"
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "show": {},
+  "notices": []
+}

@@ -1,0 +1,332 @@
+{
+  "graph": {
+    "output": "build",
+    "name": "toolgraph",
+    "entryNodeId": "$start",
+    "exitNodeId": "$end",
+    "maxParallelExecutions": 4,
+    "executionTimeout": "00:02:00",
+    "nodes": {
+      "build": {
+        "name": "GetBuildStatus",
+        "handler": "toolgraph.call",
+        "with": {
+          "path": "steps[0]",
+          "id": "build",
+          "onError": "skipDependents",
+          "tool": "GetBuildStatus",
+          "args": {
+            "buildId": "build-42"
+          },
+          "readOnly": true
+        },
+        "errorPolicy": {
+          "mode": "SkipDependents"
+        },
+        "replay": "Never"
+      },
+      "pick": {
+        "name": "choose",
+        "type": "Router",
+        "handler": "toolgraph.choose",
+        "with": {
+          "path": "steps[1]",
+          "id": "pick",
+          "branches": [
+            {
+              "node": "steps[1].choose[0]"
+            },
+            {
+              "node": "steps[1].choose[1]"
+            }
+          ],
+          "joinNode": "steps[1].join"
+        },
+        "errorPolicy": {
+          "mode": "SkipDependents"
+        }
+      },
+      "steps[1].choose[0]": {
+        "name": "branch 0",
+        "handler": "toolgraph.branch",
+        "with": {
+          "path": "steps[1].choose[0]",
+          "branch": 0
+        },
+        "errorPolicy": {
+          "mode": "SkipDependents"
+        }
+      },
+      "steps[1].choose[0].steps[0]": {
+        "name": "AddComment",
+        "handler": "toolgraph.call",
+        "with": {
+          "path": "steps[1].choose[0].steps[0]",
+          "onError": "skipDependents",
+          "tool": "AddComment",
+          "args": {
+            "id": "a",
+            "text": "t"
+          },
+          "readOnly": false
+        },
+        "errorPolicy": {
+          "mode": "SkipDependents"
+        },
+        "replay": "Never"
+      },
+      "steps[1].choose[0].steps[1]": {
+        "name": "SetLabels",
+        "handler": "toolgraph.call",
+        "with": {
+          "path": "steps[1].choose[0].steps[1]",
+          "onError": "skipDependents",
+          "tool": "SetLabels",
+          "args": {
+            "id": "a",
+            "labels": [
+              "x"
+            ]
+          },
+          "readOnly": false
+        },
+        "errorPolicy": {
+          "mode": "SkipDependents"
+        },
+        "replay": "Never"
+      },
+      "steps[1].choose[1]": {
+        "name": "branch 1",
+        "handler": "toolgraph.branch",
+        "with": {
+          "path": "steps[1].choose[1]",
+          "branch": 1
+        },
+        "errorPolicy": {
+          "mode": "SkipDependents"
+        }
+      },
+      "steps[1].join": {
+        "name": "end of choose",
+        "handler": "toolgraph.join",
+        "with": {
+          "path": "steps[1].join"
+        },
+        "errorPolicy": {
+          "mode": "SkipDependents"
+        }
+      },
+      "steps[2]": {
+        "name": "AddComment",
+        "handler": "toolgraph.call",
+        "with": {
+          "path": "steps[2]",
+          "onError": "skipDependents",
+          "tool": "AddComment",
+          "args": {
+            "id": "a",
+            "text": "t"
+          },
+          "readOnly": false
+        },
+        "errorPolicy": {
+          "mode": "SkipDependents"
+        },
+        "replay": "Never"
+      }
+    },
+    "edges": [
+      {
+        "from": "$start",
+        "to": "build"
+      },
+      {
+        "from": "build",
+        "to": "pick"
+      },
+      {
+        "from": "pick",
+        "to": "steps[1].choose[0]",
+        "priority": 0,
+        "caseGroup": "choose",
+        "when": {
+          "equals": [
+            "${$nodes.build.output.status}",
+            "Succeeded"
+          ]
+        }
+      },
+      {
+        "from": "pick",
+        "to": "steps[1].choose[1]",
+        "priority": 1,
+        "caseGroup": "choose",
+        "when": {
+          "equals": [
+            "${$nodes.build.output.status}",
+            "Failed"
+          ]
+        }
+      },
+      {
+        "from": "pick",
+        "to": "steps[1].join",
+        "caseGroup": "choose",
+        "isDefault": true
+      },
+      {
+        "from": "steps[1].choose[0]",
+        "to": "steps[1].choose[0].steps[0]"
+      },
+      {
+        "from": "steps[1].choose[0]",
+        "to": "steps[1].join"
+      },
+      {
+        "from": "steps[1].choose[0].steps[0]",
+        "to": "steps[1].choose[0].steps[1]"
+      },
+      {
+        "from": "steps[1].choose[0].steps[1]",
+        "to": "steps[1].join"
+      },
+      {
+        "from": "steps[1].choose[1]",
+        "to": "steps[1].join"
+      },
+      {
+        "from": "steps[1].join",
+        "to": "steps[2]"
+      },
+      {
+        "from": "steps[2]",
+        "to": "$end"
+      }
+    ]
+  },
+  "steps": [
+    {
+      "path": "steps[0]",
+      "id": "build",
+      "node": "build",
+      "kind": "Tool",
+      "place": "Plan",
+      "index": 0,
+      "graph": "toolgraph",
+      "tool": "GetBuildStatus",
+      "result": "build",
+      "resultKey": "output"
+    },
+    {
+      "path": "steps[1]",
+      "id": "pick",
+      "node": "pick",
+      "kind": "Choose",
+      "place": "Plan",
+      "index": 1,
+      "graph": "toolgraph",
+      "branches": [
+        "steps[1].choose[0]",
+        "steps[1].choose[1]"
+      ],
+      "join": "steps[1].join"
+    },
+    {
+      "path": "steps[1].choose[0].steps[0]",
+      "node": "steps[1].choose[0].steps[0]",
+      "kind": "Tool",
+      "place": "Branch",
+      "parent": "steps[1]",
+      "branch": 0,
+      "graph": "toolgraph",
+      "tool": "AddComment",
+      "result": "steps[1].choose[0].steps[0]",
+      "resultKey": "output"
+    },
+    {
+      "path": "steps[1].choose[0].steps[1]",
+      "node": "steps[1].choose[0].steps[1]",
+      "kind": "Tool",
+      "place": "Branch",
+      "parent": "steps[1]",
+      "branch": 0,
+      "graph": "toolgraph",
+      "tool": "SetLabels",
+      "result": "steps[1].choose[0].steps[1]",
+      "resultKey": "output"
+    },
+    {
+      "path": "steps[2]",
+      "node": "steps[2]",
+      "kind": "Tool",
+      "place": "Plan",
+      "index": 2,
+      "graph": "toolgraph",
+      "tool": "AddComment",
+      "result": "steps[2]",
+      "resultKey": "output"
+    }
+  ],
+  "schedule": {
+    "waves": [
+      {
+        "wave": 0,
+        "steps": [
+          {
+            "step": "build"
+          }
+        ]
+      },
+      {
+        "wave": 1,
+        "steps": [
+          {
+            "step": "pick",
+            "waits": [
+              "build"
+            ]
+          }
+        ]
+      },
+      {
+        "wave": 2,
+        "steps": [
+          {
+            "step": "steps[1].choose[0].steps[0]",
+            "waits": [
+              "build"
+            ]
+          }
+        ]
+      },
+      {
+        "wave": 3,
+        "steps": [
+          {
+            "step": "steps[1].choose[0].steps[1]",
+            "waits": [
+              "steps[1].choose[0].steps[0]"
+            ]
+          }
+        ]
+      },
+      {
+        "wave": 4,
+        "steps": [
+          {
+            "step": "steps[2]",
+            "waits": [
+              "pick"
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "show": {
+    "build": [
+      "status"
+    ]
+  },
+  "notices": []
+}

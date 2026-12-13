@@ -1,0 +1,239 @@
+{
+  "graph": {
+    "start": "s",
+    "name": "toolgraph",
+    "entryNodeId": "$start",
+    "exitNodeId": "$end",
+    "maxParallelExecutions": 4,
+    "executionTimeout": "00:02:00",
+    "nodes": {
+      "s": {
+        "name": "AddComment",
+        "handler": "toolgraph.call",
+        "with": {
+          "path": "steps[0]",
+          "id": "s",
+          "onError": "skipDependents",
+          "tool": "AddComment",
+          "args": {
+            "id": "a",
+            "text": "t"
+          },
+          "readOnly": false
+        },
+        "errorPolicy": {
+          "mode": "SkipDependents"
+        },
+        "replay": "Never"
+      },
+      "stop": {
+        "name": "AddComment",
+        "handler": "toolgraph.call",
+        "with": {
+          "path": "steps[1]",
+          "id": "stop",
+          "onError": "stop",
+          "tool": "AddComment",
+          "args": {
+            "id": "a",
+            "text": "t"
+          },
+          "readOnly": false
+        },
+        "errorPolicy": {
+          "mode": "StopGraph"
+        },
+        "replay": "Never"
+      },
+      "cont": {
+        "name": "AddComment",
+        "handler": "toolgraph.call",
+        "with": {
+          "path": "steps[2]",
+          "id": "cont",
+          "onError": "continue",
+          "tool": "AddComment",
+          "args": {
+            "id": "a",
+            "text": "t"
+          },
+          "readOnly": false
+        },
+        "errorPolicy": {
+          "mode": "Isolate"
+        },
+        "replay": "Never"
+      },
+      "skip": {
+        "name": "AddComment",
+        "handler": "toolgraph.call",
+        "with": {
+          "path": "steps[3]",
+          "id": "skip",
+          "onError": "skipDependents",
+          "tool": "AddComment",
+          "args": {
+            "id": "a",
+            "text": "t"
+          },
+          "readOnly": false
+        },
+        "errorPolicy": {
+          "mode": "SkipDependents"
+        },
+        "replay": "Never"
+      },
+      "after": {
+        "name": "SearchIssues",
+        "handler": "toolgraph.call",
+        "with": {
+          "path": "steps[4]",
+          "id": "after",
+          "onError": "skipDependents",
+          "tool": "SearchIssues",
+          "args": {
+            "query": "${cont.id}"
+          },
+          "readOnly": true
+        },
+        "errorPolicy": {
+          "mode": "SkipDependents"
+        },
+        "replay": "Never"
+      }
+    },
+    "edges": [
+      {
+        "from": "s",
+        "to": "stop"
+      },
+      {
+        "from": "stop",
+        "to": "cont"
+      },
+      {
+        "from": "cont",
+        "to": "skip"
+      },
+      {
+        "from": "cont",
+        "to": "after"
+      }
+    ]
+  },
+  "steps": [
+    {
+      "path": "steps[0]",
+      "id": "s",
+      "node": "s",
+      "kind": "Tool",
+      "place": "Plan",
+      "index": 0,
+      "graph": "toolgraph",
+      "tool": "AddComment",
+      "result": "s",
+      "resultKey": "output"
+    },
+    {
+      "path": "steps[1]",
+      "id": "stop",
+      "node": "stop",
+      "kind": "Tool",
+      "place": "Plan",
+      "index": 1,
+      "graph": "toolgraph",
+      "tool": "AddComment",
+      "result": "stop",
+      "resultKey": "output"
+    },
+    {
+      "path": "steps[2]",
+      "id": "cont",
+      "node": "cont",
+      "kind": "Tool",
+      "place": "Plan",
+      "index": 2,
+      "graph": "toolgraph",
+      "tool": "AddComment",
+      "result": "cont",
+      "resultKey": "output"
+    },
+    {
+      "path": "steps[3]",
+      "id": "skip",
+      "node": "skip",
+      "kind": "Tool",
+      "place": "Plan",
+      "index": 3,
+      "graph": "toolgraph",
+      "tool": "AddComment",
+      "result": "skip",
+      "resultKey": "output"
+    },
+    {
+      "path": "steps[4]",
+      "id": "after",
+      "node": "after",
+      "kind": "Tool",
+      "place": "Plan",
+      "index": 4,
+      "graph": "toolgraph",
+      "tool": "SearchIssues",
+      "result": "after",
+      "resultKey": "output"
+    }
+  ],
+  "schedule": {
+    "waves": [
+      {
+        "wave": 0,
+        "steps": [
+          {
+            "step": "s"
+          }
+        ]
+      },
+      {
+        "wave": 1,
+        "steps": [
+          {
+            "step": "stop",
+            "waits": [
+              "s"
+            ]
+          }
+        ]
+      },
+      {
+        "wave": 2,
+        "steps": [
+          {
+            "step": "cont",
+            "waits": [
+              "stop"
+            ]
+          }
+        ]
+      },
+      {
+        "wave": 3,
+        "steps": [
+          {
+            "step": "skip",
+            "waits": [
+              "cont"
+            ]
+          },
+          {
+            "step": "after",
+            "waits": [
+              "cont"
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "show": {},
+  "notices": []
+}

@@ -1,0 +1,553 @@
+{
+  "graph": {
+    "name": "toolgraph",
+    "entryNodeId": "$start",
+    "exitNodeId": "$end",
+    "maxParallelExecutions": 4,
+    "executionTimeout": "00:02:00",
+    "nodes": {
+      "steps[0]": {
+        "name": "SearchIssues",
+        "handler": "toolgraph.call",
+        "with": {
+          "path": "steps[0]",
+          "onError": "skipDependents",
+          "tool": "SearchIssues",
+          "args": {
+            "query": "a"
+          },
+          "readOnly": true
+        },
+        "errorPolicy": {
+          "mode": "SkipDependents"
+        },
+        "replay": "Never"
+      },
+      "steps[1]": {
+        "name": "group",
+        "with": {
+          "path": "steps[1]",
+          "onError": "skipDependents"
+        },
+        "errorPolicy": {
+          "mode": "SkipDependents"
+        },
+        "replay": "Never",
+        "graph": {
+          "start": [
+            "steps[1].steps[0]",
+            "steps[1].steps[1]"
+          ],
+          "output": "steps[1].steps[0]",
+          "name": "toolgraph/steps[1]",
+          "entryNodeId": "$start",
+          "exitNodeId": "$end",
+          "maxParallelExecutions": 4,
+          "nodes": {
+            "steps[1].steps[0]": {
+              "name": "SearchIssues",
+              "handler": "toolgraph.call",
+              "with": {
+                "path": "steps[1].steps[0]",
+                "onError": "skipDependents",
+                "tool": "SearchIssues",
+                "args": {
+                  "query": "b"
+                },
+                "readOnly": true
+              },
+              "errorPolicy": {
+                "mode": "SkipDependents"
+              },
+              "replay": "Never"
+            },
+            "steps[1].steps[1]": {
+              "name": "choose",
+              "type": "Router",
+              "handler": "toolgraph.choose",
+              "with": {
+                "path": "steps[1].steps[1]",
+                "branches": [
+                  {
+                    "node": "steps[1].steps[1].choose[0]"
+                  }
+                ],
+                "joinNode": "steps[1].steps[1].join"
+              },
+              "errorPolicy": {
+                "mode": "SkipDependents"
+              }
+            },
+            "steps[1].steps[1].choose[0]": {
+              "name": "branch 0",
+              "handler": "toolgraph.branch",
+              "with": {
+                "path": "steps[1].steps[1].choose[0]",
+                "branch": 0
+              },
+              "errorPolicy": {
+                "mode": "SkipDependents"
+              }
+            },
+            "steps[1].steps[1].choose[0].steps[0]": {
+              "name": "SearchIssues",
+              "handler": "toolgraph.call",
+              "with": {
+                "path": "steps[1].steps[1].choose[0].steps[0]",
+                "onError": "skipDependents",
+                "tool": "SearchIssues",
+                "args": {
+                  "query": "c"
+                },
+                "readOnly": true
+              },
+              "errorPolicy": {
+                "mode": "SkipDependents"
+              },
+              "replay": "Never"
+            },
+            "steps[1].steps[1].choose[0].steps[1]": {
+              "name": "group",
+              "with": {
+                "path": "steps[1].steps[1].choose[0].steps[1]",
+                "onError": "skipDependents"
+              },
+              "errorPolicy": {
+                "mode": "SkipDependents"
+              },
+              "replay": "Never",
+              "graph": {
+                "start": "steps[1].steps[1].choose[0].steps[1].steps[0]",
+                "output": "steps[1].steps[1].choose[0].steps[1].steps[0]",
+                "name": "toolgraph/steps[1]/steps[1].steps[1].choose[0].steps[1]",
+                "entryNodeId": "$start",
+                "exitNodeId": "$end",
+                "maxParallelExecutions": 4,
+                "nodes": {
+                  "steps[1].steps[1].choose[0].steps[1].steps[0]": {
+                    "name": "SearchIssues",
+                    "handler": "toolgraph.call",
+                    "with": {
+                      "path": "steps[1].steps[1].choose[0].steps[1].steps[0]",
+                      "onError": "skipDependents",
+                      "tool": "SearchIssues",
+                      "args": {
+                        "query": "d"
+                      },
+                      "readOnly": true
+                    },
+                    "errorPolicy": {
+                      "mode": "SkipDependents"
+                    },
+                    "replay": "Never"
+                  }
+                }
+              }
+            },
+            "steps[1].steps[1].join": {
+              "name": "end of choose",
+              "handler": "toolgraph.join",
+              "with": {
+                "path": "steps[1].steps[1].join"
+              },
+              "errorPolicy": {
+                "mode": "SkipDependents"
+              }
+            }
+          },
+          "edges": [
+            {
+              "from": "steps[1].steps[1]",
+              "to": "steps[1].steps[1].choose[0]",
+              "priority": 0,
+              "caseGroup": "choose",
+              "when": {
+                "isTrue": [
+                  true
+                ]
+              }
+            },
+            {
+              "from": "steps[1].steps[1]",
+              "to": "steps[1].steps[1].join",
+              "caseGroup": "choose",
+              "isDefault": true
+            },
+            {
+              "from": "steps[1].steps[1].choose[0]",
+              "to": "steps[1].steps[1].choose[0].steps[0]"
+            },
+            {
+              "from": "steps[1].steps[1].choose[0]",
+              "to": "steps[1].steps[1].choose[0].steps[1]"
+            },
+            {
+              "from": "steps[1].steps[1].choose[0]",
+              "to": "steps[1].steps[1].join"
+            },
+            {
+              "from": "steps[1].steps[1].choose[0].steps[0]",
+              "to": "steps[1].steps[1].join"
+            },
+            {
+              "from": "steps[1].steps[1].choose[0].steps[1]",
+              "to": "steps[1].steps[1].join"
+            }
+          ]
+        }
+      },
+      "steps[2]": {
+        "name": "choose",
+        "type": "Router",
+        "handler": "toolgraph.choose",
+        "with": {
+          "path": "steps[2]",
+          "branches": [
+            {
+              "node": "steps[2].choose[0]",
+              "otherwise": true
+            }
+          ],
+          "joinNode": "steps[2].join"
+        },
+        "errorPolicy": {
+          "mode": "SkipDependents"
+        }
+      },
+      "steps[2].choose[0]": {
+        "name": "branch 0",
+        "handler": "toolgraph.branch",
+        "with": {
+          "path": "steps[2].choose[0]",
+          "branch": 0,
+          "otherwise": true
+        },
+        "errorPolicy": {
+          "mode": "SkipDependents"
+        }
+      },
+      "steps[2].choose[0].steps[0]": {
+        "outputContract": {
+          "values": [
+            {
+              "port": 0,
+              "key": "output",
+              "required": false,
+              "nullable": true,
+              "typeName": "System.Object"
+            }
+          ],
+          "allowAdditionalOutputs": true
+        },
+        "name": "AddComment",
+        "handler": "toolgraph.call",
+        "with": {
+          "path": "steps[2].choose[0].steps[0]",
+          "onError": "fallback",
+          "tool": "AddComment",
+          "args": {
+            "id": "a",
+            "text": "t"
+          },
+          "readOnly": false
+        },
+        "errorPolicy": {
+          "mode": "ExecuteFallback",
+          "exhaustionMode": "SkipDependents",
+          "fallbackNodeId": "steps[2].choose[0].steps[0].onError.fallback"
+        },
+        "replay": "Never"
+      },
+      "steps[2].choose[0].steps[0].onError.fallback": {
+        "recoveryOnly": true,
+        "outputContract": {
+          "values": [
+            {
+              "port": 0,
+              "key": "output",
+              "required": false,
+              "nullable": true,
+              "typeName": "System.Object"
+            }
+          ],
+          "allowAdditionalOutputs": true
+        },
+        "name": "fallback",
+        "handler": "toolgraph.fallback",
+        "with": {
+          "path": "steps[2].choose[0].steps[0].onError.fallback",
+          "step": "steps[2].choose[0].steps[0]",
+          "result": "steps[2].choose[0].steps[0].onError.fallback[0]"
+        },
+        "replay": "Never",
+        "graph": {
+          "start": "steps[2].choose[0].steps[0].onError.fallback[0]",
+          "output": "steps[2].choose[0].steps[0].onError.fallback[0]",
+          "name": "toolgraph/steps[2].choose[0].steps[0].onError",
+          "entryNodeId": "$start",
+          "exitNodeId": "$end",
+          "maxParallelExecutions": 4,
+          "nodes": {
+            "steps[2].choose[0].steps[0].onError.fallback[0]": {
+              "name": "SearchIssues",
+              "handler": "toolgraph.call",
+              "with": {
+                "path": "steps[2].choose[0].steps[0].onError.fallback[0]",
+                "onError": "skipDependents",
+                "tool": "SearchIssues",
+                "args": {
+                  "query": "e"
+                },
+                "readOnly": true
+              },
+              "errorPolicy": {
+                "mode": "SkipDependents"
+              },
+              "replay": "Never"
+            }
+          }
+        }
+      },
+      "steps[2].join": {
+        "name": "end of choose",
+        "handler": "toolgraph.join",
+        "with": {
+          "path": "steps[2].join"
+        },
+        "errorPolicy": {
+          "mode": "SkipDependents"
+        }
+      }
+    },
+    "edges": [
+      {
+        "from": "$start",
+        "to": "steps[0]"
+      },
+      {
+        "from": "$start",
+        "to": "steps[1]"
+      },
+      {
+        "from": "$start",
+        "to": "steps[2]"
+      },
+      {
+        "from": "steps[0]",
+        "to": "$end"
+      },
+      {
+        "from": "steps[1]",
+        "to": "$end"
+      },
+      {
+        "from": "steps[2]",
+        "to": "steps[2].choose[0]",
+        "caseGroup": "choose",
+        "isDefault": true
+      },
+      {
+        "from": "steps[2].choose[0]",
+        "to": "steps[2].choose[0].steps[0]"
+      },
+      {
+        "from": "steps[2].choose[0]",
+        "to": "steps[2].join"
+      },
+      {
+        "from": "steps[2].choose[0].steps[0]",
+        "to": "steps[2].join"
+      },
+      {
+        "from": "steps[2].join",
+        "to": "$end"
+      }
+    ]
+  },
+  "steps": [
+    {
+      "path": "steps[0]",
+      "node": "steps[0]",
+      "kind": "Tool",
+      "place": "Plan",
+      "index": 0,
+      "graph": "toolgraph",
+      "tool": "SearchIssues",
+      "result": "steps[0]",
+      "resultKey": "output"
+    },
+    {
+      "path": "steps[1]",
+      "node": "steps[1]",
+      "kind": "Group",
+      "place": "Plan",
+      "index": 1,
+      "graph": "toolgraph",
+      "result": "steps[1]",
+      "resultKey": "output"
+    },
+    {
+      "path": "steps[1].steps[0]",
+      "node": "steps[1].steps[0]",
+      "kind": "Tool",
+      "place": "Group",
+      "parent": "steps[1]",
+      "graph": "toolgraph/steps[1]",
+      "tool": "SearchIssues",
+      "result": "steps[1].steps[0]",
+      "resultKey": "output"
+    },
+    {
+      "path": "steps[1].steps[1]",
+      "node": "steps[1].steps[1]",
+      "kind": "Choose",
+      "place": "Group",
+      "parent": "steps[1]",
+      "graph": "toolgraph/steps[1]",
+      "branches": [
+        "steps[1].steps[1].choose[0]"
+      ],
+      "join": "steps[1].steps[1].join"
+    },
+    {
+      "path": "steps[1].steps[1].choose[0].steps[0]",
+      "node": "steps[1].steps[1].choose[0].steps[0]",
+      "kind": "Tool",
+      "place": "Branch",
+      "parent": "steps[1].steps[1]",
+      "branch": 0,
+      "graph": "toolgraph/steps[1]",
+      "tool": "SearchIssues",
+      "result": "steps[1].steps[1].choose[0].steps[0]",
+      "resultKey": "output"
+    },
+    {
+      "path": "steps[1].steps[1].choose[0].steps[1]",
+      "node": "steps[1].steps[1].choose[0].steps[1]",
+      "kind": "Group",
+      "place": "Branch",
+      "parent": "steps[1].steps[1]",
+      "branch": 0,
+      "graph": "toolgraph/steps[1]",
+      "result": "steps[1].steps[1].choose[0].steps[1]",
+      "resultKey": "output"
+    },
+    {
+      "path": "steps[1].steps[1].choose[0].steps[1].steps[0]",
+      "node": "steps[1].steps[1].choose[0].steps[1].steps[0]",
+      "kind": "Tool",
+      "place": "Group",
+      "parent": "steps[1].steps[1].choose[0].steps[1]",
+      "graph": "toolgraph/steps[1]/steps[1].steps[1].choose[0].steps[1]",
+      "tool": "SearchIssues",
+      "result": "steps[1].steps[1].choose[0].steps[1].steps[0]",
+      "resultKey": "output"
+    },
+    {
+      "path": "steps[2]",
+      "node": "steps[2]",
+      "kind": "Choose",
+      "place": "Plan",
+      "index": 2,
+      "graph": "toolgraph",
+      "branches": [
+        "steps[2].choose[0]"
+      ],
+      "join": "steps[2].join"
+    },
+    {
+      "path": "steps[2].choose[0].steps[0]",
+      "node": "steps[2].choose[0].steps[0]",
+      "kind": "Tool",
+      "place": "Branch",
+      "parent": "steps[2]",
+      "branch": 0,
+      "graph": "toolgraph",
+      "tool": "AddComment",
+      "result": "steps[2].choose[0].steps[0]",
+      "resultKey": "output",
+      "fallback": "steps[2].choose[0].steps[0].onError.fallback"
+    },
+    {
+      "path": "steps[2].choose[0].steps[0].onError.fallback[0]",
+      "node": "steps[2].choose[0].steps[0].onError.fallback[0]",
+      "kind": "Tool",
+      "place": "Fallback",
+      "parent": "steps[2].choose[0].steps[0]",
+      "graph": "toolgraph/steps[2].choose[0].steps[0].onError",
+      "tool": "SearchIssues",
+      "result": "steps[2].choose[0].steps[0].onError.fallback[0]",
+      "resultKey": "output"
+    }
+  ],
+  "schedule": {
+    "waves": [
+      {
+        "wave": 0,
+        "steps": [
+          {
+            "step": "steps[0]"
+          },
+          {
+            "step": "steps[1]"
+          },
+          {
+            "step": "steps[2]"
+          }
+        ]
+      },
+      {
+        "wave": 1,
+        "steps": [
+          {
+            "step": "steps[2].choose[0].steps[0]"
+          }
+        ]
+      }
+    ],
+    "inside": {
+      "steps[1]": {
+        "waves": [
+          {
+            "wave": 0,
+            "steps": [
+              {
+                "step": "steps[1].steps[0]"
+              },
+              {
+                "step": "steps[1].steps[1]"
+              }
+            ]
+          },
+          {
+            "wave": 1,
+            "steps": [
+              {
+                "step": "steps[1].steps[1].choose[0].steps[0]"
+              },
+              {
+                "step": "steps[1].steps[1].choose[0].steps[1]"
+              }
+            ]
+          }
+        ],
+        "inside": {
+          "steps[1].steps[1].choose[0].steps[1]": {
+            "waves": [
+              {
+                "wave": 0,
+                "steps": [
+                  {
+                    "step": "steps[1].steps[1].choose[0].steps[1].steps[0]"
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      }
+    }
+  },
+  "show": {},
+  "notices": []
+}

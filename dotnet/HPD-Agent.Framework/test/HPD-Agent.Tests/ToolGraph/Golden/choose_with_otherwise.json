@@ -1,0 +1,283 @@
+{
+  "graph": {
+    "output": [
+      "build",
+      "steps[1].choose[0].steps[0]",
+      "steps[1].choose[1].steps[0]"
+    ],
+    "name": "toolgraph",
+    "entryNodeId": "$start",
+    "exitNodeId": "$end",
+    "maxParallelExecutions": 4,
+    "executionTimeout": "00:02:00",
+    "nodes": {
+      "build": {
+        "name": "GetBuildStatus",
+        "handler": "toolgraph.call",
+        "with": {
+          "path": "steps[0]",
+          "id": "build",
+          "onError": "skipDependents",
+          "tool": "GetBuildStatus",
+          "args": {
+            "buildId": "build-42"
+          },
+          "readOnly": true
+        },
+        "errorPolicy": {
+          "mode": "SkipDependents"
+        },
+        "replay": "Never"
+      },
+      "steps[1]": {
+        "name": "choose",
+        "type": "Router",
+        "handler": "toolgraph.choose",
+        "with": {
+          "path": "steps[1]",
+          "branches": [
+            {
+              "node": "steps[1].choose[0]"
+            },
+            {
+              "node": "steps[1].choose[1]",
+              "otherwise": true
+            }
+          ],
+          "joinNode": "steps[1].join"
+        },
+        "errorPolicy": {
+          "mode": "SkipDependents"
+        }
+      },
+      "steps[1].choose[0]": {
+        "name": "branch 0",
+        "handler": "toolgraph.branch",
+        "with": {
+          "path": "steps[1].choose[0]",
+          "branch": 0
+        },
+        "errorPolicy": {
+          "mode": "SkipDependents"
+        }
+      },
+      "steps[1].choose[0].steps[0]": {
+        "name": "GetTestResults",
+        "handler": "toolgraph.call",
+        "with": {
+          "path": "steps[1].choose[0].steps[0]",
+          "onError": "skipDependents",
+          "tool": "GetTestResults",
+          "args": {
+            "buildId": "b"
+          },
+          "readOnly": true
+        },
+        "errorPolicy": {
+          "mode": "SkipDependents"
+        },
+        "replay": "Never"
+      },
+      "steps[1].choose[1]": {
+        "name": "branch 1",
+        "handler": "toolgraph.branch",
+        "with": {
+          "path": "steps[1].choose[1]",
+          "branch": 1,
+          "otherwise": true
+        },
+        "errorPolicy": {
+          "mode": "SkipDependents"
+        }
+      },
+      "steps[1].choose[1].steps[0]": {
+        "name": "GetBuildLogs",
+        "handler": "toolgraph.call",
+        "with": {
+          "path": "steps[1].choose[1].steps[0]",
+          "onError": "skipDependents",
+          "tool": "GetBuildLogs",
+          "args": {
+            "buildId": "b",
+            "tail": 200
+          },
+          "readOnly": true
+        },
+        "errorPolicy": {
+          "mode": "SkipDependents"
+        },
+        "replay": "Never"
+      },
+      "steps[1].join": {
+        "name": "end of choose",
+        "handler": "toolgraph.join",
+        "with": {
+          "path": "steps[1].join"
+        },
+        "errorPolicy": {
+          "mode": "SkipDependents"
+        }
+      }
+    },
+    "edges": [
+      {
+        "from": "$start",
+        "to": "build"
+      },
+      {
+        "from": "build",
+        "to": "steps[1]"
+      },
+      {
+        "from": "steps[1]",
+        "to": "steps[1].choose[0]",
+        "priority": 0,
+        "caseGroup": "choose",
+        "when": {
+          "equals": [
+            "${$nodes.build.output.status}",
+            "Succeeded"
+          ]
+        }
+      },
+      {
+        "from": "steps[1]",
+        "to": "steps[1].choose[1]",
+        "caseGroup": "choose",
+        "isDefault": true
+      },
+      {
+        "from": "steps[1].choose[0]",
+        "to": "steps[1].choose[0].steps[0]"
+      },
+      {
+        "from": "steps[1].choose[0]",
+        "to": "steps[1].join"
+      },
+      {
+        "from": "steps[1].choose[0].steps[0]",
+        "to": "steps[1].join"
+      },
+      {
+        "from": "steps[1].choose[1]",
+        "to": "steps[1].choose[1].steps[0]"
+      },
+      {
+        "from": "steps[1].choose[1]",
+        "to": "steps[1].join"
+      },
+      {
+        "from": "steps[1].choose[1].steps[0]",
+        "to": "steps[1].join"
+      },
+      {
+        "from": "steps[1].join",
+        "to": "$end"
+      }
+    ]
+  },
+  "steps": [
+    {
+      "path": "steps[0]",
+      "id": "build",
+      "node": "build",
+      "kind": "Tool",
+      "place": "Plan",
+      "index": 0,
+      "graph": "toolgraph",
+      "tool": "GetBuildStatus",
+      "result": "build",
+      "resultKey": "output"
+    },
+    {
+      "path": "steps[1]",
+      "node": "steps[1]",
+      "kind": "Choose",
+      "place": "Plan",
+      "index": 1,
+      "graph": "toolgraph",
+      "branches": [
+        "steps[1].choose[0]",
+        "steps[1].choose[1]"
+      ],
+      "join": "steps[1].join"
+    },
+    {
+      "path": "steps[1].choose[0].steps[0]",
+      "node": "steps[1].choose[0].steps[0]",
+      "kind": "Tool",
+      "place": "Branch",
+      "parent": "steps[1]",
+      "branch": 0,
+      "graph": "toolgraph",
+      "tool": "GetTestResults",
+      "result": "steps[1].choose[0].steps[0]",
+      "resultKey": "output"
+    },
+    {
+      "path": "steps[1].choose[1].steps[0]",
+      "node": "steps[1].choose[1].steps[0]",
+      "kind": "Tool",
+      "place": "Branch",
+      "parent": "steps[1]",
+      "branch": 1,
+      "graph": "toolgraph",
+      "tool": "GetBuildLogs",
+      "result": "steps[1].choose[1].steps[0]",
+      "resultKey": "output"
+    }
+  ],
+  "schedule": {
+    "waves": [
+      {
+        "wave": 0,
+        "steps": [
+          {
+            "step": "build"
+          }
+        ]
+      },
+      {
+        "wave": 1,
+        "steps": [
+          {
+            "step": "steps[1]",
+            "waits": [
+              "build"
+            ]
+          }
+        ]
+      },
+      {
+        "wave": 2,
+        "steps": [
+          {
+            "step": "steps[1].choose[0].steps[0]",
+            "waits": [
+              "build"
+            ]
+          },
+          {
+            "step": "steps[1].choose[1].steps[0]",
+            "waits": [
+              "build"
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "show": {
+    "build": [
+      "status"
+    ],
+    "steps[1].choose[0].steps[0]": [
+      "passed",
+      "failed"
+    ],
+    "steps[1].choose[1].steps[0]": [
+      "text"
+    ]
+  },
+  "notices": []
+}

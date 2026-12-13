@@ -1,0 +1,135 @@
+{
+  "graph": {
+    "start": "open",
+    "name": "toolgraph",
+    "entryNodeId": "$start",
+    "exitNodeId": "$end",
+    "maxParallelExecutions": 4,
+    "executionTimeout": "00:02:00",
+    "nodes": {
+      "open": {
+        "name": "SearchIssues",
+        "handler": "toolgraph.call",
+        "with": {
+          "path": "steps[0]",
+          "id": "open",
+          "onError": "skipDependents",
+          "tool": "SearchIssues",
+          "args": {
+            "query": "login bug",
+            "state": "open"
+          },
+          "readOnly": true
+        },
+        "errorPolicy": {
+          "mode": "SkipDependents"
+        },
+        "replay": "Never"
+      },
+      "c": {
+        "name": "each",
+        "type": "Map",
+        "with": {
+          "path": "steps[1]",
+          "id": "c",
+          "each": "${open.items}",
+          "as": "issue"
+        },
+        "errorPolicy": {
+          "mode": "SkipDependents"
+        },
+        "replay": "Never",
+        "mapProcessorGraph": {
+          "start": "c",
+          "output": "c",
+          "name": "toolgraph/c.each",
+          "entryNodeId": "$start",
+          "exitNodeId": "$end",
+          "nodes": {
+            "c": {
+              "name": "AddComment",
+              "handler": "toolgraph.call",
+              "with": {
+                "path": "steps[1]",
+                "id": "c",
+                "as": "issue",
+                "onError": "skipDependents",
+                "tool": "AddComment",
+                "args": {
+                  "id": "${issue.id}",
+                  "text": "${issue.title}"
+                },
+                "readOnly": false
+              },
+              "errorPolicy": {
+                "mode": "SkipDependents"
+              },
+              "replay": "Never"
+            }
+          }
+        },
+        "maxParallelMapTasks": 1,
+        "mapOver": "$nodes.open.output.items",
+        "mapErrorMode": "ContinueWithNulls"
+      }
+    },
+    "edges": [
+      {
+        "from": "open",
+        "to": "c"
+      }
+    ]
+  },
+  "steps": [
+    {
+      "path": "steps[0]",
+      "id": "open",
+      "node": "open",
+      "kind": "Tool",
+      "place": "Plan",
+      "index": 0,
+      "graph": "toolgraph",
+      "tool": "SearchIssues",
+      "result": "open",
+      "resultKey": "output"
+    },
+    {
+      "path": "steps[1]",
+      "id": "c",
+      "node": "c",
+      "kind": "Tool",
+      "place": "Plan",
+      "index": 1,
+      "graph": "toolgraph",
+      "tool": "AddComment",
+      "each": true,
+      "result": "c",
+      "resultKey": "results"
+    }
+  ],
+  "schedule": {
+    "waves": [
+      {
+        "wave": 0,
+        "steps": [
+          {
+            "step": "open"
+          }
+        ]
+      },
+      {
+        "wave": 1,
+        "steps": [
+          {
+            "step": "c",
+            "waits": [
+              "open"
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "show": {},
+  "notices": []
+}

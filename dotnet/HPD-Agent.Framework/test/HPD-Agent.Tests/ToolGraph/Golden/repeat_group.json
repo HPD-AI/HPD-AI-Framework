@@ -1,0 +1,190 @@
+{
+  "graph": {
+    "start": "g",
+    "name": "toolgraph",
+    "entryNodeId": "$start",
+    "exitNodeId": "$end",
+    "maxParallelExecutions": 4,
+    "executionTimeout": "00:02:00",
+    "nodes": {
+      "g": {
+        "name": "repeat",
+        "with": {
+          "path": "steps[0]",
+          "id": "g"
+        },
+        "errorPolicy": {
+          "mode": "SkipDependents"
+        },
+        "replay": "Never",
+        "graph": {
+          "start": "g",
+          "output": "g",
+          "name": "toolgraph/g.repeat",
+          "entryNodeId": "$start",
+          "exitNodeId": "$end",
+          "nodes": {
+            "g": {
+              "name": "group",
+              "with": {
+                "path": "steps[0]",
+                "id": "g",
+                "onError": "skipDependents",
+                "repeat": {
+                  "until": {
+                    "equals": [
+                      "${g.status}",
+                      "Succeeded"
+                    ]
+                  },
+                  "max": 3,
+                  "delay": "1s"
+                }
+              },
+              "errorPolicy": {
+                "mode": "SkipDependents"
+              },
+              "maxExecutions": 3,
+              "replay": "Never",
+              "graph": {
+                "start": [
+                  "steps[0].steps[0]",
+                  "st"
+                ],
+                "output": "st",
+                "name": "toolgraph/g",
+                "entryNodeId": "$start",
+                "exitNodeId": "$end",
+                "maxParallelExecutions": 4,
+                "nodes": {
+                  "steps[0].steps[0]": {
+                    "name": "AddComment",
+                    "handler": "toolgraph.call",
+                    "with": {
+                      "path": "steps[0].steps[0]",
+                      "onError": "skipDependents",
+                      "tool": "AddComment",
+                      "args": {
+                        "id": "a",
+                        "text": "t"
+                      },
+                      "readOnly": false
+                    },
+                    "errorPolicy": {
+                      "mode": "SkipDependents"
+                    },
+                    "replay": "Never"
+                  },
+                  "st": {
+                    "name": "GetBuildStatus",
+                    "handler": "toolgraph.call",
+                    "with": {
+                      "path": "steps[0].steps[1]",
+                      "id": "st",
+                      "onError": "skipDependents",
+                      "tool": "GetBuildStatus",
+                      "args": {
+                        "buildId": "b"
+                      },
+                      "readOnly": true
+                    },
+                    "errorPolicy": {
+                      "mode": "SkipDependents"
+                    },
+                    "replay": "Never"
+                  }
+                }
+              }
+            }
+          },
+          "edges": [
+            {
+              "from": "g",
+              "to": "g",
+              "limit": 2,
+              "when": {
+                "not": [
+                  {
+                    "equals": [
+                      "${$nodes.g.output.status}",
+                      "Succeeded"
+                    ]
+                  }
+                ]
+              },
+              "delay": "00:00:01"
+            }
+          ]
+        }
+      }
+    }
+  },
+  "steps": [
+    {
+      "path": "steps[0]",
+      "id": "g",
+      "node": "g",
+      "kind": "Group",
+      "place": "Plan",
+      "index": 0,
+      "graph": "toolgraph",
+      "repeat": true,
+      "result": "g",
+      "resultKey": "output"
+    },
+    {
+      "path": "steps[0].steps[0]",
+      "node": "steps[0].steps[0]",
+      "kind": "Tool",
+      "place": "Group",
+      "parent": "steps[0]",
+      "graph": "toolgraph/g",
+      "tool": "AddComment",
+      "result": "steps[0].steps[0]",
+      "resultKey": "output"
+    },
+    {
+      "path": "steps[0].steps[1]",
+      "id": "st",
+      "node": "st",
+      "kind": "Tool",
+      "place": "Group",
+      "parent": "steps[0]",
+      "graph": "toolgraph/g",
+      "tool": "GetBuildStatus",
+      "result": "st",
+      "resultKey": "output"
+    }
+  ],
+  "schedule": {
+    "waves": [
+      {
+        "wave": 0,
+        "steps": [
+          {
+            "step": "g"
+          }
+        ]
+      }
+    ],
+    "inside": {
+      "g": {
+        "waves": [
+          {
+            "wave": 0,
+            "steps": [
+              {
+                "step": "steps[0].steps[0]"
+              },
+              {
+                "step": "st"
+              }
+            ]
+          }
+        ]
+      }
+    }
+  },
+  "show": {},
+  "notices": []
+}

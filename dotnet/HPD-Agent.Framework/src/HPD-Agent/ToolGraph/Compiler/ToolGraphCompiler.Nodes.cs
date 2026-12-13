@@ -99,11 +99,13 @@ internal sealed partial class ToolGraphCompiler
             var branch = new JsonObject { ["node"] = unit.GateId(index) };
             if (choose.Choose[index].Otherwise == true)
                 branch["otherwise"] = true;
+            else if (unit.DeferredBranches.Contains(index))
+                branch["when"] = JsonNode.Parse(choose.Choose[index].When!.Value.GetRawText());
             branches.Add(branch);
         }
         var config = Common(unit);
         config["branches"] = branches;
-        config["join"] = unit.JoinId;
+        config["joinNode"] = unit.JoinId;
         Join(config, unit, scope);
         nodes.Add(unit.NodeId, Structural(unit.NodeId, "choose", NodeKindConfig.Router, ToolGraphKinds.Choose, config, Policy(unit, scope, scope)));
 
@@ -157,12 +159,12 @@ internal sealed partial class ToolGraphCompiler
         inner.Edges.Add(new EdgeSpec { From = unit.NodeId, To = ToolGraphKinds.ExitNodeId });
         if (repeat is { Max: > 1 } loop)
         {
-            var (until, _) = ReadWhen(loop.Until, unit, inner, self: unit);
+            var (until, _, _) = ReadWhen(loop.Until, unit, inner, self: unit);
             inner.Edges.Add(new EdgeSpec
             {
                 From = unit.NodeId,
                 To = unit.NodeId,
-                When = Expression.Operator("not", until!),
+                When = until is null ? null : Expression.Operator("not", until),
                 MaxTraversals = loop.Max - 1,
                 Delay = loop.Delay is { } delay ? Duration(delay) : null
             });
@@ -189,6 +191,7 @@ internal sealed partial class ToolGraphCompiler
             return;
         }
 
+        var mapOver = MapOver(unit, each);
         var cap = _effectiveConcurrency;
         var tasks = unit.Changes && run!.MaxConcurrency is null ? 1 : Math.Min(run!.MaxConcurrency ?? cap, cap);
         var config = Common(unit, includeOptions: false);
@@ -202,7 +205,8 @@ internal sealed partial class ToolGraphCompiler
             Id = unit.NodeId,
             Name = "each",
             Type = NodeKindConfig.Map,
-            MapOver = MapOver(unit, each),
+            MapOver = mapOver,
+            MapInputChannel = mapOver is null ? $"toolgraph.each.{unit.NodeId}" : null,
             MapProcessorGraph = innerGraph,
             MaxParallelMapTasks = tasks,
             MapErrorMode = unit.OnError == OnErrorMode.Stop ? MapErrorModeConfig.FailFast : MapErrorModeConfig.ContinueWithNulls,
@@ -212,12 +216,19 @@ internal sealed partial class ToolGraphCompiler
         });
     }
 
-    private string MapOver(Unit unit, string each)
+    // Where the map reads its list; null when the list is in another graph, and the runtime puts it in the map's input channel.
+    private string? MapOver(Unit unit, string each)
     {
         if (!ToolGraphString.TryParse(each, out var parsed, out _) || parsed is not ToolGraphString.WholeReference whole)
             throw new InvalidOperationException($"{unit.Path}: each is not a reference.");
         var scope = unit.Container.Scope;
+        _deferred = false;
         var path = Reference(whole.Path, unit, scope, self: null, wrap: false);
+        if (_deferred)
+        {
+            _deferred = false;
+            return null;
+        }
         return path switch
         {
             PathExpression p => p.Path,
@@ -321,6 +332,8 @@ internal sealed partial class ToolGraphCompiler
         var config = new JsonObject { ["path"] = unit.Path };
         if (unit.Id is { } id)
             config["id"] = id;
+        if (unit.WhenDeferred)
+            config["when"] = JsonNode.Parse(unit.Step.When!.Value.GetRawText());
         if (!includeOptions)
             return config;
         if (unit.Run is { } run)
@@ -431,17 +444,20 @@ internal sealed partial class ToolGraphCompiler
             return null;
         var seen = new HashSet<string>(StringComparer.Ordinal);
         var pending = new Stack<string>();
+        var left = false;
         pending.Push(unit.NodeId);
         while (pending.TryPop(out var from))
         {
             foreach (var edge in scope.Edges.Where(e => e.From == from && e.To != e.From && e.To != ToolGraphKinds.ExitNodeId))
             {
-                if (joining.Contains(edge.To) || !seen.Add(edge.To))
-                    continue;
-                pending.Push(edge.To);
+                if (joining.Contains(edge.To))
+                    left = true;
+                else if (seen.Add(edge.To))
+                    pending.Push(edge.To);
             }
         }
-        return [.. seen.OrderBy(id => NodeIndex(scope, id))];
+        // Nothing is left out unless a joining step is downstream: then the default (every descendant) is right.
+        return left ? [.. seen.OrderBy(id => NodeIndex(scope, id))] : null;
     }
 
     private int NodeIndex(Scope scope, string id)

@@ -1,0 +1,100 @@
+{
+  "graph": {
+    "start": [
+      "open",
+      "build"
+    ],
+    "output": "build",
+    "name": "toolgraph",
+    "entryNodeId": "$start",
+    "exitNodeId": "$end",
+    "maxParallelExecutions": 4,
+    "executionTimeout": "00:02:00",
+    "nodes": {
+      "open": {
+        "name": "SearchIssues",
+        "handler": "toolgraph.call",
+        "with": {
+          "path": "steps[0]",
+          "id": "open",
+          "onError": "skipDependents",
+          "tool": "SearchIssues",
+          "args": {
+            "query": "login bug",
+            "state": "open"
+          },
+          "readOnly": true
+        },
+        "errorPolicy": {
+          "mode": "SkipDependents"
+        },
+        "replay": "Never"
+      },
+      "build": {
+        "name": "GetBuildStatus",
+        "handler": "toolgraph.call",
+        "with": {
+          "path": "steps[1]",
+          "id": "build",
+          "onError": "skipDependents",
+          "tool": "GetBuildStatus",
+          "args": {
+            "buildId": "build-42"
+          },
+          "readOnly": true
+        },
+        "errorPolicy": {
+          "mode": "SkipDependents"
+        },
+        "replay": "Never"
+      }
+    }
+  },
+  "steps": [
+    {
+      "path": "steps[0]",
+      "id": "open",
+      "node": "open",
+      "kind": "Tool",
+      "place": "Plan",
+      "index": 0,
+      "graph": "toolgraph",
+      "tool": "SearchIssues",
+      "result": "open",
+      "resultKey": "output"
+    },
+    {
+      "path": "steps[1]",
+      "id": "build",
+      "node": "build",
+      "kind": "Tool",
+      "place": "Plan",
+      "index": 1,
+      "graph": "toolgraph",
+      "tool": "GetBuildStatus",
+      "result": "build",
+      "resultKey": "output"
+    }
+  ],
+  "schedule": {
+    "waves": [
+      {
+        "wave": 0,
+        "steps": [
+          {
+            "step": "open"
+          },
+          {
+            "step": "build"
+          }
+        ]
+      }
+    ]
+  },
+  "show": {
+    "build": [
+      "status"
+    ]
+  },
+  "notices": []
+}

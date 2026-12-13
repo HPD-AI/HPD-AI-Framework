@@ -1,0 +1,218 @@
+{
+  "graph": {
+    "start": "open",
+    "name": "toolgraph",
+    "entryNodeId": "$start",
+    "exitNodeId": "$end",
+    "maxParallelExecutions": 4,
+    "executionTimeout": "00:02:00",
+    "nodes": {
+      "open": {
+        "name": "SearchIssues",
+        "handler": "toolgraph.call",
+        "with": {
+          "path": "steps[0]",
+          "id": "open",
+          "onError": "skipDependents",
+          "tool": "SearchIssues",
+          "args": {
+            "query": "login bug",
+            "state": "open"
+          },
+          "readOnly": true
+        },
+        "errorPolicy": {
+          "mode": "SkipDependents"
+        },
+        "replay": "Never"
+      },
+      "many": {
+        "name": "each",
+        "type": "Map",
+        "with": {
+          "path": "steps[1]",
+          "id": "many",
+          "each": "${open.items}",
+          "as": "item"
+        },
+        "errorPolicy": {
+          "mode": "SkipDependents"
+        },
+        "replay": "Never",
+        "mapProcessorGraph": {
+          "start": "many",
+          "output": "many",
+          "name": "toolgraph/many.each",
+          "entryNodeId": "$start",
+          "exitNodeId": "$end",
+          "nodes": {
+            "many": {
+              "name": "GetBuildStatus",
+              "handler": "toolgraph.call",
+              "with": {
+                "path": "steps[1]",
+                "id": "many",
+                "as": "item",
+                "onError": "skipDependents",
+                "tool": "GetBuildStatus",
+                "args": {
+                  "buildId": "${item.id}"
+                },
+                "readOnly": true
+              },
+              "errorPolicy": {
+                "mode": "SkipDependents"
+              },
+              "replay": "Never"
+            }
+          }
+        },
+        "maxParallelMapTasks": 4,
+        "mapOver": "$nodes.open.output.items",
+        "mapErrorMode": "ContinueWithNulls"
+      },
+      "ok": {
+        "name": "data",
+        "handler": "toolgraph.data",
+        "with": {
+          "path": "steps[2]",
+          "id": "ok",
+          "from": "${many}",
+          "take": 2
+        },
+        "errorPolicy": {
+          "mode": "SkipDependents"
+        }
+      },
+      "steps[3]": {
+        "name": "AddComment",
+        "handler": "toolgraph.call",
+        "with": {
+          "path": "steps[3]",
+          "onError": "skipDependents",
+          "tool": "AddComment",
+          "args": {
+            "id": "${many.0.url}",
+            "text": "t"
+          },
+          "readOnly": false
+        },
+        "errorPolicy": {
+          "mode": "SkipDependents"
+        },
+        "replay": "Never"
+      }
+    },
+    "edges": [
+      {
+        "from": "open",
+        "to": "many"
+      },
+      {
+        "from": "many",
+        "to": "ok"
+      },
+      {
+        "from": "many",
+        "to": "steps[3]",
+        "when": {
+          "equals": [
+            "${$nodes.many.results[0].output.status}",
+            "Succeeded"
+          ]
+        }
+      }
+    ]
+  },
+  "steps": [
+    {
+      "path": "steps[0]",
+      "id": "open",
+      "node": "open",
+      "kind": "Tool",
+      "place": "Plan",
+      "index": 0,
+      "graph": "toolgraph",
+      "tool": "SearchIssues",
+      "result": "open",
+      "resultKey": "output"
+    },
+    {
+      "path": "steps[1]",
+      "id": "many",
+      "node": "many",
+      "kind": "Tool",
+      "place": "Plan",
+      "index": 1,
+      "graph": "toolgraph",
+      "tool": "GetBuildStatus",
+      "each": true,
+      "result": "many",
+      "resultKey": "results"
+    },
+    {
+      "path": "steps[2]",
+      "id": "ok",
+      "node": "ok",
+      "kind": "Data",
+      "place": "Plan",
+      "index": 2,
+      "graph": "toolgraph",
+      "result": "ok",
+      "resultKey": "output"
+    },
+    {
+      "path": "steps[3]",
+      "node": "steps[3]",
+      "kind": "Tool",
+      "place": "Plan",
+      "index": 3,
+      "graph": "toolgraph",
+      "tool": "AddComment",
+      "result": "steps[3]",
+      "resultKey": "output"
+    }
+  ],
+  "schedule": {
+    "waves": [
+      {
+        "wave": 0,
+        "steps": [
+          {
+            "step": "open"
+          }
+        ]
+      },
+      {
+        "wave": 1,
+        "steps": [
+          {
+            "step": "many",
+            "waits": [
+              "open"
+            ]
+          }
+        ]
+      },
+      {
+        "wave": 2,
+        "steps": [
+          {
+            "step": "ok",
+            "waits": [
+              "many"
+            ]
+          },
+          {
+            "step": "steps[3]",
+            "waits": [
+              "many"
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "show": {},
+  "notices": []
+}

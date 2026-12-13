@@ -1,0 +1,137 @@
+{
+  "graph": {
+    "start": "open",
+    "name": "toolgraph",
+    "entryNodeId": "$start",
+    "exitNodeId": "$end",
+    "maxParallelExecutions": 4,
+    "executionTimeout": "00:02:00",
+    "nodes": {
+      "open": {
+        "name": "SearchIssues",
+        "handler": "toolgraph.call",
+        "with": {
+          "path": "steps[0]",
+          "id": "open",
+          "onError": "skipDependents",
+          "tool": "SearchIssues",
+          "args": {
+            "query": "login bug",
+            "state": "open"
+          },
+          "readOnly": true
+        },
+        "errorPolicy": {
+          "mode": "SkipDependents"
+        },
+        "replay": "Never"
+      },
+      "n": {
+        "name": "data",
+        "handler": "toolgraph.data",
+        "with": {
+          "path": "steps[1]",
+          "id": "n",
+          "from": [
+            "${open.items}",
+            "${open.items}"
+          ],
+          "count": true
+        },
+        "errorPolicy": {
+          "mode": "SkipDependents"
+        }
+      },
+      "g": {
+        "name": "data",
+        "handler": "toolgraph.data",
+        "with": {
+          "path": "steps[2]",
+          "id": "g",
+          "from": "${open.items}",
+          "group": "id"
+        },
+        "errorPolicy": {
+          "mode": "SkipDependents"
+        }
+      }
+    },
+    "edges": [
+      {
+        "from": "open",
+        "to": "n"
+      },
+      {
+        "from": "open",
+        "to": "g"
+      }
+    ]
+  },
+  "steps": [
+    {
+      "path": "steps[0]",
+      "id": "open",
+      "node": "open",
+      "kind": "Tool",
+      "place": "Plan",
+      "index": 0,
+      "graph": "toolgraph",
+      "tool": "SearchIssues",
+      "result": "open",
+      "resultKey": "output"
+    },
+    {
+      "path": "steps[1]",
+      "id": "n",
+      "node": "n",
+      "kind": "Data",
+      "place": "Plan",
+      "index": 1,
+      "graph": "toolgraph",
+      "result": "n",
+      "resultKey": "output"
+    },
+    {
+      "path": "steps[2]",
+      "id": "g",
+      "node": "g",
+      "kind": "Data",
+      "place": "Plan",
+      "index": 2,
+      "graph": "toolgraph",
+      "result": "g",
+      "resultKey": "output"
+    }
+  ],
+  "schedule": {
+    "waves": [
+      {
+        "wave": 0,
+        "steps": [
+          {
+            "step": "open"
+          }
+        ]
+      },
+      {
+        "wave": 1,
+        "steps": [
+          {
+            "step": "n",
+            "waits": [
+              "open"
+            ]
+          },
+          {
+            "step": "g",
+            "waits": [
+              "open"
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "show": {},
+  "notices": []
+}

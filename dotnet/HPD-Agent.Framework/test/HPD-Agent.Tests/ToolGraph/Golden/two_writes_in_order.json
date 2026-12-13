@@ -1,0 +1,149 @@
+{
+  "graph": {
+    "start": "steps[0]",
+    "name": "toolgraph",
+    "entryNodeId": "$start",
+    "exitNodeId": "$end",
+    "maxParallelExecutions": 4,
+    "executionTimeout": "00:02:00",
+    "nodes": {
+      "steps[0]": {
+        "name": "AddComment",
+        "handler": "toolgraph.call",
+        "with": {
+          "path": "steps[0]",
+          "onError": "skipDependents",
+          "tool": "AddComment",
+          "args": {
+            "id": "a",
+            "text": "t"
+          },
+          "readOnly": false
+        },
+        "errorPolicy": {
+          "mode": "SkipDependents"
+        },
+        "replay": "Never"
+      },
+      "steps[1]": {
+        "name": "SetLabels",
+        "handler": "toolgraph.call",
+        "with": {
+          "path": "steps[1]",
+          "onError": "skipDependents",
+          "tool": "SetLabels",
+          "args": {
+            "id": "a",
+            "labels": [
+              "x"
+            ]
+          },
+          "readOnly": false
+        },
+        "errorPolicy": {
+          "mode": "SkipDependents"
+        },
+        "replay": "Never"
+      },
+      "steps[2]": {
+        "name": "AddComment",
+        "handler": "toolgraph.call",
+        "with": {
+          "path": "steps[2]",
+          "onError": "skipDependents",
+          "tool": "AddComment",
+          "args": {
+            "id": "a",
+            "text": "t"
+          },
+          "readOnly": false
+        },
+        "errorPolicy": {
+          "mode": "SkipDependents"
+        },
+        "replay": "Never"
+      }
+    },
+    "edges": [
+      {
+        "from": "steps[0]",
+        "to": "steps[1]"
+      },
+      {
+        "from": "steps[1]",
+        "to": "steps[2]"
+      }
+    ]
+  },
+  "steps": [
+    {
+      "path": "steps[0]",
+      "node": "steps[0]",
+      "kind": "Tool",
+      "place": "Plan",
+      "index": 0,
+      "graph": "toolgraph",
+      "tool": "AddComment",
+      "result": "steps[0]",
+      "resultKey": "output"
+    },
+    {
+      "path": "steps[1]",
+      "node": "steps[1]",
+      "kind": "Tool",
+      "place": "Plan",
+      "index": 1,
+      "graph": "toolgraph",
+      "tool": "SetLabels",
+      "result": "steps[1]",
+      "resultKey": "output"
+    },
+    {
+      "path": "steps[2]",
+      "node": "steps[2]",
+      "kind": "Tool",
+      "place": "Plan",
+      "index": 2,
+      "graph": "toolgraph",
+      "tool": "AddComment",
+      "result": "steps[2]",
+      "resultKey": "output"
+    }
+  ],
+  "schedule": {
+    "waves": [
+      {
+        "wave": 0,
+        "steps": [
+          {
+            "step": "steps[0]"
+          }
+        ]
+      },
+      {
+        "wave": 1,
+        "steps": [
+          {
+            "step": "steps[1]",
+            "waits": [
+              "steps[0]"
+            ]
+          }
+        ]
+      },
+      {
+        "wave": 2,
+        "steps": [
+          {
+            "step": "steps[2]",
+            "waits": [
+              "steps[1]"
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "show": {},
+  "notices": []
+}

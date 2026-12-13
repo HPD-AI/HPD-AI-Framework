@@ -1,0 +1,113 @@
+{
+  "graph": {
+    "start": "poll",
+    "output": "poll",
+    "name": "toolgraph",
+    "entryNodeId": "$start",
+    "exitNodeId": "$end",
+    "maxParallelExecutions": 4,
+    "executionTimeout": "00:02:00",
+    "nodes": {
+      "poll": {
+        "name": "repeat",
+        "with": {
+          "path": "steps[0]",
+          "id": "poll"
+        },
+        "errorPolicy": {
+          "mode": "SkipDependents"
+        },
+        "replay": "Never",
+        "graph": {
+          "start": "poll",
+          "output": "poll",
+          "name": "toolgraph/poll.repeat",
+          "entryNodeId": "$start",
+          "exitNodeId": "$end",
+          "nodes": {
+            "poll": {
+              "name": "GetBuildStatus",
+              "handler": "toolgraph.call",
+              "with": {
+                "path": "steps[0]",
+                "id": "poll",
+                "onError": "skipDependents",
+                "repeat": {
+                  "until": {
+                    "equals": [
+                      "${poll.status}",
+                      "Succeeded"
+                    ]
+                  },
+                  "max": 5,
+                  "delay": "5s"
+                },
+                "tool": "GetBuildStatus",
+                "args": {
+                  "buildId": "b"
+                },
+                "readOnly": true
+              },
+              "errorPolicy": {
+                "mode": "SkipDependents"
+              },
+              "maxExecutions": 5,
+              "replay": "Never"
+            }
+          },
+          "edges": [
+            {
+              "from": "poll",
+              "to": "poll",
+              "limit": 4,
+              "when": {
+                "not": [
+                  {
+                    "equals": [
+                      "${$nodes.poll.output.status}",
+                      "Succeeded"
+                    ]
+                  }
+                ]
+              },
+              "delay": "00:00:05"
+            }
+          ]
+        }
+      }
+    }
+  },
+  "steps": [
+    {
+      "path": "steps[0]",
+      "id": "poll",
+      "node": "poll",
+      "kind": "Tool",
+      "place": "Plan",
+      "index": 0,
+      "graph": "toolgraph",
+      "tool": "GetBuildStatus",
+      "repeat": true,
+      "result": "poll",
+      "resultKey": "output"
+    }
+  ],
+  "schedule": {
+    "waves": [
+      {
+        "wave": 0,
+        "steps": [
+          {
+            "step": "poll"
+          }
+        ]
+      }
+    ]
+  },
+  "show": {
+    "poll": [
+      "status"
+    ]
+  },
+  "notices": []
+}

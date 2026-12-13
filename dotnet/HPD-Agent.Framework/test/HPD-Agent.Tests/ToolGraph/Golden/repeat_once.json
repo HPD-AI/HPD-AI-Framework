@@ -1,0 +1,88 @@
+{
+  "graph": {
+    "start": "poll",
+    "name": "toolgraph",
+    "entryNodeId": "$start",
+    "exitNodeId": "$end",
+    "maxParallelExecutions": 4,
+    "executionTimeout": "00:02:00",
+    "nodes": {
+      "poll": {
+        "name": "repeat",
+        "with": {
+          "path": "steps[0]",
+          "id": "poll"
+        },
+        "errorPolicy": {
+          "mode": "SkipDependents"
+        },
+        "replay": "Never",
+        "graph": {
+          "start": "poll",
+          "output": "poll",
+          "name": "toolgraph/poll.repeat",
+          "entryNodeId": "$start",
+          "exitNodeId": "$end",
+          "nodes": {
+            "poll": {
+              "name": "GetBuildStatus",
+              "handler": "toolgraph.call",
+              "with": {
+                "path": "steps[0]",
+                "id": "poll",
+                "onError": "skipDependents",
+                "repeat": {
+                  "until": {
+                    "equals": [
+                      "${poll.status}",
+                      "Succeeded"
+                    ]
+                  },
+                  "max": 1
+                },
+                "tool": "GetBuildStatus",
+                "args": {
+                  "buildId": "b"
+                },
+                "readOnly": true
+              },
+              "errorPolicy": {
+                "mode": "SkipDependents"
+              },
+              "replay": "Never"
+            }
+          }
+        }
+      }
+    }
+  },
+  "steps": [
+    {
+      "path": "steps[0]",
+      "id": "poll",
+      "node": "poll",
+      "kind": "Tool",
+      "place": "Plan",
+      "index": 0,
+      "graph": "toolgraph",
+      "tool": "GetBuildStatus",
+      "repeat": true,
+      "result": "poll",
+      "resultKey": "output"
+    }
+  ],
+  "schedule": {
+    "waves": [
+      {
+        "wave": 0,
+        "steps": [
+          {
+            "step": "poll"
+          }
+        ]
+      }
+    ]
+  },
+  "show": {},
+  "notices": []
+}

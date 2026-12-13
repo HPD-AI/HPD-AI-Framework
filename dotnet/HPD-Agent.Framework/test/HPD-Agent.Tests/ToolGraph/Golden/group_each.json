@@ -1,0 +1,213 @@
+{
+  "graph": {
+    "start": "open",
+    "name": "toolgraph",
+    "entryNodeId": "$start",
+    "exitNodeId": "$end",
+    "maxParallelExecutions": 4,
+    "executionTimeout": "00:02:00",
+    "nodes": {
+      "open": {
+        "name": "SearchIssues",
+        "handler": "toolgraph.call",
+        "with": {
+          "path": "steps[0]",
+          "id": "open",
+          "onError": "skipDependents",
+          "tool": "SearchIssues",
+          "args": {
+            "query": "login bug",
+            "state": "open"
+          },
+          "readOnly": true
+        },
+        "errorPolicy": {
+          "mode": "SkipDependents"
+        },
+        "replay": "Never"
+      },
+      "steps[1]": {
+        "name": "each",
+        "type": "Map",
+        "with": {
+          "path": "steps[1]",
+          "each": "${open.items}",
+          "as": "issue"
+        },
+        "errorPolicy": {
+          "mode": "SkipDependents"
+        },
+        "replay": "Never",
+        "mapProcessorGraph": {
+          "start": "steps[1]",
+          "output": "steps[1]",
+          "name": "toolgraph/steps[1].each",
+          "entryNodeId": "$start",
+          "exitNodeId": "$end",
+          "nodes": {
+            "steps[1]": {
+              "name": "group",
+              "with": {
+                "path": "steps[1]",
+                "as": "issue",
+                "onError": "skipDependents"
+              },
+              "errorPolicy": {
+                "mode": "SkipDependents"
+              },
+              "replay": "Never",
+              "graph": {
+                "start": [
+                  "inner",
+                  "steps[1].steps[1]"
+                ],
+                "output": "steps[1].steps[1]",
+                "name": "toolgraph/steps[1]",
+                "entryNodeId": "$start",
+                "exitNodeId": "$end",
+                "maxParallelExecutions": 4,
+                "nodes": {
+                  "inner": {
+                    "name": "AddComment",
+                    "handler": "toolgraph.call",
+                    "with": {
+                      "path": "steps[1].steps[0]",
+                      "id": "inner",
+                      "onError": "skipDependents",
+                      "tool": "AddComment",
+                      "args": {
+                        "id": "${issue.id}",
+                        "text": "t"
+                      },
+                      "readOnly": false
+                    },
+                    "errorPolicy": {
+                      "mode": "SkipDependents"
+                    },
+                    "replay": "Never"
+                  },
+                  "steps[1].steps[1]": {
+                    "name": "GetBuildStatus",
+                    "handler": "toolgraph.call",
+                    "with": {
+                      "path": "steps[1].steps[1]",
+                      "onError": "skipDependents",
+                      "tool": "GetBuildStatus",
+                      "args": {
+                        "buildId": "${issue.id}"
+                      },
+                      "readOnly": true
+                    },
+                    "errorPolicy": {
+                      "mode": "SkipDependents"
+                    },
+                    "replay": "Never"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "maxParallelMapTasks": 1,
+        "mapOver": "$nodes.open.output.items",
+        "mapErrorMode": "ContinueWithNulls"
+      }
+    },
+    "edges": [
+      {
+        "from": "open",
+        "to": "steps[1]"
+      }
+    ]
+  },
+  "steps": [
+    {
+      "path": "steps[0]",
+      "id": "open",
+      "node": "open",
+      "kind": "Tool",
+      "place": "Plan",
+      "index": 0,
+      "graph": "toolgraph",
+      "tool": "SearchIssues",
+      "result": "open",
+      "resultKey": "output"
+    },
+    {
+      "path": "steps[1]",
+      "node": "steps[1]",
+      "kind": "Group",
+      "place": "Plan",
+      "index": 1,
+      "graph": "toolgraph",
+      "each": true,
+      "result": "steps[1]",
+      "resultKey": "results"
+    },
+    {
+      "path": "steps[1].steps[0]",
+      "id": "inner",
+      "node": "inner",
+      "kind": "Tool",
+      "place": "Group",
+      "parent": "steps[1]",
+      "graph": "toolgraph/steps[1]",
+      "tool": "AddComment",
+      "result": "inner",
+      "resultKey": "output"
+    },
+    {
+      "path": "steps[1].steps[1]",
+      "node": "steps[1].steps[1]",
+      "kind": "Tool",
+      "place": "Group",
+      "parent": "steps[1]",
+      "graph": "toolgraph/steps[1]",
+      "tool": "GetBuildStatus",
+      "result": "steps[1].steps[1]",
+      "resultKey": "output"
+    }
+  ],
+  "schedule": {
+    "waves": [
+      {
+        "wave": 0,
+        "steps": [
+          {
+            "step": "open"
+          }
+        ]
+      },
+      {
+        "wave": 1,
+        "steps": [
+          {
+            "step": "steps[1]",
+            "waits": [
+              "open"
+            ]
+          }
+        ]
+      }
+    ],
+    "inside": {
+      "steps[1]": {
+        "waves": [
+          {
+            "wave": 0,
+            "steps": [
+              {
+                "step": "inner"
+              },
+              {
+                "step": "steps[1].steps[1]"
+              }
+            ]
+          }
+        ]
+      }
+    }
+  },
+  "show": {},
+  "notices": []
+}

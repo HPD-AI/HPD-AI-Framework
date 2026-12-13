@@ -1,0 +1,160 @@
+{
+  "graph": {
+    "start": "open",
+    "name": "toolgraph",
+    "entryNodeId": "$start",
+    "exitNodeId": "$end",
+    "maxParallelExecutions": 4,
+    "executionTimeout": "00:02:00",
+    "nodes": {
+      "open": {
+        "name": "SearchIssues",
+        "handler": "toolgraph.call",
+        "with": {
+          "path": "steps[0]",
+          "id": "open",
+          "onError": "skipDependents",
+          "tool": "SearchIssues",
+          "args": {
+            "query": "login bug",
+            "state": "open"
+          },
+          "readOnly": true
+        },
+        "errorPolicy": {
+          "mode": "SkipDependents"
+        },
+        "replay": "Never"
+      },
+      "r": {
+        "name": "each",
+        "type": "Map",
+        "with": {
+          "path": "steps[1]",
+          "id": "r",
+          "each": "${open.items}",
+          "as": "item"
+        },
+        "errorPolicy": {
+          "mode": "SkipDependents"
+        },
+        "replay": "Never",
+        "mapProcessorGraph": {
+          "start": "r",
+          "output": "r",
+          "name": "toolgraph/r.each",
+          "entryNodeId": "$start",
+          "exitNodeId": "$end",
+          "nodes": {
+            "r": {
+              "name": "GetBuildStatus",
+              "handler": "toolgraph.call",
+              "with": {
+                "path": "steps[1]",
+                "id": "r",
+                "as": "item",
+                "onError": "skipDependents",
+                "repeat": {
+                  "until": {
+                    "isNotEmpty": [
+                      "${item.labels}"
+                    ]
+                  },
+                  "max": 2
+                },
+                "tool": "GetBuildStatus",
+                "args": {
+                  "buildId": "${item.id}"
+                },
+                "readOnly": true
+              },
+              "errorPolicy": {
+                "mode": "SkipDependents"
+              },
+              "maxExecutions": 2,
+              "replay": "Never"
+            }
+          },
+          "edges": [
+            {
+              "from": "r",
+              "to": "r",
+              "limit": 1,
+              "when": {
+                "not": [
+                  {
+                    "isNotEmpty": [
+                      "${$input.item.labels}"
+                    ]
+                  }
+                ]
+              }
+            }
+          ]
+        },
+        "maxParallelMapTasks": 4,
+        "mapOver": "$nodes.open.output.items",
+        "mapErrorMode": "ContinueWithNulls"
+      }
+    },
+    "edges": [
+      {
+        "from": "open",
+        "to": "r"
+      }
+    ]
+  },
+  "steps": [
+    {
+      "path": "steps[0]",
+      "id": "open",
+      "node": "open",
+      "kind": "Tool",
+      "place": "Plan",
+      "index": 0,
+      "graph": "toolgraph",
+      "tool": "SearchIssues",
+      "result": "open",
+      "resultKey": "output"
+    },
+    {
+      "path": "steps[1]",
+      "id": "r",
+      "node": "r",
+      "kind": "Tool",
+      "place": "Plan",
+      "index": 1,
+      "graph": "toolgraph",
+      "tool": "GetBuildStatus",
+      "each": true,
+      "repeat": true,
+      "result": "r",
+      "resultKey": "results"
+    }
+  ],
+  "schedule": {
+    "waves": [
+      {
+        "wave": 0,
+        "steps": [
+          {
+            "step": "open"
+          }
+        ]
+      },
+      {
+        "wave": 1,
+        "steps": [
+          {
+            "step": "r",
+            "waits": [
+              "open"
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "show": {},
+  "notices": []
+}

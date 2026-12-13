@@ -1,0 +1,144 @@
+{
+  "graph": {
+    "start": "open",
+    "name": "toolgraph",
+    "entryNodeId": "$start",
+    "exitNodeId": "$end",
+    "maxParallelExecutions": 4,
+    "executionTimeout": "00:02:00",
+    "nodes": {
+      "open": {
+        "name": "SearchIssues",
+        "handler": "toolgraph.call",
+        "with": {
+          "path": "steps[0]",
+          "id": "open",
+          "onError": "skipDependents",
+          "tool": "SearchIssues",
+          "args": {
+            "query": "login bug",
+            "state": "open"
+          },
+          "readOnly": true
+        },
+        "errorPolicy": {
+          "mode": "SkipDependents"
+        },
+        "replay": "Never"
+      },
+      "top": {
+        "name": "data",
+        "handler": "toolgraph.data",
+        "with": {
+          "path": "steps[1]",
+          "id": "top",
+          "from": "${open.items}",
+          "take": 1
+        },
+        "errorPolicy": {
+          "mode": "SkipDependents"
+        }
+      },
+      "steps[2]": {
+        "name": "AddComment",
+        "handler": "toolgraph.call",
+        "with": {
+          "path": "steps[2]",
+          "onError": "skipDependents",
+          "tool": "AddComment",
+          "args": {
+            "id": "${top.0.id}",
+            "text": "t"
+          },
+          "readOnly": false
+        },
+        "errorPolicy": {
+          "mode": "SkipDependents"
+        },
+        "replay": "Never"
+      }
+    },
+    "edges": [
+      {
+        "from": "open",
+        "to": "top"
+      },
+      {
+        "from": "top",
+        "to": "steps[2]"
+      }
+    ]
+  },
+  "steps": [
+    {
+      "path": "steps[0]",
+      "id": "open",
+      "node": "open",
+      "kind": "Tool",
+      "place": "Plan",
+      "index": 0,
+      "graph": "toolgraph",
+      "tool": "SearchIssues",
+      "result": "open",
+      "resultKey": "output"
+    },
+    {
+      "path": "steps[1]",
+      "id": "top",
+      "node": "top",
+      "kind": "Data",
+      "place": "Plan",
+      "index": 1,
+      "graph": "toolgraph",
+      "result": "top",
+      "resultKey": "output"
+    },
+    {
+      "path": "steps[2]",
+      "node": "steps[2]",
+      "kind": "Tool",
+      "place": "Plan",
+      "index": 2,
+      "graph": "toolgraph",
+      "tool": "AddComment",
+      "result": "steps[2]",
+      "resultKey": "output"
+    }
+  ],
+  "schedule": {
+    "waves": [
+      {
+        "wave": 0,
+        "steps": [
+          {
+            "step": "open"
+          }
+        ]
+      },
+      {
+        "wave": 1,
+        "steps": [
+          {
+            "step": "top",
+            "waits": [
+              "open"
+            ]
+          }
+        ]
+      },
+      {
+        "wave": 2,
+        "steps": [
+          {
+            "step": "steps[2]",
+            "waits": [
+              "top"
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "show": {},
+  "notices": []
+}

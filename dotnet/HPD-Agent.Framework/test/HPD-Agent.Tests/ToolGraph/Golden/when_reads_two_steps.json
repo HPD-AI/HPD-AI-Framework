@@ -1,0 +1,201 @@
+{
+  "graph": {
+    "output": "build",
+    "name": "toolgraph",
+    "entryNodeId": "$start",
+    "exitNodeId": "$end",
+    "maxParallelExecutions": 4,
+    "executionTimeout": "00:02:00",
+    "nodes": {
+      "open": {
+        "name": "SearchIssues",
+        "handler": "toolgraph.call",
+        "with": {
+          "path": "steps[0]",
+          "id": "open",
+          "onError": "skipDependents",
+          "tool": "SearchIssues",
+          "args": {
+            "query": "login bug",
+            "state": "open"
+          },
+          "readOnly": true
+        },
+        "errorPolicy": {
+          "mode": "SkipDependents"
+        },
+        "replay": "Never"
+      },
+      "build": {
+        "name": "GetBuildStatus",
+        "handler": "toolgraph.call",
+        "with": {
+          "path": "steps[1]",
+          "id": "build",
+          "onError": "skipDependents",
+          "tool": "GetBuildStatus",
+          "args": {
+            "buildId": "build-42"
+          },
+          "readOnly": true
+        },
+        "errorPolicy": {
+          "mode": "SkipDependents"
+        },
+        "replay": "Never"
+      },
+      "steps[2]": {
+        "name": "AddComment",
+        "handler": "toolgraph.call",
+        "with": {
+          "path": "steps[2]",
+          "onError": "skipDependents",
+          "tool": "AddComment",
+          "args": {
+            "id": "a",
+            "text": "t"
+          },
+          "readOnly": false
+        },
+        "errorPolicy": {
+          "mode": "SkipDependents"
+        },
+        "replay": "Never"
+      }
+    },
+    "edges": [
+      {
+        "from": "$start",
+        "to": "open"
+      },
+      {
+        "from": "$start",
+        "to": "build"
+      },
+      {
+        "from": "open",
+        "to": "steps[2]",
+        "when": {
+          "all": [
+            {
+              "gt": [
+                {
+                  "add": [
+                    "${$nodes.open.output.total}",
+                    1
+                  ]
+                },
+                3
+              ]
+            },
+            {
+              "equals": [
+                "${$nodes.build.output.status}",
+                "Succeeded"
+              ]
+            }
+          ]
+        }
+      },
+      {
+        "from": "build",
+        "to": "steps[2]",
+        "when": {
+          "all": [
+            {
+              "gt": [
+                {
+                  "add": [
+                    "${$nodes.open.output.total}",
+                    1
+                  ]
+                },
+                3
+              ]
+            },
+            {
+              "equals": [
+                "${$nodes.build.output.status}",
+                "Succeeded"
+              ]
+            }
+          ]
+        }
+      },
+      {
+        "from": "steps[2]",
+        "to": "$end"
+      }
+    ]
+  },
+  "steps": [
+    {
+      "path": "steps[0]",
+      "id": "open",
+      "node": "open",
+      "kind": "Tool",
+      "place": "Plan",
+      "index": 0,
+      "graph": "toolgraph",
+      "tool": "SearchIssues",
+      "result": "open",
+      "resultKey": "output"
+    },
+    {
+      "path": "steps[1]",
+      "id": "build",
+      "node": "build",
+      "kind": "Tool",
+      "place": "Plan",
+      "index": 1,
+      "graph": "toolgraph",
+      "tool": "GetBuildStatus",
+      "result": "build",
+      "resultKey": "output"
+    },
+    {
+      "path": "steps[2]",
+      "node": "steps[2]",
+      "kind": "Tool",
+      "place": "Plan",
+      "index": 2,
+      "graph": "toolgraph",
+      "tool": "AddComment",
+      "result": "steps[2]",
+      "resultKey": "output"
+    }
+  ],
+  "schedule": {
+    "waves": [
+      {
+        "wave": 0,
+        "steps": [
+          {
+            "step": "open"
+          },
+          {
+            "step": "build"
+          }
+        ]
+      },
+      {
+        "wave": 1,
+        "steps": [
+          {
+            "step": "steps[2]",
+            "waits": [
+              "open",
+              "build"
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "show": {
+    "build": [
+      "status"
+    ]
+  },
+  "notices": []
+}

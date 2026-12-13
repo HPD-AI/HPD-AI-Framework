@@ -1,0 +1,56 @@
+{
+  "graph": {
+    "start": "steps[0]",
+    "name": "toolgraph",
+    "entryNodeId": "$start",
+    "exitNodeId": "$end",
+    "maxParallelExecutions": 4,
+    "executionTimeout": "00:02:00",
+    "nodes": {
+      "steps[0]": {
+        "name": "SearchIssues",
+        "handler": "toolgraph.call",
+        "with": {
+          "path": "steps[0]",
+          "onError": "skipDependents",
+          "tool": "SearchIssues",
+          "args": {
+            "query": "x"
+          },
+          "readOnly": true
+        },
+        "errorPolicy": {
+          "mode": "SkipDependents"
+        },
+        "replay": "Never"
+      }
+    }
+  },
+  "steps": [
+    {
+      "path": "steps[0]",
+      "node": "steps[0]",
+      "kind": "Tool",
+      "place": "Plan",
+      "index": 0,
+      "graph": "toolgraph",
+      "tool": "SearchIssues",
+      "result": "steps[0]",
+      "resultKey": "output"
+    }
+  ],
+  "schedule": {
+    "waves": [
+      {
+        "wave": 0,
+        "steps": [
+          {
+            "step": "steps[0]"
+          }
+        ]
+      }
+    ]
+  },
+  "show": {},
+  "notices": []
+}

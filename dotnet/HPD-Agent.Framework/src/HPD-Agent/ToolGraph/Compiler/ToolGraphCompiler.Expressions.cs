@@ -15,16 +15,21 @@ internal sealed partial class ToolGraphCompiler
     /// rewritten to where Graph finds the value: <c>${build.status}</c> is <c>${$nodes.build.output.status}</c>, and an item bound by
     /// <c>each</c> is <c>${$input.item}</c>.
     /// </summary>
-    private (Expression? When, UpstreamRule? Upstream) ReadWhen(JsonElement? when, Unit owner, Scope scope, Unit? self = null)
+    private (Expression? When, UpstreamRule? Upstream, bool Deferred) ReadWhen(JsonElement? when, Unit owner, Scope scope, Unit? self = null)
     {
         if (when is not { ValueKind: not (JsonValueKind.Null or JsonValueKind.Undefined) } element)
-            return (null, null);
+            return (null, null, false);
         var node = JsonNode.Parse(element.GetRawText());
         UpstreamRule? rule = null;
         node = StripUpstream(node, ref rule);
         if (node is null)
-            return (null, rule);
-        return (Rewrite(ExpressionJson.Read(node), owner, scope, self, 0), rule);
+            return (null, rule, false);
+        _deferred = false;
+        var rewritten = Rewrite(ExpressionJson.Read(node), owner, scope, self, 0);
+        var deferred = _deferred;
+        _deferred = false;
+        // A condition that reads a graph Graph cannot reach from here is the runtime's to evaluate: it is not an edge condition.
+        return (deferred ? null : rewritten, rule, deferred);
     }
 
     private static JsonNode? StripUpstream(JsonNode? node, ref UpstreamRule? rule)
@@ -95,7 +100,10 @@ internal sealed partial class ToolGraphCompiler
         {
             var binder = BinderOf(owner, name);
             if (binder != owner)
-                Notice(owner, $"reads the item of {binder?.Path ?? "an enclosing each"} ('{path.Text}'), which Graph does not pass into this graph");
+            {
+                _deferred = true;
+                Notice(owner, $"reads the item of {binder?.Path ?? "an enclosing each"} ('{path.Text}'), which Graph does not pass into this graph; the runtime evaluates the condition");
+            }
             return new PathExpression("$input.item" + Tail(path.Segments, 0));
         }
 
@@ -105,7 +113,10 @@ internal sealed partial class ToolGraphCompiler
         if (target.IsChoose)
             throw new InvalidOperationException($"{owner.Path}: '{path.Text}' reads a choose step, which has no result.");
         if (!own && target.Container.Scope != scope)
-            Notice(owner, $"reads '{name}', which is in another graph; Graph cannot read it from here");
+        {
+            _deferred = true;
+            Notice(owner, $"reads '{name}', which is in another graph; Graph cannot read it from here, so the runtime evaluates it");
+        }
 
         var head = $"$nodes.{target.NodeId}.";
         if (own || target.Run?.Each is null)

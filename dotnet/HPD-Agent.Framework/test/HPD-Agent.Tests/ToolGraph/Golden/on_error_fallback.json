@@ -1,0 +1,227 @@
+{
+  "graph": {
+    "name": "toolgraph",
+    "entryNodeId": "$start",
+    "exitNodeId": "$end",
+    "maxParallelExecutions": 4,
+    "executionTimeout": "00:02:00",
+    "nodes": {
+      "main": {
+        "outputContract": {
+          "values": [
+            {
+              "port": 0,
+              "key": "output",
+              "required": false,
+              "nullable": true,
+              "typeName": "System.Object"
+            }
+          ],
+          "allowAdditionalOutputs": true
+        },
+        "name": "AddComment",
+        "handler": "toolgraph.call",
+        "with": {
+          "path": "steps[0]",
+          "id": "main",
+          "onError": "fallback",
+          "tool": "AddComment",
+          "args": {
+            "id": "a",
+            "text": "t"
+          },
+          "readOnly": false
+        },
+        "errorPolicy": {
+          "mode": "ExecuteFallback",
+          "exhaustionMode": "SkipDependents",
+          "fallbackNodeId": "steps[0].onError.fallback"
+        },
+        "replay": "Never"
+      },
+      "steps[0].onError.fallback": {
+        "recoveryOnly": true,
+        "outputContract": {
+          "values": [
+            {
+              "port": 0,
+              "key": "output",
+              "required": false,
+              "nullable": true,
+              "typeName": "System.Object"
+            }
+          ],
+          "allowAdditionalOutputs": true
+        },
+        "name": "fallback",
+        "handler": "toolgraph.fallback",
+        "with": {
+          "path": "steps[0].onError.fallback",
+          "step": "main",
+          "result": "steps[0].onError.fallback[1]"
+        },
+        "replay": "Never",
+        "graph": {
+          "start": "f1",
+          "output": "steps[0].onError.fallback[1]",
+          "name": "toolgraph/main.onError",
+          "entryNodeId": "$start",
+          "exitNodeId": "$end",
+          "maxParallelExecutions": 4,
+          "nodes": {
+            "f1": {
+              "name": "SearchIssues",
+              "handler": "toolgraph.call",
+              "with": {
+                "path": "steps[0].onError.fallback[0]",
+                "id": "f1",
+                "onError": "skipDependents",
+                "tool": "SearchIssues",
+                "args": {
+                  "query": "q"
+                },
+                "readOnly": true
+              },
+              "errorPolicy": {
+                "mode": "SkipDependents"
+              },
+              "replay": "Never"
+            },
+            "steps[0].onError.fallback[1]": {
+              "name": "SetLabels",
+              "handler": "toolgraph.call",
+              "with": {
+                "path": "steps[0].onError.fallback[1]",
+                "onError": "skipDependents",
+                "tool": "SetLabels",
+                "args": {
+                  "id": "${f1.items.0.id}",
+                  "labels": [
+                    "x"
+                  ]
+                },
+                "readOnly": false
+              },
+              "errorPolicy": {
+                "mode": "SkipDependents"
+              },
+              "replay": "Never"
+            }
+          },
+          "edges": [
+            {
+              "from": "f1",
+              "to": "steps[0].onError.fallback[1]"
+            }
+          ]
+        }
+      },
+      "steps[1]": {
+        "name": "AddComment",
+        "handler": "toolgraph.call",
+        "with": {
+          "path": "steps[1]",
+          "onError": "skipDependents",
+          "tool": "AddComment",
+          "args": {
+            "id": "${main.id}",
+            "text": "t"
+          },
+          "readOnly": false
+        },
+        "errorPolicy": {
+          "mode": "SkipDependents"
+        },
+        "replay": "Never"
+      }
+    },
+    "edges": [
+      {
+        "from": "$start",
+        "to": "main"
+      },
+      {
+        "from": "main",
+        "to": "steps[1]"
+      },
+      {
+        "from": "steps[1]",
+        "to": "$end"
+      }
+    ]
+  },
+  "steps": [
+    {
+      "path": "steps[0]",
+      "id": "main",
+      "node": "main",
+      "kind": "Tool",
+      "place": "Plan",
+      "index": 0,
+      "graph": "toolgraph",
+      "tool": "AddComment",
+      "result": "main",
+      "resultKey": "output",
+      "fallback": "steps[0].onError.fallback"
+    },
+    {
+      "path": "steps[0].onError.fallback[0]",
+      "id": "f1",
+      "node": "f1",
+      "kind": "Tool",
+      "place": "Fallback",
+      "parent": "steps[0]",
+      "graph": "toolgraph/main.onError",
+      "tool": "SearchIssues",
+      "result": "f1",
+      "resultKey": "output"
+    },
+    {
+      "path": "steps[0].onError.fallback[1]",
+      "node": "steps[0].onError.fallback[1]",
+      "kind": "Tool",
+      "place": "Fallback",
+      "parent": "steps[0]",
+      "graph": "toolgraph/main.onError",
+      "tool": "SetLabels",
+      "result": "steps[0].onError.fallback[1]",
+      "resultKey": "output"
+    },
+    {
+      "path": "steps[1]",
+      "node": "steps[1]",
+      "kind": "Tool",
+      "place": "Plan",
+      "index": 1,
+      "graph": "toolgraph",
+      "tool": "AddComment",
+      "result": "steps[1]",
+      "resultKey": "output"
+    }
+  ],
+  "schedule": {
+    "waves": [
+      {
+        "wave": 0,
+        "steps": [
+          {
+            "step": "main"
+          }
+        ]
+      },
+      {
+        "wave": 1,
+        "steps": [
+          {
+            "step": "steps[1]",
+            "waits": [
+              "main"
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "show": {},
+  "notices": []
+}

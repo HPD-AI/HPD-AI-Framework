@@ -40,6 +40,7 @@ internal sealed partial class ToolGraphCompiler
     private readonly List<string> _notices = [];
     private readonly Dictionary<string, ToolGraphShow> _show = new(StringComparer.Ordinal);
     private int _effectiveConcurrency;
+    private bool _deferred;
 
     private ToolGraphCompiler(IToolGraphCatalog catalog, ToolGraphCompileOptions options)
     {
@@ -179,6 +180,8 @@ internal sealed partial class ToolGraphCompiler
         public AIFunction? Tool { get; set; }
         public bool ReadOnly { get; set; }
         public bool Changes { get; set; }
+        public bool WhenDeferred { get; set; }
+        public HashSet<int> DeferredBranches { get; } = [];
         public Container? Body { get; set; }
         public List<Container> Branches { get; } = [];
         public Container? Fallback { get; set; }
@@ -526,7 +529,9 @@ internal sealed partial class ToolGraphCompiler
             }
             else
             {
-                var (when, upstream) = ReadWhen(branch.When, unit, scope);
+                var (when, upstream, deferred) = ReadWhen(branch.When, unit, scope);
+                if (deferred)
+                    unit.DeferredBranches.Add(index);
                 scope.Edges.Add(new EdgeSpec
                 {
                     From = unit.NodeId, To = gate, CaseGroup = ToolGraphKinds.ChooseCaseGroup, Priority = index, When = when, Upstream = upstream
@@ -572,7 +577,8 @@ internal sealed partial class ToolGraphCompiler
         if (!HasCondition(unit.Step.When))
             return;
         var scope = unit.Container.Scope;
-        var (when, upstream) = ReadWhen(unit.Step.When, unit, scope);
+        var (when, upstream, deferred) = ReadWhen(unit.Step.When, unit, scope);
+        unit.WhenDeferred = deferred;
         foreach (var edge in scope.Edges.Where(edge => edge.To == unit.Entry))
         {
             edge.When = when;

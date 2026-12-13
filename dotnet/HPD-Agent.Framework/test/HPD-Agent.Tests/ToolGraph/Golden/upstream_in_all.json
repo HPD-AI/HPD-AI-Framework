@@ -1,0 +1,161 @@
+{
+  "graph": {
+    "start": [
+      "a",
+      "b"
+    ],
+    "name": "toolgraph",
+    "entryNodeId": "$start",
+    "exitNodeId": "$end",
+    "maxParallelExecutions": 4,
+    "executionTimeout": "00:02:00",
+    "nodes": {
+      "a": {
+        "name": "GetBuildStatus",
+        "handler": "toolgraph.call",
+        "with": {
+          "path": "steps[0]",
+          "id": "a",
+          "onError": "skipDependents",
+          "tool": "GetBuildStatus",
+          "args": {
+            "buildId": "a"
+          },
+          "readOnly": true
+        },
+        "errorPolicy": {
+          "mode": "SkipDependents",
+          "affectedNodes": []
+        },
+        "replay": "Never"
+      },
+      "b": {
+        "name": "GetBuildStatus",
+        "handler": "toolgraph.call",
+        "with": {
+          "path": "steps[1]",
+          "id": "b",
+          "onError": "skipDependents",
+          "tool": "GetBuildStatus",
+          "args": {
+            "buildId": "b"
+          },
+          "readOnly": true
+        },
+        "errorPolicy": {
+          "mode": "SkipDependents",
+          "affectedNodes": []
+        },
+        "replay": "Never"
+      },
+      "steps[2]": {
+        "name": "SearchIssues",
+        "handler": "toolgraph.call",
+        "with": {
+          "path": "steps[2]",
+          "onError": "skipDependents",
+          "tool": "SearchIssues",
+          "args": {
+            "query": "q"
+          },
+          "readOnly": true,
+          "join": "allDoneOneSuccess"
+        },
+        "errorPolicy": {
+          "mode": "SkipDependents"
+        },
+        "replay": "Never"
+      }
+    },
+    "edges": [
+      {
+        "from": "a",
+        "to": "steps[2]",
+        "when": {
+          "equals": [
+            "${$nodes.a.output.status}",
+            "Failed"
+          ]
+        },
+        "upstream": "AllDoneOneSuccess"
+      },
+      {
+        "from": "b",
+        "to": "steps[2]",
+        "when": {
+          "equals": [
+            "${$nodes.a.output.status}",
+            "Failed"
+          ]
+        },
+        "upstream": "AllDoneOneSuccess"
+      }
+    ]
+  },
+  "steps": [
+    {
+      "path": "steps[0]",
+      "id": "a",
+      "node": "a",
+      "kind": "Tool",
+      "place": "Plan",
+      "index": 0,
+      "graph": "toolgraph",
+      "tool": "GetBuildStatus",
+      "result": "a",
+      "resultKey": "output"
+    },
+    {
+      "path": "steps[1]",
+      "id": "b",
+      "node": "b",
+      "kind": "Tool",
+      "place": "Plan",
+      "index": 1,
+      "graph": "toolgraph",
+      "tool": "GetBuildStatus",
+      "result": "b",
+      "resultKey": "output"
+    },
+    {
+      "path": "steps[2]",
+      "node": "steps[2]",
+      "kind": "Tool",
+      "place": "Plan",
+      "index": 2,
+      "graph": "toolgraph",
+      "tool": "SearchIssues",
+      "result": "steps[2]",
+      "resultKey": "output"
+    }
+  ],
+  "schedule": {
+    "waves": [
+      {
+        "wave": 0,
+        "steps": [
+          {
+            "step": "a"
+          },
+          {
+            "step": "b"
+          }
+        ]
+      },
+      {
+        "wave": 1,
+        "steps": [
+          {
+            "step": "steps[2]",
+            "waits": [
+              "a",
+              "b"
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "show": {},
+  "notices": []
+}
