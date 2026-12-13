@@ -515,24 +515,19 @@ internal sealed class ToolGraphPlanChecker
             return;
         }
 
-        // Graph reads ${item...} only inside a list operator; in a plan, item is in scope by the step, and the resolver
-        // below says whether it is. Checking the expression as the per-item operand of map keeps Graph's other checks.
-        var wrapped = new OperatorExpression(ExpressionOperators.Map, [new LiteralExpression(EmptyList), expression]);
-        const string Prefix = "$." + ExpressionOperators.Map + "[1]";
+        // A plan scopes item by the step; the resolver below says whether it is in scope. Graph reads it as per-item.
         var disabled = new List<(string Name, string At)>();
-        FindDisabled(wrapped, "$", disabled);
+        FindDisabled(expression, "$", disabled);
         foreach (var (name, here) in disabled)
         {
-            var where = here.StartsWith(Prefix, StringComparison.Ordinal) ? here[Prefix.Length..] : string.Empty;
-            Add(ToolGraphPlanError.UnknownOperator, at + where, $"No operator or registered function is named '{name}'.",
+            Add(ToolGraphPlanError.UnknownOperator, at + here["$".Length..], $"No operator or registered function is named '{name}'.",
                 "That operator is not enabled for this agent; use the operators in the plan schema.");
         }
-        foreach (var issue in _registry.Check(wrapped))
+        foreach (var issue in _registry.Check(expression, inItem: true))
         {
             if (disabled.Exists(found => found.At == issue.At))
                 continue;
-            var where = issue.At.StartsWith(Prefix, StringComparison.Ordinal) ? issue.At[Prefix.Length..] : string.Empty;
-            AddIssue(issue, at + where);
+            AddIssue(issue, at + issue.At["$".Length..]);
         }
         if (condition && (_registry.ResultType(expression) & ExpressionTypes.Boolean) == 0)
         {
@@ -621,8 +616,7 @@ internal sealed class ToolGraphPlanChecker
         switch (issue.Code)
         {
             case ExpressionErrorCode.UnknownOperator:
-                var name = issue.Message.Split('\'') is [_, var quoted, ..] ? quoted : issue.At;
-                Add(ToolGraphPlanError.UnknownOperator, at, issue.Message, OperatorHint(name));
+                Add(ToolGraphPlanError.UnknownOperator, at, issue.Message, OperatorHint(issue.Operator ?? issue.At));
                 break;
             case ExpressionErrorCode.Arity:
                 Add(ToolGraphPlanError.Arity, at, issue.Message);

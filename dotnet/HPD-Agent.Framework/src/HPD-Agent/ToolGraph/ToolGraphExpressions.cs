@@ -1,13 +1,13 @@
 using System.Globalization;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using HPD.Graph.Abstractions.Expressions;
 
 namespace HPD.Agent.ToolGraph;
 
 // The one place ToolGraph reads paths and ${...} references. It sits on HPD-Graph's expression reader (ExpressionPath,
-// ExpressionJson) so a plan and a graph config share one grammar. When Graph exposes a public string reader and a
-// reference collector, this file is what they replace.
+// ExpressionJson, ExpressionReference.Collect) so a plan and a graph config share one grammar.
 
 /// <summary>
 /// One step of a path. <see cref="Name"/> is set for a field name; <see cref="Index"/> for a list
@@ -96,6 +96,16 @@ internal sealed class ToolGraphPath
     internal static ToolGraphPath FromExpression(ExpressionPath path) =>
         new(path.Text, path.Segments[0].Name!, Convert(path, skip: 1));
 
+    /// <summary>The path a collected reference reads: a plain path as written, or <c>item</c> with the path after it.</summary>
+    internal static ToolGraphPath FromReference(ExpressionReference reference) => reference.Reference switch
+    {
+        ItemExpression item => new(
+            ExpressionJson.ItemName + (item.Path is null ? "" : (item.Path.StartsWith('[') ? "" : ".") + item.Path),
+            ExpressionJson.ItemName, [.. reference.Path.Select(static s => new ToolGraphPathSegment(s.Name, s.Index, s.Quoted))]),
+        PathExpression path => FromExpression(path.Parsed),
+        _ => throw new ArgumentException("Not a reference.", nameof(reference))
+    };
+
     private static List<ToolGraphPathSegment> Convert(ExpressionPath path, int skip) =>
         [.. path.Segments.Skip(skip).Select(static s => new ToolGraphPathSegment(s.Name, s.Index, s.Quoted))];
 }
@@ -119,11 +129,7 @@ internal abstract record ToolGraphString
         Expression expression;
         try
         {
-            using var buffer = new MemoryStream();
-            using (var writer = new Utf8JsonWriter(buffer))
-                writer.WriteStringValue(text);
-            using var document = JsonDocument.Parse(buffer.ToArray());
-            expression = ExpressionJson.Read(document.RootElement);
+            expression = ExpressionJson.Read(JsonValue.Create(text));
         }
         catch (JsonException error) when (error.InnerException is ExpressionException inner)
         {
@@ -136,7 +142,7 @@ internal abstract record ToolGraphString
         {
             LiteralExpression literal => new Literal(literal.Value.GetString()!),
             TextExpression template => new Template([.. template.Parts.Select(Part)]),
-            _ => new WholeReference(Reference(expression))
+            _ => new WholeReference(ToolGraphPath.FromReference(ExpressionReference.Collect(expression)[0]))
         };
         return true;
     }
@@ -144,20 +150,7 @@ internal abstract record ToolGraphString
     private static ToolGraphTemplatePart Part(Expression part) =>
         part is LiteralExpression literal
             ? new ToolGraphTemplatePart(literal.Value.GetString(), null)
-            : new ToolGraphTemplatePart(null, Reference(part));
-
-    // ${item} and ${item.x} read as ItemExpression: rebuild the written path, which is a plain path to ToolGraph.
-    private static ToolGraphPath Reference(Expression reference)
-    {
-        var text = reference switch
-        {
-            PathExpression path => path.Path,
-            ItemExpression { Path: null } => ExpressionJson.ItemName,
-            ItemExpression item => ExpressionJson.ItemName + (item.Path!.StartsWith('[') ? "" : ".") + item.Path,
-            _ => throw new InvalidOperationException("A string reads as a literal, text or one reference.")
-        };
-        return ToolGraphPath.FromExpression(ExpressionPath.Parse(text));
-    }
+            : new ToolGraphTemplatePart(null, ToolGraphPath.FromReference(ExpressionReference.Collect(part)[0]));
 
     /// <summary>Text with no references; used as it is.</summary>
     public sealed record Literal(string Text) : ToolGraphString
