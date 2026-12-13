@@ -704,4 +704,44 @@ public sealed class JournalExecutionTests
         results.Should().OnlyContain(result => result.Calls == result.Recorded.Count && result.Calls > 0 &&
             result.Recorded.Select(entry => entry.Value.GetInt32()).Order().SequenceEqual(Enumerable.Range(1, result.Calls)));
     }
+
+    [Theory]
+    [InlineData("right")]
+    [InlineData("tail")]
+    public async Task SkipsOfAnAllSucceededJoinAreJournaled_AndAResumedRunKeepsThem(string crashAt)
+    {
+        // a -> left (never taken), a -> right; left, right -> join; join -> tail. join and tail join on all succeeded.
+        var names = new[] { "a", "left", "right", "join", "tail" };
+        var services = Services([.. names.Select(name => (name, Returns()))]);
+        var graph = new GraphBuilder().WithName("join")
+            .AddHandlerNode("a", "a", "a")
+            .AddHandlerNode("left", "left", "left")
+            .AddHandlerNode("right", "right", "right")
+            .AddHandlerNode("join", "join", "join", node => node.JoinAllSucceeded())
+            .AddHandlerNode("tail", "tail", "tail", node => node.JoinAllSucceeded())
+            .Start("a")
+            .From("a").To("left").When(HPD.Graph.Abstractions.Expressions.Expression.Constant(false)).Done()
+            .From("a").To("right").Done()
+            .From("left").To("join").Done()
+            .From("right").To("join").When(HPD.Graph.Abstractions.Expressions.ExpressionJson.Parse(
+                """{"equals": ["${$nodes.left.output}", "done"]}""")).Done()
+            .From("join").To("tail").Done()
+            .Build();
+
+        await CrashAsync(graph, services, entry => Settled(entry, crashAt));
+        var context = await ResumeAsync(graph, services);
+
+        _runs.Should().NotContainKeys("left", "join", "tail");
+        _runs["a"].Should().Be(1);
+        foreach (var (node, dependency) in new[] { ("join", "left"), ("tail", "join") })
+        {
+            var skipped = context.Channels[$"node_result:{node}"].Get<NodeExecutionResult>()
+                .Should().BeOfType<NodeExecutionResult.Skipped>().Which;
+            skipped.Reason.Should().Be(SkipReason.DependencySkipped);
+            skipped.Dependency.Should().Be(dependency);
+        }
+        var settled = (await JournalAsync()).OfType<NodeSettledEntry>().ToList();
+        settled.Where(entry => entry.NodePath is "join" or "tail").Should().OnlyContain(entry => entry.Outcome == GraphNodeOutcome.Skipped);
+        settled.Select(entry => entry.NodePath).Should().OnlyHaveUniqueItems();
+    }
 }

@@ -200,7 +200,7 @@ public class NodeExecutionResultTests
         // Assert
         result.Reason.Should().Be(SkipReason.ConditionNotMet);
         result.Message.Should().Be("Condition not satisfied");
-        result.UpstreamFailedNode.Should().BeNull();
+        result.Dependency.Should().BeNull();
     }
 
     [Fact]
@@ -210,12 +210,12 @@ public class NodeExecutionResultTests
         var result = new NodeExecutionResult.Skipped(
             SkipReason.DependencyFailed,
             Message: "Upstream node failed",
-            UpstreamFailedNode: "node_123"
+            Dependency: "node_123"
         );
 
         // Assert
         result.Reason.Should().Be(SkipReason.DependencyFailed);
-        result.UpstreamFailedNode.Should().Be("node_123");
+        result.Dependency.Should().Be("node_123");
     }
 
     [Fact]

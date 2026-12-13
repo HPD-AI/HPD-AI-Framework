@@ -13,6 +13,11 @@ public enum SkipReason
     DependencyFailed,
 
     /// <summary>
+    /// A dependency of a node that joins with <see cref="Graph.NodeJoin.AllSucceeded"/> was skipped.
+    /// </summary>
+    DependencySkipped,
+
+    /// <summary>
     /// Conditional edge evaluated to false.
     /// Example: Query classification → only run vector search, skip full-text.
     /// </summary>

@@ -53,6 +53,8 @@ public sealed record NodeConfig
     public NodeApprovalConfig? Approval { get; init; }
     public string? InputTemplate { get; init; }
     public int? MaxExecutions { get; init; }
+    /// <summary>See <see cref="HPD.Graph.Abstractions.Graph.Node.Join"/>.</summary>
+    public HPD.Graph.Abstractions.Graph.NodeJoin Join { get; init; }
     public int? MaxParallelExecutions { get; init; }
     public HPD.Graph.Abstractions.Graph.NodeReplayPolicy Replay { get; init; }
     public int OutputPortCount { get; init; } = 1;

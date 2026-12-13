@@ -740,6 +740,7 @@ public class NodeBuilder
     private RetryPolicy? _retryPolicy;
     private readonly Dictionary<string, string> _metadata = new();
     private int? _maxExecutions;
+    private NodeJoin _join;
     private Abstractions.Graph.Graph? _subGraph;
     private string? _subGraphRef;
     private Abstractions.Graph.Graph? _mapProcessor;
@@ -823,6 +824,16 @@ public class NodeBuilder
         _maxExecutions = maxExecutions;
         return this;
     }
+
+    /// <summary>Sets when the node runs given how its dependencies settled; see <see cref="NodeJoin"/>.</summary>
+    public NodeBuilder WithJoin(NodeJoin join)
+    {
+        _join = join;
+        return this;
+    }
+
+    /// <summary>Runs the node only when every node it depends on succeeded; see <see cref="NodeJoin.AllSucceeded"/>.</summary>
+    public NodeBuilder JoinAllSucceeded() => WithJoin(NodeJoin.AllSucceeded);
 
     /// <summary>
     /// Sets the subgraph for SubGraph nodes.
@@ -1024,6 +1035,7 @@ public class NodeBuilder
             RetryPolicy = _retryPolicy,
             Metadata = _metadata,
             MaxExecutions = _maxExecutions,
+            Join = _join,
             SubGraph = _subGraph,
             SubGraphRef = _subGraphRef,
             MapProcessorGraph = _mapProcessor,

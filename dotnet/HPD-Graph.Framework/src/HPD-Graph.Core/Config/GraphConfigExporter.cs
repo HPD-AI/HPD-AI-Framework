@@ -71,6 +71,7 @@ public sealed class GraphConfigExporter
                 }
                 : null,
             MaxExecutions = node.MaxExecutions,
+            Join = node.Join,
             MaxParallelExecutions = node.MaxParallelExecutions,
             Replay = node.Replay,
             OutputPortCount = node.OutputPortCount,
