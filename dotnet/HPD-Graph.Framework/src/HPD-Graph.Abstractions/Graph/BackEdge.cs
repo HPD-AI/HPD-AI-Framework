@@ -47,5 +47,5 @@ public sealed record BackEdge
     /// Condition that must be met for this back-edge to trigger re-execution.
     /// Null means unconditional (always triggers if reached).
     /// </summary>
-    public EdgeCondition? Condition => Edge.Condition;
+    public Expressions.Expression? When => Edge.When;
 }

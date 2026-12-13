@@ -298,7 +298,7 @@ internal static class StreamingEndpoints
     {
         return result.Status switch
         {
-            AgentServiceStatus.NotFound => TypedResults.NotFound(),
+            AgentServiceStatus.NotFound => ServiceProblems.NotFound(result),
             AgentServiceStatus.Conflict => ServiceProblems.Conflict(
                 result, "Conflict", "The requested operation conflicts with the current thread state."),
             AgentServiceStatus.ValidationError => ServiceProblems.Validation(result, "ValidationError", "Validation failed."),

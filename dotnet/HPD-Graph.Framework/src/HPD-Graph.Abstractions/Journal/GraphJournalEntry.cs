@@ -18,6 +18,7 @@ namespace HPD.Graph.Abstractions.Journal;
 [JsonDerivedType(typeof(SuspensionAnsweredEntry), "suspension_answered")]
 [JsonDerivedType(typeof(PollAttemptedEntry), "poll_attempted")]
 [JsonDerivedType(typeof(EdgeTraversedEntry), "edge_traversed")]
+[JsonDerivedType(typeof(ExpressionValueRecordedEntry), "expression_value_recorded")]
 [JsonDerivedType(typeof(ExecutionEndedEntry), "execution_ended")]
 public abstract record GraphJournalEntry
 {
@@ -199,6 +200,21 @@ public sealed record EdgeTraversedEntry : GraphJournalEntry
 
     /// <summary>The pass that ended by taking it.</summary>
     public int Iteration { get; init; }
+}
+
+/// <summary>
+/// The result of a non-deterministic function an expression called, so that a resumed run reads it instead of calling
+/// the function again.
+/// </summary>
+public sealed record ExpressionValueRecordedEntry : GraphJournalEntry
+{
+    /// <summary>Where the call was made: the graph path, the edge or approval, the source's execution and the call's order.</summary>
+    public required string Key { get; init; }
+
+    /// <summary>The function's name.</summary>
+    public required string Function { get; init; }
+
+    public required System.Text.Json.JsonElement Value { get; init; }
 }
 
 /// <summary>How an execution ended.</summary>

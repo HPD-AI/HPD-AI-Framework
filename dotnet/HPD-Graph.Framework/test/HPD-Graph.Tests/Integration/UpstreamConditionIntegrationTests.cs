@@ -1,3 +1,4 @@
+using HPD.Graph.Abstractions.Expressions;
 using FluentAssertions;
 using HPD.Graph.Tests.Helpers;
 using HPD.Graph.Abstractions.Execution;
@@ -50,8 +51,7 @@ public class UpstreamConditionIntegrationTests
 
         foreach (var edge in targetEdges)
         {
-            edge.Condition.Should().NotBeNull();
-            edge.Condition!.Type.Should().Be(ConditionType.UpstreamOneSuccess,
+            edge.Upstream.Should().Be(UpstreamRule.OneSuccess,
                 $"edge {edge.From} → {edge.To} should have UpstreamOneSuccess condition");
         }
     }
@@ -81,8 +81,7 @@ public class UpstreamConditionIntegrationTests
 
         foreach (var edge in aggregateEdges)
         {
-            edge.Condition.Should().NotBeNull();
-            edge.Condition!.Type.Should().Be(ConditionType.UpstreamAllDone);
+            edge.Upstream.Should().Be(UpstreamRule.AllDone);
         }
     }
 
@@ -111,13 +110,12 @@ public class UpstreamConditionIntegrationTests
 
         foreach (var edge in finalizeEdges)
         {
-            edge.Condition.Should().NotBeNull();
-            edge.Condition!.Type.Should().Be(ConditionType.UpstreamAllDoneOneSuccess);
+            edge.Upstream.Should().Be(UpstreamRule.AllDoneOneSuccess);
         }
     }
 
     [Fact]
-    public void WithUpstreamCondition_NoIncomingEdges_ThrowsException()
+    public void WithUpstream_NoIncomingEdges_ThrowsException()
     {
         // Arrange & Act
         var act = () => new GraphBuilder()
@@ -125,7 +123,7 @@ public class UpstreamConditionIntegrationTests
             .AddNode("start", "Start", NodeType.Start)
             .AddNode("orphan", "Orphan", NodeType.Handler, "SuccessHandler")
             .AddNode("end", "End", NodeType.End)
-            .WithUpstreamCondition("orphan", ConditionType.UpstreamOneSuccess) // No incoming edges!
+            .WithUpstream("orphan", UpstreamRule.OneSuccess) // No incoming edges!
             .Build();
 
         // Assert
@@ -133,8 +131,30 @@ public class UpstreamConditionIntegrationTests
             .WithMessage("*has no incoming edges*");
     }
 
+    // Formerly an upstream rule replaced the edge's condition, so an edge with a condition refused one. Now an edge has
+    // both, and both must hold.
     [Fact]
-    public void WithUpstreamCondition_EdgeAlreadyHasCondition_ThrowsException()
+    public void WithUpstream_KeepsTheEdgesCondition()
+    {
+        var graph = new GraphBuilder()
+            .WithName("TestGraph")
+            .AddNode("start", "Start", NodeType.Start)
+            .AddNode("upstream", "Upstream", NodeType.Handler, "SuccessHandler")
+            .AddNode("target", "Target", NodeType.Handler, "SuccessHandler")
+            .AddNode("end", "End", NodeType.End)
+            .AddEdge("start", "upstream")
+            .AddEdge("upstream", "target", edge => edge.When(Expr.Op("exists", Expr.P("test"))))
+            .WithUpstream("target", UpstreamRule.OneSuccess)
+            .Build();
+
+        var edge = graph.Edges.Single(edge => edge.To == "target");
+        edge.When.Should().Be(Expr.Op("exists", Expr.P("test")));
+        edge.Upstream.Should().Be(UpstreamRule.OneSuccess);
+        edge.DescribeCondition().Should().Be("upstream OneSuccess and exists(test)");
+    }
+
+    [Fact]
+    public void WithUpstream_OnADefaultEdge_ThrowsException()
     {
         // Arrange & Act
         var act = () => new GraphBuilder()
@@ -144,62 +164,42 @@ public class UpstreamConditionIntegrationTests
             .AddNode("target", "Target", NodeType.Handler, "SuccessHandler")
             .AddNode("end", "End", NodeType.End)
             .AddEdge("start", "upstream")
-            .AddEdge("upstream", "target", edge => edge.WithCondition(new EdgeCondition { Type = ConditionType.FieldExists, Field = "test" })) // Already has condition
-            .WithUpstreamCondition("target", ConditionType.UpstreamOneSuccess) // Try to add upstream condition
+            .AddEdge("upstream", "target", edge => edge.AsDefault())
+            .WithUpstream("target", UpstreamRule.OneSuccess)
             .Build();
 
         // Assert
         act.Should().Throw<InvalidOperationException>()
-            .WithMessage("*already have conditions*");
-    }
-
-    [Fact]
-    public void WithUpstreamCondition_InvalidConditionType_ThrowsException()
-    {
-        // Arrange & Act
-        var act = () => new GraphBuilder()
-            .WithName("TestGraph")
-            .AddNode("start", "Start", NodeType.Start)
-            .AddNode("upstream", "Upstream", NodeType.Handler, "SuccessHandler")
-            .AddNode("target", "Target", NodeType.Handler, "SuccessHandler")
-            .AddNode("end", "End", NodeType.End)
-            .AddEdge("start", "upstream")
-            .AddEdge("upstream", "target")
-            .WithUpstreamCondition("target", ConditionType.FieldEquals) // Not an upstream condition!
-            .Build();
-
-        // Assert
-        act.Should().Throw<ArgumentException>()
-            .WithMessage("*must be upstream condition*");
+            .WithMessage("*is a default edge*");
     }
 
     // ========================================
-    // EdgeCondition Description Tests
+    // Expression Description Tests
     // ========================================
 
     [Fact]
     public void EdgeCondition_UpstreamOneSuccess_HasCorrectDescription()
     {
         // Arrange
-        var condition = new EdgeCondition { Type = ConditionType.UpstreamOneSuccess };
+        var edge = new Edge { From = "a", To = "b", Upstream = UpstreamRule.OneSuccess };
 
         // Act
-        var description = condition.GetDescription();
+        var description = edge.DescribeCondition();
 
         // Assert
-        description.Should().Be("At least one upstream succeeded");
+        description.Should().Be("upstream OneSuccess");
     }
 
     [Fact]
     public void EdgeCondition_UpstreamAllDone_HasCorrectDescription()
     {
         // Arrange
-        var condition = new EdgeCondition { Type = ConditionType.UpstreamAllDone };
+        var edge = new Edge { From = "a", To = "b", Upstream = UpstreamRule.AllDone };
 
         // Act
-        var description = condition.GetDescription();
+        var description = edge.DescribeCondition();
 
         // Assert
-        description.Should().Be("All upstreams completed");
+        description.Should().Be("upstream AllDone");
     }
 }

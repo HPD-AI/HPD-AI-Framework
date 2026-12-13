@@ -38,28 +38,32 @@ internal static class ContentEndpoints
                     ct))
             .WithHostName(endpointName, "UploadContent")
             .WithSummary("Upload content (multipart/form-data)")
-            .DisableAntiforgery(); // Allow multipart uploads
+            .DisableAntiforgery()
+            .ProducesProblem(StatusCodes.Status404NotFound); // Allow multipart uploads
 
         // GET /sessions/{sessionId}/threads/{threadId}/content - List content for thread
         endpoints.MapGet("/sessions/{sessionId}/threads/{threadId}/content", (string sessionId, string threadId, CancellationToken ct) =>
                 ListContent(RouteValue.Decode(sessionId), RouteValue.Decode(threadId), content, ct))
             .WithHostName(endpointName, "ListContent")
-            .WithSummary("List all content in a thread");
+            .WithSummary("List all content in a thread")
+            .ProducesProblem(StatusCodes.Status404NotFound);
 
         // GET /sessions/{sessionId}/threads/{threadId}/content/{contentId} - Download content (returns binary)
         endpoints.MapGet("/sessions/{sessionId}/threads/{threadId}/content/{contentId}", (string sessionId, string threadId, string contentId, CancellationToken ct) =>
                 DownloadContent(RouteValue.Decode(sessionId), RouteValue.Decode(threadId), RouteValue.Decode(contentId), content, ct))
             .WithHostName(endpointName, "DownloadContent")
-            .WithSummary("Download content (returns binary content)");
+            .WithSummary("Download content (returns binary content)")
+            .ProducesProblem(StatusCodes.Status404NotFound);
 
         // DELETE /sessions/{sessionId}/threads/{threadId}/content/{contentId} - Delete content
         endpoints.MapDelete("/sessions/{sessionId}/threads/{threadId}/content/{contentId}", (string sessionId, string threadId, string contentId, CancellationToken ct) =>
                 DeleteContent(RouteValue.Decode(sessionId), RouteValue.Decode(threadId), RouteValue.Decode(contentId), content, ct))
             .WithHostName(endpointName, "DeleteContent")
-            .WithSummary("Delete content");
+            .WithSummary("Delete content")
+            .ProducesProblem(StatusCodes.Status404NotFound);
     }
 
-    private static async Task<Results<Created<ContentDto>, NotFound, ProblemHttpResult, ValidationProblem>> UploadContent(
+    private static async Task<Results<Created<ContentDto>, ProblemHttpResult, ValidationProblem>> UploadContent(
         string sessionId,
         string threadId,
         HttpRequest request,
@@ -95,7 +99,7 @@ internal static class ContentEndpoints
                         ("threadId", threadId),
                         ("contentId", result.Value!.ContentId)),
                     result.Value),
-                AgentServiceStatus.NotFound => TypedResults.NotFound(),
+                AgentServiceStatus.NotFound => ServiceProblems.NotFound(result),
                 AgentServiceStatus.Conflict => ServiceProblems.Conflict(result, "ContentError", "Content operation failed."),
                 _ => ServiceProblems.Validation(result, "ContentError", "Content operation failed.")
             };
@@ -106,7 +110,7 @@ internal static class ContentEndpoints
         }
     }
 
-    private static async Task<Results<Ok<List<ContentDto>>, NotFound, ProblemHttpResult, ValidationProblem>> ListContent(
+    private static async Task<Results<Ok<List<ContentDto>>, ProblemHttpResult, ValidationProblem>> ListContent(
         string sessionId,
         string threadId,
         IAgentContentService content,
@@ -118,7 +122,7 @@ internal static class ContentEndpoints
             return result.Status switch
             {
                 AgentServiceStatus.Success => TypedResults.Ok(result.Value!.ToList()),
-                AgentServiceStatus.NotFound => TypedResults.NotFound(),
+                AgentServiceStatus.NotFound => ServiceProblems.NotFound(result),
                 AgentServiceStatus.Conflict => ServiceProblems.Conflict(result, "ListContentError", "Listing content failed."),
                 _ => ServiceProblems.Validation(result, "ListContentError", "Listing content failed.")
             };
@@ -129,7 +133,7 @@ internal static class ContentEndpoints
         }
     }
 
-    private static async Task<Results<FileContentHttpResult, NotFound, ProblemHttpResult, ValidationProblem>> DownloadContent(
+    private static async Task<Results<FileContentHttpResult, ProblemHttpResult, ValidationProblem>> DownloadContent(
         string sessionId,
         string threadId,
         string contentId,
@@ -142,7 +146,7 @@ internal static class ContentEndpoints
             return result.Status switch
             {
                 AgentServiceStatus.Success => TypedResults.File(result.Value!.Data, result.Value.ContentType, result.Value.FileName),
-                AgentServiceStatus.NotFound => TypedResults.NotFound(),
+                AgentServiceStatus.NotFound => ServiceProblems.NotFound(result),
                 AgentServiceStatus.Conflict => ServiceProblems.Conflict(result, "DownloadContentError", "Downloading content failed."),
                 _ => ServiceProblems.Validation(result, "DownloadContentError", "Downloading content failed.")
             };
@@ -153,7 +157,7 @@ internal static class ContentEndpoints
         }
     }
 
-    private static async Task<Results<NoContent, NotFound, ProblemHttpResult, ValidationProblem>> DeleteContent(
+    private static async Task<Results<NoContent, ProblemHttpResult, ValidationProblem>> DeleteContent(
         string sessionId,
         string threadId,
         string contentId,
@@ -166,7 +170,7 @@ internal static class ContentEndpoints
             return result.Status switch
             {
                 AgentServiceStatus.Success => TypedResults.NoContent(),
-                AgentServiceStatus.NotFound => TypedResults.NotFound(),
+                AgentServiceStatus.NotFound => ServiceProblems.NotFound(result),
                 AgentServiceStatus.Conflict => ServiceProblems.Conflict(result, "DeleteContentError", "Deleting content failed."),
                 _ => ServiceProblems.Validation(result, "DeleteContentError", "Deleting content failed.")
             };

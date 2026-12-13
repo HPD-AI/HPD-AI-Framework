@@ -1,3 +1,4 @@
+using HPD.Graph.Abstractions.Expressions;
 using HPD.Graph.Abstractions.Graph;
 
 namespace HPD.RAG.Pipeline;
@@ -19,7 +20,8 @@ public sealed class MragEdgeBuilder
     private readonly MragPipeline _pipeline;
     private string[] _sourceNodes;
     private int? _fromPort;
-    private EdgeCondition? _condition;
+    private Expression? _when;
+    private bool _isDefault;
 
     internal MragEdgeBuilder(MragPipeline pipeline, string[] sourceNodes)
     {
@@ -44,7 +46,8 @@ public sealed class MragEdgeBuilder
         // Flush any pending edges before resetting source
         _sourceNodes = sourceNodes;
         _fromPort = null;
-        _condition = null;
+        _when = null;
+        _isDefault = false;
         return this;
     }
 
@@ -66,7 +69,7 @@ public sealed class MragEdgeBuilder
     }
 
     /// <summary>
-    /// Adds a <c>FieldEquals</c> edge condition: the edge is only traversed when
+    /// Adds an <c>equals</c> edge condition: the edge is only traversed when
     /// <paramref name="field"/> in the source node's output dictionary equals <paramref name="value"/>.
     /// </summary>
     public MragEdgeBuilder WhenEquals(string field, object value)
@@ -75,22 +78,19 @@ public sealed class MragEdgeBuilder
             throw new ArgumentException("Field name cannot be empty.", nameof(field));
         ArgumentNullException.ThrowIfNull(value);
 
-        _condition = new EdgeCondition
-        {
-            Type = ConditionType.FieldEquals,
-            Field = field,
-            Value = value
-        };
+        _when = Expression.Operator(ExpressionOperators.Equals, Expression.Path(field), Expression.Constant(value));
+        _isDefault = false;
         return this;
     }
 
     /// <summary>
     /// Marks the edge as the default route for a router node.
-    /// Uses <c>ConditionType.Default</c> so the edge behaves as a fallback route.
+    /// Uses <see cref="Edge.IsDefault"/> so the edge behaves as a fallback route.
     /// </summary>
     public MragEdgeBuilder AsDefault()
     {
-        _condition = new EdgeCondition { Type = ConditionType.Default };
+        _when = null;
+        _isDefault = true;
         return this;
     }
 
@@ -121,7 +121,8 @@ public sealed class MragEdgeBuilder
             throw new ArgumentException("Target node IDs cannot be empty.", nameof(targetNodes));
 
         int? capturedPort = _fromPort;
-        EdgeCondition? capturedCondition = _condition;
+        var capturedWhen = _when;
+        var capturedDefault = _isDefault;
 
         foreach (var source in _sourceNodes)
         {
@@ -132,7 +133,8 @@ public sealed class MragEdgeBuilder
                     From = source,
                     To = targetNode,
                     FromPort = capturedPort,
-                    Condition = capturedCondition
+                    When = capturedWhen,
+                    IsDefault = capturedDefault
                 });
             }
         }
@@ -142,7 +144,8 @@ public sealed class MragEdgeBuilder
         // unless the caller calls .Port() or .WhenEquals() again.
         _sourceNodes = targetNodes;
         _fromPort = null;
-        _condition = null;
+        _when = null;
+        _isDefault = false;
 
         return this;
     }

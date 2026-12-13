@@ -5,6 +5,7 @@ using System.Text.Json;
 using HPD.Agent.Middleware;
 using HPD.Graph.Abstractions.Events;
 using HPD.Graph.Abstractions.Execution;
+using HPD.Graph.Abstractions.Expressions;
 using HPD.Graph.Abstractions.Graph;
 using HPD.Graph.Abstractions.Handlers;
 using HPD.Graph.Abstractions.Routing;
@@ -29,7 +30,7 @@ internal sealed class WorkflowExecution(
     CompiledWorkflow workflow,
     WorkflowRunSettings runSettings,
     IReadOnlyList<IGraphNodeHandler<GraphContext>> handlers,
-    IReadOnlyList<IGraphCondition> conditions)
+    IReadOnlyList<IGraphFunction> functions)
 {
     private const string Answer = "answer";
 
@@ -132,7 +133,7 @@ internal sealed class WorkflowExecution(
             }, cancellationToken).ConfigureAwait(false);
 
             var services = new RunServices(
-                [new AgentNodeHandlerOfRun(this), .. handlers], [.. conditions], new ApproverOfRun(this),
+                [new AgentNodeHandlerOfRun(this), .. handlers], [.. functions], new ApproverOfRun(this),
                 context.Services);
             // Every event the engine emitted is published before the run reports its ending.
             await using (var progress = new GraphProgress(PublishProgressAsync))
@@ -837,10 +838,10 @@ internal sealed class WorkflowExecution(
             run.ApproveAsync(request, cancellationToken);
     }
 
-    // The orchestrator finds handlers, conditions, and the approver through its services. Each run supplies its own.
+    // The orchestrator finds handlers, functions, and the approver through its services. Each run supplies its own.
     private sealed class RunServices(
         IGraphNodeHandler<GraphContext>[] handlers,
-        IGraphCondition[] conditions,
+        IGraphFunction[] functions,
         INodeApprover approver,
         IServiceProvider? application) : IServiceProvider
     {
@@ -848,8 +849,8 @@ internal sealed class WorkflowExecution(
         {
             if (serviceType == typeof(IEnumerable<IGraphNodeHandler<GraphContext>>))
                 return handlers;
-            if (serviceType == typeof(IEnumerable<IGraphCondition>))
-                return conditions;
+            if (serviceType == typeof(IEnumerable<IGraphFunction>))
+                return functions;
             if (serviceType == typeof(INodeApprover))
                 return approver;
             return application?.GetService(serviceType) ??

@@ -143,9 +143,33 @@ public partial class GraphOrchestrator<TContext>
             }
 
             foreach (var edge in current.Edges
-                         .Select(edge => $"edge {edge.From}:{edge.FromPort}->{edge.To}:{edge.ToPort} {edge.Condition?.GetDescription()}")
+                         .Select(edge => $"edge {edge.From}:{edge.FromPort}->{edge.To}:{edge.ToPort} {edge.IsDefault} {edge.Upstream} {edge.When}")
                          .Order(StringComparer.Ordinal))
                 text.Append(edge).Append('\n');
+        }
+    }
+
+    // Expressions are checked against the registered functions before anything runs: an unknown operator or a wrong
+    // number of arguments is a load error, not something found on the way.
+    private static void ValidateExpressions(TContext context)
+    {
+        var registry = Expressions.ExpressionRegistry.For(context.Services);
+        var limits = context.Graph.ExpressionLimits;
+        foreach (var edge in context.Graph.Edges)
+        {
+            if (edge.When is { } when)
+                Check(when, $"the condition of the edge '{edge.From}' -> '{edge.To}'");
+        }
+        foreach (var node in context.Graph.Nodes)
+        {
+            if (node.Approval?.When is { } when)
+                Check(when, $"the approval condition of node '{node.Id}'");
+        }
+
+        void Check(Abstractions.Expressions.Expression expression, string where)
+        {
+            if (registry.Check(expression, limits) is [var issue, ..])
+                throw new Abstractions.Expressions.ExpressionException(issue.Code, $"In {where}: {issue.Message} (at {issue.At})");
         }
     }
 
@@ -159,6 +183,7 @@ public partial class GraphOrchestrator<TContext>
         }
 
         Validation.RecoveryValidation.Validate(context.Graph);
+        ValidateExpressions(context);
         context.Log("Orchestrator", $"Starting graph execution: {context.Graph.Name}", LogLevel.Information);
         var executionStartTime = DateTimeOffset.UtcNow;
         if (_partitionSnapshotCache.Count > 0)
@@ -193,6 +218,10 @@ public partial class GraphOrchestrator<TContext>
                     .ConfigureAwait(false);
             }
 
+            // Expressions read now as the start recorded in the journal, so a resumed run sees the same value.
+            context.Channels[Expressions.ExpressionScope.NowChannel].Set(journal.Started!.At);
+            context.Channels[Expressions.ExpressionScope.ExecutionChannel].Set(context.ExecutionId);
+            Expressions.ExpressionRecorder.Open(context.ExecutionId, journal);
             EmitGraphStartedEvent(context, startedSequence);
             var passes = await RunGraphAsync(context, run, unchanged, deadline.Token).ConfigureAwait(false);
 
@@ -244,6 +273,7 @@ public partial class GraphOrchestrator<TContext>
         finally
         {
             run.Bodies?.Dispose();
+            Expressions.ExpressionRecorder.Close(context.ExecutionId);
         }
     }
 
@@ -615,6 +645,11 @@ public partial class GraphOrchestrator<TContext>
 
     private static TContext Isolate(TContext context) => (TContext)context.CreateIsolatedCopy();
 
+    private static string RootExecutionId(IGraphContext context) =>
+        context.Channels.Contains(Expressions.ExpressionScope.ExecutionChannel)
+            ? context.Channels[Expressions.ExpressionScope.ExecutionChannel].Get<string>()!
+            : context.ExecutionId;
+
     private static async Task DrainAsync(IEnumerable<Task<BodyResult>> tasks)
     {
         foreach (var task in tasks.ToList())
@@ -664,6 +699,9 @@ public partial class GraphOrchestrator<TContext>
                 }
                 else
                 {
+                    // What the conditions that led here read from non-deterministic functions is recorded first.
+                    if (Expressions.ExpressionRecorder.Of(RootExecutionId(copy)) is { } recorder)
+                        await recorder.FlushAsync(run.Journal, cancellationToken).ConfigureAwait(false);
                     nodeRun.StartedSequence = await run.Journal.AppendAsync(new NodeStartedEntry
                     {
                         NodePath = nodeRun.Path,
@@ -864,6 +902,7 @@ public partial class GraphOrchestrator<TContext>
     internal async Task RunNestedAsync(TContext context, NodeRun container, string path, CancellationToken cancellationToken)
     {
         var nested = container.Run.Nested(path, container.StartedSequence, context.Graph.MaxParallelExecutions);
+        context.Channels[Expressions.ExpressionScope.SiteChannel].Set(nested.Prefix);
         try
         {
             await RunGraphAsync(context, nested, null, cancellationToken).ConfigureAwait(false);

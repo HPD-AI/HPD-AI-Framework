@@ -20,7 +20,7 @@ public sealed class AgentThreadExecutionService : IAgentThreadExecutionService
             .ListAsync(new ThreadKey(sessionId, threadId), cancellationToken)
             .ConfigureAwait(false);
         return executions is null
-            ? AgentServiceResult<IReadOnlyList<ThreadExecutionDto>>.NotFound
+            ? AgentServiceResult<IReadOnlyList<ThreadExecutionDto>>.NotFoundWith(ThreadServiceErrorCodes.ThreadNotFound, $"Thread '{threadId}' was not found in session '{sessionId}'.")
             : AgentServiceResult<IReadOnlyList<ThreadExecutionDto>>.Success(executions.Select(ToDto).ToList());
     }
 
@@ -58,7 +58,7 @@ public sealed class AgentThreadExecutionService : IAgentThreadExecutionService
             .GetAsync(new ThreadKey(sessionId, threadId), threadExecutionId, cancellationToken)
             .ConfigureAwait(false);
         return execution is null
-            ? AgentServiceResult<ThreadExecutionDto>.NotFound
+            ? AgentServiceResult<ThreadExecutionDto>.NotFoundWith(ThreadServiceErrorCodes.ThreadExecutionNotFound, $"Thread execution '{threadExecutionId}' was not found in thread '{threadId}'.")
             : AgentServiceResult<ThreadExecutionDto>.Success(ToDto(execution));
     }
 
@@ -73,7 +73,7 @@ public sealed class AgentThreadExecutionService : IAgentThreadExecutionService
             .GetAsync(thread, threadExecutionId, cancellationToken)
             .ConfigureAwait(false);
         if (execution is null)
-            return AgentServiceResult<ThreadExecutionCancellationDto>.NotFound;
+            return AgentServiceResult<ThreadExecutionCancellationDto>.NotFoundWith(ThreadServiceErrorCodes.ThreadExecutionNotFound, $"Thread execution '{threadExecutionId}' was not found in thread '{threadId}'.");
         if (execution.IsTerminal)
             return AgentServiceResult<ThreadExecutionCancellationDto>.Success(
                 new ThreadExecutionCancellationDto(threadExecutionId, execution.Status, CancellationApplied: false));
@@ -99,7 +99,7 @@ public sealed class AgentThreadExecutionService : IAgentThreadExecutionService
             .WaitForFinishAsync(thread, threadExecutionId, cancellationToken)
             .ConfigureAwait(false);
         return finished is null
-            ? AgentServiceResult<ThreadExecutionCancellationDto>.NotFound
+            ? AgentServiceResult<ThreadExecutionCancellationDto>.NotFoundWith(ThreadServiceErrorCodes.ThreadExecutionNotFound, $"Thread execution '{threadExecutionId}' was not found in thread '{threadId}'.")
             : AgentServiceResult<ThreadExecutionCancellationDto>.Success(new ThreadExecutionCancellationDto(
                 threadExecutionId,
                 finished.Status,

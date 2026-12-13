@@ -260,6 +260,30 @@ public abstract class AgentRequestScenarios(HostMode mode)
         Assert.Equal(AgentRespondStatus.NotFound, unknown.Value!.Status);
     }
 
+    [Fact]
+    public async Task AskUserToolCall_ShowsItsQuestionAndAnswerAsText()
+    {
+        await using var host = await CreateHostAsync(config => config.AllowUserQuestions = true);
+        AskOneQuestion(host);
+        host.Chat.Text("thanks");
+        var (thread, transcript) = await OpenMappedAsync(host, ThreadTarget.Draft(AgentTestHost.AgentId));
+        await using var _ = thread;
+        thread.Actions.RunConfig = Questions;
+
+        await thread.Actions.SubmitAsync("ask me");
+        await host.Dispatcher.WaitUntilAsync(() => thread.Projection.PendingRequests.Count == 1, "the question is pending");
+        var pending = await host.ReadAsync(thread, projection => projection.PendingRequests[0]);
+        await thread.Actions.AnswerQuestionAsync(pending.Id, "blue");
+
+        await host.WaitForEntryAsync(transcript, entry => IsFinalAssistant(entry, "thanks"), "the run completes");
+        var call = Plain(Assert.Single(await host.EntriesAsync(transcript), entry => entry.Key!.Contains("ask", StringComparison.Ordinal) && entry.Key.StartsWith("tool", StringComparison.Ordinal)));
+        Assert.Contains("Which color?", call);
+        Assert.Contains("blue", call);
+        Assert.DoesNotContain("{", call);
+        Assert.DoesNotContain("requestId", call, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("questions", call, StringComparison.OrdinalIgnoreCase);
+    }
+
     private static void AskOneQuestion(AgentTestHost host)
         => host.Chat.ToolCall("AskUser", "ask", new Dictionary<string, object?>
         {

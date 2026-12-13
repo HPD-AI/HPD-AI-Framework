@@ -95,7 +95,9 @@ public sealed class AgentDefinitionService : IAgentDefinitionService
 
         var existing = await Definitions.GetAsync(agentId, cancellationToken).ConfigureAwait(false);
         if (existing is null)
-            return AgentServiceResult<AgentDefinitionDto>.NotFound;
+            return AgentServiceResult<AgentDefinitionDto>.NotFoundWith(
+                ThreadServiceErrorCodes.AgentDefinitionNotFound,
+                $"Agent definition '{agentId}' was not found.");
         // A patch only applies to an editable definition, so a code definition is refused before patching.
         if (!existing.IsEditable)
             return ReadOnly<AgentDefinitionDto>(agentId, existing.Owner, "changed");
@@ -108,7 +110,9 @@ public sealed class AgentDefinitionService : IAgentDefinitionService
         {
             var working = await Definitions.GetAsync(agentId, cancellationToken).ConfigureAwait(false);
             if (working is null)
-                return AgentServiceResult<AgentDefinitionDto>.NotFound;
+                return AgentServiceResult<AgentDefinitionDto>.NotFoundWith(
+                ThreadServiceErrorCodes.AgentDefinitionNotFound,
+                $"Agent definition '{agentId}' was not found.");
             config = request.Config.ApplyTo(working.Config, patchErrors);
         }
         if (patchErrors.Count > 0)
@@ -135,7 +139,9 @@ public sealed class AgentDefinitionService : IAgentDefinitionService
         }
         catch (KeyNotFoundException)
         {
-            return AgentServiceResult<AgentDefinitionDto>.NotFound;
+            return AgentServiceResult<AgentDefinitionDto>.NotFoundWith(
+                ThreadServiceErrorCodes.AgentDefinitionNotFound,
+                $"Agent definition '{agentId}' was not found.");
         }
         catch (AgentStoreConcurrencyException)
         {
@@ -155,7 +161,9 @@ public sealed class AgentDefinitionService : IAgentDefinitionService
         {
             return await Definitions.DeleteAsync(agentId, cancellationToken).ConfigureAwait(false)
                 ? AgentServiceResult.Success
-                : AgentServiceResult.NotFound;
+                : AgentServiceResult.NotFoundWith(
+                    ThreadServiceErrorCodes.AgentDefinitionNotFound,
+                    $"Agent definition '{agentId}' was not found.");
         }
         catch (AgentDefinitionReadOnlyException exception)
         {

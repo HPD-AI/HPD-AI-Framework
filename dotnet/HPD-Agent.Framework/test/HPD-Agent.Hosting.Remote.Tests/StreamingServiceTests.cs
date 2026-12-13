@@ -88,6 +88,12 @@ public sealed class StreamingServiceTests : IAsyncLifetime
         await Same("missing agent", session, thread, Say("x", agentId: "nobody"));
         await Same("an execution id", session, thread, Say("x") with { ThreadExecutionId = "e" });
         await Same("ambiguous cancel", session, thread, new CancelInputEvent { ThreadExecutionId = "e", OperationId = "o" });
+        await Same("unknown operation", session, thread, new CancelInputEvent { OperationId = "nope" });
+        var missingThread = await r.SubmitInputAsync(session, "missing", r.ApplyRouteScope(Say("x"), session, "missing"));
+        missingThread.ErrorCode.Should().Be("ThreadNotFound");
+        missingThread.ErrorMessage.Should().Contain("missing");
+        (await r.SubmitInputAsync("missing", thread, r.ApplyRouteScope(Say("x"), "missing", thread)))
+            .ErrorCode.Should().Be("SessionNotFound");
         (await r.SubmitInputAsync(session, thread, new RespondInputEvent { Response = new PermissionResponseEvent("p", "s", "x") }))
             .ErrorCode.Should().Be("InternalInput");
     }
@@ -192,6 +198,10 @@ public sealed class StreamingServiceTests : IAsyncLifetime
         Parity.Same(
             await _server.InProcess.MiddlewareResponses.AnswerRequestAsync(session, "missing", wrong),
             await _server.Remote.MiddlewareResponses.AnswerRequestAsync(session, "missing", wrong));
+        (await _server.Remote.MiddlewareResponses.AnswerRequestAsync(session, "missing", wrong)).ErrorCode
+            .Should().Be("ThreadNotFound");
+        (await _server.Remote.MiddlewareResponses.AnswerRequestAsync("missing", thread, wrong)).ErrorCode
+            .Should().Be("SessionNotFound");
 
         var answer = new PermissionResponseEvent(permission.RequestId, permission.SourceName, "allow_once");
         var answered = await _server.Remote.MiddlewareResponses.AnswerRequestAsync(session, thread, answer);

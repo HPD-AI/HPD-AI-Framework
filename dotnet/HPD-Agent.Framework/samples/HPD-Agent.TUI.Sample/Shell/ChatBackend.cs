@@ -21,8 +21,10 @@ internal sealed class ChatBackend : IAsyncDisposable
         string mode,
         IModelSource? models,
         ProviderSetup? providers,
-        Func<ValueTask>? dispose)
+        Func<ValueTask>? dispose,
+        string? agentModel = null)
     {
+        AgentModel = agentModel;
         Services = services;
         AgentId = agentId;
         Mode = mode;
@@ -35,6 +37,9 @@ internal sealed class ChatBackend : IAsyncDisposable
 
     /// <summary>The agent that answers a draft thread.</summary>
     public string AgentId { get; }
+
+    /// <summary>The model the agent itself is configured with, when the server reports it.</summary>
+    public string? AgentModel { get; }
 
     /// <summary>Shown in the welcome line.</summary>
     public string Mode { get; }
@@ -57,10 +62,12 @@ internal sealed class ChatBackend : IAsyncDisposable
         Uri url,
         IReadOnlyDictionary<string, string> headers,
         string? agentId,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        HttpClient? httpClient = null)
     {
-        // The app owns the client so it can dispose it; the bundle itself has no lifetime.
-        var http = new HttpClient();
+        // The app owns the client so it can dispose it (a caller's client stays the caller's); the bundle itself has no lifetime.
+        var http = httpClient ?? new HttpClient();
+        var owned = httpClient is null;
         var options = new RemoteHostingOptions { HttpClient = http, ProviderComposition = ProviderSetup.Composition };
         foreach (var (name, value) in headers)
             options.Headers[name] = value;
@@ -76,23 +83,23 @@ internal sealed class ChatBackend : IAsyncDisposable
                 throw new ConnectException(agentId is null
                     ? $"{url} has no agents."
                     : $"{url} has no agent '{agentId}' (it has: {string.Join(", ", agents.Select(static agent => agent.Id))}).");
-            return new ChatBackend(services, agent.Id, "connect", new CompositionModelSource(services.Composition), null, () => { http.Dispose(); return ValueTask.CompletedTask; });
+            return new ChatBackend(services, agent.Id, "connect", new CompositionModelSource(services.Composition), null, () => { if (owned) http.Dispose(); return ValueTask.CompletedTask; }, agent.Config.Clients?.Chat?.ModelName);
         }
         catch (ConnectException)
         {
-            http.Dispose();
+            if (owned) http.Dispose();
             throw;
         }
         catch (Exception exception) when (exception is HttpRequestException or RemoteCompositionMismatchException
                                               or HpdAgentApiException
                                           || exception is TaskCanceledException && !cancellationToken.IsCancellationRequested)
         {
-            http.Dispose();
+            if (owned) http.Dispose();
             throw new ConnectException($"Could not connect to {url}: {exception.Message}");
         }
         catch
         {
-            http.Dispose();
+            if (owned) http.Dispose();
             throw;
         }
     }

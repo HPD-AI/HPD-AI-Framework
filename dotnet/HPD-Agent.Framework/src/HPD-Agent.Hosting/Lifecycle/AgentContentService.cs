@@ -25,7 +25,7 @@ public sealed class AgentContentService : IAgentContentService
 
         var thread = new ThreadKey(sessionId, threadId);
         if (await _host.Store.GetThreadAsync(thread, cancellationToken) == null)
-            return AgentServiceResult<ContentDto>.NotFound;
+            return AgentServiceResult<ContentDto>.NotFoundWith(ThreadServiceErrorCodes.ThreadNotFound, $"Thread '{threadId}' was not found in session '{sessionId}'.");
 
         var stored = await _host.Runtime.Content.UploadAsync(thread, content, fileName, contentType, cancellationToken)
             .ConfigureAwait(false);
@@ -42,7 +42,7 @@ public sealed class AgentContentService : IAgentContentService
 
         var thread = new ThreadKey(sessionId, threadId);
         if (await _host.Store.GetThreadAsync(thread, cancellationToken) == null)
-            return AgentServiceResult<IReadOnlyList<ContentDto>>.NotFound;
+            return AgentServiceResult<IReadOnlyList<ContentDto>>.NotFoundWith(ThreadServiceErrorCodes.ThreadNotFound, $"Thread '{threadId}' was not found in session '{sessionId}'.");
 
         var content = await _host.Runtime.Content.ListAsync(thread, cancellationToken).ConfigureAwait(false);
         return AgentServiceResult<IReadOnlyList<ContentDto>>.Success(content.Select(ToDto).ToList());
@@ -60,11 +60,11 @@ public sealed class AgentContentService : IAgentContentService
 
         var thread = new ThreadKey(sessionId, threadId);
         if (await _host.Store.GetThreadAsync(thread, cancellationToken) == null)
-            return AgentServiceResult<AgentContentDownload>.NotFound;
+            return AgentServiceResult<AgentContentDownload>.NotFoundWith(ThreadServiceErrorCodes.ThreadNotFound, $"Thread '{threadId}' was not found in session '{sessionId}'.");
 
         var file = await _host.Runtime.Content.DownloadAsync(thread, contentId, cancellationToken).ConfigureAwait(false);
         return file is null
-            ? AgentServiceResult<AgentContentDownload>.NotFound
+            ? AgentServiceResult<AgentContentDownload>.NotFoundWith(ThreadServiceErrorCodes.ContentNotFound, $"Content '{contentId}' was not found in thread '{threadId}'.")
             : AgentServiceResult<AgentContentDownload>.Success(
                 new AgentContentDownload(file.Data, file.Info.ContentType, file.Info.Name));
     }
@@ -81,11 +81,11 @@ public sealed class AgentContentService : IAgentContentService
 
         var thread = new ThreadKey(sessionId, threadId);
         if (await _host.Store.GetThreadAsync(thread, cancellationToken) == null)
-            return AgentServiceResult.NotFound;
+            return AgentServiceResult.NotFoundWith(ThreadServiceErrorCodes.ThreadNotFound, $"Thread '{threadId}' was not found in session '{sessionId}'.");
 
         return await _host.Runtime.Content.DeleteAsync(thread, contentId, cancellationToken).ConfigureAwait(false)
             ? AgentServiceResult.Success
-            : AgentServiceResult.NotFound;
+            : AgentServiceResult.NotFoundWith(ThreadServiceErrorCodes.ContentNotFound, $"Content '{contentId}' was not found in thread '{threadId}'.");
     }
 
     private static ContentDto ToDto(ContentInfo content) => new(

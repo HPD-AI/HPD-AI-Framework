@@ -1,3 +1,6 @@
+using HPD.Graph.Core.Expressions;
+using HPD.Graph.Tests.Helpers;
+using HPD.Graph.Abstractions.Expressions;
 using System.Text.Json;
 using FluentAssertions;
 using HPD.Graph.Abstractions.Graph;
@@ -17,11 +20,11 @@ public class ConditionalRoutingTests
     public void Evaluate_AlwaysCondition_ReturnsTrue()
     {
         // Arrange
-        var condition = new EdgeCondition { Type = ConditionType.Always };
+        Expression? condition = null;
         var outputs = new Dictionary<string, object> { ["key"] = "value" };
 
         // Act
-        var result = ConditionEvaluator.Evaluate(condition, outputs, null, null);
+        var result = Expr.Holds(condition, outputs, null, null);
 
         // Assert
         result.Should().BeTrue();
@@ -31,11 +34,11 @@ public class ConditionalRoutingTests
     public void Evaluate_NullCondition_ReturnsTrue()
     {
         // Arrange
-        EdgeCondition? condition = null;
+        Expression? condition = null;
         var outputs = new Dictionary<string, object> { ["key"] = "value" };
 
         // Act
-        var result = ConditionEvaluator.Evaluate(condition, outputs, null, null);
+        var result = Expr.Holds(condition, outputs, null, null);
 
         // Assert - Null condition means unconditional edge
         result.Should().BeTrue();
@@ -45,16 +48,11 @@ public class ConditionalRoutingTests
     public void Evaluate_FieldEquals_MatchingValue_ReturnsTrue()
     {
         // Arrange
-        var condition = new EdgeCondition
-        {
-            Type = ConditionType.FieldEquals,
-            Field = "status",
-            Value = "success"
-        };
+        var condition = Expr.Op("equals", Expr.P("status"), Expr.V("success"));
         var outputs = new Dictionary<string, object> { ["status"] = "success" };
 
         // Act
-        var result = ConditionEvaluator.Evaluate(condition, outputs, null, null);
+        var result = Expr.Holds(condition, outputs, null, null);
 
         // Assert
         result.Should().BeTrue();
@@ -64,16 +62,11 @@ public class ConditionalRoutingTests
     public void Evaluate_FieldEquals_DifferentValue_ReturnsFalse()
     {
         // Arrange
-        var condition = new EdgeCondition
-        {
-            Type = ConditionType.FieldEquals,
-            Field = "status",
-            Value = "success"
-        };
+        var condition = Expr.Op("equals", Expr.P("status"), Expr.V("success"));
         var outputs = new Dictionary<string, object> { ["status"] = "failure" };
 
         // Act
-        var result = ConditionEvaluator.Evaluate(condition, outputs, null, null);
+        var result = Expr.Holds(condition, outputs, null, null);
 
         // Assert
         result.Should().BeFalse();
@@ -83,16 +76,11 @@ public class ConditionalRoutingTests
     public void Evaluate_FieldEquals_NumericValues_ReturnsTrue()
     {
         // Arrange
-        var condition = new EdgeCondition
-        {
-            Type = ConditionType.FieldEquals,
-            Field = "count",
-            Value = 42
-        };
+        var condition = Expr.Op("equals", Expr.P("count"), Expr.V(42));
         var outputs = new Dictionary<string, object> { ["count"] = 42 };
 
         // Act
-        var result = ConditionEvaluator.Evaluate(condition, outputs, null, null);
+        var result = Expr.Holds(condition, outputs, null, null);
 
         // Assert
         result.Should().BeTrue();
@@ -102,16 +90,11 @@ public class ConditionalRoutingTests
     public void Evaluate_FieldNotEquals_DifferentValue_ReturnsTrue()
     {
         // Arrange
-        var condition = new EdgeCondition
-        {
-            Type = ConditionType.FieldNotEquals,
-            Field = "status",
-            Value = "success"
-        };
+        var condition = Expr.Op("notEquals", Expr.P("status"), Expr.V("success"));
         var outputs = new Dictionary<string, object> { ["status"] = "failure" };
 
         // Act
-        var result = ConditionEvaluator.Evaluate(condition, outputs, null, null);
+        var result = Expr.Holds(condition, outputs, null, null);
 
         // Assert
         result.Should().BeTrue();
@@ -121,16 +104,11 @@ public class ConditionalRoutingTests
     public void Evaluate_FieldNotEquals_SameValue_ReturnsFalse()
     {
         // Arrange
-        var condition = new EdgeCondition
-        {
-            Type = ConditionType.FieldNotEquals,
-            Field = "status",
-            Value = "success"
-        };
+        var condition = Expr.Op("notEquals", Expr.P("status"), Expr.V("success"));
         var outputs = new Dictionary<string, object> { ["status"] = "success" };
 
         // Act
-        var result = ConditionEvaluator.Evaluate(condition, outputs, null, null);
+        var result = Expr.Holds(condition, outputs, null, null);
 
         // Assert
         result.Should().BeFalse();
@@ -144,15 +122,11 @@ public class ConditionalRoutingTests
     public void Evaluate_FieldExists_NonNullField_ReturnsTrue()
     {
         // Arrange
-        var condition = new EdgeCondition
-        {
-            Type = ConditionType.FieldExists,
-            Field = "data"
-        };
+        var condition = Expr.Op("exists", Expr.P("data"));
         var outputs = new Dictionary<string, object> { ["data"] = "some value" };
 
         // Act
-        var result = ConditionEvaluator.Evaluate(condition, outputs, null, null);
+        var result = Expr.Holds(condition, outputs, null, null);
 
         // Assert
         result.Should().BeTrue();
@@ -162,15 +136,11 @@ public class ConditionalRoutingTests
     public void Evaluate_FieldExists_NullField_ReturnsFalse()
     {
         // Arrange
-        var condition = new EdgeCondition
-        {
-            Type = ConditionType.FieldExists,
-            Field = "data"
-        };
+        var condition = Expr.Op("exists", Expr.P("data"));
         var outputs = new Dictionary<string, object> { ["data"] = null! };
 
         // Act
-        var result = ConditionEvaluator.Evaluate(condition, outputs, null, null);
+        var result = Expr.Holds(condition, outputs, null, null);
 
         // Assert
         result.Should().BeFalse();
@@ -180,15 +150,11 @@ public class ConditionalRoutingTests
     public void Evaluate_FieldExists_MissingField_ReturnsFalse()
     {
         // Arrange
-        var condition = new EdgeCondition
-        {
-            Type = ConditionType.FieldExists,
-            Field = "data"
-        };
+        var condition = Expr.Op("exists", Expr.P("data"));
         var outputs = new Dictionary<string, object> { ["other"] = "value" };
 
         // Act
-        var result = ConditionEvaluator.Evaluate(condition, outputs, null, null);
+        var result = Expr.Holds(condition, outputs, null, null);
 
         // Assert
         result.Should().BeFalse();
@@ -198,15 +164,11 @@ public class ConditionalRoutingTests
     public void Evaluate_FieldNotExists_MissingField_ReturnsTrue()
     {
         // Arrange
-        var condition = new EdgeCondition
-        {
-            Type = ConditionType.FieldNotExists,
-            Field = "data"
-        };
+        var condition = Expr.Op("notExists", Expr.P("data"));
         var outputs = new Dictionary<string, object> { ["other"] = "value" };
 
         // Act
-        var result = ConditionEvaluator.Evaluate(condition, outputs, null, null);
+        var result = Expr.Holds(condition, outputs, null, null);
 
         // Assert
         result.Should().BeTrue();
@@ -216,15 +178,11 @@ public class ConditionalRoutingTests
     public void Evaluate_FieldNotExists_NullField_ReturnsTrue()
     {
         // Arrange
-        var condition = new EdgeCondition
-        {
-            Type = ConditionType.FieldNotExists,
-            Field = "data"
-        };
+        var condition = Expr.Op("notExists", Expr.P("data"));
         var outputs = new Dictionary<string, object> { ["data"] = null! };
 
         // Act
-        var result = ConditionEvaluator.Evaluate(condition, outputs, null, null);
+        var result = Expr.Holds(condition, outputs, null, null);
 
         // Assert
         result.Should().BeTrue();
@@ -238,16 +196,11 @@ public class ConditionalRoutingTests
     public void Evaluate_FieldGreaterThan_Numbers_ReturnsTrue()
     {
         // Arrange
-        var condition = new EdgeCondition
-        {
-            Type = ConditionType.FieldGreaterThan,
-            Field = "score",
-            Value = 50
-        };
+        var condition = Expr.Op("gt", Expr.P("score"), Expr.V(50));
         var outputs = new Dictionary<string, object> { ["score"] = 75 };
 
         // Act
-        var result = ConditionEvaluator.Evaluate(condition, outputs, null, null);
+        var result = Expr.Holds(condition, outputs, null, null);
 
         // Assert
         result.Should().BeTrue();
@@ -257,16 +210,11 @@ public class ConditionalRoutingTests
     public void Evaluate_FieldGreaterThan_Numbers_ReturnsFalse()
     {
         // Arrange
-        var condition = new EdgeCondition
-        {
-            Type = ConditionType.FieldGreaterThan,
-            Field = "score",
-            Value = 50
-        };
+        var condition = Expr.Op("gt", Expr.P("score"), Expr.V(50));
         var outputs = new Dictionary<string, object> { ["score"] = 25 };
 
         // Act
-        var result = ConditionEvaluator.Evaluate(condition, outputs, null, null);
+        var result = Expr.Holds(condition, outputs, null, null);
 
         // Assert
         result.Should().BeFalse();
@@ -276,16 +224,11 @@ public class ConditionalRoutingTests
     public void Evaluate_FieldLessThan_Numbers_ReturnsTrue()
     {
         // Arrange
-        var condition = new EdgeCondition
-        {
-            Type = ConditionType.FieldLessThan,
-            Field = "score",
-            Value = 50
-        };
+        var condition = Expr.Op("lt", Expr.P("score"), Expr.V(50));
         var outputs = new Dictionary<string, object> { ["score"] = 25 };
 
         // Act
-        var result = ConditionEvaluator.Evaluate(condition, outputs, null, null);
+        var result = Expr.Holds(condition, outputs, null, null);
 
         // Assert
         result.Should().BeTrue();
@@ -295,16 +238,11 @@ public class ConditionalRoutingTests
     public void Evaluate_FieldLessThan_Numbers_ReturnsFalse()
     {
         // Arrange
-        var condition = new EdgeCondition
-        {
-            Type = ConditionType.FieldLessThan,
-            Field = "score",
-            Value = 50
-        };
+        var condition = Expr.Op("lt", Expr.P("score"), Expr.V(50));
         var outputs = new Dictionary<string, object> { ["score"] = 75 };
 
         // Act
-        var result = ConditionEvaluator.Evaluate(condition, outputs, null, null);
+        var result = Expr.Holds(condition, outputs, null, null);
 
         // Assert
         result.Should().BeFalse();
@@ -314,16 +252,11 @@ public class ConditionalRoutingTests
     public void Evaluate_FieldGreaterThan_DifferentNumericTypes_Works()
     {
         // Arrange - Comparing int field with long value
-        var condition = new EdgeCondition
-        {
-            Type = ConditionType.FieldGreaterThan,
-            Field = "count",
-            Value = 50L  // long
-        };
+        var condition = Expr.Op("gt", Expr.P("count"), Expr.V(50L)); // long
         var outputs = new Dictionary<string, object> { ["count"] = 100 };  // int
 
         // Act
-        var result = ConditionEvaluator.Evaluate(condition, outputs, null, null);
+        var result = Expr.Holds(condition, outputs, null, null);
 
         // Assert
         result.Should().BeTrue();
@@ -337,16 +270,11 @@ public class ConditionalRoutingTests
     public void Evaluate_FieldGreaterThan_Strings_OrdinalComparison()
     {
         // Arrange
-        var condition = new EdgeCondition
-        {
-            Type = ConditionType.FieldGreaterThan,
-            Field = "name",
-            Value = "Alice"
-        };
+        var condition = Expr.Op("gt", Expr.P("name"), Expr.V("Alice"));
         var outputs = new Dictionary<string, object> { ["name"] = "Bob" };
 
         // Act
-        var result = ConditionEvaluator.Evaluate(condition, outputs, null, null);
+        var result = Expr.Holds(condition, outputs, null, null);
 
         // Assert - "Bob" > "Alice" (ordinal comparison)
         result.Should().BeTrue();
@@ -356,16 +284,11 @@ public class ConditionalRoutingTests
     public void Evaluate_FieldLessThan_Strings_OrdinalComparison()
     {
         // Arrange
-        var condition = new EdgeCondition
-        {
-            Type = ConditionType.FieldLessThan,
-            Field = "name",
-            Value = "Bob"
-        };
+        var condition = Expr.Op("lt", Expr.P("name"), Expr.V("Bob"));
         var outputs = new Dictionary<string, object> { ["name"] = "Alice" };
 
         // Act
-        var result = ConditionEvaluator.Evaluate(condition, outputs, null, null);
+        var result = Expr.Holds(condition, outputs, null, null);
 
         // Assert - "Alice" < "Bob" (ordinal comparison)
         result.Should().BeTrue();
@@ -379,36 +302,26 @@ public class ConditionalRoutingTests
     public void Evaluate_FieldContains_String_IsCaseSensitiveUnlessAskedToIgnoreCase()
     {
         // Arrange
-        var condition = new EdgeCondition
-        {
-            Type = ConditionType.FieldContains,
-            Field = "message",
-            Value = "error"
-        };
+        var condition = Expr.Op("contains", Expr.P("message"), Expr.V("error"));
         var outputs = new Dictionary<string, object> { ["message"] = "An ERROR occurred" };
 
         // Act
-        var result = ConditionEvaluator.Evaluate(condition, outputs, null, null);
+        var result = Expr.Holds(condition, outputs, null, null);
 
         // Assert - Case insensitive
         result.Should().BeFalse();
-        ConditionEvaluator.Evaluate(condition with { IgnoreCase = true }, outputs, null, null).Should().BeTrue();
+        Expr.Holds(Expr.Op("contains", Expr.P("message"), Expr.V("error"), Expr.IgnoreCase), outputs, null, null).Should().BeTrue();
     }
 
     [Fact]
     public void Evaluate_FieldContains_String_NotFound_ReturnsFalse()
     {
         // Arrange
-        var condition = new EdgeCondition
-        {
-            Type = ConditionType.FieldContains,
-            Field = "message",
-            Value = "error"
-        };
+        var condition = Expr.Op("contains", Expr.P("message"), Expr.V("error"));
         var outputs = new Dictionary<string, object> { ["message"] = "Success" };
 
         // Act
-        var result = ConditionEvaluator.Evaluate(condition, outputs, null, null);
+        var result = Expr.Holds(condition, outputs, null, null);
 
         // Assert
         result.Should().BeFalse();
@@ -418,19 +331,14 @@ public class ConditionalRoutingTests
     public void Evaluate_FieldContains_Collection_ReturnsTrue()
     {
         // Arrange
-        var condition = new EdgeCondition
-        {
-            Type = ConditionType.FieldContains,
-            Field = "tags",
-            Value = "important"
-        };
+        var condition = Expr.Op("contains", Expr.P("tags"), Expr.V("important"));
         var outputs = new Dictionary<string, object>
         {
             ["tags"] = new List<string> { "urgent", "important", "reviewed" }
         };
 
         // Act
-        var result = ConditionEvaluator.Evaluate(condition, outputs, null, null);
+        var result = Expr.Holds(condition, outputs, null, null);
 
         // Assert
         result.Should().BeTrue();
@@ -440,19 +348,14 @@ public class ConditionalRoutingTests
     public void Evaluate_FieldContains_Collection_NotFound_ReturnsFalse()
     {
         // Arrange
-        var condition = new EdgeCondition
-        {
-            Type = ConditionType.FieldContains,
-            Field = "tags",
-            Value = "important"
-        };
+        var condition = Expr.Op("contains", Expr.P("tags"), Expr.V("important"));
         var outputs = new Dictionary<string, object>
         {
             ["tags"] = new List<string> { "urgent", "reviewed" }
         };
 
         // Act
-        var result = ConditionEvaluator.Evaluate(condition, outputs, null, null);
+        var result = Expr.Holds(condition, outputs, null, null);
 
         // Assert
         result.Should().BeFalse();
@@ -463,159 +366,100 @@ public class ConditionalRoutingTests
     #region Edge Cases
 
     [Fact]
-    public void Evaluate_NoOutputs_FieldCondition_ReturnsFalse()
+    public void Evaluate_NoOutputs_FieldCondition_IsMissingValue()
     {
-        // Arrange
-        var condition = new EdgeCondition
-        {
-            Type = ConditionType.FieldEquals,
-            Field = "status",
-            Value = "success"
-        };
+        var condition = Expr.Op("equals", Expr.P("status"), Expr.V("success"));
         Dictionary<string, object>? outputs = null;
 
-        // Act
-        var result = ConditionEvaluator.Evaluate(condition, outputs, null, null);
-
-        // Assert - Can't evaluate field conditions without outputs
-        result.Should().BeFalse();
+        var act = () => Expr.Holds(condition, outputs, null, null);
+        act.Should().Throw<ExpressionException>().Which.Code.Should().Be(ExpressionErrorCode.MissingValue);
     }
 
     [Fact]
     public void Evaluate_NoOutputs_AlwaysCondition_ReturnsTrue()
     {
         // Arrange
-        var condition = new EdgeCondition { Type = ConditionType.Always };
+        Expression? condition = null;
         Dictionary<string, object>? outputs = null;
 
         // Act
-        var result = ConditionEvaluator.Evaluate(condition, outputs, null, null);
+        var result = Expr.Holds(condition, outputs, null, null);
 
         // Assert - Always condition doesn't need outputs
         result.Should().BeTrue();
     }
 
     [Fact]
-    public void Evaluate_EmptyOutputs_FieldCondition_ReturnsFalse()
+    public void Evaluate_EmptyOutputs_FieldCondition_IsMissingValue()
     {
-        // Arrange
-        var condition = new EdgeCondition
-        {
-            Type = ConditionType.FieldEquals,
-            Field = "status",
-            Value = "success"
-        };
+        var condition = Expr.Op("equals", Expr.P("status"), Expr.V("success"));
         var outputs = new Dictionary<string, object>();
 
-        // Act
-        var result = ConditionEvaluator.Evaluate(condition, outputs, null, null);
-
-        // Assert
-        result.Should().BeFalse();
+        var act = () => Expr.Holds(condition, outputs, null, null);
+        act.Should().Throw<ExpressionException>().Which.Code.Should().Be(ExpressionErrorCode.MissingValue);
     }
 
+    // Formerly false: a null cannot be compared. Now it is missing_value, not false.
     [Fact]
-    public void Evaluate_NullValues_Comparison_ReturnsFalse()
+    public void Evaluate_NullValues_Comparison_IsMissingValue()
     {
-        // Arrange
-        var condition = new EdgeCondition
-        {
-            Type = ConditionType.FieldGreaterThan,
-            Field = "score",
-            Value = 50
-        };
+        var condition = Expr.Op("gt", Expr.P("score"), Expr.V(50));
         var outputs = new Dictionary<string, object> { ["score"] = null! };
 
-        // Act
-        var result = ConditionEvaluator.Evaluate(condition, outputs, null, null);
-
-        // Assert - Can't compare null values
-        result.Should().BeFalse();
+        var act = () => Expr.Holds(condition, outputs, null, null);
+        act.Should().Throw<ExpressionException>().Which.Code.Should().Be(ExpressionErrorCode.MissingValue);
     }
 
+    // Formerly null == null held. Null is now tested with isNull, and a null operand is refused when loaded.
     [Fact]
-    public void Evaluate_FieldEquals_BothNull_ReturnsTrue()
+    public void Evaluate_FieldEquals_Null_IsMissingValue_UseIsNull()
     {
-        // Arrange
-        var condition = new EdgeCondition
-        {
-            Type = ConditionType.FieldEquals,
-            Field = "data",
-            Value = null
-        };
+        var condition = Expr.Op("equals", Expr.P("data"), Expr.V(null));
         var outputs = new Dictionary<string, object> { ["data"] = null! };
 
-        // Act
-        var result = ConditionEvaluator.Evaluate(condition, outputs, null, null);
-
-        // Assert - null == null
-        result.Should().BeTrue();
+        ExpressionRegistry.BuiltIn.Check(condition).Should().ContainSingle(issue => issue.Code == ExpressionErrorCode.MissingValue);
+        var act = () => Expr.Holds(condition, outputs, null, null);
+        act.Should().Throw<ExpressionException>().Which.Code.Should().Be(ExpressionErrorCode.MissingValue);
+        Expr.Holds(Expr.Op("isNull", Expr.P("data")), outputs).Should().BeTrue();
     }
 
     [Fact]
-    public void Evaluate_MissingField_ReturnsFalse()
+    public void Evaluate_MissingField_IsMissingValue()
     {
-        // Arrange
-        var condition = new EdgeCondition
-        {
-            Type = ConditionType.FieldEquals,
-            Field = "missing",
-            Value = "value"
-        };
+        var condition = Expr.Op("equals", Expr.P("missing"), Expr.V("value"));
         var outputs = new Dictionary<string, object> { ["other"] = "value" };
 
-        // Act
-        var result = ConditionEvaluator.Evaluate(condition, outputs, null, null);
-
-        // Assert
-        result.Should().BeFalse();
+        var act = () => Expr.Holds(condition, outputs, null, null);
+        act.Should().Throw<ExpressionException>().Which.Code.Should().Be(ExpressionErrorCode.MissingValue);
     }
 
     #endregion
 
-    #region EdgeCondition GetDescription Tests
+    #region Expression GetDescription Tests
 
+    // An unconditional edge has no condition to describe.
     [Fact]
-    public void GetDescription_Always_ReturnsCorrectString()
-    {
-        // Arrange
-        var condition = new EdgeCondition { Type = ConditionType.Always };
-
-        // Act
-        var description = condition.GetDescription();
-
-        // Assert
-        description.Should().Be("Always");
-    }
+    public void GetDescription_Unconditional_IsNull() =>
+        new Edge { From = "a", To = "b" }.DescribeCondition().Should().BeNull();
 
     [Fact]
     public void GetDescription_FieldEquals_ReturnsCorrectString()
     {
         // Arrange
-        var condition = new EdgeCondition
-        {
-            Type = ConditionType.FieldEquals,
-            Field = "status",
-            Value = "success"
-        };
+        var condition = Expr.Op("equals", Expr.P("status"), Expr.V("success"));
 
         // Act
         var description = condition.GetDescription();
 
         // Assert
-        description.Should().Be("status == success");
+        description.Should().Be("status == \"success\"");
     }
 
     [Fact]
     public void GetDescription_FieldGreaterThan_ReturnsCorrectString()
     {
         // Arrange
-        var condition = new EdgeCondition
-        {
-            Type = ConditionType.FieldGreaterThan,
-            Field = "score",
-            Value = 50
-        };
+        var condition = Expr.Op("gt", Expr.P("score"), Expr.V(50));
 
         // Act
         var description = condition.GetDescription();
@@ -628,34 +472,26 @@ public class ConditionalRoutingTests
     public void GetDescription_FieldContains_ReturnsCorrectString()
     {
         // Arrange
-        var condition = new EdgeCondition
-        {
-            Type = ConditionType.FieldContains,
-            Field = "message",
-            Value = "error"
-        };
+        var condition = Expr.Op("contains", Expr.P("message"), Expr.V("error"));
 
         // Act
         var description = condition.GetDescription();
 
         // Assert
-        description.Should().Be("message contains error");
+        description.Should().Be("contains(message, \"error\")");
     }
 
     [Fact]
     public void GetDescription_Default_ReturnsCorrectString()
     {
         // Arrange
-        var condition = new EdgeCondition
-        {
-            Type = ConditionType.Default
-        };
+        var edge = new Edge { From = "a", To = "b", IsDefault = true };
 
         // Act
-        var description = condition.GetDescription();
+        var description = edge.DescribeCondition();
 
         // Assert
-        description.Should().Be("Default (fallback)");
+        description.Should().Be("default");
     }
 
     #endregion
@@ -666,30 +502,15 @@ public class ConditionalRoutingTests
     public void DefaultEdge_FiresWhenNoRegularConditionsMatch()
     {
         // Arrange
-        var condition1 = new EdgeCondition
-        {
-            Type = ConditionType.FieldEquals,
-            Field = "status",
-            Value = "low"
-        };
+        var condition1 = Expr.Op("equals", Expr.P("status"), Expr.V("low"));
 
-        var condition2 = new EdgeCondition
-        {
-            Type = ConditionType.FieldEquals,
-            Field = "status",
-            Value = "high"
-        };
-
-        var defaultCondition = new EdgeCondition
-        {
-            Type = ConditionType.Default
-        };
+        var condition2 = Expr.Op("equals", Expr.P("status"), Expr.V("high"));
 
         var outputs = new Dictionary<string, object> { ["status"] = "medium" };
 
         // Act
-        var result1 = ConditionEvaluator.Evaluate(condition1, outputs, null, null);
-        var result2 = ConditionEvaluator.Evaluate(condition2, outputs, null, null);
+        var result1 = Expr.Holds(condition1, outputs, null, null);
+        var result2 = Expr.Holds(condition2, outputs, null, null);
 
         // Assert
         result1.Should().BeFalse("regular condition should not match");
@@ -702,17 +523,12 @@ public class ConditionalRoutingTests
     public void DefaultEdge_DoesNotFireWhenRegularConditionMatches()
     {
         // Arrange
-        var regularCondition = new EdgeCondition
-        {
-            Type = ConditionType.FieldEquals,
-            Field = "status",
-            Value = "success"
-        };
+        var regularCondition = Expr.Op("equals", Expr.P("status"), Expr.V("success"));
 
         var outputs = new Dictionary<string, object> { ["status"] = "success" };
 
         // Act
-        var regularResult = ConditionEvaluator.Evaluate(regularCondition, outputs, null, null);
+        var regularResult = Expr.Holds(regularCondition, outputs, null, null);
 
         // Assert
         regularResult.Should().BeTrue("regular condition should match");
@@ -726,113 +542,68 @@ public class ConditionalRoutingTests
     [Fact]
     public void Evaluate_And_BothTrue_ReturnsTrue()
     {
-        var condition = new EdgeCondition
-        {
-            Type = ConditionType.And,
-            Conditions = [
-                new EdgeCondition { Type = ConditionType.FieldEquals, Field = "a", Value = "x" },
-                new EdgeCondition { Type = ConditionType.FieldEquals, Field = "b", Value = "y" }
-            ]
-        };
+        var condition = Expr.Op("all", Expr.Op("equals", Expr.P("a"), Expr.V("x")), Expr.Op("equals", Expr.P("b"), Expr.V("y")));
         var outputs = new Dictionary<string, object> { ["a"] = "x", ["b"] = "y" };
 
-        ConditionEvaluator.Evaluate(condition, outputs, null, null).Should().BeTrue();
+        Expr.Holds(condition, outputs, null, null).Should().BeTrue();
     }
 
     [Fact]
     public void Evaluate_And_OneFalse_ReturnsFalse()
     {
-        var condition = new EdgeCondition
-        {
-            Type = ConditionType.And,
-            Conditions = [
-                new EdgeCondition { Type = ConditionType.FieldEquals, Field = "a", Value = "x" },
-                new EdgeCondition { Type = ConditionType.FieldEquals, Field = "b", Value = "y" }
-            ]
-        };
+        var condition = Expr.Op("all", Expr.Op("equals", Expr.P("a"), Expr.V("x")), Expr.Op("equals", Expr.P("b"), Expr.V("y")));
         var outputs = new Dictionary<string, object> { ["a"] = "x", ["b"] = "WRONG" };
 
-        ConditionEvaluator.Evaluate(condition, outputs, null, null).Should().BeFalse();
+        Expr.Holds(condition, outputs, null, null).Should().BeFalse();
     }
 
+    // Formerly vacuously true. An operator with too few operands is an arity error when loaded.
     [Fact]
-    public void Evaluate_And_EmptyConditions_ReturnsTrue()
+    public void Evaluate_And_EmptyConditions_IsAnArityError()
     {
-        var condition = new EdgeCondition { Type = ConditionType.And, Conditions = [] };
-        var outputs = new Dictionary<string, object> { ["x"] = "1" };
-
-        ConditionEvaluator.Evaluate(condition, outputs, null, null).Should().BeTrue("vacuously true");
+        ExpressionRegistry.BuiltIn.Check(Expr.Op("all")).Should().ContainSingle(issue => issue.Code == ExpressionErrorCode.Arity);
+        var act = () => Expr.Holds(Expr.Op("all"), new Dictionary<string, object>(), null, null);
+        act.Should().Throw<ExpressionException>().Which.Code.Should().Be(ExpressionErrorCode.Arity);
     }
 
     [Fact]
     public void Evaluate_Or_OneTrue_ReturnsTrue()
     {
-        var condition = new EdgeCondition
-        {
-            Type = ConditionType.Or,
-            Conditions = [
-                new EdgeCondition { Type = ConditionType.FieldEquals, Field = "status", Value = "urgent" },
-                new EdgeCondition { Type = ConditionType.FieldGreaterThan, Field = "priority", Value = 8 }
-            ]
-        };
+        var condition = Expr.Op("any", Expr.Op("equals", Expr.P("status"), Expr.V("urgent")), Expr.Op("gt", Expr.P("priority"), Expr.V(8)));
         var outputs = new Dictionary<string, object> { ["status"] = "normal", ["priority"] = 10 };
 
-        ConditionEvaluator.Evaluate(condition, outputs, null, null).Should().BeTrue();
+        Expr.Holds(condition, outputs, null, null).Should().BeTrue();
     }
 
     [Fact]
     public void Evaluate_Or_AllFalse_ReturnsFalse()
     {
-        var condition = new EdgeCondition
-        {
-            Type = ConditionType.Or,
-            Conditions = [
-                new EdgeCondition { Type = ConditionType.FieldEquals, Field = "status", Value = "urgent" },
-                new EdgeCondition { Type = ConditionType.FieldGreaterThan, Field = "priority", Value = 8 }
-            ]
-        };
+        var condition = Expr.Op("any", Expr.Op("equals", Expr.P("status"), Expr.V("urgent")), Expr.Op("gt", Expr.P("priority"), Expr.V(8)));
         var outputs = new Dictionary<string, object> { ["status"] = "normal", ["priority"] = 5 };
 
-        ConditionEvaluator.Evaluate(condition, outputs, null, null).Should().BeFalse();
+        Expr.Holds(condition, outputs, null, null).Should().BeFalse();
     }
 
     [Fact]
-    public void Evaluate_Or_EmptyConditions_ReturnsFalse()
-    {
-        var condition = new EdgeCondition { Type = ConditionType.Or, Conditions = [] };
-        var outputs = new Dictionary<string, object> { ["x"] = "1" };
-
-        ConditionEvaluator.Evaluate(condition, outputs, null, null).Should().BeFalse("vacuously false");
-    }
+    public void Evaluate_Or_EmptyConditions_IsAnArityError() =>
+        ExpressionRegistry.BuiltIn.Check(Expr.Op("any")).Should().ContainSingle(issue => issue.Code == ExpressionErrorCode.Arity);
 
     [Fact]
     public void Evaluate_Not_True_ReturnsFalse()
     {
-        var condition = new EdgeCondition
-        {
-            Type = ConditionType.Not,
-            Conditions = [
-                new EdgeCondition { Type = ConditionType.FieldEquals, Field = "verified", Value = "true" }
-            ]
-        };
+        var condition = Expr.Op("not", Expr.Op("equals", Expr.P("verified"), Expr.V("true")));
         var outputs = new Dictionary<string, object> { ["verified"] = "true" };
 
-        ConditionEvaluator.Evaluate(condition, outputs, null, null).Should().BeFalse();
+        Expr.Holds(condition, outputs, null, null).Should().BeFalse();
     }
 
     [Fact]
     public void Evaluate_Not_False_ReturnsTrue()
     {
-        var condition = new EdgeCondition
-        {
-            Type = ConditionType.Not,
-            Conditions = [
-                new EdgeCondition { Type = ConditionType.FieldEquals, Field = "verified", Value = "true" }
-            ]
-        };
+        var condition = Expr.Op("not", Expr.Op("equals", Expr.P("verified"), Expr.V("true")));
         var outputs = new Dictionary<string, object> { ["verified"] = "false" };
 
-        ConditionEvaluator.Evaluate(condition, outputs, null, null).Should().BeTrue();
+        Expr.Holds(condition, outputs, null, null).Should().BeTrue();
     }
 
     [Fact]
@@ -840,121 +611,45 @@ public class ConditionalRoutingTests
     {
         // And(Or(a=="x", b=="y"), Not(c=="z"))
         // outputs: a="x", b="no", c="other" → Or is true (a matches), Not is true (c!="z") → And=true
-        var condition = new EdgeCondition
-        {
-            Type = ConditionType.And,
-            Conditions = [
-                new EdgeCondition
-                {
-                    Type = ConditionType.Or,
-                    Conditions = [
-                        new EdgeCondition { Type = ConditionType.FieldEquals, Field = "a", Value = "x" },
-                        new EdgeCondition { Type = ConditionType.FieldEquals, Field = "b", Value = "y" }
-                    ]
-                },
-                new EdgeCondition
-                {
-                    Type = ConditionType.Not,
-                    Conditions = [
-                        new EdgeCondition { Type = ConditionType.FieldEquals, Field = "c", Value = "z" }
-                    ]
-                }
-            ]
-        };
+        var condition = Expr.Op("all", Expr.Op("any", Expr.Op("equals", Expr.P("a"), Expr.V("x")), Expr.Op("equals", Expr.P("b"), Expr.V("y"))), Expr.Op("not", Expr.Op("equals", Expr.P("c"), Expr.V("z"))));
         var outputs = new Dictionary<string, object> { ["a"] = "x", ["b"] = "no", ["c"] = "other" };
 
-        ConditionEvaluator.Evaluate(condition, outputs, null, null).Should().BeTrue();
+        Expr.Holds(condition, outputs, null, null).Should().BeTrue();
     }
 
-    [Fact]
-    public void Evaluate_And_ContainingDefault_ThrowsInvalidOperationException()
+    [Theory]
+    [InlineData("""{"all": [{"equals": ["${a}", "x"]}, {"default": []}]}""")]
+    [InlineData("""{"any": {"default": []}}""")]
+    [InlineData("""{"not": {"default": []}}""")]
+    public void Default_IsNotAnExpression_SoItCannotBeNested(string json)
     {
-        var condition = new EdgeCondition
-        {
-            Type = ConditionType.And,
-            Conditions = [
-                new EdgeCondition { Type = ConditionType.FieldEquals, Field = "a", Value = "x" },
-                new EdgeCondition { Type = ConditionType.Default }
-            ]
-        };
-        var outputs = new Dictionary<string, object> { ["a"] = "x" };
-
-        var act = () => ConditionEvaluator.Evaluate(condition, outputs, null, null);
-        act.Should().Throw<InvalidOperationException>().WithMessage("*Default*");
-    }
-
-    [Fact]
-    public void Evaluate_Or_ContainingDefault_ThrowsInvalidOperationException()
-    {
-        var condition = new EdgeCondition
-        {
-            Type = ConditionType.Or,
-            Conditions = [
-                new EdgeCondition { Type = ConditionType.Default }
-            ]
-        };
-        var outputs = new Dictionary<string, object> { ["a"] = "x" };
-
-        var act = () => ConditionEvaluator.Evaluate(condition, outputs, null, null);
-        act.Should().Throw<InvalidOperationException>().WithMessage("*Default*");
-    }
-
-    [Fact]
-    public void Evaluate_Not_ContainingDefault_ThrowsInvalidOperationException()
-    {
-        var condition = new EdgeCondition
-        {
-            Type = ConditionType.Not,
-            Conditions = [new EdgeCondition { Type = ConditionType.Default }]
-        };
-        var outputs = new Dictionary<string, object> { ["a"] = "x" };
-
-        var act = () => ConditionEvaluator.Evaluate(condition, outputs, null, null);
-        act.Should().Throw<InvalidOperationException>().WithMessage("*Default*");
+        // A default is a property of an edge, not an operator.
+        ExpressionRegistry.BuiltIn.Check(Expr.Parse(json))
+            .Should().Contain(issue => issue.Code == ExpressionErrorCode.UnknownOperator);
     }
 
     [Fact]
     public void GetDescription_And_ReturnsNestedString()
     {
-        var condition = new EdgeCondition
-        {
-            Type = ConditionType.And,
-            Conditions = [
-                new EdgeCondition { Type = ConditionType.FieldEquals, Field = "a", Value = "x" },
-                new EdgeCondition { Type = ConditionType.FieldEquals, Field = "b", Value = "y" }
-            ]
-        };
+        var condition = Expr.Op("all", Expr.Op("equals", Expr.P("a"), Expr.V("x")), Expr.Op("equals", Expr.P("b"), Expr.V("y")));
 
-        condition.GetDescription().Should().Be("(a == x AND b == y)");
+        condition.GetDescription().Should().Be("(a == \"x\") and (b == \"y\")");
     }
 
     [Fact]
     public void GetDescription_Or_ReturnsNestedString()
     {
-        var condition = new EdgeCondition
-        {
-            Type = ConditionType.Or,
-            Conditions = [
-                new EdgeCondition { Type = ConditionType.FieldEquals, Field = "status", Value = "urgent" },
-                new EdgeCondition { Type = ConditionType.FieldGreaterThan, Field = "priority", Value = 8 }
-            ]
-        };
+        var condition = Expr.Op("any", Expr.Op("equals", Expr.P("status"), Expr.V("urgent")), Expr.Op("gt", Expr.P("priority"), Expr.V(8)));
 
-        condition.GetDescription().Should().Be("(status == urgent OR priority > 8)");
+        condition.GetDescription().Should().Be("(status == \"urgent\") or (priority > 8)");
     }
 
     [Fact]
     public void GetDescription_Not_ReturnsNestedString()
     {
-        var condition = new EdgeCondition
-        {
-            Type = ConditionType.Not,
-            Conditions = [
-                new EdgeCondition { Type = ConditionType.FieldEquals, Field = "verified", Value = true }
-            ]
-        };
+        var condition = Expr.Op("not", Expr.Op("equals", Expr.P("verified"), Expr.V(true)));
 
-        condition.GetDescription().Should().Be("NOT (verified == True)");
+        condition.GetDescription().Should().Be("not (verified == true)");
     }
 
     #endregion
@@ -964,164 +659,149 @@ public class ConditionalRoutingTests
     [Fact]
     public void Evaluate_FieldStartsWith_Match_ReturnsTrue()
     {
-        var condition = new EdgeCondition { Type = ConditionType.FieldStartsWith, Field = "intent", Value = "billing/" };
+        var condition = Expr.Op("startsWith", Expr.P("intent"), Expr.V("billing/"));
         var outputs = new Dictionary<string, object> { ["intent"] = "billing/general" };
 
-        ConditionEvaluator.Evaluate(condition, outputs, null, null).Should().BeTrue();
+        Expr.Holds(condition, outputs, null, null).Should().BeTrue();
     }
 
     [Fact]
     public void Evaluate_FieldStartsWith_NoMatch_ReturnsFalse()
     {
-        var condition = new EdgeCondition { Type = ConditionType.FieldStartsWith, Field = "intent", Value = "billing/" };
+        var condition = Expr.Op("startsWith", Expr.P("intent"), Expr.V("billing/"));
         var outputs = new Dictionary<string, object> { ["intent"] = "general/billing" };
 
-        ConditionEvaluator.Evaluate(condition, outputs, null, null).Should().BeFalse();
+        Expr.Holds(condition, outputs, null, null).Should().BeFalse();
     }
 
     [Fact]
     public void Evaluate_FieldEndsWith_Match_ReturnsTrue()
     {
-        var condition = new EdgeCondition { Type = ConditionType.FieldEndsWith, Field = "code", Value = "_billing" };
+        var condition = Expr.Op("endsWith", Expr.P("code"), Expr.V("_billing"));
         var outputs = new Dictionary<string, object> { ["code"] = "code_billing" };
 
-        ConditionEvaluator.Evaluate(condition, outputs, null, null).Should().BeTrue();
+        Expr.Holds(condition, outputs, null, null).Should().BeTrue();
     }
 
     [Fact]
     public void Evaluate_FieldEndsWith_NoMatch_ReturnsFalse()
     {
-        var condition = new EdgeCondition { Type = ConditionType.FieldEndsWith, Field = "code", Value = "_billing" };
+        var condition = Expr.Op("endsWith", Expr.P("code"), Expr.V("_billing"));
         var outputs = new Dictionary<string, object> { ["code"] = "billing_code" };
 
-        ConditionEvaluator.Evaluate(condition, outputs, null, null).Should().BeFalse();
+        Expr.Holds(condition, outputs, null, null).Should().BeFalse();
     }
 
     [Fact]
     public void Evaluate_FieldMatchesRegex_Match_ReturnsTrue()
     {
-        var condition = new EdgeCondition { Type = ConditionType.FieldMatchesRegex, Field = "response", Value = @"^(yes|sure|ok)$" };
+        var condition = Expr.Op("matches", Expr.P("response"), Expr.V(@"^(yes|sure|ok)$"));
         var outputs = new Dictionary<string, object> { ["response"] = "yes" };
 
-        ConditionEvaluator.Evaluate(condition, outputs, null, null).Should().BeTrue();
+        Expr.Holds(condition, outputs, null, null).Should().BeTrue();
     }
 
     [Fact]
     public void Evaluate_FieldMatchesRegex_NoMatch_ReturnsFalse()
     {
-        var condition = new EdgeCondition { Type = ConditionType.FieldMatchesRegex, Field = "response", Value = @"^(yes|sure|ok)$" };
+        var condition = Expr.Op("matches", Expr.P("response"), Expr.V(@"^(yes|sure|ok)$"));
         var outputs = new Dictionary<string, object> { ["response"] = "nope" };
 
-        ConditionEvaluator.Evaluate(condition, outputs, null, null).Should().BeFalse();
+        Expr.Holds(condition, outputs, null, null).Should().BeFalse();
     }
 
     [Fact]
     public void Evaluate_FieldMatchesRegex_IgnoreCase_ReturnsTrue()
     {
-        var condition = new EdgeCondition
-        {
-            Type = ConditionType.FieldMatchesRegex,
-            Field = "intent",
-            Value = "^yes$",
-            RegexOptions = "IgnoreCase"
-        };
+        var condition = Expr.Op("matches", Expr.P("intent"), Expr.V("^yes$"), Expr.Options("ignoreCase"));
         var outputs = new Dictionary<string, object> { ["intent"] = "YES" };
 
-        ConditionEvaluator.Evaluate(condition, outputs, null, null).Should().BeTrue();
+        Expr.Holds(condition, outputs, null, null).Should().BeTrue();
     }
 
+    // Formerly a match that timed out was a non-match. Now it exceeds the expression's evaluation time.
     [Fact]
-    public void Evaluate_FieldMatchesRegex_Timeout_ReturnsFalse()
+    public void Evaluate_FieldMatchesRegex_Timeout_IsLimitExceeded()
     {
-        // Catastrophically backtracking pattern with a short timeout override
-        var original = ConditionEvaluator.RegexMatchTimeout;
-        ConditionEvaluator.RegexMatchTimeout = TimeSpan.FromMilliseconds(1);
-        try
-        {
-            // Clear the cache so our tiny timeout applies
-            var condition = new EdgeCondition
-            {
-                Type = ConditionType.FieldMatchesRegex,
-                Field = "body",
-                // ReDoS pattern: exponential backtracking on long "aaa..." strings that don't match
-                Value = @"^(a+)+$"
-            };
-            var outputs = new Dictionary<string, object> { ["body"] = new string('a', 30) + "!" };
+        var condition = Expr.Op("matches", Expr.P("body"), Expr.V("^(a+)+$"));
+        var outputs = new Dictionary<string, object> { ["body"] = new string('a', 30) + "!" };
 
-            // Should not throw — timeout is caught internally
-            var act = () => ConditionEvaluator.Evaluate(condition, outputs, null, null);
-            act.Should().NotThrow();
-            // Result should be false (timeout → non-match)
-            ConditionEvaluator.Evaluate(condition, outputs, null, null).Should().BeFalse();
-        }
-        finally
+        var act = () => ExpressionEvaluator.Test(condition, new ExpressionScope
         {
-            ConditionEvaluator.RegexMatchTimeout = original;
-        }
+            Outputs = outputs,
+            Limits = ExpressionLimits.Default with { EvaluationTime = TimeSpan.FromMilliseconds(1) }
+        });
+
+        var failure = act.Should().Throw<ExpressionException>().Which;
+        failure.Code.Should().Be(ExpressionErrorCode.LimitExceeded);
+        failure.Limit.Should().Be("evaluationTime");
     }
 
+    // Formerly true. A null field is now tested with isNull; isEmpty takes text, lists and objects.
     [Fact]
-    public void Evaluate_FieldIsEmpty_NullField_ReturnsTrue()
+    public void Evaluate_FieldIsEmpty_NullField_IsMissingValue_UseIsNull()
     {
-        var condition = new EdgeCondition { Type = ConditionType.FieldIsEmpty, Field = "summary" };
+        var condition = Expr.Op("isEmpty", Expr.P("summary"));
         var outputs = new Dictionary<string, object> { ["summary"] = null! };
 
-        ConditionEvaluator.Evaluate(condition, outputs, null, null).Should().BeTrue();
+        var act = () => Expr.Holds(condition, outputs, null, null);
+        act.Should().Throw<ExpressionException>().Which.Code.Should().Be(ExpressionErrorCode.MissingValue);
+        Expr.Holds(Expr.Op("isNull", Expr.P("summary")), outputs).Should().BeTrue();
     }
 
     [Fact]
     public void Evaluate_FieldIsEmpty_EmptyString_ReturnsTrue()
     {
-        var condition = new EdgeCondition { Type = ConditionType.FieldIsEmpty, Field = "summary" };
+        var condition = Expr.Op("isEmpty", Expr.P("summary"));
         var outputs = new Dictionary<string, object> { ["summary"] = "" };
 
-        ConditionEvaluator.Evaluate(condition, outputs, null, null).Should().BeTrue();
+        Expr.Holds(condition, outputs, null, null).Should().BeTrue();
     }
 
     [Fact]
     public void Evaluate_FieldIsEmpty_WhitespaceOnly_ReturnsTrue()
     {
-        var condition = new EdgeCondition { Type = ConditionType.FieldIsEmpty, Field = "summary" };
+        var condition = Expr.Op("isEmpty", Expr.P("summary"));
         var outputs = new Dictionary<string, object> { ["summary"] = "   " };
 
-        ConditionEvaluator.Evaluate(condition, outputs, null, null).Should().BeTrue();
+        Expr.Holds(condition, outputs, null, null).Should().BeTrue();
     }
 
     [Fact]
     public void Evaluate_FieldIsEmpty_NonEmpty_ReturnsFalse()
     {
-        var condition = new EdgeCondition { Type = ConditionType.FieldIsEmpty, Field = "summary" };
+        var condition = Expr.Op("isEmpty", Expr.P("summary"));
         var outputs = new Dictionary<string, object> { ["summary"] = "hello" };
 
-        ConditionEvaluator.Evaluate(condition, outputs, null, null).Should().BeFalse();
+        Expr.Holds(condition, outputs, null, null).Should().BeFalse();
     }
 
     [Fact]
     public void Evaluate_FieldIsNotEmpty_NonEmpty_ReturnsTrue()
     {
-        var condition = new EdgeCondition { Type = ConditionType.FieldIsNotEmpty, Field = "draft" };
+        var condition = Expr.Op("isNotEmpty", Expr.P("draft"));
         var outputs = new Dictionary<string, object> { ["draft"] = "Some content" };
 
-        ConditionEvaluator.Evaluate(condition, outputs, null, null).Should().BeTrue();
+        Expr.Holds(condition, outputs, null, null).Should().BeTrue();
     }
 
     [Fact]
     public void Evaluate_FieldIsNotEmpty_EmptyString_ReturnsFalse()
     {
-        var condition = new EdgeCondition { Type = ConditionType.FieldIsNotEmpty, Field = "draft" };
+        var condition = Expr.Op("isNotEmpty", Expr.P("draft"));
         var outputs = new Dictionary<string, object> { ["draft"] = "" };
 
-        ConditionEvaluator.Evaluate(condition, outputs, null, null).Should().BeFalse();
+        Expr.Holds(condition, outputs, null, null).Should().BeFalse();
     }
 
     [Fact]
     public void Evaluate_FieldStartsWith_JsonElementField_Works()
     {
-        var condition = new EdgeCondition { Type = ConditionType.FieldStartsWith, Field = "intent", Value = "billing/" };
+        var condition = Expr.Op("startsWith", Expr.P("intent"), Expr.V("billing/"));
         var je = JsonDocument.Parse("\"billing/general\"").RootElement;
         var outputs = new Dictionary<string, object> { ["intent"] = je };
 
-        ConditionEvaluator.Evaluate(condition, outputs, null, null).Should().BeTrue();
+        Expr.Holds(condition, outputs, null, null).Should().BeTrue();
     }
 
     #endregion
@@ -1131,129 +811,84 @@ public class ConditionalRoutingTests
     [Fact]
     public void Evaluate_FieldContainsAny_OneMatch_ReturnsTrue()
     {
-        var condition = new EdgeCondition
-        {
-            Type = ConditionType.FieldContainsAny,
-            Field = "tags",
-            Value = new[] { "urgent", "escalate" }
-        };
+        var condition = Expr.Op("containsAny", Expr.P("tags"), Expr.V(new[] { "urgent", "escalate" }));
         var outputs = new Dictionary<string, object> { ["tags"] = new List<string> { "billing", "urgent" } };
 
-        ConditionEvaluator.Evaluate(condition, outputs, null, null).Should().BeTrue();
+        Expr.Holds(condition, outputs, null, null).Should().BeTrue();
     }
 
     [Fact]
     public void Evaluate_FieldContainsAny_NoMatch_ReturnsFalse()
     {
-        var condition = new EdgeCondition
-        {
-            Type = ConditionType.FieldContainsAny,
-            Field = "tags",
-            Value = new[] { "urgent", "escalate" }
-        };
+        var condition = Expr.Op("containsAny", Expr.P("tags"), Expr.V(new[] { "urgent", "escalate" }));
         var outputs = new Dictionary<string, object> { ["tags"] = new List<string> { "billing" } };
 
-        ConditionEvaluator.Evaluate(condition, outputs, null, null).Should().BeFalse();
+        Expr.Holds(condition, outputs, null, null).Should().BeFalse();
     }
 
     [Fact]
     public void Evaluate_FieldContainsAny_EmptyField_ReturnsFalse()
     {
-        var condition = new EdgeCondition
-        {
-            Type = ConditionType.FieldContainsAny,
-            Field = "tags",
-            Value = new[] { "urgent" }
-        };
+        var condition = Expr.Op("containsAny", Expr.P("tags"), Expr.V(new[] { "urgent" }));
         var outputs = new Dictionary<string, object> { ["tags"] = new List<string>() };
 
-        ConditionEvaluator.Evaluate(condition, outputs, null, null).Should().BeFalse();
+        Expr.Holds(condition, outputs, null, null).Should().BeFalse();
     }
 
     [Fact]
     public void Evaluate_FieldContainsAny_EmptyValues_ReturnsFalse()
     {
-        var condition = new EdgeCondition
-        {
-            Type = ConditionType.FieldContainsAny,
-            Field = "tags",
-            Value = Array.Empty<string>()
-        };
+        var condition = Expr.Op("containsAny", Expr.P("tags"), Expr.V(Array.Empty<string>()));
         var outputs = new Dictionary<string, object> { ["tags"] = new List<string> { "urgent" } };
 
-        ConditionEvaluator.Evaluate(condition, outputs, null, null).Should().BeFalse();
+        Expr.Holds(condition, outputs, null, null).Should().BeFalse();
     }
 
     [Fact]
     public void Evaluate_FieldContainsAll_AllMatch_ReturnsTrue()
     {
-        var condition = new EdgeCondition
-        {
-            Type = ConditionType.FieldContainsAll,
-            Field = "required_steps",
-            Value = new[] { "verified", "payment_ok" }
-        };
+        var condition = Expr.Op("containsAll", Expr.P("required_steps"), Expr.V(new[] { "verified", "payment_ok" }));
         var outputs = new Dictionary<string, object> { ["required_steps"] = new List<string> { "verified", "payment_ok", "reviewed" } };
 
-        ConditionEvaluator.Evaluate(condition, outputs, null, null).Should().BeTrue();
+        Expr.Holds(condition, outputs, null, null).Should().BeTrue();
     }
 
     [Fact]
     public void Evaluate_FieldContainsAll_PartialMatch_ReturnsFalse()
     {
-        var condition = new EdgeCondition
-        {
-            Type = ConditionType.FieldContainsAll,
-            Field = "required_steps",
-            Value = new[] { "verified", "payment_ok" }
-        };
+        var condition = Expr.Op("containsAll", Expr.P("required_steps"), Expr.V(new[] { "verified", "payment_ok" }));
         var outputs = new Dictionary<string, object> { ["required_steps"] = new List<string> { "verified" } };
 
-        ConditionEvaluator.Evaluate(condition, outputs, null, null).Should().BeFalse();
+        Expr.Holds(condition, outputs, null, null).Should().BeFalse();
     }
 
     [Fact]
     public void Evaluate_FieldContainsAll_EmptyValues_ReturnsTrue()
     {
-        var condition = new EdgeCondition
-        {
-            Type = ConditionType.FieldContainsAll,
-            Field = "required_steps",
-            Value = Array.Empty<string>()
-        };
+        var condition = Expr.Op("containsAll", Expr.P("required_steps"), Expr.V(Array.Empty<string>()));
         var outputs = new Dictionary<string, object> { ["required_steps"] = new List<string> { "verified" } };
 
-        ConditionEvaluator.Evaluate(condition, outputs, null, null).Should().BeTrue("vacuously true");
+        Expr.Holds(condition, outputs, null, null).Should().BeTrue("vacuously true");
     }
 
     [Fact]
     public void Evaluate_FieldContainsAny_JsonElementArray_ReturnsTrue()
     {
-        var condition = new EdgeCondition
-        {
-            Type = ConditionType.FieldContainsAny,
-            Field = "tags",
-            Value = new[] { "urgent", "escalate" }
-        };
+        var condition = Expr.Op("containsAny", Expr.P("tags"), Expr.V(new[] { "urgent", "escalate" }));
         var je = JsonDocument.Parse("[\"billing\",\"urgent\"]").RootElement;
         var outputs = new Dictionary<string, object> { ["tags"] = je };
 
-        ConditionEvaluator.Evaluate(condition, outputs, null, null).Should().BeTrue();
+        Expr.Holds(condition, outputs, null, null).Should().BeTrue();
     }
 
     [Fact]
     public void Evaluate_FieldContainsAll_JsonElementArray_ReturnsTrue()
     {
-        var condition = new EdgeCondition
-        {
-            Type = ConditionType.FieldContainsAll,
-            Field = "required_steps",
-            Value = new[] { "verified", "payment_ok" }
-        };
+        var condition = Expr.Op("containsAll", Expr.P("required_steps"), Expr.V(new[] { "verified", "payment_ok" }));
         var je = JsonDocument.Parse("[\"verified\",\"payment_ok\",\"reviewed\"]").RootElement;
         var outputs = new Dictionary<string, object> { ["required_steps"] = je };
 
-        ConditionEvaluator.Evaluate(condition, outputs, null, null).Should().BeTrue();
+        Expr.Holds(condition, outputs, null, null).Should().BeTrue();
     }
 
     #endregion
@@ -1263,29 +898,29 @@ public class ConditionalRoutingTests
     [Fact]
     public void Evaluate_FieldGreaterThan_ShortType_Works()
     {
-        var condition = new EdgeCondition { Type = ConditionType.FieldGreaterThan, Field = "val", Value = 10 };
+        var condition = Expr.Op("gt", Expr.P("val"), Expr.V(10));
         var outputs = new Dictionary<string, object> { ["val"] = (short)50 };
 
-        ConditionEvaluator.Evaluate(condition, outputs, null, null).Should().BeTrue();
+        Expr.Holds(condition, outputs, null, null).Should().BeTrue();
     }
 
     [Fact]
     public void Evaluate_FieldGreaterThan_ByteType_Works()
     {
-        var condition = new EdgeCondition { Type = ConditionType.FieldGreaterThan, Field = "val", Value = 10 };
+        var condition = Expr.Op("gt", Expr.P("val"), Expr.V(10));
         var outputs = new Dictionary<string, object> { ["val"] = (byte)200 };
 
-        ConditionEvaluator.Evaluate(condition, outputs, null, null).Should().BeTrue();
+        Expr.Holds(condition, outputs, null, null).Should().BeTrue();
     }
 
     [Fact]
     public void Evaluate_FieldGreaterThan_JsonElementNumeric_Works()
     {
-        var condition = new EdgeCondition { Type = ConditionType.FieldGreaterThan, Field = "score", Value = 50 };
+        var condition = Expr.Op("gt", Expr.P("score"), Expr.V(50));
         var je = JsonDocument.Parse("75").RootElement;
         var outputs = new Dictionary<string, object> { ["score"] = je };
 
-        ConditionEvaluator.Evaluate(condition, outputs, null, null).Should().BeTrue();
+        Expr.Holds(condition, outputs, null, null).Should().BeTrue();
     }
 
     #endregion

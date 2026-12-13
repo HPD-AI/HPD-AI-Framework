@@ -1,3 +1,5 @@
+using HPD.Graph.Tests.Helpers;
+using HPD.Graph.Abstractions.Expressions;
 using HPD.Graph.Abstractions.Graph;
 using HPD.Graph.Core.Builders;
 
@@ -187,8 +189,8 @@ public class BackEdgeDetectionTests
             .AddEndNode()
             .AddEdge("START", "A")
             .AddEdge("A", "B")
-            .AddEdge("B", "END", e => e.WithCondition(new EdgeCondition { Type = ConditionType.FieldEquals, Field = "retry", Value = false }))
-            .AddEdge("B", "A", e => e.WithCondition(new EdgeCondition { Type = ConditionType.FieldEquals, Field = "retry", Value = true }))  // Conditional back-edge
+            .AddEdge("B", "END", e => e.When(Expr.Op("equals", Expr.P("retry"), Expr.V(false))))
+            .AddEdge("B", "A", e => e.When(Expr.Op("equals", Expr.P("retry"), Expr.V(true))))  // Conditional back-edge
             .Build();
 
         // Act
@@ -198,8 +200,8 @@ public class BackEdgeDetectionTests
         Assert.Single(backEdges);
         Assert.Equal("B", backEdges[0].SourceNodeId);
         Assert.Equal("A", backEdges[0].TargetNodeId);
-        Assert.NotNull(backEdges[0].Condition);
-        Assert.Equal("retry", backEdges[0].Condition!.Field);
+        Assert.NotNull(backEdges[0].When);
+        Assert.Equal(Expr.P("retry"), ((OperatorExpression)backEdges[0].When!).Arguments[0]);
     }
 
     [Fact]

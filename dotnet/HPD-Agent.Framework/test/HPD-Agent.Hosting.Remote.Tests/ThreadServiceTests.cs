@@ -70,7 +70,29 @@ public sealed class ThreadServiceTests : IClassFixture<RemoteServerFixture>
             await r.UpdateThreadAsync(session, "missing", new UpdateThreadRequest("n", null, null)),
             "update");
         Parity.Same(await i.DeleteThreadAsync(session, "missing"), await r.DeleteThreadAsync(session, "missing"), "delete");
-        (await r.GetThreadAsync(session, "missing")).Status.Should().Be(AgentServiceStatus.NotFound);
+        var missingThread = await r.GetThreadAsync(session, "missing");
+        missingThread.Status.Should().Be(AgentServiceStatus.NotFound);
+        missingThread.ErrorCode.Should().Be(ThreadServiceErrorCodes.ThreadNotFound);
+        missingThread.ErrorMessage.Should().Be($"Thread 'missing' was not found in session '{session}'.");
+        var missingSession = await r.ListThreadsAsync("missing");
+        missingSession.ErrorCode.Should().Be(ThreadServiceErrorCodes.SessionNotFound);
+        missingSession.ErrorMessage.Should().Be("Session 'missing' was not found.");
+    }
+
+    [Fact]
+    public async Task Creating_a_thread_whose_id_exists_is_the_same_ThreadAlreadyExists_conflict()
+    {
+        var session = await NewSessionAsync();
+        await _server.Remote.Threads.CreateThreadAsync(session, new CreateThreadRequest("dup", null, null, null));
+
+        var request = new CreateThreadRequest("dup", null, null, null);
+        var remote = await _server.Remote.Threads.CreateThreadAsync(session, request);
+        var inProcess = await _server.InProcess.Threads.CreateThreadAsync(session, request);
+
+        remote.Status.Should().Be(AgentServiceStatus.Conflict);
+        remote.ErrorCode.Should().Be(ThreadServiceErrorCodes.ThreadAlreadyExists);
+        remote.ErrorMessage.Should().Be($"Thread 'dup' already exists in session '{session}'.");
+        Parity.Same(inProcess, remote);
     }
 
     [Fact]
@@ -136,22 +158,5 @@ public sealed class ThreadServiceTests : IClassFixture<RemoteServerFixture>
             release.SetResult();
             await _server.WaitForIdleAsync(session, thread);
         }
-    }
-
-    [Fact]
-    public async Task Creating_an_existing_thread_is_a_conflict_in_both()
-    {
-        var session = await NewSessionAsync();
-        await _server.Remote.Threads.CreateThreadAsync(session, new CreateThreadRequest("dup", null, null, null));
-
-        var inProcess = await _server.InProcess.Threads.CreateThreadAsync(session, new CreateThreadRequest("dup", null, null, null));
-        var remote = await _server.Remote.Threads.CreateThreadAsync(session, new CreateThreadRequest("dup", null, null, null));
-
-        inProcess.Status.Should().Be(AgentServiceStatus.Conflict);
-        remote.Status.Should().Be(AgentServiceStatus.Conflict);
-        // The in-process refusal names no code; the server's encoding gives the endpoint's fallback code and message
-        // (ServiceProblems), so only the status survives the wire for an uncoded conflict.
-        inProcess.ErrorCode.Should().BeNull();
-        remote.ErrorCode.Should().Be("CreateThreadError");
     }
 }

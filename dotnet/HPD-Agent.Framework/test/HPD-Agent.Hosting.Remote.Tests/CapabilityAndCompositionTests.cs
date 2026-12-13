@@ -19,6 +19,8 @@ public sealed class CapabilityAndCompositionTests : IClassFixture<RemoteServerFi
 
         var unknown = await _server.InProcess.Capabilities.GetCapabilitiesAsync("nobody");
         unknown.Status.Should().Be(AgentServiceStatus.NotFound);
+        unknown.ErrorCode.Should().Be("AgentNotFound");
+        (await _server.Remote.Capabilities.GetCapabilitiesAsync("nobody")).ErrorCode.Should().Be("AgentNotFound");
         Parity.Same(unknown, await _server.Remote.Capabilities.GetCapabilitiesAsync("nobody"));
     }
 

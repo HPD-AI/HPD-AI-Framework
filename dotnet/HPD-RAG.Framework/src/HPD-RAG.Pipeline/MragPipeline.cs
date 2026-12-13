@@ -289,8 +289,12 @@ public class MragPipeline
                 eb.ToPort(edge.ToPort.Value);
             if (edge.Priority.HasValue)
                 eb.WithPriority(edge.Priority.Value);
-            if (edge.Condition != null)
-                eb.WithCondition(edge.Condition);
+            if (edge.When != null)
+                eb.When(edge.When);
+            if (edge.Upstream is { } upstream)
+                eb.WithUpstream(upstream);
+            if (edge.IsDefault)
+                eb.AsDefault();
             if (edge.CloningPolicy.HasValue)
                 eb.WithCloningPolicy(edge.CloningPolicy.Value);
             if (edge.Delay.HasValue)

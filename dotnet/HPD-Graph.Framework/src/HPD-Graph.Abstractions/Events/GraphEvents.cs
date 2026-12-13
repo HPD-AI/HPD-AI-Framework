@@ -164,16 +164,6 @@ public sealed record EdgeConditionFailedEvent : GraphEvent
     public required string ConditionDescription { get; init; }
 
     /// <summary>
-    /// The actual value that was checked.
-    /// </summary>
-    public string? ActualValue { get; init; }
-
-    /// <summary>
-    /// The expected value for the condition.
-    /// </summary>
-    public string? ExpectedValue { get; init; }
-
-    /// <summary>
     /// Override Kind to Diagnostic.
     /// </summary>
     public override EventKind Kind { get; init; } = EventKind.Diagnostic;

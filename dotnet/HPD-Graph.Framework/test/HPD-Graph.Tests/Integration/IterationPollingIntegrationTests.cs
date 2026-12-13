@@ -1,3 +1,4 @@
+using HPD.Graph.Abstractions.Expressions;
 using FluentAssertions;
 using HPD.Graph.Tests.Helpers;
 using HPD.Graph.Tests.Iteration;
@@ -132,18 +133,8 @@ public class IterationPollingIntegrationTests
             .AddHandlerNode("processor", "RetryWithPollingHandler")
             .AddEndNode()
             .AddEdge("start", "processor")
-            .AddEdge("processor", "processor", new EdgeCondition
-            {
-                Type = ConditionType.FieldEquals,
-                Field = "retry",
-                Value = true
-            })
-            .AddEdge("processor", "end", new EdgeCondition
-            {
-                Type = ConditionType.FieldEquals,
-                Field = "retry",
-                Value = false
-            })
+            .AddEdge("processor", "processor", Expr.Op("equals", Expr.P("retry"), Expr.V(true)))
+            .AddEdge("processor", "end", Expr.Op("equals", Expr.P("retry"), Expr.V(false)))
             .Build();
 
         var context = new GraphContext("test-exec", graph, services);
@@ -175,18 +166,8 @@ public class IterationPollingIntegrationTests
             .AddHandlerNode("processor", "RetryHandler")
             .AddEndNode()
             .AddEdge("start", "processor")
-            .AddEdge("processor", "processor", new EdgeCondition
-            {
-                Type = ConditionType.FieldEquals,
-                Field = "retry",
-                Value = true
-            })
-            .AddEdge("processor", "end", new EdgeCondition
-            {
-                Type = ConditionType.FieldEquals,
-                Field = "retry",
-                Value = false
-            })
+            .AddEdge("processor", "processor", Expr.Op("equals", Expr.P("retry"), Expr.V(true)))
+            .AddEdge("processor", "end", Expr.Op("equals", Expr.P("retry"), Expr.V(false)))
             .Build();
 
         var context = new GraphContext("test-exec", graph, services);

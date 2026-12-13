@@ -1,0 +1,288 @@
+using System.Diagnostics.CodeAnalysis;
+using System.Runtime.CompilerServices;
+using System.Text.Json;
+using HPD.Graph.Abstractions.Expressions;
+
+namespace HPD.Graph.Core.Expressions;
+
+/// <summary>A problem an expression has before it runs.</summary>
+/// <param name="At">Where in the expression: a JSON-path-like location such as <c>$.all[1].gt</c>.</param>
+public sealed record ExpressionIssue(ExpressionErrorCode Code, string Message, string At)
+{
+    public string CodeName => ExpressionErrors.Code(Code);
+
+    public override string ToString() => $"{CodeName} at {At}: {Message}";
+}
+
+/// <summary>
+/// Every operator an expression may use: the built-in operators, whose contracts are
+/// <see cref="ExpressionOperators.Descriptors"/>, and the functions a host registered. Checks expressions when they are
+/// loaded: unknown operators, the number of arguments, options, the types of literal operands, and the depth and node
+/// limits.
+/// </summary>
+public sealed class ExpressionRegistry
+{
+    private static readonly ConditionalWeakTable<IServiceProvider, ExpressionRegistry> ByServices = new();
+
+    private readonly Dictionary<string, IGraphFunction> _functions;
+
+    private ExpressionRegistry(Dictionary<string, IGraphFunction> functions)
+    {
+        _functions = functions;
+    }
+
+    /// <summary>The built-in operators alone.</summary>
+    public static ExpressionRegistry BuiltIn { get; } = new(new Dictionary<string, IGraphFunction>(StringComparer.Ordinal));
+
+    /// <summary>The built-in operators and <paramref name="functions"/>.</summary>
+    /// <exception cref="ArgumentException">A function takes a built-in operator's name, a reserved key, or another
+    /// function's name.</exception>
+    public static ExpressionRegistry Create(IEnumerable<IGraphFunction> functions)
+    {
+        ArgumentNullException.ThrowIfNull(functions);
+        var byName = new Dictionary<string, IGraphFunction>(StringComparer.Ordinal);
+        foreach (var function in functions)
+        {
+            var descriptor = function.Descriptor ?? throw new ArgumentException("A function needs a descriptor.", nameof(functions));
+            var name = descriptor.Name;
+            if (string.IsNullOrWhiteSpace(name))
+                throw new ArgumentException("A function needs a name.", nameof(functions));
+            if (ExpressionJson.IsReservedKey(name) || ExpressionOperators.Descriptor(name) is not null)
+                throw new ArgumentException($"The function '{name}' takes the name of a built-in operator.", nameof(functions));
+            if (descriptor.MinArity < 0 || descriptor.MaxArity < descriptor.MinArity)
+                throw new ArgumentException($"The function '{name}' has an impossible arity.", nameof(functions));
+            if (descriptor.HasOptions || descriptor.PerItem.Count > 0 || descriptor.Fields.Count > 0)
+                throw new ArgumentException(
+                    $"The function '{name}' declares options, per-item operands or field names; a function takes plain operands only.",
+                    nameof(functions));
+            if (!byName.TryAdd(name, function))
+                throw new ArgumentException($"Two functions are named '{name}'.", nameof(functions));
+        }
+        return byName.Count == 0 ? BuiltIn : new ExpressionRegistry(byName);
+    }
+
+    /// <summary>The registry of the functions registered in <paramref name="services"/>.</summary>
+    public static ExpressionRegistry For(IServiceProvider services)
+    {
+        ArgumentNullException.ThrowIfNull(services);
+        return ByServices.GetValue(services, static provider =>
+            Create(provider.GetService(typeof(IEnumerable<IGraphFunction>)) as IEnumerable<IGraphFunction> ?? []));
+    }
+
+    /// <summary>The functions registered besides the built-in operators.</summary>
+    public IReadOnlyCollection<IGraphFunction> Functions => _functions.Values;
+
+    /// <summary>The contract of the operator or function named <paramref name="name"/>, if there is one.</summary>
+    public OperatorDescriptor? Find(string name) =>
+        ExpressionOperators.Descriptor(name) ?? (_functions.TryGetValue(name, out var function) ? function.Descriptor : null);
+
+    internal bool TryResolve(
+        string name,
+        [NotNullWhen(true)] out OperatorDescriptor? descriptor,
+        [NotNullWhen(true)] out Func<OperatorCall, object?>? implementation)
+    {
+        descriptor = ExpressionOperators.Descriptor(name);
+        if (descriptor is not null)
+            return BuiltInOperators.Implementations.TryGetValue(name, out implementation);
+        if (_functions.TryGetValue(name, out var function))
+        {
+            descriptor = function.Descriptor;
+            implementation = call => Call(function, call);
+            return true;
+        }
+        implementation = null;
+        return false;
+    }
+
+    private static object? Call(IGraphFunction function, OperatorCall call)
+    {
+        var arguments = new JsonElement[call.Count];
+        for (var index = 0; index < call.Count; index++)
+            arguments[index] = ExpressionValues.ToJson(call.Value(index), call);
+        JsonElement Invoke() => function.Invoke(new GraphFunctionContext(arguments, call.Scope.Graph, call.Scope.Edge));
+        // A non-deterministic result is recorded in the journal, so that a resumed run reads the same one.
+        var result = !function.IsDeterministic && call.Scope.Recorder is { } recorder && call.NextCallKey() is { } key
+            ? recorder.Record(key, call.Name, Invoke)
+            : Invoke();
+        var kind = ExpressionValues.KindOf(result);
+        return (call.Descriptor.Result & ExpressionValues.TypeOf(kind)) != 0
+            ? result
+            : throw call.Error(ExpressionErrorCode.TypeMismatch,
+                $"The function '{call.Name}' returned {ExpressionValues.Describe(kind)}; it declares " +
+                $"{OperatorCall.DescribeTypes(call.Descriptor.Result)}.");
+    }
+
+    /// <summary>The problems an expression has, empty when it can run.</summary>
+    /// <param name="unregisteredFunctions">
+    /// Names that are neither built-in operators nor registered functions are functions the host has yet to register,
+    /// not <c>unknown_operator</c>: for checking a graph before it runs, when its functions are not known.
+    /// </param>
+    public IReadOnlyList<ExpressionIssue> Check(
+        Expression expression,
+        ExpressionLimits? limits = null,
+        bool unregisteredFunctions = false)
+    {
+        ArgumentNullException.ThrowIfNull(expression);
+        limits ??= ExpressionLimits.Default;
+        var issues = new List<ExpressionIssue>();
+        var nodes = 0;
+        Visit(expression, "$", 0, item: false);
+        return issues;
+
+        void Visit(Expression current, string at, int depth, bool item)
+        {
+            switch (current)
+            {
+                case ItemExpression when !item:
+                    issues.Add(new ExpressionIssue(ExpressionErrorCode.InvalidArgument,
+                        "An item is read only inside a list operator.", at));
+                    return;
+                case TextExpression text:
+                    for (var index = 0; index < text.Parts.Count; index++)
+                        Visit(text.Parts[index], $"{at}.text[{index}]", depth, item);
+                    return;
+                case OperatorExpression op:
+                    var here = $"{at}.{op.Operator}";
+                    if (depth >= limits.Depth)
+                    {
+                        issues.Add(new ExpressionIssue(ExpressionErrorCode.LimitExceeded,
+                            $"Expressions nest at most {limits.Depth} deep.", here));
+                        return;
+                    }
+                    if (++nodes == limits.Nodes + 1)
+                    {
+                        issues.Add(new ExpressionIssue(ExpressionErrorCode.LimitExceeded,
+                            $"An expression has at most {limits.Nodes} operators.", here));
+                    }
+                    var descriptor = Find(op.Operator);
+                    if (descriptor is null)
+                    {
+                        if (ExpressionJson.IsReservedKey(op.Operator) || !unregisteredFunctions)
+                        {
+                            issues.Add(new ExpressionIssue(ExpressionErrorCode.UnknownOperator,
+                                $"No operator or registered function is named '{op.Operator}'.", here));
+                        }
+                        foreach (var (argument, index) in op.Arguments.Select((argument, index) => (argument, index)))
+                            Visit(argument, $"{here}[{index}]", depth + 1, item);
+                        return;
+                    }
+
+                    var operands = ExpressionSyntax.Operands(op, descriptor);
+                    if (operands.Count < descriptor.MinArity || (descriptor.MaxArity is { } max && operands.Count > max))
+                    {
+                        issues.Add(new ExpressionIssue(ExpressionErrorCode.Arity,
+                            $"'{op.Operator}' takes {DescribeArity(descriptor)}, not {operands.Count}.", here));
+                    }
+                    if (ExpressionSyntax.Options(op, descriptor) is { } options)
+                        CheckOptions(descriptor, options, $"{here}[{op.Arguments.Count - 1}]");
+
+                    for (var index = 0; index < operands.Count; index++)
+                    {
+                        var operandAt = $"{here}[{index}]";
+                        CheckOperandType(descriptor, index, operands[index], operandAt);
+                        if (descriptor.IsField(index) || (descriptor.Name == ExpressionOperators.Get && index == 1))
+                            CheckFieldPaths(operands[index], operandAt);
+                        Visit(operands[index], operandAt, depth + 1, item || descriptor.IsPerItem(index));
+                    }
+                    CheckLiteralKinds(descriptor, operands, here);
+                    return;
+            }
+        }
+
+        void CheckOptions(OperatorDescriptor descriptor, JsonElement options, string at)
+        {
+            foreach (var property in options.EnumerateObject())
+            {
+                var option = descriptor.Option(property.Name)!;
+                var kind = ExpressionValues.KindOf(property.Value);
+                if ((option.Type & ExpressionValues.TypeOf(kind)) == 0)
+                {
+                    issues.Add(new ExpressionIssue(ExpressionErrorCode.TypeMismatch,
+                        $"The option '{option.Name}' of '{descriptor.Name}' takes {OperatorCall.DescribeTypes(option.Type)}.",
+                        at));
+                    continue;
+                }
+                if (option.Values.Count > 0 && kind == ExpressionValues.Kind.Text)
+                {
+                    foreach (var part in property.Value.GetString()!.Split(',', StringSplitOptions.TrimEntries))
+                    {
+                        if (!option.Values.Contains(part))
+                        {
+                            issues.Add(new ExpressionIssue(ExpressionErrorCode.InvalidArgument,
+                                $"The option '{option.Name}' of '{descriptor.Name}' takes {string.Join(", ", option.Values)}; " +
+                                $"not '{part}'.", at));
+                        }
+                    }
+                }
+            }
+        }
+
+        void CheckOperandType(OperatorDescriptor descriptor, int index, Expression operand, string at)
+        {
+            var type = descriptor.OperandType(index);
+            var produced = operand switch
+            {
+                LiteralExpression literal => ExpressionValues.TypeOf(ExpressionValues.KindOf(literal.Value)),
+                TextExpression => ExpressionTypes.Text,
+                OperatorExpression op when Find(op.Operator) is { } inner => inner.Result,
+                _ => ExpressionTypes.Any
+            };
+            if (produced == ExpressionTypes.Null && !type.HasFlag(ExpressionTypes.Null) && !descriptor.AcceptsMissing)
+            {
+                issues.Add(new ExpressionIssue(ExpressionErrorCode.MissingValue,
+                    $"'{descriptor.Name}' does not take null there; test for null with isNull or exists.", at));
+            }
+            else if ((produced & type) == 0)
+            {
+                issues.Add(new ExpressionIssue(ExpressionErrorCode.TypeMismatch,
+                    $"'{descriptor.Name}' takes {OperatorCall.DescribeTypes(type)} there, not " +
+                    $"{OperatorCall.DescribeTypes(produced)}.", at));
+            }
+        }
+
+        // A field name or a path inside a value, written as a literal, follows the path grammar.
+        void CheckFieldPaths(Expression operand, string at)
+        {
+            if (operand is not LiteralExpression { Value: var value })
+                return;
+            IEnumerable<JsonElement> names = value.ValueKind == JsonValueKind.Array ? value.EnumerateArray() : [value];
+            foreach (var name in names.Where(name => name.ValueKind == JsonValueKind.String))
+            {
+                if (!ExpressionPath.TryParseRelative(name.GetString()!, out _, out var error))
+                    issues.Add(new ExpressionIssue(ExpressionErrorCode.InvalidPath, error!, at));
+            }
+        }
+
+        // Comparisons need operands of one type; literals of different types can never be compared.
+        void CheckLiteralKinds(OperatorDescriptor descriptor, IReadOnlyList<Expression> operands, string at)
+        {
+            if (descriptor.Category != OperatorCategory.Comparison || descriptor.Operands.Count != 1 ||
+                descriptor.Operands[0] is not (ExpressionTypes.Value or ExpressionTypes.Ordered))
+                return;
+            var kinds = operands.OfType<LiteralExpression>()
+                .Select(literal => ExpressionValues.KindOf(literal.Value))
+                .Where(kind => kind != ExpressionValues.Kind.Null)
+                .Distinct()
+                .ToList();
+            if (kinds.Count > 1)
+            {
+                issues.Add(new ExpressionIssue(ExpressionErrorCode.TypeMismatch,
+                    $"'{descriptor.Name}' compares {string.Join(" with ", kinds.Select(ExpressionValues.Describe))}.", at));
+            }
+        }
+    }
+
+    /// <summary>Throws the first problem an expression has, as an <see cref="ExpressionException"/>.</summary>
+    public void Validate(Expression expression, ExpressionLimits? limits = null, bool unregisteredFunctions = false)
+    {
+        if (Check(expression, limits, unregisteredFunctions) is [var first, ..])
+            throw new ExpressionException(first.Code, $"{first.Message} (at {first.At})");
+    }
+
+    internal static string DescribeArity(OperatorDescriptor descriptor) => descriptor.MaxArity switch
+    {
+        null => $"at least {descriptor.MinArity} operand{(descriptor.MinArity == 1 ? "" : "s")}",
+        { } max when max == descriptor.MinArity => $"{max} operand{(max == 1 ? "" : "s")}",
+        { } max => $"{descriptor.MinArity} to {max} operands"
+    };
+}

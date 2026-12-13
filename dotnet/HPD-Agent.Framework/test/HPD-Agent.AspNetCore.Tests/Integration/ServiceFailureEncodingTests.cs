@@ -11,7 +11,7 @@ using Microsoft.Extensions.DependencyInjection;
 namespace HPD.Agent.AspNetCore.Tests.Integration;
 
 /// <summary>
-/// Every failed <see cref="AgentServiceResult"/> reaches HTTP through ServiceProblems: NotFound is a bare 404, a
+/// Every failed <see cref="AgentServiceResult"/> reaches HTTP through ServiceProblems: NotFound is a 404 problem that has a <c>code</c> and <c>detail</c> only when the service attached them, a
 /// conflict is a 409 problem and a refusal is a 400 validation problem, both carrying the service's error code in a
 /// <c>code</c> extension and the full <c>errors</c> map.
 /// </summary>
@@ -20,7 +20,7 @@ public class ServiceFailureEncodingTests
     private const string Code = "ThreadExecutionActive";
     private const string Message = "A thread execution is active.";
 
-    public enum Failure { NotFound, Conflict, Validation, KeyedValidation }
+    public enum Failure { NotFound, NotFoundWithDetail, Conflict, Validation, KeyedValidation }
 
     private static readonly (string Name, HttpMethod Method, string Url, object? Body)[] ThreadRoutes =
     [
@@ -50,7 +50,7 @@ public class ServiceFailureEncodingTests
         foreach (var failure in Enum.GetValues<Failure>())
         {
             // NotFound is only a defined outcome for routes that address an existing resource.
-            if (failure == Failure.NotFound && route.Name is "CreateAgent") continue;
+            if (failure is Failure.NotFound or Failure.NotFoundWithDetail && route.Name is "CreateAgent") continue;
             yield return [route.Name, failure];
         }
     }
@@ -70,6 +70,19 @@ public class ServiceFailureEncodingTests
         {
             case Failure.NotFound:
                 response.StatusCode.Should().Be(HttpStatusCode.NotFound, route);
+                using (var bare = JsonDocument.Parse(await response.Content.ReadAsStringAsync()))
+                {
+                    bare.RootElement.TryGetProperty("code", out _).Should().BeFalse(route);
+                    bare.RootElement.TryGetProperty("detail", out _).Should().BeFalse(route);
+                }
+                return;
+            case Failure.NotFoundWithDetail:
+                response.StatusCode.Should().Be(HttpStatusCode.NotFound, route);
+                using (var detailed = JsonDocument.Parse(await response.Content.ReadAsStringAsync()))
+                {
+                    detailed.RootElement.GetProperty("code").GetString().Should().Be(Code, route);
+                    detailed.RootElement.GetProperty("detail").GetString().Should().Be(Message, route);
+                }
                 return;
             case Failure.Conflict:
                 response.StatusCode.Should().Be(HttpStatusCode.Conflict, route);
@@ -109,6 +122,27 @@ public class ServiceFailureEncodingTests
         json.RootElement.GetProperty("code").GetString().Should().Be("CreateThreadError");
         json.RootElement.GetProperty("errors").GetProperty("CreateThreadError")[0].GetString()
             .Should().Be("Create thread failed.");
+    }
+
+    [Fact]
+    public async Task Creating_a_thread_whose_id_exists_is_a_409_with_ThreadAlreadyExists()
+    {
+        using var factory = new TestWebApplicationFactory();
+        var client = factory.CreateClient();
+        using var created = await client.PostAsJsonAsync("/sessions", new { });
+        created.EnsureSuccessStatusCode();
+        using var session = JsonDocument.Parse(await created.Content.ReadAsStringAsync());
+        var sessionId = session.RootElement.GetProperty("id").GetString();
+        var request = new CreateThreadRequest("dup", null, null, null);
+        (await client.PostAsJsonAsync($"/sessions/{sessionId}/threads", request)).EnsureSuccessStatusCode();
+
+        using var response = await client.PostAsJsonAsync($"/sessions/{sessionId}/threads", request);
+
+        response.StatusCode.Should().Be(HttpStatusCode.Conflict);
+        using var json = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+        json.RootElement.GetProperty("code").GetString().Should().Be(ThreadServiceErrorCodes.ThreadAlreadyExists);
+        json.RootElement.GetProperty("detail").GetString()
+            .Should().Be($"Thread 'dup' already exists in session '{sessionId}'.");
     }
 
     [Fact]
@@ -160,7 +194,8 @@ public class ServiceFailureEncodingTests
             return Failure switch
             {
                 Failure.NotFound => AgentServiceResult<T>.NotFound,
-                Failure.Conflict => WithCode ? AgentServiceResult<T>.ConflictWith(Code, Message) : AgentServiceResult<T>.Conflict,
+                Failure.NotFoundWithDetail => AgentServiceResult<T>.NotFoundWith(Code, Message),
+                Failure.Conflict => WithCode ? AgentServiceResult<T>.ConflictWith(Code, Message) : new AgentServiceResult<T>(AgentServiceStatus.Conflict, default),
                 Failure.Validation => AgentServiceResult<T>.Validation(Code, Message),
                 _ => AgentServiceResult<T>.Validation(Keyed)
             };
@@ -172,7 +207,8 @@ public class ServiceFailureEncodingTests
             return Failure switch
             {
                 Failure.NotFound => AgentServiceResult.NotFound,
-                Failure.Conflict => WithCode ? AgentServiceResult.ConflictWith(Code, Message) : AgentServiceResult.Conflict,
+                Failure.NotFoundWithDetail => AgentServiceResult.NotFoundWith(Code, Message),
+                Failure.Conflict => WithCode ? AgentServiceResult.ConflictWith(Code, Message) : new AgentServiceResult(AgentServiceStatus.Conflict),
                 Failure.Validation => AgentServiceResult.Validation(Code, Message),
                 _ => AgentServiceResult.Validation(Keyed)
             };

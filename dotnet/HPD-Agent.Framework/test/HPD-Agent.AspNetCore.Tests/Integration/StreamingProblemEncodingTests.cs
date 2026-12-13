@@ -210,7 +210,7 @@ public sealed class StreamingProblemEncodingTests : IDisposable
     [Fact]
     public async Task Responses_ServiceConflictWithoutCode_StillHasACode()
     {
-        _responses.Answer = _ => AgentServiceResult<AgentRespondResult>.Conflict;
+        _responses.Answer = _ => new(AgentServiceStatus.Conflict, default);
         var evt = new PermissionResponseEvent(RequestId: "r", SourceName: "S", ChoiceId: "allow_once");
 
         var response = await PostAsync(

@@ -7,6 +7,11 @@ export interface ClientOptions {
   fetch?: typeof globalThis.fetch;
   headers?: Record<string, string>;
   maxRetries?: number;
+  /**
+   * How many times a stream resumes after the server ends it with a `fell-behind` or retryable `error` event.
+   * Defaults to 5; zero disables resuming and forwards those events like any other.
+   */
+  sseMaxReconnects?: number;
   timeoutMs?: number;
   abortSignal?: AbortSignal;
 }
@@ -44,7 +49,28 @@ export class HpdApiError extends Error {
   }
 }
 
-export class HpdStreamError extends Error {}
+function isCursorPayload(value: unknown): value is { cursor: string } {
+  return typeof value === 'object' && value !== null
+    && typeof (value as { cursor?: unknown }).cursor === 'string';
+}
+
+function readStreamError(value: unknown): { code?: string; message: string } {
+  const record = typeof value === 'object' && value !== null ? value as Record<string, unknown> : {};
+  const code = typeof record.code === 'string' ? record.code : undefined;
+  const message = typeof record.message === 'string' && record.message
+    ? record.message : `The event stream failed (${code ?? 'unknown'}).`;
+  return { code, message };
+}
+
+export class HpdStreamError extends Error {
+  /** The server's error code, such as `CursorBeyondHead`, when the stream ended with an `error` event. */
+  public readonly code?: string;
+
+  public constructor(message?: string, options?: ErrorOptions & { code?: string }) {
+    super(message, options);
+    this.code = options?.code;
+  }
+}
 
 /**
  * Validates and advances committed SSE cursors. Committed events are compared per origin thread, read from the
@@ -286,6 +312,7 @@ export class HpdTransport {
   private readonly fetchImpl: typeof globalThis.fetch;
   private readonly headers: Record<string, string>;
   private readonly maxRetries: number;
+  private readonly sseMaxReconnects: number;
   private readonly timeoutMs: number;
   private readonly abortSignal?: AbortSignal;
 
@@ -294,8 +321,12 @@ export class HpdTransport {
     this.fetchImpl = options.fetch ?? globalThis.fetch.bind(globalThis);
     this.headers = { Accept: 'application/json', ...(options.headers ?? {}) };
     this.maxRetries = Math.max(0, options.maxRetries ?? 3);
+    this.sseMaxReconnects = options.sseMaxReconnects ?? 5;
     this.timeoutMs = options.timeoutMs ?? 60_000;
     this.abortSignal = options.abortSignal;
+    if (!Number.isSafeInteger(this.sseMaxReconnects) || this.sseMaxReconnects < 0) {
+      throw new RangeError('sseMaxReconnects must be a non-negative integer');
+    }
     if (!Number.isSafeInteger(this.maxRetries) || this.maxRetries > 10) {
       throw new RangeError('maxRetries must be an integer between zero and ten');
     }
@@ -376,12 +407,84 @@ export class HpdTransport {
     }
   }
 
+  /**
+   * Streams server-sent events. The server ends an abnormal read with a terminal event and a normal end of
+   * response: `fell-behind` carries the cursor to resume after, and `error` carries a code. Unless
+   * `sseMaxReconnects` is zero, a `fell-behind` or `StreamFailed` ends the response and the stream resumes with
+   * `after=<cursor>` (never `from`) within that budget; `CursorBeyondHead`, or an exhausted budget, throws an
+   * {@link HpdStreamError} carrying the code. Terminal events are not yielded while resuming is enabled. A response
+   * that ends with no terminal event is a dropped connection and resumes the same way, after the last id seen (or
+   * with the original query when none was); once the budget is spent that plain end just ends the stream. The budget and backoff restart after any attempt that
+   * delivered a message, so only attempts that deliver nothing consume it.
+   */
   public async *streamSse(
     method: string,
     path: string,
     query: URLSearchParams,
     lastEventId?: string,
     options: RequestOptions & { onConnect?: () => void } = {},
+  ): AsyncGenerator<HpdSseMessage> {
+    if (this.sseMaxReconnects === 0) {
+      yield* this.streamSseOnce(method, path, query, lastEventId, options);
+      return;
+    }
+    let after: string | undefined;
+    let reconnects = 0;
+    while (true) {
+      let attemptQuery = query;
+      if (after !== undefined) {
+        // The server refuses `from` and `after` together; a resume position replaces the start selector.
+        attemptQuery = new URLSearchParams(query);
+        attemptQuery.delete('from');
+        attemptQuery.set('after', after);
+      }
+      let failure: HpdStreamError | undefined;
+      let ended = false;
+      let progressed = false;
+      for await (const message of this.streamSseOnce(
+        method, path, attemptQuery, after === undefined ? lastEventId : undefined, options)) {
+        if (message.event === 'fell-behind') {
+          const cursor = isCursorPayload(message.data) ? message.data.cursor : undefined;
+          if (!cursor) throw new HpdStreamError('The server\'s fell-behind event did not carry a cursor');
+          after = cursor;
+          failure = new HpdStreamError('The stream fell behind', { code: 'FellBehind' });
+          break;
+        }
+        if (message.event === 'error') {
+          const { code, message: text } = readStreamError(message.data);
+          // The same cursor fails again, so resuming cannot help.
+          if (code === 'CursorBeyondHead') throw new HpdStreamError(text, { code });
+          failure = new HpdStreamError(text, { code });
+          break;
+        }
+        progressed = true;
+        if (message.id) after = message.id;
+        yield message;
+      }
+      if (failure === undefined) ended = true;
+      // An attempt that delivered something was healthy: the budget and the backoff start over.
+      if (progressed) reconnects = 0;
+      if (reconnects >= this.sseMaxReconnects) {
+        if (ended) return;
+        throw failure;
+      }
+      await new Promise<void>((resolve, reject) => {
+        const signal = options.signal;
+        const timer = setTimeout(() => { signal?.removeEventListener('abort', abort); resolve(); },
+          Math.min(250 * 2 ** reconnects, 5_000));
+        const abort = () => { clearTimeout(timer); reject(signal?.reason); };
+        if (signal?.aborted) abort(); else signal?.addEventListener('abort', abort, { once: true });
+      });
+      reconnects++;
+    }
+  }
+
+  private async *streamSseOnce(
+    method: string,
+    path: string,
+    query: URLSearchParams,
+    lastEventId: string | undefined,
+    options: RequestOptions & { onConnect?: () => void },
   ): AsyncGenerator<HpdSseMessage> {
     const requestOptions = {
       ...options,

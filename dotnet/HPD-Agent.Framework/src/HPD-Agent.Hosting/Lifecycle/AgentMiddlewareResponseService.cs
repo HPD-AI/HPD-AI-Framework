@@ -15,8 +15,14 @@ public sealed class AgentMiddlewareResponseService : IAgentMiddlewareResponseSer
         IAgentResponseEvent response,
         CancellationToken cancellationToken = default)
     {
-        if (!await RouteScopeExistsAsync(sessionId, threadId, cancellationToken))
-            return AgentServiceResult<AgentRespondResult>.NotFound;
+        if (await _host.Store.LoadSessionAsync(sessionId, cancellationToken) == null)
+            return AgentServiceResult<AgentRespondResult>.NotFoundWith(
+                ThreadServiceErrorCodes.SessionNotFound,
+                $"Session '{sessionId}' was not found.");
+        if (await _host.Store.GetThreadAsync(new ThreadKey(sessionId, threadId), cancellationToken).ConfigureAwait(false) == null)
+            return AgentServiceResult<AgentRespondResult>.NotFoundWith(
+                ThreadServiceErrorCodes.ThreadNotFound,
+                $"Thread '{threadId}' was not found in session '{sessionId}'.");
 
         if (response is not AgentEvent agentResponse)
             throw new ArgumentException("Hosted request responses must be AgentEvents.", nameof(response));
@@ -56,18 +62,5 @@ public sealed class AgentMiddlewareResponseService : IAgentMiddlewareResponseSer
             journal,
             requestId,
             activeExecutionId);
-    }
-
-    private async Task<bool> RouteScopeExistsAsync(
-        string sessionId,
-        string threadId,
-        CancellationToken cancellationToken)
-    {
-        var session = await _host.Store.LoadSessionAsync(sessionId, cancellationToken);
-        if (session == null)
-            return false;
-
-        return await _host.Store.GetThreadAsync(
-            new ThreadKey(sessionId, threadId), cancellationToken).ConfigureAwait(false) != null;
     }
 }

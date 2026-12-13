@@ -83,6 +83,8 @@ public static class AgentTranscriptRenderers
     private static string Summary(ToolCall call)
     {
         var arguments = call.Arguments.IsValidJson ? call.Arguments.Root.ToString() : call.Arguments.RawJson;
+        if (IsQuestionCall(call) && Questions(call) is { Length: > 0 } questions)
+            arguments = string.Join(" · ", questions.Select(static question => question.Text));
         var status = call.Status switch
         {
             ToolCallStatus.Pending or ToolCallStatus.Executing => "running",
@@ -95,11 +97,65 @@ public static class AgentTranscriptRenderers
 
     private static string? ResultText(ToolCall call)
     {
+        if (IsQuestionCall(call) && QuestionAnswers(call) is { } answers)
+            return Truncate(answers, MaxResultLength);
         if (!string.IsNullOrWhiteSpace(call.ResultText))
             return Truncate(call.ResultText, MaxResultLength);
         if (call.Result?.Json is { ValueKind: not JsonValueKind.Undefined and not JsonValueKind.Null } json)
             return Truncate(json.GetRawText(), MaxResultLength);
         return call.Status == ToolCallStatus.Failed && call.Error is { } error ? Truncate(error, MaxResultLength) : null;
+    }
+
+    // The AskUser tool call: its arguments are the questions and its result is the answer event as JSON; both read as text.
+    private static bool IsQuestionCall(ToolCall call) => call.Name == "AskUser";
+
+    private static AgentQuestion[]? Questions(ToolCall call)
+    {
+        try
+        {
+            if (!call.Arguments.IsValidJson)
+                return null;
+            using var document = JsonDocument.Parse(call.Arguments.RawJson);
+            return document.RootElement.TryGetProperty("questions", out var questions)
+                ? questions.Deserialize<AgentQuestion[]>(JsonSerializerOptions.Web)
+                : null;
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
+    }
+
+    private static string? QuestionAnswers(ToolCall call)
+    {
+        if (string.IsNullOrWhiteSpace(call.ResultText))
+            return null;
+        try
+        {
+            using var document = JsonDocument.Parse(call.ResultText);
+            var root = document.RootElement;
+            if (root.ValueKind != JsonValueKind.Object)
+                return null;
+            var outcome = root.TryGetProperty("outcome", out var value) ? value.GetString() : null;
+            if (!string.Equals(outcome, "Answered", StringComparison.OrdinalIgnoreCase))
+                return outcome?.ToLowerInvariant();
+            var asked = Questions(call) ?? [];
+            var lines = new List<string>();
+            foreach (var element in root.TryGetProperty("answers", out var answers) && answers.ValueKind == JsonValueKind.Array ? answers.EnumerateArray() : default)
+            {
+                var answer = element.Deserialize<QuestionAnswer>(JsonSerializerOptions.Web);
+                if (answer is null)
+                    continue;
+                var question = asked.FirstOrDefault(candidate => candidate.Id == answer.QuestionId);
+                lines.Add(question is null ? RequestText.Answer(new AgentQuestion(answer.QuestionId, answer.QuestionId), answer)
+                    : $"{question.Text} → {RequestText.Answer(question, answer)}");
+            }
+            return string.Join(" · ", lines);
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
     }
 
     private static string Truncate(string value, int maximum)

@@ -51,14 +51,16 @@ internal static class AgentEndpoints
                 UpdateAgent(RouteValue.Decode(agentId), request, agents, ct))
             .WithHostName(endpointName, "UpdateAgent")
             .WithSummary("Patch a stored agent definition or its metadata and retire the built agent")
-            .ProducesProblem(StatusCodes.Status409Conflict);
+            .ProducesProblem(StatusCodes.Status409Conflict)
+            .ProducesProblem(StatusCodes.Status404NotFound);
 
         // DELETE /agents/{agentId} — delete definition + evict cached instance
         endpoints.MapDelete("/agents/{agentId}", (string agentId, CancellationToken ct) =>
                 DeleteAgent(RouteValue.Decode(agentId), agents, ct))
             .WithHostName(endpointName, "DeleteAgent")
             .WithSummary("Delete a stored agent definition and retire the built agent")
-            .ProducesProblem(StatusCodes.Status409Conflict);
+            .ProducesProblem(StatusCodes.Status409Conflict)
+            .ProducesProblem(StatusCodes.Status404NotFound);
     }
 
     private static async Task<Results<Created<AgentDefinitionDto>, ProblemHttpResult, ValidationProblem>> CreateAgent(
@@ -122,7 +124,7 @@ internal static class AgentEndpoints
         }
     }
 
-    private static async Task<Results<Ok<AgentDefinitionDto>, NotFound, ProblemHttpResult, ValidationProblem>> UpdateAgent(
+    private static async Task<Results<Ok<AgentDefinitionDto>, ProblemHttpResult, ValidationProblem>> UpdateAgent(
         string agentId,
         UpdateAgentRequest request,
         IAgentDefinitionService agents,
@@ -134,7 +136,7 @@ internal static class AgentEndpoints
             return result.Status switch
             {
                 AgentServiceStatus.Success => TypedResults.Ok(result.Value!),
-                AgentServiceStatus.NotFound => TypedResults.NotFound(),
+                AgentServiceStatus.NotFound => ServiceProblems.NotFound(result),
                 AgentServiceStatus.Conflict => ServiceProblems.Conflict(result, "agent_definition_conflict", "The agent definition conflicts with the runtime's agents."),
                 _ => ServiceProblems.Validation(result, "UpdateAgentError", "Agent definition operation failed.")
             };
@@ -145,7 +147,7 @@ internal static class AgentEndpoints
         }
     }
 
-    private static async Task<Results<NoContent, NotFound, ProblemHttpResult, ValidationProblem>> DeleteAgent(
+    private static async Task<Results<NoContent, ProblemHttpResult, ValidationProblem>> DeleteAgent(
         string agentId,
         IAgentDefinitionService agents,
         CancellationToken ct)
@@ -156,7 +158,7 @@ internal static class AgentEndpoints
             return result.Status switch
             {
                 AgentServiceStatus.Success => TypedResults.NoContent(),
-                AgentServiceStatus.NotFound => TypedResults.NotFound(),
+                AgentServiceStatus.NotFound => ServiceProblems.NotFound(result),
                 AgentServiceStatus.Conflict => ServiceProblems.Conflict(result, "agent_definition_conflict", "The agent definition conflicts with the runtime's agents."),
                 _ => ServiceProblems.Validation(result, "DeleteAgentError", "Agent definition operation failed.")
             };

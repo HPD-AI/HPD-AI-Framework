@@ -249,7 +249,6 @@ internal static class GraphDocument
         var from = Text(edge, "from") ?? throw new JsonException("An edge says where it leads from.");
         Refuse(edge, "condition", "when");
         Refuse(edge, "maxTraversals", "limit");
-        Rename(edge, "when", "condition");
         Rename(edge, "limit", "maxTraversals");
         if (!edge.ContainsKey("cases"))
         {
@@ -259,7 +258,7 @@ internal static class GraphDocument
             yield break;
         }
 
-        if (edge.ContainsKey("to") || edge.ContainsKey("condition"))
+        if (edge.ContainsKey("to") || edge.ContainsKey("when"))
             throw new JsonException($"The edge from '{from}' has cases, so its 'to' and 'when' belong inside them.");
         var cases = edge["cases"] as JsonArray;
         if (cases is not { Count: > 0 })
@@ -272,16 +271,25 @@ internal static class GraphDocument
             .ToList();
         if (choices.Any(choice => choice.To is null || choice.When is null))
             throw new JsonException($"Every case from '{from}' has 'when' and 'to'.");
-        if (edge["default"] is { } fallback)
-            choices.Add((fallback, new JsonObject { ["type"] = "Default" }));
+        var fallback = edge["default"];
 
-        for (var index = 0; index < choices.Count; index++)
+        for (var index = 0; index <= choices.Count; index++)
         {
+            if (index == choices.Count && fallback is null)
+                break;
             var expanded = (JsonObject)edge.DeepClone();
             expanded.Remove("cases");
             expanded.Remove("default");
-            expanded["to"] = choices[index].To!.DeepClone();
-            expanded["condition"] = choices[index].When!.DeepClone();
+            if (index < choices.Count)
+            {
+                expanded["to"] = choices[index].To!.DeepClone();
+                expanded["when"] = choices[index].When!.DeepClone();
+            }
+            else
+            {
+                expanded["to"] = fallback!.DeepClone();
+                expanded["isDefault"] = true;
+            }
             expanded["caseGroup"] = $"switch{number}";
             expanded["priority"] = index;
             yield return expanded;
@@ -455,9 +463,6 @@ internal static class GraphDocument
                 continue;
             switch (key)
             {
-                case "condition" when value is JsonObject condition:
-                    edge["when"] = ShortenCondition(condition);
-                    break;
                 case "maxTraversals":
                     edge["limit"] = value?.DeepClone();
                     break;
@@ -467,25 +472,6 @@ internal static class GraphDocument
             }
         }
         return edge;
-    }
-
-    private static JsonObject ShortenCondition(JsonObject source)
-    {
-        var condition = new JsonObject();
-        foreach (var (key, value) in source)
-        {
-            condition[key] = value switch
-            {
-                _ when key == "ignoreCase" && value?.GetValue<bool>() == false => null,
-                JsonArray array when key is "all" or "any" =>
-                    new JsonArray([.. array.Select(item => (JsonNode?)ShortenCondition(item!.AsObject()))]),
-                JsonObject inner when key == "not" => ShortenCondition(inner),
-                _ => value?.DeepClone()
-            };
-            if (condition[key] is null)
-                condition.Remove(key);
-        }
-        return condition;
     }
 
     // Ordered cases written as one edge, when the group is exactly what reading such an edge produces.
@@ -504,19 +490,20 @@ internal static class GraphDocument
         for (var index = 0; index < members.Count; index++)
         {
             var edge = members[index];
+            var isDefault = edge["isDefault"]?.GetValue<bool>() == true;
             if (edge["priority"]?.GetValue<int>() != index || !JsonNode.DeepEquals(edge["maxTraversals"], limit) ||
-                edge["condition"] is not JsonObject condition ||
-                edge.Any(pair => pair.Key is not ("from" or "to" or "condition" or "caseGroup" or "priority" or "maxTraversals") &&
+                (edge["when"] is null) != isDefault ||
+                edge.Any(pair => pair.Key is not ("from" or "to" or "when" or "isDefault" or "caseGroup" or "priority" or "maxTraversals") &&
                                  !(defaults.ContainsKey(pair.Key) && JsonNode.DeepEquals(defaults[pair.Key], pair.Value))))
                 return null;
-            if (Text(condition, "type") == "Default")
+            if (isDefault)
             {
                 if (index != members.Count - 1)
                     return null;
                 fallback = edge["to"]!.DeepClone();
                 continue;
             }
-            cases.Add((JsonNode)new JsonObject { ["when"] = ShortenCondition(condition), ["to"] = edge["to"]!.DeepClone() });
+            cases.Add((JsonNode)new JsonObject { ["when"] = edge["when"]!.DeepClone(), ["to"] = edge["to"]!.DeepClone() });
         }
         if (cases.Count == 0)
             return null;

@@ -11,6 +11,21 @@ namespace HPD.Agent.AspNetCore.EndpointMapping.Endpoints;
 /// </summary>
 internal static class ServiceProblems
 {
+    /// <summary>
+    /// A 404 problem. It carries <c>code</c> and <c>detail</c> only when the service attached them, so a not-found
+    /// without either decodes remotely to the same result as in-process.
+    /// </summary>
+    internal static ProblemHttpResult NotFound(string? errorCode, string? errorMessage) =>
+        TypedResults.Problem(
+            title: "Not Found",
+            detail: errorMessage,
+            statusCode: StatusCodes.Status404NotFound,
+            extensions: errorCode is null ? null : new Dictionary<string, object?> { ["code"] = errorCode });
+
+    internal static ProblemHttpResult NotFound(AgentServiceResult result) => NotFound(result.ErrorCode, result.ErrorMessage);
+
+    internal static ProblemHttpResult NotFound<T>(AgentServiceResult<T> result) => NotFound(result.ErrorCode, result.ErrorMessage);
+
     /// <summary>A 409 problem carrying the service's error code and messages.</summary>
     internal static ProblemHttpResult Conflict(
         AgentServiceStatus status,

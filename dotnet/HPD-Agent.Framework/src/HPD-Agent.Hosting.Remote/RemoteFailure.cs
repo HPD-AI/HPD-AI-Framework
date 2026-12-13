@@ -6,8 +6,9 @@ namespace HPD.Agent.Hosting.Remote;
 
 /// <summary>
 /// The HTTP encoding of a failed <see cref="AgentServiceResult"/>, read back. The server encodes a not-found result as a
-/// bare 404, a conflict as a 409 problem and a refusal as a 400 validation problem, the last two with the service's
-/// <c>code</c> and the full <c>errors</c> map (<c>ServiceProblems</c> in HPD-Agent.AspNetCore).
+/// 404 problem that has the service's <c>code</c> and <c>detail</c> only when it attached them, a conflict as a 409
+/// problem and a refusal as a 400 validation problem, the last two with the service's <c>code</c> and the full
+/// <c>errors</c> map (<c>ServiceProblems</c> in HPD-Agent.AspNetCore).
 /// </summary>
 /// <remarks>
 /// A problem whose <c>errors</c> map is just <c>{ code: messages }</c> is the server's own wrapping of
@@ -35,7 +36,9 @@ internal sealed record RemoteFailure(
         switch (exception.StatusCode)
         {
             case HttpStatusCode.NotFound:
-                return new RemoteFailure(AgentServiceStatus.NotFound, null, null, null, null);
+                // A 404 problem carries a code and detail only when the service attached them; its title is just the status text.
+                return new RemoteFailure(
+                    AgentServiceStatus.NotFound, exception.Problem?.Code, exception.Problem?.Detail, null, null);
             case HttpStatusCode.Conflict:
                 return Decode(AgentServiceStatus.Conflict, exception);
             case HttpStatusCode.BadRequest:
