@@ -28,6 +28,51 @@ public sealed class AIKeyedUnionAttribute : Attribute;
 public sealed class AIUnionKeyAttribute : Attribute;
 
 /// <summary>
+/// Marks the required string member that receives the single free key of the open-key case of an
+/// <see cref="AIKeyedUnionAttribute"/> union.
+/// </summary>
+/// <remarks>
+/// An open-key case is an object with exactly one key, which may be any string that is not the key of another
+/// case of the union. Its value is either a JSON literal that is not an object (the shorthand for
+/// <see cref="AIOpenKeyOperatorAttribute.LiteralOperator"/>) or an object with exactly one operator key.
+/// The case declares exactly three members, one with each of <see cref="AIOpenKeyAttribute"/>,
+/// <see cref="AIOpenKeyOperatorAttribute"/> and <see cref="AIOpenKeyValueAttribute"/>, and no
+/// <see cref="AIUnionKeyAttribute"/>; a union has at most one open-key case.
+/// <code>
+/// public sealed record PathTest : Condition
+/// {
+///     [AIOpenKey] public required string Path { get; init; }
+///     [AIOpenKeyOperator("equals")] public required Operator Operator { get; init; }
+///     [AIOpenKeyValue] public required JsonElement Value { get; init; }
+/// }
+/// // {"build.status":"succeeded"}        Path = "build.status", Operator = equals, Value = "succeeded"
+/// // {"build.status":{"in":["a","b"]}}   Path = "build.status", Operator = @in,    Value = ["a","b"]
+/// </code>
+/// </remarks>
+[AttributeUsage(AttributeTargets.Property, Inherited = false)]
+public sealed class AIOpenKeyAttribute : Attribute;
+
+/// <summary>
+/// Marks the required enum member of an open-key case that receives the operator: the one operator key of an
+/// object value, or <see cref="LiteralOperator"/> when the value is a literal.
+/// </summary>
+/// <param name="literalOperator">The name of the enum member a literal value stands for.</param>
+[AttributeUsage(AttributeTargets.Property, Inherited = false)]
+public sealed class AIOpenKeyOperatorAttribute(string literalOperator) : Attribute
+{
+    /// <summary>Gets the name of the enum member a literal value stands for.</summary>
+    public string LiteralOperator { get; } = literalOperator;
+}
+
+/// <summary>
+/// Marks the required <see cref="System.Text.Json.JsonElement"/> member of an open-key case that receives the
+/// value: the literal, or the value of the one operator key. The contract accepts any JSON value there and
+/// binds a detached copy.
+/// </summary>
+[AttributeUsage(AttributeTargets.Property, Inherited = false)]
+public sealed class AIOpenKeyValueAttribute : Attribute;
+
+/// <summary>
 /// Allows an AI contract to contain itself, directly or through other types, with a nesting limit
 /// enforced when arguments are bound.
 /// </summary>

@@ -74,7 +74,8 @@ internal sealed record KeyedUnionContractNode(
     ITypeSymbol Type,
     bool AllowsNull,
     string? Description,
-    ImmutableArray<AIKeyedUnionCase> Cases)
+    ImmutableArray<AIKeyedUnionCase> Cases,
+    AIOpenKeyCase? OpenKey = null)
     : AIContractNode(Type, AllowsNull, Description);
 
 /// <summary>
@@ -110,6 +111,17 @@ internal sealed record AIKeyedUnionCase(
     string Key,
     INamedTypeSymbol ConcreteType,
     ObjectContractNode Contract);
+
+/// <summary>
+/// The case of a keyed union whose single key is any string that is not a key of the other cases.
+/// </summary>
+internal sealed record AIOpenKeyCase(
+    INamedTypeSymbol ConcreteType,
+    ObjectContractNode Contract,
+    AIContractProperty Key,
+    AIContractProperty Operator,
+    AIContractProperty Value,
+    string LiteralOperator);
 
 internal sealed record AIContractProperty(
     ISymbol Symbol,

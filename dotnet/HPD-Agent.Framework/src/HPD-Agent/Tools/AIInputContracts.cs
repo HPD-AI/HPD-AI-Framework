@@ -351,6 +351,8 @@ internal sealed class CanonicalJsonInputContract : IAIInputContract
                 throw new InvalidDataException("A script input schema root must be an object.");
             var contract = type switch
             {
+                "object" when schema.TryGetProperty("propertyNames", out _) =>
+                    CompileOpenKeyObject(schema, path, defaultValue, allowsNull, isRoot, depth, ref nodeCount, definitions),
                 "object" => CompileObject(schema, path, defaultValue, allowsNull, isRoot, depth, ref nodeCount, definitions),
                 "array" => CompileArray(schema, path, defaultValue, allowsNull, depth, ref nodeCount, definitions),
                 "string" => CompileString(schema, path, defaultValue, allowsNull),
@@ -443,6 +445,56 @@ internal sealed class CanonicalJsonInputContract : IAIInputContract
             return new ObjectNode(properties.ToArray(), additionalContract, defaultValue, allowsNull, requiredOrder);
         }
 
+        /// <summary>
+        /// Compiles an object with exactly one key: <c>minProperties</c> and <c>maxProperties</c> of 1, a
+        /// <c>propertyNames</c> that either lists the allowed keys (<c>enum</c>) or the reserved keys
+        /// (<c>not</c> of an <c>enum</c>), and an <c>additionalProperties</c> schema for the value.
+        /// </summary>
+        private static ContractNode CompileOpenKeyObject(
+            JsonElement schema,
+            string path,
+            JsonElement? defaultValue,
+            bool allowsNull,
+            bool isRoot,
+            int depth,
+            ref int nodeCount,
+            SchemaDefinitions definitions)
+        {
+            ValidateKeywords(schema, path, "type", "minProperties", "maxProperties", "propertyNames", "additionalProperties", "description", "default");
+            if (isRoot)
+                throw new InvalidDataException("A script input schema root must be a closed object.");
+            if (ReadNonNegativeInteger(schema, "minProperties", path) != 1 || ReadNonNegativeInteger(schema, "maxProperties", path) != 1)
+                throw new InvalidDataException($"Schema '{path}' with propertyNames must declare minProperties and maxProperties of 1.");
+            if (schema.TryGetProperty("properties", out _) || schema.TryGetProperty("required", out _))
+                throw new InvalidDataException($"Schema '{path}' with propertyNames cannot declare properties.");
+
+            var names = schema.GetProperty("propertyNames");
+            if (names.ValueKind != JsonValueKind.Object)
+                throw new InvalidDataException($"Schema '{path}.propertyNames' must be an object.");
+            string[]? allowed = null;
+            string[]? reserved = null;
+            if (names.TryGetProperty("enum", out _))
+            {
+                ValidateKeywords(names, path + ".propertyNames", "enum");
+                allowed = ReadStrings(names, "enum", path + ".propertyNames")!.ToArray();
+            }
+            else if (names.TryGetProperty("not", out var not) && not.ValueKind == JsonValueKind.Object && not.TryGetProperty("enum", out _))
+            {
+                ValidateKeywords(names, path + ".propertyNames", "not");
+                ValidateKeywords(not, path + ".propertyNames.not", "enum");
+                reserved = ReadStrings(not, "enum", path + ".propertyNames.not")!.ToArray();
+            }
+            else
+            {
+                throw new InvalidDataException($"Schema '{path}.propertyNames' must be an enum of allowed keys or a not of an enum of reserved keys.");
+            }
+
+            if (!schema.TryGetProperty("additionalProperties", out var additional) || additional.ValueKind != JsonValueKind.Object)
+                throw new InvalidDataException($"Schema '{path}' with propertyNames must declare a typed additionalProperties contract.");
+            var value = Compile(additional, path + ".additionalProperties", false, depth + 1, ref nodeCount, definitions);
+            return new OpenKeyObjectNode(allowed, reserved, value, defaultValue, allowsNull);
+        }
+
         private static bool IsNullOnlySchema(JsonElement schema) =>
             schema.ValueKind == JsonValueKind.Object &&
             schema.TryGetProperty("type", out var type) &&
@@ -457,14 +509,21 @@ internal sealed class CanonicalJsonInputContract : IAIInputContract
         /// </summary>
         private static KeyedUnionNode? TryCreateKeyedUnion(ContractNode[] branches, JsonElement? defaultValue)
         {
-            var objects = new ObjectNode[branches.Length];
-            for (var index = 0; index < branches.Length; index++)
+            var closed = new List<ObjectNode>();
+            OpenKeyObjectNode? openKey = null;
+            foreach (var branch in branches)
             {
-                if (branches[index] is not ObjectNode { IsClosed: true } objectNode)
+                if (branch is ObjectNode { IsClosed: true } objectNode)
+                    closed.Add(objectNode);
+                else if (branch is OpenKeyObjectNode { Reserved: not null } open && openKey is null)
+                    openKey = open;
+                else
                     return null;
-                objects[index] = objectNode;
             }
 
+            var objects = closed.ToArray();
+            if (objects.Length == 0)
+                return null;
             var keys = new string[objects.Length];
             var cases = new Dictionary<string, ContractNode>(StringComparer.Ordinal);
             for (var index = 0; index < objects.Length; index++)
@@ -477,7 +536,15 @@ internal sealed class CanonicalJsonInputContract : IAIInputContract
                 keys[index] = key;
             }
 
-            return new KeyedUnionNode(keys, cases, defaultValue);
+            // An open-key case is selected by exclusion, so it must exclude exactly the other cases' keys.
+            if (openKey is not null && !openKey.Reserved!.ToHashSet(StringComparer.Ordinal).SetEquals(keys))
+                return null;
+            var companions = objects
+                .SelectMany(static objectNode => objectNode.Properties.Select(static property => property.Name))
+                .Where(name => !keys.Contains(name, StringComparer.Ordinal))
+                .Distinct(StringComparer.Ordinal)
+                .ToArray();
+            return new KeyedUnionNode(keys, cases, openKey, companions, defaultValue);
         }
 
         private static ContractNode CompileString(JsonElement schema, string path, JsonElement? defaultValue, bool allowsNull)
@@ -845,14 +912,63 @@ internal sealed class CanonicalJsonInputContract : IAIInputContract
     private sealed class KeyedUnionNode(
         string[] keys,
         IReadOnlyDictionary<string, ContractNode> cases,
+        OpenKeyObjectNode? openKey,
+        string[] companions,
         JsonElement? defaultValue) : ContractNode(defaultValue)
     {
         public override void WriteEffective(JsonElement value, Utf8JsonWriter writer, string path)
         {
             if (value.ValueKind == JsonValueKind.Null)
                 throw HPDGeneratedToolArgumentBinder.Error(path, "null_not_allowed", "Null is not allowed.", value);
-            var key = HPDGeneratedToolArgumentBinder.SelectUnionKey(value, path, keys);
-            cases[key].WriteEffective(value, writer, path);
+            if (openKey is null)
+            {
+                cases[HPDGeneratedToolArgumentBinder.SelectUnionKey(value, path, keys)].WriteEffective(value, writer, path);
+                return;
+            }
+
+            var key = HPDGeneratedToolArgumentBinder.SelectOpenUnionKey(value, path, keys, companions);
+            (key is null ? openKey : cases[key]).WriteEffective(value, writer, path);
+        }
+    }
+
+    /// <summary>
+    /// An object with exactly one key. Either the key is one of <paramref name="allowed"/> (an operator object),
+    /// or it is none of <paramref name="reserved"/> (the open-key case of a keyed union).
+    /// </summary>
+    private sealed class OpenKeyObjectNode(
+        string[]? allowed,
+        string[]? reserved,
+        ContractNode value,
+        JsonElement? defaultValue,
+        bool allowsNull) : ContractNode(defaultValue)
+    {
+        public string[]? Reserved { get; } = reserved;
+
+        public override void WriteEffective(JsonElement element, Utf8JsonWriter writer, string path)
+        {
+            if (element.ValueKind == JsonValueKind.Null) { NullOrThrow(element, path, allowsNull, writer); return; }
+            HPDGeneratedToolArgumentBinder.RequireObject(element, path);
+            var count = 0;
+            JsonProperty entry = default;
+            foreach (var property in element.EnumerateObject())
+            {
+                count++;
+                entry = property;
+            }
+
+            if (count != 1)
+                throw allowed is null
+                    ? HPDGeneratedToolArgumentBinder.Error(path, "open_key_requires_one_key", $"Expected an object with exactly one key; this one has {count}.", element)
+                    : HPDGeneratedToolArgumentBinder.Error(path, "open_key_value_invalid", $"Expected a literal or an object with exactly one operator key; this object has {count} keys.", element, allowed);
+            var entryPath = HPDGeneratedToolArgumentBinder.Append(path, entry.Name);
+            if (allowed is not null && Array.IndexOf(allowed, entry.Name) < 0)
+                throw HPDGeneratedToolArgumentBinder.Error(entryPath, "open_key_unknown_operator", $"Unsupported operator '{entry.Name}'.", element, allowed);
+            if (reserved is not null && Array.IndexOf(reserved, entry.Name) >= 0)
+                throw HPDGeneratedToolArgumentBinder.Error(entryPath, "open_key_reserved_key", $"The key '{entry.Name}' is reserved.", element, reserved);
+            writer.WriteStartObject();
+            writer.WritePropertyName(entry.Name);
+            value.WriteEffective(entry.Value, writer, entryPath);
+            writer.WriteEndObject();
         }
     }
 
@@ -872,7 +988,9 @@ internal sealed class CanonicalJsonInputContract : IAIInputContract
                 return;
             }
 
+            // A branch that failed on more than the JSON kind matched the value's shape best, so its error is the useful one.
             HPDToolArgumentException? first = null;
+            HPDToolArgumentException? shaped = null;
             foreach (var branch in branches)
             {
                 try
@@ -886,9 +1004,11 @@ internal sealed class CanonicalJsonInputContract : IAIInputContract
                 catch (HPDToolArgumentException exception)
                 {
                     first ??= exception;
+                    if (exception.ErrorCode != "invalid_json_kind")
+                        shaped ??= exception;
                 }
             }
-            throw first!;
+            throw shaped ?? first!;
         }
     }
 
