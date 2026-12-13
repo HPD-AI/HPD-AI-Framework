@@ -287,8 +287,8 @@ public sealed class WorkflowOutputTests
                   properties: { approved: { type: boolean } }
                   required: [approved]
             edges:
-              - { from: triage, to: billing, when: { type: FieldEquals, field: handoff_target, value: billing } }
-              - { from: triage, to: review, when: { type: FieldEquals, field: handoff_target, value: review } }
+              - { from: triage, to: billing, when: { equals: [ "${handoff_target}", billing ] } }
+              - { from: triage, to: review, when: { equals: [ "${handoff_target}", review ] } }
             """,
             HpdConfigFormat.Yaml,
             new GraphDocumentOptions { NodeKinds = [new AgentNodeKind()] })!;
