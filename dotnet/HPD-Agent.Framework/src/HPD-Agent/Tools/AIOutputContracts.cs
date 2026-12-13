@@ -3,6 +3,7 @@ using System.Globalization;
 using System.Runtime.CompilerServices;
 using System.Text;
 using System.Text.Json;
+using HPD.Agent.ToolGraph;
 using Microsoft.Extensions.AI;
 
 namespace HPD.Agent;
@@ -29,11 +30,15 @@ public sealed class AIOutputContract
     private const int MaximumReferenceDepth = 64;
     private static readonly ConditionalWeakTable<AIFunctionDeclaration, AIOutputContract?> Contracts = new();
     private readonly JsonElement _root;
+    private SchemaCursor? _cursor;
 
     private AIOutputContract(JsonElement schema)
     {
         _root = schema;
     }
+
+    /// <summary>The root of the shape, for walking paths below it with the root definitions kept.</summary>
+    internal SchemaCursor Cursor => _cursor ??= SchemaCursor.Create(_root);
 
     /// <summary>Gets the detached output schema.</summary>
     public JsonElement JsonSchema => _root;
@@ -101,84 +106,16 @@ public sealed class AIOutputContract
     public AIOutputPathResult CheckPath(string path)
     {
         ArgumentNullException.ThrowIfNull(path);
-        if (!TryParsePath(path, out var segments, out var parseError))
-            return AIOutputPathResult.Invalid("invalid_path", parseError!);
+        if (!ToolGraphPath.TryParseRelative(path, out var parsed, out var parseError))
+            return AIOutputPathResult.Invalid(parseError!.Code, parseError.Message);
 
-        var current = Expand(_root);
-        var walked = new StringBuilder();
-        foreach (var segment in segments)
+        var walk = ToolGraphPathChecker.Walk(Cursor, parsed!.Segments, path, string.Empty);
+        return walk.State switch
         {
-            if (current.Any(IsUnconstrained))
-                return AIOutputPathResult.Valid([]);
-
-            var next = new List<JsonElement>();
-            var fields = new SortedSet<string>(StringComparer.Ordinal);
-            var sawArray = false;
-            var sawObject = false;
-            foreach (var schema in current)
-            {
-                if (segment.Index is { } && AllowsType(schema, "array"))
-                {
-                    sawArray = true;
-                    if (schema.TryGetProperty("items", out var items))
-                        next.AddRange(Expand(items));
-                    else
-                        return AIOutputPathResult.Valid([]);
-                }
-                else if (segment.Name is { } name && AllowsType(schema, "object"))
-                {
-                    sawObject = true;
-                    if (schema.TryGetProperty("properties", out var properties) &&
-                        properties.ValueKind == JsonValueKind.Object &&
-                        properties.TryGetProperty(name, out var property))
-                    {
-                        next.AddRange(Expand(property));
-                        continue;
-                    }
-
-                    if (schema.TryGetProperty("properties", out properties) && properties.ValueKind == JsonValueKind.Object)
-                    {
-                        foreach (var declared in properties.EnumerateObject())
-                            fields.Add(declared.Name);
-                    }
-
-                    if (!schema.TryGetProperty("additionalProperties", out var additional) || additional.ValueKind == JsonValueKind.True)
-                        return AIOutputPathResult.Valid([]);
-                    if (additional.ValueKind == JsonValueKind.Object)
-                        next.AddRange(Expand(additional));
-                }
-            }
-
-            var here = walked.Length == 0 ? "the result" : "'" + walked + "'";
-            AppendSegment(walked, segment);
-            if (next.Count == 0)
-            {
-                string message;
-                if (segment.Name is { } missing && sawObject)
-                {
-                    message = $"'{path}' is not in this tool's output: {here} has no field '{missing}'.";
-                    if (fields.Count != 0)
-                        message += " Its fields are " + string.Join(", ", fields.Select(static field => "'" + field + "'")) + ".";
-                }
-                else if (segment.Name is not null && current.Any(schema => AllowsType(schema, "array")))
-                {
-                    message = $"'{path}' is not in this tool's output: {here} is a list; select an item with an index such as [0].";
-                }
-                else if (segment.Index is not null && !sawArray)
-                {
-                    message = $"'{path}' is not in this tool's output: {here} is not a list.";
-                }
-                else
-                {
-                    message = $"'{path}' is not in this tool's output: {here} has no fields.";
-                }
-                return AIOutputPathResult.Invalid("invalid_path", message);
-            }
-
-            current = next;
-        }
-
-        return AIOutputPathResult.Valid(current);
+            ToolGraphPathState.Invalid => AIOutputPathResult.Invalid(walk.Issue!.Code, walk.Issue.Message),
+            ToolGraphPathState.Unknown => AIOutputPathResult.Valid([]),
+            _ => AIOutputPathResult.Valid(walk.Cursor!.IsUnknown ? [] : walk.Cursor.Schemas)
+        };
     }
 
     /// <summary>Validates a published value against this output shape.</summary>
@@ -306,83 +243,7 @@ public sealed class AIOutputContract
         return true;
     }
 
-    private List<JsonElement> Expand(JsonElement schema) => Expand(schema, 0);
-
-    private List<JsonElement> Expand(JsonElement schema, int depth)
-    {
-        if (depth > MaximumReferenceDepth)
-            throw new InvalidOperationException("The output schema references itself without reaching a shape.");
-        if (schema.ValueKind == JsonValueKind.Object)
-        {
-            if (schema.TryGetProperty("$ref", out var reference))
-                return Expand(Resolve(reference.GetString()!), depth + 1);
-            foreach (var keyword in new[] { "anyOf", "oneOf" })
-            {
-                if (schema.TryGetProperty(keyword, out var branches) && branches.ValueKind == JsonValueKind.Array)
-                {
-                    return branches.EnumerateArray()
-                        .SelectMany(branch => Expand(branch, depth + 1))
-                        .Where(static branch => !IsNullOnly(branch))
-                        .ToList();
-                }
-            }
-        }
-        return [schema];
-    }
-
-    private JsonElement Resolve(string reference)
-    {
-        if (!reference.StartsWith('#'))
-            throw new InvalidOperationException($"Output schema reference '{reference}' is not document-local.");
-        var target = _root;
-        if (reference.Length > 1)
-        {
-            foreach (var encoded in reference.Substring(2).Split('/'))
-            {
-                var segment = encoded.Replace("~1", "/", StringComparison.Ordinal).Replace("~0", "~", StringComparison.Ordinal);
-                target = target.ValueKind switch
-                {
-                    JsonValueKind.Object when target.TryGetProperty(segment, out var child) => child,
-                    JsonValueKind.Array when int.TryParse(segment, NumberStyles.None, CultureInfo.InvariantCulture, out var index) &&
-                        index < target.GetArrayLength() => target[index],
-                    _ => throw new InvalidOperationException($"Output schema reference '{reference}' cannot be resolved.")
-                };
-            }
-        }
-        return target;
-    }
-
-    private static bool IsUnconstrained(JsonElement schema) =>
-        schema.ValueKind == JsonValueKind.True ||
-        schema.ValueKind == JsonValueKind.Object &&
-        !schema.TryGetProperty("type", out _) &&
-        !schema.TryGetProperty("properties", out _) &&
-        !schema.TryGetProperty("items", out _) &&
-        !schema.TryGetProperty("$ref", out _) &&
-        !schema.TryGetProperty("anyOf", out _) &&
-        !schema.TryGetProperty("oneOf", out _) &&
-        !schema.TryGetProperty("enum", out _) &&
-        !schema.TryGetProperty("const", out _);
-
-    private static bool IsNullOnly(JsonElement schema) =>
-        schema.ValueKind == JsonValueKind.Object &&
-        schema.TryGetProperty("type", out var type) &&
-        type.ValueKind == JsonValueKind.String &&
-        type.GetString() == "null";
-
-    private static bool AllowsType(JsonElement schema, string type)
-    {
-        if (schema.ValueKind != JsonValueKind.Object)
-            return false;
-        if (!schema.TryGetProperty("type", out var declared))
-            return type == "object" ? schema.TryGetProperty("properties", out _) : type == "array" && schema.TryGetProperty("items", out _);
-        return declared.ValueKind switch
-        {
-            JsonValueKind.String => declared.GetString() == type,
-            JsonValueKind.Array => declared.EnumerateArray().Any(item => item.GetString() == type),
-            _ => false
-        };
-    }
+    private JsonElement Resolve(string reference) => SchemaCursor.Resolve(_root, reference);
 
     private static bool TypeMatches(JsonElement schema, JsonElement value)
     {
@@ -428,63 +289,6 @@ public sealed class AIOutputContract
         new() { Property = path, ErrorCode = code, ErrorMessage = message };
 
     private static string Append(string path, string name) => path.Length == 0 ? name : path + "." + name;
-
-    private readonly record struct PathSegment(string? Name, int? Index);
-
-    private static void AppendSegment(StringBuilder builder, PathSegment segment)
-    {
-        if (segment.Index is { } index)
-            builder.Append('[').Append(index.ToString(CultureInfo.InvariantCulture)).Append(']');
-        else
-        {
-            if (builder.Length != 0)
-                builder.Append('.');
-            builder.Append(segment.Name);
-        }
-    }
-
-    private static bool TryParsePath(string path, out List<PathSegment> segments, out string? error)
-    {
-        segments = [];
-        error = null;
-        if (path.Length == 0)
-            return true;
-        foreach (var part in path.Split('.'))
-        {
-            var name = part;
-            var bracket = part.IndexOf('[', StringComparison.Ordinal);
-            if (bracket >= 0)
-                name = part.Substring(0, bracket);
-            if (name.Length == 0 && bracket != 0)
-            {
-                error = $"'{path}' is not a valid path: it has an empty segment.";
-                return false;
-            }
-
-            if (name.Length != 0)
-            {
-                segments.Add(int.TryParse(name, NumberStyles.None, CultureInfo.InvariantCulture, out var numeric)
-                    ? new PathSegment(name, numeric)
-                    : new PathSegment(name, null));
-            }
-
-            var rest = bracket >= 0 ? part.Substring(bracket) : string.Empty;
-            while (rest.Length != 0)
-            {
-                var close = rest.IndexOf(']', StringComparison.Ordinal);
-                if (rest[0] != '[' || close < 2 ||
-                    !int.TryParse(rest.AsSpan(1, close - 1), NumberStyles.None, CultureInfo.InvariantCulture, out var index))
-                {
-                    error = $"'{path}' is not a valid path: list indexes are written as [0].";
-                    return false;
-                }
-                segments.Add(new PathSegment(null, index));
-                rest = rest.Substring(close + 1);
-            }
-        }
-
-        return true;
-    }
 }
 
 /// <summary>The result of checking a path against an <see cref="AIOutputContract"/>.</summary>
