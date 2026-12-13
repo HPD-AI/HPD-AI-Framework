@@ -8,9 +8,19 @@ namespace HPD.Agent.ToolGraph;
 /// <param name="Path">Where in the plan, JSON-path style: <c>steps[2].args.id</c>.</param>
 /// <param name="Message">What is wrong.</param>
 /// <param name="Hint">How to fix it, when known.</param>
-/// <param name="Corrected">The full corrected plan when one can be derived. Always null until repair exists.</param>
-internal sealed record ToolGraphPlanError(string Code, string Path, string Message, string? Hint = null, JsonElement? Corrected = null)
+/// <param name="Corrected">The full corrected plan when one can be derived: the plan after repair, which passes checking.</param>
+/// <param name="AffectedSteps">For <c>replan_required</c>: the paths of the steps that call a hidden tool.</param>
+/// <param name="Activations">For <c>replan_required</c>: how each capability activation ended.</param>
+internal sealed record ToolGraphPlanError(
+    string Code,
+    string Path,
+    string Message,
+    string? Hint = null,
+    JsonElement? Corrected = null,
+    IReadOnlyList<string>? AffectedSteps = null,
+    IReadOnlyList<ActivationOutcome>? Activations = null)
 {
+    public const string ReplanRequired = "replan_required";
     public const string InvalidPlan = "invalid_plan";
     public const string UnknownTool = "unknown_tool";
     public const string UnknownStep = "unknown_step";
@@ -34,4 +44,18 @@ internal interface IToolGraphCatalog
 internal sealed class BodyToolGraphCatalog(BodyInvocationScope scope) : IToolGraphCatalog
 {
     public AIFunction? Find(string name) => scope.FindTool(name);
+}
+
+/// <summary>Activates the capabilities hidden tools are behind (048 section 9.3); the only side effect of plan validation.</summary>
+internal interface IToolGraphActivation
+{
+    /// <summary>Activates the capabilities the exact, unique names resolve to; one outcome per capability.</summary>
+    Task<IReadOnlyList<ActivationOutcome>> ActivateAsync(IReadOnlyCollection<string> names, CancellationToken cancellationToken);
+}
+
+/// <summary>Activation through the invocation scope of the body that checks the plan.</summary>
+internal sealed class BodyToolGraphActivation(BodyInvocationScope scope) : IToolGraphActivation
+{
+    public Task<IReadOnlyList<ActivationOutcome>> ActivateAsync(IReadOnlyCollection<string> names, CancellationToken cancellationToken) =>
+        scope.ActivateAsync(names, cancellationToken);
 }
