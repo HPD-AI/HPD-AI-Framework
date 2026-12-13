@@ -1,3 +1,4 @@
+using HPD.Graph.Core.Expressions;
 using System.Collections.Concurrent;
 using System.Runtime.CompilerServices;
 using System.Threading.Channels;
@@ -2849,7 +2850,7 @@ public partial class GraphOrchestrator<TContext> : IGraphOrchestrator<TContext>
                 .Where(context.Channels.Contains)
                 .Select(name => context.Channels[name].Get<Dictionary<string, object>>())
                 .FirstOrDefault(values => values is not null);
-            if (!ConditionValues.TryRead(node.MapOver, before, context, out over) || over is null)
+            if (!ExpressionValues.TryRead(node.MapOver, before, context, out over) || over is null)
                 throw new InvalidOperationException($"Map node '{node.Id}' found nothing at '{node.MapOver}'.");
             inputChannelName = node.MapOver;
         }

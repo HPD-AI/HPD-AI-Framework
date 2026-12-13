@@ -1,3 +1,4 @@
+using HPD.Graph.Core.Expressions;
 using System.Globalization;
 using System.Text.Json;
 using HPD.Graph.Abstractions.Artifacts;
@@ -757,7 +758,7 @@ public sealed class GraphConfigCompiler
 
         var converted = GraphJsonValue.ToObject(value);
         // Preserve the original JSON only when converting it would round a comparison operand.
-        return value.ValueKind == JsonValueKind.Number && !ConditionValues.AreEqual(value, converted, ignoreCase: false)
+        return value.ValueKind == JsonValueKind.Number && !ExpressionValues.AreEqual(value, converted, ignoreCase: false)
             ? value.Clone()
             : converted;
     }

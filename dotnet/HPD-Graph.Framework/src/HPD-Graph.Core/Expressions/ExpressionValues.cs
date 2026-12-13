@@ -1,19 +1,20 @@
 using System.Collections;
 using System.Globalization;
-using System.Numerics;
 using System.Text.Json;
 using HPD.Graph.Abstractions.Context;
-using HPD.Graph.Core.Expressions;
+using HPD.Graph.Abstractions.Expressions;
+using HPD.Graph.Core.Orchestration;
 
-namespace HPD.Graph.Core.Orchestration;
+namespace HPD.Graph.Core.Expressions;
 
 /// <summary>
-/// Finds the values a condition names and compares them. Values of different kinds (text, number, boolean, list,
-/// object) are never equal or ordered.
+/// Reads the values expressions work on and compares them. A value is null, a boolean, a number (any .NET number,
+/// a JSON number or an <see cref="ExactNumber"/>), text, a date-time, a date, a duration, a list or an object.
+/// Values of different kinds are never equal or ordered.
 /// </summary>
-internal static class ConditionValues
+internal static class ExpressionValues
 {
-    internal enum Kind { Null, Boolean, Number, Text, List, Object }
+    internal enum Kind { Null, Boolean, Number, Text, DateTime, Date, Duration, List, Object }
 
     /// <summary>
     /// Reads a path: a field of the source node's outputs (nested fields separated by dots), <c>$nodes.id.field</c>
@@ -59,7 +60,8 @@ internal static class ConditionValues
         return nodeOutputs is not null && TryReadFrom(nodeOutputs, path, out value);
     }
 
-    private static bool TryReadFrom(object? container, string path, out object? value)
+    /// <summary>Reads a field, or nested fields separated by dots, of a value.</summary>
+    internal static bool TryReadFrom(object? container, string path, out object? value)
     {
         if (TryMember(container, path, out value))
             return true;
@@ -107,12 +109,35 @@ internal static class ConditionValues
             _ => Kind.Object
         },
         bool => Kind.Boolean,
-        byte or sbyte or short or ushort or int or uint or long or ulong or float or double or decimal => Kind.Number,
-        string or char or Enum or Guid or Uri or DateTime or DateTimeOffset or TimeSpan or DateOnly or TimeOnly =>
-            Kind.Text,
+        ExactNumber or byte or sbyte or short or ushort or int or uint or long or ulong or float or double or decimal
+            or System.Numerics.BigInteger or Int128 or UInt128 => Kind.Number,
+        DateTime or DateTimeOffset => Kind.DateTime,
+        DateOnly => Kind.Date,
+        TimeSpan => Kind.Duration,
+        string or char or Enum or Guid or Uri or TimeOnly => Kind.Text,
         IDictionary or IReadOnlyDictionary<string, object> => Kind.Object,
         IEnumerable => Kind.List,
         _ => Kind.Object
+    };
+
+    internal static ExpressionTypes TypeOf(Kind kind) => kind switch
+    {
+        Kind.Null => ExpressionTypes.Null,
+        Kind.Boolean => ExpressionTypes.Boolean,
+        Kind.Number => ExpressionTypes.Number,
+        Kind.Text => ExpressionTypes.Text,
+        Kind.DateTime => ExpressionTypes.DateTime,
+        Kind.Date => ExpressionTypes.Date,
+        Kind.Duration => ExpressionTypes.Duration,
+        Kind.List => ExpressionTypes.List,
+        _ => ExpressionTypes.Object
+    };
+
+    /// <summary>The name of a value's type, for messages.</summary>
+    internal static string Describe(Kind kind) => kind switch
+    {
+        Kind.DateTime => "date-time",
+        _ => kind.ToString().ToLowerInvariant()
     };
 
     internal static string? Text(object? value) => value switch
@@ -124,20 +149,36 @@ internal static class ConditionValues
         _ => value.ToString()
     };
 
-    private static bool Boolean(object value) =>
+    internal static bool Boolean(object value) =>
         value is JsonElement element ? element.ValueKind == JsonValueKind.True : (bool)value;
+
+    /// <summary>A number value as an exact number.</summary>
+    internal static ExactNumber Number(object value) =>
+        value as ExactNumber? ?? ExactNumber.FromParts(NumberParts.Read(value));
 
     private static int CompareNumbers(object left, object right) =>
         NumberParts.Compare(NumberParts.Read(left), NumberParts.Read(right));
 
     internal static IReadOnlyList<object?> Items(object? value) => value switch
     {
+        IReadOnlyList<object?> list => list,
         JsonElement { ValueKind: JsonValueKind.Array } element =>
             element.EnumerateArray().Select(item => (object?)item).ToList(),
         IEnumerable items when value is not string => items.Cast<object?>().ToList(),
         _ => []
     };
 
+    /// <summary>The fields of an object value, when they can be read.</summary>
+    internal static IReadOnlyList<KeyValuePair<string, object?>>? Members(object? value) => value switch
+    {
+        JsonElement { ValueKind: JsonValueKind.Object } element =>
+            element.EnumerateObject().Select(property => new KeyValuePair<string, object?>(property.Name, property.Value)).ToList(),
+        IReadOnlyDictionary<string, object> map => map.Select(pair => new KeyValuePair<string, object?>(pair.Key, pair.Value)).ToList(),
+        IDictionary map => map.Keys.Cast<object>().Select(key => new KeyValuePair<string, object?>(Text(key)!, map[key])).ToList(),
+        _ => null
+    };
+
+    /// <summary>Deep equality. Values of different kinds are not equal.</summary>
     internal static bool AreEqual(object? left, object? right, bool ignoreCase)
     {
         var kind = KindOf(left);
@@ -150,14 +191,26 @@ internal static class ConditionValues
             Kind.Number => CompareNumbers(left!, right!) == 0,
             Kind.Text => string.Equals(
                 Text(left), Text(right), ignoreCase ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal),
+            Kind.DateTime or Kind.Date or Kind.Duration => Compare(left, right, ignoreCase) == 0,
             Kind.List => Items(left) is var first && Items(right) is var second && first.Count == second.Count &&
                 first.Zip(second).All(pair => AreEqual(pair.First, pair.Second, ignoreCase)),
-            _ => Equals(left, right) ||
-                left is JsonElement a && right is JsonElement b && JsonElement.DeepEquals(a, b)
+            _ => ObjectsAreEqual(left!, right!, ignoreCase)
         };
     }
 
-    /// <summary>Orders two numbers or two texts; null for anything else.</summary>
+    private static bool ObjectsAreEqual(object left, object right, bool ignoreCase)
+    {
+        if (Equals(left, right))
+            return true;
+        if (Members(left) is not { } first || Members(right) is not { } second || first.Count != second.Count)
+            return false;
+        var byName = new Dictionary<string, object?>(StringComparer.Ordinal);
+        foreach (var (name, value) in second)
+            byName[name] = value;
+        return first.All(pair => byName.TryGetValue(pair.Key, out var other) && AreEqual(pair.Value, other, ignoreCase));
+    }
+
+    /// <summary>Orders two values of one ordered kind; null for anything else.</summary>
     internal static int? Compare(object? left, object? right, bool ignoreCase)
     {
         var kind = KindOf(left);
@@ -166,12 +219,25 @@ internal static class ConditionValues
         return kind switch
         {
             Kind.Number => CompareNumbers(left!, right!),
-            Kind.Text => string.Compare(
-                Text(left), Text(right), ignoreCase ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal),
+            Kind.Text => Math.Sign(string.Compare(
+                Text(left), Text(right), ignoreCase ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal)),
+            Kind.DateTime => Instant(left!).CompareTo(Instant(right!)),
+            Kind.Date => ((DateOnly)left!).CompareTo((DateOnly)right!),
+            Kind.Duration => ((TimeSpan)left!).CompareTo((TimeSpan)right!),
             _ => null
         };
     }
 
+    // A date-time without an offset is taken as UTC.
+    private static DateTimeOffset Instant(object value) => value switch
+    {
+        DateTimeOffset offset => offset,
+        DateTime { Kind: DateTimeKind.Unspecified } time => new DateTimeOffset(time, TimeSpan.Zero),
+        DateTime time => new DateTimeOffset(time.ToUniversalTime(), TimeSpan.Zero),
+        _ => throw new InvalidOperationException($"{value} is not a date-time.")
+    };
+
+    /// <summary>Null, blank text, an empty list or an object without fields.</summary>
     internal static bool IsEmpty(object? value) => KindOf(value) switch
     {
         Kind.Null => true,
@@ -181,14 +247,8 @@ internal static class ConditionValues
         {
             JsonElement element => !element.EnumerateObject().Any(),
             ICollection collection => collection.Count == 0,
-            _ => false
+            _ => Members(value) is { Count: 0 }
         },
         _ => false
     };
-}
-
-/// <summary>The channel a node's outputs are written to.</summary>
-internal static class GraphOutputChannels
-{
-    internal static string Name(string nodeId, int port = 0) => $"node_output:{nodeId}:port:{port}";
 }

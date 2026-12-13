@@ -1,3 +1,4 @@
+using HPD.Graph.Core.Expressions;
 using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
@@ -45,7 +46,7 @@ public static partial class NodeTemplate
         {
             var name = match.Groups[1].Value;
             if (name.StartsWith(InputPrefix, StringComparison.Ordinal))
-                return ConditionValues.TryRead(name, null, context, out var input) ? Write(input) : string.Empty;
+                return ExpressionValues.TryRead(name, null, context, out var input) ? Write(input) : string.Empty;
 
             var parts = name.Split('.', 2);
             // The latest result, which a loop keeps when it clears a node's outputs to run it again.
@@ -58,7 +59,7 @@ public static partial class NodeTemplate
             }
 
             if (parts.Length == 2)
-                return ConditionValues.TryRead(parts[1], outputs, context, out var field) ? Write(field) : string.Empty;
+                return ExpressionValues.TryRead(parts[1], outputs, context, out var field) ? Write(field) : string.Empty;
             if (formatOutputs is not null)
                 return formatOutputs(outputs);
             return Write(outputs.Count == 1 ? outputs.Values.First() : outputs);

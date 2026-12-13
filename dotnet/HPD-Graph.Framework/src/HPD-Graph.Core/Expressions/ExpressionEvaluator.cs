@@ -1,0 +1,324 @@
+using System.Diagnostics;
+using System.Text.Json;
+using HPD.Graph.Abstractions.Context;
+using HPD.Graph.Abstractions.Expressions;
+using HPD.Graph.Abstractions.Graph;
+
+namespace HPD.Graph.Core.Expressions;
+
+/// <summary>What an expression reads, and the bounds it runs within.</summary>
+public sealed record ExpressionScope
+{
+    /// <summary>The outputs paths without a <c>$</c> prefix read: the source node's, for an edge.</summary>
+    public IReadOnlyDictionary<string, object>? Outputs { get; init; }
+
+    /// <summary>The running graph, for <c>$nodes.</c> and <c>$input.</c> paths and registered functions.</summary>
+    public IGraphContext? Graph { get; init; }
+
+    /// <summary>The edge whose condition is evaluated, when it is one.</summary>
+    public Edge? Edge { get; init; }
+
+    public ExpressionLimits Limits { get; init; } = ExpressionLimits.Default;
+
+    public ExpressionRegistry Registry { get; init; } = ExpressionRegistry.BuiltIn;
+}
+
+/// <summary>
+/// Evaluates expressions. Every operator is pure; an expression produces a value or fails with an
+/// <see cref="ExpressionException"/> naming one error code.
+/// </summary>
+public static class ExpressionEvaluator
+{
+    /// <summary>
+    /// The value of an expression: null, a boolean, an <see cref="ExactNumber"/> or another number read from the
+    /// graph's data, text, a date-time, date or duration, a list or an object.
+    /// </summary>
+    public static object? Evaluate(Expression expression, ExpressionScope scope)
+    {
+        ArgumentNullException.ThrowIfNull(expression);
+        ArgumentNullException.ThrowIfNull(scope);
+        var value = new Evaluation(scope).Evaluate(expression, depth: 0);
+        return value is Missing
+            ? throw new ExpressionException(ExpressionErrorCode.MissingValue,
+                $"'{((PathExpression)expression).Path}' does not exist.")
+            : value;
+    }
+
+    /// <summary>Whether a condition holds. A condition that does not compute a boolean is <c>type_mismatch</c>.</summary>
+    public static bool Test(Expression expression, ExpressionScope scope)
+    {
+        var value = Evaluate(expression, scope);
+        return ExpressionValues.KindOf(value) == ExpressionValues.Kind.Boolean
+            ? ExpressionValues.Boolean(value!)
+            : throw new ExpressionException(ExpressionErrorCode.TypeMismatch,
+                $"A condition computes a boolean; '{expression.GetDescription()}' computes " +
+                $"{ExpressionValues.Describe(ExpressionValues.KindOf(value))}.");
+    }
+}
+
+/// <summary>The value of a path that does not exist.</summary>
+internal sealed class Missing
+{
+    internal static readonly Missing Value = new();
+
+    private Missing()
+    {
+    }
+}
+
+/// <summary>One evaluation of one expression: its bounds and the items of the list operators it is inside.</summary>
+internal sealed class Evaluation
+{
+    private readonly long _started = Stopwatch.GetTimestamp();
+    private readonly Stack<object?> _items = new();
+    private int _nodes;
+
+    internal Evaluation(ExpressionScope scope)
+    {
+        Scope = scope;
+    }
+
+    internal ExpressionScope Scope { get; }
+
+    internal ExpressionLimits Limits => Scope.Limits;
+
+    /// <summary>The value of an expression, or <see cref="Missing.Value"/> for a path that does not exist.</summary>
+    internal object? Evaluate(Expression expression, int depth)
+    {
+        switch (expression)
+        {
+            case LiteralExpression literal:
+                return literal.Value;
+            case PathExpression path:
+                return ExpressionValues.TryRead(path.Path, Scope.Outputs, Scope.Graph, out var read) ? read : Missing.Value;
+            case ItemExpression item:
+                if (_items.Count == 0)
+                    throw new ExpressionException(ExpressionErrorCode.InvalidArgument,
+                        "An item is read only inside a list operator.");
+                var current = _items.Peek();
+                if (item.Path is null)
+                    return current;
+                return ExpressionValues.TryReadFrom(current, item.Path, out var field) ? field : Missing.Value;
+            case OperatorExpression op:
+                if (depth >= Limits.Depth)
+                    throw Exceeded(ExpressionLimits.DepthName, $"Expressions nest at most {Limits.Depth} deep.");
+                if (++_nodes > Limits.Nodes)
+                    throw Exceeded(ExpressionLimits.NodesName, $"An expression has at most {Limits.Nodes} operators.");
+                CheckTime();
+                return Apply(op, depth);
+            default:
+                throw new ArgumentException($"Unknown expression {expression.GetType().Name}.", nameof(expression));
+        }
+    }
+
+    private object? Apply(OperatorExpression op, int depth)
+    {
+        if (!Scope.Registry.TryResolve(op.Operator, out var descriptor, out var implementation))
+            throw new ExpressionException(ExpressionErrorCode.UnknownOperator,
+                $"No operator or registered function is named '{op.Operator}'.", op.Operator);
+        var operands = ExpressionSyntax.Operands(op, descriptor);
+        if (operands.Count < descriptor.MinArity || (descriptor.MaxArity is { } max && operands.Count > max))
+            throw new ExpressionException(ExpressionErrorCode.Arity,
+                $"'{op.Operator}' takes {ExpressionRegistry.DescribeArity(descriptor)}, not {operands.Count}.", op.Operator);
+        var call = new OperatorCall(this, descriptor, operands, ExpressionSyntax.Options(op, descriptor), depth + 1);
+        try
+        {
+            return implementation(call);
+        }
+        catch (ExpressionException)
+        {
+            throw;
+        }
+        catch (DivideByZeroException)
+        {
+            throw new ExpressionException(ExpressionErrorCode.DivisionByZero, $"'{op.Operator}' divides by zero.", op.Operator);
+        }
+        catch (OverflowException)
+        {
+            throw new ExpressionException(ExpressionErrorCode.NumberOutOfRange,
+                $"'{op.Operator}' computes a number out of range.", op.Operator);
+        }
+    }
+
+    /// <summary>Evaluates <paramref name="expression"/> with <paramref name="item"/> as the current item.</summary>
+    internal object? WithItem(object? item, Expression expression, int depth)
+    {
+        _items.Push(item);
+        try
+        {
+            return Evaluate(expression, depth);
+        }
+        finally
+        {
+            _items.Pop();
+        }
+    }
+
+    /// <summary>The time left to evaluate, failing when there is none.</summary>
+    internal TimeSpan CheckTime()
+    {
+        var left = Limits.EvaluationTime - Stopwatch.GetElapsedTime(_started);
+        return left > TimeSpan.Zero
+            ? left
+            : throw Exceeded(ExpressionLimits.EvaluationTimeName,
+                $"An expression is evaluated in at most {Limits.EvaluationTime.TotalMilliseconds} ms.");
+    }
+
+    internal ExpressionException Exceeded(string limit, string message) =>
+        new(ExpressionErrorCode.LimitExceeded, message, limit: limit);
+}
+
+/// <summary>One application of an operator: its operands, options and the checks every operator shares.</summary>
+internal sealed class OperatorCall
+{
+    private readonly Evaluation _evaluation;
+    private readonly int _depth;
+    private readonly object?[] _values;
+    private readonly bool[] _evaluated;
+
+    internal OperatorCall(
+        Evaluation evaluation,
+        OperatorDescriptor descriptor,
+        IReadOnlyList<Expression> operands,
+        JsonElement? options,
+        int depth)
+    {
+        _evaluation = evaluation;
+        _depth = depth;
+        Descriptor = descriptor;
+        Operands = operands;
+        Options = options;
+        _values = new object?[operands.Count];
+        _evaluated = new bool[operands.Count];
+    }
+
+    internal OperatorDescriptor Descriptor { get; }
+
+    internal string Name => Descriptor.Name;
+
+    internal IReadOnlyList<Expression> Operands { get; }
+
+    internal JsonElement? Options { get; }
+
+    internal int Count => Operands.Count;
+
+    internal ExpressionLimits Limits => _evaluation.Limits;
+
+    internal ExpressionScope Scope => _evaluation.Scope;
+
+    internal TimeSpan TimeLeft() => _evaluation.CheckTime();
+
+    /// <summary>
+    /// The value of an operand, checked: a missing path or null is <c>missing_value</c> unless the operator accepts it,
+    /// and a value of a type the operand does not take is <c>type_mismatch</c>. Missing values come back as
+    /// <see cref="Missing.Value"/> to an operator that accepts them.
+    /// </summary>
+    internal object? Value(int index)
+    {
+        if (_evaluated[index])
+            return _values[index];
+        var value = _evaluation.Evaluate(Operands[index], _depth);
+        var type = Descriptor.OperandType(index);
+        if (value is Missing)
+        {
+            if (!Descriptor.AcceptsMissing)
+                throw Error(ExpressionErrorCode.MissingValue, $"{Describe(index)} does not exist.");
+        }
+        else
+        {
+            var kind = ExpressionValues.KindOf(value);
+            if (kind == ExpressionValues.Kind.Null)
+            {
+                if (!Descriptor.AcceptsMissing && !type.HasFlag(ExpressionTypes.Null))
+                    throw Error(ExpressionErrorCode.MissingValue, $"{Describe(index)} is null.");
+            }
+            else if ((type & ExpressionValues.TypeOf(kind)) == 0)
+            {
+                throw Error(ExpressionErrorCode.TypeMismatch,
+                    $"{Describe(index)} is {ExpressionValues.Describe(kind)}; '{Name}' takes {DescribeTypes(type)} there.");
+            }
+            if (kind == ExpressionValues.Kind.List)
+                CheckLength(ExpressionValues.Items(value).Count);
+        }
+        _values[index] = value;
+        _evaluated[index] = true;
+        return value;
+    }
+
+    internal ExpressionValues.Kind Kind(int index) => ExpressionValues.KindOf(Value(index));
+
+    internal bool Boolean(int index) => ExpressionValues.Boolean(Value(index)!);
+
+    internal string Text(int index) => ExpressionValues.Text(Value(index))!;
+
+    internal ExactNumber Number(int index) => ExpressionValues.Number(Value(index)!);
+
+    internal IReadOnlyList<object?> List(int index) => ExpressionValues.Items(Value(index));
+
+    /// <summary>An operand that must be a whole number within <see cref="int"/> range and at least <paramref name="minimum"/>.</summary>
+    internal int Integer(int index, int minimum = 0)
+    {
+        var number = Number(index);
+        return number.TryGetInt32(out var value) && value >= minimum
+            ? value
+            : throw Error(ExpressionErrorCode.InvalidArgument,
+                $"{Describe(index)} is {number}; '{Name}' takes a whole number of at least {minimum} there.");
+    }
+
+    /// <summary>Evaluates an operand with a current item, for list operators.</summary>
+    internal object? ValueFor(int index, object? item) => _evaluation.WithItem(item, Operands[index], _depth);
+
+    internal bool IgnoreCase =>
+        Options is { } options && options.TryGetProperty("ignoreCase", out var value) && value.ValueKind == JsonValueKind.True;
+
+    internal string? TextOption(string name) =>
+        Options is { } options && options.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.String
+            ? value.GetString()
+            : null;
+
+    internal StringComparison Comparison => IgnoreCase ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+
+    internal ExactNumber Result(ExactNumber number) =>
+        number.FitsIn(Limits.IntegerBits)
+            ? number
+            : throw Error(ExpressionErrorCode.NumberOutOfRange,
+                $"'{Name}' computes a number larger than {Limits.IntegerBits} bits.");
+
+    internal void CheckLength(int length)
+    {
+        if (length > Limits.ListLength)
+            throw new ExpressionException(ExpressionErrorCode.LimitExceeded,
+                $"'{Name}' meets a list or text of {length} items; the limit is {Limits.ListLength}.", Name,
+                ExpressionLimits.ListLengthName);
+    }
+
+    /// <summary>Operands of one type: comparing values of different types is <c>type_mismatch</c>.</summary>
+    internal void SameKind(params int[] indexes)
+    {
+        var first = Kind(indexes[0]);
+        foreach (var index in indexes.Skip(1))
+        {
+            var kind = Kind(index);
+            if (kind != first)
+                throw Error(ExpressionErrorCode.TypeMismatch,
+                    $"'{Name}' compares {ExpressionValues.Describe(first)} with {ExpressionValues.Describe(kind)}.");
+        }
+    }
+
+    internal ExpressionException Error(ExpressionErrorCode code, string message) => new(code, message, Name);
+
+    private string Describe(int index) =>
+        Operands[index] is PathExpression path ? $"'{path.Path}'" : $"Operand {index + 1} of '{Name}'";
+
+    internal static string DescribeTypes(ExpressionTypes types)
+    {
+        if (types == ExpressionTypes.Any)
+            return "any value";
+        if (types == ExpressionTypes.Value)
+            return "any value but null";
+        return string.Join(" or ", Enum.GetValues<ExpressionTypes>()
+            .Where(flag => flag is not (ExpressionTypes.None or ExpressionTypes.Any or ExpressionTypes.Value or ExpressionTypes.Ordered) &&
+                           types.HasFlag(flag))
+            .Select(flag => flag == ExpressionTypes.DateTime ? "date-time" : flag.ToString().ToLowerInvariant()));
+    }
+}

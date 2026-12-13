@@ -9,7 +9,7 @@ using Microsoft.CodeAnalysis.Text;
 namespace HPD.Graph.SourceGenerator;
 
 /// <summary>
-/// Generates <c>ExpressionOperators.All</c> and <c>ExpressionOperators.Find</c> from the <c>[ExpressionOperator]</c>
+/// Generates <c>ExpressionOperators.Descriptors</c> and <c>ExpressionOperators.Find</c> from the <c>[ExpressionOperator]</c>
 /// and <c>[ExpressionOption]</c> attributes on the operator name constants, in the compilation that declares
 /// <c>HPD.Graph.Abstractions.Expressions.ExpressionOperators</c>. The attributes are the only declaration of the
 /// built-in operators; other generators read the same attributes from metadata.
@@ -61,7 +61,7 @@ public sealed class ExpressionOperatorTableGenerator : IIncrementalGenerator
         builder.AppendLine("        global::System.Linq.Enumerable.ToDictionary(_all, descriptor => descriptor.Name, global::System.StringComparer.Ordinal);");
         builder.AppendLine();
         builder.AppendLine("    /// <summary>Every built-in operator, in declaration order.</summary>");
-        builder.AppendLine("    public static global::System.Collections.Generic.IReadOnlyList<OperatorDescriptor> All => _all;");
+        builder.AppendLine("    public static global::System.Collections.Generic.IReadOnlyList<OperatorDescriptor> Descriptors => _all;");
         builder.AppendLine();
         builder.AppendLine("    /// <summary>The built-in operator named <paramref name=\"name\"/>, if there is one.</summary>");
         builder.AppendLine("    public static OperatorDescriptor? Find(string name) => _byName.TryGetValue(name, out var descriptor) ? descriptor : null;");

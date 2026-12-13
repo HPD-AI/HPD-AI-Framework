@@ -1,3 +1,4 @@
+using HPD.Graph.Core.Expressions;
 using System.Collections.Concurrent;
 using System.Text.RegularExpressions;
 using HPD.Graph.Abstractions.Context;
@@ -130,13 +131,13 @@ public static class ConditionEvaluator
     private static bool EvaluateField(
         EdgeCondition condition, Dictionary<string, object>? nodeOutputs, IGraphContext? context)
     {
-        var found = ConditionValues.TryRead(condition.Field, nodeOutputs, context, out var field);
+        var found = ExpressionValues.TryRead(condition.Field, nodeOutputs, context, out var field);
         switch (condition.Type)
         {
             case ConditionType.FieldExists:
-                return found && ConditionValues.KindOf(field) != ConditionValues.Kind.Null;
+                return found && ExpressionValues.KindOf(field) != ExpressionValues.Kind.Null;
             case ConditionType.FieldNotExists:
-                return !found || ConditionValues.KindOf(field) == ConditionValues.Kind.Null;
+                return !found || ExpressionValues.KindOf(field) == ExpressionValues.Kind.Null;
         }
 
         if (!found)
@@ -145,18 +146,18 @@ public static class ConditionEvaluator
         switch (condition.Type)
         {
             case ConditionType.FieldIsEmpty:
-                return ConditionValues.IsEmpty(field);
+                return ExpressionValues.IsEmpty(field);
             case ConditionType.FieldIsNotEmpty:
-                return !ConditionValues.IsEmpty(field);
+                return !ExpressionValues.IsEmpty(field);
             case ConditionType.IsTrue:
-                return ConditionValues.AreEqual(field, true, ignoreCase: false);
+                return ExpressionValues.AreEqual(field, true, ignoreCase: false);
             case ConditionType.IsFalse:
-                return ConditionValues.AreEqual(field, false, ignoreCase: false);
+                return ExpressionValues.AreEqual(field, false, ignoreCase: false);
         }
 
         var value = condition.Value;
         if (condition.ValuePath is not null &&
-            !ConditionValues.TryRead(condition.ValuePath, nodeOutputs, context, out value))
+            !ExpressionValues.TryRead(condition.ValuePath, nodeOutputs, context, out value))
         {
             return false;
         }
@@ -164,45 +165,45 @@ public static class ConditionEvaluator
         var ignoreCase = condition.IgnoreCase ||
             ParseRegexOptions(condition.RegexOptions).HasFlag(RegexOptions.IgnoreCase);
         var comparison = ignoreCase ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
-        var fieldKind = ConditionValues.KindOf(field);
-        var valueKind = ConditionValues.KindOf(value);
-        var texts = fieldKind == ConditionValues.Kind.Text && valueKind == ConditionValues.Kind.Text;
+        var fieldKind = ExpressionValues.KindOf(field);
+        var valueKind = ExpressionValues.KindOf(value);
+        var texts = fieldKind == ExpressionValues.Kind.Text && valueKind == ExpressionValues.Kind.Text;
         bool FieldHolds(object? item) =>
-            ConditionValues.Items(field).Any(candidate => ConditionValues.AreEqual(candidate, item, ignoreCase));
+            ExpressionValues.Items(field).Any(candidate => ExpressionValues.AreEqual(candidate, item, ignoreCase));
         bool ValueHolds() =>
-            ConditionValues.Items(value).Any(item => ConditionValues.AreEqual(field, item, ignoreCase));
+            ExpressionValues.Items(value).Any(item => ExpressionValues.AreEqual(field, item, ignoreCase));
 
         IReadOnlyList<object?> ContainmentValues() =>
-            valueKind == ConditionValues.Kind.List ? ConditionValues.Items(value) : [value];
+            valueKind == ExpressionValues.Kind.List ? ExpressionValues.Items(value) : [value];
 
         return condition.Type switch
         {
-            ConditionType.FieldEquals => ConditionValues.AreEqual(field, value, ignoreCase),
+            ConditionType.FieldEquals => ExpressionValues.AreEqual(field, value, ignoreCase),
             // A different kind is not comparable, so it is neither equal nor unequal. Null is comparable with anything.
             ConditionType.FieldNotEquals =>
-                (fieldKind == valueKind || fieldKind == ConditionValues.Kind.Null || valueKind == ConditionValues.Kind.Null) &&
-                !ConditionValues.AreEqual(field, value, ignoreCase),
-            ConditionType.FieldGreaterThan => ConditionValues.Compare(field, value, ignoreCase) > 0,
-            ConditionType.FieldGreaterThanOrEqual => ConditionValues.Compare(field, value, ignoreCase) >= 0,
-            ConditionType.FieldLessThan => ConditionValues.Compare(field, value, ignoreCase) < 0,
-            ConditionType.FieldLessThanOrEqual => ConditionValues.Compare(field, value, ignoreCase) <= 0,
+                (fieldKind == valueKind || fieldKind == ExpressionValues.Kind.Null || valueKind == ExpressionValues.Kind.Null) &&
+                !ExpressionValues.AreEqual(field, value, ignoreCase),
+            ConditionType.FieldGreaterThan => ExpressionValues.Compare(field, value, ignoreCase) > 0,
+            ConditionType.FieldGreaterThanOrEqual => ExpressionValues.Compare(field, value, ignoreCase) >= 0,
+            ConditionType.FieldLessThan => ExpressionValues.Compare(field, value, ignoreCase) < 0,
+            ConditionType.FieldLessThanOrEqual => ExpressionValues.Compare(field, value, ignoreCase) <= 0,
             ConditionType.FieldContains => texts
-                ? ConditionValues.Text(field)!.Contains(ConditionValues.Text(value)!, comparison)
-                : fieldKind == ConditionValues.Kind.List && FieldHolds(value),
+                ? ExpressionValues.Text(field)!.Contains(ExpressionValues.Text(value)!, comparison)
+                : fieldKind == ExpressionValues.Kind.List && FieldHolds(value),
             ConditionType.FieldStartsWith =>
-                texts && ConditionValues.Text(field)!.StartsWith(ConditionValues.Text(value)!, comparison),
+                texts && ExpressionValues.Text(field)!.StartsWith(ExpressionValues.Text(value)!, comparison),
             ConditionType.FieldEndsWith =>
-                texts && ConditionValues.Text(field)!.EndsWith(ConditionValues.Text(value)!, comparison),
+                texts && ExpressionValues.Text(field)!.EndsWith(ExpressionValues.Text(value)!, comparison),
             ConditionType.FieldMatchesRegex => texts && Matches(
-                ConditionValues.Text(field)!,
-                ConditionValues.Text(value)!,
+                ExpressionValues.Text(field)!,
+                ExpressionValues.Text(value)!,
                 ParseRegexOptions(condition.RegexOptions) | (ignoreCase ? RegexOptions.IgnoreCase : RegexOptions.None)),
             ConditionType.FieldContainsAny => ContainmentValues().Any(item =>
-                fieldKind == ConditionValues.Kind.List ? FieldHolds(item) : ConditionValues.AreEqual(field, item, ignoreCase)),
+                fieldKind == ExpressionValues.Kind.List ? FieldHolds(item) : ExpressionValues.AreEqual(field, item, ignoreCase)),
             ConditionType.FieldContainsAll => ContainmentValues().All(item =>
-                fieldKind == ConditionValues.Kind.List ? FieldHolds(item) : ConditionValues.AreEqual(field, item, ignoreCase)),
+                fieldKind == ExpressionValues.Kind.List ? FieldHolds(item) : ExpressionValues.AreEqual(field, item, ignoreCase)),
             ConditionType.In => ValueHolds(),
-            ConditionType.NotIn => valueKind == ConditionValues.Kind.List && !ValueHolds(),
+            ConditionType.NotIn => valueKind == ExpressionValues.Kind.List && !ValueHolds(),
             _ => throw new InvalidOperationException($"Unknown condition type: {condition.Type}")
         };
     }

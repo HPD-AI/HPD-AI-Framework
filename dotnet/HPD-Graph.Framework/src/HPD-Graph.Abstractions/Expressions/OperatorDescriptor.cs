@@ -49,7 +49,7 @@ public enum OperatorCategory
 
 /// <summary>
 /// Declares a built-in operator on the <c>const string</c> field holding its name. The attribute is the operator's
-/// only declaration: source generators read it from metadata, and <see cref="ExpressionOperators.All"/> is generated
+/// only declaration: source generators read it from metadata, and <see cref="ExpressionOperators.Descriptors"/> is generated
 /// from it.
 /// </summary>
 [AttributeUsage(AttributeTargets.Field, AllowMultiple = false, Inherited = false)]
