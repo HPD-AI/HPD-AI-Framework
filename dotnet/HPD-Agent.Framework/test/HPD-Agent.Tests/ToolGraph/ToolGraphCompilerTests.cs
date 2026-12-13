@@ -317,12 +317,71 @@ public sealed class ToolGraphCompilerTests
         Assert.Null(CompileCase("single_call").Graph.OutputNodes);
     }
 
+    // Graph prints a quote inside a path as \u0022.
+    private static string? Text(HPD.Graph.Abstractions.Expressions.Expression? when) => when?.ToString().Replace("\\u0022", "\\\"", StringComparison.Ordinal);
+
     [Fact]
-    public void AConditionThatReadsAnotherGraph_IsReported()
+    public void ANestedGraph_ReadsOuterStepsFromItsInputs_AndAGroupExportsTheStepsReadFromOutside()
     {
-        var notices = CompileCase("group_inner_when_reads_outer").Notices;
-        Assert.Single(notices);
-        Assert.Contains("'open'", notices[0], StringComparison.Ordinal);
+        // A step of a group reads an outer step: the group's input, named {node}.{key}.
+        var inner = CompileCase("group_inner_when_reads_outer");
+        var group = inner.Graph.Nodes["steps[1]"].SubGraph!;
+        Assert.Contains(group.Edges, static e => Text(e.When) == """{"gt":["${$input[\"open.output\"].total}",1]}""");
+        Assert.Contains(inner.Graph.Edges, static e => e.From == "open" && e.To == "steps[1]");
+
+        // The loop of a repeat reads another step the same way, in its own graph.
+        var loop = Assert.Single(CompileCase("repeat_until_reads_outer").Graph.Nodes["poll"].SubGraph!.Edges, static e => e.From == e.To);
+        Assert.Equal("""{"not":[{"all":[{"equals":["${$nodes.poll.output.status}","Succeeded"]},{"gt":["${$input[\"open.output\"].total}",0]}]}]}""", Text(loop.When));
+
+        // An each inside a group over a step outside it.
+        var each = CompileCase("group_each_reads_outer").Graph.Nodes["steps[1]"].SubGraph!.Nodes["steps[1].steps[0]"];
+        Assert.Equal("""$input["open.output"].items""", each.MapOver);
+        Assert.Null(each.MapInputChannel);
+
+        // A condition outside a group reads a step inside it: the group's outputs hold the last step and the step read.
+        var branch = CompileCase("branch_reads_inside_group").Graph;
+        Assert.Equal(["a", "b"], branch.Nodes["g"].SubGraph!.OutputNodes);
+        var route = Assert.Single(branch.Edges, static e => e.From == "steps[1]" && e.CaseGroup == "choose" && !e.IsDefault);
+        Assert.Equal("""{"all":[{"equals":["${$nodes.g.a.output.status}","Succeeded"]},{"gt":["${$nodes.g.b.output.total}",0]}]}""", Text(route.When));
+
+        // Through nested groups, and with one member the outputs are the step's own.
+        var nested = CompileCase("nested_group_export").Graph;
+        Assert.Equal(["inner", "z"], nested.Nodes["g"].SubGraph!.OutputNodes);
+        Assert.Equal(["x", "y"], nested.Nodes["g"].SubGraph!.Nodes["inner"].SubGraph!.OutputNodes);
+        Assert.Contains(nested.Edges, static e => Text(e.When) == """{"all":[{"equals":["${$nodes.g.inner.x.output.status}","Succeeded"]},{"gt":["${$nodes.g.z.output.total}",0]}]}""");
+
+        // A sibling group reads a step inside another group from its inputs.
+        var sibling = CompileCase("group_reads_sibling_group").Graph.Nodes["g2"].SubGraph!;
+        Assert.Contains(sibling.Edges, static e => Text(e.When) == """{"equals":["${$input[\"g1.a\"].output.status}","Succeeded"]}""");
+
+        // The item of an each reaches the graphs nested in its group.
+        Assert.Contains(
+            CompileCase("group_each_inner_reads_item").Graph.Nodes["steps[1]"].MapProcessorGraph!.Nodes["steps[1]"].SubGraph!.Edges,
+            static e => Text(e.When) == """{"isNotEmpty":["${$input.item.labels}"]}""");
+    }
+
+    [Fact]
+    public void EveryNestedGraph_PassesGraphsValidation_WithNoRawConditionsLeftToTheRuntime()
+    {
+        foreach (var name in ToolGraphCompilerCases.All.Keys)
+        {
+            var compilation = CompileCase(name);
+            Assert.All(Nodes(compilation.Graph), static node =>
+            {
+                Assert.Null(node.MapInputChannel);
+                if (node.Config is { } config)
+                    Assert.False(config.TryGetProperty("when", out _), node.Id);
+            });
+        }
+    }
+
+    [Fact]
+    public void ALoopInAnEach_CannotReadAStepOutsideItsItem_UntilGraphPassesMapItemsMoreThanTheItem()
+    {
+        var error = Assert.Throws<NotSupportedException>(() => ToolGraphCompilerHarness.Compile(
+            """{"id":"open","call":"SearchIssues","args":{"query":"q"}},"""
+            + """{"each":"${open.items}","call":"GetBuildStatus","args":{"buildId":"${item.id}"},"repeat":{"until":{"gt":["${open.total}",1]},"max":2}}"""));
+        Assert.Contains("6.5c", error.Message, StringComparison.Ordinal);
     }
 
     [Fact]

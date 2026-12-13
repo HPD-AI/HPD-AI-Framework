@@ -13,23 +13,21 @@ internal sealed partial class ToolGraphCompiler
     /// Reads a condition of a plan as Graph's edge condition and upstream rule. <c>upstream</c> is not an expression: alone or as
     /// a member of a top-level <c>all</c>, it is the rule, and the rest of the <c>all</c> is the condition. References are
     /// rewritten to where Graph finds the value: <c>${build.status}</c> is <c>${$nodes.build.output.status}</c>, and an item bound by
-    /// <c>each</c> is <c>${$input.item}</c>.
+    /// <c>each</c> is <c>${$input.item}</c>. A nested graph cannot see the nodes of the graph around it, so a step of an outer
+    /// graph is read from the graph's inputs (the outputs of the edge into the nested graph's node, named
+    /// <c>{node}.{key}</c>): <c>${$input["open.output"].total}</c>; a step inside a group is read from the group's outputs, which
+    /// name the steps read from outside (see <see cref="OutputMembers"/>).
     /// </summary>
-    private (Expression? When, UpstreamRule? Upstream, bool Deferred) ReadWhen(JsonElement? when, Unit owner, Scope scope, Unit? self = null)
+    private (Expression? When, UpstreamRule? Upstream) ReadWhen(JsonElement? when, Unit owner, Scope scope, Unit? self = null)
     {
         if (when is not { ValueKind: not (JsonValueKind.Null or JsonValueKind.Undefined) } element)
-            return (null, null, false);
+            return (null, null);
         var node = JsonNode.Parse(element.GetRawText());
         UpstreamRule? rule = null;
         node = StripUpstream(node, ref rule);
         if (node is null)
-            return (null, rule, false);
-        _deferred = false;
-        var rewritten = Rewrite(ExpressionJson.Read(node), owner, scope, self, 0);
-        var deferred = _deferred;
-        _deferred = false;
-        // A condition that reads a graph Graph cannot reach from here is the runtime's to evaluate: it is not an edge condition.
-        return (deferred ? null : rewritten, rule, deferred);
+            return (null, rule);
+        return (Rewrite(ExpressionJson.Read(node), owner, scope, self, 0), rule);
     }
 
     private static JsonNode? StripUpstream(JsonNode? node, ref UpstreamRule? rule)
@@ -96,14 +94,13 @@ internal sealed partial class ToolGraphCompiler
     private Expression Reference(ToolGraphPath path, Unit owner, Scope scope, Unit? self, bool wrap)
     {
         var name = path.Scope;
+        // The item of an each is the input `item` of its processor graph, and every graph nested in it is given the inputs of the
+        // graph around it. A loop inside a map item reads its own item; another each's item is shadowed there.
+        var inMapItem = self is not null && self.Run?.Each is not null;
         if (IsBoundName(owner, name))
         {
-            var binder = BinderOf(owner, name);
-            if (binder != owner)
-            {
-                _deferred = true;
-                Notice(owner, $"reads the item of {binder?.Path ?? "an enclosing each"} ('{path.Text}'), which Graph does not pass into this graph; the runtime evaluates the condition");
-            }
+            if (inMapItem && BinderOf(owner, name) != owner)
+                throw NotSupported(owner, $"'{path.Text}' reads the item of an enclosing each from the loop of an each (6.5c)");
             return new PathExpression("$input.item" + Tail(path.Segments, 0));
         }
 
@@ -112,27 +109,145 @@ internal sealed partial class ToolGraphCompiler
             ?? throw new InvalidOperationException($"{owner.Path}: '{path.Text}' starts with '{name}', which is not a step id.");
         if (target.IsChoose)
             throw new InvalidOperationException($"{owner.Path}: '{path.Text}' reads a choose step, which has no result.");
-        if (!own && target.Container.Scope != scope)
+
+        // Where the value comes from: a node of the graph the condition is in, or an input of it. The edge that carries the value
+        // is the dependency's, from `source` (the step itself, or the group that finishes with it) in the graph that holds both.
+        var source = target;
+        var fromInput = false;
+        if (!own && Lift(owner, target) is { } lifted)
         {
-            _deferred = true;
-            Notice(owner, $"reads '{name}', which is in another graph; Graph cannot read it from here, so the runtime evaluates it");
+            source = lifted.From;
+            fromInput = lifted.Common.Scope != scope;
+            if (fromInput && inMapItem && lifted.Common.Scope == owner.Container.Scope)
+                throw NotSupported(owner, $"'{path.Text}' reads '{name}' from the loop of an each, and Graph passes a map item only the item (6.5c)");
         }
+        var location = source == target ? [] : Locate(source, target);
 
-        var head = $"$nodes.{target.NodeId}.";
         if (own || target.Run?.Each is null)
-            return new PathExpression(head + (own ? BodyKeyOf(target) : ResultKeyOf(target)) + Tail(path.Segments, 0));
+            return new PathExpression(Build(source, fromInput, [.. location, .. ResultKeys(target)]) + Tail(path.Segments, 0));
 
-        // The results of an each are a list of one outputs object per item: item i is results[i], and its result is under the key
-        // of the body.
-        var key = BodyKeyOf(target);
+        // The results of an each are a list of one outputs object per item: item i is results[i], and its result is under the
+        // keys of the body.
+        var body = BodyKeys(target);
+        var list = Build(source, fromInput, [.. location, ToolGraphKinds.ResultsKey]);
         if (path.Segments.Count == 0)
         {
-            var list = new PathExpression(head + ToolGraphKinds.ResultsKey);
-            return wrap ? new OperatorExpression("map", [list, new ItemExpression(key)]) : list;
+            var results = new PathExpression(list);
+            return wrap ? new OperatorExpression("map", [results, new ItemExpression(RelativeKeys(body))]) : results;
         }
         if (path.Segments[0].Index is not { } position || path.Segments[0].Quoted)
             throw new InvalidOperationException($"{owner.Path}: '{path.Text}' reads the per-item results of '{name}' without an item index.");
-        return new PathExpression($"{head}{ToolGraphKinds.ResultsKey}[{position}].{key}" + Tail(path.Segments, 1));
+        return new PathExpression($"{list}[{position}]{Keys(body)}" + Tail(path.Segments, 1));
+    }
+
+    private static NotSupportedException NotSupported(Unit owner, string text) => new($"{owner.Path}: {text}.");
+
+    // $nodes.open.output, $nodes["steps[0]"].a.output, or from the inputs: $input["open.output"], $input["steps[0].a"].output
+    private static string Build(Unit source, bool fromInput, IReadOnlyList<string> keys) => fromInput
+        ? "$input" + Quoted(source.NodeId + "." + keys[0]) + Keys(keys.Skip(1))
+        : "$nodes" + Key(source.NodeId) + Keys(keys);
+
+    private static string Keys(IEnumerable<string> keys) => string.Concat(keys.Select(Key));
+
+    // A key relative to an item: no leading dot.
+    private static string RelativeKeys(IEnumerable<string> keys)
+    {
+        var text = Keys(keys);
+        return text.StartsWith('.') ? text[1..] : text;
+    }
+
+    // Step ids and outputs keys are written as names; a path like steps[0] (the id of a step without one) is written quoted.
+    private static string Key(string key) =>
+        key.All(static c => char.IsAsciiLetterOrDigit(c) || c == '_') ? "." + key : Quoted(key);
+
+    private static string Quoted(string key) =>
+        "[\"" + key.Replace("\\", "\\\\", StringComparison.Ordinal).Replace("\"", "\\\"", StringComparison.Ordinal) + "\"]";
+
+    // ---- what a group's outputs hold ----
+
+    private IEnumerable<Unit> ScopeUnits(Scope scope) => _units.Where(unit => unit.Container.Scope == scope);
+
+    // Whether a condition outside the group's graph reads the step, or a step inside it.
+    private bool Exports(Unit unit) => unit.Exported || unit.Body is { } body && ScopeUnits(body.Scope).Any(Exports);
+
+    /// <summary>
+    /// The steps whose outputs are the outputs of a group: its last step with a result, and every step a condition outside the
+    /// group's graph reads (or the group in it that holds one), in plan order. Graph gives a graph's result as the outputs of its
+    /// one output node, or, with several, an object of them by node id: that is the shape the keys below follow.
+    /// </summary>
+    private List<Unit> OutputMembers(Container group)
+    {
+        var last = LastResult(group);
+        return [.. ScopeUnits(group.Scope).Where(unit => !unit.IsChoose && (unit == last || Exports(unit))).OrderBy(static unit => unit.Order)];
+    }
+
+    // Keys of a step's result inside its own node's outputs: a group's outputs are those of its result members.
+    private IReadOnlyList<string> BodyKeys(Unit unit)
+    {
+        if (unit.Step is not GroupStep || LastResult(unit.Body!) is not { } last)
+            return [ToolGraphKinds.OutputKey];
+        var prefix = OutputMembers(unit.Body!).Count == 1 ? [] : new List<string> { last.NodeId };
+        return [.. prefix, .. ResultKeys(last)];
+    }
+
+    private IReadOnlyList<string> ResultKeys(Unit unit) => unit.Run?.Each is not null ? [ToolGraphKinds.ResultsKey] : BodyKeys(unit);
+
+    // Keys from a group's outputs to the outputs of a step inside it, directly or through groups in it.
+    private List<string> Locate(Unit group, Unit target)
+    {
+        var members = OutputMembers(group.Body!);
+        var member = members.First(candidate => candidate == target || Inside(candidate, target));
+        var keys = members.Count == 1 ? [] : new List<string> { member.NodeId };
+        if (member != target)
+            keys.AddRange(Locate(member, target));
+        return keys;
+    }
+
+    private static bool Inside(Unit group, Unit target)
+    {
+        for (var current = target.Container; current is not null; current = current.Parent)
+            if (current.Owner == group)
+                return true;
+        return false;
+    }
+
+    // ---- what conditions read from outside their graph ----
+
+    // The references of a unit that Graph evaluates: when, a branch's when, until and each.
+    private static IEnumerable<ToolGraphPath> ConditionPaths(Unit unit)
+    {
+        var paths = new List<ToolGraphPath>();
+        Collect(unit.Step.When, paths);
+        if (unit.Step is ChooseStep choose)
+            foreach (var branch in choose.Choose)
+                Collect(branch.When, paths);
+        if (unit.Run is { } run)
+        {
+            if (run.Each is { } each)
+                CollectString(each, paths);
+            if (run.Repeat is { } repeat)
+                Collect(repeat.Until, paths);
+        }
+        return paths;
+    }
+
+    // A step inside a group that a condition outside the group reads has to be among the group's outputs.
+    private void MarkExports()
+    {
+        foreach (var unit in _units)
+        {
+            foreach (var path in ConditionPaths(unit))
+            {
+                if (IsBoundName(unit, path.Scope) || path.Scope == unit.Id || _byId.GetValueOrDefault(path.Scope) is not { IsChoose: false } target)
+                    continue;
+                if (Lift(unit, target) is not { } lifted || lifted.From == target)
+                    continue;
+                for (var current = target.Container; current != lifted.Common; current = current.Parent!)
+                    if (current.Kind == ContainerKind.Fallback)
+                        throw NotSupported(unit, $"'{path.Text}' reads a step inside an onError fallback from outside it (6.5c)");
+                target.Exported = true;
+            }
+        }
     }
 
     private static string Tail(IReadOnlyList<ToolGraphPathSegment> segments, int skip)
@@ -148,12 +263,5 @@ internal sealed partial class ToolGraphCompiler
                 ToolGraphPath.Append(builder, segment);
         }
         return builder.ToString();
-    }
-
-    private void Notice(Unit owner, string text)
-    {
-        var notice = $"{owner.Path}: {text}.";
-        if (!_notices.Contains(notice))
-            _notices.Add(notice);
     }
 }

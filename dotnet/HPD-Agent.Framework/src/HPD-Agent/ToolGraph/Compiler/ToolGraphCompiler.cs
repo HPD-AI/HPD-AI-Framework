@@ -37,10 +37,8 @@ internal sealed partial class ToolGraphCompiler
     private readonly ExpressionRegistry _registry;
     private readonly Dictionary<string, Unit> _byId = new(StringComparer.Ordinal);
     private readonly List<Unit> _units = [];
-    private readonly List<string> _notices = [];
     private readonly Dictionary<string, ToolGraphShow> _show = new(StringComparer.Ordinal);
     private int _effectiveConcurrency;
-    private bool _deferred;
 
     private ToolGraphCompiler(IToolGraphCatalog catalog, ToolGraphCompileOptions options)
     {
@@ -83,6 +81,7 @@ internal sealed partial class ToolGraphCompiler
         BuildUnits(root, plan.Steps, "steps");
         foreach (var unit in _units)
             unit.Changes = ChangesState(unit);
+        MarkExports();
 
         foreach (var unit in _units)
             AddDependencies(unit);
@@ -108,8 +107,7 @@ internal sealed partial class ToolGraphCompiler
             Graph = graph,
             Steps = steps,
             Schedule = BuildSchedule(root.Scope, _units.Where(u => u.Container.Scope == root.Scope).ToList()),
-            Show = _show,
-            Notices = _notices
+            Show = _show
         };
     }
 
@@ -180,8 +178,8 @@ internal sealed partial class ToolGraphCompiler
         public AIFunction? Tool { get; set; }
         public bool ReadOnly { get; set; }
         public bool Changes { get; set; }
-        public bool WhenDeferred { get; set; }
-        public HashSet<int> DeferredBranches { get; } = [];
+        // Read by a condition from outside the graph the step is in: the graphs around it export its result.
+        public bool Exported { get; set; }
         public Container? Body { get; set; }
         public List<Container> Branches { get; } = [];
         public Container? Fallback { get; set; }
@@ -328,7 +326,7 @@ internal sealed partial class ToolGraphCompiler
             Each = unit.Run?.Each is not null,
             Repeat = unit.Run?.Repeat is not null,
             ResultNodeId = result,
-            ResultKey = result is null ? null : ResultKeyOf(unit),
+            ResultKey = result is null ? null : string.Join('.', ResultKeys(unit)),
             FallbackNodeId = unit.Fallback is null ? null : unit.FallbackId,
             BranchNodeIds = unit.IsChoose ? [.. Enumerable.Range(0, unit.Branches.Count).Select(unit.GateId)] : null,
             JoinNodeId = unit.IsChoose ? unit.JoinId : null
@@ -466,15 +464,15 @@ internal sealed partial class ToolGraphCompiler
     // target -> dependent, lifted to the container that holds both. The dependent side lifts to the owner of every container it
     // leaves (the whole group, choose or step waits). The target side lifts through groups and fallbacks (their owner finishes
     // when they do) but not through branches: a step in a branch is a node of the same graph, and an edge from it is what skips a
-    // reader when the branch did not run.
-    private void AddDependency(Unit dependent, Unit target)
+    // reader when the branch did not run. Null when there is no edge: the other branch of the same choose.
+    private static (Unit From, Unit To, Container Common)? Lift(Unit dependent, Unit target)
     {
         var common = CommonContainer(dependent.Container, target.Container);
         var sideBelow = ChildBelow(dependent.Container, common);
         var targetBelow = ChildBelow(target.Container, common);
         if (sideBelow is { Kind: ContainerKind.Branch } && targetBelow is { Kind: ContainerKind.Branch } &&
             sideBelow.Owner == targetBelow.Owner && sideBelow != targetBelow)
-            return; // another branch of the same choose: only one of them ever runs
+            return null; // another branch of the same choose: only one of them ever runs
 
         var from = target;
         for (var current = target.Container; current != common; current = current.Parent!)
@@ -483,11 +481,16 @@ internal sealed partial class ToolGraphCompiler
         var to = dependent;
         for (var current = dependent.Container; current != common; current = current.Parent!)
             to = current.Owner!;
-        if (from == to)
-            return;
         if (from.Container.Scope != common.Scope || to.Container.Scope != common.Scope)
             throw new InvalidOperationException($"{dependent.Path}: the dependency on {target.Path} crosses graphs.");
-        AddEdge(common.Scope, from.Exit, to.Entry);
+        return (from, to, common);
+    }
+
+    private static void AddDependency(Unit dependent, Unit target)
+    {
+        if (Lift(dependent, target) is not { } lifted || lifted.From == lifted.To)
+            return;
+        AddEdge(lifted.Common.Scope, lifted.From.Exit, lifted.To.Entry);
     }
 
     private static void AddEdge(Scope scope, string from, string to)
@@ -529,9 +532,7 @@ internal sealed partial class ToolGraphCompiler
             }
             else
             {
-                var (when, upstream, deferred) = ReadWhen(branch.When, unit, scope);
-                if (deferred)
-                    unit.DeferredBranches.Add(index);
+                var (when, upstream) = ReadWhen(branch.When, unit, scope);
                 scope.Edges.Add(new EdgeSpec
                 {
                     From = unit.NodeId, To = gate, CaseGroup = ToolGraphKinds.ChooseCaseGroup, Priority = index, When = when, Upstream = upstream
@@ -577,8 +578,7 @@ internal sealed partial class ToolGraphCompiler
         if (!HasCondition(unit.Step.When))
             return;
         var scope = unit.Container.Scope;
-        var (when, upstream, deferred) = ReadWhen(unit.Step.When, unit, scope);
-        unit.WhenDeferred = deferred;
+        var (when, upstream) = ReadWhen(unit.Step.When, unit, scope);
         foreach (var edge in scope.Edges.Where(edge => edge.To == unit.Entry))
         {
             edge.When = when;

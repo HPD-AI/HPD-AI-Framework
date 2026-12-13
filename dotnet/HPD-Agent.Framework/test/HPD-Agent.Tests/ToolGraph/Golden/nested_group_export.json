@@ -1,0 +1,291 @@
+{
+  "graph": {
+    "start": "g",
+    "name": "toolgraph",
+    "entryNodeId": "$start",
+    "exitNodeId": "$end",
+    "maxParallelExecutions": 4,
+    "executionTimeout": "00:02:00",
+    "nodes": {
+      "g": {
+        "name": "group",
+        "with": {
+          "path": "steps[0]",
+          "id": "g",
+          "onError": "skipDependents"
+        },
+        "errorPolicy": {
+          "mode": "SkipDependents"
+        },
+        "replay": "Never",
+        "graph": {
+          "start": [
+            "inner",
+            "z"
+          ],
+          "output": [
+            "inner",
+            "z"
+          ],
+          "name": "toolgraph/g",
+          "entryNodeId": "$start",
+          "exitNodeId": "$end",
+          "maxParallelExecutions": 4,
+          "nodes": {
+            "inner": {
+              "name": "group",
+              "with": {
+                "path": "steps[0].steps[0]",
+                "id": "inner",
+                "onError": "skipDependents"
+              },
+              "errorPolicy": {
+                "mode": "SkipDependents"
+              },
+              "replay": "Never",
+              "graph": {
+                "start": [
+                  "x",
+                  "y"
+                ],
+                "output": [
+                  "x",
+                  "y"
+                ],
+                "name": "toolgraph/g/inner",
+                "entryNodeId": "$start",
+                "exitNodeId": "$end",
+                "maxParallelExecutions": 4,
+                "nodes": {
+                  "x": {
+                    "name": "GetBuildStatus",
+                    "handler": "toolgraph.call",
+                    "with": {
+                      "path": "steps[0].steps[0].steps[0]",
+                      "id": "x",
+                      "onError": "skipDependents",
+                      "tool": "GetBuildStatus",
+                      "args": {
+                        "buildId": "x"
+                      },
+                      "readOnly": true
+                    },
+                    "errorPolicy": {
+                      "mode": "SkipDependents"
+                    },
+                    "replay": "Never"
+                  },
+                  "y": {
+                    "name": "SearchIssues",
+                    "handler": "toolgraph.call",
+                    "with": {
+                      "path": "steps[0].steps[0].steps[1]",
+                      "id": "y",
+                      "onError": "skipDependents",
+                      "tool": "SearchIssues",
+                      "args": {
+                        "query": "q"
+                      },
+                      "readOnly": true
+                    },
+                    "errorPolicy": {
+                      "mode": "SkipDependents"
+                    },
+                    "replay": "Never"
+                  }
+                }
+              }
+            },
+            "z": {
+              "name": "SearchIssues",
+              "handler": "toolgraph.call",
+              "with": {
+                "path": "steps[0].steps[1]",
+                "id": "z",
+                "onError": "skipDependents",
+                "tool": "SearchIssues",
+                "args": {
+                  "query": "z"
+                },
+                "readOnly": true
+              },
+              "errorPolicy": {
+                "mode": "SkipDependents"
+              },
+              "replay": "Never"
+            }
+          }
+        }
+      },
+      "steps[1]": {
+        "name": "AddComment",
+        "handler": "toolgraph.call",
+        "with": {
+          "path": "steps[1]",
+          "onError": "skipDependents",
+          "tool": "AddComment",
+          "args": {
+            "id": "a",
+            "text": "t"
+          },
+          "readOnly": false
+        },
+        "errorPolicy": {
+          "mode": "SkipDependents"
+        },
+        "replay": "Never"
+      }
+    },
+    "edges": [
+      {
+        "from": "g",
+        "to": "steps[1]",
+        "when": {
+          "all": [
+            {
+              "equals": [
+                "${$nodes.g.inner.x.output.status}",
+                "Succeeded"
+              ]
+            },
+            {
+              "gt": [
+                "${$nodes.g.z.output.total}",
+                0
+              ]
+            }
+          ]
+        }
+      }
+    ]
+  },
+  "steps": [
+    {
+      "path": "steps[0]",
+      "id": "g",
+      "node": "g",
+      "kind": "Group",
+      "place": "Plan",
+      "index": 0,
+      "graph": "toolgraph",
+      "result": "g",
+      "resultKey": "z.output"
+    },
+    {
+      "path": "steps[0].steps[0]",
+      "id": "inner",
+      "node": "inner",
+      "kind": "Group",
+      "place": "Group",
+      "parent": "steps[0]",
+      "graph": "toolgraph/g",
+      "result": "inner",
+      "resultKey": "y.output"
+    },
+    {
+      "path": "steps[0].steps[0].steps[0]",
+      "id": "x",
+      "node": "x",
+      "kind": "Tool",
+      "place": "Group",
+      "parent": "steps[0].steps[0]",
+      "graph": "toolgraph/g/inner",
+      "tool": "GetBuildStatus",
+      "result": "x",
+      "resultKey": "output"
+    },
+    {
+      "path": "steps[0].steps[0].steps[1]",
+      "id": "y",
+      "node": "y",
+      "kind": "Tool",
+      "place": "Group",
+      "parent": "steps[0].steps[0]",
+      "graph": "toolgraph/g/inner",
+      "tool": "SearchIssues",
+      "result": "y",
+      "resultKey": "output"
+    },
+    {
+      "path": "steps[0].steps[1]",
+      "id": "z",
+      "node": "z",
+      "kind": "Tool",
+      "place": "Group",
+      "parent": "steps[0]",
+      "graph": "toolgraph/g",
+      "tool": "SearchIssues",
+      "result": "z",
+      "resultKey": "output"
+    },
+    {
+      "path": "steps[1]",
+      "node": "steps[1]",
+      "kind": "Tool",
+      "place": "Plan",
+      "index": 1,
+      "graph": "toolgraph",
+      "tool": "AddComment",
+      "result": "steps[1]",
+      "resultKey": "output"
+    }
+  ],
+  "schedule": {
+    "waves": [
+      {
+        "wave": 0,
+        "steps": [
+          {
+            "step": "g"
+          }
+        ]
+      },
+      {
+        "wave": 1,
+        "steps": [
+          {
+            "step": "steps[1]",
+            "waits": [
+              "g"
+            ]
+          }
+        ]
+      }
+    ],
+    "inside": {
+      "g": {
+        "waves": [
+          {
+            "wave": 0,
+            "steps": [
+              {
+                "step": "inner"
+              },
+              {
+                "step": "z"
+              }
+            ]
+          }
+        ],
+        "inside": {
+          "inner": {
+            "waves": [
+              {
+                "wave": 0,
+                "steps": [
+                  {
+                    "step": "x"
+                  },
+                  {
+                    "step": "y"
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      }
+    }
+  },
+  "show": {}
+}

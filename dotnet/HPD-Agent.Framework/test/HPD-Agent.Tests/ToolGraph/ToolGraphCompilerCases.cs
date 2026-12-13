@@ -81,6 +81,17 @@ internal static class ToolGraphCompilerCases
         ["unnamed_steps_in_nested_positions"] = new("""{"call":"SearchIssues","args":{"query":"a"}},{"steps":[{"call":"SearchIssues","args":{"query":"b"}},"""
             + """{"choose":[{"when":{"isTrue":[true]},"steps":[{"call":"SearchIssues","args":{"query":"c"}},{"steps":[{"call":"SearchIssues","args":{"query":"d"}}]}]}]}]},"""
             + """{"choose":[{"otherwise":true,"steps":[{"call":"AddComment","args":{"id":"a","text":"t"},"onError":{"fallback":[{"call":"SearchIssues","args":{"query":"e"}}]}}]}]}"""),
+        ["repeat_until_reads_outer"] = new(Open + "," + """{"id":"poll","call":"GetBuildStatus","args":{"buildId":"b"},"repeat":{"until":{"all":[{"equals":["${poll.status}","Succeeded"]},{"gt":["${open.total}",0]}]},"max":3}}"""),
+        ["branch_reads_inside_group"] = new("""{"id":"g","steps":[{"id":"a","call":"GetBuildStatus","args":{"buildId":"x"}},{"id":"b","call":"SearchIssues","args":{"query":"q"}}]},"""
+            + """{"choose":[{"when":{"all":[{"equals":["${a.status}","Succeeded"]},{"gt":["${g.total}",0]}]},"steps":[""" + Write + """]}]}"""),
+        ["when_reads_inside_group_and_group"] = new("""{"id":"g","steps":[{"id":"a","call":"GetBuildStatus","args":{"buildId":"x"}},{"id":"b","call":"SearchIssues","args":{"query":"q"}}]},"""
+            + """{"call":"AddComment","args":{"id":"a","text":"t"},"when":{"equals":["${a.status}","Succeeded"]}}"""),
+        ["nested_group_export"] = new("""{"id":"g","steps":[{"id":"inner","steps":[{"id":"x","call":"GetBuildStatus","args":{"buildId":"x"}},{"id":"y","call":"SearchIssues","args":{"query":"q"}}]},"""
+            + """{"id":"z","call":"SearchIssues","args":{"query":"z"}}]},{"call":"AddComment","args":{"id":"a","text":"t"},"when":{"all":[{"equals":["${x.status}","Succeeded"]},{"gt":["${z.total}",0]}]}}"""),
+        ["group_reads_sibling_group"] = new("""{"id":"g1","steps":[{"id":"a","call":"GetBuildStatus","args":{"buildId":"x"}},{"id":"b","call":"SearchIssues","args":{"query":"q"}}]},"""
+            + """{"id":"g2","steps":[{"call":"AddComment","args":{"id":"a","text":"t"},"when":{"equals":["${a.status}","Succeeded"]}}]}"""),
+        ["group_each_inner_reads_item"] = new(Open + "," + """{"each":"${open.items}","steps":[{"when":{"isNotEmpty":["${item.labels}"]},"call":"AddComment","args":{"id":"${item.id}","text":"t"}}]}"""),
+        ["branch_inner_when_reads_outer_in_group"] = new(Build + "," + """{"steps":[{"choose":[{"when":{"equals":["${build.status}","Succeeded"]},"steps":[""" + Write + """]}]}]}"""),
         ["idempotent_replay"] = new("""{"call":"NotifyTeam","args":{"message":"m"}},{"call":"GetBuildStatusSafe","args":{"buildId":"b"}},{"call":"AddComment","args":{"id":"a","text":"t"}}"""),
     };
 

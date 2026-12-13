@@ -37,7 +37,6 @@
         },
         "replay": "Never",
         "graph": {
-          "start": "steps[1].steps[0]",
           "output": "steps[1].steps[0]",
           "name": "toolgraph/steps[1]",
           "entryNodeId": "$start",
@@ -49,12 +48,6 @@
               "handler": "toolgraph.call",
               "with": {
                 "path": "steps[1].steps[0]",
-                "when": {
-                  "gt": [
-                    "${open.total}",
-                    1
-                  ]
-                },
                 "onError": "skipDependents",
                 "tool": "AddComment",
                 "args": {
@@ -68,7 +61,23 @@
               },
               "replay": "Never"
             }
-          }
+          },
+          "edges": [
+            {
+              "from": "$start",
+              "to": "steps[1].steps[0]",
+              "when": {
+                "gt": [
+                  "${$input[\"open.output\"].total}",
+                  1
+                ]
+              }
+            },
+            {
+              "from": "steps[1].steps[0]",
+              "to": "$end"
+            }
+          ]
         }
       }
     },
@@ -151,8 +160,5 @@
       }
     }
   },
-  "show": {},
-  "notices": [
-    "steps[1].steps[0]: reads 'open', which is in another graph; Graph cannot read it from here, so the runtime evaluates it."
-  ]
+  "show": {}
 }

@@ -91,10 +91,4 @@ internal sealed record ToolGraphCompilation
 
     /// <summary>The <c>show</c> selection of each step that has one, by the step's node id.</summary>
     public required IReadOnlyDictionary<string, ToolGraphShow> Show { get; init; }
-
-    /// <summary>
-    /// Conditions that read a step Graph cannot reach from where the condition is evaluated (a nested graph has its own
-    /// channels), so the runtime has to supply the value. Empty for most plans.
-    /// </summary>
-    public required IReadOnlyList<string> Notices { get; init; }
 }

@@ -1,0 +1,173 @@
+{
+  "graph": {
+    "start": "open",
+    "name": "toolgraph",
+    "entryNodeId": "$start",
+    "exitNodeId": "$end",
+    "maxParallelExecutions": 4,
+    "executionTimeout": "00:02:00",
+    "nodes": {
+      "open": {
+        "name": "SearchIssues",
+        "handler": "toolgraph.call",
+        "with": {
+          "path": "steps[0]",
+          "id": "open",
+          "onError": "skipDependents",
+          "tool": "SearchIssues",
+          "args": {
+            "query": "login bug",
+            "state": "open"
+          },
+          "readOnly": true
+        },
+        "errorPolicy": {
+          "mode": "SkipDependents"
+        },
+        "replay": "Never"
+      },
+      "poll": {
+        "name": "repeat",
+        "with": {
+          "path": "steps[1]",
+          "id": "poll"
+        },
+        "errorPolicy": {
+          "mode": "SkipDependents"
+        },
+        "replay": "Never",
+        "graph": {
+          "start": "poll",
+          "output": "poll",
+          "name": "toolgraph/poll.repeat",
+          "entryNodeId": "$start",
+          "exitNodeId": "$end",
+          "nodes": {
+            "poll": {
+              "name": "GetBuildStatus",
+              "handler": "toolgraph.call",
+              "with": {
+                "path": "steps[1]",
+                "id": "poll",
+                "onError": "skipDependents",
+                "repeat": {
+                  "until": {
+                    "all": [
+                      {
+                        "equals": [
+                          "${poll.status}",
+                          "Succeeded"
+                        ]
+                      },
+                      {
+                        "gt": [
+                          "${open.total}",
+                          0
+                        ]
+                      }
+                    ]
+                  },
+                  "max": 3
+                },
+                "tool": "GetBuildStatus",
+                "args": {
+                  "buildId": "b"
+                },
+                "readOnly": true
+              },
+              "errorPolicy": {
+                "mode": "SkipDependents"
+              },
+              "maxExecutions": 3,
+              "replay": "Never"
+            }
+          },
+          "edges": [
+            {
+              "from": "poll",
+              "to": "poll",
+              "limit": 2,
+              "when": {
+                "not": [
+                  {
+                    "all": [
+                      {
+                        "equals": [
+                          "${$nodes.poll.output.status}",
+                          "Succeeded"
+                        ]
+                      },
+                      {
+                        "gt": [
+                          "${$input[\"open.output\"].total}",
+                          0
+                        ]
+                      }
+                    ]
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      }
+    },
+    "edges": [
+      {
+        "from": "open",
+        "to": "poll"
+      }
+    ]
+  },
+  "steps": [
+    {
+      "path": "steps[0]",
+      "id": "open",
+      "node": "open",
+      "kind": "Tool",
+      "place": "Plan",
+      "index": 0,
+      "graph": "toolgraph",
+      "tool": "SearchIssues",
+      "result": "open",
+      "resultKey": "output"
+    },
+    {
+      "path": "steps[1]",
+      "id": "poll",
+      "node": "poll",
+      "kind": "Tool",
+      "place": "Plan",
+      "index": 1,
+      "graph": "toolgraph",
+      "tool": "GetBuildStatus",
+      "repeat": true,
+      "result": "poll",
+      "resultKey": "output"
+    }
+  ],
+  "schedule": {
+    "waves": [
+      {
+        "wave": 0,
+        "steps": [
+          {
+            "step": "open"
+          }
+        ]
+      },
+      {
+        "wave": 1,
+        "steps": [
+          {
+            "step": "poll",
+            "waits": [
+              "open"
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "show": {}
+}

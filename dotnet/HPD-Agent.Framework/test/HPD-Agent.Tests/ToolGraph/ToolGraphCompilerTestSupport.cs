@@ -139,10 +139,6 @@ internal static class ToolGraphCompilerHarness
             }
             writer.WriteEndObject();
 
-            writer.WriteStartArray("notices");
-            foreach (var notice in compilation.Notices)
-                writer.WriteStringValue(notice);
-            writer.WriteEndArray();
             writer.WriteEndObject();
         }
         return System.Text.Encoding.UTF8.GetString(stream.ToArray()).Replace("\r\n", "\n", StringComparison.Ordinal) + "\n";

@@ -99,8 +99,6 @@ internal sealed partial class ToolGraphCompiler
             var branch = new JsonObject { ["node"] = unit.GateId(index) };
             if (choose.Choose[index].Otherwise == true)
                 branch["otherwise"] = true;
-            else if (unit.DeferredBranches.Contains(index))
-                branch["when"] = JsonNode.Parse(choose.Choose[index].When!.Value.GetRawText());
             branches.Add(branch);
         }
         var config = Common(unit);
@@ -159,7 +157,7 @@ internal sealed partial class ToolGraphCompiler
         inner.Edges.Add(new EdgeSpec { From = unit.NodeId, To = ToolGraphKinds.ExitNodeId });
         if (repeat is { Max: > 1 } loop)
         {
-            var (until, _, _) = ReadWhen(loop.Until, unit, inner, self: unit);
+            var (until, _) = ReadWhen(loop.Until, unit, inner, self: unit);
             inner.Edges.Add(new EdgeSpec
             {
                 From = unit.NodeId,
@@ -206,7 +204,6 @@ internal sealed partial class ToolGraphCompiler
             Name = "each",
             Type = NodeKindConfig.Map,
             MapOver = mapOver,
-            MapInputChannel = mapOver is null ? $"toolgraph.each.{unit.NodeId}" : null,
             MapProcessorGraph = innerGraph,
             MaxParallelMapTasks = tasks,
             MapErrorMode = unit.OnError == OnErrorMode.Stop ? MapErrorModeConfig.FailFast : MapErrorModeConfig.ContinueWithNulls,
@@ -216,20 +213,12 @@ internal sealed partial class ToolGraphCompiler
         });
     }
 
-    // Where the map reads its list; null when the list is in another graph, and the runtime puts it in the map's input channel.
-    private string? MapOver(Unit unit, string each)
+    // Where the map reads its list: a field of a node of its own graph, or of an input when the list is another graph's.
+    private string MapOver(Unit unit, string each)
     {
         if (!ToolGraphString.TryParse(each, out var parsed, out _) || parsed is not ToolGraphString.WholeReference whole)
             throw new InvalidOperationException($"{unit.Path}: each is not a reference.");
-        var scope = unit.Container.Scope;
-        _deferred = false;
-        var path = Reference(whole.Path, unit, scope, self: null, wrap: false);
-        if (_deferred)
-        {
-            _deferred = false;
-            return null;
-        }
-        return path switch
+        return Reference(whole.Path, unit, unit.Container.Scope, self: null, wrap: false) switch
         {
             PathExpression p => p.Path,
             _ => throw new InvalidOperationException($"{unit.Path}: each cannot read '{each}'.")
@@ -269,13 +258,12 @@ internal sealed partial class ToolGraphCompiler
 
         if (unit.Step is GroupStep)
         {
-            var last = LastResult(unit.Body!);
             return new NodeConfig
             {
                 Id = unit.NodeId,
                 Name = "group",
                 Type = NodeKindConfig.SubGraph,
-                SubGraph = BuildGraph(unit.Body!, last is null ? null : [last.Exit]),
+                SubGraph = BuildGraph(unit.Body!, [.. OutputMembers(unit.Body!).Select(static member => member.NodeId)]),
                 Config = Element(config),
                 Timeout = timeout,
                 ErrorPolicy = policy,
@@ -332,8 +320,6 @@ internal sealed partial class ToolGraphCompiler
         var config = new JsonObject { ["path"] = unit.Path };
         if (unit.Id is { } id)
             config["id"] = id;
-        if (unit.WhenDeferred)
-            config["when"] = JsonNode.Parse(unit.Step.When!.Value.GetRawText());
         if (!includeOptions)
             return config;
         if (unit.Run is { } run)
@@ -468,13 +454,6 @@ internal sealed partial class ToolGraphCompiler
     }
 
     private static Unit? LastResult(Container container) => container.Units.LastOrDefault(static u => !u.IsChoose);
-
-    // Where a reference to a step reads it: the key of the node's outputs. A step with each has a list of per-item results.
-    private static string BodyKeyOf(Unit unit) =>
-        unit.Step is GroupStep && LastResult(unit.Body!) is { } last ? ResultKeyOf(last) : ToolGraphKinds.OutputKey;
-
-    private static string ResultKeyOf(Unit unit) =>
-        unit.Run?.Each is not null ? ToolGraphKinds.ResultsKey : BodyKeyOf(unit);
 
     private TimeSpan Duration(string text)
     {

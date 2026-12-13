@@ -84,7 +84,7 @@
                 }
               },
               "maxParallelMapTasks": 4,
-              "mapInputChannel": "toolgraph.each.steps[1].steps[0]",
+              "mapOver": "$input[\"open.output\"].items",
               "mapErrorMode": "ContinueWithNulls"
             }
           }
@@ -171,8 +171,5 @@
       }
     }
   },
-  "show": {},
-  "notices": [
-    "steps[1].steps[0]: reads 'open', which is in another graph; Graph cannot read it from here, so the runtime evaluates it."
-  ]
+  "show": {}
 }
