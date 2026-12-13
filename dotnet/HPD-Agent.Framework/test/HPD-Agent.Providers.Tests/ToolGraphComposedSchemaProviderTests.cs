@@ -35,10 +35,10 @@ public sealed partial class ToolGraphSchemaProviderTests(ITestOutputHelper outpu
     {
         var definitions = Composed.GetProperty("$defs");
 
-        // 146 operators, the expression, literal, when and upstream definitions, the options objects and the plan's own.
-        Assert.True(definitions.EnumerateObject().Count() > 150);
+        // 114 operators (the default set), the expression, literal, when and upstream definitions, the options objects and the plan's own.
+        Assert.True(definitions.EnumerateObject().Count() > 120);
         Assert.Equal(JsonValueKind.Array, definitions.GetProperty("expression").GetProperty("anyOf").ValueKind);
-        Assert.True(definitions.GetProperty("expression").GetProperty("anyOf").GetArrayLength() > 150);
+        Assert.True(definitions.GetProperty("expression").GetProperty("anyOf").GetArrayLength() > 114);
         Assert.Contains("minItems", Composed.GetRawText(), StringComparison.Ordinal);
         Assert.Contains("maxItems", Composed.GetRawText(), StringComparison.Ordinal);
         Assert.Contains("\"enum\"", Composed.GetRawText(), StringComparison.Ordinal);
@@ -103,23 +103,26 @@ public sealed partial class ToolGraphSchemaProviderTests(ITestOutputHelper outpu
         await Assert.ThrowsAnyAsync<Exception>(() => client.GetResponseAsync(Messages(), Options(tool: ComposedPlan)));
 
         var sent = Wire(sdk.Request!);
-        // The wrapper hosts the definitions under the first root property, which in the real plan is maxConcurrency (an integer),
-        // because the generated schema lists properties alphabetically.
-        var host = sent["properties"]!.AsObject().First();
-        Assert.Equal("maxConcurrency", host.Key);
+        // The wrapper hosts the definitions under the first object or array root property: in the real plan the generated
+        // schema lists properties alphabetically (maxConcurrency, steps, timeout), so that is steps, not the integer maxConcurrency.
+        Assert.Equal(["maxConcurrency", "steps", "timeout"], sent["properties"]!.AsObject().Select(static property => property.Key));
+        Assert.Null(sent["properties"]!["maxConcurrency"]!["$defs"]);
+        var host = sent["properties"]!.AsObject().Single(static property => property.Value!["$defs"] is not null);
+        Assert.Equal("steps", host.Key);
+        Assert.Contains("array", host.Value!["type"]!.ToJsonString(), StringComparison.Ordinal);
         var definitions = host.Value!["$defs"]!.AsObject();
         var original = JsonNode.Parse(Composed.GetRawText())!["$defs"]!.AsObject();
         Assert.Equal(original.Count, definitions.Count);
         var references = References(sent).Distinct().ToArray();
         Assert.All(references, reference => Assert.NotNull(Resolve(sent, reference)));
-        Assert.All(references, static reference => Assert.StartsWith("#/properties/maxConcurrency/$defs/", reference, StringComparison.Ordinal));
+        Assert.All(references, static reference => Assert.StartsWith("#/properties/steps/$defs/", reference, StringComparison.Ordinal));
         // Recursion, anyOf of references, bounded arrays, enums and closed objects all survive the SDK's document conversion.
-        var relocated = JsonNode.Parse(definitions.ToJsonString().Replace("#/properties/maxConcurrency/$defs/", "#/$defs/", StringComparison.Ordinal))!;
+        var relocated = JsonNode.Parse(definitions.ToJsonString().Replace("#/properties/steps/$defs/", "#/$defs/", StringComparison.Ordinal))!;
         Assert.True(JsonNode.DeepEquals(original, relocated),
             "the relocated definitions differ from the composed ones: " + string.Join("; ", Differences(original, relocated)));
         Assert.Equal("array", definitions["op.equals"]!["properties"]!["equals"]!["type"]!.GetValue<string>());
         Assert.Equal(2, definitions["op.equals"]!["properties"]!["equals"]!["minItems"]!.GetValue<int>());
-        output.WriteLine($"bedrock (wrapper): request shape: {definitions.Count} $defs relocated under properties.maxConcurrency (the first root property, an integer) and "
+        output.WriteLine($"bedrock (wrapper): request shape: {definitions.Count} $defs relocated under properties.steps (the first array/object root property; was maxConcurrency, an integer) and "
             + $"{references.Length} reference targets resolve; definitions identical to the composed ones; live acceptance: untested live");
     }
 

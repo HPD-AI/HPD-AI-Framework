@@ -28,9 +28,11 @@ public sealed record ToolSchemaCompatibility(string ProviderName)
     private const string DefinitionPrefix = "#/$defs/";
 
     /// <summary>
-    /// Moves root <c>$defs</c> under the first root property and rewrites references to point there, for SDKs
-    /// that keep only <c>type</c>, <c>properties</c> and <c>required</c> at the schema root. A root union cannot be
-    /// carried by such a path and is rejected.
+    /// Moves root <c>$defs</c> under a root property and rewrites references to point there, for SDKs
+    /// that keep only <c>type</c>, <c>properties</c> and <c>required</c> at the schema root. The host is the first root
+    /// property whose schema is an object or an array, which keeps whole subschemas and is not a scalar the model fills
+    /// with a value; the property order is not changed. A schema whose root properties are all scalars hosts them under
+    /// the first property. A root union cannot be carried by such a path and is rejected.
     /// </summary>
     public bool RelocateDefinitions { get; init; }
 
@@ -50,7 +52,7 @@ public sealed record ToolSchemaCompatibility(string ProviderName)
             throw Unsupported(toolName, "its arguments are a union at the schema root");
         if (root["$defs"] is not JsonObject definitions)
             return schema;
-        if (root["properties"] is not JsonObject properties || properties.FirstOrDefault() is not { Value: JsonObject host } first)
+        if (root["properties"] is not JsonObject properties || HostProperty(properties) is not { Value: JsonObject host } first)
             throw Unsupported(toolName, "its arguments declare definitions but no object property to carry them");
 
         var pointer = "#/properties/" + first.Key.Replace("~", "~0", StringComparison.Ordinal).Replace("/", "~1", StringComparison.Ordinal) + "/$defs/";
@@ -62,6 +64,28 @@ public sealed record ToolSchemaCompatibility(string ProviderName)
         using var document = JsonDocument.Parse(root.ToJsonString());
         return document.RootElement.Clone();
     }
+
+    // The first property that is an object or an array, else the first property.
+    private static KeyValuePair<string, JsonNode?>? HostProperty(JsonObject properties)
+    {
+        KeyValuePair<string, JsonNode?>? first = null;
+        foreach (var property in properties)
+        {
+            if (property.Value is not JsonObject schema)
+                continue;
+            first ??= property;
+            if (IsContainer(schema["type"]))
+                return property;
+        }
+        return first;
+    }
+
+    private static bool IsContainer(JsonNode? type) => type switch
+    {
+        JsonValue value when value.TryGetValue<string>(out var name) => name is "object" or "array",
+        JsonArray names => names.Any(static name => name is JsonValue value && value.TryGetValue<string>(out var text) && text is "object" or "array"),
+        _ => false
+    };
 
     private static void RewriteReferences(JsonNode? node, string pointer)
     {
