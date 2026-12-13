@@ -26,40 +26,46 @@ internal sealed class ToolGraphPlanChecker
     private readonly ToolGraphConfig _config;
     private readonly IReadOnlySet<string> _excluded;
     private readonly ExpressionRegistry _registry;
+    private readonly ToolGraphOperatorSet _operators;
     private readonly List<ToolGraphPlanError> _errors = [];
     private readonly List<Node> _nodes = [];
     private readonly Dictionary<string, Node> _ids = new(StringComparer.Ordinal);
 
-    private ToolGraphPlanChecker(IToolGraphCatalog catalog, ToolGraphConfig config, IReadOnlySet<string> excluded, ExpressionRegistry registry)
+    private ToolGraphPlanChecker(IToolGraphCatalog catalog, ToolGraphConfig config, IReadOnlySet<string> excluded, ExpressionRegistry registry, ToolGraphOperatorSet operators)
     {
         _catalog = catalog;
         _config = config;
         _excluded = excluded;
         _registry = registry;
+        _operators = operators;
     }
 
     /// <summary>
     /// Binds a plan with the generated contract and checks it. Shape errors are reported as <c>invalid_plan</c>.
     /// <paramref name="registry"/> holds the host functions plans may call; null is the built-in operators alone.
+    /// <paramref name="operators"/> is the built-in operators plans may use; one that exists in HPD Graph but is not in it is
+    /// <c>unknown_operator</c>.
     /// </summary>
     public static IReadOnlyList<ToolGraphPlanError> Check(
-        JsonElement plan, IToolGraphCatalog catalog, ToolGraphConfig config, IReadOnlySet<string> excluded, ExpressionRegistry? registry = null)
+        JsonElement plan, IToolGraphCatalog catalog, ToolGraphConfig config, IReadOnlySet<string> excluded, ExpressionRegistry? registry = null,
+        ToolGraphOperatorSet operators = default)
     {
         var bound = ToolGraphPlan.AIContract.Bind(plan);
         if (bound.Errors.Count != 0 || bound.Value is not ToolGraphPlan model)
             return bound.Errors.Select(static error => BinderError(error, null, null)).ToList();
-        return Check(model, catalog, config, excluded, registry);
+        return Check(model, catalog, config, excluded, registry, operators);
     }
 
     /// <summary>Checks a bound plan.</summary>
     public static IReadOnlyList<ToolGraphPlanError> Check(
-        ToolGraphPlan plan, IToolGraphCatalog catalog, ToolGraphConfig config, IReadOnlySet<string> excluded, ExpressionRegistry? registry = null)
+        ToolGraphPlan plan, IToolGraphCatalog catalog, ToolGraphConfig config, IReadOnlySet<string> excluded, ExpressionRegistry? registry = null,
+        ToolGraphOperatorSet operators = default)
     {
         ArgumentNullException.ThrowIfNull(plan);
         ArgumentNullException.ThrowIfNull(catalog);
         ArgumentNullException.ThrowIfNull(config);
         ArgumentNullException.ThrowIfNull(excluded);
-        var checker = new ToolGraphPlanChecker(catalog, config, excluded, registry ?? ExpressionRegistry.BuiltIn);
+        var checker = new ToolGraphPlanChecker(catalog, config, excluded, registry ?? ExpressionRegistry.BuiltIn, operators);
         checker.Run(plan);
         return checker._errors;
     }
@@ -513,8 +519,18 @@ internal sealed class ToolGraphPlanChecker
         // below says whether it is. Checking the expression as the per-item operand of map keeps Graph's other checks.
         var wrapped = new OperatorExpression(ExpressionOperators.Map, [new LiteralExpression(EmptyList), expression]);
         const string Prefix = "$." + ExpressionOperators.Map + "[1]";
+        var disabled = new List<(string Name, string At)>();
+        FindDisabled(wrapped, "$", disabled);
+        foreach (var (name, here) in disabled)
+        {
+            var where = here.StartsWith(Prefix, StringComparison.Ordinal) ? here[Prefix.Length..] : string.Empty;
+            Add(ToolGraphPlanError.UnknownOperator, at + where, $"No operator or registered function is named '{name}'.",
+                "That operator is not enabled for this agent; use the operators in the plan schema.");
+        }
         foreach (var issue in _registry.Check(wrapped))
         {
+            if (disabled.Exists(found => found.At == issue.At))
+                continue;
             var where = issue.At.StartsWith(Prefix, StringComparison.Ordinal) ? issue.At[Prefix.Length..] : string.Empty;
             AddIssue(issue, at + where);
         }
@@ -525,6 +541,25 @@ internal sealed class ToolGraphPlanChecker
                 "Compare the value, for example {\"gt\":[\"${a.count}\", 5]}.");
         }
         ScanJson(element.Clone(), at, context);
+    }
+
+    // The operators of an expression that HPD Graph has but the agent's operator set does not enable, with Graph's issue paths.
+    private void FindDisabled(Expression expression, string at, List<(string Name, string At)> found)
+    {
+        switch (expression)
+        {
+            case TextExpression text:
+                for (var index = 0; index < text.Parts.Count; index++)
+                    FindDisabled(text.Parts[index], $"{at}.text[{index}]", found);
+                break;
+            case OperatorExpression op:
+                var here = $"{at}.{op.Operator}";
+                if (_operators.IsDisabled(op.Operator))
+                    found.Add((op.Operator, here));
+                for (var index = 0; index < op.Arguments.Count; index++)
+                    FindDisabled(op.Arguments[index], $"{here}[{index}]", found);
+                break;
+        }
     }
 
     // Replaces each upstream object with true, so Graph reads the rest; reports where upstream may not stand or is malformed.
@@ -610,7 +645,7 @@ internal sealed class ToolGraphPlanChecker
     // Close operator names, and for a key that is a path (an old shorthand) the form that compares it.
     private string? OperatorHint(string name)
     {
-        var known = ExpressionOperators.Descriptors.Select(static descriptor => descriptor.Name)
+        var known = _operators.Descriptors().Select(static descriptor => descriptor.Name)
             .Concat(_registry.Functions.Select(static function => function.Descriptor.Name));
         var close = known.Where(candidate => EditDistance(name, candidate) <= (name.Length < 5 ? 1 : 2)).Take(3).ToList();
         var hints = new List<string>();

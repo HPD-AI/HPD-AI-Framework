@@ -38,24 +38,25 @@ internal static class ToolGraphPlanValidator
         ToolGraphConfig config,
         IReadOnlySet<string> excluded,
         CancellationToken cancellationToken,
-        ExpressionRegistry? registry = null)
+        ExpressionRegistry? registry = null,
+        ToolGraphOperatorSet operators = default)
     {
         ArgumentNullException.ThrowIfNull(catalog);
         ArgumentNullException.ThrowIfNull(activation);
         ArgumentNullException.ThrowIfNull(config);
         ArgumentNullException.ThrowIfNull(excluded);
 
-        var errors = ToolGraphPlanChecker.Check(rawPlan, catalog, config, excluded, registry);
+        var errors = ToolGraphPlanChecker.Check(rawPlan, catalog, config, excluded, registry, operators);
         if (errors.Count == 0)
             return new(errors, null, []);
 
-        var repair = ToolGraphPlanRepair.Repair(rawPlan, registry);
+        var repair = ToolGraphPlanRepair.Repair(rawPlan, registry, operators);
         var effective = rawPlan;
         var effectiveErrors = errors;
         if (repair.Applied.Count != 0)
         {
             effective = repair.Plan;
-            effectiveErrors = ToolGraphPlanChecker.Check(effective, catalog, config, excluded, registry);
+            effectiveErrors = ToolGraphPlanChecker.Check(effective, catalog, config, excluded, registry, operators);
             if (effectiveErrors.Count == 0)
                 return new([Corrected(repair)], repair.Plan, repair.Applied);
         }

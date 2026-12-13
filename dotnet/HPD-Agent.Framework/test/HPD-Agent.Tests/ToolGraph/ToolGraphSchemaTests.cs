@@ -10,8 +10,10 @@ public sealed class ToolGraphSchemaTests
 {
     private static JsonElement Base => ToolGraphPlan.AIContract.JsonSchema;
 
+    // The tests of this class read the full vocabulary with its descriptions; the defaults of the composer (the default operator
+    // set, no descriptions) are covered by ToolGraphOperatorSetTests.
     private static JsonElement Compose(IReadOnlyCollection<IGraphFunction>? functions = null, bool descriptions = true) =>
-        ToolGraphSchema.Compose(Base, functions, descriptions);
+        ToolGraphSchema.Compose(Base, functions, descriptions, ToolGraphOperatorSet.WithMathExtras);
 
     internal sealed class RiskAbove : IGraphFunction
     {

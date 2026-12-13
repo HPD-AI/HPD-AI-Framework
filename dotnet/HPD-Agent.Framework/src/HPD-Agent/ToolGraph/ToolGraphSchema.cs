@@ -64,8 +64,12 @@ internal static class ToolGraphSchema
     /// </summary>
     /// <param name="baseSchema">The generated plan schema.</param>
     /// <param name="functions">The host functions to append as operators, with plain operands only; null for none.</param>
-    /// <param name="includeDescriptions">Whether operators and options carry their descriptions.</param>
-    public static JsonElement Compose(JsonElement baseSchema, IReadOnlyCollection<IGraphFunction>? functions = null, bool includeDescriptions = true)
+    /// <param name="includeDescriptions">Whether operators and options carry their descriptions; off by default (the names, arities
+    /// and options say what an operator does, and the descriptions are most of the schema's size).</param>
+    /// <param name="operators">The built-in operators to offer; the default leaves out the math extras. Host functions are always offered.</param>
+    public static JsonElement Compose(
+        JsonElement baseSchema, IReadOnlyCollection<IGraphFunction>? functions = null, bool includeDescriptions = false,
+        ToolGraphOperatorSet operators = default)
     {
         if (JsonNode.Parse(baseSchema.GetRawText()) is not JsonObject root)
             throw new ArgumentException("The plan schema is an object.", nameof(baseSchema));
@@ -77,7 +81,7 @@ internal static class ToolGraphSchema
 
         var definitions = root["$defs"] as JsonObject ?? [];
         root.Remove("$defs");
-        foreach (var (name, body) in Definitions(functions, used.Contains(WhenKind), includeDescriptions))
+        foreach (var (name, body) in Definitions(functions, used.Contains(WhenKind), includeDescriptions, operators))
             definitions[name] = body;
         root["$defs"] = definitions;
         return ToElement(root);
@@ -88,9 +92,9 @@ internal static class ToolGraphSchema
     /// function, the shared <c>options.*</c> objects, and the upstream definitions when <paramref name="withWhen"/>.
     /// </summary>
     internal static IReadOnlyList<KeyValuePair<string, JsonNode>> Definitions(
-        IReadOnlyCollection<IGraphFunction>? functions, bool withWhen, bool includeDescriptions)
+        IReadOnlyCollection<IGraphFunction>? functions, bool withWhen, bool includeDescriptions, ToolGraphOperatorSet operators = default)
     {
-        var descriptors = new List<OperatorDescriptor>(ExpressionOperators.Descriptors);
+        var descriptors = new List<OperatorDescriptor>(operators.Descriptors());
         foreach (var function in functions ?? [])
         {
             var descriptor = function.Descriptor ?? throw new ArgumentException("A function needs a descriptor.", nameof(functions));

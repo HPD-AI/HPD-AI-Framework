@@ -55,18 +55,25 @@ public sealed class ToolGraphSchemaMeasurementTests(ITestOutputHelper output)
     public void MeasureTheComposedPlanSchema()
     {
         var baseSize = Size(Base);
-        var full = ToolGraphSchema.Compose(Base, null, includeDescriptions: true);
-        var operatorsBare = ToolGraphSchema.Compose(Base, null, includeDescriptions: false);
+        var all = ToolGraphOperatorSet.WithMathExtras;
+        var full = ToolGraphSchema.Compose(Base, null, includeDescriptions: true, all);
+        var operatorsBare = ToolGraphSchema.Compose(Base, null, includeDescriptions: false, all);
         var bare = WithoutDescriptions(full);
+        var defaults = ToolGraphSchema.Compose(Base);
+        var defaultsDescribed = ToolGraphSchema.Compose(Base, null, includeDescriptions: true);
 
         var builder = new StringBuilder();
         builder.AppendLine();
-        builder.AppendLine("| Composed plan schema (all built-in operators)         |       KB | tok bytes/4 | tok chars/3.5 |");
+        builder.AppendLine("| Composed plan schema                                 |       KB | tok bytes/4 | tok chars/3.5 |");
         builder.AppendLine("|------------------------------------------------------|----------|-----------|-----------|");
         builder.AppendLine(Row("base: plan without expressions (placeholders)", baseSize));
-        builder.AppendLine(Row("composed, all descriptions", Size(full)));
-        builder.AppendLine(Row("composed, operator/option descriptions off", Size(operatorsBare)));
-        builder.AppendLine(Row("composed, no descriptions anywhere", Size(bare)));
+        builder.AppendLine(Row("DEFAULT: 114 operators, no op/option descriptions", Size(defaults)));
+        builder.AppendLine(Row("114 operators, with descriptions", Size(defaultsDescribed)));
+        builder.AppendLine(Row("full 146 operators, with descriptions (reference)", Size(full)));
+        builder.AppendLine(Row("full 146 operators, op/option descriptions off", Size(operatorsBare)));
+        builder.AppendLine(Row("full 146 operators, no descriptions anywhere", Size(bare)));
+        builder.AppendLine(Row("math extras (32), delta without descriptions", (Size(operatorsBare).Bytes - Size(defaults).Bytes, Size(operatorsBare).Chars - Size(defaults).Chars)));
+        builder.AppendLine(Row("math extras (32), delta with descriptions", (Size(full).Bytes - Size(defaultsDescribed).Bytes, Size(full).Chars - Size(defaultsDescribed).Chars)));
 
         var definitions = full.GetProperty("$defs");
         var operatorCount = definitions.EnumerateObject().Count(static d => d.Name.StartsWith("op.", StringComparison.Ordinal));
@@ -95,6 +102,7 @@ public sealed class ToolGraphSchemaMeasurementTests(ITestOutputHelper output)
         Assert.InRange(baseSize.Bytes, 2_000, 60_000);
         Assert.InRange(Size(full).Bytes, 20_000, 600_000);
         Assert.True(Size(bare).Bytes < Size(operatorsBare).Bytes && Size(operatorsBare).Bytes < Size(full).Bytes);
+        Assert.True(Size(defaults).Bytes < Size(operatorsBare).Bytes && Size(defaults).Bytes < Size(defaultsDescribed).Bytes);
         Assert.True(operatorCount >= 100);
         Assert.InRange(Depth(full), 3, 12);
     }

@@ -39,9 +39,9 @@ internal sealed class ToolGraphPlanRepair
     private readonly HashSet<string> _comparison = new(StringComparer.Ordinal);
     private readonly HashSet<string> _unary = new(StringComparer.Ordinal);
 
-    private ToolGraphPlanRepair(ExpressionRegistry registry)
+    private ToolGraphPlanRepair(ExpressionRegistry registry, ToolGraphOperatorSet operators)
     {
-        foreach (var descriptor in ExpressionOperators.Descriptors.Concat(registry.Functions.Select(static function => function.Descriptor)))
+        foreach (var descriptor in operators.Descriptors().Concat(registry.Functions.Select(static function => function.Descriptor)))
         {
             _operators.TryAdd(descriptor.Name, descriptor.Name);
             if (descriptor.Category == OperatorCategory.Comparison)
@@ -55,9 +55,9 @@ internal sealed class ToolGraphPlanRepair
 
     /// <summary>
     /// Repairs a plan. A plan that is not an object, or needs nothing, is returned as it is. <paramref name="registry"/> holds
-    /// the host functions whose names are operators too; null is the built-in operators alone.
+    /// the host functions whose names are operators too; null is the built-in operators alone. A name is never rewritten into a built-in operator that is not in <paramref name="operators"/>.
     /// </summary>
-    public static ToolGraphRepairResult Repair(JsonElement plan, ExpressionRegistry? registry = null)
+    public static ToolGraphRepairResult Repair(JsonElement plan, ExpressionRegistry? registry = null, ToolGraphOperatorSet operators = default)
     {
         if (plan.ValueKind != JsonValueKind.Object)
             return new(plan, []);
@@ -73,7 +73,7 @@ internal sealed class ToolGraphPlanRepair
         if (root is null)
             return new(plan, []);
 
-        var repair = new ToolGraphPlanRepair(registry ?? ExpressionRegistry.BuiltIn);
+        var repair = new ToolGraphPlanRepair(registry ?? ExpressionRegistry.BuiltIn, operators);
         repair.Run(root);
         if (repair._applied.Count == 0)
             return new(plan, []);
