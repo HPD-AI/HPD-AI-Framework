@@ -89,7 +89,7 @@ internal static class AIContractAnalyzer
             if (jsonValueMember)
             {
                 return Display(type) == "System.Text.Json.JsonElement"
-                    ? AIContractAnalysisResult.Success(new JsonValueContractNode(declaredType, allowsNull, description))
+                    ? AIContractAnalysisResult.Success(new JsonValueContractNode(declaredType, allowsNull, description, SchemaKindOf(member!)))
                     : Failure(AIContractDiagnosticDescriptors.InvalidJsonValue, location, path, Display(type));
             }
 
@@ -878,6 +878,20 @@ internal static class AIContractAnalyzer
         }
 
         return type.AllInterfaces.Any(candidate => SymbolEqualityComparer.Default.Equals(candidate, expectedBase));
+    }
+
+    // [AIJsonValue(SchemaKind = "...")]: a name the host replaces in the published schema; null when not set.
+    private static string? SchemaKindOf(ISymbol member)
+    {
+        var attribute = GetAttribute(member, AIJsonValueAttribute);
+        if (attribute is null)
+            return null;
+        foreach (var argument in attribute.NamedArguments)
+        {
+            if (argument.Key == "SchemaKind" && argument.Value.Value is string { Length: > 0 } kind)
+                return kind;
+        }
+        return null;
     }
 
     private static bool HasAttribute(ISymbol symbol, string metadataName) => GetAttribute(symbol, metadataName) is not null;

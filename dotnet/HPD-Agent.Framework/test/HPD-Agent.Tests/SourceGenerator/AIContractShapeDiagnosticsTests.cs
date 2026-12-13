@@ -129,6 +129,26 @@ public sealed class AIContractShapeDiagnosticsTests
             AICanonicalSchemaEmitter.EmitRoot(contract));
     }
 
+    [Fact]
+    public void JsonValueWithASchemaKind_PublishesItsPlaceholder_AndStillBindsAsOpaque()
+    {
+        var result = Analyze("""
+            public sealed record Request(
+                [property: HPD.Agent.AIJsonValue(SchemaKind = "expression")] System.Text.Json.JsonElement Test,
+                [property: HPD.Agent.AIJsonValue(SchemaKind = "when"), System.ComponentModel.Description("Only when.")] System.Text.Json.JsonElement? When,
+                [property: HPD.Agent.AIJsonValue] System.Text.Json.JsonElement Plain);
+            """, "Request");
+
+        var contract = Assert.IsType<ObjectContractNode>(result.Contract);
+        Assert.Equal(["expression", "when", null], contract.Properties.Select(static property => Assert.IsType<JsonValueContractNode>(property.Contract).SchemaKind));
+        var schema = AICanonicalSchemaEmitter.EmitRoot(contract);
+        Assert.Contains("\"test\":{\"x-hpd-schema\":\"expression\"}", schema, StringComparison.Ordinal);
+        Assert.Contains("\"when\":{\"x-hpd-schema\":\"when\",\"description\":\"Only when.\"}", schema, StringComparison.Ordinal);
+        Assert.Contains("\"plain\":{}", schema, StringComparison.Ordinal);
+        // The binder is the opaque one: no code is emitted for the kind.
+        Assert.DoesNotContain("expression", AIBindingSourceEmitter.EmitRoot("Request", contract), StringComparison.Ordinal);
+    }
+
     [Theory]
     [InlineData("URLValue", "urlValue")]
     [InlineData("IOStream", "ioStream")]

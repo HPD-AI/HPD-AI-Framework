@@ -103,7 +103,8 @@ internal sealed record ContractReferenceNode(
 internal sealed record JsonValueContractNode(
     ITypeSymbol Type,
     bool AllowsNull,
-    string? Description)
+    string? Description,
+    string? SchemaKind = null)
     : AIContractNode(Type, AllowsNull, Description);
 
 internal sealed record AIKeyedUnionCase(

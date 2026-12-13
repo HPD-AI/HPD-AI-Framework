@@ -59,4 +59,12 @@ public sealed class AIRecursiveContractAttribute : Attribute
 /// whose own binder checks them. Without the attribute, JSON DOM members are rejected.
 /// </remarks>
 [AttributeUsage(AttributeTargets.Property | AttributeTargets.Parameter, Inherited = false)]
-public sealed class AIJsonValueAttribute : Attribute;
+public sealed class AIJsonValueAttribute : Attribute
+{
+    /// <summary>
+    /// Gets or sets the name of a schema the host composes at run time for this value. The generated schema then
+    /// holds the placeholder <c>{"x-hpd-schema":"name"}</c> instead of an unconstrained value, for the host to replace;
+    /// binding is unchanged (the value is copied). Leave it unset for an ordinary opaque value.
+    /// </summary>
+    public string? SchemaKind { get; set; }
+}

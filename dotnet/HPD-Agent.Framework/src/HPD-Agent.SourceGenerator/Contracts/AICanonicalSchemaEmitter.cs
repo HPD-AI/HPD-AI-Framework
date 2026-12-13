@@ -183,6 +183,11 @@ internal static class AICanonicalSchemaEmitter
             case ContractReferenceNode reference:
                 AppendReference(builder, definitions.KeyOf(reference.DefinitionId), reference);
                 break;
+            case JsonValueContractNode { SchemaKind: { } kind }:
+                // A named placeholder: the host composer replaces it with a schema built at run time.
+                builder.Append("\"x-hpd-schema\":");
+                AppendString(builder, kind);
+                break;
             case JsonValueContractNode:
                 // An opaque JSON value is unconstrained; only its description is published.
                 break;
