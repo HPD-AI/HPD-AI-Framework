@@ -24,7 +24,7 @@ public sealed class ToolGraphEvalLiveTests : IDisposable
     // ── Settings: the live test skips, and reads its key and model from the environment ──
 
     [Fact]
-    public void WithoutTheEnvironment_TheLiveRunIsSkipped_NamingWhatIsMissing()
+    public void WithoutTheEnvironment_TheLiveTestIsSkipped_NamingWhatIsMissing()
     {
         Assert.Null(LiveEvalSettings.TryRead(_ => null, out var reason));
         Assert.Contains("HPD_TOOLGRAPH_EVAL_LIVE=1", reason);
@@ -188,7 +188,7 @@ public sealed class ToolGraphEvalLiveTests : IDisposable
     // ── The whole live path with a fake client: files, model names, secrets, replay ──
 
     [Fact(Timeout = 240_000)]
-    public async Task ALiveRunWithAFakeClient_WritesPerModelFiles_AndNoSecretReachesAnOutput()
+    public async Task TheLivePath_WithAFakeClient_WritesPerModelFiles_AndNoSecretReachesAnOutput()
     {
         var tasks = EvalTasks.All.Take(2).ToList();
         var delays = new List<TimeSpan>();
@@ -230,7 +230,7 @@ public sealed class ToolGraphEvalLiveTests : IDisposable
     }
 
     [Fact(Timeout = 240_000)]
-    public async Task ARecordedLiveRun_ReplaysOffline()
+    public async Task ARecordedLivePath_ReplaysOffline()
     {
         var tasks = EvalTasks.All.Where(static t => t.Id is "each-over-list" or "read-then-write").ToList();
         var settings = new LiveEvalSettings("replay-model", FakeKey, _directory);
