@@ -98,6 +98,7 @@ internal sealed class ToolGraphPlanChecker
         foreach (var node in _nodes.Where(static node => node.Step is ToolStep))
             CheckLiteralArguments(node);
         CheckExcluded();
+        CheckBackground();
         CheckLimits(plan);
     }
 
@@ -1327,6 +1328,26 @@ internal sealed class ToolGraphPlanChecker
             if (node.Step is ToolStep tool && _excluded.Contains(tool.Call))
                 Add(ToolGraphPlanError.ExcludedTool, node.Path + ".call", $"'{tool.Call}' cannot be called inside a plan.",
                     "Call it on its own, outside the plan.");
+    }
+
+    // A step is never a background operation: a tool that only runs in the background cannot be a step, and a step written without
+    // references cannot ask for the background mode (one computed from references is refused when the step runs).
+    private void CheckBackground()
+    {
+        foreach (var node in _nodes)
+        {
+            if (node.Step is not ToolStep step || node.Tool is not { } tool)
+                continue;
+            var args = step.Args is { ValueKind: not (JsonValueKind.Null or JsonValueKind.Undefined) } written ? written : EmptyObject;
+            if (args.GetRawText().Contains("${", StringComparison.Ordinal))
+                args = EmptyObject;
+            if (ToolGraphArguments.BackgroundProblem(tool, args) is not { } problem)
+                continue;
+            if (tool is HPDAIFunctionFactory.HPDAIFunction { InvocationModePolicy: AgentInvocationModePolicy.BackgroundOnly })
+                Add(ToolGraphPlanError.ExcludedTool, node.Path + ".call", problem, "Call it on its own, outside the plan.");
+            else
+                Add(ToolGraphPlanError.InvalidPlan, node.Path + ".args.invocation.mode", problem, "Leave out invocation.mode in a step.");
+        }
     }
 
     private void CheckLimits(ToolGraphPlan plan)

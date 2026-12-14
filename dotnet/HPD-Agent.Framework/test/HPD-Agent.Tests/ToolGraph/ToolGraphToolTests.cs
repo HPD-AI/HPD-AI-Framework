@@ -166,6 +166,73 @@ public sealed class ToolGraphToolTests
         Assert.DoesNotContain("background", ToolOf(await runtime.GetAgentAsync()).JsonSchema.GetRawText(), StringComparison.OrdinalIgnoreCase);
     }
 
+    // ── A step is never a background operation ───────────────────────────────
+
+    private static AIFunction Tool(string name, AgentInvocationModePolicy policy) => HPDAIFunctionFactory.Create(
+        async (_, _, ct) => { await Task.Delay(20, ct); return "done"; },
+        new HPDAIFunctionFactoryOptions
+        {
+            Name = name,
+            Description = "A tool with an invocation mode policy.",
+            ReadOnly = true,
+            InvocationModePolicy = policy,
+            FunctionPermission = new AIFunctionPermissionDeclaration { RequiresPermission = false, Authority = "function/" + name, Source = PermissionDeclarationSource.FrameworkDefault },
+            SchemaProvider = () => JsonDocument.Parse("""{"type":"object","properties":{"text":{"type":"string"}},"required":["text"]}""").RootElement.Clone()
+        });
+
+    private static async Task<(string Result, AgentRuntime Runtime)> RunPlanAsync(AIFunction tool, string steps)
+    {
+        var client = new FakeChatClient();
+        client.EnqueueToolCall(ToolGraphTool.Name, "g1", Plan($$"""{"steps":{{steps}}}"""));
+        client.EnqueueTextResponse("done");
+        var runtime = await BuildRuntimeAsync(new AgentConfig { Name = "bg-step" }.WithToolGraph(), client, tools: [tool]);
+        var result = await RunAsync(runtime, "go");
+        return (ToolResultText(result, "g1"), runtime);
+    }
+
+    [Theory]
+    [InlineData("""{"arguments":{"text":"x"}}""", true)]
+    [InlineData("""{"arguments":{"text":"x"},"invocation":{"mode":"synchronous"}}""", true)]
+    [InlineData("""{"arguments":{"text":"x"},"invocation":{"mode":"background"}}""", false)]
+    public async Task AStepOfABackgroundCapableTool_RunsSynchronously_AndNeverAsksForTheBackground(string args, bool runs)
+    {
+        var (result, runtime) = await RunPlanAsync(Tool("Bg", AgentInvocationModePolicy.ModelChoice), $$"""[{"id":"a","call":"Bg","args":{{args}},"show":true}]""");
+
+        Assert.Empty(runtime.ListOperations());
+        if (runs)
+        {
+            Assert.Contains("\"completed\"", result);
+            Assert.Contains("\"output\":\"done\"", result);
+        }
+        else
+        {
+            Assert.Contains("invalid_plan", result);
+            Assert.Contains("never run in the background", result);
+            Assert.Contains("a.args.invocation.mode".Replace("a.", "steps[0]."), result);
+        }
+    }
+
+    [Fact]
+    public async Task AToolThatOnlyRunsInTheBackgroundCannotBeAStep()
+    {
+        var (result, runtime) = await RunPlanAsync(Tool("OnlyBg", AgentInvocationModePolicy.BackgroundOnly), """[{"call":"OnlyBg","args":{"text":"x"}}]""");
+
+        Assert.Empty(runtime.ListOperations());
+        Assert.Contains("excluded_tool", result);
+        Assert.Contains("runs only in the background", result);
+    }
+
+    [Fact]
+    public async Task ABackgroundModeComputedFromAReference_IsRefusedWhenTheStepRuns()
+    {
+        var (result, runtime) = await RunPlanAsync(Tool("Bg", AgentInvocationModePolicy.ModelChoice),
+            """[{"id":"m","value":"background"},{"id":"a","call":"Bg","args":{"arguments":{"text":"x"},"invocation":{"mode":"${m}"}},"show":true}]""");
+
+        Assert.Empty(runtime.ListOperations());
+        Assert.Contains("\"failed\"", result);
+        Assert.Contains("never run in the background", result);
+    }
+
     [Fact]
     public async Task AToolNamedLikeTheGraphToolIsRejected()
     {

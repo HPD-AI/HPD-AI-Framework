@@ -319,9 +319,30 @@ internal static class ToolGraphArguments
 {
     private static readonly JsonElement EmptyObject = JsonDocument.Parse("{}").RootElement.Clone();
 
+    /// <summary>
+    /// Why a step may not call this tool this way, or null. A plan runs in the plan's own call: its steps are never background
+    /// operations (a background plan is one operation as a whole), so a tool that only runs in the background cannot be a step,
+    /// and a step cannot ask for the background mode.
+    /// </summary>
+    public static string? BackgroundProblem(AIFunction tool, JsonElement args)
+    {
+        if (tool is not HPDAIFunctionFactory.HPDAIFunction function)
+            return null;
+        if (function.InvocationModePolicy == AgentInvocationModePolicy.BackgroundOnly)
+            return $"'{tool.Name}' runs only in the background, and the steps of a plan never run in the background.";
+        if (function.UsesInvocationEnvelope &&
+            args.ValueKind == JsonValueKind.Object && args.TryGetProperty("invocation", out var invocation) &&
+            invocation.ValueKind == JsonValueKind.Object && invocation.TryGetProperty("mode", out var mode) &&
+            mode.ValueKind == JsonValueKind.String && string.Equals(mode.GetString(), "background", StringComparison.OrdinalIgnoreCase))
+            return $"'{tool.Name}' cannot be run in the background from a plan: the steps of a plan never run in the background. Leave out invocation.mode, or use \"synchronous\". To run the whole plan in the background, set the mode on the plan's own call.";
+        return null;
+    }
+
     /// <summary>The messages of the tool's input contract for these arguments; empty when the tool takes them.</summary>
     public static IReadOnlyList<string> Check(AIFunction tool, JsonElement args)
     {
+        if (BackgroundProblem(tool, args) is { } background)
+            return [background];
         if (args.ValueKind is JsonValueKind.Null or JsonValueKind.Undefined)
             args = EmptyObject;
         if (tool is HPDAIFunctionFactory.HPDAIFunction { CanonicalInputContract: { } contract, UsesInvocationEnvelope: false })
