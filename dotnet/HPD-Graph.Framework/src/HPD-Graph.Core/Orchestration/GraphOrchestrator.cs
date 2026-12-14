@@ -784,15 +784,6 @@ public partial class GraphOrchestrator<TContext> : IGraphOrchestrator<TContext>
         if (JoinBlocked(context, node) is { } blocked)
         {
             context.Log("Orchestrator", $"Skipping {node.Id}: {blocked.Message}", LogLevel.Information, nodeId: node.Id);
-            Emit(context, new Abstractions.Events.NodeSkippedEvent
-            {
-                NodeId = node.Id,
-                Reason = blocked.Message!,
-                Code = blocked.Reason,
-                Dependency = blocked.Dependency,
-                PotentialSourceNodes = [blocked.Dependency!],
-                GraphContext = CreateGraphExecutionContext(context)
-            });
             HandleSkipped(context, node, blocked);
             context.Channels[$"skip_reason:{node.Id}"].Set(blocked.Reason);
             return;
@@ -800,7 +791,7 @@ public partial class GraphOrchestrator<TContext> : IGraphOrchestrator<TContext>
 
         // NEW: Pre-execution condition check - skip if no incoming edge conditions are met
         // PHASE 4: Now async to support temporal operators (delay, schedule, retry)
-        var (shouldSkip, skipDetails) = await EvaluateSkipConditions(context, node, cancellationToken);
+        var (shouldSkip, skipDetails, potentialSources) = await EvaluateSkipConditions(context, node, cancellationToken);
         await RecordExpressionValuesAsync(context, cancellationToken);
         if (shouldSkip)
         {
@@ -812,7 +803,7 @@ public partial class GraphOrchestrator<TContext> : IGraphOrchestrator<TContext>
             HandleSkipped(context, node, new NodeExecutionResult.Skipped(
                 Reason: SkipReason.ConditionNotMet,
                 Message: $"All incoming edge conditions evaluated to false. {skipDetails}"
-            ));
+            ), potentialSources);
 
             // Record why the node was skipped
             context.Channels[$"skip_reason:{node.Id}"].Set(SkipReason.ConditionNotMet);
@@ -1906,8 +1897,26 @@ public partial class GraphOrchestrator<TContext> : IGraphOrchestrator<TContext>
         }
     }
 
-    private void HandleSkipped(TContext context, Node node, NodeExecutionResult.Skipped skipped)
+    /// <summary>
+    /// Settles a node as skipped, whatever the reason, and reports it: a <see cref="Abstractions.Events.NodeSkippedEvent"/>
+    /// with the reason's code and the dependency it names, then the completed event with the skipped result.
+    /// </summary>
+    /// <param name="potentialSources">The nodes whose edges could have led here, for a skip whose conditions did not hold.</param>
+    private void HandleSkipped(
+        TContext context,
+        Node node,
+        NodeExecutionResult.Skipped skipped,
+        IReadOnlyList<string>? potentialSources = null)
     {
+        Emit(context, new Abstractions.Events.NodeSkippedEvent
+        {
+            NodeId = node.Id,
+            Reason = skipped.Message ?? skipped.Reason.ToString(),
+            Code = skipped.Reason,
+            Dependency = skipped.Dependency,
+            PotentialSourceNodes = potentialSources ?? (skipped.Dependency is { } dependency ? [dependency] : null),
+            GraphContext = CreateGraphExecutionContext(context)
+        });
         NodeRunOf(context)?.Settle(Abstractions.Journal.GraphNodeOutcome.Skipped);
         // Update state to Skipped
         context.AddTag($"node_state:{node.Id}", Abstractions.Execution.NodeState.Skipped.ToString());
@@ -2312,15 +2321,6 @@ public partial class GraphOrchestrator<TContext> : IGraphOrchestrator<TContext>
             if (policy?.Mode != PropagationMode.SkipDependents || policy.AffectedNodes is not null && !policy.AffectedNodes.Contains(node.Id)) continue;
             var skipped = new NodeExecutionResult.Skipped(SkipReason.DependencyFailed,
                 $"Dependency '{failedId}' failed, and its error policy skips the nodes that depend on it.", failedId);
-            Emit(context, new Abstractions.Events.NodeSkippedEvent
-            {
-                NodeId = node.Id,
-                Reason = skipped.Message!,
-                Code = skipped.Reason,
-                Dependency = failedId,
-                PotentialSourceNodes = [failedId],
-                GraphContext = CreateGraphExecutionContext(context)
-            });
             HandleSkipped(context, node, skipped);
             context.Channels[$"skip_reason:{node.Id}"].Set(skipped.Reason);
             return true;
@@ -2395,7 +2395,7 @@ public partial class GraphOrchestrator<TContext> : IGraphOrchestrator<TContext>
         }
     }
 
-    private async Task<(bool ShouldSkip, string Details)> EvaluateSkipConditions(TContext context, Node node, CancellationToken cancellationToken)
+    private async Task<(bool ShouldSkip, string Details, IReadOnlyList<string>? PotentialSources)> EvaluateSkipConditions(TContext context, Node node, CancellationToken cancellationToken)
     {
         // Get all incoming edges
         var incomingEdges = context.Graph.GetIncomingEdges(node.Id);
@@ -2407,7 +2407,7 @@ public partial class GraphOrchestrator<TContext> : IGraphOrchestrator<TContext>
 
         // No incoming edges = always execute (START node or explicit entry point)
         if (incomingEdges.Count == 0)
-            return (false, "No incoming edges");
+            return (false, "No incoming edges", null);
 
         var evaluatedEdges = new List<string>();
         var hasAnyCompletedSource = false;
@@ -2476,7 +2476,7 @@ public partial class GraphOrchestrator<TContext> : IGraphOrchestrator<TContext>
                     ? terminalPolicy : context.Graph.GetNode(edge.From)?.ErrorPolicy;
                 if (sourcePolicy?.Mode == PropagationMode.Isolate && context.InternalFailedNodes.ContainsKey(edge.From)
                     && IsUnconditional(edge))
-                    return (false, "Unconditional dependency on an isolated terminal failure.");
+                    return (false, "Unconditional dependency on an isolated terminal failure.", null);
                 evaluatedEdges.Add($"{edge.From}→{edge.To}: no outputs");
                 failedEdgeSources.Add(edge.From);
                 context.EmitDebug("EvaluateSkipConditions", $"Edge {edge.From}→{edge.To}: channel {channelName} NOT found", nodeId: node.Id);
@@ -2510,7 +2510,7 @@ public partial class GraphOrchestrator<TContext> : IGraphOrchestrator<TContext>
                     GraphContext = CreateGraphExecutionContext(context)
                 });
 
-                return (false, string.Join("; ", evaluatedEdges));
+                return (false, string.Join("; ", evaluatedEdges), null);
             }
 
             // Default edge = followed only when no other edge of its group is
@@ -2536,7 +2536,7 @@ public partial class GraphOrchestrator<TContext> : IGraphOrchestrator<TContext>
                     GraphContext = CreateGraphExecutionContext(context)
                 });
 
-                return (false, string.Join("; ", evaluatedEdges));
+                return (false, string.Join("; ", evaluatedEdges), null);
             }
 
             // Evaluate the condition (use new overload that supports upstream conditions)
@@ -2562,7 +2562,7 @@ public partial class GraphOrchestrator<TContext> : IGraphOrchestrator<TContext>
                     GraphContext = CreateGraphExecutionContext(context)
                 });
 
-                return (false, string.Join("; ", evaluatedEdges));
+                return (false, string.Join("; ", evaluatedEdges), null);
             }
             else
             {
@@ -2583,20 +2583,11 @@ public partial class GraphOrchestrator<TContext> : IGraphOrchestrator<TContext>
         // If no source nodes have completed yet, don't skip - wait for topology
         if (!hasAnyCompletedSource)
         {
-            return (false, "No completed source nodes yet");
+            return (false, "No completed source nodes yet", null);
         }
 
-        // No active paths found from any completed source → skip this node
-        // Emit node skipped event
-        Emit(context, new Abstractions.Events.NodeSkippedEvent
-        {
-            NodeId = node.Id,
-            Reason = "All incoming edge conditions evaluated to false",
-            PotentialSourceNodes = failedEdgeSources.Distinct().ToList(),
-            GraphContext = CreateGraphExecutionContext(context)
-        });
-
-        return (true, string.Join("; ", evaluatedEdges));
+        // No active paths found from any completed source → skip this node; HandleSkipped reports it.
+        return (true, string.Join("; ", evaluatedEdges), failedEdgeSources.Distinct().ToList());
     }
 
     /// <summary>

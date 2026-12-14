@@ -170,6 +170,52 @@ public class RuntimeFixTests
         }
     }
 
+    /// <summary>Blocks one node as skipped and runs the rest.</summary>
+    private sealed class Blocking(string blocked) : IGraphReadySetExecutor
+    {
+        public Task ExecuteAsync(GraphReadySet readySet, CancellationToken cancellationToken) =>
+            Task.WhenAll(readySet.Nodes.Select(node =>
+            {
+                if (node.NodeId != blocked)
+                    return node.RunAsync();
+                node.Block(Abstractions.Journal.GraphNodeOutcome.Skipped, "held", "held by the executor");
+                return Task.CompletedTask;
+            }));
+    }
+
+    [Fact]
+    public async Task EverySkipRaisesASkipEvent_AManualOneToo()
+    {
+        using var coordinator = new EventCoordinator();
+        var events = new ConcurrentQueue<Event>();
+        using var subscription = coordinator.SubscribeAny(evt =>
+        {
+            events.Enqueue(evt);
+            return ValueTask.CompletedTask;
+        });
+        var graph = new GraphBuilder().WithName("manual")
+            .AddHandlerNode("first", "first", "first")
+            .AddHandlerNode("held", "held", "held")
+            .AddHandlerNode("never", "never", "never")
+            .Start("first")
+            .From("first").To("held").Done()
+            .From("first").To("never").When(Expression.Constant(false)).Done()
+            .Build();
+
+        await RunAsync(graph, Services(new Step("first", _runs), new Step("held", _runs), new Step("never", _runs)),
+            coordinator, new Blocking("held"));
+        await Task.Delay(50);
+
+        var skips = events.OfType<NodeSkippedEvent>().ToDictionary(evt => evt.NodeId);
+        skips.Keys.Should().BeEquivalentTo(["held", "never"]);
+        skips["held"].Code.Should().Be(SkipReason.ManualSkip);
+        skips["held"].Dependency.Should().BeNull();
+        skips["never"].Code.Should().Be(SkipReason.ConditionNotMet);
+        skips["never"].PotentialSourceNodes.Should().Equal("first");
+        events.OfType<NodeExecutionCompletedEvent>().Where(evt => evt.Result is NodeExecutionResult.Skipped)
+            .Select(evt => evt.NodeId).Should().BeEquivalentTo(["held", "never"], "each skip is reported once by each event");
+    }
+
     // ===== 3. Nested graphs use the outer executor =====
 
     /// <summary>Runs every body directly, noting the graph path of each ready set.</summary>
