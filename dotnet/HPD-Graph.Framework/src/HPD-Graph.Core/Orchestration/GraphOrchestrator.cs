@@ -2749,6 +2749,38 @@ public partial class GraphOrchestrator<TContext> : IGraphOrchestrator<TContext>
             return;
         }
 
+        // Materializing a partition: the node runs the partitions the plan gives it. Keys a dependency mapping gave
+        // are limited to the node's own partitions.
+        if (context is Context.GraphContext { PartitionPlan: { } plan } && plan.TryGetValue(node.Id, out var planned))
+        {
+            var keys = planned.Keys;
+            if (planned.Mapped)
+            {
+                var own = (await ResolvePartitionsAsync(node, cancellationToken)).Keys.ToHashSet();
+                keys = [.. keys.Where(own.Contains)];
+            }
+            context.Log("Orchestrator",
+                $"Node {node.Id} runs {keys.Count} partition(s) for the partition being materialized: {string.Join(", ", keys)}",
+                LogLevel.Debug, nodeId: node.Id);
+            if (keys.Count == 1)
+            {
+                var previous = context.CurrentPartition;
+                ((Context.GraphContext)(object)context).SetCurrentPartition(keys[0]);
+                try
+                {
+                    await ExecuteNodeAsync(context, node with { Partitions = null }, cancellationToken);
+                }
+                finally
+                {
+                    ((Context.GraphContext)(object)context).SetCurrentPartition(previous);
+                }
+                context.MarkNodeComplete(node.Id);
+                return;
+            }
+            await ExecutePartitionsAsync(context, node, keys, cancellationToken);
+            return;
+        }
+
         // If context already has CurrentPartition set (e.g., from MaterializeAsync),
         // execute only for that partition instead of all partitions
         if (context.CurrentPartition != null)
@@ -2782,7 +2814,18 @@ public partial class GraphOrchestrator<TContext> : IGraphOrchestrator<TContext>
             $"Node {node.Id} will execute for {snapshot.KeyCount} partitions (snapshot: {snapshot.SnapshotHash[..8]}...)",
             LogLevel.Information, nodeId: node.Id);
 
-        var partitionKeys = snapshot.Keys.ToList();
+        await ExecutePartitionsAsync(context, node, snapshot.Keys.ToList(), cancellationToken);
+    }
+
+    // Runs a partitioned node once per partition, as a map over the partitions.
+    private async Task ExecutePartitionsAsync(TContext context, Node node, IReadOnlyList<PartitionKey> partitionKeys, CancellationToken cancellationToken)
+    {
+        if (partitionKeys.Count == 0)
+        {
+            context.Log("Orchestrator", $"Node {node.Id} has no partitions to run", LogLevel.Warning, nodeId: node.Id);
+            context.MarkNodeComplete(node.Id);
+            return;
+        }
 
         // 2. Convert to Map-compatible items (with partition marker interface)
         var mapItems = partitionKeys
@@ -2809,6 +2852,15 @@ public partial class GraphOrchestrator<TContext> : IGraphOrchestrator<TContext>
 
         // 5. Delegate to EXISTING ExecuteMapAsync (which sets CurrentPartition via IPartitionMapItem detection!)
         await ExecuteMapAsync(context, mapNode, cancellationToken);
+
+        // The partitions' results are the node's output, so the edges that leave it see them.
+        var produced = NodeOutputChannelName(mapNode.Id);
+        if (context.Channels.Contains(produced) && context.Channels[produced].Get<Dictionary<string, object>>() is { } results)
+        {
+            context.Channels[NodeOutputChannelName(node.Id)].Set(results);
+            context.Channels[$"node_result:{node.Id}"].Set(NodeExecutionResult.Success.Single(
+                results, TimeSpan.Zero, new NodeExecutionMetadata()));
+        }
 
         // Mark original node as complete (synthetic map node completion doesn't count)
         context.MarkNodeComplete(node.Id);
@@ -3173,6 +3225,8 @@ public partial class GraphOrchestrator<TContext> : IGraphOrchestrator<TContext>
                                 };
 
                                 CopyGraphInputs(context, mapContextWithGraph);
+                                if (item is IPartitionMapItem)
+                                    mapContextWithGraph.PartitionOf = (context as Context.GraphContext)?.PartitionOf ?? context.Graph;
 
                                 // Write item to input channel. Partition map items carry runtime-only
                                 // context; expose an AOT-safe value for hashing and handler inputs.
@@ -3458,6 +3512,9 @@ public partial class GraphOrchestrator<TContext> : IGraphOrchestrator<TContext>
         if (_artifactIndex == null)
             return inputVersions;
 
+        // One partition of a partitioned node runs in a graph of its own; its inputs are those of the graph it is in.
+        var graph = (context as Context.GraphContext)?.PartitionOf ?? context.Graph;
+
         // Strategy 1: Collect from explicit RequiresArtifacts declarations
         if (node.RequiresArtifacts != null)
         {
@@ -3467,6 +3524,8 @@ public partial class GraphOrchestrator<TContext> : IGraphOrchestrator<TContext>
                 var producers = _artifactIndex.GetProducers(requiredArtifact);
                 foreach (var producerNodeId in producers)
                 {
+                    if (AddPartitionedInputs(context, node, graph.GetNode(producerNodeId), requiredArtifact, inputVersions))
+                        break;
                     // Get the version (fingerprint) for this producer
                     if (context.InternalCurrentFingerprints.TryGetValue(producerNodeId, out var version))
                     {
@@ -3478,11 +3537,13 @@ public partial class GraphOrchestrator<TContext> : IGraphOrchestrator<TContext>
         }
 
         // Strategy 2: Collect from upstream nodes with ProducesArtifact
-        foreach (var edge in context.Graph.GetIncomingEdges(node.Id))
+        foreach (var edge in graph.GetIncomingEdges(node.Id))
         {
-            var upstreamNode = context.Graph.Nodes.FirstOrDefault(n => n.Id == edge.From);
+            var upstreamNode = graph.Nodes.FirstOrDefault(n => n.Id == edge.From);
             if (upstreamNode?.ProducesArtifact != null)
             {
+                if (AddPartitionedInputs(context, node, upstreamNode, upstreamNode.ProducesArtifact, inputVersions))
+                    continue;
                 if (context.InternalCurrentFingerprints.TryGetValue(edge.From, out var version))
                 {
                     // Only add if not already present (RequiresArtifacts takes precedence)
@@ -3495,6 +3556,72 @@ public partial class GraphOrchestrator<TContext> : IGraphOrchestrator<TContext>
         }
 
         return inputVersions;
+    }
+
+    /// <summary>
+    /// For a node running one partition whose input comes from a partitioned producer: the producer's partitions it
+    /// depends on (its <see cref="Node.PartitionDependencies"/> mapping of the partition, else the same partition),
+    /// each with the version registered for it. False when the producer is not partitioned or nothing is running a
+    /// partition.
+    /// </summary>
+    private bool AddPartitionedInputs(TContext context, Node node, Node? producer, ArtifactKey artifact, Dictionary<ArtifactKey, string> inputVersions)
+    {
+        if (producer?.Partitions is null || context.CurrentPartition is not { } partition || _artifactRegistry is null)
+            return false;
+        var inputs = node.PartitionDependencies?.MapInputPartitions(partition) ?? [partition];
+        foreach (var input in inputs)
+        {
+            var key = new ArtifactKey { Path = artifact.Path, Partition = input };
+            var version = _artifactRegistry.GetLatestVersionAsync(key, input).GetAwaiter().GetResult();
+            if (version is not null && !inputVersions.ContainsKey(key))
+                inputVersions[key] = version;
+        }
+        return true;
+    }
+
+    /// <summary>
+    /// The partitions each node the materialized node depends on runs for <paramref name="partition"/>: the node
+    /// runs that partition; a node it depends on (by edge or required artifact) runs the partitions its dependent's
+    /// <see cref="Node.PartitionDependencies"/> maps the dependent's partitions to, else the same partitions.
+    /// </summary>
+    internal static IReadOnlyDictionary<string, Context.PartitionPlanEntry> PlanPartitions(
+        Abstractions.Graph.Graph graph, string target, PartitionKey partition)
+    {
+        var back = graph.GetBackEdges().Select(edge => (edge.SourceNodeId, edge.TargetNodeId)).ToHashSet();
+        var upstream = graph.Edges
+            .Where(edge => !back.Contains((edge.From, edge.To)))
+            .Select(edge => (edge.From, edge.To))
+            .Concat(Abstractions.Artifacts.ArtifactDependencies.Of(graph).Select(dependency => (From: dependency.Producer, To: dependency.Requirer)))
+            .GroupBy(edge => edge.To, StringComparer.Ordinal)
+            .ToDictionary(group => group.Key, group => group.Select(edge => edge.From).Distinct(StringComparer.Ordinal).ToList(), StringComparer.Ordinal);
+
+        var keys = new Dictionary<string, List<PartitionKey>>(StringComparer.Ordinal) { [target] = [partition] };
+        var mapped = new HashSet<string>(StringComparer.Ordinal);
+        var pending = new Queue<string>([target]);
+        while (pending.TryDequeue(out var id))
+        {
+            var node = graph.GetNode(id);
+            if (node is null || !upstream.TryGetValue(id, out var sources))
+                continue;
+            var needed = node.PartitionDependencies is { } mapping
+                ? keys[id].SelectMany(mapping.MapInputPartitions).Distinct().ToList()
+                : keys[id];
+            foreach (var source in sources)
+            {
+                var known = keys.TryGetValue(source, out var existing) ? existing : keys[source] = [];
+                var added = needed.Where(key => !known.Contains(key)).ToList();
+                if (node.PartitionDependencies is not null || mapped.Contains(id))
+                    mapped.Add(source);
+                if (added.Count == 0 && existing is not null)
+                    continue;
+                known.AddRange(added);
+                pending.Enqueue(source);
+            }
+        }
+        return keys.ToDictionary(
+            pair => pair.Key,
+            pair => new Context.PartitionPlanEntry(pair.Value, mapped.Contains(pair.Key)),
+            StringComparer.Ordinal);
     }
 
     /// <summary>
@@ -3680,6 +3807,7 @@ public partial class GraphOrchestrator<TContext> : IGraphOrchestrator<TContext>
         if (partition != null)
         {
             context.SetCurrentPartition(partition);
+            context.SetPartitionPlan(PlanPartitions(minimalGraph, producingNodeId, partition));
         }
 
         // Execute the graph
