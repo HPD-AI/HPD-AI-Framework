@@ -134,8 +134,10 @@ public sealed class ToolGraphRunTests
 
         Assert.Equal("completed", result.GetProperty("status").GetString());
         var group = Assert.Single(scope.Groups);
-        Assert.Equal(["SearchIssues", "GetBuildStatus"], group.Calls.Select(static c => c.Name));
-        Assert.Equal(["a", "b"], group.Links!.Select(static l => l!.StepId));
+        // The calls of a layer are added as their handlers start, so their order inside the group is not fixed; each call keeps its own link.
+        Assert.Equal(["GetBuildStatus", "SearchIssues"], group.Calls.Select(static c => c.Name).Order());
+        Assert.Equal(["a", "b"], group.Links!.Select(static l => l!.StepId).Order());
+        Assert.Equal(group.Calls.Select(static c => c.Name == "SearchIssues" ? "a" : "b"), group.Links!.Select(static l => l!.StepId));
     }
 
     [Fact(Timeout = 60_000)]
