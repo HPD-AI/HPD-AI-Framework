@@ -123,9 +123,8 @@ public sealed class ToolGraphAcceptanceTests
             new[] { "all", "any", "computed", "fn", "never" }.Select(id => PlanRun.Status(result, id)));
     }
 
-    // upstream "allDone" after a source that failed under skipDependents: Graph does not count that source as done (only an isolated
-    // failure completes its node), so the rule never holds. Needs a Graph fix; oneSuccess works (the test above).
-    [Fact(Skip = "needs Graph: upstream allDone never holds after a failed source under skipDependents", Timeout = 60_000)]
+    // upstream "allDone" after a source that failed under skipDependents: the step runs once the source is done (Graph counts a failed node as done).
+    [Fact(Timeout = 60_000)]
     public async Task AnAllDoneUpstreamCondition_RunsAStepAfterAFailedSource()
     {
         var outcome = await SubmitAsync(
