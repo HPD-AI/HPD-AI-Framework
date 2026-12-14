@@ -77,6 +77,46 @@ public sealed class ToolGraphToolTests
         Assert.False(tool.PermissionDeclaration!.RequiresPermission);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task WithoutBackground_TheToolIsSynchronousOnlyAndTakesThePlanItself(bool full)
+    {
+        var tool = Assert.IsAssignableFrom<HPDAIFunctionFactory.HPDAIFunction>(ToolOf(await BuildAsync(
+            new AgentConfig { Name = "sync" }.WithToolGraph(g => g with { AllowBackground = false, FullSchema = full }),
+            new FakeChatClient())));
+        var plain = ToolGraphSchema.Compose(
+            ToolGraphPlan.AIContract.JsonSchema, mode: full ? ToolGraphSchemaMode.Full : ToolGraphSchemaMode.Minimal);
+
+        Assert.Equal(AgentInvocationModePolicy.SynchronousOnly, tool.InvocationModePolicy);
+        Assert.Equal(plain.GetRawText(), tool.JsonSchema.GetRawText());
+        Assert.DoesNotContain("\"invocation\"", tool.JsonSchema.GetRawText());
+        Assert.False(tool.UsesInvocationEnvelope);
+
+        var on = ToolOf(await BuildAsync(
+            new AgentConfig { Name = "bg" }.WithToolGraph(g => g with { FullSchema = full }), new FakeChatClient()));
+        Assert.Contains("\"invocation\"", on.JsonSchema.GetRawText());
+    }
+
+    [Fact]
+    public async Task WithoutBackground_APlanCallStillRuns_AndABackgroundRequestIsNotOffered()
+    {
+        var client = new FakeChatClient();
+        client.EnqueueToolCall(ToolGraphTool.Name, "g1", PlainPlan(
+            """{"steps":[{"id":"a","call":"Echo","args":{"text":"one"},"show":true}]}"""));
+        client.EnqueueTextResponse("done");
+        var echoes = new List<string>();
+        var runtime = await BuildRuntimeAsync(
+            new AgentConfig { Name = "sync-run" }.WithToolGraph(g => g with { AllowBackground = false }), client, tools: [Echo(echoes)]);
+
+        var result = await RunAsync(runtime, "go");
+
+        Assert.Equal(["one"], echoes);
+        Assert.Contains("completed", ToolResultText(result, "g1"));
+        Assert.Empty(runtime.ListOperations());
+        Assert.DoesNotContain("background", ToolOf(await runtime.GetAgentAsync()).JsonSchema.GetRawText(), StringComparison.OrdinalIgnoreCase);
+    }
+
     [Fact]
     public async Task AToolNamedLikeTheGraphToolIsRejected()
     {
@@ -267,6 +307,10 @@ public sealed class ToolGraphToolTests
             : $$$"""{"arguments":{{{json}}},"invocation":{"mode":"{{{mode}}}"}}""";
         return JsonSerializer.Deserialize<Dictionary<string, JsonElement>>(envelope)!.ToDictionary(pair => pair.Key, pair => (object?)pair.Value);
     }
+
+    /// <summary>The arguments of a call of a tool that is synchronous only: the plan itself.</summary>
+    private static Dictionary<string, object?> PlainPlan(string json) =>
+        JsonSerializer.Deserialize<Dictionary<string, JsonElement>>(json)!.ToDictionary(pair => pair.Key, pair => (object?)pair.Value);
 
     private static AIFunction Echo(List<string> log) => HPDAIFunctionFactory.Create(
         (args, _, _) =>

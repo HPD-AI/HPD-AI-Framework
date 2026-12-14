@@ -116,6 +116,23 @@ public sealed class ToolGraphConfigTests
     }
 
     [Fact]
+    public void AllowBackground_DefaultsToTrue_RoundTripsThroughJson_AndSurvivesARunOverride()
+    {
+        Assert.True(new ToolGraphConfig().AllowBackground);
+
+        var off = new AgentConfig { Name = "a" }.WithToolGraph(g => g with { AllowBackground = false });
+        var json = HpdAgentConfigSerializer.Serialize(off);
+        Assert.Contains("\"allowBackground\": false", json.Replace("\"allowBackground\":false", "\"allowBackground\": false"), StringComparison.Ordinal);
+        Assert.False(HpdAgentConfigSerializer.Deserialize(json)!.ToolGraph!.AllowBackground);
+        Assert.True(HpdAgentConfigSerializer.Deserialize("""{ "name": "a", "toolGraph": { } }""")!.ToolGraph!.AllowBackground);
+        Assert.False(HpdAgentConfigSerializer.Deserialize("""{ "name": "a", "toolGraph": { "allowBackground": false } }""")!.ToolGraph!.AllowBackground);
+
+        // A run overrides limits only; the tool's definition (background or not) is the agent's.
+        Assert.False(new ToolGraphRunPolicy { MaxSteps = 2 }.Resolve(off.ToolGraph!).AllowBackground);
+        Assert.True(new ToolGraphRunPolicy { MaxSteps = 2 }.Resolve(new ToolGraphConfig()).AllowBackground);
+    }
+
+    [Fact]
     public void Json_RoundTripsTheRunOverride()
     {
         var run = new AgentRunConfig

@@ -29,6 +29,13 @@ public sealed record ToolGraphConfig
     public bool CountApprovalWaits { get; init; }
 
     /// <summary>
+    /// Whether the model may run a plan in the background. Default: true. When false, <c>execute_tool_graph</c> is synchronous only and
+    /// its input is the plan itself: no <c>invocation</c> field and no <c>arguments</c> envelope. Part of the tool's definition, so a
+    /// run cannot change it.
+    /// </summary>
+    public bool AllowBackground { get; init; } = true;
+
+    /// <summary>
     /// Whether the model sees the complete plan schema (step kinds, every operator and host function) instead of the plan as
     /// plain JSON. More accuracy for more tokens. Default: false.
     /// </summary>

@@ -2,10 +2,10 @@
   "TypeCount": 1498,
   "MethodCount": 5765,
   "ConstructorCount": 989,
-  "PropertyCount": 5197,
+  "PropertyCount": 5198,
   "FieldCount": 1012,
   "EventCount": 1,
-  "Fingerprint": "b5713bc178ede290bdc40823949b642d94063c2e3d408d2b9df49473e999e801",
+  "Fingerprint": "e20f81dc25e9183ff6a11257707aa39c92f5e7d9931e2a1821970ac47f77a0ba",
   "Types": [
     {
       "FullName": "AIDescriptionAttribute",
@@ -33812,6 +33812,7 @@
         "System.String[]System.String[]override System.String ToString()"
       ],
       "Properties": [
+        "System.String[]System.Boolean AllowBackground { get; init; }",
         "System.String[]System.Boolean CountApprovalWaits { get; init; }",
         "System.String[]System.Boolean FullSchema { get; init; }",
         "System.String[]System.Boolean IncludeMathOperators { get; init; }",
