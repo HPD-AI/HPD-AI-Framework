@@ -97,11 +97,23 @@ internal static class ToolGraphTool
             {
                 Compile = new ToolGraphCompileOptions { Config = config, Registry = registry },
                 PlanId = context.CallId,
-                IsTerminated = () => scope.IsTerminated
+                IsTerminated = () => scope.IsTerminated,
+                ApprovalWaiting = ApprovalWaitingOf(scope, context)
             },
             cancellationToken).ConfigureAwait(false);
         return result.ToJson();
     }
+
+    /// <summary>
+    /// For a plan that runs as a background operation: shows the operation as waiting for input while a call of the plan waits for an
+    /// approval (the transition a parent question makes), and as running again after. Null for a plan of a turn's call.
+    /// </summary>
+    private static Func<bool, ValueTask>? ApprovalWaitingOf(BodyInvocationScope scope, FunctionExecutionContext context) =>
+        scope.OperationId is { } operationId && context.OperationRegistry is { } operations
+            ? async waiting => await operations.TransitionAsync(operationId,
+                new AgentOperationTransition { ProviderStatus = waiting ? AgentOperationProviderStatus.InputRequired : AgentOperationProviderStatus.Running },
+                CancellationToken.None).ConfigureAwait(false)
+            : null;
 
     /// <summary>
     /// <c>{errors: [{code, path, message, hint?, corrected?, affectedSteps?, activations?}]}</c>: what a rejected plan returns.

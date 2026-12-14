@@ -467,6 +467,85 @@ public sealed class PermissionAdmissionLifecycleTests
         Assert.Contains("permission_authority_drift", error.Message);
     }
 
+    // ---- the approval-wait signal of a plan's calls (048 6.7b) ----
+
+    private static BeforeFunctionContext PlanCall(AgentContext context, AIFunction function, string call, string? planId)
+    {
+        var arguments = new Dictionary<string, object?>();
+        var step = context.AsBeforeFunction(function, call, arguments, new());
+        var identity = new InvocationIdentity("i-" + call, "e", null, call, "g", 0, planId is null ? null : new PlanLink(planId, "s", null, 1));
+        step.SetGroup(new InvocationGroupView("g", InvocationGroupKind.Single,
+            [new InvocationGroupCall(identity, call, function.Name, function, arguments, null)], 0, null));
+        return step;
+    }
+
+    [Theory]
+    [InlineData("allow_once")]
+    [InlineData("deny_once")]
+    public async Task AWaitOfAPlanCallIsSignalledAtItsStartAndItsEnd_WhetherApprovedOrDenied(string choice)
+    {
+        await using var fixture = await Fixture.Create();
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        var signal = new List<bool>();
+        using var watch = fixture.Context.ApprovalWaits.Watch("plan-1", open => { lock (signal) signal.Add(open); return ValueTask.CompletedTask; });
+        await using var inbox = fixture.Events.CreateInbox<PermissionRequestEvent>();
+        var step = PlanCall(fixture.Context, fixture.Function, "c1", "plan-1");
+        var admission = fixture.Middleware.AuthorizeCallAsync(step, fixture.Middleware.ResolveFunction(fixture.Function, null, new(), null), "c1",
+            new Dictionary<string, object?>(), null, new(), timeout.Token).AsTask();
+
+        var request = await inbox.Reader.ReadAsync(timeout.Token);
+        Assert.Equal([true], signal.ToArray());
+        fixture.Events.Respond(new PermissionResponseEvent(request.RequestId, request.SourceName, choice));
+        await admission;
+
+        Assert.Equal([true, false], signal.ToArray());
+    }
+
+    [Fact]
+    public async Task AWaitCancelledWithItsExecutionIsSignalledAsEnded()
+    {
+        await using var fixture = await Fixture.Create();
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        using var execution = new CancellationTokenSource();
+        var context = new AgentContext("coding", AgentLoopState.Initial([], Guid.NewGuid().ToString(), "coding"), fixture.Events,
+            fixture.Session, fixture.Thread, execution.Token, fixture.Publisher, services: new EmptyServices());
+        var signal = new List<bool>();
+        using var watch = context.ApprovalWaits.Watch("plan-1", open => { lock (signal) signal.Add(open); return ValueTask.CompletedTask; });
+        await using var inbox = fixture.Events.CreateInbox<PermissionRequestEvent>();
+        var step = PlanCall(context, fixture.Function, "c1", "plan-1");
+        var admission = fixture.Middleware.AuthorizeCallAsync(step, fixture.Middleware.ResolveFunction(fixture.Function, null, new(), null), "c1",
+            new Dictionary<string, object?>(), null, new(), timeout.Token).AsTask();
+        await inbox.Reader.ReadAsync(timeout.Token);
+        Assert.Equal([true], signal.ToArray());
+
+        execution.Cancel();
+        await admission;
+
+        Assert.Equal([true, false], signal.ToArray());
+    }
+
+    [Fact]
+    public async Task ACallOfNoPlan_OrOfAnotherPlan_IsNotSignalled()
+    {
+        await using var fixture = await Fixture.Create();
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        var signal = new List<bool>();
+        using var watch = fixture.Context.ApprovalWaits.Watch("plan-1", open => { lock (signal) signal.Add(open); return ValueTask.CompletedTask; });
+        await using var inbox = fixture.Events.CreateInbox<PermissionRequestEvent>();
+
+        foreach (var planId in new string?[] { null, "plan-2" })
+        {
+            var step = PlanCall(fixture.Context, fixture.Function, "c-" + planId, planId);
+            var admission = fixture.Middleware.AuthorizeCallAsync(step, fixture.Middleware.ResolveFunction(fixture.Function, null, new(), null),
+                "c-" + planId, new Dictionary<string, object?>(), null, new(), timeout.Token).AsTask();
+            var request = await inbox.Reader.ReadAsync(timeout.Token);
+            fixture.Events.Respond(new PermissionResponseEvent(request.RequestId, request.SourceName, "deny_once"));
+            await admission;
+        }
+
+        Assert.Empty(signal);
+    }
+
     private sealed class ConstantPolicy(PermissionPolicyResult result) : IPermissionPolicy
     {
         public ValueTask<PermissionPolicyResult> EvaluateAsync(PreparedPermissionInput input,

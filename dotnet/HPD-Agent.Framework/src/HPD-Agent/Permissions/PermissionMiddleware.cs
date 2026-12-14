@@ -194,6 +194,8 @@ public sealed class PermissionMiddleware : IAgentMiddleware
         PermissionChoice selected;
         string? feedback = null;
         var resolutionSource = PermissionGrantSource.UserDecision;
+        // A call of a plan tells the plan it is waiting (the plan's deadline does not run during an approval wait), and that it is not.
+        var wait = await context.Base.ApprovalWaits.EnterAsync((context as BeforeFunctionContext)?.Group.Current.Identity.Plan?.PlanId).ConfigureAwait(false);
         try
         {
             var response = await context.Base.RequestAsync<PermissionRequestEvent, PermissionResponseEvent>(new(
@@ -216,6 +218,11 @@ public sealed class PermissionMiddleware : IAgentMiddleware
         { selected = choices.First(choice => choice.Kind == PermissionDecisionKind.Deny); resolutionSource = PermissionGrantSource.TimedOut; feedback = "Permission request timed out."; }
         catch (OperationCanceledException)
         { selected = choices.First(choice => choice.Kind == PermissionDecisionKind.Deny); resolutionSource = PermissionGrantSource.Cancelled; feedback = "Permission request was cancelled."; }
+        finally
+        {
+            if (wait is not null)
+                await wait.DisposeAsync().ConfigureAwait(false);
+        }
         PermissionDecisionRecord? candidateRecord = null;
         if (selected.Kind == PermissionDecisionKind.Allow && candidates.TryGetValue(selected.Id, out var candidateValue))
             candidateRecord = candidateValue;

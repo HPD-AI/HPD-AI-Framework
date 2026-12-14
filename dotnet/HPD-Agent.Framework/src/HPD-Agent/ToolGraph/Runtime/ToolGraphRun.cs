@@ -21,7 +21,9 @@ internal static class ToolGraphRun
         options ??= new ToolGraphRunOptions();
         var compilation = ToolGraphCompiler.Compile(plan, catalog, options.Compile);
         var runtime = new ToolGraphRuntime(compilation, catalog, scope, options, options.PlanId ?? Guid.NewGuid().ToString("N"));
-        var graph = new GraphConfigCompiler().Compile(compilation.Graph);
+        // The deadline is the plan's own (below), not Graph's: Graph's cannot be paused for an approval wait.
+        var deadlineLimit = compilation.Graph.ExecutionTimeout ?? options.Compile.Config.Timeout;
+        var graph = new GraphConfigCompiler().Compile(compilation.Graph with { ExecutionTimeout = null });
 
         runtime.Handlers = [.. new[] { ToolGraphKinds.Call, ToolGraphKinds.Data, ToolGraphKinds.Value, ToolGraphKinds.Group, ToolGraphKinds.Wrap, ToolGraphKinds.Choose, ToolGraphKinds.Branch, ToolGraphKinds.Join, ToolGraphKinds.Fallback }
             .Select(name => (IGraphNodeHandler<GraphContext>)new ToolGraphHandler(name, runtime))];
@@ -33,15 +35,16 @@ internal static class ToolGraphRun
         var cancelled = false;
         var timedOut = false;
         var suspended = false;
+        using var deadline = new ToolGraphDeadline(deadlineLimit, cancellationToken);
+        var waits = new ToolGraphApprovalWaits(options.Compile.Config.CountApprovalWaits ? null : deadline, options.ApprovalWaiting);
+        using var watch = scope.WatchApprovalWaits(runtime.PlanId, waits.ChangedAsync);
         try
         {
-            // The plan's deadline is the graph's ExecutionTimeout (the plan's own, else the default, capped by the host's ceiling): it
-            // cancels the running calls. Inner calls keep their own per-call timeout.
-            // TODO: approval waits count against it. Whether they should is the host's call (048 9.10), but pausing the deadline needs a
-            // signal from the permission middleware that a plan call is waiting; there is none, so every wait counts for now.
+            // The plan's deadline (its own timeout, else the default, capped by the host's ceiling) cancels the running calls; inner
+            // calls keep their own per-call timeout. Approval waits of the plan's calls pause it unless the host counts them.
             var context = new GraphContext(executionId, graph, services) { EventCoordinator = runtime.Skips.Coordinator };
             await new GraphOrchestrator<GraphContext>(services, journalStore: store, readySetExecutor: executor)
-                .ExecuteAsync(context, cancellationToken).ConfigureAwait(false);
+                .ExecuteAsync(context, deadline.Token).ConfigureAwait(false);
         }
         catch (OperationCanceledException)
         {

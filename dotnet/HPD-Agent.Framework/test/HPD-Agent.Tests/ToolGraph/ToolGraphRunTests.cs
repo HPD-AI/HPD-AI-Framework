@@ -13,6 +13,11 @@ internal sealed class FakePlanScope(Func<FunctionCallContent, CancellationToken,
 
     public ConcurrentQueue<Group> Groups { get; } = new();
 
+    /// <summary>What the permission middleware reports to; a scripted answer can <c>EnterAsync</c> to act as a call waiting for an approval.</summary>
+    public HPD.Agent.Permissions.ApprovalWaitSignal Waits { get; } = new();
+
+    public IDisposable WatchApprovalWaits(string planId, Func<bool, ValueTask> changed) => Waits.Watch(planId, changed);
+
     public IEnumerable<FunctionCallContent> Calls => Groups.SelectMany(static g => g.Calls);
 
     public async Task<IReadOnlyList<ToolInvocationResult>> SubmitGroupAsync(

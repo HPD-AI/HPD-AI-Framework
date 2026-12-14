@@ -35,6 +35,7 @@ public sealed class AgentContext
     private readonly object _stateLock = new();
     private int _middlewareExecuting;
     private InvocationScope? _invocationScope;
+    private HPD.Agent.Permissions.ApprovalWaitSignal? _approvalWaits;
     private int _stateGeneration = 0;
     private readonly IEventCoordinator _events;
     private readonly IAgentEventPublisher? _threadEvents;
@@ -415,6 +416,10 @@ public sealed class AgentContext
         }
         while (Interlocked.CompareExchange(ref _middlewareExecuting, current - 1, current) != current);
     }
+
+    /// <summary>Where a plan learns that one of its calls waits for an approval (a fork for an operation has its own).</summary>
+    internal HPD.Agent.Permissions.ApprovalWaitSignal ApprovalWaits =>
+        Volatile.Read(ref _approvalWaits) ?? Interlocked.CompareExchange(ref _approvalWaits, new(), null) ?? _approvalWaits!;
 
     /// <summary>
     /// The invocation scope of this context: its serialized admission/completion lane and its one body-execution

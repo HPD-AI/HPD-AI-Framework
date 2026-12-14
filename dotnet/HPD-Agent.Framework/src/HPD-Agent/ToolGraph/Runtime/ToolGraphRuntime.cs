@@ -30,6 +30,12 @@ internal sealed record ToolGraphRunOptions
     /// </summary>
     public Func<bool>? IsTerminated { get; init; }
 
+    /// <summary>
+    /// Told <c>true</c> when the first approval wait of the plan's calls starts and <c>false</c> when none is open any more (a
+    /// background plan shows it on its operation). Failures of a finished operation are ignored.
+    /// </summary>
+    public Func<bool, ValueTask>? ApprovalWaiting { get; init; }
+
     /// <summary>The run configuration of the calls; the scope's own when omitted.</summary>
     public AgentRunConfig? RunConfig { get; init; }
 }
