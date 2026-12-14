@@ -774,8 +774,8 @@ public sealed class JournalExecutionTests
             inner.AppendAsync(executionId, expectedSequence, entries, ct);
 
         public async Task<IReadOnlyList<GraphJournalEntry>> ReadAsync(string executionId, long fromSequence = 0, CancellationToken ct = default) =>
-            [.. (await inner.ReadAsync(executionId, fromSequence, ct)).Select(entry => entry is NodeSuspendedEntry { Deadline: { } due } suspended
-                ? suspended with { Deadline = due - elapsed }
+            [.. (await inner.ReadAsync(executionId, fromSequence, ct)).Select(entry => entry is NodeSuspendedEntry suspended
+                ? suspended with { Deadline = suspended.Deadline - elapsed, At = suspended.At - elapsed }
                 : entry)];
 
         public Task<GraphJournalClaim?> ClaimAsync(string executionId, string owner, TimeSpan lease, CancellationToken ct = default) =>
@@ -877,5 +877,95 @@ public sealed class JournalExecutionTests
         var skipped = events.OfType<HPD.Graph.Abstractions.Events.NodeSkippedEvent>().Should().ContainSingle(evt => evt.NodeId == "ask").Which;
         skipped.Code.Should().Be(SkipReason.ManualSkip);
         _runs.Should().NotContainKey("use");
+    }
+
+    // a -> b, with a retry policy on the edge whose condition fails until `passesFrom` checks have been made.
+    private static GraphDefinition Retrying(Func<int> check, int passesFrom, int? maxRetries = null, TimeSpan? maxWait = null,
+        EdgeRetryExhaustedBehavior exhausted = EdgeRetryExhaustedBehavior.FailGraph, TimeSpan? interval = null) =>
+        new GraphBuilder().WithName("retry")
+            .AddHandlerNode("a", "a", "a")
+            .AddHandlerNode("b", "b", "b")
+            .Start("a")
+            .AddEdge("a", "b", edge => edge.WithRetryPolicy(new EdgeRetryPolicy
+            {
+                RetryCondition = _ => Task.FromResult(check() >= passesFrom),
+                RetryInterval = interval ?? TimeSpan.FromSeconds(10),
+                MaxRetries = maxRetries,
+                MaxWaitTime = maxWait,
+                ExhaustedBehavior = exhausted
+            }))
+            .Build();
+
+    [Fact]
+    public async Task AnEdgeRetryPolicyCountsItsChecksAcrossResumes_AndFailsTheRunWhenTheyRunOut()
+    {
+        var checks = 0;
+        var graph = Retrying(() => ++checks, passesFrom: int.MaxValue, maxRetries: 2);
+        var services = Services(("a", Returns()), ("b", Returns()));
+
+        var first = await Assert.ThrowsAsync<GraphSuspendedException>(() => ExecuteAsync(graph, services));
+        first.Reason.Should().Be(GraphSuspensionReasons.EdgeRetry);
+        await Assert.ThrowsAsync<GraphSuspendedException>(() => ResumeAsync(graph, services));
+        var exhausted = await Assert.ThrowsAsync<GraphEdgeRetryExhaustedException>(() => ResumeAsync(graph, services));
+
+        exhausted.Checks.Should().Be(3, "the first check and two retries");
+        checks.Should().Be(3);
+        _runs.Should().NotContainKey("b");
+        (await JournalAsync()).OfType<NodeSuspendedEntry>().Should().HaveCount(2);
+    }
+
+    [Fact]
+    public async Task AnEdgeRetryPolicyThatSkipsItsNode_SkipsWhenItRunsOut()
+    {
+        var checks = 0;
+        var graph = Retrying(() => ++checks, passesFrom: int.MaxValue, maxRetries: 1, exhausted: EdgeRetryExhaustedBehavior.SkipNode);
+        var services = Services(("a", Returns()), ("b", Returns()));
+
+        await Assert.ThrowsAsync<GraphSuspendedException>(() => ExecuteAsync(graph, services));
+        var context = await ResumeAsync(graph, services);
+
+        var skipped = context.Channels["node_result:b"].Get<NodeExecutionResult>().Should().BeOfType<NodeExecutionResult.Skipped>().Which;
+        skipped.Reason.Should().Be(SkipReason.MaxAttemptsExceeded);
+        _runs.Should().NotContainKey("b");
+        checks.Should().Be(2);
+    }
+
+    [Fact]
+    public async Task AnEdgeRetryPolicysWaitIsMeasuredFromTheFirstFailedCheck_AndCapsTheLastWait()
+    {
+        var checks = 0;
+        var maxWait = TimeSpan.FromMinutes(1);
+        var graph = Retrying(() => ++checks, passesFrom: int.MaxValue, maxWait: maxWait, interval: TimeSpan.FromMinutes(5));
+        var services = Services(("a", Returns()), ("b", Returns()));
+
+        var before = DateTimeOffset.UtcNow;
+        var first = await Assert.ThrowsAsync<GraphSuspendedException>(() => ExecuteAsync(graph, services));
+        first.Deadline.Should().BeOnOrBefore(DateTimeOffset.UtcNow + maxWait, "the wait ends when the time runs out, not after the full interval");
+        first.Deadline.Should().BeOnOrAfter(before + maxWait);
+
+        // Resumed before the time is up: still waiting.
+        await Assert.ThrowsAsync<GraphSuspendedException>(() => ResumeAsync(graph, services));
+
+        // Resumed as if two minutes had passed since the first failed check: the policy has run out.
+        var resumed = new GraphOrchestrator<GraphContext>(services, journalStore: new Later(_store, TimeSpan.FromMinutes(2)));
+        var exhausted = await Assert.ThrowsAsync<GraphEdgeRetryExhaustedException>(() => resumed.ResumeAsync(Context(graph, services)));
+        exhausted.Waited.Should().BeGreaterThanOrEqualTo(TimeSpan.FromMinutes(2));
+        _runs.Should().NotContainKey("b");
+    }
+
+    [Fact]
+    public async Task AnEdgeRetryPolicyWhoseConditionComesTrue_RunsItsNode()
+    {
+        var checks = 0;
+        var graph = Retrying(() => ++checks, passesFrom: 3, maxRetries: 5);
+        var services = Services(("a", Returns()), ("b", Returns()));
+
+        await Assert.ThrowsAsync<GraphSuspendedException>(() => ExecuteAsync(graph, services));
+        await Assert.ThrowsAsync<GraphSuspendedException>(() => ResumeAsync(graph, services));
+        var context = await ResumeAsync(graph, services);
+
+        context.IsNodeComplete("b").Should().BeTrue();
+        _runs["b"].Should().Be(1);
+        checks.Should().Be(3);
     }
 }

@@ -791,7 +791,7 @@ public partial class GraphOrchestrator<TContext> : IGraphOrchestrator<TContext>
 
         // NEW: Pre-execution condition check - skip if no incoming edge conditions are met
         // PHASE 4: Now async to support temporal operators (delay, schedule, retry)
-        var (shouldSkip, skipDetails, potentialSources) = await EvaluateSkipConditions(context, node, cancellationToken);
+        var (shouldSkip, skipDetails, potentialSources, skip) = await EvaluateSkipConditions(context, node, cancellationToken);
         await RecordExpressionValuesAsync(context, cancellationToken);
         if (shouldSkip)
         {
@@ -800,13 +800,14 @@ public partial class GraphOrchestrator<TContext> : IGraphOrchestrator<TContext>
                 LogLevel.Information,
                 nodeId: node.Id);
 
-            HandleSkipped(context, node, new NodeExecutionResult.Skipped(
+            // A condition skip, or the skip of an edge retry policy that gave up.
+            skip ??= new NodeExecutionResult.Skipped(
                 Reason: SkipReason.ConditionNotMet,
-                Message: $"All incoming edge conditions evaluated to false. {skipDetails}"
-            ), potentialSources);
+                Message: $"All incoming edge conditions evaluated to false. {skipDetails}");
+            HandleSkipped(context, node, skip, potentialSources);
 
             // Record why the node was skipped
-            context.Channels[$"skip_reason:{node.Id}"].Set(SkipReason.ConditionNotMet);
+            context.Channels[$"skip_reason:{node.Id}"].Set(skip.Reason);
             return;
         }
 
@@ -2395,7 +2396,7 @@ public partial class GraphOrchestrator<TContext> : IGraphOrchestrator<TContext>
         }
     }
 
-    private async Task<(bool ShouldSkip, string Details, IReadOnlyList<string>? PotentialSources)> EvaluateSkipConditions(TContext context, Node node, CancellationToken cancellationToken)
+    private async Task<(bool ShouldSkip, string Details, IReadOnlyList<string>? PotentialSources, NodeExecutionResult.Skipped? Skip)> EvaluateSkipConditions(TContext context, Node node, CancellationToken cancellationToken)
     {
         // Get all incoming edges
         var incomingEdges = context.Graph.GetIncomingEdges(node.Id);
@@ -2407,7 +2408,7 @@ public partial class GraphOrchestrator<TContext> : IGraphOrchestrator<TContext>
 
         // No incoming edges = always execute (START node or explicit entry point)
         if (incomingEdges.Count == 0)
-            return (false, "No incoming edges", null);
+            return (false, "No incoming edges", null, null);
 
         var evaluatedEdges = new List<string>();
         var hasAnyCompletedSource = false;
@@ -2447,18 +2448,49 @@ public partial class GraphOrchestrator<TContext> : IGraphOrchestrator<TContext>
 
                 if (!retryConditionMet)
                 {
-                    // Condition not met -> suspend and retry later
+                    // The failed checks so far are the edge's retry suspensions in the journal, so a resumed execution
+                    // carries on the count and the clock from the first one.
+                    var now = DateTimeOffset.UtcNow;
+                    var nodeRun = NodeRunOf(context);
+                    var tokenPrefix = $"edge-retry:{edge.From}->{edge.To}:";
+                    var earlier = nodeRun is null
+                        ? []
+                        : nodeRun.Run.Journal.ForPath(nodeRun.Path, nodeRun.Run.Floor)
+                            .OfType<Abstractions.Journal.NodeSuspendedEntry>()
+                            .Where(entry => entry.Iteration == nodeRun.Iteration &&
+                                            entry.Token.StartsWith(tokenPrefix, StringComparison.Ordinal))
+                            .ToList();
+                    var firstFailure = earlier.Count > 0 ? earlier[0].At : now;
+                    var waited = now - firstFailure;
+                    if ((policy.MaxRetries is { } maxRetries && earlier.Count >= maxRetries) ||
+                        (policy.MaxWaitTime is { } maxWait && earlier.Count > 0 && waited >= maxWait))
+                    {
+                        if (policy.ExhaustedBehavior == EdgeRetryExhaustedBehavior.SkipNode)
+                        {
+                            context.Log("Orchestrator",
+                                $"Edge {edge.From}→{edge.To}: retry policy exhausted after {earlier.Count + 1} checks, skipping {node.Id}",
+                                LogLevel.Warning, nodeId: node.Id);
+                            return (true, $"Edge {edge.From}→{edge.To}: retry policy exhausted", null,
+                                new NodeExecutionResult.Skipped(SkipReason.MaxAttemptsExceeded,
+                                    $"The edge '{edge.From}' -> '{edge.To}' gave up waiting after {earlier.Count + 1} failed check(s)."));
+                        }
+                        throw new GraphEdgeRetryExhaustedException(edge.From, edge.To, earlier.Count + 1, waited);
+                    }
+
+                    var deadline = now + policy.RetryInterval;
+                    if (policy.MaxWaitTime is { } limit && firstFailure + limit < deadline)
+                        deadline = firstFailure + limit;
                     context.Log("Orchestrator",
-                        $"Edge {edge.From}→{edge.To}: retry condition not met, suspending for {policy.RetryInterval.TotalSeconds}s",
+                        $"Edge {edge.From}→{edge.To}: retry condition not met, suspending until {deadline:O}",
                         LogLevel.Information, nodeId: node.Id);
 
                     throw new GraphSuspendedException(
                         node.Id,
-                        Guid.NewGuid().ToString(),
+                        tokenPrefix + Guid.NewGuid().ToString("N"),
                         $"Edge {edge.From}→{edge.To}: retry condition not met")
                     {
                         Reason = Abstractions.Journal.GraphSuspensionReasons.EdgeRetry,
-                        Deadline = DateTimeOffset.UtcNow + policy.RetryInterval
+                        Deadline = deadline
                     };
                 }
 
@@ -2476,7 +2508,7 @@ public partial class GraphOrchestrator<TContext> : IGraphOrchestrator<TContext>
                     ? terminalPolicy : context.Graph.GetNode(edge.From)?.ErrorPolicy;
                 if (sourcePolicy?.Mode == PropagationMode.Isolate && context.InternalFailedNodes.ContainsKey(edge.From)
                     && IsUnconditional(edge))
-                    return (false, "Unconditional dependency on an isolated terminal failure.", null);
+                    return (false, "Unconditional dependency on an isolated terminal failure.", null, null);
                 evaluatedEdges.Add($"{edge.From}→{edge.To}: no outputs");
                 failedEdgeSources.Add(edge.From);
                 context.EmitDebug("EvaluateSkipConditions", $"Edge {edge.From}→{edge.To}: channel {channelName} NOT found", nodeId: node.Id);
@@ -2510,7 +2542,7 @@ public partial class GraphOrchestrator<TContext> : IGraphOrchestrator<TContext>
                     GraphContext = CreateGraphExecutionContext(context)
                 });
 
-                return (false, string.Join("; ", evaluatedEdges), null);
+                return (false, string.Join("; ", evaluatedEdges), null, null);
             }
 
             // Default edge = followed only when no other edge of its group is
@@ -2536,7 +2568,7 @@ public partial class GraphOrchestrator<TContext> : IGraphOrchestrator<TContext>
                     GraphContext = CreateGraphExecutionContext(context)
                 });
 
-                return (false, string.Join("; ", evaluatedEdges), null);
+                return (false, string.Join("; ", evaluatedEdges), null, null);
             }
 
             // Evaluate the condition (use new overload that supports upstream conditions)
@@ -2562,7 +2594,7 @@ public partial class GraphOrchestrator<TContext> : IGraphOrchestrator<TContext>
                     GraphContext = CreateGraphExecutionContext(context)
                 });
 
-                return (false, string.Join("; ", evaluatedEdges), null);
+                return (false, string.Join("; ", evaluatedEdges), null, null);
             }
             else
             {
@@ -2583,11 +2615,11 @@ public partial class GraphOrchestrator<TContext> : IGraphOrchestrator<TContext>
         // If no source nodes have completed yet, don't skip - wait for topology
         if (!hasAnyCompletedSource)
         {
-            return (false, "No completed source nodes yet", null);
+            return (false, "No completed source nodes yet", null, null);
         }
 
         // No active paths found from any completed source → skip this node; HandleSkipped reports it.
-        return (true, string.Join("; ", evaluatedEdges), failedEdgeSources.Distinct().ToList());
+        return (true, string.Join("; ", evaluatedEdges), failedEdgeSources.Distinct().ToList(), null);
     }
 
     /// <summary>
