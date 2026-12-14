@@ -196,7 +196,7 @@ public sealed class PermissionMiddleware : IAgentMiddleware
         string? feedback = null;
         var resolutionSource = PermissionGrantSource.UserDecision;
         // A call of a plan tells the plan it is waiting (the plan's deadline does not run during an approval wait), and that it is not.
-        var wait = await context.Base.ApprovalWaits.EnterAsync((context as BeforeFunctionContext)?.Group.Current.Identity.Plan?.PlanId).ConfigureAwait(false);
+        var wait = await context.Base.ApprovalWaits.EnterAsync((context as BeforeFunctionContext)?.Group.Current.Identity.Plan?.PlanId, callId).ConfigureAwait(false);
         try
         {
             var response = await context.Base.RequestAsync<PermissionRequestEvent, PermissionResponseEvent>(new(

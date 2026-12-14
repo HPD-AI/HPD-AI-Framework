@@ -14,31 +14,36 @@ internal sealed class ApprovalWaitSignal
     private ImmutableDictionary<string, ImmutableList<Watching>> _watchers =
         ImmutableDictionary<string, ImmutableList<Watching>>.Empty.WithComparers(StringComparer.Ordinal);
 
-    internal sealed record Watching(Func<bool, ValueTask> Changed, CancellationToken Ended, Func<string, ValueTask>? BodyStarting = null);
+    internal sealed record Watching(Func<bool, ValueTask> Changed, CancellationToken Ended, Func<string, ValueTask>? BodyStarting = null, Action<string, bool>? CallWaiting = null);
 
     /// <summary>
     /// Starts telling <paramref name="changed"/> (<c>true</c>: a wait started, <c>false</c>: one ended) about the calls of plan
     /// <paramref name="planId"/>. <paramref name="ended"/> is cancelled when the plan stops waiting (it ended): the request a call
-    /// of the plan still has pending is cancelled with it (<see cref="Wait.Token"/>).
+    /// of the plan still has pending is cancelled with it (<see cref="Wait.Token"/>). <paramref name="callWaiting"/> (call id, <c>true</c>:
+    /// the call waits) names the call that waits; a wait the plan's end cancelled is not reported as over, so the plan can say that the call
+    /// was cut while it waited.
     /// </summary>
-    public IDisposable Watch(string planId, Func<bool, ValueTask> changed, CancellationToken ended = default, Func<string, ValueTask>? bodyStarting = null)
+    public IDisposable Watch(string planId, Func<bool, ValueTask> changed, CancellationToken ended = default, Func<string, ValueTask>? bodyStarting = null, Action<string, bool>? callWaiting = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(planId);
         ArgumentNullException.ThrowIfNull(changed);
-        var watching = new Watching(changed, ended, bodyStarting);
+        var watching = new Watching(changed, ended, bodyStarting, callWaiting);
         lock (_gate)
             _watchers = _watchers.SetItem(planId, _watchers.GetValueOrDefault(planId, []).Add(watching));
         return new Watcher(this, planId, watching);
     }
 
     /// <summary>Marks the start of a wait of a call of <paramref name="planId"/>; disposing the result marks its end (approved, denied, cancelled or failed).</summary>
-    public async ValueTask<Wait?> EnterAsync(string? planId)
+    public async ValueTask<Wait?> EnterAsync(string? planId, string? callId = null)
     {
         if (planId is null || !_watchers.TryGetValue(planId, out var watching))
             return null;
         foreach (var watch in watching)
+        {
+            if (callId is not null) watch.CallWaiting?.Invoke(callId, true);
             await watch.Changed(true).ConfigureAwait(false);
-        return new Wait(watching);
+        }
+        return new Wait(watching, callId);
     }
 
     /// <summary>
@@ -62,10 +67,12 @@ internal sealed class ApprovalWaitSignal
     {
         private readonly ImmutableList<Watching> _watching;
         private readonly CancellationTokenSource? _linked;
+        private readonly string? _callId;
 
-        internal Wait(ImmutableList<Watching> watching)
+        internal Wait(ImmutableList<Watching> watching, string? callId)
         {
             _watching = watching;
+            _callId = callId;
             var tokens = watching.Select(static watching => watching.Ended).Where(static token => token.CanBeCanceled).ToArray();
             if (tokens.Length > 1)
                 _linked = CancellationTokenSource.CreateLinkedTokenSource(tokens);
@@ -76,9 +83,13 @@ internal sealed class ApprovalWaitSignal
 
         public async ValueTask DisposeAsync()
         {
+            var endedWithPlan = Token.IsCancellationRequested;
             _linked?.Dispose();
             foreach (var watch in _watching)
+            {
+                if (_callId is not null && !endedWithPlan) watch.CallWaiting?.Invoke(_callId, false);
                 await watch.Changed(false).ConfigureAwait(false);
+            }
         }
     }
 

@@ -66,11 +66,11 @@ internal sealed class ToolGraphReadySetExecutor(ToolGraphRuntime runtime, ToolGr
             else if (node.Node.HandlerName == ToolGraphKinds.Call)
             {
                 Prepare(run);
+                if (run.Content is not null)
+                    runtime.Calls[run.Content.CallId] = run;
                 if (runtime.Ledger is not null)
                 {
                     run.EffectKey = ToolGraphPlanLedger.EffectKey(readySet.ExecutionId, node.Path, node.Iteration);
-                    if (run.Content is not null)
-                        runtime.Calls[run.Content.CallId] = run;
                     if (node.Resumed)
                         Replay(run, node);
                 }

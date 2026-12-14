@@ -308,6 +308,7 @@ public sealed class ToolGraphApprovalWaitTests
         // A step cut while it ran is failed with code timeout (the same as a slow body); its call never started.
         Assert.Equal("failed", step.GetProperty("status").GetString());
         Assert.Equal("timeout", step.GetProperty("error").GetProperty("code").GetString());
+        Assert.Equal("plan ended while waiting for approval", step.GetProperty("error").GetProperty("message").GetString());
         var cancelled = await resolved.NextAsync();
         Assert.Equal(PermissionGrantSource.Cancelled, cancelled.DecisionSource);
         Assert.Equal(PermissionDecisionKind.Deny, cancelled.DecisionKind);
@@ -319,7 +320,7 @@ public sealed class ToolGraphApprovalWaitTests
     // A call that waits for an approval until the plan ends: the wait's token tells it (what the permission request observes).
     private static async Task<ToolInvocationResult> PendingCallAsync(FakePlanScope scope, FunctionCallContent call, ConcurrentBag<string> cancelledWaits, CancellationToken token)
     {
-        await using var wait = await scope.Waits.EnterAsync(PlanId);
+        await using var wait = await scope.Waits.EnterAsync(PlanId, call.CallId);
         try
         {
             await Task.Delay(Timeout.Infinite, wait!.Token);
@@ -357,6 +358,43 @@ public sealed class ToolGraphApprovalWaitTests
         Assert.Equal(how == "deadline" ? "timeout" : "cancelled", result.ToJson().GetProperty("reason").GetString());
         await Task.Delay(100);
         Assert.Equal(2, cancelledWaits.Count);
+    }
+
+    [Theory(Timeout = 60_000)]
+    [InlineData("deadline", "timeout")]
+    [InlineData("caller", "cancelled")]
+    public async Task AStepCutWhileItWaitsForAnApproval_SaysThePlanEndedWhileWaiting_AndAStepThatDidNotWaitDoesNot(string how, string code)
+    {
+        // a waits for an approval until the plan ends; b is running its body (no wait) when it ends.
+        using var caller = new CancellationTokenSource();
+        FakePlanScope scope = null!;
+        scope = new FakePlanScope(async (call, token) =>
+        {
+            if (call.Name == "GetBuildStatus")
+            {
+                if (how == "caller")
+                    _ = Task.Run(async () => { await Task.Delay(300); await caller.CancelAsync(); });
+                return await PendingCallAsync(scope, call, new ConcurrentBag<string>(), token);
+            }
+            await Task.Delay(Timeout.Infinite, token);
+            return FakePlanScope.Ok(call, "{}");
+        });
+        var plan = ToolGraphCompilerHarness.Plan(
+            """{"id":"a","call":"GetBuildStatus","args":{"buildId":"a"}},{"id":"b","call":"GetTestResults","args":{"buildId":"b"}}""",
+            how == "deadline" ? ",\"timeout\":\"1s\"" : "");
+        var config = new ToolGraphConfig { CountApprovalWaits = how == "deadline" };
+
+        var result = (await ToolGraphRun.RunAsync(plan, ToolGraphCompilerCatalog.Instance, scope,
+            new ToolGraphRunOptions { PlanId = PlanId, Compile = new ToolGraphCompileOptions { Config = config } }, caller.Token).WaitAsync(Limit)).ToJson();
+
+        var steps = result.GetProperty("steps").EnumerateArray().ToDictionary(step => step.GetProperty("id").GetString()!);
+        foreach (var id in new[] { "a", "b" })
+        {
+            Assert.Equal("failed", steps[id].GetProperty("status").GetString());
+            Assert.Equal(code, steps[id].GetProperty("error").GetProperty("code").GetString());
+        }
+        Assert.Equal("plan ended while waiting for approval", steps["a"].GetProperty("error").GetProperty("message").GetString());
+        Assert.NotEqual("plan ended while waiting for approval", steps["b"].GetProperty("error").GetProperty("message").GetString());
     }
 
     [Fact(Timeout = 60_000)]

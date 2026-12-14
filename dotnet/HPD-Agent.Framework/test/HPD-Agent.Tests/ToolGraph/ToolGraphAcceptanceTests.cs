@@ -18,7 +18,7 @@ namespace HPD.Agent.Tests.ToolGraph;
 /// <item>Execution: per-step, per-item and per-iteration admission; denial mid-plan; partial failure; fallback; side effects before
 /// a failure; cancellation and timeout; parallel groups; termination from error tracking and from a permission rejection; a plan
 /// longer than its steps' timeouts.</item>
-/// <item>Interruption: an approval wait while independent steps continue.</item>
+/// <item>Interruption: an approval wait while independent steps continue; a plan that ends while a step waits cuts it ("plan ended while waiting for approval").</item>
 /// <item>Data: a large result feeds a later step while only the selected output reaches the model.</item>
 /// <item>Resume (6.7c): resume from a checkpoint with a step in doubt (<c>effect_unknown</c>); an approval wait while the process restarts.</item>
 /// </list>
@@ -349,6 +349,28 @@ public sealed class ToolGraphAcceptanceTests
         approval.SetResult();
         var result = Ran(await task);
         Assert.Equal("completed", result.GetProperty("status").GetString());
+    }
+
+    [Fact(Timeout = 60_000)]
+    public async Task APlanThatEndsWhileAStepWaitsForAnApproval_ReportsTheStepAsCutWithThatReason()
+    {
+        FakePlanScope scope = null!;
+        scope = new FakePlanScope(async (call, token) =>
+        {
+            await using var wait = await scope.Waits.EnterAsync("plan-1", call.CallId);
+            await Task.Delay(Timeout.Infinite, wait!.Token);
+            return await PlanRun.Default(call, token);
+        });
+        var plan = ToolGraphCompilerHarness.Plan("""{"id":"needs","call":"AddComment","args":{"id":"1","text":"t"}}""", ",\"timeout\":\"1s\"");
+
+        var result = (await ToolGraphRun.RunAsync(plan, ToolGraphCompilerCatalog.Instance, scope,
+            new ToolGraphRunOptions { PlanId = "plan-1", Compile = new ToolGraphCompileOptions { Config = new ToolGraphConfig { CountApprovalWaits = true } } })).ToJson();
+
+        Assert.Equal("timeout", result.GetProperty("reason").GetString());
+        var step = PlanRun.Step(result, "needs");
+        Assert.Equal("failed", step.GetProperty("status").GetString());
+        Assert.Equal("timeout", step.GetProperty("error").GetProperty("code").GetString());
+        Assert.Equal("plan ended while waiting for approval", step.GetProperty("error").GetProperty("message").GetString());
     }
 
     // ---- data ----

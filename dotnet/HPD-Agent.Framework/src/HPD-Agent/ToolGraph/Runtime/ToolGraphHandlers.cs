@@ -59,7 +59,7 @@ internal sealed class ToolGraphHandler(string name, ToolGraphRuntime runtime) : 
         }
         catch (OperationCanceledException)
         {
-            runtime.State.Record(run.Step.NodeId, run.Items, null, new ToolGraphStepRecord(ToolGraphStatus.Failed, "cancelled", "The step was cancelled while it ran."));
+            runtime.State.Record(run.Step.NodeId, run.Items, null, new ToolGraphStepRecord(ToolGraphStatus.Failed, "cancelled", runtime.CutMessage(run, "The step was cancelled while it ran.")));
             throw;
         }
     }
@@ -122,7 +122,7 @@ internal sealed class ToolGraphHandler(string name, ToolGraphRuntime runtime) : 
         }
         catch (OperationCanceledException) when (runtime.Stopped)
         {
-            return Fail(run, new ToolGraphStepException("cancelled", "The plan was stopped by another step."));
+            return Fail(run, new ToolGraphStepException("cancelled", runtime.CutMessage(run, "The plan was stopped by another step.")));
         }
         catch (ToolGraphStepException error)
         {

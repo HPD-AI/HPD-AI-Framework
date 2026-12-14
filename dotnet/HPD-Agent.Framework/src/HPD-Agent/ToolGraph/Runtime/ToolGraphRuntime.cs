@@ -143,6 +143,23 @@ internal sealed class ToolGraphRuntime
     /// <summary>The prepared calls of this run by call id (the body-start signal finds the node a call belongs to).</summary>
     public ConcurrentDictionary<string, ToolGraphNodeRun> Calls { get; } = new(StringComparer.Ordinal);
 
+    /// <summary>
+    /// The calls of this run that wait for an approval, or were cut by the end of the plan while they waited (a wait the plan's end
+    /// cancelled stays listed): the step of such a call says the plan ended while it waited.
+    /// </summary>
+    public ConcurrentDictionary<string, bool> ApprovalWaiting { get; } = new(StringComparer.Ordinal);
+
+    /// <summary>Records that a call waits for an approval (<paramref name="waiting"/>), or that its wait is over and was not cut by the plan's end.</summary>
+    public void OnCallWaiting(string callId, bool waiting)
+    {
+        if (waiting) ApprovalWaiting[callId] = true;
+        else ApprovalWaiting.TryRemove(callId, out _);
+    }
+
+    /// <summary>The message of a step the plan's end cut: the plan ended while its call waited for an approval, or the given general one.</summary>
+    public string CutMessage(ToolGraphNodeRun run, string general) =>
+        run.Content is { } content && ApprovalWaiting.ContainsKey(content.CallId) ? "plan ended while waiting for approval" : general;
+
     /// <summary>The plan's deadline, whose active time the checkpoints record.</summary>
     public ToolGraphDeadline? Clock { get; set; }
 

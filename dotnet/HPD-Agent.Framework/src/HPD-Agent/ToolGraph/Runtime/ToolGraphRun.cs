@@ -87,7 +87,8 @@ internal static class ToolGraphRun
                     await runtime.CheckpointAsync().ConfigureAwait(false);
             },
             ended.Token,
-            durable is null ? null : runtime.OnBodyStartingAsync);
+            durable is null ? null : runtime.OnBodyStartingAsync,
+            runtime.OnCallWaiting);
         try
         {
             if (durable is not null)
