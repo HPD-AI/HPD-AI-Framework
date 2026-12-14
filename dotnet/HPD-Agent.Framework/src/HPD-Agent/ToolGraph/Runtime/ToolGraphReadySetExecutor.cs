@@ -51,7 +51,12 @@ internal sealed class ToolGraphReadySetExecutor(ToolGraphRuntime runtime, ToolGr
                 continue;
             }
 
-            var run = new ToolGraphNodeRun(node.Path, node.Node, step, runtime.ItemsOf(node.Path, outer)) { Attempt = attemptBase + node.Iteration };
+            // A node the journal already holds a start for ran before the process stopped: this is a new attempt.
+            var run = new ToolGraphNodeRun(node.Path, node.Node, step, runtime.ItemsOf(node.Path, outer))
+            {
+                Attempt = attemptBase + node.Iteration + (node.Resumed && node.Node.HandlerName == ToolGraphKinds.Call ? 1 : 0),
+                Iteration = node.Iteration
+            };
             if (node.Node.Type == NodeType.Map)
             {
                 if (!TryStartEach(node, run))
@@ -60,6 +65,14 @@ internal sealed class ToolGraphReadySetExecutor(ToolGraphRuntime runtime, ToolGr
             else if (node.Node.HandlerName == ToolGraphKinds.Call)
             {
                 Prepare(run);
+                if (runtime.Ledger is not null)
+                {
+                    run.EffectKey = ToolGraphPlanLedger.EffectKey(readySet.ExecutionId, node.Path, node.Iteration);
+                    if (run.Content is not null)
+                        runtime.Calls[run.Content.CallId] = run;
+                    if (node.Resumed)
+                        Replay(run, node);
+                }
                 calls.Add(run);
             }
             toRun.Add((node, run));
@@ -80,6 +93,19 @@ internal sealed class ToolGraphReadySetExecutor(ToolGraphRuntime runtime, ToolGr
         }
         runtime.Current = null;
         await Task.WhenAll(running).ConfigureAwait(false);
+        await runtime.CheckpointAsync().ConfigureAwait(false);
+    }
+
+    // A call that was running when the process stopped. Its node's replay policy decides (Graph is told every node is idempotent: it cannot
+    // tell a call that started its body from one that never got that far). If the body never started there is no effect to be unknown, and
+    // the call runs as if it were new; if it did, an idempotent step runs again and any other settles effect_unknown, and is not called.
+    private void Replay(ToolGraphNodeRun run, GraphReadyNode node)
+    {
+        if (run.Failure is not null || runtime.Replays.GetValueOrDefault(node.NodeId) != NodeReplayPolicy.Never)
+            return;
+        if (runtime.Ledger!.EffectStarted.Contains(run.EffectKey!))
+            run.Failure = new ToolGraphStepException("effect_unknown",
+                "The step was running when the plan stopped, and it may have taken effect. It is not run again because its tool is not safe to repeat.");
     }
 
     // The list an each step runs over: its items are bound by their journal paths.

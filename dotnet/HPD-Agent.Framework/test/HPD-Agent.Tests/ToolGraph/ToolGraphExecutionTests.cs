@@ -14,7 +14,7 @@ internal static class PlanRun
     public static Task<ToolInvocationResult> Default(FunctionCallContent call, CancellationToken _) => Task.FromResult(call.Name switch
     {
         "SearchIssues" => FakePlanScope.Ok(call, Issues),
-        "GetBuildStatus" => FakePlanScope.Ok(call, """{"status":"Succeeded","url":"u"}"""),
+        "GetBuildStatus" or "GetBuildStatusSafe" => FakePlanScope.Ok(call, """{"status":"Succeeded","url":"u"}"""),
         "GetTestResults" => FakePlanScope.Ok(call, """{"passed":4,"failed":1}"""),
         "GetBuildLogs" => FakePlanScope.Ok(call, """{"text":"log"}"""),
         _ => FakePlanScope.Ok(call, $$"""{"id":"{{Text(call, call.Arguments!.ContainsKey("id") ? "id" : "message")}}"}""")

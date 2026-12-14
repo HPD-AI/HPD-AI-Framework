@@ -38,6 +38,31 @@ internal sealed record ToolGraphRunOptions
 
     /// <summary>The run configuration of the calls; the scope's own when omitted.</summary>
     public AgentRunConfig? RunConfig { get; init; }
+
+    /// <summary>
+    /// Makes the run durable (a plan that runs as a background operation): the plan's record and ledger, the journal store its graphs
+    /// journal in, and the token that stands for the process going away. Null: the run is in memory and ends with the process.
+    /// </summary>
+    public ToolGraphDurability? Durable { get; init; }
+}
+
+/// <summary>What makes a run durable and resumable (048 9.10, 6.7c).</summary>
+internal sealed record ToolGraphDurability
+{
+    /// <summary>The store the plan's graphs journal in; the plan's ledger is in it too.</summary>
+    public required IGraphJournalStore Store { get; init; }
+
+    /// <summary>The plan's record and what it learned while it ran.</summary>
+    public required ToolGraphPlanLedger Ledger { get; init; }
+
+    /// <summary>What the graphs' executions belong to (a thread): deleting the owner deletes them.</summary>
+    public string? OwnerKey { get; init; }
+
+    /// <summary>
+    /// The process is going away (a runtime stopping, or a crash a test simulates): the run stops at once and leaves its journals and
+    /// ledger as they are, so a later start resumes it. Not a cancellation of the plan.
+    /// </summary>
+    public CancellationToken Abandon { get; init; }
 }
 
 /// <summary>
@@ -60,8 +85,14 @@ internal sealed class ToolGraphNodeRun(string path, Node node, ToolGraphStepEntr
     public FunctionCallContent? Content { get; set; }
     public PlanLink? Link { get; set; }
 
-    /// <summary>The run of the step in a loop (Graph's iteration), counted on from the run of the step this one is inside.</summary>
+    /// <summary>The run of the step in a loop (Graph's iteration), counted on from the run of the step this one is inside; one more for a run that replaces one a stop cut short.</summary>
     public int Attempt { get; init; }
+
+    /// <summary>The loop pass of the node in the graph that holds it (Graph's iteration).</summary>
+    public int Iteration { get; init; }
+
+    /// <summary>The key of the call's marker in the plan's ledger (set for a durable run's tool step).</summary>
+    public string? EffectKey { get; set; }
 }
 
 /// <summary>How long a layer's calls took once submitted: every call of a group is answered when the slowest is (6.6 evaluation data).</summary>
@@ -76,10 +107,11 @@ internal sealed class ToolGraphRuntime
     private readonly AsyncLocal<ToolGraphNodeRun?> _current = new();
 
     private readonly CancellationTokenSource _stop = new();
-    private int _subRuns;
+    private CancellationTokenSource? _interrupt;
 
     public ToolGraphRuntime(
-        ToolGraphCompilation compilation, IToolGraphCatalog catalog, IPlanInvocationScope scope, ToolGraphRunOptions options, string planId)
+        ToolGraphCompilation compilation, IToolGraphCatalog catalog, IPlanInvocationScope scope, ToolGraphRunOptions options, string planId,
+        DateTimeOffset? startedAt = null)
     {
         Compilation = compilation;
         Catalog = catalog;
@@ -88,8 +120,63 @@ internal sealed class ToolGraphRuntime
         PlanId = planId;
         State = new ToolGraphRunState(compilation.Steps);
         Registry = options.Compile.Registry ?? ExpressionRegistry.BuiltIn;
-        Binder = new ToolGraphBinder(State, Registry, DateTimeOffset.UtcNow);
+        Binder = new ToolGraphBinder(State, Registry, startedAt ?? DateTimeOffset.UtcNow);
+        Store = options.Durable?.Store ?? new InMemoryGraphJournalStore();
     }
+
+    /// <summary>The store the plan's graphs journal in: the durable store, or a private in-memory one.</summary>
+    public IGraphJournalStore Store { get; }
+
+    /// <summary>The compiled policy of each node (the graph Graph runs has none; the executor decides, 048 9.10) and the compiled nodes by id.</summary>
+    public Dictionary<string, NodeReplayPolicy> Replays { get; set; } = [];
+    public Dictionary<string, HPD.Graph.Abstractions.Config.NodeConfig> Nodes { get; set; } = [];
+
+    /// <summary>The ledger of a durable run.</summary>
+    public ToolGraphPlanLedger? Ledger => Options.Durable?.Ledger;
+
+    /// <summary>Set when the run is a resume: the calls whose body started before the process stopped.</summary>
+    public bool Resuming { get; set; }
+
+    /// <summary>The journals of the graphs groups and fallbacks ran before the run was resumed, by execution id (the result reads their settles).</summary>
+    public ConcurrentDictionary<string, IReadOnlyList<GraphJournalEntry>> RestoredJournals { get; } = new(StringComparer.Ordinal);
+
+    /// <summary>The prepared calls of this run by call id (the body-start signal finds the node a call belongs to).</summary>
+    public ConcurrentDictionary<string, ToolGraphNodeRun> Calls { get; } = new(StringComparer.Ordinal);
+
+    /// <summary>The plan's deadline, whose active time the checkpoints record.</summary>
+    public ToolGraphDeadline? Clock { get; set; }
+
+    /// <summary>Records the active running time in the plan's ledger (best effort: the plan goes on when a checkpoint cannot be written).</summary>
+    public async ValueTask CheckpointAsync()
+    {
+        if (Ledger is not { } ledger || Clock is not { } clock)
+            return;
+        try
+        {
+            await ledger.CheckpointAsync(clock.Active).ConfigureAwait(false);
+        }
+        catch (Exception)
+        {
+            // The next checkpoint records the time.
+        }
+    }
+
+    /// <summary>The body of a call of the plan is about to run: its effect may exist from here on, so the marker is on disk first. A marker that cannot be written fails the call.</summary>
+    public async ValueTask OnBodyStartingAsync(string callId)
+    {
+        if (Ledger is { } ledger && Calls.TryGetValue(callId, out var run) && run.EffectKey is { } key)
+            await ledger.EffectStartedAsync(key).ConfigureAwait(false);
+    }
+
+    /// <summary>A call interrupted the plan. A durable plan stops where it is (its journals stay unfinished, so it can be resumed); an in-memory one stops admitting steps.</summary>
+    public void Interrupt()
+    {
+        State.Terminate();
+        try { _interrupt?.Cancel(); }
+        catch (ObjectDisposedException) { }
+    }
+
+    internal void UseInterrupt(CancellationTokenSource interrupt) => _interrupt = interrupt;
 
     public ToolGraphCompilation Compilation { get; }
     public IToolGraphCatalog Catalog { get; }
@@ -133,13 +220,15 @@ internal sealed class ToolGraphRuntime
     /// executor. Returns the context, whose channels hold the results of its nodes. Its journal is kept for the result.
     /// </summary>
     public async Task<GraphContext> RunInnerAsync(
-        HPD.Graph.Abstractions.Graph.Graph inner, GraphContext outer, HandlerInputs inputs, ToolGraphNodeRun holder, CancellationToken cancellationToken)
+        HPD.Graph.Abstractions.Graph.Graph inner, GraphContext outer, HandlerInputs inputs, ToolGraphNodeRun holder, string kind, CancellationToken cancellationToken)
     {
         var executor = new ToolGraphReadySetExecutor(this, holder.Items, holder.Attempt);
         var services = new RunServices(Handlers, Registry.Functions);
-        var store = new InMemoryGraphJournalStore();
-        var id = $"{PlanId}:{Interlocked.Increment(ref _subRuns)}";
-        var context = new GraphContext(id, inner, services) { EventCoordinator = Skips.Coordinator };
+        // The id is the same every time the holder runs at this place, so a resumed run finds the journal the first one wrote.
+        var (id, existing) = await OpenInnerAsync($"{outer.ExecutionId}>{holder.Path}@{holder.Iteration}:{kind}", cancellationToken).ConfigureAwait(false);
+        if (Ledger is { } ledger)
+            await ledger.InnerAsync(id, holder.Items.Key).ConfigureAwait(false);
+        var context = new GraphContext(id, inner, services) { EventCoordinator = Skips.Coordinator, OwnerKey = Options.Durable?.OwnerKey };
         foreach (var name in outer.Channels.ChannelNames.Where(static name => name.StartsWith("input:", StringComparison.Ordinal)).ToList())
         {
             if (outer.Channels[name].Get<object>() is { } value)
@@ -147,16 +236,35 @@ internal sealed class ToolGraphRuntime
         }
         foreach (var input in inputs.GetAll())
             context.Channels[$"input:{input.Key}"].Set(input.Value);
+        RestoredJournals.TryRemove(id, out _);
         try
         {
-            await new GraphOrchestrator<GraphContext>(services, journalStore: store, readySetExecutor: executor)
-                .ExecuteAsync(context, cancellationToken).ConfigureAwait(false);
+            var orchestrator = new GraphOrchestrator<GraphContext>(services, journalStore: Store, readySetExecutor: executor);
+            if (existing)
+                await ToolGraphRun.WithClaimAsync(() => orchestrator.ResumeAsync(context, cancellationToken), cancellationToken).ConfigureAwait(false);
+            else
+                await orchestrator.ExecuteAsync(context, cancellationToken).ConfigureAwait(false);
         }
         finally
         {
-            SubJournals.Enqueue(await store.ReadAsync(id, 0, CancellationToken.None).ConfigureAwait(false));
+            SubJournals.Enqueue(await Store.ReadAsync(id, 0, CancellationToken.None).ConfigureAwait(false));
         }
         return context;
+    }
+
+    // The first journal of this id that is not over: a graph that ended before the holder settled (a stop between the two) runs again
+    // from the start under the next id; only holders whose steps are all idempotent can reach that, so nothing runs twice that must not.
+    private async Task<(string Id, bool Existing)> OpenInnerAsync(string baseId, CancellationToken cancellationToken)
+    {
+        for (var generation = 0; ; generation++)
+        {
+            var id = generation == 0 ? baseId : $"{baseId}#{generation}";
+            var entries = await Store.ReadAsync(id, 0, cancellationToken).ConfigureAwait(false);
+            if (entries.Count == 0)
+                return (id, false);
+            if (entries[^1] is not ExecutionEndedEntry)
+                return (id, true);
+        }
     }
 
     /// <summary>

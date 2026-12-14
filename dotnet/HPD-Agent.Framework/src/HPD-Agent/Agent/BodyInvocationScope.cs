@@ -18,7 +18,8 @@ internal interface IPlanInvocationScope : IToolInvocationScope
     /// Tells <paramref name="changed"/> when a call of plan <paramref name="planId"/> starts (<c>true</c>) or stops (<c>false</c>) waiting for
     /// an approval, until the result is disposed.
     /// </summary>
-    IDisposable WatchApprovalWaits(string planId, Func<bool, ValueTask> changed, CancellationToken ended);
+    /// <param name="bodyStarting">Told the call id of a call of the plan just before its tool body runs (what resuming a plan needs to know: from then on the call's effect is unknown after a crash).</param>
+    IDisposable WatchApprovalWaits(string planId, Func<bool, ValueTask> changed, CancellationToken ended, Func<string, ValueTask>? bodyStarting = null);
 }
 
 /// <summary>
@@ -97,8 +98,8 @@ internal sealed class BodyInvocationScope : IPlanInvocationScope
         CancelOperation();
     }
 
-    public IDisposable WatchApprovalWaits(string planId, Func<bool, ValueTask> changed, CancellationToken ended) =>
-        _agentContext.ApprovalWaits.Watch(planId, changed, ended);
+    public IDisposable WatchApprovalWaits(string planId, Func<bool, ValueTask> changed, CancellationToken ended, Func<string, ValueTask>? bodyStarting = null) =>
+        _agentContext.ApprovalWaits.Watch(planId, changed, ended, bodyStarting);
 
     /// <summary>Whether the call's execution has ended (error tracking, a rejected permission): no further step should start.</summary>
     internal bool IsTerminated => _agentContext.State.IsTerminated;

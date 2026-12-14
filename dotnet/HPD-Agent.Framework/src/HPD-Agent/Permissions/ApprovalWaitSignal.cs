@@ -14,18 +14,18 @@ internal sealed class ApprovalWaitSignal
     private ImmutableDictionary<string, ImmutableList<Watching>> _watchers =
         ImmutableDictionary<string, ImmutableList<Watching>>.Empty.WithComparers(StringComparer.Ordinal);
 
-    internal sealed record Watching(Func<bool, ValueTask> Changed, CancellationToken Ended);
+    internal sealed record Watching(Func<bool, ValueTask> Changed, CancellationToken Ended, Func<string, ValueTask>? BodyStarting = null);
 
     /// <summary>
     /// Starts telling <paramref name="changed"/> (<c>true</c>: a wait started, <c>false</c>: one ended) about the calls of plan
     /// <paramref name="planId"/>. <paramref name="ended"/> is cancelled when the plan stops waiting (it ended): the request a call
     /// of the plan still has pending is cancelled with it (<see cref="Wait.Token"/>).
     /// </summary>
-    public IDisposable Watch(string planId, Func<bool, ValueTask> changed, CancellationToken ended = default)
+    public IDisposable Watch(string planId, Func<bool, ValueTask> changed, CancellationToken ended = default, Func<string, ValueTask>? bodyStarting = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(planId);
         ArgumentNullException.ThrowIfNull(changed);
-        var watching = new Watching(changed, ended);
+        var watching = new Watching(changed, ended, bodyStarting);
         lock (_gate)
             _watchers = _watchers.SetItem(planId, _watchers.GetValueOrDefault(planId, []).Add(watching));
         return new Watcher(this, planId, watching);
@@ -39,6 +39,22 @@ internal sealed class ApprovalWaitSignal
         foreach (var watch in watching)
             await watch.Changed(true).ConfigureAwait(false);
         return new Wait(watching);
+    }
+
+    /// <summary>
+    /// Tells the plan that the body of one of its calls is about to run: from here on its effect may have happened. Awaited before the body,
+    /// so a plan that records it durably has it on disk before the effect can exist. Called by the execution core for a call that carries a
+    /// plan link; a call of no plan, or of a plan nobody watches, costs one dictionary lookup.
+    /// </summary>
+    public async ValueTask BodyStartingAsync(string? planId, string callId)
+    {
+        if (planId is null || !_watchers.TryGetValue(planId, out var watching))
+            return;
+        foreach (var watch in watching)
+        {
+            if (watch.BodyStarting is { } starting)
+                await starting(callId).ConfigureAwait(false);
+        }
     }
 
     /// <summary>One open wait; <see cref="Token"/> is cancelled when a plan that watches it ended.</summary>

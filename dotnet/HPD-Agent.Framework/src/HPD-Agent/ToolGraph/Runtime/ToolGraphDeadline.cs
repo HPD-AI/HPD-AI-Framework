@@ -21,11 +21,29 @@ internal sealed class ToolGraphDeadline : IDisposable
 
     /// <param name="timeout">How much running time the plan has.</param>
     /// <param name="cancellationToken">The caller's token: cancelling it cancels <see cref="Token"/> too,.</param>
-    public ToolGraphDeadline(TimeSpan timeout, CancellationToken cancellationToken)
+    /// <param name="used">Active running time the plan used before this run: a resumed plan has what it had left, whatever the downtime was.</param>
+    public ToolGraphDeadline(TimeSpan timeout, CancellationToken cancellationToken, TimeSpan used = default)
     {
         _source = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        _remaining = timeout;
+        _limit = timeout;
+        _remaining = timeout - used;
         Start();
+    }
+
+    private readonly TimeSpan _limit;
+
+    /// <summary>The active running time used so far, from the plan's first start on: what a checkpoint records. Paused time is not in it.</summary>
+    public TimeSpan Active
+    {
+        get
+        {
+            lock (_gate)
+            {
+                var remaining = _paused || _disposed ? _remaining : _remaining - Stopwatch.GetElapsedTime(_runningSince);
+                var used = _limit - remaining;
+                return used < TimeSpan.Zero ? TimeSpan.Zero : used > _limit ? _limit : used;
+            }
+        }
     }
 
     /// <summary>Cancelled by the deadline or by the caller's token (the caller tells the two apart: its own token is cancelled in the second case).</summary>

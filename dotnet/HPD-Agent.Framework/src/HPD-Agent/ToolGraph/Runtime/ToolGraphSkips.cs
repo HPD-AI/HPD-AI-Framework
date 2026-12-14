@@ -33,6 +33,9 @@ internal sealed class ToolGraphSkips : IAsyncDisposable
 
     public IEventCoordinator Coordinator => _events;
 
+    /// <summary>Notes a skip a resumed run reads from its journal (the event of the first run is gone).</summary>
+    public void Restore(string nodeId, SkipReason reason, string? dependency) => _skips[nodeId] = (reason, dependency);
+
     public (SkipReason Reason, string? Dependency)? Of(string nodeId) => _skips.TryGetValue(nodeId, out var skip) ? skip : null;
 
     /// <summary>Reads what is left and stops.</summary>

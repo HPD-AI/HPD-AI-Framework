@@ -16,7 +16,16 @@ internal sealed class FakePlanScope(Func<FunctionCallContent, CancellationToken,
     /// <summary>What the permission middleware reports to; a scripted answer can <c>EnterAsync</c> to act as a call waiting for an approval.</summary>
     public HPD.Agent.Permissions.ApprovalWaitSignal Waits { get; } = new();
 
-    public IDisposable WatchApprovalWaits(string planId, Func<bool, ValueTask> changed, CancellationToken ended) => Waits.Watch(planId, changed, ended);
+    public IDisposable WatchApprovalWaits(string planId, Func<bool, ValueTask> changed, CancellationToken ended, Func<string, ValueTask>? bodyStarting = null) =>
+        Waits.Watch(planId, changed, ended, bodyStarting);
+
+    /// <summary>Whether a scripted call is told to the plan as its body starts, before the script runs (the execution core does that). A test that waits for an approval first turns it off and calls <see cref="StartBody"/> itself.</summary>
+    public bool AutoStartBodies { get; set; } = true;
+
+    /// <summary>Runs before the script of every call, after the body was told to the plan (when <see cref="AutoStartBodies"/>): a test holds calls here.</summary>
+    public Func<FunctionCallContent, CancellationToken, Task>? Before { get; set; }
+
+    public ValueTask StartBody(FunctionCallContent call) => Waits.BodyStartingAsync(call.CallId.Split(':')[0], call.CallId);
 
     public IEnumerable<FunctionCallContent> Calls => Groups.SelectMany(static g => g.Calls);
 
@@ -25,7 +34,14 @@ internal sealed class FakePlanScope(Func<FunctionCallContent, CancellationToken,
         AgentRunConfig? runConfig = null, CancellationToken cancellationToken = default)
     {
         Groups.Enqueue(new Group(kind, functionCalls, planLinks));
-        return await Task.WhenAll(functionCalls.Select(call => answer(call, cancellationToken)));
+        return await Task.WhenAll(functionCalls.Select(async call =>
+        {
+            if (Before is not null)
+                await Before(call, cancellationToken);
+            if (AutoStartBodies)
+                await StartBody(call);
+            return await answer(call, cancellationToken);
+        }));
     }
 
     public Task<IReadOnlyList<ToolInvocationResult>> SubmitGroupAsync(

@@ -598,6 +598,9 @@ public sealed class FileSessionStore : ISessionStore, IThreadDeltaStore
         => Directory.Exists(GetThreadPath(key));
 
     private string GetSessionsPath() => Path.Combine(_basePath, "sessions");
+
+    /// <summary>Where ToolGraph keeps the execution journals of the plans that run as background operations (beside the sessions, never inside them).</summary>
+    internal string ToolGraphJournalDirectory => Path.Combine(_basePath, "toolgraph");
     private string GetSessionPath(string sessionId) =>
         Path.Combine(GetSessionsPath(), StoragePathSegment.ValidateSegment(sessionId, nameof(sessionId)));
     private string GetSessionMetadataPath(string sessionId) => Path.Combine(GetSessionPath(sessionId), "session.meta.json");

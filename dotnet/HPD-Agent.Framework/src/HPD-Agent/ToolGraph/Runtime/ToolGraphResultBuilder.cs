@@ -18,7 +18,9 @@ internal sealed class ToolGraphResultBuilder(ToolGraphRuntime runtime, IReadOnly
 
     // The plan's own journal first, then those of the graphs groups and fallbacks ran, in the order they finished: the last settle wins.
     private readonly List<NodeSettledEntry> _settled =
-        [.. journal.OfType<NodeSettledEntry>().OrderBy(static entry => entry.Sequence), .. runtime.SubJournals.SelectMany(static sub => sub.OfType<NodeSettledEntry>().OrderBy(static entry => entry.Sequence))];
+        [.. journal.OfType<NodeSettledEntry>().OrderBy(static entry => entry.Sequence),
+         .. runtime.RestoredJournals.Values.SelectMany(static sub => sub.OfType<NodeSettledEntry>().OrderBy(static entry => entry.Sequence)),
+         .. runtime.SubJournals.SelectMany(static sub => sub.OfType<NodeSettledEntry>().OrderBy(static entry => entry.Sequence))];
 
     public ToolGraphRunResult Build()
     {

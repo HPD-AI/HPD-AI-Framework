@@ -711,6 +711,9 @@ internal sealed class FunctionExecutionCore
 
                     async Task<object?> InvokePreparedCoreAsync(Middleware.FunctionRequest effectiveRequest)
                     {
+                        // A call of a plan tells the plan its body is about to run (from here its effect may exist).
+                        if (beforeFunctionContext.Group.Current.Identity.Plan is { } plan)
+                            await agentContext.ApprovalWaits.BodyStartingAsync(plan.PlanId, effectiveRequest.CallId).ConfigureAwait(false);
                         var functionContext = FunctionExecutionContext.CreateChild(
                             beforeFunctionContext, effectiveRequest, beforeFunctionContext.Group.Current.Identity,
                             invocations);

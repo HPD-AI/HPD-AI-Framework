@@ -25,13 +25,13 @@ internal sealed class ToolGraphHandler(string name, ToolGraphRuntime runtime) : 
         switch (name)
         {
             case ToolGraphKinds.Call when run is not null:
-                return await Cancellable(run, () => CallAsync(run, cancellationToken)).ConfigureAwait(false);
+                return await Settled(await Cancellable(run, () => CallAsync(run, cancellationToken)).ConfigureAwait(false)).ConfigureAwait(false);
             case ToolGraphKinds.Data when run is not null:
-                return Evaluate(run, () => runtime.Binder.Evaluate(ToolGraphDataSteps.ToExpression(run.Node.Config!.Value), run.Items));
+                return await Settled(Evaluate(run, () => runtime.Binder.Evaluate(ToolGraphDataSteps.ToExpression(run.Node.Config!.Value), run.Items))).ConfigureAwait(false);
             case ToolGraphKinds.Value when run is not null:
-                return Evaluate(run, () => runtime.Binder.Evaluate(JsonNode.Parse(run.Node.Config!.Value.GetProperty("value").GetRawText())!, run.Items));
+                return await Settled(Evaluate(run, () => runtime.Binder.Evaluate(JsonNode.Parse(run.Node.Config!.Value.GetProperty("value").GetRawText())!, run.Items))).ConfigureAwait(false);
             case ToolGraphKinds.Group when run is not null:
-                return await Cancellable(run, () => GroupAsync(context, inputs, run, cancellationToken)).ConfigureAwait(false);
+                return await Settled(await Cancellable(run, () => GroupAsync(context, inputs, run, cancellationToken)).ConfigureAwait(false)).ConfigureAwait(false);
             case ToolGraphKinds.Wrap when run is not null:
                 return await WrapAsync(context, inputs, run, cancellationToken).ConfigureAwait(false);
             case ToolGraphKinds.Fallback when run is not null:
@@ -41,6 +41,13 @@ internal sealed class ToolGraphHandler(string name, ToolGraphRuntime runtime) : 
             default:
                 return Failed(new ToolGraphStepException("internal_error", $"The runtime has no node to run '{context.CurrentNodeId}' ({name})."));
         }
+    }
+
+    // A step ended: the active running time so far is recorded (a durable plan resumes with the time it had left).
+    private async Task<NodeExecutionResult> Settled(NodeExecutionResult result)
+    {
+        await runtime.CheckpointAsync().ConfigureAwait(false);
+        return result;
     }
 
     // A body that was running when the plan was cancelled or ran out of time is a failed step (cancelled; a timeout when the deadline did it).
@@ -129,7 +136,7 @@ internal sealed class ToolGraphHandler(string name, ToolGraphRuntime runtime) : 
         if (Interpret(result) is { } failure)
         {
             if (result.Outcome.Disposition == FunctionInvocationDisposition.Interrupted)
-                runtime.State.Terminate();
+                runtime.Interrupt();
             return Fail(run, failure);
         }
 
@@ -141,7 +148,7 @@ internal sealed class ToolGraphHandler(string name, ToolGraphRuntime runtime) : 
     private async Task<NodeExecutionResult> GroupAsync(GraphContext context, HandlerInputs inputs, ToolGraphNodeRun run, CancellationToken cancellationToken)
     {
         var graph = run.Node.SubGraph!;
-        var inner = await runtime.RunInnerAsync(graph, context, inputs, run, cancellationToken).ConfigureAwait(false);
+        var inner = await runtime.RunInnerAsync(graph, context, inputs, run, "g", cancellationToken).ConfigureAwait(false);
         if (FirstFailure(graph, inner) is { } failure)
             return Fail(run, new ToolGraphStepException(failure.ErrorCode ?? "error", $"{failure.Where}: {failure.Failure.Exception.Message}"));
         return Succeed(run, null, GroupOutputs(graph, inner));
@@ -151,7 +158,7 @@ internal sealed class ToolGraphHandler(string name, ToolGraphRuntime runtime) : 
     private async Task<NodeExecutionResult> WrapAsync(GraphContext context, HandlerInputs inputs, ToolGraphNodeRun run, CancellationToken cancellationToken)
     {
         var graph = run.Node.SubGraph!;
-        var inner = await runtime.RunInnerAsync(graph, context, inputs, run, cancellationToken).ConfigureAwait(false);
+        var inner = await runtime.RunInnerAsync(graph, context, inputs, run, "w", cancellationToken).ConfigureAwait(false);
         if (FirstFailure(graph, inner) is { } failure)
             return Failed(new ToolGraphStepException(failure.ErrorCode ?? "error", failure.Failure.Exception.Message));
         return Success(GroupOutputs(graph, inner));
@@ -194,10 +201,13 @@ internal sealed class ToolGraphHandler(string name, ToolGraphRuntime runtime) : 
         var original = new ToolGraphErrorInfo(failed?.Code ?? "error", failed?.Message ?? "The step failed.");
         if (runtime.Ended)
             return Failed(new ToolGraphStepException(original.Code, original.Message));
+        // The primary may have taken effect: a fallback would be a second attempt at what may be done already.
+        if (failed?.Status == ToolGraphStatus.EffectUnknown)
+            return Failed(new ToolGraphStepException(original.Code, original.Message));
 
         var node = context.Graph.GetNode(primary.Node.ErrorPolicy!.FallbackNodeId!)!;
         var graph = node.SubGraph!;
-        var inner = await runtime.RunInnerAsync(graph, context, inputs, primary, cancellationToken).ConfigureAwait(false);
+        var inner = await runtime.RunInnerAsync(graph, context, inputs, primary, "f", cancellationToken).ConfigureAwait(false);
         var last = node.Config is { } config && config.TryGetProperty("result", out var id) ? runtime.Compilation.Steps.ByNodeId(id.GetString()!) : null;
 
         JsonElement value = default;
