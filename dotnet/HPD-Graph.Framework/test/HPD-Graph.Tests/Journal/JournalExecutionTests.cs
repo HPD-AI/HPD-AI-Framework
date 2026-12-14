@@ -764,4 +764,86 @@ public sealed class JournalExecutionTests
         var settled = (await JournalAsync()).OfType<NodeSettledEntry>().Where(entry => entry.NodePath == "check").ToList();
         settled.Select(entry => entry.Iteration).Should().Equal(0, 1, 2);
     }
+
+    /// <summary>A journal read as if <paramref name="elapsed"/> had passed: every recorded deadline is that much earlier.</summary>
+    private sealed class Later(IGraphJournalStore inner, TimeSpan elapsed) : IGraphJournalStore
+    {
+        public GraphJournalPersistence PersistenceCapability => inner.PersistenceCapability;
+
+        public Task AppendAsync(string executionId, long expectedSequence, IReadOnlyList<GraphJournalEntry> entries, CancellationToken ct = default) =>
+            inner.AppendAsync(executionId, expectedSequence, entries, ct);
+
+        public async Task<IReadOnlyList<GraphJournalEntry>> ReadAsync(string executionId, long fromSequence = 0, CancellationToken ct = default) =>
+            [.. (await inner.ReadAsync(executionId, fromSequence, ct)).Select(entry => entry is NodeSuspendedEntry { Deadline: { } due } suspended
+                ? suspended with { Deadline = due - elapsed }
+                : entry)];
+
+        public Task<GraphJournalClaim?> ClaimAsync(string executionId, string owner, TimeSpan lease, CancellationToken ct = default) =>
+            inner.ClaimAsync(executionId, owner, lease, ct);
+
+        public Task<GraphJournalClaim?> RenewAsync(GraphJournalClaim claim, TimeSpan lease, CancellationToken ct = default) =>
+            inner.RenewAsync(claim, lease, ct);
+
+        public Task ReleaseAsync(GraphJournalClaim claim, CancellationToken ct = default) => inner.ReleaseAsync(claim, ct);
+
+        public Task<IReadOnlyList<GraphJournalExecution>> ListUnfinishedAsync(string? ownerKey = null, CancellationToken ct = default) =>
+            inner.ListUnfinishedAsync(ownerKey, ct);
+
+        public Task DeleteAsync(string executionId, CancellationToken ct = default) => inner.DeleteAsync(executionId, ct);
+
+        public Task DeleteOwnedAsync(string ownerKey, CancellationToken ct = default) => inner.DeleteOwnedAsync(ownerKey, ct);
+    }
+
+    [Fact]
+    public async Task ALongLoopDelaySuspends_AResumeWaitsOutTheRest_AndTheLoopFinishesOnceItHasPassed()
+    {
+        string[] states = ["Running", "Running", "Running", "Done"];
+        Func<int, GraphContext, Task<NodeExecutionResult>> poll = (call, _) => Task.FromResult<NodeExecutionResult>(NodeExecutionResult.Success.Single(
+            new Dictionary<string, object> { ["state"] = states[Math.Min(call, states.Length) - 1] }, TimeSpan.Zero, new NodeExecutionMetadata()));
+        var services = Services(("wait", Returns()), ("check", poll), ("done", Returns()));
+        var delay = TimeSpan.FromMinutes(1);
+        var graph = HPD.Graph.Tests.Orchestration.RuntimeFixTests.PollLoop(followUnchanged: true, delay: delay);
+
+        // The first check reports Running; the loop edge's delay is long, so the run suspends at it.
+        var before = DateTimeOffset.UtcNow;
+        var suspended = await Assert.ThrowsAsync<GraphSuspendedException>(() => ExecuteAsync(graph, services));
+        suspended.NodeId.Should().Be("wait");
+        suspended.Reason.Should().Be(GraphSuspensionReasons.EdgeDelay);
+        suspended.Deadline.Should().BeOnOrAfter(before + delay).And.BeOnOrBefore(DateTimeOffset.UtcNow + delay);
+        var recorded = (await JournalAsync()).OfType<NodeSuspendedEntry>().Should().ContainSingle().Which;
+        (recorded.NodePath, recorded.Iteration, recorded.Deadline).Should().Be(("wait", 1, suspended.Deadline));
+        (_runs["wait"], _runs["check"]).Should().Be((1, 1));
+
+        // Resumed before the deadline: it waits out only what is left, the same deadline, and runs nothing.
+        var again = await Assert.ThrowsAsync<GraphSuspendedException>(() => ResumeAsync(graph, services));
+        again.Deadline.Should().Be(suspended.Deadline);
+        (_runs["wait"], _runs["check"]).Should().Be((1, 1));
+        (await JournalAsync()).OfType<NodeSuspendedEntry>().Should().ContainSingle("the remainder is not journaled again");
+
+        // Resumed once the deadline has passed: the loop goes on at once, and suspends at each later traversal's
+        // delay until the check reports Done.
+        var resumes = 0;
+        GraphContext? finished = null;
+        while (finished is null && resumes++ < 10)
+        {
+            var started = DateTimeOffset.UtcNow;
+            try
+            {
+                finished = await new GraphOrchestrator<GraphContext>(services, journalStore: new Later(_store, delay * 2))
+                    .ResumeAsync(Context(graph, services));
+            }
+            catch (GraphSuspendedException next)
+            {
+                next.Reason.Should().Be(GraphSuspensionReasons.EdgeDelay);
+                next.Deadline.Should().BeAfter(started + delay - TimeSpan.FromSeconds(5), "a new traversal waits the whole delay");
+            }
+            (DateTimeOffset.UtcNow - started).Should().BeLessThan(TimeSpan.FromSeconds(10), "a passed deadline is not waited for");
+        }
+
+        finished.Should().NotBeNull();
+        finished!.IsNodeComplete("done").Should().BeTrue();
+        (_runs["wait"], _runs["check"], _runs["done"]).Should().Be((4, 4, 1));
+        resumes.Should().Be(3, "the second and third Running each suspend at the delay once more");
+        (await JournalAsync()).OfType<NodeSuspendedEntry>().Select(entry => entry.Iteration).Should().Equal(1, 2, 3);
+    }
 }
