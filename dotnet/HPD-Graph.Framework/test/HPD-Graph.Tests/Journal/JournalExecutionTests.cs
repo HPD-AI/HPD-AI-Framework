@@ -846,4 +846,36 @@ public sealed class JournalExecutionTests
         resumes.Should().Be(3, "the second and third Running each suspend at the delay once more");
         (await JournalAsync()).OfType<NodeSuspendedEntry>().Select(entry => entry.Iteration).Should().Equal(1, 2, 3);
     }
+
+    [Fact]
+    public async Task ADeclinedSuspensionSkipsTheNode_AndRaisesOneSkipEventOnResume()
+    {
+        var graph = new GraphBuilder().WithName("external")
+            .AddHandlerNode("ask", "ask", "ask")
+            .AddHandlerNode("use", "use", "use")
+            .Start("ask")
+            .From("ask").To("use").Done()
+            .Build();
+        var services = Services(
+            ("ask", (_, _) => Task.FromResult<NodeExecutionResult>(
+                NodeExecutionResult.Suspended.ForExternalTask("token-1", message: "waiting"))),
+            ("use", Returns()));
+
+        await Assert.ThrowsAsync<GraphSuspendedException>(() => ExecuteAsync(graph, services));
+        await _store.AnswerSuspensionAsync(Run, "token-1", new GraphSuspensionAnswer { Approved = false, Reason = "no" });
+        using var coordinator = new HPD.Events.Core.EventCoordinator();
+        var events = new ConcurrentQueue<HPD.Events.Event>();
+        using var subscription = coordinator.SubscribeAny(evt =>
+        {
+            events.Enqueue(evt);
+            return ValueTask.CompletedTask;
+        });
+        var context = new GraphContext(Run, graph, services) { EventCoordinator = coordinator };
+        await new GraphOrchestrator<GraphContext>(services, journalStore: _store).ResumeAsync(context);
+        await Task.Delay(50);
+
+        var skipped = events.OfType<HPD.Graph.Abstractions.Events.NodeSkippedEvent>().Should().ContainSingle(evt => evt.NodeId == "ask").Which;
+        skipped.Code.Should().Be(SkipReason.ManualSkip);
+        _runs.Should().NotContainKey("use");
+    }
 }
