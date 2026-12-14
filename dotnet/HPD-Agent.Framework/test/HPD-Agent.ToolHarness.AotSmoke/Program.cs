@@ -29,7 +29,8 @@ await using (var agent = await new AgentRuntimeBuilder()
     .AddAgent("cross-assembly-toolharness-aot", new AgentConfig
     {
         Name = "cross-assembly-toolharness-aot",
-        MaxAgenticIterations = 5,
+        // The scripted model makes seven calls: five tool rounds, the content read, then the final answer.
+        MaxAgenticIterations = 7,
         Middlewares = [new() { Name = nameof(AotSharedMiddleware), Config = JsonDocument.Parse("{\"limit\":60,\"mode\":\"Strict\",\"uRLValue\":\"global\"}").RootElement.Clone() }]
     }
         .WithChatClient(harnessClient)
