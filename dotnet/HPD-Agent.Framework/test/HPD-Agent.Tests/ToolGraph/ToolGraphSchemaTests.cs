@@ -117,10 +117,8 @@ public sealed class ToolGraphSchemaTests
     [InlineData("""{"Equals":["${a}",1]}""")]
     [InlineData("""{"a":1,"b":2}""")]
     [InlineData("""{}""")]
-    [InlineData("""{"equals":["${a}"]}""")]
     [InlineData("""{"equals":["${a}",1,2,3]}""")]
     [InlineData("""{"now":[1]}""")]
-    [InlineData("""{"add":[]}""")]
     [InlineData("""{"equals":["${a}",1],"gt":["${b}",1]}""")]
     [InlineData("""{"equals":["${a}","B",{"ignoreCase":"yes"}]}""")]
     [InlineData("""{"equals":["${a}","B",{"bogus":true}]}""")]
@@ -164,7 +162,6 @@ public sealed class ToolGraphSchemaTests
     [InlineData("""{"any":[{"upstream":"allDone"}]}""", false)]
     [InlineData("""{"not":[{"upstream":"allDone"}]}""", false)]
     [InlineData("""{"equals":["${a}",1]}""", true)]
-    [InlineData("""{"all":[]}""", false)]
     public void TheWhenDefinition_TakesUpstreamAloneOrInAnAll(string when, bool accepted)
     {
         var composed = Compose();
@@ -185,15 +182,28 @@ public sealed class ToolGraphSchemaTests
         Assert.True(MiniJsonSchema.IsValid(composed, composed, """{"steps":[{"call":"A","when":{"all":[{"upstream":"oneSuccess"},{"gt":["${a.n}",1]}]}}]}"""));
     }
 
+    // The schema leaves the minimum operand count to the checker (a Gemini-safe ref loop needs an array that may be empty).
+    [Theory]
+    [InlineData("""{"equals":["${a}"]}""")]
+    [InlineData("""{"add":[]}""")]
+    [InlineData("""{"all":[]}""")]
+    public void TheExpressionDefinition_LeavesTheMinimumCountToTheChecker(string expression)
+    {
+        Assert.True(MiniJsonSchema.IsValid(Compose(), "expression", expression), expression);
+        using var document = JsonDocument.Parse("{\"steps\":[{\"id\":\"a\",\"value\":1},{\"call\":\"Raw\",\"when\":" + expression + "}]}");
+        var errors = ToolGraphPlanChecker.Check(document.RootElement.Clone(), ToolGraphTestCatalog.Instance, new ToolGraphConfig(), ToolGraphPlanChecker.DefaultExcluded, null);
+        Assert.Contains(errors, error => error.Code == "arity");
+    }
+
     [Fact]
-    public void OperatorCases_AreBoundedByTheArityOfTheDescriptor()
+    public void OperatorCases_AreBoundedAboveByTheArityOfTheDescriptor()
     {
         var definitions = Compose().GetProperty("$defs");
         foreach (var descriptor in ExpressionOperators.Descriptors)
         {
             var list = definitions.GetProperty("op." + descriptor.Name).GetProperty("properties").GetProperty(descriptor.Name);
             Assert.Equal("array", list.GetProperty("type").GetString());
-            Assert.Equal(descriptor.MinArity, list.TryGetProperty("minItems", out var min) ? min.GetInt32() : 0);
+            Assert.False(list.TryGetProperty("minItems", out _), descriptor.Name);
             Assert.Equal(descriptor.MaxArity is { } max ? max + (descriptor.HasOptions ? 1 : 0) : (int?)null,
                 list.TryGetProperty("maxItems", out var upper) ? upper.GetInt32() : null);
         }
@@ -265,7 +275,7 @@ public sealed class ToolGraphSchemaTests
         var definitions = composed.GetProperty("$defs");
 
         var risk = definitions.GetProperty("op.riskAbove").GetProperty("properties").GetProperty("riskAbove");
-        Assert.Equal(2, risk.GetProperty("minItems").GetInt32());
+        Assert.False(risk.TryGetProperty("minItems", out _));
         Assert.Equal(2, risk.GetProperty("maxItems").GetInt32());
         Assert.False(definitions.GetProperty("op.scoreOf").GetProperty("properties").GetProperty("scoreOf").TryGetProperty("maxItems", out _));
         Assert.Equal(["op.riskAbove", "op.scoreOf"], definitions.EnumerateObject().Select(static d => d.Name).Where(static name => name is "op.riskAbove" or "op.scoreOf"));
@@ -276,7 +286,8 @@ public sealed class ToolGraphSchemaTests
         Assert.True(MiniJsonSchema.IsValid(composed, "expression", """{"riskAbove":["${t.risk}",7]}"""));
         Assert.True(MiniJsonSchema.IsValid(composed, "expression", """{"scoreOf":[]}"""));
         Assert.True(MiniJsonSchema.IsValid(composed, "expression", """{"all":[{"riskAbove":["${t.risk}",{"add":[1,2]}]},{"scoreOf":[1,2,3,4]}]}"""));
-        Assert.False(MiniJsonSchema.IsValid(composed, "expression", """{"riskAbove":["${t.risk}"]}"""));
+        Assert.True(MiniJsonSchema.IsValid(composed, "expression", """{"riskAbove":["${t.risk}"]}""")); // the minimum count is the checker's
+        Assert.False(MiniJsonSchema.IsValid(composed, "expression", """{"riskAbove":["${t.risk}",7,8]}"""));
         Assert.False(MiniJsonSchema.IsValid(Compose(), "expression", """{"riskAbove":["${t.risk}",7]}"""));
     }
 

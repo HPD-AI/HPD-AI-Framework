@@ -34,7 +34,8 @@ internal enum ToolGraphSchemaMode
 /// <item><c>expression</c> is an <c>anyOf</c> of a text, a number, a boolean, null, a list of expressions (a bare array is
 /// a list, the same as <c>{"list":[...]}</c>), one case per operator, and <c>{"literal": any}</c>. Operator cases are
 /// mutually exclusive by their one required key, so <c>anyOf</c> is used rather than <c>oneOf</c>.</item>
-/// <item>An operator case is <c>{"name": [operands]}</c>: an array bounded by the operator's arity, whose items are
+/// <item>An operator case is <c>{"name": [operands]}</c>: an array bounded above by the operator's arity (the minimum is left to
+/// the checker: a ref loop of required fields is rejected by Gemini), whose items are
 /// expressions. Operand types are not in the schema (that would need an expression definition per type); the checker reads
 /// the expression with HPD Graph and checks them. The reader also accepts one argument written without the list and the
 /// single-argument forms; the schema documents the list form only.</item>
@@ -225,8 +226,10 @@ internal static class ToolGraphSchema
             items = new JsonObject { ["anyOf"] = new JsonArray(Ref(ExpressionDefinition), Ref(options.Define(descriptor))) };
 
         var arguments = new JsonObject { ["type"] = "array" };
-        if (descriptor.MinArity > 0)
-            arguments["minItems"] = descriptor.MinArity;
+        // No minItems, on purpose: an expression holds operator cases that hold expressions, and Gemini rejects a $ref loop of required
+        // fields ("ref loops are only supported if they include optional or nullable property values, or a potentially-zero-length array
+        // items"). The operator's key is required (it is what tells the cases apart), so the array is the loop's way out: it may be empty
+        // here. The schema is looser than the checker only in the minimum count; the checker still returns `arity` for too few operands.
         if (descriptor.MaxArity is { } max)
             arguments["maxItems"] = max + (descriptor.HasOptions ? 1 : 0);
         arguments["items"] = items;
