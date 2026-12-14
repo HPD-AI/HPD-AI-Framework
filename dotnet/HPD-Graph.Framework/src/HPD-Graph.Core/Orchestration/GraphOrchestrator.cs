@@ -2669,12 +2669,12 @@ public partial class GraphOrchestrator<TContext> : IGraphOrchestrator<TContext>
     /// </summary>
     private async Task ExecuteSubGraphAsync(TContext context, Node node, CancellationToken cancellationToken)
     {
-        if (node.SubGraph == null)
-        {
-            throw new InvalidOperationException($"SubGraph node '{node.Id}' has no SubGraph definition");
-        }
+        // A graph named by reference is found in the graph registry (checked when the run started).
+        var subGraph = node.SubGraph
+            ?? (node.SubGraphRef is { } reference ? ResolveGraphRef(node, reference) : null)
+            ?? throw new InvalidOperationException($"SubGraph node '{node.Id}' has no SubGraph definition");
 
-        context.Log("Orchestrator", $"Entering sub-graph: {node.SubGraph.Name}", LogLevel.Information, nodeId: node.Id);
+        context.Log("Orchestrator", $"Entering sub-graph: {subGraph.Name}", LogLevel.Information, nodeId: node.Id);
 
         // Prepare inputs for sub-graph
         var inputs = PrepareInputs(context, node);
@@ -2691,7 +2691,7 @@ public partial class GraphOrchestrator<TContext> : IGraphOrchestrator<TContext>
             // The inner graph has channels of its own: a node in it may share its id with one outside.
             var subGraphContextWithGraph = new Context.GraphContext(
                 executionId: context.ExecutionId + $":{node.Id}",
-                graph: node.SubGraph,
+                graph: subGraph,
                 services: context.Services,
                 managed: baseContext.Managed
             )
@@ -2728,7 +2728,7 @@ public partial class GraphOrchestrator<TContext> : IGraphOrchestrator<TContext>
             }
 
             if (outputs.Count == 0)
-                outputs = ResultOf(node.SubGraph, subGraphContextWithGraph);
+                outputs = ResultOf(subGraph, subGraphContextWithGraph);
 
             // Store sub-graph outputs in parent context
             var outputChannelName = NodeOutputChannelName(node.Id);
@@ -2751,7 +2751,7 @@ public partial class GraphOrchestrator<TContext> : IGraphOrchestrator<TContext>
             // Mark node as complete
             context.MarkNodeComplete(node.Id);
 
-            context.Log("Orchestrator", $"Exiting sub-graph: {node.SubGraph.Name} with {outputs.Count} outputs",
+            context.Log("Orchestrator", $"Exiting sub-graph: {subGraph.Name} with {outputs.Count} outputs",
                 LogLevel.Information, nodeId: node.Id);
         }
     }

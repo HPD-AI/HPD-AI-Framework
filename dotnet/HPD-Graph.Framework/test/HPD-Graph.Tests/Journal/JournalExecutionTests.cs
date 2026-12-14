@@ -193,6 +193,42 @@ public sealed class JournalExecutionTests
     }
 
     [Fact]
+    public async Task ASubGraphNamedByReference_ResumesFromTheRegistry_AndIsCheckedAgainWhenTheResumeStarts()
+    {
+        var services = Services(("first", Returns()), ("one", Returns()), ("two", Returns()));
+        var registry = new HPD.Graph.Core.Registry.InMemoryGraphRegistry();
+        registry.RegisterGraph("inner", new GraphBuilder().WithName("inner")
+            .AddHandlerNode("one", "one", "one")
+            .AddHandlerNode("two", "two", "two")
+            .Start("one")
+            .From("one").To("two").Done()
+            .Build());
+        var graph = new GraphBuilder().WithName("outer")
+            .AddHandlerNode("first", "first", "first")
+            .AddNode("sub", "sub", NodeType.SubGraph, null, node => node.WithSubGraphRef("inner"))
+            .Start("first")
+            .From("first").To("sub").Done()
+            .Build();
+        await Assert.ThrowsAsync<GraphJournalAppendException>(() =>
+            new GraphOrchestrator<GraphContext>(services, journalStore: new CrashingStore(_store, entry =>
+                    entry is NodeSettledEntry settled && settled.NodePath.EndsWith("two", StringComparison.Ordinal)),
+                    graphRegistry: registry)
+                .ExecuteAsync(Context(graph, services)));
+
+        var withoutRegistry = await Assert.ThrowsAsync<InvalidOperationException>(() => ResumeAsync(graph, services));
+        withoutRegistry.Message.Should().Contain("no graph registry");
+        _runs["two"].Should().Be(1, "the reference is checked before anything runs again");
+
+        var context = await new GraphOrchestrator<GraphContext>(services, journalStore: _store, graphRegistry: registry)
+            .ResumeAsync(Context(graph, services));
+
+        _runs["first"].Should().Be(1);
+        _runs["one"].Should().Be(1);
+        _runs["two"].Should().Be(2);
+        context.CompletedNodes.Should().Contain(["first", "sub"]);
+    }
+
+    [Fact]
     public async Task AResumeReportsTheStartOfTheSameExecution_AndOnlyTheNodesItRuns()
     {
         var services = Services(("a", Returns()), ("b", Returns()), ("c", Returns()), ("join", Returns()));

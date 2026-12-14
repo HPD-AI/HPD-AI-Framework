@@ -149,8 +149,9 @@ public partial class GraphOrchestrator<TContext>
         }
     }
 
-    // A map that names its item graph by reference finds it in the graph registry; a missing registry or graph fails
-    // the run before anything runs, not when the map is reached. Inline nested graphs are checked too.
+    // A map that names its item graph by reference, or a sub-graph node that names its graph, finds it in the graph
+    // registry; a missing registry or graph fails the run before anything runs, not when the node is reached. Inline
+    // nested graphs, and the graphs found by reference, are checked too.
     private void ValidateGraphRefs(Abstractions.Graph.Graph graph)
     {
         var visited = new HashSet<Abstractions.Graph.Graph>(ReferenceEqualityComparer.Instance);
@@ -164,6 +165,8 @@ public partial class GraphOrchestrator<TContext>
             {
                 if (node.MapProcessorGraphRef is { } reference && node.MapProcessorGraph is null)
                     Visit(ResolveGraphRef(node, reference));
+                if (node.SubGraphRef is { } subGraphRef && node.SubGraph is null)
+                    Visit(ResolveGraphRef(node, subGraphRef));
                 foreach (var inner in new[] { node.SubGraph, node.MapProcessorGraph, node.MapDefaultGraph }
                              .Concat(node.MapProcessorGraphs?.Values ?? []))
                 {
@@ -174,17 +177,21 @@ public partial class GraphOrchestrator<TContext>
         }
     }
 
-    /// <summary>The item graph a map node names by <see cref="Node.MapProcessorGraphRef"/>, from the graph registry.</summary>
+    /// <summary>
+    /// The graph a node names by reference (<see cref="Node.MapProcessorGraphRef"/> of a map,
+    /// <see cref="Node.SubGraphRef"/> of a sub-graph node), from the graph registry.
+    /// </summary>
     private Abstractions.Graph.Graph ResolveGraphRef(Node node, string reference)
     {
+        var names = node.Type == NodeType.Map ? $"Map node '{node.Id}' names its item graph" : $"Sub-graph node '{node.Id}' names its graph";
         if (_graphRegistry is null)
         {
             throw new InvalidOperationException(
-                $"Map node '{node.Id}' names its item graph '{reference}', but the orchestrator has no graph registry " +
+                $"{names} '{reference}', but the orchestrator has no graph registry " +
                 "to find it in. Pass one as the graphRegistry constructor argument.");
         }
         return _graphRegistry.GetGraph(reference) ?? throw new InvalidOperationException(
-            $"Map node '{node.Id}' names its item graph '{reference}', which the graph registry does not have. " +
+            $"{names} '{reference}', which the graph registry does not have. " +
             $"Registered graphs: {string.Join(", ", _graphRegistry.GetGraphIds())}.");
     }
 

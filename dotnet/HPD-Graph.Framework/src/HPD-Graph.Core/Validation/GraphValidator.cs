@@ -43,6 +43,7 @@ public static class GraphValidator
 
         // Check map nodes
         ValidateMapNodes(graph, errors, warnings);
+        ValidateSubGraphRefs(graph, warnings);
         if (Abstractions.Artifacts.ArtifactDependencies.FindCycle(graph) is { } cycle)
         {
             errors.Add(new GraphValidationError
@@ -493,6 +494,21 @@ public static class GraphValidator
                     NodeId = group.Key.From
                 });
             }
+        }
+    }
+
+    // A sub-graph named by reference is found in the orchestrator's graph registry when the run starts.
+    private static void ValidateSubGraphRefs(GraphDefinition graph, List<GraphValidationWarning> warnings)
+    {
+        foreach (var node in graph.Nodes.Where(n => n.Type == NodeType.SubGraph && n.SubGraphRef != null && n.SubGraph == null))
+        {
+            warnings.Add(new GraphValidationWarning
+            {
+                Code = "SUBGRAPH_REF_UNCHECKED",
+                Message = $"Sub-graph node '{node.Id}' names its graph '{node.SubGraphRef}' by reference; " +
+                          "it is checked against the orchestrator's graph registry when the run starts, not here.",
+                NodeId = node.Id
+            });
         }
     }
 

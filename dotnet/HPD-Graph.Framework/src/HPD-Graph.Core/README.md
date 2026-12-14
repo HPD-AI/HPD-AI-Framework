@@ -66,8 +66,11 @@ await new GraphOrchestrator<GraphContext>(services).ExecuteAsync(context);
   part a resume replays are not reported again.
 - External tasks: `Suspended.ForExternalTask(token, maxWaitTime)` journals a deadline; a resume after it with no
   answer fails the node with error code `EXTERNAL_TASK_TIMEOUT`.
-- Maps can name their item graph by reference (`WithMapRef("upper")`, `mapProcessorGraphRef`), found in the
-  `graphRegistry` given to the orchestrator; a missing registry or graph fails the run before it starts.
+- Maps can name their item graph by reference (`WithMapRef("upper")`, `mapProcessorGraphRef`), and sub-graph nodes
+  their graph (`WithSubGraphRef("inner")`, `subGraphRef`). The graph is found in the `graphRegistry` given to the
+  orchestrator. References are checked when a run starts or resumes, including those in nested graphs and in graphs
+  found by reference; a missing registry or graph fails the run before any node runs. `GraphValidator` warns
+  `MAP_PROCESSOR_REF_UNCHECKED` and `SUBGRAPH_REF_UNCHECKED`.
 - A node that requires an artifact (`WithRequiresArtifacts`) runs after the nodes of its graph that produce it; a
   cycle of edges and requirements is the validation error `ARTIFACT_DEPENDENCY_CYCLE`.
 - Partition dependencies (`WithPartitionDependencies(PartitionDependencyMapping.WeeklyFromDaily())`): materializing

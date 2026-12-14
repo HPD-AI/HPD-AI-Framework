@@ -896,10 +896,12 @@ public class NodeBuilder
     }
 
     /// <summary>
-    /// Sets the subgraph reference for SubGraph nodes.
+    /// Makes this sub-graph node run the graph registered as <paramref name="subGraphRef"/> in the orchestrator's graph
+    /// registry. It is looked up when the run starts.
     /// </summary>
     public NodeBuilder WithSubGraphRef(string subGraphRef)
     {
+        ArgumentException.ThrowIfNullOrWhiteSpace(subGraphRef);
         _subGraphRef = subGraphRef;
         return this;
     }
