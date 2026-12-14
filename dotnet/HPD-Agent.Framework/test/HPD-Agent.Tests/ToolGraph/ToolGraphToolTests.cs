@@ -33,15 +33,16 @@ public sealed class ToolGraphToolTests
     {
         var minimal = ToolOf(await BuildAsync(new AgentConfig { Name = "m" }.WithToolGraph(), new FakeChatClient()));
         Assert.Equal(ToolGraphInstructions.Render(ToolGraphOperatorSet.Default), minimal.Description);
+        // The model chooses synchronous or background per call, so the plan sits under "arguments" of the envelope.
         Assert.Equal(
-            ToolGraphSchema.Compose(ToolGraphPlan.AIContract.JsonSchema).GetRawText(),
+            FunctionInvocationEnvelope.CreateSchema(ToolGraphSchema.Compose(ToolGraphPlan.AIContract.JsonSchema)).GetRawText(),
             minimal.JsonSchema.GetRawText());
 
         var full = ToolOf(await BuildAsync(
             new AgentConfig { Name = "f" }.WithToolGraph(g => g with { FullSchema = true }), new FakeChatClient()));
         var composed = ToolGraphSchema.Compose(
             ToolGraphPlan.AIContract.JsonSchema, mode: ToolGraphSchemaMode.Full);
-        Assert.Equal(composed.GetRawText(), full.JsonSchema.GetRawText());
+        Assert.Equal(FunctionInvocationEnvelope.CreateSchema(composed).GetRawText(), full.JsonSchema.GetRawText());
         Assert.True(full.JsonSchema.GetRawText().Length > minimal.JsonSchema.GetRawText().Length);
         Assert.DoesNotContain("\"description\"", full.JsonSchema.GetRawText());
     }
@@ -71,7 +72,7 @@ public sealed class ToolGraphToolTests
 
         Assert.Equal(ReplayPolicy.Never, tool.Replay);
         Assert.False(tool.ReadOnly);
-        Assert.Equal(AgentInvocationModePolicy.SynchronousOnly, tool.InvocationModePolicy);
+        Assert.Equal(AgentInvocationModePolicy.ModelChoice, tool.InvocationModePolicy);
         Assert.Equal(true, tool.AdditionalProperties[HPD.Agent.Middleware.Function.FunctionTimeoutMiddleware.ExemptKey]);
         Assert.False(tool.PermissionDeclaration!.RequiresPermission);
     }
@@ -258,8 +259,14 @@ public sealed class ToolGraphToolTests
 
     // ── Helpers ──────────────────────────────────────────────────────────────
 
-    private static Dictionary<string, object?> Plan(string json) =>
-        JsonSerializer.Deserialize<Dictionary<string, JsonElement>>(json)!.ToDictionary(pair => pair.Key, pair => (object?)pair.Value);
+    /// <summary>The arguments of a call: the plan under <c>arguments</c> of the model-choice envelope (synchronous unless a mode is given).</summary>
+    private static Dictionary<string, object?> Plan(string json, string? mode = null)
+    {
+        var envelope = mode is null
+            ? $$"""{"arguments":{{json}} }"""
+            : $$$"""{"arguments":{{{json}}},"invocation":{"mode":"{{{mode}}}"}}""";
+        return JsonSerializer.Deserialize<Dictionary<string, JsonElement>>(envelope)!.ToDictionary(pair => pair.Key, pair => (object?)pair.Value);
+    }
 
     private static AIFunction Echo(List<string> log) => HPDAIFunctionFactory.Create(
         (args, _, _) =>

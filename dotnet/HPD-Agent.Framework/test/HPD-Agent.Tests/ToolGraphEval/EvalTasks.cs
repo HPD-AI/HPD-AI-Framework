@@ -9,7 +9,8 @@ internal sealed record ScriptTurn(IReadOnlyList<ScriptCall> Calls, string? Text 
 {
     public static ScriptTurn Call(string name, string argumentsJson) => new([new ScriptCall(name, argumentsJson)]);
 
-    public static ScriptTurn Plan(string planJson) => Call(HPD.Agent.ToolGraph.ToolGraphTool.Name, planJson);
+    /// <summary>A call of the graph tool: the plan sits under <c>arguments</c> of the model-choice envelope (no <c>invocation</c>, so synchronous).</summary>
+    public static ScriptTurn Plan(string planJson) => Call(HPD.Agent.ToolGraph.ToolGraphTool.Name, "{\"arguments\":" + planJson + "}");
 
     public static ScriptTurn Say(string text) => new([], text);
 }

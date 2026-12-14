@@ -11,7 +11,8 @@ namespace HPD.Agent.ToolGraph;
 /// The <c>execute_tool_graph</c> function (048 section 3): an ordinary tool of an agent whose definition sets
 /// <see cref="AgentConfig.ToolGraph"/>. Its body checks the plan (<see cref="ToolGraphPlanValidator"/>), compiles and runs it
 /// through the invocation handle of its own call (<see cref="ToolGraphRun"/>), so every step is an ordinary child call under the
-/// same hooks and permissions, and returns the run result.
+/// same hooks and permissions, and returns the run result. The model may run it in the background (invocation mode
+/// <c>ModelChoice</c>): the handle is then the operation's own, which ends with the operation.
 /// </summary>
 internal static class ToolGraphTool
 {
@@ -57,9 +58,9 @@ internal static class ToolGraphTool
                 // A whole plan is never replayed and is not read-only; its steps carry their own policies (048 9.10).
                 Replay = ReplayPolicy.Never,
                 ReadOnly = false,
-                // The steps run through the live invocation handle of the call, which dies with the call: a background run (an
-                // operation that outlives the turn) has no handle to run them with.
-                InvocationModePolicy = AgentInvocationModePolicy.SynchronousOnly,
+                // The model chooses per call ({arguments, invocation}). A background plan runs as an operation whose own
+                // invocation handle (BodyInvocationScope.ForOperation) submits the steps; the body does not tell the two apart.
+                InvocationModePolicy = AgentInvocationModePolicy.ModelChoice,
                 AdditionalProperties = new Dictionary<string, object?>(StringComparer.Ordinal)
                 {
                     // The plan's own deadline replaces the per-call timeout; its steps keep theirs.
