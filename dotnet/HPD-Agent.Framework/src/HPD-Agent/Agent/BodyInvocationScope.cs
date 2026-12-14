@@ -20,6 +20,12 @@ internal interface IPlanInvocationScope : IToolInvocationScope
 /// group submitted through it goes through the same coordinator, serialized lane and body budget as the call's
 /// turn, is linked to the call as its parent invocation, and resolves every name against the tool list of the
 /// outer call's turn. It dies when the call's body returns.
+/// <para>
+/// A call that runs as a background operation gets the operation-owned form of the same handle
+/// (<see cref="ForOperation"/>): it submits through the same coordinator, hooks, permissions, events and per-call
+/// timeout, but over a context of its own (copy of the turn's state, same thread and events) with its own lane and body
+/// budget, parented to the same call, and it dies when the OPERATION ends, not when the turn does.
+/// </para>
 /// </summary>
 internal sealed class BodyInvocationScope : IPlanInvocationScope
 {
@@ -28,6 +34,7 @@ internal sealed class BodyInvocationScope : IPlanInvocationScope
     private readonly AgentContext _agentContext;
     private readonly AgentRunConfig _runConfig;
     private readonly InvocationIdentity _parent;
+    private readonly CancellationTokenSource? _operationCancellation;
     private int _closed;
 
     public BodyInvocationScope(
@@ -35,13 +42,53 @@ internal sealed class BodyInvocationScope : IPlanInvocationScope
         ChatOptions? options,
         AgentContext agentContext,
         AgentRunConfig runConfig,
-        InvocationIdentity parent)
+        InvocationIdentity parent,
+        string? operationId = null,
+        CancellationTokenSource? operationCancellation = null)
     {
         _coordinator = coordinator;
         _options = options;
         _agentContext = agentContext;
         _runConfig = runConfig;
         _parent = parent;
+        OperationId = operationId;
+        _operationCancellation = operationCancellation;
+    }
+
+    /// <summary>The background operation that owns this handle, or null for the handle of a turn's call.</summary>
+    internal string? OperationId { get; }
+
+    /// <summary>
+    /// The operation-owned form of this handle for a call that runs in the background as operation
+    /// <paramref name="operationId"/>. The operation owns a lane and a body budget of the turn's size (the turn's own
+    /// lane is serialized with the turn, which has ended or moved on by the time the operation submits), so steps of two
+    /// operations run concurrently and steps within one keep the coordinator's rules. The tool list is the one the call
+    /// was admitted against. It holds no state a restart could not rebuild from the operation id and a journal.
+    /// </summary>
+    /// <exception cref="InvocationScopeClosedException">This handle is already closed.</exception>
+    internal BodyInvocationScope ForOperation(string operationId)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(operationId);
+        ThrowIfClosed();
+        var cancellation = new CancellationTokenSource();
+        var context = _agentContext.ForkForOperation(cancellation.Token);
+        context.GetInvocationScope(_agentContext.GetInvocationScope().MaxConcurrentBodies);
+        return new BodyInvocationScope(_coordinator, _options, context, _runConfig, _parent, operationId, cancellation);
+    }
+
+    /// <summary>Cancels what an operation-owned handle has in flight (pending approvals, running steps' tokens). No effect on a call's handle.</summary>
+    internal void CancelOperation()
+    {
+        try { _operationCancellation?.Cancel(); }
+        catch (ObjectDisposedException) { }
+    }
+
+    /// <summary>Ends an operation-owned handle: later submissions are rejected and what it still waits for is cancelled.</summary>
+    internal void EndOperation()
+    {
+        Close();
+        if (_operationCancellation is null) return;
+        CancelOperation();
     }
 
     /// <summary>Whether the call's execution has ended (error tracking, a rejected permission): no further step should start.</summary>

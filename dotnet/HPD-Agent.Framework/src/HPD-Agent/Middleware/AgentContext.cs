@@ -432,6 +432,19 @@ public sealed class AgentContext
         return Interlocked.CompareExchange(ref _invocationScope, created, null) ?? created;
     }
 
+    /// <summary>
+    /// The context of one background operation started by a call of this turn: the same agent, events, thread, tool
+    /// harness scope and services, but its own state (a copy of this context's state now) and its own invocation scope
+    /// (lane and body budget), cancelled by <paramref name="cancellationToken"/> instead of by the turn. The turn's loop
+    /// never touches it, so the operation outlives the turn without sharing mutable state with it.
+    /// </summary>
+    internal AgentContext ForkForOperation(CancellationToken cancellationToken) =>
+        new(
+            AgentName, State, _events, _session, _thread, cancellationToken, _threadEvents, _effectiveChatClient,
+            _chatClientResolver, _services, _runtimeCapabilities, TraceId, ThreadExecutionId, agentId: null,
+            _parentAgentMetadata, _parentAgentStore, _config, _runtimeOptions, _clientSet, _contentStore, _structEvents,
+            _inputHandler, _subAgentRunConfigs, _toolHarnessExecutionScope, _agentResources, SourceInput, SaidOutput);
+
     /// <summary>Shares an existing scope (lane and budget) with this context. Call before the context is used.</summary>
     internal void UseInvocationScope(InvocationScope scope)
     {

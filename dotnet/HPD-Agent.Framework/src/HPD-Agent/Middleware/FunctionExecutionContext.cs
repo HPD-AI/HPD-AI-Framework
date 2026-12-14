@@ -195,11 +195,12 @@ public sealed partial class FunctionExecutionContext : IConfigContext
         Labels = AgentEventRoutes.ScopeOf(hookContext.Base.EventCoordinator, hookContext.ThreadExecutionId)?.Labels;
     }
 
-    private FunctionExecutionContext(FunctionExecutionContext source)
+    private FunctionExecutionContext(FunctionExecutionContext source, string operationId)
     {
         InvocationIdentity = source.InvocationIdentity;
-        // An operation projection outlives the call, so it never carries the call's invocation handle.
-        Invocations = ClosedInvocationScope.Instance;
+        // An operation projection outlives the call, so it never carries the call's invocation handle. A call with a live
+        // handle gets the operation-owned one instead: it ends with the operation, not with the call or the turn.
+        Invocations = source.BodyInvocations?.ForOperation(operationId) ?? (IToolInvocationScope)ClosedInvocationScope.Instance;
         InvocationSnapshot = source.InvocationSnapshot;
         InvocationMode = source.InvocationMode;
         Permission = source.Permission;
@@ -237,11 +238,25 @@ public sealed partial class FunctionExecutionContext : IConfigContext
     public IReadOnlyList<SubAgentRunConfig>? SubAgentRunConfigs { get; }
 
     /// <summary>Creates an operation-owned context projection and acquires its client lifetime lease.</summary>
-    /// <param name="executionOwner">Receives the lease that must be owned by the operation.</param>
-    internal FunctionExecutionContext CreateOperationProjection(out IAsyncDisposable? executionOwner)
+    /// <param name="operationId">The id the operation will be registered under.</param>
+    /// <param name="executionOwner">Receives the lease that must be owned by the operation; disposing it also ends the projection's invocation handle.</param>
+    internal FunctionExecutionContext CreateOperationProjection(string operationId, out IAsyncDisposable? executionOwner)
     {
-        executionOwner = AcquireOperationExecutionOwner();
-        return new(this);
+        var lease = AcquireOperationExecutionOwner();
+        var projection = new FunctionExecutionContext(this, operationId);
+        executionOwner = projection.BodyInvocations is { } handle ? new OperationHandleOwner(handle, lease) : lease;
+        return projection;
+    }
+
+    /// <summary>Ends the operation's invocation handle when the operation releases its execution owner (its terminal transition).</summary>
+    private sealed class OperationHandleOwner(BodyInvocationScope handle, IAsyncDisposable? inner) : IAsyncDisposable
+    {
+        public async ValueTask DisposeAsync()
+        {
+            handle.EndOperation();
+            if (inner is not null)
+                await inner.DisposeAsync().ConfigureAwait(false);
+        }
     }
 
     private IAsyncDisposable? AcquireOperationExecutionOwner()

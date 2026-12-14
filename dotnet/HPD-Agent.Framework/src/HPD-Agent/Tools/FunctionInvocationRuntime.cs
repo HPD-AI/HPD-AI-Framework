@@ -117,7 +117,8 @@ internal static class FunctionInvocationRuntime
                 "background_unavailable: Background invocation requires an active agent runtime.");
         }
 
-        var operationContext = parentContext.CreateOperationProjection(out var clientExecutionOwner);
+        var operationId = Guid.NewGuid().ToString("N");
+        var operationContext = parentContext.CreateOperationProjection(operationId, out var clientExecutionOwner);
         AgentOperationReceipt receipt;
         try
         {
@@ -132,22 +133,34 @@ internal static class FunctionInvocationRuntime
             request.OperationNotification,
             async (_, runtimeToken) =>
             {
-                var result = await request.InvokeFunctionAsync(
-                    sanitizedArguments,
-                    operationContext,
-                    runtimeToken).ConfigureAwait(false);
+                // Cancelling the operation cancels what its invocation handle waits for (an approval), and the handle
+                // is closed the moment the body returns: nothing a stray task submits later runs.
+                var handle = operationContext.BodyInvocations;
+                using var cancellation = handle is null ? default : runtimeToken.Register(static state => ((BodyInvocationScope)state!).CancelOperation(), handle);
+                try
+                {
+                    var result = await request.InvokeFunctionAsync(
+                        sanitizedArguments,
+                        operationContext,
+                        runtimeToken).ConfigureAwait(false);
 
-                var normalized = await ToolResultNormalizer.NormalizeAsync(
-                    result,
-                    declaredResultType: null,
-                    HPDToolArgumentBinder.DefaultSerializerOptions,
-                    runtimeToken).ConfigureAwait(false);
-                return new AgentOperationCompletion(
-                    normalized.ToSummary(),
-                    ResultPayload: normalized.ToPayload());
+                    var normalized = await ToolResultNormalizer.NormalizeAsync(
+                        result,
+                        declaredResultType: null,
+                        HPDToolArgumentBinder.DefaultSerializerOptions,
+                        runtimeToken).ConfigureAwait(false);
+                    return new AgentOperationCompletion(
+                        normalized.ToSummary(),
+                        ResultPayload: normalized.ToPayload());
+                }
+                finally
+                {
+                    handle?.EndOperation();
+                }
             },
             parentContext.ToolHarnessExecutionScope,
-            clientExecutionOwner).ConfigureAwait(false);
+            clientExecutionOwner,
+            requestedOperationId: operationId).ConfigureAwait(false);
         }
         catch
         {
