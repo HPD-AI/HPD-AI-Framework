@@ -66,7 +66,8 @@ internal static class ToolGraphRestore
                     var code = settled.Error?.Code ?? "error";
                     runtime.State.Record(nodeId, items.Items, null, new ToolGraphStepRecord(
                         code == "effect_unknown" ? ToolGraphStatus.EffectUnknown : ToolGraphStatus.Failed, code, settled.Error?.Message ?? "The step failed."));
-                    if (code == "interrupted")
+                    // A plan that was interrupted on purpose and is resumed on purpose goes on; one a crash caught after the interruption stays ended.
+                    if (code == "interrupted" && !runtime.Ledger!.Interrupted)
                         runtime.State.Terminate();
                     break;
             }

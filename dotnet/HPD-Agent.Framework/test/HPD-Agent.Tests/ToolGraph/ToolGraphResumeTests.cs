@@ -362,4 +362,83 @@ public sealed class ToolGraphResumeTests
         Assert.Equal("skipped", PlanRun.Status(result, "after"));
         Assert.Equal("dependency_skipped", PlanRun.Reason(result, "after"));
     }
+
+    [Fact(Timeout = 120_000)]
+    public async Task AnInterruptedPlan_StopsWhereItIs_ReportsInterrupted_AndCanBeResumedOnPurpose()
+    {
+        var world = new DurablePlan();
+        var interrupt = true;
+        var steps = """{"id":"a","call":"NotifyTeam","args":{"message":"a"}},"""
+            + """{"id":"b","call":"AddComment","args":{"id":"b","text":"x"},"after":["a"]},"""
+            + """{"id":"c","call":"SearchIssues","args":{"query":"c"},"after":["b"]}""";
+        Func<FunctionCallContent, CancellationToken, Task<ToolInvocationResult>> answer = (call, token) =>
+            Task.FromResult(call.Name == "AddComment" && interrupt ? FakePlanScope.Fail(call, FunctionInvocationOutcome.Interrupted("permission_rejected"), "rejected") : PlanRun.Default(call, token).Result);
+
+        // The call b is interrupted before its body starts (a permission was refused): the plan reports it and stops.
+        var first = (await DurablePlan.Within(world.StartAsync(steps, world.Answer(answer: answer), scope: scope => scope.AutoStartBodies = false))).ToJson();
+
+        Assert.Equal("interrupted", first.GetProperty("reason").GetString());
+        Assert.Equal("cancelled", first.GetProperty("status").GetString());
+        Assert.Equal("not_run", PlanRun.Status(first, "c"));
+        var ledger = await ToolGraphPlanLedger.OpenAsync(world.Store, DurablePlan.Operation);
+        Assert.True(ledger!.Interrupted);
+        Assert.False(ledger.Ended);
+
+        // The host asks to carry on: the step that was interrupted is tried again (it asks its approval again), and the rest follows.
+        interrupt = false;
+        var result = (await DurablePlan.Within(world.ResumeAsync(world.Answer(answer: answer)))).ToJson();
+
+        Assert.True(result.GetProperty("status").GetString() == "completed", result.GetRawText());
+        Assert.Equal(1, world.Count("NotifyTeam"));
+        Assert.Equal(2, world.Count("AddComment:b"));
+        Assert.Equal(1, world.Count("SearchIssues"));
+        Assert.False((await ToolGraphPlanLedger.OpenAsync(world.Store, DurablePlan.Operation))!.Interrupted);
+    }
+
+    [Fact(Timeout = 120_000)]
+    public async Task APlanThatEnded_OrWasCancelled_IsNeverResumed()
+    {
+        var world = new DurablePlan();
+        using var cancel = new CancellationTokenSource();
+        var hold = new DurablePlan.Hold();
+        var running = world.StartAsync(Open + "," + """{"id":"w","call":"AddComment","args":{"id":"w","text":"x"},"after":["open"]}""",
+            world.Answer((call, token) => call.Name == "AddComment" ? hold.Wait(token) : Task.CompletedTask), scope: null, cancellationToken: cancel.Token);
+        await DurablePlan.Held(hold, running);
+        await cancel.CancelAsync();
+        var result = (await DurablePlan.Within(running)).ToJson();
+
+        Assert.Equal("cancelled", result.GetProperty("status").GetString());
+        var ledger = await ToolGraphPlanLedger.OpenAsync(world.Store, DurablePlan.Operation);
+        Assert.True(ledger!.Ended);
+        Assert.DoesNotContain(await ToolGraphPlanLedger.ListUnfinishedAsync(world.Store, "thread-1"), unfinished => unfinished.Record.OperationId == DurablePlan.Operation);
+    }
+
+    [Fact(Timeout = 120_000)]
+    public async Task ALongRepeatDelay_IsWaitedOutByTheDurablePlan_AcrossARestart_WithoutCountingAgainstTheDeadline()
+    {
+        // A delay of 30 seconds or more is journaled and the execution suspends (6.5c); a durable plan waits it out and carries on from the
+        // journal, with its clock stopped: the 31 s delay is longer than the plan's 20 s timeout. The process stops in the delay.
+        var world = new DurablePlan();
+        using var crash = new CancellationTokenSource();
+        Func<FunctionCallContent, CancellationToken, Task<ToolInvocationResult>> polls = (call, _) => Task.FromResult(FakePlanScope.Ok(
+            call, world.Count("GetBuildStatusSafe:b") >= 2 ? """{"status":"Succeeded","url":"u"}""" : """{"status":"Running","url":"u"}"""));
+        var first = world.StartAsync(
+            """{"id":"poll","call":"GetBuildStatusSafe","args":{"buildId":"b"},"repeat":{"until":{"equals":["${poll.status}","Succeeded"]},"max":3,"delay":"31s"},"show":["status"]}""",
+            world.Answer(answer: polls), ",\"timeout\":\"20s\"", crash.Token);
+        var started = DateTimeOffset.UtcNow;
+        await Task.Delay(TimeSpan.FromSeconds(2));
+        Assert.False(first.IsCompleted);
+        await crash.CancelAsync();
+        await DurablePlan.Within(first);
+        Assert.Equal(1, world.Count("GetBuildStatusSafe:b"));
+
+        var result = (await DurablePlan.Within(world.ResumeAsync(world.Answer(answer: polls)), seconds: 100)).ToJson();
+
+        Assert.True(PlanRun.Status(result, "poll") == "succeeded", result.GetRawText());
+        Assert.Equal("until_held", PlanRun.Reason(result, "poll"));
+        Assert.Equal(2, world.Count("GetBuildStatusSafe:b"));
+        Assert.Equal(2, PlanRun.Step(result, "poll").GetProperty("iterations").GetProperty("count").GetInt32());
+        // The delay was waited out (it ran from the first life's journal), not skipped.
+        Assert.True(DateTimeOffset.UtcNow - started >= TimeSpan.FromSeconds(30));
+    }
 }

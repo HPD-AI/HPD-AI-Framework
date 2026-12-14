@@ -42,7 +42,8 @@ internal sealed class DurablePlan
 
     public async Task<ToolGraphRunResult> StartAsync(
         string steps, Func<FunctionCallContent, CancellationToken, Task<ToolInvocationResult>> answer, string tail = "",
-        CancellationToken crash = default, ToolGraphConfig? config = null, Action<FakePlanScope>? scope = null, string operation = Operation)
+        CancellationToken crash = default, ToolGraphConfig? config = null, Action<FakePlanScope>? scope = null, string operation = Operation,
+        CancellationToken cancellationToken = default)
     {
         config ??= new ToolGraphConfig();
         var plan = ToolGraphCompilerHarness.Plan(steps, tail);
@@ -68,7 +69,7 @@ internal sealed class DurablePlan
             Compile = new ToolGraphCompileOptions { Config = config },
             PlanId = "plan-1",
             Durable = new ToolGraphDurability { Store = Store, Ledger = ledger, OwnerKey = "thread-1", Abandon = crash }
-        });
+        }, cancellationToken);
     }
 
     /// <summary>Another life: the plan is read from its record and the journals, and carried on.</summary>
