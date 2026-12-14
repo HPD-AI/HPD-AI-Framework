@@ -1878,6 +1878,8 @@ public partial class GraphOrchestrator<TContext> : IGraphOrchestrator<TContext>
                 context.Log("Orchestrator",
                     $"Node {node.Id} failed - downstream dependents will be skipped (Mode: SkipDependents)",
                     LogLevel.Warning, nodeId: node.Id);
+                // The node has finished: an upstream rule counts it as done, and its dependents are skipped for it.
+                context.MarkNodeComplete(node.Id);
                 break;
 
             case PropagationMode.ExecuteFallback:
@@ -2327,15 +2329,22 @@ public partial class GraphOrchestrator<TContext> : IGraphOrchestrator<TContext>
 
     /// <summary>
     /// Checks if a node should be skipped due to a failed dependency.
-    /// Used for SkipDependents error propagation mode.
+    /// Used for SkipDependents error propagation mode. A node with an incoming edge that carries an upstream rule is
+    /// left to its edges, and a failure is not looked for beyond a dependency that succeeded: that node took the
+    /// failure in.
     /// </summary>
     private bool ShouldSkipDueToFailedDependency(TContext context, Node node)
     {
+        if (context.Graph.GetIncomingEdges(node.Id).Any(edge => edge.Upstream is not null))
+            return false;
         var ancestors = new HashSet<string>();
         var pending = new Stack<string>(context.Graph.GetIncomingEdges(node.Id).Select(e => e.From));
         while (pending.TryPop(out var upstream))
-            if (ancestors.Add(upstream))
-                foreach (var edge in context.Graph.GetIncomingEdges(upstream)) pending.Push(edge.From);
+        {
+            if (!ancestors.Add(upstream) || Succeeded(context, upstream))
+                continue;
+            foreach (var edge in context.Graph.GetIncomingEdges(upstream)) pending.Push(edge.From);
+        }
         foreach (var failedId in context.InternalFailedNodes.Keys)
         {
             if (!ancestors.Contains(failedId)) continue;
@@ -2350,6 +2359,10 @@ public partial class GraphOrchestrator<TContext> : IGraphOrchestrator<TContext>
         }
 
         return false;
+
+        static bool Succeeded(TContext context, string nodeId) =>
+            context.IsNodeComplete(nodeId) && context.Channels.Contains($"node_result:{nodeId}") &&
+            context.Channels[$"node_result:{nodeId}"].Get<NodeExecutionResult>() is NodeExecutionResult.Success;
     }
 
     /// <summary>
@@ -2551,6 +2564,27 @@ public partial class GraphOrchestrator<TContext> : IGraphOrchestrator<TContext>
                 if (sourcePolicy?.Mode == PropagationMode.Isolate && context.InternalFailedNodes.ContainsKey(edge.From)
                     && IsUnconditional(edge))
                     return (false, "Unconditional dependency on an isolated terminal failure.", null, null);
+                // An edge whose only condition is an upstream rule reads how the sources finished, not what they
+                // produced, so a source that failed or was skipped still counts for it.
+                if (edge.Upstream is not null && edge.When is null && edge.Predicate is null)
+                {
+                    if (EdgeRouting.IsFollowed(context, edge, null))
+                    {
+                        evaluatedEdges.Add($"{edge.From}→{edge.To}: {edge.DescribeCondition()} (ACTIVE)");
+                        Emit(context, new Abstractions.Events.EdgeTraversedEvent
+                        {
+                            FromNodeId = edge.From,
+                            ToNodeId = edge.To,
+                            HasCondition = true,
+                            ConditionDescription = edge.DescribeCondition(),
+                            GraphContext = CreateGraphExecutionContext(context)
+                        });
+                        return (false, string.Join("; ", evaluatedEdges), null, null);
+                    }
+                    evaluatedEdges.Add($"{edge.From}→{edge.To}: {edge.DescribeCondition()} (not met)");
+                    failedEdgeSources.Add(edge.From);
+                    continue;
+                }
                 evaluatedEdges.Add($"{edge.From}→{edge.To}: no outputs");
                 failedEdgeSources.Add(edge.From);
                 context.EmitDebug("EvaluateSkipConditions", $"Edge {edge.From}→{edge.To}: channel {channelName} NOT found", nodeId: node.Id);

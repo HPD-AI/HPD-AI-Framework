@@ -31,6 +31,7 @@ All notable changes to the HPD AI Framework are documented in this file.
 
 ### Fixed
 
+- **HPD-Graph upstream rules after a failure.** A node that fails under `ErrorPropagationPolicy.SkipDependents` now counts as finished, so `upstream: AllDone` and `AllDoneOneSuccess` can hold after it. An edge whose only condition is an upstream rule is evaluated even when its source failed or was skipped and has no outputs, so `AllDone` holds when every dependency failed (under `SkipDependents` or `Isolate`). A node with an incoming upstream-rule edge is left to that rule instead of being skipped for a failed dependency, and the nodes after a dependency that succeeded are not skipped for a failure before it.
 - **HPD-Graph loop edges.** A loop edge's `Delay` is now waited out before the loop's first node runs again; before, it was never applied. A delay of 30 seconds or more journals its deadline and suspends the run, and a resumed run waits only for what is left of it.
 - **HPD-Graph nested graphs.** Sub-graphs and map items run with the ready-set executor given to the orchestrator that contains them. Before, they used only one registered with the service provider. The order is: the executor given to the constructor, else a registered one, else the default.
 - **HPD-Graph skip events.** A node skipped because a failed ancestor's error policy skips its dependents, a node a person declined, and a node the ready-set executor blocked now raise `NodeSkippedEvent`.
