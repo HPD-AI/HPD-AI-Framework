@@ -354,7 +354,6 @@ public sealed class ToolGraphRunTests
         var runs = 0;
         var (result, scope) = await RunAsync(
             """{"id":"poll","call":"GetBuildStatus","args":{"buildId":"b"},"repeat":{"until":{"equals":["${poll.status}","Succeeded"]},"max":5}}""",
-            // The output has to change between runs: Graph does not follow a loop edge when its source's output is unchanged.
             (call, _) => Task.FromResult(FakePlanScope.Ok(call, Interlocked.Increment(ref runs) is var n && n < 3 ? $$"""{"status":"Running","n":{{n}}}""" : """{"status":"Succeeded"}""")));
 
         Assert.Equal("succeeded", Status(result, "poll"));

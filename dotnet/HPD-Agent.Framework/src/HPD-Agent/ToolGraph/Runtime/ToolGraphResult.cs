@@ -45,6 +45,9 @@ internal static class ToolGraphRunReason
     /// <summary>A step with <c>onError: stop</c> failed.</summary>
     public const string Stopped = "stopped";
 
+    /// <summary>The plan waits out a long delay (30 seconds or more) of a repeat; its journal holds the rest (resuming is 6.7).</summary>
+    public const string Suspended = "suspended";
+
     /// <summary>An inner call ended the execution (a rejected permission, error tracking).</summary>
     public const string Interrupted = "interrupted";
 }

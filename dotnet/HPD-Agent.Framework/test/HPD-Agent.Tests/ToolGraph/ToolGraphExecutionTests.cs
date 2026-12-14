@@ -355,6 +355,20 @@ public sealed class ToolGraphExecutionTests
     }
 
     [Fact(Timeout = 60_000)]
+    public async Task ALongRepeatDelay_SuspendsThePlan_AndTheResultSaysSo()
+    {
+        // 30 seconds or more is journaled and the execution suspends; resuming a plan is 6.7.
+        var (result, scope) = await PlanRun.RunAsync(
+            """{"id":"poll","call":"GetBuildStatus","args":{"buildId":"b"},"repeat":{"until":{"equals":["${poll.status}","Succeeded"]},"max":3,"delay":"45s"}},{"id":"after","call":"SearchIssues","args":{"query":"q"},"after":["poll"]}""",
+            (call, _) => Task.FromResult(FakePlanScope.Ok(call, """{"status":"Running"}""")));
+        Assert.Equal("suspended", result.GetProperty("reason").GetString());
+        Assert.Equal("partial", result.GetProperty("status").GetString());
+        Assert.Equal("suspended", PlanRun.Reason(result, "poll"));
+        Assert.Equal("not_run", PlanRun.Status(result, "after"));
+        Assert.Single(scope.Groups);
+    }
+
+    [Fact(Timeout = 60_000)]
     public async Task ARepeat_ReadsOuterSteps_AndAFailedRunEndsTheLoop()
     {
         var (result, scope) = await PlanRun.RunAsync(

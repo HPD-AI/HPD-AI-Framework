@@ -32,6 +32,7 @@ internal static class ToolGraphRun
         var executionId = runtime.PlanId;
         var cancelled = false;
         var timedOut = false;
+        var suspended = false;
         try
         {
             // The plan's deadline is the graph's ExecutionTimeout (the plan's own, else the default, capped by the host's ceiling): it
@@ -48,12 +49,17 @@ internal static class ToolGraphRun
             cancelled = cancellationToken.IsCancellationRequested;
             timedOut = !cancelled && !runtime.Stopped;
         }
+        catch (GraphSuspendedException)
+        {
+            // A delay of 30 seconds or more (a repeat's) is journaled and the execution suspends until its deadline; resuming a plan is 6.7.
+            suspended = true;
+        }
         catch (Exception)
         {
             // A step stopped the plan (onError stop) or Graph gave up on it: the journal and the records say how far it got.
         }
         await runtime.Skips.DisposeAsync().ConfigureAwait(false);
         var journal = await store.ReadAsync(executionId, 0, CancellationToken.None).ConfigureAwait(false);
-        return new ToolGraphResultBuilder(runtime, journal, cancelled, timedOut).Build();
+        return new ToolGraphResultBuilder(runtime, journal, cancelled, timedOut, suspended).Build();
     }
 }

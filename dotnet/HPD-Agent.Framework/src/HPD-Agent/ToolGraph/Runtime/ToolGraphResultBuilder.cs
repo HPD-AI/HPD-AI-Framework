@@ -10,7 +10,7 @@ namespace HPD.Agent.ToolGraph;
 /// what Graph's journal says about the nodes that never ran (skipped, or not started). A result never exposes another step's output
 /// except through <c>show</c>.
 /// </summary>
-internal sealed class ToolGraphResultBuilder(ToolGraphRuntime runtime, IReadOnlyList<GraphJournalEntry> journal, bool cancelled, bool timedOut)
+internal sealed class ToolGraphResultBuilder(ToolGraphRuntime runtime, IReadOnlyList<GraphJournalEntry> journal, bool cancelled, bool timedOut, bool suspended)
 {
     private readonly ToolGraphStepMap _steps = runtime.Compilation.Steps;
     private readonly ToolGraphRunState _state = runtime.State;
@@ -25,6 +25,7 @@ internal sealed class ToolGraphResultBuilder(ToolGraphRuntime runtime, IReadOnly
         var results = _steps.Entries.Select(Result).ToList();
         var reason = cancelled ? ToolGraphRunReason.Cancelled
             : timedOut ? ToolGraphRunReason.Timeout
+            : suspended ? ToolGraphRunReason.Suspended
             : runtime.State.Terminated ? ToolGraphRunReason.Interrupted
             : runtime.Stopped ? ToolGraphRunReason.Stopped
             : null;
@@ -173,7 +174,7 @@ internal sealed class ToolGraphResultBuilder(ToolGraphRuntime runtime, IReadOnly
             return (ToolGraphStatus.Succeeded, "fallback", was, iterations);
         if (iterations is not null && last is not null)
         {
-            var reason = last.UntilHeld == true ? "until_held" : iterations.Count >= entry.RepeatMax ? "max_reached" : "loop_ended";
+            var reason = last.UntilHeld == true ? "until_held" : iterations.Count >= entry.RepeatMax ? "max_reached" : suspended ? "suspended" : "loop_ended";
             return (ToolGraphStatus.Succeeded, reason, null, iterations);
         }
         return (ToolGraphStatus.Succeeded, null, null, null);
