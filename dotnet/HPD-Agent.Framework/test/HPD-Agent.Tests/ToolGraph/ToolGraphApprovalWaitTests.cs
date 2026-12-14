@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Text.Json;
 using HPD.Agent.Middleware;
 using HPD.Agent.Permissions;
@@ -286,6 +287,222 @@ public sealed class ToolGraphApprovalWaitTests
         Assert.Equal(["x"], ran);
     }
 
+    // ── A plan that ends cancels the approvals its calls still have pending (6.7d) ──
+
+    [Fact(Timeout = 120_000)]
+    public async Task ForegroundDeadline_CancelsThePendingRequest_AndTheCallDoesNotRun()
+    {
+        var ran = new List<string>();
+        var client = new FakeChatClient();
+        client.EnqueueToolCall(ToolGraphTool.Name, "g1", Plan("""{"steps":[{"id":"a","call":"Guarded","args":{"text":"x"}}],"timeout":"1s"}"""));
+        client.EnqueueTextResponse("done");
+        await using var world = await World.BuildAsync(client, [GuardedTool(ran)], countWaits: true);
+        using var approver = world.Approver(delay: null);
+        using var resolved = world.Resolutions();
+
+        var result = await world.RunAsync("go");
+
+        using var summary = JsonDocument.Parse(ToolResultText(result, "g1"));
+        Assert.Equal("timeout", summary.RootElement.GetProperty("reason").GetString());
+        var step = summary.RootElement.GetProperty("steps").EnumerateArray().Single();
+        // A step cut while it ran is failed with code timeout (the same as a slow body); its call never started.
+        Assert.Equal("failed", step.GetProperty("status").GetString());
+        Assert.Equal("timeout", step.GetProperty("error").GetProperty("code").GetString());
+        var cancelled = await resolved.NextAsync();
+        Assert.Equal(PermissionGrantSource.Cancelled, cancelled.DecisionSource);
+        Assert.Equal(PermissionDecisionKind.Deny, cancelled.DecisionKind);
+        await Task.Delay(300); // the body would have run by now
+        Assert.Empty(ran);
+        Assert.Equal(1, resolved.Count);
+    }
+
+    // A call that waits for an approval until the plan ends: the wait's token tells it (what the permission request observes).
+    private static async Task<ToolInvocationResult> PendingCallAsync(FakePlanScope scope, FunctionCallContent call, ConcurrentBag<string> cancelledWaits, CancellationToken token)
+    {
+        await using var wait = await scope.Waits.EnterAsync(PlanId);
+        try
+        {
+            await Task.Delay(Timeout.Infinite, wait!.Token);
+        }
+        catch (OperationCanceledException) when (!token.IsCancellationRequested || wait!.Token.IsCancellationRequested)
+        {
+            cancelledWaits.Add(call.CallId);
+        }
+        return FakePlanScope.Ok(call, """{"status":"Succeeded","url":"u"}""");
+    }
+
+    [Theory(Timeout = 60_000)]
+    [InlineData("deadline")]
+    [InlineData("caller")]
+    public async Task OverlappingPendingWaits_AreAllCancelled_WhenThePlanEnds(string how)
+    {
+        var cancelledWaits = new ConcurrentBag<string>();
+        using var caller = new CancellationTokenSource();
+        FakePlanScope scope = null!;
+        var started = 0;
+        scope = new FakePlanScope(async (call, token) =>
+        {
+            if (Interlocked.Increment(ref started) == 2 && how == "caller")
+                _ = Task.Run(async () => { await Task.Delay(200); await caller.CancelAsync(); });
+            return await PendingCallAsync(scope, call, cancelledWaits, token);
+        });
+        var plan = ToolGraphCompilerHarness.Plan(
+            """{"id":"a","call":"GetBuildStatus","args":{"buildId":"a"}},{"id":"b","call":"GetTestResults","args":{"buildId":"b"}}""",
+            how == "deadline" ? ",\"timeout\":\"1s\"" : "");
+        var config = new ToolGraphConfig { CountApprovalWaits = how == "deadline" };
+
+        var result = await ToolGraphRun.RunAsync(plan, ToolGraphCompilerCatalog.Instance, scope,
+            new ToolGraphRunOptions { PlanId = PlanId, Compile = new ToolGraphCompileOptions { Config = config } }, caller.Token).WaitAsync(Limit);
+
+        Assert.Equal(how == "deadline" ? "timeout" : "cancelled", result.ToJson().GetProperty("reason").GetString());
+        await Task.Delay(100);
+        Assert.Equal(2, cancelledWaits.Count);
+    }
+
+    [Fact(Timeout = 60_000)]
+    public async Task AWaitOfAnEndedPlanIsNotCancelled_WhenThePlanIsStillRunningItsOtherSteps()
+    {
+        // The token only fires when the plan ends: a wait that is answered first never sees it.
+        var cancelledWaits = new ConcurrentBag<string>();
+        var (result, _) = await RunAsync("""{"id":"a","call":"GetBuildStatus","args":{"buildId":"b"}}""", ",\"timeout\":\"20s\"", countWaits: true,
+            async (scope, call, token) =>
+            {
+                await using (var wait = await scope.Waits.EnterAsync(PlanId))
+                {
+                    await Task.Delay(300, token);
+                    if (wait!.Token.IsCancellationRequested) cancelledWaits.Add(call.CallId);
+                }
+                return FakePlanScope.Ok(call, """{"status":"Succeeded","url":"u"}""");
+            });
+
+        Assert.Equal("completed", result.GetProperty("status").GetString());
+        Assert.Empty(cancelledWaits);
+    }
+
+    [Fact(Timeout = 120_000)]
+    public async Task BackgroundDeadline_CancelsThePendingRequest_AndTheCallDoesNotRun()
+    {
+        var ran = new List<string>();
+        var client = new FakeChatClient();
+        client.EnqueueToolCall(ToolGraphTool.Name, "g1", Plan(
+            """{"steps":[{"id":"a","call":"Guarded","args":{"text":"x"}}],"timeout":"1s"}""", "background"));
+        client.EnqueueTextResponse("started");
+        client.EnqueueTextResponse("noted");
+        await using var world = await World.BuildAsync(client, [GuardedTool(ran)], countWaits: true);
+        using var approver = world.Approver(delay: null);
+        using var resolved = world.Resolutions();
+        await world.RunAsync("go");
+        var id = Assert.Single(world.Runtime.ListOperations()).OperationId;
+
+        await approver.NextAsync();
+        await world.WaitForTerminalAsync(id);
+
+        Assert.Equal(PermissionGrantSource.Cancelled, (await resolved.NextAsync()).DecisionSource);
+        using var summary = JsonDocument.Parse(world.Operation(id).Completion!.Summary!);
+        Assert.Equal("timeout", summary.RootElement.GetProperty("reason").GetString());
+        await Task.Delay(300);
+        Assert.Empty(ran);
+    }
+
+    [Fact(Timeout = 120_000)]
+    public async Task AnAnswerBeforeThePlanEnds_IsUnaffected_AndNothingIsCancelled()
+    {
+        var ran = new List<string>();
+        var client = new FakeChatClient();
+        client.EnqueueToolCall(ToolGraphTool.Name, "g1", Plan("""{"steps":[{"id":"a","call":"Guarded","args":{"text":"x"}},{"id":"b","call":"Guarded","args":{"text":"y"}}],"timeout":"20s"}"""));
+        client.EnqueueTextResponse("done");
+        await using var world = await World.BuildAsync(client, [GuardedTool(ran)], countWaits: true);
+        using var approver = world.Approver(TimeSpan.FromMilliseconds(200));
+        using var resolved = world.Resolutions();
+
+        var result = await world.RunAsync("go");
+
+        using var summary = JsonDocument.Parse(ToolResultText(result, "g1"));
+        Assert.Equal("completed", summary.RootElement.GetProperty("status").GetString());
+        Assert.Equal(["x", "y"], ran.Order().ToArray());
+        await Task.Delay(200);
+        Assert.DoesNotContain(resolved.All, evt => evt.DecisionSource == PermissionGrantSource.Cancelled);
+    }
+
+    [Fact(Timeout = 120_000)]
+    public async Task OverlappingWaits_OneAnswered_TheOtherCancelledWhenThePlanEnds()
+    {
+        var ran = new List<string>();
+        var client = new FakeChatClient();
+        client.EnqueueToolCall(ToolGraphTool.Name, "g1", Plan(
+            """{"steps":[{"id":"a","call":"Guarded","args":{"text":"x"}},{"id":"b","call":"Guarded","args":{"text":"y"}}],"timeout":"2s"}"""));
+        client.EnqueueTextResponse("done");
+        await using var world = await World.BuildAsync(client, [GuardedTool(ran)], countWaits: true);
+        using var approver = world.Approver(delay: null);
+        using var resolved = world.Resolutions();
+        var run = world.RunAsync("go");
+
+        var first = await approver.NextAsync();
+        await Task.Delay(100);
+        approver.Answer(first, allow: true); // one request is answered; the other one stays pending
+        var result = await run;
+
+        using var summary = JsonDocument.Parse(ToolResultText(result, "g1"));
+        Assert.Equal("timeout", summary.RootElement.GetProperty("reason").GetString());
+        await Task.Delay(300);
+        Assert.Single(ran);
+        Assert.Single(resolved.All, evt => evt.DecisionSource == PermissionGrantSource.Cancelled);
+        Assert.Single(resolved.All, evt => evt.DecisionKind == PermissionDecisionKind.Allow);
+    }
+
+    [Fact(Timeout = 120_000)]
+    public async Task ADenyBeforeThePlanEnds_IsUnaffected()
+    {
+        var ran = new List<string>();
+        var client = new FakeChatClient();
+        client.EnqueueToolCall(ToolGraphTool.Name, "g1", Plan("""{"steps":[{"id":"a","call":"Guarded","args":{"text":"x"}}],"timeout":"20s"}"""));
+        client.EnqueueTextResponse("done");
+        await using var world = await World.BuildAsync(client, [GuardedTool(ran)], countWaits: true);
+        using var approver = world.Approver(delay: null);
+        using var resolved = world.Resolutions();
+        var run = world.RunAsync("go");
+
+        approver.Answer(await approver.NextAsync(), allow: false);
+        await run;
+
+        Assert.Empty(ran);
+        Assert.DoesNotContain(resolved.All, evt => evt.DecisionSource == PermissionGrantSource.Cancelled);
+    }
+
+    private static AIFunction BoomTool() => HPDAIFunctionFactory.Create(
+        async (_, _, ct) =>
+        {
+            await Task.Delay(300, ct);
+            throw new InvalidOperationException("boom");
+        },
+        new HPDAIFunctionFactoryOptions
+        {
+            Name = "Boom",
+            Description = "Fails.",
+            FunctionPermission = new AIFunctionPermissionDeclaration { RequiresPermission = false, Authority = "function/Boom", Source = PermissionDeclarationSource.FrameworkDefault },
+            SchemaProvider = () => JsonDocument.Parse("""{"type":"object","properties":{}}""").RootElement.Clone()
+        });
+
+    /// <summary>The permission resolutions the agent published.</summary>
+    private sealed class ResolutionLog : IDisposable
+    {
+        private readonly List<PermissionResolvedEvent> _all = [];
+        private readonly TaskCompletionSource<PermissionResolvedEvent> _first = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private readonly IDisposable _subscription;
+
+        public ResolutionLog(Agent agent) => _subscription = agent.EventCoordinator.Subscribe<PermissionResolvedEvent>(evt =>
+        {
+            lock (_all) _all.Add(evt);
+            _first.TrySetResult(evt);
+            return ValueTask.CompletedTask;
+        });
+
+        public IReadOnlyList<PermissionResolvedEvent> All { get { lock (_all) return [.. _all]; } }
+        public int Count => All.Count;
+        public Task<PermissionResolvedEvent> NextAsync() => _first.Task.WaitAsync(Limit);
+        public void Dispose() => _subscription.Dispose();
+    }
+
     // ── Helpers ──────────────────────────────────────────────────────────────
 
     private static Dictionary<string, object?> Plan(string json, string? mode = null)
@@ -387,6 +604,8 @@ public sealed class ToolGraphApprovalWaitTests
         }
 
         public ApproverHandle Approver(TimeSpan? delay) => new(_agent, delay);
+
+        public ResolutionLog Resolutions() => new(_agent);
 
         public Task<AgentTurnResult> RunAsync(string text) =>
             Runtime.RunAsync(text, _sessionId, cancellationToken: new CancellationTokenSource(Limit).Token);

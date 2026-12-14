@@ -37,7 +37,10 @@ internal static class ToolGraphRun
         var suspended = false;
         using var deadline = new ToolGraphDeadline(deadlineLimit, cancellationToken);
         var waits = new ToolGraphApprovalWaits(options.Compile.Config.CountApprovalWaits ? null : deadline, options.ApprovalWaiting);
-        using var watch = scope.WatchApprovalWaits(runtime.PlanId, waits.ChangedAsync);
+        // Cancelled when the plan ends (deadline, caller's token, a stopping step, or the graph simply returning): an approval one of
+        // its calls still has pending is cancelled with it, and that call does not run.
+        using var ended = CancellationTokenSource.CreateLinkedTokenSource(deadline.Token, runtime.StopToken);
+        using var watch = scope.WatchApprovalWaits(runtime.PlanId, waits.ChangedAsync, ended.Token);
         try
         {
             // The plan's deadline (its own timeout, else the default, capped by the host's ceiling) cancels the running calls; inner
@@ -61,6 +64,7 @@ internal static class ToolGraphRun
         {
             // A step stopped the plan (onError stop) or Graph gave up on it: the journal and the records say how far it got.
         }
+        await ended.CancelAsync().ConfigureAwait(false);
         await waits.CloseAsync().ConfigureAwait(false);
         await runtime.Skips.DisposeAsync().ConfigureAwait(false);
         var journal = await store.ReadAsync(executionId, 0, CancellationToken.None).ConfigureAwait(false);

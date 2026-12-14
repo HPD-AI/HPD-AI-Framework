@@ -192,6 +192,7 @@ public sealed class PermissionMiddleware : IAgentMiddleware
         if (runConfig.Security.Approval == AgentApprovalPolicy.AutoApprove)
             return await Resolve(PermissionDecisionKind.Allow, null, PermissionGrantSource.HostAutoApprove).ConfigureAwait(false);
         PermissionChoice selected;
+        PermissionDeniedBehavior? deniedBehaviorOverride = null;
         string? feedback = null;
         var resolutionSource = PermissionGrantSource.UserDecision;
         // A call of a plan tells the plan it is waiting (the plan's deadline does not run during an approval wait), and that it is not.
@@ -206,7 +207,7 @@ public sealed class PermissionMiddleware : IAgentMiddleware
                 Invocation = new PermissionInvocationFacts(preparedInvocation.Mode,
                     preparedInvocation.InputContractKind, preparedInvocation.InputValidation,
                     preparedInvocation.IngressProvenance)
-            }).ConfigureAwait(false);
+            }, null, wait?.Token ?? CancellationToken.None).ConfigureAwait(false);
             if (response.RequestId != permissionId || response.SourceName != _source)
                 throw new InvalidOperationException("PermissionResponseUnbound: response does not own this request.");
             selected = choices.SingleOrDefault(choice => choice.Id == response.ChoiceId)
@@ -217,7 +218,13 @@ public sealed class PermissionMiddleware : IAgentMiddleware
         catch (TimeoutException)
         { selected = choices.First(choice => choice.Kind == PermissionDecisionKind.Deny); resolutionSource = PermissionGrantSource.TimedOut; feedback = "Permission request timed out."; }
         catch (OperationCanceledException)
-        { selected = choices.First(choice => choice.Kind == PermissionDecisionKind.Deny); resolutionSource = PermissionGrantSource.Cancelled; feedback = "Permission request was cancelled."; }
+        {
+            // The plan this call belongs to ended while the request was pending: only the call is refused (the turn goes on).
+            var planEnded = wait is not null && wait.Token.IsCancellationRequested && !cancellationToken.IsCancellationRequested;
+            selected = choices.First(choice => choice.Kind == PermissionDecisionKind.Deny); resolutionSource = PermissionGrantSource.Cancelled;
+            feedback = planEnded ? "Permission request was cancelled: the plan ended." : "Permission request was cancelled.";
+            if (planEnded) deniedBehaviorOverride = PermissionDeniedBehavior.ReturnToModel;
+        }
         finally
         {
             if (wait is not null)
@@ -227,7 +234,7 @@ public sealed class PermissionMiddleware : IAgentMiddleware
         if (selected.Kind == PermissionDecisionKind.Allow && candidates.TryGetValue(selected.Id, out var candidateValue))
             candidateRecord = candidateValue;
         return await Resolve(selected.Kind, selected.Id, resolutionSource, feedback,
-            selected.DeniedBehavior ?? PermissionDeniedBehavior.InterruptTurn, candidateRecord).ConfigureAwait(false);
+            deniedBehaviorOverride ?? selected.DeniedBehavior ?? PermissionDeniedBehavior.InterruptTurn, candidateRecord).ConfigureAwait(false);
 
         async ValueTask<CallDisposition> Resolve(PermissionDecisionKind decision, string? choiceId,
             PermissionGrantSource decisionSource, string? reason = null,

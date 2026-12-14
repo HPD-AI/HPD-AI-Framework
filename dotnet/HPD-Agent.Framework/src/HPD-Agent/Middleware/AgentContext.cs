@@ -506,13 +506,27 @@ public sealed class AgentContext
     /// <summary>
     /// Starts a request session and waits for its matching response.
     /// </summary>
-    public async Task<TResponse> RequestAsync<TRequest, TResponse>(
+    public Task<TResponse> RequestAsync<TRequest, TResponse>(
         TRequest request,
         TimeSpan? timeout = null)
         where TRequest : AgentEvent, IAgentRequestEvent<TResponse>
         where TResponse : AgentEvent, IAgentResponseEvent
+        => RequestAsync<TRequest, TResponse>(request, timeout, CancellationToken.None);
+
+    /// <summary>
+    /// As <see cref="RequestAsync{TRequest,TResponse}(TRequest,TimeSpan?)"/>, and <paramref name="also"/> cancels the pending request
+    /// like the context's own token does (a plan that ended cancels the approval its call is still waiting for).
+    /// </summary>
+    internal async Task<TResponse> RequestAsync<TRequest, TResponse>(
+        TRequest request,
+        TimeSpan? timeout,
+        CancellationToken also)
+        where TRequest : AgentEvent, IAgentRequestEvent<TResponse>
+        where TResponse : AgentEvent, IAgentResponseEvent
     {
         ArgumentNullException.ThrowIfNull(request);
+        using var linked = also.CanBeCanceled ? CancellationTokenSource.CreateLinkedTokenSource(_cancellationToken, also) : null;
+        var cancellationToken = linked?.Token ?? _cancellationToken;
 
         if (TraceId is not null && request.TraceId is null)
             request = (TRequest)(request with { TraceId = TraceId });
@@ -536,7 +550,7 @@ public sealed class AgentContext
             new HPD.Events.RequestOptions
             {
                 Timeout = timeout,
-                CancellationToken = _cancellationToken
+                CancellationToken = cancellationToken
             });
 
         var durableRequestPublished = false;
@@ -547,12 +561,12 @@ public sealed class AgentContext
                 await _threadEvents.CommitAndPublishAsync(
                     new ThreadKey(_thread.SessionId, _thread.Id),
                     request,
-                    _cancellationToken).ConfigureAwait(false);
+                    cancellationToken).ConfigureAwait(false);
                 durableRequestPublished = true;
             }
             else
             {
-                await _events.EmitAsync(request, route, _cancellationToken).ConfigureAwait(false);
+                await _events.EmitAsync(request, route, cancellationToken).ConfigureAwait(false);
             }
 
             return (TResponse)await handle.Response.ConfigureAwait(false);

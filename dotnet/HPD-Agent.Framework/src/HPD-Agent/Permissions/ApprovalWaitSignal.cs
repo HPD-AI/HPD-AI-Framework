@@ -11,39 +11,62 @@ namespace HPD.Agent.Permissions;
 internal sealed class ApprovalWaitSignal
 {
     private readonly object _gate = new();
-    private ImmutableDictionary<string, ImmutableList<Func<bool, ValueTask>>> _watchers =
-        ImmutableDictionary<string, ImmutableList<Func<bool, ValueTask>>>.Empty.WithComparers(StringComparer.Ordinal);
+    private ImmutableDictionary<string, ImmutableList<Watching>> _watchers =
+        ImmutableDictionary<string, ImmutableList<Watching>>.Empty.WithComparers(StringComparer.Ordinal);
 
-    /// <summary>Starts telling <paramref name="changed"/> (<c>true</c>: a wait started, <c>false</c>: one ended) about the calls of plan <paramref name="planId"/>.</summary>
-    public IDisposable Watch(string planId, Func<bool, ValueTask> changed)
+    internal sealed record Watching(Func<bool, ValueTask> Changed, CancellationToken Ended);
+
+    /// <summary>
+    /// Starts telling <paramref name="changed"/> (<c>true</c>: a wait started, <c>false</c>: one ended) about the calls of plan
+    /// <paramref name="planId"/>. <paramref name="ended"/> is cancelled when the plan stops waiting (it ended): the request a call
+    /// of the plan still has pending is cancelled with it (<see cref="Wait.Token"/>).
+    /// </summary>
+    public IDisposable Watch(string planId, Func<bool, ValueTask> changed, CancellationToken ended = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(planId);
         ArgumentNullException.ThrowIfNull(changed);
+        var watching = new Watching(changed, ended);
         lock (_gate)
-            _watchers = _watchers.SetItem(planId, _watchers.GetValueOrDefault(planId, []).Add(changed));
-        return new Watcher(this, planId, changed);
+            _watchers = _watchers.SetItem(planId, _watchers.GetValueOrDefault(planId, []).Add(watching));
+        return new Watcher(this, planId, watching);
     }
 
     /// <summary>Marks the start of a wait of a call of <paramref name="planId"/>; disposing the result marks its end (approved, denied, cancelled or failed).</summary>
-    public async ValueTask<IAsyncDisposable?> EnterAsync(string? planId)
+    public async ValueTask<Wait?> EnterAsync(string? planId)
     {
         if (planId is null || !_watchers.TryGetValue(planId, out var watching))
             return null;
-        foreach (var changed in watching)
-            await changed(true).ConfigureAwait(false);
+        foreach (var watch in watching)
+            await watch.Changed(true).ConfigureAwait(false);
         return new Wait(watching);
     }
 
-    private sealed class Wait(ImmutableList<Func<bool, ValueTask>> watching) : IAsyncDisposable
+    /// <summary>One open wait; <see cref="Token"/> is cancelled when a plan that watches it ended.</summary>
+    public sealed class Wait : IAsyncDisposable
     {
+        private readonly ImmutableList<Watching> _watching;
+        private readonly CancellationTokenSource? _linked;
+
+        internal Wait(ImmutableList<Watching> watching)
+        {
+            _watching = watching;
+            var tokens = watching.Select(static watching => watching.Ended).Where(static token => token.CanBeCanceled).ToArray();
+            if (tokens.Length > 1)
+                _linked = CancellationTokenSource.CreateLinkedTokenSource(tokens);
+            Token = _linked?.Token ?? (tokens.Length == 1 ? tokens[0] : CancellationToken.None);
+        }
+
+        public CancellationToken Token { get; }
+
         public async ValueTask DisposeAsync()
         {
-            foreach (var changed in watching)
-                await changed(false).ConfigureAwait(false);
+            _linked?.Dispose();
+            foreach (var watch in _watching)
+                await watch.Changed(false).ConfigureAwait(false);
         }
     }
 
-    private sealed class Watcher(ApprovalWaitSignal owner, string planId, Func<bool, ValueTask> changed) : IDisposable
+    private sealed class Watcher(ApprovalWaitSignal owner, string planId, Watching changed) : IDisposable
     {
         public void Dispose()
         {
