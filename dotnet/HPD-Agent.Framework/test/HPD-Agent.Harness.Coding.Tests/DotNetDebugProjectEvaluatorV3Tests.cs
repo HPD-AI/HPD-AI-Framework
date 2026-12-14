@@ -212,7 +212,7 @@ public sealed class DotNetDebugProjectEvaluatorV3Tests
             spec.Policy.Timeout == TimeSpan.FromSeconds(20));
     }
 
-    [Fact]
+    [RequiresBubblewrapFact]
     public async Task Real_msbuild_evaluation_honors_imported_and_conditioned_properties()
     {
         if (OperatingSystem.IsWindows())

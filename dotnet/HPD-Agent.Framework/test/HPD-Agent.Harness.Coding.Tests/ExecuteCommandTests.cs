@@ -1406,7 +1406,8 @@ public sealed class ExecuteCommandTests : IDisposable
             CancellationToken.None,
             config: CreateTestAgentConfig(),
             runtimeOptions: CreateTestRuntimeOptions(),
-            contentStore: contentStore);
+            contentStore: contentStore,
+            agentId: "AgentA");
         runConfig ??= CreateWorkspaceRunConfig();
         if (runner is not null)
         {
