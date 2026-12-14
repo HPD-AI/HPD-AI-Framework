@@ -320,9 +320,9 @@ Per-item statuses/iterations from the slots; `ContinueWithNulls` slots null; `on
 
 ### Termination (048 9.10)
 
-- Deadline = `GraphConfig.ExecutionTimeout` = min(plan `timeout` or `ToolGraphCompileOptions.DefaultTimeout` (5 min), `ToolGraphConfig.Timeout` ceiling). NOTE the ceiling default is 2 minutes (unchanged: a test and the public default), so with defaults the effective deadline is 2 minutes; raise the ceiling for the 5-minute default to show.
+- Deadline = `GraphConfig.ExecutionTimeout` = min(plan `timeout` or `ToolGraphCompileOptions.DefaultTimeout` (5 min), `ToolGraphConfig.Timeout` ceiling). The ceiling default was 2 minutes here; it is 30 minutes since 6.7b, so the 5-minute plan default applies.
 - Result `reason` (new top-level field, additive): `timeout | cancelled | stopped | interrupted | suspended`. Deadline: running calls get cancellation, the step that was running is `failed` code `timeout`, unstarted steps `not_run`, status `partial` (some succeeded) or `failed`. Host token cancelled: status `cancelled`, reason `cancelled`, running step `failed/cancelled`. `onError: stop`: `runtime.Stop()` cancels the calls in other groups still running (their steps are `failed/cancelled`), nothing more is admitted (`not_run`). A permission rejection (`Interrupted`) and `IsTerminated` end the plan as before. A denied call is a failed step with the denial code and its dependents are skipped.
-- **Approval waits count against the deadline** (no `CountApprovalWaits` option): pausing the deadline needs a signal from the permission middleware that a plan call is waiting; there is none and no new hook was added. TODO comment in `ToolGraphRun`. Reported.
+- **Approval waits** counted against the deadline until 6.7b, which pauses the deadline for them (see 6.7b; `ToolGraphConfig.CountApprovalWaits` restores counting). The deadline is enforced by the plan (`ToolGraphDeadline`), no longer by `GraphConfig.ExecutionTimeout`.
 - A stop step cannot cancel siblings in its own group (a group's results arrive together, limit 7 of 6.5b), so "running bodies get cancellation" holds for other groups (each items, other layers).
 
 ### Diagnostics for 6.6
@@ -354,11 +354,11 @@ Per-item statuses/iterations from the slots; `ContinueWithNulls` slots null; `on
 
 ### Config fields (all on `ToolGraphConfig`, serialized data)
 
-`FullSchema` (bool, false: Minimal schema), `IncludeMathOperators` (bool, false: the 32 math operators are in the schema/instructions/checker only when on), `ExcludedTools` (string list, null), `DefaultTimeout` (a public static, 2 minutes: one constant the `Timeout` ceiling defaults to; unchanged, see below). Runtime registration of host expression functions: `AgentRuntimeBuilder.WithToolGraphFunction(IGraphFunction)` (validated against Graph's `ExpressionRegistry` rules at registration). DxAudit core baseline regenerated (new: `WithToolGraphFunction`, the three properties, `DefaultTimeout`).
+`FullSchema` (bool, false: Minimal schema), `IncludeMathOperators` (bool, false: the 32 math operators are in the schema/instructions/checker only when on), `ExcludedTools` (string list, null), `DefaultTimeout` (a public static, 30 minutes since 6.7b: one constant the `Timeout` ceiling defaults to), `CountApprovalWaits` (6.7b). Runtime registration of host expression functions: `AgentRuntimeBuilder.WithToolGraphFunction(IGraphFunction)` (validated against Graph's `ExpressionRegistry` rules at registration). DxAudit core baseline regenerated (new: `WithToolGraphFunction`, the three properties, `DefaultTimeout`).
 
 ### Timeout exemption
 
-`FunctionTimeoutMiddleware.ExemptKey` (`"HPD.FunctionTimeoutExempt"`), read from the function's `AdditionalProperties`: a function carrying `true` is not timed by the per-call timeout (the handler runs with the caller's token). No new hook or attribute surface. `execute_tool_graph` sets it; its deadline is `GraphConfig.ExecutionTimeout` = min(plan `timeout` or 5 min, `ToolGraphConfig.Timeout`). Its steps are ordinary calls and keep the per-call timeout (test: 300 ms function timeout, a plan of 3 steps longer than that in total completes, a 600 ms step times out). Ceiling default stays 2 minutes (pending owner decision), so with defaults the effective default deadline is 2 minutes; raising it is one constant (`ToolGraphConfig.DefaultTimeout`) and the `ToolGraphConfigTests` expectation.
+`FunctionTimeoutMiddleware.ExemptKey` (`"HPD.FunctionTimeoutExempt"`), read from the function's `AdditionalProperties`: a function carrying `true` is not timed by the per-call timeout (the handler runs with the caller's token). No new hook or attribute surface. `execute_tool_graph` sets it; its deadline is `GraphConfig.ExecutionTimeout` = min(plan `timeout` or 5 min, `ToolGraphConfig.Timeout`). Its steps are ordinary calls and keep the per-call timeout (test: 300 ms function timeout, a plan of 3 steps longer than that in total completes, a 600 ms step times out). The ceiling default is 30 minutes since 6.7b (one constant, `ToolGraphConfig.DefaultTimeout`).
 
 ### Background: not supported in 6.6 (decision and reason; superseded by 6.7a below)
 
@@ -429,3 +429,63 @@ The scope object holds nothing that a restart could not rebuild; the identity is
 5. **Checkpoints and resume**: "the agent turn that owns the plan" is not needed in the background case: the owner is the operation, whose handle is rebuilt from the operation id and the journal (6.7c).
 6. Section 3 / the input schema text, if it shows the tool's input as the bare plan: the model-facing input is the envelope `{arguments: plan, invocation?: {mode}}` (the plan itself is unchanged).
 7. The embedded instruction diagram says "Plan JSON: {steps: ...}" and has no line about background; see the 6.7a report (suggested line) for the owner: the diagram is a verbatim copy and is not edited here.
+
+## Status: step 6.7b (approval waits pause the plan deadline; reference type check; 30-minute ceiling) landed
+
+### Owner decisions implemented
+
+1. `ToolGraphConfig.DefaultTimeout` (the `Timeout` ceiling) is 30 minutes (was 2), so the 5-minute plan default (`ToolGraphCompileOptions.DefaultTimeout`) applies. 46 compiled-plan golden files carry the new `executionTimeout` (`00:05:00`); two ceiling tests use a 2-hour plan timeout to exceed the ceiling.
+2. Approval waits do not count against the plan deadline by default; `ToolGraphConfig.CountApprovalWaits` (bool, default false) makes them count. Not added to `ToolGraphRunPolicy` (the per-run override has no such member; add it if a host wants it per run).
+3. A timeout is still `reason: timeout` with the four statuses. Tested with paused deadlines (below).
+4. `type_mismatch` for a reference placed into an argument of another type (rules below).
+
+### The signal (no new hook, no new public type)
+
+`PermissionMiddleware` (`AuthorizeCallAsync`) brackets the approval request it raises (`AgentContext.RequestAsync`, the only place a wait happens) with `await context.Base.ApprovalWaits.EnterAsync(planId)` ... `finally { await wait.DisposeAsync(); }`. `ApprovalWaitSignal` (internal, `Permissions/ApprovalWaitSignal.cs`) is a per-`AgentContext` table keyed by plan id; `planId` is `Group.Current.Identity.Plan?.PlanId` of the call being admitted (the plan link the coordinator stamps; null for any call that is not a plan step, which costs one null check). A plan registers a watcher for the time it runs (`IPlanInvocationScope.WatchApprovalWaits`, internal, implemented by `BodyInvocationScope` over its own `AgentContext`). The turn's scope and the operation-owned scope of 6.7a each have their own `AgentContext`, so both work the same: the middleware that raises the request and the plan that waits for it see the same context. Start fires before the request is published; end fires in `finally`, so approve, deny, cancel (the context's token), timeout and any failure of the request all end the wait (tests: `PermissionAdmissionLifecycleTests`, real middleware).
+
+Checked and rejected: using the existing `PermissionRequestEvent` / `PermissionResolvedEvent` events (they exist on the agent's coordinator, but a plan has no subscription point, the end event is not published when the request throws, and matching by call id is more code than the bracket); a field on `PlanLink` (public type).
+
+### Pause rule
+
+The clock of the plan's deadline does not run while ANY approval wait of that plan is open. Several concurrent waits pause it once; it starts again when the last one ends (`ToolGraphApprovalWaits` counts; edge 0 to 1 pauses, 1 to 0 resumes). The time left is kept exactly (remaining = limit - running time so far). A plan that has paused for hours still has its remaining running time afterwards. A wait of a call in a nested group, each item or fallback counts the same (the plan id is the outer call's id for all of them). A wait of a call of ANOTHER plan or of a nested subagent's own tools does not (different context/plan id).
+
+Implementation: Graph's `ExecutionTimeout` cannot be paused (a `CancelAfter` on a linked token at the start of `RunAsync`), so the plan enforces its deadline itself: `ToolGraphDeadline` (a linked `CancellationTokenSource` with a pausable `CancelAfter`) gives Graph its token, and the compiled graph's `ExecutionTimeout` is NOT given to Graph (`ToolGraphRun` compiles `Graph with { ExecutionTimeout = null }`; the compiler still writes the deadline into the compiled graph, which is what the golden files and compile tests read). There is no Graph backstop: any backstop that is not the ceiling would be arbitrary and the ceiling itself must be pausable. With `CountApprovalWaits` the watcher never pauses (same deadline code, no pause). `timedOut` is "the token was cancelled, not the caller's, not a stop" as before. Graph is not edited.
+
+A deadline that fires while a wait is open (only with `CountApprovalWaits`, or the time after the waits) ends the plan at once: the group the call is in is abandoned (Graph's handler returns on the cancelled token) but the pending approval request itself is not cancelled by the plan's deadline (the request belongs to the context's token). In the foreground it stays pending until answered or the turn ends and its call does not run (its token is cancelled; test asserts the tool did not run). In the background `EndOperation` cancels it. Open: cancelling the pending request when the plan stops waiting would need the plan to own a token the permission request observes (not done; no new hook).
+
+### Per-call timeouts
+
+`FunctionTimeoutMiddleware` wraps the function BODY (`WrapFunctionCallAsync`); the permission wait is in admission (`BeforeFunctionAsync`), before the body, so a step's per-call timeout never counted an approval wait. Test: 300 ms per-call timeout, a step that waits 1.2 s for approval and then runs completes; a 900 ms body after it times out (`timeout`).
+
+### Background operation: `InputRequired`
+
+The operation transition exists and is cheap: `AgentOperationRegistry.TransitionAsync(operationId, {ProviderStatus})` (the `ParentQuestions.SetParentQuestionStateAsync` precedent). `ToolGraphTool` passes `ToolGraphRunOptions.ApprovalWaiting` for a background plan (`BodyInvocationScope.OperationId` and `FunctionExecutionContext.OperationRegistry`); `ToolGraphApprovalWaits` calls it on the 0 to 1 and 1 to 0 edges, serialised, and `CloseAsync` (called when the plan ends) puts the state back to `Running` before the body returns (found by a test: `InputRequired -> Completed` is an invalid provider transition, so an operation that completes while a wait is still open would have failed). The existing `OperationNotification.IncludeInputRequired` default (true) now delivers an input-required notification for a plan that waits for an approval, like any operation that waits for input. Failures of a finished/cancelling operation are ignored. A foreground plan shows nothing (no operation).
+
+### Type check of references (048 section 6, check 4)
+
+`ToolGraphPlanChecker.ScanJson` now carries the schema position the value is written at (`SchemaCursor` of the tool's input schema: object property, array items) and `ScanString` compares:
+
+- A whole-value reference (`"${open.total}"`): the referenced shape's expression types (`SchemaCursor.Types`: integer and number are `Number`, string `Text`, `array` `List`, `object` `Object`) must share a kind with the argument's. Both must be known: an unknown shape (undeclared result, data/value step with no derived shape) or an unknown argument position fits anything. Null is ignored on both sides (a nullable value may not be null). `integer` and `number` are one kind (a number may be whole; the run-time contract has the last word). A union fits when one member does. Lists and objects compare by kind only (a list of objects into a list of strings is accepted; the tool's own validation at run time applies). The reference to an `each` step without an index is a list.
+- Text with references (`"n=${open.total}"`): a string. A mismatch only when the argument cannot be text (an integer, list ...). Inside text, an object or list is still `type_mismatch` as before.
+- Reported once per argument, `type_mismatch`, path = the argument (`steps[1].args.tail`, `steps[2].args.labels[0]`), message `'${open.total}' is integer, but string is expected here.`, hint `Expected: string.` No `corrected` (a type error is not repairable). References inside a plan whose call has no schema position (an envelope tool, an argument not in the schema) are not checked.
+- Everything the reference resolves through is unchanged (item contexts, `as` names, data/value step shapes, per-item lists); this only compares the end shape.
+- `type_mismatch` was only reported for literal arguments before; a plan with any `${` in its arguments skipped the check. Literals next to references in the same arguments are still not checked (unchanged; a plan with no references is checked in full as before).
+
+Existing tests that wrote a number into a string argument (`AddComment.id`) were corrected to type-valid plans (three cases of `ToolGraphPlanCheckerTests.ValidPlans_HaveNoErrors`).
+
+### Tests
+
+`ToolGraphApprovalWaitTests` (deadline pause arithmetic; counting; fake-scope plans with waits longer than the plan timeout (completes by default, times out when counted; running time after a wait still counts; two overlapping waits pause until the last ends); a real runtime, foreground and background, with an approval longer than the plan timeout (completes with `CountApprovalWaits=false`, `reason: timeout` with true); the background operation shows `InputRequired` while waiting and not after, also after a denial; per-call timeouts). `PermissionAdmissionLifecycleTests` (signal on approve, deny, cancel; none for a call of no plan or another plan). `ToolGraphReferenceTypeTests` (accept/reject matrix, nested paths, each items, `as` names, data/value shapes, per-item lists, text).
+
+### Left for 6.7c
+
+Nothing of 6.7b is waiting on 6.7c. Resume still needs: the durable journal, the operation record, `effect_unknown`, the plan JSON kept with the operation (see 6.7a). The pause state is not durable: a resumed plan starts its deadline fresh (from the run's remaining time if the journal records it; to decide in 6.7c).
+
+### Corrections needed in 048 text (for the manager; the proposal is not edited)
+
+1. 9.10 Timeout: the host ceiling `ToolGraphConfig.Timeout` defaults to 30 minutes (so the 5 minute default applies); the deadline is the plan's own (it pauses), not a Graph execution timeout.
+2. 9.10 Approvals: "the clock does not run while any approval wait of the plan is open (several waits pause it once); `CountApprovalWaits` (default false) counts them"; the setting is on `ToolGraphConfig` only (no per-run override yet). Per-call timeouts never include an approval wait.
+3. 9.10 Background: "while a call of a background plan waits for an approval the operation shows `InputRequired`, and `Running` again afterwards".
+4. Section 6 check 4: say that numbers are one kind (integer/number), that null is ignored, that lists and objects compare by kind, that text with references is a string (so text into an integer argument is `type_mismatch`), and that unknown shapes and arguments without a schema position fit anything. Section 8.2 is unchanged (the code exists).
+5. Section 9.10 "Approvals ... pending approvals are cancelled with the plan": state what holds (background: yes, with the operation; foreground: the request stays pending until answered or the turn ends, and the call does not run).
+6. Config reference of the `toolGraph` section: add `countApprovalWaits` (bool).
