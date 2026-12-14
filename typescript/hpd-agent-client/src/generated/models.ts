@@ -1495,6 +1495,7 @@ export interface HPDAgentAgentTurnFinishedEvent {
   providerKey?: string | null;
   modelId?: string | null;
   responseId?: string | null;
+  attemptKind: number;
   kind?: number | null;
   eventId?: string | null;
   threadSequenceNumber?: number | null;
@@ -21089,6 +21090,11 @@ export interface MiddlewareRunOverride {
   resets?: Array<string> | null;
 }
 
+export interface ModelContinuationPolicy {
+  enabled?: boolean | null;
+  maxHops?: number | null;
+}
+
 export interface ModelRetryConfig {
   autoRefreshTokensOn401?: boolean | null;
   maxRetries?: number | null;
@@ -21393,6 +21399,7 @@ export interface ResilienceConfig {
   consecutiveErrors?: null | ConsecutiveErrorPolicy;
   totalErrors?: null | TotalErrorPolicy;
   functionTimeout?: string | null;
+  modelContinuation?: null | ModelContinuationPolicy;
 }
 
 export interface RetryExclusionConfig {
@@ -21776,6 +21783,11 @@ export interface ToolGraphConfig {
   maxSteps?: number | null;
   maxConcurrency?: number | null;
   timeout?: string | null;
+  countApprovalWaits?: boolean | null;
+  allowBackground?: boolean | null;
+  fullSchema?: boolean | null;
+  includeMathOperators?: boolean | null;
+  excludedTools?: Array<string> | null;
 }
 
 export interface ToolGraphRunPolicy {

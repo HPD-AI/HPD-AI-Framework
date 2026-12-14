@@ -2501,6 +2501,7 @@ import type {
   MiddlewareDescriptorDto,
   MiddlewareReference,
   MiddlewareRunOverride,
+  ModelContinuationPolicy,
   ModelRetryConfig,
   OAuthProviderAuthentication,
   ObservabilityConfig,

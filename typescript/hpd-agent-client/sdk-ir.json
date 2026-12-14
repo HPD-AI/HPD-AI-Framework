@@ -1,8 +1,8 @@
 {
   "irVersion": "1.0",
   "generatorVersion": "0.1.0",
-  "sourceOpenApiSha256": "sha256:56bbb14ee1acc5fe4d8d41a29afb2e6ce8183785674e709b9a3ab214b866bd7f",
-  "eventDigest": "345d0f6b41019245630047a6f4606072982586227ab598494ebf3e11ae1427ee",
+  "sourceOpenApiSha256": "sha256:9e800071a4656a5948e1ab2dfb0fad6274a953497d4338ce8afa7fa93ffb83e6",
+  "eventDigest": "0719ad5e16447758bc2c051d8fa5ebb983c1b7d8f839076057a8f8c2164e0372",
   "inputDigest": "sha256:6601e6f18271d0f5d8ef8d892588718b871a52a093a10a0044a8c2b63d3fe093",
   "api": {
     "title": "HPD Agent API",
@@ -12868,6 +12868,15 @@
             }
           },
           {
+            "name": "attemptKind",
+            "required": true,
+            "type": {
+              "kind": "primitive",
+              "primitive": "integer",
+              "nullable": false
+            }
+          },
+          {
             "name": "kind",
             "required": false,
             "type": {
@@ -13048,6 +13057,7 @@
         ],
         "requiredProperties": [
           "attempt",
+          "attemptKind",
           "family",
           "iteration",
           "messageTurnId",
@@ -13057,7 +13067,7 @@
         ],
         "objectModel": true,
         "annotations": {
-          "x-hpd-event-contract-digest": "6c29d38d256318477258c5f939bfe6213239f618ad96e7c33d66d8a0a4531f46",
+          "x-hpd-event-contract-digest": "e34da76b8e2875466e6372b67a727cd4bfd93be6375d6e7c4b7f4270fc26886e",
           "x-hpd-event-discriminator": "AGENT_TURN_FINISHED",
           "x-hpd-event-durability": "Durable",
           "x-hpd-event-family": "turn",
@@ -180125,6 +180135,38 @@
       }
     },
     {
+      "componentId": "ModelContinuationPolicy",
+      "schema": {
+        "kind": "object",
+        "nullable": true,
+        "properties": [
+          {
+            "name": "enabled",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "boolean",
+              "nullable": true
+            }
+          },
+          {
+            "name": "maxHops",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "integer",
+              "format": "int32",
+              "nullable": true,
+              "annotations": {
+                "pattern": "^-?(?:0|[1-9]\\d*)$"
+              }
+            }
+          }
+        ],
+        "objectModel": true
+      }
+    },
+    {
       "componentId": "ModelRetryConfig",
       "schema": {
         "kind": "object",
@@ -182780,6 +182822,27 @@
               "annotations": {
                 "pattern": "^-?(\\d\u002B\\.)?\\d{2}:\\d{2}:\\d{2}(\\.\\d{1,7})?$"
               }
+            }
+          },
+          {
+            "name": "modelContinuation",
+            "required": false,
+            "type": {
+              "kind": "union",
+              "nullable": true,
+              "composition": "oneOf",
+              "branches": [
+                {
+                  "kind": "primitive",
+                  "primitive": "null",
+                  "nullable": false
+                },
+                {
+                  "kind": "reference",
+                  "nullable": false,
+                  "reference": "#/components/schemas/ModelContinuationPolicy"
+                }
+              ]
             }
           }
         ],
@@ -186180,6 +186243,55 @@
               "nullable": true,
               "annotations": {
                 "pattern": "^-?(\\d\u002B\\.)?\\d{2}:\\d{2}:\\d{2}(\\.\\d{1,7})?$"
+              }
+            }
+          },
+          {
+            "name": "countApprovalWaits",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "boolean",
+              "nullable": true
+            }
+          },
+          {
+            "name": "allowBackground",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "boolean",
+              "nullable": true
+            }
+          },
+          {
+            "name": "fullSchema",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "boolean",
+              "nullable": true
+            }
+          },
+          {
+            "name": "includeMathOperators",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "boolean",
+              "nullable": true
+            }
+          },
+          {
+            "name": "excludedTools",
+            "required": false,
+            "type": {
+              "kind": "array",
+              "nullable": true,
+              "itemType": {
+                "kind": "primitive",
+                "primitive": "string",
+                "nullable": false
               }
             }
           }

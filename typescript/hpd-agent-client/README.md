@@ -2,11 +2,11 @@
 
 - Generator: `0.1.0`
 - IR: `1.0`
-- OpenAPI SHA-256: `sha256:56bbb14ee1acc5fe4d8d41a29afb2e6ce8183785674e709b9a3ab214b866bd7f`
+- OpenAPI SHA-256: `sha256:9e800071a4656a5948e1ab2dfb0fad6274a953497d4338ce8afa7fa93ffb83e6`
 - Input digest: `sha256:6601e6f18271d0f5d8ef8d892588718b871a52a093a10a0044a8c2b63d3fe093`
-- IR SHA-256: `sha256:b7f5c1d546aac35ab0122a11a93335f16de39fed6fd5edee2eab53cad9894b67`
+- IR SHA-256: `sha256:ecd36da6ac6fc78185e986fb65caca0b7c442606b764357b8e73dd1f5fd4f779`
 - Operations: 83
-- Models: 2621
+- Models: 2622
 - Events: 132
 - Public inputs: 7
 - Supported capabilities: agents, audio, collapsing, composition, content, evaluations, executions, forking, goals, interactions, json, middleware, multimodal-content, provider-authentication, runtime-extensions, server-sent-events, sessions, threads, unknown-events
