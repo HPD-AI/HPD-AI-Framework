@@ -744,6 +744,7 @@ public class NodeBuilder
     private Abstractions.Graph.Graph? _subGraph;
     private string? _subGraphRef;
     private Abstractions.Graph.Graph? _mapProcessor;
+    private string? _mapProcessorRef;
     private string? _mapOver;
     private int? _maxParallelMapTasks;
     private Abstractions.Graph.MapErrorMode? _mapErrorMode;
@@ -877,10 +878,30 @@ public class NodeBuilder
     }
 
     /// <summary>
-    /// Sets the subgraph reference for SubGraph nodes.
+    /// Makes this a map whose item graph is named by reference: the graph registered as <paramref name="each"/> in
+    /// the orchestrator's graph registry runs once for every item. It is looked up when the run starts.
+    /// </summary>
+    public NodeBuilder WithMapRef(
+        string each,
+        string? over = null,
+        int? maxParallel = null,
+        Abstractions.Graph.MapErrorMode? onError = null)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(each);
+        _mapProcessorRef = each;
+        _mapOver = over;
+        _maxParallelMapTasks = maxParallel;
+        _mapErrorMode = onError;
+        return this;
+    }
+
+    /// <summary>
+    /// Makes this sub-graph node run the graph registered as <paramref name="subGraphRef"/> in the orchestrator's graph
+    /// registry. It is looked up when the run starts.
     /// </summary>
     public NodeBuilder WithSubGraphRef(string subGraphRef)
     {
+        ArgumentException.ThrowIfNullOrWhiteSpace(subGraphRef);
         _subGraphRef = subGraphRef;
         return this;
     }
@@ -1039,6 +1060,7 @@ public class NodeBuilder
             SubGraph = _subGraph,
             SubGraphRef = _subGraphRef,
             MapProcessorGraph = _mapProcessor,
+            MapProcessorGraphRef = _mapProcessorRef,
             MapOver = _mapOver,
             MaxParallelMapTasks = _maxParallelMapTasks,
             MapErrorMode = _mapErrorMode,

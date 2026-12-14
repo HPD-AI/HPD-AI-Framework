@@ -375,6 +375,10 @@ public sealed record Graph
             }
         }
 
+        // Artifact dependencies: a node that requires an artifact runs after the node that produces it.
+        foreach (var dependency in Artifacts.ArtifactDependencies.Of(this))
+            sb.AppendLine($"    {dependency.Producer} -.->|{EscapeMermaidLabel(dependency.Artifact.ToString())}| {dependency.Requirer}");
+
         // Add styling
         sb.AppendLine();
         sb.AppendLine("    classDef startEnd fill:#e1f5e1,stroke:#4caf50,stroke-width:2px");

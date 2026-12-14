@@ -281,6 +281,71 @@ public class JoinModeTests
         Result(context, "tail").Should().BeOfType<NodeExecutionResult.Success>();
     }
 
+    public static TheoryData<string, UpstreamRule> FailedDependencyRules => new()
+    {
+        { nameof(PropagationMode.SkipDependents), UpstreamRule.AllDone },
+        { nameof(PropagationMode.SkipDependents), UpstreamRule.AllDoneOneSuccess },
+        { nameof(PropagationMode.SkipDependents), UpstreamRule.OneSuccess },
+        { nameof(PropagationMode.Isolate), UpstreamRule.AllDone },
+        { nameof(PropagationMode.Isolate), UpstreamRule.AllDoneOneSuccess },
+        { nameof(PropagationMode.Isolate), UpstreamRule.OneSuccess },
+    };
+
+    [Theory]
+    [MemberData(nameof(FailedDependencyRules))]
+    public async Task AnUpstreamRuleCountsADependencyThatFailed_WhateverItsErrorPolicy_AndTheNodesAfterTheJoinRun(string mode, UpstreamRule rule)
+    {
+        // bad fails; good succeeds. The edges into join carry the rule, so they decide whether join runs; a failure
+        // that join absorbed does not skip the nodes after it.
+        var policy = mode == nameof(PropagationMode.SkipDependents) ? ErrorPropagationPolicy.SkipDependents() : ErrorPropagationPolicy.Isolate();
+        var context = await RunAsync(Failing(policy, NodeJoin.Any, rule), Services(FailingNames, "bad"));
+
+        context.IsNodeComplete("bad").Should().BeTrue("a failed node has finished");
+        Result(context, "join").Should().BeOfType<NodeExecutionResult.Success>();
+        Result(context, "tail").Should().BeOfType<NodeExecutionResult.Success>();
+    }
+
+    [Fact]
+    public async Task AnAllDoneRuleWithEveryDependencyFailed_RunsTheJoin_ButAllDoneOneSuccessDoesNot()
+    {
+        foreach (var (policy, rule, runs) in new[]
+                 {
+                     (ErrorPropagationPolicy.SkipDependents(), UpstreamRule.AllDone, true),
+                     (ErrorPropagationPolicy.SkipDependents(), UpstreamRule.AllDoneOneSuccess, false),
+                     (ErrorPropagationPolicy.Isolate(), UpstreamRule.AllDone, true),
+                     (ErrorPropagationPolicy.Isolate(), UpstreamRule.AllDoneOneSuccess, false)
+                 })
+        {
+            _runs.Clear();
+            var graph = new GraphBuilder().WithName("failing")
+                .AddHandlerNode("a", "a", "a")
+                .AddHandlerNode("bad", "bad", "bad", node => node.WithErrorPolicy(policy))
+                .AddHandlerNode("worse", "worse", "worse", node => node.WithErrorPolicy(policy))
+                .AddHandlerNode("join", "join", "join")
+                .AddHandlerNode("tail", "tail", "tail")
+                .Start("a")
+                .From("a").To("bad", "worse").Done()
+                .AddEdge("bad", "join", edge => edge.WithUpstream(rule))
+                .AddEdge("worse", "join", edge => edge.WithUpstream(rule))
+                .From("join").To("tail").Done()
+                .Build();
+
+            var context = await RunAsync(graph, Services(["a", "bad", "worse", "join", "tail"], "bad", "worse"));
+
+            _runs.ContainsKey("join").Should().Be(runs, $"{policy.Mode} {rule}");
+            if (runs)
+            {
+                Result(context, "tail").Should().BeOfType<NodeExecutionResult.Success>();
+            }
+            else
+            {
+                Result(context, "join").Should().BeOfType<NodeExecutionResult.Skipped>()
+                    .Which.Reason.Should().Be(SkipReason.ConditionNotMet);
+                _runs.Should().NotContainKey("tail");
+            }
+        }
+    }
+
     [Fact]
     public async Task AnUpstreamRuleThatDoesNotHold_SkipsForItsCondition()
     {

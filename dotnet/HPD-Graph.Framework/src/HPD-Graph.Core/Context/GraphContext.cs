@@ -46,6 +46,7 @@ public class GraphContext : IGraphContext
 
     // Partitioning (Phase 2: Data Orchestration Primitives)
     private PartitionKey? _currentPartition;
+    private IReadOnlyDictionary<string, PartitionPlanEntry>? _partitionPlan;
 
     // Hierarchical namespaces (Phase 5: Hierarchical Namespaces)
     private IReadOnlyList<string>? _currentNamespace;
@@ -294,6 +295,8 @@ public class GraphContext : IGraphContext
         copy._eventCoordinator = _eventCoordinator;
         copy._currentIteration = _currentIteration;
         copy._currentPartition = _currentPartition;
+        copy._partitionPlan = _partitionPlan;
+        copy.PartitionOf = PartitionOf;
         copy._currentNamespace = _currentNamespace;
         copy._internalConsumedOutputs = _internalConsumedOutputs;
         copy.LastUpdatedAt = DateTimeOffset.UtcNow;
@@ -573,6 +576,20 @@ public class GraphContext : IGraphContext
     }
 
     /// <summary>
+    /// When one partition is materialized: the partitions each node it depends on runs, by node id. A node not in it
+    /// runs <see cref="CurrentPartition"/>.
+    /// </summary>
+    internal IReadOnlyDictionary<string, PartitionPlanEntry>? PartitionPlan => _partitionPlan;
+
+    internal void SetPartitionPlan(IReadOnlyDictionary<string, PartitionPlanEntry>? plan) => _partitionPlan = plan;
+
+    /// <summary>
+    /// For one partition of a partitioned node, which runs in a graph of its own: the graph the node belongs to,
+    /// whose edges say where its inputs come from.
+    /// </summary>
+    internal HPD.Graph.Abstractions.Graph.Graph? PartitionOf { get; set; }
+
+    /// <summary>
     /// Internal setter called by SubGraph execution.
     /// Sets the current namespace for hierarchical artifact resolution (Phase 5).
     /// </summary>
@@ -610,3 +627,10 @@ internal sealed record CapturedCommit(
     IReadOnlyDictionary<string, Exception> Failures,
     IReadOnlyList<GraphLogEntry> Logs,
     IReadOnlySet<string> WrittenChannels);
+
+/// <summary>
+/// The partitions a node runs when a partition is materialized. <paramref name="Mapped"/> keys came from a
+/// <see cref="HPD.Graph.Abstractions.Artifacts.PartitionDependencyMapping"/>, so only those the node's own
+/// partition definition has are run.
+/// </summary>
+internal sealed record PartitionPlanEntry(IReadOnlyList<PartitionKey> Keys, bool Mapped);

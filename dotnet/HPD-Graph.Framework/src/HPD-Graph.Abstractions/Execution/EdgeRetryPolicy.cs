@@ -1,4 +1,5 @@
 using HPD.Graph.Abstractions.Context;
+using HPD.Graph.Abstractions.Expressions;
 
 namespace HPD.Graph.Abstractions.Execution;
 
@@ -13,9 +14,18 @@ public sealed record EdgeRetryPolicy
     /// <summary>
     /// Condition function that must return true for edge to be traversed.
     /// Example: Check if external file exists, API is available, quota is available, etc.
-    /// Null = always retry (unconditional polling, requires RetryInterval).
+    /// Null = the condition holds, so the edge never waits. Runtime-only: a delegate is not saved with the graph.
     /// </summary>
     public Func<IGraphContext, Task<bool>>? RetryCondition { get; init; }
+
+    /// <summary>
+    /// The condition as an expression, saved with the graph (JSON <c>until</c>); used when <see cref="RetryCondition"/>
+    /// is null. It is evaluated like the edge's <c>when</c>, against the outputs of the edge's source, so
+    /// <c>${field}</c>, <c>${$nodes.id.field}</c> and <c>${$input.name}</c> all read. An expression that fails is an
+    /// error, not false. Each check is evaluated afresh; the results of non-deterministic functions are journaled per
+    /// check.
+    /// </summary>
+    public Expression? Until { get; init; }
 
     /// <summary>
     /// Interval between retry attempts.
@@ -24,17 +34,15 @@ public sealed record EdgeRetryPolicy
     public required TimeSpan RetryInterval { get; init; }
 
     /// <summary>
-    /// Maximum time to wait before giving up.
-    /// Null = wait indefinitely.
-    /// Example: TimeSpan.FromHours(1) = fail after 1 hour if condition never met
-    /// Default: 24 hours (if not specified)
+    /// How long to keep checking, from the first check that failed. The last wait is shortened to end then, the
+    /// condition is checked once more, and the policy is exhausted if it still fails. Null = no limit.
     /// </summary>
     public TimeSpan? MaxWaitTime { get; init; }
 
     /// <summary>
-    /// Maximum number of retry attempts.
-    /// Null = unlimited retries (until MaxWaitTime).
-    /// Example: 10 = try up to 10 times
+    /// How many times the condition is checked again after the first check fails; 0 gives up at the first failure.
+    /// Null = no limit (until <see cref="MaxWaitTime"/>). The checks are counted in the execution's journal, so a
+    /// resumed execution carries on the count.
     /// </summary>
     public int? MaxRetries { get; init; }
 
@@ -63,4 +71,23 @@ public enum EdgeRetryExhaustedBehavior
     /// Use when the edge is optional or has fallback paths.
     /// </summary>
     SkipNode
+}
+
+/// <summary>An edge's retry policy ran out of checks or time, and its exhausted behaviour fails the graph.</summary>
+public sealed class GraphEdgeRetryExhaustedException(string from, string to, int checks, TimeSpan waited)
+    : InvalidOperationException(
+        $"The edge '{from}' -> '{to}' gave up waiting: its retry condition failed {checks} time(s) over {waited}.")
+{
+    /// <summary>The reason the target node settles failed.</summary>
+    public const string Reason = "edge_retry_exhausted";
+
+    public string From { get; } = from;
+
+    public string To { get; } = to;
+
+    /// <summary>How many times the condition was checked and failed.</summary>
+    public int Checks { get; } = checks;
+
+    /// <summary>How long since the first check that failed.</summary>
+    public TimeSpan Waited { get; } = waited;
 }

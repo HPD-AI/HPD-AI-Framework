@@ -387,12 +387,14 @@ public sealed class GraphConfigExporter
 
         if (policy.RetryCondition is not null)
         {
-            throw new NotSupportedException("Runtime edge retry predicates cannot be exported to GraphConfig.");
+            throw new NotSupportedException(
+                "A runtime edge retry condition (a delegate) cannot be exported to GraphConfig; use EdgeRetryPolicy.Until.");
         }
 
         return new EdgeRetryPolicyConfig
         {
             RetryInterval = policy.RetryInterval,
+            Until = policy.Until,
             MaxWaitTime = policy.MaxWaitTime,
             MaxRetries = policy.MaxRetries,
             ExhaustedBehavior = policy.ExhaustedBehavior == EdgeRetryExhaustedBehavior.SkipNode

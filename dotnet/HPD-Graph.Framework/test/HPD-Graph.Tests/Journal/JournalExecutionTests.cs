@@ -193,6 +193,65 @@ public sealed class JournalExecutionTests
     }
 
     [Fact]
+    public async Task ASubGraphNamedByReference_ResumesFromTheRegistry_AndIsCheckedAgainWhenTheResumeStarts()
+    {
+        var services = Services(("first", Returns()), ("one", Returns()), ("two", Returns()));
+        var registry = new HPD.Graph.Core.Registry.InMemoryGraphRegistry();
+        registry.RegisterGraph("inner", new GraphBuilder().WithName("inner")
+            .AddHandlerNode("one", "one", "one")
+            .AddHandlerNode("two", "two", "two")
+            .Start("one")
+            .From("one").To("two").Done()
+            .Build());
+        var graph = new GraphBuilder().WithName("outer")
+            .AddHandlerNode("first", "first", "first")
+            .AddNode("sub", "sub", NodeType.SubGraph, null, node => node.WithSubGraphRef("inner"))
+            .Start("first")
+            .From("first").To("sub").Done()
+            .Build();
+        await Assert.ThrowsAsync<GraphJournalAppendException>(() =>
+            new GraphOrchestrator<GraphContext>(services, journalStore: new CrashingStore(_store, entry =>
+                    entry is NodeSettledEntry settled && settled.NodePath.EndsWith("two", StringComparison.Ordinal)),
+                    graphRegistry: registry)
+                .ExecuteAsync(Context(graph, services)));
+
+        var withoutRegistry = await Assert.ThrowsAsync<InvalidOperationException>(() => ResumeAsync(graph, services));
+        withoutRegistry.Message.Should().Contain("no graph registry");
+        _runs["two"].Should().Be(1, "the reference is checked before anything runs again");
+
+        var context = await new GraphOrchestrator<GraphContext>(services, journalStore: _store, graphRegistry: registry)
+            .ResumeAsync(Context(graph, services));
+
+        _runs["first"].Should().Be(1);
+        _runs["one"].Should().Be(1);
+        _runs["two"].Should().Be(2);
+        context.CompletedNodes.Should().Contain(["first", "sub"]);
+    }
+
+    [Fact]
+    public async Task AResumeReportsTheStartOfTheSameExecution_AndOnlyTheNodesItRuns()
+    {
+        var services = Services(("a", Returns()), ("b", Returns()), ("c", Returns()), ("join", Returns()));
+        var graph = Fan();
+        await CrashAsync(graph, services, entry => Settled(entry, "c"));
+
+        var coordinator = new HPD.Events.Core.EventCoordinator();
+        await using var inbox = coordinator.CreateChannelInbox(HPD.Events.EventChannel.Synchronous);
+        await new GraphOrchestrator<GraphContext>(services, journalStore: _store)
+            .ResumeAsync(new GraphContext(Run, graph, services) { EventCoordinator = coordinator });
+        var events = new List<HPD.Events.Event>();
+        while (inbox.Reader.TryRead(out var evt))
+            events.Add(evt);
+
+        var started = (await JournalAsync()).OfType<ExecutionStartedEntry>().Single();
+        events.OfType<HPD.Graph.Abstractions.Events.GraphExecutionStartedEvent>().Should().ContainSingle()
+            .Which.JournalSequence.Should().Be(started.Sequence);
+        events.OfType<HPD.Graph.Abstractions.Events.GraphExecutionCompletedEvent>().Should().ContainSingle();
+        events.OfType<HPD.Graph.Abstractions.Events.NodeExecutionStartedEvent>().Select(evt => evt.NodeId)
+            .Should().BeEquivalentTo(["c", "join"]);
+    }
+
+    [Fact]
     public async Task AnInFlightNodeThatMayNotRunTwice_SettlesFailedAsEffectUnknown_AndItsErrorPolicyApplies()
     {
         var graph = Fan(node => node
@@ -774,8 +833,8 @@ public sealed class JournalExecutionTests
             inner.AppendAsync(executionId, expectedSequence, entries, ct);
 
         public async Task<IReadOnlyList<GraphJournalEntry>> ReadAsync(string executionId, long fromSequence = 0, CancellationToken ct = default) =>
-            [.. (await inner.ReadAsync(executionId, fromSequence, ct)).Select(entry => entry is NodeSuspendedEntry { Deadline: { } due } suspended
-                ? suspended with { Deadline = due - elapsed }
+            [.. (await inner.ReadAsync(executionId, fromSequence, ct)).Select(entry => entry is NodeSuspendedEntry suspended
+                ? suspended with { Deadline = suspended.Deadline - elapsed, At = suspended.At - elapsed }
                 : entry)];
 
         public Task<GraphJournalClaim?> ClaimAsync(string executionId, string owner, TimeSpan lease, CancellationToken ct = default) =>
@@ -877,5 +936,279 @@ public sealed class JournalExecutionTests
         var skipped = events.OfType<HPD.Graph.Abstractions.Events.NodeSkippedEvent>().Should().ContainSingle(evt => evt.NodeId == "ask").Which;
         skipped.Code.Should().Be(SkipReason.ManualSkip);
         _runs.Should().NotContainKey("use");
+    }
+
+    // a -> b, with a retry policy on the edge whose condition fails until `passesFrom` checks have been made.
+    private static GraphDefinition Retrying(Func<int> check, int passesFrom, int? maxRetries = null, TimeSpan? maxWait = null,
+        EdgeRetryExhaustedBehavior exhausted = EdgeRetryExhaustedBehavior.FailGraph, TimeSpan? interval = null) =>
+        new GraphBuilder().WithName("retry")
+            .AddHandlerNode("a", "a", "a")
+            .AddHandlerNode("b", "b", "b")
+            .Start("a")
+            .AddEdge("a", "b", edge => edge.WithRetryPolicy(new EdgeRetryPolicy
+            {
+                RetryCondition = _ => Task.FromResult(check() >= passesFrom),
+                RetryInterval = interval ?? TimeSpan.FromSeconds(10),
+                MaxRetries = maxRetries,
+                MaxWaitTime = maxWait,
+                ExhaustedBehavior = exhausted
+            }))
+            .Build();
+
+    [Fact]
+    public async Task AnEdgeRetryPolicyCountsItsChecksAcrossResumes_AndFailsTheRunWhenTheyRunOut()
+    {
+        var checks = 0;
+        var graph = Retrying(() => ++checks, passesFrom: int.MaxValue, maxRetries: 2);
+        var services = Services(("a", Returns()), ("b", Returns()));
+
+        var first = await Assert.ThrowsAsync<GraphSuspendedException>(() => ExecuteAsync(graph, services));
+        first.Reason.Should().Be(GraphSuspensionReasons.EdgeRetry);
+        await Assert.ThrowsAsync<GraphSuspendedException>(() => ResumeAsync(graph, services));
+        var exhausted = await Assert.ThrowsAsync<GraphEdgeRetryExhaustedException>(() => ResumeAsync(graph, services));
+
+        exhausted.Checks.Should().Be(3, "the first check and two retries");
+        checks.Should().Be(3);
+        _runs.Should().NotContainKey("b");
+        (await JournalAsync()).OfType<NodeSuspendedEntry>().Should().HaveCount(2);
+    }
+
+    [Fact]
+    public async Task AnEdgeRetryPolicyThatSkipsItsNode_SkipsWhenItRunsOut()
+    {
+        var checks = 0;
+        var graph = Retrying(() => ++checks, passesFrom: int.MaxValue, maxRetries: 1, exhausted: EdgeRetryExhaustedBehavior.SkipNode);
+        var services = Services(("a", Returns()), ("b", Returns()));
+
+        await Assert.ThrowsAsync<GraphSuspendedException>(() => ExecuteAsync(graph, services));
+        var context = await ResumeAsync(graph, services);
+
+        var skipped = context.Channels["node_result:b"].Get<NodeExecutionResult>().Should().BeOfType<NodeExecutionResult.Skipped>().Which;
+        skipped.Reason.Should().Be(SkipReason.MaxAttemptsExceeded);
+        _runs.Should().NotContainKey("b");
+        checks.Should().Be(2);
+    }
+
+    [Fact]
+    public async Task AnEdgeRetryPolicysWaitIsMeasuredFromTheFirstFailedCheck_AndCapsTheLastWait()
+    {
+        var checks = 0;
+        var maxWait = TimeSpan.FromMinutes(1);
+        var graph = Retrying(() => ++checks, passesFrom: int.MaxValue, maxWait: maxWait, interval: TimeSpan.FromMinutes(5));
+        var services = Services(("a", Returns()), ("b", Returns()));
+
+        var before = DateTimeOffset.UtcNow;
+        var first = await Assert.ThrowsAsync<GraphSuspendedException>(() => ExecuteAsync(graph, services));
+        first.Deadline.Should().BeOnOrBefore(DateTimeOffset.UtcNow + maxWait, "the wait ends when the time runs out, not after the full interval");
+        first.Deadline.Should().BeOnOrAfter(before + maxWait);
+
+        // Resumed before the time is up: still waiting.
+        await Assert.ThrowsAsync<GraphSuspendedException>(() => ResumeAsync(graph, services));
+
+        // Resumed as if two minutes had passed since the first failed check: the policy has run out.
+        var resumed = new GraphOrchestrator<GraphContext>(services, journalStore: new Later(_store, TimeSpan.FromMinutes(2)));
+        var exhausted = await Assert.ThrowsAsync<GraphEdgeRetryExhaustedException>(() => resumed.ResumeAsync(Context(graph, services)));
+        exhausted.Waited.Should().BeGreaterThanOrEqualTo(TimeSpan.FromMinutes(2));
+        _runs.Should().NotContainKey("b");
+    }
+
+    [Fact]
+    public async Task AnEdgeRetryPolicyWhoseConditionComesTrue_RunsItsNode()
+    {
+        var checks = 0;
+        var graph = Retrying(() => ++checks, passesFrom: 3, maxRetries: 5);
+        var services = Services(("a", Returns()), ("b", Returns()));
+
+        await Assert.ThrowsAsync<GraphSuspendedException>(() => ExecuteAsync(graph, services));
+        await Assert.ThrowsAsync<GraphSuspendedException>(() => ResumeAsync(graph, services));
+        var context = await ResumeAsync(graph, services);
+
+        context.IsNodeComplete("b").Should().BeTrue();
+        _runs["b"].Should().Be(1);
+        checks.Should().Be(3);
+    }
+
+    private GraphDefinition ExternalTask(out IServiceProvider services, TimeSpan? maxWait)
+    {
+        services = Services(
+            ("ask", (_, _) => Task.FromResult<NodeExecutionResult>(
+                NodeExecutionResult.Suspended.ForExternalTask("token-1", maxWait, "waiting"))),
+            ("use", Returns()));
+        return new GraphBuilder().WithName("external")
+            .AddHandlerNode("ask", "ask", "ask")
+            .AddHandlerNode("use", "use", "use")
+            .Start("ask")
+            .From("ask").To("use").Done()
+            .Build();
+    }
+
+    [Fact]
+    public async Task AnExternalTaskWithAMaximumWait_JournalsItsDeadline_AndKeepsItWhenItSuspendsAgain()
+    {
+        var graph = ExternalTask(out var services, TimeSpan.FromMinutes(10));
+
+        var before = DateTimeOffset.UtcNow;
+        var first = await Assert.ThrowsAsync<GraphSuspendedException>(() => ExecuteAsync(graph, services));
+        first.Deadline.Should().BeOnOrAfter(before + TimeSpan.FromMinutes(10)).And.BeOnOrBefore(DateTimeOffset.UtcNow + TimeSpan.FromMinutes(10));
+        (await JournalAsync()).OfType<NodeSuspendedEntry>().Single().Deadline.Should().Be(first.Deadline);
+
+        var again = await Assert.ThrowsAsync<GraphSuspendedException>(() => ResumeAsync(graph, services));
+        again.Deadline.Should().Be(first.Deadline, "resuming does not start the wait over");
+    }
+
+    [Fact]
+    public async Task AnExternalTaskUnansweredByItsDeadline_FailsTheNodeOnResume()
+    {
+        var graph = ExternalTask(out var services, TimeSpan.FromMinutes(10));
+        await Assert.ThrowsAsync<GraphSuspendedException>(() => ExecuteAsync(graph, services));
+
+        try
+        {
+            await new GraphOrchestrator<GraphContext>(services, journalStore: new Later(_store, TimeSpan.FromMinutes(20)))
+                .ResumeAsync(Context(graph, services));
+        }
+        catch (Exception exception) when (exception is not GraphSuspendedException)
+        {
+            // The node's failure stops the graph.
+        }
+
+        var ask = (await JournalAsync()).OfType<NodeSettledEntry>().Single(entry => entry.NodePath == "ask");
+        ask.Outcome.Should().Be(GraphNodeOutcome.Failed);
+        ask.Error!.Code.Should().Be("EXTERNAL_TASK_TIMEOUT");
+        _runs["ask"].Should().Be(1, "the timed-out task is not run again");
+        _runs.Should().NotContainKey("use");
+    }
+
+    [Fact]
+    public async Task AnExternalTaskAnsweredAfterItsDeadline_StillTakesTheAnswer()
+    {
+        var graph = ExternalTask(out var services, TimeSpan.FromMinutes(10));
+        await Assert.ThrowsAsync<GraphSuspendedException>(() => ExecuteAsync(graph, services));
+        await _store.AnswerSuspensionAsync(Run, "token-1", new GraphSuspensionAnswer
+        {
+            Outputs = new Dictionary<string, GraphJournalValue> { ["answer"] = GraphJournalValue.Of("yes") }
+        });
+
+        var context = await new GraphOrchestrator<GraphContext>(services, journalStore: new Later(_store, TimeSpan.FromMinutes(20)))
+            .ResumeAsync(Context(graph, services));
+
+        context.IsNodeComplete("use").Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task AnExternalTaskWithoutAMaximumWait_HasNoDeadline()
+    {
+        var graph = ExternalTask(out var services, maxWait: null);
+        var suspended = await Assert.ThrowsAsync<GraphSuspendedException>(() => ExecuteAsync(graph, services));
+        suspended.Deadline.Should().BeNull();
+    }
+
+    // a -> b, with a retry policy whose condition is the expression `until`.
+    private static GraphDefinition RetryingUntil(string until, int? maxRetries = null,
+        EdgeRetryExhaustedBehavior exhausted = EdgeRetryExhaustedBehavior.FailGraph) =>
+        new GraphBuilder().WithName("until")
+            .AddHandlerNode("a", "a", "a")
+            .AddHandlerNode("b", "b", "b")
+            .Start("a")
+            .AddEdge("a", "b", edge => edge.WithRetryPolicy(new EdgeRetryPolicy
+            {
+                Until = HPD.Graph.Abstractions.Expressions.ExpressionJson.Parse(until),
+                RetryInterval = TimeSpan.FromSeconds(10),
+                MaxRetries = maxRetries,
+                ExhaustedBehavior = exhausted
+            }))
+            .Build();
+
+    private IServiceProvider ServicesWith(HPD.Graph.Abstractions.Expressions.IGraphFunction function)
+    {
+        var collection = new ServiceCollection();
+        foreach (var name in new[] { "a", "b" })
+            collection.AddSingleton<IGraphNodeHandler<GraphContext>>(new Step(name, _runs, Returns()));
+        collection.AddSingleton(function);
+        return collection.BuildServiceProvider();
+    }
+
+    [Fact]
+    public async Task AnUntilConditionWaitsUntilItHolds_CallingItsFunctionsAfreshEachCheck()
+    {
+        var counter = new Counter(deterministic: false);
+        var services = ServicesWith(counter);
+        var graph = RetryingUntil("""{"gte": [{"counter": []}, 3]}""");
+
+        await Assert.ThrowsAsync<GraphSuspendedException>(() => ExecuteAsync(graph, services));
+        await Assert.ThrowsAsync<GraphSuspendedException>(() => ResumeAsync(graph, services));
+        var context = await ResumeAsync(graph, services);
+
+        context.IsNodeComplete("b").Should().BeTrue();
+        counter.Calls.Should().Be(3, "each check calls the function once, and a resume does not repeat a check");
+        (await JournalAsync()).OfType<ExpressionValueRecordedEntry>().Select(entry => entry.Value.GetInt32())
+            .Should().Equal(1, 2, 3);
+    }
+
+    [Fact]
+    public async Task AnUntilConditionReadsTheSourcesOutputs()
+    {
+        var graph = RetryingUntil("""{"equals": ["${output}", "done"]}""");
+        var services = Services(("a", Returns()), ("b", Returns()));
+
+        var context = await ExecuteAsync(graph, services);
+
+        context.IsNodeComplete("b").Should().BeTrue();
+        (await JournalAsync()).OfType<NodeSuspendedEntry>().Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData(EdgeRetryExhaustedBehavior.FailGraph)]
+    [InlineData(EdgeRetryExhaustedBehavior.SkipNode)]
+    public async Task AnUntilConditionThatNeverHolds_RunsOut(EdgeRetryExhaustedBehavior exhausted)
+    {
+        var graph = RetryingUntil("""{"equals": ["${output}", "never"]}""", maxRetries: 1, exhausted);
+        var services = Services(("a", Returns()), ("b", Returns()));
+
+        await Assert.ThrowsAsync<GraphSuspendedException>(() => ExecuteAsync(graph, services));
+        if (exhausted == EdgeRetryExhaustedBehavior.FailGraph)
+        {
+            await Assert.ThrowsAsync<GraphEdgeRetryExhaustedException>(() => ResumeAsync(graph, services));
+        }
+        else
+        {
+            var context = await ResumeAsync(graph, services);
+            context.Channels["node_result:b"].Get<NodeExecutionResult>().Should().BeOfType<NodeExecutionResult.Skipped>()
+                .Which.Reason.Should().Be(SkipReason.MaxAttemptsExceeded);
+        }
+        _runs.Should().NotContainKey("b");
+    }
+
+    [Fact]
+    public void AnUntilConditionRoundTripsThroughConfig_AndIsChecked()
+    {
+        var graph = RetryingUntil("""{"gte": ["${count}", 3]}""");
+        var json = System.Text.Json.JsonSerializer.Serialize(new HPD.Graph.Core.Config.GraphConfigExporter().Export(graph),
+            HPD.Graph.Abstractions.Serialization.GraphJsonUtilities.DefaultOptions);
+        json.Should().Contain("\"until\":{\"gte\":[\"${count}\",3]}");
+        var reloaded = new HPD.Graph.Core.Config.GraphConfigCompiler().Compile(
+            System.Text.Json.JsonSerializer.Deserialize<HPD.Graph.Abstractions.Config.GraphConfig>(json, HPD.Graph.Abstractions.Serialization.GraphJsonUtilities.DefaultOptions)!);
+        reloaded.Edges.Single(edge => edge.To == "b").RetryPolicy!.Until.Should().Be(graph.Edges.Single(edge => edge.To == "b").RetryPolicy!.Until);
+
+        HPD.Graph.Core.Validation.GraphValidator.Validate(RetryingUntil("""{"gt": [1]}""")).Errors
+            .Should().ContainSingle(error => error.Code == "EXPRESSION_ARITY" && error.Message.Contains("retry condition"));
+        var delegateOnly = new GraphBuilder().WithName("d").AddHandlerNode("a", "a", "a").AddHandlerNode("b", "b", "b").Start("a")
+            .AddEdge("a", "b", edge => edge.WithRetryPolicy(new EdgeRetryPolicy { RetryCondition = _ => Task.FromResult(true), RetryInterval = TimeSpan.FromSeconds(1) }))
+            .Build();
+        var export = () => new HPD.Graph.Core.Config.GraphConfigExporter().Export(delegateOnly);
+        export.Should().Throw<NotSupportedException>().WithMessage("*Until*");
+    }
+
+    [Fact]
+    public async Task AnUntilConditionCallingAnUnknownFunction_FailsWhenTheRunStarts()
+    {
+        var graph = RetryingUntil("""{"nope": []}""");
+        var services = Services(("a", Returns()), ("b", Returns()));
+
+        var run = () => ExecuteAsync(graph, services);
+
+        (await run.Should().ThrowAsync<HPD.Graph.Abstractions.Expressions.ExpressionException>())
+            .Which.Code.Should().Be(HPD.Graph.Abstractions.Expressions.ExpressionErrorCode.UnknownOperator);
+        _runs.Should().BeEmpty();
     }
 }

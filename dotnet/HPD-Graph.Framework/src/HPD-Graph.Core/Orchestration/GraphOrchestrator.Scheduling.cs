@@ -149,6 +149,52 @@ public partial class GraphOrchestrator<TContext>
         }
     }
 
+    // A map that names its item graph by reference, or a sub-graph node that names its graph, finds it in the graph
+    // registry; a missing registry or graph fails the run before anything runs, not when the node is reached. Inline
+    // nested graphs, and the graphs found by reference, are checked too.
+    private void ValidateGraphRefs(Abstractions.Graph.Graph graph)
+    {
+        var visited = new HashSet<Abstractions.Graph.Graph>(ReferenceEqualityComparer.Instance);
+        Visit(graph);
+
+        void Visit(Abstractions.Graph.Graph current)
+        {
+            if (!visited.Add(current))
+                return;
+            foreach (var node in current.Nodes)
+            {
+                if (node.MapProcessorGraphRef is { } reference && node.MapProcessorGraph is null)
+                    Visit(ResolveGraphRef(node, reference));
+                if (node.SubGraphRef is { } subGraphRef && node.SubGraph is null)
+                    Visit(ResolveGraphRef(node, subGraphRef));
+                foreach (var inner in new[] { node.SubGraph, node.MapProcessorGraph, node.MapDefaultGraph }
+                             .Concat(node.MapProcessorGraphs?.Values ?? []))
+                {
+                    if (inner is not null)
+                        Visit(inner);
+                }
+            }
+        }
+    }
+
+    /// <summary>
+    /// The graph a node names by reference (<see cref="Node.MapProcessorGraphRef"/> of a map,
+    /// <see cref="Node.SubGraphRef"/> of a sub-graph node), from the graph registry.
+    /// </summary>
+    private Abstractions.Graph.Graph ResolveGraphRef(Node node, string reference)
+    {
+        var names = node.Type == NodeType.Map ? $"Map node '{node.Id}' names its item graph" : $"Sub-graph node '{node.Id}' names its graph";
+        if (_graphRegistry is null)
+        {
+            throw new InvalidOperationException(
+                $"{names} '{reference}', but the orchestrator has no graph registry " +
+                "to find it in. Pass one as the graphRegistry constructor argument.");
+        }
+        return _graphRegistry.GetGraph(reference) ?? throw new InvalidOperationException(
+            $"{names} '{reference}', which the graph registry does not have. " +
+            $"Registered graphs: {string.Join(", ", _graphRegistry.GetGraphIds())}.");
+    }
+
     // Expressions are checked against the registered functions before anything runs: an unknown operator or a wrong
     // number of arguments is a load error, not something found on the way.
     private static void ValidateExpressions(TContext context)
@@ -159,6 +205,8 @@ public partial class GraphOrchestrator<TContext>
         {
             if (edge.When is { } when)
                 Check(when, $"the condition of the edge '{edge.From}' -> '{edge.To}'");
+            if (edge.RetryPolicy?.Until is { } until)
+                Check(until, $"the retry condition of the edge '{edge.From}' -> '{edge.To}'");
         }
         foreach (var node in context.Graph.Nodes)
         {
@@ -184,6 +232,12 @@ public partial class GraphOrchestrator<TContext>
 
         Validation.RecoveryValidation.Validate(context.Graph);
         ValidateExpressions(context);
+        ValidateGraphRefs(context.Graph);
+        if (Abstractions.Artifacts.ArtifactDependencies.FindCycle(context.Graph) is { } cycle)
+        {
+            throw new InvalidOperationException(
+                $"Graph '{context.Graph.Id}' cannot run: its edges and artifact requirements form a cycle ({string.Join(" -> ", cycle)}).");
+        }
         context.Log("Orchestrator", $"Starting graph execution: {context.Graph.Name}", LogLevel.Information);
         var executionStartTime = DateTimeOffset.UtcNow;
         if (_partitionSnapshotCache.Count > 0)
@@ -722,6 +776,11 @@ public partial class GraphOrchestrator<TContext>
                 {
                     SettleAnswered(copy, node, external, answer);
                 }
+                else if (nodeRun.RecordedSuspension is { Reason: GraphSuspensionReasons.External, Deadline: { } due } waiting &&
+                         due <= DateTimeOffset.UtcNow)
+                {
+                    await SettleExternalTimeoutAsync(copy, node, waiting, cancellationToken).ConfigureAwait(false);
+                }
                 else if (effectUnknown && node.Replay == NodeReplayPolicy.Never)
                 {
                     await SettleEffectUnknownAsync(copy, node, nodeRun, cancellationToken).ConfigureAwait(false);
@@ -750,7 +809,9 @@ public partial class GraphOrchestrator<TContext>
                                           exception is not GraphJournalAppendException &&
                                           exception is not GraphExecutionClaimLostException)
         {
-            nodeRun.Settle(GraphNodeOutcome.Failed, exception);
+            // A failure the node settled with its own code (APPROVAL_TIMEOUT, ...) and that then stops the graph keeps it.
+            nodeRun.Settle(GraphNodeOutcome.Failed, exception,
+                nodeRun.Outcome == GraphNodeOutcome.Failed ? nodeRun.ErrorCode : null);
             return new BodyResult(nodeRun, copy, BodyEnd.Faulted, exception);
         }
         finally
@@ -794,6 +855,22 @@ public partial class GraphOrchestrator<TContext>
             await HandleFailureAsync(copy, node, new NodeExecutionResult.Failure(
                 new GraphEffectUnknownException(nodeRun.Path), ErrorSeverity.Fatal, false, TimeSpan.Zero,
                 GraphEffectUnknownException.Reason), cancellationToken).ConfigureAwait(false);
+        }
+        finally
+        {
+            copy.SetCurrentNode(null);
+        }
+    }
+
+    // An external task not answered by its deadline fails the node, as an approval does that is not answered in time.
+    private async Task SettleExternalTimeoutAsync(TContext copy, Node node, NodeSuspendedEntry suspension, CancellationToken cancellationToken)
+    {
+        copy.SetCurrentNode(node.Id);
+        try
+        {
+            await HandleFailureAsync(copy, node, new NodeExecutionResult.Failure(
+                new TimeoutException($"The external task '{suspension.Token}' of node '{node.Id}' was not answered by {suspension.Deadline:O}."),
+                ErrorSeverity.Fatal, false, TimeSpan.Zero, ExternalTaskTimedOut), cancellationToken).ConfigureAwait(false);
         }
         finally
         {
@@ -893,7 +970,9 @@ public partial class GraphOrchestrator<TContext>
         context.EventCoordinator?.Emit(evt);
     }
 
-    // Graph-level events are not reported again while a resumed execution replays what it recorded.
+    // Iteration and back-edge events are not reported again while a resumed execution replays what it recorded. The
+    // started and completed events are not of this kind: every call reports both, and a resume's started event carries
+    // the journal sequence of the original start.
     private static void EmitRun(GraphRun run, IGraphContext context, GraphEvent evt)
     {
         if (!run.Journal.Replaying)
@@ -958,14 +1037,19 @@ internal sealed class GraphTopology
         var order = graph.Nodes.Select(node => node.Id).ToList();
         var sources = order.ToDictionary(id => id, _ => new List<string>(), StringComparer.Ordinal);
         var targets = order.ToDictionary(id => id, _ => new List<string>(), StringComparer.Ordinal);
-        foreach (var edge in graph.Edges)
+        // A node that requires an artifact waits for the nodes of the graph that produce it, as for an edge's source.
+        var dependencies = graph.Edges
+            .Where(edge => !back.Contains((edge.From, edge.To)))
+            .Select(edge => (edge.From, edge.To))
+            .Concat(Abstractions.Artifacts.ArtifactDependencies.Of(graph).Select(dependency => (From: dependency.Producer, To: dependency.Requirer)));
+        foreach (var (from, to) in dependencies)
         {
-            if (back.Contains((edge.From, edge.To)) || !sources.ContainsKey(edge.To) || !targets.ContainsKey(edge.From))
+            if (!sources.ContainsKey(to) || !targets.ContainsKey(from))
                 continue;
-            if (!sources[edge.To].Contains(edge.From))
-                sources[edge.To].Add(edge.From);
-            if (!targets[edge.From].Contains(edge.To))
-                targets[edge.From].Add(edge.To);
+            if (!sources[to].Contains(from))
+                sources[to].Add(from);
+            if (!targets[from].Contains(to))
+                targets[from].Add(to);
         }
 
         var reaches = new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);

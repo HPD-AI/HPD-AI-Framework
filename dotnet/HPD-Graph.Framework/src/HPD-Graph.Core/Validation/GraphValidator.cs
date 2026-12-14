@@ -43,6 +43,16 @@ public static class GraphValidator
 
         // Check map nodes
         ValidateMapNodes(graph, errors, warnings);
+        ValidateSubGraphRefs(graph, warnings);
+        if (Abstractions.Artifacts.ArtifactDependencies.FindCycle(graph) is { } cycle)
+        {
+            errors.Add(new GraphValidationError
+            {
+                Code = "ARTIFACT_DEPENDENCY_CYCLE",
+                Message = $"A node that requires an artifact runs after its producer, and here that forms a cycle: {string.Join(" -> ", cycle)}.",
+                NodeId = cycle[0]
+            });
+        }
 
         // Check port-based routing
         ValidatePortRouting(graph, errors, warnings);
@@ -325,7 +335,10 @@ public static class GraphValidator
 
         foreach (var edge in graph.Edges)
         {
-            var references = edge.When is null ? [] : ExpressionReference.Collect(edge.When);
+            var references = new[] { edge.When, edge.RetryPolicy?.Until }
+                .Where(expression => expression is not null)
+                .SelectMany(expression => ExpressionReference.Collect(expression!))
+                .ToList();
             foreach (var reference in references.Where(reference => reference.Kind == ExpressionReferenceKind.Node))
             {
                 if (reference.Name is null || reference.Path.Count == 0)
@@ -450,6 +463,8 @@ public static class GraphValidator
                 Error("DEFAULT_EDGE_CONDITION", "a default edge has no condition or upstream rule; it is followed when no other edge is.");
             foreach (var issue in ExpressionIssues(edge.When, graph.ExpressionLimits))
                 Error($"EXPRESSION_{issue.CodeName.ToUpperInvariant()}", issue.ToString());
+            foreach (var issue in ExpressionIssues(edge.RetryPolicy?.Until, graph.ExpressionLimits))
+                Error($"EXPRESSION_{issue.CodeName.ToUpperInvariant()}", $"retry condition: {issue}");
         }
     }
 
@@ -479,6 +494,21 @@ public static class GraphValidator
                     NodeId = group.Key.From
                 });
             }
+        }
+    }
+
+    // A sub-graph named by reference is found in the orchestrator's graph registry when the run starts.
+    private static void ValidateSubGraphRefs(GraphDefinition graph, List<GraphValidationWarning> warnings)
+    {
+        foreach (var node in graph.Nodes.Where(n => n.Type == NodeType.SubGraph && n.SubGraphRef != null && n.SubGraph == null))
+        {
+            warnings.Add(new GraphValidationWarning
+            {
+                Code = "SUBGRAPH_REF_UNCHECKED",
+                Message = $"Sub-graph node '{node.Id}' names its graph '{node.SubGraphRef}' by reference; " +
+                          "it is checked against the orchestrator's graph registry when the run starts, not here.",
+                NodeId = node.Id
+            });
         }
     }
 
@@ -517,6 +547,18 @@ public static class GraphValidator
                 {
                     Code = "MAP_NO_PROCESSOR",
                     Message = $"Map node '{node.Id}' must have MapProcessorGraph, MapProcessorGraphRef, or MapProcessorGraphs",
+                    NodeId = node.Id
+                });
+            }
+
+            // A graph named by reference is found in the orchestrator's graph registry when the run starts.
+            if (node.MapProcessorGraphRef != null && node.MapProcessorGraph == null)
+            {
+                warnings.Add(new GraphValidationWarning
+                {
+                    Code = "MAP_PROCESSOR_REF_UNCHECKED",
+                    Message = $"Map node '{node.Id}' names its item graph '{node.MapProcessorGraphRef}' by reference; " +
+                              "it is checked against the orchestrator's graph registry when the run starts, not here.",
                     NodeId = node.Id
                 });
             }

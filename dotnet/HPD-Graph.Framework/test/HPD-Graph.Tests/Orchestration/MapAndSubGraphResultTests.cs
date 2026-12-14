@@ -139,4 +139,178 @@ public class MapAndSubGraphResultTests
 
         GraphValidator.Validate(graph).Errors.Should().Contain(error => error.Code == "MAP_UNKNOWN_NODE");
     }
+
+    // ===== A map whose item graph is named by reference =====
+
+    private static GraphDefinition MapByRef(string reference) => new GraphBuilder()
+        .WithName("map")
+        .AddHandlerNode("list", "list", "list")
+        .AddNode("each", "each", NodeType.Map, null, node => node.WithMapRef(reference, over: "files"))
+        .Start("list")
+        .From("list").To("each").Done()
+        .Build();
+
+    private static async Task<GraphContext> RunWithRegistry(GraphDefinition graph, Abstractions.Registry.IGraphRegistry? registry)
+    {
+        var services = new ServiceCollection();
+        services.AddSingleton<IGraphNodeHandler<GraphContext>>(List);
+        services.AddSingleton<IGraphNodeHandler<GraphContext>>(UpperStep);
+        var provider = services.BuildServiceProvider();
+        var context = new GraphContext("run", graph, provider);
+        await new GraphOrchestrator<GraphContext>(provider, graphRegistry: registry).ExecuteAsync(context);
+        return context;
+    }
+
+    [Fact]
+    public async Task AMapNamingItsItemGraphByReference_FindsItInTheGraphRegistry()
+    {
+        var registry = new Core.Registry.InMemoryGraphRegistry();
+        registry.RegisterGraph("upper", Upper());
+
+        var context = await RunWithRegistry(MapByRef("upper"), registry);
+
+        ((List<object?>)Output(context, "each")["results"]).Cast<Dictionary<string, object>>()
+            .Select(item => item["text"]).Should().Equal("A", "B", "C");
+    }
+
+    [Fact]
+    public async Task AMapReferenceWithoutARegistryOrToAnUnknownGraph_FailsBeforeAnythingRuns()
+    {
+        var noRegistry = () => RunWithRegistry(MapByRef("upper"), null);
+        (await noRegistry.Should().ThrowAsync<InvalidOperationException>()).WithMessage("*no graph registry*");
+
+        var registry = new Core.Registry.InMemoryGraphRegistry();
+        registry.RegisterGraph("other", Upper());
+        var unknown = () => RunWithRegistry(MapByRef("upper"), registry);
+        (await unknown.Should().ThrowAsync<InvalidOperationException>()).WithMessage("*'upper'*does not have*other*");
+    }
+
+    [Fact]
+    public async Task AMapReferenceInsideANestedGraph_IsCheckedWhenTheRunStarts()
+    {
+        var graph = new GraphBuilder().WithName("outer")
+            .AddHandlerNode("first", "first", "list")
+            .AddSubGraphNode("sub", "sub", MapByRef("missing"))
+            .Start("first")
+            .From("first").To("sub").Done()
+            .Build();
+        var ran = false;
+        var services = new ServiceCollection();
+        services.AddSingleton<IGraphNodeHandler<GraphContext>>(new Step("list", _ => { ran = true; return new() { ["files"] = new List<object>() }; }));
+        var provider = services.BuildServiceProvider();
+        var run = () => new GraphOrchestrator<GraphContext>(provider, graphRegistry: new Core.Registry.InMemoryGraphRegistry())
+            .ExecuteAsync(new GraphContext("run", graph, provider));
+
+        (await run.Should().ThrowAsync<InvalidOperationException>()).WithMessage("*'missing'*");
+        ran.Should().BeFalse("the reference is checked before any node runs");
+    }
+
+    [Fact]
+    public void AMapReferenceIsAValidationWarning_AndRoundTripsThroughConfig()
+    {
+        var graph = MapByRef("upper");
+
+        Core.Validation.GraphValidator.Validate(graph).Warnings
+            .Should().ContainSingle(warning => warning.Code == "MAP_PROCESSOR_REF_UNCHECKED" && warning.NodeId == "each");
+        var json = System.Text.Json.JsonSerializer.Serialize(new Core.Config.GraphConfigExporter().Export(graph),
+            Abstractions.Serialization.GraphJsonUtilities.DefaultOptions);
+        var reloaded = new Core.Config.GraphConfigCompiler().Compile(
+            System.Text.Json.JsonSerializer.Deserialize<Abstractions.Config.GraphConfig>(json, Abstractions.Serialization.GraphJsonUtilities.DefaultOptions)!);
+        reloaded.GetNode("each")!.MapProcessorGraphRef.Should().Be("upper");
+    }
+
+    // ===== A sub-graph named by reference =====
+
+    private static GraphDefinition SubByRef(string reference) => new GraphBuilder()
+        .WithName("outer")
+        .AddHandlerNode("list", "list", "list")
+        .AddNode("sub", "sub", NodeType.SubGraph, null, node => node.WithSubGraphRef(reference))
+        .Start("list")
+        .From("list").To("sub").Done()
+        .Build();
+
+    private static GraphDefinition Shout() => new GraphBuilder()
+        .WithName("shout")
+        .AddHandlerNode("list", "list", "shout")
+        .Start("list")
+        .Build();
+
+    private static readonly Step ShoutStep = new("shout", _ => new() { ["said"] = "hi" });
+
+    private static async Task<GraphContext> RunSubWithRegistry(
+        GraphDefinition graph, Abstractions.Registry.IGraphRegistry? registry, System.Runtime.CompilerServices.StrongBox<bool>? ran = null)
+    {
+        var services = new ServiceCollection();
+        services.AddSingleton<IGraphNodeHandler<GraphContext>>(new Step("list", _ =>
+        {
+            ran?.Value = true;
+            return new() { ["files"] = new List<object>() };
+        }));
+        services.AddSingleton<IGraphNodeHandler<GraphContext>>(ShoutStep);
+        var provider = services.BuildServiceProvider();
+        var context = new GraphContext("run", graph, provider);
+        await new GraphOrchestrator<GraphContext>(provider, graphRegistry: registry).ExecuteAsync(context);
+        return context;
+    }
+
+    [Fact]
+    public async Task ASubGraphNamedByReference_RunsTheGraphFromTheRegistry()
+    {
+        var registry = new Core.Registry.InMemoryGraphRegistry();
+        registry.RegisterGraph("shout", Shout());
+
+        var context = await RunSubWithRegistry(SubByRef("shout"), registry);
+
+        Output(context, "sub").Should().Equal(new Dictionary<string, object> { ["said"] = "hi" });
+    }
+
+    [Fact]
+    public async Task ASubGraphReferenceWithoutARegistryOrToAnUnknownGraph_FailsBeforeAnythingRuns()
+    {
+        var ran = new System.Runtime.CompilerServices.StrongBox<bool>();
+        var noRegistry = () => RunSubWithRegistry(SubByRef("shout"), null, ran);
+        (await noRegistry.Should().ThrowAsync<InvalidOperationException>())
+            .WithMessage("Sub-graph node 'sub' names its graph 'shout'*no graph registry*");
+
+        var registry = new Core.Registry.InMemoryGraphRegistry();
+        registry.RegisterGraph("other", Shout());
+        var unknown = () => RunSubWithRegistry(SubByRef("shout"), registry, ran);
+        (await unknown.Should().ThrowAsync<InvalidOperationException>()).WithMessage("*'shout'*does not have*other*");
+        ran.Value.Should().BeFalse("the reference is checked before any node runs");
+    }
+
+    [Fact]
+    public async Task ASubGraphReferenceInsideANestedOrReferencedGraph_IsCheckedWhenTheRunStarts()
+    {
+        var registry = new Core.Registry.InMemoryGraphRegistry();
+        registry.RegisterGraph("middle", SubByRef("missing"));
+        var inline = new GraphBuilder().WithName("outer")
+            .AddHandlerNode("first", "first", "list")
+            .AddSubGraphNode("sub", "sub", SubByRef("missing"))
+            .Start("first")
+            .From("first").To("sub").Done()
+            .Build();
+
+        foreach (var graph in new[] { inline, SubByRef("middle") })
+        {
+            var ran = new System.Runtime.CompilerServices.StrongBox<bool>();
+            var run = () => RunSubWithRegistry(graph, registry, ran);
+            (await run.Should().ThrowAsync<InvalidOperationException>()).WithMessage("*'missing'*");
+            ran.Value.Should().BeFalse("the reference is checked before any node runs");
+        }
+    }
+
+    [Fact]
+    public void ASubGraphReferenceIsAValidationWarning_AndRoundTripsThroughConfig()
+    {
+        var graph = SubByRef("shout");
+
+        GraphValidator.Validate(graph).Warnings
+            .Should().ContainSingle(warning => warning.Code == "SUBGRAPH_REF_UNCHECKED" && warning.NodeId == "sub");
+        var json = System.Text.Json.JsonSerializer.Serialize(new GraphConfigExporter().Export(graph),
+            GraphJsonUtilities.DefaultOptions);
+        var reloaded = new GraphConfigCompiler().Compile(
+            System.Text.Json.JsonSerializer.Deserialize<Abstractions.Config.GraphConfig>(json, GraphJsonUtilities.DefaultOptions)!);
+        reloaded.GetNode("sub")!.SubGraphRef.Should().Be("shout");
+    }
 }

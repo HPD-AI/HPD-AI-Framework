@@ -105,7 +105,10 @@ public abstract record NodeExecutionResult
         }
 
         /// <summary>
-        /// Create a suspension for external task wait (webhook, callback).
+        /// Create a suspension for external task wait (webhook, callback). The run stops; answer the suspension in the
+        /// journal and resume it. With <paramref name="maxWaitTime"/>, the deadline (now plus the wait, kept when the
+        /// node suspends again on resume) is journaled, and a resume after it with no answer fails the node with
+        /// error code <c>EXTERNAL_TASK_TIMEOUT</c>.
         /// </summary>
         public static Suspended ForExternalTask(
             string suspendToken,

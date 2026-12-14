@@ -791,7 +791,7 @@ public partial class GraphOrchestrator<TContext> : IGraphOrchestrator<TContext>
 
         // NEW: Pre-execution condition check - skip if no incoming edge conditions are met
         // PHASE 4: Now async to support temporal operators (delay, schedule, retry)
-        var (shouldSkip, skipDetails, potentialSources) = await EvaluateSkipConditions(context, node, cancellationToken);
+        var (shouldSkip, skipDetails, potentialSources, skip) = await EvaluateSkipConditions(context, node, cancellationToken);
         await RecordExpressionValuesAsync(context, cancellationToken);
         if (shouldSkip)
         {
@@ -800,13 +800,14 @@ public partial class GraphOrchestrator<TContext> : IGraphOrchestrator<TContext>
                 LogLevel.Information,
                 nodeId: node.Id);
 
-            HandleSkipped(context, node, new NodeExecutionResult.Skipped(
+            // A condition skip, or the skip of an edge retry policy that gave up.
+            skip ??= new NodeExecutionResult.Skipped(
                 Reason: SkipReason.ConditionNotMet,
-                Message: $"All incoming edge conditions evaluated to false. {skipDetails}"
-            ), potentialSources);
+                Message: $"All incoming edge conditions evaluated to false. {skipDetails}");
+            HandleSkipped(context, node, skip, potentialSources);
 
             // Record why the node was skipped
-            context.Channels[$"skip_reason:{node.Id}"].Set(SkipReason.ConditionNotMet);
+            context.Channels[$"skip_reason:{node.Id}"].Set(skip.Reason);
             return;
         }
 
@@ -955,7 +956,8 @@ public partial class GraphOrchestrator<TContext> : IGraphOrchestrator<TContext>
                         // Halt this node: the scheduler journals the suspension and runs what does not wait on it.
                         throw new GraphSuspendedException(node.Id, suspended.SuspendToken, suspended.Message)
                         {
-                            ResumeValue = suspended.ResumeValue
+                            ResumeValue = suspended.ResumeValue,
+                            Deadline = ExternalTaskDeadline(context, suspended)
                         };
                     }
                     // If shouldContinue is true, node is marked complete and execution continues to next node
@@ -1410,6 +1412,10 @@ public partial class GraphOrchestrator<TContext> : IGraphOrchestrator<TContext>
                 $"Available keys: {string.Join(", ", node.MapProcessorGraphs.Keys)}");
         }
 
+        // An item graph named by reference, found in the graph registry (checked when the run started).
+        if (node.MapProcessorGraphRef is { } reference)
+            return ResolveGraphRef(node, reference);
+
         throw new InvalidOperationException(
             $"Map node '{node.Id}' has no valid processor graph configuration.");
     }
@@ -1811,7 +1817,7 @@ public partial class GraphOrchestrator<TContext> : IGraphOrchestrator<TContext>
 
         // Check if we should retry
         // Nobody answering an approval is no reason to run the node again.
-        if (node.RetryPolicy != null && failure.ErrorCode != ApprovalTimedOut &&
+        if (node.RetryPolicy != null && failure.ErrorCode != ApprovalTimedOut && failure.ErrorCode != ExternalTaskTimedOut &&
             failure.ErrorCode != Abstractions.Journal.GraphEffectUnknownException.Reason &&
             node.RetryPolicy.ShouldRetry(failure, attempt))
         {
@@ -1872,6 +1878,8 @@ public partial class GraphOrchestrator<TContext> : IGraphOrchestrator<TContext>
                 context.Log("Orchestrator",
                     $"Node {node.Id} failed - downstream dependents will be skipped (Mode: SkipDependents)",
                     LogLevel.Warning, nodeId: node.Id);
+                // The node has finished: an upstream rule counts it as done, and its dependents are skipped for it.
+                context.MarkNodeComplete(node.Id);
                 break;
 
             case PropagationMode.ExecuteFallback:
@@ -1981,6 +1989,23 @@ public partial class GraphOrchestrator<TContext> : IGraphOrchestrator<TContext>
             context.Channels[$"suspend_resume:{node.Id}"].Set(suspended.ResumeValue);
         }
         return false;
+    }
+
+    /// <summary>The error code of a node whose external task was not answered by its deadline.</summary>
+    internal const string ExternalTaskTimedOut = "EXTERNAL_TASK_TIMEOUT";
+
+    /// <summary>
+    /// The deadline of an external-task suspension with a maximum wait: the one journaled when the node first
+    /// suspended, so suspending again on resume keeps it, else now plus the wait.
+    /// </summary>
+    private static DateTimeOffset? ExternalTaskDeadline(TContext context, NodeExecutionResult.Suspended suspended)
+    {
+        if (suspended.Reason != Abstractions.Execution.SuspendReason.ExternalTaskWait || suspended.MaxWaitTime is not { } wait)
+            return null;
+        return NodeRunOf(context)?.RecordedSuspension is
+            { Reason: Abstractions.Journal.GraphSuspensionReasons.External, Deadline: { } recorded }
+            ? recorded
+            : DateTimeOffset.UtcNow + wait;
     }
 
     private async Task CacheResultAsync(
@@ -2304,15 +2329,22 @@ public partial class GraphOrchestrator<TContext> : IGraphOrchestrator<TContext>
 
     /// <summary>
     /// Checks if a node should be skipped due to a failed dependency.
-    /// Used for SkipDependents error propagation mode.
+    /// Used for SkipDependents error propagation mode. A node with an incoming edge that carries an upstream rule is
+    /// left to its edges, and a failure is not looked for beyond a dependency that succeeded: that node took the
+    /// failure in.
     /// </summary>
     private bool ShouldSkipDueToFailedDependency(TContext context, Node node)
     {
+        if (context.Graph.GetIncomingEdges(node.Id).Any(edge => edge.Upstream is not null))
+            return false;
         var ancestors = new HashSet<string>();
         var pending = new Stack<string>(context.Graph.GetIncomingEdges(node.Id).Select(e => e.From));
         while (pending.TryPop(out var upstream))
-            if (ancestors.Add(upstream))
-                foreach (var edge in context.Graph.GetIncomingEdges(upstream)) pending.Push(edge.From);
+        {
+            if (!ancestors.Add(upstream) || Succeeded(context, upstream))
+                continue;
+            foreach (var edge in context.Graph.GetIncomingEdges(upstream)) pending.Push(edge.From);
+        }
         foreach (var failedId in context.InternalFailedNodes.Keys)
         {
             if (!ancestors.Contains(failedId)) continue;
@@ -2327,6 +2359,10 @@ public partial class GraphOrchestrator<TContext> : IGraphOrchestrator<TContext>
         }
 
         return false;
+
+        static bool Succeeded(TContext context, string nodeId) =>
+            context.IsNodeComplete(nodeId) && context.Channels.Contains($"node_result:{nodeId}") &&
+            context.Channels[$"node_result:{nodeId}"].Get<NodeExecutionResult>() is NodeExecutionResult.Success;
     }
 
     /// <summary>
@@ -2340,6 +2376,23 @@ public partial class GraphOrchestrator<TContext> : IGraphOrchestrator<TContext>
     /// - No incoming edge conditions evaluate to true (including unconditional and default edges)
     /// </remarks>
     private static bool IsUnconditional(Edge edge) => edge.When is null && edge.Upstream is null && !edge.IsDefault;
+
+    // One check of an edge's retry condition written as an expression, against the outputs of the edge's source.
+    private static bool RetryUntilHolds(TContext context, Edge edge, Abstractions.Expressions.Expression until, int check)
+    {
+        var channel = NodeOutputChannelName(edge.From, edge.FromPort ?? 0);
+        var outputs = context.Channels.Contains(channel) ? context.Channels[channel].Get<Dictionary<string, object>>() : null;
+        try
+        {
+            return Expressions.ExpressionEvaluator.Test(until, Expressions.ExpressionScope.ForRetry(context, outputs, edge, check));
+        }
+        catch (Abstractions.Expressions.ExpressionException exception)
+        {
+            throw new Abstractions.Expressions.ExpressionException(exception.Code,
+                $"The retry condition of the edge '{edge.From}' -> '{edge.To}' ({until.GetDescription()}) failed: {exception.Detail}",
+                exception.Operator, exception.Limit, exception);
+        }
+    }
 
     /// <summary>
     /// Waits out an edge's <see cref="Edge.Delay"/> before its target runs: a short delay in place, a long one by
@@ -2395,7 +2448,7 @@ public partial class GraphOrchestrator<TContext> : IGraphOrchestrator<TContext>
         }
     }
 
-    private async Task<(bool ShouldSkip, string Details, IReadOnlyList<string>? PotentialSources)> EvaluateSkipConditions(TContext context, Node node, CancellationToken cancellationToken)
+    private async Task<(bool ShouldSkip, string Details, IReadOnlyList<string>? PotentialSources, NodeExecutionResult.Skipped? Skip)> EvaluateSkipConditions(TContext context, Node node, CancellationToken cancellationToken)
     {
         // Get all incoming edges
         var incomingEdges = context.Graph.GetIncomingEdges(node.Id);
@@ -2407,7 +2460,7 @@ public partial class GraphOrchestrator<TContext> : IGraphOrchestrator<TContext>
 
         // No incoming edges = always execute (START node or explicit entry point)
         if (incomingEdges.Count == 0)
-            return (false, "No incoming edges", null);
+            return (false, "No incoming edges", null, null);
 
         var evaluatedEdges = new List<string>();
         var hasAnyCompletedSource = false;
@@ -2441,24 +2494,58 @@ public partial class GraphOrchestrator<TContext> : IGraphOrchestrator<TContext>
             {
                 var policy = edge.RetryPolicy;
 
+                // The failed checks so far are the edge's retry suspensions in the journal, so a resumed execution
+                // carries on the count and the clock from the first one.
+                var nodeRun = NodeRunOf(context);
+                var tokenPrefix = $"edge-retry:{edge.From}->{edge.To}:";
+                var earlier = nodeRun is null
+                    ? []
+                    : nodeRun.Run.Journal.ForPath(nodeRun.Path, nodeRun.Run.Floor)
+                        .OfType<Abstractions.Journal.NodeSuspendedEntry>()
+                        .Where(entry => entry.Iteration == nodeRun.Iteration &&
+                                        entry.Token.StartsWith(tokenPrefix, StringComparison.Ordinal))
+                        .ToList();
+
                 var retryConditionMet = policy.RetryCondition != null
                     ? await policy.RetryCondition(context)
-                    : true;
+                    : policy.Until is not { } until || RetryUntilHolds(context, edge, until, earlier.Count);
 
                 if (!retryConditionMet)
                 {
-                    // Condition not met -> suspend and retry later
+                    // What this check read of non-deterministic functions is journaled before the run waits.
+                    await RecordExpressionValuesAsync(context, cancellationToken);
+                    var now = DateTimeOffset.UtcNow;
+                    var firstFailure = earlier.Count > 0 ? earlier[0].At : now;
+                    var waited = now - firstFailure;
+                    if ((policy.MaxRetries is { } maxRetries && earlier.Count >= maxRetries) ||
+                        (policy.MaxWaitTime is { } maxWait && earlier.Count > 0 && waited >= maxWait))
+                    {
+                        if (policy.ExhaustedBehavior == EdgeRetryExhaustedBehavior.SkipNode)
+                        {
+                            context.Log("Orchestrator",
+                                $"Edge {edge.From}→{edge.To}: retry policy exhausted after {earlier.Count + 1} checks, skipping {node.Id}",
+                                LogLevel.Warning, nodeId: node.Id);
+                            return (true, $"Edge {edge.From}→{edge.To}: retry policy exhausted", null,
+                                new NodeExecutionResult.Skipped(SkipReason.MaxAttemptsExceeded,
+                                    $"The edge '{edge.From}' -> '{edge.To}' gave up waiting after {earlier.Count + 1} failed check(s)."));
+                        }
+                        throw new GraphEdgeRetryExhaustedException(edge.From, edge.To, earlier.Count + 1, waited);
+                    }
+
+                    var deadline = now + policy.RetryInterval;
+                    if (policy.MaxWaitTime is { } limit && firstFailure + limit < deadline)
+                        deadline = firstFailure + limit;
                     context.Log("Orchestrator",
-                        $"Edge {edge.From}→{edge.To}: retry condition not met, suspending for {policy.RetryInterval.TotalSeconds}s",
+                        $"Edge {edge.From}→{edge.To}: retry condition not met, suspending until {deadline:O}",
                         LogLevel.Information, nodeId: node.Id);
 
                     throw new GraphSuspendedException(
                         node.Id,
-                        Guid.NewGuid().ToString(),
+                        tokenPrefix + Guid.NewGuid().ToString("N"),
                         $"Edge {edge.From}→{edge.To}: retry condition not met")
                     {
                         Reason = Abstractions.Journal.GraphSuspensionReasons.EdgeRetry,
-                        Deadline = DateTimeOffset.UtcNow + policy.RetryInterval
+                        Deadline = deadline
                     };
                 }
 
@@ -2476,7 +2563,28 @@ public partial class GraphOrchestrator<TContext> : IGraphOrchestrator<TContext>
                     ? terminalPolicy : context.Graph.GetNode(edge.From)?.ErrorPolicy;
                 if (sourcePolicy?.Mode == PropagationMode.Isolate && context.InternalFailedNodes.ContainsKey(edge.From)
                     && IsUnconditional(edge))
-                    return (false, "Unconditional dependency on an isolated terminal failure.", null);
+                    return (false, "Unconditional dependency on an isolated terminal failure.", null, null);
+                // An edge whose only condition is an upstream rule reads how the sources finished, not what they
+                // produced, so a source that failed or was skipped still counts for it.
+                if (edge.Upstream is not null && edge.When is null && edge.Predicate is null)
+                {
+                    if (EdgeRouting.IsFollowed(context, edge, null))
+                    {
+                        evaluatedEdges.Add($"{edge.From}→{edge.To}: {edge.DescribeCondition()} (ACTIVE)");
+                        Emit(context, new Abstractions.Events.EdgeTraversedEvent
+                        {
+                            FromNodeId = edge.From,
+                            ToNodeId = edge.To,
+                            HasCondition = true,
+                            ConditionDescription = edge.DescribeCondition(),
+                            GraphContext = CreateGraphExecutionContext(context)
+                        });
+                        return (false, string.Join("; ", evaluatedEdges), null, null);
+                    }
+                    evaluatedEdges.Add($"{edge.From}→{edge.To}: {edge.DescribeCondition()} (not met)");
+                    failedEdgeSources.Add(edge.From);
+                    continue;
+                }
                 evaluatedEdges.Add($"{edge.From}→{edge.To}: no outputs");
                 failedEdgeSources.Add(edge.From);
                 context.EmitDebug("EvaluateSkipConditions", $"Edge {edge.From}→{edge.To}: channel {channelName} NOT found", nodeId: node.Id);
@@ -2510,7 +2618,7 @@ public partial class GraphOrchestrator<TContext> : IGraphOrchestrator<TContext>
                     GraphContext = CreateGraphExecutionContext(context)
                 });
 
-                return (false, string.Join("; ", evaluatedEdges), null);
+                return (false, string.Join("; ", evaluatedEdges), null, null);
             }
 
             // Default edge = followed only when no other edge of its group is
@@ -2536,7 +2644,7 @@ public partial class GraphOrchestrator<TContext> : IGraphOrchestrator<TContext>
                     GraphContext = CreateGraphExecutionContext(context)
                 });
 
-                return (false, string.Join("; ", evaluatedEdges), null);
+                return (false, string.Join("; ", evaluatedEdges), null, null);
             }
 
             // Evaluate the condition (use new overload that supports upstream conditions)
@@ -2562,7 +2670,7 @@ public partial class GraphOrchestrator<TContext> : IGraphOrchestrator<TContext>
                     GraphContext = CreateGraphExecutionContext(context)
                 });
 
-                return (false, string.Join("; ", evaluatedEdges), null);
+                return (false, string.Join("; ", evaluatedEdges), null, null);
             }
             else
             {
@@ -2583,11 +2691,11 @@ public partial class GraphOrchestrator<TContext> : IGraphOrchestrator<TContext>
         // If no source nodes have completed yet, don't skip - wait for topology
         if (!hasAnyCompletedSource)
         {
-            return (false, "No completed source nodes yet", null);
+            return (false, "No completed source nodes yet", null, null);
         }
 
         // No active paths found from any completed source → skip this node; HandleSkipped reports it.
-        return (true, string.Join("; ", evaluatedEdges), failedEdgeSources.Distinct().ToList());
+        return (true, string.Join("; ", evaluatedEdges), failedEdgeSources.Distinct().ToList(), null);
     }
 
     /// <summary>
@@ -2595,12 +2703,12 @@ public partial class GraphOrchestrator<TContext> : IGraphOrchestrator<TContext>
     /// </summary>
     private async Task ExecuteSubGraphAsync(TContext context, Node node, CancellationToken cancellationToken)
     {
-        if (node.SubGraph == null)
-        {
-            throw new InvalidOperationException($"SubGraph node '{node.Id}' has no SubGraph definition");
-        }
+        // A graph named by reference is found in the graph registry (checked when the run started).
+        var subGraph = node.SubGraph
+            ?? (node.SubGraphRef is { } reference ? ResolveGraphRef(node, reference) : null)
+            ?? throw new InvalidOperationException($"SubGraph node '{node.Id}' has no SubGraph definition");
 
-        context.Log("Orchestrator", $"Entering sub-graph: {node.SubGraph.Name}", LogLevel.Information, nodeId: node.Id);
+        context.Log("Orchestrator", $"Entering sub-graph: {subGraph.Name}", LogLevel.Information, nodeId: node.Id);
 
         // Prepare inputs for sub-graph
         var inputs = PrepareInputs(context, node);
@@ -2617,7 +2725,7 @@ public partial class GraphOrchestrator<TContext> : IGraphOrchestrator<TContext>
             // The inner graph has channels of its own: a node in it may share its id with one outside.
             var subGraphContextWithGraph = new Context.GraphContext(
                 executionId: context.ExecutionId + $":{node.Id}",
-                graph: node.SubGraph,
+                graph: subGraph,
                 services: context.Services,
                 managed: baseContext.Managed
             )
@@ -2654,7 +2762,7 @@ public partial class GraphOrchestrator<TContext> : IGraphOrchestrator<TContext>
             }
 
             if (outputs.Count == 0)
-                outputs = ResultOf(node.SubGraph, subGraphContextWithGraph);
+                outputs = ResultOf(subGraph, subGraphContextWithGraph);
 
             // Store sub-graph outputs in parent context
             var outputChannelName = NodeOutputChannelName(node.Id);
@@ -2677,7 +2785,7 @@ public partial class GraphOrchestrator<TContext> : IGraphOrchestrator<TContext>
             // Mark node as complete
             context.MarkNodeComplete(node.Id);
 
-            context.Log("Orchestrator", $"Exiting sub-graph: {node.SubGraph.Name} with {outputs.Count} outputs",
+            context.Log("Orchestrator", $"Exiting sub-graph: {subGraph.Name} with {outputs.Count} outputs",
                 LogLevel.Information, nodeId: node.Id);
         }
     }
@@ -2692,6 +2800,38 @@ public partial class GraphOrchestrator<TContext> : IGraphOrchestrator<TContext>
         {
             // Not partitioned -> normal execution
             await ExecuteNodeAsync(context, node, cancellationToken);
+            return;
+        }
+
+        // Materializing a partition: the node runs the partitions the plan gives it. Keys a dependency mapping gave
+        // are limited to the node's own partitions.
+        if (context is Context.GraphContext { PartitionPlan: { } plan } && plan.TryGetValue(node.Id, out var planned))
+        {
+            var keys = planned.Keys;
+            if (planned.Mapped)
+            {
+                var own = (await ResolvePartitionsAsync(node, cancellationToken)).Keys.ToHashSet();
+                keys = [.. keys.Where(own.Contains)];
+            }
+            context.Log("Orchestrator",
+                $"Node {node.Id} runs {keys.Count} partition(s) for the partition being materialized: {string.Join(", ", keys)}",
+                LogLevel.Debug, nodeId: node.Id);
+            if (keys.Count == 1)
+            {
+                var previous = context.CurrentPartition;
+                ((Context.GraphContext)(object)context).SetCurrentPartition(keys[0]);
+                try
+                {
+                    await ExecuteNodeAsync(context, node with { Partitions = null }, cancellationToken);
+                }
+                finally
+                {
+                    ((Context.GraphContext)(object)context).SetCurrentPartition(previous);
+                }
+                context.MarkNodeComplete(node.Id);
+                return;
+            }
+            await ExecutePartitionsAsync(context, node, keys, cancellationToken);
             return;
         }
 
@@ -2728,7 +2868,18 @@ public partial class GraphOrchestrator<TContext> : IGraphOrchestrator<TContext>
             $"Node {node.Id} will execute for {snapshot.KeyCount} partitions (snapshot: {snapshot.SnapshotHash[..8]}...)",
             LogLevel.Information, nodeId: node.Id);
 
-        var partitionKeys = snapshot.Keys.ToList();
+        await ExecutePartitionsAsync(context, node, snapshot.Keys.ToList(), cancellationToken);
+    }
+
+    // Runs a partitioned node once per partition, as a map over the partitions.
+    private async Task ExecutePartitionsAsync(TContext context, Node node, IReadOnlyList<PartitionKey> partitionKeys, CancellationToken cancellationToken)
+    {
+        if (partitionKeys.Count == 0)
+        {
+            context.Log("Orchestrator", $"Node {node.Id} has no partitions to run", LogLevel.Warning, nodeId: node.Id);
+            context.MarkNodeComplete(node.Id);
+            return;
+        }
 
         // 2. Convert to Map-compatible items (with partition marker interface)
         var mapItems = partitionKeys
@@ -2755,6 +2906,15 @@ public partial class GraphOrchestrator<TContext> : IGraphOrchestrator<TContext>
 
         // 5. Delegate to EXISTING ExecuteMapAsync (which sets CurrentPartition via IPartitionMapItem detection!)
         await ExecuteMapAsync(context, mapNode, cancellationToken);
+
+        // The partitions' results are the node's output, so the edges that leave it see them.
+        var produced = NodeOutputChannelName(mapNode.Id);
+        if (context.Channels.Contains(produced) && context.Channels[produced].Get<Dictionary<string, object>>() is { } results)
+        {
+            context.Channels[NodeOutputChannelName(node.Id)].Set(results);
+            context.Channels[$"node_result:{node.Id}"].Set(NodeExecutionResult.Success.Single(
+                results, TimeSpan.Zero, new NodeExecutionMetadata()));
+        }
 
         // Mark original node as complete (synthetic map node completion doesn't count)
         context.MarkNodeComplete(node.Id);
@@ -3119,6 +3279,8 @@ public partial class GraphOrchestrator<TContext> : IGraphOrchestrator<TContext>
                                 };
 
                                 CopyGraphInputs(context, mapContextWithGraph);
+                                if (item is IPartitionMapItem)
+                                    mapContextWithGraph.PartitionOf = (context as Context.GraphContext)?.PartitionOf ?? context.Graph;
 
                                 // Write item to input channel. Partition map items carry runtime-only
                                 // context; expose an AOT-safe value for hashing and handler inputs.
@@ -3404,6 +3566,9 @@ public partial class GraphOrchestrator<TContext> : IGraphOrchestrator<TContext>
         if (_artifactIndex == null)
             return inputVersions;
 
+        // One partition of a partitioned node runs in a graph of its own; its inputs are those of the graph it is in.
+        var graph = (context as Context.GraphContext)?.PartitionOf ?? context.Graph;
+
         // Strategy 1: Collect from explicit RequiresArtifacts declarations
         if (node.RequiresArtifacts != null)
         {
@@ -3413,6 +3578,8 @@ public partial class GraphOrchestrator<TContext> : IGraphOrchestrator<TContext>
                 var producers = _artifactIndex.GetProducers(requiredArtifact);
                 foreach (var producerNodeId in producers)
                 {
+                    if (AddPartitionedInputs(context, node, graph.GetNode(producerNodeId), requiredArtifact, inputVersions))
+                        break;
                     // Get the version (fingerprint) for this producer
                     if (context.InternalCurrentFingerprints.TryGetValue(producerNodeId, out var version))
                     {
@@ -3424,11 +3591,13 @@ public partial class GraphOrchestrator<TContext> : IGraphOrchestrator<TContext>
         }
 
         // Strategy 2: Collect from upstream nodes with ProducesArtifact
-        foreach (var edge in context.Graph.GetIncomingEdges(node.Id))
+        foreach (var edge in graph.GetIncomingEdges(node.Id))
         {
-            var upstreamNode = context.Graph.Nodes.FirstOrDefault(n => n.Id == edge.From);
+            var upstreamNode = graph.Nodes.FirstOrDefault(n => n.Id == edge.From);
             if (upstreamNode?.ProducesArtifact != null)
             {
+                if (AddPartitionedInputs(context, node, upstreamNode, upstreamNode.ProducesArtifact, inputVersions))
+                    continue;
                 if (context.InternalCurrentFingerprints.TryGetValue(edge.From, out var version))
                 {
                     // Only add if not already present (RequiresArtifacts takes precedence)
@@ -3441,6 +3610,72 @@ public partial class GraphOrchestrator<TContext> : IGraphOrchestrator<TContext>
         }
 
         return inputVersions;
+    }
+
+    /// <summary>
+    /// For a node running one partition whose input comes from a partitioned producer: the producer's partitions it
+    /// depends on (its <see cref="Node.PartitionDependencies"/> mapping of the partition, else the same partition),
+    /// each with the version registered for it. False when the producer is not partitioned or nothing is running a
+    /// partition.
+    /// </summary>
+    private bool AddPartitionedInputs(TContext context, Node node, Node? producer, ArtifactKey artifact, Dictionary<ArtifactKey, string> inputVersions)
+    {
+        if (producer?.Partitions is null || context.CurrentPartition is not { } partition || _artifactRegistry is null)
+            return false;
+        var inputs = node.PartitionDependencies?.MapInputPartitions(partition) ?? [partition];
+        foreach (var input in inputs)
+        {
+            var key = new ArtifactKey { Path = artifact.Path, Partition = input };
+            var version = _artifactRegistry.GetLatestVersionAsync(key, input).GetAwaiter().GetResult();
+            if (version is not null && !inputVersions.ContainsKey(key))
+                inputVersions[key] = version;
+        }
+        return true;
+    }
+
+    /// <summary>
+    /// The partitions each node the materialized node depends on runs for <paramref name="partition"/>: the node
+    /// runs that partition; a node it depends on (by edge or required artifact) runs the partitions its dependent's
+    /// <see cref="Node.PartitionDependencies"/> maps the dependent's partitions to, else the same partitions.
+    /// </summary>
+    internal static IReadOnlyDictionary<string, Context.PartitionPlanEntry> PlanPartitions(
+        Abstractions.Graph.Graph graph, string target, PartitionKey partition)
+    {
+        var back = graph.GetBackEdges().Select(edge => (edge.SourceNodeId, edge.TargetNodeId)).ToHashSet();
+        var upstream = graph.Edges
+            .Where(edge => !back.Contains((edge.From, edge.To)))
+            .Select(edge => (edge.From, edge.To))
+            .Concat(Abstractions.Artifacts.ArtifactDependencies.Of(graph).Select(dependency => (From: dependency.Producer, To: dependency.Requirer)))
+            .GroupBy(edge => edge.To, StringComparer.Ordinal)
+            .ToDictionary(group => group.Key, group => group.Select(edge => edge.From).Distinct(StringComparer.Ordinal).ToList(), StringComparer.Ordinal);
+
+        var keys = new Dictionary<string, List<PartitionKey>>(StringComparer.Ordinal) { [target] = [partition] };
+        var mapped = new HashSet<string>(StringComparer.Ordinal);
+        var pending = new Queue<string>([target]);
+        while (pending.TryDequeue(out var id))
+        {
+            var node = graph.GetNode(id);
+            if (node is null || !upstream.TryGetValue(id, out var sources))
+                continue;
+            var needed = node.PartitionDependencies is { } mapping
+                ? keys[id].SelectMany(mapping.MapInputPartitions).Distinct().ToList()
+                : keys[id];
+            foreach (var source in sources)
+            {
+                var known = keys.TryGetValue(source, out var existing) ? existing : keys[source] = [];
+                var added = needed.Where(key => !known.Contains(key)).ToList();
+                if (node.PartitionDependencies is not null || mapped.Contains(id))
+                    mapped.Add(source);
+                if (added.Count == 0 && existing is not null)
+                    continue;
+                known.AddRange(added);
+                pending.Enqueue(source);
+            }
+        }
+        return keys.ToDictionary(
+            pair => pair.Key,
+            pair => new Context.PartitionPlanEntry(pair.Value, mapped.Contains(pair.Key)),
+            StringComparer.Ordinal);
     }
 
     /// <summary>
@@ -3626,6 +3861,7 @@ public partial class GraphOrchestrator<TContext> : IGraphOrchestrator<TContext>
         if (partition != null)
         {
             context.SetCurrentPartition(partition);
+            context.SetPartitionPlan(PlanPartitions(minimalGraph, producingNodeId, partition));
         }
 
         // Execute the graph
@@ -3740,6 +3976,14 @@ public partial class GraphOrchestrator<TContext> : IGraphOrchestrator<TContext>
                 dependencies[edge.To] = new HashSet<string>();
             }
             dependencies[edge.To].Add(edge.From);
+        }
+
+        // A node that requires an artifact needs the nodes that produce it.
+        foreach (var dependency in Abstractions.Artifacts.ArtifactDependencies.Of(graph))
+        {
+            if (!dependencies.TryGetValue(dependency.Requirer, out var producers))
+                dependencies[dependency.Requirer] = producers = new HashSet<string>();
+            producers.Add(dependency.Producer);
         }
 
         // Backward traversal from target node to collect all necessary nodes

@@ -78,8 +78,8 @@ public sealed record Node
     public Graph? SubGraph { get; init; }
 
     /// <summary>
-    /// Sub-graph reference (path or URI to graph definition).
-    /// Alternative to inline SubGraph - load graph at runtime.
+    /// Name of the sub-graph in the orchestrator's graph registry (<c>IGraphRegistry</c>), as an alternative to an
+    /// inline <see cref="SubGraph"/>. It is looked up when the run starts or resumes.
     /// </summary>
     public string? SubGraphRef { get; init; }
 
@@ -186,8 +186,8 @@ public sealed record Node
     public Graph? MapProcessorGraph { get; init; }
 
     /// <summary>
-    /// Reference to processor graph for Map nodes (path or URI).
-    /// Alternative to inline MapProcessorGraph - loaded at runtime.
+    /// Name of the item graph of a Map node in the orchestrator's graph registry (<c>IGraphRegistry</c>), as an
+    /// alternative to an inline <see cref="MapProcessorGraph"/>. It is looked up when the run starts or resumes.
     /// </summary>
     public string? MapProcessorGraphRef { get; init; }
 

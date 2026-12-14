@@ -257,7 +257,7 @@ public sealed class GraphConfigExporterTests
         var act = () => _exporter.Export(graph);
 
         act.Should().Throw<NotSupportedException>()
-            .WithMessage("*edge retry predicates cannot be exported*");
+            .WithMessage("*edge retry condition (a delegate) cannot be exported*");
     }
 
     [Fact]
