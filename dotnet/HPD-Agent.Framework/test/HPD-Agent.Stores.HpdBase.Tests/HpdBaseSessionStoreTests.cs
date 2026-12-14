@@ -221,7 +221,7 @@ public sealed class HpdBaseSessionStoreTests
 
         AgentEvent ModelCall(string provider, string model) => new AgentTurnFinishedEvent(
             "turn-1", 0, Guid.NewGuid().ToString("N"), null, 1, HPD.Agent.Providers.ProviderClientFamily.Chat,
-            ProviderOperationOutcome.Succeeded, null, provider, model, null)
+            ProviderOperationOutcome.Succeeded, null, provider, model, null, ProviderAttemptKind.Initial)
         {
             SessionId = thread.SessionId,
             ThreadId = thread.ThreadId,

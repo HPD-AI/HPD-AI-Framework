@@ -5,7 +5,7 @@
   "PropertyCount": 5186,
   "FieldCount": 1011,
   "EventCount": 1,
-  "Fingerprint": "347d6d43f7377f74aba31ba9f04888e5f6c01b051d43939b195f20ee21e84b4a",
+  "Fingerprint": "201ea4453e5b57fe9897445f23dd01b69fa293a149f8977030ae15fae94a966e",
   "Types": [
     {
       "FullName": "AIDescriptionAttribute",
@@ -5014,7 +5014,7 @@
         "System.IEquatable\u003CHPD.Events.Event\u003E"
       ],
       "Constructors": [
-        "System.String[].ctor(System.String[]System.String MessageTurnId,System.String[]System.Int32 Iteration,System.String[]System.String ProviderAttemptId,System.String[]System.String? ProviderRequestId,System.String[]System.Int32 Attempt,System.String[]HPD.Agent.Providers.ProviderClientFamily Family,System.String[]HPD.Agent.ProviderOperationOutcome Outcome,System.String[]Microsoft.Extensions.AI.UsageDetails? Usage,System.String[]System.String? ProviderKey,System.String[]System.String? ModelId,System.String[]System.String? ResponseId,System.String[]HPD.Agent.ProviderAttemptKind AttemptKind = Initial)"
+        "System.String[].ctor(System.String[]System.String MessageTurnId,System.String[]System.Int32 Iteration,System.String[]System.String ProviderAttemptId,System.String[]System.String? ProviderRequestId,System.String[]System.Int32 Attempt,System.String[]HPD.Agent.Providers.ProviderClientFamily Family,System.String[]HPD.Agent.ProviderOperationOutcome Outcome,System.String[]Microsoft.Extensions.AI.UsageDetails? Usage,System.String[]System.String? ProviderKey,System.String[]System.String? ModelId,System.String[]System.String? ResponseId,System.String[]HPD.Agent.ProviderAttemptKind AttemptKind)"
       ],
       "Methods": [
         "System.String[]System.String[]System.Void Deconstruct(System.String[]out System.String MessageTurnId,System.String[]out System.Int32 Iteration,System.String[]out System.String ProviderAttemptId,System.String[]out System.String? ProviderRequestId,System.String[]out System.Int32 Attempt,System.String[]out HPD.Agent.Providers.ProviderClientFamily Family,System.String[]out HPD.Agent.ProviderOperationOutcome Outcome,System.String[]out Microsoft.Extensions.AI.UsageDetails? Usage,System.String[]out System.String? ProviderKey,System.String[]out System.String? ModelId,System.String[]out System.String? ResponseId,System.String[]out HPD.Agent.ProviderAttemptKind AttemptKind)",
@@ -20456,7 +20456,7 @@
         "System.IEquatable\u003CHPD.Agent.ProviderOperationAttempt\u003E"
       ],
       "Constructors": [
-        "System.String[].ctor(System.String[]System.String ProviderAttemptId,System.String[]System.String? ProviderRequestId,System.String[]System.Int32 Attempt,System.String[]HPD.Agent.ProviderOperationKind OperationKind,System.String[]HPD.Agent.Providers.ProviderClientFamily Family,System.String[]System.String? ProviderKey,System.String[]System.String? ModelId,System.String[]HPD.Agent.ProviderAttemptKind AttemptKind = Initial)"
+        "System.String[].ctor(System.String[]System.String ProviderAttemptId,System.String[]System.String? ProviderRequestId,System.String[]System.Int32 Attempt,System.String[]HPD.Agent.ProviderOperationKind OperationKind,System.String[]HPD.Agent.Providers.ProviderClientFamily Family,System.String[]System.String? ProviderKey,System.String[]System.String? ModelId,System.String[]HPD.Agent.ProviderAttemptKind AttemptKind)"
       ],
       "Methods": [
         "System.String[]System.String[]HPD.Agent.ProviderOperationAttempt \u003CClone\u003E$()",

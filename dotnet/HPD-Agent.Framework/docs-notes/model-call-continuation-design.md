@@ -139,10 +139,10 @@ Each hop is a call to `ExecuteAccountedModelAttempt`, so each hop already gets:
 
 That matches billing: every hop is a request, and the turn total is the sum of hops.
 
-To tell a continuation hop from a retry, add one optional, defaulted field to `AgentTurnFinishedEvent`:
-`ProviderAttemptKind AttemptKind = ProviderAttemptKind.Initial` (`Initial | Retry | Continuation`). It is set from an
-ambient value the continuation and retry middleware put on the request. It's optional with a default because the
-event is durable (`[DurableEvent(Required = true)]`) and old journals must still read. Add
+To tell a continuation hop from a retry, add a required field to `AgentTurnFinishedEvent` and
+`ProviderOperationAttempt`: `ProviderAttemptKind AttemptKind` (`Initial | Retry | Continuation`). It is set from the
+model-turn request, which the continuation and retry steps mark. The field is required, not defaulted: HPD is pre-1.0,
+so there is no compatibility shim for journals written before it existed. Add
 `ModelContinuationEvent(Iteration, LogicalOperationId, Hop, MaxHops)` for observability, alongside
 `ModelCallRetryEvent`.
 

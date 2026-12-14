@@ -221,7 +221,7 @@ public sealed class ProviderUsageValuationTests
 
     private static ProviderOperationAttempt Attempt(string operationId) => new(
         operationId, null, 1, ProviderOperationKind.ChatModelResponse,
-        ProviderClientFamily.Chat, "openai", "gpt-test");
+        ProviderClientFamily.Chat, "openai", "gpt-test", ProviderAttemptKind.Initial);
 
     private static ProviderUsageValuation Valuation(string source, string authority,
         ProviderUsageValuationAuthorityKind kind, decimal amount, string currency) => new(

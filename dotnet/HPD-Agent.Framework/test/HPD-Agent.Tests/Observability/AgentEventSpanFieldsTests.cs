@@ -117,7 +117,7 @@ public class AgentEventSpanFieldsTests
         new AgentTurnStartedEvent(1),
         new AgentTurnFinishedEvent("t", 1, "operation", null, 1,
             HPD.Agent.Providers.ProviderClientFamily.Chat, ProviderOperationOutcome.Succeeded,
-            null, null, null, null),
+            null, null, null, null, ProviderAttemptKind.Initial),
         new ToolCallStartEvent("call-1", "SomeTool", "msg-1", null),
         new ToolCallEndEvent("call-1", "msg-1", "SomeTool", "{}"),
         new ToolCallResultEvent("call-1", new ToolResultPayload(Text: "result"), null)

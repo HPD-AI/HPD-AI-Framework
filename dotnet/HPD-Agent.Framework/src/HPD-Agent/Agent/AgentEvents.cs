@@ -715,7 +715,7 @@ public record AgentTurnFinishedEvent(
     string? ProviderKey,
     string? ModelId,
     string? ResponseId,
-    ProviderAttemptKind AttemptKind = ProviderAttemptKind.Initial) : AgentTurnEvent
+    ProviderAttemptKind AttemptKind) : AgentTurnEvent
 {
     public override HPD.Events.EventKind Kind { get; init; } = HPD.Events.EventKind.Lifecycle;
 }

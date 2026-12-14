@@ -447,7 +447,7 @@ public sealed class ThreadJournalStoreContractTests
 
         static AgentEvent ModelCall(string provider, string model) => new AgentTurnFinishedEvent(
             "turn-1", 0, Guid.NewGuid().ToString("N"), null, 1, HPD.Agent.Providers.ProviderClientFamily.Chat,
-            ProviderOperationOutcome.Succeeded, null, provider, model, null) { ThreadExecutionId = "run-1" };
+            ProviderOperationOutcome.Succeeded, null, provider, model, null, ProviderAttemptKind.Initial) { ThreadExecutionId = "run-1" };
     }
 
     private static async Task StartAsync(ISessionStore store, ThreadKey key, string executionId, string agentId, DateTimeOffset at)

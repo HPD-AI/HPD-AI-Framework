@@ -4525,7 +4525,8 @@ internal sealed partial class Agent : IAsyncDisposable
                                             transcription.OperationId, itemId, 1,
                                             ProviderOperationKind.RealtimeInputTranscription,
                                             ProviderClientFamily.Realtime,
-                                            selected?.Provider?.Key, selected?.ModelName));
+                                            selected?.Provider?.Key, selected?.ModelName,
+                                            ProviderAttemptKind.Initial));
                                     }
                                     if (transcript.Usage is not null)
                                     {

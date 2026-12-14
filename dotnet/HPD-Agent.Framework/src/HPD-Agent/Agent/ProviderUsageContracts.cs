@@ -310,7 +310,7 @@ public sealed record ProviderOperationAttempt(
     ProviderClientFamily Family,
     string? ProviderKey,
     string? ModelId,
-    ProviderAttemptKind AttemptKind = ProviderAttemptKind.Initial);
+    ProviderAttemptKind AttemptKind);
 
 public sealed class ProviderUsageAttemptTicket
 {
