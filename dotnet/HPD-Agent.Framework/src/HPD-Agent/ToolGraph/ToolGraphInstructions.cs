@@ -36,15 +36,32 @@ internal static class ToolGraphInstructions
         @"^(?<indent>[ \t]*)VALS[ \t]*-\.->\|only if enabled\|[ \t]*" + MathExtrasNodeId + @"\[",
         RegexOptions.Compiled | RegexOptions.CultureInvariant);
 
+    // The sentence of the plan node that describes the envelope and the background mode; with AllowBackground off the input is the plan itself.
+    private const string BackgroundSentence =
+        "send it as {#quot;arguments#quot;: plan} · add #quot;invocation#quot;: {#quot;mode#quot;: #quot;background#quot;} to run it in the background; its result then arrives later as a notification";
+
+    private const string DirectSentence = "send the plan itself as the arguments";
+
     private static readonly Regex ValsLine = new(@"^[ \t]*VALS[ \t]*(-->|-\.->)", RegexOptions.Compiled | RegexOptions.CultureInvariant);
 
     /// <summary>The embedded diagram, as shipped.</summary>
     internal static string Source => Diagram.Value;
 
     /// <summary>The tool description for the enabled operators and the host functions (always included).</summary>
-    public static string Render(ToolGraphOperatorSet operators, IReadOnlyCollection<IGraphFunction>? hostFunctions = null)
+    /// <param name="operators">The enabled operators.</param>
+    /// <param name="hostFunctions">The host expression functions.</param>
+    /// <param name="allowBackground">Whether the tool takes the invocation envelope; off, the description says to send the plan itself and drops the background sentence, as the input schema is then the plain plan.</param>
+    public static string Render(ToolGraphOperatorSet operators, IReadOnlyCollection<IGraphFunction>? hostFunctions = null, bool allowBackground = true)
     {
-        var lines = Diagram.Value.Split('\n').ToList();
+        var diagram = Diagram.Value;
+        if (!allowBackground)
+        {
+            if (!diagram.Contains(BackgroundSentence, StringComparison.Ordinal))
+                throw new InvalidOperationException("The tool graph diagram has no envelope and background sentence to replace.");
+            diagram = diagram.Replace(BackgroundSentence, DirectSentence, StringComparison.Ordinal);
+        }
+
+        var lines = diagram.Split('\n').ToList();
 
         var mathIndex = lines.FindIndex(static line => MathExtrasLine.IsMatch(line));
         if (mathIndex < 0)
@@ -70,9 +87,9 @@ internal static class ToolGraphInstructions
     }
 
     /// <summary>The tool description with its size, for measurement.</summary>
-    public static ToolGraphDescription Describe(ToolGraphOperatorSet operators, IReadOnlyCollection<IGraphFunction>? hostFunctions = null)
+    public static ToolGraphDescription Describe(ToolGraphOperatorSet operators, IReadOnlyCollection<IGraphFunction>? hostFunctions = null, bool allowBackground = true)
     {
-        var text = Render(operators, hostFunctions);
+        var text = Render(operators, hostFunctions, allowBackground);
         var bytes = Encoding.UTF8.GetByteCount(text);
         return new ToolGraphDescription(text, bytes, bytes / 4);
     }

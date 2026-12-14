@@ -700,3 +700,7 @@ The eval harness (`test/HPD-Agent.Tests/ToolGraphEval`) has a third configuratio
 system prompt and model, ToolGraph not configured. Outcome checks are identical; graph-only checks (`large-result-feeds-step`'s "the
 large result did not reach the model") are `n/a (graph-only)` there, and the report measures the large result's size reaching the model
 instead. `LiveRun` runs all three per model; the report has a `Graph vs baseline` section (side by side and per task). See the harness README.
+
+### Description follows AllowBackground
+
+`ToolGraphInstructions.Render(operators, hostFunctions, allowBackground)`: with `ToolGraphConfig.AllowBackground = false` the input is the plain plan (no `{"arguments": plan}` envelope, no `invocation`), so the plan node's sentence "send it as {"arguments": plan} · add "invocation": {"mode": "background"} to run it in the background; its result then arrives later as a notification" is replaced by "send the plan itself as the arguments" (the same way the math line is dropped). The embedded diagram and the default text (AllowBackground true) are unchanged and stay byte-identical to InternalDocs 4e0026d. `ToolGraphTool.Create` passes `config.AllowBackground`. Tests (`ToolGraphToolTests`): the description and the input schema agree for both settings; only that one line differs.
