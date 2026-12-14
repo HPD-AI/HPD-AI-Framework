@@ -292,3 +292,50 @@ Fallback (the recovery handler fails `not_supported`; the executor must run the 
 ### Ambiguities decided
 
 `ShortCircuited` is a failed step (`short_circuited`); `Interrupted` ends the plan (`cancelled`); a step status of an each is `failed` when any item failed; `choose` reports `status: succeeded` with `branch` (absent when no branch matched); `show` on an unsucceeded step shows nothing.
+
+## Status: step 6.5c (fallback, each, repeat, termination, acceptance) landed
+
+Internal only; nothing public changed (no DxAudit baseline change). Merged Graph `06ed34b50` (loops that follow an unchanged output, `Edge.FollowUnchangedOutput`; skip events for dependents of a failure; nested graphs keep the executor of the graph around them; a loop edge's `Delay` is applied, 30 s or more is journaled and the execution suspends).
+
+### Changes to 6.5a/6.5b
+
+- **Groups and repeat wrappers are handler nodes.** Graph's sub-graph node never fails when a node in it failed under `skipDependents`, so `z after g` ran after a failed group and an `each` over a group never saw a failed item. A group is now `toolgraph.group` (a Handler node whose `SubGraph` the handler runs as a graph of its own with the node's inputs, `ToolGraphRuntime.RunInnerAsync`; the same executor, a journal of its own kept for the result). It fails when a node in it ended `Failure` (not `continue`, not a recovered fallback). The wrapper graph of a `repeat` (no each) is `toolgraph.wrap`: it only passes the inner step's failure on (the step's own record is the inner node's).
+- **Run state per item chain** (`ToolGraphRunState`): results and records are slots by node and the chain of item indexes of the eaches around the step (`""`, `3`, `1.3`). That is what makes the steps of a group inside an each, of a fallback inside an each item and of a nested each separate per item. A reference reads the slot of the reader's own items; a step inside an each that the reader is not inside reads as the list of its per-item results. `ToolGraphItems` carries the each node id, `Key` and `Then`; an each's list is kept by item scope and journal path (`ToolGraphRuntime.EachKey`).
+- **`repeat`:** the runtime evaluates `until` after each run (`Binder.Test`, the step's own id is its latest result) and writes the verdict as `done` next to `output`; the loop edge is `not($nodes.step.done)`, `MaxTraversals = max - 1`, `Delay`, `FollowUnchangedOutput = true`, all in ONE compiler helper (`LoopEdge`). The `self` parameter and the NotSupported cases of 6.5b (a loop in an each reading an outer step or an enclosing item) are gone: a nested graph's edge condition no longer reads anything but `done`. A failed run writes no `done`; under `continue` it writes `done: true`. Result: `iterations {count: runs, succeeded, failed: [index of a failed run]}`, `reason` `until_held | max_reached | loop_ended` (the loop ended with until not held and runs < max: should not happen now) `| suspended`.
+- **Skips:** `ToolGraphSkips` reads only `NodeSkippedEvent` now (a node blocked by the executor settles with error code `not_run`, which the result reads from the journal). The service-provider executor lookup is gone; `RunServices` gives handlers and the registry's host functions (host functions in edge conditions and data steps did not work at run time before: the orchestrator finds `IGraphFunction`s through its services).
+- **Expression limits** of the binder: Graph counts every operator a list operator evaluates per item against one expression's 256-node limit and 100 ms; a filter over 3000 items failed with `limit_exceeded`. The binder sets 5,000,000 nodes and 10 s.
+- `show` keeps nesting like `pick`: an index is a key under its list (`items.0.id` is `{"items":{"0":{"id":...}}}`), also in the checker's `pick` typing (`AddPicked`); show on a list selects fields per item.
+
+### Fallback
+
+`onError: {fallback}` compiles as before (recovery node `toolgraph.fallback` holding the fallback steps as `SubGraph`). The handler runs that graph (`RunInnerAsync`, with the failed step's items around it, so `${item...}` and outer steps read as in the step itself), then:
+- every node in it succeeded and the last step has a result: the step's slot is that result; the record is `Succeeded` with `Recovered` = the original error. The step reports `status: succeeded`, `reason: fallback`, `error` = the failure it recovered from; in an `each` the item is listed in `iterations.failed` AND its slot holds the fallback's result; the step is `succeeded/fallback` when every failed item was recovered, else `failed`.
+- otherwise the step fails: `error.message` holds both ("boom; the fallback failed too (path: message)"), dependents are skipped under `skipDependents`.
+- when the plan has ended (stopped, terminated) the fallback does not start.
+Fallback steps are ordinary child calls with their own paths (`steps[4].onError.fallback[0]`, `PlanLink` step id = that path, item id = the item chain) and appear in the flat list. Reading a step inside a fallback from outside the step stays `NotSupportedException` (message says to read the step that has the fallback).
+
+### `each`
+
+Per-item statuses/iterations from the slots; `ContinueWithNulls` slots null; `onError: stop` is `FailFast` + `runtime.Stop()`; sequential/concurrent rules verified end to end (fake scope counts calls in flight: read-only items up to the cap and the plan's `maxConcurrency`, state-changing items one at a time in item order, `maxConcurrency` on the step opts in). Kinds: any call inside an item is `EachItems`; `PlanLink.ItemId` is the item chain (`1.3` for nested); a group with `each` runs its steps per item, its slot per item is its last step's result.
+
+### Termination (048 9.10)
+
+- Deadline = `GraphConfig.ExecutionTimeout` = min(plan `timeout` or `ToolGraphCompileOptions.DefaultTimeout` (5 min), `ToolGraphConfig.Timeout` ceiling). NOTE the ceiling default is 2 minutes (unchanged: a test and the public default), so with defaults the effective deadline is 2 minutes; raise the ceiling for the 5-minute default to show.
+- Result `reason` (new top-level field, additive): `timeout | cancelled | stopped | interrupted | suspended`. Deadline: running calls get cancellation, the step that was running is `failed` code `timeout`, unstarted steps `not_run`, status `partial` (some succeeded) or `failed`. Host token cancelled: status `cancelled`, reason `cancelled`, running step `failed/cancelled`. `onError: stop`: `runtime.Stop()` cancels the calls in other groups still running (their steps are `failed/cancelled`), nothing more is admitted (`not_run`). A permission rejection (`Interrupted`) and `IsTerminated` end the plan as before. A denied call is a failed step with the denial code and its dependents are skipped.
+- **Approval waits count against the deadline** (no `CountApprovalWaits` option): pausing the deadline needs a signal from the permission middleware that a plan call is waiting; there is none and no new hook was added. TODO comment in `ToolGraphRun`. Reported.
+- A stop step cannot cancel siblings in its own group (a group's results arrive together, limit 7 of 6.5b), so "running bodies get cancellation" holds for other groups (each items, other layers).
+
+### Diagnostics for 6.6
+
+`ToolGraphRunResult.LayerTimings` (internal list, not in the JSON): per submitted group `{Kind, Calls, Elapsed}` from submission to the group's answer. The scope returns one answer for the group, so the time a fast call waited for the slowest cannot be split per call; `Elapsed` is the slowest call's time (what every call of the layer waited at most). A per-call completion API is what would make it exact.
+
+### Tests
+
+`ToolGraphExecutionTests` (fallback, each, repeat matrix: until held, max, unchanged output, delay, long delay suspends, reads outer steps and items, in an each, over a group, failed run; termination; show; layer timings), `ToolGraphAcceptanceTests` (048 section 14: DSL and Execution rows end to end through validate, compile and run), shape tests in `ToolGraphOperandAndShapeTests`. Goldens regenerated for groups, repeat wrappers and loop edges.
+
+### Pending / found
+
+- Graph: `upstream: allDone` never holds after a source that failed under `skipDependents` (`UpstreamHolds` counts only completed nodes and a failed node under that policy is not marked complete): skipped test `AnAllDoneUpstreamCondition_...`. `oneSuccess` works.
+- Still workarounds: start-node gate nodes, map items get only `item`/`index`.
+- Found in earlier phases, fixed: a failed step inside a group did not fail the group; host functions did not run (no `IGraphFunction` in the run services); a data step over more than ~250 items hit Graph's node limit; calls inside a group-of-each or fallback were not linked to their item; `show` index paths were flat keys.
+- Found, not fixed: the plan check does not type-check a whole-value reference against the argument's schema (`${open.total}` into a `string` argument checks clean and fails at run time as `invalid_arguments`; 048 section 6 check 4 / 4.7 say it should be `type_mismatch`).
