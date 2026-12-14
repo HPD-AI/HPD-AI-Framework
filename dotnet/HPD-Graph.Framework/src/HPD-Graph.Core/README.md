@@ -53,4 +53,16 @@ await new GraphOrchestrator<GraphContext>(services).ExecuteAsync(context);
   under 30 s it waits in place; from 30 s the run suspends (`GraphSuspendedException`, reason `GraphSuspensionReasons.EdgeDelay`) until the
   journaled deadline.
 - Ready sets run through the `readySetExecutor` constructor argument, else an `IGraphReadySetExecutor` service, else
-  `DefaultGraphReadySetExecutor`.
+  `DefaultGraphReadySetExecutor`. Sub-graphs and map items use the outer orchestrator's executor.
+- Edge retry policies (`EdgeRetryPolicy`): while the condition fails the run suspends until the next check;
+  `MaxRetries` (checks after the first) and `MaxWaitTime` (from the first failed check) are counted from the journal,
+  so they hold across resumes, and when they run out `FailGraph` fails the run (`GraphEdgeRetryExhaustedException`)
+  and `SkipNode` skips the target (`SkipReason.MaxAttemptsExceeded`).
+- External tasks: `Suspended.ForExternalTask(token, maxWaitTime)` journals a deadline; a resume after it with no
+  answer fails the node with error code `EXTERNAL_TASK_TIMEOUT`.
+- Maps can name their item graph by reference (`WithMapRef("upper")`, `mapProcessorGraphRef`), found in the
+  `graphRegistry` given to the orchestrator; a missing registry or graph fails the run before it starts.
+- A node that requires an artifact (`WithRequiresArtifacts`) runs after the nodes of its graph that produce it; a
+  cycle of edges and requirements is the validation error `ARTIFACT_DEPENDENCY_CYCLE`.
+- Partition dependencies (`WithPartitionDependencies(PartitionDependencyMapping.WeeklyFromDaily())`): materializing
+  or backfilling partition P runs only the producer partitions P maps to, and each partition's lineage records them.
