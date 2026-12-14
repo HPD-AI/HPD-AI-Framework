@@ -102,6 +102,9 @@ public sealed record EdgeConfig
     /// <summary>See <see cref="HPD.Graph.Abstractions.Graph.Edge.MaxTraversals"/>.</summary>
     public int? MaxTraversals { get; init; }
 
+    /// <summary>See <see cref="HPD.Graph.Abstractions.Graph.Edge.FollowUnchangedOutput"/>.</summary>
+    public bool FollowUnchangedOutput { get; init; }
+
     /// <summary>See <see cref="Edge.When"/>.</summary>
     public Expression? When { get; init; }
 

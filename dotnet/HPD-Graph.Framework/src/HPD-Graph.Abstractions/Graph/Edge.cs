@@ -70,6 +70,14 @@ public sealed record Edge
     public int? MaxTraversals { get; init; }
 
     /// <summary>
+    /// For an edge that closes a loop: follow it whenever its condition holds, even when its source's output is the
+    /// same as on the previous pass. By default such an edge is not followed then, so a loop ends once its outputs
+    /// settle; a step that polls (and may report <c>{"state": "Running"}</c> several times) needs this. The loop is
+    /// still bounded by <see cref="MaxTraversals"/> and the graph's iteration limit, and <see cref="Delay"/> applies.
+    /// </summary>
+    public bool FollowUnchangedOutput { get; init; }
+
+    /// <summary>
     /// Runtime-only predicate for traversing this edge.
     /// Not serialized to JSON/config. Use declarative <see cref="When"/> for persisted graphs.
     /// When both <see cref="When"/> and <see cref="Predicate"/> are set, both must pass.

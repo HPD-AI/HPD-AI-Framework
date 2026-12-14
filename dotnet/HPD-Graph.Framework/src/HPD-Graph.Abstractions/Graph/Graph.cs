@@ -469,6 +469,8 @@ public sealed record Graph
             // Include cloning policy override if present
             if (edge.CloningPolicy.HasValue)
                 structureBuilder.AppendLine($"  CloningPolicy:{edge.CloningPolicy}");
+            if (edge.FollowUnchangedOutput)
+                structureBuilder.AppendLine("  FollowUnchangedOutput");
         }
 
         // Compute hash

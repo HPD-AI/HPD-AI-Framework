@@ -31,6 +31,9 @@ internal sealed class GraphRun
     /// <summary>Set once execution_ended is written.</summary>
     internal bool Ended { get; set; }
 
+    /// <summary>The loop edges followed at the end of the last pass, whose delays their targets wait out.</summary>
+    internal IReadOnlyList<Edge> TriggeredBackEdges { get; set; } = [];
+
     internal string PathOf(string nodeId) => Prefix + nodeId;
 
     internal string GraphPath => Prefix.TrimEnd('/');

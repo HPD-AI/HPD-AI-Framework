@@ -426,6 +426,7 @@ public partial class GraphOrchestrator<TContext>
             }
 
             var (triggeredNodes, triggeredBackEdges) = EvaluateBackEdges(context, run, backEdges, iteration, preIterationHashes);
+            run.TriggeredBackEdges = [.. triggeredBackEdges.Select(backEdge => backEdge.Edge)];
             foreach (var edge in triggeredBackEdges)
             {
                 var key = (edge.SourceNodeId, edge.TargetNodeId);
