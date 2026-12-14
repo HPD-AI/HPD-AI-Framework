@@ -106,6 +106,8 @@ public static class AgentConfigValidator
         if (config.ToolGraph is { } toolGraph)
         {
             errors.AddRange(toolGraph.Validate("ToolGraph"));
+            if (toolGraph.FullSchema && string.Equals(config.Clients?.Chat?.Provider?.Key, "google-ai", StringComparison.OrdinalIgnoreCase))
+                errors.Add("ToolGraph.FullSchema is true, but the google-ai provider cannot process the full plan schema (Gemini answers 500 \"schema is too complex to process\"). Set ToolGraph.FullSchema to false to use the minimal schema.");
             if (config.ToolOutputs?.ShowResultShape == false)
                 errors.Add("ToolOutputs.ShowResultShape is false, but ToolGraph needs result shapes: a plan references fields of results before those tools run. Remove the setting or set it to true.");
         }

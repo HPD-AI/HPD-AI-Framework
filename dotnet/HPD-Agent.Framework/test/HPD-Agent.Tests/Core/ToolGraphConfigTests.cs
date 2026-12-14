@@ -214,6 +214,41 @@ public sealed class ToolGraphConfigTests
             new AgentConfig { Name = "a", ToolOutputs = new ToolOutputConfig { ShowResultShape = true } }.WithToolGraph()));
     }
 
+    [Theory]
+    [InlineData("google-ai", true, true)]
+    [InlineData("google-ai", false, false)]
+    [InlineData("openai", true, false)]
+    [InlineData("anthropic", true, false)]
+    public void Validator_RefusesTheFullSchema_OnlyForGoogleAi(string provider, bool fullSchema, bool refused)
+    {
+        var config = new AgentConfig { Name = "a" }.WithToolGraph(g => g with { FullSchema = fullSchema });
+        config.Clients.Chat = new ChatClientConfig { Provider = new HPD.Agent.Providers.ProviderReference { Key = provider } };
+
+        var errors = AgentConfigValidator.Validate(config);
+
+        Assert.Equal(refused, errors.Any(static e => e.Contains("google-ai provider cannot process the full plan schema", StringComparison.Ordinal)));
+        if (refused)
+            Assert.Contains("Set ToolGraph.FullSchema to false", Assert.Single(errors), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task AGoogleAiAgentWithTheFullSchema_FailsToBuild_AndTheMinimalSchemaBuilds()
+    {
+        var client = new FakeChatClient();
+        AgentConfig Google(bool full)
+        {
+            var config = Definition().WithToolGraph(g => g with { FullSchema = full });
+            config.Clients.Chat!.Provider = new HPD.Agent.Providers.ProviderReference { Key = "google-ai" };
+            return TestAgentFactory.CreateDefinition(config, client);
+        }
+
+        var failure = await Assert.ThrowsAnyAsync<Exception>(async () => await Builder(client).AddAgent("assistant", Google(true)).BuildAsync());
+        Assert.Contains("google-ai provider cannot process the full plan schema", failure.Message, StringComparison.Ordinal);
+
+        await using var runtime = await Builder(client).AddAgent("assistant", Google(false)).BuildAsync();
+        Assert.NotNull(runtime);
+    }
+
     // ── Composition ──────────────────────────────────────────────────────────
 
     [Fact]
