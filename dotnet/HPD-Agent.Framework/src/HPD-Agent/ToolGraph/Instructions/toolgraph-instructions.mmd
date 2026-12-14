@@ -1,6 +1,6 @@
 flowchart TD
     START["Several tool calls in one turn? Send execute_tool_graph<br/>One call? Call the tool directly"]
-    START --> PLAN["Plan JSON: {#quot;steps#quot;: [step, ...], #quot;maxConcurrency#quot;?: n, #quot;timeout#quot;?: #quot;90s#quot;}<br/>at most 64 steps · read-only tools run in parallel when nothing links them<br/>tools that change state run in list order · parallel: true on a group lifts that"]
+    START --> PLAN["Plan JSON: {#quot;steps#quot;: [step, ...], #quot;maxConcurrency#quot;?: n, #quot;timeout#quot;?: #quot;90s#quot;}<br/>timeout defaults to 5 minutes, capped by the host<br/>at most 64 steps · read-only tools run in parallel when nothing links them<br/>tools that change state run in list order · parallel: true on a group lifts that"]
 
     PLAN --> KIND{"Each step has exactly ONE kind key"}
     KIND -->|run a tool| K1["call: #quot;ToolName#quot;, args: {...the tool's own arguments...}"]

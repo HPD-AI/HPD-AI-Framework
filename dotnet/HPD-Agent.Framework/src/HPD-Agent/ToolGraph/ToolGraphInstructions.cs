@@ -19,7 +19,7 @@ internal readonly record struct ToolGraphDescription(string Text, int Bytes, int
 internal static class ToolGraphInstructions
 {
     /// <summary>The commit of the internal docs repository the embedded diagram was copied from.</summary>
-    public const string SourceDocsCommit = "e5080e872eb03f1240f0e7e7ef4481b970aa7cb4";
+    public const string SourceDocsCommit = "f656d4124bc945ad020b13d25a3f5a3f3307fc3a";
 
     /// <summary>The embedded resource name of the diagram.</summary>
     public const string ResourceName = "HPD.Agent.ToolGraph.toolgraph-instructions.mmd";

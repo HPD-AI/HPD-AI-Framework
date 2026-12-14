@@ -248,8 +248,8 @@ public sealed class ToolGraphInstructionsTests(ITestOutputHelper output)
     {
         using var stream = typeof(ToolGraphInstructions).Assembly.GetManifestResourceStream(ToolGraphInstructions.ResourceName);
         Assert.NotNull(stream);
-        Assert.Equal(9607, stream.Length);
-        Assert.Equal("e5080e872eb03f1240f0e7e7ef4481b970aa7cb4", ToolGraphInstructions.SourceDocsCommit);
+        Assert.Equal(9661, stream.Length);
+        Assert.Equal("f656d4124bc945ad020b13d25a3f5a3f3307fc3a", ToolGraphInstructions.SourceDocsCommit);
         Assert.StartsWith("flowchart TD", Diagram, StringComparison.Ordinal);
     }
 
