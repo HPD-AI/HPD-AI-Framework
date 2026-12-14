@@ -38,11 +38,11 @@ await using (var agent = await new AgentRuntimeBuilder()
         .WithToolHarness<ExternalEagerHarness>())
     .BuildAsync())
 {
-    await agent.CreateSessionAsync("aot-session");
+    var thread = await agent.CreateSessionAsync("aot-session");
     await agent.RunAsync(new UserMessagesInputEvent
     {
-        SessionId = "aot-session",
-        ThreadId = "main",
+        SessionId = thread.SessionId,
+        ThreadId = thread.ThreadId,
         RunConfig = runConfig,
         Messages = [new(ChatRole.User, "run-cross-assembly-harness")]
     });
