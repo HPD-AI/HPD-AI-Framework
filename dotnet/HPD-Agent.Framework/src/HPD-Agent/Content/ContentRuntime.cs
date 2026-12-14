@@ -190,7 +190,7 @@ internal static class ContentRuntime
                 exception.Code,
                 exception.Message), cancellationToken).ConfigureAwait(false);
             if (policy.FailureMode == ToolOutputFailureMode.PreserveInline &&
-                InlineSize(normalized) <= policy.MaxInlineResultBytes)
+                (policy.MaxInlineResultBytes is not { } cap || InlineSize(normalized) <= cap))
                 return normalized;
             return Failure(exception.Code, exception.Message);
         }
@@ -203,7 +203,7 @@ internal static class ContentRuntime
                 "content_write_failed",
                 exception.Message), cancellationToken).ConfigureAwait(false);
             if (policy.FailureMode == ToolOutputFailureMode.PreserveInline &&
-                InlineSize(normalized) <= policy.MaxInlineResultBytes)
+                (policy.MaxInlineResultBytes is not { } cap || InlineSize(normalized) <= cap))
                 return normalized;
             return Failure("content_write_failed", exception.Message);
         }
@@ -213,14 +213,16 @@ internal static class ContentRuntime
         NormalizedToolResult result,
         ToolOutputConfig policy)
     {
+        if (policy.MaxInlineResultBytes is not { } cap)
+            return result;
         var size = InlineSize(result);
-        if (size <= policy.MaxInlineResultBytes)
+        if (size <= cap)
             return result;
         if (policy.FailureMode == ToolOutputFailureMode.PreserveInline)
             return result;
         return Failure(
             "tool_output_too_large",
-            $"Tool result is {size} bytes; the model-facing limit is {policy.MaxInlineResultBytes} bytes.");
+            $"Tool result is {size} bytes; the model-facing limit is {cap} bytes.");
     }
 
     private static long InlineSize(NormalizedToolResult result)

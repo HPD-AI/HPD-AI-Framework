@@ -34554,7 +34554,7 @@
         "System.String[]HPD.Agent.ToolOutputFailureMode FailureMode { get; init; }",
         "System.String[]System.Boolean ContentRetrievalEnabled { get; init; }",
         "System.String[]System.Boolean Enabled { get; init; }",
-        "System.String[]System.Int64 MaxInlineResultBytes { get; init; }",
+        "System.String[]System.Nullable\u003CSystem.Int64\u003E? MaxInlineResultBytes { get; init; }",
         "System.String[]System.Nullable\u003CSystem.Boolean\u003E? ShowResultShape { get; init; }"
       ],
       "Fields": [],

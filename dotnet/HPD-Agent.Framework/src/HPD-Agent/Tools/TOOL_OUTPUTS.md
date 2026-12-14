@@ -83,7 +83,7 @@ var config = new AgentConfig
     ToolOutputs = new ToolOutputConfig
     {
         Enabled = true,
-        MaxInlineResultBytes = 64 * 1024,
+        MaxInlineResultBytes = null, // default: no limit; set a positive byte cap to enforce one
         FailureMode = ToolOutputFailureMode.FailClosed,
         ContentRetrievalEnabled = true,
         RetrievalLimits = new ContentRetrievalLimits
@@ -104,8 +104,11 @@ controls access to existing and new references.
 
 `FailClosed` returns a bounded `tool_output_too_large` or
 `tool_output_projection_failed` result. `PreserveInline` is an explicit trusted
-development escape hatch. The inline budget is a final delivery guard, not an
-automatic offload selector.
+development escape hatch. `MaxInlineResultBytes` is unset by default: a foreground result and a
+background result reach the model whole. A host may set a positive cap; a
+foreground result above it then becomes `tool_output_too_large` (or is kept
+with `PreserveInline`). The cap is a final delivery guard, not an automatic
+offload selector.
 
 ## Show result shapes
 

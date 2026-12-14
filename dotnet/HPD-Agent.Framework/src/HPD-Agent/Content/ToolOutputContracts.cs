@@ -98,8 +98,11 @@ public sealed record ToolOutputConfig
 {
     /// <summary>Gets whether [Offload] properties are projected.</summary>
     public bool Enabled { get; init; } = true;
-    /// <summary>Gets the final model-facing result byte budget.</summary>
-    public long MaxInlineResultBytes { get; init; } = 64 * 1024;
+    /// <summary>
+    /// Gets the optional model-facing result byte cap. Null (the default) means no limit, for foreground and background
+    /// results alike; a host may set a positive cap, and a foreground result above it becomes a <c>tool_output_too_large</c> error.
+    /// </summary>
+    public long? MaxInlineResultBytes { get; init; }
     /// <summary>Gets the failure policy for projection and inline overflow.</summary>
     public ToolOutputFailureMode FailureMode { get; init; } = ToolOutputFailureMode.FailClosed;
     /// <summary>Gets whether stored references may be retrieved.</summary>
@@ -116,7 +119,7 @@ public sealed record ToolOutputConfig
     internal IReadOnlyList<string> Validate(string path)
     {
         var errors = new List<string>();
-        if (MaxInlineResultBytes <= 0)
+        if (MaxInlineResultBytes is <= 0)
             errors.Add($"{path}.MaxInlineResultBytes must be positive.");
         if (!Enum.IsDefined(FailureMode))
             errors.Add($"{path}.FailureMode is invalid.");
