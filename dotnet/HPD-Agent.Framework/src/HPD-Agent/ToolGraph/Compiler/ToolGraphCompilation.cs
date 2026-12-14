@@ -27,6 +27,12 @@ internal static class ToolGraphKinds
     /// <summary>The recovery-only node of an <c>onError</c> fallback; its <c>SubGraph</c> holds the fallback steps.</summary>
     public const string Fallback = "toolgraph.fallback";
 
+    /// <summary>A group: its steps run as a graph of their own inside the handler, which fails when a step in it failed.</summary>
+    public const string Group = "toolgraph.group";
+
+    /// <summary>The key a repeated step writes its verdict under: whether <c>until</c> holds (or the run failed), so the loop stops.</summary>
+    public const string DoneKey = "done";
+
     /// <summary>The key a step node's result is under in its outputs.</summary>
     public const string OutputKey = "output";
 

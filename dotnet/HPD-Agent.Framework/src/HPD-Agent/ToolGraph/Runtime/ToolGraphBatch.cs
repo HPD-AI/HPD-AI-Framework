@@ -88,9 +88,13 @@ internal sealed class ToolGraphBatch(ToolGraphRuntime runtime, int expected, Can
             {
                 if (runtime.Ended)
                     throw new ToolGraphStepException("not_run", "The execution ended before this step started.");
+                // A step that stops the plan cancels the calls still running.
+                using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, runtime.StopToken);
+                var started = System.Diagnostics.Stopwatch.GetTimestamp();
                 var results = await runtime.Scope.SubmitGroupAsync(
                     kind, [.. chunk.Select(static call => call.Run.Content!)], [.. chunk.Select(static call => call.Run.Link)],
-                    runtime.Options.RunConfig, cancellationToken).ConfigureAwait(false);
+                    runtime.Options.RunConfig, linked.Token).ConfigureAwait(false);
+                runtime.LayerTimings.Enqueue(new ToolGraphLayerTiming(kind, chunk.Count, System.Diagnostics.Stopwatch.GetElapsedTime(started)));
                 for (var index = 0; index < chunk.Count; index++)
                 {
                     if (index < results.Count)

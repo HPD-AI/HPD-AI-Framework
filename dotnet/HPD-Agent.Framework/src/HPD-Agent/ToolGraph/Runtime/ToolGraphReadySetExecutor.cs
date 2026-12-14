@@ -24,8 +24,12 @@ namespace HPD.Agent.ToolGraph;
 /// is a group of one with kind <see cref="InvocationGroupKind.EachItems"/> and an item id, not one group of all the items.
 /// </para>
 /// </remarks>
-internal sealed class ToolGraphReadySetExecutor(ToolGraphRuntime runtime) : IGraphReadySetExecutor
+internal sealed class ToolGraphReadySetExecutor(ToolGraphRuntime runtime, ToolGraphItems outer, int attemptBase) : IGraphReadySetExecutor
 {
+    public ToolGraphReadySetExecutor(ToolGraphRuntime runtime) : this(runtime, ToolGraphItems.None, 0)
+    {
+    }
+
     public async Task ExecuteAsync(GraphReadySet readySet, CancellationToken cancellationToken)
     {
         var running = new List<Task>();
@@ -47,7 +51,7 @@ internal sealed class ToolGraphReadySetExecutor(ToolGraphRuntime runtime) : IGra
                 continue;
             }
 
-            var run = new ToolGraphNodeRun(node.Path, node.Node, step, runtime.ItemsOf(node.Path));
+            var run = new ToolGraphNodeRun(node.Path, node.Node, step, runtime.ItemsOf(node.Path, outer)) { Attempt = attemptBase + node.Iteration };
             if (node.Node.Type == NodeType.Map)
             {
                 if (!TryStartEach(node, run))
@@ -55,7 +59,7 @@ internal sealed class ToolGraphReadySetExecutor(ToolGraphRuntime runtime) : IGra
             }
             else if (node.Node.HandlerName == ToolGraphKinds.Call)
             {
-                Prepare(run, node.Iteration);
+                Prepare(run);
                 calls.Add(run);
             }
             toRun.Add((node, run));
@@ -87,19 +91,19 @@ internal sealed class ToolGraphReadySetExecutor(ToolGraphRuntime runtime) : IGra
             var list = runtime.Binder.Evaluate(JsonNode.Parse(config.GetProperty("each").GetRawText())!, run.Items);
             if (list.ValueKind != JsonValueKind.Array)
                 throw new ToolGraphStepException("type_mismatch", $"'{config.GetProperty("each").GetString()}' is not a list.");
-            runtime.State.Eaches[node.Path] = new EachRun(list, config.GetProperty("as").GetString()!);
+            runtime.State.Eaches[ToolGraphRuntime.EachKey(outer, node.Path)] = new EachRun(list, config.GetProperty("as").GetString()!);
             return true;
         }
         catch (ToolGraphStepException error)
         {
-            runtime.State.RecordFailure(run.Step.NodeId, null, new ToolGraphStepRecord(ToolGraphStatus.Failed, error.Code, error.Message));
+            runtime.State.Record(run.Step.NodeId, run.Items, null, new ToolGraphStepRecord(ToolGraphStatus.Failed, error.Code, error.Message));
             node.Block(GraphNodeOutcome.Failed, error.Code, error.Message);
             return false;
         }
     }
 
     // Binds the arguments and checks them against the tool; a step that cannot be called fails with a clear error before any call.
-    private void Prepare(ToolGraphNodeRun run, int attempt)
+    private void Prepare(ToolGraphNodeRun run)
     {
         var config = run.Node.Config!.Value;
         try
@@ -117,9 +121,9 @@ internal sealed class ToolGraphReadySetExecutor(ToolGraphRuntime runtime) : IGra
                 foreach (var property in bound.EnumerateObject())
                     arguments[property.Name] = property.Value.Clone();
             }
-            var item = run.Step.Each ? run.Items.Index : null;
-            run.Content = new FunctionCallContent($"{runtime.PlanId}:{run.Path}:{attempt}", name, arguments);
-            run.Link = new PlanLink(runtime.PlanId, run.Step.ReportId, item?.ToString(System.Globalization.CultureInfo.InvariantCulture), attempt);
+            var item = run.Items.Bound.Count == 0 ? null : run.Items.Key;
+            run.Content = new FunctionCallContent($"{runtime.PlanId}:{run.Path}:{run.Items.Key}:{run.Attempt}", name, arguments);
+            run.Link = new PlanLink(runtime.PlanId, run.Step.ReportId, item, run.Attempt);
         }
         catch (ToolGraphStepException error)
         {

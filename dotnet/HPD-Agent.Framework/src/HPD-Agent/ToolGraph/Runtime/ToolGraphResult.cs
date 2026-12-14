@@ -33,10 +33,32 @@ internal static class ToolGraphRunStatus
     public const string Cancelled = "cancelled";
 }
 
+/// <summary>Why a run ended before every step had its turn (the result's <c>reason</c>).</summary>
+internal static class ToolGraphRunReason
+{
+    /// <summary>The plan's deadline passed.</summary>
+    public const string Timeout = "timeout";
+
+    /// <summary>The caller cancelled the run.</summary>
+    public const string Cancelled = "cancelled";
+
+    /// <summary>A step with <c>onError: stop</c> failed.</summary>
+    public const string Stopped = "stopped";
+
+    /// <summary>An inner call ended the execution (a rejected permission, error tracking).</summary>
+    public const string Interrupted = "interrupted";
+}
+
 /// <summary>What <see cref="ToolGraphRun"/> returns: plain data, written as the model-facing result with <see cref="ToJson"/>.</summary>
 internal sealed record ToolGraphRunResult(
     string Status, IReadOnlyList<ToolGraphStepResult> Steps, ToolGraphSchedule Schedule, IReadOnlyList<string> Notices)
 {
+    /// <summary>Why the run ended early: one of <see cref="ToolGraphRunReason"/>; null when every step had its turn.</summary>
+    public string? Reason { get; init; }
+
+    /// <summary>How long each submitted layer took (diagnostics for the 6.6 evaluation); not part of the model-facing JSON.</summary>
+    public IReadOnlyList<ToolGraphLayerTiming> LayerTimings { get; init; } = [];
+
     /// <summary>
     /// <c>{status, steps: [{id|index|path, status, reason?, error?, branch?, iterations?, output?}], schedule, notices?}</c>, written
     /// with <see cref="Utf8JsonWriter"/>: nothing is serialized by reflection.
@@ -48,6 +70,8 @@ internal sealed record ToolGraphRunResult(
         {
             writer.WriteStartObject();
             writer.WriteString("status", Status);
+            if (Reason is not null)
+                writer.WriteString("reason", Reason);
             writer.WriteStartArray("steps");
             foreach (var step in Steps)
                 WriteStep(writer, step);

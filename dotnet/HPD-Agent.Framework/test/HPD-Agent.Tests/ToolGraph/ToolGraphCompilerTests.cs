@@ -219,7 +219,9 @@ public sealed class ToolGraphCompilerTests
         var loop = Assert.Single(inner.Edges, static e => e.From == e.To);
         Assert.Equal(4, loop.MaxTraversals);
         Assert.Equal(TimeSpan.FromSeconds(5), loop.Delay);
-        Assert.Equal("""{"not":[{"equals":["${$nodes.poll.output.status}","Succeeded"]}]}""", loop.When!.ToString());
+        // The runtime evaluates until and writes its verdict under done; an unchanged output must not end the loop.
+        Assert.Equal("""{"not":["${$nodes.poll.done}"]}""", loop.When!.ToString());
+        Assert.True(loop.FollowUnchangedOutput);
 
         // One run needs no loop.
         Assert.DoesNotContain(CompileCase("repeat_once").Graph.Nodes["poll"].SubGraph!.Edges, static e => e.From == e.To);
@@ -349,7 +351,7 @@ public sealed class ToolGraphCompilerTests
 
         // The loop of a repeat reads another step the same way, in its own graph.
         var loop = Assert.Single(CompileCase("repeat_until_reads_outer").Graph.Nodes["poll"].SubGraph!.Edges, static e => e.From == e.To);
-        Assert.Equal("""{"not":[{"all":[{"equals":["${$nodes.poll.output.status}","Succeeded"]},{"gt":["${$input[\"open.output\"].total}",0]}]}]}""", Text(loop.When));
+        Assert.Equal("""{"not":["${$nodes.poll.done}"]}""", Text(loop.When));
 
         // An each inside a group over a step outside it.
         var each = CompileCase("group_each_reads_outer").Graph.Nodes["steps[1]"].SubGraph!.Nodes["steps[1].steps[0]"];
@@ -394,12 +396,12 @@ public sealed class ToolGraphCompilerTests
     }
 
     [Fact]
-    public void ALoopInAnEach_CannotReadAStepOutsideItsItem_UntilGraphPassesMapItemsMoreThanTheItem()
+    public void ALoopInAnEach_ReadsOuterStepsAndItemsThroughTheRuntime()
     {
-        var error = Assert.Throws<NotSupportedException>(() => ToolGraphCompilerHarness.Compile(
+        var compilation = ToolGraphCompilerHarness.Compile(
             """{"id":"open","call":"SearchIssues","args":{"query":"q"}},"""
-            + """{"each":"${open.items}","call":"GetBuildStatus","args":{"buildId":"${item.id}"},"repeat":{"until":{"gt":["${open.total}",1]},"max":2}}"""));
-        Assert.Contains("6.5c", error.Message, StringComparison.Ordinal);
+            + """{"each":"${open.items}","call":"GetBuildStatus","args":{"buildId":"${item.id}"},"repeat":{"until":{"gt":["${open.total}",1]},"max":2}}""");
+        Assert.NotNull(compilation.Graph);
     }
 
     [Fact]

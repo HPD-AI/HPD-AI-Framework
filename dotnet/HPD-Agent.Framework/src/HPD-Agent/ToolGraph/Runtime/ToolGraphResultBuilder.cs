@@ -1,6 +1,5 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
-using System.Text.Json.Nodes;
 using HPD.Graph.Abstractions.Execution;
 using HPD.Graph.Abstractions.Journal;
 
@@ -11,19 +10,32 @@ namespace HPD.Agent.ToolGraph;
 /// what Graph's journal says about the nodes that never ran (skipped, or not started). A result never exposes another step's output
 /// except through <c>show</c>.
 /// </summary>
-internal sealed class ToolGraphResultBuilder(ToolGraphRuntime runtime, IReadOnlyList<GraphJournalEntry> journal, ToolGraphSkips skips, bool cancelled)
+internal sealed class ToolGraphResultBuilder(ToolGraphRuntime runtime, IReadOnlyList<GraphJournalEntry> journal, bool cancelled, bool timedOut)
 {
     private readonly ToolGraphStepMap _steps = runtime.Compilation.Steps;
     private readonly ToolGraphRunState _state = runtime.State;
-    private readonly List<NodeSettledEntry> _settled = [.. journal.OfType<NodeSettledEntry>()];
+    private readonly ToolGraphSkips skips = runtime.Skips;
+
+    // The plan's own journal first, then those of the graphs groups and fallbacks ran, in the order they finished: the last settle wins.
+    private readonly List<NodeSettledEntry> _settled =
+        [.. journal.OfType<NodeSettledEntry>().OrderBy(static entry => entry.Sequence), .. runtime.SubJournals.SelectMany(static sub => sub.OfType<NodeSettledEntry>().OrderBy(static entry => entry.Sequence))];
 
     public ToolGraphRunResult Build()
     {
         var results = _steps.Entries.Select(Result).ToList();
-        return new ToolGraphRunResult(Overall(results), results, runtime.Compilation.Schedule, []);
+        var reason = cancelled ? ToolGraphRunReason.Cancelled
+            : timedOut ? ToolGraphRunReason.Timeout
+            : runtime.State.Terminated ? ToolGraphRunReason.Interrupted
+            : runtime.Stopped ? ToolGraphRunReason.Stopped
+            : null;
+        return new ToolGraphRunResult(Overall(results), results, runtime.Compilation.Schedule, [])
+        {
+            Reason = reason,
+            LayerTimings = [.. runtime.LayerTimings]
+        };
     }
 
-    // completed: nothing failed and nothing was left unrun; partial: some succeeded; failed: nothing did.
+    // completed: nothing failed and nothing was left unrun; partial: some succeeded; failed: nothing did. A cancelled run is cancelled.
     private string Overall(List<ToolGraphStepResult> results)
     {
         if (cancelled || runtime.State.Terminated)
@@ -36,9 +48,7 @@ internal sealed class ToolGraphResultBuilder(ToolGraphRuntime runtime, IReadOnly
     }
 
     // The settle of a node of the plan's own graphs (not one of an item): the last path segment is the node id.
-    private NodeSettledEntry? SettleOf(string nodeId) => _settled
-        .Where(entry => Last(entry.NodePath) == nodeId && !IsItem(entry.NodePath))
-        .OrderByDescending(static entry => entry.Sequence).FirstOrDefault();
+    private NodeSettledEntry? SettleOf(string nodeId) => _settled.LastOrDefault(entry => Last(entry.NodePath) == nodeId && !IsItem(entry.NodePath));
 
     private static string Last(string path) => path[(path.LastIndexOf('/') + 1)..];
 
@@ -58,29 +68,16 @@ internal sealed class ToolGraphResultBuilder(ToolGraphRuntime runtime, IReadOnly
         string? reason = null;
         ToolGraphErrorInfo? error = null;
         ToolGraphIterations? iterations = null;
-        var record = _state.RecordOf(entry.NodeId);
+        var slots = _state.SlotsOf(entry.NodeId);
 
         if (entry.Each)
-        {
-            (status, reason, error, iterations) = EachOutcome(entry, settle);
-        }
-        else if (record is { Status: ToolGraphStatus.Failed or ToolGraphStatus.EffectUnknown })
-        {
-            status = record.Status;
-            reason = record.Code;
-            error = new ToolGraphErrorInfo(record.Code ?? "error", record.Message ?? "The step failed.");
-        }
-        else if (record is { Status: ToolGraphStatus.Succeeded } || settle is { Outcome: GraphNodeOutcome.Succeeded })
-        {
+            (status, reason, error, iterations) = EachOutcome(entry, settle, slots);
+        else if (slots.Count != 0)
+            (status, reason, error, iterations) = RunOutcome(entry, slots);
+        else if (settle is { Outcome: GraphNodeOutcome.Succeeded })
             status = ToolGraphStatus.Succeeded;
-        }
         else
-        {
             (status, reason, error) = Unsettled(entry, settle);
-        }
-
-        if (entry.Repeat && _state.RunsOf(entry.NodeId) is > 0 and var runs)
-            iterations = new ToolGraphIterations(runs, status == ToolGraphStatus.Succeeded ? runs : runs - 1, status == ToolGraphStatus.Succeeded ? [] : [runs - 1]);
 
         JsonElement? output = null;
         if (status == ToolGraphStatus.Succeeded && runtime.Compilation.Show.TryGetValue(entry.NodeId, out var show) && Select(entry, show) is { } selected)
@@ -104,7 +101,8 @@ internal sealed class ToolGraphResultBuilder(ToolGraphRuntime runtime, IReadOnly
                     return (ToolGraphStatus.NotRun, "not_run", null);
                 return (ToolGraphStatus.Skipped, reason, null);
             case GraphNodeOutcome.Cancelled:
-                return (ToolGraphStatus.Failed, "cancelled", new ToolGraphErrorInfo("cancelled", "The step was cancelled."));
+                var cut = timedOut ? "timeout" : "cancelled";
+                return (ToolGraphStatus.Failed, cut, new ToolGraphErrorInfo(cut, timedOut ? "The plan's time limit passed while the step ran." : "The step was cancelled."));
             default:
                 var code = settle.Error?.Code ?? (settle.Error?.Type?.Contains("Timeout", StringComparison.Ordinal) == true ? "timeout" : "error");
                 return (ToolGraphStatus.Failed, code, new ToolGraphErrorInfo(code, settle.Error?.Message ?? "The step failed."));
@@ -115,7 +113,7 @@ internal sealed class ToolGraphResultBuilder(ToolGraphRuntime runtime, IReadOnly
         entry.ParentPath is { } parent && entry.Branch is { } branch && _steps.ByPath(parent) is { BranchNodeIds: { } gates } ? SettleOf(gates[branch]) : null;
 
     // Graph's skip reasons as stable result reasons; a node the executor blocked is a step that did not start.
-    private string ReasonOf(NodeSettledEntry settle) => skips.Of(Last(settle.NodePath))?.Reason switch
+    private string ReasonOf(NodeSettledEntry settle) => settle.Error?.Code == "not_run" ? "not_run" : skips.Of(Last(settle.NodePath))?.Reason switch
     {
         SkipReason.ConditionNotMet => "condition_false",
         SkipReason.DependencyFailed => "dependency_failed",
@@ -152,29 +150,75 @@ internal sealed class ToolGraphResultBuilder(ToolGraphRuntime runtime, IReadOnly
             status, reason, error, branch);
     }
 
-    private (string Status, string? Reason, ToolGraphErrorInfo? Error, ToolGraphIterations? Iterations) EachOutcome(ToolGraphStepEntry entry, NodeSettledEntry? settle)
+    // A call cut short by the plan's deadline is a timeout.
+    private string CodeOf(ToolGraphStepRecord record) => timedOut && record.Code == "cancelled" ? "timeout" : record.Code ?? "error";
+
+    // The runs of a step that is not an each: one slot, or one per item of the eaches around it (a group's step, a fallback's).
+    private (string Status, string? Reason, ToolGraphErrorInfo? Error, ToolGraphIterations? Iterations) RunOutcome(
+        ToolGraphStepEntry entry, IReadOnlyList<(string Key, ToolGraphRunState.Slot Slot)> slots)
     {
-        var items = _state.ItemRecordsOf(entry.NodeId);
-        if (settle is not { Outcome: GraphNodeOutcome.Succeeded } && items.Count == 0)
+        var records = slots.Select(static pair => pair.Slot.Record).OfType<ToolGraphStepRecord>().ToList();
+        var bad = records.FirstOrDefault(static record => record.Status is ToolGraphStatus.Failed or ToolGraphStatus.EffectUnknown);
+        var recovered = records.FirstOrDefault(static record => record.Recovered is not null);
+        var last = records.LastOrDefault();
+        ToolGraphIterations? iterations = null;
+        if (entry.Repeat && slots.Count == 1 && slots[0].Slot.Runs is > 0 and var runs)
+        {
+            var failedRun = bad is not null;
+            iterations = new ToolGraphIterations(runs, failedRun ? runs - 1 : runs, failedRun ? [runs - 1] : []);
+        }
+        if (bad is not null)
+            return (bad.Status, CodeOf(bad), new ToolGraphErrorInfo(CodeOf(bad), bad.Message ?? "The step failed."), iterations);
+        if (recovered?.Recovered is { } was)
+            return (ToolGraphStatus.Succeeded, "fallback", was, iterations);
+        if (iterations is not null && last is not null)
+        {
+            var reason = last.UntilHeld == true ? "until_held" : iterations.Count >= entry.RepeatMax ? "max_reached" : "loop_ended";
+            return (ToolGraphStatus.Succeeded, reason, null, iterations);
+        }
+        return (ToolGraphStatus.Succeeded, null, null, null);
+    }
+
+    // Each item that ran has a slot (its index is the last number of its key); an item that never ran, or failed, is listed in failed.
+    private (string Status, string? Reason, ToolGraphErrorInfo? Error, ToolGraphIterations? Iterations) EachOutcome(
+        ToolGraphStepEntry entry, NodeSettledEntry? settle, IReadOnlyList<(string Key, ToolGraphRunState.Slot Slot)> slots)
+    {
+        if (settle is not { Outcome: GraphNodeOutcome.Succeeded } && slots.Count == 0)
         {
             var (status, reason, error) = Unsettled(entry, settle);
             return (status, reason, error, null);
         }
-        var count = _state.Eaches.Where(pair => Last(pair.Key) == entry.NodeId).Select(static pair => pair.Value.List.GetArrayLength()).DefaultIfEmpty(0).Max();
-        count = Math.Max(count, items.Keys.DefaultIfEmpty(-1).Max() + 1);
-        var failed = Enumerable.Range(0, count).Where(index => items.GetValueOrDefault(index) is not { Status: ToolGraphStatus.Succeeded }).ToList();
+        static int IndexOf(string key) => int.Parse(key[(key.LastIndexOf('.') + 1)..], System.Globalization.CultureInfo.InvariantCulture);
+        var listed = _state.Eaches.Where(pair => Last(pair.Key) == entry.NodeId).Select(static pair => pair.Value.List.GetArrayLength()).DefaultIfEmpty(0).Max();
+        var count = Math.Max(listed, slots.Select(pair => IndexOf(pair.Key) + 1).DefaultIfEmpty(0).Max());
+        var byIndex = slots.GroupBy(pair => IndexOf(pair.Key)).ToDictionary(static group => group.Key, static group => group.Select(static pair => pair.Slot.Record).OfType<ToolGraphStepRecord>().ToList());
+        var failed = new List<int>();
+        ToolGraphStepRecord? firstBad = null;
+        ToolGraphStepRecord? firstRecovered = null;
+        for (var index = 0; index < count; index++)
+        {
+            var records = byIndex.GetValueOrDefault(index) ?? [];
+            if (records.Count != 0 && records.All(static record => record.Status == ToolGraphStatus.Succeeded && record.Recovered is null))
+                continue;
+            failed.Add(index);
+            if (records.FirstOrDefault(static record => record.Status != ToolGraphStatus.Succeeded) is { } bad)
+                firstBad ??= bad;
+            else if (records.FirstOrDefault(static record => record.Recovered is not null) is { } recovered)
+                firstRecovered ??= recovered;
+        }
         var iterations = new ToolGraphIterations(count, count - failed.Count, failed);
         if (failed.Count == 0)
             return (ToolGraphStatus.Succeeded, null, null, iterations);
-        var first = items.GetValueOrDefault(failed[0]);
-        return (ToolGraphStatus.Failed, first?.Code ?? "item_failed",
-            new ToolGraphErrorInfo(first?.Code ?? "item_failed", first?.Message ?? $"{failed.Count} of {count} items did not succeed."), iterations);
+        if (firstBad is null && firstRecovered?.Recovered is { } was)
+            return (ToolGraphStatus.Succeeded, "fallback", was, iterations);
+        var code = firstBad is null ? "item_failed" : CodeOf(firstBad);
+        return (ToolGraphStatus.Failed, code, new ToolGraphErrorInfo(code, firstBad?.Message ?? $"{failed.Count} of {count} items did not succeed."), iterations);
     }
 
     // show: the whole result, or the listed paths; on a list the paths select fields of each item, like pick.
     private JsonElement? Select(ToolGraphStepEntry entry, ToolGraphShow show)
     {
-        if (!_state.TryGetResult(entry.Id ?? entry.NodeId, out var value))
+        if (!_state.TryGetResult(entry, ToolGraphItems.None, out var value))
             return null;
         return show.All || show.Paths.Count == 0 ? value : Pick(value, show.Paths);
     }

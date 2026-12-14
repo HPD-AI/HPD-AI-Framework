@@ -151,6 +151,7 @@ internal sealed partial class ToolGraphCompiler
         public UpstreamRule? Upstream { get; set; }
         public TimeSpan? Delay { get; init; }
         public int? MaxTraversals { get; init; }
+        public bool FollowUnchangedOutput { get; init; }
     }
 
     /// <summary>A list of steps that live together: the plan's, a group's, a branch's or a fallback's.</summary>
@@ -328,6 +329,7 @@ internal sealed partial class ToolGraphCompiler
             Tool = (unit.Step as ToolStep)?.Call,
             Each = unit.Run?.Each is not null,
             Repeat = unit.Run?.Repeat is not null,
+            RepeatMax = unit.Run?.Repeat?.Max,
             ResultNodeId = result,
             ResultKey = result is null ? null : string.Join('.', ResultKeys(unit)),
             FallbackNodeId = unit.Fallback is null ? null : unit.FallbackId,
@@ -407,14 +409,6 @@ internal sealed partial class ToolGraphCompiler
             if (current.AsName == name)
                 return true;
         return false;
-    }
-
-    private static Unit? BinderOf(Unit unit, string name)
-    {
-        for (var current = unit; current is not null; current = current.Container.Owner)
-            if (current.AsName == name)
-                return current;
-        return null;
     }
 
     private IEnumerable<Unit> Dependencies(Unit unit)

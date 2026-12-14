@@ -49,6 +49,7 @@
           "nodes": {
             "steps[1]": {
               "name": "group",
+              "handler": "toolgraph.group",
               "with": {
                 "path": "steps[1]",
                 "as": "item",

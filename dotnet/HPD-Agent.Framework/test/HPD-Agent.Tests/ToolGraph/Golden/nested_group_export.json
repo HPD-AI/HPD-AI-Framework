@@ -9,6 +9,7 @@
     "nodes": {
       "g": {
         "name": "group",
+        "handler": "toolgraph.group",
         "with": {
           "path": "steps[0]",
           "id": "g",
@@ -35,6 +36,7 @@
           "nodes": {
             "inner": {
               "name": "group",
+              "handler": "toolgraph.group",
               "with": {
                 "path": "steps[0].steps[0]",
                 "id": "inner",

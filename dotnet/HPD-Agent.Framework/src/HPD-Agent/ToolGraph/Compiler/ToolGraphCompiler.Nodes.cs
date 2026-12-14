@@ -84,7 +84,8 @@ internal sealed partial class ToolGraphCompiler
         When = edge.When,
         Upstream = edge.Upstream,
         Delay = edge.Delay,
-        MaxTraversals = edge.MaxTraversals
+        MaxTraversals = edge.MaxTraversals,
+        FollowUnchangedOutput = edge.FollowUnchangedOutput
     };
 
     private void AddContainerNodes(Container container, Dictionary<string, NodeConfig> nodes)
@@ -167,17 +168,7 @@ internal sealed partial class ToolGraphCompiler
         // With a loop the way out is the default edge: Graph follows it only when the loop edge does not hold (until holds, or max).
         inner.Edges.Add(new EdgeSpec { From = unit.NodeId, To = ToolGraphKinds.ExitNodeId, IsDefault = repeat is { Max: > 1 } });
         if (repeat is { Max: > 1 } loop)
-        {
-            var (until, _) = ReadWhen(loop.Until, unit, inner, self: unit);
-            inner.Edges.Add(new EdgeSpec
-            {
-                From = unit.NodeId,
-                To = unit.NodeId,
-                When = until is null ? null : Expression.Operator("not", until),
-                MaxTraversals = loop.Max - 1,
-                Delay = loop.Delay is { } delay ? Duration(delay) : null
-            });
-        }
+            inner.Edges.Add(LoopEdge(unit, loop));
         var innerNodes = new Dictionary<string, NodeConfig> { [unit.NodeId] = body };
         if (unit.Fallback is not null)
             innerNodes.Add(unit.FallbackId, Recovery(unit));
@@ -223,12 +214,26 @@ internal sealed partial class ToolGraphCompiler
         });
     }
 
+    // The edge that closes a repeat's loop, the one place repeat is configured on Graph. The runtime evaluates `until` itself (so it can
+    // read outer steps and enclosing items, which a nested graph's edge condition cannot) and writes the verdict under `done`; the
+    // loop runs again while it is false, at most `max` runs. A polling step may return the same output twice, so the edge follows
+    // an unchanged output (Graph's FollowUnchangedOutput).
+    private EdgeSpec LoopEdge(Unit unit, Repeat loop) => new()
+    {
+        From = unit.NodeId,
+        To = unit.NodeId,
+        When = Expression.Operator("not", new PathExpression("$nodes" + Key(unit.NodeId) + "." + ToolGraphKinds.DoneKey)),
+        MaxTraversals = loop.Max - 1,
+        Delay = loop.Delay is { } delay ? Duration(delay) : null,
+        FollowUnchangedOutput = true
+    };
+
     // Where the map reads its list: a field of a node of its own graph, or of an input when the list is another graph's.
     private string MapOver(Unit unit, string each)
     {
         if (!ToolGraphString.TryParse(each, out var parsed, out _) || parsed is not ToolGraphString.WholeReference whole)
             throw new InvalidOperationException($"{unit.Path}: each is not a reference.");
-        return Reference(whole.Path, unit, unit.Container.Scope, self: null, wrap: false) switch
+        return Reference(whole.Path, unit, unit.Container.Scope, wrap: false) switch
         {
             PathExpression p => p.Path,
             _ => throw new InvalidOperationException($"{unit.Path}: each cannot read '{each}'.")
@@ -271,7 +276,8 @@ internal sealed partial class ToolGraphCompiler
             {
                 Id = unit.NodeId,
                 Name = "group",
-                Type = NodeKindConfig.SubGraph,
+                Type = NodeKindConfig.Handler,
+                HandlerName = ToolGraphKinds.Group,
                 SubGraph = BuildGraph(unit.Body!, [.. OutputMembers(unit.Body!).Select(static member => member.NodeId)]),
                 Config = Element(config),
                 Timeout = timeout,

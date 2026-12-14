@@ -90,24 +90,10 @@
               "from": "poll",
               "to": "poll",
               "limit": 2,
+              "followUnchangedOutput": true,
               "when": {
                 "not": [
-                  {
-                    "all": [
-                      {
-                        "equals": [
-                          "${$nodes.poll.output.status}",
-                          "Succeeded"
-                        ]
-                      },
-                      {
-                        "gt": [
-                          "${$input[\"open.output\"].total}",
-                          0
-                        ]
-                      }
-                    ]
-                  }
+                  "${$nodes.poll.done}"
                 ]
               }
             },

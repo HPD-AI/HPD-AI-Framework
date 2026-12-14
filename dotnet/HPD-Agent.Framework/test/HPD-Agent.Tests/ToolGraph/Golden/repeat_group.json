@@ -27,6 +27,7 @@
           "nodes": {
             "g": {
               "name": "group",
+              "handler": "toolgraph.group",
               "with": {
                 "path": "steps[0]",
                 "id": "g",
@@ -106,14 +107,10 @@
               "from": "g",
               "to": "g",
               "limit": 2,
+              "followUnchangedOutput": true,
               "when": {
                 "not": [
-                  {
-                    "equals": [
-                      "${$nodes.g.output.status}",
-                      "Succeeded"
-                    ]
-                  }
+                  "${$nodes.g.done}"
                 ]
               },
               "delay": "00:00:01"

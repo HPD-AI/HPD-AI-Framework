@@ -83,13 +83,10 @@
               "from": "r",
               "to": "r",
               "limit": 1,
+              "followUnchangedOutput": true,
               "when": {
                 "not": [
-                  {
-                    "isNotEmpty": [
-                      "${$input.item.labels}"
-                    ]
-                  }
+                  "${$nodes.r.done}"
                 ]
               }
             },

@@ -29,6 +29,7 @@
       },
       "g": {
         "name": "group",
+        "handler": "toolgraph.group",
         "with": {
           "path": "steps[1]",
           "id": "g",
@@ -69,6 +70,7 @@
             },
             "steps[1].steps[1]": {
               "name": "group",
+              "handler": "toolgraph.group",
               "with": {
                 "path": "steps[1].steps[1]",
                 "onError": "skipDependents"

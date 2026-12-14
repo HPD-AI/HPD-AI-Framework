@@ -23,40 +23,36 @@ internal static class ToolGraphRun
         var runtime = new ToolGraphRuntime(compilation, catalog, scope, options, options.PlanId ?? Guid.NewGuid().ToString("N"));
         var graph = new GraphConfigCompiler().Compile(compilation.Graph);
 
-        var handlers = new[] { ToolGraphKinds.Call, ToolGraphKinds.Data, ToolGraphKinds.Value, ToolGraphKinds.Choose, ToolGraphKinds.Branch, ToolGraphKinds.Join, ToolGraphKinds.Fallback }
-            .Select(name => (IGraphNodeHandler<GraphContext>)new ToolGraphHandler(name, runtime)).ToArray();
+        runtime.Handlers = [.. new[] { ToolGraphKinds.Call, ToolGraphKinds.Data, ToolGraphKinds.Value, ToolGraphKinds.Group, ToolGraphKinds.Choose, ToolGraphKinds.Branch, ToolGraphKinds.Join, ToolGraphKinds.Fallback }
+            .Select(name => (IGraphNodeHandler<GraphContext>)new ToolGraphHandler(name, runtime))];
         var executor = new ToolGraphReadySetExecutor(runtime);
-        // Nested graphs (groups, items, loops) run in orchestrators that find the executor through the services.
-        var services = new RunServices(handlers, executor);
-        var skips = new ToolGraphSkips();
+        var services = new RunServices(runtime.Handlers);
         var store = new InMemoryGraphJournalStore();
         var executionId = runtime.PlanId;
         var cancelled = false;
+        var timedOut = false;
         try
         {
-            var context = new GraphContext(executionId, graph, services) { EventCoordinator = skips.Coordinator };
+            // The plan's deadline is the graph's ExecutionTimeout (the plan's own, else the default, capped by the host's ceiling): it
+            // cancels the running calls. Inner calls keep their own per-call timeout.
+            // TODO: approval waits count against it. Whether they should is the host's call (048 9.10), but pausing the deadline needs a
+            // signal from the permission middleware that a plan call is waiting; there is none, so every wait counts for now.
+            var context = new GraphContext(executionId, graph, services) { EventCoordinator = runtime.Skips.Coordinator };
             await new GraphOrchestrator<GraphContext>(services, journalStore: store, readySetExecutor: executor)
                 .ExecuteAsync(context, cancellationToken).ConfigureAwait(false);
         }
         catch (OperationCanceledException)
         {
-            cancelled = true;
+            // The caller's token is a cancellation; anything else that cancelled the graph is its deadline.
+            cancelled = cancellationToken.IsCancellationRequested;
+            timedOut = !cancelled && !runtime.Stopped;
         }
         catch (Exception)
         {
             // A step stopped the plan (onError stop) or Graph gave up on it: the journal and the records say how far it got.
         }
-        await skips.DisposeAsync().ConfigureAwait(false);
+        await runtime.Skips.DisposeAsync().ConfigureAwait(false);
         var journal = await store.ReadAsync(executionId, 0, CancellationToken.None).ConfigureAwait(false);
-        return new ToolGraphResultBuilder(runtime, journal, skips, cancelled).Build();
-    }
-
-    // The orchestrator finds its handlers through its services; a run supplies its own.
-    private sealed class RunServices(IGraphNodeHandler<GraphContext>[] handlers, IGraphReadySetExecutor executor) : IServiceProvider
-    {
-        public object? GetService(Type serviceType) =>
-            serviceType == typeof(IEnumerable<IGraphNodeHandler<GraphContext>>) ? handlers
-            : serviceType == typeof(IGraphReadySetExecutor) ? executor
-            : null;
+        return new ToolGraphResultBuilder(runtime, journal, cancelled, timedOut).Build();
     }
 }

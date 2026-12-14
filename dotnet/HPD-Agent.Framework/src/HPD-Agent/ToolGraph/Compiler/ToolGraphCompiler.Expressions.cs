@@ -18,7 +18,7 @@ internal sealed partial class ToolGraphCompiler
     /// <c>{node}.{key}</c>): <c>${$input["open.output"].total}</c>; a step inside a group is read from the group's outputs, which
     /// name the steps read from outside (see <see cref="OutputMembers"/>).
     /// </summary>
-    private (Expression? When, UpstreamRule? Upstream) ReadWhen(JsonElement? when, Unit owner, Scope scope, Unit? self = null)
+    private (Expression? When, UpstreamRule? Upstream) ReadWhen(JsonElement? when, Unit owner, Scope scope)
     {
         if (when is not { ValueKind: not (JsonValueKind.Null or JsonValueKind.Undefined) } element)
             return (null, null);
@@ -27,7 +27,7 @@ internal sealed partial class ToolGraphCompiler
         node = StripUpstream(node, ref rule);
         if (node is null)
             return (null, rule);
-        return (Rewrite(ExpressionJson.Read(node), owner, scope, self, 0), rule);
+        return (Rewrite(ExpressionJson.Read(node), owner, scope, 0), rule);
     }
 
     private static JsonNode? StripUpstream(JsonNode? node, ref UpstreamRule? rule)
@@ -68,44 +68,40 @@ internal sealed partial class ToolGraphCompiler
         var other => throw new InvalidOperationException($"upstream '{other}' is not a rule.")
     };
 
-    private Expression Rewrite(Expression expression, Unit owner, Scope scope, Unit? self, int perItem)
+    private Expression Rewrite(Expression expression, Unit owner, Scope scope, int perItem)
     {
         switch (expression)
         {
             case PathExpression path:
-                return Reference(ToolGraphPath.FromExpression(path.Parsed), owner, scope, self, wrap: true);
+                return Reference(ToolGraphPath.FromExpression(path.Parsed), owner, scope, wrap: true);
             case ItemExpression item:
                 // Inside a per-item operand it is the operator's own item; elsewhere it is the item of the each around the step.
-                return perItem > 0 ? item : Reference(ToolGraphPath.FromReference(ExpressionReference.Collect(item)[0]), owner, scope, self, wrap: true);
+                return perItem > 0 ? item : Reference(ToolGraphPath.FromReference(ExpressionReference.Collect(item)[0]), owner, scope, wrap: true);
             case TextExpression text:
-                return new TextExpression([.. text.Parts.Select(part => part is LiteralExpression ? part : Rewrite(part, owner, scope, self, perItem))]);
+                return new TextExpression([.. text.Parts.Select(part => part is LiteralExpression ? part : Rewrite(part, owner, scope, perItem))]);
             case OperatorExpression op:
                 var descriptor = _registry.Find(op.Operator);
                 var arguments = new List<Expression>(op.Arguments.Count);
                 for (var index = 0; index < op.Arguments.Count; index++)
-                    arguments.Add(Rewrite(op.Arguments[index], owner, scope, self, descriptor?.IsPerItem(index) == true ? perItem + 1 : perItem));
+                    arguments.Add(Rewrite(op.Arguments[index], owner, scope, descriptor?.IsPerItem(index) == true ? perItem + 1 : perItem));
                 return new OperatorExpression(op.Operator, arguments, op.Options);
             default:
                 return expression;
         }
     }
 
-    /// <summary>Where Graph reads what a plan reference names (see <see cref="Rewrite"/>); <paramref name="self"/> is the step whose own id means its latest result.</summary>
-    private Expression Reference(ToolGraphPath path, Unit owner, Scope scope, Unit? self, bool wrap)
+    /// <summary>Where Graph reads what a plan reference names (see <see cref="Rewrite"/>).</summary>
+    private Expression Reference(ToolGraphPath path, Unit owner, Scope scope, bool wrap)
     {
         var name = path.Scope;
         // The item of an each is the input `item` of its processor graph, and every graph nested in it is given the inputs of the
-        // graph around it. A loop inside a map item reads its own item; another each's item is shadowed there.
-        var inMapItem = self is not null && self.Run?.Each is not null;
+        // graph around it.
         if (IsBoundName(owner, name))
         {
-            if (inMapItem && BinderOf(owner, name) != owner)
-                throw NotSupported(owner, $"'{path.Text}' reads the item of an enclosing each from the loop of an each (6.5c)");
             return new PathExpression("$input.item" + Tail(path.Segments, 0));
         }
 
-        var own = self is not null && name == self.Id;
-        var target = own ? self! : _byId.GetValueOrDefault(name)
+        var target = _byId.GetValueOrDefault(name)
             ?? throw new InvalidOperationException($"{owner.Path}: '{path.Text}' starts with '{name}', which is not a step id.");
         if (target.IsChoose)
             throw new InvalidOperationException($"{owner.Path}: '{path.Text}' reads a choose step, which has no result.");
@@ -114,16 +110,14 @@ internal sealed partial class ToolGraphCompiler
         // is the dependency's, from `source` (the step itself, or the group that finishes with it) in the graph that holds both.
         var source = target;
         var fromInput = false;
-        if (!own && Lift(owner, target) is { } lifted)
+        if (Lift(owner, target) is { } lifted)
         {
             source = lifted.From;
             fromInput = lifted.Common.Scope != scope;
-            if (fromInput && inMapItem && lifted.Common.Scope == owner.Container.Scope)
-                throw NotSupported(owner, $"'{path.Text}' reads '{name}' from the loop of an each, and Graph passes a map item only the item (6.5c)");
         }
         var location = source == target ? [] : Locate(source, target);
 
-        if (own || target.Run?.Each is null)
+        if (target.Run?.Each is null)
             return new PathExpression(Build(source, fromInput, [.. location, .. ResultKeys(target)]) + Tail(path.Segments, 0));
 
         // The results of an each are a list of one outputs object per item: item i is results[i], and its result is under the

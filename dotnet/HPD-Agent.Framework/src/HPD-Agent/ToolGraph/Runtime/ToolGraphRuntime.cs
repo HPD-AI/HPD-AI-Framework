@@ -1,9 +1,15 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using HPD.Agent.Middleware;
+using System.Collections.Concurrent;
 using HPD.Graph.Abstractions.Execution;
 using HPD.Graph.Abstractions.Graph;
+using HPD.Graph.Abstractions.Handlers;
+using HPD.Graph.Abstractions.Journal;
+using HPD.Graph.Core.Context;
 using HPD.Graph.Core.Expressions;
+using HPD.Graph.Core.Journal;
+using HPD.Graph.Core.Orchestration;
 using Microsoft.Extensions.AI;
 
 namespace HPD.Agent.ToolGraph;
@@ -46,12 +52,24 @@ internal sealed class ToolGraphNodeRun(string path, Node node, ToolGraphStepEntr
 
     public FunctionCallContent? Content { get; set; }
     public PlanLink? Link { get; set; }
+
+    /// <summary>The run of the step in a loop (Graph's iteration), counted on from the run of the step this one is inside.</summary>
+    public int Attempt { get; init; }
 }
+
+/// <summary>How long a layer's calls took once submitted: every call of a group is answered when the slowest is (6.6 evaluation data).</summary>
+/// <param name="Kind">Plan layer or each items.</param>
+/// <param name="Calls">The calls of the group.</param>
+/// <param name="Elapsed">From submission until the group's results arrived: what its fastest call waited at most for the slowest.</param>
+internal sealed record ToolGraphLayerTiming(InvocationGroupKind Kind, int Calls, TimeSpan Elapsed);
 
 /// <summary>The state and services one run shares between its executor and its handlers.</summary>
 internal sealed class ToolGraphRuntime
 {
     private readonly AsyncLocal<ToolGraphNodeRun?> _current = new();
+
+    private readonly CancellationTokenSource _stop = new();
+    private int _subRuns;
 
     public ToolGraphRuntime(
         ToolGraphCompilation compilation, IToolGraphCatalog catalog, IPlanInvocationScope scope, ToolGraphRunOptions options, string planId)
@@ -82,21 +100,83 @@ internal sealed class ToolGraphRuntime
         set => _current.Value = value;
     }
 
-    public bool Ended => State.Terminated || Options.IsTerminated?.Invoke() == true;
+    /// <summary>Why Graph skipped nodes, from its events.</summary>
+    public ToolGraphSkips Skips { get; } = new();
 
-    /// <summary>The items of the eaches around a node, read from its journal path (<c>many/3/many</c>: item 3 of the map <c>many</c>).</summary>
-    public ToolGraphItems ItemsOf(string path)
+    /// <summary>The handlers of every node kind a plan uses, shared by the plan's graph and by the graphs groups and fallbacks run.</summary>
+    public IGraphNodeHandler<GraphContext>[] Handlers { get; set; } = [];
+
+    /// <summary>The journals of the graphs groups and fallbacks ran (their steps are not in the plan's own journal).</summary>
+    public ConcurrentQueue<IReadOnlyList<GraphJournalEntry>> SubJournals { get; } = new();
+
+    /// <summary>How long each submitted group took, in submission order.</summary>
+    public ConcurrentQueue<ToolGraphLayerTiming> LayerTimings { get; } = new();
+
+    /// <summary>Cancelled when a step with <c>onError: stop</c> failed: the calls still running are cancelled.</summary>
+    public CancellationToken StopToken => _stop.Token;
+
+    public bool Stopped => _stop.IsCancellationRequested;
+
+    public void Stop() => _stop.Cancel();
+
+    public bool Ended => State.Terminated || Stopped || Options.IsTerminated?.Invoke() == true;
+
+    /// <summary>
+    /// Runs the steps of a group or a fallback as a graph of their own, with the inputs of the node that holds them, inside the run's
+    /// executor. Returns the context, whose channels hold the results of its nodes. Its journal is kept for the result.
+    /// </summary>
+    public async Task<GraphContext> RunInnerAsync(
+        HPD.Graph.Abstractions.Graph.Graph inner, GraphContext outer, HandlerInputs inputs, ToolGraphNodeRun holder, CancellationToken cancellationToken)
+    {
+        var executor = new ToolGraphReadySetExecutor(this, holder.Items, holder.Attempt);
+        var services = new RunServices(Handlers);
+        var store = new InMemoryGraphJournalStore();
+        var id = $"{PlanId}:{Interlocked.Increment(ref _subRuns)}";
+        var context = new GraphContext(id, inner, services) { EventCoordinator = Skips.Coordinator };
+        foreach (var name in outer.Channels.ChannelNames.Where(static name => name.StartsWith("input:", StringComparison.Ordinal)).ToList())
+        {
+            if (outer.Channels[name].Get<object>() is { } value)
+                context.Channels[name].Set(value);
+        }
+        foreach (var input in inputs.GetAll())
+            context.Channels[$"input:{input.Key}"].Set(input.Value);
+        try
+        {
+            await new GraphOrchestrator<GraphContext>(services, journalStore: store, readySetExecutor: executor)
+                .ExecuteAsync(context, cancellationToken).ConfigureAwait(false);
+        }
+        finally
+        {
+            SubJournals.Enqueue(await store.ReadAsync(id, 0, CancellationToken.None).ConfigureAwait(false));
+        }
+        return context;
+    }
+
+    /// <summary>
+    /// The items of the eaches around a node: those of the graph it is in (<paramref name="outer"/>: a group's or fallback's step
+    /// inside an item), then those its journal path says (<c>many/3/many</c>: item 3 of the map <c>many</c>).
+    /// </summary>
+    public ToolGraphItems ItemsOf(string path, ToolGraphItems outer)
     {
         var segments = path.Split('/');
-        var bound = new List<(string, JsonElement, int)>();
+        var bound = new List<(string, JsonElement, int, string)>();
         for (var index = 0; index < segments.Length - 1; index++)
         {
             var prefix = string.Join('/', segments.Take(index + 1));
-            if (State.Eaches.TryGetValue(prefix, out var each) && int.TryParse(segments[index + 1], out var item) && item < each.List.GetArrayLength())
-                bound.Add((ToolGraphItems.BoundName(each.As), each.List[item], item));
+            if (State.Eaches.TryGetValue(EachKey(outer, prefix), out var each) && int.TryParse(segments[index + 1], out var item) && item < each.List.GetArrayLength())
+                bound.Add((ToolGraphItems.BoundName(each.As), each.List[item], item, segments[index]));
         }
-        return bound.Count == 0 ? ToolGraphItems.None : new ToolGraphItems(bound);
+        return outer.Then(bound.Count == 0 ? ToolGraphItems.None : new ToolGraphItems(bound));
     }
+
+    /// <summary>Where the list of an each is kept: by the items around it and its journal path (a graph of a group runs again in every item).</summary>
+    public static string EachKey(ToolGraphItems outer, string path) => outer.Key + "|" + path;
+}
+
+/// <summary>What the orchestrators of a run find their handlers through (nested graphs keep the executor of the graph around them).</summary>
+internal sealed class RunServices(IGraphNodeHandler<GraphContext>[] handlers) : IServiceProvider
+{
+    public object? GetService(Type serviceType) => serviceType == typeof(IEnumerable<IGraphNodeHandler<GraphContext>>) ? handlers : null;
 }
 
 /// <summary>Checks bound arguments against the tool's own contract (048 section 6, check 4).</summary>

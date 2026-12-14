@@ -62,14 +62,10 @@
               "from": "poll",
               "to": "poll",
               "limit": 4,
+              "followUnchangedOutput": true,
               "when": {
                 "not": [
-                  {
-                    "equals": [
-                      "${$nodes.poll.output.status}",
-                      "Succeeded"
-                    ]
-                  }
+                  "${$nodes.poll.done}"
                 ]
               },
               "delay": "00:00:05"

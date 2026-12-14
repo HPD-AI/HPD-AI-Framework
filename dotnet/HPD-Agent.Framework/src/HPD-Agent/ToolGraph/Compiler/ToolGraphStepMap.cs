@@ -72,6 +72,9 @@ internal sealed record ToolGraphStepEntry(
     /// <summary>Whether the step repeats (<c>repeat</c>).</summary>
     public bool Repeat { get; init; }
 
+    /// <summary>For a repeated step, the most runs <c>repeat.max</c> allows.</summary>
+    public int? RepeatMax { get; init; }
+
     /// <summary>
     /// The node whose output holds the step's result (what a reference to the step reads), and the output key it is under.
     /// Null for a <c>choose</c> step, which has no result of its own.

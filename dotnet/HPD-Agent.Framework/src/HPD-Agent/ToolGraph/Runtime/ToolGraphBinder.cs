@@ -17,12 +17,28 @@ internal sealed class ToolGraphItems
 {
     public static ToolGraphItems None { get; } = new([]);
 
-    public ToolGraphItems(IReadOnlyList<(string Name, JsonElement Value, int Index)> items) => Bound = items;
+    public ToolGraphItems(IReadOnlyList<(string Name, JsonElement Value, int Index, string Node)> items) => Bound = items;
 
-    public IReadOnlyList<(string Name, JsonElement Value, int Index)> Bound { get; }
+    /// <summary>The eaches around a step, outermost first: the name the item is bound to, the item, its index and the id of the each's node.</summary>
+    public IReadOnlyList<(string Name, JsonElement Value, int Index, string Node)> Bound { get; }
 
     /// <summary>The index of the innermost item, or null outside an each.</summary>
     public int? Index => Bound.Count == 0 ? null : Bound[^1].Index;
+
+    /// <summary>The indexes of the items around a step, <c>1.3</c> for item 3 of an each inside item 1 of another; empty outside an each.</summary>
+    public string Key => string.Join('.', Bound.Select(static item => item.Index));
+
+    /// <summary>This chain followed by the items of an each nested in it (a group's steps, a fallback's steps).</summary>
+    public ToolGraphItems Then(ToolGraphItems inner) => inner.Bound.Count == 0 ? this : Bound.Count == 0 ? inner : new ToolGraphItems([.. Bound, .. inner.Bound]);
+
+    /// <summary>The index of the item of the each with this node id, or null when the step is not inside it.</summary>
+    public int? IndexOf(string node)
+    {
+        for (var index = Bound.Count - 1; index >= 0; index--)
+            if (Bound[index].Node == node)
+                return Bound[index].Index;
+        return null;
+    }
 
     /// <summary>
     /// The name an item is bound under. Graph reads a path starting at <c>item</c> as the current item of a list operator, so an
@@ -54,7 +70,7 @@ internal sealed class ToolGraphBinder(ToolGraphRunState state, ExpressionRegistr
                     return true;
                 }
             }
-            if (state.TryGetResult(key, out var result))
+            if (state.TryGetResult(key, items, out var result))
             {
                 value = result;
                 return true;

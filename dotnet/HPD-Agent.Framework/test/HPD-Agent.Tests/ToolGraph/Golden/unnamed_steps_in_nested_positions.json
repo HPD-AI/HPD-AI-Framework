@@ -26,6 +26,7 @@
       },
       "steps[1]": {
         "name": "group",
+        "handler": "toolgraph.group",
         "with": {
           "path": "steps[1]",
           "onError": "skipDependents"
@@ -114,6 +115,7 @@
             },
             "steps[1].steps[1].choose[0].steps[1]": {
               "name": "group",
+              "handler": "toolgraph.group",
               "with": {
                 "path": "steps[1].steps[1].choose[0].steps[1]",
                 "onError": "skipDependents"

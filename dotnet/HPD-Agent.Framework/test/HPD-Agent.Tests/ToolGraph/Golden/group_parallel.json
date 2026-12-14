@@ -9,6 +9,7 @@
     "nodes": {
       "steps[0]": {
         "name": "group",
+        "handler": "toolgraph.group",
         "with": {
           "path": "steps[0]",
           "onError": "skipDependents",

@@ -25,11 +25,8 @@ internal sealed class ToolGraphSkips : IAsyncDisposable
         {
             await foreach (var graphEvent in _inbox.Reader.ReadAllAsync().ConfigureAwait(false))
             {
-                // A node skipped for a failed ancestor is reported only as a completed node whose result is the skip.
                 if (graphEvent is NodeSkippedEvent skipped)
                     _skips[skipped.NodeId] = (skipped.Code, skipped.Dependency);
-                else if (graphEvent is NodeExecutionCompletedEvent { Result: NodeExecutionResult.Skipped skip } completed)
-                    _skips[completed.NodeId] = (skip.Reason, skip.Dependency);
             }
         });
     }

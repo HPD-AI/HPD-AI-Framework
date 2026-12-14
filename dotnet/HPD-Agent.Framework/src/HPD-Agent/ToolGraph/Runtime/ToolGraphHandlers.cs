@@ -30,9 +30,10 @@ internal sealed class ToolGraphHandler(string name, ToolGraphRuntime runtime) : 
                 return Evaluate(run, () => runtime.Binder.Evaluate(ToolGraphDataSteps.ToExpression(run.Node.Config!.Value), run.Items));
             case ToolGraphKinds.Value when run is not null:
                 return Evaluate(run, () => runtime.Binder.Evaluate(JsonNode.Parse(run.Node.Config!.Value.GetProperty("value").GetRawText())!, run.Items));
-            case ToolGraphKinds.Fallback:
-                // 6.5c: the fallback steps run as a graph of their own, with the outer values they read as its inputs.
-                return Failed(new ToolGraphStepException("not_supported", "onError fallback runs in 6.5c."));
+            case ToolGraphKinds.Group when run is not null:
+                return await GroupAsync(context, inputs, run, cancellationToken).ConfigureAwait(false);
+            case ToolGraphKinds.Fallback when run is not null:
+                return await FallbackAsync(context, inputs, run, cancellationToken).ConfigureAwait(false);
             case ToolGraphKinds.Choose or ToolGraphKinds.Branch or ToolGraphKinds.Join:
                 return Success(new Dictionary<string, object>());
             default:
@@ -44,14 +45,41 @@ internal sealed class ToolGraphHandler(string name, ToolGraphRuntime runtime) : 
     {
         try
         {
-            var value = compute();
-            runtime.State.Record(run.Step.NodeId, ItemOf(run), value, new ToolGraphStepRecord(ToolGraphStatus.Succeeded));
-            return Success(new Dictionary<string, object> { [ToolGraphKinds.OutputKey] = value });
+            return Succeed(run, compute());
         }
         catch (ToolGraphStepException error)
         {
             return Fail(run, error);
         }
+    }
+
+    // A run that succeeded: its result is recorded, and a repeated step says whether its `until` holds (the loop edge reads it).
+    private NodeExecutionResult Succeed(ToolGraphNodeRun run, JsonElement? value, Dictionary<string, object>? outputs = null)
+    {
+        runtime.State.Record(run.Step.NodeId, run.Items, value, new ToolGraphStepRecord(ToolGraphStatus.Succeeded));
+        outputs ??= new Dictionary<string, object> { [ToolGraphKinds.OutputKey] = value ?? ToolGraphJson.Null };
+        if (!IsRepeat(run))
+            return Success(outputs);
+        try
+        {
+            outputs[ToolGraphKinds.DoneKey] = Until(run);
+            return Success(outputs);
+        }
+        catch (ToolGraphStepException error)
+        {
+            return Fail(run, error);
+        }
+    }
+
+    private static bool IsRepeat(ToolGraphNodeRun run) => run.Node.Config is { } config && config.TryGetProperty("repeat", out _);
+
+    // Whether `until` holds after the run just recorded; the step's own id reads its latest result.
+    private bool Until(ToolGraphNodeRun run)
+    {
+        var until = JsonNode.Parse(run.Node.Config!.Value.GetProperty("repeat").GetProperty("until").GetRawText())!;
+        var held = runtime.Binder.Test(until, run.Items);
+        runtime.State.MarkUntil(run.Step.NodeId, run.Items, held);
+        return held;
     }
 
     private async Task<NodeExecutionResult> CallAsync(ToolGraphNodeRun run, CancellationToken cancellationToken)
@@ -62,11 +90,16 @@ internal sealed class ToolGraphHandler(string name, ToolGraphRuntime runtime) : 
         ToolInvocationResult result;
         try
         {
-            result = await run.Batch!.Add(run).WaitAsync(cancellationToken).ConfigureAwait(false);
+            using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, runtime.StopToken);
+            result = await run.Batch!.Add(run).WaitAsync(linked.Token).ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
             throw;
+        }
+        catch (OperationCanceledException) when (runtime.Stopped)
+        {
+            return Fail(run, new ToolGraphStepException("cancelled", "The plan was stopped by another step."));
         }
         catch (ToolGraphStepException error)
         {
@@ -84,9 +117,88 @@ internal sealed class ToolGraphHandler(string name, ToolGraphRuntime runtime) : 
             return Fail(run, failure);
         }
 
-        var value = result.Payload.Json ?? ToolGraphJson.ToElement(result.Payload.Text);
-        runtime.State.Record(run.Step.NodeId, ItemOf(run), value, new ToolGraphStepRecord(ToolGraphStatus.Succeeded));
-        return Success(new Dictionary<string, object> { [ToolGraphKinds.OutputKey] = value });
+        return Succeed(run, result.Payload.Json ?? ToolGraphJson.ToElement(result.Payload.Text));
+    }
+
+    // A group: its steps run as a graph of their own. It fails when a step in it failed and nothing took the failure (a fallback
+    // that succeeded, onError continue); its result is the last step's.
+    private async Task<NodeExecutionResult> GroupAsync(GraphContext context, HandlerInputs inputs, ToolGraphNodeRun run, CancellationToken cancellationToken)
+    {
+        var graph = run.Node.SubGraph!;
+        var inner = await runtime.RunInnerAsync(graph, context, inputs, run, cancellationToken).ConfigureAwait(false);
+        if (FirstFailure(graph, inner) is { } failure)
+            return Fail(run, new ToolGraphStepException(failure.ErrorCode ?? "error", $"{failure.Where}: {failure.Failure.Exception.Message}"));
+        return Succeed(run, null, GroupOutputs(graph, inner));
+    }
+
+    private static (string Where, NodeExecutionResult.Failure Failure, string? ErrorCode)? FirstFailure(HPD.Graph.Abstractions.Graph.Graph graph, GraphContext inner)
+    {
+        foreach (var node in graph.Nodes.Where(static node => !node.RecoveryOnly))
+        {
+            if (inner.Channels.Contains($"node_result:{node.Id}") && inner.Channels[$"node_result:{node.Id}"].Get<NodeExecutionResult>() is NodeExecutionResult.Failure failure)
+                return (node.Id, failure, failure.ErrorCode);
+        }
+        return null;
+    }
+
+    // What an inner graph produced, as Graph's own sub-graph does: the outputs of its one output node, or an object of them by node id.
+    private static Dictionary<string, object> GroupOutputs(HPD.Graph.Abstractions.Graph.Graph graph, GraphContext inner)
+    {
+        var ids = graph.OutputNodes is { Count: > 0 } named ? named : [.. graph.Edges.Where(edge => edge.To == graph.ExitNodeId).Select(static edge => edge.From).Distinct()];
+        var produced = new List<(string Id, Dictionary<string, object> Values)>();
+        foreach (var id in ids)
+        {
+            var channel = $"node_result:{id}";
+            if (inner.Channels.Contains(channel) && inner.Channels[channel].Get<NodeExecutionResult>() is NodeExecutionResult.Success success && success.PortOutputs.TryGetValue(0, out var values))
+                produced.Add((id, values));
+        }
+        return produced.Count switch
+        {
+            0 => new Dictionary<string, object>(),
+            1 => new Dictionary<string, object>(produced[0].Values),
+            _ => produced.ToDictionary(static item => item.Id, static item => (object)item.Values)
+        };
+    }
+
+    // The recovery node of a step that failed: the fallback steps run as a graph of their own, with the failed step's items around
+    // them. Its last step's result replaces the failed step's (an item's slot inside an each); the failure stays in the record.
+    private async Task<NodeExecutionResult> FallbackAsync(GraphContext context, HandlerInputs inputs, ToolGraphNodeRun primary, CancellationToken cancellationToken)
+    {
+        var failed = runtime.State.RecordOf(primary.Step.NodeId, primary.Items);
+        var original = new ToolGraphErrorInfo(failed?.Code ?? "error", failed?.Message ?? "The step failed.");
+        if (runtime.Ended)
+            return Failed(new ToolGraphStepException(original.Code, original.Message));
+
+        var node = context.Graph.GetNode(primary.Node.ErrorPolicy!.FallbackNodeId!)!;
+        var graph = node.SubGraph!;
+        var inner = await runtime.RunInnerAsync(graph, context, inputs, primary, cancellationToken).ConfigureAwait(false);
+        var last = node.Config is { } config && config.TryGetProperty("result", out var id) ? runtime.Compilation.Steps.ByNodeId(id.GetString()!) : null;
+
+        JsonElement value = default;
+        var problem = FirstFailure(graph, inner) is { } failure ? $"{failure.Where}: {failure.Failure.Exception.Message}"
+            : last is null || !runtime.State.TryGetResult(last, primary.Items, out value) ? "the fallback has no result" : null;
+        if (problem is not null)
+        {
+            // The step fails with both reasons.
+            var message = $"{original.Message}; the fallback failed too ({problem})";
+            runtime.State.Amend(primary.Step.NodeId, primary.Items, null, new ToolGraphStepRecord(ToolGraphStatus.Failed, original.Code, message));
+            return Failed(new ToolGraphStepException(original.Code, message));
+        }
+
+        runtime.State.Amend(primary.Step.NodeId, primary.Items, value, new ToolGraphStepRecord(ToolGraphStatus.Succeeded, Recovered: original));
+        var outputs = new Dictionary<string, object> { [ToolGraphKinds.OutputKey] = value };
+        if (IsRepeat(primary))
+        {
+            try
+            {
+                outputs[ToolGraphKinds.DoneKey] = Until(primary);
+            }
+            catch (ToolGraphStepException error)
+            {
+                return Failed(error);
+            }
+        }
+        return Success(outputs);
     }
 
     // Typed outcomes to step errors (048 9.5): the disposition names the failure, the payload or reason says what happened.
@@ -116,8 +228,6 @@ internal sealed class ToolGraphHandler(string name, ToolGraphRuntime runtime) : 
         return new ToolGraphStepException(outcome.ReasonCode is { } specific && code == "denied" ? specific : code, message);
     }
 
-    private static int? ItemOf(ToolGraphNodeRun run) => run.Step.Each ? run.Items.Index : null;
-
     private NodeExecutionResult Fail(ToolGraphNodeRun run, ToolGraphStepException error)
     {
         var status = error.Code == "effect_unknown" ? ToolGraphStatus.EffectUnknown : ToolGraphStatus.Failed;
@@ -130,10 +240,16 @@ internal sealed class ToolGraphHandler(string name, ToolGraphRuntime runtime) : 
             {
                 [ErrorKey] = new Dictionary<string, object?> { ["code"] = error.Code, ["message"] = error.Message }
             });
-            runtime.State.Record(run.Step.NodeId, ItemOf(run), written, record);
-            return Success(new Dictionary<string, object> { [ErrorKey] = written.GetProperty(ErrorKey) });
+            runtime.State.Record(run.Step.NodeId, run.Items, written, record);
+            var outputs = new Dictionary<string, object> { [ErrorKey] = written.GetProperty(ErrorKey) };
+            if (IsRepeat(run))
+                outputs[ToolGraphKinds.DoneKey] = true;
+            return Success(outputs);
         }
-        runtime.State.RecordFailure(run.Step.NodeId, ItemOf(run), record);
+        runtime.State.Record(run.Step.NodeId, run.Items, null, record);
+        // The plan stops here: the calls still running are cancelled and nothing more is admitted.
+        if (onError == "stop")
+            runtime.Stop();
         return Failed(error);
     }
 
