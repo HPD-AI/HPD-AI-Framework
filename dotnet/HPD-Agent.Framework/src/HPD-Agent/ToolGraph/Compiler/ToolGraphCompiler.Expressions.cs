@@ -238,7 +238,7 @@ internal sealed partial class ToolGraphCompiler
                     continue;
                 for (var current = target.Container; current != lifted.Common; current = current.Parent!)
                     if (current.Kind == ContainerKind.Fallback)
-                        throw NotSupported(unit, $"'{path.Text}' reads a step inside an onError fallback from outside it (6.5c)");
+                        throw NotSupported(unit, $"'{path.Text}' reads a step inside an onError fallback from outside it; read the step that has the fallback, whose result is the fallback's");
                 target.Exported = true;
             }
         }

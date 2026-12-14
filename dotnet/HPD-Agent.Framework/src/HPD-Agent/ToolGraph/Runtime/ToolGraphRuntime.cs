@@ -3,6 +3,7 @@ using System.Text.Json.Nodes;
 using HPD.Agent.Middleware;
 using System.Collections.Concurrent;
 using HPD.Graph.Abstractions.Execution;
+using HPD.Graph.Abstractions.Expressions;
 using HPD.Graph.Abstractions.Graph;
 using HPD.Graph.Abstractions.Handlers;
 using HPD.Graph.Abstractions.Journal;
@@ -129,7 +130,7 @@ internal sealed class ToolGraphRuntime
         HPD.Graph.Abstractions.Graph.Graph inner, GraphContext outer, HandlerInputs inputs, ToolGraphNodeRun holder, CancellationToken cancellationToken)
     {
         var executor = new ToolGraphReadySetExecutor(this, holder.Items, holder.Attempt);
-        var services = new RunServices(Handlers);
+        var services = new RunServices(Handlers, Registry.Functions);
         var store = new InMemoryGraphJournalStore();
         var id = $"{PlanId}:{Interlocked.Increment(ref _subRuns)}";
         var context = new GraphContext(id, inner, services) { EventCoordinator = Skips.Coordinator };
@@ -174,9 +175,12 @@ internal sealed class ToolGraphRuntime
 }
 
 /// <summary>What the orchestrators of a run find their handlers through (nested graphs keep the executor of the graph around them).</summary>
-internal sealed class RunServices(IGraphNodeHandler<GraphContext>[] handlers) : IServiceProvider
+internal sealed class RunServices(IGraphNodeHandler<GraphContext>[] handlers, IEnumerable<IGraphFunction> functions) : IServiceProvider
 {
-    public object? GetService(Type serviceType) => serviceType == typeof(IEnumerable<IGraphNodeHandler<GraphContext>>) ? handlers : null;
+    public object? GetService(Type serviceType) =>
+        serviceType == typeof(IEnumerable<IGraphNodeHandler<GraphContext>>) ? handlers
+        : serviceType == typeof(IEnumerable<IGraphFunction>) ? functions
+        : null;
 }
 
 /// <summary>Checks bound arguments against the tool's own contract (048 section 6, check 4).</summary>

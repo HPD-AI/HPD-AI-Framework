@@ -57,6 +57,10 @@ internal sealed class ToolGraphItems
 /// </summary>
 internal sealed class ToolGraphBinder(ToolGraphRunState state, ExpressionRegistry registry, DateTimeOffset now)
 {
+    // Graph counts every operator a list operator evaluates for an item against one expression's node limit (256), and gives an
+    // expression 100 ms: a filter over a few thousand items needs more than that. A plan is bounded by its steps, not by these.
+    private static readonly ExpressionLimits Limits = new() { Nodes = 5_000_000, EvaluationTime = TimeSpan.FromSeconds(10) };
+
     /// <summary>What a path starting at a step id or an <c>as</c> name reads.</summary>
     private sealed class StepValues(ToolGraphRunState state, ToolGraphItems items) : IReadOnlyDictionary<string, object>
     {
@@ -99,6 +103,7 @@ internal sealed class ToolGraphBinder(ToolGraphRunState state, ExpressionRegistr
             {
                 Outputs = new StepValues(state, items),
                 Registry = registry,
+                Limits = Limits,
                 Now = now
             });
             return ToolGraphJson.ToElement(value);

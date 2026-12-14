@@ -26,7 +26,8 @@ internal static class ToolGraphRun
         runtime.Handlers = [.. new[] { ToolGraphKinds.Call, ToolGraphKinds.Data, ToolGraphKinds.Value, ToolGraphKinds.Group, ToolGraphKinds.Wrap, ToolGraphKinds.Choose, ToolGraphKinds.Branch, ToolGraphKinds.Join, ToolGraphKinds.Fallback }
             .Select(name => (IGraphNodeHandler<GraphContext>)new ToolGraphHandler(name, runtime))];
         var executor = new ToolGraphReadySetExecutor(runtime);
-        var services = new RunServices(runtime.Handlers);
+        // Host functions registered for the plan's expressions are Graph's functions too (edge conditions, data steps).
+        var services = new RunServices(runtime.Handlers, runtime.Registry.Functions);
         var store = new InMemoryGraphJournalStore();
         var executionId = runtime.PlanId;
         var cancelled = false;
