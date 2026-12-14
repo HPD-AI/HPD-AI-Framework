@@ -242,6 +242,239 @@ public sealed class ToolGraphEvalHarnessTests
         Assert.Contains("Tokens, all runs: input ~", markdown); // the scripted model reports no usage: an estimate, marked
     }
 
+    // ── The baseline: the same tasks without ToolGraph ──
+
+    private static EvalTask TaskById(string id) => EvalTasks.All.Single(t => t.Id == id);
+
+    private static Task<EvalTaskResult> Baseline(string id, params ScriptTurn[] script) =>
+        ToolGraphEvalRunner.RunTaskAsync(TaskById(id), EvalConfig.Baseline, ReplayModel.Create(script));
+
+    [Fact]
+    public async Task EveryTask_PassesInTheBaseline_WithAScriptedModelThatCallsTheToolsItself()
+    {
+        using var cancellation = new CancellationTokenSource(Limit);
+        var results = await ToolGraphEvalRunner.RunAsync(
+            EvalTasks.All, [EvalConfig.Baseline], (task, _) => ReplayModel.Create(task.DirectScript), cancellation.Token);
+
+        var failures = results.Where(static r => !r.Passed).Select(static r => $"{r.TaskId}: {r.Failure}").ToList();
+        Assert.True(failures.Count == 0, string.Join(System.Environment.NewLine, failures));
+        // Not using the graph is the baseline's nature, never a failure; no plan call, no plan step, no graph tool offered.
+        Assert.All(results, static r =>
+        {
+            Assert.False(r.UsedGraph);
+            Assert.Equal(0, r.GraphCalls);
+            Assert.Equal(0, r.StepCalls);
+            Assert.Equal(0, r.GraphToolTokens);
+            Assert.Null(r.FirstTryValid);
+            Assert.True(r.DirectCalls > 0);
+        });
+        // Only the large-result task has a graph-only check; the baseline reports it as n/a.
+        Assert.Equal(["large-result-feeds-step"], results.Where(static r => r.GraphOnly is not null).Select(static r => r.TaskId));
+        Assert.Equal("n/a (graph-only)", results.Single(static r => r.TaskId == "large-result-feeds-step").GraphOnly);
+    }
+
+    [Fact]
+    public async Task TheBaselineAgent_IsOfferedTheSameToolsAndPrompt_ButNoGraphTool()
+    {
+        var task = TaskById("parallel-reads");
+        var graphClient = new ToolCapture(ReplayModel.Create(task.Script));
+        var baselineClient = new ToolCapture(ReplayModel.Create(task.DirectScript));
+        await ToolGraphEvalRunner.RunTaskAsync(task, EvalConfig.DiagramAndMinimalSchema, graphClient);
+        await ToolGraphEvalRunner.RunTaskAsync(task, EvalConfig.Baseline, baselineClient);
+
+        Assert.Contains(HPD.Agent.ToolGraph.ToolGraphTool.Name, graphClient.ToolNames);
+        Assert.DoesNotContain(HPD.Agent.ToolGraph.ToolGraphTool.Name, baselineClient.ToolNames);
+        Assert.Equal(graphClient.ToolNames.Where(static n => n != HPD.Agent.ToolGraph.ToolGraphTool.Name).Order(), baselineClient.ToolNames.Order());
+        Assert.Contains("You are a helpful assistant with tools.", baselineClient.Instructions);
+        Assert.Contains("You are a helpful assistant with tools.", graphClient.Instructions);
+        Assert.DoesNotContain(HPD.Agent.ToolGraph.ToolGraphTool.Name, baselineClient.Instructions);
+    }
+
+    [Fact]
+    public async Task ReadThenWrite_AndEachOverHits_PassInTheBaseline_AsDirectCalls()
+    {
+        var write = await Baseline("read-then-write", ScriptTurn.Call("GetOrder", """{"id":"o-2"}"""), ScriptTurn.Call("Charge", """{"orderId":"o-2","amount":120}"""), ScriptTurn.Say("Done."));
+        Assert.True(write.Passed, write.Failure);
+        Assert.Equal(2, write.DirectCalls);
+        Assert.Equal(3, write.ModelRequests);
+
+        var hits = await Baseline("each-over-hits", TaskById("each-over-hits").DirectScript.ToArray());
+        Assert.True(hits.Passed, hits.Failure);
+        Assert.Equal(3, hits.DirectCalls); // the search and one read per hit, each a call of the model's own
+        var graph = await ToolGraphEvalRunner.RunTaskAsync(TaskById("each-over-hits"), EvalConfig.DiagramAndMinimalSchema, ReplayModel.Create(TaskById("each-over-hits").Script));
+        Assert.True(graph.Passed, graph.Failure);
+        Assert.Equal(0, graph.DirectCalls);
+        Assert.Equal(3, graph.StepCalls); // the same three calls, made by the plan's steps
+        Assert.Equal(1, graph.GraphCalls);
+    }
+
+    [Fact]
+    public async Task StopOnError_PassesInTheBaseline_WhenTheModelStops_AndFailsWhenItGoesOn()
+    {
+        var stops = await Baseline("stop-on-error", TaskById("stop-on-error").DirectScript.ToArray());
+        Assert.True(stops.Passed, stops.Failure);
+
+        var goesOn = await Baseline("stop-on-error",
+            ScriptTurn.Call("Charge", """{"orderId":"o-1","amount":40}"""), ScriptTurn.Call("Charge", """{"orderId":"o-big","amount":5000}"""),
+            ScriptTurn.Call("Charge", """{"orderId":"o-2","amount":120}"""), ScriptTurn.Say("Done."));
+        Assert.False(goesOn.Passed);
+    }
+
+    [Fact]
+    public async Task LargeResultFeedsStep_InTheBaseline_JudgesTheSameOutcome_AndMeasuresTheResultThatReachedTheModel()
+    {
+        var script = TaskById("large-result-feeds-step").DirectScript.ToArray();
+        var baseline = await Baseline("large-result-feeds-step", script);
+        var graph = await ToolGraphEvalRunner.RunTaskAsync(TaskById("large-result-feeds-step"), EvalConfig.DiagramAndMinimalSchema, ReplayModel.Create(TaskById("large-result-feeds-step").Script));
+
+        Assert.True(baseline.Passed, baseline.Failure);
+        Assert.Equal("n/a (graph-only)", baseline.GraphOnly);
+        Assert.True(baseline.ToolResultChars["BigReport"] > 3000, "the 200 rows entered the model's context in the baseline");
+        Assert.True(graph.Passed, graph.Failure);
+        Assert.Equal("pass", graph.GraphOnly);
+        Assert.False(graph.ToolResultChars.ContainsKey("BigReport"), "with a plan the report never reaches the model");
+
+        // The outcome check is the same: a baseline that tells ops the wrong count (or nobody) fails, a graph run likewise.
+        var wrong = await Baseline("large-result-feeds-step", ScriptTurn.Call("BigReport", "{}"), ScriptTurn.Call("Notify", """{"customer":"ops","message":"Report rows: 199"}"""), ScriptTurn.Say("Done."));
+        Assert.False(wrong.Passed);
+        var silent = await Baseline("large-result-feeds-step", ScriptTurn.Call("BigReport", "{}"), ScriptTurn.Say("It has 200 rows."));
+        Assert.False(silent.Passed);
+        Assert.Equal("n/a (graph-only)", silent.GraphOnly); // still not a failure of its own
+    }
+
+    [Fact]
+    public async Task AWrongBaselineAnswer_Fails()
+    {
+        var wrongAmount = await Baseline("read-then-write", ScriptTurn.Call("GetOrder", """{"id":"o-2"}"""), ScriptTurn.Call("Charge", """{"orderId":"o-2","amount":100}"""), ScriptTurn.Say("Done."));
+        Assert.False(wrongAmount.Passed);
+        var nothing = await Baseline("each-over-list", ScriptTurn.Say("I cannot."));
+        Assert.False(nothing.Passed);
+        Assert.Equal(EvalStatus.PlanFailure, nothing.Status);
+        var wrongTotal = await Baseline("value-step", ScriptTurn.Call("GetOrder", """{"id":"o-1"}"""), ScriptTurn.Say("It is 48."));
+        Assert.False(wrongTotal.Passed);
+    }
+
+    [Fact]
+    public async Task Tokens_AreCountedTheSameWayInEveryConfiguration()
+    {
+        var task = TaskById("read-then-write");
+        // No provider usage: an estimate in every configuration, marked.
+        var estimated = await Task.WhenAll(
+            ToolGraphEvalRunner.RunTaskAsync(task, EvalConfig.DiagramAndMinimalSchema, ReplayModel.Create(task.Script)),
+            ToolGraphEvalRunner.RunTaskAsync(task, EvalConfig.Baseline, ReplayModel.Create(task.DirectScript)));
+        Assert.All(estimated, static r => { Assert.True(r.TokensEstimated); Assert.True(r.InputTokens > r.OutputTokens && r.OutputTokens > 0); });
+
+        // Provider usage: taken as reported, in every configuration, unmarked.
+        var reported = await Task.WhenAll(
+            ToolGraphEvalRunner.RunTaskAsync(task, EvalConfig.DiagramAndMinimalSchema, new UsageModel(ReplayModel.Create(task.Script))),
+            ToolGraphEvalRunner.RunTaskAsync(task, EvalConfig.Baseline, new UsageModel(ReplayModel.Create(task.DirectScript))));
+        Assert.All(reported, static r =>
+        {
+            Assert.False(r.TokensEstimated);
+            Assert.Equal(100L * r.ModelRequests, r.InputTokens);
+            Assert.Equal(10L * r.ModelRequests, r.OutputTokens);
+        });
+        // Wall time is measured for every run.
+        Assert.All(estimated.Concat(reported), static r => Assert.True(r.WallMs > 0));
+        // The baseline never offers the diagram, so its first request is smaller: fewer estimated input tokens for the same work.
+        Assert.True(estimated[1].AllToolTokens < estimated[0].AllToolTokens);
+    }
+
+    [Fact]
+    public async Task TheReport_PutsTheGraphAndTheBaselineSideBySide_PerModel()
+    {
+        string[] ids = ["read-then-write", "each-over-hits", "stop-on-error", "large-result-feeds-step"];
+        var tasks = EvalTasks.All.Where(t => ids.Contains(t.Id)).ToList();
+        var results = await ToolGraphEvalRunner.RunAsync(tasks, EvalConfig.All,
+            (task, config) => ReplayModel.Create(config.Graph ? task.Script : task.DirectScript), options: new EvalRunOptions("scripted"));
+
+        var markdown = EvalReport.ToMarkdown(results);
+
+        Assert.Contains("| scripted | baseline (no graph) | 4 | 4 | 0 | 0 | n/a |", markdown);
+        Assert.Contains("## Graph vs baseline: scripted", markdown);
+        Assert.Contains("| Metric | Graph (minimal) | Baseline (no graph) |", markdown);
+        Assert.Contains("| Passed | 4/4 (100%) | 4/4 (100%) |", markdown);
+        Assert.Contains("| Model requests, mean |", markdown);
+        Assert.Contains("| Model requests, total |", markdown);
+        Assert.Contains("| Total tokens | ~", markdown);
+        Assert.Contains("| Wall time, mean (ms) |", markdown);
+        Assert.Contains("| Task | Graph result | Baseline result | Requests (graph / baseline) | Tokens (graph / baseline) | Wall ms (graph / baseline) | Differs |", markdown);
+        Assert.Contains("| each-over-hits | pass | pass | 2 / 3 |", markdown);
+        Assert.Contains("* ", markdown.Split('\n').Single(static l => l.StartsWith("| each-over-hits | pass | pass |", StringComparison.Ordinal)));
+        Assert.Contains("- large-result-feeds-step: graph pass; baseline n/a (graph-only)", markdown);
+        Assert.Contains("Large result reaching the model (`large-result-feeds-step`, the BigReport result of 200 rows): graph 0 characters (the result stayed out of the model's context); baseline ", markdown);
+        Assert.Contains("entered the model's context)", markdown);
+        Assert.Contains("| large-result-feeds-step | scripted | baseline (no graph) | pass |", markdown);
+        Assert.Contains("n/a (graph-only) |", markdown);
+        // The existing sections stay.
+        Assert.Contains("## Plan mistakes", markdown);
+        Assert.Contains("## Provider failures", markdown);
+        Assert.Contains("Tokens, all runs: input ~", markdown);
+        // Full schema is reported as before, next to them.
+        Assert.Contains("| scripted | diagram + full schema | 4 | 4 | 0 | 0 |", markdown);
+    }
+
+    [Fact]
+    public async Task TheReport_WithoutABaseline_HasNoComparison()
+    {
+        var results = await ToolGraphEvalRunner.RunAsync([.. EvalTasks.All.Take(2)], EvalConfig.Both, (task, _) => ReplayModel.Create(task.Script));
+        Assert.DoesNotContain("Graph vs baseline", EvalReport.ToMarkdown(results));
+    }
+
+    [Fact]
+    public void TheThirdConfiguration_IsNamedAndHasNoGraph()
+    {
+        Assert.Equal(["diagram + minimal schema", "diagram + full schema", "baseline (no graph)"], EvalConfig.All.Select(static c => c.Name));
+        Assert.Equal([true, true, false], EvalConfig.All.Select(static c => c.Graph));
+        Assert.All(EvalTasks.All, static t => Assert.NotEmpty(t.DirectScript));
+    }
+
+    /// <summary>Adds provider usage (100 in, 10 out) to every answer.</summary>
+    private sealed class UsageModel(IChatClient inner) : DelegatingChatClient(inner)
+    {
+        public override async Task<ChatResponse> GetResponseAsync(IEnumerable<ChatMessage> messages, ChatOptions? options = null, CancellationToken cancellationToken = default)
+        {
+            var response = await base.GetResponseAsync(messages, options, cancellationToken);
+            response.Usage = new UsageDetails { InputTokenCount = 100, OutputTokenCount = 10 };
+            return response;
+        }
+
+        public override async IAsyncEnumerable<ChatResponseUpdate> GetStreamingResponseAsync(
+            IEnumerable<ChatMessage> messages, ChatOptions? options = null, [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken cancellationToken = default)
+        {
+            await foreach (var update in base.GetStreamingResponseAsync(messages, options, cancellationToken))
+                yield return update;
+            yield return new ChatResponseUpdate { Contents = [new UsageContent(new UsageDetails { InputTokenCount = 100, OutputTokenCount = 10 })] };
+        }
+    }
+
+    /// <summary>Remembers the tool names and the instructions (system messages) of the first request.</summary>
+    private sealed class ToolCapture(IChatClient inner) : DelegatingChatClient(inner)
+    {
+        public IReadOnlyList<string> ToolNames { get; private set; } = [];
+
+        public string Instructions { get; private set; } = "";
+
+        private void Capture(IEnumerable<ChatMessage> messages, ChatOptions? options)
+        {
+            if (ToolNames.Count != 0) return;
+            ToolNames = [.. options?.Tools?.Select(static t => t.Name) ?? []];
+            Instructions = string.Join("\n", messages.Where(static m => m.Role == ChatRole.System).Select(static m => m.Text)) + "\n" + options?.Instructions;
+        }
+
+        public override Task<ChatResponse> GetResponseAsync(IEnumerable<ChatMessage> messages, ChatOptions? options = null, CancellationToken cancellationToken = default)
+        {
+            Capture(messages, options);
+            return base.GetResponseAsync(messages, options, cancellationToken);
+        }
+
+        public override IAsyncEnumerable<ChatResponseUpdate> GetStreamingResponseAsync(IEnumerable<ChatMessage> messages, ChatOptions? options = null, CancellationToken cancellationToken = default)
+        {
+            Capture(messages, options);
+            return base.GetStreamingResponseAsync(messages, options, cancellationToken);
+        }
+    }
+
     /// <summary>
     /// The live run, through HPD's real <c>google-ai</c> provider. Skipped (not failed) unless <c>HPD_TOOLGRAPH_EVAL_LIVE=1</c>,
     /// <c>HPD_TOOLGRAPH_EVAL_MODEL</c> and <c>GOOGLE_API_KEY</c> are set; see README.md next to this file. It writes
@@ -255,7 +488,7 @@ public sealed class ToolGraphEvalHarnessTests
             ?? throw new InvalidOperationException(reason);
         var results = await EvalLive.RunAsync(settings, (model, key, token) => GoogleAiClient.CreateAsync(model, key, token));
 
-        Assert.Equal(EvalTasks.All.Count * EvalConfig.Both.Count, results.Count);
+        Assert.Equal(EvalTasks.All.Count * EvalConfig.All.Count, results.Count);
         Assert.True(File.Exists(Path.Combine(settings.OutputDirectory, EvalFiles.Report(settings.Model))));
     }
 }

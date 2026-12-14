@@ -32,6 +32,13 @@ internal sealed class EvalChatClient(IChatClient inner) : DelegatingChatClient(i
     public bool TokensEstimated { get; private set; }
 
     private long _pendingInputEstimate;
+    private readonly Dictionary<string, string> _callNames = new(StringComparer.Ordinal);
+    private readonly HashSet<string> _resultsSeen = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, long> _resultChars = new(StringComparer.Ordinal);
+
+    /// <summary>The characters of each tool's results that reached the model (by tool name), each result counted once however many
+    /// requests carried it in the history. The same measure in every configuration: with a plan, a step's result stays out of it.</summary>
+    public IReadOnlyDictionary<string, long> ToolResultChars => _resultChars;
 
     /// <summary>What the model answered, per request: the recorded form of the run.</summary>
     public IReadOnlyList<ScriptTurn> Turns => _turns;
@@ -84,6 +91,16 @@ internal sealed class EvalChatClient(IChatClient inner) : DelegatingChatClient(i
                 AllToolTokens += chars / 4;
                 if (tool.Name == HPD.Agent.ToolGraph.ToolGraphTool.Name)
                     GraphToolTokens = chars / 4;
+            }
+        }
+        foreach (var content in messages.SelectMany(static message => message.Contents))
+        {
+            if (content is FunctionCallContent call)
+                _callNames[call.CallId] = call.Name;
+            else if (content is FunctionResultContent result && _resultsSeen.Add(result.CallId))
+            {
+                var name = _callNames.TryGetValue(result.CallId, out var known) ? known : "(unknown)";
+                _resultChars[name] = _resultChars.GetValueOrDefault(name) + Characters(result);
             }
         }
         _pendingInputEstimate = (toolChars + messages.Sum(static message => message.Contents.Sum(Characters))) / 4;
