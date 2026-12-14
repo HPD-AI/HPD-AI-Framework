@@ -104,7 +104,8 @@ public partial class GraphOrchestrator<TContext> : IGraphOrchestrator<TContext>
     /// <param name="readySetExecutor">
     /// Starts the bodies of each group of nodes that become startable together. Without one, the
     /// <see cref="Abstractions.Execution.IGraphReadySetExecutor"/> the service provider has is used, and otherwise
-    /// <see cref="DefaultGraphReadySetExecutor"/>, which runs every body directly.
+    /// <see cref="DefaultGraphReadySetExecutor"/>, which runs every body directly. Sub-graphs and map items run with
+    /// the same executor as the graph that contains them.
     /// </param>
 
     public GraphOrchestrator(
@@ -170,8 +171,8 @@ public partial class GraphOrchestrator<TContext> : IGraphOrchestrator<TContext>
             if (outputs == null)
                 continue;
 
-            // Check if source output actually changed.
-            if (preIterationHashes != null)
+            // Check if source output actually changed, unless the edge repeats on an unchanged output.
+            if (preIterationHashes != null && !backEdge.Edge.FollowUnchangedOutput)
             {
                 // Compare current output hash against PRE-iteration hash
                 var currentHash = ComputeOutputHash(outputs, excludeFields, algorithm);
@@ -2309,7 +2310,19 @@ public partial class GraphOrchestrator<TContext> : IGraphOrchestrator<TContext>
             var policy = context.ExecutionLedger.TerminalPolicies.TryGetValue(failedId, out var terminal)
                 ? terminal : context.Graph.GetNode(failedId)?.ErrorPolicy;
             if (policy?.Mode != PropagationMode.SkipDependents || policy.AffectedNodes is not null && !policy.AffectedNodes.Contains(node.Id)) continue;
-            HandleSkipped(context, node, new NodeExecutionResult.Skipped(SkipReason.DependencyFailed, "Upstream dependency failed.", failedId));
+            var skipped = new NodeExecutionResult.Skipped(SkipReason.DependencyFailed,
+                $"Dependency '{failedId}' failed, and its error policy skips the nodes that depend on it.", failedId);
+            Emit(context, new Abstractions.Events.NodeSkippedEvent
+            {
+                NodeId = node.Id,
+                Reason = skipped.Message!,
+                Code = skipped.Reason,
+                Dependency = failedId,
+                PotentialSourceNodes = [failedId],
+                GraphContext = CreateGraphExecutionContext(context)
+            });
+            HandleSkipped(context, node, skipped);
+            context.Channels[$"skip_reason:{node.Id}"].Set(skipped.Reason);
             return true;
         }
 
@@ -2327,6 +2340,60 @@ public partial class GraphOrchestrator<TContext> : IGraphOrchestrator<TContext>
     /// - No incoming edge conditions evaluate to true (including unconditional and default edges)
     /// </remarks>
     private static bool IsUnconditional(Edge edge) => edge.When is null && edge.Upstream is null && !edge.IsDefault;
+
+    /// <summary>
+    /// Waits out an edge's <see cref="Edge.Delay"/> before its target runs: a short delay in place, a long one by
+    /// journaling the deadline and suspending; a resumed execution waits out what is left of one it journaled.
+    /// </summary>
+    private async Task WaitOutEdgeDelayAsync(TContext context, Node node, Edge edge, CancellationToken cancellationToken)
+    {
+        //  NEW: Edge DELAY evaluation
+        if (edge.Delay.HasValue &&
+            NodeRunOf(context)?.RecordedSuspension is { Reason: Abstractions.Journal.GraphSuspensionReasons.EdgeDelay } delayed)
+        {
+            // A resumed execution waits out what is left of the delay it journaled.
+            if (delayed.Deadline is { } due && due > DateTimeOffset.UtcNow)
+            {
+                throw new GraphSuspendedException(node.Id, delayed.Token, delayed.Message)
+                {
+                    Reason = delayed.Reason,
+                    Deadline = due,
+                    Journaled = true
+                };
+            }
+        }
+        else if (edge.Delay.HasValue)
+        {
+            var delayDuration = edge.Delay.Value;
+
+            // Smart threshold: < 30s = synchronous Task.Delay, >= 30s = journal the deadline and suspend
+            if (delayDuration < TimeSpan.FromSeconds(30))
+            {
+                // Short delay - execute synchronously
+                context.Log("Orchestrator",
+                    $"Edge {edge.From}→{edge.To}: short delay {delayDuration.TotalSeconds}s (synchronous)",
+                    LogLevel.Debug, nodeId: node.Id);
+
+                await Task.Delay(delayDuration, cancellationToken);
+            }
+            else
+            {
+                // Long delay - journal the deadline and suspend
+                context.Log("Orchestrator",
+                    $"Edge {edge.From}→{edge.To}: long delay {delayDuration.TotalSeconds}s (suspending)",
+                    LogLevel.Information, nodeId: node.Id);
+
+                throw new GraphSuspendedException(
+                    node.Id,
+                    Guid.NewGuid().ToString(),
+                    $"Edge {edge.From}→{edge.To} delay: {delayDuration}")
+                {
+                    Reason = Abstractions.Journal.GraphSuspensionReasons.EdgeDelay,
+                    Deadline = DateTimeOffset.UtcNow + delayDuration
+                };
+            }
+        }
+    }
 
     private async Task<(bool ShouldSkip, string Details)> EvaluateSkipConditions(TContext context, Node node, CancellationToken cancellationToken)
     {
@@ -2346,8 +2413,14 @@ public partial class GraphOrchestrator<TContext> : IGraphOrchestrator<TContext>
         var hasAnyCompletedSource = false;
         var failedEdgeSources = new List<string>();
 
+        var loopedBack = NodeRunOf(context)?.Run.TriggeredBackEdges ?? [];
         foreach (var edge in incomingEdges)
         {
+            // A loop edge that brought the node round again has its delay waited out; its source runs again after
+            // the node, so it is not yet complete.
+            if (loopedBack.Contains(edge))
+                await WaitOutEdgeDelayAsync(context, node, edge, cancellationToken);
+
             // Skip edges from incomplete nodes (they haven't run yet - topology will handle scheduling)
             if (!context.IsNodeComplete(edge.From))
             {
@@ -2360,52 +2433,8 @@ public partial class GraphOrchestrator<TContext> : IGraphOrchestrator<TContext>
 
             // ========== PHASE 4: TEMPORAL OPERATORS - Edge-level temporal checks ==========
 
-            //  NEW: Edge DELAY evaluation
-            if (edge.Delay.HasValue &&
-                NodeRunOf(context)?.RecordedSuspension is { Reason: Abstractions.Journal.GraphSuspensionReasons.EdgeDelay } delayed)
-            {
-                // A resumed execution waits out what is left of the delay it journaled.
-                if (delayed.Deadline is { } due && due > DateTimeOffset.UtcNow)
-                {
-                    throw new GraphSuspendedException(node.Id, delayed.Token, delayed.Message)
-                    {
-                        Reason = delayed.Reason,
-                        Deadline = due,
-                        Journaled = true
-                    };
-                }
-            }
-            else if (edge.Delay.HasValue)
-            {
-                var delayDuration = edge.Delay.Value;
-
-                // Smart threshold: < 30s = synchronous Task.Delay, >= 30s = journal the deadline and suspend
-                if (delayDuration < TimeSpan.FromSeconds(30))
-                {
-                    // Short delay - execute synchronously
-                    context.Log("Orchestrator",
-                        $"Edge {edge.From}→{edge.To}: short delay {delayDuration.TotalSeconds}s (synchronous)",
-                        LogLevel.Debug, nodeId: node.Id);
-
-                    await Task.Delay(delayDuration, cancellationToken);
-                }
-                else
-                {
-                    // Long delay - journal the deadline and suspend
-                    context.Log("Orchestrator",
-                        $"Edge {edge.From}→{edge.To}: long delay {delayDuration.TotalSeconds}s (suspending)",
-                        LogLevel.Information, nodeId: node.Id);
-
-                    throw new GraphSuspendedException(
-                        node.Id,
-                        Guid.NewGuid().ToString(),
-                        $"Edge {edge.From}→{edge.To} delay: {delayDuration}")
-                    {
-                        Reason = Abstractions.Journal.GraphSuspensionReasons.EdgeDelay,
-                        Deadline = DateTimeOffset.UtcNow + delayDuration
-                    };
-                }
-            }
+            if (!loopedBack.Contains(edge))
+                await WaitOutEdgeDelayAsync(context, node, edge, cancellationToken);
 
             //  NEW: Edge RETRY POLICY evaluation (polling)
             if (edge.RetryPolicy != null)
@@ -2852,7 +2881,8 @@ public partial class GraphOrchestrator<TContext> : IGraphOrchestrator<TContext>
             _artifactRegistry,
             _graphRegistry,
             _handlerRegistry,
-            _journalOptions);
+            _journalOptions,
+            _readySetExecutor);
         var container = NodeRunOf(outer) ?? throw new InvalidOperationException(
             $"Graph '{inner.Graph.Id}' can only run inside a node of an execution.");
         await orchestrator.RunNestedAsync(inner, container, container.Path + pathSuffix, cancellationToken);

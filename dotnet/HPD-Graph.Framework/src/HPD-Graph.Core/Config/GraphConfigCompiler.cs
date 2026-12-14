@@ -197,6 +197,7 @@ public sealed class GraphConfigCompiler
             Priority = config.Priority,
             CaseGroup = config.CaseGroup,
             MaxTraversals = config.MaxTraversals,
+            FollowUnchangedOutput = config.FollowUnchangedOutput,
             When = CompileExpression(config.When, limits, $"the condition of the edge '{config.From}' -> '{config.To}'"),
             Upstream = config.Upstream,
             IsDefault = config.IsDefault,

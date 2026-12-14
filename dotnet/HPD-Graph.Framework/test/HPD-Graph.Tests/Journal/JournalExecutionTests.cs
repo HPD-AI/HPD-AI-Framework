@@ -744,4 +744,24 @@ public sealed class JournalExecutionTests
         settled.Where(entry => entry.NodePath is "join" or "tail").Should().OnlyContain(entry => entry.Outcome == GraphNodeOutcome.Skipped);
         settled.Select(entry => entry.NodePath).Should().OnlyHaveUniqueItems();
     }
+
+    [Fact]
+    public async Task ALoopThatFollowsUnchangedOutput_ResumesMidLoop_AndFinishesOnDone()
+    {
+        string[] states = ["Running", "Running", "Running", "Done"];
+        Func<int, GraphContext, Task<NodeExecutionResult>> poll = (call, _) => Task.FromResult<NodeExecutionResult>(NodeExecutionResult.Success.Single(
+            new Dictionary<string, object> { ["state"] = states[Math.Min(call, states.Length) - 1] }, TimeSpan.Zero, new NodeExecutionMetadata()));
+        var services = Services(("wait", Returns()), ("check", poll), ("done", Returns()));
+        var graph = HPD.Graph.Tests.Orchestration.RuntimeFixTests.PollLoop(followUnchanged: true);
+
+        // The process dies as the second check settles, inside the loop.
+        await CrashAsync(graph, services, entry => entry is NodeSettledEntry { NodePath: "check", Iteration: 1 });
+        var context = await ResumeAsync(graph, services);
+
+        context.IsNodeComplete("done").Should().BeTrue();
+        _runs["done"].Should().Be(1);
+        _runs["check"].Should().Be(4, "the check in flight at the crash runs again, then the loop goes on to Done");
+        var settled = (await JournalAsync()).OfType<NodeSettledEntry>().Where(entry => entry.NodePath == "check").ToList();
+        settled.Select(entry => entry.Iteration).Should().Equal(0, 1, 2);
+    }
 }

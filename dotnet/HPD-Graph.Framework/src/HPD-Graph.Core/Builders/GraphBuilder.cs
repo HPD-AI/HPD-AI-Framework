@@ -1109,6 +1109,7 @@ public class EdgeBuilder
     private readonly Dictionary<string, string> _metadata = new();
     private string? _caseGroup;
     private int? _maxTraversals;
+    private bool _followUnchangedOutput;
     private int? _fromPort;
     private int? _toPort;
     private int? _priority;
@@ -1283,6 +1284,16 @@ public class EdgeBuilder
         return this;
     }
 
+    /// <summary>
+    /// Follows this loop edge whenever its condition holds, even when its source's output is unchanged; see
+    /// <see cref="Edge.FollowUnchangedOutput"/>.
+    /// </summary>
+    public EdgeBuilder FollowUnchangedOutput()
+    {
+        _followUnchangedOutput = true;
+        return this;
+    }
+
     internal Edge Build()
     {
         return new Edge
@@ -1294,6 +1305,7 @@ public class EdgeBuilder
             Priority = _priority,
             CaseGroup = _caseGroup,
             MaxTraversals = _maxTraversals,
+            FollowUnchangedOutput = _followUnchangedOutput,
             When = _when,
             Upstream = _upstream,
             IsDefault = _isDefault,

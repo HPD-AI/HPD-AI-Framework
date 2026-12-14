@@ -120,6 +120,7 @@ public sealed class GraphConfigExporter
             Priority = edge.Priority,
             CaseGroup = edge.CaseGroup,
             MaxTraversals = edge.MaxTraversals,
+            FollowUnchangedOutput = edge.FollowUnchangedOutput,
             When = edge.When,
             Upstream = edge.Upstream,
             IsDefault = edge.IsDefault,
