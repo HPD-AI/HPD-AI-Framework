@@ -49,7 +49,7 @@ internal static class EvalFiles
     private static string Safe(string model) => new([.. model.Select(static c => char.IsAsciiLetterOrDigit(c) || c is '.' or '-' or '_' ? c : '-')]);
 }
 
-/// <summary>The live run: every task under every configuration, once, against one model, and the files it writes.</summary>
+/// <summary>The live run: every task under every configuration (both graph schemas and the no-graph baseline), once, against one model, and the files it writes.</summary>
 internal static class EvalLive
 {
     /// <summary>Creates the client of the model under test (the key is passed in, not stored).</summary>
@@ -68,7 +68,7 @@ internal static class EvalLive
         try
         {
             var results = await ToolGraphEvalRunner.RunAsync(
-                tasks ?? EvalTasks.All, EvalConfig.Both,
+                tasks ?? EvalTasks.All, EvalConfig.All,
                 (_, _) => new ProviderGuardChatClient(client, options),
                 cancellationToken, new EvalRunOptions(settings.Model)).ConfigureAwait(false);
             await WriteAsync(settings, results, cancellationToken).ConfigureAwait(false);

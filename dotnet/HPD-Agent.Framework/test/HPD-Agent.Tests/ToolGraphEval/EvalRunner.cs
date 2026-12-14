@@ -7,14 +7,25 @@ using Microsoft.Extensions.AI;
 
 namespace HPD.Agent.Tests.ToolGraphEval;
 
-/// <summary>One configuration of the evaluation: the instructions diagram is always the tool description; the schema differs.</summary>
-internal sealed record EvalConfig(string Name, bool FullSchema)
+/// <summary>
+/// One configuration of the evaluation: with the graph tool (the instructions diagram is the tool description, the schema differs)
+/// or the baseline without it (ToolGraph is not configured at all: no <c>execute_tool_graph</c>, no diagram instructions).
+/// </summary>
+/// <param name="Graph">Whether ToolGraph is configured.</param>
+internal sealed record EvalConfig(string Name, bool FullSchema, bool Graph = true)
 {
     public static EvalConfig DiagramAndMinimalSchema { get; } = new("diagram + minimal schema", false);
 
     public static EvalConfig DiagramAndFullSchema { get; } = new("diagram + full schema", true);
 
+    /// <summary>The same tasks, world, tools, system prompt and model, with ToolGraph not configured: the model calls the tools itself.</summary>
+    public static EvalConfig Baseline { get; } = new("baseline (no graph)", false, false);
+
+    /// <summary>The two graph configurations.</summary>
     public static IReadOnlyList<EvalConfig> Both { get; } = [DiagramAndMinimalSchema, DiagramAndFullSchema];
+
+    /// <summary>The graph configurations and the baseline.</summary>
+    public static IReadOnlyList<EvalConfig> All { get; } = [DiagramAndMinimalSchema, DiagramAndFullSchema, Baseline];
 }
 
 /// <summary>How long the calls of one invocation group (a plan layer or an <c>each</c>) waited for the slowest of them.</summary>
@@ -51,6 +62,15 @@ internal sealed record EvalTaskResult(
 
     /// <summary>Whether the token counts are partly an estimate (the provider reported no usage for some request).</summary>
     public bool TokensEstimated { get; init; }
+
+    /// <summary>How long the model run took (wall clock, model requests and tool calls; in a live run it includes the provider's waits and retries).</summary>
+    public double WallMs { get; init; }
+
+    /// <summary>The characters of each tool's results that reached the model, by tool name (same measure in every configuration).</summary>
+    public IReadOnlyDictionary<string, long> ToolResultChars { get; init; } = new Dictionary<string, long>();
+
+    /// <summary>The task's graph-only check: null when the task has none, "pass" or "FAIL" where a plan was available, "n/a (graph-only)" in the baseline.</summary>
+    public string? GraphOnly { get; init; }
 
     /// <summary>The rejected plans: code, where, message and the plan text.</summary>
     public IReadOnlyList<PlanRejection> Rejections { get; init; } = [];
@@ -89,8 +109,9 @@ internal static class ToolGraphEvalRunner
         var world = new EvalWorld();
         var measured = new EvalChatClient(model);
         var probe = new CallProbe();
-        var definition = new AgentConfig { Name = "eval", MaxAgenticIterations = MaxModelRequests, SystemInstructions = "You are a helpful assistant with tools." }
-            .WithToolGraph(graph => graph with { FullSchema = config.FullSchema });
+        var definition = new AgentConfig { Name = "eval", MaxAgenticIterations = MaxModelRequests, SystemInstructions = "You are a helpful assistant with tools." };
+        if (config.Graph)
+            definition = definition.WithToolGraph(graph => graph with { FullSchema = config.FullSchema });
         definition.Clients.Chat = new ChatClientConfig
         {
             Provider = new ProviderReference { Key = "test", Backend = "local", Authentication = new AnonymousProviderAuthentication() },
@@ -110,6 +131,7 @@ internal static class ToolGraphEvalRunner
         timeout.CancelAfter(TimeSpan.FromMinutes(5));
         AgentTurnResult? turn = null;
         string? runFailure = null;
+        var clock = System.Diagnostics.Stopwatch.StartNew();
         try
         {
             turn = await runtime.RunAsync(task.Prompt, cancellationToken: timeout.Token).ConfigureAwait(false);
@@ -120,6 +142,7 @@ internal static class ToolGraphEvalRunner
             runFailure = "the run failed: " + exception.Message;
         }
 
+        var wallMs = clock.Elapsed.TotalMilliseconds;
         var graphResults = turn is null ? [] : GraphResults(turn);
         var outcome = new EvalOutcome(world, graphResults, turn?.Text ?? "");
         string? failure = runFailure;
@@ -127,6 +150,20 @@ internal static class ToolGraphEvalRunner
         {
             try { failure = task.Check(outcome); }
             catch (Exception exception) { failure = "the check failed: " + exception.Message; }
+        }
+        string? graphOnly = null;
+        if (task.GraphOnlyCheck is { } graphOnlyCheck)
+        {
+            if (!config.Graph)
+                graphOnly = "n/a (graph-only)";
+            else if (turn is not null)
+            {
+                string? graphOnlyFailure;
+                try { graphOnlyFailure = graphOnlyCheck(outcome); }
+                catch (Exception exception) { graphOnlyFailure = "the check failed: " + exception.Message; }
+                graphOnly = graphOnlyFailure is null ? "pass" : "FAIL";
+                failure ??= graphOnlyFailure;
+            }
         }
         var providerFailure = guard?.Failure;
         if (providerFailure is not null)
@@ -148,6 +185,9 @@ internal static class ToolGraphEvalRunner
             ProviderFailure = providerFailure,
             ProviderRetries = guard?.Retries ?? 0,
             TokensEstimated = measured.TokensEstimated,
+            WallMs = wallMs,
+            ToolResultChars = new Dictionary<string, long>(measured.ToolResultChars),
+            GraphOnly = graphOnly,
             Rejections = Rejections(graphResults, measured.Turns)
         };
     }

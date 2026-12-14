@@ -1,11 +1,26 @@
 # ToolGraph evaluation harness
 
 Twenty tasks over a fake order system (`EvalTasks`, `EvalWorld`), run through the real agent pipeline with `execute_tool_graph`
-registered, under two configurations: the instructions diagram with the Minimal schema and with the Full schema. The checks look at
+registered, under three configurations: the instructions diagram with the Minimal schema, with the Full schema, and a baseline
+without the graph (below). The checks look at
 what the fake tools received, the values a plan showed and the final text, never at the plan text, the step ids the model chose, the
 exact wording of a message or the plan's status. A direct-call answer passes on its outcome and is counted as "not used the graph".
 A failure the task asks to survive (`continue-on-error`) passes whether `onError` was `continue` or a fallback, provided the failing
 call was really attempted and the dependent work happened afterwards with the right data.
+
+### The baseline (no graph)
+
+`baseline (no graph)` runs the same 20 tasks with the same fake world and tools, system prompt and model, but ToolGraph is not
+configured at all: no `execute_tool_graph` tool, no diagram. The model calls the tools itself (`EvalTask.DirectScript` is the
+scripted good direct caller). The outcome checks are identical in every configuration, and a baseline answer that passes them is
+a pass: not using the graph is never a failure there. A check that only makes sense with a plan is a task's `GraphOnlyCheck`
+(today: `large-result-feeds-step`, "the large result did not reach the model"): judged in the graph configurations, shown as
+`n/a (graph-only)` in the baseline. For that task the report also gives the characters (and ~tokens) of the BigReport result that
+reached the model in each configuration (0 with a plan, the whole result in the baseline).
+
+Every run, in every configuration, records the same metrics through the same code (`EvalChatClient`): passed, model requests,
+direct tool calls (made by the model), step calls (made by a plan's steps), input and output tokens (provider usage when reported,
+otherwise the same characters / 4 estimate, marked `~`) and wall time (the model run, including provider waits and retries live).
 
 Offline (always on, no provider): `ToolGraphEvalHarnessTests` and `ToolGraphEvalLiveTests` use scripted or fake models.
 
@@ -28,13 +43,16 @@ reference). The client is built by HPD's own provider path (`AgentConfig.WithGoo
 | `HPD_TOOLGRAPH_EVAL_OUT` | output directory (default: the current directory) |
 | `HPD_TOOLGRAPH_EVAL_MAX_RPM` | requests per minute to the model (default 25); a Retry-After on a 429 is waited out before the retry |
 
-All 20 tasks run once under each of the two configurations (40 runs) for the chosen model. A model gets its own plan correction
+All 20 tasks run once under each of the three configurations (60 runs) for the chosen model. (Note: `diagram + full schema` is refused at agent build for a real `google-ai` agent; this harness feeds the model through a test client override, so it still sends the full schema to Gemini and the provider may answer with errors, reported as provider failures.) A model gets its own plan correction
 round as production gives it: the product's rejection (`invalid_plan` with `corrected`) goes back to it and its next attempt is
 the "valid after correction" figure.
 
 Outputs, named by model so two models do not overwrite each other:
 
-- `toolgraph-eval-<model>.md`: summary per model and configuration (passed, plan failures, provider failures, used the graph,
+- `toolgraph-eval-<model>.md`: `Graph vs baseline` per model (side by side: pass rate, mean and total model requests, direct and
+  step tool calls, input, output and total tokens, mean wall time; then one row per task with `*` where the two differ in result,
+  requests, tokens or time by more than 25%; the graph-only checks; the size of the large result that reached the model; tasks the
+  provider failed on in either configuration are left out of it), then the summary per model and configuration (passed, plan failures, provider failures, used the graph,
   first-try valid, valid after correction, tool-definition tokens, layer waits, input and output tokens), one row per task, `Plan
   mistakes` (rejection codes, most common first, up to three examples each with the plan the model sent), and `Provider failures`.
 - `toolgraph-eval-recorded-<model>.json`: the model's turns of every run; a run replays offline with `ReplayModel`.

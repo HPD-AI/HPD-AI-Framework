@@ -693,3 +693,10 @@ Tests with a simulated crash (`ToolGraphResumeTests`: the run is stopped at a co
 - The wording around the tool: the result's `reason` words (`timeout`, `cancelled`, `stopped`, `interrupted`, `suspended`), the statuses (`effect_unknown` included), what the model should do with an `effect_unknown` step (check with a read tool, then decide; it is not run again), `invalid_plan` and `replan_required` and their `corrected` plan, and the background-result notification text; the diagram has no line about background (`invocation: {mode}` and the result arriving later) nor about `effect_unknown`.
 - A decision on how a resumed plan is told to the model (nothing today: the operation just completes later, or fails with `plan_not_resumable` / `plan_resume_failed`).
 - Evaluation: the 20-task harness (`ToolGraphEval`) runs foreground and offline; a background variant (envelope with `invocation`), a restart variant (a crash simulation in the harness world: copy of the file store, second runtime) and the live run (`LiveRun`, `HPD_TOOLGRAPH_EVAL_LIVE=1`) with a real model are not done; the measurements of tool-definition tokens, first-try validity and plan mistakes are what the text should be tuned against.
+
+## ToolGraph eval: no-graph baseline
+
+The eval harness (`test/HPD-Agent.Tests/ToolGraphEval`) has a third configuration, `baseline (no graph)`: same 20 tasks, world, tools,
+system prompt and model, ToolGraph not configured. Outcome checks are identical; graph-only checks (`large-result-feeds-step`'s "the
+large result did not reach the model") are `n/a (graph-only)` there, and the report measures the large result's size reaching the model
+instead. `LiveRun` runs all three per model; the report has a `Graph vs baseline` section (side by side and per task). See the harness README.

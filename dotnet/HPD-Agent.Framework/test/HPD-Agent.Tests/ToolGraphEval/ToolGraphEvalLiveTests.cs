@@ -407,7 +407,7 @@ public sealed class ToolGraphEvalLiveTests : IDisposable
         {
             var settings = new LiveEvalSettings(model, FakeKey, _directory);
             var results = await EvalLive.RunAsync(settings, create, Options(delays), tasks);
-            Assert.Equal(tasks.Count * 2, results.Count);
+            Assert.Equal(tasks.Count * EvalConfig.All.Count, results.Count);
             Assert.All(results, result => Assert.Equal(model, result.Model));
             failing = true;
         }
@@ -441,9 +441,37 @@ public sealed class ToolGraphEvalLiveTests : IDisposable
         {
             var task = tasks.Single(t => t.Id == entry.GetProperty("TaskId").GetString());
             var turns = entry.GetProperty("Turns").Deserialize<List<ScriptTurn>>()!;
-            var replayed = await ToolGraphEvalRunner.RunTaskAsync(task, EvalConfig.DiagramAndMinimalSchema, ReplayModel.Create(turns));
-            Assert.True(replayed.Passed, $"{task.Id}: {replayed.Failure}");
+            var config = EvalConfig.All.Single(c => c.Name == entry.GetProperty("Config").GetString());
+            var replayed = await ToolGraphEvalRunner.RunTaskAsync(task, config, ReplayModel.Create(turns));
+            Assert.True(replayed.Passed, $"{task.Id} [{config.Name}]: {replayed.Failure}");
         }
+        // Every task was recorded under all three configurations, the baseline's under its own name.
+        Assert.Equal(tasks.Count * EvalConfig.All.Count, recording.RootElement.GetArrayLength());
+        Assert.Equal(tasks.Count, recording.RootElement.EnumerateArray().Count(static e => e.GetProperty("Config").GetString() == EvalConfig.Baseline.Name));
+    }
+
+    [Fact(Timeout = 240_000)]
+    public async Task TheLivePath_RunsTheBaselineAlongsideBothGraphConfigurations_AndReportsItsProviderFailuresApart()
+    {
+        var tasks = EvalTasks.All.Where(static t => t.Id is "read-then-write" or "each-over-hits" or "large-result-feeds-step").ToList();
+        var settings = new LiveEvalSettings("model-x", FakeKey, _directory);
+        // The first three requests (the first task under the first configuration) fail with a transient error: three attempts.
+        EvalLive.CreateClient create = (_, _, _) => ValueTask.FromResult<IChatClient>(new RoutingModel(tasks, [Http(503), Http(503), Http(503)]));
+        var results = await EvalLive.RunAsync(settings, create, Options([]), tasks);
+
+        Assert.Equal(tasks.Count * 3, results.Count);
+        Assert.Equal(EvalStatus.ProviderFailure, results[0].Status);
+        var baseline = results.Where(static r => r.Config == EvalConfig.Baseline.Name).ToList();
+        Assert.Equal(tasks.Count, baseline.Count);
+        Assert.All(baseline, static r => { Assert.True(r.Passed, r.Failure); Assert.False(r.UsedGraph); Assert.Equal(0, r.GraphToolTokens); });
+        var report = await File.ReadAllTextAsync(Path.Combine(_directory, EvalFiles.Report("model-x")));
+        Assert.Contains("| model-x | baseline (no graph) | 3 | 3 | 0 | 0 |", report);
+        Assert.Contains("| model-x | diagram + minimal schema | 3 | 2 | 0 | 1 |", report);
+        Assert.Contains("- read-then-write (model-x, diagram + minimal schema): transient after 3 attempt(s)", report);
+        // The task the provider could not answer is left out of the comparison, not counted against either side.
+        Assert.Contains("## Graph vs baseline: model-x", report);
+        Assert.Contains("2 task(s) the provider answered in both", report);
+        Assert.DoesNotContain("| read-then-write | pass | pass |", report);
     }
 
     // ── Report: mistakes, tokens ──
@@ -583,7 +611,7 @@ public sealed class ToolGraphEvalLiveTests : IDisposable
         private readonly Queue<Exception> _failures = new(firstRequestFailures);
         private IChatClient? _current;
 
-        private IChatClient Route(IEnumerable<ChatMessage> messages)
+        private IChatClient Route(IEnumerable<ChatMessage> messages, ChatOptions? options)
         {
             if (_failures.TryDequeue(out var failure))
                 throw failure;
@@ -592,14 +620,17 @@ public sealed class ToolGraphEvalLiveTests : IDisposable
             if (!starting && _current is not null)
                 return _current;
             var prompt = list.Last(static message => message.Role == ChatRole.User).Text;
-            return _current = ReplayModel.Create(tasks.Single(t => t.Prompt == prompt).Script);
+            var task = tasks.Single(t => t.Prompt == prompt);
+            // A request that offers the graph tool is a graph run; without it (the baseline) the model calls the tools itself.
+            var graph = options?.Tools?.Any(static tool => tool.Name == HPD.Agent.ToolGraph.ToolGraphTool.Name) == true;
+            return _current = ReplayModel.Create(graph ? task.Script : task.DirectScript);
         }
 
         public Task<ChatResponse> GetResponseAsync(IEnumerable<ChatMessage> messages, ChatOptions? options = null, CancellationToken cancellationToken = default) =>
-            Route(messages).GetResponseAsync(messages, options, cancellationToken);
+            Route(messages, options).GetResponseAsync(messages, options, cancellationToken);
 
         public IAsyncEnumerable<ChatResponseUpdate> GetStreamingResponseAsync(IEnumerable<ChatMessage> messages, ChatOptions? options = null, CancellationToken cancellationToken = default) =>
-            Route(messages).GetStreamingResponseAsync(messages, options, cancellationToken);
+            Route(messages, options).GetStreamingResponseAsync(messages, options, cancellationToken);
 
         public object? GetService(Type serviceType, object? serviceKey = null) => null;
 

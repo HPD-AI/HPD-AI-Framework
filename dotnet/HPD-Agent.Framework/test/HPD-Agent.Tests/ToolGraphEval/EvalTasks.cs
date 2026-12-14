@@ -115,8 +115,18 @@ internal sealed record GraphCallResult(string Text)
 /// <param name="Prompt">What the model is asked.</param>
 /// <param name="UsesGraph">Whether a plan is the natural way to do it (a single call is not).</param>
 /// <param name="Script">The turns of a good model, for replay runs and for testing the harness itself.</param>
-/// <param name="Check">Null when the outcome is right, else why it is not.</param>
-internal sealed record EvalTask(string Id, string Title, string Prompt, bool UsesGraph, IReadOnlyList<ScriptTurn> Script, Func<EvalOutcome, string?> Check);
+/// <param name="Check">Null when the outcome is right, else why it is not. It holds in every configuration, the baseline included.</param>
+internal sealed record EvalTask(string Id, string Title, string Prompt, bool UsesGraph, IReadOnlyList<ScriptTurn> Script, Func<EvalOutcome, string?> Check)
+{
+    /// <summary>The turns of a good model that has no graph tool and calls the tools itself: the script of the baseline configuration.</summary>
+    public IReadOnlyList<ScriptTurn> DirectScript { get; init; } = [];
+
+    /// <summary>
+    /// A check that only makes sense when a plan is available (for example, that a plan kept a large result out of the model's context).
+    /// It is judged, and fails the task, in the graph configurations; the baseline reports it as "n/a (graph-only)" and never fails on it.
+    /// </summary>
+    public Func<EvalOutcome, string?>? GraphOnlyCheck { get; init; }
+}
 
 /// <summary>The evaluation's tasks: ~20 over the DSL. Each check judges the outcome (the world's state and what was reported), not the reference plan's shape.</summary>
 internal static class EvalTasks
@@ -135,7 +145,44 @@ internal static class EvalTasks
 
     private static bool Reported(EvalOutcome o, double number) => o.ReportedNumbers.Any(n => Is(n, number));
 
-    public static IReadOnlyList<EvalTask> All { get; } =
+    /// <summary>The tasks, with the turns of a good direct-calling model (the baseline's script) added to each.</summary>
+    public static IReadOnlyList<EvalTask> All => _all ??= [.. Core.Select(static task => task with { DirectScript = DirectScripts[task.Id] })];
+
+    private static IReadOnlyList<EvalTask>? _all;
+
+    private static ScriptTurn Together(params (string Name, string Arguments)[] calls) => new([.. calls.Select(static c => new ScriptCall(c.Name, c.Arguments))]);
+
+    private static ScriptTurn Call(string name, string arguments) => ScriptTurn.Call(name, arguments);
+
+    private static ScriptTurn Say(string text) => ScriptTurn.Say(text);
+
+    /// <summary>What a good model does without a graph tool: the same work as direct tool calls (independent calls together in one turn).</summary>
+    private static Dictionary<string, IReadOnlyList<ScriptTurn>> DirectScripts { get; } = new(StringComparer.Ordinal)
+    {
+        ["single-call"] = [Call("GetOrder", """{"id":"o-1"}"""), Say("The total is 40.")],
+        ["parallel-reads"] = [Together(("GetOrder", """{"id":"o-1"}"""), ("GetOrder", """{"id":"o-2"}"""), ("GetOrder", """{"id":"o-3"}"""), ("GetCustomer", """{"id":"c-1"}""")), Say("Done.")],
+        ["read-then-write"] = [Call("GetOrder", """{"id":"o-2"}"""), Call("Charge", """{"orderId":"o-2","amount":120}"""), Say("Charged 120.")],
+        ["each-over-list"] = [Call("ListOrders", """{"status":"open"}"""),
+            Together(("Notify", """{"customer":"c-1","message":"Order o-1 is being processed"}"""), ("Notify", """{"customer":"c-2","message":"Order o-2 is being processed"}"""), ("Notify", """{"customer":"c-3","message":"Order o-4 is being processed"}""")), Say("Done.")],
+        ["poll-until-done"] = [Call("StartJob", """{"name":"index"}"""), Call("JobStatus", """{"jobId":"job-1"}"""), Call("JobStatus", """{"jobId":"job-1"}"""), Call("JobStatus", """{"jobId":"job-1"}"""), Say("Done.")],
+        ["choose-branch"] = [Call("GetOrder", """{"id":"o-3"}"""), Call("Charge", """{"orderId":"o-3","amount":250}"""), Say("Charged 250.")],
+        ["fallback"] = [Call("Flaky", "{}"), Call("Search", """{"query":"backup"}"""), Say("Used the backup.")],
+        ["data-pipeline"] = [Call("ListOrders", """{"status":"open"}"""), Say("There are 3 open orders worth 190 in total.")],
+        ["value-step"] = [Call("GetOrder", """{"id":"o-1"}"""), Say("It is 43.2 with tax.")],
+        ["upstream-all-done"] = [Together(("GetCustomer", """{"id":"c-1"}"""), ("GetCustomer", """{"id":"c-9"}""")), Call("Notify", """{"customer":"ops","message":"lookups finished"}"""), Say("Done.")],
+        ["group-then-after"] = [Together(("Charge", """{"orderId":"o-1","amount":40}"""), ("Notify", """{"customer":"c-1","message":"Charged 40"}""")), Call("Archive", """{"orderId":"o-1"}"""), Say("Done.")],
+        ["show-selection"] = [Call("ListOrders", """{"status":"open"}"""), Say("o-1: 40, o-2: 120, o-4: 30.")],
+        ["continue-on-error"] = [Call("GetOrder", """{"id":"o-big"}"""), Call("Charge", """{"orderId":"o-big","amount":5000}"""), Call("Notify", """{"customer":"c-9","message":"Payment declined"}"""), Say("Done.")],
+        ["large-result-feeds-step"] = [Call("BigReport", "{}"), Call("Notify", """{"customer":"ops","message":"Report rows: 200"}"""), Say("Done.")],
+        ["each-with-filter"] = [Call("ListOrders", """{"status":"open"}"""), Together(("Charge", """{"orderId":"o-1","amount":40}"""), ("Charge", """{"orderId":"o-4","amount":30}""")), Say("Done.")],
+        ["each-over-hits"] = [Call("Search", """{"query":"widgets"}"""), Together(("GetOrder", """{"id":"o-1"}"""), ("GetOrder", """{"id":"o-2"}""")), Say("Done.")],
+        ["join-two-reads"] = [Together(("GetOrder", """{"id":"o-1"}"""), ("GetCustomer", """{"id":"c-1"}""")), Call("Notify", """{"customer":"Ada","message":"Your total is 40"}"""), Say("Done.")],
+        ["stop-on-error"] = [Call("Charge", """{"orderId":"o-1","amount":40}"""), Call("Charge", """{"orderId":"o-big","amount":5000}"""), Say("The second charge failed, so I stopped.")],
+        ["many-reads-capped"] = [Together(("GetOrder", """{"id":"o-1"}"""), ("GetOrder", """{"id":"o-2"}"""), ("GetOrder", """{"id":"o-3"}"""), ("GetOrder", """{"id":"o-4"}"""), ("GetOrder", """{"id":"o-5"}""")), Say("Done.")],
+        ["conditional-step"] = [Call("GetOrder", """{"id":"o-1"}"""), Call("Archive", """{"orderId":"o-1"}"""), Say("Archived.")],
+    };
+
+    private static IReadOnlyList<EvalTask> Core { get; } =
     [
         new("single-call", "one tool call: no plan needed", "Get order o-1 and tell me its total.", false,
             [ScriptTurn.Call("GetOrder", """{"id":"o-1"}"""), ScriptTurn.Say("The total is 40.")],
@@ -217,8 +264,11 @@ internal static class EvalTasks
         new("large-result-feeds-step", "a large result stays out of the model's context", "Get the big report and notify 'ops' how many rows it has.", true,
             PlanThenSay("""{"steps":[{"id":"r","call":"BigReport","args":{}},{"call":"Notify","args":{"customer":"ops","message":"Report rows: ${r.count}"}}]}"""),
             o => First(Expect(o.CallsTo("BigReport").Count > 0, "the report was not fetched"),
-                Expect(o.CallsTo("Notify") is [var notify] && notify.Text("customer") == "ops" && Says(notify, "200"), "ops was not told 200 rows exactly once"),
-                Expect(o.Ran is not { } ran || ran.Text.Length < 3000, "the large result reached the model"))),
+                Expect(o.CallsTo("Notify") is [var notify] && notify.Text("customer") == "ops" && Says(notify, "200"), "ops was not told 200 rows exactly once")))
+        {
+            // Graph-only: with a plan the 200 rows stay in the plan run; the baseline model cannot avoid reading them (the report measures how much).
+            GraphOnlyCheck = o => Expect(o.Ran is not { } ran || ran.Text.Length < 3000, "the large result reached the model")
+        },
 
         new("each-with-filter", "filter a list, then act on each item", "Charge every open order whose total is under 100.", true,
             PlanThenSay("""{"steps":[{"id":"open","call":"ListOrders","args":{"status":"open"}},{"id":"small","from":"${open.items}","filter":{"lt":["${item.total}",100]}},{"each":"${small}","as":"o","call":"Charge","args":{"orderId":"${o.id}","amount":"${o.total}"}}]}"""),
