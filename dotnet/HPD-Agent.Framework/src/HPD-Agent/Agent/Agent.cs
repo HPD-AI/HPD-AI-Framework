@@ -7402,6 +7402,7 @@ internal sealed partial class Agent : IAsyncDisposable
         }
 
         await ReconcileRestoredGoalAsync(thread).ConfigureAwait(false);
+        await ResumePlanOperationsAsync(session, thread).ConfigureAwait(false);
         return (session, thread);
     }
 

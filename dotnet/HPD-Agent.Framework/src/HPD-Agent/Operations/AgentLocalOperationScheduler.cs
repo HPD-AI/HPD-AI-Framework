@@ -71,6 +71,38 @@ internal static class AgentLocalOperationScheduler
         return ToReceipt(operation.Snapshot);
     }
 
+    /// <summary>
+    /// Gives work to an operation a restart found detached (its snapshot is in the thread journal, its process is gone): the operation
+    /// reconciles, owns a controller and an observer like one this process started, and the observer runs <paramref name="work"/> and
+    /// moves it to its terminal state. Cancelling it cancels the work. The operation stays at the provider status it had (a plan that
+    /// waited for an approval is running again, not waiting).
+    /// </summary>
+    internal static async ValueTask ResumeAsync(
+        AgentOperation operation,
+        Func<string, CancellationToken, ValueTask<AgentOperationCompletion>> work,
+        CancellationToken runtimeCancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(operation);
+        ArgumentNullException.ThrowIfNull(work);
+        var operationId = operation.Snapshot.OperationId;
+        await TransitionLatestAsync(operation, new AgentOperationTransition
+        {
+            ObservationStatus = AgentOperationObservationStatus.Reconciling,
+            ProviderDeduplicationKey = $"resuming:{operationId}:{operation.Snapshot.Version}"
+        }, CancellationToken.None).ConfigureAwait(false);
+        var controller = new LocalController(runtimeCancellationToken);
+        var observer = new LocalObserver(controller, work);
+        await operation.AttachLiveResourcesAsync(controller, observer, CancellationToken.None).ConfigureAwait(false);
+        controller.Bind(operation);
+        await TransitionLatestAsync(operation, new AgentOperationTransition
+        {
+            ObservationStatus = AgentOperationObservationStatus.Attached,
+            ProviderStatus = operation.Snapshot.ProviderStatus == AgentOperationProviderStatus.InputRequired ? AgentOperationProviderStatus.Running : null,
+            ProviderDeduplicationKey = $"resumed:{operationId}:{operation.Snapshot.Version}"
+        }, CancellationToken.None).ConfigureAwait(false);
+        observer.Start(operation);
+    }
+
     private sealed class CompositeExecutionOwner : IAsyncDisposable
     {
         private readonly AgentOperationRegistry _registry;

@@ -65,6 +65,9 @@ internal sealed class BodyInvocationScope : IPlanInvocationScope
     /// <summary>The background operation that owns this handle, or null for the handle of a turn's call.</summary>
     internal string? OperationId { get; }
 
+    /// <summary>The session store of the agent that runs the call: where a durable plan journals (<see cref="ToolGraph.ToolGraphJournals"/>).</summary>
+    internal ISessionStore? SessionStore => _agentContext.SessionStore;
+
     /// <summary>
     /// The operation-owned form of this handle for a call that runs in the background as operation
     /// <paramref name="operationId"/>. The operation owns a lane and a body budget of the turn's size (the turn's own

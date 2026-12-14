@@ -20,9 +20,11 @@ namespace HPD.Agent.Tests.ToolGraph;
 /// longer than its steps' timeouts.</item>
 /// <item>Interruption: an approval wait while independent steps continue.</item>
 /// <item>Data: a large result feeds a later step while only the selected output reaches the model.</item>
+/// <item>Resume (6.7c): resume from a checkpoint with a step in doubt (<c>effect_unknown</c>); an approval wait while the process restarts.</item>
 /// </list>
 /// Not here (covered elsewhere or blocked): desktop coordination, inner retries by the retry middleware, the outer call in the
-/// background (6.6), resume from a checkpoint and <c>effect_unknown</c> (6.7), model evaluation and AOT.
+/// background (<c>ToolGraphBackgroundTests</c>), the whole resume matrix (<c>ToolGraphResumeTests</c>, <c>ToolGraphResumeDeadlineTests</c>,
+/// <c>ToolGraphResumeRuntimeTests</c>), model evaluation and AOT.
 /// </summary>
 public sealed class ToolGraphAcceptanceTests
 {
@@ -366,5 +368,76 @@ public sealed class ToolGraphAcceptanceTests
         Assert.Equal("of 3000", PlanRun.Text(outcome.Scope.Calls.Last(), "text"));
         // The 3000 items never reach the model: the result is a few lines of statuses.
         Assert.True(result.GetRawText().Length < 2000, result.GetRawText().Length.ToString());
+    }
+
+    // ---- resume (6.7c) ----
+
+    [Fact(Timeout = 60_000)]
+    public async Task ResumeFromACheckpoint_DoesNotRunSettledStepsAgain_AndAStepInDoubtIsEffectUnknown()
+    {
+        var world = new DurablePlan();
+        var hold = new DurablePlan.Hold();
+        using var crash = new CancellationTokenSource();
+        var first = world.StartAsync(
+            Open + ","
+            + """{"id":"w","call":"AddComment","args":{"id":"1","text":"t"},"after":["open"]},"""
+            + """{"id":"x","call":"SetLabels","args":{"id":"2","labels":["a"]},"after":["w"]},"""
+            + """{"id":"after","call":"SearchIssues","args":{"query":"z"},"after":["x"]}""",
+            world.Answer((call, token) => call.Name == "SetLabels" ? hold.Wait(token) : Task.CompletedTask), crash: crash.Token);
+        await DurablePlan.Held(hold, first);
+        await crash.CancelAsync();
+        await DurablePlan.Within(first);
+
+        var result = (await DurablePlan.Within(world.ResumeAsync(world.Answer()))).ToJson();
+
+        // Settled before the stop: not run again. In doubt (its tool is not idempotent): not run again, and said so. After it: skipped.
+        Assert.Equal(["SearchIssues", "AddComment:1", "SetLabels:2"], world.Executions.ToArray());
+        Assert.Equal("succeeded", PlanRun.Status(result, "w"));
+        Assert.Equal("effect_unknown", PlanRun.Status(result, "x"));
+        Assert.Equal("effect_unknown", PlanRun.Reason(result, "x"));
+        Assert.Equal("skipped", PlanRun.Status(result, "after"));
+        Assert.Equal("dependency_failed", PlanRun.Reason(result, "after"));
+        Assert.Equal("partial", result.GetProperty("status").GetString());
+    }
+
+    [Fact(Timeout = 60_000)]
+    public async Task AnApprovalWaitWhileTheProcessRestarts_IsAskedAgain_AndTheStepThatNeverStartedRuns()
+    {
+        var world = new DurablePlan();
+        var hold = new DurablePlan.Hold();
+        using var crash = new CancellationTokenSource();
+        // The step waits for its approval (its body has not started); the process stops in the wait.
+        var first = world.StartAsync(
+            """{"id":"a","call":"AddComment","args":{"id":"1","text":"t"}},{"id":"b","call":"SearchIssues","args":{"query":"z"},"after":["a"]}""",
+            world.Answer(),
+            crash: crash.Token,
+            scope: scope =>
+            {
+                scope.AutoStartBodies = false;
+                scope.Before = async (call, token) =>
+                {
+                    await using (await scope.Waits.EnterAsync("plan-1"))
+                        await hold.Wait(token);
+                };
+            });
+        await DurablePlan.Held(hold, first);
+        await crash.CancelAsync();
+        await DurablePlan.Within(first);
+        Assert.Empty(world.Executions);
+
+        // After the restart the call is made again and asks for its approval again; this time it is given, and the plan carries on.
+        var asked = 0;
+        var result = (await DurablePlan.Within(world.ResumeAsync(world.Answer(), scope: scope => scope.Before = async (call, _) =>
+        {
+            if (call.Name != "AddComment")
+                return;
+            Interlocked.Increment(ref asked);
+            await using (await scope.Waits.EnterAsync("plan-1")) { }
+        }))).ToJson();
+
+        Assert.Equal(1, asked);
+        Assert.Equal(["AddComment:1", "SearchIssues"], world.Executions.ToArray());
+        Assert.Equal("completed", result.GetProperty("status").GetString());
+        Assert.Equal("succeeded", PlanRun.Status(result, "a"));
     }
 }

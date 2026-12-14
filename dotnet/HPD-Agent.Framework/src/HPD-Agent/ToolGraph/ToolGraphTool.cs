@@ -34,7 +34,7 @@ internal static class ToolGraphTool
         ArgumentNullException.ThrowIfNull(config);
         ArgumentNullException.ThrowIfNull(hostFunctions);
         var operators = new ToolGraphOperatorSet(config.IncludeMathOperators);
-        var registry = hostFunctions.Count == 0 ? ExpressionRegistry.BuiltIn : ExpressionRegistry.Create(hostFunctions);
+        var registry = RegistryOf(hostFunctions);
         var schema = ToolGraphSchema.Compose(
             ToolGraphPlan.AIContract.JsonSchema, hostFunctions, includeDescriptions: false, operators,
             config.FullSchema ? ToolGraphSchemaMode.Full : ToolGraphSchemaMode.Minimal);
@@ -72,6 +72,10 @@ internal static class ToolGraphTool
             });
     }
 
+    /// <summary>The expression registry of the runtime's host functions: the one the plan check, the schema and the run share.</summary>
+    internal static ExpressionRegistry RegistryOf(IReadOnlyList<IGraphFunction> hostFunctions) =>
+        hostFunctions.Count == 0 ? ExpressionRegistry.BuiltIn : ExpressionRegistry.Create(hostFunctions);
+
     private static async Task<object?> RunAsync(
         ToolGraphConfig agentConfig,
         ToolGraphOperatorSet operators,
@@ -101,18 +105,51 @@ internal static class ToolGraphTool
                 Compile = new ToolGraphCompileOptions { Config = config, Registry = registry },
                 PlanId = context.CallId,
                 IsTerminated = () => scope.IsTerminated,
-                ApprovalWaiting = ApprovalWaitingOf(scope, context)
+                ApprovalWaiting = ApprovalWaitingOf(scope.OperationId, context.OperationRegistry),
+                // A plan that runs as a background operation is durable: a restart carries it on from its journals (048 9.10).
+                Durable = await DurabilityOfAsync(scope, context, plan, config, cancellationToken).ConfigureAwait(false)
             },
             cancellationToken).ConfigureAwait(false);
         return result.ToJson();
+    }
+
+    // The journals and the record of a plan that runs as an operation of a thread: nothing for a plan of a turn's call (it ends with the turn).
+    private static async Task<ToolGraphDurability?> DurabilityOfAsync(
+        BodyInvocationScope scope, FunctionExecutionContext context, JsonElement plan, ToolGraphConfig config, CancellationToken cancellationToken)
+    {
+        if (scope.OperationId is not { } operationId || scope.SessionStore is not { } sessions || context.SessionId is not { } sessionId || context.ThreadId is not { } threadId)
+            return null;
+        var identity = context.InvocationIdentity;
+        var store = ToolGraphJournals.For(sessions);
+        var owner = $"{sessionId}/{threadId}";
+        var ledger = await ToolGraphPlanLedger.CreateAsync(store, new ToolGraphPlanRecord
+        {
+            OperationId = operationId,
+            PlanId = context.CallId,
+            Plan = plan.GetRawText(),
+            Policy = ToolGraphPlanRecord.WritePolicy(config),
+            StartedAt = DateTimeOffset.UtcNow,
+            FunctionName = Name,
+            AgentId = context.AgentId,
+            SessionId = sessionId,
+            ThreadId = threadId,
+            ThreadExecutionId = context.ThreadExecutionId,
+            TraceId = context.TraceId,
+            InvocationId = identity.InvocationId,
+            IdentityExecutionId = identity.ExecutionId,
+            ProviderCallId = identity.ProviderCallId,
+            GroupId = identity.GroupId,
+            GroupOrder = identity.GroupOrder
+        }, owner, cancellationToken).ConfigureAwait(false);
+        return new ToolGraphDurability { Store = store, Ledger = ledger, OwnerKey = owner };
     }
 
     /// <summary>
     /// For a plan that runs as a background operation: shows the operation as waiting for input while a call of the plan waits for an
     /// approval (the transition a parent question makes), and as running again after. Null for a plan of a turn's call.
     /// </summary>
-    private static Func<bool, ValueTask>? ApprovalWaitingOf(BodyInvocationScope scope, FunctionExecutionContext context) =>
-        scope.OperationId is { } operationId && context.OperationRegistry is { } operations
+    internal static Func<bool, ValueTask>? ApprovalWaitingOf(string? operationId, AgentOperationRegistry? operations) =>
+        operationId is not null && operations is not null
             ? async waiting => await operations.TransitionAsync(operationId,
                 new AgentOperationTransition { ProviderStatus = waiting ? AgentOperationProviderStatus.InputRequired : AgentOperationProviderStatus.Running },
                 CancellationToken.None).ConfigureAwait(false)

@@ -73,7 +73,8 @@ internal static class ToolGraphRun
         using var ended = CancellationTokenSource.CreateLinkedTokenSource(deadline.Token, runtime.StopToken);
         // A durable plan an inner call interrupted stops where it is, its journals unfinished; the process going away stops it the same way.
         using var interrupt = new CancellationTokenSource();
-        runtime.UseInterrupt(interrupt);
+        if (durable is not null)
+            runtime.UseInterrupt(interrupt);
         using var graphToken = CancellationTokenSource.CreateLinkedTokenSource(deadline.Token, interrupt.Token, abandon);
         using var watch = scope.WatchApprovalWaits(
             runtime.PlanId,
@@ -156,7 +157,7 @@ internal static class ToolGraphRun
         if (durable is not null)
         {
             await runtime.CheckpointAsync().ConfigureAwait(false);
-            await SettleLedgerAsync(durable.Ledger, runtime, abandoned, cancelled, timedOut, finished, failure).ConfigureAwait(false);
+            await SettleLedgerAsync(durable.Ledger, runtime, abandoned || suspended, cancelled, timedOut, finished, failure).ConfigureAwait(false);
         }
         var journal = await store.ReadAsync(executionId, 0, CancellationToken.None).ConfigureAwait(false);
         return new ToolGraphResultBuilder(runtime, journal, cancelled, timedOut, suspended || abandoned).Build();
@@ -164,11 +165,11 @@ internal static class ToolGraphRun
 
     // What the plan's ledger says when the run is over: the plan is over for good unless the process stopped it, or an inner call interrupted it.
     private static async Task SettleLedgerAsync(
-        ToolGraphPlanLedger ledger, ToolGraphRuntime runtime, bool abandoned, bool cancelled, bool timedOut, bool finished, Exception? failure)
+        ToolGraphPlanLedger ledger, ToolGraphRuntime runtime, bool stopped, bool cancelled, bool timedOut, bool finished, Exception? failure)
     {
         try
         {
-            if (abandoned)
+            if (stopped)
                 return;
             if (runtime.State.Terminated && !finished)
                 await ledger.InterruptedAsync().ConfigureAwait(false);
