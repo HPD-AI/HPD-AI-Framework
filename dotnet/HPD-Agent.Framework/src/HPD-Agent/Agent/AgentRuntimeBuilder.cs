@@ -40,6 +40,7 @@ namespace HPD.Agent;
 public sealed partial class AgentRuntimeBuilder
 {
     private IProviderRegistry _providerRegistry;
+    private readonly List<HPD.Graph.Abstractions.Expressions.IGraphFunction> _toolGraphFunctions = [];
     private IServiceProvider? _serviceProvider;
     private ILoggerFactory? _loggerFactory;
     private ISecretResolver? _secretResolver;
@@ -642,6 +643,22 @@ public sealed partial class AgentRuntimeBuilder
         return this;
     }
 
+    /// <summary>
+    /// Registers an expression function that ToolGraph plans of every agent of the runtime that uses ToolGraph
+    /// (<see cref="AgentConfig.ToolGraph"/>) may call, next to the built-in operators. The plan schema and instructions list
+    /// it, the plan check accepts it and a plan run evaluates it.
+    /// </summary>
+    /// <exception cref="ArgumentException">The function has no descriptor, or its name is a built-in operator's, an operator option's or a
+    /// registered function's.</exception>
+    public AgentRuntimeBuilder WithToolGraphFunction(HPD.Graph.Abstractions.Expressions.IGraphFunction function)
+    {
+        ArgumentNullException.ThrowIfNull(function);
+        // The registry checks the whole set (names, reserved keys, arity), so a mistake fails here, not in the first plan.
+        HPD.Graph.Core.Expressions.ExpressionRegistry.Create([.. _toolGraphFunctions, function]);
+        _toolGraphFunctions.Add(function);
+        return this;
+    }
+
     /// <summary>The run configuration each agent's runtime loop starts with (operation notifications, for example).</summary>
     public AgentRuntimeBuilder WithRuntimeRunConfig(AgentRunConfig runConfig)
     {
@@ -825,6 +842,7 @@ public sealed partial class AgentRuntimeBuilder
                 ToolSerializerOptions = _toolSerializerOptions,
                 RuntimeRunConfig = _runtimeRunConfig,
                 SharedMiddlewares = _middlewares.ToArray(),
+                ToolGraphFunctions = _toolGraphFunctions.ToArray(),
                 Features = _features.ToArray(),
                 AgentComposition = agentComposition,
                 ChatClientMiddleware = _chatClientMiddleware.ToArray(),
@@ -1074,6 +1092,7 @@ public sealed partial class AgentRuntimeBuilder
         public JsonSerializerOptions? ToolSerializerOptions { get; init; }
         public AgentRunConfig? RuntimeRunConfig { get; init; }
         public required IReadOnlyList<IAgentMiddleware> SharedMiddlewares { get; init; }
+        public required IReadOnlyList<HPD.Graph.Abstractions.Expressions.IGraphFunction> ToolGraphFunctions { get; init; }
         public required AgentRuntimeComposition AgentComposition { get; init; }
         public required IReadOnlyList<Func<IChatClient, IServiceProvider?, IChatClient>> ChatClientMiddleware { get; init; }
         public required IReadOnlyList<Func<HPD.Events.IEventCoordinator, IDisposable>> EventSubscriptionFactories { get; init; }

@@ -420,6 +420,15 @@ internal sealed partial class AgentInstanceBuilder
             allFunctions.Add((AIFunction)SubAgentsFunctionFactory.Create(subAgentActions));
         }
 
+        // ToolGraph is a built-in capability of the definition: setting AgentConfig.ToolGraph registers the tool.
+        if (_config.ToolGraph is { } toolGraph)
+        {
+            if (allFunctions.Any(static function =>
+                    string.Equals(function.Name, ToolGraph.ToolGraphTool.Name, StringComparison.Ordinal)))
+                throw new InvalidOperationException($"'{ToolGraph.ToolGraphTool.Name}' is reserved while ToolGraph is configured.");
+            allFunctions.Add(ToolGraph.ToolGraphTool.Create(toolGraph, _runtime.ToolGraphFunctions));
+        }
+
         return allFunctions;
     }
 

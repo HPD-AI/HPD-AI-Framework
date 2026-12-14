@@ -142,6 +142,7 @@ public sealed partial class AgentRuntime : IAsyncDisposable
         ToolSerializerOptions = composition.ToolSerializerOptions;
         RuntimeRunConfig = composition.RuntimeRunConfig;
         SharedMiddlewares = composition.SharedMiddlewares;
+        ToolGraphFunctions = composition.ToolGraphFunctions;
         Composition = composition.AgentComposition;
         ChatClientMiddleware = composition.ChatClientMiddleware;
         Logging = composition.Logging;
@@ -263,6 +264,9 @@ public sealed partial class AgentRuntime : IAsyncDisposable
 
     /// <summary>Middleware instances shared by every agent the runtime builds, in order.</summary>
     internal IReadOnlyList<IAgentMiddleware> SharedMiddlewares { get; }
+
+    /// <summary>The expression functions ToolGraph plans may call (<see cref="AgentRuntimeBuilder.WithToolGraphFunction"/>).</summary>
+    internal IReadOnlyList<HPD.Graph.Abstractions.Expressions.IGraphFunction> ToolGraphFunctions { get; }
 
     /// <summary>Chat client wrappers the runtime applies to every agent's chat client (for example telemetry).</summary>
     internal IReadOnlyList<Func<IChatClient, IServiceProvider?, IChatClient>> ChatClientMiddleware { get; }

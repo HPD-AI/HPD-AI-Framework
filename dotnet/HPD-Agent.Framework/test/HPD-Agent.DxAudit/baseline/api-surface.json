@@ -1,11 +1,11 @@
 {
   "TypeCount": 1498,
-  "MethodCount": 5764,
+  "MethodCount": 5765,
   "ConstructorCount": 989,
-  "PropertyCount": 5193,
-  "FieldCount": 1011,
+  "PropertyCount": 5196,
+  "FieldCount": 1012,
   "EventCount": 1,
-  "Fingerprint": "0583b447f5b1c10dc918dc7ce262882857b2708a47e60f8ab931791b55c1dcb4",
+  "Fingerprint": "99efd38d6bbca2a7055dcaadeb24f95bc87c03fe8623229f0a2bce01d8f23122",
   "Types": [
     {
       "FullName": "AIDescriptionAttribute",
@@ -4456,6 +4456,7 @@
         "System.String[]System.String[]HPD.Agent.AgentRuntimeBuilder WithStateAssembly(System.String[]System.Reflection.Assembly assembly)",
         "System.String[]System.String[]HPD.Agent.AgentRuntimeBuilder WithStateAssembly\u003CTMarker\u003E()",
         "System.String[]System.String[]HPD.Agent.AgentRuntimeBuilder WithTelemetry(System.String[]System.String? sourceName = null,System.String[]System.Boolean enableSensitiveData = false)",
+        "System.String[]System.String[]HPD.Agent.AgentRuntimeBuilder WithToolGraphFunction(System.String[]HPD.Graph.Abstractions.Expressions.IGraphFunction function)",
         "System.String[]System.String[]HPD.Agent.AgentRuntimeBuilder WithToolHarnessCatalogFrom\u003CT\u003E()",
         "System.String[]System.String[]HPD.Agent.AgentRuntimeBuilder WithToolSerializerOptions(System.String[]System.Text.Json.JsonSerializerOptions serializerOptions)",
         "System.String[]System.String[]HPD.Agent.AgentRuntimeBuilder WithTracing(System.String[]System.String? sourceName = null,System.String[]HPD.Agent.SpanSanitizerOptions? sanitizerOptions = null)",
@@ -33811,11 +33812,16 @@
         "System.String[]System.String[]override System.String ToString()"
       ],
       "Properties": [
+        "System.String[]System.Boolean FullSchema { get; init; }",
+        "System.String[]System.Boolean IncludeMathOperators { get; init; }",
+        "System.String[]System.Collections.Generic.IReadOnlyList\u003CSystem.String\u003E? ExcludedTools { get; init; }",
         "System.String[]System.Int32 MaxConcurrency { get; init; }",
         "System.String[]System.Int32 MaxSteps { get; init; }",
         "System.String[]System.TimeSpan Timeout { get; init; }"
       ],
-      "Fields": [],
+      "Fields": [
+        "System.String[]static readonly System.TimeSpan DefaultTimeout"
+      ],
       "Events": []
     },
     {

@@ -15,12 +15,32 @@ public sealed record ToolGraphConfig
     /// <summary>The most tool calls of one plan that run at once. Default: 4.</summary>
     public int MaxConcurrency { get; init; } = 4;
 
-    /// <summary>How long one plan may run. Default: 2 minutes.</summary>
-    public TimeSpan Timeout { get; init; } = TimeSpan.FromMinutes(2);
+    /// <summary>The default of <see cref="Timeout"/>: 2 minutes. A plan that sets no <c>timeout</c> asks for 5 minutes and is held to this ceiling.</summary>
+    public static readonly TimeSpan DefaultTimeout = TimeSpan.FromMinutes(2);
+
+    /// <summary>The ceiling of how long one plan may run. Default: <see cref="DefaultTimeout"/>.</summary>
+    public TimeSpan Timeout { get; init; } = DefaultTimeout;
+
+    /// <summary>
+    /// Whether the model sees the complete plan schema (step kinds, every operator and host function) instead of the plan as
+    /// plain JSON. More accuracy for more tokens. Default: false.
+    /// </summary>
+    public bool FullSchema { get; init; }
+
+    /// <summary>
+    /// Whether a plan may use the math operators (powers, trigonometry, bit and integer operations), which cost schema size
+    /// and instructions. Default: false.
+    /// </summary>
+    public bool IncludeMathOperators { get; init; }
+
+    /// <summary>Tool names a plan may not call, besides <c>execute_tool_graph</c> and <c>Parent</c>. Default: none.</summary>
+    public IReadOnlyList<string>? ExcludedTools { get; init; }
 
     /// <summary>The problems with these settings, each naming its member under <paramref name="path"/>.</summary>
     internal IEnumerable<string> Validate(string path)
     {
+        if (ExcludedTools is { } excluded && excluded.Any(string.IsNullOrWhiteSpace))
+            yield return $"{path}.ExcludedTools must not contain empty names.";
         if (MaxSteps <= 0)
             yield return $"{path}.MaxSteps must be positive.";
         if (MaxConcurrency <= 0)
@@ -48,7 +68,7 @@ public sealed record ToolGraphRunPolicy
     internal ToolGraphConfig Resolve(ToolGraphConfig defaults)
     {
         ArgumentNullException.ThrowIfNull(defaults);
-        return new ToolGraphConfig
+        return defaults with
         {
             MaxSteps = MaxSteps ?? defaults.MaxSteps,
             MaxConcurrency = MaxConcurrency ?? defaults.MaxConcurrency,

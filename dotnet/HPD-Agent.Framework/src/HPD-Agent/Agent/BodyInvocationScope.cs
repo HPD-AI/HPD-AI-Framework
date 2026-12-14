@@ -44,6 +44,9 @@ internal sealed class BodyInvocationScope : IPlanInvocationScope
         _parent = parent;
     }
 
+    /// <summary>Whether the call's execution has ended (error tracking, a rejected permission): no further step should start.</summary>
+    internal bool IsTerminated => _agentContext.State.IsTerminated;
+
     /// <summary>Ends the handle: later submissions are rejected.</summary>
     public void Close() => Interlocked.Exchange(ref _closed, 1);
 
