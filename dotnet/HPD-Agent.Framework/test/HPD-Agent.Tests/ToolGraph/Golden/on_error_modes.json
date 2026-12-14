@@ -5,7 +5,7 @@
     "entryNodeId": "$start",
     "exitNodeId": "$end",
     "maxParallelExecutions": 4,
-    "executionTimeout": "00:02:00",
+    "executionTimeout": "00:05:00",
     "nodes": {
       "s": {
         "name": "AddComment",

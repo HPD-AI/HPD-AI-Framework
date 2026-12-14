@@ -15,11 +15,18 @@ public sealed record ToolGraphConfig
     /// <summary>The most tool calls of one plan that run at once. Default: 4.</summary>
     public int MaxConcurrency { get; init; } = 4;
 
-    /// <summary>The default of <see cref="Timeout"/>: 2 minutes. A plan that sets no <c>timeout</c> asks for 5 minutes and is held to this ceiling.</summary>
-    public static readonly TimeSpan DefaultTimeout = TimeSpan.FromMinutes(2);
+    /// <summary>The default of <see cref="Timeout"/>: 30 minutes. A plan that sets no <c>timeout</c> asks for 5 minutes and is held to this ceiling.</summary>
+    public static readonly TimeSpan DefaultTimeout = TimeSpan.FromMinutes(30);
 
     /// <summary>The ceiling of how long one plan may run. Default: <see cref="DefaultTimeout"/>.</summary>
     public TimeSpan Timeout { get; init; } = DefaultTimeout;
+
+    /// <summary>
+    /// Whether the time a plan's calls spend waiting for an approval counts against the plan's deadline. Default: false, the
+    /// deadline is paused while any call of the plan waits for an approval (048 9.10), so a person answering slowly does not time
+    /// the plan out. The calls' own per-call timeouts are not affected either way.
+    /// </summary>
+    public bool CountApprovalWaits { get; init; }
 
     /// <summary>
     /// Whether the model sees the complete plan schema (step kinds, every operator and host function) instead of the plan as

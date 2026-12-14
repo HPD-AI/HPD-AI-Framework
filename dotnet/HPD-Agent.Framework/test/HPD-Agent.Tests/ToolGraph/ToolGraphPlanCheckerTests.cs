@@ -135,7 +135,7 @@ public sealed class ToolGraphPlanCheckerTests
     [InlineData("""{"id":"g","steps":[{"call":"AddComment","args":{"id":"${g}","text":"t"}}]}""", "dependency_cycle", "steps[0]")]
     // limits
     [InlineData("""{"call":"Raw"},{"call":"Raw"},{"call":"Raw"}""", "limit_exceeded", "steps")]
-    [InlineData("""{"call":"Raw","timeout":"10m"}""", "limit_exceeded", "steps[0].timeout")]
+    [InlineData("""{"call":"Raw","timeout":"2h"}""", "limit_exceeded", "steps[0].timeout")]
     [InlineData("""{"call":"Raw","maxConcurrency":9}""", "limit_exceeded", "steps[0].maxConcurrency")]
     [InlineData("""{"call":"Raw","timeout":"soon"}""", "invalid_plan", "steps[0].timeout")]
     [InlineData("""{"call":"Raw","repeat":{"until":{"isTrue":[true]},"max":2,"delay":"later"}}""", "invalid_plan", "steps[0].repeat.delay")]
@@ -150,7 +150,7 @@ public sealed class ToolGraphPlanCheckerTests
 
     [Theory]
     [InlineData(",\"maxConcurrency\":9", "limit_exceeded", "maxConcurrency")]
-    [InlineData(",\"timeout\":\"10m\"", "limit_exceeded", "timeout")]
+    [InlineData(",\"timeout\":\"2h\"", "limit_exceeded", "timeout")]
     [InlineData(",\"timeout\":\"-1s\"", "invalid_plan", "timeout")]
     [InlineData(",\"maxConcurrency\":0", "invalid_plan", "maxConcurrency")]
     public void RootCeilings_AreCheckedAgainstTheConfig(string tail, string code, string path)

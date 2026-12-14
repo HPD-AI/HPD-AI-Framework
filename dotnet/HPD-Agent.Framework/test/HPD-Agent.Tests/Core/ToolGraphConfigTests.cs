@@ -71,7 +71,7 @@ public sealed class ToolGraphConfigTests
 
         Assert.Equal(64, toolGraph.MaxSteps);
         Assert.Equal(4, toolGraph.MaxConcurrency);
-        Assert.Equal(TimeSpan.FromMinutes(2), toolGraph.Timeout);
+        Assert.Equal(TimeSpan.FromMinutes(30), toolGraph.Timeout);
     }
 
     [Fact]
@@ -149,7 +149,7 @@ public sealed class ToolGraphConfigTests
         Assert.Equal(layered.ToolGraph, AgentRunConfigSnapshot.Promote(snapshot).ToolGraph);
 
         Assert.Equal(
-            new ToolGraphConfig { MaxSteps = 64, MaxConcurrency = 1, Timeout = TimeSpan.FromMinutes(2) },
+            new ToolGraphConfig { MaxSteps = 64, MaxConcurrency = 1, Timeout = TimeSpan.FromMinutes(30) },
             layered.ToolGraph!.Resolve(new ToolGraphConfig()));
     }
 

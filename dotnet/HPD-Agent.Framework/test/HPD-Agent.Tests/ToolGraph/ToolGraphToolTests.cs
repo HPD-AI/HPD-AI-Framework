@@ -93,7 +93,7 @@ public sealed class ToolGraphToolTests
         Assert.False(config.IncludeMathOperators);
         Assert.Null(config.ExcludedTools);
         Assert.Equal(ToolGraphConfig.DefaultTimeout, config.Timeout);
-        Assert.Equal(TimeSpan.FromMinutes(2), ToolGraphConfig.DefaultTimeout);
+        Assert.Equal(TimeSpan.FromMinutes(30), ToolGraphConfig.DefaultTimeout);
 
         var set = config with { FullSchema = true, IncludeMathOperators = true, ExcludedTools = ["Danger"] };
         var run = new ToolGraphRunPolicy { MaxSteps = 3 }.Resolve(set);

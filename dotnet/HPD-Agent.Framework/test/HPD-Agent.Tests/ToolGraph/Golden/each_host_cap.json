@@ -5,7 +5,7 @@
     "entryNodeId": "$start",
     "exitNodeId": "$end",
     "maxParallelExecutions": 2,
-    "executionTimeout": "00:02:00",
+    "executionTimeout": "00:05:00",
     "nodes": {
       "open": {
         "name": "SearchIssues",
