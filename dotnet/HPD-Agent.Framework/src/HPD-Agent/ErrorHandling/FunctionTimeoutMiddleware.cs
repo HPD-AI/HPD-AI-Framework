@@ -27,6 +27,12 @@ namespace HPD.Agent.Middleware.Function;
 /// </remarks>
 public class FunctionTimeoutMiddleware : IAgentMiddleware
 {
+    /// <summary>
+    /// The function metadata key (<c>AIFunction.AdditionalProperties</c>) of a function that sets its own deadline and so is not
+    /// subject to this timeout: the value is <see langword="true"/>. The calls such a function makes keep the timeout.
+    /// </summary>
+    internal const string ExemptKey = "HPD.FunctionTimeoutExempt";
+
     private readonly TimeSpan _timeout;
 
     /// <summary>
@@ -49,6 +55,9 @@ public class FunctionTimeoutMiddleware : IAgentMiddleware
         Func<FunctionRequest, Task<object?>> handler,
         CancellationToken cancellationToken)
     {
+        if (request.Function?.AdditionalProperties.TryGetValue(ExemptKey, out var exempt) == true && exempt is true)
+            return await handler(request).ConfigureAwait(false);
+
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         deadline.CancelAfter(_timeout);
         var task = handler(request with { CancellationToken = deadline.Token });
