@@ -42,6 +42,9 @@ internal static class ToolGraphInstructions
 
     private const string DirectSentence = "send the plan itself as the arguments";
 
+    // The step limit as the diagram states it (the default); the description shows the agent's own MaxSteps.
+    private const string StepLimitText = "at most 64 steps";
+
     private static readonly Regex ValsLine = new(@"^[ \t]*VALS[ \t]*(-->|-\.->)", RegexOptions.Compiled | RegexOptions.CultureInvariant);
 
     /// <summary>The embedded diagram, as shipped.</summary>
@@ -51,9 +54,17 @@ internal static class ToolGraphInstructions
     /// <param name="operators">The enabled operators.</param>
     /// <param name="hostFunctions">The host expression functions.</param>
     /// <param name="allowBackground">Whether the tool takes the invocation envelope; off, the description says to send the plan itself and drops the background sentence, as the input schema is then the plain plan.</param>
-    public static string Render(ToolGraphOperatorSet operators, IReadOnlyCollection<IGraphFunction>? hostFunctions = null, bool allowBackground = true)
+    /// <param name="maxSteps">The agent's <see cref="ToolGraphConfig.MaxSteps"/>, shown as the step limit; the default gives the diagram's text unchanged.</param>
+    public static string Render(
+        ToolGraphOperatorSet operators, IReadOnlyCollection<IGraphFunction>? hostFunctions = null, bool allowBackground = true, int maxSteps = 64)
     {
         var diagram = Diagram.Value;
+        if (maxSteps != 64)
+        {
+            if (!diagram.Contains(StepLimitText, StringComparison.Ordinal))
+                throw new InvalidOperationException("The tool graph diagram has no step limit to replace.");
+            diagram = diagram.Replace(StepLimitText, $"at most {maxSteps} steps", StringComparison.Ordinal);
+        }
         if (!allowBackground)
         {
             if (!diagram.Contains(BackgroundSentence, StringComparison.Ordinal))
@@ -87,9 +98,10 @@ internal static class ToolGraphInstructions
     }
 
     /// <summary>The tool description with its size, for measurement.</summary>
-    public static ToolGraphDescription Describe(ToolGraphOperatorSet operators, IReadOnlyCollection<IGraphFunction>? hostFunctions = null, bool allowBackground = true)
+    public static ToolGraphDescription Describe(
+        ToolGraphOperatorSet operators, IReadOnlyCollection<IGraphFunction>? hostFunctions = null, bool allowBackground = true, int maxSteps = 64)
     {
-        var text = Render(operators, hostFunctions, allowBackground);
+        var text = Render(operators, hostFunctions, allowBackground, maxSteps);
         var bytes = Encoding.UTF8.GetByteCount(text);
         return new ToolGraphDescription(text, bytes, bytes / 4);
     }

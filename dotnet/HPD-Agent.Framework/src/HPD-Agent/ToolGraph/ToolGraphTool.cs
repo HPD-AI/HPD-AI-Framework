@@ -44,7 +44,7 @@ internal static class ToolGraphTool
             new HPDAIFunctionFactoryOptions
             {
                 Name = Name,
-                Description = ToolGraphInstructions.Render(operators, hostFunctions, config.AllowBackground),
+                Description = ToolGraphInstructions.Render(operators, hostFunctions, config.AllowBackground, config.MaxSteps),
                 // The plan check owns the input contract: a malformed plan is an invalid_plan error with a correction, not a binder error.
                 InputContractKind = FunctionInputContractKind.ExternalOwned,
                 SchemaProvider = () => schema,

@@ -136,6 +136,24 @@ public sealed class ToolGraphToolTests
         }
     }
 
+    [Theory]
+    [InlineData(32)]
+    [InlineData(64)]
+    [InlineData(200)]
+    public async Task TheDescriptionShowsTheConfiguredMaxSteps(int maxSteps)
+    {
+        var tool = ToolOf(await BuildAsync(
+            new AgentConfig { Name = "steps" }.WithToolGraph(g => g with { MaxSteps = maxSteps }), new FakeChatClient()));
+
+        Assert.Contains($"at most {maxSteps} steps", tool.Description);
+        if (maxSteps != 64)
+            Assert.DoesNotContain("at most 64 steps", tool.Description);
+        // The default is the embedded diagram as shipped; only that phrase changes otherwise.
+        Assert.Equal(
+            ToolGraphInstructions.Render(new ToolGraphOperatorSet(false), []).Replace("at most 64 steps", $"at most {maxSteps} steps", StringComparison.Ordinal),
+            tool.Description);
+    }
+
     [Fact]
     public void TheRenderedText_OfTheDefault_IsTheEmbeddedDiagramAndOnlyTheBackgroundSentenceChangesWithoutBackground()
     {
