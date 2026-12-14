@@ -110,15 +110,15 @@ public sealed class ToolGraphBackgroundTests
     [Fact]
     public async Task TheBackgroundPlanIsExemptFromTheFunctionTimeout_ItsStepsAreNot()
     {
-        // Per-call timeout 300 ms. The plan runs two 200 ms steps (400 ms in all, longer than the timeout) and a 1 s step that times out.
+        // Per-call timeout 1 s. The plan runs two 600 ms steps (1.2 s in all, longer than the timeout) and a 5 s step that times out. The margins are wide so a loaded machine does not tip a step over its timeout.
         var client = new FakeChatClient();
         client.EnqueueToolCall(ToolGraphTool.Name, "g1", Envelope(
-            """{"steps":[{"id":"a","call":"Wait","args":{"ms":200}},{"id":"b","call":"Wait","args":{"ms":200},"after":["a"]},{"id":"c","call":"Wait","args":{"ms":1000},"after":["b"],"onError":"continue"}]}""",
+            """{"steps":[{"id":"a","call":"Wait","args":{"ms":600}},{"id":"b","call":"Wait","args":{"ms":600},"after":["a"]},{"id":"c","call":"Wait","args":{"ms":5000},"after":["b"],"onError":"continue"}]}""",
             "background"));
         client.EnqueueTextResponse("started");
         client.EnqueueTextResponse("noted");
         await using var world = await World.BuildAsync(
-            client, null, [WaitTool()], configure: config => config.WithFunctionTimeout(TimeSpan.FromMilliseconds(300)));
+            client, null, [WaitTool()], configure: config => config.WithFunctionTimeout(TimeSpan.FromMilliseconds(1000)));
         await world.RunAsync("go");
         var id = Assert.Single(world.Runtime.ListOperations()).OperationId;
 
