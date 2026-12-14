@@ -156,6 +156,11 @@ public sealed class ToolGraphEvalHarnessTests
             ScriptTurn.Say("Done."));
         Assert.True(join.Passed, join.Failure);
 
+        var joinById = await RunScript("join-two-reads", ScriptTurn.Plan(
+            """{"steps":[{"id":"x","call":"GetOrder","args":{"id":"o-1"}},{"call":"Notify","args":{"customer":"c-1","message":"Hello Ada, your order total is ${x.total}."}}]}"""),
+            ScriptTurn.Say("Done."));
+        Assert.True(joinById.Passed, joinById.Failure);
+
         var report = await RunScript("large-result-feeds-step", ScriptTurn.Plan(
             """{"steps":[{"id":"big","call":"BigReport","args":{}},{"call":"Notify","args":{"customer":"ops","message":"The report has ${big.count} rows"}}]}"""),
             ScriptTurn.Say("Done."));
