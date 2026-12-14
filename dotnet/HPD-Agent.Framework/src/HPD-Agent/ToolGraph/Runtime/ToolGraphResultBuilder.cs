@@ -232,24 +232,22 @@ internal sealed class ToolGraphResultBuilder(ToolGraphRuntime runtime, IReadOnly
         {
             if (!ToolGraphPath.TryParseRelative(path, out var parsed, out _) || parsed!.Segments.Count == 0 || !TryRead(value, parsed.Segments, out var found))
                 continue;
-            // Plain names keep their nesting (a.b is {a: {b}}); a path with an index or a quoted name is kept under its text.
-            if (parsed.Segments.Any(static segment => segment.Name is null || segment.Index is not null && !segment.Quoted || segment.Quoted))
-            {
-                result[path] = JsonNode.Parse(found.GetRawText());
-                continue;
-            }
+            // Every segment keeps its nesting, like pick: a.b is {a: {b}}, and an index is a key under its list (items.0.id is
+            // {items: {"0": {id}}}), so a selected item keeps its position.
             var target = result;
             for (var index = 0; index < parsed.Segments.Count - 1; index++)
             {
-                var name = parsed.Segments[index].Name!;
+                var name = KeyOf(parsed.Segments[index]);
                 if (target[name] is not JsonObject next)
                     target[name] = next = [];
                 target = next;
             }
-            target[parsed.Segments[^1].Name!] = JsonNode.Parse(found.GetRawText());
+            target[KeyOf(parsed.Segments[^1])] = JsonNode.Parse(found.GetRawText());
         }
         return ToolGraphJson.ToElement(result);
     }
+
+    private static string KeyOf(ToolGraphPathSegment segment) => segment.Name ?? segment.Index!.Value.ToString(System.Globalization.CultureInfo.InvariantCulture);
 
     private static bool TryRead(JsonElement value, IReadOnlyList<ToolGraphPathSegment> segments, out JsonElement found)
     {

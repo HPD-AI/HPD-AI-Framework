@@ -25,19 +25,33 @@ internal sealed class ToolGraphHandler(string name, ToolGraphRuntime runtime) : 
         switch (name)
         {
             case ToolGraphKinds.Call when run is not null:
-                return await CallAsync(run, cancellationToken).ConfigureAwait(false);
+                return await Cancellable(run, () => CallAsync(run, cancellationToken)).ConfigureAwait(false);
             case ToolGraphKinds.Data when run is not null:
                 return Evaluate(run, () => runtime.Binder.Evaluate(ToolGraphDataSteps.ToExpression(run.Node.Config!.Value), run.Items));
             case ToolGraphKinds.Value when run is not null:
                 return Evaluate(run, () => runtime.Binder.Evaluate(JsonNode.Parse(run.Node.Config!.Value.GetProperty("value").GetRawText())!, run.Items));
             case ToolGraphKinds.Group when run is not null:
-                return await GroupAsync(context, inputs, run, cancellationToken).ConfigureAwait(false);
+                return await Cancellable(run, () => GroupAsync(context, inputs, run, cancellationToken)).ConfigureAwait(false);
             case ToolGraphKinds.Fallback when run is not null:
                 return await FallbackAsync(context, inputs, run, cancellationToken).ConfigureAwait(false);
             case ToolGraphKinds.Choose or ToolGraphKinds.Branch or ToolGraphKinds.Join:
                 return Success(new Dictionary<string, object>());
             default:
                 return Failed(new ToolGraphStepException("internal_error", $"The runtime has no node to run '{context.CurrentNodeId}' ({name})."));
+        }
+    }
+
+    // A body that was running when the plan was cancelled or ran out of time is a failed step (cancelled; a timeout when the deadline did it).
+    private async Task<NodeExecutionResult> Cancellable(ToolGraphNodeRun run, Func<Task<NodeExecutionResult>> body)
+    {
+        try
+        {
+            return await body().ConfigureAwait(false);
+        }
+        catch (OperationCanceledException)
+        {
+            runtime.State.Record(run.Step.NodeId, run.Items, null, new ToolGraphStepRecord(ToolGraphStatus.Failed, "cancelled", "The step was cancelled while it ran."));
+            throw;
         }
     }
 

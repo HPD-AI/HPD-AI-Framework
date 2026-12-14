@@ -516,20 +516,20 @@ internal sealed class ToolGraphPlanChecker
         }
     }
 
-    // Adds a picked path to an object schema, keeping its nesting: "b.c" is { b: { c } }. A path with an index or no plain names
-    // is kept flat under its text.
+    // Adds a picked path to an object schema, keeping its nesting as pick (and show) do: "b.c" is { b: { c } }, and an index is a key
+    // under its list: "items.0.id" is { items: { "0": { id } } }.
     private static void AddPicked(JsonObject properties, string text, JsonNode leaf)
     {
-        if (!ToolGraphPath.TryParseRelative(text, out var path, out _) || path!.Segments.Count == 0 ||
-            path.Segments.Any(static segment => segment.Name is null || segment.Index is not null && !segment.Quoted))
+        if (!ToolGraphPath.TryParseRelative(text, out var path, out _) || path!.Segments.Count == 0)
         {
             properties[text] = leaf;
             return;
         }
+        static string KeyOf(ToolGraphPathSegment segment) => segment.Name ?? segment.Index!.Value.ToString(System.Globalization.CultureInfo.InvariantCulture);
         var current = properties;
         for (var index = 0; index < path.Segments.Count - 1; index++)
         {
-            var name = path.Segments[index].Name!;
+            var name = KeyOf(path.Segments[index]);
             if (current[name] is not JsonObject { } child || child["properties"] is not JsonObject inner)
             {
                 inner = [];
@@ -537,7 +537,7 @@ internal sealed class ToolGraphPlanChecker
             }
             current = inner;
         }
-        current[path.Segments[^1].Name!] = leaf;
+        current[KeyOf(path.Segments[^1])] = leaf;
     }
 
     // flatten: true makes the item lists into their items; a field makes the items of the list at that field.

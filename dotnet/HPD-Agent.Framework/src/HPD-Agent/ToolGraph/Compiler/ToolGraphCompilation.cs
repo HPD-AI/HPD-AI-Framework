@@ -52,6 +52,9 @@ internal static class ToolGraphKinds
 /// <summary>What the compiler needs besides the plan and the catalog.</summary>
 internal sealed record ToolGraphCompileOptions
 {
+    /// <summary>How long a plan may run when it sets no <c>timeout</c> (048 9.10): 5 minutes, capped by the host's <see cref="ToolGraphConfig.Timeout"/>.</summary>
+    public static readonly TimeSpan DefaultTimeout = TimeSpan.FromMinutes(5);
+
     /// <summary>The host limits: concurrency and the time cap are ceilings the plan's own values are clamped to.</summary>
     public ToolGraphConfig Config { get; init; } = new();
 

@@ -79,7 +79,7 @@ internal sealed class ToolGraphBatch(ToolGraphRuntime runtime, int expected, Can
     // One group, as the plan layer or the items of an each; at most the plan's concurrency at a time.
     private async Task SubmitAsync(List<(ToolGraphNodeRun Run, TaskCompletionSource<ToolInvocationResult> Source)> calls)
     {
-        var kind = calls.All(static call => call.Run.Step.Each) ? InvocationGroupKind.EachItems : InvocationGroupKind.PlanLayer;
+        var kind = calls.All(static call => call.Run.Items.Bound.Count > 0) ? InvocationGroupKind.EachItems : InvocationGroupKind.PlanLayer;
         var size = Math.Max(1, runtime.Compilation.Graph.MaxParallelExecutions ?? calls.Count);
         for (var start = 0; start < calls.Count; start += size)
         {

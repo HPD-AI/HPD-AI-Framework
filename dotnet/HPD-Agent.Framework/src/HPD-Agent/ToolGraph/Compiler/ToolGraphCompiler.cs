@@ -69,13 +69,14 @@ internal sealed partial class ToolGraphCompiler
     {
         var config = _options.Config;
         _effectiveConcurrency = Math.Min(plan.MaxConcurrency ?? config.MaxConcurrency, config.MaxConcurrency);
-        var timeout = config.Timeout;
+        // The plan's deadline: its own timeout, else the default; the host's ceiling caps either (048 9.10).
+        var timeout = ToolGraphCompileOptions.DefaultTimeout;
         if (plan.Timeout is { } text)
         {
-            if (!ToolGraphDuration.TryParse(text, out var parsed))
+            if (!ToolGraphDuration.TryParse(text, out timeout))
                 throw new InvalidOperationException($"'{text}' is not a duration.");
-            timeout = parsed < timeout ? parsed : timeout;
         }
+        timeout = timeout < config.Timeout ? timeout : config.Timeout;
 
         var root = new Container(ContainerKind.Plan, null, 0, new Scope(_options.GraphId));
         BuildUnits(root, plan.Steps, "steps");

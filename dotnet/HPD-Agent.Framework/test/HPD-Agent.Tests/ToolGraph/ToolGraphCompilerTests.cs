@@ -325,6 +325,13 @@ public sealed class ToolGraphCompilerTests
         var unset = ToolGraphCompilerHarness.Compile("""{"call":"SearchIssues","args":{"query":"q"}}""").Graph;
         Assert.Equal(TimeSpan.FromMinutes(2), unset.ExecutionTimeout);
         Assert.Equal(4, unset.MaxParallelExecutions);
+
+        // No plan timeout: the default is 5 minutes, and the host's ceiling caps the default as it caps a plan's own value.
+        Assert.Equal(TimeSpan.FromMinutes(5), ToolGraphCompileOptions.DefaultTimeout);
+        var roomy = ToolGraphCompilerHarness.Compile("""{"call":"SearchIssues","args":{"query":"q"}}""", config: new ToolGraphConfig { Timeout = TimeSpan.FromMinutes(30) }).Graph;
+        Assert.Equal(TimeSpan.FromMinutes(5), roomy.ExecutionTimeout);
+        var tight = ToolGraphCompilerHarness.Compile("""{"call":"SearchIssues","args":{"query":"q"}}""", config: new ToolGraphConfig { Timeout = TimeSpan.FromMinutes(1) }).Graph;
+        Assert.Equal(TimeSpan.FromMinutes(1), tight.ExecutionTimeout);
     }
 
     [Fact]
