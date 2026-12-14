@@ -2,7 +2,7 @@ using Microsoft.Extensions.AI;
 
 namespace HPD.Agent;
 
-/// <summary>Contains one bounded semantic operation notification.</summary>
+/// <summary>Contains one semantic operation notification.</summary>
 public sealed record AgentOperationNotification
 {
     /// <summary>Gets the unique notification identifier.</summary>
@@ -13,9 +13,15 @@ public sealed record AgentOperationNotification
     public required string Name { get; init; }
     /// <summary>Gets the lowercase provider state.</summary>
     public required string ProviderStatus { get; init; }
-    /// <summary>Gets a bounded completion or failure summary.</summary>
+    /// <summary>
+    /// Gets a short completion or failure summary for UIs and events (at most 4096 characters, cut at a character boundary).
+    /// It is not what the model is given when <see cref="Result"/> is present: it is never presented as the result.
+    /// </summary>
     public string? Summary { get; init; }
-    /// <summary>Gets the canonical normalized result that produced the summary.</summary>
+    /// <summary>
+    /// Gets the complete result (or the whole failure message) of the operation. This is what the model is given, in full, in
+    /// the same form a foreground call of the same tool returns it.
+    /// </summary>
     public ToolResultPayload? Result { get; init; }
 }
 
@@ -167,12 +173,12 @@ internal sealed class AgentOperationNotificationDispatcher : IDisposable
             OperationId = operation.OperationId,
             Name = operation.Name,
             ProviderStatus = operation.ProviderStatus.ToString().ToLowerInvariant(),
-            Summary = Bound(operation.Completion?.Summary ?? operation.Failure?.Message),
-            Result = operation.Completion?.ResultPayload
+            Summary = OperationSummary.Bound(operation.Completion?.Summary ?? operation.Failure?.Message),
+            Result = ResultOf(operation)
         };
         try
         {
-            _ = FormatNotifications([notification]);
+            _ = FormatNotification(notification);
         }
         catch (Exception exception) when (exception is ArgumentException or System.Xml.XmlException)
         {
@@ -222,6 +228,13 @@ internal sealed class AgentOperationNotificationDispatcher : IDisposable
             throw;
         }
     }
+
+    // What the model is given: the operation's full result; for a source that reports only text (a summary, a failure message)
+    // that whole text. Never the bounded summary.
+    private static ToolResultPayload? ResultOf(AgentOperationSnapshot operation) =>
+        operation.Completion?.ResultPayload
+        ?? (operation.Completion?.Summary is { } summary ? new ToolResultPayload(Text: summary) : null)
+        ?? (operation.Failure?.Message is { } message ? new ToolResultPayload(Text: message) : null);
 
     private async ValueTask<DeliveryDecision> EvaluateAsync(AgentOperationSnapshot operation, bool terminal)
     {
@@ -289,30 +302,53 @@ internal sealed class AgentOperationNotificationDispatcher : IDisposable
             await _events.EmitAsync(evt).ConfigureAwait(false);
     }
 
-    internal static UserMessagesInputEvent ToNotificationTurnInput(AgentOperationNotificationInputEvent input) => new()
+    /// <summary>
+    /// One hidden system message per notification, in order: a notification's result can be of any size, so no notification
+    /// shares a message with another, and none is dropped or cut for its size.
+    /// </summary>
+    internal static UserMessagesInputEvent ToNotificationTurnInput(AgentOperationNotificationInputEvent input)
     {
-        Messages =
-        [
-            new ChatMessage(ChatRole.System, FormatNotifications(input.Notifications))
-                .WithPolicy(
-                    AgentMessageSource.BackgroundNotification,
-                    AgentMessageVisibility.Hidden,
-                    AgentMessagePersistence.ModelContextOnly)
-        ],
-        ClientInputId = input.ClientInputId,
-        AgentId = input.AgentId,
-        SessionId = input.SessionId,
-        ThreadId = input.ThreadId,
-        ThreadExecutionId = input.ThreadExecutionId,
-        RunConfig = input.RunConfig,
-        SubAgentRunConfigs = input.SubAgentRunConfigs
-    };
+        ArgumentNullException.ThrowIfNull(input.Notifications);
+        if (input.Notifications.Count is 0 or > 32)
+            throw new ArgumentOutOfRangeException(nameof(input), "Notification batches must contain between 1 and 32 items.");
 
-    internal static string FormatNotifications(IReadOnlyList<AgentOperationNotification> notifications)
+        return new()
+        {
+            Messages = input.Notifications
+                .Select(static notification => new ChatMessage(ChatRole.System, FormatNotification(notification))
+                    .WithPolicy(
+                        AgentMessageSource.BackgroundNotification,
+                        AgentMessageVisibility.Hidden,
+                        AgentMessagePersistence.ModelContextOnly))
+                .ToArray(),
+            ClientInputId = input.ClientInputId,
+            AgentId = input.AgentId,
+            SessionId = input.SessionId,
+            ThreadId = input.ThreadId,
+            ThreadExecutionId = input.ThreadExecutionId,
+            RunConfig = input.RunConfig,
+            SubAgentRunConfigs = input.SubAgentRunConfigs
+        };
+    }
+
+    /// <summary>
+    /// The text of one notification message: <c>&lt;agent-operation-notifications&gt;&lt;notification id operation-id name status&gt;</c>
+    /// holding the operation's complete result in <c>&lt;result&gt;</c>, written as it is (not XML-escaped, so a JSON result is valid
+    /// JSON and a foreground call of the same tool gives the model the same text). Only a notification with no result carries its
+    /// short <c>&lt;summary&gt;</c> instead.
+    /// </summary>
+    internal static string FormatNotification(AgentOperationNotification notification)
     {
-        ArgumentNullException.ThrowIfNull(notifications);
-        if (notifications.Count is 0 or > 32)
-            throw new ArgumentOutOfRangeException(nameof(notifications), "Notification batches must contain between 1 and 32 items.");
+        ArgumentNullException.ThrowIfNull(notification);
+        ValidateField(notification.NotificationId, 256, nameof(notification.NotificationId));
+        ValidateField(notification.OperationId, 256, nameof(notification.OperationId));
+        ValidateField(notification.Name, 512, nameof(notification.Name));
+        ValidateField(notification.ProviderStatus, 64, nameof(notification.ProviderStatus));
+        if (!Enum.TryParse<AgentOperationProviderStatus>(notification.ProviderStatus, true, out var parsedStatus) ||
+            !string.Equals(notification.ProviderStatus, parsedStatus.ToString().ToLowerInvariant(), StringComparison.Ordinal))
+        {
+            throw new ArgumentException("Provider status must use the lowercase canonical provider-status vocabulary.", nameof(notification));
+        }
 
         var builder = new System.Text.StringBuilder();
         using (var writer = System.Xml.XmlWriter.Create(builder, new System.Xml.XmlWriterSettings
@@ -322,58 +358,39 @@ internal sealed class AgentOperationNotificationDispatcher : IDisposable
         }))
         {
             writer.WriteStartElement("agent-operation-notifications");
-            foreach (var notification in notifications)
+            writer.WriteStartElement("notification");
+            writer.WriteAttributeString("id", notification.NotificationId);
+            writer.WriteAttributeString("operation-id", notification.OperationId);
+            writer.WriteAttributeString("name", notification.Name);
+            writer.WriteAttributeString("status", notification.ProviderStatus);
+            if (notification.Result is { } result)
             {
-                ValidateField(notification.NotificationId, 256, nameof(notification.NotificationId));
-                ValidateField(notification.OperationId, 256, nameof(notification.OperationId));
-                ValidateField(notification.Name, 512, nameof(notification.Name));
-                ValidateField(notification.ProviderStatus, 64, nameof(notification.ProviderStatus));
-                if (!Enum.TryParse<AgentOperationProviderStatus>(notification.ProviderStatus, true, out var parsedStatus) ||
-                    !string.Equals(notification.ProviderStatus, parsedStatus.ToString().ToLowerInvariant(), StringComparison.Ordinal))
-                {
-                    throw new ArgumentException("Provider status must use the lowercase canonical provider-status vocabulary.", nameof(notifications));
-                }
-
-                writer.WriteStartElement("notification");
-                writer.WriteAttributeString("id", notification.NotificationId);
-                writer.WriteAttributeString("operation-id", notification.OperationId);
-                writer.WriteAttributeString("name", notification.Name);
-                writer.WriteAttributeString("status", notification.ProviderStatus);
-                if (notification.Summary is not null)
-                {
-                    writer.WriteStartElement("summary");
-                    writer.WriteString(Bound(notification.Summary)!);
-                    writer.WriteEndElement();
-                }
+                writer.WriteStartElement("result");
+                writer.WriteRaw("\n");
+                writer.WriteRaw(ModelText(result));
+                writer.WriteRaw("\n");
+                writer.WriteEndElement();
+            }
+            else if (notification.Summary is not null)
+            {
+                writer.WriteStartElement("summary");
+                writer.WriteString(notification.Summary);
                 writer.WriteEndElement();
             }
             writer.WriteEndElement();
+            writer.WriteEndElement();
         }
-        var formatted = builder.ToString();
-        if (System.Text.Encoding.UTF8.GetByteCount(formatted) > 64 * 1024)
-            throw new ArgumentOutOfRangeException(nameof(notifications), "Formatted notification batch exceeds 64 KiB.");
-        return formatted;
+        return builder.ToString();
     }
+
+    // The text a foreground call of the same tool gives the model: the text of the result, a JSON result as its JSON.
+    private static string ModelText(ToolResultPayload result) =>
+        result.Text ?? result.Json?.GetRawText() ?? string.Empty;
 
     private static void ValidateField(string value, int maximumUtf8Bytes, string name)
     {
         if (string.IsNullOrWhiteSpace(value) || System.Text.Encoding.UTF8.GetByteCount(value) > maximumUtf8Bytes)
             throw new ArgumentException($"{name} must be non-empty and at most {maximumUtf8Bytes} UTF-8 bytes.", name);
-    }
-
-    private static string? Bound(string? value)
-    {
-        if (value is null || System.Text.Encoding.UTF8.GetByteCount(value) <= 4096) return value;
-
-        var builder = new System.Text.StringBuilder();
-        var bytes = 0;
-        foreach (var rune in value.EnumerateRunes())
-        {
-            if (bytes + rune.Utf8SequenceLength > 4096) break;
-            builder.Append(rune);
-            bytes += rune.Utf8SequenceLength;
-        }
-        return builder.ToString();
     }
 
     private readonly record struct DeliveryDecision(
@@ -408,5 +425,22 @@ internal sealed class AgentOperationNotificationDispatcher : IDisposable
         var completion = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         completion.SetResult();
         return completion;
+    }
+}
+
+/// <summary>The one cut of a result's short summary (for UIs and events; never the model's copy).</summary>
+internal static class OperationSummary
+{
+    internal const int MaximumLength = 4096;
+
+    /// <summary>Cuts <paramref name="value"/> to at most 4096 characters, never between the two halves of a surrogate pair.</summary>
+    internal static string? Bound(string? value)
+    {
+        if (value is null || value.Length <= MaximumLength)
+            return value;
+        var end = MaximumLength;
+        if (char.IsHighSurrogate(value[end - 1]) && char.IsLowSurrogate(value[end]))
+            end--;
+        return value[..end];
     }
 }

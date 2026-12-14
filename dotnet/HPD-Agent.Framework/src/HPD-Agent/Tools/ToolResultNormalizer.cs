@@ -129,6 +129,7 @@ internal sealed record NormalizedToolResult(
             ResultType: DeclaredResultType);
     }
 
+    /// <summary>The short summary of the result (at most 4096 characters, for UIs and events; the model gets the payload in full).</summary>
     internal string ToSummary()
     {
         foreach (var part in Parts)
@@ -141,7 +142,7 @@ internal sealed record NormalizedToolResult(
                 _ => null
             };
             if (!string.IsNullOrWhiteSpace(value))
-                return value.Length <= 4096 ? value : value[..4096];
+                return OperationSummary.Bound(value)!;
         }
         return string.Empty;
     }

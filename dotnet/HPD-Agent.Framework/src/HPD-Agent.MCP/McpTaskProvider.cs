@@ -215,10 +215,10 @@ internal sealed class McpTaskProvider
                 var state = await client.GetTaskAsync(taskId, cancellationToken).ConfigureAwait(false);
                 var status = MapStatus(state.Status);
                 AgentOperationCompletion? completion = state is CompletedTaskResult completed
-                    ? new AgentOperationCompletion(Bound(completed.Result.GetRawText()))
+                    ? new AgentOperationCompletion(completed.Result.GetRawText())
                     : null;
                 AgentOperationFailure? failure = state is FailedTaskResult failed
-                    ? new AgentOperationFailure("mcp_remote_task_failed", Bound(failed.Error.ToString()))
+                    ? new AgentOperationFailure("mcp_remote_task_failed", failed.Error.ToString() ?? string.Empty)
                     : null;
                 var current = operation.Snapshot;
                 if (current.ProviderStatus is AgentOperationProviderStatus.Completed or
@@ -276,13 +276,6 @@ internal sealed class McpTaskProvider
             await observer.DisposeAsync().ConfigureAwait(false);
             await revisionLease.DisposeAsync().ConfigureAwait(false);
         }
-    }
-
-    private static string Bound(string? value)
-    {
-        value ??= string.Empty;
-        const int maximum = 4096;
-        return value.Length <= maximum ? value : value[..maximum];
     }
 
     private static async ValueTask<AgentOperationTransitionResult> TransitionLatestAsync(

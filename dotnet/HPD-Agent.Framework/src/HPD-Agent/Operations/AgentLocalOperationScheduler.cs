@@ -199,7 +199,7 @@ internal static class AgentLocalOperationScheduler
                 await TransitionLatestAsync(operation, new AgentOperationTransition
                 {
                     ProviderStatus = AgentOperationProviderStatus.Failed,
-                    Failure = new AgentOperationFailure("local_operation_failed", Bound(ex.Message)),
+                    Failure = new AgentOperationFailure("local_operation_failed", ex.Message),
                     ProviderDeduplicationKey = $"failed:{operation.Snapshot.OperationId}"
                 }, CancellationToken.None).ConfigureAwait(false);
             }
@@ -246,6 +246,4 @@ internal static class AgentLocalOperationScheduler
             }
         }
     }
-
-    private static string Bound(string value) => value.Length <= 4096 ? value : value[..4096];
 }

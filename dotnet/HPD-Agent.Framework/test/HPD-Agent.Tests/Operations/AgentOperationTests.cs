@@ -442,11 +442,178 @@ public sealed class AgentOperationTests
             ProviderStatus = "running"
         };
 
-        var formatted = AgentOperationNotificationDispatcher.FormatNotifications(
-            [Notification("first"), Notification("second")]);
+        var converted = AgentOperationNotificationDispatcher.ToNotificationTurnInput(
+            new AgentOperationNotificationInputEvent([Notification("first"), Notification("second")]));
 
-        Assert.True(formatted.IndexOf("operation-first", StringComparison.Ordinal) <
-                    formatted.IndexOf("operation-second", StringComparison.Ordinal));
+        Assert.Equal(2, converted.Messages.Count);
+        Assert.Contains("operation-first", converted.Messages[0].Text);
+        Assert.Contains("operation-second", converted.Messages[1].Text);
+    }
+
+    [Fact]
+    public void ABatchWithAHugeResultDeliversEachNotificationAsItsOwnMessage_AndCutsNone()
+    {
+        var huge = JsonSerializer.Serialize(new { rows = Enumerable.Range(0, 20_000).Select(i => $"row-{i}").ToArray() });
+        Assert.True(huge.Length > 128 * 1024);
+        var batch = new[]
+        {
+            ResultNotification("a", new ToolResultPayload(Text: "small")),
+            ResultNotification("b", new ToolResultPayload(Text: huge, Json: JsonDocument.Parse(huge).RootElement.Clone())),
+            ResultNotification("c", new ToolResultPayload(Text: "also small"))
+        };
+
+        var converted = AgentOperationNotificationDispatcher.ToNotificationTurnInput(new AgentOperationNotificationInputEvent(batch));
+
+        Assert.Equal(3, converted.Messages.Count);
+        Assert.All(converted.Messages, message =>
+        {
+            Assert.Equal(ChatRole.System, message.Role);
+            Assert.Equal(AgentMessageSource.BackgroundNotification, message.GetSource());
+            Assert.Equal(AgentMessagePersistence.ModelContextOnly, message.GetPersistence());
+        });
+        Assert.Contains("operation-a", converted.Messages[0].Text);
+        Assert.Contains("operation-c", converted.Messages[2].Text);
+        Assert.DoesNotContain("operation-b", converted.Messages[0].Text);
+        Assert.Equal(huge, ResultOf(converted.Messages[1].Text));
+        using var parsed = JsonDocument.Parse(ResultOf(converted.Messages[1].Text));
+        Assert.Equal(20_000, parsed.RootElement.GetProperty("rows").GetArrayLength());
+    }
+
+    [Theory]
+    [InlineData(4097)]
+    [InlineData(70_000)]
+    public async Task ACompletionBiggerThanTheOldBoundsReachesTheModelWhole_AndTheSummaryIsOnlyTheShortCopy(int length)
+    {
+        var json = JsonSerializer.Serialize(new { text = new string('x', length) });
+        var snapshot = TerminalNotificationSnapshot("op-big", "k") with
+        {
+            Completion = new AgentOperationCompletion(
+                OperationSummary.Bound(json),
+                ResultPayload: new ToolResultPayload(Text: json, Json: JsonDocument.Parse(json).RootElement.Clone()))
+        };
+
+        var notification = await DispatchOneAsync(snapshot);
+        var message = Assert.Single(AgentOperationNotificationDispatcher.ToNotificationTurnInput(
+            new AgentOperationNotificationInputEvent([notification])).Messages);
+
+        Assert.True(notification.Summary!.Length <= 4096);
+        Assert.Equal(json, ResultOf(message.Text));
+        using var parsed = JsonDocument.Parse(ResultOf(message.Text));
+        Assert.Equal(length, parsed.RootElement.GetProperty("text").GetString()!.Length);
+        // The short copy is not given to the model next to the result.
+        Assert.DoesNotContain("<summary>", message.Text);
+    }
+
+    [Fact]
+    public async Task AFailureMessageAndATextOnlyCompletionReachTheModelWhole()
+    {
+        var long_ = string.Concat(Enumerable.Repeat("failure detail \u00e9 ", 1000));
+        var failed = TerminalNotificationSnapshot("op-failed", "k1") with
+        {
+            ProviderStatus = AgentOperationProviderStatus.Failed,
+            Completion = null,
+            Failure = new AgentOperationFailure("local_operation_failed", long_)
+        };
+        var textOnly = TerminalNotificationSnapshot("op-text", "k2") with
+        {
+            Completion = new AgentOperationCompletion(new string('t', 10_000))
+        };
+
+        var failure = await DispatchOneAsync(failed);
+        var text = await DispatchOneAsync(textOnly);
+
+        Assert.Equal("failed", failure.ProviderStatus);
+        Assert.Equal(long_, ResultOf(AgentOperationNotificationDispatcher.FormatNotification(failure)));
+        Assert.Equal(new string('t', 10_000), ResultOf(AgentOperationNotificationDispatcher.FormatNotification(text)));
+        Assert.True(failure.Summary!.Length <= 4096);
+        Assert.True(text.Summary!.Length <= 4096);
+    }
+
+    [Fact]
+    public async Task ACancelledOperationIsDeliveredWithItsStatus()
+    {
+        var cancelled = TerminalNotificationSnapshot("op-cancelled", "k") with
+        {
+            ProviderStatus = AgentOperationProviderStatus.Cancelled,
+            Completion = null
+        };
+
+        var notification = await DispatchOneAsync(cancelled);
+
+        Assert.Contains("status=\"cancelled\"", AgentOperationNotificationDispatcher.FormatNotification(notification));
+    }
+
+    [Fact]
+    public void TheSummaryIsCutAtACharacterBoundary()
+    {
+        // 4095 characters, then a surrogate pair straddling the bound: the pair is dropped whole.
+        var value = new string('a', 4095) + "\U0001F600" + "tail";
+
+        var bounded = OperationSummary.Bound(value)!;
+
+        Assert.Equal(4095, bounded.Length);
+        Assert.False(char.IsHighSurrogate(bounded[^1]));
+        Assert.Equal(value.Length > 4096 ? 4095 : value.Length, bounded.Length);
+        // Exactly at the bound with a complete pair before it keeps it.
+        var kept = OperationSummary.Bound(new string('a', 4094) + "\U0001F600" + "tail")!;
+        Assert.Equal(4096, kept.Length);
+        Assert.True(char.IsLowSurrogate(kept[^1]));
+        Assert.Equal("short", OperationSummary.Bound("short"));
+        Assert.Null(OperationSummary.Bound(null));
+    }
+
+    [Fact]
+    public void TheNormalizerSummaryIsBounded_AndThePayloadIsComplete()
+    {
+        var text = new string('a', 4095) + "\U0001F600" + new string('b', 5000);
+        var normalized = new NormalizedToolResult([new NormalizedTextPart(text)], null);
+
+        Assert.Equal(4095, normalized.ToSummary().Length);
+        Assert.Equal(text, normalized.ToPayload().Text);
+    }
+
+    private static AgentOperationNotification ResultNotification(string id, ToolResultPayload result) => new()
+    {
+        NotificationId = $"notification-{id}",
+        OperationId = $"operation-{id}",
+        Name = $"name-{id}",
+        ProviderStatus = "completed",
+        Summary = OperationSummary.Bound(result.Text),
+        Result = result
+    };
+
+    /// <summary>The text between the notification's result tags: what the model reads as the result.</summary>
+    private static string ResultOf(string message)
+    {
+        const string open = "<result>\n";
+        const string close = "\n</result>";
+        var start = message.IndexOf(open, StringComparison.Ordinal) + open.Length;
+        var end = message.LastIndexOf(close, StringComparison.Ordinal);
+        return message[start..end];
+    }
+
+    private static async Task<AgentOperationNotification> DispatchOneAsync(AgentOperationSnapshot snapshot)
+    {
+        using var events = new HPD.Events.Core.EventCoordinator();
+        var input = System.Threading.Channels.Channel.CreateUnbounded<AgentInputEvent>();
+        using var dispatcher = new AgentOperationNotificationDispatcher(
+            events,
+            null,
+            notification =>
+            {
+                var admitted = notification with { ThreadExecutionId = Guid.NewGuid().ToString("N") };
+                return new PreparedAgentWorkAdmission(admitted, () => input.Writer.TryWrite(admitted), () => { });
+            },
+            null,
+            null);
+        await events.EmitAsync(new AgentOperationTransitionedEvent
+        {
+            OperationId = snapshot.OperationId,
+            PreviousVersion = 0,
+            Operation = snapshot
+        });
+        var delivered = await input.Reader.ReadAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(5));
+        return Assert.IsType<AgentOperationNotificationInputEvent>(delivered).Notifications.Single();
     }
 
     [Fact]
@@ -557,10 +724,10 @@ public sealed class AgentOperationTests
             ProviderStatus = status
         };
 
-        Assert.ThrowsAny<Exception>(() => AgentOperationNotificationDispatcher.FormatNotifications(
-            [Notification("invalid\u0001name", "completed")]));
-        Assert.Throws<ArgumentException>(() => AgentOperationNotificationDispatcher.FormatNotifications(
-            [Notification("valid", "made-up-status")]));
+        Assert.ThrowsAny<Exception>(() => AgentOperationNotificationDispatcher.FormatNotification(
+            Notification("invalid\u0001name", "completed")));
+        Assert.Throws<ArgumentException>(() => AgentOperationNotificationDispatcher.FormatNotification(
+            Notification("valid", "made-up-status")));
     }
 
     [Fact]

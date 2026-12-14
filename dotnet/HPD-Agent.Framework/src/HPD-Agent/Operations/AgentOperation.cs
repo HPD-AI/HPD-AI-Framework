@@ -114,7 +114,7 @@ public sealed record AgentOperationNotificationPolicy
 }
 
 /// <summary>Contains a successful terminal operation result.</summary>
-/// <param name="Summary">A bounded, non-secret result summary.</param>
+/// <param name="Summary">A short, non-secret result summary for UIs and events; for a source with no <paramref name="ResultPayload"/> it is also the complete result text the model is given.</param>
 /// <param name="ArtifactReferences">Durable references to result artifacts.</param>
 /// <param name="ResultPayload">The canonical normalized result shared with model and event projections.</param>
 public sealed record AgentOperationCompletion(
@@ -124,7 +124,7 @@ public sealed record AgentOperationCompletion(
 
 /// <summary>Contains a sanitized terminal operation failure.</summary>
 /// <param name="Code">The stable machine-readable failure code.</param>
-/// <param name="Message">The bounded failure message.</param>
+/// <param name="Message">The complete failure message; the model is given it whole.</param>
 public sealed record AgentOperationFailure(string Code, string Message);
 
 /// <summary>Contains a protected provider reference sufficient to resume observation.</summary>

@@ -151,7 +151,52 @@ public sealed class ToolGraphBackgroundTests
         Assert.Equal("invalid_plan", Assert.Single(json.RootElement.GetProperty("errors").EnumerateArray()).GetProperty("code").GetString());
     }
 
+    [Fact]
+    public async Task ALargeBackgroundPlanResultReachesTheModelCompleteAsValidJson()
+    {
+        var big = new string('b', 70_000);
+        var client = new FakeChatClient();
+        client.EnqueueToolCall(ToolGraphTool.Name, "g1", Envelope(
+            """{"steps":[{"id":"a","call":"Big","args":{},"show":true},{"id":"b","call":"Echo","args":{"text":"two"},"after":["a"],"show":true}]}""", "background"));
+        client.EnqueueTextResponse("started");
+        client.EnqueueTextResponse("noted");
+        await using var world = await World.BuildAsync(
+            client, null, [BigTool(big), EchoTool([])],
+            // The step call is a foreground call: its own result is held to the model-facing inline limit (64 KiB by default).
+            config => config.ToolOutputs = new ToolOutputConfig { MaxInlineResultBytes = 1 << 20 });
+
+        await world.RunAsync("go");
+        var id = Assert.Single(world.Runtime.ListOperations()).OperationId;
+        await world.WaitForTerminalAsync(id);
+        var deadline = DateTimeOffset.UtcNow + Limit;
+        while (!client.CapturedRequests.Any(request => request.Any(m => m.Text.Contains("<agent-operation-notifications>"))) && DateTimeOffset.UtcNow < deadline)
+            await Task.Delay(10);
+
+        var message = client.CapturedRequests.Last(request => request.Any(m => m.Text.Contains("<agent-operation-notifications>"))).Single(m => m.Role == ChatRole.System && m.Text.Contains("<agent-operation-notifications>"));
+        const string open = "<result>\n";
+        var start = message.Text.IndexOf(open, StringComparison.Ordinal) + open.Length;
+        var result = message.Text[start..message.Text.LastIndexOf("\n</result>", StringComparison.Ordinal)];
+        using var json = JsonDocument.Parse(result);
+        Assert.Equal("completed", json.RootElement.GetProperty("status").GetString());
+        // Complete: the large value and the step after it, not a 4096-character cut of the text.
+        Assert.Contains(big, result);
+        Assert.Contains("two", result);
+        Assert.Equal(world.Operation(id).Completion!.ResultPayload!.Text, result);
+        Assert.True(world.Operation(id).Completion!.Summary!.Length <= 4096);
+    }
+
     // ── Helpers ──────────────────────────────────────────────────────────────
+
+    private static AIFunction BigTool(string value) => HPDAIFunctionFactory.Create(
+        (_, _, _) => Task.FromResult<object?>(value),
+        new HPDAIFunctionFactoryOptions
+        {
+            Name = "Big",
+            Description = "Returns a large text.",
+            ReadOnly = true,
+            FunctionPermission = NoPermission("Big"),
+            SchemaProvider = () => JsonDocument.Parse("""{"type":"object","properties":{}}""").RootElement.Clone()
+        });
 
     private static Dictionary<string, object?> Envelope(string plan, string? mode)
     {
