@@ -68,7 +68,7 @@ public class CodingToolHarnessRuntimeTests
             .Should().Be(HPDCapabilityKind.Function);
     }
 
-    [Fact]
+    [RequiresBubblewrapFact]
     public async Task Debug_UsesHarnessOwnedRuntimeWithoutApplicationServices()
     {
         using var chatClient = new RecordingTestChatClient(debugOnFirstTurn: true);
@@ -99,7 +99,7 @@ public class CodingToolHarnessRuntimeTests
             .And.Contain("success=\"true\"");
     }
 
-    [Fact]
+    [RequiresBubblewrapFact]
     public async Task ExecuteCommand_UsesRegisteredWorkspaceThroughPermissionMiddleware()
     {
         using var chatClient = new RecordingTestChatClient(commandOnFirstTurn:

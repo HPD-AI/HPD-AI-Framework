@@ -12,7 +12,7 @@ namespace HPD.Agent.Harness.Coding.Tests;
 
 public sealed class CodingAgentShutdownTests
 {
-    [Theory]
+    [RequiresBubblewrapTheory]
     [InlineData(false)]
     [InlineData(true)]
     public async Task AgentDisposal_DrainsExecutionBeforeWorkspaceAndLowerDependencies(

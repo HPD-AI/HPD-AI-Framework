@@ -14,7 +14,7 @@ namespace HPD.Agent.Harness.Coding.Tests;
 
 public sealed class CodingSubAgentInvocationTests(Xunit.Abstractions.ITestOutputHelper output)
 {
-    [Theory]
+    [RequiresBubblewrapTheory]
     [InlineData("synchronous")]
     [InlineData("background")]
     public async Task CodingSubAgent_RunsInTheSandboxAndReturnsItsReport(string invocationMode)

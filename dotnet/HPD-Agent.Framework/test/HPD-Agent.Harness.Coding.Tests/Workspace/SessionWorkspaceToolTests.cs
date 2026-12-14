@@ -56,7 +56,7 @@ public sealed class SessionWorkspaceToolTests
         }
     }
 
-    [Fact]
+    [RequiresBubblewrapFact]
     public async Task File_and_search_tools_use_the_session_workspace_binding()
     {
         if (OperatingSystem.IsWindows())
@@ -148,7 +148,7 @@ public sealed class SessionWorkspaceToolTests
         }
     }
 
-    [Fact]
+    [RequiresBubblewrapFact]
     public async Task ExecuteCommand_uses_the_same_session_workspace_and_process_binding()
     {
         if (OperatingSystem.IsWindows())

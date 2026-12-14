@@ -88,7 +88,7 @@ public sealed class HostProcessAdapterTests
         middleware.Session.Should().NotBeNull();
     }
 
-    [SkippableFact]
+    [RequiresBubblewrapSkippableFact]
     public async Task Composed_session_shares_one_workspace_between_files_and_processes()
     {
         Skip.If(OperatingSystem.IsWindows(), "Host Process workspace projection currently requires a POSIX execution path.");
@@ -232,7 +232,7 @@ public sealed class HostProcessAdapterTests
         }
     }
 
-    [SkippableFact]
+    [RequiresBubblewrapSkippableFact]
     public async Task Adapter_publishes_real_environment_execution_binding()
     {
         Skip.If(OperatingSystem.IsWindows(), "Host Process sandboxing is unavailable on Windows.");
@@ -260,7 +260,7 @@ public sealed class HostProcessAdapterTests
                 TargetRouteSegmentKind.ExecutionUnit);
     }
 
-    [SkippableFact]
+    [RequiresBubblewrapSkippableFact]
     public async Task Adapter_disposal_releases_unit_and_host_ownership()
     {
         Skip.If(OperatingSystem.IsWindows(), "Host Process sandboxing is unavailable on Windows.");
@@ -291,7 +291,7 @@ public sealed class HostProcessAdapterTests
             },
         };
 
-    [SkippableFact]
+    [RequiresBubblewrapSkippableFact]
     public async Task Switching_workspace_keeps_previous_binding_available_and_reuses_it_on_return()
     {
         var first = Directory.CreateTempSubdirectory("hpd-workspace-a-");

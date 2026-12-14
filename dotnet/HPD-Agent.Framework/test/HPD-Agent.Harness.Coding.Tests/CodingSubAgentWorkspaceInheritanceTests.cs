@@ -12,11 +12,11 @@ namespace HPD.Agent.Harness.Coding.Tests;
 public sealed class CodingSubAgentWorkspaceInheritanceTests(Xunit.Abstractions.ITestOutputHelper output)
 {
     /// <summary>An explicit subagent run configuration may still give the child another workspace.</summary>
-    [Fact]
+    [RequiresBubblewrapFact]
     public Task SubAgentRunConfigWorkspace_OverridesTheInheritedWorkspace() => RunAsync(childWorkspace: "build");
 
     /// <summary>A parent run limited to a read-only workspace must not be able to write through a subagent.</summary>
-    [Fact]
+    [RequiresBubblewrapFact]
     public Task SubAgentOfAReadOnlyRun_CannotWriteToTheDefaultWorkspace() => RunAsync(childWorkspace: null);
 
     private async Task RunAsync(string? childWorkspace)
