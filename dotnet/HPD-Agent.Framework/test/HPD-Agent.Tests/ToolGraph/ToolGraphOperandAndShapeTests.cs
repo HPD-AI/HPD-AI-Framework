@@ -165,6 +165,18 @@ public sealed class ToolGraphOperandAndShapeTests
     }
 
     [Fact]
+    public void Pick_AndShow_KeepIndexPathsNested_NotUnderAFlatKey()
+    {
+        // pick: an index is a key under its list, as the runtime (and Graph's pick) writes it
+        Clean(Read("""{"id":"s","from":"${open.items}","pick":["id","labels.0"]}""", "${s.0.labels.0}"));
+        Reports(Read("""{"id":"s","from":"${open.items}","pick":["id","labels.0"]}""", "${s.0.title}"), "invalid_path", "steps[3].args.text");
+        // show: on a list the paths select fields of each item; paths through an index are checked against the shape
+        Clean(Read("""{"id":"s","from":"${open.items}","show":["id","labels.0"]}""", "${s.0.id}"));
+        Clean(Read("""{"id":"s","call":"SearchIssues","args":{"query":"q"},"show":["total","items.0.id"]}""", "${s.items.0.id}"));
+        Reports(Read("""{"id":"s","call":"SearchIssues","args":{"query":"q"},"show":["items.0.idd"]}""", "x"), "invalid_path", "steps[2].show[0]");
+    }
+
+    [Fact]
     public void Flatten_GroupAndAggregates_HaveTheirShapes()
     {
         // flatten: true on a list of lists; flatten: "f" the items of the list at a field
