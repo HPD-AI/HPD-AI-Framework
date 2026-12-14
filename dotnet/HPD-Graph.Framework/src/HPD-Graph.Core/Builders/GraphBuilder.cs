@@ -1146,7 +1146,7 @@ public class EdgeBuilder
 
     /// <summary>
     /// Sets a runtime-only predicate for this edge.
-    /// Predicates are intentionally not serialized. Use WithCondition for persisted graphs.
+    /// Predicates are intentionally not serialized. Use When(Expression) for persisted graphs.
     /// </summary>
     public EdgeBuilder When(Func<EdgePredicateContext, bool> predicate)
     {
