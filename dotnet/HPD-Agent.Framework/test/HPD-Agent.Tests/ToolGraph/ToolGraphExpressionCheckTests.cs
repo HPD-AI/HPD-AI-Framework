@@ -45,6 +45,33 @@ public sealed class ToolGraphExpressionCheckTests
     }
 
     [Theory]
+    [InlineData("""{"id":"w","value":{"status":"failed"}}""", "steps[0].value.status")]
+    [InlineData("""{"id":"w","call":"Raw","onError":{"fallback":[{"value":{"status":"failed"}}]}}""", "steps[0].onError.fallback[0].value.status")]
+    public void AnObjectWrittenAsData_IsToldHowToWriteALiteral(string step, string path)
+    {
+        var error = Assert.Single(Check(step));
+
+        Assert.Equal(("unknown_operator", path), (error.Code, error.Path));
+        Assert.Contains("{\"literal\": {\"status\":\"failed\"}}", error.Hint, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void ARealOperatorTypo_StillGetsTheTypoHint_NotTheLiteralHint()
+    {
+        var error = Assert.Single(Check("""{"id":"a","value":1},{"call":"Raw","when":{"equalz":["${a}",1]}}"""));
+
+        Assert.Equal("unknown_operator", error.Code);
+        Assert.Contains("'equals'", error.Hint, StringComparison.Ordinal);
+        Assert.DoesNotContain("literal", error.Hint, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void ALiteralObject_IsAcceptedInAValueStep()
+    {
+        Assert.Empty(Check("""{"id":"w","value":{"literal":{"status":"failed"}}}"""));
+    }
+
+    [Theory]
     [InlineData("""{"call":"Raw","when":{"nope":[1]}}""", "unknown_operator", "steps[1].when.nope")]
     [InlineData("""{"call":"Raw","when":{"all":[{"exists":["${v}"]},{"nope":[1]}]}}""", "unknown_operator", "steps[1].when.all[1].nope")]
     [InlineData("""{"call":"Raw","when":{"equals":[{"nope":[]},1]}}""", "unknown_operator", "steps[1].when.equals[0].nope")]

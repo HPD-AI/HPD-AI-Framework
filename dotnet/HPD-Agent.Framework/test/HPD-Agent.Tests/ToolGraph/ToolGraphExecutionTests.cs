@@ -120,6 +120,19 @@ public sealed class ToolGraphExecutionTests
     }
 
     [Fact(Timeout = 60_000)]
+    public async Task ALiteralObject_WorksInAFallbackValue_AndInAPlainValueStep()
+    {
+        var (result, _) = await PlanRun.RunAsync(
+            """{"id":"w","call":"AddComment","args":{"id":"1","text":"a"},"onError":{"fallback":[{"value":{"literal":{"status":"failed"}}}]},"show":true},"""
+            + """{"id":"v","value":{"literal":{"status":"ok","n":2}},"show":true}""",
+            PlanRun.FailOn("AddComment", "id", "1"));
+
+        Assert.Equal("completed", result.GetProperty("status").GetString());
+        Assert.Equal("""{"status":"failed"}""", PlanRun.Output(result, "w"));
+        Assert.Equal("""{"status":"ok","n":2}""", PlanRun.Output(result, "v"));
+    }
+
+    [Fact(Timeout = 60_000)]
     public async Task AFallbackThatFailsToo_FailsTheStepWithBothErrors_AndSkipsItsDependents()
     {
         var (result, scope) = await PlanRun.RunAsync(

@@ -663,7 +663,7 @@ internal sealed class ToolGraphPlanChecker
         {
             if (disabled.Exists(found => found.At == issue.At))
                 continue;
-            AddIssue(issue, at + issue.At["$".Length..]);
+            AddIssue(issue, at + issue.At["$".Length..], node);
         }
 
         var typed = WalkExpression(expression, at, context);
@@ -922,12 +922,12 @@ internal sealed class ToolGraphPlanChecker
         Add(code, at + path, detail);
     }
 
-    private void AddIssue(ExpressionIssue issue, string at)
+    private void AddIssue(ExpressionIssue issue, string at, JsonNode? written)
     {
         switch (issue.Code)
         {
             case ExpressionErrorCode.UnknownOperator:
-                Add(ToolGraphPlanError.UnknownOperator, at, issue.Message, OperatorHint(issue.Operator ?? issue.At));
+                Add(ToolGraphPlanError.UnknownOperator, at, issue.Message, OperatorHint(issue.Operator ?? issue.At, written));
                 break;
             case ExpressionErrorCode.Arity:
                 Add(ToolGraphPlanError.Arity, at, issue.Message);
@@ -948,7 +948,7 @@ internal sealed class ToolGraphPlanChecker
     }
 
     // Close operator names, and for a key that is a path (an old shorthand) the form that compares it.
-    private string? OperatorHint(string name)
+    private string? OperatorHint(string name, JsonNode? written)
     {
         var known = _operators.Descriptors().Select(static descriptor => descriptor.Name)
             .Concat(_registry.Functions.Select(static function => function.Descriptor.Name));
@@ -958,7 +958,35 @@ internal sealed class ToolGraphPlanChecker
             hints.Add("Did you mean " + string.Join(", ", close.Select(static candidate => $"'{candidate}'")) + "?");
         if (ToolGraphPath.TryParse(name, out _, out _))
             hints.Add($"A path is read as \"${{{name}}}\" inside an operator: {{\"equals\":[\"${{{name}}}\", value]}}.");
+        // {"status": "failed"} written as data: an object whose only key is not an operator and whose value is not a list of arguments.
+        if (FindObjectWrittenAsData(written, name) is { } data)
+        {
+            var text = data.ToJsonString();
+            hints.Add($"If this object is data, not an operator call, write it as a literal: {{\"literal\": {(text.Length > 60 ? "{...}" : text)}}}.");
+        }
         return hints.Count == 0 ? null : string.Join(" ", hints);
+    }
+
+    // The first object in the written expression that has only the key `name`, with a value that is not an array.
+    private static JsonObject? FindObjectWrittenAsData(JsonNode? node, string name)
+    {
+        switch (node)
+        {
+            case JsonObject { Count: 1 } single when single.TryGetPropertyValue(name, out var value) && value is not JsonArray:
+                return single;
+            case JsonObject other:
+                foreach (var property in other)
+                    if (FindObjectWrittenAsData(property.Value, name) is { } found)
+                        return found;
+                return null;
+            case JsonArray array:
+                foreach (var item in array)
+                    if (FindObjectWrittenAsData(item, name) is { } found)
+                        return found;
+                return null;
+            default:
+                return null;
+        }
     }
 
     private static int EditDistance(string left, string right)
