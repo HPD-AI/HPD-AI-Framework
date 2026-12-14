@@ -2364,6 +2364,23 @@ public partial class GraphOrchestrator<TContext> : IGraphOrchestrator<TContext>
     /// </remarks>
     private static bool IsUnconditional(Edge edge) => edge.When is null && edge.Upstream is null && !edge.IsDefault;
 
+    // One check of an edge's retry condition written as an expression, against the outputs of the edge's source.
+    private static bool RetryUntilHolds(TContext context, Edge edge, Abstractions.Expressions.Expression until, int check)
+    {
+        var channel = NodeOutputChannelName(edge.From, edge.FromPort ?? 0);
+        var outputs = context.Channels.Contains(channel) ? context.Channels[channel].Get<Dictionary<string, object>>() : null;
+        try
+        {
+            return Expressions.ExpressionEvaluator.Test(until, Expressions.ExpressionScope.ForRetry(context, outputs, edge, check));
+        }
+        catch (Abstractions.Expressions.ExpressionException exception)
+        {
+            throw new Abstractions.Expressions.ExpressionException(exception.Code,
+                $"The retry condition of the edge '{edge.From}' -> '{edge.To}' ({until.GetDescription()}) failed: {exception.Detail}",
+                exception.Operator, exception.Limit, exception);
+        }
+    }
+
     /// <summary>
     /// Waits out an edge's <see cref="Edge.Delay"/> before its target runs: a short delay in place, a long one by
     /// journaling the deadline and suspending; a resumed execution waits out what is left of one it journaled.
@@ -2464,24 +2481,27 @@ public partial class GraphOrchestrator<TContext> : IGraphOrchestrator<TContext>
             {
                 var policy = edge.RetryPolicy;
 
+                // The failed checks so far are the edge's retry suspensions in the journal, so a resumed execution
+                // carries on the count and the clock from the first one.
+                var nodeRun = NodeRunOf(context);
+                var tokenPrefix = $"edge-retry:{edge.From}->{edge.To}:";
+                var earlier = nodeRun is null
+                    ? []
+                    : nodeRun.Run.Journal.ForPath(nodeRun.Path, nodeRun.Run.Floor)
+                        .OfType<Abstractions.Journal.NodeSuspendedEntry>()
+                        .Where(entry => entry.Iteration == nodeRun.Iteration &&
+                                        entry.Token.StartsWith(tokenPrefix, StringComparison.Ordinal))
+                        .ToList();
+
                 var retryConditionMet = policy.RetryCondition != null
                     ? await policy.RetryCondition(context)
-                    : true;
+                    : policy.Until is not { } until || RetryUntilHolds(context, edge, until, earlier.Count);
 
                 if (!retryConditionMet)
                 {
-                    // The failed checks so far are the edge's retry suspensions in the journal, so a resumed execution
-                    // carries on the count and the clock from the first one.
+                    // What this check read of non-deterministic functions is journaled before the run waits.
+                    await RecordExpressionValuesAsync(context, cancellationToken);
                     var now = DateTimeOffset.UtcNow;
-                    var nodeRun = NodeRunOf(context);
-                    var tokenPrefix = $"edge-retry:{edge.From}->{edge.To}:";
-                    var earlier = nodeRun is null
-                        ? []
-                        : nodeRun.Run.Journal.ForPath(nodeRun.Path, nodeRun.Run.Floor)
-                            .OfType<Abstractions.Journal.NodeSuspendedEntry>()
-                            .Where(entry => entry.Iteration == nodeRun.Iteration &&
-                                            entry.Token.StartsWith(tokenPrefix, StringComparison.Ordinal))
-                            .ToList();
                     var firstFailure = earlier.Count > 0 ? earlier[0].At : now;
                     var waited = now - firstFailure;
                     if ((policy.MaxRetries is { } maxRetries && earlier.Count >= maxRetries) ||

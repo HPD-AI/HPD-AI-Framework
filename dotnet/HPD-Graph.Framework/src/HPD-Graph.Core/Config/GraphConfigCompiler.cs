@@ -681,6 +681,7 @@ public sealed class GraphConfigCompiler
         return new EdgeRetryPolicy
         {
             RetryInterval = config.RetryInterval,
+            Until = config.Until,
             MaxWaitTime = config.MaxWaitTime,
             MaxRetries = config.MaxRetries,
             ExhaustedBehavior = config.ExhaustedBehavior == EdgeRetryExhaustedBehaviorConfig.SkipNode

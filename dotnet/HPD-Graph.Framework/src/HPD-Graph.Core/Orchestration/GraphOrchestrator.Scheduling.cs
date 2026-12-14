@@ -198,6 +198,8 @@ public partial class GraphOrchestrator<TContext>
         {
             if (edge.When is { } when)
                 Check(when, $"the condition of the edge '{edge.From}' -> '{edge.To}'");
+            if (edge.RetryPolicy?.Until is { } until)
+                Check(until, $"the retry condition of the edge '{edge.From}' -> '{edge.To}'");
         }
         foreach (var node in context.Graph.Nodes)
         {
@@ -961,7 +963,9 @@ public partial class GraphOrchestrator<TContext>
         context.EventCoordinator?.Emit(evt);
     }
 
-    // Graph-level events are not reported again while a resumed execution replays what it recorded.
+    // Iteration and back-edge events are not reported again while a resumed execution replays what it recorded. The
+    // started and completed events are not of this kind: every call reports both, and a resume's started event carries
+    // the journal sequence of the original start.
     private static void EmitRun(GraphRun run, IGraphContext context, GraphEvent evt)
     {
         if (!run.Journal.Replaying)

@@ -1,4 +1,5 @@
 using HPD.Graph.Abstractions.Context;
+using HPD.Graph.Abstractions.Expressions;
 
 namespace HPD.Graph.Abstractions.Execution;
 
@@ -16,6 +17,15 @@ public sealed record EdgeRetryPolicy
     /// Null = the condition holds, so the edge never waits. Runtime-only: a delegate is not saved with the graph.
     /// </summary>
     public Func<IGraphContext, Task<bool>>? RetryCondition { get; init; }
+
+    /// <summary>
+    /// The condition as an expression, saved with the graph (JSON <c>until</c>); used when <see cref="RetryCondition"/>
+    /// is null. It is evaluated like the edge's <c>when</c>, against the outputs of the edge's source, so
+    /// <c>${field}</c>, <c>${$nodes.id.field}</c> and <c>${$input.name}</c> all read. An expression that fails is an
+    /// error, not false. Each check is evaluated afresh; the results of non-deterministic functions are journaled per
+    /// check.
+    /// </summary>
+    public Expression? Until { get; init; }
 
     /// <summary>
     /// Interval between retry attempts.

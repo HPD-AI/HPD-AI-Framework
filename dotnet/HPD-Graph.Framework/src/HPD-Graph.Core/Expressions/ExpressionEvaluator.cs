@@ -50,6 +50,11 @@ public sealed record ExpressionScope
         For(context, outputs, edge,
             $"{edge.From}:{edge.FromPort ?? 0}->{edge.To}:{edge.ToPort ?? 0}@{context.GetNodeExecutionCount(edge.From)}");
 
+    /// <summary>The scope of one check of an edge's retry condition: each check is its own call site.</summary>
+    internal static ExpressionScope ForRetry(IGraphContext context, IReadOnlyDictionary<string, object>? outputs, Edge edge, int check) =>
+        For(context, outputs, edge,
+            $"retry:{edge.From}:{edge.FromPort ?? 0}->{edge.To}:{edge.ToPort ?? 0}@{context.GetNodeExecutionCount(edge.From)}#{check}");
+
     /// <summary>The scope of a node's approval condition in a running graph.</summary>
     internal static ExpressionScope ForApproval(IGraphContext context, IReadOnlyDictionary<string, object>? outputs, string nodeId) =>
         For(context, outputs, edge: null, $"approval:{nodeId}@{context.GetNodeExecutionCount(nodeId)}");

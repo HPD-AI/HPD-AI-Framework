@@ -5,7 +5,8 @@ using HPD.Graph.Abstractions.Execution;
 namespace HPD.Graph.Abstractions.Events;
 
 /// <summary>
-/// Event emitted when graph execution starts.
+/// Event emitted when graph execution starts. A resume reports it again, with the <see cref="GraphEvent.JournalSequence"/>
+/// of the original start, so the two can be told to be one execution.
 /// </summary>
 public sealed record GraphExecutionStartedEvent : GraphEvent
 {

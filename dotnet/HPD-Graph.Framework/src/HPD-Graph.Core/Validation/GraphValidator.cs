@@ -334,7 +334,10 @@ public static class GraphValidator
 
         foreach (var edge in graph.Edges)
         {
-            var references = edge.When is null ? [] : ExpressionReference.Collect(edge.When);
+            var references = new[] { edge.When, edge.RetryPolicy?.Until }
+                .Where(expression => expression is not null)
+                .SelectMany(expression => ExpressionReference.Collect(expression!))
+                .ToList();
             foreach (var reference in references.Where(reference => reference.Kind == ExpressionReferenceKind.Node))
             {
                 if (reference.Name is null || reference.Path.Count == 0)
@@ -459,6 +462,8 @@ public static class GraphValidator
                 Error("DEFAULT_EDGE_CONDITION", "a default edge has no condition or upstream rule; it is followed when no other edge is.");
             foreach (var issue in ExpressionIssues(edge.When, graph.ExpressionLimits))
                 Error($"EXPRESSION_{issue.CodeName.ToUpperInvariant()}", issue.ToString());
+            foreach (var issue in ExpressionIssues(edge.RetryPolicy?.Until, graph.ExpressionLimits))
+                Error($"EXPRESSION_{issue.CodeName.ToUpperInvariant()}", $"retry condition: {issue}");
         }
     }
 

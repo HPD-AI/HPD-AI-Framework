@@ -23,6 +23,9 @@ public enum BackoffStrategyConfig
 public sealed record EdgeRetryPolicyConfig
 {
     public required TimeSpan RetryInterval { get; init; }
+
+    /// <summary>See <see cref="HPD.Graph.Abstractions.Execution.EdgeRetryPolicy.Until"/>.</summary>
+    public HPD.Graph.Abstractions.Expressions.Expression? Until { get; init; }
     public TimeSpan? MaxWaitTime { get; init; }
     public int? MaxRetries { get; init; }
     public EdgeRetryExhaustedBehaviorConfig ExhaustedBehavior { get; init; } =
