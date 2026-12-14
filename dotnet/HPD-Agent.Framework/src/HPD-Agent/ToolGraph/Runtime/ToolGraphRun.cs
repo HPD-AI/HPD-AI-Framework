@@ -64,6 +64,7 @@ internal static class ToolGraphRun
         var abandoned = false;
         var finished = false;
         Exception? failure = null;
+        GraphResumeException? cannotResume = null;
         // The active time the plan used before this run: downtime and approval waits are not in it.
         using var deadline = new ToolGraphDeadline(deadlineLimit, cancellationToken, durable?.Ledger.Active ?? TimeSpan.Zero);
         runtime.Clock = deadline;
@@ -146,6 +147,13 @@ internal static class ToolGraphRun
             // A delay of 30 seconds or more (a repeat's) of a run that is not durable: the plan ends as suspended.
             suspended = true;
         }
+        catch (GraphResumeException resumeFailure) when (durable is not null)
+        {
+            // The journals cannot carry this plan on (the tools it compiled against changed, a node's version differs): it is over, and
+            // saying so is better than a result in which the steps after the stop silently did not run.
+            await durable.Ledger.EndAsync(GraphExecutionStatus.Failed, resumeFailure.Code).ConfigureAwait(false);
+            cannotResume = resumeFailure;
+        }
         catch (Exception exception)
         {
             // A step stopped the plan (onError stop) or Graph gave up on it: the journal and the records say how far it got.
@@ -154,6 +162,8 @@ internal static class ToolGraphRun
         await ended.CancelAsync().ConfigureAwait(false);
         await waits.CloseAsync().ConfigureAwait(false);
         await runtime.Skips.DisposeAsync().ConfigureAwait(false);
+        if (cannotResume is not null)
+            throw cannotResume;
         if (durable is not null)
         {
             await runtime.CheckpointAsync().ConfigureAwait(false);

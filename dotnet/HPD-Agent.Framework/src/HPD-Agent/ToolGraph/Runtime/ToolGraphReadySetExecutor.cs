@@ -51,10 +51,11 @@ internal sealed class ToolGraphReadySetExecutor(ToolGraphRuntime runtime, ToolGr
                 continue;
             }
 
-            // A node the journal already holds a start for ran before the process stopped: this is a new attempt.
+            // A node the journal already holds a start for ran before the process stopped: this is a new attempt (one more for every resume, so
+            // a step that was replayed and stopped again does not repeat the call id of its first replay).
             var run = new ToolGraphNodeRun(node.Path, node.Node, step, runtime.ItemsOf(node.Path, outer))
             {
-                Attempt = attemptBase + node.Iteration + (node.Resumed && node.Node.HandlerName == ToolGraphKinds.Call ? 1 : 0),
+                Attempt = attemptBase + node.Iteration + (node.Resumed && node.Node.HandlerName == ToolGraphKinds.Call ? runtime.Ledger?.Resumes ?? 1 : 0),
                 Iteration = node.Iteration
             };
             if (node.Node.Type == NodeType.Map)
