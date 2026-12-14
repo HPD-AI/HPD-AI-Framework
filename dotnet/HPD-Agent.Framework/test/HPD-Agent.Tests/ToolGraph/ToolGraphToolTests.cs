@@ -98,6 +98,55 @@ public sealed class ToolGraphToolTests
         Assert.Contains("\"invocation\"", on.JsonSchema.GetRawText());
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task TheDescriptionMatchesTheInputContract_ForBothBackgroundSettings(bool allowBackground)
+    {
+        var tool = Assert.IsAssignableFrom<HPDAIFunctionFactory.HPDAIFunction>(ToolOf(await BuildAsync(
+            new AgentConfig { Name = "desc" }.WithToolGraph(g => g with { AllowBackground = allowBackground }), new FakeChatClient())));
+        var description = tool.Description;
+        var schema = tool.JsonSchema.GetRawText();
+
+        if (allowBackground)
+        {
+            // The envelope: {"arguments": plan, "invocation"?: {"mode"}}, and the background sentence says so.
+            Assert.Contains("\"arguments\"", schema);
+            Assert.Contains("\"invocation\"", schema);
+            Assert.Contains("send it as {#quot;arguments#quot;: plan}", description);
+            Assert.Contains("run it in the background", description);
+            Assert.Equal(ToolGraphInstructions.Render(new ToolGraphOperatorSet(false), []), description);
+        }
+        else
+        {
+            // The plan itself: no envelope in the schema, none in the description, no background sentence.
+            Assert.False(tool.UsesInvocationEnvelope);
+            Assert.DoesNotContain("\"invocation\"", schema);
+            Assert.DoesNotContain("arguments#quot;: plan", description);
+            Assert.DoesNotContain("invocation", description);
+            Assert.DoesNotContain("background", description);
+            Assert.DoesNotContain("notification", description);
+            Assert.Contains("send the plan itself as the arguments", description);
+            // The sentence is the only difference from the default text.
+            Assert.Equal(
+                ToolGraphInstructions.Render(new ToolGraphOperatorSet(false), []).Replace(
+                    "send it as {#quot;arguments#quot;: plan} · add #quot;invocation#quot;: {#quot;mode#quot;: #quot;background#quot;} to run it in the background; its result then arrives later as a notification",
+                    "send the plan itself as the arguments", StringComparison.Ordinal),
+                description);
+        }
+    }
+
+    [Fact]
+    public void TheRenderedText_OfTheDefault_IsTheEmbeddedDiagramAndOnlyTheBackgroundSentenceChangesWithoutBackground()
+    {
+        var on = ToolGraphInstructions.Render(ToolGraphOperatorSet.Default);
+        var off = ToolGraphInstructions.Render(ToolGraphOperatorSet.Default, allowBackground: false);
+        Assert.Equal(ToolGraphInstructions.Render(ToolGraphOperatorSet.Default, null, true), on);
+        Assert.NotEqual(on, off);
+        Assert.Equal(on.Split('\n').Length, off.Split('\n').Length);
+        Assert.Equal(1, on.Split('\n').Zip(off.Split('\n')).Count(static pair => pair.First != pair.Second));
+    }
+
     [Fact]
     public async Task WithoutBackground_APlanCallStillRuns_AndABackgroundRequestIsNotOffered()
     {
