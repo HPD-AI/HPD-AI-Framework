@@ -162,6 +162,26 @@ public sealed partial class AgentEventCodecTests
     }
 
     [Fact]
+    public void AgentTurnFinishedEvent_StoredWithoutAttemptKind_LoadsAsInitial()
+    {
+        var value = new AgentTurnFinishedEvent(
+            "turn-1", 0, "attempt-2", "operation-1", 2, HPD.Agent.Providers.ProviderClientFamily.Chat,
+            ProviderOperationOutcome.Succeeded, new Microsoft.Extensions.AI.UsageDetails { OutputTokenCount = 7 },
+            "google-ai", "gemini", "r2", ProviderAttemptKind.Continuation);
+        var current = CoreCodec.Serialize(value);
+        CoreCodec.DeserializeEvent(current).Should().BeEquivalentTo(value);
+
+        // Events journaled before AttemptKind existed have no such property.
+        var node = System.Text.Json.Nodes.JsonNode.Parse(current)!.AsObject();
+        var key = node.Select(static property => property.Key)
+            .Single(static name => string.Equals(name, "attemptKind", StringComparison.OrdinalIgnoreCase));
+        node.Remove(key);
+
+        CoreCodec.DeserializeEvent(node.ToJsonString())
+            .Should().BeEquivalentTo(value with { AttemptKind = ProviderAttemptKind.Initial });
+    }
+
+    [Fact]
     public void Composition_IsDeterministicAcrossFragmentOrder()
     {
         var first = AgentEventComposition.Create([CoreAgentEventModule.Fragment, CreateTestFragment()]);
