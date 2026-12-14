@@ -224,6 +224,11 @@ public partial class GraphOrchestrator<TContext>
         Validation.RecoveryValidation.Validate(context.Graph);
         ValidateExpressions(context);
         ValidateGraphRefs(context.Graph);
+        if (Abstractions.Artifacts.ArtifactDependencies.FindCycle(context.Graph) is { } cycle)
+        {
+            throw new InvalidOperationException(
+                $"Graph '{context.Graph.Id}' cannot run: its edges and artifact requirements form a cycle ({string.Join(" -> ", cycle)}).");
+        }
         context.Log("Orchestrator", $"Starting graph execution: {context.Graph.Name}", LogLevel.Information);
         var executionStartTime = DateTimeOffset.UtcNow;
         if (_partitionSnapshotCache.Count > 0)
@@ -1021,14 +1026,19 @@ internal sealed class GraphTopology
         var order = graph.Nodes.Select(node => node.Id).ToList();
         var sources = order.ToDictionary(id => id, _ => new List<string>(), StringComparer.Ordinal);
         var targets = order.ToDictionary(id => id, _ => new List<string>(), StringComparer.Ordinal);
-        foreach (var edge in graph.Edges)
+        // A node that requires an artifact waits for the nodes of the graph that produce it, as for an edge's source.
+        var dependencies = graph.Edges
+            .Where(edge => !back.Contains((edge.From, edge.To)))
+            .Select(edge => (edge.From, edge.To))
+            .Concat(Abstractions.Artifacts.ArtifactDependencies.Of(graph).Select(dependency => (From: dependency.Producer, To: dependency.Requirer)));
+        foreach (var (from, to) in dependencies)
         {
-            if (back.Contains((edge.From, edge.To)) || !sources.ContainsKey(edge.To) || !targets.ContainsKey(edge.From))
+            if (!sources.ContainsKey(to) || !targets.ContainsKey(from))
                 continue;
-            if (!sources[edge.To].Contains(edge.From))
-                sources[edge.To].Add(edge.From);
-            if (!targets[edge.From].Contains(edge.To))
-                targets[edge.From].Add(edge.To);
+            if (!sources[to].Contains(from))
+                sources[to].Add(from);
+            if (!targets[from].Contains(to))
+                targets[from].Add(to);
         }
 
         var reaches = new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);

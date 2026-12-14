@@ -43,6 +43,15 @@ public static class GraphValidator
 
         // Check map nodes
         ValidateMapNodes(graph, errors, warnings);
+        if (Abstractions.Artifacts.ArtifactDependencies.FindCycle(graph) is { } cycle)
+        {
+            errors.Add(new GraphValidationError
+            {
+                Code = "ARTIFACT_DEPENDENCY_CYCLE",
+                Message = $"A node that requires an artifact runs after its producer, and here that forms a cycle: {string.Join(" -> ", cycle)}.",
+                NodeId = cycle[0]
+            });
+        }
 
         // Check port-based routing
         ValidatePortRouting(graph, errors, warnings);

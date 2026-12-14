@@ -3796,6 +3796,14 @@ public partial class GraphOrchestrator<TContext> : IGraphOrchestrator<TContext>
             dependencies[edge.To].Add(edge.From);
         }
 
+        // A node that requires an artifact needs the nodes that produce it.
+        foreach (var dependency in Abstractions.Artifacts.ArtifactDependencies.Of(graph))
+        {
+            if (!dependencies.TryGetValue(dependency.Requirer, out var producers))
+                dependencies[dependency.Requirer] = producers = new HashSet<string>();
+            producers.Add(dependency.Producer);
+        }
+
         // Backward traversal from target node to collect all necessary nodes
         var necessaryNodes = new HashSet<string>();
         var queue = new Queue<string>();
