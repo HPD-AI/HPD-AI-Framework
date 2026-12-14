@@ -188,7 +188,7 @@ public sealed class ToolGraphOperandAndShapeTests
         Clean(Read("""{"id":"s","from":"${open.items}","group":"title"}""", "${s.0.key} ${s.0.items.0.id}"));
         Reports(Read("""{"id":"s","from":"${open.items}","group":"title"}""", "${s.0.count}"), "invalid_path", "steps[3].args.text");
         // count, sum, avg: numbers; min and max: the field's type
-        Clean(Read("""{"id":"s","from":"${open.items}","count":true}""", "${s}"));
+        Clean(Read("""{"id":"s","from":"${open.items}","count":true}""", "n=${s}"));
         Reports(Read("""{"id":"s","from":"${open.items}","count":true}""", "${s.x}"), "invalid_path", "steps[3].args.text");
         Reports(Read("""{"id":"s","from":"${open.items}","sum":{"length":["${item.title}"]}}""", "${s.x}"), "invalid_path", "steps[3].args.text");
         Clean(Read("""{"id":"s","from":"${open.items}","min":"title"}""", "${s}"));
@@ -203,7 +203,7 @@ public sealed class ToolGraphOperandAndShapeTests
         Clean(Read("""{"id":"s","from":["${open.items}","${open.items}"]}""", "${s.0.title}"));
         var ids = """{"id":"ids","from":"${open.items}","pick":"id"},""";
         Reports(Read(ids + """{"id":"s","from":["${open.items}","${ids}"]}""", "${s.0.title}"), "unknown_shape", "steps[4].args.text");
-        Clean(Read(ids + """{"id":"s","from":["${open.items}","${ids}"]}""", "${s}"));
+        Clean("@open," + ids + """{"id":"s","from":["${open.items}","${ids}"]},{"call":"CloseAll","args":{"ids":"${s}"}}""");
     }
 
     [Fact]

@@ -58,7 +58,7 @@
                 "tool": "AddComment",
                 "args": {
                   "id": "x",
-                  "text": "${open.total}"
+                  "text": "n=${open.total}"
                 },
                 "readOnly": false
               },

@@ -94,7 +94,7 @@
           "tool": "AddComment",
           "args": {
             "id": "a",
-            "text": "${inner.passed}"
+            "text": "passed=${inner.passed}"
           },
           "readOnly": false
         },

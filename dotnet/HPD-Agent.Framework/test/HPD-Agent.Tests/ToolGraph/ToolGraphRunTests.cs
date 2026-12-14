@@ -292,13 +292,13 @@ public sealed class ToolGraphRunTests
     [Fact(Timeout = 60_000)]
     public async Task BoundArguments_AreCheckedAgainstTheTool_BeforeAnyCall()
     {
-        // total is a number, and id takes text.
+        // A list of issues is a list, as labels take, so the plan check lets it through; labels are text and the issues are objects.
         var (result, scope) = await RunAsync(
-            """{"id":"open","call":"SearchIssues","args":{"query":"q"}},{"id":"bad","call":"AddComment","args":{"id":"${open.items}","text":"t"}}""");
+            """{"id":"open","call":"SearchIssues","args":{"query":"q"}},{"id":"bad","call":"SetLabels","args":{"id":"x","labels":"${open.items}"}}""");
 
         Assert.Equal("failed", Status(result, "bad"));
         Assert.Equal("invalid_arguments", Reason(result, "bad"));
-        Assert.DoesNotContain(scope.Calls, static c => c.Name == "AddComment");
+        Assert.DoesNotContain(scope.Calls, static c => c.Name == "SetLabels");
     }
 
     [Fact(Timeout = 60_000)]

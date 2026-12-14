@@ -43,8 +43,8 @@ internal static class ToolGraphCompilerCases
             + """{"call":"SetLabels","args":{"id":"a","labels":["x"]}}]},{"when":{"equals":["${build.status}","Failed"]},"steps":[]}]},""" + Write),
         ["choose_branch_step_read_later"] = new(Build + ","
             + """{"choose":[{"when":{"equals":["${build.status}","Succeeded"]},"steps":[{"id":"inner","call":"GetTestResults","args":{"buildId":"b"}}]}]},"""
-            + """{"call":"AddComment","args":{"id":"a","text":"${inner.passed}"}}"""),
-        ["group_nested"] = new(Open + "," + """{"id":"g","steps":[{"id":"a","call":"AddComment","args":{"id":"x","text":"${open.total}"}},{"steps":[""" + Write + """,{"call":"SearchIssues","args":{"query":"q"}}]}]},"""
+            + """{"call":"AddComment","args":{"id":"a","text":"passed=${inner.passed}"}}"""),
+        ["group_nested"] = new(Open + "," + """{"id":"g","steps":[{"id":"a","call":"AddComment","args":{"id":"x","text":"n=${open.total}"}},{"steps":[""" + Write + """,{"call":"SearchIssues","args":{"query":"q"}}]}]},"""
             + """{"call":"SetLabels","args":{"id":"${g.items.0.id}","labels":["x"]}}"""),
         ["group_parallel"] = new("""{"steps":[""" + Write + "," + Write + ""","""
             + """{"call":"SetLabels","args":{"id":"a","labels":["x"]}}],"parallel":true,"maxConcurrency":2},""" + Write),

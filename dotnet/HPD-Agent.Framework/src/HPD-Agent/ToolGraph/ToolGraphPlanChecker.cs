@@ -267,8 +267,14 @@ internal sealed class ToolGraphPlanChecker
                 Add(ToolGraphPlanError.InvalidPlan, node.Path + ".repeat.max", "repeat.max must be at least 1.");
         }
         if (run is ToolStep { Args: { } args })
-            ScanJson(args, node.Path + ".args", context);
+            ScanJson(args, node.Path + ".args", context, ArgumentsOf(node));
     }
+
+    // The input schema of a plan step's tool, where an argument's type is read from (null: not known, nothing is checked against it).
+    private static SchemaCursor? ArgumentsOf(Node node) =>
+        node.Tool is { } tool && tool is not HPDAIFunctionFactory.HPDAIFunction { UsesInvocationEnvelope: true } && tool.JsonSchema.ValueKind == JsonValueKind.Object
+            ? SchemaCursor.Create(tool.JsonSchema)
+            : null;
 
     private void CheckChoose(Node node, ChooseStep choose, Context context)
     {
@@ -983,27 +989,29 @@ internal sealed class ToolGraphPlanChecker
         return names.Count == 0 ? "nothing" : string.Join(" or ", names);
     }
 
-    // Literals, references and expressions inside raw JSON: every string is read for references.
-    private void ScanJson(JsonElement value, string at, Context context)
+    // Literals, references and expressions inside raw JSON: every string is read for references. In a tool's arguments, `expected` is
+    // the schema position the value is written at, which a reference is checked against (048 section 6, check 4).
+    private void ScanJson(JsonElement value, string at, Context context, SchemaCursor? expected = null)
     {
         switch (value.ValueKind)
         {
             case JsonValueKind.String:
-                ScanString(value.GetString()!, at, context);
+                ScanString(value.GetString()!, at, context, expected);
                 break;
             case JsonValueKind.Array:
                 var index = 0;
+                var items = expected?.Items();
                 foreach (var element in value.EnumerateArray())
-                    ScanJson(element, $"{at}[{index++}]", context);
+                    ScanJson(element, $"{at}[{index++}]", context, items);
                 break;
             case JsonValueKind.Object:
                 foreach (var property in value.EnumerateObject())
-                    ScanJson(property.Value, at + "." + property.Name, context);
+                    ScanJson(property.Value, at + "." + property.Name, context, expected?.Property(property.Name));
                 break;
         }
     }
 
-    private void ScanString(string text, string at, Context context)
+    private void ScanString(string text, string at, Context context, SchemaCursor? expected)
     {
         if (!text.Contains("${", StringComparison.Ordinal))
             return;
@@ -1014,7 +1022,61 @@ internal sealed class ToolGraphPlanChecker
         }
         var template = parsed is ToolGraphString.Template;
         foreach (var path in parsed!.Paths)
-            Resolve(path, at, context, template);
+        {
+            var shape = Resolve(path, at, context, template);
+            if (expected is not null && !template)
+                CheckReferenceFits(path, shape, expected, at);
+        }
+        if (expected is not null && template)
+            CheckTextFits(text, expected, at);
+    }
+
+    // A whole-value reference must fit the argument's type: both types must be known and share no kind (048 section 6, check 4).
+    // Conservative: integer and number are one kind (a number may be whole), null is ignored (the value may not be null), a value of
+    // unknown shape or an argument of unknown type fits, and lists and objects are compared by kind only.
+    private void CheckReferenceFits(ToolGraphPath path, ResultShape? shape, SchemaCursor expected, string at)
+    {
+        if (shape is not { } known)
+            return;
+        ExpressionTypes found;
+        string describe;
+        if (known.PerItem)
+        {
+            found = ExpressionTypes.List;
+            describe = "a list of results, one per item";
+        }
+        else if (known.Cursor is { IsUnknown: false } cursor)
+        {
+            found = cursor.Types;
+            describe = ToolGraphLiteralChecker.Describe(cursor);
+        }
+        else
+            return;
+        if (!Mismatches(found, expected))
+            return;
+        var type = ToolGraphLiteralChecker.Describe(expected);
+        Add(ToolGraphPlanError.TypeMismatch, at, $"'${{{path.Text}}}' is {describe}, but {type} is expected here.", $"Expected: {type}.");
+    }
+
+    // Text with references is a string.
+    private void CheckTextFits(string text, SchemaCursor expected, string at)
+    {
+        if (!Mismatches(ExpressionTypes.Text, expected))
+            return;
+        var type = ToolGraphLiteralChecker.Describe(expected);
+        Add(ToolGraphPlanError.TypeMismatch, at, $"The text '{text}' is a string, but {type} is expected here.", $"Expected: {type}.");
+    }
+
+    private static bool Mismatches(ExpressionTypes found, SchemaCursor expected)
+    {
+        if (expected.IsUnknown)
+            return false;
+        var accepts = expected.Types & ~ExpressionTypes.Null;
+        found &= ~ExpressionTypes.Null;
+        if (accepts == ExpressionTypes.None || found == ExpressionTypes.None)
+            return false;
+        // Several kinds at either end (a union, or "any") fit when one of them does.
+        return (accepts & found) == ExpressionTypes.None;
     }
 
     // A reference: finds what its first name means, adds the dependency, and walks the rest against the shape.
