@@ -275,6 +275,7 @@ public sealed class ToolGraphExecutionTests
     public async Task AnEachWithAStopPolicy_StopsThePlan_CancelsItemsStillRunning_AndLaterStepsAreNotRun()
     {
         var slow = new TaskCompletionSource();
+        var otherRunning = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var cancelled = 0;
         var (result, _) = await PlanRun.RunAsync(
             Open + "," + """{"id":"w","each":"${open.items}","call":"AddComment","maxConcurrency":3,"args":{"id":"${item.id}","text":"t"},"onError":"stop"},"""
@@ -282,11 +283,16 @@ public sealed class ToolGraphExecutionTests
             async (call, token) =>
             {
                 if (call.Name == "AddComment" && PlanRun.Text(call, "id") == "i2")
+                {
+                    // Fail only once another item is running, so there is something left to cancel (no race on a loaded machine).
+                    await Task.WhenAny(otherRunning.Task, Task.Delay(5_000));
                     return FakePlanScope.Fail(call, FunctionInvocationOutcome.Failed(), "boom");
+                }
                 if (call.Name == "AddComment")
                 {
                     try
                     {
+                        otherRunning.TrySetResult();
                         await Task.Delay(10_000, token);
                     }
                     catch (OperationCanceledException)

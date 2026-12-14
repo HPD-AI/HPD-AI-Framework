@@ -264,11 +264,11 @@ public sealed class ToolGraphToolTests
     [Fact]
     public async Task TheOuterCallIsExemptFromTheFunctionTimeout_TheStepsAreNot()
     {
-        // The per-call timeout is 150 ms. The plan runs two 100 ms steps (about 200 ms): longer than the timeout, so the outer
-        // call would time out if it were subject to it. A third step that takes 600 ms alone does time out.
+        // The per-call timeout is 1 s. The plan runs two 600 ms steps (about 1.2 s): longer than the timeout, so the outer
+        // call would time out if it were subject to it. A third step that takes 5 s alone does time out. The margins are wide for loaded machines.
         var client = new FakeChatClient();
         client.EnqueueToolCall(ToolGraphTool.Name, "g1", Plan(
-            """{"steps":[{"id":"a","call":"Wait","args":{"ms":100}},{"id":"b","call":"Wait","args":{"ms":100},"after":["a"]},{"id":"c","call":"Wait","args":{"ms":600},"after":["b"],"onError":"continue"}]}"""));
+            """{"steps":[{"id":"a","call":"Wait","args":{"ms":600}},{"id":"b","call":"Wait","args":{"ms":600},"after":["a"]},{"id":"c","call":"Wait","args":{"ms":5000},"after":["b"],"onError":"continue"}]}"""));
         client.EnqueueTextResponse("done");
         var wait = HPDAIFunctionFactory.Create(async (args, _, ct) =>
             {
@@ -284,7 +284,7 @@ public sealed class ToolGraphToolTests
                 SchemaProvider = () => JsonDocument.Parse("""{"type":"object","properties":{"ms":{"type":"integer"}},"required":["ms"]}""").RootElement.Clone()
             });
         var config = new AgentConfig { Name = "timeout" }.WithToolGraph(g => g with { Timeout = TimeSpan.FromSeconds(20) })
-            .WithFunctionTimeout(TimeSpan.FromMilliseconds(300));
+            .WithFunctionTimeout(TimeSpan.FromMilliseconds(1000));
         var runtime = await BuildRuntimeAsync(config, client, tools: [wait]);
 
         var result = await RunAsync(runtime, "go");
