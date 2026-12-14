@@ -24,7 +24,7 @@
 
     <!-- Package metadata -->
     <PackageId>HPD-Graph.Abstractions</PackageId>
-    <Description>Core abstractions for HPD-Graph - a universal DAG execution engine. Domain-agnostic interfaces and types for building workflow orchestration systems.</Description>
+    <Description>Core abstractions for HPD-Graph - a universal graph execution engine (DAGs plus bounded loop edges). Domain-agnostic interfaces and types for building workflow orchestration systems.</Description>
     <PackageTags>graph;dag;workflow;orchestration;execution-engine;abstractions</PackageTags>
   </PropertyGroup>
 
