@@ -84,6 +84,7 @@ internal sealed class ToolGraphApprovalWaits(ToolGraphDeadline? pausable, Func<b
     private readonly object _gate = new();
     private readonly SemaphoreSlim _transition = new(1, 1);
     private int _open;
+    private bool _closed;
 
     /// <summary>How many waits are open now.</summary>
     public int Open
@@ -97,6 +98,8 @@ internal sealed class ToolGraphApprovalWaits(ToolGraphDeadline? pausable, Func<b
         bool edge;
         lock (_gate)
         {
+            if (_closed)
+                return;
             if (started)
                 edge = ++_open == 1;
             else if (_open == 0)
@@ -110,11 +113,33 @@ internal sealed class ToolGraphApprovalWaits(ToolGraphDeadline? pausable, Func<b
         }
         if (!edge || waiting is null)
             return;
-        // The state shown follows what is open when the turn comes, so quick start/end pairs cannot leave it stale.
+        await ShowAsync().ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// The plan is over: waits still open (a call whose approval the plan stopped waiting for) are no longer reported, and the state
+    /// shown goes back to running, so the operation can complete.
+    /// </summary>
+    public async ValueTask CloseAsync()
+    {
+        bool shown;
+        lock (_gate)
+        {
+            shown = _open > 0;
+            _closed = true;
+            _open = 0;
+        }
+        if (shown && waiting is not null)
+            await ShowAsync().ConfigureAwait(false);
+    }
+
+    // The state shown follows what is open when the turn comes, so quick start/end pairs cannot leave it stale.
+    private async ValueTask ShowAsync()
+    {
         await _transition.WaitAsync().ConfigureAwait(false);
         try
         {
-            await waiting(Open > 0).ConfigureAwait(false);
+            await waiting!(Open > 0).ConfigureAwait(false);
         }
         catch (Exception exception) when (exception is InvalidOperationException or ObjectDisposedException)
         {

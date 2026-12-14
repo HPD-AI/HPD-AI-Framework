@@ -61,6 +61,7 @@ internal static class ToolGraphRun
         {
             // A step stopped the plan (onError stop) or Graph gave up on it: the journal and the records say how far it got.
         }
+        await waits.CloseAsync().ConfigureAwait(false);
         await runtime.Skips.DisposeAsync().ConfigureAwait(false);
         var journal = await store.ReadAsync(executionId, 0, CancellationToken.None).ConfigureAwait(false);
         return new ToolGraphResultBuilder(runtime, journal, cancelled, timedOut, suspended).Build();
