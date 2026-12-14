@@ -339,7 +339,7 @@ public sealed class AgentRuntimeCompositionTests
 
         static AgentEvent Turn(string? provider, string? model) => new AgentTurnFinishedEvent(
             "turn-1", 0, Guid.NewGuid().ToString("N"), null, 1, ProviderClientFamily.Chat,
-            ProviderOperationOutcome.Succeeded, null, provider, model, null) { ThreadExecutionId = "run-1" };
+            ProviderOperationOutcome.Succeeded, null, provider, model, null, ProviderAttemptKind.Initial) { ThreadExecutionId = "run-1" };
 
         static AgentEvent Usage(string provider, string model) => new ProviderOperationUsageEvent(
             "turn-1", Guid.NewGuid().ToString("N"), null, 1, ProviderOperationKind.Embeddings,

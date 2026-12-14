@@ -25,6 +25,7 @@ public class OpenAICompatibleChatClient : IChatClient
     private readonly HttpClient _httpClient;
     private readonly OpenAICompatibleChatClientOptions _options;
     private readonly ChatClientMetadata _metadata;
+    private ProviderStreamingUsageSemanticsDeclaration? _streamingUsage;
 
     public OpenAICompatibleChatClient(HttpClient httpClient, OpenAICompatibleChatClientOptions options)
     {
@@ -90,6 +91,7 @@ public class OpenAICompatibleChatClient : IChatClient
         DateTimeOffset? createdAt = null;
         ChatRole? role = null;
         ChatFinishReason? finishReason = null;
+        OpenAICompatibleStreamingResponse? lastUsageChunk = null;
         var toolCallAccumulators = new Dictionary<int, ToolCallAccumulator>();
 
         string? line;
@@ -130,12 +132,13 @@ public class OpenAICompatibleChatClient : IChatClient
                 yield break;
             }
 
+            // OpenAI-compatible usage objects are whole-request totals. OpenAI sends one on a final chunk with no
+            // choices; other servers repeat it on several chunks (running totals) or put it on the chunk that also
+            // carries the last delta and finish reason. Keep the latest and report it once, after the stream, so
+            // the client's declared FinalOnly semantics hold whichever shape the server uses.
             if (streamingResponse.Usage is not null)
             {
-                var usageUpdate = CreateBaseUpdate(streamingResponse, responseId, modelId, createdAt, role, finishReason);
-                usageUpdate.Contents.Add(CreateUsageContent(streamingResponse.Usage));
-                yield return usageUpdate;
-                continue;
+                lastUsageChunk = streamingResponse;
             }
 
             if (streamingResponse.Choices.Count == 0)
@@ -200,7 +203,23 @@ public class OpenAICompatibleChatClient : IChatClient
 
             yield return finalUpdate;
         }
+
+        if (lastUsageChunk is not null)
+        {
+            var usageUpdate = CreateBaseUpdate(lastUsageChunk, responseId, modelId, createdAt, role, finishReason);
+            usageUpdate.Contents.Add(CreateUsageContent(lastUsageChunk.Usage!));
+            yield return usageUpdate;
+        }
     }
+
+    /// <summary>
+    /// The streaming usage contract of this client: at most one <see cref="UsageContent"/>, after the stream.
+    /// </summary>
+    internal static ProviderStreamingUsageSemanticsDeclaration CreateStreamingUsageDeclaration(string providerKey) => new(
+        ProviderClientFamily.Chat,
+        UsageUpdateSemantics.FinalOnly,
+        $"{providerKey}/HPD.OpenAICompatibleChatClient",
+        "openai-compatible-terminal-usage");
 
     protected virtual OpenAICompatibleChatRequest BuildRequestBody(
         IEnumerable<ChatMessage> messages,
@@ -329,6 +348,8 @@ public class OpenAICompatibleChatClient : IChatClient
         {
             Type t when t == typeof(ChatClientMetadata) => _metadata,
             Type t when t == typeof(HttpClient) => _httpClient,
+            Type t when t == typeof(ProviderStreamingUsageSemanticsDeclaration) && serviceKey is null =>
+                _streamingUsage ??= CreateStreamingUsageDeclaration(_options.ProviderKey),
             Type t when t.IsInstanceOfType(this) => this,
             _ => null
         };

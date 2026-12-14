@@ -26,6 +26,10 @@
   </ItemGroup>
 
   <ItemGroup>
+    <None Include="StreamingUsageFixtures/*.sse;StreamingUsageFixtures/*.txt" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+  <ItemGroup>
     <!-- Reference the main agent library -->
     <ProjectReference Include="../../src/HPD-Agent/HPD-Agent.csproj" />
 

@@ -146,7 +146,7 @@ internal class HuggingFaceProvider : IProvider, IProviderClientFactory<IChatClie
     /// <summary>
     /// Wrapper chat client that applies HuggingFace configuration options to requests.
     /// </summary>
-    private class HuggingFaceConfiguredChatClient : IChatClient
+    internal sealed class HuggingFaceConfiguredChatClient : IChatClient
     {
         private readonly global::HuggingFace.HuggingFaceInferenceClient _client;
         private readonly string _modelName;
@@ -171,6 +171,7 @@ internal class HuggingFaceProvider : IProvider, IProviderClientFactory<IChatClie
             return
                 serviceKey is not null ? null :
                 serviceType == typeof(ChatClientMetadata) ? (_metadata ??= new("huggingface", _client.BaseUri, _modelName)) :
+                serviceType == typeof(ProviderStreamingUsageSemanticsDeclaration) ? StreamingUsage :
                 serviceType?.IsInstanceOfType(_client) is true ? _client :
                 null;
         }
@@ -199,11 +200,48 @@ internal class HuggingFaceProvider : IProvider, IProviderClientFactory<IChatClie
                 effectiveOptions.ModelId = _modelName;
 
             var request = HuggingFaceChatRequestOptionKeys.BuildRequest(messages, effectiveOptions, _modelName, stream: true);
-            await foreach (var chunk in _client.ChatCompletionsAsStreamAsync(request, cancellationToken: cancellationToken).ConfigureAwait(false))
+            await foreach (var update in ProjectStreamAsync(
+                _client.ChatCompletionsAsStreamAsync(request, cancellationToken: cancellationToken), cancellationToken).ConfigureAwait(false))
             {
-                yield return ToChatResponseUpdate(chunk);
+                yield return update;
             }
         }
+
+        /// <summary>Projects the router's chunks, reporting usage once after the stream.</summary>
+        internal static async IAsyncEnumerable<ChatResponseUpdate> ProjectStreamAsync(
+            IAsyncEnumerable<global::HuggingFace.ChatCompletionChunk> chunks,
+            [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken cancellationToken = default)
+        {
+            global::HuggingFace.ChatCompletionChunk? lastUsageChunk = null;
+            await foreach (var chunk in chunks.WithCancellation(cancellationToken).ConfigureAwait(false))
+            {
+                if (chunk.Usage is not null)
+                    lastUsageChunk = chunk;
+                yield return ToChatResponseUpdate(chunk);
+            }
+
+            // The router's usage object holds the request's totals; whichever chunks carry it, report the latest
+            // once, after the stream, so the FinalOnly declaration holds.
+            if (lastUsageChunk?.Usage is { } usage)
+            {
+                var usageUpdate = new ChatResponseUpdate
+                {
+                    RawRepresentation = lastUsageChunk,
+                    ResponseId = lastUsageChunk.Id,
+                    ModelId = lastUsageChunk.Model,
+                    Role = ChatRole.Assistant
+                };
+                usageUpdate.Contents.Add(ToUsageContent(usage));
+                yield return usageUpdate;
+            }
+        }
+
+        /// <summary>The streaming usage contract of this client: at most one usage update, after the stream.</summary>
+        internal static readonly ProviderStreamingUsageSemanticsDeclaration StreamingUsage = new(
+            ProviderClientFamily.Chat,
+            UsageUpdateSemantics.FinalOnly,
+            "huggingface/HPD.HuggingFaceConfiguredChatClient+HuggingFace@0.4.2",
+            "huggingface-terminal-usage");
 
         private static ChatResponse ToChatResponse(global::HuggingFace.ChatCompletion response)
         {
@@ -280,18 +318,15 @@ internal class HuggingFaceProvider : IProvider, IProviderClientFactory<IChatClie
                 }
             }
 
-            if (chunk.Usage is { } usage)
-            {
-                update.Contents.Add(new UsageContent(new UsageDetails
-                {
-                    InputTokenCount = usage.PromptTokens,
-                    OutputTokenCount = usage.CompletionTokens,
-                    TotalTokenCount = usage.TotalTokens
-                }));
-            }
-
             return update;
         }
+
+        internal static UsageContent ToUsageContent(global::HuggingFace.Usage usage) => new(new UsageDetails
+        {
+            InputTokenCount = usage.PromptTokens,
+            OutputTokenCount = usage.CompletionTokens,
+            TotalTokenCount = usage.TotalTokens
+        });
 
         private static ChatFinishReason? ToFinishReason(string? finishReason)
             => finishReason switch

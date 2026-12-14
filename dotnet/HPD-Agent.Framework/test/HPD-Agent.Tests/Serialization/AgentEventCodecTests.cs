@@ -162,6 +162,17 @@ public sealed partial class AgentEventCodecTests
     }
 
     [Fact]
+    public void AgentTurnFinishedEvent_RoundTripsItsAttemptKind()
+    {
+        var value = new AgentTurnFinishedEvent(
+            "turn-1", 0, "attempt-2", "operation-1", 2, HPD.Agent.Providers.ProviderClientFamily.Chat,
+            ProviderOperationOutcome.Succeeded, new Microsoft.Extensions.AI.UsageDetails { OutputTokenCount = 7 },
+            "google-ai", "gemini", "r2", ProviderAttemptKind.Continuation);
+
+        CoreCodec.DeserializeEvent(CoreCodec.Serialize(value)).Should().BeEquivalentTo(value);
+    }
+
+    [Fact]
     public void Composition_IsDeterministicAcrossFragmentOrder()
     {
         var first = AgentEventComposition.Create([CoreAgentEventModule.Fragment, CreateTestFragment()]);

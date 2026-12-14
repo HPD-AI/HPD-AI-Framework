@@ -1280,7 +1280,7 @@ internal sealed partial class Agent : IAsyncDisposable
             AgentEvent terminal = attempt.Family is ProviderClientFamily.Chat or ProviderClientFamily.Realtime
                 ? new AgentTurnFinishedEvent(
                     messageTurnId, iteration, attempt.ProviderAttemptId, attempt.ProviderRequestId, attempt.Attempt,
-                    attempt.Family, outcome, null, attempt.ProviderKey, attempt.ModelId, null)
+                    attempt.Family, outcome, null, attempt.ProviderKey, attempt.ModelId, null, attempt.AttemptKind)
                 : new ProviderOperationUsageEvent(
                     messageTurnId, attempt.ProviderAttemptId, attempt.ProviderRequestId, attempt.Attempt,
                     attempt.OperationKind, attempt.Family, outcome, null,
@@ -4335,6 +4335,57 @@ internal sealed partial class Agent : IAsyncDisposable
                             };
                         }
 
+                        // A provider that ends a stream before the response is finished leaves a ContinuationToken on
+                        // the stream's last update (M.E.AI's contract: a finished response's last update has none).
+                        // Resume it with the same request plus that token. Each hop is its own accounted attempt, so
+                        // its usage, outcome and AgentTurnFinishedEvent are recorded like any other provider request.
+                        // This runs inside every middleware, so each hop sends exactly the request they produced.
+                        async IAsyncEnumerable<Middleware.AgentModelUpdate> ExecuteContinuingModelCall(
+                            Middleware.AgentModelTurnRequest request,
+                            [EnumeratorCancellation] CancellationToken callCancellationToken = default)
+                        {
+                            var policy = Config?.Resilience?.ModelContinuation;
+                            var resumes = request.Transport is Middleware.AgentModelTransport.Chat && (policy?.Enabled ?? true);
+                            var maxHops = Math.Max(0, policy?.MaxHops ?? ModelContinuationPolicy.DefaultMaxHops);
+                            var hopRequest = request;
+                            for (var hop = 0; ; hop++)
+                            {
+                                ResponseContinuationToken? pending = null;
+                                await foreach (var update in ExecuteAccountedModelAttempt(hopRequest, callCancellationToken)
+                                    .WithCancellation(callCancellationToken).ConfigureAwait(false))
+                                {
+                                    if (update.ChatUpdate is { } chatUpdate)
+                                        pending = chatUpdate.ContinuationToken;
+                                    yield return update;
+                                }
+
+                                if (!resumes || pending is null)
+                                    yield break;
+                                if (hop >= maxHops)
+                                {
+                                    yield return new Middleware.AgentChatModelUpdate(new ChatResponseUpdate
+                                    {
+                                        Role = ChatRole.Assistant,
+                                        FinishReason = ChatFinishReason.Length,
+                                        AdditionalProperties = new()
+                                        {
+                                            [ModelContinuationPolicy.TokenPropertyKey] =
+                                                Convert.ToBase64String(pending.ToBytes().Span)
+                                        }
+                                    });
+                                    yield break;
+                                }
+
+                                var hopOptions = hopRequest.Options.Clone();
+                                hopOptions.ContinuationToken = pending;
+                                hopRequest = hopRequest with
+                                {
+                                    Options = hopOptions,
+                                    AttemptKind = ProviderAttemptKind.Continuation
+                                };
+                            }
+                        }
+
                         async IAsyncEnumerable<Middleware.AgentModelUpdate> ExecuteAccountedModelAttempt(
                             Middleware.AgentModelTurnRequest request,
                             [EnumeratorCancellation] CancellationToken attemptCancellationToken = default)
@@ -4360,7 +4411,8 @@ internal sealed partial class Agent : IAsyncDisposable
                                     : ProviderOperationKind.ChatModelResponse,
                                 family,
                                 selectedIdentity.ProviderKey,
-                                selectedIdentity.ModelName));
+                                selectedIdentity.ModelName,
+                                request.AttemptKind));
                             ProviderUsageAccumulator? usageAccumulator = null;
                             UsageUpdateSemantics ResolveAttemptUsageSemantics()
                             {
@@ -4369,7 +4421,7 @@ internal sealed partial class Agent : IAsyncDisposable
                                         as ProviderStreamingUsageSemanticsDeclaration
                                     : request.ChatModel?.GetService(typeof(ProviderStreamingUsageSemanticsDeclaration))
                                         as ProviderStreamingUsageSemanticsDeclaration;
-                                return ProviderStreamingUsageSemanticsCatalog.Resolve(
+                                return ProviderStreamingUsageSemantics.Resolve(
                                     selectedIdentity.ProviderKey, family, declaration);
                             }
                             var transcriptionAttempts = new Dictionary<string, (string OperationId, UsageDetails? Usage)>(StringComparer.Ordinal);
@@ -4418,7 +4470,8 @@ internal sealed partial class Agent : IAsyncDisposable
                                         failure is OperationCanceledException
                                             ? ProviderOperationOutcome.Cancelled
                                             : ProviderOperationOutcome.Failed,
-                                        usageAccumulator?.Usage, selected?.Provider?.Key, attemptModelId, attemptResponseId)
+                                        usageAccumulator?.Usage, selected?.Provider?.Key, attemptModelId, attemptResponseId,
+                                        request.AttemptKind)
                                     { TraceId = traceId, SpanId = iterSpanId, ParentSpanId = turnSpanId });
                                     System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(failure).Throw();
                                 }
@@ -4437,7 +4490,8 @@ internal sealed partial class Agent : IAsyncDisposable
                                     accountingBridge?.EnqueueTerminal(new AgentTurnFinishedEvent(
                                         messageTurnId, state.Iteration, operationId, logicalModelOperationId,
                                         attemptNumber, family, ProviderOperationOutcome.Succeeded,
-                                        usageAccumulator?.Usage, selected?.Provider?.Key, attemptModelId, attemptResponseId)
+                                        usageAccumulator?.Usage, selected?.Provider?.Key, attemptModelId, attemptResponseId,
+                                        request.AttemptKind)
                                     { TraceId = traceId, SpanId = iterSpanId, ParentSpanId = turnSpanId });
                                     yield break;
                                 }
@@ -4473,7 +4527,8 @@ internal sealed partial class Agent : IAsyncDisposable
                                             transcription.OperationId, itemId, 1,
                                             ProviderOperationKind.RealtimeInputTranscription,
                                             ProviderClientFamily.Realtime,
-                                            selected?.Provider?.Key, selected?.ModelName));
+                                            selected?.Provider?.Key, selected?.ModelName,
+                                            ProviderAttemptKind.Initial));
                                     }
                                     if (transcript.Usage is not null)
                                     {
@@ -4503,7 +4558,7 @@ internal sealed partial class Agent : IAsyncDisposable
                             errorScope.Source = ErrorSource.ModelCall;
                             await foreach (var modelUpdate in turnPipeline.ExecuteModelTurnStreamingAsync(
                                 modelRequest,
-                                (req) => ExecuteAccountedModelAttempt(req, effectiveCancellationToken),
+                                (req) => ExecuteContinuingModelCall(req, effectiveCancellationToken),
                                 effectiveCancellationToken))
                             {
                                 if (modelUpdate is AgentInputTranscriptUpdate transcriptUpdate &&
@@ -4681,7 +4736,7 @@ internal sealed partial class Agent : IAsyncDisposable
                             errorScope.Source = ErrorSource.ModelCall;
                             await foreach (var modelUpdate in turnPipeline.ExecuteModelTurnStreamingAsync(
                                 modelRequest,
-                                (req) => ExecuteAccountedModelAttempt(req, effectiveCancellationToken),
+                                (req) => ExecuteContinuingModelCall(req, effectiveCancellationToken),
                                 effectiveCancellationToken))
                             {
                                 if (modelUpdate is AgentInputTranscriptUpdate transcriptUpdate &&

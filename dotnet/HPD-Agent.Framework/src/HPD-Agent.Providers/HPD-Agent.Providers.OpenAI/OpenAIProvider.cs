@@ -84,9 +84,7 @@ internal class OpenAIProvider :
 
         var openAIConfig = ReadConfig(context.EffectiveConfig);
         var openAIClient = CreateOpenAIClient(context);
-        client = openAIConfig?.ChatApi == OpenAIChatApi.ChatCompletions
-            ? new ImageToolResultChatClient(openAIClient.GetChatClient(modelName).AsIChatClient(), supportsImages: false)
-            : new ImageToolResultChatClient(openAIClient.GetResponsesClient().AsIChatClient(modelName));
+        client = OpenAIStreamingUsage.CreateChatClient(openAIClient, modelName, openAIConfig?.ChatApi, ProviderKey);
 
         return Construct(client);
     }
@@ -366,9 +364,7 @@ internal class AzureOpenAIProvider :
 
         var openAIConfig = ReadConfig(context.EffectiveConfig);
         var azureClient = CreateAzureOpenAIClient(context);
-        IChatClient client = openAIConfig?.ChatApi == OpenAIChatApi.ChatCompletions
-            ? new ImageToolResultChatClient(azureClient.GetChatClient(modelName).AsIChatClient(), supportsImages: false)
-            : new ImageToolResultChatClient(azureClient.GetResponsesClient().AsIChatClient(modelName));
+        IChatClient client = OpenAIStreamingUsage.CreateChatClient(azureClient, modelName, openAIConfig?.ChatApi, ProviderKey);
 
         return Construct(client);
     }

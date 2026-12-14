@@ -44,7 +44,7 @@ await using var agent = await new AgentRuntimeBuilder()
     .AddAgent(config.Name, config
         .WithChatClient(client))
     .BuildAsync();
-await agent.CreateSessionAsync("smoke");
+var smokeThread = await agent.CreateSessionAsync("smoke");
 var completion = new TaskCompletionSource<GoalCompletedEvent>(TaskCreationOptions.RunContinuationsAsynchronously);
 using var subscription = agent.Subscribe<GoalCompletedEvent>(evt =>
 {
@@ -52,25 +52,25 @@ using var subscription = agent.Subscribe<GoalCompletedEvent>(evt =>
     return ValueTask.CompletedTask;
 });
 var codec = new AgentInputCodec(ProviderComposition.Create([]));
-var input = new CreateGoalInputEvent { Objective = "Verify native Goal continuation", SessionId = "smoke", ThreadId = "main" };
+var input = new CreateGoalInputEvent { Objective = "Verify native Goal continuation", SessionId = "smoke", ThreadId = smokeThread.ThreadId };
 await agent.RunAsync(codec.Deserialize(codec.Serialize(input)));
 var completed = await completion.Task.WaitAsync(TimeSpan.FromSeconds(20));
 if (completed.Goal.Status != GoalStatus.Completed || completed.Goal.Accounting.ExecutionCount != 2 || client.Calls != 4 || completed.Goal.Accounting.TokensUsed != 20 || completed.AcceptedProposal is null)
     throw new InvalidOperationException("Goal continuation smoke result is invalid.");
-await agent.CreateSessionAsync("readonly");
-await agent.RunAsync(new CreateGoalInputEvent { Objective = "Verify read-only composition", SessionId = "readonly", ThreadId = "main",
+var readonlyThread = await agent.CreateSessionAsync("readonly");
+await agent.RunAsync(new CreateGoalInputEvent { Objective = "Verify read-only composition", SessionId = "readonly", ThreadId = readonlyThread.ThreadId,
     RunConfig = new() { Goals = new() { ToolAccess = GoalToolAccess.ReadOnly } } });
-await agent.CreateSessionAsync("hidden");
-await agent.RunAsync(new CreateGoalInputEvent { Objective = "Verify hidden composition", SessionId = "hidden", ThreadId = "main",
+var hiddenThread = await agent.CreateSessionAsync("hidden");
+await agent.RunAsync(new CreateGoalInputEvent { Objective = "Verify hidden composition", SessionId = "hidden", ThreadId = hiddenThread.ThreadId,
     RunConfig = new() { Goals = new() { ToolAccess = GoalToolAccess.Hidden } } });
-await agent.CreateSessionAsync("conversational");
+var conversationalThread = await agent.CreateSessionAsync("conversational");
 GoalData? conversationalGoal = null;
 using var conversationalSubscription = agent.Subscribe<GoalProgressAccountedEvent>(evt =>
 {
     if (evt.SessionId == "conversational") conversationalGoal = evt.Goal;
     return ValueTask.CompletedTask;
 });
-await agent.RunAsync(new UserMessagesInputEvent { SessionId = "conversational", ThreadId = "main",
+await agent.RunAsync(new UserMessagesInputEvent { SessionId = "conversational", ThreadId = conversationalThread.ThreadId,
     Messages = [new(ChatRole.User, "Create a persistent Goal to verify conversational creation.")] });
 if (conversationalGoal?.Accounting.ExecutionCount != 1) throw new Exception("Conversational creation was not accounted.");
 Console.WriteLine("PASS: generated Goal binding, input codec, durable events, queued continuation, and terminal accounting.");

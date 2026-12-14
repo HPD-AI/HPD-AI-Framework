@@ -53,19 +53,9 @@ internal class MistralProvider : IProvider, IProviderClientFactory<IChatClient>,
         if (string.IsNullOrWhiteSpace(modelName))
             throw new InvalidOperationException("For Mistral, the ModelName must be configured.");
 
-        var client = new global::Mistral.MistralClient(authorizations:
-        [
-            new global::Mistral.EndPointAuthorization
-            {
-                Type = "ApiKey",
-                SchemeId = "ApiKey",
-                Location = "Header",
-                Name = "Bearer",
-                Value = apiKey
-            }
-        ]);
+        var client = CreateMistralClient(apiKey);
 
-        IChatClient configured = new MistralConfiguredChatClient(client, modelName);
+        IChatClient configured = CreateChatClient(client, modelName);
         return ValueTask.FromResult(new ProviderClientConstruction<IChatClient>
         {
             Client = configured,
@@ -117,6 +107,30 @@ internal class MistralProvider : IProvider, IProviderClientFactory<IChatClient>,
             ? ProviderValidationResult.Failure(errors.ToArray())
             : ProviderValidationResult.Success();
     }
+
+    /// <summary>Creates the SDK client with the API key as its bearer authorization.</summary>
+    /// <remarks>
+    /// The SDK's bearer constructor registers the <c>Http</c>/<c>Bearer</c> authorization its operations require.
+    /// A hand-built <c>ApiKey</c>-typed authorization does not satisfy that requirement, and every request fails.
+    /// </remarks>
+    internal static global::Mistral.MistralClient CreateMistralClient(
+        string apiKey, System.Net.Http.HttpClient? httpClient = null, Uri? baseUri = null) =>
+        new(apiKey, httpClient, baseUri);
+
+    /// <summary>Builds the chat client stack that <see cref="CreateAsync"/> returns.</summary>
+    internal static IChatClient CreateChatClient(global::Mistral.MistralClient client, string modelName) =>
+        new MistralConfiguredChatClient(client, modelName).WithStreamingUsageSemantics(StreamingUsage);
+
+    /// <summary>
+    /// The Mistral 1.0.0 SDK's <c>IChatClient.GetStreamingResponseAsync</c> adds a <c>UsageContent</c> to every chunk
+    /// whose <c>usage</c> is set. Mistral's usage object holds the request's totals (it is sent on the last chunk), so
+    /// a later value replaces an earlier one.
+    /// </summary>
+    internal static readonly ProviderStreamingUsageSemanticsDeclaration StreamingUsage = new(
+        ProviderClientFamily.Chat,
+        UsageUpdateSemantics.CumulativeSnapshot,
+        "mistral/Mistral@1.0.0/MistralClient",
+        "mistral-usage-chunk");
 
     private sealed class MistralConfiguredChatClient : IChatClient
     {

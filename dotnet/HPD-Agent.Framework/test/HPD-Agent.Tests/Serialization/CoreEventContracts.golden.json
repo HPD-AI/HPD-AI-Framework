@@ -1,6 +1,6 @@
 {
   "Version": "1.0",
-  "Digest": "345d0f6b41019245630047a6f4606072982586227ab598494ebf3e11ae1427ee",
+  "Digest": "0719ad5e16447758bc2c051d8fa5ebb983c1b7d8f839076057a8f8c2164e0372",
   "BehaviorDigest": "be170aff141b17607ed8a07988472e6adc6cd235e59edaaa16ecc5851ed4d4fc",
   "EventCount": 132,
   "Events": [
@@ -97,7 +97,7 @@
     },
     {
       "Discriminator": "AGENT_TURN_FINISHED",
-      "ContractDigest": "6c29d38d256318477258c5f939bfe6213239f618ad96e7c33d66d8a0a4531f46",
+      "ContractDigest": "e34da76b8e2875466e6372b67a727cd4bfd93be6375d6e7c4b7f4270fc26886e",
       "Durability": "Durable",
       "RequiresDurable": true,
       "ModuleId": "hpd.agent.core"

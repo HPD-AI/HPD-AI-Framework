@@ -66,12 +66,19 @@ internal sealed class GoogleImageToolResultPlatformAdapter(
         var body = await content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
         var hasImages = _supportsImages && body.Contains(ImagePartsProperty, StringComparison.Ordinal);
         var hasSchemas = body.Contains(GoogleJsonSchemaRegistry.MarkerProperty, StringComparison.Ordinal);
-        if ((!hasImages && !hasSchemas) || JsonNode.Parse(body) is not JsonObject requestBody)
+        var continuationToken = GoogleContinuationChatClient.CurrentRequestToken;
+        if ((!hasImages && !hasSchemas && continuationToken is null) || JsonNode.Parse(body) is not JsonObject requestBody)
             return;
 
         var changed = hasSchemas && Schemas.RewriteRequestBody(requestBody);
         if (hasImages && requestBody["contents"] is JsonArray messages)
             changed |= PromoteImageParts(messages);
+        if (continuationToken is not null)
+        {
+            // Resumes a response that ended with finishReason CONTINUATION (see GoogleContinuationChatClient).
+            requestBody["continuationToken"] = continuationToken;
+            changed = true;
+        }
 
         if (changed)
         {

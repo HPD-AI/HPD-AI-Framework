@@ -634,9 +634,12 @@ public class MessageTurnFinishedEventTests : AgentTestBase
             }
         }
 
-#pragma warning disable CA1822, IDE0060
-        object? IChatClient.GetService(Type serviceType, object? serviceKey) => null;
-#pragma warning restore CA1822, IDE0060
+        // Each queued response streams at most one usage update, after its content.
+        private static readonly ProviderStreamingUsageSemanticsDeclaration StreamingUsage = new(
+            ProviderClientFamily.Chat, UsageUpdateSemantics.FinalOnly, "test/FakeChatClientWithUsage", "fake-terminal-usage");
+
+        object? IChatClient.GetService(Type serviceType, object? serviceKey) =>
+            serviceKey is null && serviceType == typeof(ProviderStreamingUsageSemanticsDeclaration) ? StreamingUsage : null;
         void IDisposable.Dispose() { }
     }
 }

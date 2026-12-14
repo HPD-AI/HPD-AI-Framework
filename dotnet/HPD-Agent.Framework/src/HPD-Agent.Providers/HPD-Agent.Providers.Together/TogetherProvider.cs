@@ -60,7 +60,7 @@ internal class TogetherProvider : IProvider,
         }
 
         var client = CreateTogetherClient(context);
-        Meai.IChatClient configured = new TogetherConfiguredChatClient(client, config.ModelName);
+        Meai.IChatClient configured = CreateChatClient(client, config.ModelName);
 
         return ValueTask.FromResult(new ProviderClientConstruction<Meai.IChatClient>
         {
@@ -162,6 +162,21 @@ internal class TogetherProvider : IProvider,
         client.AuthorizeUsingBearer(apiKey);
         return client;
     }
+
+    /// <summary>Builds the chat client stack that the chat factory returns.</summary>
+    internal static Meai.IChatClient CreateChatClient(global::Together.TogetherClient client, string modelName) =>
+        new TogetherConfiguredChatClient(client, modelName).WithStreamingUsageSemantics(StreamingUsage);
+
+    /// <summary>
+    /// The Together 0.9.1 SDK's <c>IChatClient.GetStreamingResponseAsync</c> yields a separate usage update for every
+    /// chunk whose <c>usage</c> is set. Together's usage object holds the request's totals (it is sent on the last
+    /// chunk), so a later value replaces an earlier one.
+    /// </summary>
+    internal static readonly ProviderStreamingUsageSemanticsDeclaration StreamingUsage = new(
+        ProviderClientFamily.Chat,
+        UsageUpdateSemantics.CumulativeSnapshot,
+        "together/Together@0.9.1/TogetherClient",
+        "together-usage-chunk");
 
     private sealed class TogetherConfiguredChatClient : Meai.IChatClient
     {

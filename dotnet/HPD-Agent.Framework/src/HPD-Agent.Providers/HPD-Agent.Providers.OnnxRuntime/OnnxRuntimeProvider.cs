@@ -73,6 +73,7 @@ internal class OnnxRuntimeProvider : IProvider, IProviderClientFactory<IChatClie
         {
             finalClient = new StructuredToolCallingOnnxRuntimeChatClient(finalClient);
         }
+        finalClient = finalClient.WithStreamingUsageSemantics(StreamingUsage);
 
         return ValueTask.FromResult(new ProviderClientConstruction<IChatClient>
         {
@@ -80,6 +81,17 @@ internal class OnnxRuntimeProvider : IProvider, IProviderClientFactory<IChatClie
             Owner = ProviderClientConstructionUtilities.Own(finalClient)
         });
     }
+
+    /// <summary>
+    /// <c>OnnxRuntimeGenAIChatClient.GetStreamingResponseAsync</c> (Microsoft.ML.OnnxRuntimeGenAI 0.18.0) yields one
+    /// final update with a <c>UsageContent</c> after generation stops. The structured tool-calling wrapper answers
+    /// from one non-streaming response, which <c>ToChatResponseUpdates</c> turns into at most one usage update.
+    /// </summary>
+    internal static readonly ProviderStreamingUsageSemanticsDeclaration StreamingUsage = new(
+        ProviderClientFamily.Chat,
+        UsageUpdateSemantics.FinalOnly,
+        "onnx-runtime/Microsoft.ML.OnnxRuntimeGenAI@0.18.0/OnnxRuntimeGenAIChatClient",
+        "onnx-runtime-final-metadata-update");
 
     public IProviderErrorHandler CreateErrorHandler()
     {

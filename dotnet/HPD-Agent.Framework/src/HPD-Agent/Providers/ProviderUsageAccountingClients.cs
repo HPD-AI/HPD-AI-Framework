@@ -20,7 +20,7 @@ public static class ProviderOperationAccounting
             return await dispatch().ConfigureAwait(false);
 
         var operationId = Guid.NewGuid().ToString("N");
-        collector.RegisterAttempt(new(operationId, null, 1, kind, family, providerKey, modelId));
+        collector.RegisterAttempt(new(operationId, null, 1, kind, family, providerKey, modelId, ProviderAttemptKind.Initial));
         T result;
         try
         {

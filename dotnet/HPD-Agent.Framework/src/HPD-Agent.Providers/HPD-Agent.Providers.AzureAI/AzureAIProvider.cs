@@ -126,7 +126,8 @@ internal class AzureAIProvider : IProvider, IProviderClientFactory<IChatClient>,
             else throw new InvalidOperationException("Azure AI requires API-key or external-identity authentication.");
         }
 
-        chatClient = new ImageToolResultChatClient(chatClient, supportsImages: false);
+        chatClient = new ImageToolResultChatClient(chatClient, supportsImages: false)
+            .WithStreamingUsageSemantics(StreamingUsage);
 
         return ValueTask.FromResult(new ProviderClientConstruction<IChatClient>
         {
@@ -134,6 +135,17 @@ internal class AzureAIProvider : IProvider, IProviderClientFactory<IChatClient>,
             Owner = ProviderClientConstructionUtilities.Own(chatClient)
         });
     }
+
+    /// <summary>
+    /// Every backend is Microsoft.Extensions.AI.OpenAI 11.1.0's <c>OpenAIChatClient</c> (Chat Completions), which adds
+    /// a <see cref="UsageContent"/> to each streamed update whose <c>ChatTokenUsage</c> is set. The usage object is
+    /// the request's totals (Azure sends it on the final chunk), so a later value replaces an earlier one.
+    /// </summary>
+    internal static readonly ProviderStreamingUsageSemanticsDeclaration StreamingUsage = new(
+        ProviderClientFamily.Chat,
+        UsageUpdateSemantics.CumulativeSnapshot,
+        "azure-ai/Microsoft.Extensions.AI.OpenAI@11.1.0/OpenAIChatClient",
+        "openai-chat-completions-usage-chunk");
 
     private static IChatClient CreateProjectsChatClient(
         Uri projectEndpoint,

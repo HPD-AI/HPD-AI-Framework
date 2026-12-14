@@ -107,6 +107,19 @@ public sealed class OpenAIRealtimeSessionMessagesTests
         Assert.Same(inner.Session, session.GetService(typeof(InnerSession)));
     }
 
+    [Fact]
+    public void TheRealtimeClient_DeclaresItsStreamingUsageSemantics()
+    {
+        using var client = new OpenAIRealtimeTranscriptionDefaults(new InnerClient());
+
+        var declaration = Assert.IsType<HPD.Agent.Providers.ProviderStreamingUsageSemanticsDeclaration>(
+            client.GetService(typeof(HPD.Agent.Providers.ProviderStreamingUsageSemanticsDeclaration)));
+
+        Assert.Equal(HPD.Agent.Providers.ProviderClientFamily.Realtime, declaration.Family);
+        Assert.Equal(HPD.Agent.UsageUpdateSemantics.CumulativeSnapshot, declaration.Semantics);
+        Assert.Null(client.GetService(typeof(HPD.Agent.Providers.ProviderStreamingUsageSemanticsDeclaration), "keyed"));
+    }
+
     private static Sdk.RealtimeServerUpdate Read(string json) =>
         ModelReaderWriter.Read<Sdk.RealtimeServerUpdate>(BinaryData.FromString(json))!;
 

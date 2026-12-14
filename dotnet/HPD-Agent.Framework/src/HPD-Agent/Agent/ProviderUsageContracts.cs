@@ -20,6 +20,17 @@ public enum ProviderOperationKind
     Decision
 }
 
+/// <summary>Why a physical provider attempt was made within its logical model operation.</summary>
+public enum ProviderAttemptKind
+{
+    /// <summary>The operation's first request.</summary>
+    Initial,
+    /// <summary>A repeat of the operation after a failed attempt.</summary>
+    Retry,
+    /// <summary>A follow-up request that resumes a response the previous attempt left incomplete.</summary>
+    Continuation
+}
+
 public enum ProviderOperationOutcome
 {
     Succeeded,
@@ -298,7 +309,8 @@ public sealed record ProviderOperationAttempt(
     ProviderOperationKind OperationKind,
     ProviderClientFamily Family,
     string? ProviderKey,
-    string? ModelId);
+    string? ModelId,
+    ProviderAttemptKind AttemptKind);
 
 public sealed class ProviderUsageAttemptTicket
 {

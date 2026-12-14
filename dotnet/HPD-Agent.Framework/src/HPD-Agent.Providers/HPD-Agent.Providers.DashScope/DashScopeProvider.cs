@@ -68,9 +68,7 @@ internal class DashScopeProvider : IProvider,
             config.FamilyOperation.CanonicalPayload.AsSpan(), DashScopeJsonContext.Default.DashScopeChatRequestOptions);
         var useVl = options?.UseVl;
         var client = CreateDashScopeClient(context, dashScopeConfig);
-        var chatClient = client.AsChatClient(config.ModelName, useVl);
-
-        Meai.IChatClient configured = new DashScopeConfiguredChatClient(chatClient, config.ModelName, useVl);
+        Meai.IChatClient configured = CreateChatClient(client, config.ModelName, useVl);
         return ValueTask.FromResult(new ProviderClientConstruction<Meai.IChatClient>
         {
             Client = configured,
@@ -225,6 +223,22 @@ internal class DashScopeProvider : IProvider,
 
         return null;
     }
+
+    /// <summary>Builds the chat client stack that the chat factory returns.</summary>
+    internal static Meai.IChatClient CreateChatClient(IDashScopeClient client, string modelName, bool? useVl) =>
+        new DashScopeConfiguredChatClient(client.AsChatClient(modelName, useVl), modelName, useVl)
+            .WithStreamingUsageSemantics(StreamingUsage);
+
+    /// <summary>
+    /// <c>DashScopeChatClient.GetStreamingResponseAsync</c> (Cnblogs.DashScope.AI 1.1.2) adds a <c>UsageContent</c> to
+    /// every streamed update whose response has <c>usage</c>. DashScope's native SSE stream sends <c>usage</c> on every
+    /// event with the request's running totals, so the latest value replaces the earlier ones.
+    /// </summary>
+    internal static readonly ProviderStreamingUsageSemanticsDeclaration StreamingUsage = new(
+        ProviderClientFamily.Chat,
+        UsageUpdateSemantics.CumulativeSnapshot,
+        "dashscope/Cnblogs.DashScope.AI@1.1.2/DashScopeChatClient",
+        "dashscope-usage-every-event");
 
     private sealed class DashScopeConfiguredChatClient : Meai.IChatClient
     {
