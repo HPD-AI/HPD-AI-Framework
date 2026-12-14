@@ -49,8 +49,8 @@ public sealed record Graph
         new Dictionary<string, string>();
 
     /// <summary>
-    /// Maximum iterations for cyclic graphs (cycle protection).
-    /// Note: When IterationOptions is set, IterationOptions.MaxIterations takes precedence.
+    /// Maximum loop passes for cyclic graphs (cycle protection). Null sets no limit; it is also each node's execution
+    /// limit when the node sets none.
     /// </summary>
     public int? MaxIterations { get; init; }
 
