@@ -139,4 +139,83 @@ public class MapAndSubGraphResultTests
 
         GraphValidator.Validate(graph).Errors.Should().Contain(error => error.Code == "MAP_UNKNOWN_NODE");
     }
+
+    // ===== A map whose item graph is named by reference =====
+
+    private static GraphDefinition MapByRef(string reference) => new GraphBuilder()
+        .WithName("map")
+        .AddHandlerNode("list", "list", "list")
+        .AddNode("each", "each", NodeType.Map, null, node => node.WithMapRef(reference, over: "files"))
+        .Start("list")
+        .From("list").To("each").Done()
+        .Build();
+
+    private static async Task<GraphContext> RunWithRegistry(GraphDefinition graph, Abstractions.Registry.IGraphRegistry? registry)
+    {
+        var services = new ServiceCollection();
+        services.AddSingleton<IGraphNodeHandler<GraphContext>>(List);
+        services.AddSingleton<IGraphNodeHandler<GraphContext>>(UpperStep);
+        var provider = services.BuildServiceProvider();
+        var context = new GraphContext("run", graph, provider);
+        await new GraphOrchestrator<GraphContext>(provider, graphRegistry: registry).ExecuteAsync(context);
+        return context;
+    }
+
+    [Fact]
+    public async Task AMapNamingItsItemGraphByReference_FindsItInTheGraphRegistry()
+    {
+        var registry = new Core.Registry.InMemoryGraphRegistry();
+        registry.RegisterGraph("upper", Upper());
+
+        var context = await RunWithRegistry(MapByRef("upper"), registry);
+
+        ((List<object?>)Output(context, "each")["results"]).Cast<Dictionary<string, object>>()
+            .Select(item => item["text"]).Should().Equal("A", "B", "C");
+    }
+
+    [Fact]
+    public async Task AMapReferenceWithoutARegistryOrToAnUnknownGraph_FailsBeforeAnythingRuns()
+    {
+        var noRegistry = () => RunWithRegistry(MapByRef("upper"), null);
+        (await noRegistry.Should().ThrowAsync<InvalidOperationException>()).WithMessage("*no graph registry*");
+
+        var registry = new Core.Registry.InMemoryGraphRegistry();
+        registry.RegisterGraph("other", Upper());
+        var unknown = () => RunWithRegistry(MapByRef("upper"), registry);
+        (await unknown.Should().ThrowAsync<InvalidOperationException>()).WithMessage("*'upper'*does not have*other*");
+    }
+
+    [Fact]
+    public async Task AMapReferenceInsideANestedGraph_IsCheckedWhenTheRunStarts()
+    {
+        var graph = new GraphBuilder().WithName("outer")
+            .AddHandlerNode("first", "first", "list")
+            .AddSubGraphNode("sub", "sub", MapByRef("missing"))
+            .Start("first")
+            .From("first").To("sub").Done()
+            .Build();
+        var ran = false;
+        var services = new ServiceCollection();
+        services.AddSingleton<IGraphNodeHandler<GraphContext>>(new Step("list", _ => { ran = true; return new() { ["files"] = new List<object>() }; }));
+        var provider = services.BuildServiceProvider();
+        var run = () => new GraphOrchestrator<GraphContext>(provider, graphRegistry: new Core.Registry.InMemoryGraphRegistry())
+            .ExecuteAsync(new GraphContext("run", graph, provider));
+
+        (await run.Should().ThrowAsync<InvalidOperationException>()).WithMessage("*'missing'*");
+        ran.Should().BeFalse("the reference is checked before any node runs");
+    }
+
+    [Fact]
+    public void AMapReferenceIsAValidationWarning_AndRoundTripsThroughConfig()
+    {
+        var graph = MapByRef("upper");
+
+        Core.Validation.GraphValidator.Validate(graph).Warnings
+            .Should().ContainSingle(warning => warning.Code == "MAP_PROCESSOR_REF_UNCHECKED" && warning.NodeId == "each");
+        var json = System.Text.Json.JsonSerializer.Serialize(new Core.Config.GraphConfigExporter().Export(graph),
+            Abstractions.Serialization.GraphJsonUtilities.DefaultOptions);
+        var reloaded = new Core.Config.GraphConfigCompiler().Compile(
+            System.Text.Json.JsonSerializer.Deserialize<Abstractions.Config.GraphConfig>(json, Abstractions.Serialization.GraphJsonUtilities.DefaultOptions)!);
+        reloaded.GetNode("each")!.MapProcessorGraphRef.Should().Be("upper");
+    }
 }

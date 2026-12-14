@@ -149,6 +149,45 @@ public partial class GraphOrchestrator<TContext>
         }
     }
 
+    // A map that names its item graph by reference finds it in the graph registry; a missing registry or graph fails
+    // the run before anything runs, not when the map is reached. Inline nested graphs are checked too.
+    private void ValidateGraphRefs(Abstractions.Graph.Graph graph)
+    {
+        var visited = new HashSet<Abstractions.Graph.Graph>(ReferenceEqualityComparer.Instance);
+        Visit(graph);
+
+        void Visit(Abstractions.Graph.Graph current)
+        {
+            if (!visited.Add(current))
+                return;
+            foreach (var node in current.Nodes)
+            {
+                if (node.MapProcessorGraphRef is { } reference && node.MapProcessorGraph is null)
+                    Visit(ResolveGraphRef(node, reference));
+                foreach (var inner in new[] { node.SubGraph, node.MapProcessorGraph, node.MapDefaultGraph }
+                             .Concat(node.MapProcessorGraphs?.Values ?? []))
+                {
+                    if (inner is not null)
+                        Visit(inner);
+                }
+            }
+        }
+    }
+
+    /// <summary>The item graph a map node names by <see cref="Node.MapProcessorGraphRef"/>, from the graph registry.</summary>
+    private Abstractions.Graph.Graph ResolveGraphRef(Node node, string reference)
+    {
+        if (_graphRegistry is null)
+        {
+            throw new InvalidOperationException(
+                $"Map node '{node.Id}' names its item graph '{reference}', but the orchestrator has no graph registry " +
+                "to find it in. Pass one as the graphRegistry constructor argument.");
+        }
+        return _graphRegistry.GetGraph(reference) ?? throw new InvalidOperationException(
+            $"Map node '{node.Id}' names its item graph '{reference}', which the graph registry does not have. " +
+            $"Registered graphs: {string.Join(", ", _graphRegistry.GetGraphIds())}.");
+    }
+
     // Expressions are checked against the registered functions before anything runs: an unknown operator or a wrong
     // number of arguments is a load error, not something found on the way.
     private static void ValidateExpressions(TContext context)
@@ -184,6 +223,7 @@ public partial class GraphOrchestrator<TContext>
 
         Validation.RecoveryValidation.Validate(context.Graph);
         ValidateExpressions(context);
+        ValidateGraphRefs(context.Graph);
         context.Log("Orchestrator", $"Starting graph execution: {context.Graph.Name}", LogLevel.Information);
         var executionStartTime = DateTimeOffset.UtcNow;
         if (_partitionSnapshotCache.Count > 0)

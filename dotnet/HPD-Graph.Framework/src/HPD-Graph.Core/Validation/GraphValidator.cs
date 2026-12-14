@@ -521,6 +521,18 @@ public static class GraphValidator
                 });
             }
 
+            // A graph named by reference is found in the orchestrator's graph registry when the run starts.
+            if (node.MapProcessorGraphRef != null && node.MapProcessorGraph == null)
+            {
+                warnings.Add(new GraphValidationWarning
+                {
+                    Code = "MAP_PROCESSOR_REF_UNCHECKED",
+                    Message = $"Map node '{node.Id}' names its item graph '{node.MapProcessorGraphRef}' by reference; " +
+                              "it is checked against the orchestrator's graph registry when the run starts, not here.",
+                    NodeId = node.Id
+                });
+            }
+
             // Rule 4: Validate single processor graph if provided
             if (node.MapProcessorGraph != null)
             {

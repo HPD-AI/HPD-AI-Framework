@@ -1412,6 +1412,10 @@ public partial class GraphOrchestrator<TContext> : IGraphOrchestrator<TContext>
                 $"Available keys: {string.Join(", ", node.MapProcessorGraphs.Keys)}");
         }
 
+        // An item graph named by reference, found in the graph registry (checked when the run started).
+        if (node.MapProcessorGraphRef is { } reference)
+            return ResolveGraphRef(node, reference);
+
         throw new InvalidOperationException(
             $"Map node '{node.Id}' has no valid processor graph configuration.");
     }
