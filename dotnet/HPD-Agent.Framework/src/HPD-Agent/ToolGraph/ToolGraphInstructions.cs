@@ -13,12 +13,12 @@ internal readonly record struct ToolGraphDescription(string Text, int Bytes, int
 /// <summary>
 /// The model-facing instructions of <c>execute_tool_graph</c> (048 6.4d): the owner's Mermaid diagram, shipped as an embedded
 /// resource and rendered as the tool description. It is the only model-facing text; there is no system-prompt guide. The
-/// diagram file is copied unedited; <see cref="Render"/> only drops or un-dots the math-extras node and appends the host
+/// diagram file is the docs copy (see <see cref="SourceDocsCommit"/>); <see cref="Render"/> only drops or un-dots the math-extras node and appends the host
 /// functions, so the text always matches the operator set the schema offers.
 /// </summary>
 internal static class ToolGraphInstructions
 {
-    /// <summary>The commit of the internal docs repository the embedded diagram was copied from.</summary>
+    /// <summary>The commit of the internal docs repository the embedded diagram was copied from. The embedded copy differs from it in one place: the START node no longer says when to use the tool (owner decision; the docs copy follows).</summary>
     public const string SourceDocsCommit = "dc643071a8297b1cdb17da1eba62f319e5a618b2";
 
     /// <summary>The embedded resource name of the diagram.</summary>
