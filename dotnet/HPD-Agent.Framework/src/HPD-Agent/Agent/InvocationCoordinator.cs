@@ -294,6 +294,7 @@ internal sealed class InvocationCoordinator
                 agentContext,
                 invocation,
                 derivedPlanInput: nested,
+                planStep: identities[i].Plan is not null,
                 cancellationToken);
             if (preparations[i].ImmediateOutcome is { ShouldTerminate: true } terminated)
                 preparationInterruption = terminated;

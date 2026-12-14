@@ -238,11 +238,12 @@ internal sealed class FunctionExecutionCore
         ToolInvocationInfo? invocation,
         CancellationToken cancellationToken) =>
         PrepareFunction(functionCall, options, runConfig, agentContext, invocation,
-            derivedPlanInput: false, cancellationToken);
+            derivedPlanInput: false, planStep: false, cancellationToken);
 
     /// <summary>
     /// Resolves the target against the options' tools, freezes the canonical input and builds the admission context.
-    /// Never admits. With <paramref name="derivedPlanInput"/> the bound arguments are detached and deep-frozen. They are tagged
+    /// Never admits. With <paramref name="planStep"/> the call is a step of a plan: it always runs synchronously, whatever its tool's mode policy or the call asks for.
+    /// With <paramref name="derivedPlanInput"/> the bound arguments are detached and deep-frozen. They are tagged
     /// <see cref="FunctionArgumentIngressProvenance.Canonicalized"/>, the same as any other reconstructed arguments, so
     /// a nested call is an ordinary call everywhere (permission scopes included); only its parent link differs.
     /// </summary>
@@ -253,6 +254,7 @@ internal sealed class FunctionExecutionCore
         AgentContext agentContext,
         ToolInvocationInfo? invocation,
         bool derivedPlanInput,
+        bool planStep,
         CancellationToken cancellationToken)
     {
         if (string.IsNullOrEmpty(functionCall.Name))
@@ -433,6 +435,9 @@ internal sealed class FunctionExecutionCore
                         InputValidation = hpdFunction.CanonicalInputContract is not null
                             ? PermissionInputValidation.HpdCanonical : PermissionInputValidation.None
                     };
+                    // A step of a plan is never a background operation of its own, whatever its tool's policy or the step asks for.
+                    if (planStep)
+                        resolvedInvocation = resolvedInvocation with { Mode = AgentInvocationMode.Synchronous };
                 }
                 catch (InvalidOperationException exception)
                 {
@@ -471,7 +476,11 @@ internal sealed class FunctionExecutionCore
                         if (requested is not null && effectivePolicy != AgentInvocationModePolicy.ModelChoice)
                             throw new ArgumentException("This client tool action does not allow model-selected invocation mode.");
                     }
-                    mode = AgentInvocationModes.Resolve(effectivePolicy, requested);
+                    // A step of a plan is never a background operation of its own, whatever its tool's policy or the step asks for:
+                    // only the call of the plan as a whole is.
+                    mode = planStep
+                        ? AgentInvocationMode.Synchronous
+                        : AgentInvocationModes.Resolve(effectivePolicy, requested);
                 }
                 catch (ArgumentException exception)
                 {
