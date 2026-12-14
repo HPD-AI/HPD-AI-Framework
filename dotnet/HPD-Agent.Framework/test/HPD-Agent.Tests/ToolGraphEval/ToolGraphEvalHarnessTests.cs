@@ -1,3 +1,4 @@
+using HPD.Agent.Providers;
 using System.Text.Json;
 using Microsoft.Extensions.AI;
 
@@ -366,8 +367,8 @@ public sealed class ToolGraphEvalHarnessTests
 
         // Provider usage: taken as reported, in every configuration, unmarked.
         var reported = await Task.WhenAll(
-            ToolGraphEvalRunner.RunTaskAsync(task, EvalConfig.DiagramAndMinimalSchema, new UsageModel(ReplayModel.Create(task.Script))),
-            ToolGraphEvalRunner.RunTaskAsync(task, EvalConfig.Baseline, new UsageModel(ReplayModel.Create(task.DirectScript))));
+            ToolGraphEvalRunner.RunTaskAsync(task, EvalConfig.DiagramAndMinimalSchema, Declared(new UsageModel(ReplayModel.Create(task.Script)))),
+            ToolGraphEvalRunner.RunTaskAsync(task, EvalConfig.Baseline, Declared(new UsageModel(ReplayModel.Create(task.DirectScript)))));
         Assert.All(reported, static r =>
         {
             Assert.False(r.TokensEstimated);
@@ -430,6 +431,10 @@ public sealed class ToolGraphEvalHarnessTests
     }
 
     /// <summary>Adds provider usage (100 in, 10 out) to every answer.</summary>
+    // The client streams usage once, at the end: it declares so, as a provider adapter does.
+    private static IChatClient Declared(IChatClient client) => client.WithStreamingUsageSemantics(
+        new ProviderStreamingUsageSemanticsDeclaration(ProviderClientFamily.Chat, UsageUpdateSemantics.FinalOnly, "eval/usage-model", "eval-final-usage"));
+
     private sealed class UsageModel(IChatClient inner) : DelegatingChatClient(inner)
     {
         public override async Task<ChatResponse> GetResponseAsync(IEnumerable<ChatMessage> messages, ChatOptions? options = null, CancellationToken cancellationToken = default)
