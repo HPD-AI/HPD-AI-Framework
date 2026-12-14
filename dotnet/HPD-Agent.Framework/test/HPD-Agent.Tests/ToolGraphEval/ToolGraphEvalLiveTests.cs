@@ -1,3 +1,4 @@
+using HPD.Agent.Providers;
 using System.Net;
 using System.Runtime.CompilerServices;
 using System.Text.Json;
@@ -484,7 +485,8 @@ public sealed class ToolGraphEvalLiveTests : IDisposable
     {
         var task = EvalTasks.All.Single(static t => t.Id == "read-then-write");
 
-        var reported = await ToolGraphEvalRunner.RunTaskAsync(task, EvalConfig.DiagramAndMinimalSchema, new UsageClient(ReplayModel.Create(task.Script)));
+        var reported = await ToolGraphEvalRunner.RunTaskAsync(task, EvalConfig.DiagramAndMinimalSchema, new UsageClient(ReplayModel.Create(task.Script))
+            .WithStreamingUsageSemantics(new ProviderStreamingUsageSemanticsDeclaration(ProviderClientFamily.Chat, UsageUpdateSemantics.FinalOnly, "eval/usage-client", "eval-final-usage")));
         var estimated = await ToolGraphEvalRunner.RunTaskAsync(task, EvalConfig.DiagramAndMinimalSchema, ReplayModel.Create(task.Script));
 
         Assert.False(reported.TokensEstimated);
