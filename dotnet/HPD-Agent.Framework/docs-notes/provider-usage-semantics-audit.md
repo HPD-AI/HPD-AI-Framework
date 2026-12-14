@@ -146,6 +146,16 @@ same platform adapter with a replaying `HttpClient` (reflection on `<model>k__Ba
    lmstudio, nebius, nvidia-nim, ovhcloud, perplexity, scaleway, siliconflow, zai, deepinfra, xai) do not request
    streamed usage either; they report it only if the server sends it unasked.
 
+6. **Gemini call IDs were tool names.** The Google SDK's chat adapter builds `new FunctionCallContent(name, name, …)`
+   (`GenerativeAI.Microsoft/Extensions/MicrosoftExtensions.cs:699`) and ignores `functionCall.id`. Several calls to one
+   tool in a response then shared an ID, and HPD's tool loop failed at `toolRequests.ToDictionary(tr => tr.CallId, …)`
+   (`Agent.cs`) with *"An item with the same key has already been added. Key: GetOrder"*. Going back, the SDK sends each
+   result as `functionResponse.name = CallId`. Fixed in HPD's `GoogleCallIdChatClient`: each call gets Gemini's `id`, or
+   a generated one, and results go back under the tool name, in order (`GoogleCallIdTests`, including a full agent round
+   trip). Other providers take call IDs from the wire (anthropic, openai/azure, bedrock, mistral, together, huggingface,
+   cohere) or generate them (ollama, onnx-runtime). HPD's OpenAI-compatible and OpenRouter clients drop a tool call
+   whose `id` is missing. HPD's core checks neither duplicate nor missing call IDs.
+
 Items 1, 3 and 4 need an SDK upgrade or an HPD-owned client; they were left alone.
 
 ## Open questions

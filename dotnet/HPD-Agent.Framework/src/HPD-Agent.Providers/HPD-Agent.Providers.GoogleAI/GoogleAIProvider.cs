@@ -95,7 +95,8 @@ internal class GoogleAIProvider :
         // (GoogleContinuationChatClient). The SDK's own resumption would hide extra requests inside one stream.
         chatClient.model.EnableAutomaticContinuation = false;
         return new ImageToolResultChatClient(
-                new GoogleJsonSchemaChatClient(new GoogleContinuationChatClient(chatClient), platform.Schemas),
+                new GoogleJsonSchemaChatClient(
+                    new GoogleContinuationChatClient(new GoogleCallIdChatClient(chatClient)), platform.Schemas),
                 formatImageResult: platform.FormatImageResult)
             .WithStreamingUsageSemantics(StreamingUsage);
     }
