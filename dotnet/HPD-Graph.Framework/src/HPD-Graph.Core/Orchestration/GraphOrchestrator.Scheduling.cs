@@ -722,6 +722,11 @@ public partial class GraphOrchestrator<TContext>
                 {
                     SettleAnswered(copy, node, external, answer);
                 }
+                else if (nodeRun.RecordedSuspension is { Reason: GraphSuspensionReasons.External, Deadline: { } due } waiting &&
+                         due <= DateTimeOffset.UtcNow)
+                {
+                    await SettleExternalTimeoutAsync(copy, node, waiting, cancellationToken).ConfigureAwait(false);
+                }
                 else if (effectUnknown && node.Replay == NodeReplayPolicy.Never)
                 {
                     await SettleEffectUnknownAsync(copy, node, nodeRun, cancellationToken).ConfigureAwait(false);
@@ -750,7 +755,9 @@ public partial class GraphOrchestrator<TContext>
                                           exception is not GraphJournalAppendException &&
                                           exception is not GraphExecutionClaimLostException)
         {
-            nodeRun.Settle(GraphNodeOutcome.Failed, exception);
+            // A failure the node settled with its own code (APPROVAL_TIMEOUT, ...) and that then stops the graph keeps it.
+            nodeRun.Settle(GraphNodeOutcome.Failed, exception,
+                nodeRun.Outcome == GraphNodeOutcome.Failed ? nodeRun.ErrorCode : null);
             return new BodyResult(nodeRun, copy, BodyEnd.Faulted, exception);
         }
         finally
@@ -794,6 +801,22 @@ public partial class GraphOrchestrator<TContext>
             await HandleFailureAsync(copy, node, new NodeExecutionResult.Failure(
                 new GraphEffectUnknownException(nodeRun.Path), ErrorSeverity.Fatal, false, TimeSpan.Zero,
                 GraphEffectUnknownException.Reason), cancellationToken).ConfigureAwait(false);
+        }
+        finally
+        {
+            copy.SetCurrentNode(null);
+        }
+    }
+
+    // An external task not answered by its deadline fails the node, as an approval does that is not answered in time.
+    private async Task SettleExternalTimeoutAsync(TContext copy, Node node, NodeSuspendedEntry suspension, CancellationToken cancellationToken)
+    {
+        copy.SetCurrentNode(node.Id);
+        try
+        {
+            await HandleFailureAsync(copy, node, new NodeExecutionResult.Failure(
+                new TimeoutException($"The external task '{suspension.Token}' of node '{node.Id}' was not answered by {suspension.Deadline:O}."),
+                ErrorSeverity.Fatal, false, TimeSpan.Zero, ExternalTaskTimedOut), cancellationToken).ConfigureAwait(false);
         }
         finally
         {

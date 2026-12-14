@@ -968,4 +968,79 @@ public sealed class JournalExecutionTests
         _runs["b"].Should().Be(1);
         checks.Should().Be(3);
     }
+
+    private GraphDefinition ExternalTask(out IServiceProvider services, TimeSpan? maxWait)
+    {
+        services = Services(
+            ("ask", (_, _) => Task.FromResult<NodeExecutionResult>(
+                NodeExecutionResult.Suspended.ForExternalTask("token-1", maxWait, "waiting"))),
+            ("use", Returns()));
+        return new GraphBuilder().WithName("external")
+            .AddHandlerNode("ask", "ask", "ask")
+            .AddHandlerNode("use", "use", "use")
+            .Start("ask")
+            .From("ask").To("use").Done()
+            .Build();
+    }
+
+    [Fact]
+    public async Task AnExternalTaskWithAMaximumWait_JournalsItsDeadline_AndKeepsItWhenItSuspendsAgain()
+    {
+        var graph = ExternalTask(out var services, TimeSpan.FromMinutes(10));
+
+        var before = DateTimeOffset.UtcNow;
+        var first = await Assert.ThrowsAsync<GraphSuspendedException>(() => ExecuteAsync(graph, services));
+        first.Deadline.Should().BeOnOrAfter(before + TimeSpan.FromMinutes(10)).And.BeOnOrBefore(DateTimeOffset.UtcNow + TimeSpan.FromMinutes(10));
+        (await JournalAsync()).OfType<NodeSuspendedEntry>().Single().Deadline.Should().Be(first.Deadline);
+
+        var again = await Assert.ThrowsAsync<GraphSuspendedException>(() => ResumeAsync(graph, services));
+        again.Deadline.Should().Be(first.Deadline, "resuming does not start the wait over");
+    }
+
+    [Fact]
+    public async Task AnExternalTaskUnansweredByItsDeadline_FailsTheNodeOnResume()
+    {
+        var graph = ExternalTask(out var services, TimeSpan.FromMinutes(10));
+        await Assert.ThrowsAsync<GraphSuspendedException>(() => ExecuteAsync(graph, services));
+
+        try
+        {
+            await new GraphOrchestrator<GraphContext>(services, journalStore: new Later(_store, TimeSpan.FromMinutes(20)))
+                .ResumeAsync(Context(graph, services));
+        }
+        catch (Exception exception) when (exception is not GraphSuspendedException)
+        {
+            // The node's failure stops the graph.
+        }
+
+        var ask = (await JournalAsync()).OfType<NodeSettledEntry>().Single(entry => entry.NodePath == "ask");
+        ask.Outcome.Should().Be(GraphNodeOutcome.Failed);
+        ask.Error!.Code.Should().Be("EXTERNAL_TASK_TIMEOUT");
+        _runs["ask"].Should().Be(1, "the timed-out task is not run again");
+        _runs.Should().NotContainKey("use");
+    }
+
+    [Fact]
+    public async Task AnExternalTaskAnsweredAfterItsDeadline_StillTakesTheAnswer()
+    {
+        var graph = ExternalTask(out var services, TimeSpan.FromMinutes(10));
+        await Assert.ThrowsAsync<GraphSuspendedException>(() => ExecuteAsync(graph, services));
+        await _store.AnswerSuspensionAsync(Run, "token-1", new GraphSuspensionAnswer
+        {
+            Outputs = new Dictionary<string, GraphJournalValue> { ["answer"] = GraphJournalValue.Of("yes") }
+        });
+
+        var context = await new GraphOrchestrator<GraphContext>(services, journalStore: new Later(_store, TimeSpan.FromMinutes(20)))
+            .ResumeAsync(Context(graph, services));
+
+        context.IsNodeComplete("use").Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task AnExternalTaskWithoutAMaximumWait_HasNoDeadline()
+    {
+        var graph = ExternalTask(out var services, maxWait: null);
+        var suspended = await Assert.ThrowsAsync<GraphSuspendedException>(() => ExecuteAsync(graph, services));
+        suspended.Deadline.Should().BeNull();
+    }
 }

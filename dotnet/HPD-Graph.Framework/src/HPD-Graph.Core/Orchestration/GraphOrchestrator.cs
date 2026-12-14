@@ -956,7 +956,8 @@ public partial class GraphOrchestrator<TContext> : IGraphOrchestrator<TContext>
                         // Halt this node: the scheduler journals the suspension and runs what does not wait on it.
                         throw new GraphSuspendedException(node.Id, suspended.SuspendToken, suspended.Message)
                         {
-                            ResumeValue = suspended.ResumeValue
+                            ResumeValue = suspended.ResumeValue,
+                            Deadline = ExternalTaskDeadline(context, suspended)
                         };
                     }
                     // If shouldContinue is true, node is marked complete and execution continues to next node
@@ -1812,7 +1813,7 @@ public partial class GraphOrchestrator<TContext> : IGraphOrchestrator<TContext>
 
         // Check if we should retry
         // Nobody answering an approval is no reason to run the node again.
-        if (node.RetryPolicy != null && failure.ErrorCode != ApprovalTimedOut &&
+        if (node.RetryPolicy != null && failure.ErrorCode != ApprovalTimedOut && failure.ErrorCode != ExternalTaskTimedOut &&
             failure.ErrorCode != Abstractions.Journal.GraphEffectUnknownException.Reason &&
             node.RetryPolicy.ShouldRetry(failure, attempt))
         {
@@ -1982,6 +1983,23 @@ public partial class GraphOrchestrator<TContext> : IGraphOrchestrator<TContext>
             context.Channels[$"suspend_resume:{node.Id}"].Set(suspended.ResumeValue);
         }
         return false;
+    }
+
+    /// <summary>The error code of a node whose external task was not answered by its deadline.</summary>
+    internal const string ExternalTaskTimedOut = "EXTERNAL_TASK_TIMEOUT";
+
+    /// <summary>
+    /// The deadline of an external-task suspension with a maximum wait: the one journaled when the node first
+    /// suspended, so suspending again on resume keeps it, else now plus the wait.
+    /// </summary>
+    private static DateTimeOffset? ExternalTaskDeadline(TContext context, NodeExecutionResult.Suspended suspended)
+    {
+        if (suspended.Reason != Abstractions.Execution.SuspendReason.ExternalTaskWait || suspended.MaxWaitTime is not { } wait)
+            return null;
+        return NodeRunOf(context)?.RecordedSuspension is
+            { Reason: Abstractions.Journal.GraphSuspensionReasons.External, Deadline: { } recorded }
+            ? recorded
+            : DateTimeOffset.UtcNow + wait;
     }
 
     private async Task CacheResultAsync(
