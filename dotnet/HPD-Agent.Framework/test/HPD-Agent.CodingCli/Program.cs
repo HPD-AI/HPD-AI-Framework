@@ -205,7 +205,7 @@ using var permissionSubscription = agent.Subscribe<PermissionRequestEvent>(async
     });
 });
 
-await EnsureSessionAsync(agent, options.SessionId);
+options = options with { ThreadId = await EnsureThreadAsync(agent, options.SessionId, options.ThreadId) };
 CliConsole.WriteErrorLine(
     ConsoleColor.DarkCyan,
     $"Interactive coding CLI started. session={options.SessionId} thread={options.ThreadId}. Type compact, exit, or quit.");
@@ -331,16 +331,26 @@ static async Task RunManualCompactionAsync(
     });
 }
 
-static async Task EnsureSessionAsync(AgentRuntime agent, string sessionId)
+// Returns the thread the CLI runs on: the one named by --thread (created when missing), otherwise the session's
+// first thread. A session in a persistent store is reused.
+static async Task<string> EnsureThreadAsync(AgentRuntime agent, string sessionId, string? threadId)
 {
-    try
+    var session = await agent.SessionStore.LoadSessionAsync(sessionId);
+    if (session is null)
     {
-        await agent.CreateSessionAsync(sessionId);
+        var first = await agent.CreateSessionAsync(sessionId);
+        if (threadId is null)
+            return first.ThreadId;
     }
-    catch (InvalidOperationException ex) when (ex.Message.Contains("already exists", StringComparison.OrdinalIgnoreCase))
+    else if (threadId is null)
     {
-        // Reuse the existing CLI session when backed by a persistent session store.
+        return session.FirstThreadId
+            ?? throw new InvalidOperationException($"Session '{sessionId}' has no first thread; pass --thread.");
     }
+
+    if (await agent.SessionStore.GetThreadAsync(new ThreadKey(sessionId, threadId)) is null)
+        await agent.CreateThreadAsync(sessionId, threadId);
+    return threadId;
 }
 
 static bool TryConfigureProvider(
@@ -503,7 +513,7 @@ static void PrintUsage()
       --log-verbose      Enable verbose ILogger output from .WithLogging().
       --model VALUE      OpenRouter model id. Defaults to OPENROUTER_MODEL or deepseek/deepseek-v4-pro.
       --session VALUE    Session id. Defaults to coding-cli-session.
-      --thread VALUE     Thread id. Defaults to main.
+      --thread VALUE     Thread id, created when missing. Defaults to the session's first thread.
       --help             Show this help.
     """);
 }
@@ -533,7 +543,7 @@ file sealed record CodingCliOptions(
     string? ConfigPath,
     string? Model,
     string SessionId,
-    string ThreadId,
+    string? ThreadId,
     bool ListTools,
     bool EnableLogging,
     bool VerboseLogging,
@@ -545,7 +555,7 @@ file sealed record CodingCliOptions(
         string? configPath = null;
         string? model = null;
         var sessionId = "coding-cli-session";
-        var threadId = "main";
+        string? threadId = null;
         var listTools = false;
         var enableLogging = false;
         var verboseLogging = false;

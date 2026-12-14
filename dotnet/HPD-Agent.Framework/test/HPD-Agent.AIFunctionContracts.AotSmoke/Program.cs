@@ -41,20 +41,39 @@ if (hpdFunction.Replay != ReplayPolicy.Idempotent ||
     return 8;
 }
 
-var requestSchema = function.JsonSchema.GetProperty("properties").GetProperty("request");
+// An action that lets the model choose its invocation mode puts the whole function behind the invocation envelope:
+// {"arguments": <domain schema>, "invocation": {"mode": ...}}. The action branches carry domain fields only.
+var envelope = function.JsonSchema.GetProperty("properties");
+if (!envelope.GetProperty("invocation").GetProperty("properties").TryGetProperty("mode", out _))
+    return 3;
+var requestSchema = envelope.GetProperty("arguments").GetProperty("properties").GetProperty("request");
 if (requestSchema.GetProperty("oneOf").GetArrayLength() != 2)
     return 1;
 var branches = requestSchema.GetProperty("oneOf");
 if (branches[0].GetProperty("properties").TryGetProperty("invocationMode", out _) ||
-    !branches[1].GetProperty("properties").TryGetProperty("invocationMode", out _))
+    branches[1].GetProperty("properties").TryGetProperty("invocationMode", out _))
     return 3;
 
 using var document = JsonDocument.Parse("""{"request":{"action":"launch","target":"worker","retries":[1,2]}}""");
 var arguments = new AIFunctionArguments();
 arguments.SetJson(document.RootElement.Clone());
+// A model-choice function is only invoked once the pipeline has resolved its action and invocation mode.
+var launchInvocation = new ResolvedFunctionInvocation
+{
+    Action = "launch",
+    Mode = AgentInvocationMode.Synchronous,
+    Policy = AgentInvocationModePolicy.SynchronousOnly,
+    Handling = AgentInvocationModeHandling.Runtime,
+    ValidatedAction = new ValidatedFunctionAction
+    {
+        Action = "launch",
+        CanonicalJson = document.RootElement.GetProperty("request").Clone()
+    },
+    IngressProvenance = FunctionArgumentIngressProvenance.Original
+};
 var result = await ((HPDAIFunctionFactory.HPDAIFunction)function).InvokeAsync(
     arguments,
-    CreateContext(function),
+    CreateContext(function, invocation: launchInvocation),
     CancellationToken.None);
 
 var subAgentFunction = SubAgentsFunctionFactory.Create([new SubAgentActionDescriptor
@@ -218,7 +237,8 @@ static FunctionRequest RetryRequest(AIFunction function, string? action = null)
 
 static global::HPD.Agent.Middleware.FunctionExecutionContext CreateContext(
     AIFunction function,
-    JsonElement? validatedAction = null)
+    JsonElement? validatedAction = null,
+    ResolvedFunctionInvocation? invocation = null)
 {
     var state = AgentLoopState.InitialSafe([], "aot-run", "AotAgent");
     var session = new global::HPD.Agent.Session("aot-session");
@@ -247,7 +267,7 @@ static global::HPD.Agent.Middleware.FunctionExecutionContext CreateContext(
             State = state,
             ResultMetadata = new ToolResultMetadata(),
             EventCoordinator = agentContext.EventCoordinator,
-            InvocationMode = validatedAction is { } action
+            InvocationMode = invocation ?? (validatedAction is { } action
                 ? new ResolvedFunctionInvocation
                 {
                     Action = "reviewer",
@@ -261,7 +281,7 @@ static global::HPD.Agent.Middleware.FunctionExecutionContext CreateContext(
                     },
                     IngressProvenance = FunctionArgumentIngressProvenance.Original
                 }
-                : null
+                : null)
         });
 }
 
