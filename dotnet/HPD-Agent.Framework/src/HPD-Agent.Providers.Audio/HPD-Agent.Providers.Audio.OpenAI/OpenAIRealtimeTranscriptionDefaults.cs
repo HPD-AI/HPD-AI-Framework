@@ -21,6 +21,22 @@ namespace HPD.Agent.Providers.Audio.OpenAI;
 /// </remarks>
 internal sealed class OpenAIRealtimeTranscriptionDefaults(IRealtimeClient inner) : DelegatingRealtimeClient(inner)
 {
+    /// <summary>
+    /// Microsoft.Extensions.AI.OpenAI 11.1.0 maps both <c>response.created</c> and <c>response.done</c> through
+    /// <c>MapResponseCreatedOrDone</c>, copying <c>response.usage</c> when present. OpenAI fills it on
+    /// <c>response.done</c> with whole-response totals, so a later value replaces an earlier one.
+    /// </summary>
+    internal static readonly ProviderStreamingUsageSemanticsDeclaration StreamingUsage = new(
+        ProviderClientFamily.Realtime,
+        UsageUpdateSemantics.CumulativeSnapshot,
+        "openai/realtime/Microsoft.Extensions.AI.OpenAI@11.1.0",
+        "openai-realtime-response-done-usage");
+
+    public override object? GetService(Type serviceType, object? serviceKey = null)
+        => serviceKey is null && serviceType == typeof(ProviderStreamingUsageSemanticsDeclaration)
+            ? StreamingUsage
+            : base.GetService(serviceType, serviceKey);
+
     public override async Task<IRealtimeClientSession> CreateSessionAsync(
         RealtimeSessionOptions? options = null,
         CancellationToken cancellationToken = default)

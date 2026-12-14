@@ -121,6 +121,7 @@ internal sealed class OpenRouterChatClient : IChatClient
         ChatFinishReason? finishReason = null;
         var toolCallAccumulators = new Dictionary<int, ToolCallAccumulator>();
         var reasoningAccumulators = new Dictionary<int, ReasoningAccumulator>();
+        OpenRouterStreamingResponse? lastUsageChunk = null;
 
         while (await reader.ReadLineAsync(cancellationToken).ConfigureAwait(false) is { } line)
         {
@@ -138,7 +139,15 @@ internal sealed class OpenRouterChatClient : IChatClient
 
             // ✨ PERFORMANCE: Only deserialize when we have valid data
             var streamingResponse = JsonSerializer.Deserialize(data, _jsonContext.OpenRouterStreamingResponse);
-            if (streamingResponse?.Choices == null || streamingResponse.Choices.Count == 0)
+            if (streamingResponse is null)
+                continue;
+
+            // With stream_options.include_usage OpenRouter sends the request's usage totals on the last chunk,
+            // whose choices are empty. Keep the latest usage and report it once, after the stream (FinalOnly).
+            if (streamingResponse.Usage != null)
+                lastUsageChunk = streamingResponse;
+
+            if (streamingResponse.Choices == null || streamingResponse.Choices.Count == 0)
                 continue;
 
             // Check for mid-stream errors as documented by OpenRouter
@@ -176,29 +185,6 @@ internal sealed class OpenRouterChatClient : IChatClient
             if (streamingResponse.Created > 0 && createdAt == null)
             {
                 createdAt = DateTimeOffset.FromUnixTimeSeconds(streamingResponse.Created);
-            }
-
-            // Handle final usage stats if present (from stream_options.include_usage)
-            if (streamingResponse.Usage != null)
-            {
-                var usageUpdate = new ChatResponseUpdate
-                {
-                    ResponseId = responseId,
-                    ModelId = modelId,
-                    CreatedAt = createdAt,
-                    Role = role,
-                    RawRepresentation = streamingResponse
-                };
-
-                usageUpdate.Contents.Add(new UsageContent(new UsageDetails
-                {
-                    InputTokenCount = streamingResponse.Usage.PromptTokens,
-                    OutputTokenCount = streamingResponse.Usage.CompletionTokens,
-                    TotalTokenCount = streamingResponse.Usage.TotalTokens
-                }));
-
-                yield return usageUpdate;
-                continue;
             }
 
             var choice = streamingResponse.Choices[0];
@@ -373,7 +359,36 @@ internal sealed class OpenRouterChatClient : IChatClient
                 yield return finalUpdate;
             }
         }
+
+        if (lastUsageChunk?.Usage is { } usage)
+        {
+            responseId ??= lastUsageChunk.Id;
+            modelId ??= lastUsageChunk.Model;
+            var usageUpdate = new ChatResponseUpdate
+            {
+                ResponseId = responseId,
+                ModelId = modelId,
+                CreatedAt = createdAt,
+                Role = role,
+                FinishReason = finishReason,
+                RawRepresentation = lastUsageChunk
+            };
+            usageUpdate.Contents.Add(new UsageContent(new UsageDetails
+            {
+                InputTokenCount = usage.PromptTokens,
+                OutputTokenCount = usage.CompletionTokens,
+                TotalTokenCount = usage.TotalTokens
+            }));
+            yield return usageUpdate;
+        }
     }
+
+    /// <summary>The streaming usage contract of this client: at most one usage update, after the stream.</summary>
+    internal static readonly ProviderStreamingUsageSemanticsDeclaration StreamingUsage = new(
+        ProviderClientFamily.Chat,
+        UsageUpdateSemantics.FinalOnly,
+        "openrouter/HPD.OpenRouterChatClient",
+        "openrouter-terminal-usage");
 
     private ChatResponse ConvertToChatResponse(OpenRouterChatResponse openRouterResponse)
     {
@@ -978,6 +993,7 @@ internal sealed class OpenRouterChatClient : IChatClient
         {
             Type t when t == typeof(ChatClientMetadata) => _metadata,
             Type t when t == typeof(HttpClient) => _httpClient,
+            Type t when t == typeof(ProviderStreamingUsageSemanticsDeclaration) && serviceKey is null => StreamingUsage,
             Type t when t.IsInstanceOfType(this) => this,
             _ => null
         };

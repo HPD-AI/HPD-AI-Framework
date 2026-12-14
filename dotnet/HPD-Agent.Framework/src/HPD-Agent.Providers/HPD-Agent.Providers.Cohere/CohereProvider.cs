@@ -59,7 +59,7 @@ internal class CohereProvider : IProvider,
         }
 
         var client = CreateCohereClient(context);
-        Meai.IChatClient configured = new CohereConfiguredChatClient(client, config.ModelName);
+        Meai.IChatClient configured = CreateChatClient(client, config.ModelName);
         return ValueTask.FromResult(new ProviderClientConstruction<Meai.IChatClient>
         {
             Client = configured,
@@ -156,6 +156,20 @@ internal class CohereProvider : IProvider,
 
         return new global::Cohere.CohereClient(apiKey, baseUri: endpoint);
     }
+
+    /// <summary>Builds the chat client stack that the chat factory returns.</summary>
+    internal static Meai.IChatClient CreateChatClient(global::Cohere.CohereClient client, string modelName) =>
+        new CohereConfiguredChatClient(client, modelName).WithStreamingUsageSemantics(StreamingUsage);
+
+    /// <summary>
+    /// The Cohere 1.0.1 SDK's <c>IChatClient.GetStreamingResponseAsync</c> does not stream: it sends one
+    /// non-streaming <c>Chat2Async</c> request and yields a single update carrying that response's usage.
+    /// </summary>
+    internal static readonly ProviderStreamingUsageSemanticsDeclaration StreamingUsage = new(
+        ProviderClientFamily.Chat,
+        UsageUpdateSemantics.FinalOnly,
+        "cohere/Cohere@1.0.1/CohereClient",
+        "cohere-single-non-streaming-update");
 
     private sealed class CohereConfiguredChatClient : Meai.IChatClient
     {

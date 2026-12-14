@@ -64,18 +64,31 @@ internal class AnthropicProvider : IProvider, IProviderClientFactory<IChatClient
         const int maxTokens = 4096;
         var modelName = config.ModelName
             ?? throw new InvalidOperationException("The Anthropic provider requires a model name.");
-        var chatClient = anthropicClient.AsIChatClient(modelName, maxTokens);
-
-        IChatClient configured = new AnthropicConfiguredChatClient(
-            new ImageToolResultChatClient(chatClient),
-            modelName,
-            maxTokens);
+        IChatClient configured = CreateChatClient(anthropicClient, modelName, maxTokens);
         return ValueTask.FromResult(new ProviderClientConstruction<IChatClient>
         {
             Client = configured,
             Owner = ProviderClientConstructionUtilities.Own(configured)
         });
     }
+
+    /// <summary>Builds the chat client stack that <see cref="CreateAsync"/> returns.</summary>
+    internal static IChatClient CreateChatClient(IAnthropicClient anthropicClient, string modelName, int maxTokens) =>
+        new AnthropicConfiguredChatClient(
+            new ImageToolResultChatClient(anthropicClient.AsIChatClient(modelName, maxTokens)),
+            modelName,
+            maxTokens).WithStreamingUsageSemantics(StreamingUsage);
+
+    /// <summary>
+    /// The SDK's <c>AnthropicChatClient.GetStreamingResponseAsync</c> (Anthropic 12.59.0) folds the wire's
+    /// <c>message_start</c> input usage and <c>message_delta</c> cumulative output usage into one
+    /// <see cref="UsageContent"/> yielded after the event loop.
+    /// </summary>
+    internal static readonly ProviderStreamingUsageSemanticsDeclaration StreamingUsage = new(
+        ProviderClientFamily.Chat,
+        UsageUpdateSemantics.FinalOnly,
+        "anthropic/Anthropic@12.59.0/AnthropicChatClient",
+        "anthropic-message-start-delta-folded");
 
     public IProviderErrorHandler CreateErrorHandler()
     {

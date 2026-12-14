@@ -34,7 +34,7 @@ public sealed class OpenRouterChatClientTests
             .Should().ContainSingle().Subject.Details;
         usage.InputTokenCount.Should().Be(11);
         usage.OutputTokenCount.Should().Be(7);
-        ProviderStreamingUsageSemanticsCatalog.Resolve("openrouter", ProviderClientFamily.Chat)
+        client.GetService<ProviderStreamingUsageSemanticsDeclaration>()!.Semantics
             .Should().Be(UsageUpdateSemantics.FinalOnly);
     }
 

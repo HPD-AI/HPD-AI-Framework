@@ -551,7 +551,7 @@ public sealed class OpenAICompatibleChatClientBehaviorTests
         updates.Select(update => update.MessageId).Should().OnlyContain(id => id == "chatcmpl-2");
         updates.SelectMany(update => update.Contents).OfType<TextReasoningContent>().Single().Text.Should().Be("thinking");
         var usage = updates.SelectMany(update => update.Contents).OfType<UsageContent>().Single().Details;
-        ProviderStreamingUsageSemanticsCatalog.Resolve("deepseek", ProviderClientFamily.Chat)
+        client.GetService<ProviderStreamingUsageSemanticsDeclaration>()!.Semantics
             .Should().Be(UsageUpdateSemantics.FinalOnly);
         usage.TotalTokenCount.Should().Be(3);
         usage.CachedInputTokenCount.Should().Be(1);

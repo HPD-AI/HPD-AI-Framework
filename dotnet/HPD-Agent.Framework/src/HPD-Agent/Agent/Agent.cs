@@ -4367,7 +4367,7 @@ internal sealed partial class Agent : IAsyncDisposable
                                         as ProviderStreamingUsageSemanticsDeclaration
                                     : request.ChatModel?.GetService(typeof(ProviderStreamingUsageSemanticsDeclaration))
                                         as ProviderStreamingUsageSemanticsDeclaration;
-                                return ProviderStreamingUsageSemanticsCatalog.Resolve(
+                                return ProviderStreamingUsageSemantics.Resolve(
                                     selectedIdentity.ProviderKey, family, declaration);
                             }
                             var transcriptionAttempts = new Dictionary<string, (string OperationId, UsageDetails? Usage)>(StringComparer.Ordinal);

@@ -1,11 +1,11 @@
 {
-  "TypeCount": 1495,
-  "MethodCount": 5757,
+  "TypeCount": 1496,
+  "MethodCount": 5758,
   "ConstructorCount": 988,
   "PropertyCount": 5179,
   "FieldCount": 1005,
   "EventCount": 1,
-  "Fingerprint": "825cd1c71c645074f47f99aeb7744241479c691458d8b7a9c7c747f7be4a5cf3",
+  "Fingerprint": "d640921ea76e88e432617e291fafad6acffa7b72919c22f9425b86811a4f06a2",
   "Types": [
     {
       "FullName": "AIDescriptionAttribute",
@@ -25119,13 +25119,26 @@
       "Events": []
     },
     {
-      "FullName": "HPD.Agent.Providers.ProviderStreamingUsageSemanticsCatalog",
+      "FullName": "HPD.Agent.Providers.ProviderStreamingUsageSemantics",
       "Attributes": [],
       "BaseType": "System.Object",
       "Interfaces": [],
       "Constructors": [],
       "Methods": [
-        "System.String[]System.String[]static HPD.Agent.UsageUpdateSemantics Resolve(System.String[]System.String? providerKey,System.String[]HPD.Agent.Providers.ProviderClientFamily family,System.String[]HPD.Agent.Providers.ProviderStreamingUsageSemanticsDeclaration? adapterDeclaration = null)"
+        "System.String[]System.String[]static HPD.Agent.UsageUpdateSemantics Resolve(System.String[]System.String? providerKey,System.String[]HPD.Agent.Providers.ProviderClientFamily family,System.String[]HPD.Agent.Providers.ProviderStreamingUsageSemanticsDeclaration? declaration)"
+      ],
+      "Properties": [],
+      "Fields": [],
+      "Events": []
+    },
+    {
+      "FullName": "HPD.Agent.Providers.ProviderStreamingUsageSemanticsChatClientExtensions",
+      "Attributes": [],
+      "BaseType": "System.Object",
+      "Interfaces": [],
+      "Constructors": [],
+      "Methods": [
+        "System.String[]System.String[]static Microsoft.Extensions.AI.IChatClient WithStreamingUsageSemantics(System.String[]Microsoft.Extensions.AI.IChatClient client,System.String[]HPD.Agent.Providers.ProviderStreamingUsageSemanticsDeclaration declaration)"
       ],
       "Properties": [],
       "Fields": [],

@@ -113,9 +113,7 @@ internal class BedrockProvider : IProvider, IProviderClientFactory<IChatClient>,
         IAmazonBedrockRuntime bedrockRuntime = CreateBedrockRuntimeClient(region, bedrockConfig, credentials);
 
         // Convert to IChatClient using the MEAI extension
-        IChatClient chatClient = new ImageToolResultChatClient(
-            new ToolSchemaCompatibilityChatClient(bedrockRuntime.AsIChatClient(modelName), ToolSchemas),
-            SupportsImageToolResults(modelName));
+        IChatClient chatClient = CreateChatClient(bedrockRuntime, modelName);
 
         return ValueTask.FromResult(new ProviderClientConstruction<IChatClient>
         {
@@ -123,6 +121,22 @@ internal class BedrockProvider : IProvider, IProviderClientFactory<IChatClient>,
             Owner = ProviderClientConstructionUtilities.Own(bedrockRuntime, chatClient)
         });
     }
+
+    /// <summary>Builds the chat client stack that the chat factory returns.</summary>
+    internal static IChatClient CreateChatClient(IAmazonBedrockRuntime bedrockRuntime, string modelName) =>
+        new ImageToolResultChatClient(
+            new ToolSchemaCompatibilityChatClient(bedrockRuntime.AsIChatClient(modelName), ToolSchemas),
+            SupportsImageToolResults(modelName)).WithStreamingUsageSemantics(StreamingUsage);
+
+    /// <summary>
+    /// <c>BedrockChatClient.GetStreamingResponseAsync</c> (AWS.Bedrock.MEAI 1.1.1) creates a <see cref="UsageContent"/>
+    /// only for the ConverseStream <c>metadata</c> event, which Bedrock sends once, after <c>messageStop</c>.
+    /// </summary>
+    internal static readonly ProviderStreamingUsageSemanticsDeclaration StreamingUsage = new(
+        ProviderClientFamily.Chat,
+        UsageUpdateSemantics.FinalOnly,
+        "bedrock/AWS.Bedrock.MEAI@1.1.1/BedrockChatClient",
+        "bedrock-converse-stream-metadata");
 
     private static IAmazonBedrockRuntime CreateBedrockRuntimeClient(
         string region,

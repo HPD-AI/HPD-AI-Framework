@@ -92,8 +92,23 @@ internal class GoogleAIProvider :
         var platform = new GoogleImageToolResultPlatformAdapter(apiKey, apiVersion, validateAccessToken, modelName);
         var chatClient = new GenerativeAIChatClient(platform, modelName, autoCallFunction: true);
         return new ImageToolResultChatClient(
-            new GoogleJsonSchemaChatClient(chatClient, platform.Schemas), formatImageResult: platform.FormatImageResult);
+                new GoogleJsonSchemaChatClient(chatClient, platform.Schemas), formatImageResult: platform.FormatImageResult)
+            .WithStreamingUsageSemantics(StreamingUsage);
     }
+
+    /// <summary>
+    /// <c>GenerativeAIChatClient.GetStreamingResponseAsync</c> (Google_GenerativeAI.Microsoft 4.2.0) yields
+    /// <c>ToChatResponseUpdate</c> for every <c>streamGenerateContent</c> chunk, and that adds a
+    /// <see cref="UsageContent"/> whenever the chunk has <c>usageMetadata</c>. Gemini sends <c>usageMetadata</c> on
+    /// every chunk as running totals for the request, so the latest value replaces the earlier ones.
+    /// HPD hands the SDK declarations only, so its automatic function calling never starts a second request
+    /// inside one stream.
+    /// </summary>
+    internal static readonly ProviderStreamingUsageSemanticsDeclaration StreamingUsage = new(
+        ProviderClientFamily.Chat,
+        UsageUpdateSemantics.CumulativeSnapshot,
+        "google-ai/Google_GenerativeAI.Microsoft@4.2.0/GenerativeAIChatClient",
+        "google-ai-usage-metadata-every-chunk");
 
     /// <summary>A decision client for the Gemini Decisions API, sent through the SDK's <c>DecisionsClient</c>.</summary>
     ValueTask<ProviderClientConstruction<IDecisionClient>> IProviderClientFactory<IDecisionClient>.CreateAsync(

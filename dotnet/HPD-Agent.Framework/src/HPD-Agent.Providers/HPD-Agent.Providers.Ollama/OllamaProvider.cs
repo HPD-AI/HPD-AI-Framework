@@ -107,7 +107,7 @@ internal class OllamaProvider :
             }
         }
 
-        IChatClient configured = new OllamaConfiguredChatClient(client, config.ModelName, endpoint, providerConfig);
+        IChatClient configured = CreateChatClient(client, config.ModelName, endpoint, providerConfig);
         return ValueTask.FromResult(new ProviderClientConstruction<IChatClient>
         {
             Client = configured,
@@ -145,6 +145,22 @@ internal class OllamaProvider :
             Owner = ProviderClientConstructionUtilities.Own(httpClient, client)
         });
     }
+
+    /// <summary>Builds the chat client stack that the chat factory returns.</summary>
+    internal static IChatClient CreateChatClient(
+        OllamaApiClient client, string modelName, Uri endpoint, OllamaProviderConfig? providerConfig) =>
+        new OllamaConfiguredChatClient(client, modelName, endpoint, providerConfig)
+            .WithStreamingUsageSemantics(StreamingUsage);
+
+    /// <summary>
+    /// OllamaSharp 5.5.0's <c>AbstractionMapper.ToChatResponseUpdate</c> adds a <c>UsageContent</c> only for the
+    /// <c>ChatDoneResponseStream</c> (<c>"done": true</c>), the last line of an Ollama chat stream.
+    /// </summary>
+    internal static readonly ProviderStreamingUsageSemanticsDeclaration StreamingUsage = new(
+        ProviderClientFamily.Chat,
+        UsageUpdateSemantics.FinalOnly,
+        "ollama/OllamaSharp@5.5.0/OllamaApiClient",
+        "ollama-done-chunk-usage");
 
     public IProviderErrorHandler CreateErrorHandler()
     {

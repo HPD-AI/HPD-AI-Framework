@@ -43,15 +43,52 @@ public sealed class ProviderUsageValuationTests
     }
 
     [Fact]
-    public void Custom_adapter_declaration_precedes_the_shipped_catalog()
+    public void Adapter_declaration_supplies_the_streaming_usage_semantics()
     {
         var declaration = new ProviderStreamingUsageSemanticsDeclaration(
             ProviderClientFamily.Chat, UsageUpdateSemantics.Delta,
             "custom.adapter", "custom.adapter.delta.fixture");
 
-        ProviderStreamingUsageSemanticsCatalog.Resolve(
+        ProviderStreamingUsageSemantics.Resolve(
                 "not-shipped", ProviderClientFamily.Chat, declaration)
             .Should().Be(UsageUpdateSemantics.Delta);
+    }
+
+    [Theory]
+    [InlineData("openai")]
+    [InlineData("google-ai")]
+    [InlineData(null)]
+    public void Undeclared_streaming_usage_is_an_error_for_every_provider_key(string? providerKey)
+    {
+        // Core keeps no per-provider table: a shipped key without a client declaration is as unknown as a custom one.
+        var action = () => ProviderStreamingUsageSemantics.Resolve(providerKey, ProviderClientFamily.Chat, null);
+
+        action.Should().Throw<InvalidOperationException>().WithMessage("*declares no streaming usage semantics*");
+    }
+
+    [Fact]
+    public void Declaration_for_another_family_is_an_error()
+    {
+        var declaration = new ProviderStreamingUsageSemanticsDeclaration(
+            ProviderClientFamily.Realtime, UsageUpdateSemantics.CumulativeSnapshot, "custom.realtime", "fixture");
+
+        var action = () => ProviderStreamingUsageSemantics.Resolve("custom", ProviderClientFamily.Chat, declaration);
+
+        action.Should().Throw<InvalidOperationException>();
+    }
+
+    [Fact]
+    public void Declaring_wrapper_answers_the_declaration_and_delegates_everything_else()
+    {
+        var declaration = new ProviderStreamingUsageSemanticsDeclaration(
+            ProviderClientFamily.Chat, UsageUpdateSemantics.CumulativeSnapshot, "custom.adapter", "fixture");
+        using var inner = new HPD.Agent.Tests.Infrastructure.FakeChatClient();
+
+        using var client = inner.WithStreamingUsageSemantics(declaration);
+
+        client.GetService<ProviderStreamingUsageSemanticsDeclaration>().Should().BeSameAs(declaration);
+        client.GetService<IChatClient>().Should().BeSameAs(client);
+        client.GetService(typeof(ProviderStreamingUsageSemanticsDeclaration), "keyed").Should().BeNull();
     }
 
     [Theory]
