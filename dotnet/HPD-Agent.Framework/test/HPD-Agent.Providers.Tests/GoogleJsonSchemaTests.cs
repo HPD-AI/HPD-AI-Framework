@@ -81,7 +81,9 @@ public sealed class GoogleJsonSchemaTests(ITestOutputHelper output)
         Assert.Equal(composed["$defs"]!.AsObject().Count, sent["$defs"]!.AsObject().Count);
         Assert.Equal(
             composed["$defs"]!["expression"]!["anyOf"]!.AsArray().Count, sent["$defs"]!["expression"]!["anyOf"]!.AsArray().Count);
-        Assert.Equal(2, sent["$defs"]!["op.equals"]!["properties"]!["equals"]!["minItems"]!.GetValue<int>());
+        // The composed schema has no minItems on operand arrays (a Gemini-safe ref loop); maxItems still travels.
+        Assert.Null(sent["$defs"]!["op.equals"]!["properties"]!["equals"]!["minItems"]);
+        Assert.Equal(3, sent["$defs"]!["op.equals"]!["properties"]!["equals"]!["maxItems"]!.GetValue<int>());
         // literal's value is the one open value of the vocabulary; it travels as JSON text.
         Assert.Equal("string", sent["$defs"]!["literal"]!["properties"]!["literal"]!["type"]!.GetValue<string>());
         Assert.Equal(0, sdk.Registry.Count);

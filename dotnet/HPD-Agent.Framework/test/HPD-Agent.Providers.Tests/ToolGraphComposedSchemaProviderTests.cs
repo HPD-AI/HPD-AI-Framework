@@ -121,7 +121,8 @@ public sealed partial class ToolGraphSchemaProviderTests(ITestOutputHelper outpu
         Assert.True(JsonNode.DeepEquals(original, relocated),
             "the relocated definitions differ from the composed ones: " + string.Join("; ", Differences(original, relocated)));
         Assert.Equal("array", definitions["op.equals"]!["properties"]!["equals"]!["type"]!.GetValue<string>());
-        Assert.Equal(2, definitions["op.equals"]!["properties"]!["equals"]!["minItems"]!.GetValue<int>());
+        Assert.Null(definitions["op.equals"]!["properties"]!["equals"]!["minItems"]);
+        Assert.Equal(3, definitions["op.equals"]!["properties"]!["equals"]!["maxItems"]!.GetValue<int>());
         output.WriteLine($"bedrock (wrapper): request shape: {definitions.Count} $defs relocated under properties.steps (the first array/object root property; was maxConcurrency, an integer) and "
             + $"{references.Length} reference targets resolve; definitions identical to the composed ones; live acceptance: untested live");
     }
