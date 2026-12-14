@@ -23,6 +23,7 @@ reference). The client is built by HPD's own provider path (`AgentConfig.WithGoo
 | `HPD_TOOLGRAPH_EVAL_MODEL` | the model name, e.g. `gemini-2.5-flash`; skipped when missing |
 | `GOOGLE_API_KEY` | read when the run starts; skipped when missing; never written to a report, recording or log |
 | `HPD_TOOLGRAPH_EVAL_OUT` | output directory (default: the current directory) |
+| `HPD_TOOLGRAPH_EVAL_MAX_RPM` | requests per minute to the model (default 25); a Retry-After on a 429 is waited out before the retry |
 
 All 20 tasks run once under each of the two configurations (40 runs) for the chosen model. A model gets its own plan correction
 round as production gives it: the product's rejection (`invalid_plan` with `corrected`) goes back to it and its next attempt is

@@ -8,9 +8,10 @@ namespace HPD.Agent.Tests.ToolGraphEval;
 /// <summary>
 /// What a live run needs, read from the environment when it runs (never from a file, never written out): the evaluation is
 /// switched on by <c>HPD_TOOLGRAPH_EVAL_LIVE=1</c>, the model is <c>HPD_TOOLGRAPH_EVAL_MODEL</c>, the key is <c>GOOGLE_API_KEY</c>
-/// and the output directory is <c>HPD_TOOLGRAPH_EVAL_OUT</c> (default: the current directory).
+/// the output directory is <c>HPD_TOOLGRAPH_EVAL_OUT</c> (default: the current directory) and the pace is <c>HPD_TOOLGRAPH_EVAL_MAX_RPM</c>
+/// (requests per minute to the model, default 25).
 /// </summary>
-internal sealed record LiveEvalSettings(string Model, string ApiKey, string OutputDirectory)
+internal sealed record LiveEvalSettings(string Model, string ApiKey, string OutputDirectory, int MaxRequestsPerMinute = EvalRequestPacer.DefaultMaxPerMinute)
 {
     public const string LiveVariable = "HPD_TOOLGRAPH_EVAL_LIVE";
     public const string ModelVariable = "HPD_TOOLGRAPH_EVAL_MODEL";
@@ -34,7 +35,7 @@ internal sealed record LiveEvalSettings(string Model, string ApiKey, string Outp
         }
         skipReason = null;
         var directory = environment(OutputVariable);
-        return new LiveEvalSettings(environment(ModelVariable)!.Trim(), environment(KeyVariable)!.Trim(), string.IsNullOrWhiteSpace(directory) ? Directory.GetCurrentDirectory() : directory);
+        return new LiveEvalSettings(environment(ModelVariable)!.Trim(), environment(KeyVariable)!.Trim(), string.IsNullOrWhiteSpace(directory) ? Directory.GetCurrentDirectory() : directory, EvalRequestPacer.ReadMaxPerMinute(environment));
     }
 }
 
@@ -61,6 +62,8 @@ internal static class EvalLive
         IReadOnlyList<EvalTask>? tasks = null, CancellationToken cancellationToken = default)
     {
         var options = (guard ?? new EvalGuardOptions()) with { Secrets = [settings.ApiKey, .. guard?.Secrets ?? []] };
+        // One pacer for the whole run: every request of every task and retry to this model counts against the same minute.
+        options = options with { Pacer = options.Pacer ?? new EvalRequestPacer(settings.MaxRequestsPerMinute, options.Clock, options.Delay) };
         var client = await createClient(settings.Model, settings.ApiKey, cancellationToken).ConfigureAwait(false);
         try
         {

@@ -147,6 +147,204 @@ public sealed class ToolGraphEvalLiveTests : IDisposable
         Assert.Empty(delays);
     }
 
+    // ── Only 408, 429 and 5xx are retried; pacing; Retry-After ──
+
+    [Theory(Timeout = 120_000)]
+    [InlineData(400)]
+    [InlineData(401)]
+    [InlineData(403)]
+    [InlineData(404)]
+    public async Task AnotherFourHundred_IsOneAttempt_AndAProviderFailureAtOnce(int status)
+    {
+        var task = EvalTasks.All.Single(static t => t.Id == "read-then-write");
+        var delays = new List<TimeSpan>();
+        var flaky = new Flaky(ReplayModel.Create(task.Script), Http(status), Http(status), Http(status));
+
+        var result = await ToolGraphEvalRunner.RunTaskAsync(task, EvalConfig.DiagramAndMinimalSchema, Guard(flaky, delays));
+
+        Assert.Equal(EvalStatus.ProviderFailure, result.Status);
+        Assert.Equal("error", result.ProviderFailure!.Kind);
+        Assert.Equal(1, result.ProviderFailure.Attempts);
+        Assert.Equal(1, flaky.Calls);
+        Assert.Empty(delays);
+    }
+
+    [Fact(Timeout = 120_000)]
+    public async Task AProviderErrorThatOnlyCarriesItsStatusInItsText_IsReadByThatStatus()
+    {
+        // The live Gemini 400: a text with a status name and the word "temporar" or "network" must not make it a transient error.
+        var task = EvalTasks.All.Single(static t => t.Id == "read-then-write");
+        var delays = new List<TimeSpan>();
+        var flaky = new Flaky(ReplayModel.Create(task.Script),
+            new InvalidOperationException("{\"error\":{\"code\":400,\"message\":\"ref loops are only supported if they include optional or nullable property values (network, temporary)\",\"status\":\"INVALID_ARGUMENT\"}}"));
+
+        var result = await ToolGraphEvalRunner.RunTaskAsync(task, EvalConfig.DiagramAndMinimalSchema, Guard(flaky, delays));
+
+        Assert.Equal(1, flaky.Calls);
+        Assert.Equal("error", result.ProviderFailure!.Kind);
+        Assert.Empty(delays);
+    }
+
+    [Theory(Timeout = 120_000)]
+    [InlineData(408)]
+    [InlineData(429)]
+    [InlineData(503)]
+    public async Task TheStatusesThatAreRetried_GoToTheMaximum(int status)
+    {
+        var task = EvalTasks.All.Single(static t => t.Id == "read-then-write");
+        var delays = new List<TimeSpan>();
+        var flaky = new Flaky(ReplayModel.Create(task.Script), Http(status), Http(status), Http(status), Http(status));
+
+        var result = await ToolGraphEvalRunner.RunTaskAsync(task, EvalConfig.DiagramAndMinimalSchema, Guard(flaky, delays));
+
+        Assert.Equal("transient", result.ProviderFailure!.Kind);
+        Assert.Equal(3, flaky.Calls);
+        Assert.Equal([TimeSpan.FromSeconds(2), TimeSpan.FromSeconds(4)], delays);
+    }
+
+    [Fact]
+    public async Task ThirtyRequestsAtTwentyFivePerMinute_NeverPutMoreThanTwentyFiveInAnySixtySeconds()
+    {
+        var clock = new FakeClock();
+        var pacer = new EvalRequestPacer(25, clock.Now, clock.DelayAsync);
+        var sent = new List<DateTimeOffset>();
+
+        for (var i = 0; i < 30; i++)
+        {
+            await pacer.WaitAsync(CancellationToken.None);
+            sent.Add(clock.Now());
+        }
+
+        Assert.Equal(30, sent.Count);
+        foreach (var start in sent)
+            Assert.True(sent.Count(time => time >= start && time < start + TimeSpan.FromSeconds(60)) <= 25, $"window at {start:O}");
+        Assert.True(sent[^1] - sent[0] >= TimeSpan.FromSeconds(60), "the last five waited for the window");
+        Assert.True(clock.Waited <= TimeSpan.FromSeconds(60), "and no longer than the window");
+    }
+
+    [Fact(Timeout = 120_000)]
+    public async Task ThePacerIsSharedByEveryGuardOfARun()
+    {
+        var clock = new FakeClock();
+        var delays = new List<TimeSpan>();
+        var options = new EvalGuardOptions(
+            Delay: (delay, token) => { delays.Add(delay); return clock.DelayAsync(delay, token); }, Clock: clock.Now,
+            Pacer: new EvalRequestPacer(2, clock.Now, clock.DelayAsync));
+        var times = new List<DateTimeOffset>();
+
+        // Two guards, three requests, a pace of two a minute: the third request waits for the first to leave the window.
+        var first = new ProviderGuardChatClient(new Stamping(times, clock), options);
+        var second = new ProviderGuardChatClient(new Stamping(times, clock), options);
+        await first.GetResponseAsync([new ChatMessage(ChatRole.User, "a")]);
+        await second.GetResponseAsync([new ChatMessage(ChatRole.User, "b")]);
+        await first.GetResponseAsync([new ChatMessage(ChatRole.User, "c")]);
+
+        Assert.Equal(3, times.Count);
+        Assert.True(times[2] - times[0] >= TimeSpan.FromSeconds(60));
+        Assert.Empty(delays); // no retry happened: only the pacer waited
+    }
+
+    [Theory(Timeout = 120_000)]
+    [InlineData("seconds")]
+    [InlineData("date")]
+    [InlineData("text")]
+    [InlineData("google")]
+    public async Task ARetryAfterOn429_IsWaitedAtLeast_AndCountsAsARetry(string form)
+    {
+        var task = EvalTasks.All.Single(static t => t.Id == "read-then-write");
+        var clock = new FakeClock();
+        var delays = new List<TimeSpan>();
+        var exception = form switch
+        {
+            "seconds" => Http429WithData("45"),
+            "date" => Http429WithData(clock.Now().AddSeconds(50).ToString("R", System.Globalization.CultureInfo.InvariantCulture)),
+            "text" => new HttpRequestException("Too Many Requests. Retry-After: 40", null, HttpStatusCode.TooManyRequests),
+            _ => new HttpRequestException("{\"error\":{\"code\":429,\"details\":[{\"retryDelay\":\"35s\"}]}}", null, HttpStatusCode.TooManyRequests)
+        };
+        var flaky = new Flaky(ReplayModel.Create(task.Script), exception);
+        var options = new EvalGuardOptions(Delay: (delay, _) => { delays.Add(delay); return Task.CompletedTask; }, Clock: clock.Now, Pacer: EvalRequestPacer.None);
+
+        var result = await ToolGraphEvalRunner.RunTaskAsync(task, EvalConfig.DiagramAndMinimalSchema, new ProviderGuardChatClient(flaky, options));
+
+        Assert.True(result.Passed, result.Failure);
+        Assert.Equal(1, result.ProviderRetries);
+        var wait = Assert.Single(delays);
+        Assert.True(wait >= TimeSpan.FromSeconds(form switch { "seconds" => 45, "date" => 49, "text" => 40, _ => 35 }), wait.ToString());
+        Assert.True(wait < TimeSpan.FromSeconds(60));
+    }
+
+    [Fact]
+    public async Task ASmallRetryAfter_DoesNotShortenTheBackoff()
+    {
+        var task = EvalTasks.All.Single(static t => t.Id == "read-then-write");
+        var delays = new List<TimeSpan>();
+        var flaky = new Flaky(ReplayModel.Create(task.Script), Http429WithData("1"));
+
+        await ToolGraphEvalRunner.RunTaskAsync(task, EvalConfig.DiagramAndMinimalSchema, Guard(flaky, delays));
+
+        Assert.Equal([TimeSpan.FromSeconds(2)], delays);
+    }
+
+    [Fact]
+    public void TheRateComesFromTheEnvironment_DefaultTwentyFive()
+    {
+        Assert.Equal(25, EvalRequestPacer.ReadMaxPerMinute(static _ => null));
+        Assert.Equal(25, EvalRequestPacer.ReadMaxPerMinute(static _ => "abc"));
+        Assert.Equal(25, EvalRequestPacer.ReadMaxPerMinute(static _ => "0"));
+        Assert.Equal(10, EvalRequestPacer.ReadMaxPerMinute(static name => name == "HPD_TOOLGRAPH_EVAL_MAX_RPM" ? "10" : null));
+        var settings = LiveEvalSettings.TryRead(static name => name switch
+        {
+            "HPD_TOOLGRAPH_EVAL_LIVE" => "1", "HPD_TOOLGRAPH_EVAL_MODEL" => "m", "GOOGLE_API_KEY" => FakeKey, "HPD_TOOLGRAPH_EVAL_MAX_RPM" => "12", _ => null
+        }, out _);
+        Assert.Equal(12, settings!.MaxRequestsPerMinute);
+    }
+
+    private static HttpRequestException Http429WithData(string retryAfter)
+    {
+        var exception = new HttpRequestException("Too Many Requests", null, HttpStatusCode.TooManyRequests);
+        exception.Data["Retry-After"] = retryAfter;
+        return exception;
+    }
+
+    /// <summary>A clock a wait moves forward, so pacing and waits cost no real time.</summary>
+    private sealed class FakeClock
+    {
+        private DateTimeOffset _now = new(2026, 1, 1, 0, 0, 0, TimeSpan.Zero);
+
+        public TimeSpan Waited { get; private set; }
+
+        public DateTimeOffset Now() => _now;
+
+        public Task DelayAsync(TimeSpan delay, CancellationToken cancellationToken)
+        {
+            _now += delay;
+            Waited += delay;
+            return Task.CompletedTask;
+        }
+    }
+
+    /// <summary>Answers every request with a short text and notes when it was sent.</summary>
+    private sealed class Stamping(List<DateTimeOffset> times, FakeClock clock) : IChatClient
+    {
+        public Task<ChatResponse> GetResponseAsync(IEnumerable<ChatMessage> messages, ChatOptions? options = null, CancellationToken cancellationToken = default)
+        {
+            times.Add(clock.Now());
+            return Task.FromResult(new ChatResponse(new ChatMessage(ChatRole.Assistant, "ok")));
+        }
+
+        public async IAsyncEnumerable<ChatResponseUpdate> GetStreamingResponseAsync(
+            IEnumerable<ChatMessage> messages, ChatOptions? options = null, [EnumeratorCancellation] CancellationToken cancellationToken = default)
+        {
+            times.Add(clock.Now());
+            await Task.Yield();
+            yield return new ChatResponseUpdate(ChatRole.Assistant, "ok");
+        }
+
+        public object? GetService(Type serviceType, object? serviceKey = null) => null;
+
+        public void Dispose() { }
+    }
+
     [Theory]
     [InlineData(500, true)]
     [InlineData(503, true)]
@@ -301,7 +499,7 @@ public sealed class ToolGraphEvalLiveTests : IDisposable
     // ── Helpers ──
 
     private static EvalGuardOptions Options(List<TimeSpan> delays) =>
-        new(Delay: (delay, _) => { delays.Add(delay); return Task.CompletedTask; });
+        new(Delay: (delay, _) => { delays.Add(delay); return Task.CompletedTask; }, Pacer: EvalRequestPacer.None);
 
     private static ProviderGuardChatClient Guard(IChatClient inner, List<TimeSpan> delays) => new(inner, Options(delays));
 
