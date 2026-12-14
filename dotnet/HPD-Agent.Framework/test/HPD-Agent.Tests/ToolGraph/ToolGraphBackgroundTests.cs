@@ -160,22 +160,20 @@ public sealed class ToolGraphBackgroundTests
             """{"steps":[{"id":"a","call":"Big","args":{},"show":true},{"id":"b","call":"Echo","args":{"text":"two"},"after":["a"],"show":true}]}""", "background"));
         client.EnqueueTextResponse("started");
         client.EnqueueTextResponse("noted");
-        await using var world = await World.BuildAsync(
-            client, null, [BigTool(big), EchoTool([])],
-            // The step call is a foreground call: its own result is held to the model-facing inline limit (64 KiB by default).
-            config => config.ToolOutputs = new ToolOutputConfig { MaxInlineResultBytes = 1 << 20 });
+        await using var world = await World.BuildAsync(client, null, [BigTool(big), EchoTool([])]);
 
         await world.RunAsync("go");
         var id = Assert.Single(world.Runtime.ListOperations()).OperationId;
         await world.WaitForTerminalAsync(id);
         var deadline = DateTimeOffset.UtcNow + Limit;
-        while (!client.CapturedRequests.Any(request => request.Any(m => m.Text.Contains("<agent-operation-notifications>"))) && DateTimeOffset.UtcNow < deadline)
+        static FunctionResultContent? Notified(IEnumerable<ChatMessage> request) => request
+            .Where(m => m.Role == ChatRole.Tool).SelectMany(m => m.Contents.OfType<FunctionResultContent>())
+            .FirstOrDefault(c => c.CallId.StartsWith("agent_op_", StringComparison.Ordinal));
+        while (!client.CapturedRequests.Any(request => Notified(request) is not null) && DateTimeOffset.UtcNow < deadline)
             await Task.Delay(10);
 
-        var message = client.CapturedRequests.Last(request => request.Any(m => m.Text.Contains("<agent-operation-notifications>"))).Single(m => m.Role == ChatRole.System && m.Text.Contains("<agent-operation-notifications>"));
-        const string open = "<result>\n";
-        var start = message.Text.IndexOf(open, StringComparison.Ordinal) + open.Length;
-        var result = message.Text[start..message.Text.LastIndexOf("\n</result>", StringComparison.Ordinal)];
+        var notified = Notified(client.CapturedRequests.Last(request => Notified(request) is not null))!;
+        var result = notified.Result switch { JsonElement element => element.GetRawText(), string text => text, _ => "" };
         using var json = JsonDocument.Parse(result);
         Assert.Equal("completed", json.RootElement.GetProperty("status").GetString());
         // Complete: the large value and the step after it, not a 4096-character cut of the text.

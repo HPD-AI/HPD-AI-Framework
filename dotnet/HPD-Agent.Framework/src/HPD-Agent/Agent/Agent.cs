@@ -3847,12 +3847,12 @@ internal sealed partial class Agent : IAsyncDisposable
             foreach (var runtimeMessage in beforeTurnContext.RuntimeContextMessages)
             {
                 if (runtimeMessage.GetSource() == AgentMessageSource.BackgroundNotification &&
-                    (runtimeMessage.Role != ChatRole.System ||
+                    ((runtimeMessage.Role != ChatRole.Assistant && runtimeMessage.Role != ChatRole.Tool) ||
                      runtimeMessage.GetVisibility() != AgentMessageVisibility.Hidden ||
                      runtimeMessage.GetPersistence() != AgentMessagePersistence.ModelContextOnly))
                 {
                     throw new InvalidOperationException(
-                        "Background notification middleware must preserve system role, hidden visibility, and model-context-only persistence.");
+                        "Background notification middleware must preserve assistant/tool role, hidden visibility, and model-context-only persistence.");
                 }
             }
 
@@ -5318,12 +5318,12 @@ internal sealed partial class Agent : IAsyncDisposable
                          string.Equals(message.MessageId, runtimeMessage.MessageId, StringComparison.Ordinal)));
                     if (finalRuntimeMessage is null ||
                         finalRuntimeMessage.GetSource() != AgentMessageSource.BackgroundNotification ||
-                        finalRuntimeMessage.Role != ChatRole.System ||
+                        (finalRuntimeMessage.Role != ChatRole.Assistant && finalRuntimeMessage.Role != ChatRole.Tool) ||
                         finalRuntimeMessage.GetVisibility() != AgentMessageVisibility.Hidden ||
                         finalRuntimeMessage.GetPersistence() != AgentMessagePersistence.ModelContextOnly)
                     {
                         throw new InvalidOperationException(
-                            "After-message-turn middleware must preserve background notifications as hidden, system-role, model-context-only runtime context.");
+                            "After-message-turn middleware must preserve background notifications as hidden, assistant/tool-role, model-context-only runtime context.");
                     }
                 }
             }

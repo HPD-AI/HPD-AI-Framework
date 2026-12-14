@@ -129,6 +129,29 @@ internal sealed record NormalizedToolResult(
             ResultType: DeclaredResultType);
     }
 
+    /// <summary>
+    /// The model-facing value of a payload: what <see cref="ToModelResult"/> gives for the result the payload was made from
+    /// (text as a string, JSON as JSON, binary and image parts as content parts).
+    /// </summary>
+    internal static object? ModelResultOf(ToolResultPayload payload)
+    {
+        ArgumentNullException.ThrowIfNull(payload);
+        if (payload.Content is { Count: > 0 } content &&
+            (payload.Json is null || content.Any(static part => part is ClientTools.BinaryContent)))
+        {
+            return new NormalizedToolResult(
+                content.Select(static part => (NormalizedToolResultPart)new NormalizedClientContentPart(part)).ToArray(),
+                payload.ResultType).ToModelResult();
+        }
+        return payload.Json switch
+        {
+            { ValueKind: JsonValueKind.Null } => null,
+            { ValueKind: JsonValueKind.String } text => text.GetString(),
+            { } json => json.Clone(),
+            _ => payload.Text
+        };
+    }
+
     /// <summary>The short summary of the result (at most 4096 characters, for UIs and events; the model gets the payload in full).</summary>
     internal string ToSummary()
     {

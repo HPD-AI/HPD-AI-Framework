@@ -178,9 +178,9 @@ internal sealed class AgentOperationNotificationDispatcher : IDisposable
         };
         try
         {
-            _ = FormatNotification(notification);
+            _ = ToNotificationMessages(notification);
         }
-        catch (Exception exception) when (exception is ArgumentException or System.Xml.XmlException)
+        catch (Exception exception) when (exception is ArgumentException or ToolResultNormalizationException)
         {
             Rollback(decision);
             await PublishAsync(new AgentOperationNotificationSuppressedEvent
@@ -302,9 +302,12 @@ internal sealed class AgentOperationNotificationDispatcher : IDisposable
             await _events.EmitAsync(evt).ConfigureAwait(false);
     }
 
+    /// <summary>The name of the synthetic call that carries a background operation's result to the model.</summary>
+    internal const string ResultCallName = "agent_operation_result";
+
     /// <summary>
-    /// One hidden system message per notification, in order: a notification's result can be of any size, so no notification
-    /// shares a message with another, and none is dropped or cut for its size.
+    /// Each notification as a tool-result-style message pair, in order, none sharing a message with another and none cut for its
+    /// size. Both messages are hidden and model-context-only, so no UI shows them and no thread keeps them.
     /// </summary>
     internal static UserMessagesInputEvent ToNotificationTurnInput(AgentOperationNotificationInputEvent input)
     {
@@ -314,13 +317,7 @@ internal sealed class AgentOperationNotificationDispatcher : IDisposable
 
         return new()
         {
-            Messages = input.Notifications
-                .Select(static notification => new ChatMessage(ChatRole.System, FormatNotification(notification))
-                    .WithPolicy(
-                        AgentMessageSource.BackgroundNotification,
-                        AgentMessageVisibility.Hidden,
-                        AgentMessagePersistence.ModelContextOnly))
-                .ToArray(),
+            Messages = input.Notifications.SelectMany(ToNotificationMessages).ToArray(),
             ClientInputId = input.ClientInputId,
             AgentId = input.AgentId,
             SessionId = input.SessionId,
@@ -332,12 +329,13 @@ internal sealed class AgentOperationNotificationDispatcher : IDisposable
     }
 
     /// <summary>
-    /// The text of one notification message: <c>&lt;agent-operation-notifications&gt;&lt;notification id operation-id name status&gt;</c>
-    /// holding the operation's complete result in <c>&lt;result&gt;</c>, written as it is (not XML-escaped, so a JSON result is valid
-    /// JSON and a foreground call of the same tool gives the model the same text). Only a notification with no result carries its
-    /// short <c>&lt;summary&gt;</c> instead.
+    /// One notification as an adjacent pair: an assistant message with one <see cref="FunctionCallContent"/>
+    /// (<see cref="ResultCallName"/>, arguments <c>operationId</c>, <c>name</c>, <c>status</c>) and a tool message with its
+    /// <see cref="FunctionResultContent"/>. The result is the one a foreground call of the same tool gives the model (text as text,
+    /// JSON as JSON, image and binary parts as content parts). It is data in a tool result, never spliced into text, so nothing in it
+    /// can end a wrapper. Only a notification with no result carries its short summary instead.
     /// </summary>
-    internal static string FormatNotification(AgentOperationNotification notification)
+    internal static ChatMessage[] ToNotificationMessages(AgentOperationNotification notification)
     {
         ArgumentNullException.ThrowIfNull(notification);
         ValidateField(notification.NotificationId, 256, nameof(notification.NotificationId));
@@ -350,42 +348,32 @@ internal sealed class AgentOperationNotificationDispatcher : IDisposable
             throw new ArgumentException("Provider status must use the lowercase canonical provider-status vocabulary.", nameof(notification));
         }
 
-        var builder = new System.Text.StringBuilder();
-        using (var writer = System.Xml.XmlWriter.Create(builder, new System.Xml.XmlWriterSettings
-        {
-            OmitXmlDeclaration = true,
-            ConformanceLevel = System.Xml.ConformanceLevel.Document
-        }))
-        {
-            writer.WriteStartElement("agent-operation-notifications");
-            writer.WriteStartElement("notification");
-            writer.WriteAttributeString("id", notification.NotificationId);
-            writer.WriteAttributeString("operation-id", notification.OperationId);
-            writer.WriteAttributeString("name", notification.Name);
-            writer.WriteAttributeString("status", notification.ProviderStatus);
-            if (notification.Result is { } result)
-            {
-                writer.WriteStartElement("result");
-                writer.WriteRaw("\n");
-                writer.WriteRaw(ModelText(result));
-                writer.WriteRaw("\n");
-                writer.WriteEndElement();
-            }
-            else if (notification.Summary is not null)
-            {
-                writer.WriteStartElement("summary");
-                writer.WriteString(notification.Summary);
-                writer.WriteEndElement();
-            }
-            writer.WriteEndElement();
-            writer.WriteEndElement();
-        }
-        return builder.ToString();
-    }
+        // Providers limit call ids to letters, digits, '_' and '-' and to 64 characters; a notification id can be anything.
+        var callId = "agent_op_" + Convert.ToHexString(
+            System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(notification.NotificationId)))[..32]
+            .ToLowerInvariant();
+        object? result = notification.Result is { } payload
+            ? NormalizedToolResult.ModelResultOf(payload)
+            : notification.Summary ?? string.Empty;
 
-    // The text a foreground call of the same tool gives the model: the text of the result, a JSON result as its JSON.
-    private static string ModelText(ToolResultPayload result) =>
-        result.Text ?? result.Json?.GetRawText() ?? string.Empty;
+        var call = new FunctionCallContent(callId, ResultCallName, new Dictionary<string, object?>
+        {
+            ["operationId"] = notification.OperationId,
+            ["name"] = notification.Name,
+            ["status"] = notification.ProviderStatus
+        });
+        return
+        [
+            new ChatMessage(ChatRole.Assistant, [call]).WithPolicy(
+                AgentMessageSource.BackgroundNotification,
+                AgentMessageVisibility.Hidden,
+                AgentMessagePersistence.ModelContextOnly),
+            new ChatMessage(ChatRole.Tool, [new FunctionResultContent(callId, result)]).WithPolicy(
+                AgentMessageSource.BackgroundNotification,
+                AgentMessageVisibility.Hidden,
+                AgentMessagePersistence.ModelContextOnly)
+        ];
+    }
 
     private static void ValidateField(string value, int maximumUtf8Bytes, string name)
     {

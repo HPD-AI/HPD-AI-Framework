@@ -415,14 +415,23 @@ public sealed class AgentOperationTests
         };
 
         var converted = AgentOperationNotificationDispatcher.ToNotificationTurnInput(source);
-        var message = Assert.Single(converted.Messages);
 
-        Assert.Equal(ChatRole.System, message.Role);
-        Assert.Equal(AgentMessageSource.BackgroundNotification, message.GetSource());
-        Assert.Equal(AgentMessageVisibility.Hidden, message.GetVisibility());
-        Assert.Equal(AgentMessagePersistence.ModelContextOnly, message.GetPersistence());
-        Assert.Contains("name=\"build&lt;&amp;&quot;\"", message.Text);
-        Assert.Contains("<summary>done &lt; safely</summary>", message.Text);
+        Assert.Equal(2, converted.Messages.Count);
+        Assert.Equal(ChatRole.Assistant, converted.Messages[0].Role);
+        Assert.Equal(ChatRole.Tool, converted.Messages[1].Role);
+        Assert.All(converted.Messages, message =>
+        {
+            Assert.Equal(AgentMessageSource.BackgroundNotification, message.GetSource());
+            Assert.Equal(AgentMessageVisibility.Hidden, message.GetVisibility());
+            Assert.Equal(AgentMessagePersistence.ModelContextOnly, message.GetPersistence());
+        });
+        var call = Assert.Single(converted.Messages[0].Contents.OfType<FunctionCallContent>());
+        Assert.Equal("agent_operation_result", call.Name);
+        Assert.Equal("build<&\"", call.Arguments!["name"]);
+        Assert.Equal("operation-1", call.Arguments["operationId"]);
+        Assert.Equal("completed", call.Arguments["status"]);
+        Assert.Equal("done < safely", ResultOf(converted.Messages[1]));
+        Assert.Equal(call.CallId, Assert.Single(converted.Messages[1].Contents.OfType<FunctionResultContent>()).CallId);
         Assert.Equal(source.ClientInputId, converted.ClientInputId);
         Assert.Equal(source.AgentId, converted.AgentId);
         Assert.Equal(source.SessionId, converted.SessionId);
@@ -445,9 +454,9 @@ public sealed class AgentOperationTests
         var converted = AgentOperationNotificationDispatcher.ToNotificationTurnInput(
             new AgentOperationNotificationInputEvent([Notification("first"), Notification("second")]));
 
-        Assert.Equal(2, converted.Messages.Count);
-        Assert.Contains("operation-first", converted.Messages[0].Text);
-        Assert.Contains("operation-second", converted.Messages[1].Text);
+        Assert.Equal(4, converted.Messages.Count);
+        Assert.Equal("operation-first", CallOf(converted.Messages[0]).Arguments!["operationId"]);
+        Assert.Equal("operation-second", CallOf(converted.Messages[2]).Arguments!["operationId"]);
     }
 
     [Fact]
@@ -464,18 +473,18 @@ public sealed class AgentOperationTests
 
         var converted = AgentOperationNotificationDispatcher.ToNotificationTurnInput(new AgentOperationNotificationInputEvent(batch));
 
-        Assert.Equal(3, converted.Messages.Count);
+        Assert.Equal(6, converted.Messages.Count);
         Assert.All(converted.Messages, message =>
         {
-            Assert.Equal(ChatRole.System, message.Role);
+            Assert.NotEqual(ChatRole.System, message.Role);
             Assert.Equal(AgentMessageSource.BackgroundNotification, message.GetSource());
             Assert.Equal(AgentMessagePersistence.ModelContextOnly, message.GetPersistence());
         });
-        Assert.Contains("operation-a", converted.Messages[0].Text);
-        Assert.Contains("operation-c", converted.Messages[2].Text);
-        Assert.DoesNotContain("operation-b", converted.Messages[0].Text);
-        Assert.Equal(huge, ResultOf(converted.Messages[1].Text));
-        using var parsed = JsonDocument.Parse(ResultOf(converted.Messages[1].Text));
+        Assert.Equal("operation-a", CallOf(converted.Messages[0]).Arguments!["operationId"]);
+        Assert.Equal("operation-c", CallOf(converted.Messages[4]).Arguments!["operationId"]);
+        Assert.Equal("operation-b", CallOf(converted.Messages[2]).Arguments!["operationId"]);
+        Assert.Equal(huge, ResultOf(converted.Messages[3]));
+        using var parsed = JsonDocument.Parse(ResultOf(converted.Messages[3]));
         Assert.Equal(20_000, parsed.RootElement.GetProperty("rows").GetArrayLength());
     }
 
@@ -493,15 +502,16 @@ public sealed class AgentOperationTests
         };
 
         var notification = await DispatchOneAsync(snapshot);
-        var message = Assert.Single(AgentOperationNotificationDispatcher.ToNotificationTurnInput(
-            new AgentOperationNotificationInputEvent([notification])).Messages);
+        var messages = AgentOperationNotificationDispatcher.ToNotificationTurnInput(
+            new AgentOperationNotificationInputEvent([notification])).Messages;
 
         Assert.True(notification.Summary!.Length <= 4096);
-        Assert.Equal(json, ResultOf(message.Text));
-        using var parsed = JsonDocument.Parse(ResultOf(message.Text));
+        Assert.Equal(json, ResultOf(messages[1]));
+        Assert.IsType<JsonElement>(FunctionResultOf(messages[1]).Result);
+        using var parsed = JsonDocument.Parse(ResultOf(messages[1]));
         Assert.Equal(length, parsed.RootElement.GetProperty("text").GetString()!.Length);
-        // The short copy is not given to the model next to the result.
-        Assert.DoesNotContain("<summary>", message.Text);
+        // The short copy is not given to the model next to the result: the pair carries the call and the one result.
+        Assert.Equal(2, messages.Count);
     }
 
     [Fact]
@@ -523,8 +533,8 @@ public sealed class AgentOperationTests
         var text = await DispatchOneAsync(textOnly);
 
         Assert.Equal("failed", failure.ProviderStatus);
-        Assert.Equal(long_, ResultOf(AgentOperationNotificationDispatcher.FormatNotification(failure)));
-        Assert.Equal(new string('t', 10_000), ResultOf(AgentOperationNotificationDispatcher.FormatNotification(text)));
+        Assert.Equal(long_, ResultOf(AgentOperationNotificationDispatcher.ToNotificationMessages(failure)[1]));
+        Assert.Equal(new string('t', 10_000), ResultOf(AgentOperationNotificationDispatcher.ToNotificationMessages(text)[1]));
         Assert.True(failure.Summary!.Length <= 4096);
         Assert.True(text.Summary!.Length <= 4096);
     }
@@ -540,7 +550,7 @@ public sealed class AgentOperationTests
 
         var notification = await DispatchOneAsync(cancelled);
 
-        Assert.Contains("status=\"cancelled\"", AgentOperationNotificationDispatcher.FormatNotification(notification));
+        Assert.Equal("cancelled", CallOf(AgentOperationNotificationDispatcher.ToNotificationMessages(notification)[0]).Arguments!["status"]);
     }
 
     [Fact]
@@ -582,15 +592,17 @@ public sealed class AgentOperationTests
         Result = result
     };
 
-    /// <summary>The text between the notification's result tags: what the model reads as the result.</summary>
-    private static string ResultOf(string message)
+    private static FunctionCallContent CallOf(ChatMessage message) => Assert.Single(message.Contents.OfType<FunctionCallContent>());
+
+    private static FunctionResultContent FunctionResultOf(ChatMessage message) => Assert.Single(message.Contents.OfType<FunctionResultContent>());
+
+    /// <summary>What the model reads as the operation's result: the tool result's text, or its JSON as written.</summary>
+    private static string ResultOf(ChatMessage message) => FunctionResultOf(message).Result switch
     {
-        const string open = "<result>\n";
-        const string close = "\n</result>";
-        var start = message.IndexOf(open, StringComparison.Ordinal) + open.Length;
-        var end = message.LastIndexOf(close, StringComparison.Ordinal);
-        return message[start..end];
-    }
+        JsonElement element => element.GetRawText(),
+        string text => text,
+        var other => other?.ToString() ?? ""
+    };
 
     private static async Task<AgentOperationNotification> DispatchOneAsync(AgentOperationSnapshot snapshot)
     {
@@ -714,7 +726,7 @@ public sealed class AgentOperationTests
     }
 
     [Fact]
-    public void NotificationFormattingRejectsXmlIllegalContentAndUnknownStatus()
+    public void NotificationFormattingRejectsAnUnknownStatus_ButTakesAnyNameAsData()
     {
         static AgentOperationNotification Notification(string name, string status) => new()
         {
@@ -724,9 +736,9 @@ public sealed class AgentOperationTests
             ProviderStatus = status
         };
 
-        Assert.ThrowsAny<Exception>(() => AgentOperationNotificationDispatcher.FormatNotification(
-            Notification("invalid\u0001name", "completed")));
-        Assert.Throws<ArgumentException>(() => AgentOperationNotificationDispatcher.FormatNotification(
+        Assert.Equal("invalid\u0001name", CallOf(AgentOperationNotificationDispatcher.ToNotificationMessages(
+            Notification("invalid\u0001name", "completed"))[0]).Arguments!["name"]);
+        Assert.Throws<ArgumentException>(() => AgentOperationNotificationDispatcher.ToNotificationMessages(
             Notification("valid", "made-up-status")));
     }
 
