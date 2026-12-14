@@ -198,7 +198,8 @@ public class RetryMiddleware : IAgentMiddleware
                         }
 
                         // Stream updates to channel - progressive streaming 
-                        await foreach (var update in handler(request).WithCancellation(cancellationToken))
+                        var attemptRequest = attempt == 0 ? request : request with { AttemptKind = ProviderAttemptKind.Retry };
+                        await foreach (var update in handler(attemptRequest).WithCancellation(cancellationToken))
                         {
                             await channel.Writer.WriteAsync(update, cancellationToken);
                         }

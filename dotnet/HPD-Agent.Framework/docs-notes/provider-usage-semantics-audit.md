@@ -158,6 +158,9 @@ Items 1, 3 and 4 need an SDK upgrade or an HPD-owned client; they were left alon
    none of the three modes describe; `CumulativeSnapshot` keeps only the last hop. Options: (a) HPD's Google wrapper
    folds hops into one terminal update, treating a `CONTINUATION` finish reason as the boundary (the failure-resume
    path has no reliable boundary signal); (b) HPD turns automatic continuation off and surfaces the continuation; or
-   (c) a new mode, e.g. `SegmentedCumulative`, with a segment marker on the update. Not changed pending a decision.
+   (c) a new mode, e.g. `SegmentedCumulative`, with a segment marker on the update.
+   **Resolved** (`model-call-continuation-design.md`): HPD turns the SDK's continuation off, and the agent loop
+   resumes `CONTINUATION` responses as separate attempts (`AttemptKind = Continuation`). Each stream is one request,
+   so `CumulativeSnapshot` is exact.
 2. Should the three SDK streaming defects above be fixed by replacing those SDK clients with HPD-owned ones (as for
    OpenRouter and the OpenAI-compatible family), or by upgrading the packages once upstream fixes them?

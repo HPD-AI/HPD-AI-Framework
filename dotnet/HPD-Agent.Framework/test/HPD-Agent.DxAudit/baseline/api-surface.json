@@ -1,11 +1,11 @@
 {
-  "TypeCount": 1496,
+  "TypeCount": 1498,
   "MethodCount": 5758,
-  "ConstructorCount": 988,
-  "PropertyCount": 5179,
-  "FieldCount": 1005,
+  "ConstructorCount": 989,
+  "PropertyCount": 5186,
+  "FieldCount": 1011,
   "EventCount": 1,
-  "Fingerprint": "d640921ea76e88e432617e291fafad6acffa7b72919c22f9425b86811a4f06a2",
+  "Fingerprint": "347d6d43f7377f74aba31ba9f04888e5f6c01b051d43939b195f20ee21e84b4a",
   "Types": [
     {
       "FullName": "AIDescriptionAttribute",
@@ -5014,10 +5014,10 @@
         "System.IEquatable\u003CHPD.Events.Event\u003E"
       ],
       "Constructors": [
-        "System.String[].ctor(System.String[]System.String MessageTurnId,System.String[]System.Int32 Iteration,System.String[]System.String ProviderAttemptId,System.String[]System.String? ProviderRequestId,System.String[]System.Int32 Attempt,System.String[]HPD.Agent.Providers.ProviderClientFamily Family,System.String[]HPD.Agent.ProviderOperationOutcome Outcome,System.String[]Microsoft.Extensions.AI.UsageDetails? Usage,System.String[]System.String? ProviderKey,System.String[]System.String? ModelId,System.String[]System.String? ResponseId)"
+        "System.String[].ctor(System.String[]System.String MessageTurnId,System.String[]System.Int32 Iteration,System.String[]System.String ProviderAttemptId,System.String[]System.String? ProviderRequestId,System.String[]System.Int32 Attempt,System.String[]HPD.Agent.Providers.ProviderClientFamily Family,System.String[]HPD.Agent.ProviderOperationOutcome Outcome,System.String[]Microsoft.Extensions.AI.UsageDetails? Usage,System.String[]System.String? ProviderKey,System.String[]System.String? ModelId,System.String[]System.String? ResponseId,System.String[]HPD.Agent.ProviderAttemptKind AttemptKind = Initial)"
       ],
       "Methods": [
-        "System.String[]System.String[]System.Void Deconstruct(System.String[]out System.String MessageTurnId,System.String[]out System.Int32 Iteration,System.String[]out System.String ProviderAttemptId,System.String[]out System.String? ProviderRequestId,System.String[]out System.Int32 Attempt,System.String[]out HPD.Agent.Providers.ProviderClientFamily Family,System.String[]out HPD.Agent.ProviderOperationOutcome Outcome,System.String[]out Microsoft.Extensions.AI.UsageDetails? Usage,System.String[]out System.String? ProviderKey,System.String[]out System.String? ModelId,System.String[]out System.String? ResponseId)",
+        "System.String[]System.String[]System.Void Deconstruct(System.String[]out System.String MessageTurnId,System.String[]out System.Int32 Iteration,System.String[]out System.String ProviderAttemptId,System.String[]out System.String? ProviderRequestId,System.String[]out System.Int32 Attempt,System.String[]out HPD.Agent.Providers.ProviderClientFamily Family,System.String[]out HPD.Agent.ProviderOperationOutcome Outcome,System.String[]out Microsoft.Extensions.AI.UsageDetails? Usage,System.String[]out System.String? ProviderKey,System.String[]out System.String? ModelId,System.String[]out System.String? ResponseId,System.String[]out HPD.Agent.ProviderAttemptKind AttemptKind)",
         "System.String[]System.String[]override System.Boolean Equals(System.String[]HPD.Agent.AgentTurnEvent? other)",
         "System.String[]System.String[]override System.Boolean Equals(System.String[]System.Object? obj)",
         "System.String[]System.String[]override System.Int32 GetHashCode()",
@@ -5026,6 +5026,7 @@
         "System.String[]System.String[]virtual System.Boolean Equals(System.String[]HPD.Agent.AgentTurnFinishedEvent? other)"
       ],
       "Properties": [
+        "System.String[]HPD.Agent.ProviderAttemptKind AttemptKind { get; init; }",
         "System.String[]HPD.Agent.ProviderOperationOutcome Outcome { get; init; }",
         "System.String[]HPD.Agent.Providers.ProviderClientFamily Family { get; init; }",
         "System.String[]HPD.Events.EventKind Kind { get; init; }",
@@ -15919,6 +15920,7 @@
         "System.String[]HPD.Agent.AgentRunConfig? RunConfig { get; init; }",
         "System.String[]HPD.Agent.IContentStore? ContentStore { get; init; }",
         "System.String[]HPD.Agent.Middleware.AgentModelTransport Transport { get; init; }",
+        "System.String[]HPD.Agent.ProviderAttemptKind AttemptKind { get; init; }",
         "System.String[]HPD.Agent.Session? Session { get; init; }",
         "System.String[]HPD.Events.IEventCoordinator? EventCoordinator { get; init; }",
         "System.String[]HPD.Events.IEventFlowRegistry? EventFlows { get; init; }",
@@ -18159,6 +18161,25 @@
       "Events": []
     },
     {
+      "FullName": "HPD.Agent.ModelContinuationPolicy",
+      "Attributes": [],
+      "BaseType": "System.Object",
+      "Interfaces": [],
+      "Constructors": [
+        "System.String[].ctor()"
+      ],
+      "Methods": [],
+      "Properties": [
+        "System.String[]System.Boolean Enabled { get; set; }",
+        "System.String[]System.Int32 MaxHops { get; set; }"
+      ],
+      "Fields": [
+        "System.String[]const System.Int32 DefaultMaxHops = 10",
+        "System.String[]const System.String TokenPropertyKey = \u0022hpd.continuation_token\u0022"
+      ],
+      "Events": []
+    },
+    {
       "FullName": "HPD.Agent.ModelRetryConfig",
       "Attributes": [],
       "BaseType": "HPD.Agent.RetryPolicyConfig",
@@ -20375,6 +20396,27 @@
       "Events": []
     },
     {
+      "FullName": "HPD.Agent.ProviderAttemptKind",
+      "Attributes": [],
+      "BaseType": "System.Enum",
+      "Interfaces": [
+        "System.IComparable",
+        "System.IConvertible",
+        "System.IFormattable",
+        "System.ISpanFormattable"
+      ],
+      "Constructors": [],
+      "Methods": [],
+      "Properties": [],
+      "Fields": [
+        "System.String[]System.Int32 value__",
+        "System.String[]const HPD.Agent.ProviderAttemptKind Continuation = 2",
+        "System.String[]const HPD.Agent.ProviderAttemptKind Initial = 0",
+        "System.String[]const HPD.Agent.ProviderAttemptKind Retry = 1"
+      ],
+      "Events": []
+    },
+    {
       "FullName": "HPD.Agent.ProviderClientConfig",
       "Attributes": [],
       "BaseType": "System.Object",
@@ -20414,17 +20456,18 @@
         "System.IEquatable\u003CHPD.Agent.ProviderOperationAttempt\u003E"
       ],
       "Constructors": [
-        "System.String[].ctor(System.String[]System.String ProviderAttemptId,System.String[]System.String? ProviderRequestId,System.String[]System.Int32 Attempt,System.String[]HPD.Agent.ProviderOperationKind OperationKind,System.String[]HPD.Agent.Providers.ProviderClientFamily Family,System.String[]System.String? ProviderKey,System.String[]System.String? ModelId)"
+        "System.String[].ctor(System.String[]System.String ProviderAttemptId,System.String[]System.String? ProviderRequestId,System.String[]System.Int32 Attempt,System.String[]HPD.Agent.ProviderOperationKind OperationKind,System.String[]HPD.Agent.Providers.ProviderClientFamily Family,System.String[]System.String? ProviderKey,System.String[]System.String? ModelId,System.String[]HPD.Agent.ProviderAttemptKind AttemptKind = Initial)"
       ],
       "Methods": [
         "System.String[]System.String[]HPD.Agent.ProviderOperationAttempt \u003CClone\u003E$()",
         "System.String[]System.String[]System.Boolean Equals(System.String[]HPD.Agent.ProviderOperationAttempt? other)",
-        "System.String[]System.String[]System.Void Deconstruct(System.String[]out System.String ProviderAttemptId,System.String[]out System.String? ProviderRequestId,System.String[]out System.Int32 Attempt,System.String[]out HPD.Agent.ProviderOperationKind OperationKind,System.String[]out HPD.Agent.Providers.ProviderClientFamily Family,System.String[]out System.String? ProviderKey,System.String[]out System.String? ModelId)",
+        "System.String[]System.String[]System.Void Deconstruct(System.String[]out System.String ProviderAttemptId,System.String[]out System.String? ProviderRequestId,System.String[]out System.Int32 Attempt,System.String[]out HPD.Agent.ProviderOperationKind OperationKind,System.String[]out HPD.Agent.Providers.ProviderClientFamily Family,System.String[]out System.String? ProviderKey,System.String[]out System.String? ModelId,System.String[]out HPD.Agent.ProviderAttemptKind AttemptKind)",
         "System.String[]System.String[]override System.Boolean Equals(System.String[]System.Object? obj)",
         "System.String[]System.String[]override System.Int32 GetHashCode()",
         "System.String[]System.String[]override System.String ToString()"
       ],
       "Properties": [
+        "System.String[]HPD.Agent.ProviderAttemptKind AttemptKind { get; init; }",
         "System.String[]HPD.Agent.ProviderOperationKind OperationKind { get; init; }",
         "System.String[]HPD.Agent.Providers.ProviderClientFamily Family { get; init; }",
         "System.String[]System.Int32 Attempt { get; init; }",
@@ -26362,6 +26405,7 @@
       "Properties": [
         "System.String[]HPD.Agent.CircuitBreakerPolicy? CircuitBreaker { get; set; }",
         "System.String[]HPD.Agent.ConsecutiveErrorPolicy? ConsecutiveErrors { get; set; }",
+        "System.String[]HPD.Agent.ModelContinuationPolicy? ModelContinuation { get; set; }",
         "System.String[]HPD.Agent.RetryPolicySection? Retry { get; set; }",
         "System.String[]HPD.Agent.TotalErrorPolicy? TotalErrors { get; set; }",
         "System.String[]System.Func\u003CSystem.Exception,System.Int32,System.Threading.CancellationToken,System.Threading.Tasks.Task\u003CSystem.Nullable\u003CSystem.TimeSpan\u003E\u003E\u003E? FunctionRetryStrategy { get; set; }",
@@ -36212,6 +36256,7 @@
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.Middleware.UploadStrategy\u003E UploadStrategy { get; }",
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.MiddlewareReference\u003E MiddlewareReference { get; }",
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.MiddlewareRunOverride\u003E MiddlewareRunOverride { get; }",
+        "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.ModelContinuationPolicy\u003E ModelContinuationPolicy { get; }",
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.ModelRetryConfig\u003E ModelRetryConfig { get; }",
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.ObservabilityConfig\u003E ObservabilityConfig { get; }",
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.PIIProtectionPolicy\u003E PIIProtectionPolicy { get; }",

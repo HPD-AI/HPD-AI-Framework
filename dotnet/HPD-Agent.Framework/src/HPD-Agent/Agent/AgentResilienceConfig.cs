@@ -19,6 +19,11 @@ public sealed class ResilienceConfig
     public TimeSpan? FunctionTimeout { get; set; }
 
     /// <summary>
+    /// Resumption of model responses a provider leaves incomplete. Null uses the defaults: enabled, ten hops.
+    /// </summary>
+    public ModelContinuationPolicy? ModelContinuation { get; set; }
+
+    /// <summary>
     /// Gets or sets the code-supplied strategy that chooses the delay before retrying a failed function call.
     /// Returning <see langword="null"/> defers to provider-aware handling. Used when <see cref="Retry"/> is set.
     /// </summary>
@@ -33,6 +38,31 @@ public sealed class ResilienceConfig
     [ProcessLocal]
     [System.Text.Json.Serialization.JsonIgnore]
     public Func<Exception, int, CancellationToken, Task<TimeSpan?>>? ModelRetryStrategy { get; set; }
+}
+
+/// <summary>
+/// Resumes a model response the provider ended before it was finished: the stream ends while its last update still
+/// carries a <c>ContinuationToken</c>. Each resumption is another accounted provider attempt.
+/// </summary>
+public sealed class ModelContinuationPolicy
+{
+    /// <summary>Default number of follow-up requests per model call.</summary>
+    public const int DefaultMaxHops = 10;
+
+    /// <summary>
+    /// The <c>AdditionalProperties</c> key under which a call that stopped at <see cref="MaxHops"/> reports the
+    /// pending continuation token, base64-encoded from <c>ResponseContinuationToken.ToBytes()</c>.
+    /// </summary>
+    public const string TokenPropertyKey = "hpd.continuation_token";
+
+    /// <summary>Whether incomplete responses are resumed. When false the incomplete response is returned as it is.</summary>
+    public bool Enabled { get; set; } = true;
+
+    /// <summary>
+    /// The most follow-up requests one model call may make. When reached, the call ends with
+    /// <c>ChatFinishReason.Length</c> and the token in <c>AdditionalProperties["hpd.continuation_token"]</c>.
+    /// </summary>
+    public int MaxHops { get; set; } = DefaultMaxHops;
 }
 
 /// <summary>Portable retry scopes.</summary>

@@ -502,7 +502,8 @@ public sealed class ProviderStreamingUsageFixtureTests
         var replay = new GenerativeModel(
             sdk.model.Platform, "gemini-2.5-flash", httpClient: new HttpClient(new ReplayHandler(body, "application/json")))
         {
-            FunctionCallingBehaviour = sdk.model.FunctionCallingBehaviour
+            FunctionCallingBehaviour = sdk.model.FunctionCallingBehaviour,
+            EnableAutomaticContinuation = sdk.model.EnableAutomaticContinuation
         };
         var field = typeof(GenerativeAIChatClient).GetField("<model>k__BackingField", BindingFlags.Instance | BindingFlags.NonPublic)
             ?? throw new InvalidOperationException("GenerativeAIChatClient.model is no longer an auto-property.");

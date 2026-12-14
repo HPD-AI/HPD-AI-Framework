@@ -1,6 +1,27 @@
 # Model-call continuation in the core loop
 
-Status: proposal, December 2026. Follows open question 1 in `provider-usage-semantics-audit.md`.
+Status: implemented, December 2026. Follows open question 1 in `provider-usage-semantics-audit.md`.
+
+Decisions taken: continuation is on by default with 10 hops; reaching the limit ends with `ChatFinishReason.Length`;
+attempts carry an `AttemptKind` field.
+
+How the implementation differs from the proposal below:
+
+* **Where the step lives.** The step is not a registered `IAgentMiddleware`. It is `ExecuteContinuingModelCall` in
+  `Agent.cs`, the core handler the middleware pipeline wraps. It is innermost by construction, with no change to
+  middleware order, lifecycle or counts.
+* **No `ModelContinuationEvent`.** Each hop is visible as its own `AgentTurnFinishedEvent` with
+  `AttemptKind = Continuation`.
+* **Policy location.** The policy is `ResilienceConfig.ModelContinuation` (agent config only; null means the
+  defaults). There is no run-config override yet.
+* **Hop-limit token.** It is reported base64-encoded (`ResponseContinuationToken.ToBytes()`) under
+  `ModelContinuationPolicy.TokenPropertyKey`.
+* **Google, non-streaming.** Turning off the SDK's continuation also affected non-streaming callers (compaction,
+  decisions). `GoogleContinuationChatClient.GetResponseAsync` therefore resumes them itself, appending messages and
+  adding up usage, as the SDK's merge did.
+* **How the outgoing token reaches the request.** It travels on an `AsyncLocal` set by the wrapper, which the platform
+  adapter reads while rewriting the HTTP body.
+* **Not done.** Mapping Gemini's other finish reasons.
 
 ## Problem
 

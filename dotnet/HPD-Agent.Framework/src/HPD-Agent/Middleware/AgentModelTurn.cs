@@ -60,6 +60,12 @@ public sealed record AgentModelTurnRequest
     /// </summary>
     internal string? ReplyMessageId { get; init; }
 
+    /// <summary>
+    /// Why this request is being sent: the first call, a retry after a failure, or a continuation of a response the
+    /// previous attempt left incomplete. Recorded on the attempt's <see cref="AgentTurnFinishedEvent"/>.
+    /// </summary>
+    public ProviderAttemptKind AttemptKind { get; init; } = ProviderAttemptKind.Initial;
+
     public AgentModelTurnRequest Override(
         IChatClient? chatModel = null,
         IRealtimeClient? realtimeModel = null,

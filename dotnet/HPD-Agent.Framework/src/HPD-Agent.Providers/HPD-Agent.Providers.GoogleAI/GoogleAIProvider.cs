@@ -91,8 +91,12 @@ internal class GoogleAIProvider :
     {
         var platform = new GoogleImageToolResultPlatformAdapter(apiKey, apiVersion, validateAccessToken, modelName);
         var chatClient = new GenerativeAIChatClient(platform, modelName, autoCallFunction: true);
+        // One stream is one request: HPD resumes CONTINUATION responses itself, as separately accounted attempts
+        // (GoogleContinuationChatClient). The SDK's own resumption would hide extra requests inside one stream.
+        chatClient.model.EnableAutomaticContinuation = false;
         return new ImageToolResultChatClient(
-                new GoogleJsonSchemaChatClient(chatClient, platform.Schemas), formatImageResult: platform.FormatImageResult)
+                new GoogleJsonSchemaChatClient(new GoogleContinuationChatClient(chatClient), platform.Schemas),
+                formatImageResult: platform.FormatImageResult)
             .WithStreamingUsageSemantics(StreamingUsage);
     }
 
@@ -102,7 +106,7 @@ internal class GoogleAIProvider :
     /// <see cref="UsageContent"/> whenever the chunk has <c>usageMetadata</c>. Gemini sends <c>usageMetadata</c> on
     /// every chunk as running totals for the request, so the latest value replaces the earlier ones.
     /// HPD hands the SDK declarations only, so its automatic function calling never starts a second request
-    /// inside one stream.
+    /// inside one stream, and the SDK's automatic continuation is off, so one stream is exactly one request.
     /// </summary>
     internal static readonly ProviderStreamingUsageSemanticsDeclaration StreamingUsage = new(
         ProviderClientFamily.Chat,
