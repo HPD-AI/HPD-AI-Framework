@@ -130,39 +130,38 @@ public sealed class ToolGraphEvalHarnessTests
 
         var markdown = EvalReport.ToMarkdown(results);
 
-        Assert.Contains("| Config | Tasks | Passed |", markdown);
-        Assert.Contains("| diagram + minimal schema | 3 | 3 | 0 |", markdown);
-        Assert.Contains("| diagram + full schema | 3 | 3 | 0 |", markdown);
-        Assert.Contains("| parallel-reads | diagram + full schema | pass |", markdown);
+        Assert.Contains("| Model | Config | Tasks | Passed | Plan failures | Provider failures |", markdown);
+        Assert.Contains("| scripted | diagram + minimal schema | 3 | 3 | 0 | 0 |", markdown);
+        Assert.Contains("| scripted | diagram + full schema | 3 | 3 | 0 | 0 |", markdown);
+        Assert.Contains("| parallel-reads | scripted | diagram + full schema | pass |", markdown);
+        Assert.Contains("## Plan mistakes", markdown);
+        Assert.Contains("Tokens, all runs: input ~", markdown); // the scripted model reports no usage: an estimate, marked
     }
 
     /// <summary>
-    /// The live run. Skipped unless <c>HPD_TOOLGRAPH_EVAL_LIVE=1</c> and a client is supplied: set <see cref="LiveClient"/> in a local
-    /// partial of this class (an <see cref="IChatClient"/> for the provider and model to evaluate) and run
-    /// <c>dotnet test --filter LiveRun</c>. It writes the markdown report to <c>HPD_TOOLGRAPH_EVAL_OUT</c> (default: the current
-    /// directory, <c>toolgraph-eval.md</c>) and the recorded turns of every run next to it, which replay offline.
+    /// The live run, through HPD's real <c>google-ai</c> provider. Skipped (not failed) unless <c>HPD_TOOLGRAPH_EVAL_LIVE=1</c>,
+    /// <c>HPD_TOOLGRAPH_EVAL_MODEL</c> and <c>GOOGLE_API_KEY</c> are set; see README.md next to this file. It writes
+    /// <c>toolgraph-eval-&lt;model&gt;.md</c> and <c>toolgraph-eval-recorded-&lt;model&gt;.json</c> to <c>HPD_TOOLGRAPH_EVAL_OUT</c>.
+    /// A provider that cannot answer ends only that task (reported as a provider failure); the run goes on.
     /// </summary>
     [LiveEvalFact]
     public async Task LiveRun()
     {
-        var results = await ToolGraphEvalRunner.RunAsync(
-            EvalTasks.All, EvalConfig.Both,
-            (_, _) => LiveClient?.Invoke() ?? throw new InvalidOperationException("Set ToolGraphEvalHarnessTests.LiveClient to create the client under test."));
-        var directory = System.Environment.GetEnvironmentVariable("HPD_TOOLGRAPH_EVAL_OUT") ?? Directory.GetCurrentDirectory();
-        await File.WriteAllTextAsync(Path.Combine(directory, "toolgraph-eval.md"), EvalReport.ToMarkdown(results));
-        await File.WriteAllTextAsync(Path.Combine(directory, "toolgraph-eval-recorded.json"), JsonSerializer.Serialize(results.Select(static r => new { r.TaskId, r.Config, r.Turns })));
-    }
+        var settings = LiveEvalSettings.TryRead(System.Environment.GetEnvironmentVariable, out var reason)
+            ?? throw new InvalidOperationException(reason);
+        var results = await EvalLive.RunAsync(settings, (model, key, token) => GoogleAiClient.CreateAsync(model, key, token));
 
-    /// <summary>Creates the client of a live run; null until a developer sets it.</summary>
-    public static Func<IChatClient>? LiveClient { get; set; }
+        Assert.Equal(EvalTasks.All.Count * EvalConfig.Both.Count, results.Count);
+        Assert.True(File.Exists(Path.Combine(settings.OutputDirectory, EvalFiles.Report(settings.Model))));
+    }
 }
 
-/// <summary>A fact that runs only when <c>HPD_TOOLGRAPH_EVAL_LIVE=1</c>: a live evaluation spends provider tokens.</summary>
+/// <summary>A fact that runs only when the live evaluation is configured: a live evaluation spends provider tokens.</summary>
 internal sealed class LiveEvalFactAttribute : FactAttribute
 {
     public LiveEvalFactAttribute()
     {
-        if (System.Environment.GetEnvironmentVariable("HPD_TOOLGRAPH_EVAL_LIVE") != "1")
-            Skip = "Live ToolGraph evaluation: set HPD_TOOLGRAPH_EVAL_LIVE=1 and ToolGraphEvalHarnessTests.LiveClient.";
+        if (LiveEvalSettings.TryRead(System.Environment.GetEnvironmentVariable, out var reason) is null)
+            Skip = reason;
     }
 }

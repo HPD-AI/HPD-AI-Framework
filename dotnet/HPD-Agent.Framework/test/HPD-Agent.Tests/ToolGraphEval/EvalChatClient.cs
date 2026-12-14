@@ -23,9 +23,15 @@ internal sealed class EvalChatClient(IChatClient inner) : DelegatingChatClient(i
     /// <summary>The approximate tokens of every tool definition in the first request.</summary>
     public int AllToolTokens { get; private set; }
 
+    /// <summary>Input tokens: what the provider reported, and for a request it reported none for, an estimate (characters divided by four).</summary>
     public long InputTokens { get; private set; }
 
     public long OutputTokens { get; private set; }
+
+    /// <summary>Whether any of the token counts is an estimate (the provider reported no usage for some request).</summary>
+    public bool TokensEstimated { get; private set; }
+
+    private long _pendingInputEstimate;
 
     /// <summary>What the model answered, per request: the recorded form of the run.</summary>
     public IReadOnlyList<ScriptTurn> Turns => _turns;
@@ -33,7 +39,7 @@ internal sealed class EvalChatClient(IChatClient inner) : DelegatingChatClient(i
     public override async Task<ChatResponse> GetResponseAsync(
         IEnumerable<ChatMessage> messages, ChatOptions? options = null, CancellationToken cancellationToken = default)
     {
-        Observe(options);
+        Observe(messages, options);
         var response = await base.GetResponseAsync(messages, options, cancellationToken).ConfigureAwait(false);
         Record(response.Messages.SelectMany(static message => message.Contents), response.Usage);
         return response;
@@ -42,7 +48,7 @@ internal sealed class EvalChatClient(IChatClient inner) : DelegatingChatClient(i
     public override async IAsyncEnumerable<ChatResponseUpdate> GetStreamingResponseAsync(
         IEnumerable<ChatMessage> messages, ChatOptions? options = null, [EnumeratorCancellation] CancellationToken cancellationToken = default)
     {
-        Observe(options);
+        Observe(messages, options);
         var contents = new List<AIContent>();
         UsageDetails? usage = null;
         var text = new System.Text.StringBuilder();
@@ -64,24 +70,51 @@ internal sealed class EvalChatClient(IChatClient inner) : DelegatingChatClient(i
         Record(contents, usage);
     }
 
-    private void Observe(ChatOptions? options)
+    private void Observe(IEnumerable<ChatMessage> messages, ChatOptions? options)
     {
         Requests++;
-        if (Requests != 1 || options?.Tools is not { } tools)
-            return;
-        foreach (var tool in tools.OfType<AIFunctionDeclaration>())
+        var toolChars = 0;
+        if (options?.Tools is { } tools)
         {
-            var size = (tool.Name.Length + tool.Description.Length + tool.JsonSchema.GetRawText().Length) / 4;
-            AllToolTokens += size;
-            if (tool.Name == HPD.Agent.ToolGraph.ToolGraphTool.Name)
-                GraphToolTokens = size;
+            foreach (var tool in tools.OfType<AIFunctionDeclaration>())
+            {
+                var chars = tool.Name.Length + tool.Description.Length + tool.JsonSchema.GetRawText().Length;
+                toolChars += chars;
+                if (Requests != 1) continue;
+                AllToolTokens += chars / 4;
+                if (tool.Name == HPD.Agent.ToolGraph.ToolGraphTool.Name)
+                    GraphToolTokens = chars / 4;
+            }
         }
+        _pendingInputEstimate = (toolChars + messages.Sum(static message => message.Contents.Sum(Characters))) / 4;
     }
+
+    private static int Characters(AIContent content) => content switch
+    {
+        TextContent text => text.Text?.Length ?? 0,
+        FunctionCallContent call => call.Name.Length + JsonSerializer.Serialize(call.Arguments ?? new Dictionary<string, object?>()).Length,
+        FunctionResultContent result => result.Result?.ToString()?.Length ?? 0,
+        _ => 0
+    };
 
     private void Record(IEnumerable<AIContent> contents, UsageDetails? usage)
     {
-        InputTokens += usage?.InputTokenCount ?? 0;
-        OutputTokens += usage?.OutputTokenCount ?? 0;
+        if (usage?.InputTokenCount is { } input)
+            InputTokens += input;
+        else
+        {
+            InputTokens += _pendingInputEstimate;
+            TokensEstimated = true;
+        }
+        var materialized = contents.ToList();
+        if (usage?.OutputTokenCount is { } output)
+            OutputTokens += output;
+        else
+        {
+            OutputTokens += materialized.Sum(Characters) / 4;
+            TokensEstimated = true;
+        }
+        contents = materialized;
         var calls = contents.OfType<FunctionCallContent>()
             .Select(call => new ScriptCall(call.Name, JsonSerializer.Serialize(call.Arguments ?? new Dictionary<string, object?>())))
             .ToList();

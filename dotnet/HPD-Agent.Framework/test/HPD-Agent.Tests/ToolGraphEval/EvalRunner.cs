@@ -24,12 +24,39 @@ internal sealed record EvalConfig(string Name, bool FullSchema)
 /// <param name="MaxWaitMs">The longest one call waited.</param>
 internal sealed record LayerWait(int Calls, double SlowestMs, double TotalWaitMs, double MaxWaitMs);
 
+/// <summary>A plan the checker rejected: the error and the plan the model sent (cut short).</summary>
+internal sealed record PlanRejection(string Code, string? Path, string Message, string Plan);
+
+/// <summary>How a task ended: a plan failure (the model did not get the job done) is not a provider failure (the provider could not answer).</summary>
+internal enum EvalStatus { Passed, PlanFailure, ProviderFailure }
+
+/// <summary>What a run is labelled with: the model under test (the report and the recorded file carry it).</summary>
+internal sealed record EvalRunOptions(string Model = "scripted");
+
 /// <summary>The metrics of one task under one configuration.</summary>
 internal sealed record EvalTaskResult(
     string TaskId, string Config, bool Passed, string? Failure, bool UsedGraph, int GraphCalls, int DirectCalls, int StepCalls,
     bool? FirstTryValid, bool ValidAfterCorrection, IReadOnlyList<string> RejectionCodes, int ModelRequests,
     int GraphToolTokens, int AllToolTokens, long InputTokens, long OutputTokens, IReadOnlyList<LayerWait> LayerWaits,
-    IReadOnlyList<ScriptTurn> Turns);
+    IReadOnlyList<ScriptTurn> Turns)
+{
+    /// <summary>The model the run measured.</summary>
+    public string Model { get; init; } = "scripted";
+
+    /// <summary>Set when the provider could not answer (after retries, or a safety block); the task is not a plan failure then.</summary>
+    public ProviderFailure? ProviderFailure { get; init; }
+
+    /// <summary>How often the provider guard retried a request.</summary>
+    public int ProviderRetries { get; init; }
+
+    /// <summary>Whether the token counts are partly an estimate (the provider reported no usage for some request).</summary>
+    public bool TokensEstimated { get; init; }
+
+    /// <summary>The rejected plans: code, where, message and the plan text.</summary>
+    public IReadOnlyList<PlanRejection> Rejections { get; init; } = [];
+
+    public EvalStatus Status => ProviderFailure is not null ? EvalStatus.ProviderFailure : Passed ? EvalStatus.Passed : EvalStatus.PlanFailure;
+}
 
 /// <summary>
 /// Runs the evaluation tasks through the real agent pipeline: an agent with ToolGraph on, the fake world's tools and a model
@@ -44,17 +71,21 @@ internal static class ToolGraphEvalRunner
 
     public static async Task<IReadOnlyList<EvalTaskResult>> RunAsync(
         IReadOnlyList<EvalTask> tasks, IReadOnlyList<EvalConfig> configs, Func<EvalTask, EvalConfig, IChatClient> modelFor,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default, EvalRunOptions? options = null)
     {
         var results = new List<EvalTaskResult>();
         foreach (var config in configs)
             foreach (var task in tasks)
-                results.Add(await RunTaskAsync(task, config, modelFor(task, config), cancellationToken).ConfigureAwait(false));
+                results.Add(await RunTaskAsync(task, config, modelFor(task, config), cancellationToken, options).ConfigureAwait(false));
         return results;
     }
 
-    public static async Task<EvalTaskResult> RunTaskAsync(EvalTask task, EvalConfig config, IChatClient model, CancellationToken cancellationToken = default)
+    /// <param name="model">The model; a <see cref="ProviderGuardChatClient"/> as the outermost client makes a provider that cannot answer a
+    /// provider failure of the task (the run goes on) instead of an exception.</param>
+    public static async Task<EvalTaskResult> RunTaskAsync(
+        EvalTask task, EvalConfig config, IChatClient model, CancellationToken cancellationToken = default, EvalRunOptions? options = null)
     {
+        var guard = model as ProviderGuardChatClient;
         var world = new EvalWorld();
         var measured = new EvalChatClient(model);
         var probe = new CallProbe();
@@ -77,13 +108,29 @@ internal static class ToolGraphEvalRunner
             .BuildAsync(cancellationToken).ConfigureAwait(false);
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         timeout.CancelAfter(TimeSpan.FromMinutes(5));
-        var turn = await runtime.RunAsync(task.Prompt, cancellationToken: timeout.Token).ConfigureAwait(false);
+        AgentTurnResult? turn = null;
+        string? runFailure = null;
+        try
+        {
+            turn = await runtime.RunAsync(task.Prompt, cancellationToken: timeout.Token).ConfigureAwait(false);
+        }
+        catch (Exception exception) when (guard is not null && !cancellationToken.IsCancellationRequested)
+        {
+            // A live run goes on with the next task: the provider's failure or the task's own timeout ends this one only.
+            runFailure = "the run failed: " + exception.Message;
+        }
 
-        var graphResults = GraphResults(turn);
-        var outcome = new EvalOutcome(world, graphResults, turn.Text);
-        string? failure;
-        try { failure = task.Check(outcome); }
-        catch (Exception exception) { failure = "the check failed: " + exception.Message; }
+        var graphResults = turn is null ? [] : GraphResults(turn);
+        var outcome = new EvalOutcome(world, graphResults, turn?.Text ?? "");
+        string? failure = runFailure;
+        if (turn is not null)
+        {
+            try { failure = task.Check(outcome); }
+            catch (Exception exception) { failure = "the check failed: " + exception.Message; }
+        }
+        var providerFailure = guard?.Failure;
+        if (providerFailure is not null)
+            failure = $"provider failure ({providerFailure.Kind}, {providerFailure.Attempts} attempt(s)): {providerFailure.Message}";
 
         var firstGraph = graphResults.FirstOrDefault();
         var rejected = graphResults.Where(static r => r.Rejected).ToList();
@@ -95,7 +142,34 @@ internal static class ToolGraphEvalRunner
             RejectionCodes: [.. rejected.SelectMany(static r => r.ErrorCodes)],
             ModelRequests: measured.Requests, GraphToolTokens: measured.GraphToolTokens, AllToolTokens: measured.AllToolTokens,
             InputTokens: measured.InputTokens, OutputTokens: measured.OutputTokens,
-            LayerWaits: LayerWaits(world), Turns: measured.Turns);
+            LayerWaits: LayerWaits(world), Turns: measured.Turns)
+        {
+            Model = options?.Model ?? "scripted",
+            ProviderFailure = providerFailure,
+            ProviderRetries = guard?.Retries ?? 0,
+            TokensEstimated = measured.TokensEstimated,
+            Rejections = Rejections(graphResults, measured.Turns)
+        };
+    }
+
+    // The Nth rejected graph result belongs to the Nth execute_tool_graph call the model made.
+    private static IReadOnlyList<PlanRejection> Rejections(IReadOnlyList<GraphCallResult> graphResults, IReadOnlyList<ScriptTurn> turns)
+    {
+        var plans = turns.SelectMany(static turn => turn.Calls).Where(static call => call.Name == ToolGraphTool.Name).Select(static call => call.ArgumentsJson).ToList();
+        var rejections = new List<PlanRejection>();
+        for (var index = 0; index < graphResults.Count; index++)
+        {
+            if (!graphResults[index].Rejected) continue;
+            var plan = index < plans.Count ? plans[index] : "";
+            if (plan.Length > 600) plan = plan[..600] + "...";
+            foreach (var error in graphResults[index].Json.GetProperty("errors").EnumerateArray())
+                rejections.Add(new PlanRejection(
+                    error.GetProperty("code").GetString()!,
+                    error.TryGetProperty("path", out var path) && path.ValueKind == JsonValueKind.String ? path.GetString() : null,
+                    error.TryGetProperty("message", out var message) && message.ValueKind == JsonValueKind.String ? message.GetString()! : "",
+                    plan));
+        }
+        return rejections;
     }
 
     private static IReadOnlyList<GraphCallResult> GraphResults(AgentTurnResult turn)
