@@ -262,6 +262,24 @@ public sealed class ToolGraphToolTests
     }
 
     [Fact]
+    public async Task ABarePlanWithoutTheEnvelope_IsRefused_WhenBackgroundIsAllowed()
+    {
+        var client = new FakeChatClient();
+        client.EnqueueToolCall(ToolGraphTool.Name, "g1", PlainPlan("""{"steps":[{"id":"a","call":"Echo","args":{"text":"one"},"show":true}]}"""));
+        client.EnqueueTextResponse("done");
+        var echoes = new List<string>();
+        var runtime = await BuildRuntimeAsync(new AgentConfig { Name = "bare" }.WithToolGraph(), client, tools: [Echo(echoes)]);
+
+        var result = await RunAsync(runtime, "go");
+
+        // With AllowBackground the tool takes the envelope {"arguments": plan, "invocation"?}; a bare plan is refused before anything runs.
+        Assert.Empty(echoes);
+        var text = ToolResultText(result, "g1");
+        Assert.Contains("invalid_invocation_envelope", text);
+        Assert.Contains("arguments", text);
+    }
+
+    [Fact]
     public async Task AToolNamedLikeTheGraphToolIsRejected()
     {
         var client = new FakeChatClient();
