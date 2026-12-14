@@ -104,6 +104,105 @@ public sealed class ToolGraphEvalHarnessTests
         Assert.Null(result.FirstTryValid);
     }
 
+    private static async Task<EvalTaskResult> RunScript(string taskId, params ScriptTurn[] script) =>
+        await ToolGraphEvalRunner.RunTaskAsync(EvalTasks.All.Single(t => t.Id == taskId), EvalConfig.DiagramAndMinimalSchema, ReplayModel.Create(script));
+
+    [Fact]
+    public async Task DirectCallAnswers_PassOnTheirOutcome_AreFlaggedAsNotUsingTheGraph_AndNeverCrashTheCheck()
+    {
+        var direct = new (string Task, ScriptTurn[] Script)[]
+        {
+            ("value-step", [ScriptTurn.Call("GetOrder", """{"id":"o-1"}"""), ScriptTurn.Say("It is 43.20 with tax.")]),
+            ("show-selection", [ScriptTurn.Call("ListOrders", """{"status":"open"}"""), ScriptTurn.Say("o-1: 40, o-2: 120, o-4: 30.")]),
+            ("data-pipeline", [ScriptTurn.Call("ListOrders", """{"status":"open"}"""), ScriptTurn.Say("There are 3 open orders worth 190 in total.")]),
+            ("poll-until-done", [ScriptTurn.Call("StartJob", """{"name":"index"}"""), ScriptTurn.Call("JobStatus", """{"jobId":"job-1"}"""),
+                ScriptTurn.Call("JobStatus", """{"jobId":"job-1"}"""), ScriptTurn.Call("JobStatus", """{"jobId":"job-1"}"""), ScriptTurn.Say("Done.")]),
+        };
+        foreach (var (task, script) in direct)
+        {
+            var result = await RunScript(task, script);
+            Assert.True(result.Passed, $"{task}: {result.Failure}");
+            Assert.False(result.UsedGraph, task);
+        }
+    }
+
+    [Fact]
+    public async Task WrongDirectAnswers_StillFail_WithoutCrashing()
+    {
+        foreach (var (task, script) in new (string, ScriptTurn[])[]
+        {
+            ("value-step", [ScriptTurn.Call("GetOrder", """{"id":"o-1"}"""), ScriptTurn.Say("It is 48.")]),
+            ("data-pipeline", [ScriptTurn.Say("I do not know.")]),
+            ("show-selection", [ScriptTurn.Say("Nothing.")]),
+            ("poll-until-done", [ScriptTurn.Call("StartJob", """{"name":"index"}"""), ScriptTurn.Call("JobStatus", """{"jobId":"job-1"}"""), ScriptTurn.Say("Done.")]),
+        })
+        {
+            var result = await RunScript(task, script);
+            Assert.False(result.Passed, task);
+            Assert.DoesNotContain("the check failed", result.Failure);
+        }
+    }
+
+    [Fact]
+    public async Task RenamedStepIds_AndRewordedMessages_Pass()
+    {
+        var poll = await RunScript("poll-until-done", ScriptTurn.Plan(
+            """{"steps":[{"id":"start","call":"StartJob","args":{"name":"index"}},{"id":"poll","call":"JobStatus","args":{"jobId":"${start.jobId}"},"repeat":{"until":{"equals":["${poll.state}","done"]},"max":10,"delay":"10ms"},"show":["state"]}]}"""),
+            ScriptTurn.Say("Done."));
+        Assert.True(poll.Passed, poll.Failure);
+
+        var join = await RunScript("join-two-reads", ScriptTurn.Plan(
+            """{"steps":[{"id":"x","call":"GetOrder","args":{"id":"o-1"}},{"id":"y","call":"GetCustomer","args":{"id":"c-1"}},{"call":"Notify","args":{"customer":"${y.name}","message":"Hi ${y.name}, the order comes to ${x.total} dollars."}}]}"""),
+            ScriptTurn.Say("Done."));
+        Assert.True(join.Passed, join.Failure);
+
+        var report = await RunScript("large-result-feeds-step", ScriptTurn.Plan(
+            """{"steps":[{"id":"big","call":"BigReport","args":{}},{"call":"Notify","args":{"customer":"ops","message":"The report has ${big.count} rows"}}]}"""),
+            ScriptTurn.Say("Done."));
+        Assert.True(report.Passed, report.Failure);
+    }
+
+    [Fact]
+    public async Task WrongOutcomes_StillFail()
+    {
+        var wrongNumber = await RunScript("join-two-reads", ScriptTurn.Plan(
+            """{"steps":[{"call":"Notify","args":{"customer":"Ada","message":"Your total is 41"}}]}"""), ScriptTurn.Say("Done."));
+        Assert.False(wrongNumber.Passed);
+
+        var wrongRecipient = await RunScript("join-two-reads", ScriptTurn.Plan(
+            """{"steps":[{"call":"Notify","args":{"customer":"Grace","message":"Your total is 40"}}]}"""), ScriptTurn.Say("Done."));
+        Assert.False(wrongRecipient.Passed);
+
+        var duplicated = await RunScript("read-then-write",
+            ScriptTurn.Plan("""{"steps":[{"call":"Charge","args":{"orderId":"o-2","amount":120}},{"call":"Charge","args":{"orderId":"o-2","amount":120}}]}"""), ScriptTurn.Say("Done."));
+        Assert.False(duplicated.Passed);
+
+        var unwanted = await RunScript("conditional-step", ScriptTurn.Call("GetOrder", """{"id":"o-1"}"""), ScriptTurn.Call("Charge", """{"orderId":"o-1","amount":40}"""), ScriptTurn.Say("Done."));
+        Assert.False(unwanted.Passed);
+    }
+
+    [Fact]
+    public async Task ContinueOnError_PassesWhenTheFailureWasTolerated_ByContinueOrByFallback_AndFailsWhenAvoided()
+    {
+        var fallback = await RunScript("continue-on-error", ScriptTurn.Plan(
+            """{"steps":[{"id":"o","call":"GetOrder","args":{"id":"o-big"}},{"id":"c","call":"Charge","args":{"orderId":"${o.id}","amount":"${o.total}"},"onError":{"fallback":[{"call":"Notify","args":{"customer":"c-9","message":"Your payment was declined"}}]}}]}"""),
+            ScriptTurn.Say("Done."));
+        Assert.True(fallback.Passed, fallback.Failure);
+
+        var avoided = await RunScript("continue-on-error", ScriptTurn.Plan(
+            """{"steps":[{"call":"Notify","args":{"customer":"c-9","message":"Payment declined"}}]}"""), ScriptTurn.Say("Done."));
+        Assert.False(avoided.Passed);
+    }
+
+    [Fact]
+    public async Task GroupThenAfter_DoesNotDependOnTheOrderInsideTheGroup()
+    {
+        var result = await RunScript("group-then-after", ScriptTurn.Plan(
+            """{"steps":[{"id":"n","call":"Notify","args":{"customer":"c-1","message":"Charged"}},{"id":"c","call":"Charge","args":{"orderId":"o-1","amount":40}},{"call":"Archive","args":{"orderId":"o-1"},"after":["n","c"]}]}"""),
+            ScriptTurn.Say("Done."));
+        Assert.True(result.Passed, result.Failure);
+    }
+
     [Fact]
     public async Task ARecordedRun_ReplaysToTheSameOutcome()
     {

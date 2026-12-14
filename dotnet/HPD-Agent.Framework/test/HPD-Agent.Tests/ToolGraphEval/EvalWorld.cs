@@ -20,7 +20,11 @@ internal sealed record EvalCall(string Name, JsonElement Arguments, string Group
         ? value.ValueKind == JsonValueKind.String ? value.GetString()! : value.GetRawText()
         : "";
 
-    public double Number(string property) => Arguments.GetProperty(property).GetDouble();
+    /// <summary>The numeric argument (a number or numeric text); NaN when absent or not a number.</summary>
+    public double Number(string property) => Arguments.TryGetProperty(property, out var value)
+        ? value.ValueKind == JsonValueKind.Number ? value.GetDouble()
+            : value.ValueKind == JsonValueKind.String && double.TryParse(value.GetString(), System.Globalization.CultureInfo.InvariantCulture, out var parsed) ? parsed : double.NaN
+        : double.NaN;
 }
 
 /// <summary>

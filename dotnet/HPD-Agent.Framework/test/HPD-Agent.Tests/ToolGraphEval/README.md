@@ -2,7 +2,10 @@
 
 Twenty tasks over a fake order system (`EvalTasks`, `EvalWorld`), run through the real agent pipeline with `execute_tool_graph`
 registered, under two configurations: the instructions diagram with the Minimal schema and with the Full schema. The checks look at
-what the fake tools received and at the plan results, never at the plan text.
+what the fake tools received, the values a plan showed and the final text, never at the plan text, the step ids the model chose, the
+exact wording of a message or the plan's status. A direct-call answer passes on its outcome and is counted as "not used the graph".
+A failure the task asks to survive (`continue-on-error`) passes whether `onError` was `continue` or a fallback, provided the failing
+call was really attempted and the dependent work happened afterwards with the right data.
 
 Offline (always on, no provider): `ToolGraphEvalHarnessTests` and `ToolGraphEvalLiveTests` use scripted or fake models.
 
