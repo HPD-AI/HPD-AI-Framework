@@ -111,7 +111,7 @@ internal sealed partial class ToolGraphCompiler
             var branch = new JsonObject { ["node"] = unit.GateId(index) };
             if (choose.Choose[index].Otherwise == true)
                 branch["otherwise"] = true;
-            branches.Add(branch);
+            branches.Add((JsonNode)branch);
         }
         var config = Common(unit);
         config["branches"] = branches;
