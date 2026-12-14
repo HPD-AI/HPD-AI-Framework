@@ -169,10 +169,20 @@ public sealed class ToolGraphBackgroundTests
         static FunctionResultContent? Notified(IEnumerable<ChatMessage> request) => request
             .Where(m => m.Role == ChatRole.Tool).SelectMany(m => m.Contents.OfType<FunctionResultContent>())
             .FirstOrDefault(c => c.CallId.StartsWith("agent_op_", StringComparison.Ordinal));
-        while (!client.CapturedRequests.Any(request => Notified(request) is not null) && DateTimeOffset.UtcNow < deadline)
+        // The model adds to its captured requests while this reads them: read a copy, and try again if the list changed under the copy.
+        static IReadOnlyList<IEnumerable<ChatMessage>> Snapshot(Func<IEnumerable<IEnumerable<ChatMessage>>> read)
+        {
+            while (true)
+            {
+                try { return [.. read()]; }
+                catch (InvalidOperationException) { }
+                catch (ArgumentException) { }
+            }
+        }
+        while (!Snapshot(() => client.CapturedRequests).Any(request => Notified(request) is not null) && DateTimeOffset.UtcNow < deadline)
             await Task.Delay(10);
 
-        var notified = Notified(client.CapturedRequests.Last(request => Notified(request) is not null))!;
+        var notified = Notified(Snapshot(() => client.CapturedRequests).Last(request => Notified(request) is not null))!;
         var result = notified.Result switch { JsonElement element => element.GetRawText(), string text => text, _ => "" };
         using var json = JsonDocument.Parse(result);
         Assert.Equal("completed", json.RootElement.GetProperty("status").GetString());
