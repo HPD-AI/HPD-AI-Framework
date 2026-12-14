@@ -29,6 +29,7 @@
       },
       "poll": {
         "name": "repeat",
+        "handler": "toolgraph.wrap",
         "with": {
           "path": "steps[1]",
           "id": "poll"

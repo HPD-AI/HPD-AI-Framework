@@ -191,4 +191,354 @@ public sealed class ToolGraphExecutionTests
         Assert.Equal("""[{"id":"i1"},null,{"id":"i3"}]""", PlanRun.Output(result, "all"));
         Assert.Equal(["1"], PlanRun.Failed(result, "st"));
     }
+
+    // ---- each ----
+
+    private static string Items(int count) =>
+        "{\"items\":[" + string.Join(",", Enumerable.Range(1, count).Select(static i => $$"""{"id":"i{{i}}","title":"T{{i}}","labels":[]}""")) + "],\"total\":" + count + "}";
+
+    private static Func<FunctionCallContent, CancellationToken, Task<ToolInvocationResult>> WithItems(int count, Func<FunctionCallContent, CancellationToken, Task<ToolInvocationResult>> rest) =>
+        (call, token) => call.Name == "SearchIssues" ? Task.FromResult(FakePlanScope.Ok(call, Items(count))) : rest(call, token);
+
+    [Fact(Timeout = 60_000)]
+    public async Task ReadOnlyItems_RunTogether_UpToTheCap()
+    {
+        var concurrency = new PlanRun.Concurrency(TimeSpan.FromMilliseconds(80));
+        var (result, _) = await PlanRun.RunAsync(
+            Open + "," + """{"id":"st","each":"${open.items}","call":"GetBuildStatus","args":{"buildId":"${item.id}"}}""",
+            WithItems(8, concurrency.Answer));
+        Assert.Equal("completed", result.GetProperty("status").GetString());
+        Assert.Equal(4, concurrency.Max);
+
+        // The plan's own cap lowers it.
+        var capped = new PlanRun.Concurrency(TimeSpan.FromMilliseconds(80));
+        await PlanRun.RunAsync(
+            Open + "," + """{"id":"st","each":"${open.items}","call":"GetBuildStatus","args":{"buildId":"${item.id}"}}""",
+            WithItems(8, capped.Answer), tail: ",\"maxConcurrency\":2");
+        Assert.Equal(2, capped.Max);
+    }
+
+    [Fact(Timeout = 60_000)]
+    public async Task ItemsOfAStateChangingTool_RunOneAtATimeInItemOrder_UnlessTheStepOptsIn()
+    {
+        var order = new ConcurrentQueue<string>();
+        var concurrency = new PlanRun.Concurrency(TimeSpan.FromMilliseconds(40));
+        var (result, _) = await PlanRun.RunAsync(
+            Open + "," + """{"id":"w","each":"${open.items}","call":"AddComment","args":{"id":"${item.id}","text":"t"}}""",
+            WithItems(5, (call, token) => { order.Enqueue(PlanRun.Text(call, "id")); return concurrency.Answer(call, token); }));
+        Assert.Equal("completed", result.GetProperty("status").GetString());
+        Assert.Equal(1, concurrency.Max);
+        Assert.Equal(["i1", "i2", "i3", "i4", "i5"], order);
+
+        var together = new PlanRun.Concurrency(TimeSpan.FromMilliseconds(80));
+        await PlanRun.RunAsync(
+            Open + "," + """{"id":"w","each":"${open.items}","maxConcurrency":3,"call":"AddComment","args":{"id":"${item.id}","text":"t"}}""",
+            WithItems(6, together.Answer));
+        Assert.Equal(3, together.Max);
+    }
+
+    [Fact(Timeout = 60_000)]
+    public async Task EachItems_AreSubmittedAsEachItemsGroups_WithTheirItemIdsInThePlanLink()
+    {
+        var (_, scope) = await PlanRun.RunAsync(
+            Open + "," + """{"id":"st","each":"${open.items}","call":"GetBuildStatus","args":{"buildId":"${item.id}"}}""");
+        var groups = scope.Groups.Where(static g => g.Kind == InvocationGroupKind.EachItems).ToList();
+        Assert.Equal(3, groups.Count);
+        Assert.All(groups, static g => Assert.Single(g.Calls));
+        Assert.Equal(["0", "1", "2"], groups.Select(static g => g.Links![0]!.ItemId).Order());
+        Assert.All(groups, static g => Assert.Equal("st", g.Links![0]!.StepId));
+    }
+
+    [Fact(Timeout = 60_000)]
+    public async Task AGroupWithEach_RunsItsStepsPerItem_ItsResultIsTheListOfLastResults_AndAFailedItemIsNull()
+    {
+        var (result, scope) = await PlanRun.RunAsync(
+            Open + "," + """{"id":"g","each":"${open.items}","as":"issue","steps":[{"id":"a","call":"GetBuildStatus","args":{"buildId":"${issue.id}"}},{"id":"b","call":"AddComment","args":{"id":"${issue.id}","text":"${a.status}"}}]},"""
+            + """{"id":"all","from":"${g}","show":true}""",
+            PlanRun.FailOn("AddComment", "id", "i2"));
+
+        Assert.Equal("failed", PlanRun.Status(result, "g"));
+        Assert.Equal(["1"], PlanRun.Failed(result, "g"));
+        Assert.Equal(3, PlanRun.Step(result, "g").GetProperty("iterations").GetProperty("count").GetInt32());
+        // The steps inside report for all their items: b failed in one of them.
+        Assert.Equal("succeeded", PlanRun.Status(result, "a"));
+        Assert.Equal("failed", PlanRun.Status(result, "b"));
+        // The group's slot per item is its last step's result; the failed item is null.
+        Assert.Equal("""[{"id":"i1"},null,{"id":"i3"}]""", PlanRun.Output(result, "all"));
+        // Each inner call carries the item it ran for, and reads that item's earlier result.
+        var links = scope.Groups.SelectMany(static g => g.Links!).Where(static l => l!.StepId == "b").Select(static l => l!.ItemId).Order();
+        Assert.Equal(["0", "1", "2"], links);
+        Assert.Equal(3, scope.Calls.Count(static c => c.Name == "AddComment" && PlanRun.Text(c, "text") == "Succeeded"));
+    }
+
+    [Fact(Timeout = 60_000)]
+    public async Task AnEachWithAStopPolicy_StopsThePlan_CancelsItemsStillRunning_AndLaterStepsAreNotRun()
+    {
+        var slow = new TaskCompletionSource();
+        var cancelled = 0;
+        var (result, _) = await PlanRun.RunAsync(
+            Open + "," + """{"id":"w","each":"${open.items}","call":"AddComment","maxConcurrency":3,"args":{"id":"${item.id}","text":"t"},"onError":"stop"},"""
+            + """{"id":"after","call":"GetBuildStatus","args":{"buildId":"b"},"after":["w"]}""",
+            async (call, token) =>
+            {
+                if (call.Name == "AddComment" && PlanRun.Text(call, "id") == "i2")
+                    return FakePlanScope.Fail(call, FunctionInvocationOutcome.Failed(), "boom");
+                if (call.Name == "AddComment")
+                {
+                    try
+                    {
+                        await Task.Delay(10_000, token);
+                    }
+                    catch (OperationCanceledException)
+                    {
+                        Interlocked.Increment(ref cancelled);
+                        return FakePlanScope.Fail(call, FunctionInvocationOutcome.Cancelled(), "cancelled");
+                    }
+                }
+                return await PlanRun.Default(call, token);
+            });
+
+        Assert.Equal("failed", PlanRun.Status(result, "w"));
+        Assert.Equal("not_run", PlanRun.Status(result, "after"));
+        Assert.Equal("stopped", result.GetProperty("reason").GetString());
+        Assert.True(cancelled > 0, "the items still running were not cancelled");
+    }
+
+    // ---- repeat ----
+
+    [Fact(Timeout = 60_000)]
+    public async Task ARepeat_ReportsItsRuns_AndWhetherUntilHeldOrMaxWasReached()
+    {
+        var runs = 0;
+        var (held, _) = await PlanRun.RunAsync(
+            """{"id":"poll","call":"GetBuildStatus","args":{"buildId":"b"},"repeat":{"until":{"equals":["${poll.status}","Succeeded"]},"max":5},"show":["status"]}""",
+            (call, _) => Task.FromResult(FakePlanScope.Ok(call, Interlocked.Increment(ref runs) is var n && n < 3 ? $$"""{"status":"Running","n":{{n}}}""" : """{"status":"Succeeded"}"""))); 
+        Assert.Equal("succeeded", PlanRun.Status(held, "poll"));
+        Assert.Equal("until_held", PlanRun.Reason(held, "poll"));
+        Assert.Equal(3, PlanRun.Step(held, "poll").GetProperty("iterations").GetProperty("count").GetInt32());
+        // The step's result is the last run's.
+        Assert.Equal("""{"status":"Succeeded"}""", PlanRun.Output(held, "poll"));
+
+        var more = 0;
+        var (maxed, scope) = await PlanRun.RunAsync(
+            """{"id":"poll","call":"GetBuildStatus","args":{"buildId":"b"},"repeat":{"until":{"equals":["${poll.status}","Succeeded"]},"max":3}}""",
+            (call, _) => Task.FromResult(FakePlanScope.Ok(call, $$"""{"status":"Running","n":{{Interlocked.Increment(ref more)}}}""")));
+        Assert.Equal("succeeded", PlanRun.Status(maxed, "poll"));
+        Assert.Equal("max_reached", PlanRun.Reason(maxed, "poll"));
+        Assert.Equal(3, PlanRun.Step(maxed, "poll").GetProperty("iterations").GetProperty("count").GetInt32());
+        Assert.Equal([0, 1, 2], scope.Groups.Select(static g => g.Links![0]!.Attempt).Order());
+    }
+
+    [Fact(Timeout = 60_000)]
+    public async Task APollingStepThatReturnsTheSameOutput_KeepsLoopingUntilMax()
+    {
+        // Graph ends a loop whose output did not change unless the edge follows an unchanged output: a poll that says Running
+        // twice must be asked again.
+        var (result, scope) = await PlanRun.RunAsync(
+            """{"id":"poll","call":"GetBuildStatus","args":{"buildId":"b"},"repeat":{"until":{"equals":["${poll.status}","Succeeded"]},"max":4}}""",
+            (call, _) => Task.FromResult(FakePlanScope.Ok(call, """{"status":"Running"}""")));
+        Assert.Equal(4, scope.Groups.Count);
+        Assert.Equal("max_reached", PlanRun.Reason(result, "poll"));
+    }
+
+    [Fact(Timeout = 60_000)]
+    public async Task ARepeatsDelay_IsWaitedBetweenRuns()
+    {
+        var stamps = new ConcurrentQueue<DateTimeOffset>();
+        var (_, scope) = await PlanRun.RunAsync(
+            """{"id":"poll","call":"GetBuildStatus","args":{"buildId":"b"},"repeat":{"until":{"equals":["${poll.status}","Succeeded"]},"max":3,"delay":"300ms"}}""",
+            (call, _) => { stamps.Enqueue(DateTimeOffset.UtcNow); return Task.FromResult(FakePlanScope.Ok(call, """{"status":"Running"}""")); });
+        Assert.Equal(3, scope.Groups.Count);
+        var times = stamps.ToList();
+        Assert.True(times[1] - times[0] >= TimeSpan.FromMilliseconds(250), (times[1] - times[0]).ToString());
+        Assert.True(times[2] - times[1] >= TimeSpan.FromMilliseconds(250), (times[2] - times[1]).ToString());
+    }
+
+    [Fact(Timeout = 60_000)]
+    public async Task ARepeat_ReadsOuterSteps_AndAFailedRunEndsTheLoop()
+    {
+        var (result, scope) = await PlanRun.RunAsync(
+            Open + "," + """{"id":"poll","call":"GetBuildStatus","args":{"buildId":"b"},"repeat":{"until":{"all":[{"equals":["${poll.status}","Succeeded"]},{"gt":["${open.total}",1]}]},"max":4}}""");
+        Assert.Equal("until_held", PlanRun.Reason(result, "poll"));
+        Assert.Single(scope.Calls, static c => c.Name == "GetBuildStatus");
+
+        var runs = 0;
+        var (failed, _) = await PlanRun.RunAsync(
+            """{"id":"poll","call":"GetBuildStatus","args":{"buildId":"b"},"repeat":{"until":{"equals":["${poll.status}","Succeeded"]},"max":4}},{"id":"next","call":"SearchIssues","args":{"query":"q"},"after":["poll"]}""",
+            (call, token) => Interlocked.Increment(ref runs) == 2 && call.Name == "GetBuildStatus"
+                ? Task.FromResult(FakePlanScope.Fail(call, FunctionInvocationOutcome.Failed(), "boom"))
+                : Task.FromResult(call.Name == "GetBuildStatus" ? FakePlanScope.Ok(call, $$"""{"status":"Running","n":{{runs}}}""") : PlanRun.Default(call, token).Result));
+        Assert.Equal("failed", PlanRun.Status(failed, "poll"));
+        Assert.Equal(2, PlanRun.Step(failed, "poll").GetProperty("iterations").GetProperty("count").GetInt32());
+        Assert.Equal(["1"], PlanRun.Failed(failed, "poll"));
+        Assert.Equal("skipped", PlanRun.Status(failed, "next"));
+    }
+
+    [Fact(Timeout = 60_000)]
+    public async Task ARepeatInAnEach_LoopsPerItem_ReadingItsItemAndOuterSteps()
+    {
+        var calls = new ConcurrentDictionary<string, int>();
+        var (result, _) = await PlanRun.RunAsync(
+            Open + "," + """{"id":"poll","each":"${open.items}","call":"GetBuildStatus","args":{"buildId":"${item.id}"},"repeat":{"until":{"any":[{"equals":["${item.id}","i1"]},{"lt":["${open.total}",0]}]},"max":3}}""",
+            (call, _) =>
+            {
+                if (call.Name == "SearchIssues")
+                    return Task.FromResult(FakePlanScope.Ok(call, PlanRun.Issues));
+                var n = calls.AddOrUpdate(PlanRun.Text(call, "buildId"), 1, static (_, count) => count + 1);
+                return Task.FromResult(FakePlanScope.Ok(call, $$"""{"status":"Running","n":{{n}}}"""));
+            });
+        // The item i1 holds at once; the others run to max.
+        Assert.Equal([1, 3, 3], new[] { "i1", "i2", "i3" }.Select(id => calls[id]));
+        Assert.Equal(3, PlanRun.Step(result, "poll").GetProperty("iterations").GetProperty("count").GetInt32());
+    }
+
+    [Fact(Timeout = 60_000)]
+    public async Task ARepeatOverAGroup_RunsTheGroupAgain_AndItsResultIsTheLastRuns()
+    {
+        var runs = 0;
+        var (result, scope) = await PlanRun.RunAsync(
+            """{"id":"g","steps":[{"id":"a","call":"GetBuildStatus","args":{"buildId":"b"}}],"repeat":{"until":{"equals":["${g.status}","Succeeded"]},"max":5},"show":true}""",
+            (call, _) => Task.FromResult(FakePlanScope.Ok(call, Interlocked.Increment(ref runs) < 3 ? $$"""{"status":"Running","n":{{runs}}}""" : """{"status":"Succeeded"}""")));
+        Assert.Equal("succeeded", PlanRun.Status(result, "g"));
+        Assert.Equal("until_held", PlanRun.Reason(result, "g"));
+        Assert.Equal(3, scope.Groups.Count);
+        Assert.Equal("""{"status":"Succeeded"}""", PlanRun.Output(result, "g"));
+    }
+
+    // ---- termination (048 9.10) ----
+
+    [Fact(Timeout = 60_000)]
+    public async Task ThePlansDeadline_CancelsRunningCalls_AndTheStepsNotStartedAreNotRun()
+    {
+        var cancelled = false;
+        var (result, _) = await PlanRun.RunAsync(
+            """{"id":"w1","call":"AddComment","args":{"id":"1","text":"a"}},{"id":"w2","call":"AddComment","args":{"id":"2","text":"b"}}""",
+            async (call, token) =>
+            {
+                try
+                {
+                    await Task.Delay(10_000, token);
+                }
+                catch (OperationCanceledException)
+                {
+                    cancelled = true;
+                    throw;
+                }
+                return await PlanRun.Default(call, token);
+            },
+            options: new ToolGraphRunOptions { Compile = new ToolGraphCompileOptions { Config = new ToolGraphConfig { Timeout = TimeSpan.FromMilliseconds(300) } } });
+
+        Assert.True(cancelled);
+        Assert.Equal("failed", result.GetProperty("status").GetString());
+        Assert.Equal("timeout", result.GetProperty("reason").GetString());
+        Assert.Equal("failed", PlanRun.Status(result, "w1"));
+        Assert.Equal("timeout", PlanRun.Code(result, "w1"));
+        Assert.Equal("not_run", PlanRun.Status(result, "w2"));
+    }
+
+    [Fact(Timeout = 60_000)]
+    public async Task APlansOwnTimeout_LowersTheDeadline_AndFinishedStepsKeepTheirResults()
+    {
+        var (result, _) = await PlanRun.RunAsync(
+            """{"id":"r","call":"SearchIssues","args":{"query":"q"}},{"id":"slow","call":"AddComment","args":{"id":"1","text":"a"},"after":["r"]}""",
+            async (call, token) =>
+            {
+                if (call.Name == "AddComment")
+                    await Task.Delay(10_000, token);
+                return await PlanRun.Default(call, token);
+            },
+            tail: ",\"timeout\":\"1s\"");
+
+        Assert.Equal("partial", result.GetProperty("status").GetString());
+        Assert.Equal("timeout", result.GetProperty("reason").GetString());
+        Assert.Equal("succeeded", PlanRun.Status(result, "r"));
+        Assert.Equal("timeout", PlanRun.Code(result, "slow"));
+    }
+
+    [Fact(Timeout = 60_000)]
+    public async Task CancellingTheRun_EndsItCancelled_WithTheRunningStepCancelled()
+    {
+        using var source = new CancellationTokenSource(TimeSpan.FromMilliseconds(300));
+        var (result, _) = await PlanRun.RunAsync(
+            """{"id":"w1","call":"AddComment","args":{"id":"1","text":"a"}},{"id":"w2","call":"AddComment","args":{"id":"2","text":"b"}}""",
+            async (call, token) =>
+            {
+                await Task.Delay(10_000, token);
+                return await PlanRun.Default(call, token);
+            },
+            cancellationToken: source.Token);
+
+        Assert.Equal("cancelled", result.GetProperty("status").GetString());
+        Assert.Equal("cancelled", result.GetProperty("reason").GetString());
+        Assert.Equal("cancelled", PlanRun.Code(result, "w1"));
+        Assert.Equal("not_run", PlanRun.Status(result, "w2"));
+    }
+
+    [Fact(Timeout = 60_000)]
+    public async Task AStopStep_EndsThePlan_RemainingStepsAreNotRun()
+    {
+        var (result, scope) = await PlanRun.RunAsync(
+            """{"id":"w1","call":"AddComment","args":{"id":"1","text":"a"},"onError":"stop"},{"id":"w2","call":"AddComment","args":{"id":"2","text":"b"}},{"id":"r","call":"SearchIssues","args":{"query":"q"},"after":["w2"]}""",
+            PlanRun.FailOn("AddComment", "id", "1"));
+        Assert.Equal("failed", PlanRun.Status(result, "w1"));
+        Assert.Equal("not_run", PlanRun.Status(result, "w2"));
+        Assert.Equal("not_run", PlanRun.Status(result, "r"));
+        Assert.Equal("stopped", result.GetProperty("reason").GetString());
+        Assert.Single(scope.Calls);
+    }
+
+    [Fact(Timeout = 60_000)]
+    public async Task ADeniedCall_FailsItsStepWithTheDenialCode_AndItsDependentsAreSkipped()
+    {
+        var (result, scope) = await PlanRun.RunAsync(
+            """{"id":"w","call":"AddComment","args":{"id":"1","text":"a"}},{"id":"r","call":"SearchIssues","args":{"query":"${w.id}"}},{"id":"free","call":"GetBuildStatus","args":{"buildId":"b"}}""",
+            (call, token) => call.Name == "AddComment"
+                ? Task.FromResult(FakePlanScope.Fail(call, FunctionInvocationOutcome.Denied("permission_denied"), "The user refused."))
+                : PlanRun.Default(call, token));
+
+        Assert.Equal("failed", PlanRun.Status(result, "w"));
+        Assert.Equal("permission_denied", PlanRun.Code(result, "w"));
+        Assert.Equal("skipped", PlanRun.Status(result, "r"));
+        Assert.Equal("dependency_failed", PlanRun.Reason(result, "r"));
+        Assert.Equal("succeeded", PlanRun.Status(result, "free"));
+        Assert.DoesNotContain(scope.Calls, static c => c.Name == "SearchIssues");
+    }
+
+    // ---- show on lists ----
+
+    [Fact(Timeout = 60_000)]
+    public async Task ShowOnAList_SelectsFieldsOfEachItem_KeepingNesting()
+    {
+        var (result, _) = await PlanRun.RunAsync(
+            Open + "," + """{"id":"top","from":"${open.items}","take":2,"show":["id","title"]},"""
+            + """{"id":"labels","from":"${open.items}","take":2,"pick":["id","labels"],"show":["labels.0"]},"""
+            + """{"id":"deep","call":"SearchIssues","args":{"query":"q"},"show":["total","items.0.id","items.1.title"]}""");
+
+        Assert.Equal("""[{"id":"i1","title":"Login"},{"id":"i2","title":"Logout"}]""", PlanRun.Output(result, "top"));
+        Assert.Equal("""[{"labels":{"0":"bug"}},{}]""", PlanRun.Output(result, "labels"));
+        // An index keeps its place under its list; nothing is flattened to a key like "items.0.id".
+        Assert.Equal("""{"total":3,"items":{"0":{"id":"i1"},"1":{"title":"Logout"}}}""", PlanRun.Output(result, "deep"));
+    }
+
+    // ---- diagnostics for the 6.6 evaluation ----
+
+    [Fact(Timeout = 60_000)]
+    public async Task EachSubmittedLayer_RecordsHowLongItWaitedForItsSlowestCall()
+    {
+        var (result, _) = await PlanRun.RunRawAsync(
+            """{"id":"a","call":"SearchIssues","args":{"query":"x"}},{"id":"b","call":"GetBuildStatus","args":{"buildId":"b"}}""",
+            async (call, token) =>
+            {
+                if (call.Name == "GetBuildStatus")
+                    await Task.Delay(150, token);
+                return await PlanRun.Default(call, token);
+            });
+
+        var timing = Assert.Single(result.LayerTimings);
+        Assert.Equal(InvocationGroupKind.PlanLayer, timing.Kind);
+        Assert.Equal(2, timing.Calls);
+        Assert.True(timing.Elapsed >= TimeSpan.FromMilliseconds(120), timing.Elapsed.ToString());
+        // It is a diagnostic: the model never sees it.
+        Assert.DoesNotContain("elapsed", result.ToJson().GetRawText(), StringComparison.OrdinalIgnoreCase);
+    }
 }

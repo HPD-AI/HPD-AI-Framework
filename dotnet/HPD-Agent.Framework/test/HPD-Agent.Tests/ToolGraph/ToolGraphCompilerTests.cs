@@ -213,7 +213,7 @@ public sealed class ToolGraphCompilerTests
     public void Repeat_IsALoopOnTheStepWithMaxRunsAndDelay()
     {
         var wrapper = CompileCase("repeat_with_delay").Graph.Nodes["poll"];
-        Assert.Equal(NodeKindConfig.SubGraph, wrapper.Type);
+        Assert.Equal(ToolGraphKinds.Wrap, wrapper.HandlerName);
         var inner = wrapper.SubGraph!;
         Assert.Equal(5, inner.Nodes["poll"].MaxExecutions);
         var loop = Assert.Single(inner.Edges, static e => e.From == e.To);

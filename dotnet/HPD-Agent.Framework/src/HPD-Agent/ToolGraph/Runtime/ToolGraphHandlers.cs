@@ -32,6 +32,8 @@ internal sealed class ToolGraphHandler(string name, ToolGraphRuntime runtime) : 
                 return Evaluate(run, () => runtime.Binder.Evaluate(JsonNode.Parse(run.Node.Config!.Value.GetProperty("value").GetRawText())!, run.Items));
             case ToolGraphKinds.Group when run is not null:
                 return await Cancellable(run, () => GroupAsync(context, inputs, run, cancellationToken)).ConfigureAwait(false);
+            case ToolGraphKinds.Wrap when run is not null:
+                return await WrapAsync(context, inputs, run, cancellationToken).ConfigureAwait(false);
             case ToolGraphKinds.Fallback when run is not null:
                 return await FallbackAsync(context, inputs, run, cancellationToken).ConfigureAwait(false);
             case ToolGraphKinds.Choose or ToolGraphKinds.Branch or ToolGraphKinds.Join:
@@ -143,6 +145,16 @@ internal sealed class ToolGraphHandler(string name, ToolGraphRuntime runtime) : 
         if (FirstFailure(graph, inner) is { } failure)
             return Fail(run, new ToolGraphStepException(failure.ErrorCode ?? "error", $"{failure.Where}: {failure.Failure.Exception.Message}"));
         return Succeed(run, null, GroupOutputs(graph, inner));
+    }
+
+    // The graph a repeated step loops in: the step's own run recorded its result and failure, so this only passes them on.
+    private async Task<NodeExecutionResult> WrapAsync(GraphContext context, HandlerInputs inputs, ToolGraphNodeRun run, CancellationToken cancellationToken)
+    {
+        var graph = run.Node.SubGraph!;
+        var inner = await runtime.RunInnerAsync(graph, context, inputs, run, cancellationToken).ConfigureAwait(false);
+        if (FirstFailure(graph, inner) is { } failure)
+            return Failed(new ToolGraphStepException(failure.ErrorCode ?? "error", failure.Failure.Exception.Message));
+        return Success(GroupOutputs(graph, inner));
     }
 
     private static (string Where, NodeExecutionResult.Failure Failure, string? ErrorCode)? FirstFailure(HPD.Graph.Abstractions.Graph.Graph graph, GraphContext inner)

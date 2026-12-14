@@ -182,7 +182,8 @@ internal sealed partial class ToolGraphCompiler
             {
                 Id = unit.NodeId,
                 Name = "repeat",
-                Type = NodeKindConfig.SubGraph,
+                Type = NodeKindConfig.Handler,
+                HandlerName = ToolGraphKinds.Wrap,
                 SubGraph = innerGraph,
                 Config = Element(Common(unit, includeOptions: false)),
                 ErrorPolicy = policy,

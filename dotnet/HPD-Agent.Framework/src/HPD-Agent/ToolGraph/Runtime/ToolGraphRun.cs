@@ -23,7 +23,7 @@ internal static class ToolGraphRun
         var runtime = new ToolGraphRuntime(compilation, catalog, scope, options, options.PlanId ?? Guid.NewGuid().ToString("N"));
         var graph = new GraphConfigCompiler().Compile(compilation.Graph);
 
-        runtime.Handlers = [.. new[] { ToolGraphKinds.Call, ToolGraphKinds.Data, ToolGraphKinds.Value, ToolGraphKinds.Group, ToolGraphKinds.Choose, ToolGraphKinds.Branch, ToolGraphKinds.Join, ToolGraphKinds.Fallback }
+        runtime.Handlers = [.. new[] { ToolGraphKinds.Call, ToolGraphKinds.Data, ToolGraphKinds.Value, ToolGraphKinds.Group, ToolGraphKinds.Wrap, ToolGraphKinds.Choose, ToolGraphKinds.Branch, ToolGraphKinds.Join, ToolGraphKinds.Fallback }
             .Select(name => (IGraphNodeHandler<GraphContext>)new ToolGraphHandler(name, runtime))];
         var executor = new ToolGraphReadySetExecutor(runtime);
         var services = new RunServices(runtime.Handlers);

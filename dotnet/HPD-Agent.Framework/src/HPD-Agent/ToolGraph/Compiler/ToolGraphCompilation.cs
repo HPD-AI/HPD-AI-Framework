@@ -30,6 +30,9 @@ internal static class ToolGraphKinds
     /// <summary>A group: its steps run as a graph of their own inside the handler, which fails when a step in it failed.</summary>
     public const string Group = "toolgraph.group";
 
+    /// <summary>The graph a repeated step loops in: runs it and fails when the step inside failed (the step's own record is the inner node's).</summary>
+    public const string Wrap = "toolgraph.wrap";
+
     /// <summary>The key a repeated step writes its verdict under: whether <c>until</c> holds (or the run failed), so the loop stops.</summary>
     public const string DoneKey = "done";
 

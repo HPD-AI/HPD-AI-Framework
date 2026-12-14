@@ -10,6 +10,7 @@
     "nodes": {
       "poll": {
         "name": "repeat",
+        "handler": "toolgraph.wrap",
         "with": {
           "path": "steps[0]",
           "id": "poll"

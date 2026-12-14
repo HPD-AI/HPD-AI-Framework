@@ -236,8 +236,8 @@ public sealed class ToolGraphRunTests
             """{"id":"open","call":"SearchIssues","args":{"query":"q"},"show":["total","items.0.id"]},{"id":"build","call":"GetBuildStatus","args":{"buildId":"b"}},"""
             + """{"id":"list","from":"${open.items}","take":2,"show":["id"]}""");
 
-        // A path with an index is kept under its text.
-        Assert.Equal("""{"total":3,"items.0.id":"i1"}""", Step(result, "open").GetProperty("output").GetRawText());
+        // A path with an index keeps its nesting, the index a key under its list.
+        Assert.Equal("""{"total":3,"items":{"0":{"id":"i1"}}}""", Step(result, "open").GetProperty("output").GetRawText());
         Assert.False(Step(result, "build").TryGetProperty("output", out _));
         Assert.Equal("""[{"id":"i1"},{"id":"i2"}]""", Step(result, "list").GetProperty("output").GetRawText());
     }
