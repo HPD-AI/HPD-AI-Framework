@@ -187,4 +187,73 @@ public sealed class CompactionAnchoredMeasurementTests
         result.TerminalEvent.MeasurementAfter!.Tokens.Should().BeLessThan(result.TerminalEvent.MeasurementBefore.Tokens);
         result.TerminalEvent.Model.Should().BeNull();
     }
+
+    private sealed class CountingClient(IChatRequestTokenCounter counter) : IChatClient
+    {
+        public Task<ChatResponse> GetResponseAsync(IEnumerable<ChatMessage> messages, ChatOptions? options = null, CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException();
+        public IAsyncEnumerable<ChatResponseUpdate> GetStreamingResponseAsync(IEnumerable<ChatMessage> messages, ChatOptions? options = null, CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException();
+        public object? GetService(Type serviceType, object? serviceKey = null) =>
+            serviceType == typeof(IChatRequestTokenCounter) ? counter : null;
+        public void Dispose() { }
+    }
+
+    private sealed class FixedCounter(long tokens) : IChatRequestTokenCounter
+    {
+        public string CounterId => "fixed/v1";
+        public ValueTask<RequestTokenCount?> CountAsync(ChatRequestSnapshot request, CancellationToken cancellationToken = default) =>
+            ValueTask.FromResult<RequestTokenCount?>(new RequestTokenCount(tokens));
+    }
+
+    [Fact]
+    public async Task EngineMeasuresThroughTheAsyncMeasure_WhenThePlanHasOne()
+    {
+        var thread = new Thread("s", "t");
+        thread.Messages.Add(Msg("m0", ChatRole.User, 500));
+        thread.Messages.Add(Msg("m1", ChatRole.Assistant, 500));
+        var context = new ThreadCompactionContext(thread, thread.Messages, null, null)
+        {
+            Automatic = new CompactionAutomaticPlan
+            {
+                Measure = _ => new CompactionMeasurement(1, ContextUsageConfidence.Estimated),
+                MeasureAsync = (messages, _) => ValueTask.FromResult(new CompactionMeasurement(777, ContextUsageConfidence.Counted))
+            }
+        };
+
+        var result = await new ThreadCompactionEngine().ExecuteAsync(
+            context, CompactionMiddlewareTests.Removal(), "agent", 0, CompactionOrigin.Automatic, CompactionContinuation.Continue);
+
+        result.TerminalEvent.MeasurementBefore.Should().Be(new CompactionMeasurement(777, ContextUsageConfidence.Counted));
+    }
+
+    [Fact]
+    public async Task ChatClientCounter_DrivesTheTriggerAndReportsCountedConfidence()
+    {
+        // The estimator sees ~200 tokens; the client's exact counter says 90,000.
+        var history = new List<ChatMessage> { Msg("m1", ChatRole.User, 100), Msg("m2", ChatRole.Assistant, 100) };
+        var thread = new Thread("s", "t");
+        thread.Messages.AddRange(history);
+        var identity = ProviderClientExecutionIdentity.CreateSafe(
+            "test", "default", ProviderClientFamily.Chat, "base", "adapter", "usage");
+        var client = new CountingClient(new FixedCounter(90_000));
+        var clients = AgentClientSet.ForChat(client, null, identity);
+        var agentContext = new AgentContext("agent",
+            AgentLoopState.InitialSafe(history, "run", "agent"),
+            new HPD.Events.Core.EventCoordinator(), null, thread, default, clientSet: clients,
+            effectiveChatClient: AgentChatClientHandle.Borrowed(client, AgentChatClientSource.BuilderDefault, null, identity));
+        var engine = new CompactionMiddlewareTests.ScriptedEngine();
+        var middleware = new CompactionMiddleware
+        {
+            Config = new CompactionConfig { Automatic = TokenTrigger(50_000) },
+            Engine = engine
+        };
+        var context = agentContext.AsBeforeIteration(0, history, new ChatOptions { ModelId = Model }, new AgentRunConfig());
+
+        await middleware.BeforeIterationAsync(context, default);
+
+        engine.ExecuteCalls.Should().Be(1);
+        var measured = await engine.LastContext!.Automatic!.MeasureAsync!(history, default);
+        measured.Should().Be(new CompactionMeasurement(90_000, ContextUsageConfidence.Counted));
+    }
 }

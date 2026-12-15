@@ -37,12 +37,14 @@ public sealed partial class ThreadCompactionEngine
     /// Whether the reduced history already fits the target. An explicit message-token target compares the reduced
     /// messages; an automatic plan's request target compares the measured request less the tokens the stage saved.
     /// </summary>
-    private static bool ReductionReachesTarget(ThreadCompactionContext context, StageResult reduction)
+    private static async ValueTask<bool> ReductionReachesTargetAsync(
+        ThreadCompactionContext context, StageResult reduction, CancellationToken cancellationToken)
     {
         if (context.TargetMessageTokens is { } messageTarget)
             return ChatRequestTokenEstimator.EstimateMessages(reduction.Outcome.Messages) <= messageTarget;
         if (context.Automatic is { TargetTokens: { } requestTarget } plan)
-            return MeasureRequest(context, plan, context.ModelHistory).Tokens - reduction.TokensSaved <= requestTarget;
+            return (await MeasureRequestAsync(context, plan, context.ModelHistory, cancellationToken).ConfigureAwait(false)).Tokens
+                - reduction.TokensSaved <= requestTarget;
         return false;
     }
 
@@ -51,15 +53,16 @@ public sealed partial class ThreadCompactionEngine
     /// checkpoint and the strategy (and any summarizer call) is skipped. The stubs replace a contiguous range of
     /// the original messages in order, so a journal replay places them where the originals stood.
     /// </summary>
-    private static PreparedThreadCompaction? TryPrepareReductionOnly(
+    private static async ValueTask<PreparedThreadCompaction?> TryPrepareReductionOnlyAsync(
         ThreadCompactionContext context,
         CompactionSpecification specification,
         StageResult reduction,
         IReadOnlyList<ChatMessage> messages,
         IReadOnlyList<ChatMessage> afterPoint,
-        ThreadJournalCursor? expectedCursor)
+        ThreadJournalCursor? expectedCursor,
+        CancellationToken cancellationToken)
     {
-        if (!reduction.Outcome.Changed || !ReductionReachesTarget(context, reduction))
+        if (!reduction.Outcome.Changed || !await ReductionReachesTargetAsync(context, reduction, cancellationToken).ConfigureAwait(false))
             return null;
 
         var first = messages.ToList().FindIndex(m => ReferenceEquals(m, reduction.Outcome.Originals[0]));

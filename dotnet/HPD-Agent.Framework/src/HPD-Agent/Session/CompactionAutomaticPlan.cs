@@ -29,6 +29,12 @@ internal sealed record CompactionAutomaticPlan
     /// <summary>Measures a message list as the whole next request (anchored when an anchor applies).</summary>
     public Func<IReadOnlyList<ChatMessage>, CompactionMeasurement>? Measure { get; init; }
 
+    /// <summary>
+    /// Measures like <see cref="Measure"/> but may ask the request chat client's exact counter first (confidence
+    /// Counted). Preferred over <see cref="Measure"/> when set.
+    /// </summary>
+    public Func<IReadOnlyList<ChatMessage>, CancellationToken, ValueTask<CompactionMeasurement>>? MeasureAsync { get; init; }
+
     /// <summary>Tokens the replacement summary is expected to take, reserved when projecting the result.</summary>
     public long SummaryReserveTokens { get; init; } = CompactionBudget.DefaultSummaryReserveTokens;
 }

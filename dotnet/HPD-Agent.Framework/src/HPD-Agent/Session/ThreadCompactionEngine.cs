@@ -183,7 +183,7 @@ public sealed partial class ThreadCompactionEngine : IThreadCompactionEngine
         var originalMessageCount = context.ModelHistory.Count;
         // A backstop compaction after a provider overflow plans and announces like an automatic one.
         var plan = origin is CompactionOrigin.Automatic or CompactionOrigin.Overflow ? context.Automatic : null;
-        var before = MeasureRequest(context, plan, context.ModelHistory);
+        var before = await MeasureRequestAsync(context, plan, context.ModelHistory, cancellationToken).ConfigureAwait(false);
         // Every event of this compaction reports the same measurement, model and budget (059 'Compaction events').
         CompactionEvent Stamp(CompactionEvent evt) => evt with
         {
@@ -270,7 +270,7 @@ public sealed partial class ThreadCompactionEngine : IThreadCompactionEngine
                 Origin: origin,
                 Summarizer: summarizer)) with
             {
-                MeasurementAfter = MeasureRequest(context, plan, prepared.ResultingMessages),
+                MeasurementAfter = await MeasureRequestAsync(context, plan, prepared.ResultingMessages, cancellationToken).ConfigureAwait(false),
                 GroupsCompacted = outcome.GroupCount
             };
             await PublishLifecycleAsync(context, completed, cancellationToken).ConfigureAwait(false);
@@ -345,7 +345,7 @@ public sealed partial class ThreadCompactionEngine : IThreadCompactionEngine
         SelectionBudget? budget = null;
         if (plan?.TargetTokens is { } target)
             budget = new SelectionBudget(
-                MeasureRequest(context, plan, context.ModelHistory).Tokens,
+                (await MeasureRequestAsync(context, plan, context.ModelHistory, cancellationToken).ConfigureAwait(false)).Tokens,
                 target,
                 plan.UsableBudgetTokens,
                 isSummarizing ? plan.SummaryReserveTokens : 0);
@@ -375,7 +375,7 @@ public sealed partial class ThreadCompactionEngine : IThreadCompactionEngine
                 new ThreadKey(context.Thread.SessionId, context.Thread.Id),
                 cancellationToken).ConfigureAwait(false))?.Cursor;
 
-        if (TryPrepareReductionOnly(context, specification, reduction, messages, afterPoint, expectedCursor) is { } reductionOnly)
+        if (await TryPrepareReductionOnlyAsync(context, specification, reduction, messages, afterPoint, expectedCursor, cancellationToken).ConfigureAwait(false) is { } reductionOnly)
             return new PrepareOutcome(reductionOnly, null, null);
 
         var summary = specification.Strategy switch
@@ -423,11 +423,16 @@ public sealed partial class ThreadCompactionEngine : IThreadCompactionEngine
             reduction.TokensSaved), null, null, selection.GroupCount);
     }
 
-    private static CompactionMeasurement MeasureRequest(
-        ThreadCompactionContext context, CompactionAutomaticPlan? plan, IReadOnlyList<ChatMessage> messages) =>
-        plan?.Measure?.Invoke(messages)
-        ?? new CompactionMeasurement(
-            Math.Max(1, ChatRequestTokenEstimator.EstimateMessages(messages)), ContextUsageConfidence.Estimated);
+    private static async ValueTask<CompactionMeasurement> MeasureRequestAsync(
+        ThreadCompactionContext context, CompactionAutomaticPlan? plan, IReadOnlyList<ChatMessage> messages,
+        CancellationToken cancellationToken)
+    {
+        if (plan?.MeasureAsync is { } measureAsync)
+            return await measureAsync(messages, cancellationToken).ConfigureAwait(false);
+        return plan?.Measure?.Invoke(messages)
+            ?? new CompactionMeasurement(
+                Math.Max(1, ChatRequestTokenEstimator.EstimateMessages(messages)), ContextUsageConfidence.Estimated);
+    }
 
     private static bool IsPriorSummary(ChatMessage message) =>
         message.AdditionalProperties?.ContainsKey(CompactionEvidence.PriorSummaryKey) == true;

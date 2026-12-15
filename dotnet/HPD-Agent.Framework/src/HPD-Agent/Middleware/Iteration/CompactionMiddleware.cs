@@ -51,11 +51,19 @@ public sealed class CompactionMiddleware : IAgentMiddleware
             ? null
             : await context.Base.ResolveLatestAnchorAsync(cancellationToken).ConfigureAwait(false);
         var measure = CreateMeasure(context, anchor);
-        if (!ShouldCompact(trigger, context.Messages, measure(context.Messages).Tokens, usableBudget))
+        var measureAsync = CreateMeasureAsync(context, anchor);
+        var triggerTokens = measureAsync is null
+            ? measure(context.Messages).Tokens
+            : (await measureAsync(context.Messages, cancellationToken).ConfigureAwait(false)).Tokens;
+        if (!ShouldCompact(trigger, context.Messages, triggerTokens, usableBudget))
             return;
         if (anchor is null && trigger is TurnCountCompactionTrigger)
-            measure = CreateMeasure(context, await context.Base.ResolveLatestAnchorAsync(cancellationToken).ConfigureAwait(false));
-        var plan = CreatePlan(context, automatic, usableBudget, measure);
+        {
+            anchor = await context.Base.ResolveLatestAnchorAsync(cancellationToken).ConfigureAwait(false);
+            measure = CreateMeasure(context, anchor);
+            measureAsync = CreateMeasureAsync(context, anchor);
+        }
+        var plan = CreatePlan(context, automatic, usableBudget, measure, measureAsync);
         if (InFailureBackoff(context.Thread, trigger, plan, context.Messages))
             return;
 
@@ -149,7 +157,7 @@ public sealed class CompactionMiddleware : IAgentMiddleware
         var usableBudget = await ResolveUsableBudgetAsync(context, cancellationToken).ConfigureAwait(false);
         var anchor = await context.Base.ResolveLatestAnchorAsync(cancellationToken).ConfigureAwait(false);
         var measure = CreateMeasure(context, anchor);
-        var plan = CreatePlan(context, automatic, usableBudget, measure);
+        var plan = CreatePlan(context, automatic, usableBudget, measure, CreateMeasureAsync(context, anchor));
         // With a known budget the request must end up inside it, whatever the policy's own target says.
         if (plan.TargetTokens is null && usableBudget is { } budget)
             plan = plan with { TargetTokens = budget / 2 };
@@ -216,7 +224,8 @@ public sealed class CompactionMiddleware : IAgentMiddleware
         BeforeIterationContext context,
         AutomaticCompactionPolicy automatic,
         long? usableBudget,
-        Func<IReadOnlyList<ChatMessage>, CompactionMeasurement> measure)
+        Func<IReadOnlyList<ChatMessage>, CompactionMeasurement> measure,
+        Func<IReadOnlyList<ChatMessage>, CancellationToken, ValueTask<CompactionMeasurement>>? measureAsync = null)
     {
         return new CompactionAutomaticPlan
         {
@@ -225,7 +234,8 @@ public sealed class CompactionMiddleware : IAgentMiddleware
                 : null,
             UsableBudgetTokens = usableBudget,
             Model = context.Options.ModelId,
-            Measure = measure
+            Measure = measure,
+            MeasureAsync = measureAsync
         };
     }
 
@@ -248,6 +258,31 @@ public sealed class CompactionMiddleware : IAgentMiddleware
         {
             var measurement = ContextMeasurer.Measure(
                 anchor, new ContextMeasurementRequest(messages, providerKey, modelId, instructions, tools));
+            return new CompactionMeasurement(Math.Max(1, measurement.EstimatedNextInputTokens), measurement.Confidence);
+        };
+    }
+
+    /// <summary>
+    /// The same measurement, asking the request chat client's exact counter when it exposes one (059 'Token counter').
+    /// Anchored results still win; a counter that cannot count the model falls back to the estimator.
+    /// </summary>
+    private static Func<IReadOnlyList<ChatMessage>, CancellationToken, ValueTask<CompactionMeasurement>>? CreateMeasureAsync(
+        BeforeIterationContext context, AgentTurnFinishedEvent? anchor)
+    {
+        var counter = context.Base.EffectiveChatClient?.Client.GetRequestTokenCounter();
+        if (counter is null)
+            return null;
+        var identity = context.Base.EffectiveChatClient?.ExecutionIdentity
+            ?? context.ClientSet?.GetExecutionIdentity(HPD.Agent.Providers.ProviderClientFamily.Chat);
+        var providerKey = identity?.ProviderKey;
+        var modelId = context.Options.ModelId ?? identity?.ModelName;
+        var instructions = context.Options.Instructions ?? "";
+        var tools = context.Options.Tools?.ToList() ?? [];
+        return async (messages, ct) =>
+        {
+            var measurement = await ContextMeasurer.MeasureAsync(
+                anchor, new ContextMeasurementRequest(messages, providerKey, modelId, instructions, tools), counter, ct)
+                .ConfigureAwait(false);
             return new CompactionMeasurement(Math.Max(1, measurement.EstimatedNextInputTokens), measurement.Confidence);
         };
     }
