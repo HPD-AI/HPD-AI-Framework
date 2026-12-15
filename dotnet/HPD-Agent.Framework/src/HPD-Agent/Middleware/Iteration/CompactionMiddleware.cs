@@ -18,7 +18,7 @@ public sealed class CompactionMiddleware : IAgentMiddleware
         CancellationToken cancellationToken)
     {
         var automatic = context.RunConfig.Compaction is { } runPolicy ? runPolicy.Automatic : Config.Automatic;
-        if (automatic is null || context.Thread is null || !ShouldCompact(automatic.Trigger, context.Messages))
+        if (automatic is null || context.Thread is null || !ShouldCompact(automatic.Trigger, context.Messages, context.Options.Instructions, context.Options.Tools))
             return;
 
         await using var chatLease = await ResolveChatClientAsync(
@@ -97,14 +97,20 @@ public sealed class CompactionMiddleware : IAgentMiddleware
             .ToArray();
     }
 
-    private static bool ShouldCompact(CompactionTrigger trigger, IReadOnlyList<ChatMessage> messages) =>
+    // Token triggers measure the whole request for the iteration: messages plus
+    // ChatOptions.Instructions plus the tools visible in the final ChatOptions.Tools.
+    internal static bool ShouldCompact(
+        CompactionTrigger trigger,
+        IReadOnlyList<ChatMessage> messages,
+        string? instructions = null,
+        IEnumerable<AITool>? tools = null) =>
         trigger switch
         {
             TurnCountCompactionTrigger turns => CountTurns(messages) >= turns.Turns,
-            InputTokenCompactionTrigger tokens => EstimateInputTokens(messages) >= tokens.InputTokens,
+            InputTokenCompactionTrigger tokens => EstimateRequestTokens(messages, instructions, tools) >= tokens.InputTokens,
             ContextPercentageCompactionTrigger percentage =>
                 percentage.TotalInputTokens > 0 &&
-                EstimateInputTokens(messages) >= percentage.TotalInputTokens * percentage.Percentage,
+                EstimateRequestTokens(messages, instructions, tools) >= percentage.TotalInputTokens * percentage.Percentage,
             _ => throw new ArgumentOutOfRangeException(nameof(trigger), "Unknown compaction trigger.")
         };
 
@@ -125,16 +131,11 @@ public sealed class CompactionMiddleware : IAgentMiddleware
         return turnIds.Count + anonymous;
     }
 
-    private static long EstimateInputTokens(IEnumerable<ChatMessage> messages)
-    {
-        long characters = 0;
-        foreach (var message in messages)
-        {
-            foreach (var content in message.Contents)
-                characters += content.ToString()?.Length ?? 0;
-        }
-        return Math.Max(1, (long)Math.Ceiling(characters / 4d));
-    }
+    private static long EstimateRequestTokens(
+        IReadOnlyList<ChatMessage> messages,
+        string? instructions,
+        IEnumerable<AITool>? tools) =>
+        Math.Max(1, ChatRequestTokenEstimator.EstimateRequest(messages, instructions, tools).TotalTokens);
 
     private static async ValueTask<AgentChatClientLease?> ResolveChatClientAsync(
         HookContext context,
