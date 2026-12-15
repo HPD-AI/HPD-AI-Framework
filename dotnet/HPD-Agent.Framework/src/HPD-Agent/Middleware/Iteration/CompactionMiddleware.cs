@@ -212,8 +212,8 @@ public sealed class CompactionMiddleware : IAgentMiddleware
     /// several previous turns keeps one, since those turns are what overflowed the model.
     /// </summary>
     private static CompactionSpecification ReduceProtectedTail(CompactionSpecification specification) =>
-        specification.Preservation is PreservePreviousTurns { Count: > 1 }
-            ? specification with { Preservation = new PreservePreviousTurns(1) }
+        specification.Preservation is PreservePreviousTurns { Count: > 1 } turns
+            ? specification with { Preservation = turns with { Count = 1 } }
             : specification;
 
     /// <summary>

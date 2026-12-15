@@ -734,7 +734,22 @@ public abstract record CompactionPreservation;
 
 public sealed record PreserveNoPreviousHistory : CompactionPreservation;
 
-public sealed record PreservePreviousTurns(int Count) : CompactionPreservation;
+/// <summary>
+/// Keeps the last <paramref name="Count"/> complete turns untouched.
+/// </summary>
+/// <param name="Count">How many finished turns to keep.</param>
+/// <param name="RecentToolCallGroups">
+/// For a turn still in progress (the agent has not yet given its final answer): how many of its newest tool-call
+/// groups are kept when its older groups are compacted. A group is a tool call with its result and is never split.
+/// Default 4; 0 allows every tool-call group of the running turn to be compacted.
+/// </param>
+public sealed record PreservePreviousTurns(
+    int Count,
+    int RecentToolCallGroups = PreservePreviousTurns.DefaultRecentToolCallGroups) : CompactionPreservation
+{
+    /// <summary>The default number of newest tool-call groups of an in-progress turn that compaction keeps.</summary>
+    public const int DefaultRecentToolCallGroups = 4;
+}
 
 public sealed record PreservePreviousUserMessages(
     PreviousHistoryLimit Limit) : CompactionPreservation;

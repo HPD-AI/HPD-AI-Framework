@@ -562,6 +562,8 @@ public sealed partial class ThreadCompactionEngine : IThreadCompactionEngine
         {
             case PreservePreviousTurns { Count: < 0 }:
                 throw new ArgumentOutOfRangeException(nameof(specification), "Preserved turn count cannot be negative.");
+            case PreservePreviousTurns { RecentToolCallGroups: < 0 }:
+                throw new ArgumentOutOfRangeException(nameof(specification), "Preserved tool-call group count cannot be negative.");
             case PreservePreviousUserMessages { Limit: PreviousItemCountLimit { Count: < 0 } }:
                 throw new ArgumentOutOfRangeException(nameof(specification), "Preserved user-message count cannot be negative.");
             case PreservePreviousUserMessages { Limit: PreviousTokenBudgetLimit { Tokens: < 0 } }:
@@ -617,8 +619,6 @@ public sealed partial class ThreadCompactionEngine : IThreadCompactionEngine
         return -1;
     }
 
-    /// <summary>The newest tool-call groups of an in-progress turn that are never compacted (038 'Preservation').</summary>
-    internal const int RecentToolCallGroups = 4;
 
     /// <summary>The request size a target-driven selection works against, all in the same token units.</summary>
     /// <param name="Current">Measured size of the whole request before compaction.</param>
@@ -656,7 +656,7 @@ public sealed partial class ThreadCompactionEngine : IThreadCompactionEngine
                 baseEligible = index.Groups.ToList();
                 break;
             case PreservePreviousTurns turns:
-                (baseEligible, inTurn) = EligibleOutsideTail(index, turns.Count, atHead);
+                (baseEligible, inTurn) = EligibleOutsideTail(index, turns.Count, turns.RecentToolCallGroups, atHead);
                 break;
             case PreservePreviousUserMessages users:
                 baseEligible = index.Groups.ToList();
@@ -733,7 +733,7 @@ public sealed partial class ThreadCompactionEngine : IThreadCompactionEngine
     /// are returned separately as <c>InTurn</c> so a long agent turn can be compacted when it must be.
     /// </summary>
     private static (List<CompactionGroup> Outside, List<CompactionGroup> InTurn) EligibleOutsideTail(
-        CompactionGroupIndex index, int count, bool atHead)
+        CompactionGroupIndex index, int count, int recentToolCallGroups, bool atHead)
     {
         if (count == 0)
             return (index.Groups.ToList(), []);
@@ -752,10 +752,13 @@ public sealed partial class ThreadCompactionEngine : IThreadCompactionEngine
         if (inProgress)
         {
             var toolGroups = last.Groups.Where(static group => group.Kind == CompactionGroupKind.ToolCall).ToList();
-            if (toolGroups.Count > RecentToolCallGroups)
+            if (toolGroups.Count > recentToolCallGroups)
             {
-                var firstProtected = toolGroups[^RecentToolCallGroups];
-                var cutoff = last.Groups.IndexOf(firstProtected);
+                // Everything between the user group and the newest protected tool group is compactable; with 0
+                // protected, every group after the user group is.
+                var cutoff = recentToolCallGroups == 0
+                    ? last.Groups.Count
+                    : last.Groups.IndexOf(toolGroups[^recentToolCallGroups]);
                 inTurn.AddRange(last.Groups.Skip(1).Take(cutoff - 1)
                     .Where(static group => group.Kind != CompactionGroupKind.User));
             }

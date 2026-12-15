@@ -620,6 +620,45 @@ public sealed class ThreadCompactionEngineTests
             new[] { "user" }.Concat(Enumerable.Range(196, 4).SelectMany(i => new[] { $"call-msg-{i}", $"result-msg-{i}" })));
     }
 
+    [Theory]
+    [InlineData(2)]
+    [InlineData(7)]
+    [InlineData(0)]
+    public async Task InProgressTurn_KeepsTheConfiguredNumberOfNewestToolGroups(int recent)
+    {
+        var thread = new Thread("session", "thread");
+        thread.Messages.Add(new ChatMessage(ChatRole.User, "do the long task") { MessageId = "user", AdditionalProperties = new() { ["hpd.messageTurnId"] = "turn-1" } });
+        for (var i = 0; i < 20; i++)
+        {
+            thread.Messages.Add(new ChatMessage(ChatRole.Assistant, [new FunctionCallContent($"call-{i}", "Tool", new Dictionary<string, object?>())])
+            { MessageId = $"call-msg-{i}", AdditionalProperties = new() { ["hpd.messageTurnId"] = "turn-1" } });
+            thread.Messages.Add(new ChatMessage(ChatRole.Tool, [new FunctionResultContent($"call-{i}", "result")])
+            { MessageId = $"result-msg-{i}", AdditionalProperties = new() { ["hpd.messageTurnId"] = "turn-1" } });
+        }
+
+        var prepared = await new ThreadCompactionEngine().PrepareAsync(
+            new ThreadCompactionContext(thread, thread.Messages, null, null),
+            RemoveAtHead() with { Preservation = new PreservePreviousTurns(1, recent) });
+
+        prepared.Should().NotBeNull();
+        prepared!.CompactedMessageIds.Should().HaveCount((20 - recent) * 2);
+        prepared.CompactedMessageIds.Should().NotContain("user");
+        prepared.ResultingMessages.Select(static m => m.MessageId).Should().Equal(
+            new[] { "user" }.Concat(Enumerable.Range(20 - recent, recent).SelectMany(i => new[] { $"call-msg-{i}", $"result-msg-{i}" })));
+    }
+
+    [Fact]
+    public async Task NegativeRecentToolCallGroups_IsRejected()
+    {
+        var thread = CreateThread(2);
+
+        var act = async () => await new ThreadCompactionEngine().PrepareAsync(
+            new ThreadCompactionContext(thread, thread.Messages, null, null),
+            RemoveAtHead() with { Preservation = new PreservePreviousTurns(1, -1) });
+
+        await act.Should().ThrowAsync<ArgumentOutOfRangeException>();
+    }
+
     [Fact]
     public async Task InProgressTurn_WithFewToolGroups_StaysWhole_AndEarlierTurnsAreCompacted()
     {

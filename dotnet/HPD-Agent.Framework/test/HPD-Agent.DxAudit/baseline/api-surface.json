@@ -2,10 +2,10 @@
   "TypeCount": 1545,
   "MethodCount": 5949,
   "ConstructorCount": 1018,
-  "PropertyCount": 5395,
-  "FieldCount": 1059,
+  "PropertyCount": 5396,
+  "FieldCount": 1060,
   "EventCount": 1,
-  "Fingerprint": "16c94230cbbdf71ee98edb79e2ebd65b4c5587879e630f35e086a14ec77b4aa3",
+  "Fingerprint": "85f45d57a6c4bdc9e7ad0c22431bf7092e0fec5de74bb9d982ad43d386db06aa",
   "Types": [
     {
       "FullName": "AIDescriptionAttribute",
@@ -20784,11 +20784,11 @@
         "System.IEquatable\u003CHPD.Agent.PreservePreviousTurns\u003E"
       ],
       "Constructors": [
-        "System.String[].ctor(System.String[]System.Int32 Count)"
+        "System.String[].ctor(System.String[]System.Int32 Count,System.String[]System.Int32 RecentToolCallGroups = 4)"
       ],
       "Methods": [
         "System.String[]System.String[]System.Boolean Equals(System.String[]HPD.Agent.PreservePreviousTurns? other)",
-        "System.String[]System.String[]System.Void Deconstruct(System.String[]out System.Int32 Count)",
+        "System.String[]System.String[]System.Void Deconstruct(System.String[]out System.Int32 Count,System.String[]out System.Int32 RecentToolCallGroups)",
         "System.String[]System.String[]override System.Boolean Equals(System.String[]HPD.Agent.CompactionPreservation? other)",
         "System.String[]System.String[]override System.Boolean Equals(System.String[]System.Object? obj)",
         "System.String[]System.String[]override System.Int32 GetHashCode()",
@@ -20796,9 +20796,12 @@
         "System.String[]System.String[]virtual HPD.Agent.PreservePreviousTurns \u003CClone\u003E$()"
       ],
       "Properties": [
-        "System.String[]System.Int32 Count { get; init; }"
+        "System.String[]System.Int32 Count { get; init; }",
+        "System.String[]System.Int32 RecentToolCallGroups { get; init; }"
       ],
-      "Fields": [],
+      "Fields": [
+        "System.String[]const System.Int32 DefaultRecentToolCallGroups = 4"
+      ],
       "Events": []
     },
     {
