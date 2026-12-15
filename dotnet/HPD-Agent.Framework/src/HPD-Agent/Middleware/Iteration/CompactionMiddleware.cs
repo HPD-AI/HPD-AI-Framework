@@ -21,26 +21,54 @@ public sealed class CompactionMiddleware : IAgentMiddleware
         if (automatic is null || context.Thread is null || !ShouldCompact(automatic.Trigger, context.Messages, context.Options.Instructions, context.Options.Tools))
             return;
 
-        await using var chatLease = await ResolveChatClientAsync(
-            context,
-            automatic.Compaction,
-            cancellationToken).ConfigureAwait(false);
-        var engineContext = new ThreadCompactionContext(
-            context.Thread,
-            context.Messages,
-            context.Base.ThreadEvents,
-            chatLease?.Client,
-            CreateSummarizerOptions(chatLease?.Handle.ResolvedConfig as ChatClientConfig),
-            SummarizerIdentity: chatLease?.Handle.ExecutionIdentity);
-        var result = await Engine.ExecuteAsync(
-                engineContext,
+        ThreadCompactionExecutionResult result;
+        var engineStarted = false;
+        try
+        {
+            await using var chatLease = await ResolveChatClientAsync(
+                context,
                 automatic.Compaction,
-                context.AgentName,
-                context.Iteration,
-                CompactionOrigin.Automatic,
-                automatic.Continuation,
-                cancellationToken)
-            .ConfigureAwait(false);
+                cancellationToken).ConfigureAwait(false);
+            var engineContext = new ThreadCompactionContext(
+                context.Thread,
+                context.Messages,
+                context.Base.ThreadEvents,
+                chatLease?.Client,
+                CreateSummarizerOptions(chatLease?.Handle.ResolvedConfig as ChatClientConfig),
+                SummarizerIdentity: chatLease?.Handle.ExecutionIdentity);
+            engineStarted = true;
+            result = await Engine.ExecuteAsync(
+                    engineContext,
+                    automatic.Compaction,
+                    context.AgentName,
+                    context.Iteration,
+                    CompactionOrigin.Automatic,
+                    automatic.Continuation,
+                    cancellationToken)
+                .ConfigureAwait(false);
+        }
+        catch (Exception error) when (
+            automatic.OnFailure == CompactionFailurePolicy.Continue &&
+            !cancellationToken.IsCancellationRequested)
+        {
+            // The engine publishes Failed itself and commits nothing; the run proceeds uncompacted.
+            // A failure before the engine ran (client resolution) still has to be visible.
+            if (!engineStarted && context.Base.ThreadEvents is { } publisher)
+            {
+                var now = DateTimeOffset.UtcNow;
+                await publisher.CommitAndPublishAsync(
+                    new ThreadKey(context.Thread.SessionId, context.Thread.Id),
+                    new CompactionEvent(
+                        context.AgentName, context.Iteration, CompactionStatus.Failed, now, now,
+                        OriginalMessageCount: context.Messages.Count,
+                        Reason: error.Message,
+                        Strategy: automatic.Compaction.Strategy is SummarizingCompaction ? "summarizing" : "removal",
+                        Continuation: automatic.Continuation,
+                        Origin: CompactionOrigin.Automatic),
+                    CancellationToken.None).ConfigureAwait(false);
+            }
+            return;
+        }
         if (result.Compaction is not { } prepared)
             return;
         // The compacted history is both this iteration's request and the history later iterations continue from.

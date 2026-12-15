@@ -785,6 +785,20 @@ public sealed record AutomaticCompactionPolicy
     public required CompactionTrigger Trigger { get; init; }
     public required CompactionSpecification Compaction { get; init; }
     public CompactionContinuation Continuation { get; init; } = CompactionContinuation.Continue;
+
+    /// <summary>Gets how a failed automatic compaction affects the run. Defaults to continuing with the history unchanged.</summary>
+    public CompactionFailurePolicy OnFailure { get; init; } = CompactionFailurePolicy.Continue;
+}
+
+/// <summary>Decides whether a failed automatic compaction aborts the run.</summary>
+/// <remarks>Explicit and fork compaction always fail; this applies only to automatic compaction.</remarks>
+public enum CompactionFailurePolicy
+{
+    /// <summary>History is left untouched, a Failed event is emitted, and the run proceeds uncompacted.</summary>
+    Continue,
+
+    /// <summary>The run fails with the compaction error after the Failed event is emitted.</summary>
+    Fail
 }
 
 /// <summary>Per-run automatic compaction override. Null disables it for the run.</summary>

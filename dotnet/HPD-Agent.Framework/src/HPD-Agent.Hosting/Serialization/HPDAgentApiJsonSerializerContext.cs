@@ -158,6 +158,7 @@ namespace HPD.Agent.Hosting.Serialization;
 [JsonSerializable(typeof(ToolOutputFailureMode))]
 [JsonSerializable(typeof(ContentRetrievalLimits))]
 [JsonSerializable(typeof(CompactionContinuation))]
+[JsonSerializable(typeof(CompactionFailurePolicy))]
 [JsonSerializable(typeof(StructuredOutputOptions))]
 [JsonSerializable(typeof(AgentClientInput))]
 [JsonSerializable(typeof(ClientToolDefinition))]
