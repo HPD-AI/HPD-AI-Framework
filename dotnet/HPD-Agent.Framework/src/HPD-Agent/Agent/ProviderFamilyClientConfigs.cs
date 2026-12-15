@@ -284,3 +284,23 @@ public sealed class DecisionClientConfig : ProviderClientConfig
     [JsonIgnore]
     public List<Func<IDecisionClient, IServiceProvider?, IDecisionClient>> Middleware { get; set; } = [];
 }
+
+/// <summary>
+/// Provider selection for the model catalog a run falls back on (<see cref="IModelCatalogClient"/>), typically
+/// <c>modelsdev</c>. A family's own provider is asked about its models first; this catalog answers what it does not.
+/// </summary>
+public sealed class ModelCatalogClientConfig : ProviderClientConfig
+{
+    /// <summary>Gets or sets a code-supplied catalog client used instead of one the provider creates.</summary>
+    [ProcessLocal]
+    [JsonIgnore]
+    public ClientOverride<IModelCatalogClient>? Override { get; set; }
+
+    /// <summary>
+    /// Gets the code-supplied wrappers applied, in order, to every catalog client the agent resolves.
+    /// The first wrapper is outermost. Read from the agent definition.
+    /// </summary>
+    [ProcessLocal]
+    [JsonIgnore]
+    public List<Func<IModelCatalogClient, IServiceProvider?, IModelCatalogClient>> Middleware { get; set; } = [];
+}

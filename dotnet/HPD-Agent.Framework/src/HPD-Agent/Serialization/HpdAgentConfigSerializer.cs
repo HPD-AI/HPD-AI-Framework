@@ -890,7 +890,8 @@ public static class HpdAgentConfigSerializer
         ("hostedFiles", ProviderClientFamily.HostedFiles),
         ("voiceActivity", ProviderClientFamily.VoiceActivityDetection),
         ("endOfTurn", ProviderClientFamily.EndOfTurnDetection),
-        ("decision", ProviderClientFamily.Decision)
+        ("decision", ProviderClientFamily.Decision),
+        ("modelCatalog", ProviderClientFamily.ModelCatalog)
     ];
 
     private sealed record ExtractedPayload(

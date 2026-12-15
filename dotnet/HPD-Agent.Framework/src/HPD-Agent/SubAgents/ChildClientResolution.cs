@@ -74,7 +74,7 @@ public sealed partial class FunctionExecutionContext
         if (family is not (ProviderClientFamily.Chat or ProviderClientFamily.Realtime or
             ProviderClientFamily.ImageGeneration or ProviderClientFamily.Embeddings or
             ProviderClientFamily.TextToSpeech or ProviderClientFamily.SpeechToText or ProviderClientFamily.HostedFiles or
-            ProviderClientFamily.Decision))
+            ProviderClientFamily.Decision or ProviderClientFamily.ModelCatalog))
             return false;
         var callers = RunConfig.Clients.GetFamilyConfig(family) is { } forRun && Chooses(forRun)
             ? forRun
@@ -131,6 +131,10 @@ public sealed partial class FunctionExecutionContext
                 if (await set.ResolveFamilyAsync<IDecisionClient>(family, cancellationToken).ConfigureAwait(false) is { } decisions)
                     Set<DecisionClientConfig>(config => config.Override = Borrow(decisions, set.GetExecutionIdentity(family)));
                 break;
+            case ProviderClientFamily.ModelCatalog:
+                if (await set.ResolveFamilyAsync<IModelCatalogClient>(family, cancellationToken).ConfigureAwait(false) is { } catalog)
+                    Set<ModelCatalogClientConfig>(config => config.Override = Borrow(catalog, set.GetExecutionIdentity(family)));
+                break;
         }
 #pragma warning restore MEAI001
 
@@ -160,6 +164,7 @@ public sealed partial class FunctionExecutionContext
             ProviderClientFamily.SpeechToText => inheritance with { SpeechToText = ClientFamilyInheritanceMode.UseOwn },
             ProviderClientFamily.HostedFiles => inheritance with { HostedFiles = ClientFamilyInheritanceMode.UseOwn },
             ProviderClientFamily.Decision => inheritance with { Decision = ClientFamilyInheritanceMode.UseOwn },
+            ProviderClientFamily.ModelCatalog => inheritance with { ModelCatalog = ClientFamilyInheritanceMode.UseOwn },
             _ => inheritance
         };
 }

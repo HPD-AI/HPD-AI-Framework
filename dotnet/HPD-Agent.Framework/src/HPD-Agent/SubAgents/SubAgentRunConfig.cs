@@ -102,6 +102,7 @@ internal static class SubAgentClientSelections
         SpeechToTextClientConfig value => value.Override is not null,
         HostedFilesClientConfig value => value.Override is not null,
         DecisionClientConfig value => value.Override is not null,
+        ModelCatalogClientConfig value => value.Override is not null,
         VoiceActivityClientConfig => false,
         EndOfTurnClientConfig => false,
         _ => true
@@ -135,4 +136,5 @@ public sealed record AgentClientInheritance
     public ClientFamilyInheritanceMode VoiceActivityDetection { get; init; } = ClientFamilyInheritanceMode.UseOwn;
     public ClientFamilyInheritanceMode EndOfTurnDetection { get; init; } = ClientFamilyInheritanceMode.UseOwn;
     public ClientFamilyInheritanceMode Decision { get; init; } = ClientFamilyInheritanceMode.FallbackToParent;
+    public ClientFamilyInheritanceMode ModelCatalog { get; init; } = ClientFamilyInheritanceMode.FallbackToParent;
 }

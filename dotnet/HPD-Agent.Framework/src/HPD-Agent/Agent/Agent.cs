@@ -48,6 +48,7 @@ internal sealed partial class Agent : IAsyncDisposable
     private readonly ProviderClientManager<IEmbeddingGenerator> _embeddingGeneratorManager = new();
     private readonly ProviderClientManager<IHostedFileClient> _hostedFileClientManager = new();
     private readonly ProviderClientManager<IDecisionClient> _decisionClientManager = new();
+    private readonly ProviderClientManager<IModelCatalogClient> _modelCatalogClientManager = new();
     private readonly AgentClientSet _clientSet;
     private readonly string _name;
     private readonly ChatClientMetadata _metadata;
@@ -4487,6 +4488,13 @@ internal sealed partial class Agent : IAsyncDisposable
                                             transcription.Usage, selected?.Provider?.Key, selected?.ModelName, itemId));
                                     }
                                     transcriptionAttempts.Clear();
+                                    // A served request proves the model accepts at least this many input tokens.
+                                    if (usageAccumulator?.Usage?.InputTokenCount is long servedInput &&
+                                        (request.Options.ModelId ?? selectedIdentity.ModelName) is { Length: > 0 } servedModel)
+                                        Runtime.Models.Observed.RecordSuccessfulCall(
+                                            new Providers.ModelKey(selectedIdentity.ProviderKey, selectedIdentity.BackendKey, servedModel),
+                                            servedInput,
+                                            selectedIdentity.ProviderKey);
                                     accountingBridge?.EnqueueTerminal(new AgentTurnFinishedEvent(
                                         messageTurnId, state.Iteration, operationId, logicalModelOperationId,
                                         attemptNumber, family, ProviderOperationOutcome.Succeeded,
@@ -5691,6 +5699,7 @@ internal sealed partial class Agent : IAsyncDisposable
         await AttemptAsync(_embeddingGeneratorManager.DisposeAsync).ConfigureAwait(false);
         await AttemptAsync(_hostedFileClientManager.DisposeAsync).ConfigureAwait(false);
         await AttemptAsync(_decisionClientManager.DisposeAsync).ConfigureAwait(false);
+        await AttemptAsync(_modelCatalogClientManager.DisposeAsync).ConfigureAwait(false);
         await AttemptAsync(DisposeComponentManagersAsync).ConfigureAwait(false);
         await AttemptAsync(_realtimeProviderProtocolParticipant.DisposeAsync).ConfigureAwait(false);
         if (_ownedHttpClients != null)

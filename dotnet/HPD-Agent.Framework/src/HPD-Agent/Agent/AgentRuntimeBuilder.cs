@@ -53,6 +53,7 @@ public sealed partial class AgentRuntimeBuilder
     private AgentEventDurabilityPolicy _eventDurabilityPolicy = AgentEventDurabilityPolicy.Empty;
     private AgentInputComposition? _inputComposition;
     private IProviderModelCatalog? _modelCatalog;
+    private readonly List<ModelDescriptor> _declaredModels = [];
     private ISessionStore? _sessionStore;
     private SessionStoreOptions? _sessionStoreOptions;
     internal Func<AgentEventComposition, ISessionStore>? _sessionStoreFactory;
@@ -530,6 +531,21 @@ public sealed partial class AgentRuntimeBuilder
         return this;
     }
 
+    /// <summary>
+    /// Declares models the runtime's agents use, such as private or fine-tuned models no catalog lists. A declared
+    /// value outranks every other source of model details, field by field, for every agent (see
+    /// <see cref="AgentClientSet.GetModelAsync"/>). A declaration that names no sources is labelled
+    /// <see cref="ModelFieldConfidence.Declared"/> for every field it sets. A later declaration of the same model
+    /// replaces an earlier one.
+    /// </summary>
+    /// <param name="declare">Adds the declarations.</param>
+    public AgentRuntimeBuilder WithDeclaredModels(Action<ICollection<ModelDescriptor>> declare)
+    {
+        ArgumentNullException.ThrowIfNull(declare);
+        declare(_declaredModels);
+        return this;
+    }
+
     // ── Shared middleware ────────────────────────────────────────────────────
 
     /// <summary>
@@ -850,7 +866,8 @@ public sealed partial class AgentRuntimeBuilder
                 Logging = _logging,
                 SensitiveLogging = _sensitiveLogging,
                 Agents = _agents.ToArray(),
-                DefaultAgentId = defaultAgentId
+                DefaultAgentId = defaultAgentId,
+                DeclaredModels = _declaredModels.ToArray()
             });
         }
         catch
@@ -1100,6 +1117,7 @@ public sealed partial class AgentRuntimeBuilder
         public bool SensitiveLogging { get; init; }
         public required IReadOnlyList<AgentRegistration> Agents { get; init; }
         public string? DefaultAgentId { get; init; }
+        public IReadOnlyList<ModelDescriptor> DeclaredModels { get; init; } = [];
 
         /// <summary>
         /// Publishes only narrow runtime contracts over the application services: the secret resolver, the provider

@@ -222,6 +222,20 @@ public static class AgentConfigExtensions
         return config;
     }
 
+    /// <summary>Appends a wrapper applied to the agent's fallback model catalog client.</summary>
+    /// <param name="config">The definition.</param>
+    /// <param name="middleware">Wraps an <see cref="IModelCatalogClient"/>.</param>
+    /// <returns>The same definition.</returns>
+    public static AgentConfig UseModelCatalogClientMiddleware(
+        this AgentConfig config,
+        Func<IModelCatalogClient, IServiceProvider?, IModelCatalogClient> middleware)
+    {
+        ArgumentNullException.ThrowIfNull(config);
+        ArgumentNullException.ThrowIfNull(middleware);
+        Family<ModelCatalogClientConfig>(config, ProviderClientFamily.ModelCatalog).Middleware.Add(middleware);
+        return config;
+    }
+
     /// <summary>Sets an existing chat client to use instead of creating one from a provider.</summary>
     /// <param name="config">The definition.</param>
     /// <param name="client">The chat client. The runtime takes ownership and disposes it once.</param>

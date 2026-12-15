@@ -135,6 +135,7 @@ public sealed partial class AgentRuntime : IAsyncDisposable
         ChannelOpenedTimeout = composition.ChannelOpenedTimeout;
         DefaultTransport = composition.DefaultTransport;
         ContentStore = composition.ContentStore;
+        Models = new RuntimeModels(composition.DeclaredModels, composition.HostServices?.GetService(typeof(TimeProvider)) as TimeProvider);
         _ownsSessionStore = composition.OwnsSessionStore;
         _ownsContentStore = composition.OwnsContentStore;
         ValidationLimits = composition.ValidationLimits;
@@ -233,6 +234,12 @@ public sealed partial class AgentRuntime : IAsyncDisposable
     internal SessionStoreOptions SessionStoreOptions { get; }
 
     internal IContentStore ContentStore { get; }
+
+    /// <summary>
+    /// Gets the model facts shared by every agent the runtime runs: the models the host declared and the input limits
+    /// learned from model calls (<see cref="AgentClientSet.GetModelAsync"/>).
+    /// </summary>
+    public RuntimeModels Models { get; }
 
     internal IAgentStore AgentStore => Catalog.Store;
 

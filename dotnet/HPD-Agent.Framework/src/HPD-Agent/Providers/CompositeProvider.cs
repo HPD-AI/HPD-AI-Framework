@@ -13,7 +13,8 @@ internal sealed class CompositeProvider :
     IProviderClientFactory<IImageGenerator>,
     IProviderClientFactory<IEmbeddingGenerator>,
     IProviderClientFactory<IHostedFileClient>,
-    IProviderClientFactory<IDecisionClient>
+    IProviderClientFactory<IDecisionClient>,
+    IProviderClientFactory<IModelCatalogClient>
 {
     private readonly List<IProvider> _providers = [];
 
@@ -67,6 +68,7 @@ internal sealed class CompositeProvider :
     ProviderClientCredentialBinding IProviderClientFactory<IEmbeddingGenerator>.ResolveCredentialBinding(ProviderClientBindingDescriptor descriptor) => ResolveBinding<IEmbeddingGenerator>(ProviderClientFamily.Embeddings, descriptor);
     ProviderClientCredentialBinding IProviderClientFactory<IHostedFileClient>.ResolveCredentialBinding(ProviderClientBindingDescriptor descriptor) => ResolveBinding<IHostedFileClient>(ProviderClientFamily.HostedFiles, descriptor);
     ProviderClientCredentialBinding IProviderClientFactory<IDecisionClient>.ResolveCredentialBinding(ProviderClientBindingDescriptor descriptor) => ResolveBinding<IDecisionClient>(ProviderClientFamily.Decision, descriptor);
+    ProviderClientCredentialBinding IProviderClientFactory<IModelCatalogClient>.ResolveCredentialBinding(ProviderClientBindingDescriptor descriptor) => ResolveBinding<IModelCatalogClient>(ProviderClientFamily.ModelCatalog, descriptor);
 
     ValueTask<ProviderClientConstruction<IChatClient>> IProviderClientFactory<IChatClient>.CreateAsync(ProviderClientConstructionContext context, CancellationToken cancellationToken) => CreateAsync<IChatClient>(ProviderClientFamily.Chat, context, cancellationToken);
     ValueTask<ProviderClientConstruction<ITextToSpeechClient>> IProviderClientFactory<ITextToSpeechClient>.CreateAsync(ProviderClientConstructionContext context, CancellationToken cancellationToken) => CreateAsync<ITextToSpeechClient>(ProviderClientFamily.TextToSpeech, context, cancellationToken);
@@ -76,6 +78,7 @@ internal sealed class CompositeProvider :
     ValueTask<ProviderClientConstruction<IEmbeddingGenerator>> IProviderClientFactory<IEmbeddingGenerator>.CreateAsync(ProviderClientConstructionContext context, CancellationToken cancellationToken) => CreateAsync<IEmbeddingGenerator>(ProviderClientFamily.Embeddings, context, cancellationToken);
     ValueTask<ProviderClientConstruction<IHostedFileClient>> IProviderClientFactory<IHostedFileClient>.CreateAsync(ProviderClientConstructionContext context, CancellationToken cancellationToken) => CreateAsync<IHostedFileClient>(ProviderClientFamily.HostedFiles, context, cancellationToken);
     ValueTask<ProviderClientConstruction<IDecisionClient>> IProviderClientFactory<IDecisionClient>.CreateAsync(ProviderClientConstructionContext context, CancellationToken cancellationToken) => CreateAsync<IDecisionClient>(ProviderClientFamily.Decision, context, cancellationToken);
+    ValueTask<ProviderClientConstruction<IModelCatalogClient>> IProviderClientFactory<IModelCatalogClient>.CreateAsync(ProviderClientConstructionContext context, CancellationToken cancellationToken) => CreateAsync<IModelCatalogClient>(ProviderClientFamily.ModelCatalog, context, cancellationToken);
 
     public IProviderErrorHandler CreateErrorHandler() => _providers[0].CreateErrorHandler();
 

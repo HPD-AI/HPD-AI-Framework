@@ -105,6 +105,7 @@ public static class ProviderClientConfigSnapshot
         VoiceActivityClientConfig => new VoiceActivityClientConfig(),
         EndOfTurnClientConfig => new EndOfTurnClientConfig(),
         DecisionClientConfig => new DecisionClientConfig(),
+        ModelCatalogClientConfig => new ModelCatalogClientConfig(),
         _ => new ProviderClientConfig()
     };
 
@@ -182,6 +183,10 @@ public static class ProviderClientConfigSnapshot
                 break;
             case (DecisionClientConfig value, DecisionClientConfig copy):
                 copy.ProviderOptions = value.ProviderOptions;
+                copy.Override = value.Override;
+                copy.Middleware = [.. value.Middleware ?? []];
+                break;
+            case (ModelCatalogClientConfig value, ModelCatalogClientConfig copy):
                 copy.Override = value.Override;
                 copy.Middleware = [.. value.Middleware ?? []];
                 break;

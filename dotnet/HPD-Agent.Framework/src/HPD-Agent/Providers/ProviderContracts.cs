@@ -171,7 +171,9 @@ public enum ProviderClientFamily
     /// <summary>Semantic end-of-turn detection.</summary>
     EndOfTurnDetection,
     /// <summary>Closed-form decisions: probabilities over yes/no, choice and score questions.</summary>
-    Decision
+    Decision,
+    /// <summary>Model details: limits, capabilities, pricing, and lifecycle (<see cref="IModelCatalogClient"/>).</summary>
+    ModelCatalog
 }
 
 /// <summary>Defines the ownership scope required by a provider client family.</summary>

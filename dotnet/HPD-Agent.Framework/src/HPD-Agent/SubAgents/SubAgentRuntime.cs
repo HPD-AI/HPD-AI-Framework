@@ -1754,6 +1754,7 @@ internal static class SubAgentRuntime
             ProviderClientFamily.VoiceActivityDetection => inheritance.VoiceActivityDetection,
             ProviderClientFamily.EndOfTurnDetection => inheritance.EndOfTurnDetection,
             ProviderClientFamily.Decision => inheritance.Decision,
+            ProviderClientFamily.ModelCatalog => inheritance.ModelCatalog,
             _ => ClientFamilyInheritanceMode.UseOwn
         };
     }

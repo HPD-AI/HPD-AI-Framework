@@ -84,6 +84,22 @@ public abstract class HookContext : IConfigContext
     /// </summary>
     public AgentClientSet? ClientSet => Base.ClientSet;
 
+    /// <summary>
+    /// Describes the model a client family uses in this run (<see cref="AgentClientSet.GetModelAsync"/>): limits,
+    /// capabilities, pricing, and lifecycle, each with its source. Null when the run has no client set, the family
+    /// has no client, or no model is known.
+    /// </summary>
+    /// <param name="family">The family whose model is described.</param>
+    /// <param name="modelName">The model, when it differs from the family's resolved model.</param>
+    /// <param name="cancellationToken">Cancels the lookup.</param>
+    public ValueTask<HPD.Agent.Providers.ModelDescriptor?> GetModelAsync(
+        HPD.Agent.Providers.ProviderClientFamily family,
+        string? modelName = null,
+        CancellationToken cancellationToken = default) =>
+        ClientSet is { } clients
+            ? clients.GetModelAsync(family, modelName, cancellationToken)
+            : ValueTask.FromResult<HPD.Agent.Providers.ModelDescriptor?>(null);
+
     /// <summary>Gets the input-scoped run configuration for direct subagent invocations.</summary>
     public IReadOnlyList<SubAgentRunConfig>? SubAgentRunConfigs => Base.SubAgentRunConfigs;
 

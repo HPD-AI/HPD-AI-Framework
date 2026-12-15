@@ -187,7 +187,8 @@ internal static class AgentRunConfigSnapshot
         HostedFiles = CloneClient<HostedFilesClientConfig>(source.HostedFiles),
         VoiceActivity = CloneClient<VoiceActivityClientConfig>(source.VoiceActivity),
         EndOfTurn = CloneClient<EndOfTurnClientConfig>(source.EndOfTurn),
-        Decision = CloneClient<DecisionClientConfig>(source.Decision)
+        Decision = CloneClient<DecisionClientConfig>(source.Decision),
+        ModelCatalog = CloneClient<ModelCatalogClientConfig>(source.ModelCatalog)
     };
 
     private static TConfig? CloneClient<TConfig>(TConfig? source)

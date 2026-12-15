@@ -17,6 +17,32 @@ dotnet add package HPD-Agent.ModelsDev
 - Optional HPD provider registration and authentication status
 - Provider models in a runtime's composition through `WithModelsDev`
 
+## The `modelsdev` model catalog provider
+
+`ModelsDevCatalogProvider` is the `modelsdev` provider. It implements only the `ModelCatalog` client family and needs no credentials. Select it as the catalog a run falls back on for model details that the model's own provider does not report:
+
+```csharp
+config.Clients.ModelCatalog = new ModelCatalogClientConfig
+{
+    Provider = new ProviderReference { Key = "modelsdev" }
+};
+
+// In a run: middleware, tools and harnesses read the same answer.
+var model = await context.GetModelAsync(ProviderClientFamily.Chat);
+var limit = model?.Limits?.EffectiveInputTokens;
+var price = model?.Pricing?.InputPerMillion;
+```
+
+Every value it returns is labelled `Cataloged`, with source `modelsdev` and the time the catalog snapshot was retrieved. Clients with the same settings share one `ModelsDevStore` per process. `ModelsDevCatalogProviderConfig` sets the catalog address, cache path, refresh interval, or cache-only mode.
+
+Outside a run, use `ModelsDevModelCatalogClient` over any `IModelsDevCatalog`:
+
+```csharp
+var catalog = new ModelsDevModelCatalogClient(new ModelsDevStore(new HttpClient()));
+await foreach (var model in catalog.ListModelsAsync(new ModelQuery { ProviderKey = "openai", Search = "gpt" }))
+    Console.WriteLine($"{model.Key.ModelName}: {model.Limits?.ContextWindow}");
+```
+
 ## Provider models in the runtime
 
 `WithModelsDev` lists each provider's models.dev models in `runtime.Composition.Providers`. The runtime reads the catalog once, when it is built; reading the composition afterwards reads nothing.

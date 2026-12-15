@@ -112,7 +112,8 @@ internal static class RunConfigData
         ["hostedFiles"] = value.HostedFiles.ToString(),
         ["voiceActivityDetection"] = value.VoiceActivityDetection.ToString(),
         ["endOfTurnDetection"] = value.EndOfTurnDetection.ToString(),
-        ["decision"] = value.Decision.ToString()
+        ["decision"] = value.Decision.ToString(),
+        ["modelCatalog"] = value.ModelCatalog.ToString()
     };
 
     // A family that is left out keeps its default.
@@ -135,6 +136,7 @@ internal static class RunConfigData
                 "voiceActivityDetection" => value with { VoiceActivityDetection = mode },
                 "endOfTurnDetection" => value with { EndOfTurnDetection = mode },
                 "decision" => value with { Decision = mode },
+                "modelCatalog" => value with { ModelCatalog = mode },
                 _ => throw new JsonException($"'{family}' is not a client family.")
             };
         }

@@ -659,6 +659,7 @@ internal sealed class EffectiveProviderClientConfigResolver
         VoiceActivityClientConfig => ProviderClientFamily.VoiceActivityDetection,
         EndOfTurnClientConfig => ProviderClientFamily.EndOfTurnDetection,
         DecisionClientConfig => ProviderClientFamily.Decision,
+        ModelCatalogClientConfig => ProviderClientFamily.ModelCatalog,
         _ => ProviderClientFamily.Chat
     };
 
@@ -674,6 +675,7 @@ internal sealed class EffectiveProviderClientConfigResolver
         ProviderClientFamily.VoiceActivityDetection => new VoiceActivityClientConfig(),
         ProviderClientFamily.EndOfTurnDetection => new EndOfTurnClientConfig(),
         ProviderClientFamily.Decision => new DecisionClientConfig(),
+        ProviderClientFamily.ModelCatalog => new ModelCatalogClientConfig(),
         _ => new ProviderClientConfig()
     };
 

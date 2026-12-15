@@ -21,6 +21,9 @@ public sealed class AgentClientSet : IAsyncDisposable
     private readonly Dictionary<ProviderClientFamily, Task<object?>> _resolved = [];
     private readonly Dictionary<ProviderClientFamily, object> _fixedClients = [];
     private readonly CancellationTokenSource _resolveCancellation = new();
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<ModelKey, ModelLayers> _modelLayers =
+        new(ModelKeyComparer.Instance);
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<(string, string, ProviderClientFamily), IModelCatalogClient?> _nativeCatalogs = new();
     private IReadOnlyList<IAsyncDisposable>? _leases;
     private AgentClientSetSource? _source;
     private Action<AgentClientSet>? _onDisposed;
@@ -227,6 +230,129 @@ public sealed class AgentClientSet : IAsyncDisposable
         AcquireSelectedFamilyAsync<IDecisionClient>(ProviderClientFamily.Decision, cancellationToken);
 
     /// <summary>
+    /// Gets the agent's fallback model catalog (<see cref="AgentClientsConfig.ModelCatalog"/>), or null when it has
+    /// none.
+    /// </summary>
+    public ValueTask<IModelCatalogClient?> GetModelCatalogClientAsync(CancellationToken cancellationToken = default) =>
+        AcquireSelectedFamilyAsync<IModelCatalogClient>(ProviderClientFamily.ModelCatalog, cancellationToken);
+
+    /// <summary>
+    /// Describes the model <paramref name="family"/> uses in this set: what the host declared, what the family's own
+    /// provider reports for this connection, what the runtime has observed, and what the fallback catalog
+    /// (<see cref="AgentClientsConfig.ModelCatalog"/>) lists, merged field by field.
+    /// </summary>
+    /// <param name="family">The family whose model is described.</param>
+    /// <param name="modelName">The model, when it differs from the family's resolved model, such as a request's own.</param>
+    /// <param name="cancellationToken">Cancels the lookup.</param>
+    /// <returns>
+    /// The descriptor, or null when the family has no client, its client names no provider, or no model is known.
+    /// </returns>
+    /// <remarks>
+    /// Limits resolve <c>Declared &gt; Native &gt; Observed &gt; Fallback</c>, every other field
+    /// <c>Declared &gt; Native &gt; Fallback</c>. A source that fails is recorded in
+    /// <see cref="ModelDescriptor.Diagnostics"/> and skipped; it never fails the caller. Answers are kept for the set's
+    /// life, except observed limits, which are read on every call so that a correction one run learns reaches every run.
+    /// </remarks>
+    public async ValueTask<ModelDescriptor?> GetModelAsync(
+        ProviderClientFamily family,
+        string? modelName = null,
+        CancellationToken cancellationToken = default)
+    {
+        if (await ResolveFamilyAsync<object>(family, cancellationToken).ConfigureAwait(false) is null)
+            return null;
+        if (GetExecutionIdentity(family) is not { } identity)
+            return null;
+        var name = string.IsNullOrWhiteSpace(modelName) ? identity.ModelName : modelName;
+        if (string.IsNullOrWhiteSpace(name))
+            return null;
+        var key = new ModelKey(identity.ProviderKey, identity.BackendKey, name);
+        var layers = _modelLayers.TryGetValue(key, out var cached)
+            ? cached
+            : await ReadModelLayersAsync(family, identity, key, cancellationToken).ConfigureAwait(false);
+        return ModelDescriptorMerge.Merge(
+            key,
+            layers.Declared,
+            layers.Native,
+            _source?.Models?.Observed.Get(key),
+            layers.Fallback,
+            layers.Diagnostics);
+    }
+
+    private async ValueTask<ModelLayers> ReadModelLayersAsync(
+        ProviderClientFamily family,
+        ProviderClientExecutionIdentity identity,
+        ModelKey key,
+        CancellationToken cancellationToken)
+    {
+        var diagnostics = new List<ModelCatalogDiagnostic>();
+        var failed = false;
+        var declared = _source?.Models?.Declared.Get(key);
+
+        ModelDescriptor? native = null;
+        try
+        {
+            if (await GetNativeModelCatalogAsync(family, identity, cancellationToken).ConfigureAwait(false) is { } catalog)
+                native = await catalog.GetModelAsync(key, cancellationToken).ConfigureAwait(false);
+        }
+        catch (Exception exception) when (exception is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
+        {
+            failed = true;
+            diagnostics.Add(new ModelCatalogDiagnostic(identity.ProviderKey, "model_catalog.source_failed",
+                $"The model catalog of provider '{identity.ProviderKey}' failed: {exception.Message}"));
+        }
+
+        ModelDescriptor? fallback = null;
+        var fallbackSource = ModelDescriptorMerge.FallbackSourceId;
+        try
+        {
+            if (await GetModelCatalogClientAsync(cancellationToken).ConfigureAwait(false) is { } catalog)
+            {
+                fallbackSource = GetExecutionIdentity(ProviderClientFamily.ModelCatalog)?.ProviderKey ?? fallbackSource;
+                fallback = await catalog.GetModelAsync(key, cancellationToken).ConfigureAwait(false);
+            }
+        }
+        catch (Exception exception) when (exception is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
+        {
+            failed = true;
+            diagnostics.Add(new ModelCatalogDiagnostic(fallbackSource, "model_catalog.source_failed",
+                $"The fallback model catalog failed: {exception.Message}"));
+        }
+
+        if (declared is null && native is null && fallback is null && !failed)
+            diagnostics.Add(new ModelCatalogDiagnostic(identity.ProviderKey, "model_catalog.model_unknown",
+                $"No source describes model '{key}': it is not declared, provider '{identity.ProviderKey}' has no " +
+                "model catalog that knows it, and no fallback catalog lists it."));
+
+        var layers = new ModelLayers(declared, native, fallback, diagnostics);
+        // A failed source is asked again next time; a complete answer is kept for the set's life.
+        if (!failed)
+            _modelLayers.TryAdd(key, layers);
+        return layers;
+    }
+
+    private async ValueTask<IModelCatalogClient?> GetNativeModelCatalogAsync(
+        ProviderClientFamily family,
+        ProviderClientExecutionIdentity identity,
+        CancellationToken cancellationToken)
+    {
+        if (_source is null)
+            return null;
+        var nativeKey = (identity.ProviderKey.ToLowerInvariant(), identity.BackendKey.ToLowerInvariant(), family);
+        if (_nativeCatalogs.TryGetValue(nativeKey, out var known))
+            return known;
+        lock (_lifetimeGate)
+            ObjectDisposedException.ThrowIf(_disposed || _disposeRequested && _borrowCount == 0, this);
+        var catalog = await _source.ResolveNativeModelCatalogAsync(family, identity, cancellationToken).ConfigureAwait(false);
+        return _nativeCatalogs.GetOrAdd(nativeKey, catalog);
+    }
+
+    private sealed record ModelLayers(
+        ModelDescriptor? Declared,
+        ModelDescriptor? Native,
+        ModelDescriptor? Fallback,
+        IReadOnlyList<ModelCatalogDiagnostic> Diagnostics);
+
+    /// <summary>
     /// Gets the agent's voice-activity component (<see cref="AgentClientsConfig.VoiceActivity"/>), or null when it has
     /// none. Its contract belongs to the provider package, so the caller names it.
     /// </summary>
@@ -374,4 +500,13 @@ internal abstract class AgentClientSetSource
         ProviderClientFamily family,
         CancellationToken cancellationToken)
         where TClient : class;
+
+    /// <summary>The runtime's model facts, or null for a set outside a runtime.</summary>
+    internal virtual RuntimeModels? Models => null;
+
+    /// <summary>The catalog of the provider serving <paramref name="family"/>, or null when it has none.</summary>
+    internal virtual ValueTask<IModelCatalogClient?> ResolveNativeModelCatalogAsync(
+        ProviderClientFamily family,
+        ProviderClientExecutionIdentity identity,
+        CancellationToken cancellationToken) => ValueTask.FromResult<IModelCatalogClient?>(null);
 }

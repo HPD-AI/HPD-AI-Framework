@@ -101,6 +101,14 @@ internal sealed partial class Agent
                 _ => await agent.ResolveRequestedFamilyAsync(
                     family, runConfig, leases, resolved, identities, cancellationToken).ConfigureAwait(false)
             };
+
+        internal override RuntimeModels? Models => agent.Runtime.Models;
+
+        internal override ValueTask<IModelCatalogClient?> ResolveNativeModelCatalogAsync(
+            ProviderClientFamily family,
+            ProviderClientExecutionIdentity identity,
+            CancellationToken cancellationToken) =>
+            agent.ResolveNativeModelCatalogAsync(family, runConfig, identity, leases, cancellationToken);
     }
 
     private readonly ConcurrentDictionary<Type, IAsyncDisposable> _componentManagers = new();
@@ -180,6 +188,10 @@ internal sealed partial class Agent
             family, runConfig.Clients.Decision,
             Config!.Clients.Decision?.Middleware,
             _decisionClientManager, leases, resolved, identities, cancellationToken).ConfigureAwait(false),
+        ProviderClientFamily.ModelCatalog => await ResolveFamilyAsync(
+            family, runConfig.Clients.ModelCatalog,
+            Config!.Clients.ModelCatalog?.Middleware,
+            _modelCatalogClientManager, leases, resolved, identities, cancellationToken).ConfigureAwait(false),
         _ => throw new ArgumentOutOfRangeException(nameof(family))
     };
 
@@ -191,21 +203,22 @@ internal sealed partial class Agent
         List<IAsyncDisposable> leases,
         ConcurrentDictionary<ProviderClientFamily, ProviderClientConfig> resolved,
         ConcurrentDictionary<ProviderClientFamily, ProviderClientExecutionIdentity> identities,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        AgentConfig? definition = null)
         where TClient : class
     {
         return await ResolveOwnFamilyAsync().ConfigureAwait(false);
 
         async ValueTask<TClient?> ResolveOwnFamilyAsync()
         {
+        var agent = definition ?? Config!;
         var runtimeOverride = GetOverride<TClient>(runConfig);
         if (runtimeOverride is not null)
             return InstallRunOverride(runtimeOverride, family, runConfig, leases, resolved, identities);
-        var agentOverride = GetOverride<TClient>(Config!.Clients.GetFamilyConfig(family));
+        var agentOverride = GetOverride<TClient>(agent.Clients.GetFamilyConfig(family));
         if (agentOverride is not null)
             return InstallAgentOverride(
-                agentOverride, family, Config.Clients.GetFamilyConfig(family), leases, resolved, identities);
-        var agent = Config!;
+                agentOverride, family, agent.Clients.GetFamilyConfig(family), leases, resolved, identities);
         if (runConfig is null && agent.Clients.GetFamilyConfig(family) is null &&
             !agent.ProviderDefaults.Any(value => value.Family == family))
             return null;
@@ -487,6 +500,7 @@ internal sealed partial class Agent
         EmbeddingsClientConfig value => value.Override as ClientOverride<TClient>,
         HostedFilesClientConfig value => value.Override as ClientOverride<TClient>,
         DecisionClientConfig value => value.Override as ClientOverride<TClient>,
+        ModelCatalogClientConfig value => value.Override as ClientOverride<TClient>,
         _ => null
     };
 

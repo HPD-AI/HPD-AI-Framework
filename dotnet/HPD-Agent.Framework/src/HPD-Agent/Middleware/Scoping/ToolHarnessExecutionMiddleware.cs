@@ -459,7 +459,8 @@ public sealed class ToolHarnessExecutionMiddleware : IAgentMiddleware
             agentResources: context.AgentResources,
             sessionId: context.Session?.Id,
             threadId: context.Thread?.Id,
-            canonicalWorkspaceIdentity: context.CanonicalWorkspaceIdentity);
+            canonicalWorkspaceIdentity: context.CanonicalWorkspaceIdentity,
+            clientSet: context.ClientSet);
     }
 
     private async ValueTask NotifyExpandedAsync(

@@ -141,6 +141,7 @@ public class AgentConfig
             HPD.Agent.Providers.ProviderClientFamily.VoiceActivityDetection => new VoiceActivityClientConfig(),
             HPD.Agent.Providers.ProviderClientFamily.EndOfTurnDetection => new EndOfTurnClientConfig(),
             HPD.Agent.Providers.ProviderClientFamily.Decision => new DecisionClientConfig(),
+            HPD.Agent.Providers.ProviderClientFamily.ModelCatalog => new ModelCatalogClientConfig(),
             _ => throw new ArgumentOutOfRangeException(nameof(family), family, "Unknown provider client family.")
         };
         Clients.SetFamilyConfig(family, config);
@@ -447,6 +448,8 @@ public class AgentClientsConfig
     public EndOfTurnClientConfig? EndOfTurn { get; set; }
     /// <summary>Gets or sets decision client selection.</summary>
     public DecisionClientConfig? Decision { get; set; }
+    /// <summary>Gets or sets the model catalog the run falls back on for model details.</summary>
+    public ModelCatalogClientConfig? ModelCatalog { get; set; }
     /// <summary>Gets the configuration stored for one provider client family.</summary>
     /// <param name="family">The family to inspect.</param>
     /// <returns>The configured family value, or <see langword="null"/> when absent.</returns>
@@ -463,6 +466,7 @@ public class AgentClientsConfig
             HPD.Agent.Providers.ProviderClientFamily.VoiceActivityDetection => VoiceActivity,
             HPD.Agent.Providers.ProviderClientFamily.EndOfTurnDetection => EndOfTurn,
             HPD.Agent.Providers.ProviderClientFamily.Decision => Decision,
+            HPD.Agent.Providers.ProviderClientFamily.ModelCatalog => ModelCatalog,
             _ => null
         };
 
@@ -505,6 +509,9 @@ public class AgentClientsConfig
                 break;
             case HPD.Agent.Providers.ProviderClientFamily.Decision:
                 Decision = RequireFamilyType<DecisionClientConfig>(config, family);
+                break;
+            case HPD.Agent.Providers.ProviderClientFamily.ModelCatalog:
+                ModelCatalog = RequireFamilyType<ModelCatalogClientConfig>(config, family);
                 break;
         }
     }

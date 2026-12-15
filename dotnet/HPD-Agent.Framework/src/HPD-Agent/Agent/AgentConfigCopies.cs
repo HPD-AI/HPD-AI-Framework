@@ -36,7 +36,8 @@ internal static class AgentConfigCopies
         ProviderClientFamily.HostedFiles,
         ProviderClientFamily.VoiceActivityDetection,
         ProviderClientFamily.EndOfTurnDetection,
-        ProviderClientFamily.Decision
+        ProviderClientFamily.Decision,
+        ProviderClientFamily.ModelCatalog
     ];
 
     /// <summary>Copies data deeply and keeps process-local members by reference.</summary>
@@ -317,6 +318,7 @@ internal static class AgentConfigCopies
         SpeechToTextClientConfig value => value.Override is not null,
         HostedFilesClientConfig value => value.Override is not null,
         DecisionClientConfig value => value.Override is not null,
+        ModelCatalogClientConfig value => value.Override is not null,
         _ => false
     };
 
@@ -330,6 +332,7 @@ internal static class AgentConfigCopies
         SpeechToTextClientConfig value => value.Middleware ?? [],
         HostedFilesClientConfig value => value.Middleware ?? [],
         DecisionClientConfig value => value.Middleware ?? [],
+        ModelCatalogClientConfig value => value.Middleware ?? [],
         _ => []
     };
 
@@ -376,6 +379,10 @@ internal static class AgentConfigCopies
                 value.Middleware = [];
                 break;
             case DecisionClientConfig value:
+                value.Override = null;
+                value.Middleware = [];
+                break;
+            case ModelCatalogClientConfig value:
                 value.Override = null;
                 value.Middleware = [];
                 break;

@@ -99,6 +99,8 @@ public static class ProviderRegistryExtensions
             return ProviderClientFamily.HostedFiles.ToString();
         if (providerType == typeof(IProviderClientFactory<Microsoft.Extensions.AI.IDecisionClient>))
             return ProviderClientFamily.Decision.ToString();
+        if (providerType == typeof(IProviderClientFactory<IModelCatalogClient>))
+            return ProviderClientFamily.ModelCatalog.ToString();
         return providerType.Name;
     }
 }
