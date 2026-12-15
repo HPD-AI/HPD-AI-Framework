@@ -268,8 +268,9 @@ internal static class ToolResultReducer
                     node = n.DeepClone();
                     break;
                 default:
-                    node = ToNodeWithLiveReferences(value);
-                    break;
+                    // Results reach the thread as text, JSON, or AI content (ToModelResult); an arbitrary live object
+                    // is not inspected, since that would need reflection serialization, which AOT forbids.
+                    return false;
             }
             if (node is null)
                 return false;
@@ -286,19 +287,6 @@ internal static class ToolResultReducer
             return false;
         }
     }
-
-    private static System.Text.Json.Nodes.JsonNode? ToNodeWithLiveReferences(object value)
-    {
-        if (value is IEnumerable<AIContent>)
-            return null;
-        return System.Text.Json.JsonSerializer.SerializeToNode(value, value.GetType(), ReferenceSerializerOptions);
-    }
-
-    private static readonly System.Text.Json.JsonSerializerOptions ReferenceSerializerOptions = new()
-    {
-        PropertyNamingPolicy = System.Text.Json.JsonNamingPolicy.CamelCase,
-        MaxDepth = 64
-    };
 
     private static System.Text.Json.Nodes.JsonNode? Redact(System.Text.Json.Nodes.JsonNode? node, List<ReferenceInfo> refs)
     {

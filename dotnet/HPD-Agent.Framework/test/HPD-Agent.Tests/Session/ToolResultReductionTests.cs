@@ -288,10 +288,13 @@ public sealed class ToolResultReductionTests
     }
 
     [Fact]
-    public void LiveContentReferenceObjectInsideAContainer_IsCarried()
+    public void ArbitraryLiveObjectHoldingAReference_IsNotInspectedByReflection()
     {
+        // Results reach the thread as text, JSON or AI content. A live object is not walked by reflection (AOT),
+        // so it is reduced like any other large result and no reference list is built.
         var outcome = ReduceOld(HistoryWith(new Dictionary<string, object?> { ["log"] = Big, ["output"] = Ref("cnt-live", "stdout") }));
-        ((string)ResultOf(outcome)!).Should().Contain("contentId=cnt-live").And.Contain("stdout (");
+        outcome.ReducedResults.Should().Be(1);
+        ((string)ResultOf(outcome)!).Should().NotContain("Content references");
     }
 
     [Fact]
