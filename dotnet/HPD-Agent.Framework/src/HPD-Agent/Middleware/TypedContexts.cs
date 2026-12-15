@@ -218,6 +218,12 @@ public sealed class BeforeIterationContext : HookContext
     private readonly Action<IReadOnlyList<ChatMessage>>? _replaceHistory;
 
     /// <summary>
+    /// Set when this pass re-runs an iteration whose provider call was rejected as exceeding the model's context
+    /// window (059 'Overflow backstop'). Only the compaction middleware reads it.
+    /// </summary>
+    internal ContextOverflowRecovery? Overflow { get; set; }
+
+    /// <summary>
     /// Chat options for this LLM call.
     ///   Always available (never NULL)
     /// MUTABLE - modify tools, instructions, temperature
@@ -304,6 +310,22 @@ public sealed class BeforeIterationContext : HookContext
         Options = options ?? throw new ArgumentNullException(nameof(options));
         RunConfig = runConfig ?? throw new ArgumentNullException(nameof(runConfig));
     }
+}
+
+/// <summary>
+/// The state of one overflow recovery: the context-window failure the provider reported for an iteration's model
+/// call, and whether a middleware made room for a single retry (059 'Overflow backstop').
+/// </summary>
+internal sealed class ContextOverflowRecovery(Exception failure)
+{
+    /// <summary>The provider's original failure, surfaced unchanged when nothing could be recovered.</summary>
+    public Exception Failure { get; } = failure;
+
+    /// <summary>True once compaction replaced the history, so the iteration's call can be retried.</summary>
+    public bool Recovered { get; private set; }
+
+    /// <summary>Records that the history was reduced and the call may be retried.</summary>
+    public void MarkRecovered() => Recovered = true;
 }
 
 /// <summary>

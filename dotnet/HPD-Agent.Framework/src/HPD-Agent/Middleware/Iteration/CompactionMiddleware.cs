@@ -21,6 +21,11 @@ public sealed class CompactionMiddleware : IAgentMiddleware
         var automatic = context.RunConfig.Compaction is { } runPolicy ? runPolicy.Automatic : Config.Automatic;
         if (automatic is null || context.Thread is null)
             return;
+        if (context.Overflow is { } overflow)
+        {
+            await RecoverFromOverflowAsync(context, automatic, overflow, cancellationToken).ConfigureAwait(false);
+            return;
+        }
 
         // A percentage resolves against the model this iteration is sent to; an unknown model falls back.
         var trigger = automatic.Trigger;
@@ -127,6 +132,81 @@ public sealed class CompactionMiddleware : IAgentMiddleware
             });
         }
     }
+
+    /// <summary>
+    /// The overflow backstop (059): the provider rejected this iteration's request as larger than the model's context
+    /// window and the stated limit is already recorded, so the budget resolved here is the corrected one. Compacts
+    /// once without evaluating the trigger, with the protected tail reduced to the current turn, and marks the
+    /// recovery so the loop retries the call once. Nothing is marked when compaction selects nothing or fails under
+    /// <see cref="CompactionFailurePolicy.Continue"/>; the loop then surfaces the provider's original error.
+    /// </summary>
+    private async Task RecoverFromOverflowAsync(
+        BeforeIterationContext context,
+        AutomaticCompactionPolicy automatic,
+        ContextOverflowRecovery overflow,
+        CancellationToken cancellationToken)
+    {
+        var usableBudget = await ResolveUsableBudgetAsync(context, cancellationToken).ConfigureAwait(false);
+        var anchor = await context.Base.ResolveLatestAnchorAsync(cancellationToken).ConfigureAwait(false);
+        var measure = CreateMeasure(context, anchor);
+        var plan = CreatePlan(context, automatic, usableBudget, measure);
+        // With a known budget the request must end up inside it, whatever the policy's own target says.
+        if (plan.TargetTokens is null && usableBudget is { } budget)
+            plan = plan with { TargetTokens = budget / 2 };
+        var specification = ReduceProtectedTail(automatic.Compaction);
+
+        ThreadCompactionExecutionResult result;
+        try
+        {
+            await using var chatLease = await ResolveChatClientAsync(
+                context, specification, cancellationToken).ConfigureAwait(false);
+            var summarizerOptions = CreateSummarizerOptions(chatLease?.Handle.ResolvedConfig as ChatClientConfig);
+            var engineContext = new ThreadCompactionContext(
+                context.Thread!,
+                context.Messages,
+                context.Base.ThreadEvents,
+                chatLease?.Client,
+                summarizerOptions,
+                SummarizerIdentity: chatLease?.Handle.ExecutionIdentity)
+            {
+                SummarizerEvidenceCharacterBudget = await ResolveEvidenceBudgetAsync(
+                    context, specification, chatLease, summarizerOptions, cancellationToken).ConfigureAwait(false),
+                Automatic = plan
+            };
+            result = await Engine.ExecuteAsync(
+                    engineContext,
+                    specification,
+                    context.AgentName,
+                    context.Iteration,
+                    CompactionOrigin.Overflow,
+                    // The call has to be retried, so a stop-after-compaction policy does not apply to the backstop.
+                    CompactionContinuation.Continue,
+                    cancellationToken)
+                .ConfigureAwait(false);
+        }
+        catch (Exception) when (
+            automatic.OnFailure == CompactionFailurePolicy.Continue &&
+            !cancellationToken.IsCancellationRequested)
+        {
+            // The engine publishes Failed itself; the provider's original error surfaces.
+            return;
+        }
+        if (result.Compaction is not { } prepared)
+            return;
+        context.ReplaceHistory(prepared.ResultingMessages);
+        context.Messages.Clear();
+        context.Messages.AddRange(prepared.ResultingMessages);
+        overflow.MarkRecovered();
+    }
+
+    /// <summary>
+    /// The backstop protects only the current turn's user group and newest tool-call groups: a policy that keeps
+    /// several previous turns keeps one, since those turns are what overflowed the model.
+    /// </summary>
+    private static CompactionSpecification ReduceProtectedTail(CompactionSpecification specification) =>
+        specification.Preservation is PreservePreviousTurns { Count: > 1 }
+            ? specification with { Preservation = new PreservePreviousTurns(1) }
+            : specification;
 
     /// <summary>
     /// Describes the request an automatic compaction runs for: the model, its budget, the size selection reduces to

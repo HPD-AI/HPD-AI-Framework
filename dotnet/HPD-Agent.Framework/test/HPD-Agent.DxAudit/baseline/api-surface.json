@@ -3,9 +3,9 @@
   "MethodCount": 5949,
   "ConstructorCount": 1018,
   "PropertyCount": 5394,
-  "FieldCount": 1054,
+  "FieldCount": 1055,
   "EventCount": 1,
-  "Fingerprint": "a16be6799489422e4276ef22e8137151fb7b4d7598a2a3a2f251479a6e33b759",
+  "Fingerprint": "0998953d356b3fbbff590fa940f63d0efa336f13380d7e95d527179199cbfe14",
   "Types": [
     {
       "FullName": "AIDescriptionAttribute",
@@ -9380,7 +9380,8 @@
         "System.String[]System.Int32 value__",
         "System.String[]const HPD.Agent.CompactionOrigin Automatic = 0",
         "System.String[]const HPD.Agent.CompactionOrigin Explicit = 1",
-        "System.String[]const HPD.Agent.CompactionOrigin Fork = 2"
+        "System.String[]const HPD.Agent.CompactionOrigin Fork = 2",
+        "System.String[]const HPD.Agent.CompactionOrigin Overflow = 3"
       ],
       "Events": []
     },

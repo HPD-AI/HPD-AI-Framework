@@ -142,6 +142,9 @@ public sealed class CompactionMiddlewareTests
         public Exception? Throw { get; init; }
         public int ExecuteCalls { get; private set; }
         public ThreadCompactionContext? LastContext { get; private set; }
+        public CompactionOrigin? LastOrigin { get; private set; }
+        public CompactionSpecification? LastSpecification { get; private set; }
+        public CompactionContinuation? LastContinuation { get; private set; }
 
         public ValueTask<ThreadCompactionExecutionResult> ExecuteAsync(
             ThreadCompactionContext context, CompactionSpecification specification, string agentName,
@@ -150,6 +153,9 @@ public sealed class CompactionMiddlewareTests
         {
             ExecuteCalls++;
             LastContext = context;
+            LastOrigin = origin;
+            LastSpecification = specification;
+            LastContinuation = continuation;
             if (Throw is not null)
                 throw Throw;
             var evt = new CompactionEvent(agentName, iteration, CompactionStatus.Skipped,

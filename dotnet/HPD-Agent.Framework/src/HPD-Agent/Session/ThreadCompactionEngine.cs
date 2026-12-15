@@ -15,7 +15,13 @@ public enum CompactionOrigin
 {
     Automatic,
     Explicit,
-    Fork
+    Fork,
+
+    /// <summary>
+    /// Automatic compaction run because a provider rejected the iteration's request as too large for the model's
+    /// context window, against the limit the error stated (059 'Overflow backstop').
+    /// </summary>
+    Overflow
 }
 
 [HPD.Agent.Serialization.DurableEvent(Required = true)]
@@ -175,7 +181,8 @@ public sealed partial class ThreadCompactionEngine : IThreadCompactionEngine
         ArgumentException.ThrowIfNullOrWhiteSpace(agentName);
 
         var originalMessageCount = context.ModelHistory.Count;
-        var plan = origin == CompactionOrigin.Automatic ? context.Automatic : null;
+        // A backstop compaction after a provider overflow plans and announces like an automatic one.
+        var plan = origin is CompactionOrigin.Automatic or CompactionOrigin.Overflow ? context.Automatic : null;
         var before = MeasureRequest(context, plan, context.ModelHistory);
         // Every event of this compaction reports the same measurement, model and budget (059 'Compaction events').
         CompactionEvent Stamp(CompactionEvent evt) => evt with
@@ -186,7 +193,9 @@ public sealed partial class ThreadCompactionEngine : IThreadCompactionEngine
         };
         var summarizer = DescribeSummarizer(context, specification.Strategy);
         var startedAt = DateTimeOffset.UtcNow;
-        var automatic = origin == CompactionOrigin.Automatic;
+        var automatic = origin is CompactionOrigin.Automatic or CompactionOrigin.Overflow;
+        // Skip suppression and failure counting belong to the every-iteration trigger path, not to a one-off backstop.
+        var scheduled = origin == CompactionOrigin.Automatic;
         var started = false;
         async ValueTask PublishStartedAsync(CancellationToken token)
         {
@@ -236,7 +245,7 @@ public sealed partial class ThreadCompactionEngine : IThreadCompactionEngine
                     Continuation: continuation,
                     Origin: origin,
                     Summarizer: summarizer));
-                if (!automatic || !IsRepeatedSkip(context.Thread, outcome.SkipSignature))
+                if (!scheduled || !IsRepeatedSkip(context.Thread, outcome.SkipSignature))
                     await PublishLifecycleAsync(context, skipped, cancellationToken).ConfigureAwait(false);
                 return new ThreadCompactionExecutionResult(null, null, skipped);
             }
@@ -283,7 +292,7 @@ public sealed partial class ThreadCompactionEngine : IThreadCompactionEngine
                 Continuation: continuation,
                 Origin: origin,
                 Summarizer: summarizer,
-                Repeated: automatic && RecordFailure(context.Thread) >= RepeatedFailureThreshold));
+                Repeated: scheduled && RecordFailure(context.Thread) >= RepeatedFailureThreshold));
             await PublishLifecycleAsync(context, failed, CancellationToken.None).ConfigureAwait(false);
             throw;
         }

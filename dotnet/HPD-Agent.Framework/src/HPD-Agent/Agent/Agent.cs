@@ -263,29 +263,31 @@ internal sealed partial class Agent : IAsyncDisposable
     /// Records the input limit a provider's context-window error states as an upper bound on the model's limit.
     /// Best effort: it never throws and never changes the failure.
     /// </summary>
-    internal void RecordStatedInputLimit(Exception failure, string providerKey, string backendKey, string? modelName)
+    /// <returns>True when the provider classifies the failure as a context-window overflow.</returns>
+    internal bool RecordStatedInputLimit(Exception failure, string providerKey, string backendKey, string? modelName)
     {
         try
         {
-            if (failure is OperationCanceledException || string.IsNullOrWhiteSpace(modelName) ||
-                string.IsNullOrWhiteSpace(providerKey))
-                return;
-            var models = Runtime?.Models;
-            if (models is null)
-                return;
+            if (failure is OperationCanceledException || string.IsNullOrWhiteSpace(providerKey))
+                return false;
             var handler = _providerRegistry?.GetProvider(providerKey)?.CreateErrorHandler()
                 ?? new ErrorHandling.GenericErrorHandler();
             var details = handler.ParseError(failure);
             if (details is not { Category: ErrorHandling.ErrorCategory.ContextWindow })
-                return;
+                return false;
+            var models = Runtime?.Models;
+            if (models is null || string.IsNullOrWhiteSpace(modelName))
+                return true;
             var limit = details.StatedInputLimit ?? ErrorHandling.StatedLimitParser.TryParseInputLimit(details.Message);
             if (limit is > 0)
                 models.Observed.RecordStatedLimit(
                     new Providers.ModelKey(providerKey, backendKey, modelName), limit.Value, providerKey);
+            return true;
         }
         catch
         {
             // Observed limits are advisory; the original failure must surface unchanged.
+            return false;
         }
     }
 
@@ -4062,6 +4064,16 @@ internal sealed partial class Agent : IAsyncDisposable
                     // (sharedMessages, which is also state.CurrentMessages). Middleware edits to
                     // BeforeIterationContext.Messages affect this iteration's request only; a middleware that
                     // changes the working history calls BeforeIterationContext.ReplaceHistory.
+                    // Overflow backstop (059): a context-window rejection that happens before the call produced any
+                    // output re-runs this iteration once, after BeforeIteration compacted the history.
+                    ContextOverflowRecovery? overflowRecovery = null;
+                    Exception? overflowFailure = null;
+                    var overflowRetried = false;
+                    var logicalModelOperationId = Guid.NewGuid().ToString("N");
+                    var physicalModelAttempt = 0;
+
+                overflowRetry:;
+                    overflowFailure = null;
                     IEnumerable<ChatMessage> messagesToSend;
                     var modelVisibleMessages = new List<ChatMessage>(sharedMessages);
 
@@ -4097,10 +4109,19 @@ internal sealed partial class Agent : IAsyncDisposable
                             sharedMessages.AddRange(snapshot);
                         });
 
+                    beforeIterationContext.Overflow = overflowRecovery;
+
                     // EXECUTE BEFORE ITERATION MIDDLEWARES
                     await turnPipeline.ExecuteBeforeIterationAsync(
                         beforeIterationContext,
                         effectiveCancellationToken).ConfigureAwait(false);
+
+                    // Nothing was made room for: the provider's own error is the result, unchanged.
+                    if (overflowRecovery is { Recovered: false })
+                    {
+                        errorScope.Source = ErrorSource.ModelCall;
+                        System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(overflowRecovery.Failure).Throw();
+                    }
 
                     // V2: State updates are immediate - no GetPendingState() needed!
                     state = agentContext.State;
@@ -4140,8 +4161,6 @@ internal sealed partial class Agent : IAsyncDisposable
                     bool reasoningMessageStarted = false;
                     Middleware.AgentModelTurnRequest? currentModelRequest = null;
                     Middleware.IAgentModelTurnExecutor? currentModelTurnExecutor = null;
-                    var logicalModelOperationId = Guid.NewGuid().ToString("N");
-                    var physicalModelAttempt = 0;
 
                     // Execute LLM call (unless skipped by Middleware)
 
@@ -4287,7 +4306,8 @@ internal sealed partial class Agent : IAsyncDisposable
                             CallSession = selectedTransport is Middleware.AgentModelTransport.Realtime
                                 ? realtimeCallSession
                                 : null,
-                            ReplyMessageId = assistantMessageId
+                            ReplyMessageId = assistantMessageId,
+                            AttemptKind = overflowRetried ? ProviderAttemptKind.Retry : ProviderAttemptKind.Initial
                         };
 
                         var modelTurnExecutor = selectedTransport is Middleware.AgentModelTransport.Realtime
@@ -4487,6 +4507,7 @@ internal sealed partial class Agent : IAsyncDisposable
                                         selectedIdentity.ProviderKey,
                                         request.Options.ModelId ?? selectedIdentity.ModelName)
                                     : null;
+                            var attemptYielded = false;
                             await using var attemptEnumerator = (prepared?.ReadAsync(attemptCancellationToken)
                                     ?? modelTurnExecutor.RunAsync(request, attemptCancellationToken))
                                 .GetAsyncEnumerator(attemptCancellationToken);
@@ -4517,7 +4538,7 @@ internal sealed partial class Agent : IAsyncDisposable
                                             transcription.Usage, selected?.Provider?.Key, selected?.ModelName, itemId));
                                     }
                                     transcriptionAttempts.Clear();
-                                    RecordStatedInputLimit(
+                                    var contextWindowFailure = RecordStatedInputLimit(
                                         failure,
                                         selectedIdentity.ProviderKey,
                                         selectedIdentity.BackendKey,
@@ -4531,6 +4552,18 @@ internal sealed partial class Agent : IAsyncDisposable
                                         usageAccumulator?.Usage, selected?.Provider?.Key, attemptModelId, attemptResponseId,
                                         request.AttemptKind, null)
                                     { TraceId = traceId, SpanId = iterSpanId, ParentSpanId = turnSpanId });
+                                    // A request rejected as too large, before the call produced anything, is recovered
+                                    // by the iteration (compact, retry once) when automatic compaction is configured.
+                                    if (contextWindowFailure && !attemptYielded && !overflowRetried &&
+                                        family is ProviderClientFamily.Chat && thread is not null &&
+                                        request.AttemptKind is ProviderAttemptKind.Initial or ProviderAttemptKind.Retry &&
+                                        (effectiveRunConfig.Compaction is { } overflowRunPolicy
+                                            ? overflowRunPolicy.Automatic
+                                            : Config?.Compaction?.Automatic) is not null)
+                                    {
+                                        overflowFailure = failure;
+                                        yield break;
+                                    }
                                     System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(failure).Throw();
                                 }
 
@@ -4613,6 +4646,7 @@ internal sealed partial class Agent : IAsyncDisposable
                                         transcriptionAttempts.Remove(itemId);
                                     }
                                 }
+                                attemptYielded = true;
                                 yield return current;
                             }
                         }
@@ -4959,6 +4993,19 @@ internal sealed partial class Agent : IAsyncDisposable
                         }
 
                     } // End of else block (LLM call not skipped)
+
+                    if (overflowFailure is not null)
+                    {
+                        // The failed attempt is accounted like any other before the iteration re-runs.
+                        foreach (var failedAttempt in accountingBridge?.DrainTerminals() ?? [])
+                        {
+                            agentContext.ObserveAnchorCandidate(failedAttempt);
+                            yield return failedAttempt;
+                        }
+                        overflowRetried = true;
+                        overflowRecovery = new ContextOverflowRecovery(overflowFailure);
+                        goto overflowRetry;
+                    }
 
                     // Close the message if we started one (applies to both middleware and normal flow)
                     if (messageStarted)
