@@ -1,8 +1,8 @@
 {
   "irVersion": "1.0",
   "generatorVersion": "0.1.0",
-  "sourceOpenApiSha256": "sha256:9e800071a4656a5948e1ab2dfb0fad6274a953497d4338ce8afa7fa93ffb83e6",
-  "eventDigest": "0719ad5e16447758bc2c051d8fa5ebb983c1b7d8f839076057a8f8c2164e0372",
+  "sourceOpenApiSha256": "sha256:a4faa1faaeb5e8da556e60a051677988d84cd84e2230f40e825bf5fee38acb66",
+  "eventDigest": "38d01cd25c47328591c1a52eeacf3c55447ebc1a41113fc294589bfd9128d58c",
   "inputDigest": "sha256:6601e6f18271d0f5d8ef8d892588718b871a52a093a10a0044a8c2b63d3fe093",
   "api": {
     "title": "HPD Agent API",
@@ -2279,6 +2279,15 @@
               "nullable": true,
               "reference": "#/components/schemas/Inline_AgentClientsConfig_decision"
             }
+          },
+          {
+            "name": "modelCatalog",
+            "required": false,
+            "type": {
+              "kind": "reference",
+              "nullable": true,
+              "reference": "#/components/schemas/Inline_AgentClientsConfig_modelCatalog"
+            }
           }
         ],
         "objectModel": true
@@ -4363,6 +4372,68 @@
             }
           },
           {
+            "name": "whenLimitsUnknown",
+            "required": false,
+            "type": {
+              "kind": "union",
+              "nullable": true,
+              "objectModel": true,
+              "composition": "anyOf",
+              "branches": [
+                {
+                  "kind": "reference",
+                  "nullable": false,
+                  "reference": "#/components/schemas/Inline_AutomaticCompactionPolicy_whenLimitsUnknown_anyOf_0"
+                },
+                {
+                  "kind": "reference",
+                  "nullable": false,
+                  "reference": "#/components/schemas/Inline_AutomaticCompactionPolicy_whenLimitsUnknown_anyOf_1"
+                },
+                {
+                  "kind": "reference",
+                  "nullable": false,
+                  "reference": "#/components/schemas/Inline_AutomaticCompactionPolicy_whenLimitsUnknown_anyOf_2"
+                }
+              ],
+              "annotations": {
+                "discriminator": {
+                  "propertyName": "$type",
+                  "mapping": {
+                    "turnCount": "#/components/schemas/CompactionTriggerTurnCountCompactionTrigger",
+                    "inputTokens": "#/components/schemas/CompactionTriggerInputTokenCompactionTrigger",
+                    "contextPercentage": "#/components/schemas/CompactionTriggerContextPercentageCompactionTrigger"
+                  }
+                }
+              }
+            }
+          },
+          {
+            "name": "target",
+            "required": false,
+            "type": {
+              "kind": "union",
+              "nullable": true,
+              "objectModel": true,
+              "composition": "anyOf",
+              "branches": [
+                {
+                  "kind": "reference",
+                  "nullable": false,
+                  "reference": "#/components/schemas/Inline_AutomaticCompactionPolicy_target_anyOf_0"
+                }
+              ],
+              "annotations": {
+                "discriminator": {
+                  "propertyName": "$type",
+                  "mapping": {
+                    "contextPercentage": "#/components/schemas/CompactionTargetContextPercentageCompactionTarget"
+                  }
+                }
+              }
+            }
+          },
+          {
             "name": "compaction",
             "required": true,
             "type": {
@@ -4373,6 +4444,15 @@
           },
           {
             "name": "continuation",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "integer",
+              "nullable": true
+            }
+          },
+          {
+            "name": "onFailure",
             "required": false,
             "type": {
               "kind": "primitive",
@@ -7002,6 +7082,30 @@
       }
     },
     {
+      "componentId": "CompactionTarget",
+      "schema": {
+        "kind": "union",
+        "nullable": false,
+        "objectModel": true,
+        "composition": "anyOf",
+        "branches": [
+          {
+            "kind": "reference",
+            "nullable": false,
+            "reference": "#/components/schemas/Inline_CompactionTarget_anyOf_0"
+          }
+        ],
+        "annotations": {
+          "discriminator": {
+            "propertyName": "$type",
+            "mapping": {
+              "contextPercentage": "#/components/schemas/CompactionTargetContextPercentageCompactionTarget"
+            }
+          }
+        }
+      }
+    },
+    {
       "componentId": "CompactionTrigger",
       "schema": {
         "kind": "union",
@@ -7310,24 +7414,11 @@
       }
     },
     {
-      "componentId": "ContextPercentageCompactionTrigger",
+      "componentId": "ContextPercentageCompactionTarget",
       "schema": {
         "kind": "object",
         "nullable": false,
         "properties": [
-          {
-            "name": "totalInputTokens",
-            "required": true,
-            "type": {
-              "kind": "primitive",
-              "primitive": "integer",
-              "format": "int64",
-              "nullable": false,
-              "annotations": {
-                "pattern": "^-?(?:0|[1-9]\\d*)$"
-              }
-            }
-          },
           {
             "name": "percentage",
             "required": true,
@@ -7343,8 +7434,33 @@
           }
         ],
         "requiredProperties": [
-          "percentage",
-          "totalInputTokens"
+          "percentage"
+        ],
+        "objectModel": true
+      }
+    },
+    {
+      "componentId": "ContextPercentageCompactionTrigger",
+      "schema": {
+        "kind": "object",
+        "nullable": false,
+        "properties": [
+          {
+            "name": "percentage",
+            "required": true,
+            "type": {
+              "kind": "primitive",
+              "primitive": "number",
+              "format": "double",
+              "nullable": false,
+              "annotations": {
+                "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d\u002B)?(?:[eE][\u002B-]?\\d\u002B)?$"
+              }
+            }
+          }
+        ],
+        "requiredProperties": [
+          "percentage"
         ],
         "objectModel": true
       }
@@ -12877,6 +12993,15 @@
             }
           },
           {
+            "name": "anchor",
+            "required": false,
+            "type": {
+              "kind": "reference",
+              "nullable": true,
+              "reference": "#/components/schemas/Inline_HPD.Agent.AgentTurnFinishedEvent_anchor"
+            }
+          },
+          {
             "name": "kind",
             "required": false,
             "type": {
@@ -13067,7 +13192,7 @@
         ],
         "objectModel": true,
         "annotations": {
-          "x-hpd-event-contract-digest": "e34da76b8e2875466e6372b67a727cd4bfd93be6375d6e7c4b7f4270fc26886e",
+          "x-hpd-event-contract-digest": "96b6be8c113d0ebd3403bd167fc2d59aefbdefc8c2d32a757ab9a6e7d3159c57",
           "x-hpd-event-discriminator": "AGENT_TURN_FINISHED",
           "x-hpd-event-durability": "Durable",
           "x-hpd-event-family": "turn",
@@ -28789,7 +28914,7 @@
         ],
         "objectModel": true,
         "annotations": {
-          "x-hpd-event-contract-digest": "8b0e87530133dd4eb2c457fbd46d9fe14a35bb17a36891a8e9e0abf94a03479f",
+          "x-hpd-event-contract-digest": "5c06970413c8aaaeffda1535ed2c195e452892e2ba6f91f4adc882a9d3e753f9",
           "x-hpd-event-discriminator": "PROVIDER_OPERATION_USAGE",
           "x-hpd-event-durability": "Durable",
           "x-hpd-event-family": "provider",
@@ -45855,6 +45980,288 @@
       }
     },
     {
+      "componentId": "Inline_AgentClientsConfig_modelCatalog",
+      "schema": {
+        "kind": "object",
+        "nullable": true,
+        "properties": [
+          {
+            "name": "provider",
+            "required": false,
+            "type": {
+              "kind": "reference",
+              "nullable": true,
+              "reference": "#/components/schemas/Inline_AgentClientsConfig_modelCatalog_provider"
+            }
+          },
+          {
+            "name": "modelName",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": true
+            }
+          },
+          {
+            "name": "endpoint",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": true
+            }
+          },
+          {
+            "name": "customHeaders",
+            "required": false,
+            "type": {
+              "kind": "map",
+              "nullable": true,
+              "valueType": {
+                "kind": "primitive",
+                "primitive": "string",
+                "nullable": false
+              },
+              "objectModel": true
+            }
+          }
+        ],
+        "objectModel": true
+      }
+    },
+    {
+      "componentId": "Inline_AgentClientsConfig_modelCatalog_provider",
+      "schema": {
+        "kind": "object",
+        "nullable": true,
+        "properties": [
+          {
+            "name": "key",
+            "required": true,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": false
+            }
+          },
+          {
+            "name": "backend",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": true
+            }
+          },
+          {
+            "name": "authentication",
+            "required": false,
+            "type": {
+              "kind": "union",
+              "nullable": true,
+              "objectModel": true,
+              "composition": "anyOf",
+              "branches": [
+                {
+                  "kind": "reference",
+                  "nullable": false,
+                  "reference": "#/components/schemas/Inline_AgentClientsConfig_modelCatalog_provider_authentication_anyOf_0"
+                },
+                {
+                  "kind": "reference",
+                  "nullable": false,
+                  "reference": "#/components/schemas/Inline_AgentClientsConfig_modelCatalog_provider_authentication_anyOf_1"
+                },
+                {
+                  "kind": "reference",
+                  "nullable": false,
+                  "reference": "#/components/schemas/Inline_AgentClientsConfig_modelCatalog_provider_authentication_anyOf_2"
+                },
+                {
+                  "kind": "reference",
+                  "nullable": false,
+                  "reference": "#/components/schemas/Inline_AgentClientsConfig_modelCatalog_provider_authentication_anyOf_3"
+                }
+              ],
+              "annotations": {
+                "discriminator": {
+                  "propertyName": "type",
+                  "mapping": {
+                    "api-key": "#/components/schemas/ProviderAuthenticationApiKeyProviderAuthentication",
+                    "oauth": "#/components/schemas/ProviderAuthenticationOAuthProviderAuthentication",
+                    "external-identity": "#/components/schemas/ProviderAuthenticationExternalIdentityProviderAuthentication",
+                    "anonymous": "#/components/schemas/ProviderAuthenticationAnonymousProviderAuthentication"
+                  }
+                }
+              }
+            }
+          }
+        ],
+        "requiredProperties": [
+          "key"
+        ],
+        "objectModel": true
+      }
+    },
+    {
+      "componentId": "Inline_AgentClientsConfig_modelCatalog_provider_authentication_anyOf_0",
+      "schema": {
+        "kind": "object",
+        "nullable": false,
+        "properties": [
+          {
+            "name": "type",
+            "required": true,
+            "type": {
+              "kind": "enum",
+              "nullable": false,
+              "enumValues": [
+                "api-key"
+              ]
+            }
+          },
+          {
+            "name": "secretKey",
+            "required": true,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": false
+            }
+          }
+        ],
+        "requiredProperties": [
+          "secretKey",
+          "type"
+        ],
+        "objectModel": true
+      }
+    },
+    {
+      "componentId": "Inline_AgentClientsConfig_modelCatalog_provider_authentication_anyOf_1",
+      "schema": {
+        "kind": "object",
+        "nullable": false,
+        "properties": [
+          {
+            "name": "type",
+            "required": true,
+            "type": {
+              "kind": "enum",
+              "nullable": false,
+              "enumValues": [
+                "oauth"
+              ]
+            }
+          },
+          {
+            "name": "accountId",
+            "required": true,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": false
+            }
+          },
+          {
+            "name": "scopes",
+            "required": false,
+            "type": {
+              "kind": "array",
+              "nullable": true,
+              "itemType": {
+                "kind": "primitive",
+                "primitive": "string",
+                "nullable": false
+              }
+            }
+          },
+          {
+            "name": "authorizationProfile",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": true
+            }
+          },
+          {
+            "name": "storeKey",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": true
+            }
+          }
+        ],
+        "requiredProperties": [
+          "accountId",
+          "type"
+        ],
+        "objectModel": true
+      }
+    },
+    {
+      "componentId": "Inline_AgentClientsConfig_modelCatalog_provider_authentication_anyOf_2",
+      "schema": {
+        "kind": "object",
+        "nullable": false,
+        "properties": [
+          {
+            "name": "type",
+            "required": true,
+            "type": {
+              "kind": "enum",
+              "nullable": false,
+              "enumValues": [
+                "external-identity"
+              ]
+            }
+          },
+          {
+            "name": "credentialName",
+            "required": true,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": false
+            }
+          }
+        ],
+        "requiredProperties": [
+          "credentialName",
+          "type"
+        ],
+        "objectModel": true
+      }
+    },
+    {
+      "componentId": "Inline_AgentClientsConfig_modelCatalog_provider_authentication_anyOf_3",
+      "schema": {
+        "kind": "object",
+        "nullable": false,
+        "properties": [
+          {
+            "name": "type",
+            "required": true,
+            "type": {
+              "kind": "enum",
+              "nullable": false,
+              "enumValues": [
+                "anonymous"
+              ]
+            }
+          }
+        ],
+        "requiredProperties": [
+          "type"
+        ],
+        "objectModel": true
+      }
+    },
+    {
       "componentId": "Inline_AgentClientsConfig_realtime",
       "schema": {
         "kind": "object",
@@ -49034,6 +49441,43 @@
       }
     },
     {
+      "componentId": "Inline_AutomaticCompactionPolicy_target_anyOf_0",
+      "schema": {
+        "kind": "object",
+        "nullable": false,
+        "properties": [
+          {
+            "name": "$type",
+            "required": false,
+            "type": {
+              "kind": "enum",
+              "nullable": true,
+              "enumValues": [
+                "contextPercentage"
+              ]
+            }
+          },
+          {
+            "name": "percentage",
+            "required": true,
+            "type": {
+              "kind": "primitive",
+              "primitive": "number",
+              "format": "double",
+              "nullable": false,
+              "annotations": {
+                "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d\u002B)?(?:[eE][\u002B-]?\\d\u002B)?$"
+              }
+            }
+          }
+        ],
+        "requiredProperties": [
+          "percentage"
+        ],
+        "objectModel": true
+      }
+    },
+    {
       "componentId": "Inline_AutomaticCompactionPolicy_trigger_anyOf_0",
       "schema": {
         "kind": "object",
@@ -49125,7 +49569,81 @@
             }
           },
           {
-            "name": "totalInputTokens",
+            "name": "percentage",
+            "required": true,
+            "type": {
+              "kind": "primitive",
+              "primitive": "number",
+              "format": "double",
+              "nullable": false,
+              "annotations": {
+                "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d\u002B)?(?:[eE][\u002B-]?\\d\u002B)?$"
+              }
+            }
+          }
+        ],
+        "requiredProperties": [
+          "percentage"
+        ],
+        "objectModel": true
+      }
+    },
+    {
+      "componentId": "Inline_AutomaticCompactionPolicy_whenLimitsUnknown_anyOf_0",
+      "schema": {
+        "kind": "object",
+        "nullable": false,
+        "properties": [
+          {
+            "name": "$type",
+            "required": false,
+            "type": {
+              "kind": "enum",
+              "nullable": true,
+              "enumValues": [
+                "turnCount"
+              ]
+            }
+          },
+          {
+            "name": "turns",
+            "required": true,
+            "type": {
+              "kind": "primitive",
+              "primitive": "integer",
+              "format": "int32",
+              "nullable": false,
+              "annotations": {
+                "pattern": "^-?(?:0|[1-9]\\d*)$"
+              }
+            }
+          }
+        ],
+        "requiredProperties": [
+          "turns"
+        ],
+        "objectModel": true
+      }
+    },
+    {
+      "componentId": "Inline_AutomaticCompactionPolicy_whenLimitsUnknown_anyOf_1",
+      "schema": {
+        "kind": "object",
+        "nullable": false,
+        "properties": [
+          {
+            "name": "$type",
+            "required": false,
+            "type": {
+              "kind": "enum",
+              "nullable": true,
+              "enumValues": [
+                "inputTokens"
+              ]
+            }
+          },
+          {
+            "name": "inputTokens",
             "required": true,
             "type": {
               "kind": "primitive",
@@ -49135,6 +49653,30 @@
               "annotations": {
                 "pattern": "^-?(?:0|[1-9]\\d*)$"
               }
+            }
+          }
+        ],
+        "requiredProperties": [
+          "inputTokens"
+        ],
+        "objectModel": true
+      }
+    },
+    {
+      "componentId": "Inline_AutomaticCompactionPolicy_whenLimitsUnknown_anyOf_2",
+      "schema": {
+        "kind": "object",
+        "nullable": false,
+        "properties": [
+          {
+            "name": "$type",
+            "required": false,
+            "type": {
+              "kind": "enum",
+              "nullable": true,
+              "enumValues": [
+                "contextPercentage"
+              ]
             }
           },
           {
@@ -49152,8 +49694,7 @@
           }
         ],
         "requiredProperties": [
-          "percentage",
-          "totalInputTokens"
+          "percentage"
         ],
         "objectModel": true
       }
@@ -49922,6 +50463,68 @@
             }
           },
           {
+            "name": "whenLimitsUnknown",
+            "required": false,
+            "type": {
+              "kind": "union",
+              "nullable": true,
+              "objectModel": true,
+              "composition": "anyOf",
+              "branches": [
+                {
+                  "kind": "reference",
+                  "nullable": false,
+                  "reference": "#/components/schemas/Inline_CompactionRunPolicy_automatic_whenLimitsUnknown_anyOf_0"
+                },
+                {
+                  "kind": "reference",
+                  "nullable": false,
+                  "reference": "#/components/schemas/Inline_CompactionRunPolicy_automatic_whenLimitsUnknown_anyOf_1"
+                },
+                {
+                  "kind": "reference",
+                  "nullable": false,
+                  "reference": "#/components/schemas/Inline_CompactionRunPolicy_automatic_whenLimitsUnknown_anyOf_2"
+                }
+              ],
+              "annotations": {
+                "discriminator": {
+                  "propertyName": "$type",
+                  "mapping": {
+                    "turnCount": "#/components/schemas/CompactionTriggerTurnCountCompactionTrigger",
+                    "inputTokens": "#/components/schemas/CompactionTriggerInputTokenCompactionTrigger",
+                    "contextPercentage": "#/components/schemas/CompactionTriggerContextPercentageCompactionTrigger"
+                  }
+                }
+              }
+            }
+          },
+          {
+            "name": "target",
+            "required": false,
+            "type": {
+              "kind": "union",
+              "nullable": true,
+              "objectModel": true,
+              "composition": "anyOf",
+              "branches": [
+                {
+                  "kind": "reference",
+                  "nullable": false,
+                  "reference": "#/components/schemas/Inline_CompactionRunPolicy_automatic_target_anyOf_0"
+                }
+              ],
+              "annotations": {
+                "discriminator": {
+                  "propertyName": "$type",
+                  "mapping": {
+                    "contextPercentage": "#/components/schemas/CompactionTargetContextPercentageCompactionTarget"
+                  }
+                }
+              }
+            }
+          },
+          {
             "name": "compaction",
             "required": true,
             "type": {
@@ -49932,6 +50535,15 @@
           },
           {
             "name": "continuation",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "integer",
+              "nullable": true
+            }
+          },
+          {
+            "name": "onFailure",
             "required": false,
             "type": {
               "kind": "primitive",
@@ -50896,6 +51508,43 @@
       }
     },
     {
+      "componentId": "Inline_CompactionRunPolicy_automatic_target_anyOf_0",
+      "schema": {
+        "kind": "object",
+        "nullable": false,
+        "properties": [
+          {
+            "name": "$type",
+            "required": false,
+            "type": {
+              "kind": "enum",
+              "nullable": true,
+              "enumValues": [
+                "contextPercentage"
+              ]
+            }
+          },
+          {
+            "name": "percentage",
+            "required": true,
+            "type": {
+              "kind": "primitive",
+              "primitive": "number",
+              "format": "double",
+              "nullable": false,
+              "annotations": {
+                "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d\u002B)?(?:[eE][\u002B-]?\\d\u002B)?$"
+              }
+            }
+          }
+        ],
+        "requiredProperties": [
+          "percentage"
+        ],
+        "objectModel": true
+      }
+    },
+    {
       "componentId": "Inline_CompactionRunPolicy_automatic_trigger_anyOf_0",
       "schema": {
         "kind": "object",
@@ -50987,7 +51636,81 @@
             }
           },
           {
-            "name": "totalInputTokens",
+            "name": "percentage",
+            "required": true,
+            "type": {
+              "kind": "primitive",
+              "primitive": "number",
+              "format": "double",
+              "nullable": false,
+              "annotations": {
+                "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d\u002B)?(?:[eE][\u002B-]?\\d\u002B)?$"
+              }
+            }
+          }
+        ],
+        "requiredProperties": [
+          "percentage"
+        ],
+        "objectModel": true
+      }
+    },
+    {
+      "componentId": "Inline_CompactionRunPolicy_automatic_whenLimitsUnknown_anyOf_0",
+      "schema": {
+        "kind": "object",
+        "nullable": false,
+        "properties": [
+          {
+            "name": "$type",
+            "required": false,
+            "type": {
+              "kind": "enum",
+              "nullable": true,
+              "enumValues": [
+                "turnCount"
+              ]
+            }
+          },
+          {
+            "name": "turns",
+            "required": true,
+            "type": {
+              "kind": "primitive",
+              "primitive": "integer",
+              "format": "int32",
+              "nullable": false,
+              "annotations": {
+                "pattern": "^-?(?:0|[1-9]\\d*)$"
+              }
+            }
+          }
+        ],
+        "requiredProperties": [
+          "turns"
+        ],
+        "objectModel": true
+      }
+    },
+    {
+      "componentId": "Inline_CompactionRunPolicy_automatic_whenLimitsUnknown_anyOf_1",
+      "schema": {
+        "kind": "object",
+        "nullable": false,
+        "properties": [
+          {
+            "name": "$type",
+            "required": false,
+            "type": {
+              "kind": "enum",
+              "nullable": true,
+              "enumValues": [
+                "inputTokens"
+              ]
+            }
+          },
+          {
+            "name": "inputTokens",
             "required": true,
             "type": {
               "kind": "primitive",
@@ -50997,6 +51720,30 @@
               "annotations": {
                 "pattern": "^-?(?:0|[1-9]\\d*)$"
               }
+            }
+          }
+        ],
+        "requiredProperties": [
+          "inputTokens"
+        ],
+        "objectModel": true
+      }
+    },
+    {
+      "componentId": "Inline_CompactionRunPolicy_automatic_whenLimitsUnknown_anyOf_2",
+      "schema": {
+        "kind": "object",
+        "nullable": false,
+        "properties": [
+          {
+            "name": "$type",
+            "required": false,
+            "type": {
+              "kind": "enum",
+              "nullable": true,
+              "enumValues": [
+                "contextPercentage"
+              ]
             }
           },
           {
@@ -51014,8 +51761,44 @@
           }
         ],
         "requiredProperties": [
-          "percentage",
-          "totalInputTokens"
+          "percentage"
+        ],
+        "objectModel": true
+      }
+    },
+    {
+      "componentId": "Inline_CompactionTarget_anyOf_0",
+      "schema": {
+        "kind": "object",
+        "nullable": false,
+        "properties": [
+          {
+            "name": "$type",
+            "required": false,
+            "type": {
+              "kind": "enum",
+              "nullable": true,
+              "enumValues": [
+                "contextPercentage"
+              ]
+            }
+          },
+          {
+            "name": "percentage",
+            "required": true,
+            "type": {
+              "kind": "primitive",
+              "primitive": "number",
+              "format": "double",
+              "nullable": false,
+              "annotations": {
+                "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d\u002B)?(?:[eE][\u002B-]?\\d\u002B)?$"
+              }
+            }
+          }
+        ],
+        "requiredProperties": [
+          "percentage"
         ],
         "objectModel": true
       }
@@ -51112,19 +51895,6 @@
             }
           },
           {
-            "name": "totalInputTokens",
-            "required": true,
-            "type": {
-              "kind": "primitive",
-              "primitive": "integer",
-              "format": "int64",
-              "nullable": false,
-              "annotations": {
-                "pattern": "^-?(?:0|[1-9]\\d*)$"
-              }
-            }
-          },
-          {
             "name": "percentage",
             "required": true,
             "type": {
@@ -51139,8 +51909,7 @@
           }
         ],
         "requiredProperties": [
-          "percentage",
-          "totalInputTokens"
+          "percentage"
         ],
         "objectModel": true
       }
@@ -53717,6 +54486,120 @@
         "requiredProperties": [
           "revision",
           "sourceId"
+        ],
+        "objectModel": true
+      }
+    },
+    {
+      "componentId": "Inline_HPD.Agent.AgentTurnFinishedEvent_anchor",
+      "schema": {
+        "kind": "object",
+        "nullable": true,
+        "properties": [
+          {
+            "name": "messageCount",
+            "required": true,
+            "type": {
+              "kind": "primitive",
+              "primitive": "integer",
+              "format": "int32",
+              "nullable": false,
+              "annotations": {
+                "pattern": "^-?(?:0|[1-9]\\d*)$"
+              }
+            }
+          },
+          {
+            "name": "messagePrefixFingerprint",
+            "required": true,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": false
+            }
+          },
+          {
+            "name": "instructionsFingerprint",
+            "required": true,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": false
+            }
+          },
+          {
+            "name": "instructionsEstimate",
+            "required": true,
+            "type": {
+              "kind": "primitive",
+              "primitive": "integer",
+              "format": "int64",
+              "nullable": false,
+              "annotations": {
+                "pattern": "^-?(?:0|[1-9]\\d*)$"
+              }
+            }
+          },
+          {
+            "name": "toolSetFingerprint",
+            "required": true,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": false
+            }
+          },
+          {
+            "name": "toolSchemaEstimate",
+            "required": true,
+            "type": {
+              "kind": "primitive",
+              "primitive": "integer",
+              "format": "int64",
+              "nullable": false,
+              "annotations": {
+                "pattern": "^-?(?:0|[1-9]\\d*)$"
+              }
+            }
+          },
+          {
+            "name": "estimatorVersion",
+            "required": true,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": false
+            }
+          },
+          {
+            "name": "providerKey",
+            "required": true,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": false
+            }
+          },
+          {
+            "name": "modelId",
+            "required": true,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": false
+            }
+          }
+        ],
+        "requiredProperties": [
+          "estimatorVersion",
+          "instructionsEstimate",
+          "instructionsFingerprint",
+          "messageCount",
+          "messagePrefixFingerprint",
+          "modelId",
+          "providerKey",
+          "toolSchemaEstimate",
+          "toolSetFingerprint"
         ],
         "objectModel": true
       }
@@ -160305,6 +161188,237 @@
       }
     },
     {
+      "componentId": "Inline_ModelCatalogClientConfig_provider",
+      "schema": {
+        "kind": "object",
+        "nullable": true,
+        "properties": [
+          {
+            "name": "key",
+            "required": true,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": false
+            }
+          },
+          {
+            "name": "backend",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": true
+            }
+          },
+          {
+            "name": "authentication",
+            "required": false,
+            "type": {
+              "kind": "union",
+              "nullable": true,
+              "objectModel": true,
+              "composition": "anyOf",
+              "branches": [
+                {
+                  "kind": "reference",
+                  "nullable": false,
+                  "reference": "#/components/schemas/Inline_ModelCatalogClientConfig_provider_authentication_anyOf_0"
+                },
+                {
+                  "kind": "reference",
+                  "nullable": false,
+                  "reference": "#/components/schemas/Inline_ModelCatalogClientConfig_provider_authentication_anyOf_1"
+                },
+                {
+                  "kind": "reference",
+                  "nullable": false,
+                  "reference": "#/components/schemas/Inline_ModelCatalogClientConfig_provider_authentication_anyOf_2"
+                },
+                {
+                  "kind": "reference",
+                  "nullable": false,
+                  "reference": "#/components/schemas/Inline_ModelCatalogClientConfig_provider_authentication_anyOf_3"
+                }
+              ],
+              "annotations": {
+                "discriminator": {
+                  "propertyName": "type",
+                  "mapping": {
+                    "api-key": "#/components/schemas/ProviderAuthenticationApiKeyProviderAuthentication",
+                    "oauth": "#/components/schemas/ProviderAuthenticationOAuthProviderAuthentication",
+                    "external-identity": "#/components/schemas/ProviderAuthenticationExternalIdentityProviderAuthentication",
+                    "anonymous": "#/components/schemas/ProviderAuthenticationAnonymousProviderAuthentication"
+                  }
+                }
+              }
+            }
+          }
+        ],
+        "requiredProperties": [
+          "key"
+        ],
+        "objectModel": true
+      }
+    },
+    {
+      "componentId": "Inline_ModelCatalogClientConfig_provider_authentication_anyOf_0",
+      "schema": {
+        "kind": "object",
+        "nullable": false,
+        "properties": [
+          {
+            "name": "type",
+            "required": true,
+            "type": {
+              "kind": "enum",
+              "nullable": false,
+              "enumValues": [
+                "api-key"
+              ]
+            }
+          },
+          {
+            "name": "secretKey",
+            "required": true,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": false
+            }
+          }
+        ],
+        "requiredProperties": [
+          "secretKey",
+          "type"
+        ],
+        "objectModel": true
+      }
+    },
+    {
+      "componentId": "Inline_ModelCatalogClientConfig_provider_authentication_anyOf_1",
+      "schema": {
+        "kind": "object",
+        "nullable": false,
+        "properties": [
+          {
+            "name": "type",
+            "required": true,
+            "type": {
+              "kind": "enum",
+              "nullable": false,
+              "enumValues": [
+                "oauth"
+              ]
+            }
+          },
+          {
+            "name": "accountId",
+            "required": true,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": false
+            }
+          },
+          {
+            "name": "scopes",
+            "required": false,
+            "type": {
+              "kind": "array",
+              "nullable": true,
+              "itemType": {
+                "kind": "primitive",
+                "primitive": "string",
+                "nullable": false
+              }
+            }
+          },
+          {
+            "name": "authorizationProfile",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": true
+            }
+          },
+          {
+            "name": "storeKey",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": true
+            }
+          }
+        ],
+        "requiredProperties": [
+          "accountId",
+          "type"
+        ],
+        "objectModel": true
+      }
+    },
+    {
+      "componentId": "Inline_ModelCatalogClientConfig_provider_authentication_anyOf_2",
+      "schema": {
+        "kind": "object",
+        "nullable": false,
+        "properties": [
+          {
+            "name": "type",
+            "required": true,
+            "type": {
+              "kind": "enum",
+              "nullable": false,
+              "enumValues": [
+                "external-identity"
+              ]
+            }
+          },
+          {
+            "name": "credentialName",
+            "required": true,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": false
+            }
+          }
+        ],
+        "requiredProperties": [
+          "credentialName",
+          "type"
+        ],
+        "objectModel": true
+      }
+    },
+    {
+      "componentId": "Inline_ModelCatalogClientConfig_provider_authentication_anyOf_3",
+      "schema": {
+        "kind": "object",
+        "nullable": false,
+        "properties": [
+          {
+            "name": "type",
+            "required": true,
+            "type": {
+              "kind": "enum",
+              "nullable": false,
+              "enumValues": [
+                "anonymous"
+              ]
+            }
+          }
+        ],
+        "requiredProperties": [
+          "type"
+        ],
+        "objectModel": true
+      }
+    },
+    {
       "componentId": "Inline_PermissionOverride_selector",
       "schema": {
         "kind": "object",
@@ -161344,6 +162458,15 @@
               "primitive": "integer",
               "nullable": true
             }
+          },
+          {
+            "name": "modelCatalog",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "integer",
+              "nullable": true
+            }
           }
         ],
         "objectModel": true
@@ -161534,6 +162657,15 @@
               "kind": "reference",
               "nullable": true,
               "reference": "#/components/schemas/Inline_SubAgentRunConfigCollection_Item_clients_decision"
+            }
+          },
+          {
+            "name": "modelCatalog",
+            "required": false,
+            "type": {
+              "kind": "reference",
+              "nullable": true,
+              "reference": "#/components/schemas/Inline_SubAgentRunConfigCollection_Item_clients_modelCatalog"
             }
           }
         ],
@@ -163498,6 +164630,288 @@
       }
     },
     {
+      "componentId": "Inline_SubAgentRunConfigCollection_Item_clients_modelCatalog",
+      "schema": {
+        "kind": "object",
+        "nullable": true,
+        "properties": [
+          {
+            "name": "provider",
+            "required": false,
+            "type": {
+              "kind": "reference",
+              "nullable": true,
+              "reference": "#/components/schemas/Inline_SubAgentRunConfigCollection_Item_clients_modelCatalog_provider"
+            }
+          },
+          {
+            "name": "modelName",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": true
+            }
+          },
+          {
+            "name": "endpoint",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": true
+            }
+          },
+          {
+            "name": "customHeaders",
+            "required": false,
+            "type": {
+              "kind": "map",
+              "nullable": true,
+              "valueType": {
+                "kind": "primitive",
+                "primitive": "string",
+                "nullable": false
+              },
+              "objectModel": true
+            }
+          }
+        ],
+        "objectModel": true
+      }
+    },
+    {
+      "componentId": "Inline_SubAgentRunConfigCollection_Item_clients_modelCatalog_provider",
+      "schema": {
+        "kind": "object",
+        "nullable": true,
+        "properties": [
+          {
+            "name": "key",
+            "required": true,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": false
+            }
+          },
+          {
+            "name": "backend",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": true
+            }
+          },
+          {
+            "name": "authentication",
+            "required": false,
+            "type": {
+              "kind": "union",
+              "nullable": true,
+              "objectModel": true,
+              "composition": "anyOf",
+              "branches": [
+                {
+                  "kind": "reference",
+                  "nullable": false,
+                  "reference": "#/components/schemas/Inline_SubAgentRunConfigCollection_Item_clients_modelCatalog_provider_authentication_anyOf_0"
+                },
+                {
+                  "kind": "reference",
+                  "nullable": false,
+                  "reference": "#/components/schemas/Inline_SubAgentRunConfigCollection_Item_clients_modelCatalog_provider_authentication_anyOf_1"
+                },
+                {
+                  "kind": "reference",
+                  "nullable": false,
+                  "reference": "#/components/schemas/Inline_SubAgentRunConfigCollection_Item_clients_modelCatalog_provider_authentication_anyOf_2"
+                },
+                {
+                  "kind": "reference",
+                  "nullable": false,
+                  "reference": "#/components/schemas/Inline_SubAgentRunConfigCollection_Item_clients_modelCatalog_provider_authentication_anyOf_3"
+                }
+              ],
+              "annotations": {
+                "discriminator": {
+                  "propertyName": "type",
+                  "mapping": {
+                    "api-key": "#/components/schemas/ProviderAuthenticationApiKeyProviderAuthentication",
+                    "oauth": "#/components/schemas/ProviderAuthenticationOAuthProviderAuthentication",
+                    "external-identity": "#/components/schemas/ProviderAuthenticationExternalIdentityProviderAuthentication",
+                    "anonymous": "#/components/schemas/ProviderAuthenticationAnonymousProviderAuthentication"
+                  }
+                }
+              }
+            }
+          }
+        ],
+        "requiredProperties": [
+          "key"
+        ],
+        "objectModel": true
+      }
+    },
+    {
+      "componentId": "Inline_SubAgentRunConfigCollection_Item_clients_modelCatalog_provider_authentication_anyOf_0",
+      "schema": {
+        "kind": "object",
+        "nullable": false,
+        "properties": [
+          {
+            "name": "type",
+            "required": true,
+            "type": {
+              "kind": "enum",
+              "nullable": false,
+              "enumValues": [
+                "api-key"
+              ]
+            }
+          },
+          {
+            "name": "secretKey",
+            "required": true,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": false
+            }
+          }
+        ],
+        "requiredProperties": [
+          "secretKey",
+          "type"
+        ],
+        "objectModel": true
+      }
+    },
+    {
+      "componentId": "Inline_SubAgentRunConfigCollection_Item_clients_modelCatalog_provider_authentication_anyOf_1",
+      "schema": {
+        "kind": "object",
+        "nullable": false,
+        "properties": [
+          {
+            "name": "type",
+            "required": true,
+            "type": {
+              "kind": "enum",
+              "nullable": false,
+              "enumValues": [
+                "oauth"
+              ]
+            }
+          },
+          {
+            "name": "accountId",
+            "required": true,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": false
+            }
+          },
+          {
+            "name": "scopes",
+            "required": false,
+            "type": {
+              "kind": "array",
+              "nullable": true,
+              "itemType": {
+                "kind": "primitive",
+                "primitive": "string",
+                "nullable": false
+              }
+            }
+          },
+          {
+            "name": "authorizationProfile",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": true
+            }
+          },
+          {
+            "name": "storeKey",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": true
+            }
+          }
+        ],
+        "requiredProperties": [
+          "accountId",
+          "type"
+        ],
+        "objectModel": true
+      }
+    },
+    {
+      "componentId": "Inline_SubAgentRunConfigCollection_Item_clients_modelCatalog_provider_authentication_anyOf_2",
+      "schema": {
+        "kind": "object",
+        "nullable": false,
+        "properties": [
+          {
+            "name": "type",
+            "required": true,
+            "type": {
+              "kind": "enum",
+              "nullable": false,
+              "enumValues": [
+                "external-identity"
+              ]
+            }
+          },
+          {
+            "name": "credentialName",
+            "required": true,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": false
+            }
+          }
+        ],
+        "requiredProperties": [
+          "credentialName",
+          "type"
+        ],
+        "objectModel": true
+      }
+    },
+    {
+      "componentId": "Inline_SubAgentRunConfigCollection_Item_clients_modelCatalog_provider_authentication_anyOf_3",
+      "schema": {
+        "kind": "object",
+        "nullable": false,
+        "properties": [
+          {
+            "name": "type",
+            "required": true,
+            "type": {
+              "kind": "enum",
+              "nullable": false,
+              "enumValues": [
+                "anonymous"
+              ]
+            }
+          }
+        ],
+        "requiredProperties": [
+          "type"
+        ],
+        "objectModel": true
+      }
+    },
+    {
       "componentId": "Inline_SubAgentRunConfigCollection_Item_clients_realtime",
       "schema": {
         "kind": "object",
@@ -164957,6 +166371,68 @@
             }
           },
           {
+            "name": "whenLimitsUnknown",
+            "required": false,
+            "type": {
+              "kind": "union",
+              "nullable": true,
+              "objectModel": true,
+              "composition": "anyOf",
+              "branches": [
+                {
+                  "kind": "reference",
+                  "nullable": false,
+                  "reference": "#/components/schemas/Inline_SubAgentRunConfigCollection_Item_compaction_automatic_whenLimitsUnknown_anyOf_0"
+                },
+                {
+                  "kind": "reference",
+                  "nullable": false,
+                  "reference": "#/components/schemas/Inline_SubAgentRunConfigCollection_Item_compaction_automatic_whenLimitsUnknown_anyOf_1"
+                },
+                {
+                  "kind": "reference",
+                  "nullable": false,
+                  "reference": "#/components/schemas/Inline_SubAgentRunConfigCollection_Item_compaction_automatic_whenLimitsUnknown_anyOf_2"
+                }
+              ],
+              "annotations": {
+                "discriminator": {
+                  "propertyName": "$type",
+                  "mapping": {
+                    "turnCount": "#/components/schemas/CompactionTriggerTurnCountCompactionTrigger",
+                    "inputTokens": "#/components/schemas/CompactionTriggerInputTokenCompactionTrigger",
+                    "contextPercentage": "#/components/schemas/CompactionTriggerContextPercentageCompactionTrigger"
+                  }
+                }
+              }
+            }
+          },
+          {
+            "name": "target",
+            "required": false,
+            "type": {
+              "kind": "union",
+              "nullable": true,
+              "objectModel": true,
+              "composition": "anyOf",
+              "branches": [
+                {
+                  "kind": "reference",
+                  "nullable": false,
+                  "reference": "#/components/schemas/Inline_SubAgentRunConfigCollection_Item_compaction_automatic_target_anyOf_0"
+                }
+              ],
+              "annotations": {
+                "discriminator": {
+                  "propertyName": "$type",
+                  "mapping": {
+                    "contextPercentage": "#/components/schemas/CompactionTargetContextPercentageCompactionTarget"
+                  }
+                }
+              }
+            }
+          },
+          {
             "name": "compaction",
             "required": true,
             "type": {
@@ -164967,6 +166443,15 @@
           },
           {
             "name": "continuation",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "integer",
+              "nullable": true
+            }
+          },
+          {
+            "name": "onFailure",
             "required": false,
             "type": {
               "kind": "primitive",
@@ -165045,6 +166530,43 @@
         "requiredProperties": [
           "point",
           "strategy"
+        ],
+        "objectModel": true
+      }
+    },
+    {
+      "componentId": "Inline_SubAgentRunConfigCollection_Item_compaction_automatic_target_anyOf_0",
+      "schema": {
+        "kind": "object",
+        "nullable": false,
+        "properties": [
+          {
+            "name": "$type",
+            "required": false,
+            "type": {
+              "kind": "enum",
+              "nullable": true,
+              "enumValues": [
+                "contextPercentage"
+              ]
+            }
+          },
+          {
+            "name": "percentage",
+            "required": true,
+            "type": {
+              "kind": "primitive",
+              "primitive": "number",
+              "format": "double",
+              "nullable": false,
+              "annotations": {
+                "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d\u002B)?(?:[eE][\u002B-]?\\d\u002B)?$"
+              }
+            }
+          }
+        ],
+        "requiredProperties": [
+          "percentage"
         ],
         "objectModel": true
       }
@@ -165141,7 +166663,81 @@
             }
           },
           {
-            "name": "totalInputTokens",
+            "name": "percentage",
+            "required": true,
+            "type": {
+              "kind": "primitive",
+              "primitive": "number",
+              "format": "double",
+              "nullable": false,
+              "annotations": {
+                "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d\u002B)?(?:[eE][\u002B-]?\\d\u002B)?$"
+              }
+            }
+          }
+        ],
+        "requiredProperties": [
+          "percentage"
+        ],
+        "objectModel": true
+      }
+    },
+    {
+      "componentId": "Inline_SubAgentRunConfigCollection_Item_compaction_automatic_whenLimitsUnknown_anyOf_0",
+      "schema": {
+        "kind": "object",
+        "nullable": false,
+        "properties": [
+          {
+            "name": "$type",
+            "required": false,
+            "type": {
+              "kind": "enum",
+              "nullable": true,
+              "enumValues": [
+                "turnCount"
+              ]
+            }
+          },
+          {
+            "name": "turns",
+            "required": true,
+            "type": {
+              "kind": "primitive",
+              "primitive": "integer",
+              "format": "int32",
+              "nullable": false,
+              "annotations": {
+                "pattern": "^-?(?:0|[1-9]\\d*)$"
+              }
+            }
+          }
+        ],
+        "requiredProperties": [
+          "turns"
+        ],
+        "objectModel": true
+      }
+    },
+    {
+      "componentId": "Inline_SubAgentRunConfigCollection_Item_compaction_automatic_whenLimitsUnknown_anyOf_1",
+      "schema": {
+        "kind": "object",
+        "nullable": false,
+        "properties": [
+          {
+            "name": "$type",
+            "required": false,
+            "type": {
+              "kind": "enum",
+              "nullable": true,
+              "enumValues": [
+                "inputTokens"
+              ]
+            }
+          },
+          {
+            "name": "inputTokens",
             "required": true,
             "type": {
               "kind": "primitive",
@@ -165151,6 +166747,30 @@
               "annotations": {
                 "pattern": "^-?(?:0|[1-9]\\d*)$"
               }
+            }
+          }
+        ],
+        "requiredProperties": [
+          "inputTokens"
+        ],
+        "objectModel": true
+      }
+    },
+    {
+      "componentId": "Inline_SubAgentRunConfigCollection_Item_compaction_automatic_whenLimitsUnknown_anyOf_2",
+      "schema": {
+        "kind": "object",
+        "nullable": false,
+        "properties": [
+          {
+            "name": "$type",
+            "required": false,
+            "type": {
+              "kind": "enum",
+              "nullable": true,
+              "enumValues": [
+                "contextPercentage"
+              ]
             }
           },
           {
@@ -165168,8 +166788,7 @@
           }
         ],
         "requiredProperties": [
-          "percentage",
-          "totalInputTokens"
+          "percentage"
         ],
         "objectModel": true
       }
@@ -165401,6 +167020,68 @@
             }
           },
           {
+            "name": "whenLimitsUnknown",
+            "required": false,
+            "type": {
+              "kind": "union",
+              "nullable": true,
+              "objectModel": true,
+              "composition": "anyOf",
+              "branches": [
+                {
+                  "kind": "reference",
+                  "nullable": false,
+                  "reference": "#/components/schemas/Inline_SubAgentRunConfigCollection_Item_descendantDefaults_compaction_automatic_whenLimitsUnknown_anyOf_0"
+                },
+                {
+                  "kind": "reference",
+                  "nullable": false,
+                  "reference": "#/components/schemas/Inline_SubAgentRunConfigCollection_Item_descendantDefaults_compaction_automatic_whenLimitsUnknown_anyOf_1"
+                },
+                {
+                  "kind": "reference",
+                  "nullable": false,
+                  "reference": "#/components/schemas/Inline_SubAgentRunConfigCollection_Item_descendantDefaults_compaction_automatic_whenLimitsUnknown_anyOf_2"
+                }
+              ],
+              "annotations": {
+                "discriminator": {
+                  "propertyName": "$type",
+                  "mapping": {
+                    "turnCount": "#/components/schemas/CompactionTriggerTurnCountCompactionTrigger",
+                    "inputTokens": "#/components/schemas/CompactionTriggerInputTokenCompactionTrigger",
+                    "contextPercentage": "#/components/schemas/CompactionTriggerContextPercentageCompactionTrigger"
+                  }
+                }
+              }
+            }
+          },
+          {
+            "name": "target",
+            "required": false,
+            "type": {
+              "kind": "union",
+              "nullable": true,
+              "objectModel": true,
+              "composition": "anyOf",
+              "branches": [
+                {
+                  "kind": "reference",
+                  "nullable": false,
+                  "reference": "#/components/schemas/Inline_SubAgentRunConfigCollection_Item_descendantDefaults_compaction_automatic_target_anyOf_0"
+                }
+              ],
+              "annotations": {
+                "discriminator": {
+                  "propertyName": "$type",
+                  "mapping": {
+                    "contextPercentage": "#/components/schemas/CompactionTargetContextPercentageCompactionTarget"
+                  }
+                }
+              }
+            }
+          },
+          {
             "name": "compaction",
             "required": true,
             "type": {
@@ -165411,6 +167092,15 @@
           },
           {
             "name": "continuation",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "integer",
+              "nullable": true
+            }
+          },
+          {
+            "name": "onFailure",
             "required": false,
             "type": {
               "kind": "primitive",
@@ -166375,6 +168065,43 @@
       }
     },
     {
+      "componentId": "Inline_SubAgentRunConfigCollection_Item_descendantDefaults_compaction_automatic_target_anyOf_0",
+      "schema": {
+        "kind": "object",
+        "nullable": false,
+        "properties": [
+          {
+            "name": "$type",
+            "required": false,
+            "type": {
+              "kind": "enum",
+              "nullable": true,
+              "enumValues": [
+                "contextPercentage"
+              ]
+            }
+          },
+          {
+            "name": "percentage",
+            "required": true,
+            "type": {
+              "kind": "primitive",
+              "primitive": "number",
+              "format": "double",
+              "nullable": false,
+              "annotations": {
+                "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d\u002B)?(?:[eE][\u002B-]?\\d\u002B)?$"
+              }
+            }
+          }
+        ],
+        "requiredProperties": [
+          "percentage"
+        ],
+        "objectModel": true
+      }
+    },
+    {
       "componentId": "Inline_SubAgentRunConfigCollection_Item_descendantDefaults_compaction_automatic_trigger_anyOf_0",
       "schema": {
         "kind": "object",
@@ -166466,7 +168193,81 @@
             }
           },
           {
-            "name": "totalInputTokens",
+            "name": "percentage",
+            "required": true,
+            "type": {
+              "kind": "primitive",
+              "primitive": "number",
+              "format": "double",
+              "nullable": false,
+              "annotations": {
+                "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d\u002B)?(?:[eE][\u002B-]?\\d\u002B)?$"
+              }
+            }
+          }
+        ],
+        "requiredProperties": [
+          "percentage"
+        ],
+        "objectModel": true
+      }
+    },
+    {
+      "componentId": "Inline_SubAgentRunConfigCollection_Item_descendantDefaults_compaction_automatic_whenLimitsUnknown_anyOf_0",
+      "schema": {
+        "kind": "object",
+        "nullable": false,
+        "properties": [
+          {
+            "name": "$type",
+            "required": false,
+            "type": {
+              "kind": "enum",
+              "nullable": true,
+              "enumValues": [
+                "turnCount"
+              ]
+            }
+          },
+          {
+            "name": "turns",
+            "required": true,
+            "type": {
+              "kind": "primitive",
+              "primitive": "integer",
+              "format": "int32",
+              "nullable": false,
+              "annotations": {
+                "pattern": "^-?(?:0|[1-9]\\d*)$"
+              }
+            }
+          }
+        ],
+        "requiredProperties": [
+          "turns"
+        ],
+        "objectModel": true
+      }
+    },
+    {
+      "componentId": "Inline_SubAgentRunConfigCollection_Item_descendantDefaults_compaction_automatic_whenLimitsUnknown_anyOf_1",
+      "schema": {
+        "kind": "object",
+        "nullable": false,
+        "properties": [
+          {
+            "name": "$type",
+            "required": false,
+            "type": {
+              "kind": "enum",
+              "nullable": true,
+              "enumValues": [
+                "inputTokens"
+              ]
+            }
+          },
+          {
+            "name": "inputTokens",
             "required": true,
             "type": {
               "kind": "primitive",
@@ -166476,6 +168277,30 @@
               "annotations": {
                 "pattern": "^-?(?:0|[1-9]\\d*)$"
               }
+            }
+          }
+        ],
+        "requiredProperties": [
+          "inputTokens"
+        ],
+        "objectModel": true
+      }
+    },
+    {
+      "componentId": "Inline_SubAgentRunConfigCollection_Item_descendantDefaults_compaction_automatic_whenLimitsUnknown_anyOf_2",
+      "schema": {
+        "kind": "object",
+        "nullable": false,
+        "properties": [
+          {
+            "name": "$type",
+            "required": false,
+            "type": {
+              "kind": "enum",
+              "nullable": true,
+              "enumValues": [
+                "contextPercentage"
+              ]
             }
           },
           {
@@ -166493,8 +168318,7 @@
           }
         ],
         "requiredProperties": [
-          "percentage",
-          "totalInputTokens"
+          "percentage"
         ],
         "objectModel": true
       }
@@ -173557,7 +175381,7 @@
             "type": {
               "kind": "primitive",
               "primitive": "integer",
-              "format": "int32",
+              "format": "int64",
               "nullable": true,
               "annotations": {
                 "pattern": "^-?(?:0|[1-9]\\d*)$"
@@ -173601,6 +175425,46 @@
               "annotations": {
                 "pattern": "^-?(?:0|[1-9]\\d*)$"
               }
+            }
+          },
+          {
+            "name": "anchorInputTokens",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "integer",
+              "format": "int64",
+              "nullable": true,
+              "annotations": {
+                "pattern": "^-?(?:0|[1-9]\\d*)$"
+              }
+            }
+          },
+          {
+            "name": "tailTokens",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "integer",
+              "format": "int64",
+              "nullable": true,
+              "annotations": {
+                "pattern": "^-?(?:0|[1-9]\\d*)$"
+              }
+            }
+          },
+          {
+            "name": "confidence",
+            "required": false,
+            "type": {
+              "kind": "enum",
+              "nullable": true,
+              "enumValues": [
+                "anchored",
+                "counted",
+                "estimated",
+                "conservative"
+              ]
             }
           },
           {
@@ -180128,6 +181992,57 @@
                 "primitive": "string",
                 "nullable": false
               }
+            }
+          }
+        ],
+        "objectModel": true
+      }
+    },
+    {
+      "componentId": "ModelCatalogClientConfig",
+      "schema": {
+        "kind": "object",
+        "nullable": false,
+        "properties": [
+          {
+            "name": "provider",
+            "required": false,
+            "type": {
+              "kind": "reference",
+              "nullable": true,
+              "reference": "#/components/schemas/Inline_ModelCatalogClientConfig_provider"
+            }
+          },
+          {
+            "name": "modelName",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": true
+            }
+          },
+          {
+            "name": "endpoint",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": true
+            }
+          },
+          {
+            "name": "customHeaders",
+            "required": false,
+            "type": {
+              "kind": "map",
+              "nullable": true,
+              "valueType": {
+                "kind": "primitive",
+                "primitive": "string",
+                "nullable": false
+              },
+              "objectModel": true
             }
           }
         ],

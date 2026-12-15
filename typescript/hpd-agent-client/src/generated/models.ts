@@ -70,6 +70,8 @@ export type CompactionPreservation = CompactionPreservationPreserveNoPreviousHis
 
 export type CompactionStrategy = CompactionStrategyRemovalCompaction | CompactionStrategySummarizingCompaction;
 
+export type CompactionTarget = InlineCompactionTargetAnyOf0;
+
 export type CompactionTrigger = InlineCompactionTriggerAnyOf0 | InlineCompactionTriggerAnyOf1 | InlineCompactionTriggerAnyOf2;
 
 export type EvaluationMetric = EvaluationMetricNumericMetric | EvaluationMetricBooleanMetric | EvaluationMetricStringMetric | EvaluationMetricEvaluationMetric;
@@ -344,6 +346,7 @@ export interface AgentClientsConfig {
   voiceActivity?: InlineAgentClientsConfigVoiceActivity | null;
   endOfTurn?: InlineAgentClientsConfigEndOfTurn | null;
   decision?: InlineAgentClientsConfigDecision | null;
+  modelCatalog?: InlineAgentClientsConfigModelCatalog | null;
 }
 
 export interface AgentConfig {
@@ -557,8 +560,11 @@ export interface ApiKeyProviderAuthentication {
 
 export interface AutomaticCompactionPolicy {
   trigger: InlineAutomaticCompactionPolicyTriggerAnyOf0 | InlineAutomaticCompactionPolicyTriggerAnyOf1 | InlineAutomaticCompactionPolicyTriggerAnyOf2;
+  whenLimitsUnknown?: InlineAutomaticCompactionPolicyWhenLimitsUnknownAnyOf0 | InlineAutomaticCompactionPolicyWhenLimitsUnknownAnyOf1 | InlineAutomaticCompactionPolicyWhenLimitsUnknownAnyOf2 | null;
+  target?: InlineAutomaticCompactionPolicyTargetAnyOf0 | null;
   compaction: InlineAutomaticCompactionPolicyCompaction;
   continuation?: number | null;
+  onFailure?: number | null;
 }
 
 export interface BeginProviderSignInRequest {
@@ -892,8 +898,11 @@ export interface ContextItem {
   valueText?: string | null;
 }
 
+export interface ContextPercentageCompactionTarget {
+  percentage: number;
+}
+
 export interface ContextPercentageCompactionTrigger {
-  totalInputTokens: number;
   percentage: number;
 }
 
@@ -1496,6 +1505,7 @@ export interface HPDAgentAgentTurnFinishedEvent {
   modelId?: string | null;
   responseId?: string | null;
   attemptKind: number;
+  anchor?: InlineHPDAgentAgentTurnFinishedEventAnchor | null;
   kind?: number | null;
   eventId?: string | null;
   threadSequenceNumber?: number | null;
@@ -4963,6 +4973,41 @@ export interface InlineAgentClientsConfigImageGenerationProviderAuthenticationAn
   type: "anonymous";
 }
 
+export interface InlineAgentClientsConfigModelCatalog {
+  provider?: InlineAgentClientsConfigModelCatalogProvider | null;
+  modelName?: string | null;
+  endpoint?: string | null;
+  customHeaders?: Record<string, string> | null;
+}
+
+export interface InlineAgentClientsConfigModelCatalogProvider {
+  key: string;
+  backend?: string | null;
+  authentication?: InlineAgentClientsConfigModelCatalogProviderAuthenticationAnyOf0 | InlineAgentClientsConfigModelCatalogProviderAuthenticationAnyOf1 | InlineAgentClientsConfigModelCatalogProviderAuthenticationAnyOf2 | InlineAgentClientsConfigModelCatalogProviderAuthenticationAnyOf3 | null;
+}
+
+export interface InlineAgentClientsConfigModelCatalogProviderAuthenticationAnyOf0 {
+  type: "api-key";
+  secretKey: string;
+}
+
+export interface InlineAgentClientsConfigModelCatalogProviderAuthenticationAnyOf1 {
+  type: "oauth";
+  accountId: string;
+  scopes?: Array<string> | null;
+  authorizationProfile?: string | null;
+  storeKey?: string | null;
+}
+
+export interface InlineAgentClientsConfigModelCatalogProviderAuthenticationAnyOf2 {
+  type: "external-identity";
+  credentialName: string;
+}
+
+export interface InlineAgentClientsConfigModelCatalogProviderAuthenticationAnyOf3 {
+  type: "anonymous";
+}
+
 export interface InlineAgentClientsConfigRealtime {
   outputAudioFormat?: InlineAgentClientsConfigRealtimeOutputAudioFormat | null;
   voice?: string | null;
@@ -5360,6 +5405,11 @@ export interface InlineAutomaticCompactionPolicyCompactionStrategyAnyOf1Summariz
   output?: number | null;
 }
 
+export interface InlineAutomaticCompactionPolicyTargetAnyOf0 {
+  $type?: "contextPercentage" | null;
+  percentage: number;
+}
+
 export interface InlineAutomaticCompactionPolicyTriggerAnyOf0 {
   $type?: "turnCount" | null;
   turns: number;
@@ -5372,7 +5422,21 @@ export interface InlineAutomaticCompactionPolicyTriggerAnyOf1 {
 
 export interface InlineAutomaticCompactionPolicyTriggerAnyOf2 {
   $type?: "contextPercentage" | null;
-  totalInputTokens: number;
+  percentage: number;
+}
+
+export interface InlineAutomaticCompactionPolicyWhenLimitsUnknownAnyOf0 {
+  $type?: "turnCount" | null;
+  turns: number;
+}
+
+export interface InlineAutomaticCompactionPolicyWhenLimitsUnknownAnyOf1 {
+  $type?: "inputTokens" | null;
+  inputTokens: number;
+}
+
+export interface InlineAutomaticCompactionPolicyWhenLimitsUnknownAnyOf2 {
+  $type?: "contextPercentage" | null;
   percentage: number;
 }
 
@@ -5478,8 +5542,11 @@ export interface InlineClientToolPolicyPermission {
 
 export interface InlineCompactionRunPolicyAutomatic {
   trigger: InlineCompactionRunPolicyAutomaticTriggerAnyOf0 | InlineCompactionRunPolicyAutomaticTriggerAnyOf1 | InlineCompactionRunPolicyAutomaticTriggerAnyOf2;
+  whenLimitsUnknown?: InlineCompactionRunPolicyAutomaticWhenLimitsUnknownAnyOf0 | InlineCompactionRunPolicyAutomaticWhenLimitsUnknownAnyOf1 | InlineCompactionRunPolicyAutomaticWhenLimitsUnknownAnyOf2 | null;
+  target?: InlineCompactionRunPolicyAutomaticTargetAnyOf0 | null;
   compaction: InlineCompactionRunPolicyAutomaticCompaction;
   continuation?: number | null;
+  onFailure?: number | null;
 }
 
 export interface InlineCompactionRunPolicyAutomaticCompaction {
@@ -5594,6 +5661,11 @@ export interface InlineCompactionRunPolicyAutomaticCompactionStrategyAnyOf1Summa
   output?: number | null;
 }
 
+export interface InlineCompactionRunPolicyAutomaticTargetAnyOf0 {
+  $type?: "contextPercentage" | null;
+  percentage: number;
+}
+
 export interface InlineCompactionRunPolicyAutomaticTriggerAnyOf0 {
   $type?: "turnCount" | null;
   turns: number;
@@ -5606,7 +5678,26 @@ export interface InlineCompactionRunPolicyAutomaticTriggerAnyOf1 {
 
 export interface InlineCompactionRunPolicyAutomaticTriggerAnyOf2 {
   $type?: "contextPercentage" | null;
-  totalInputTokens: number;
+  percentage: number;
+}
+
+export interface InlineCompactionRunPolicyAutomaticWhenLimitsUnknownAnyOf0 {
+  $type?: "turnCount" | null;
+  turns: number;
+}
+
+export interface InlineCompactionRunPolicyAutomaticWhenLimitsUnknownAnyOf1 {
+  $type?: "inputTokens" | null;
+  inputTokens: number;
+}
+
+export interface InlineCompactionRunPolicyAutomaticWhenLimitsUnknownAnyOf2 {
+  $type?: "contextPercentage" | null;
+  percentage: number;
+}
+
+export interface InlineCompactionTargetAnyOf0 {
+  $type?: "contextPercentage" | null;
   percentage: number;
 }
 
@@ -5622,7 +5713,6 @@ export interface InlineCompactionTriggerAnyOf1 {
 
 export interface InlineCompactionTriggerAnyOf2 {
   $type?: "contextPercentage" | null;
-  totalInputTokens: number;
   percentage: number;
 }
 
@@ -5956,6 +6046,18 @@ export interface InlineHPDAgentAgentTurnCapabilitiesPinnedEventIdentity {
 export interface InlineHPDAgentAgentTurnCapabilitiesPinnedEventIdentitySourceRevisionsItem {
   sourceId: string;
   revision: number;
+}
+
+export interface InlineHPDAgentAgentTurnFinishedEventAnchor {
+  messageCount: number;
+  messagePrefixFingerprint: string;
+  instructionsFingerprint: string;
+  instructionsEstimate: number;
+  toolSetFingerprint: string;
+  toolSchemaEstimate: number;
+  estimatorVersion: string;
+  providerKey: string;
+  modelId: string;
 }
 
 export interface InlineHPDAgentAgentTurnFinishedEventUsage {
@@ -18731,6 +18833,34 @@ export interface InlineMiddlewareReferenceOneOf1 {
   config?: Record<string, unknown> | null;
 }
 
+export interface InlineModelCatalogClientConfigProvider {
+  key: string;
+  backend?: string | null;
+  authentication?: InlineModelCatalogClientConfigProviderAuthenticationAnyOf0 | InlineModelCatalogClientConfigProviderAuthenticationAnyOf1 | InlineModelCatalogClientConfigProviderAuthenticationAnyOf2 | InlineModelCatalogClientConfigProviderAuthenticationAnyOf3 | null;
+}
+
+export interface InlineModelCatalogClientConfigProviderAuthenticationAnyOf0 {
+  type: "api-key";
+  secretKey: string;
+}
+
+export interface InlineModelCatalogClientConfigProviderAuthenticationAnyOf1 {
+  type: "oauth";
+  accountId: string;
+  scopes?: Array<string> | null;
+  authorizationProfile?: string | null;
+  storeKey?: string | null;
+}
+
+export interface InlineModelCatalogClientConfigProviderAuthenticationAnyOf2 {
+  type: "external-identity";
+  credentialName: string;
+}
+
+export interface InlineModelCatalogClientConfigProviderAuthenticationAnyOf3 {
+  type: "anonymous";
+}
+
 export interface InlinePermissionOverrideSelector {
   functionName?: string | null;
   action?: string | null;
@@ -18853,6 +18983,7 @@ export interface InlineSubAgentRunConfigCollectionItemClientInheritance {
   voiceActivityDetection?: number | null;
   endOfTurnDetection?: number | null;
   decision?: number | null;
+  modelCatalog?: number | null;
 }
 
 export interface InlineSubAgentRunConfigCollectionItemClientPropagationAnyOf0 {
@@ -18880,6 +19011,7 @@ export interface InlineSubAgentRunConfigCollectionItemClients {
   voiceActivity?: InlineSubAgentRunConfigCollectionItemClientsVoiceActivity | null;
   endOfTurn?: InlineSubAgentRunConfigCollectionItemClientsEndOfTurn | null;
   decision?: InlineSubAgentRunConfigCollectionItemClientsDecision | null;
+  modelCatalog?: InlineSubAgentRunConfigCollectionItemClientsModelCatalog | null;
 }
 
 export interface InlineSubAgentRunConfigCollectionItemClientsChat {
@@ -19119,6 +19251,41 @@ export interface InlineSubAgentRunConfigCollectionItemClientsImageGenerationProv
   type: "anonymous";
 }
 
+export interface InlineSubAgentRunConfigCollectionItemClientsModelCatalog {
+  provider?: InlineSubAgentRunConfigCollectionItemClientsModelCatalogProvider | null;
+  modelName?: string | null;
+  endpoint?: string | null;
+  customHeaders?: Record<string, string> | null;
+}
+
+export interface InlineSubAgentRunConfigCollectionItemClientsModelCatalogProvider {
+  key: string;
+  backend?: string | null;
+  authentication?: InlineSubAgentRunConfigCollectionItemClientsModelCatalogProviderAuthenticationAnyOf0 | InlineSubAgentRunConfigCollectionItemClientsModelCatalogProviderAuthenticationAnyOf1 | InlineSubAgentRunConfigCollectionItemClientsModelCatalogProviderAuthenticationAnyOf2 | InlineSubAgentRunConfigCollectionItemClientsModelCatalogProviderAuthenticationAnyOf3 | null;
+}
+
+export interface InlineSubAgentRunConfigCollectionItemClientsModelCatalogProviderAuthenticationAnyOf0 {
+  type: "api-key";
+  secretKey: string;
+}
+
+export interface InlineSubAgentRunConfigCollectionItemClientsModelCatalogProviderAuthenticationAnyOf1 {
+  type: "oauth";
+  accountId: string;
+  scopes?: Array<string> | null;
+  authorizationProfile?: string | null;
+  storeKey?: string | null;
+}
+
+export interface InlineSubAgentRunConfigCollectionItemClientsModelCatalogProviderAuthenticationAnyOf2 {
+  type: "external-identity";
+  credentialName: string;
+}
+
+export interface InlineSubAgentRunConfigCollectionItemClientsModelCatalogProviderAuthenticationAnyOf3 {
+  type: "anonymous";
+}
+
 export interface InlineSubAgentRunConfigCollectionItemClientsRealtime {
   outputAudioFormat?: InlineSubAgentRunConfigCollectionItemClientsRealtimeOutputAudioFormat | null;
   voice?: string | null;
@@ -19297,14 +19464,22 @@ export interface InlineSubAgentRunConfigCollectionItemCompaction {
 
 export interface InlineSubAgentRunConfigCollectionItemCompactionAutomatic {
   trigger: InlineSubAgentRunConfigCollectionItemCompactionAutomaticTriggerAnyOf0 | InlineSubAgentRunConfigCollectionItemCompactionAutomaticTriggerAnyOf1 | InlineSubAgentRunConfigCollectionItemCompactionAutomaticTriggerAnyOf2;
+  whenLimitsUnknown?: InlineSubAgentRunConfigCollectionItemCompactionAutomaticWhenLimitsUnknownAnyOf0 | InlineSubAgentRunConfigCollectionItemCompactionAutomaticWhenLimitsUnknownAnyOf1 | InlineSubAgentRunConfigCollectionItemCompactionAutomaticWhenLimitsUnknownAnyOf2 | null;
+  target?: InlineSubAgentRunConfigCollectionItemCompactionAutomaticTargetAnyOf0 | null;
   compaction: InlineSubAgentRunConfigCollectionItemCompactionAutomaticCompaction;
   continuation?: number | null;
+  onFailure?: number | null;
 }
 
 export interface InlineSubAgentRunConfigCollectionItemCompactionAutomaticCompaction {
   point: unknown;
   preservation?: unknown;
   strategy: unknown;
+}
+
+export interface InlineSubAgentRunConfigCollectionItemCompactionAutomaticTargetAnyOf0 {
+  $type?: "contextPercentage" | null;
+  percentage: number;
 }
 
 export interface InlineSubAgentRunConfigCollectionItemCompactionAutomaticTriggerAnyOf0 {
@@ -19319,7 +19494,21 @@ export interface InlineSubAgentRunConfigCollectionItemCompactionAutomaticTrigger
 
 export interface InlineSubAgentRunConfigCollectionItemCompactionAutomaticTriggerAnyOf2 {
   $type?: "contextPercentage" | null;
-  totalInputTokens: number;
+  percentage: number;
+}
+
+export interface InlineSubAgentRunConfigCollectionItemCompactionAutomaticWhenLimitsUnknownAnyOf0 {
+  $type?: "turnCount" | null;
+  turns: number;
+}
+
+export interface InlineSubAgentRunConfigCollectionItemCompactionAutomaticWhenLimitsUnknownAnyOf1 {
+  $type?: "inputTokens" | null;
+  inputTokens: number;
+}
+
+export interface InlineSubAgentRunConfigCollectionItemCompactionAutomaticWhenLimitsUnknownAnyOf2 {
+  $type?: "contextPercentage" | null;
   percentage: number;
 }
 
@@ -19352,8 +19541,11 @@ export interface InlineSubAgentRunConfigCollectionItemDescendantDefaultsCompacti
 
 export interface InlineSubAgentRunConfigCollectionItemDescendantDefaultsCompactionAutomatic {
   trigger: InlineSubAgentRunConfigCollectionItemDescendantDefaultsCompactionAutomaticTriggerAnyOf0 | InlineSubAgentRunConfigCollectionItemDescendantDefaultsCompactionAutomaticTriggerAnyOf1 | InlineSubAgentRunConfigCollectionItemDescendantDefaultsCompactionAutomaticTriggerAnyOf2;
+  whenLimitsUnknown?: InlineSubAgentRunConfigCollectionItemDescendantDefaultsCompactionAutomaticWhenLimitsUnknownAnyOf0 | InlineSubAgentRunConfigCollectionItemDescendantDefaultsCompactionAutomaticWhenLimitsUnknownAnyOf1 | InlineSubAgentRunConfigCollectionItemDescendantDefaultsCompactionAutomaticWhenLimitsUnknownAnyOf2 | null;
+  target?: InlineSubAgentRunConfigCollectionItemDescendantDefaultsCompactionAutomaticTargetAnyOf0 | null;
   compaction: InlineSubAgentRunConfigCollectionItemDescendantDefaultsCompactionAutomaticCompaction;
   continuation?: number | null;
+  onFailure?: number | null;
 }
 
 export interface InlineSubAgentRunConfigCollectionItemDescendantDefaultsCompactionAutomaticCompaction {
@@ -19468,6 +19660,11 @@ export interface InlineSubAgentRunConfigCollectionItemDescendantDefaultsCompacti
   output?: number | null;
 }
 
+export interface InlineSubAgentRunConfigCollectionItemDescendantDefaultsCompactionAutomaticTargetAnyOf0 {
+  $type?: "contextPercentage" | null;
+  percentage: number;
+}
+
 export interface InlineSubAgentRunConfigCollectionItemDescendantDefaultsCompactionAutomaticTriggerAnyOf0 {
   $type?: "turnCount" | null;
   turns: number;
@@ -19480,7 +19677,21 @@ export interface InlineSubAgentRunConfigCollectionItemDescendantDefaultsCompacti
 
 export interface InlineSubAgentRunConfigCollectionItemDescendantDefaultsCompactionAutomaticTriggerAnyOf2 {
   $type?: "contextPercentage" | null;
-  totalInputTokens: number;
+  percentage: number;
+}
+
+export interface InlineSubAgentRunConfigCollectionItemDescendantDefaultsCompactionAutomaticWhenLimitsUnknownAnyOf0 {
+  $type?: "turnCount" | null;
+  turns: number;
+}
+
+export interface InlineSubAgentRunConfigCollectionItemDescendantDefaultsCompactionAutomaticWhenLimitsUnknownAnyOf1 {
+  $type?: "inputTokens" | null;
+  inputTokens: number;
+}
+
+export interface InlineSubAgentRunConfigCollectionItemDescendantDefaultsCompactionAutomaticWhenLimitsUnknownAnyOf2 {
+  $type?: "contextPercentage" | null;
   percentage: number;
 }
 
@@ -20387,6 +20598,9 @@ export interface InlineSessionsSessionIdThreadsThreadIdContextUsagePostResponse2
   lastObservedInputTokens?: number | null;
   estimatedInputTokens?: number | null;
   effectiveInputTokens?: number | null;
+  anchorInputTokens?: number | null;
+  tailTokens?: number | null;
+  confidence?: "anchored" | "counted" | "estimated" | "conservative" | null;
   usageRatio?: number | null;
   isEstimate?: boolean | null;
   source?: string | null;
@@ -21088,6 +21302,13 @@ export interface MiddlewareRunOverride {
   name?: string | null;
   config?: unknown;
   resets?: Array<string> | null;
+}
+
+export interface ModelCatalogClientConfig {
+  provider?: InlineModelCatalogClientConfigProvider | null;
+  modelName?: string | null;
+  endpoint?: string | null;
+  customHeaders?: Record<string, string> | null;
 }
 
 export interface ModelContinuationPolicy {
