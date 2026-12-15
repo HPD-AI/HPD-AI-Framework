@@ -332,10 +332,44 @@ public sealed class AgentStreamingService : IAgentStreamingService
                 ThreadServiceErrorCodes.ThreadNotFound,
                 $"Thread '{threadId}' was not found in session '{sessionId}'.");
 
-        var estimator = new ThreadContextUsageEstimator();
-        var usage = await estimator.EstimateAsync(thread, runConfig ?? new AgentRunConfig(), cancellationToken)
+        var run = runConfig ?? new AgentRunConfig();
+        var (model, unavailableReason) = await ResolveChatModelAsync(sessionId, threadId, run, cancellationToken)
+            .ConfigureAwait(false);
+        var usage = await new ThreadContextUsageEstimator()
+            .EstimateAsync(thread, run, model, unavailableReason, cancellationToken)
             .ConfigureAwait(false);
         return AgentServiceResult<ThreadContextUsage>.Success(usage);
+    }
+
+    /// <summary>
+    /// The chat model of the agent running the thread, else the default agent, under <paramref name="run"/>. The catalog
+    /// never fails the endpoint: any failure other than cancellation becomes a null descriptor and a reason code.
+    /// </summary>
+    private async Task<(HPD.Agent.Providers.ModelDescriptor? Model, string? Reason)> ResolveChatModelAsync(
+        string sessionId,
+        string threadId,
+        AgentRunConfig run,
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            var state = await _host.Runtime.Executions
+                .GetStateAsync(new ThreadKey(sessionId, threadId), cancellationToken).ConfigureAwait(false);
+            var agentId = state?.Active is { IsActive: true, AgentId: { Length: > 0 } active } ? active : null;
+            var model = await _host.Runtime.GetChatModelAsync(agentId, run, cancellationToken).ConfigureAwait(false);
+            return (model, model is null ? "no-model-descriptor" : null);
+        }
+        catch (NoDefaultAgentException)
+        {
+            return (null, "no-agent");
+        }
+        catch (Exception exception) when (exception is not OperationCanceledException)
+        {
+            _logger?.LogWarning(exception,
+                "Model lookup for context usage of thread {ThreadId} in session {SessionId} failed.",
+                threadId, sessionId);
+            return (null, "model-lookup-failed");
+        }
     }
 
     public AgentInputEvent ApplyRouteScope(

@@ -532,6 +532,40 @@ public sealed partial class AgentRuntime : IAsyncDisposable
     }
 
     /// <summary>
+    /// Describes the chat model <paramref name="agentId"/> runs with under <paramref name="run"/>: limits,
+    /// capabilities, pricing and lifecycle, each with its source (<see cref="AgentClientSet.GetModelAsync"/>).
+    /// </summary>
+    /// <param name="agentId">The agent, or null for the runtime's default agent.</param>
+    /// <param name="run">The run configuration that may override the agent's chat client or model; null for none.</param>
+    /// <param name="cancellationToken">Cancels building the agent and the lookup.</param>
+    /// <returns>The descriptor, or null when the agent has no chat client or no model is known.</returns>
+    /// <remarks>
+    /// The agent is built once and cached by the runtime; this call resolves its chat client through the agent's
+    /// client cache in a short-lived client set that is released before returning. A catalog source that fails is
+    /// recorded in the descriptor's diagnostics rather than thrown; a client that cannot be built (for example a
+    /// missing credential) throws.
+    /// </remarks>
+    /// <exception cref="NoDefaultAgentException">No id was given and the runtime has no default agent.</exception>
+    /// <exception cref="KeyNotFoundException">The runtime does not know the agent.</exception>
+    public async ValueTask<HPD.Agent.Providers.ModelDescriptor?> GetChatModelAsync(
+        string? agentId = null,
+        AgentRunConfig? run = null,
+        CancellationToken cancellationToken = default)
+    {
+        var agent = await GetAgentAsync(agentId, cancellationToken).ConfigureAwait(false);
+        var clients = agent.AcquireClients(run);
+        try
+        {
+            return await clients.GetModelAsync(HPD.Agent.Providers.ProviderClientFamily.Chat, null, cancellationToken)
+                .ConfigureAwait(false);
+        }
+        finally
+        {
+            await clients.DisposeAsync().ConfigureAwait(false);
+        }
+    }
+
+    /// <summary>
     /// Returns the built agent for <paramref name="agentId"/>, building it on first use; null resolves the default agent.
     /// </summary>
     /// <exception cref="NoDefaultAgentException">No id was given and the runtime has no default agent.</exception>

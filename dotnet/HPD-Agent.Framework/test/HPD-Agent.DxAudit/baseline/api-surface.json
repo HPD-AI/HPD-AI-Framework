@@ -4387,6 +4387,7 @@
         "System.String[]System.String[]System.Threading.Tasks.ValueTask\u003CHPD.Agent.AgentCapabilityInspectionSnapshot\u003E InspectCapabilitiesAsync(System.String[]System.String agentId,System.String[]System.Threading.CancellationToken cancellationToken = null)",
         "System.String[]System.String[]System.Threading.Tasks.ValueTask\u003CHPD.Agent.AgentCapabilityRefreshResult\u003E RefreshCapabilitiesAsync(System.String[]System.String agentId,System.String[]System.Threading.CancellationToken cancellationToken = null)",
         "System.String[]System.String[]System.Threading.Tasks.ValueTask\u003CHPD.Agent.AgentClientSet\u003E AcquireClientsAsync(System.String[]System.String agentId,System.String[]HPD.Agent.AgentRunConfig? run = null,System.String[]System.Threading.CancellationToken cancellationToken = null)",
+        "System.String[]System.String[]System.Threading.Tasks.ValueTask\u003CHPD.Agent.Providers.ModelDescriptor\u003E GetChatModelAsync(System.String[]System.String? agentId = null,System.String[]HPD.Agent.AgentRunConfig? run = null,System.String[]System.Threading.CancellationToken cancellationToken = null)",
         "System.String[]System.String[]TFeature GetFeature\u003CTFeature\u003E where TFeature : class,HPD.Agent.IAgentRuntimeFeature()"
       ],
       "Properties": [
@@ -32090,7 +32091,7 @@
       "Properties": [
         "System.String[]System.Boolean IsEstimate { get; init; }",
         "System.String[]System.Nullable\u003CSystem.Double\u003E? UsageRatio { get; init; }",
-        "System.String[]System.Nullable\u003CSystem.Int32\u003E? ContextWindow { get; init; }",
+        "System.String[]System.Nullable\u003CSystem.Int64\u003E? ContextWindow { get; init; }",
         "System.String[]System.Nullable\u003CSystem.Int64\u003E? EffectiveInputTokens { get; init; }",
         "System.String[]System.Nullable\u003CSystem.Int64\u003E? EstimatedInputTokens { get; init; }",
         "System.String[]System.Nullable\u003CSystem.Int64\u003E? LastObservedInputTokens { get; init; }",

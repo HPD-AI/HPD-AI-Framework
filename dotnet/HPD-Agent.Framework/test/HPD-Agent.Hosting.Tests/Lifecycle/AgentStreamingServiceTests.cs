@@ -197,6 +197,65 @@ public sealed class AgentStreamingServiceTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task EstimateContextUsageAsync_DeclaredModelLimits_FillWindowAndRatio()
+    {
+        var store = new InMemorySessionStore(HPD.Agent.Serialization.CoreAgentEventComposition.Instance.Codec);
+        var runtime = await new AgentRuntimeBuilder(TestChatProviderComposition.Create(new FakeChatClient()))
+            .WithEventComposition(HPD.Agent.Serialization.CoreAgentEventComposition.Instance)
+            .WithSessionStore(store)
+            .WithAgentStore(new InMemoryAgentStore())
+            .WithDeclaredModels(models => models.Add(new ModelDescriptor
+            {
+                Key = new ModelKey("test", "local", "test-model"),
+                Limits = new ModelLimits(10_000, 1_000, 500)
+            }))
+            .AddAgent("agent-1", new AgentConfig { Name = "agent-1", Clients = new AgentClientsConfig { Chat = TestChatProviderComposition.Chat() } })
+            .BuildAsync();
+        await using var host = new HPDAgentHost(runtime);
+        var (sessionId, threadId) = await host.CreateSessionAsync("session-usage-window");
+        await store.AppendThreadEventAsync(sessionId, threadId,
+            ThreadEventFactory.ContentAdded(sessionId, threadId, "m1", new TextContent(new string('x', 400)),
+                role: ChatRole.User.Value));
+
+        var result = await new AgentStreamingService(host).EstimateContextUsageAsync(
+            sessionId, threadId, new AgentRunConfig());
+
+        result.Status.Should().Be(AgentServiceStatus.Success);
+        result.Value!.ProviderKey.Should().Be("test");
+        result.Value.ModelId.Should().Be("test-model");
+        result.Value.ContextWindow.Should().Be(10_000);
+        result.Value.EffectiveInputTokens.Should().Be(100);
+        result.Value.UsageRatio.Should().BeApproximately(0.1, 1e-9);
+        result.Value.Source.Should().Be("rough-message-estimate+model-catalog");
+    }
+
+    [Fact]
+    public async Task EstimateContextUsageAsync_ModelLookupFailure_DoesNotFailTheEndpoint()
+    {
+        var (sessionId, threadId) = await _sessionManager.CreateSessionAsync("session-usage-lookup");
+        await _sessionStore.AppendThreadEventAsync(sessionId, threadId,
+            ThreadEventFactory.ContentAdded(sessionId, threadId, "m1", new TextContent("12345678"),
+                role: ChatRole.User.Value));
+        // A chat client the run config names but the runtime cannot build.
+        var run = new AgentRunConfig
+        {
+            Clients = new AgentClientsConfig { Chat = new ChatClientConfig
+            {
+                Provider = new ProviderReference { Key = "no-such-provider", Backend = "platform" },
+                ModelName = "model-1"
+            } }
+        };
+
+        var result = await _service.EstimateContextUsageAsync(sessionId, threadId, run);
+
+        result.Status.Should().Be(AgentServiceStatus.Success);
+        result.Value!.EffectiveInputTokens.Should().Be(2);
+        result.Value.ContextWindow.Should().BeNull();
+        result.Value.UsageRatio.Should().BeNull();
+        result.Value.Source.Should().StartWith("rough-message-estimate; ");
+    }
+
+    [Fact]
     public async Task GetThreadStateAsync_DoesNotReviveAnUnownedHistoricalRun()
     {
         var (sessionId, threadId) = await _sessionManager.CreateSessionAsync("session-orphaned-run");
