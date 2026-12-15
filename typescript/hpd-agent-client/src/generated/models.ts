@@ -836,6 +836,7 @@ export interface CompactionPreservationPreserveNoPreviousHistory {
 export interface CompactionPreservationPreservePreviousTurns {
   $type?: "previousTurns" | null;
   count: number;
+  recentToolCallGroups?: number | null;
 }
 
 export interface CompactionPreservationPreservePreviousUserMessages {
@@ -5330,6 +5331,7 @@ export interface InlineAutomaticCompactionPolicyCompactionPreservationAnyOf0 {
 export interface InlineAutomaticCompactionPolicyCompactionPreservationAnyOf1 {
   $type?: "previousTurns" | null;
   count: number;
+  recentToolCallGroups?: number | null;
 }
 
 export interface InlineAutomaticCompactionPolicyCompactionPreservationAnyOf2 {
@@ -5592,6 +5594,7 @@ export interface InlineCompactionRunPolicyAutomaticCompactionPreservationAnyOf0 
 export interface InlineCompactionRunPolicyAutomaticCompactionPreservationAnyOf1 {
   $type?: "previousTurns" | null;
   count: number;
+  recentToolCallGroups?: number | null;
 }
 
 export interface InlineCompactionRunPolicyAutomaticCompactionPreservationAnyOf2 {
@@ -6373,6 +6376,7 @@ export interface InlineHPDAgentCompactThreadInputEventRequestCompactionPreservat
 export interface InlineHPDAgentCompactThreadInputEventRequestCompactionPreservationAnyOf1 {
   $type?: "previousTurns" | null;
   count: number;
+  recentToolCallGroups?: number | null;
 }
 
 export interface InlineHPDAgentCompactThreadInputEventRequestCompactionPreservationAnyOf2 {
@@ -11091,6 +11095,7 @@ export interface InlineHPDAgentSubAgentCreationAdvancedEventRecordRequestHandoff
 export interface InlineHPDAgentSubAgentCreationAdvancedEventRecordRequestHandoffCompactionPreservationAnyOf1 {
   $type?: "previousTurns" | null;
   count: number;
+  recentToolCallGroups?: number | null;
 }
 
 export interface InlineHPDAgentSubAgentCreationAdvancedEventRecordRequestHandoffCompactionPreservationAnyOf2 {
@@ -11267,6 +11272,7 @@ export interface InlineHPDAgentSubAgentCreationReservedEventRecordRequestHandoff
 export interface InlineHPDAgentSubAgentCreationReservedEventRecordRequestHandoffCompactionPreservationAnyOf1 {
   $type?: "previousTurns" | null;
   count: number;
+  recentToolCallGroups?: number | null;
 }
 
 export interface InlineHPDAgentSubAgentCreationReservedEventRecordRequestHandoffCompactionPreservationAnyOf2 {
@@ -19626,6 +19632,7 @@ export interface InlineSubAgentRunConfigCollectionItemDescendantDefaultsCompacti
 export interface InlineSubAgentRunConfigCollectionItemDescendantDefaultsCompactionAutomaticCompactionPreservationAnyOf1 {
   $type?: "previousTurns" | null;
   count: number;
+  recentToolCallGroups?: number | null;
 }
 
 export interface InlineSubAgentRunConfigCollectionItemDescendantDefaultsCompactionAutomaticCompactionPreservationAnyOf2 {
@@ -19783,6 +19790,7 @@ export interface InlineSubAgentRunConfigCollectionItemDescendantDefaultsHandoffC
 export interface InlineSubAgentRunConfigCollectionItemDescendantDefaultsHandoffCompactionPreservationAnyOf1 {
   $type?: "previousTurns" | null;
   count: number;
+  recentToolCallGroups?: number | null;
 }
 
 export interface InlineSubAgentRunConfigCollectionItemDescendantDefaultsHandoffCompactionPreservationAnyOf2 {
@@ -19963,6 +19971,7 @@ export interface InlineSubAgentRunConfigCollectionItemHandoffCompactionPreservat
 export interface InlineSubAgentRunConfigCollectionItemHandoffCompactionPreservationAnyOf1 {
   $type?: "previousTurns" | null;
   count: number;
+  recentToolCallGroups?: number | null;
 }
 
 export interface InlineSubAgentRunConfigCollectionItemHandoffCompactionPreservationAnyOf2 {
@@ -21447,6 +21456,7 @@ export interface PreserveNoPreviousHistory {
 
 export interface PreservePreviousTurns {
   count: number;
+  recentToolCallGroups?: number | null;
 }
 
 export interface PreservePreviousUserMessages {

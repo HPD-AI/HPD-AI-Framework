@@ -1,8 +1,8 @@
 {
   "irVersion": "1.0",
   "generatorVersion": "0.1.0",
-  "sourceOpenApiSha256": "sha256:ec6b2edc5b6e2c579ed157dd8cff32a83b65d2cc441ea53bb5445c23e421f56c",
-  "eventDigest": "9dd0629ad4541ebd02273e53436a47fae1997d26605c5fa408b88993bc6ae375",
+  "sourceOpenApiSha256": "sha256:bac5efdc894e627942f4aebb51b3c64a5fcdc47c66fa8dc9cdc555cd4cfd00d0",
+  "eventDigest": "65bb3943ffa6c2495b81d28ea510a128829f6449547ca43c710920e1878d5ca8",
   "inputDigest": "sha256:6601e6f18271d0f5d8ef8d892588718b871a52a093a10a0044a8c2b63d3fe093",
   "api": {
     "title": "HPD Agent API",
@@ -6866,6 +6866,20 @@
               "format": "int32",
               "nullable": false,
               "annotations": {
+                "pattern": "^-?(?:0|[1-9]\\d*)$"
+              }
+            }
+          },
+          {
+            "name": "recentToolCallGroups",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "integer",
+              "format": "int32",
+              "nullable": true,
+              "annotations": {
+                "default": 4,
                 "pattern": "^-?(?:0|[1-9]\\d*)$"
               }
             }
@@ -15903,7 +15917,7 @@
         ],
         "objectModel": true,
         "annotations": {
-          "x-hpd-event-contract-digest": "3c4f3d8821b43a829daf0311e4f6c7eaaf951c847e2d0cd50804955f5733e995",
+          "x-hpd-event-contract-digest": "128b4dfe13226182b157d8c04a32f7d3679c14fffb5fc4498c47033abc0edec7",
           "x-hpd-event-discriminator": "COMPACTION",
           "x-hpd-event-durability": "Durable",
           "x-hpd-event-family": "thread",
@@ -48869,6 +48883,20 @@
                 "pattern": "^-?(?:0|[1-9]\\d*)$"
               }
             }
+          },
+          {
+            "name": "recentToolCallGroups",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "integer",
+              "format": "int32",
+              "nullable": true,
+              "annotations": {
+                "default": 4,
+                "pattern": "^-?(?:0|[1-9]\\d*)$"
+              }
+            }
           }
         ],
         "requiredProperties": [
@@ -50978,6 +51006,20 @@
               "format": "int32",
               "nullable": false,
               "annotations": {
+                "pattern": "^-?(?:0|[1-9]\\d*)$"
+              }
+            }
+          },
+          {
+            "name": "recentToolCallGroups",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "integer",
+              "format": "int32",
+              "nullable": true,
+              "annotations": {
+                "default": 4,
                 "pattern": "^-?(?:0|[1-9]\\d*)$"
               }
             }
@@ -57116,6 +57158,20 @@
               "format": "int32",
               "nullable": false,
               "annotations": {
+                "pattern": "^-?(?:0|[1-9]\\d*)$"
+              }
+            }
+          },
+          {
+            "name": "recentToolCallGroups",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "integer",
+              "format": "int32",
+              "nullable": true,
+              "annotations": {
+                "default": 4,
                 "pattern": "^-?(?:0|[1-9]\\d*)$"
               }
             }
@@ -96823,6 +96879,20 @@
                 "pattern": "^-?(?:0|[1-9]\\d*)$"
               }
             }
+          },
+          {
+            "name": "recentToolCallGroups",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "integer",
+              "format": "int32",
+              "nullable": true,
+              "annotations": {
+                "default": 4,
+                "pattern": "^-?(?:0|[1-9]\\d*)$"
+              }
+            }
           }
         ],
         "requiredProperties": [
@@ -98223,6 +98293,20 @@
               "format": "int32",
               "nullable": false,
               "annotations": {
+                "pattern": "^-?(?:0|[1-9]\\d*)$"
+              }
+            }
+          },
+          {
+            "name": "recentToolCallGroups",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "integer",
+              "format": "int32",
+              "nullable": true,
+              "annotations": {
+                "default": 4,
                 "pattern": "^-?(?:0|[1-9]\\d*)$"
               }
             }
@@ -167808,6 +167892,20 @@
                 "pattern": "^-?(?:0|[1-9]\\d*)$"
               }
             }
+          },
+          {
+            "name": "recentToolCallGroups",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "integer",
+              "format": "int32",
+              "nullable": true,
+              "annotations": {
+                "default": 4,
+                "pattern": "^-?(?:0|[1-9]\\d*)$"
+              }
+            }
           }
         ],
         "requiredProperties": [
@@ -169076,6 +169174,20 @@
               "format": "int32",
               "nullable": false,
               "annotations": {
+                "pattern": "^-?(?:0|[1-9]\\d*)$"
+              }
+            }
+          },
+          {
+            "name": "recentToolCallGroups",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "integer",
+              "format": "int32",
+              "nullable": true,
+              "annotations": {
+                "default": 4,
                 "pattern": "^-?(?:0|[1-9]\\d*)$"
               }
             }
@@ -170507,6 +170619,20 @@
               "format": "int32",
               "nullable": false,
               "annotations": {
+                "pattern": "^-?(?:0|[1-9]\\d*)$"
+              }
+            }
+          },
+          {
+            "name": "recentToolCallGroups",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "integer",
+              "format": "int32",
+              "nullable": true,
+              "annotations": {
+                "default": 4,
                 "pattern": "^-?(?:0|[1-9]\\d*)$"
               }
             }
@@ -183150,6 +183276,20 @@
               "format": "int32",
               "nullable": false,
               "annotations": {
+                "pattern": "^-?(?:0|[1-9]\\d*)$"
+              }
+            }
+          },
+          {
+            "name": "recentToolCallGroups",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "integer",
+              "format": "int32",
+              "nullable": true,
+              "annotations": {
+                "default": 4,
                 "pattern": "^-?(?:0|[1-9]\\d*)$"
               }
             }
