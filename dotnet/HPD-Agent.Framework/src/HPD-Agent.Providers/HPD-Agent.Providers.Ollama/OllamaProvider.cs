@@ -36,8 +36,10 @@ namespace HPD.Agent.Providers.Ollama;
 [HpdProviderBackend("local", ProviderAuthenticationKind.Anonymous, IsDefaultBackend = true, IsDefaultAuthentication = true)]
 [HpdProviderFamily(ProviderClientFamily.Chat)]
 [HpdProviderFamily(ProviderClientFamily.Decision)]
+[HpdProviderFamily(ProviderClientFamily.ModelCatalog, BindsModelToClient = false)]
 [HpdProviderPayload(ProviderClientFamily.Chat, ProviderPayloadKind.Configuration, typeof(OllamaProviderConfig), typeof(OllamaJsonContext))]
 [HpdProviderPayload(ProviderClientFamily.Decision, ProviderPayloadKind.Configuration, typeof(OllamaProviderConfig), typeof(OllamaJsonContext))]
+[HpdProviderPayload(ProviderClientFamily.ModelCatalog, ProviderPayloadKind.Configuration, typeof(OllamaProviderConfig), typeof(OllamaJsonContext))]
 [HpdProviderPayload(ProviderClientFamily.Chat, ProviderPayloadKind.OperationOptions, typeof(OllamaChatRequestOptions), typeof(OllamaJsonContext))]
 [HpdProviderSecretAlias("ollama:Endpoint", "OLLAMA_ENDPOINT")]
 [HpdProviderSecretAlias("ollama:Host", "OLLAMA_HOST")]
@@ -45,6 +47,7 @@ internal class OllamaProvider :
     IProvider,
     IProviderClientFactory<IChatClient>,
     IProviderClientFactory<IDecisionClient>,
+    IProviderClientFactory<IModelCatalogClient>,
     IProviderSecretAliasProvider
 {
     internal static readonly Uri DefaultEndpoint = new("http://localhost:11434");
@@ -146,6 +149,31 @@ internal class OllamaProvider :
         });
     }
 
+    /// <summary>The server's own model catalog: the models it has pulled and the context it runs them with.</summary>
+    ValueTask<ProviderClientConstruction<IModelCatalogClient>> IProviderClientFactory<IModelCatalogClient>.CreateAsync(
+        ProviderClientConstructionContext context,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(context);
+        cancellationToken.ThrowIfCancellationRequested();
+        ProviderClientConstructionUtilities.RequireAnonymous(context.CredentialBinding);
+        var config = context.EffectiveConfig;
+        var endpoint = config.Endpoint ?? DefaultEndpoint;
+        if (!endpoint.AbsoluteUri.EndsWith('/'))
+            endpoint = new Uri(endpoint.AbsoluteUri + "/");
+        var httpClient = context.Services.HttpClientFactory.CreateClient("hpd-provider-ollama-models");
+        if (ReadConfig(config)?.TimeoutMs is { } timeoutMs)
+            httpClient.Timeout = TimeSpan.FromMilliseconds(timeoutMs);
+        foreach (var header in config.CustomHeaders)
+            httpClient.DefaultRequestHeaders.TryAddWithoutValidation(header.Key, header.Value);
+        return ValueTask.FromResult(new ProviderClientConstruction<IModelCatalogClient>
+        {
+            Client = new OllamaModelCatalogClient(
+                httpClient, endpoint, config.Provider.Backend.BackendKey, context.Services.TimeProvider),
+            Owner = ProviderClientConstructionUtilities.Own(httpClient)
+        });
+    }
+
     /// <summary>Builds the chat client stack that the chat factory returns.</summary>
     internal static IChatClient CreateChatClient(
         OllamaApiClient client, string modelName, Uri endpoint, OllamaProviderConfig? providerConfig) =>
@@ -189,6 +217,11 @@ internal class OllamaProvider :
                 [ProviderClientFamily.Decision] = new()
                 {
                     Family = ProviderClientFamily.Decision
+                },
+                [ProviderClientFamily.ModelCatalog] = new()
+                {
+                    Family = ProviderClientFamily.ModelCatalog,
+                    BindsModelToClient = false
                 }
             }
         };
@@ -199,10 +232,10 @@ internal class OllamaProvider :
     {
         var errors = new List<ProviderValidationIssue>();
 
-        if (config.Family is not (ProviderClientFamily.Chat or ProviderClientFamily.Decision))
-            errors.Add(new ProviderValidationIssue("provider.family_unsupported", "family", "Ollama supports chat and decisions."));
+        if (config.Family is not (ProviderClientFamily.Chat or ProviderClientFamily.Decision or ProviderClientFamily.ModelCatalog))
+            errors.Add(new ProviderValidationIssue("provider.family_unsupported", "family", "Ollama supports chat, decisions and its model catalog."));
 
-        if (string.IsNullOrEmpty(config.ModelName))
+        if (config.Family != ProviderClientFamily.ModelCatalog && string.IsNullOrEmpty(config.ModelName))
             errors.Add(new ProviderValidationIssue("provider.model_required", "modelName", "Model name is required for Ollama"));
 
         var providerConfig = ReadConfig(config);

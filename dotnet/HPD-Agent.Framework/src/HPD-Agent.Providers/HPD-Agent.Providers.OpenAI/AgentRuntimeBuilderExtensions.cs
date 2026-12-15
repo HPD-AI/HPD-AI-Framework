@@ -32,8 +32,8 @@ public static class AgentRuntimeBuilderExtensions
         ArgumentNullException.ThrowIfNull(httpClient);
         builder.AddProviderAuthenticationStrategy(
             new OpenAICodexExperimentalOAuthStrategy(httpClient, experimentalOptions, timeProvider));
-        builder.ProviderRegistry.Register(new OpenAICodexProvider(
-            (experimentalOptions ?? new OpenAICodexExperimentalOptions()).ResponsesEndpoint));
+        var options = experimentalOptions ?? new OpenAICodexExperimentalOptions();
+        builder.ProviderRegistry.Register(new OpenAICodexProvider(options.ResponsesEndpoint, options.ModelsEndpoint));
         return builder;
     }
 

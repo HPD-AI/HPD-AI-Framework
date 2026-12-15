@@ -21,6 +21,12 @@ Hosts can set `OpenAIProviderConfig.CodexModelPolicy` to an `OpenAICodexModelPol
 
 Both completed and streaming response operations are advertised as supported. `RequiresStreamingTransport` describes the wire requirement. Signing copies request-owned headers before the credential lease ends; streaming does not retain the signer buffer. SDK retries are disabled, and a new operation acquires fresh credentials.
 
+## Codex model catalog
+
+The experimental `codex` backend also answers for its model catalog: the models the signed-in account may use, with
+their context window and reasoning levels, read from the Codex models endpoint with the same account credential as
+chat. Like the rest of the backend, the endpoint is not an official OpenAI contract.
+
 ## Documentation and source
 
 - [package guide](https://github.com/HPD-AI/HPD-Agent/blob/ff1e52cffe1ea579cb15387e80278224adce5986/guides/providers/openai-and-azure-openai.md)

@@ -22,25 +22,31 @@ namespace HPD.Agent.Providers.OpenAI;
     ProviderAuthenticationKind.OAuth,
     IsInteractive = true,
     SupportsRefresh = true,
-    Families = [ProviderClientFamily.Chat])]
+    Families = [ProviderClientFamily.Chat, ProviderClientFamily.ModelCatalog])]
 [HpdProviderFamily(ProviderClientFamily.Chat)]
+[HpdProviderFamily(ProviderClientFamily.ModelCatalog, BindsModelToClient = false)]
 internal sealed class OpenAICodexProvider :
     IProvider,
     IProviderClientFactory<IChatClient>,
+    IProviderClientFactory<IModelCatalogClient>,
     IProviderSecretAliasProvider
 {
     private readonly Uri _responsesEndpoint;
+    private readonly Uri _modelsEndpoint;
 
-    /// <summary>Creates the backend for the default observed experimental endpoint.</summary>
+    /// <summary>Creates the backend for the default observed experimental endpoints.</summary>
     public OpenAICodexProvider() : this(
         new Uri("https://chatgpt.com/backend-api/codex/responses")) { }
 
-    /// <summary>Creates the backend for one exact experimental Responses endpoint.</summary>
-    /// <param name="responsesEndpoint">The authority- and path-pinned endpoint.</param>
+    /// <summary>Creates the backend for exact experimental endpoints.</summary>
+    /// <param name="responsesEndpoint">The authority- and path-pinned Responses endpoint.</param>
+    /// <param name="modelsEndpoint">The models endpoint; by default <c>models</c> beside the Responses endpoint.</param>
     internal OpenAICodexProvider(
-        Uri responsesEndpoint)
+        Uri responsesEndpoint,
+        Uri? modelsEndpoint = null)
     {
         _responsesEndpoint = responsesEndpoint ?? throw new ArgumentNullException(nameof(responsesEndpoint));
+        _modelsEndpoint = modelsEndpoint ?? new Uri(responsesEndpoint, "models");
     }
 
     /// <inheritdoc />
@@ -76,6 +82,11 @@ internal sealed class OpenAICodexProvider :
                     ["OfficialIntegrationContract"] = false,
                     ["ModelDiscovery"] = "account-scoped"
                 }
+            },
+            [ProviderClientFamily.ModelCatalog] = new()
+            {
+                Family = ProviderClientFamily.ModelCatalog,
+                BindsModelToClient = false
             }
         }
     };
@@ -84,6 +95,8 @@ internal sealed class OpenAICodexProvider :
     public ProviderValidationResult ValidateConfiguration(EffectiveProviderClientConfig config)
     {
         ArgumentNullException.ThrowIfNull(config);
+        if (config.Family == ProviderClientFamily.ModelCatalog)
+            return ProviderValidationResult.Success();
         if (string.IsNullOrWhiteSpace(config.ModelName))
             return ProviderValidationResult.Failure(new ProviderValidationIssue("provider.model_required", "modelName", "A Codex model is required."));
         var policy = ReadModelPolicy(config);
@@ -142,6 +155,43 @@ internal sealed class OpenAICodexProvider :
         {
             Client = client,
             Owner = new CodexClientOwner(client, httpClient)
+        });
+    }
+
+    ProviderClientCredentialBinding IProviderClientFactory<IModelCatalogClient>.ResolveCredentialBinding(
+        ProviderClientBindingDescriptor descriptor)
+    {
+        ArgumentNullException.ThrowIfNull(descriptor);
+        return ProviderClientCredentialBinding.RequestTime;
+    }
+
+    // The same audience as chat, so the catalog uses the account's existing grant; the signer admits both endpoints.
+    ProviderCredentialAudience IProviderClientFactory<IModelCatalogClient>.ResolveCredentialAudience(
+        ProviderClientBindingDescriptor descriptor) =>
+        ((IProviderClientFactory<IChatClient>)this).ResolveCredentialAudience(descriptor);
+
+    ValueTask<ProviderClientConstruction<IModelCatalogClient>> IProviderClientFactory<IModelCatalogClient>.CreateAsync(
+        ProviderClientConstructionContext context,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(context);
+        cancellationToken.ThrowIfCancellationRequested();
+        if (context.CredentialBinding is not ProviderCredentialBindingContext.RequestTime requestTime)
+            throw new InvalidOperationException("The experimental Codex backend requires request-time credentials.");
+        var httpClient = new HttpClient(
+            new OpenAICodexModelCatalogClient.SigningHandler(requestTime, _modelsEndpoint)
+            {
+                InnerHandler = new HttpClientHandler { AllowAutoRedirect = false }
+            },
+            disposeHandler: true);
+        return ValueTask.FromResult(new ProviderClientConstruction<IModelCatalogClient>
+        {
+            Client = new OpenAICodexModelCatalogClient(
+                httpClient,
+                _modelsEndpoint,
+                context.EffectiveConfig.Provider.Backend.BackendKey,
+                context.Services.TimeProvider),
+            Owner = ProviderClientConstructionUtilities.Own(httpClient)
         });
     }
 

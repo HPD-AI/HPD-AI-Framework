@@ -168,7 +168,8 @@ public abstract class OpenAICompatibleChatProviderBase<TConfig> :
             ? endpoint
             : new Uri(endpoint.AbsoluteUri + "/", UriKind.Absolute);
 
-    private static string? GetApiKey(ProviderCredentialBindingContext binding, bool required)
+    /// <summary>Reads the API key of a construction-time credential; null for an anonymous one where none is required.</summary>
+    protected static string? GetApiKey(ProviderCredentialBindingContext binding, bool required)
     {
         if (binding is not ProviderCredentialBindingContext.ConstructionTime construction)
             throw new InvalidOperationException("OpenAI-compatible clients require a construction-time credential.");

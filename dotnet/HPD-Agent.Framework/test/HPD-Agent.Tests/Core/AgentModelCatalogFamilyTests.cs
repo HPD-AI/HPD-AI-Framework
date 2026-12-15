@@ -182,6 +182,25 @@ public sealed class AgentModelCatalogFamilyTests
     }
 
     [Fact]
+    public async Task TheNativeCatalog_IsBuiltForTheSameServer_AsTheFamilyItDescribes()
+    {
+        var provider = new NativeTestProvider { Native = Describe(contextWindow: 8_192) };
+        var config = Modeller(null);
+        config.Clients.Chat!.Endpoint = "http://gpu-box:11434/";
+        config.Clients.Chat.CustomHeaders = new Dictionary<string, string> { ["X-Team"] = "models" };
+        await using var runtime = await BuildAsync(provider, config);
+        await using var clients = await runtime.AcquireClientsAsync(Agent);
+
+        var model = await clients.GetModelAsync(ProviderClientFamily.Chat);
+
+        model!.Limits!.ContextWindow.Should().Be(8_192);
+        var catalog = provider.Configs[ProviderClientFamily.ModelCatalog];
+        catalog.Endpoint.Should().Be(new Uri("http://gpu-box:11434/"));
+        catalog.CustomHeaders.Should().Contain("X-Team", "models");
+        catalog.ModelName.Should().BeNull();
+    }
+
+    [Fact]
     public void AgentClientsConfig_StoresTheModelCatalogFamily()
     {
         var clients = new AgentClientsConfig();
@@ -281,6 +300,7 @@ public sealed class AgentModelCatalogFamilyTests
         public ModelDescriptor? Native { get; init; }
         public bool ImplementsCatalog { get; init; } = true;
         public ConcurrentDictionary<ProviderClientFamily, int> Constructions { get; } = new();
+        public ConcurrentDictionary<ProviderClientFamily, EffectiveProviderClientConfig> Configs { get; } = new();
 
         private ProviderClientFamily[] Families => ImplementsCatalog
             ? [ProviderClientFamily.Chat, ProviderClientFamily.ModelCatalog]
@@ -315,6 +335,7 @@ public sealed class AgentModelCatalogFamilyTests
             where TClient : class
         {
             Constructions.AddOrUpdate(context.EffectiveConfig.Family, 1, static (_, count) => count + 1);
+            Configs[context.EffectiveConfig.Family] = context.EffectiveConfig;
             return ValueTask.FromResult(new ProviderClientConstruction<TClient>
             {
                 Client = client,

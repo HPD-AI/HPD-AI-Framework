@@ -24,6 +24,12 @@ var agent = await Agent.Create()
     .BuildAsync();
 ```
 
+## Model catalog
+
+The provider also answers for the server's own model catalog, read from LM Studio's REST API (`/api/v0/models`, or
+`/api/v1/models`) at the root of the configured endpoint. `GetModelAsync` reports the context a loaded model runs
+with, else its maximum context length. The catalog uses the chat client's endpoint, key and headers.
+
 ## Documentation and source
 
 - [package guide](https://github.com/HPD-AI/HPD-Agent/blob/ff1e52cffe1ea579cb15387e80278224adce5986/guides/providers/lmstudio.md)
