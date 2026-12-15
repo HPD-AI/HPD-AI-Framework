@@ -101,7 +101,7 @@ internal static class Ev
         string? provider = null,
         string? model = null)
         => new(turn, iteration, $"op-{turn}-{iteration}", null, 1, ProviderClientFamily.Chat, ProviderOperationOutcome.Succeeded,
-            usage, provider, model, null, ProviderAttemptKind.Initial);
+            usage, provider, model, null, ProviderAttemptKind.Initial, null);
 
     internal static MessageTurnUsageSummary Usage(params UsageDetails[] operations)
         => new(operations.Select((usage, index) => Measurement(usage, index)).ToArray());

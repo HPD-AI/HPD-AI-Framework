@@ -700,6 +700,8 @@ public record AgentTurnStartedEvent(int Iteration) : AgentTurnEvent
 /// <summary>
 /// Emitted when an agent turn completes.
 /// An agent turn represents one completed model call within the enclosing message turn.
+/// <see cref="Anchor"/> describes the request of a succeeded chat call so its reported input size can anchor later
+/// context measurement; it is null for failed, cancelled, realtime and continuation attempts.
 /// </summary>
 [HPD.Agent.Serialization.DurableEvent(Required = true)]
 [HPD.Agent.Serialization.EventType("AGENT_TURN_FINISHED")]
@@ -715,7 +717,8 @@ public record AgentTurnFinishedEvent(
     string? ProviderKey,
     string? ModelId,
     string? ResponseId,
-    ProviderAttemptKind AttemptKind) : AgentTurnEvent
+    ProviderAttemptKind AttemptKind,
+    ContextAnchor? Anchor) : AgentTurnEvent
 {
     public override HPD.Events.EventKind Kind { get; init; } = HPD.Events.EventKind.Lifecycle;
 }

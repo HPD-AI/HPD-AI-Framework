@@ -1,4 +1,5 @@
 using FluentAssertions;
+using HPD.Agent.Middleware;
 using HPD.Agent.Tests.Middleware.V2;
 using Microsoft.Extensions.AI;
 using Xunit;

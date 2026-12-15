@@ -401,6 +401,81 @@ public class MessageTurnFinishedEventTests : AgentTestBase
             .Should().BeEquivalentTo(attempts.Select(attempt => attempt.ProviderAttemptId));
     }
 
+    private async Task<(InMemorySessionStore Store, ThreadKey Key, AgentTurnResult Result)> RunToolLoopAsync()
+    {
+        var store = new InMemorySessionStore(HPD.Agent.Tests.TestEventApplication.Codec);
+        var client = new FakeChatClientWithUsage();
+        client.EnqueueToolCall("get_weather", "call-1", inputTokens: 1_000, outputTokens: 20);
+        client.EnqueueResponse("Sunny", inputTokens: 1_100, outputTokens: 4);
+        var weather = AIFunctionFactory.Create(() => "Sunny", name: "get_weather");
+        var agent = CreateAgentWithSessionStore(DefaultConfig(), store, client, tools: [weather]);
+        var key = (await agent.CreateSessionAsync("anchor-session", cancellationToken: TestCancellationToken)).Key;
+        var result = await agent.RunAsync("weather?", key.SessionId, key.ThreadId, cancellationToken: TestCancellationToken);
+        return (store, key, result);
+    }
+
+    // ── Context anchors (proposal 059) ─────────────────────────────────────────
+
+    [Fact]
+    public async Task SucceededChatCalls_RecordAnAnchorOfTheirRequest()
+    {
+        var (_, _, result) = await RunToolLoopAsync();
+
+        var calls = result.Events.OfType<AgentTurnFinishedEvent>().OrderBy(static e => e.Iteration).ToList();
+        calls.Should().HaveCount(2);
+        calls.Should().OnlyContain(static c => c.Anchor != null);
+        calls[0].Anchor!.MessageCount.Should().BeGreaterThan(0);
+        calls[1].Anchor!.MessageCount.Should().BeGreaterThan(calls[0].Anchor!.MessageCount,
+            "the second request also carries the first call's reply and the tool result");
+        calls[0].Anchor!.ToolSchemaEstimate.Should().BeGreaterThan(0, "the visible tool is part of the request");
+        calls[0].Anchor!.ToolSetFingerprint.Should().Be(calls[1].Anchor!.ToolSetFingerprint);
+        calls[0].Anchor!.MessagePrefixFingerprint.Should().NotBe(calls[1].Anchor!.MessagePrefixFingerprint);
+        calls[0].Anchor!.EstimatorVersion.Should().Be(ChatRequestTokenEstimator.FallbackVersion);
+        calls[0].Anchor!.ProviderKey.Should().Be("test");
+        calls[0].Anchor!.ModelId.Should().NotBeNullOrWhiteSpace();
+    }
+
+    [Fact]
+    public async Task TheAnchorIsDurable_AndMeasuresTheNextRequestAfterRestart()
+    {
+        var (store, key, _) = await RunToolLoopAsync();
+
+        // A new process reads only the journal: the latest anchor and the model-context projection.
+        var events = await store.CollectThreadEventsAsync(key, TestCancellationToken);
+        var latest = ContextMeasurer.FindLatestAnchor(events!);
+        var thread = await store.ProjectThreadAsync(
+            key.SessionId, key.ThreadId, ThreadProjectionPurpose.ModelContext, TestCancellationToken);
+
+        latest.Should().NotBeNull();
+        latest!.Usage!.InputTokenCount.Should().Be(1_100);
+        var measurement = ContextMeasurer.Measure(
+            latest, new ContextMeasurementRequest(thread!.Messages, latest.Anchor!.ProviderKey, latest.Anchor.ModelId));
+
+        measurement.Confidence.Should().Be(ContextUsageConfidence.Anchored,
+            "the loop's request message identities match the journal's projection");
+        measurement.AnchorInputTokens.Should().Be(1_100);
+        measurement.EstimatedNextInputTokens.Should().BeInRange(1_100, 1_200);
+    }
+
+    [Fact]
+    public async Task FailedCalls_RecordNoAnchor()
+    {
+        var client = new FakeChatClientWithUsage();
+        client.EnqueueFailure(new HttpRequestException("provider failed"));
+        var agent = CreateAgentWithSessionStore(
+            DefaultConfig(), new InMemorySessionStore(HPD.Agent.Tests.TestEventApplication.Codec), client);
+        var key = (await agent.CreateSessionAsync("anchor-failed", cancellationToken: TestCancellationToken)).Key;
+        var events = new System.Collections.Concurrent.ConcurrentQueue<AgentEvent>();
+        using var subscription = agent.Subscribe<AgentEvent>(events.Enqueue);
+
+        await Assert.ThrowsAnyAsync<Exception>(async () =>
+            await agent.RunAsync("hi", key.SessionId, key.ThreadId, cancellationToken: TestCancellationToken));
+
+        var attempts = events.OfType<AgentTurnFinishedEvent>().ToArray();
+        attempts.Should().NotBeEmpty();
+        attempts.Should().OnlyContain(static a => a.Outcome == ProviderOperationOutcome.Failed && a.Anchor == null);
+    }
+
     private AgentRuntime CreatePersistentAgent(IChatClient client, params AIFunction[] tools)
     {
         var config = DefaultConfig();

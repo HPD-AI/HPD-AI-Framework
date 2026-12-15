@@ -41,6 +41,8 @@ public sealed class ModelContinuationTests : AgentTestBase
         attempts.Select(static e => e.Outcome).Should().OnlyContain(static o => o == ProviderOperationOutcome.Succeeded);
         attempts[0].Usage!.OutputTokenCount.Should().Be(5);
         attempts[1].Usage!.OutputTokenCount.Should().Be(7);
+        attempts[0].Anchor.Should().NotBeNull("an initial attempt can anchor later measurement");
+        attempts[1].Anchor.Should().BeNull("a continuation hop does not anchor until 059 decides how hops report input");
 
         var turn = events.Snapshot().OfType<MessageTurnFinishedEvent>().Single();
         turn.Usage.Operations.Should().HaveCount(2);

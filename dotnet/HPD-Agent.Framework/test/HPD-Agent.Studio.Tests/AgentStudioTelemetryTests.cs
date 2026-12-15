@@ -155,7 +155,7 @@ public sealed class AgentStudioTelemetryTests
             messageTurnId, 0, "operation", null, 1, ProviderClientFamily.Chat,
             ProviderOperationOutcome.Succeeded,
             new UsageDetails { InputTokenCount = 7, OutputTokenCount = 5, TotalTokenCount = 12 },
-            "demo-provider", "demo-model", "response", ProviderAttemptKind.Initial)
+            "demo-provider", "demo-model", "response", ProviderAttemptKind.Initial, null)
         {
             TraceId = traceId,
             SpanId = iterationSpan,

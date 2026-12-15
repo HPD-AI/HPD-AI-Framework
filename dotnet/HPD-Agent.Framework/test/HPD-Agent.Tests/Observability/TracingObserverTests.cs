@@ -97,7 +97,7 @@ public class TracingObserverTests : IDisposable
         "turn-1", iteration, $"operation-{iteration}", null, 1,
         HPD.Agent.Providers.ProviderClientFamily.Chat,
         ProviderOperationOutcome.Succeeded,
-        null, null, null, null, ProviderAttemptKind.Initial);
+        null, null, null, null, ProviderAttemptKind.Initial, null);
 
     private static ToolCallResultEvent ToolResult(string callId = ToolCallId) =>
         new ToolCallResultEvent(callId, new ToolResultPayload(Text: """{"result": "success"}"""), "MyToolHarness")

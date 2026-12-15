@@ -1317,7 +1317,7 @@ internal sealed partial class Agent : IAsyncDisposable
             AgentEvent terminal = attempt.Family is ProviderClientFamily.Chat or ProviderClientFamily.Realtime
                 ? new AgentTurnFinishedEvent(
                     messageTurnId, iteration, attempt.ProviderAttemptId, attempt.ProviderRequestId, attempt.Attempt,
-                    attempt.Family, outcome, null, attempt.ProviderKey, attempt.ModelId, null, attempt.AttemptKind)
+                    attempt.Family, outcome, null, attempt.ProviderKey, attempt.ModelId, null, attempt.AttemptKind, null)
                 : new ProviderOperationUsageEvent(
                     messageTurnId, attempt.ProviderAttemptId, attempt.ProviderRequestId, attempt.Attempt,
                     attempt.OperationKind, attempt.Family, outcome, null,
@@ -4467,6 +4467,17 @@ internal sealed partial class Agent : IAsyncDisposable
                                     ? Runtime.ReplySpeculations.TakeFor(
                                         new ThreadKey(thread.SessionId, thread.Id), newInputMessages, request, selectedIdentity)
                                     : null;
+                            // Only a chat request sent as an initial or retry attempt can anchor later measurement; the anchor
+                            // is taken before the call so it describes exactly what was sent (059, Anchor record).
+                            var requestAnchor = family is ProviderClientFamily.Chat &&
+                                request.AttemptKind is ProviderAttemptKind.Initial or ProviderAttemptKind.Retry
+                                    ? ContextAnchor.Create(
+                                        request.Messages,
+                                        request.Options.Instructions,
+                                        request.Options.Tools,
+                                        selectedIdentity.ProviderKey,
+                                        request.Options.ModelId ?? selectedIdentity.ModelName)
+                                    : null;
                             await using var attemptEnumerator = (prepared?.ReadAsync(attemptCancellationToken)
                                     ?? modelTurnExecutor.RunAsync(request, attemptCancellationToken))
                                 .GetAsyncEnumerator(attemptCancellationToken);
@@ -4509,7 +4520,7 @@ internal sealed partial class Agent : IAsyncDisposable
                                             ? ProviderOperationOutcome.Cancelled
                                             : ProviderOperationOutcome.Failed,
                                         usageAccumulator?.Usage, selected?.Provider?.Key, attemptModelId, attemptResponseId,
-                                        request.AttemptKind)
+                                        request.AttemptKind, null)
                                     { TraceId = traceId, SpanId = iterSpanId, ParentSpanId = turnSpanId });
                                     System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(failure).Throw();
                                 }
@@ -4536,7 +4547,7 @@ internal sealed partial class Agent : IAsyncDisposable
                                         messageTurnId, state.Iteration, operationId, logicalModelOperationId,
                                         attemptNumber, family, ProviderOperationOutcome.Succeeded,
                                         usageAccumulator?.Usage, selected?.Provider?.Key, attemptModelId, attemptResponseId,
-                                        request.AttemptKind)
+                                        request.AttemptKind, requestAnchor)
                                     { TraceId = traceId, SpanId = iterSpanId, ParentSpanId = turnSpanId });
                                     yield break;
                                 }

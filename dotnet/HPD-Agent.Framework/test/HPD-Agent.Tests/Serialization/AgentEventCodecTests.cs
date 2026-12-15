@@ -167,9 +167,37 @@ public sealed partial class AgentEventCodecTests
         var value = new AgentTurnFinishedEvent(
             "turn-1", 0, "attempt-2", "operation-1", 2, HPD.Agent.Providers.ProviderClientFamily.Chat,
             ProviderOperationOutcome.Succeeded, new Microsoft.Extensions.AI.UsageDetails { OutputTokenCount = 7 },
-            "google-ai", "gemini", "r2", ProviderAttemptKind.Continuation);
+            "google-ai", "gemini", "r2", ProviderAttemptKind.Continuation, null);
 
         CoreCodec.DeserializeEvent(CoreCodec.Serialize(value)).Should().BeEquivalentTo(value);
+    }
+
+    [Fact]
+    public void AgentTurnFinishedEvent_RoundTripsItsContextAnchor()
+    {
+        var value = new AgentTurnFinishedEvent(
+            "turn-1", 0, "attempt-1", "operation-1", 1, HPD.Agent.Providers.ProviderClientFamily.Chat,
+            ProviderOperationOutcome.Succeeded, new Microsoft.Extensions.AI.UsageDetails { InputTokenCount = 9 },
+            "google-ai", "gemini", "r1", ProviderAttemptKind.Initial,
+            new ContextAnchor(3, "AA", "BB", 12, "CC", 34, "utf8-bytes-per-4/v1", "google-ai", "gemini"));
+
+        var json = CoreCodec.Serialize(value);
+
+        json.Should().Contain("\"anchor\"").And.Contain("\"messagePrefixFingerprint\":\"AA\"");
+        CoreCodec.DeserializeEvent(json).Should().BeEquivalentTo(value);
+    }
+
+    [Fact]
+    public void AgentTurnFinishedEvent_StoredBeforeAnchorsExisted_LoadsWithoutOne()
+    {
+        var value = new AgentTurnFinishedEvent(
+            "turn-1", 0, "attempt-1", "operation-1", 1, HPD.Agent.Providers.ProviderClientFamily.Chat,
+            ProviderOperationOutcome.Succeeded, null, "p", "m", "r1", ProviderAttemptKind.Initial, null);
+        var json = CoreCodec.Serialize(value);
+        var legacy = System.Text.RegularExpressions.Regex.Replace(json, ",\"anchor\":null", "");
+
+        legacy.Should().NotContain("anchor");
+        ((AgentTurnFinishedEvent)CoreCodec.DeserializeEvent(legacy)).Anchor.Should().BeNull();
     }
 
     [Fact]
