@@ -152,21 +152,40 @@ public sealed class ThreadCompactionEngine : IThreadCompactionEngine
         var originalMessageCount = context.ModelHistory.Count;
         var summarizer = DescribeSummarizer(context, specification.Strategy);
         var startedAt = DateTimeOffset.UtcNow;
-        await PublishLifecycleAsync(context, new CompactionEvent(
-            agentName,
-            iteration,
-            CompactionStatus.Started,
-            startedAt,
-            startedAt,
-            OriginalMessageCount: originalMessageCount,
-            Strategy: GetStrategyKind(specification.Strategy),
-            Continuation: continuation,
-            Origin: origin,
-            Summarizer: summarizer), cancellationToken).ConfigureAwait(false);
+        var automatic = origin == CompactionOrigin.Automatic;
+        var started = false;
+        async ValueTask PublishStartedAsync(CancellationToken token)
+        {
+            if (started)
+                return;
+            started = true;
+            await PublishLifecycleAsync(context, new CompactionEvent(
+                agentName,
+                iteration,
+                CompactionStatus.Started,
+                startedAt,
+                startedAt,
+                OriginalMessageCount: originalMessageCount,
+                Strategy: GetStrategyKind(specification.Strategy),
+                Continuation: continuation,
+                Origin: origin,
+                Summarizer: summarizer), token).ConfigureAwait(false);
+        }
+
+        // Automatic compaction runs every iteration, so it announces itself only once there is work;
+        // an attempt with nothing to do must not write Started and Skipped each time.
+        if (!automatic)
+            await PublishStartedAsync(cancellationToken).ConfigureAwait(false);
 
         try
         {
-            var prepared = await PrepareAsync(context, specification, cancellationToken).ConfigureAwait(false);
+            var outcome = await PrepareCoreAsync(
+                context,
+                specification,
+                skipLonePriorSummary: automatic,
+                automatic ? PublishStartedAsync : null,
+                cancellationToken).ConfigureAwait(false);
+            var prepared = outcome.Prepared;
             if (prepared is null)
             {
                 var skipped = new CompactionEvent(
@@ -178,15 +197,17 @@ public sealed class ThreadCompactionEngine : IThreadCompactionEngine
                     OriginalMessageCount: originalMessageCount,
                     CompactedMessageCount: context.ModelHistory.Count,
                     MessagesRemoved: 0,
-                    Reason: "The selected compaction range was empty.",
+                    Reason: outcome.SkipReason,
                     Strategy: GetStrategyKind(specification.Strategy),
                     Continuation: continuation,
                     Origin: origin,
                     Summarizer: summarizer);
-                await PublishLifecycleAsync(context, skipped, cancellationToken).ConfigureAwait(false);
+                if (!automatic || !IsRepeatedSkip(context.Thread, outcome.SkipSignature))
+                    await PublishLifecycleAsync(context, skipped, cancellationToken).ConfigureAwait(false);
                 return new ThreadCompactionExecutionResult(null, null, skipped);
             }
 
+            ForgetSkip(context.Thread);
             summarizer = prepared.Checkpoint.Summarizer;
             var commit = await CommitAsync(context, prepared, cancellationToken).ConfigureAwait(false);
             var completed = new CompactionEvent(
@@ -208,6 +229,8 @@ public sealed class ThreadCompactionEngine : IThreadCompactionEngine
         }
         catch (Exception error)
         {
+            if (!started)
+                await PublishStartedAsync(CancellationToken.None).ConfigureAwait(false);
             var failed = new CompactionEvent(
                 agentName,
                 iteration,
@@ -233,26 +256,53 @@ public sealed class ThreadCompactionEngine : IThreadCompactionEngine
         ArgumentNullException.ThrowIfNull(context);
         ArgumentNullException.ThrowIfNull(specification);
 
+        return (await PrepareCoreAsync(context, specification, skipLonePriorSummary: false, null, cancellationToken)
+            .ConfigureAwait(false)).Prepared;
+    }
+
+    private const string EmptyRangeReason = "The selected compaction range was empty.";
+    private const string LonePriorSummaryReason =
+        "The only compactable history is a previous summary; summarizing it again would not reduce the context.";
+
+    private sealed record PrepareOutcome(PreparedThreadCompaction? Prepared, string? SkipReason, string? SkipSignature);
+
+    private static PrepareOutcome Skip(string reason, IEnumerable<ChatMessage> selected) =>
+        new(null, reason, string.Join('|', GetMessageIds(selected)));
+
+    private async ValueTask<PrepareOutcome> PrepareCoreAsync(
+        ThreadCompactionContext context,
+        CompactionSpecification specification,
+        bool skipLonePriorSummary,
+        Func<CancellationToken, ValueTask>? beforeWork,
+        CancellationToken cancellationToken)
+    {
         ValidateSpecification(specification);
-        var expectedCursor = context.Publisher is null
-            ? null
-            : (await context.Publisher.GetHeadAsync(
-                new ThreadKey(context.Thread.SessionId, context.Thread.Id),
-                cancellationToken).ConfigureAwait(false))?.Cursor;
         var messages = context.ModelHistory.Where(static message => message.Role != ChatRole.System).ToList();
         EnsureMessageIdentity(messages);
         if (messages.Count == 0)
-            return null;
+            return Skip(EmptyRangeReason, []);
 
         var pointIndex = ResolvePoint(messages, specification.Point);
         if (pointIndex <= 0)
-            return null;
+            return Skip(EmptyRangeReason, []);
 
         var beforePoint = messages.Take(pointIndex).ToList();
         var afterPoint = messages.Skip(pointIndex).ToList();
         var (selected, preserved, carriedUsers) = SelectHistory(beforePoint, specification.Preservation);
         if (selected.Count == 0)
-            return null;
+            return Skip(EmptyRangeReason, []);
+        if (skipLonePriorSummary && specification.Strategy is SummarizingCompaction && selected.All(IsPriorSummary))
+            return Skip(LonePriorSummaryReason, selected);
+
+        if (beforeWork is not null)
+            await beforeWork(cancellationToken).ConfigureAwait(false);
+
+        // Read after the lifecycle write so the stale-selection guard sees the journal as this compaction left it.
+        var expectedCursor = context.Publisher is null
+            ? null
+            : (await context.Publisher.GetHeadAsync(
+                new ThreadKey(context.Thread.SessionId, context.Thread.Id),
+                cancellationToken).ConfigureAwait(false))?.Cursor;
 
         var summary = specification.Strategy switch
         {
@@ -285,7 +335,7 @@ public sealed class ThreadCompactionEngine : IThreadCompactionEngine
                     DateTimeOffset.UtcNow,
                     summary?.Summarizer));
 
-        return new PreparedThreadCompaction(
+        return new PrepareOutcome(new PreparedThreadCompaction(
             compactionId,
             expectedCursor,
             specification,
@@ -294,7 +344,29 @@ public sealed class ThreadCompactionEngine : IThreadCompactionEngine
             GetMessageIds(carriedUsers),
             GetMessageIds(afterPoint),
             result,
-            checkpoint);
+            checkpoint), null, null);
+    }
+
+    private static bool IsPriorSummary(ChatMessage message) =>
+        message.AdditionalProperties?.ContainsKey(CompactionEvidence.PriorSummaryKey) == true;
+
+    // The last published skip per thread; an unchanged eligible set is not announced again.
+    private readonly System.Runtime.CompilerServices.ConditionalWeakTable<Thread, SkipRecord> _skips = new();
+    private sealed class SkipRecord { public string? Signature; }
+
+    private bool IsRepeatedSkip(Thread thread, string? signature)
+    {
+        var record = _skips.GetOrCreateValue(thread);
+        if (string.Equals(record.Signature, signature, StringComparison.Ordinal))
+            return true;
+        record.Signature = signature;
+        return false;
+    }
+
+    private void ForgetSkip(Thread thread)
+    {
+        if (_skips.TryGetValue(thread, out var record))
+            record.Signature = null;
     }
 
     public async ValueTask<ThreadCompactionCommitResult> CommitAsync(

@@ -532,6 +532,66 @@ public sealed class ThreadCompactionEngineTests
         thread.Messages.Select(static m => m.Text).Should().NotContain(text => text.StartsWith("PROJECTED"));
     }
 
+    // 038 'Not re-running': automatic compaction never re-summarizes a lone prior summary and writes one Skipped.
+    [Fact]
+    public async Task Automatic_WithOnlyAPriorSummaryEligible_SkipsOnceWithoutCallingTheSummarizer()
+    {
+        var thread = new Thread("session", "thread");
+        thread.Messages.Add(new ChatMessage(ChatRole.Assistant, "earlier handoff")
+        {
+            MessageId = "summary",
+            AdditionalProperties = new AdditionalPropertiesDictionary { [CompactionEvidence.PriorSummaryKey] = true }
+        });
+        thread.Messages.Add(new ChatMessage(ChatRole.User, "recent") { MessageId = "recent" });
+        var store = new InMemorySessionStore(HPD.Agent.Tests.TestEventApplication.Codec);
+        var key = new ThreadKey(thread.SessionId, thread.Id);
+        await store.AppendThreadEventsAsync(key, ThreadJournalEncoder.Encode(thread, thread.Messages));
+        var publisher = new AgentEventPublisher(store, new EventCoordinator());
+        var client = new CapturingChatClient(new ChatMessage(ChatRole.Assistant, "must not be requested"))
+        {
+            FinishReason = ChatFinishReason.Stop
+        };
+        var engine = new ThreadCompactionEngine();
+        var specification = SummarizeAtHead() with { Preservation = new PreservePreviousTurns(1) };
+
+        for (var iteration = 0; iteration < 3; iteration++)
+        {
+            var result = await engine.ExecuteAsync(
+                new ThreadCompactionContext(thread, thread.Messages, publisher, client),
+                specification, "agent", iteration, CompactionOrigin.Automatic, CompactionContinuation.Continue);
+            result.TerminalEvent.Status.Should().Be(CompactionStatus.Skipped);
+            result.Compaction.Should().BeNull();
+        }
+
+        client.Messages.Should().BeEmpty("the summarizer was never called");
+        var replay = new List<AgentEvent>();
+        await foreach (var batch in store.ReadThreadEventsAsync(key, new ThreadEventReadRequest(ThreadJournalCursor.Start)))
+            replay.AddRange(batch.Events);
+        replay.OfType<CompactionEvent>().Select(static evt => evt.Status).Should().Equal(CompactionStatus.Skipped);
+    }
+
+    // Explicit compaction is a request, so it still runs when only a prior summary is selectable.
+    [Fact]
+    public async Task Explicit_WithOnlyAPriorSummaryEligible_StillSummarizes()
+    {
+        var thread = new Thread("session", "thread");
+        thread.Messages.Add(new ChatMessage(ChatRole.Assistant, "earlier handoff")
+        {
+            MessageId = "summary",
+            AdditionalProperties = new AdditionalPropertiesDictionary { [CompactionEvidence.PriorSummaryKey] = true }
+        });
+        var client = new CapturingChatClient(new ChatMessage(ChatRole.Assistant, "new handoff"))
+        {
+            FinishReason = ChatFinishReason.Stop
+        };
+
+        var result = await new ThreadCompactionEngine().ExecuteAsync(
+            new ThreadCompactionContext(thread, thread.Messages, null, client),
+            SummarizeAtHead(), "agent", 0, CompactionOrigin.Explicit, CompactionContinuation.Continue);
+
+        result.TerminalEvent.Status.Should().Be(CompactionStatus.Completed);
+    }
+
     private static CompactionSpecification RemoveAtHead() => new()
     {
         Point = new CompactAtCurrentHead(),
