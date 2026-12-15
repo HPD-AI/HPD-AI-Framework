@@ -1,11 +1,11 @@
 {
-  "TypeCount": 1530,
-  "MethodCount": 5890,
+  "TypeCount": 1531,
+  "MethodCount": 5891,
   "ConstructorCount": 1009,
-  "PropertyCount": 5330,
-  "FieldCount": 1046,
+  "PropertyCount": 5333,
+  "FieldCount": 1049,
   "EventCount": 1,
-  "Fingerprint": "c5f38807e408c791b38ca9879ae43c76f8ca762f05388559ba9a511192366e24",
+  "Fingerprint": "a03f49aac834b9f58aca694da8d2c98a6dbd76b43f8dabe91a4c5fa8fdfd7cac",
   "Types": [
     {
       "FullName": "AIDescriptionAttribute",
@@ -5442,6 +5442,7 @@
       ],
       "Properties": [
         "System.String[]HPD.Agent.CompactionContinuation Continuation { get; init; }",
+        "System.String[]HPD.Agent.CompactionFailurePolicy OnFailure { get; init; }",
         "System.String[]HPD.Agent.CompactionSpecification Compaction { get; init; }",
         "System.String[]HPD.Agent.CompactionTrigger Trigger { get; init; }"
       ],
@@ -9242,6 +9243,26 @@
         "System.String[]System.Int32 MaxEvidenceCharacters { get; init; }"
       ],
       "Fields": [],
+      "Events": []
+    },
+    {
+      "FullName": "HPD.Agent.CompactionFailurePolicy",
+      "Attributes": [],
+      "BaseType": "System.Enum",
+      "Interfaces": [
+        "System.IComparable",
+        "System.IConvertible",
+        "System.IFormattable",
+        "System.ISpanFormattable"
+      ],
+      "Constructors": [],
+      "Methods": [],
+      "Properties": [],
+      "Fields": [
+        "System.String[]System.Int32 value__",
+        "System.String[]const HPD.Agent.CompactionFailurePolicy Continue = 0",
+        "System.String[]const HPD.Agent.CompactionFailurePolicy Fail = 1"
+      ],
       "Events": []
     },
     {
@@ -16469,7 +16490,9 @@
         "HPD.Agent.IConfigContext"
       ],
       "Constructors": [],
-      "Methods": [],
+      "Methods": [
+        "System.String[]System.String[]System.Void ReplaceHistory(System.String[]System.Collections.Generic.IReadOnlyList\u003CMicrosoft.Extensions.AI.ChatMessage\u003E messages)"
+      ],
       "Properties": [
         "System.String[]HPD.Agent.AgentRunConfig RunConfig { get; }",
         "System.String[]Microsoft.Extensions.AI.ChatMessage? OverrideResponse { get; set; }",
@@ -28840,6 +28863,7 @@
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.CompactThreadInputEvent\u003E CompactThreadInputEvent { get; }",
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.CompactionContinuation\u003E CompactionContinuation { get; }",
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.CompactionEvidenceOptions\u003E CompactionEvidenceOptions { get; }",
+        "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.CompactionFailurePolicy\u003E CompactionFailurePolicy { get; }",
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.CompactionPoint\u003E CompactionPoint { get; }",
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.CompactionPointDescriptor\u003E CompactionPointDescriptor { get; }",
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.CompactionPreservation\u003E CompactionPreservation { get; }",
@@ -36995,6 +37019,7 @@
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.CompactionConfig\u003E CompactionConfig { get; }",
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.CompactionContinuation\u003E CompactionContinuation { get; }",
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.CompactionEvidenceOptions\u003E CompactionEvidenceOptions { get; }",
+        "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.CompactionFailurePolicy\u003E CompactionFailurePolicy { get; }",
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.CompactionPoint\u003E CompactionPoint { get; }",
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.CompactionPointDescriptor\u003E CompactionPointDescriptor { get; }",
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.CompactionPreservation\u003E CompactionPreservation { get; }",
