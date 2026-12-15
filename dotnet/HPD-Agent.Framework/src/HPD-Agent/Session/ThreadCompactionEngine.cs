@@ -532,8 +532,7 @@ public sealed class ThreadCompactionEngine : IThreadCompactionEngine
             .ToArray();
 
     private static long EstimateTokens(ChatMessage message) =>
-        Math.Max(1, (long)Math.Ceiling(message.Contents.OfType<TextContent>()
-            .Sum(static content => content.Text?.Length ?? 0) / 4d));
+        ChatRequestTokenEstimator.EstimateMessage(message);
 
     private static ValueTask PublishLifecycleAsync(
         ThreadCompactionContext context,
