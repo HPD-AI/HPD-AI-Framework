@@ -65,6 +65,12 @@ public sealed record ThreadCompactionContext(
     /// journal (fork construction) can persist them instead of losing them.
     /// </summary>
     internal ICollection<AgentEvent>? LifecycleSink { get; init; }
+
+    /// <summary>
+    /// Caps the summarizer evidence, in characters, below <see cref="CompactionEvidenceOptions.MaxEvidenceCharacters"/>
+    /// when the summarizer model's input budget is smaller (038 defect 15). Null leaves the configured limit alone.
+    /// </summary>
+    internal int? SummarizerEvidenceCharacterBudget { get; init; }
 }
 
 public sealed record PreparedThreadCompaction(
@@ -111,7 +117,7 @@ public interface IThreadCompactionEngine
 
 public sealed class ThreadCompactionEngine : IThreadCompactionEngine
 {
-    private const string DefaultInstructions = """
+    internal const string DefaultInstructions = """
         Produce a continuation handoff for another agent. Do not reply conversationally.
 
         Use exactly these headings:
@@ -590,7 +596,7 @@ public sealed class ThreadCompactionEngine : IThreadCompactionEngine
     {
         var client = context.SummarizerClient
             ?? throw new InvalidOperationException("Summarizing compaction requires a chat client.");
-        var messages = CreateSummarizerMessages(selected, strategy);
+        var messages = CreateSummarizerMessages(selected, strategy, context.SummarizerEvidenceCharacterBudget);
         var options = context.SummarizerOptions?.Clone() ?? new ChatOptions();
         options.Tools = [];
         options.ToolMode = ChatToolMode.None;
@@ -616,12 +622,13 @@ public sealed class ThreadCompactionEngine : IThreadCompactionEngine
 
     private static IReadOnlyList<ChatMessage> CreateSummarizerMessages(
         IReadOnlyList<ChatMessage> selected,
-        SummarizingCompaction strategy)
+        SummarizingCompaction strategy,
+        int? evidenceCharacterBudget = null)
     {
         return [
             new ChatMessage(ChatRole.System,
                 string.IsNullOrWhiteSpace(strategy.Instructions) ? DefaultInstructions : strategy.Instructions),
-            new ChatMessage(ChatRole.User, CompactionEvidence.Serialize(selected, strategy.Evidence))
+            new ChatMessage(ChatRole.User, CompactionEvidence.Serialize(selected, strategy.Evidence, evidenceCharacterBudget))
         ];
     }
 

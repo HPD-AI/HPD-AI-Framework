@@ -14,9 +14,23 @@ internal static class CompactionEvidence
     internal const int EvidenceLimit = 128_000;
     private const string Truncated = " [truncated]";
 
-    internal static string Serialize(IReadOnlyList<ChatMessage> messages, CompactionEvidenceOptions? options = null)
+    /// <summary>Smallest evidence budget <see cref="Serialize"/> accepts.</summary>
+    internal const int MinimumEvidenceCharacters = 1_024;
+
+    /// <param name="messages">The messages to encode.</param>
+    /// <param name="options">The evidence options; defaults when null.</param>
+    /// <param name="budgetCharacters">
+    /// An additional character cap, such as the summarizer model's input budget. The effective total is the smaller of
+    /// this and <see cref="CompactionEvidenceOptions.MaxEvidenceCharacters"/>, never below the minimum.
+    /// </param>
+    internal static string Serialize(
+        IReadOnlyList<ChatMessage> messages,
+        CompactionEvidenceOptions? options = null,
+        int? budgetCharacters = null)
     {
         options ??= new();
+        if (budgetCharacters is { } cap && cap < options.MaxEvidenceCharacters)
+            options = options with { MaxEvidenceCharacters = Math.Max(MinimumEvidenceCharacters, cap) };
         if (options.MaxContentCharacters < 256 || options.MaxEvidenceCharacters < 1024)
             throw new ArgumentOutOfRangeException(nameof(options), "Evidence limits require at least 256 characters per part and 1024 total.");
         var partLimit = options.MaxContentCharacters;

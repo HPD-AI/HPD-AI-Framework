@@ -53,4 +53,17 @@ internal static class CompactionBudget
         var headroom = Math.Min(SafetyHeadroomTokens, (long)(ceiling * MaxHeadroomFraction));
         return Math.Max(0, ceiling - headroom);
     }
+
+    /// <summary>
+    /// The characters of evidence a summarizer request can carry: its usable input budget, less the instructions,
+    /// converted with the estimator's ratio. The output reservation is already out of the usable budget. Null when the
+    /// summarizer model's limits are unknown, so the configured limit alone applies.
+    /// </summary>
+    public static int? SummarizerEvidenceCharacters(ModelLimits? limits, long? requestedOutputTokens, string instructions)
+    {
+        if (UsableInputTokens(limits, requestedOutputTokens) is not { } usable)
+            return null;
+        var tokens = Math.Max(0, usable - ChatRequestTokenEstimator.EstimateInstructions(instructions));
+        return (int)Math.Min(int.MaxValue, tokens * ChatRequestTokenEstimator.BytesPerToken);
+    }
 }

@@ -49,13 +49,18 @@ public sealed class CompactionMiddleware : IAgentMiddleware
                 context,
                 automatic.Compaction,
                 cancellationToken).ConfigureAwait(false);
+            var summarizerOptions = CreateSummarizerOptions(chatLease?.Handle.ResolvedConfig as ChatClientConfig);
             var engineContext = new ThreadCompactionContext(
                 context.Thread,
                 context.Messages,
                 context.Base.ThreadEvents,
                 chatLease?.Client,
-                CreateSummarizerOptions(chatLease?.Handle.ResolvedConfig as ChatClientConfig),
-                SummarizerIdentity: chatLease?.Handle.ExecutionIdentity);
+                summarizerOptions,
+                SummarizerIdentity: chatLease?.Handle.ExecutionIdentity)
+            {
+                SummarizerEvidenceCharacterBudget = await ResolveEvidenceBudgetAsync(
+                    context, automatic.Compaction, chatLease, summarizerOptions, cancellationToken).ConfigureAwait(false)
+            };
             engineStarted = true;
             result = await Engine.ExecuteAsync(
                     engineContext,
@@ -125,15 +130,18 @@ public sealed class CompactionMiddleware : IAgentMiddleware
             specification,
             cancellationToken).ConfigureAwait(false);
         var lifecycle = new List<AgentEvent>();
+        var summarizerOptions = CreateSummarizerOptions(chatLease?.Handle.ResolvedConfig as ChatClientConfig);
         var engineContext = new ThreadCompactionContext(
             context.TargetThread,
             context.TargetThread.Messages,
             Publisher: null,
             SummarizerClient: chatLease?.Client,
-            SummarizerOptions: CreateSummarizerOptions(chatLease?.Handle.ResolvedConfig as ChatClientConfig),
+            SummarizerOptions: summarizerOptions,
             SummarizerIdentity: chatLease?.Handle.ExecutionIdentity)
         {
-            LifecycleSink = lifecycle
+            LifecycleSink = lifecycle,
+            SummarizerEvidenceCharacterBudget = await ResolveEvidenceBudgetAsync(
+                context, specification, chatLease, summarizerOptions, cancellationToken).ConfigureAwait(false)
         };
         // Fork compaction always fails the fork on error: the engine's exception propagates.
         var result = await Engine.ExecuteAsync(
@@ -173,6 +181,41 @@ public sealed class CompactionMiddleware : IAgentMiddleware
                 context.Options.ModelId,
                 cancellationToken).ConfigureAwait(false);
             return CompactionBudget.UsableInputTokens(model?.Limits, context.Options.MaxOutputTokens);
+        }
+        catch (Exception) when (!cancellationToken.IsCancellationRequested)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>
+    /// Bounds summarizer evidence by the summarizer model's own input budget (038 defect 15). The model is described
+    /// through the run's Chat catalog, so a summarizer served by a different provider or backend than the run's chat
+    /// client is treated as unknown rather than described with another provider's catalog.
+    /// </summary>
+    internal static async ValueTask<int?> ResolveEvidenceBudgetAsync(
+        HookContext context,
+        CompactionSpecification specification,
+        AgentChatClientLease? lease,
+        ChatOptions summarizerOptions,
+        CancellationToken cancellationToken)
+    {
+        if (specification.Strategy is not SummarizingCompaction summarizing || lease?.Handle.ExecutionIdentity is not { } summarizer)
+            return null;
+        if (context.ClientSet?.GetExecutionIdentity(HPD.Agent.Providers.ProviderClientFamily.Chat) is { } run &&
+            (!string.Equals(run.ProviderKey, summarizer.ProviderKey, StringComparison.OrdinalIgnoreCase) ||
+             !string.Equals(run.BackendKey, summarizer.BackendKey, StringComparison.OrdinalIgnoreCase)))
+            return null;
+        try
+        {
+            var model = await context.GetModelAsync(
+                HPD.Agent.Providers.ProviderClientFamily.Chat,
+                summarizerOptions.ModelId ?? summarizer.ModelName,
+                cancellationToken).ConfigureAwait(false);
+            return CompactionBudget.SummarizerEvidenceCharacters(
+                model?.Limits,
+                summarizerOptions.MaxOutputTokens,
+                string.IsNullOrWhiteSpace(summarizing.Instructions) ? ThreadCompactionEngine.DefaultInstructions : summarizing.Instructions);
         }
         catch (Exception) when (!cancellationToken.IsCancellationRequested)
         {
