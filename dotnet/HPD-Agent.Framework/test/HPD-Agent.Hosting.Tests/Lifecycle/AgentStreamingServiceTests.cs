@@ -172,6 +172,31 @@ public sealed class AgentStreamingServiceTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task EstimateContextUsageAsync_MeasuresTheCompactedModelContext_NotTheRemovedHistory()
+    {
+        var (sessionId, threadId) = await _sessionManager.CreateSessionAsync("session-usage-compacted");
+        foreach (var id in new[] { "old-1", "old-2" })
+            await _sessionStore.AppendThreadEventAsync(sessionId, threadId,
+                ThreadEventFactory.ContentAdded(sessionId, threadId, id, new TextContent(new string('x', 4000)),
+                    role: ChatRole.User.Value));
+        await _sessionStore.AppendThreadEventAsync(sessionId, threadId,
+            ThreadEventFactory.ThreadHistoryCompactionCheckpoint(sessionId, threadId,
+                new ThreadHistoryCompactionCheckpointEvent(
+                    "compaction-1",
+                    new CompactionPointDescriptor("currentHead"),
+                    new CompactionPreservationDescriptor("none"),
+                    ["old-1", "old-2"], [], [], [],
+                    [new ChatMessage(ChatRole.Assistant, "12345678") { MessageId = "summary-1" }],
+                    new CompactionStrategyDescriptor("summarizing"),
+                    DateTimeOffset.UtcNow)));
+
+        var result = await _service.EstimateContextUsageAsync(sessionId, threadId, new AgentRunConfig());
+
+        result.Status.Should().Be(AgentServiceStatus.Success);
+        result.Value!.EstimatedInputTokens.Should().Be(2, "the summary replaced 8000 characters of removed history");
+    }
+
+    [Fact]
     public async Task GetThreadStateAsync_DoesNotReviveAnUnownedHistoricalRun()
     {
         var (sessionId, threadId) = await _sessionManager.CreateSessionAsync("session-orphaned-run");

@@ -323,7 +323,9 @@ public sealed class AgentStreamingService : IAgentStreamingService
                 ThreadServiceErrorCodes.SessionNotFound,
                 $"Session '{sessionId}' was not found.");
 
-        var thread = await _host.Store.ProjectThreadAsync(sessionId, threadId, ThreadProjectionPurpose.ThreadHistory, cancellationToken)
+        // The model-context projection: a compacted thread measures what the model receives, not the history
+        // compaction removed.
+        var thread = await _host.Store.ProjectThreadAsync(sessionId, threadId, ThreadProjectionPurpose.ModelContext, cancellationToken)
             .ConfigureAwait(false);
         if (thread == null)
             return AgentServiceResult<ThreadContextUsage>.NotFoundWith(
