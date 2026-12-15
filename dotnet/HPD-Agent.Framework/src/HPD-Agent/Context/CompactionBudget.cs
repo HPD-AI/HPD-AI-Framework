@@ -14,6 +14,9 @@ internal static class CompactionBudget
     /// <summary>Safety allowance subtracted from the input ceiling, bounded to <see cref="MaxHeadroomFraction"/> of it.</summary>
     public const long SafetyHeadroomTokens = 1_024;
 
+    /// <summary>Tokens reserved for the replacement summary when projecting the size a compaction leaves.</summary>
+    public const long DefaultSummaryReserveTokens = 2_000;
+
     /// <summary>Bound that keeps the headroom from dominating a small model's budget.</summary>
     public const double MaxHeadroomFraction = 0.05;
 

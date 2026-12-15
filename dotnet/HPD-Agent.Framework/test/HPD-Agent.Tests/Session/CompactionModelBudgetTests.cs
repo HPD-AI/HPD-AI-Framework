@@ -81,6 +81,43 @@ public sealed class CompactionModelBudgetTests
         engine.ExecuteCalls.Should().Be(1);
     }
 
+    // 038 'Selection and target': a percentage target is a fraction of the iteration model's usable budget.
+    [Theory]
+    [InlineData(Small, 6_650L, 3_325L)]
+    [InlineData(Big, 94_880L, 47_440L)]
+    public async Task PercentageTarget_ResolvesAgainstTheIterationModelsBudget(string model, long usable, long target)
+    {
+        var (middleware, context, engine, _, _) = Create(new AutomaticCompactionPolicy
+        {
+            Trigger = new InputTokenCompactionTrigger(1_000),
+            WhenLimitsUnknown = null,
+            Target = new ContextPercentageCompactionTarget(0.5),
+            Compaction = CompactionMiddlewareTests.Removal()
+        }, model);
+
+        await middleware.BeforeIterationAsync(context, default);
+
+        var plan = engine.LastContext!.Automatic!;
+        plan.UsableBudgetTokens.Should().Be(usable);
+        plan.TargetTokens.Should().Be(target);
+        plan.Model.Should().Be(model);
+    }
+
+    [Fact]
+    public async Task PercentageTarget_WithUnknownLimits_LeavesNoTarget()
+    {
+        var (middleware, context, engine, _, _) = Create(new AutomaticCompactionPolicy
+        {
+            Trigger = new InputTokenCompactionTrigger(1_000),
+            Target = new ContextPercentageCompactionTarget(0.5),
+            Compaction = CompactionMiddlewareTests.Removal()
+        }, "mystery");
+
+        await middleware.BeforeIterationAsync(context, default);
+
+        engine.LastContext!.Automatic!.TargetTokens.Should().BeNull();
+    }
+
     [Fact]
     public async Task UnknownLimits_WithTurnCountFallback_AppliesTheFallback()
     {

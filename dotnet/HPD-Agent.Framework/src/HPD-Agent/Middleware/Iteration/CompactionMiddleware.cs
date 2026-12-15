@@ -38,8 +38,11 @@ public sealed class CompactionMiddleware : IAgentMiddleware
                 return;
             }
         }
+        if (usableBudget is null && automatic.Target is ContextPercentageCompactionTarget && trigger is not ContextPercentageCompactionTrigger)
+            usableBudget = await ResolveUsableBudgetAsync(context, cancellationToken).ConfigureAwait(false);
         if (!ShouldCompact(trigger, context.Messages, context.Options.Instructions, context.Options.Tools, usableBudget))
             return;
+        var plan = CreatePlan(context, automatic, usableBudget);
 
         ThreadCompactionExecutionResult result;
         var engineStarted = false;
@@ -59,7 +62,8 @@ public sealed class CompactionMiddleware : IAgentMiddleware
                 SummarizerIdentity: chatLease?.Handle.ExecutionIdentity)
             {
                 SummarizerEvidenceCharacterBudget = await ResolveEvidenceBudgetAsync(
-                    context, automatic.Compaction, chatLease, summarizerOptions, cancellationToken).ConfigureAwait(false)
+                    context, automatic.Compaction, chatLease, summarizerOptions, cancellationToken).ConfigureAwait(false),
+                Automatic = plan
             };
             engineStarted = true;
             result = await Engine.ExecuteAsync(
@@ -109,6 +113,29 @@ public sealed class CompactionMiddleware : IAgentMiddleware
                 TerminationReason = "Automatic compaction completed before model invocation."
             });
         }
+    }
+
+    /// <summary>
+    /// Describes the request an automatic compaction runs for: the model, its budget, the size selection reduces to
+    /// (a percentage target of the usable budget; none when the budget is unknown) and how to measure a history.
+    /// </summary>
+    private static CompactionAutomaticPlan CreatePlan(
+        BeforeIterationContext context,
+        AutomaticCompactionPolicy automatic,
+        long? usableBudget)
+    {
+        var instructions = context.Options.Instructions;
+        var tools = context.Options.Tools?.ToList();
+        return new CompactionAutomaticPlan
+        {
+            TargetTokens = automatic.Target is ContextPercentageCompactionTarget target && usableBudget is { } budget
+                ? (long)(budget * target.Percentage)
+                : null,
+            UsableBudgetTokens = usableBudget,
+            Model = context.Options.ModelId,
+            Measure = messages => new CompactionMeasurement(
+                EstimateRequestTokens(messages, instructions, tools), ContextUsageConfidence.Estimated)
+        };
     }
 
     public async Task BeforeThreadForkCommitAsync(

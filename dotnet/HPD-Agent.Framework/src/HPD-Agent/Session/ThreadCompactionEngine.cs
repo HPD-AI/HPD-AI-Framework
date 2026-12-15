@@ -79,6 +79,9 @@ public sealed record ThreadCompactionContext(
     /// deterministic tool-result stage alone reaches it, the strategy does not run. Null means no target.
     /// </summary>
     internal long? TargetMessageTokens { get; init; }
+
+    /// <summary>The request-size plan of an automatic compaction; null for explicit and fork compaction.</summary>
+    internal CompactionAutomaticPlan? Automatic { get; init; }
 }
 
 public sealed record PreparedThreadCompaction(
@@ -223,7 +226,7 @@ public sealed partial class ThreadCompactionEngine : IThreadCompactionEngine
                 return new ThreadCompactionExecutionResult(null, null, skipped);
             }
 
-            ForgetSkip(context.Thread);
+            RecordSuccess(context.Thread, automatic ? EligibleSignatureAfter(prepared.ResultingMessages, specification) : null);
             summarizer = prepared.Checkpoint.Summarizer;
             var commit = await CommitAsync(context, prepared, cancellationToken).ConfigureAwait(false);
             var completed = new CompactionEvent(
@@ -279,13 +282,15 @@ public sealed partial class ThreadCompactionEngine : IThreadCompactionEngine
     }
 
     private const string EmptyRangeReason = "The selected compaction range was empty.";
+    private const string UnchangedEligibleReason =
+        "The history left by the last compaction is still above the trigger and the eligible history is unchanged since then; compacting again would not reduce it.";
     private const string LonePriorSummaryReason =
         "The only compactable history is a previous summary; summarizing it again would not reduce the context.";
 
-    private sealed record PrepareOutcome(PreparedThreadCompaction? Prepared, string? SkipReason, string? SkipSignature);
+    private sealed record PrepareOutcome(
+        PreparedThreadCompaction? Prepared, string? SkipReason, string? SkipSignature, int GroupCount = 0);
 
-    private static PrepareOutcome Skip(string reason, IEnumerable<ChatMessage> selected) =>
-        new(null, reason, string.Join('|', GetMessageIds(selected)));
+    private static PrepareOutcome Skip(string reason, string signature) => new(null, reason, reason + "|" + signature);
 
     private async ValueTask<PrepareOutcome> PrepareCoreAsync(
         ThreadCompactionContext context,
@@ -298,19 +303,36 @@ public sealed partial class ThreadCompactionEngine : IThreadCompactionEngine
         var messages = context.ModelHistory.Where(static message => message.Role != ChatRole.System).ToList();
         EnsureMessageIdentity(messages);
         if (messages.Count == 0)
-            return Skip(EmptyRangeReason, []);
+            return Skip(EmptyRangeReason, "");
 
         var pointIndex = ResolvePoint(messages, specification.Point);
         if (pointIndex <= 0)
-            return Skip(EmptyRangeReason, []);
+            return Skip(EmptyRangeReason, "");
 
         var beforePoint = messages.Take(pointIndex).ToList();
         var afterPoint = messages.Skip(pointIndex).ToList();
-        var (selected, preserved, carriedUsers) = SelectHistory(beforePoint, specification.Preservation, atHead: afterPoint.Count == 0);
+        var plan = skipLonePriorSummary ? context.Automatic : null;
+        var isSummarizing = specification.Strategy is SummarizingCompaction;
+        SelectionBudget? budget = null;
+        if (plan?.TargetTokens is { } target)
+            budget = new SelectionBudget(
+                MeasureRequest(context, plan, context.ModelHistory).Tokens,
+                target,
+                plan.UsableBudgetTokens,
+                isSummarizing ? plan.SummaryReserveTokens : 0);
+        var selection = SelectHistory(beforePoint, specification.Preservation, atHead: afterPoint.Count == 0, budget);
+        var (selected, preserved, carriedUsers) = (selection.Selected, selection.Preserved, selection.CarriedUsers);
+        if (selection.SkipReason is { } selectionSkip)
+            return Skip(selectionSkip, selection.EligibleSignature);
         if (selected.Count == 0)
-            return Skip(EmptyRangeReason, []);
-        if (skipLonePriorSummary && specification.Strategy is SummarizingCompaction && selected.All(IsPriorSummary))
-            return Skip(LonePriorSummaryReason, selected);
+            return Skip(EmptyRangeReason, selection.EligibleSignature);
+        if (skipLonePriorSummary && isSummarizing && selected.All(IsPriorSummary))
+            return Skip(LonePriorSummaryReason, selection.EligibleSignature);
+        // The history this compaction left is still above the trigger and nothing eligible has changed since:
+        // another attempt would summarize the same groups again to no effect.
+        if (skipLonePriorSummary && _attempts.TryGetValue(context.Thread, out var attempt) &&
+            attempt.PostCompactionSignature is { } left && string.Equals(left, selection.EligibleSignature, StringComparison.Ordinal))
+            return Skip(UnchangedEligibleReason, selection.EligibleSignature);
 
         var reduction = ReduceToolResults(specification, messages, selected);
 
@@ -369,29 +391,68 @@ public sealed partial class ThreadCompactionEngine : IThreadCompactionEngine
             result,
             checkpoint,
             reduction.ReducedResults,
-            reduction.TokensSaved), null, null);
+            reduction.TokensSaved), null, null, selection.GroupCount);
     }
+
+    private static CompactionMeasurement MeasureRequest(
+        ThreadCompactionContext context, CompactionAutomaticPlan? plan, IReadOnlyList<ChatMessage> messages) =>
+        plan?.Measure?.Invoke(messages)
+        ?? new CompactionMeasurement(
+            Math.Max(1, ChatRequestTokenEstimator.EstimateMessages(messages)), ContextUsageConfidence.Estimated);
 
     private static bool IsPriorSummary(ChatMessage message) =>
         message.AdditionalProperties?.ContainsKey(CompactionEvidence.PriorSummaryKey) == true;
 
-    // The last published skip per thread; an unchanged eligible set is not announced again.
-    private readonly System.Runtime.CompilerServices.ConditionalWeakTable<Thread, SkipRecord> _skips = new();
-    private sealed class SkipRecord { public string? Signature; }
+    // Per-thread automatic-compaction memory: the last published skip (an unchanged eligible set is not announced
+    // again), the eligible set the last compaction left behind, and consecutive failures.
+    private readonly System.Runtime.CompilerServices.ConditionalWeakTable<Thread, AttemptRecord> _attempts = new();
+    private sealed class AttemptRecord
+    {
+        public string? SkipSignature;
+        public string? PostCompactionSignature;
+        public int ConsecutiveFailures;
+    }
 
     private bool IsRepeatedSkip(Thread thread, string? signature)
     {
-        var record = _skips.GetOrCreateValue(thread);
-        if (string.Equals(record.Signature, signature, StringComparison.Ordinal))
+        var record = _attempts.GetOrCreateValue(thread);
+        if (string.Equals(record.SkipSignature, signature, StringComparison.Ordinal))
             return true;
-        record.Signature = signature;
+        record.SkipSignature = signature;
         return false;
     }
 
-    private void ForgetSkip(Thread thread)
+    private void RecordSuccess(Thread thread, string? postCompactionSignature)
     {
-        if (_skips.TryGetValue(thread, out var record))
-            record.Signature = null;
+        var record = _attempts.GetOrCreateValue(thread);
+        record.SkipSignature = null;
+        record.ConsecutiveFailures = 0;
+        record.PostCompactionSignature = postCompactionSignature;
+    }
+
+    private int RecordFailure(Thread thread) => ++_attempts.GetOrCreateValue(thread).ConsecutiveFailures;
+
+    /// <summary>Consecutive automatic failures after which a Failed event is flagged Repeated.</summary>
+    internal const int RepeatedFailureThreshold = 3;
+
+    /// <summary>The eligible set a request would have if compacted again with the same specification, or null if it cannot be told.</summary>
+    private static string? EligibleSignatureAfter(IReadOnlyList<ChatMessage> result, CompactionSpecification specification)
+    {
+        try
+        {
+            var messages = result.Where(static message => message.Role != ChatRole.System).ToList();
+            if (messages.Count == 0)
+                return null;
+            var pointIndex = ResolvePoint(messages, specification.Point);
+            if (pointIndex <= 0)
+                return null;
+            return SelectHistory(
+                messages.Take(pointIndex).ToList(), specification.Preservation, atHead: pointIndex == messages.Count, null).EligibleSignature;
+        }
+        catch (Exception)
+        {
+            return null;
+        }
     }
 
     public async ValueTask<ThreadCompactionCommitResult> CommitAsync(
@@ -525,44 +586,132 @@ public sealed partial class ThreadCompactionEngine : IThreadCompactionEngine
     /// <summary>The newest tool-call groups of an in-progress turn that are never compacted (038 'Preservation').</summary>
     internal const int RecentToolCallGroups = 4;
 
-    private static (List<ChatMessage> Selected, List<ChatMessage> Preserved, List<ChatMessage> CarriedUsers)
-        SelectHistory(IReadOnlyList<ChatMessage> beforePoint, CompactionPreservation preservation, bool atHead)
+    /// <summary>The request size a target-driven selection works against, all in the same token units.</summary>
+    /// <param name="Current">Measured size of the whole request before compaction.</param>
+    /// <param name="Target">Size selection reduces to.</param>
+    /// <param name="Usable">Usable input budget of the model, when known.</param>
+    /// <param name="SummaryReserve">Tokens the replacement summary is expected to take.</param>
+    private sealed record SelectionBudget(long Current, long Target, long? Usable, long SummaryReserve);
+
+    private sealed record Selection(
+        List<ChatMessage> Selected,
+        List<ChatMessage> Preserved,
+        List<ChatMessage> CarriedUsers,
+        int GroupCount,
+        string EligibleSignature,
+        string? SkipReason);
+
+    /// <summary>
+    /// Chooses the groups to compact. Without a budget every eligible group is chosen. With one, eligible groups are
+    /// taken oldest first until the projected request (the measured size less what is taken, plus the summary and
+    /// carried copies) is at or below the target.
+    /// </summary>
+    private static Selection SelectHistory(
+        IReadOnlyList<ChatMessage> beforePoint,
+        CompactionPreservation preservation,
+        bool atHead,
+        SelectionBudget? budget)
     {
         var index = CompactionGroupIndex.Build(beforePoint);
-        var (eligible, carried) = preservation switch
+        List<CompactionGroup> baseEligible;
+        List<CompactionGroup> inTurn = [];
+        List<ChatMessage> carried = [];
+        switch (preservation)
         {
-            PreserveNoPreviousHistory => (index.Groups.ToList(), []),
-            PreservePreviousTurns turns => (EligibleOutsideTail(index, turns.Count, atHead), new List<ChatMessage>()),
-            PreservePreviousUserMessages users => (index.Groups.ToList(), CarriedUsersFor(index, users.Limit)),
-            _ => throw new ArgumentOutOfRangeException(nameof(preservation), "Unknown preservation policy.")
-        };
+            case PreserveNoPreviousHistory:
+                baseEligible = index.Groups.ToList();
+                break;
+            case PreservePreviousTurns turns:
+                (baseEligible, inTurn) = EligibleOutsideTail(index, turns.Count, atHead);
+                break;
+            case PreservePreviousUserMessages users:
+                baseEligible = index.Groups.ToList();
+                carried = CarriedUsersFor(index, users.Limit);
+                break;
+            default:
+                throw new ArgumentOutOfRangeException(nameof(preservation), "Unknown preservation policy.");
+        }
 
         // A group whose call has no result yet is in flight and is never selected.
+        var baseSelectable = baseEligible.Where(static group => group.Selectable).ToList();
+        var inTurnSelectable = inTurn.Where(static group => group.Selectable).ToList();
+        List<CompactionGroup> candidates;
+        string? skipReason = null;
+        if (budget is null)
+        {
+            // Without a target the in-progress turn's older groups are always eligible (today's behavior).
+            candidates = baseSelectable.Concat(inTurnSelectable).ToList();
+        }
+        else
+        {
+            var carriedTokens = carried.Sum(static message => ChatRequestTokenEstimator.EstimateMessage(message));
+            var reserve = budget.SummaryReserve + carriedTokens;
+            var outsideTail = baseSelectable.Sum(static group => group.EstimatedTokens);
+            // The in-progress turn stays whole while compacting everything outside it already reaches the target.
+            var tailFits = budget.Current - outsideTail + reserve <= budget.Target;
+            candidates = tailFits ? baseSelectable : baseSelectable.Concat(inTurnSelectable).ToList();
+
+            var eligibleTokens = candidates.Sum(static group => group.EstimatedTokens);
+            if (budget.Usable is { } usable && budget.Current - eligibleTokens > usable)
+            {
+                candidates = [];
+                skipReason = "The protected tail alone exceeds the usable input budget; compaction cannot make the request fit.";
+            }
+            else
+            {
+                var taken = new List<CompactionGroup>();
+                long removed = 0;
+                foreach (var group in candidates)
+                {
+                    if (budget.Current - removed + reserve <= budget.Target)
+                        break;
+                    taken.Add(group);
+                    removed += group.EstimatedTokens;
+                }
+                if (taken.Count == 0)
+                    skipReason = "The history is already within the compaction target.";
+                else if (budget.Current - removed + reserve >= budget.Current)
+                    skipReason = "Compacting the eligible history would not reduce the request: the summary would be as large as what it replaces.";
+                if (skipReason is not null)
+                    taken.Clear();
+                candidates = taken;
+            }
+        }
+
+        var eligibleSignature = SignatureOf(baseSelectable.Concat(inTurnSelectable));
         var chosen = new HashSet<ChatMessage>(
-            eligible.Where(static group => group.Selectable).SelectMany(static group => group.Messages),
+            candidates.SelectMany(static group => group.Messages),
             ReferenceEqualityComparer.Instance);
         var selected = beforePoint.Where(chosen.Contains).ToList();
         var preserved = beforePoint.Where(message => message.Role != ChatRole.System && !chosen.Contains(message)).ToList();
-        return (selected, preserved, carried);
+        return new Selection(selected, preserved, carried, candidates.Count, eligibleSignature, skipReason);
+    }
+
+    private static string SignatureOf(IEnumerable<CompactionGroup> groups)
+    {
+        var ids = string.Join('|', groups.SelectMany(static group => group.Messages).Select(static message => message.MessageId));
+        return Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(ids)));
     }
 
     /// <summary>
     /// Protects the last <paramref name="count"/> complete turns. At the head, a last turn that does not end in
     /// assistant text is still in progress: its user group and newest tool-call groups stay and its older groups
-    /// become eligible, so one long agent turn can be compacted.
+    /// are returned separately as <c>InTurn</c> so a long agent turn can be compacted when it must be.
     /// </summary>
-    private static List<CompactionGroup> EligibleOutsideTail(CompactionGroupIndex index, int count, bool atHead)
+    private static (List<CompactionGroup> Outside, List<CompactionGroup> InTurn) EligibleOutsideTail(
+        CompactionGroupIndex index, int count, bool atHead)
     {
         if (count == 0)
-            return index.Groups.ToList();
+            return (index.Groups.ToList(), []);
 
         var turns = index.Turns;
         var userTurns = turns.Select((turn, position) => (turn, position)).Where(static t => t.turn.HasUser).ToList();
         if (userTurns.Count < count)
-            return [];
+            return ([], []);
 
         var tailStart = userTurns[^count].position;
         var eligible = turns.Take(tailStart).SelectMany(static turn => turn.Groups).ToList();
+        var inTurn = new List<CompactionGroup>();
 
         var last = turns[^1];
         var inProgress = atHead && last.HasUser && last.Groups[^1].Kind != CompactionGroupKind.AssistantText;
@@ -573,11 +722,11 @@ public sealed partial class ThreadCompactionEngine : IThreadCompactionEngine
             {
                 var firstProtected = toolGroups[^RecentToolCallGroups];
                 var cutoff = last.Groups.IndexOf(firstProtected);
-                eligible.AddRange(last.Groups.Skip(1).Take(cutoff - 1)
+                inTurn.AddRange(last.Groups.Skip(1).Take(cutoff - 1)
                     .Where(static group => group.Kind != CompactionGroupKind.User));
             }
         }
-        return eligible;
+        return (eligible, inTurn);
     }
 
     private static List<ChatMessage> CarriedUsersFor(CompactionGroupIndex index, PreviousHistoryLimit limit)

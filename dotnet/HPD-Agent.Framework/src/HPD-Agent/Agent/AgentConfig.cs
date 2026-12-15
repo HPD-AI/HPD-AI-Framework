@@ -813,8 +813,10 @@ public sealed record AutomaticCompactionPolicy
     public CompactionTrigger? WhenLimitsUnknown { get; init; }
 
     /// <summary>
-    /// Gets where compaction stops reducing history. Carried and validated only: target-driven selection is not
-    /// implemented yet, so compaction currently ignores it.
+    /// Gets where compaction stops reducing history. Automatic compaction selects the oldest eligible groups until
+    /// the projected request is at or below the target. With none, everything outside the protected tail is
+    /// compacted. A percentage target is a fraction of the iteration model's usable input budget; when that is
+    /// unknown the target does not apply.
     /// </summary>
     public CompactionTarget? Target { get; init; }
 
