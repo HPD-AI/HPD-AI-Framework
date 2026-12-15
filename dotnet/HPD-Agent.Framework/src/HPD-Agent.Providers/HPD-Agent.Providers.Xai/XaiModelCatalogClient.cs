@@ -96,7 +96,8 @@ internal sealed class XaiModelCatalogClient(HttpClient http, Uri endpoint, strin
                     Currency = "USD",
                     InputPerMillion = input,
                     OutputPerMillion = output,
-                    CacheReadPerMillion = cached
+                    CacheReadPerMillion = cached,
+                    Tiers = LongContextTier(entry)
                 },
             Lifecycle = created is null
                 ? null
@@ -148,6 +149,29 @@ internal sealed class XaiModelCatalogClient(HttpClient http, Uri endpoint, strin
         {
             _gate.Release();
         }
+    }
+
+    // Past long_context_threshold tokens xAI charges the *_long_context rates (7 of 7 models in the capture).
+    private static IReadOnlyList<ModelPricingTier>? LongContextTier(JsonNode entry)
+    {
+        if (Number(entry["long_context_threshold"]) is not { } threshold)
+            return null;
+        var input = PerMillion(entry["prompt_text_token_price_long_context"]);
+        var output = PerMillion(entry["completion_text_token_price_long_context"]);
+        var cached = PerMillion(entry["cached_prompt_text_token_price_long_context"]);
+        if (input is null && output is null && cached is null)
+            return null;
+        return
+        [
+            new ModelPricingTier
+            {
+                Kind = "context",
+                Threshold = threshold,
+                InputPerMillion = input,
+                OutputPerMillion = output,
+                CacheReadPerMillion = cached
+            }
+        ];
     }
 
     private static HashSet<string>? Strings(JsonNode? node) =>

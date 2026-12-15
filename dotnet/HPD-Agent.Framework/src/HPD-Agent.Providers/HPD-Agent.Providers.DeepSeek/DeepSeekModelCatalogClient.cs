@@ -76,6 +76,7 @@ internal sealed class DeepSeekModelCatalogClient(HttpClient http, Uri endpoint, 
                 {
                     InputModalities = inputs,
                     OutputModalities = outputs,
+                    Reasoning = efforts is { Length: > 0 } || defaultEffort is not null ? true : null,
                     ReasoningEfforts = efforts,
                     DefaultReasoningEffort = defaultEffort
                 }

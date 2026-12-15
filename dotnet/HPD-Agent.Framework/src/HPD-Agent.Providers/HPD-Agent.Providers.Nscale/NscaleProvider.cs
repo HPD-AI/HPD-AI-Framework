@@ -1,3 +1,4 @@
+using System.Net.Http;
 using HPD.Agent.ErrorHandling;
 using HPD.Agent.Providers.OpenAICompatible;
 using System;
@@ -8,7 +9,9 @@ namespace HPD.Agent.Providers.Nscale;
 [HpdProvider("nscale", "Nscale")]
 [HpdProviderBackend("platform", ProviderAuthenticationKind.ApiKey, IsDefaultBackend = true, IsDefaultAuthentication = true, DefaultSecretKey = "nscale:ApiKey")]
 [HpdProviderFamily(ProviderClientFamily.Chat)]
+[HpdProviderFamily(ProviderClientFamily.ModelCatalog, BindsModelToClient = false)]
 [HpdProviderPayload(ProviderClientFamily.Chat, ProviderPayloadKind.Configuration, typeof(NscaleProviderConfig), typeof(NscaleJsonContext))]
+[HpdProviderPayload(ProviderClientFamily.ModelCatalog, ProviderPayloadKind.Configuration, typeof(NscaleProviderConfig), typeof(NscaleJsonContext))]
 [HpdProviderSecretAlias("nscale:ApiKey", "NSCALE_API_KEY")]
 [HpdProviderSecretAlias("nscale:Endpoint", "NSCALE_ENDPOINT", "NSCALE_BASE_URL")]
 internal sealed class NscaleProvider : OpenAICompatibleChatProviderBase<NscaleProviderConfig>
@@ -72,4 +75,14 @@ internal sealed class NscaleProvider : OpenAICompatibleChatProviderBase<NscalePr
             request.ReasoningEffort = "medium";
         }
     }
+
+    protected override bool HasModelCatalog => true;
+
+    /// <summary>The provider's own model catalog.</summary>
+    protected override IModelCatalogClient CreateModelCatalogClient(
+        HttpClient httpClient,
+        EffectiveProviderClientConfig config,
+        Uri endpoint,
+        TimeProvider time) =>
+        new NscaleModelCatalogClient(httpClient, endpoint, config.Provider.Backend.BackendKey, time);
 }

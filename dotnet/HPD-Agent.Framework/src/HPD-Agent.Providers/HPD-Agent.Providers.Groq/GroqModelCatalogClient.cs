@@ -63,11 +63,39 @@ internal sealed class GroqModelCatalogClient(HttpClient http, Uri endpoint, stri
         var context = Number(entry["context_window"]);
         var output = Number(entry["max_completion_tokens"]);
         var inactive = entry["active"] is JsonValue active && active.TryGetValue<bool>(out var isActive) && !isActive;
+        var features = Strings(entry["supported_features"]);
+        var inputs = Strings(entry["input_modalities"]);
+        var outputs = Strings(entry["output_modalities"]);
+        var pricing = entry["pricing"];
+        var input = PerMillion(pricing?["prompt"]);
+        var completion = PerMillion(pricing?["completion"]);
+        var cacheRead = PerMillion(pricing?["input_cache_read"]);
         return new ModelDescriptor
         {
             Key = key,
-            DisplayName = key.ModelName,
+            DisplayName = Text(entry["name"]) ?? key.ModelName,
             Limits = context is null && output is null ? null : new ModelLimits(context, null, output),
+            // Only the entries that list their features say what the model supports; the others leave it unknown.
+            Capabilities = features is null && inputs is null && outputs is null
+                ? null
+                : new ModelCapabilities
+                {
+                    Tools = features?.Contains("tools"),
+                    Reasoning = features?.Contains("reasoning"),
+                    StructuredOutput = features?.Contains("structured_outputs"),
+                    Attachments = inputs is null ? null : inputs.Contains("image") || inputs.Contains("file"),
+                    InputModalities = inputs?.ToArray(),
+                    OutputModalities = outputs?.ToArray()
+                },
+            Pricing = input is null && completion is null
+                ? null
+                : new ModelPricing
+                {
+                    Currency = "USD",
+                    InputPerMillion = input,
+                    OutputPerMillion = completion,
+                    CacheReadPerMillion = cacheRead
+                },
             Lifecycle = inactive ? new ModelLifecycle(null, null, "inactive", null) : null
         }.Attribute(SourceId, ModelFieldConfidence.Reported, time.GetUtcNow());
     }
@@ -106,6 +134,22 @@ internal sealed class GroqModelCatalogClient(HttpClient http, Uri endpoint, stri
             _gate.Release();
         }
     }
+
+    private static string? Text(JsonNode? node) =>
+        node is JsonValue value && value.TryGetValue<string>(out var text) && !string.IsNullOrEmpty(text) ? text : null;
+
+    private static HashSet<string>? Strings(JsonNode? node) =>
+        node is JsonArray array
+            ? array.Select(Text).OfType<string>().ToHashSet(StringComparer.OrdinalIgnoreCase)
+            : null;
+
+    // Prices are strings of USD per token. A zero is read as "not priced", not as free.
+    private static decimal? PerMillion(JsonNode? node) =>
+        Text(node) is { } text &&
+        decimal.TryParse(text, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var perToken) &&
+        perToken > 0
+            ? decimal.Round(perToken * 1_000_000m, 6)
+            : null;
 
     private static long? Number(JsonNode? node) =>
         node is JsonValue value && value.TryGetValue<long>(out var number) && number > 0 ? number : null;

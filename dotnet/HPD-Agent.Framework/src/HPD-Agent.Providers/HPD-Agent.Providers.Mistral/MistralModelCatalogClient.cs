@@ -75,7 +75,8 @@ internal sealed class MistralModelCatalogClient(HttpClient http, Uri endpoint, s
     {
         var capabilities = entry["capabilities"] as JsonObject;
         var context = Number(entry["max_context_length"]);
-        var created = Number(entry["created"]);
+        var released = Text(entry["released_at"]) is { Length: >= 10 } date && DateOnly.TryParse(date[..10], out _) ? date[..10] : null;
+        var created = released is null ? Number(entry["created"]) : null;
         var deprecated = entry["deprecation"] is { } deprecation && deprecation.GetValueKind() != System.Text.Json.JsonValueKind.Null;
         var embeddingOnly = Flag(capabilities, "embedding") == true && Flag(capabilities, "completion_chat") != true;
         return new ModelDescriptor
@@ -93,13 +94,13 @@ internal sealed class MistralModelCatalogClient(HttpClient http, Uri endpoint, s
                         .. (Flag(capabilities, "audio") == true ? ["audio"] : Array.Empty<string>())],
                     OutputModalities = embeddingOnly ? ["embedding"] : null
                 },
-            Lifecycle = created is null && !deprecated
+            Lifecycle = created is null && released is null && !deprecated
                 ? null
                 : new ModelLifecycle(
                     null,
-                    created is null
+                    released ?? (created is null
                         ? null
-                        : DateTimeOffset.FromUnixTimeSeconds(created.Value).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
+                        : DateTimeOffset.FromUnixTimeSeconds(created.Value).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)),
                     deprecated ? "deprecated" : null,
                     null)
         }.Attribute(SourceId, ModelFieldConfidence.Reported, time.GetUtcNow());
