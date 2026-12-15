@@ -34,7 +34,9 @@ public sealed record CompactionEvent(
     string? Strategy = null,
     CompactionContinuation Continuation = CompactionContinuation.Continue,
     CompactionOrigin Origin = CompactionOrigin.Automatic,
-    CompactionSummarizer? Summarizer = null) : AgentThreadEvent;
+    CompactionSummarizer? Summarizer = null,
+    int? ToolResultsReduced = null,
+    long? ToolResultTokensSaved = null) : AgentThreadEvent;
 
 /// <summary>Identifies the resolved summarizer and its successful response without authentication data.</summary>
 /// <param name="Provider">Resolved provider key; null when unavailable.</param>
@@ -71,6 +73,12 @@ public sealed record ThreadCompactionContext(
     /// when the summarizer model's input budget is smaller (038 defect 15). Null leaves the configured limit alone.
     /// </summary>
     internal int? SummarizerEvidenceCharacterBudget { get; init; }
+
+    /// <summary>
+    /// Estimated message tokens at or under which compaction may stop (038 'Tool results'). When set and the
+    /// deterministic tool-result stage alone reaches it, the strategy does not run. Null means no target.
+    /// </summary>
+    internal long? TargetMessageTokens { get; init; }
 }
 
 public sealed record PreparedThreadCompaction(
@@ -82,7 +90,9 @@ public sealed record PreparedThreadCompaction(
     IReadOnlyList<string> CarriedUserMessageSourceIds,
     IReadOnlyList<string> AfterPointMessageIds,
     IReadOnlyList<ChatMessage> ResultingMessages,
-    ThreadHistoryCompactionCheckpointEvent Checkpoint);
+    ThreadHistoryCompactionCheckpointEvent Checkpoint,
+    int ToolResultsReduced = 0,
+    long ToolResultTokensSaved = 0);
 
 public sealed record ThreadCompactionCommitResult(
     PreparedThreadCompaction Compaction,
@@ -115,7 +125,7 @@ public interface IThreadCompactionEngine
         CancellationToken cancellationToken = default);
 }
 
-public sealed class ThreadCompactionEngine : IThreadCompactionEngine
+public sealed partial class ThreadCompactionEngine : IThreadCompactionEngine
 {
     internal const string DefaultInstructions = """
         Produce a continuation handoff for another agent. Do not reply conversationally.
@@ -226,6 +236,8 @@ public sealed class ThreadCompactionEngine : IThreadCompactionEngine
                 CompactedMessageCount: prepared.ResultingMessages.Count,
                 MessagesRemoved: prepared.CompactedMessageIds.Count,
                 SummaryContent: GetSummary(prepared),
+                ToolResultsReduced: prepared.ToolResultsReduced,
+                ToolResultTokensSaved: prepared.ToolResultTokensSaved,
                 Strategy: GetStrategyKind(specification.Strategy),
                 Continuation: continuation,
                 Origin: origin,
@@ -300,6 +312,8 @@ public sealed class ThreadCompactionEngine : IThreadCompactionEngine
         if (skipLonePriorSummary && specification.Strategy is SummarizingCompaction && selected.All(IsPriorSummary))
             return Skip(LonePriorSummaryReason, selected);
 
+        var reduction = ReduceToolResults(specification, messages, selected);
+
         if (beforeWork is not null)
             await beforeWork(cancellationToken).ConfigureAwait(false);
 
@@ -310,11 +324,14 @@ public sealed class ThreadCompactionEngine : IThreadCompactionEngine
                 new ThreadKey(context.Thread.SessionId, context.Thread.Id),
                 cancellationToken).ConfigureAwait(false))?.Cursor;
 
+        if (TryPrepareReductionOnly(context, specification, reduction, messages, afterPoint, expectedCursor) is { } reductionOnly)
+            return new PrepareOutcome(reductionOnly, null, null);
+
         var summary = specification.Strategy switch
         {
             RemovalCompaction => null,
             SummarizingCompaction summarizing =>
-                await SummarizeAsync(context, selected, summarizing, cancellationToken).ConfigureAwait(false),
+                await SummarizeAsync(context, reduction.ApplyTo(selected), summarizing, cancellationToken).ConfigureAwait(false),
             _ => throw new ArgumentOutOfRangeException(nameof(specification), "Unknown compaction strategy.")
         };
         var carriedCopies = carriedUsers.Select(CloneCarriedUserMessage).ToList();
@@ -350,7 +367,9 @@ public sealed class ThreadCompactionEngine : IThreadCompactionEngine
             GetMessageIds(carriedUsers),
             GetMessageIds(afterPoint),
             result,
-            checkpoint), null, null);
+            checkpoint,
+            reduction.ReducedResults,
+            reduction.TokensSaved), null, null);
     }
 
     private static bool IsPriorSummary(ChatMessage message) =>
@@ -443,6 +462,7 @@ public sealed class ThreadCompactionEngine : IThreadCompactionEngine
 
     private static void ValidateSpecification(CompactionSpecification specification)
     {
+        ToolResultReducer.Validate(specification.ToolResults);
         switch (specification.Preservation)
         {
             case PreservePreviousTurns { Count: < 0 }:

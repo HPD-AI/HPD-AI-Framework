@@ -794,6 +794,10 @@ public sealed record CompactionSpecification
 {
     public required CompactionPoint Point { get; init; }
     public CompactionPreservation Preservation { get; init; } = new PreserveNoPreviousHistory();
+
+    /// <summary>Gets the optional deterministic tool-result stage that runs before the strategy (038 'Tool results').</summary>
+    public ToolResultReduction? ToolResults { get; init; }
+
     public required CompactionStrategy Strategy { get; init; }
 }
 
