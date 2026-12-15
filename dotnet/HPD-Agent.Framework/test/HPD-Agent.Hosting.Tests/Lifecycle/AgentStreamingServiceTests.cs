@@ -229,6 +229,113 @@ public sealed class AgentStreamingServiceTests : IAsyncLifetime
         result.Value.Source.Should().Be("rough-message-estimate+model-catalog");
     }
 
+    private async Task<(HPDAgentHost Host, InMemorySessionStore Store, string SessionId, string ThreadId)> AnchoredHostAsync(string name)
+    {
+        var store = new InMemorySessionStore(HPD.Agent.Serialization.CoreAgentEventComposition.Instance.Codec);
+        var runtime = await new AgentRuntimeBuilder(TestChatProviderComposition.Create(new FakeChatClient()))
+            .WithEventComposition(HPD.Agent.Serialization.CoreAgentEventComposition.Instance)
+            .WithSessionStore(store)
+            .WithAgentStore(new InMemoryAgentStore())
+            .WithDeclaredModels(models => models.Add(new ModelDescriptor
+            {
+                Key = new ModelKey("test", "local", "test-model"),
+                Limits = new ModelLimits(1_000_000, 200_000, 500)
+            }))
+            .AddAgent("agent-1", new AgentConfig { Name = "agent-1", Clients = new AgentClientsConfig { Chat = TestChatProviderComposition.Chat() } })
+            .BuildAsync();
+        var host = new HPDAgentHost(runtime);
+        var (sessionId, threadId) = await host.CreateSessionAsync(name);
+        return (host, store, sessionId, threadId);
+    }
+
+    private static async Task AppendMessageAsync(
+        InMemorySessionStore store, string sessionId, string threadId, string id, int chars, string role) =>
+        await store.AppendThreadEventAsync(sessionId, threadId,
+            ThreadEventFactory.ContentAdded(sessionId, threadId, id, new TextContent(new string('x', chars)), role: role));
+
+    private static async Task AppendCallAsync(
+        InMemorySessionStore store, string sessionId, string threadId, long input, params string[] sentIds)
+    {
+        var sent = sentIds.Select(id => new ChatMessage(ChatRole.User, "x") { MessageId = id }).ToList();
+        await store.AppendThreadEventAsync(sessionId, threadId,
+            new AgentTurnFinishedEvent(
+                "turn-1", 0, Guid.NewGuid().ToString("N"), null, 1, HPD.Agent.Providers.ProviderClientFamily.Chat,
+                ProviderOperationOutcome.Succeeded, new UsageDetails { InputTokenCount = input, OutputTokenCount = 10 },
+                "test", "test-model", "r1", ProviderAttemptKind.Initial,
+                ContextAnchor.Create(sent, null, null, "test", "test-model"))
+            { SessionId = sessionId, ThreadId = threadId });
+    }
+
+    [Fact]
+    public async Task EstimateContextUsageAsync_AnchorsOnTheLastReportedInput_AndEstimatesOnlyTheTail()
+    {
+        var (host, store, sessionId, threadId) = await AnchoredHostAsync("session-usage-anchored");
+        await using var _ = host;
+        await AppendMessageAsync(store, sessionId, threadId, "m1", 400, ChatRole.User.Value);
+        await AppendCallAsync(store, sessionId, threadId, 150_000, "m1");
+        await AppendMessageAsync(store, sessionId, threadId, "m2", 8_000, ChatRole.Tool.Value); // 2,000 tokens
+
+        var result = await new AgentStreamingService(host).EstimateContextUsageAsync(
+            sessionId, threadId, new AgentRunConfig());
+
+        result.Status.Should().Be(AgentServiceStatus.Success);
+        var usage = result.Value!;
+        usage.LastObservedInputTokens.Should().Be(150_000);
+        usage.AnchorInputTokens.Should().Be(150_000);
+        usage.Confidence.Should().Be(ContextUsageConfidence.Anchored);
+        usage.EffectiveInputTokens.Should().BeInRange(150_000, 155_000);
+        usage.TailTokens.Should().Be(usage.EffectiveInputTokens - 150_000);
+        usage.IsEstimate.Should().BeTrue("the tail is estimated");
+        usage.Source.Should().StartWith("anchored-provider-usage").And.EndWith("+model-catalog");
+        usage.UsageRatio.Should().BeApproximately(usage.EffectiveInputTokens!.Value / 200_000d, 1e-9);
+    }
+
+    [Fact]
+    public async Task EstimateContextUsageAsync_AnchorWithNoTail_IsNotAnEstimate()
+    {
+        var (host, store, sessionId, threadId) = await AnchoredHostAsync("session-usage-anchored-exact");
+        await using var _ = host;
+        await AppendMessageAsync(store, sessionId, threadId, "m1", 400, ChatRole.User.Value);
+        await AppendCallAsync(store, sessionId, threadId, 12_345, "m1");
+
+        var usage = (await new AgentStreamingService(host).EstimateContextUsageAsync(
+            sessionId, threadId, new AgentRunConfig())).Value!;
+
+        usage.EffectiveInputTokens.Should().Be(12_345);
+        usage.TailTokens.Should().Be(0);
+        usage.IsEstimate.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task EstimateContextUsageAsync_AfterCompaction_DoesNotUseThePreCompactionAnchor()
+    {
+        var (host, store, sessionId, threadId) = await AnchoredHostAsync("session-usage-anchor-compacted");
+        await using var _ = host;
+        foreach (var id in new[] { "old-1", "old-2" })
+            await AppendMessageAsync(store, sessionId, threadId, id, 4_000, ChatRole.User.Value);
+        await AppendCallAsync(store, sessionId, threadId, 150_000, "old-1", "old-2");
+        await store.AppendThreadEventAsync(sessionId, threadId,
+            ThreadEventFactory.ThreadHistoryCompactionCheckpoint(sessionId, threadId,
+                new ThreadHistoryCompactionCheckpointEvent(
+                    "compaction-1",
+                    new CompactionPointDescriptor("currentHead"),
+                    new CompactionPreservationDescriptor("none"),
+                    ["old-1", "old-2"], [], [], [],
+                    [new ChatMessage(ChatRole.Assistant, "12345678") { MessageId = "summary-1" }],
+                    new CompactionStrategyDescriptor("summarizing"),
+                    DateTimeOffset.UtcNow)));
+
+        var usage = (await new AgentStreamingService(host).EstimateContextUsageAsync(
+            sessionId, threadId, new AgentRunConfig())).Value!;
+
+        usage.Confidence.Should().Be(ContextUsageConfidence.Estimated);
+        usage.AnchorInputTokens.Should().BeNull();
+        usage.EffectiveInputTokens.Should().Be(2);
+        usage.LastObservedInputTokens.Should().Be(150_000, "the provider's last report is still the last observation");
+        usage.IsEstimate.Should().BeTrue();
+        usage.Source.Should().StartWith("rough-message-estimate");
+    }
+
     [Fact]
     public async Task EstimateContextUsageAsync_ModelLookupFailure_DoesNotFailTheEndpoint()
     {

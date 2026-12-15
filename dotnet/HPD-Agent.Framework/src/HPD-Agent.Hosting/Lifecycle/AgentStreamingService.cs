@@ -324,9 +324,14 @@ public sealed class AgentStreamingService : IAgentStreamingService
                 $"Session '{sessionId}' was not found.");
 
         // The model-context projection: a compacted thread measures what the model receives, not the history
-        // compaction removed.
-        var thread = await _host.Store.ProjectThreadAsync(sessionId, threadId, ThreadProjectionPurpose.ModelContext, cancellationToken)
-            .ConfigureAwait(false);
+        // compaction removed. The anchor is the newest anchoring model call in the journal; it applies only while
+        // its recorded message prefix still matches that projection.
+        var key = new ThreadKey(sessionId, threadId);
+        var events = await _host.Store.CollectThreadEventsAsync(key, cancellationToken).ConfigureAwait(false);
+        var thread = events is null
+            ? null
+            : await _host.Store.ProjectThreadAsync(sessionId, threadId, ThreadProjectionPurpose.ModelContext, cancellationToken)
+                .ConfigureAwait(false);
         if (thread == null)
             return AgentServiceResult<ThreadContextUsage>.NotFoundWith(
                 ThreadServiceErrorCodes.ThreadNotFound,
@@ -336,7 +341,7 @@ public sealed class AgentStreamingService : IAgentStreamingService
         var (model, unavailableReason) = await ResolveChatModelAsync(sessionId, threadId, run, cancellationToken)
             .ConfigureAwait(false);
         var usage = await new ThreadContextUsageEstimator()
-            .EstimateAsync(thread, run, model, unavailableReason, cancellationToken)
+            .EstimateAsync(thread, run, model, unavailableReason, ContextMeasurer.FindLatestAnchor(events!), cancellationToken)
             .ConfigureAwait(false);
         return AgentServiceResult<ThreadContextUsage>.Success(usage);
     }
