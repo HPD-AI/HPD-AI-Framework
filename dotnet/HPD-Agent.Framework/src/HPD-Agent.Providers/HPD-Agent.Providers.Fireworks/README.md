@@ -16,6 +16,10 @@ await using var runtime = await new AgentRuntimeBuilder()
 
 Set `FIREWORKS_API_KEY` or pass `apiKey` explicitly. The default endpoint is `https://api.fireworks.ai/inference/v1/`.
 
+## Model catalog
+
+The provider also exposes Fireworks' own model catalog (`IModelCatalogClient`; no model name needed). It reads `GET /v1/accounts/fireworks/models` at the host root (not under `/inference/v1`), following `nextPageToken` pages of up to 200, and reports each model's display name, context length, tool support, image input and deprecation. The list carries no prices, so none are reported. The list is cached for 10 minutes.
+
 ## Documentation and source
 
 - [package guide](https://github.com/HPD-AI/HPD-Agent/blob/ff1e52cffe1ea579cb15387e80278224adce5986/guides/providers/fireworks.md)

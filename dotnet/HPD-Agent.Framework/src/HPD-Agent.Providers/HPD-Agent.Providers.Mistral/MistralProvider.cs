@@ -15,10 +15,16 @@ namespace HPD.Agent.Providers.Mistral;
 [HpdProvider("mistral", "Mistral")]
 [HpdProviderBackend("platform", ProviderAuthenticationKind.ApiKey, IsDefaultBackend = true, IsDefaultAuthentication = true, DefaultSecretKey = "mistral:ApiKey")]
 [HpdProviderFamily(ProviderClientFamily.Chat)]
+[HpdProviderFamily(ProviderClientFamily.ModelCatalog, BindsModelToClient = false)]
 [HpdProviderPayload(ProviderClientFamily.Chat, ProviderPayloadKind.Configuration, typeof(MistralProviderConfig), typeof(MistralJsonContext))]
 [HpdProviderPayload(ProviderClientFamily.Chat, ProviderPayloadKind.OperationOptions, typeof(MistralChatRequestOptions), typeof(MistralJsonContext))]
+[HpdProviderPayload(ProviderClientFamily.ModelCatalog, ProviderPayloadKind.Configuration, typeof(MistralProviderConfig), typeof(MistralJsonContext))]
 [HpdProviderSecretAlias("mistral:ApiKey", "MISTRAL_API_KEY")]
-internal class MistralProvider : IProvider, IProviderClientFactory<IChatClient>, IProviderSecretAliasProvider
+internal class MistralProvider :
+    IProvider,
+    IProviderClientFactory<IChatClient>,
+    IProviderClientFactory<IModelCatalogClient>,
+    IProviderSecretAliasProvider
 {
     public string ProviderKey => "mistral";
     public string DisplayName => "Mistral";
@@ -63,6 +69,30 @@ internal class MistralProvider : IProvider, IProviderClientFactory<IChatClient>,
         });
     }
 
+    /// <summary>Mistral's own model catalog, read from <c>/v1/models</c>.</summary>
+    ValueTask<ProviderClientConstruction<IModelCatalogClient>> IProviderClientFactory<IModelCatalogClient>.CreateAsync(
+        ProviderClientConstructionContext context,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(context);
+        cancellationToken.ThrowIfCancellationRequested();
+        var config = context.EffectiveConfig;
+        var apiKey = ProviderClientConstructionUtilities.GetRequiredApiKey(context.CredentialBinding);
+        var httpClient = context.Services.HttpClientFactory.CreateClient("hpd-provider-mistral-models");
+        httpClient.DefaultRequestHeaders.TryAddWithoutValidation("Authorization", $"Bearer {apiKey}");
+        foreach (var header in config.CustomHeaders)
+            httpClient.DefaultRequestHeaders.TryAddWithoutValidation(header.Key, header.Value);
+        return ValueTask.FromResult(new ProviderClientConstruction<IModelCatalogClient>
+        {
+            Client = new MistralModelCatalogClient(
+                httpClient,
+                config.Endpoint ?? new Uri("https://api.mistral.ai"),
+                config.Provider.Backend.BackendKey,
+                context.Services.TimeProvider),
+            Owner = ProviderClientConstructionUtilities.Own(httpClient)
+        });
+    }
+
     public IProviderErrorHandler CreateErrorHandler()
     {
         return new MistralErrorHandler();
@@ -87,6 +117,11 @@ internal class MistralProvider : IProvider, IProviderClientFactory<IChatClient>,
                         ["SupportsVision"] = true,
                         ["SupportsAudioInput"] = true
                     }
+                },
+                [ProviderClientFamily.ModelCatalog] = new()
+                {
+                    Family = ProviderClientFamily.ModelCatalog,
+                    BindsModelToClient = false
                 }
             }
         };
@@ -97,10 +132,10 @@ internal class MistralProvider : IProvider, IProviderClientFactory<IChatClient>,
     {
         var errors = new List<ProviderValidationIssue>();
 
-        if (config.Family != ProviderClientFamily.Chat)
-            errors.Add(new ProviderValidationIssue("provider.family_unsupported", "family", "Mistral supports only chat."));
+        if (config.Family is not (ProviderClientFamily.Chat or ProviderClientFamily.ModelCatalog))
+            errors.Add(new ProviderValidationIssue("provider.family_unsupported", "family", "Mistral supports only chat and its model catalog."));
 
-        if (string.IsNullOrWhiteSpace(config.ModelName))
+        if (config.Family != ProviderClientFamily.ModelCatalog && string.IsNullOrWhiteSpace(config.ModelName))
             errors.Add(new ProviderValidationIssue("provider.model_required", "modelName", "Model name is required for Mistral"));
 
         return errors.Count > 0

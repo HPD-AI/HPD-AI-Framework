@@ -13,10 +13,16 @@ namespace HPD.Agent.Providers.DeepInfra;
 [HpdProvider("deepinfra", "DeepInfra", DocumentationUrl = "https://docs.deepinfra.com/chat/overview")]
 [HpdProviderBackend("platform", ProviderAuthenticationKind.ApiKey, IsDefaultBackend = true, IsDefaultAuthentication = true, DefaultSecretKey = "deepinfra:ApiKey")]
 [HpdProviderFamily(ProviderClientFamily.Chat)]
+[HpdProviderFamily(ProviderClientFamily.ModelCatalog, BindsModelToClient = false)]
 [HpdProviderPayload(ProviderClientFamily.Chat, ProviderPayloadKind.Configuration, typeof(DeepInfraProviderConfig), typeof(DeepInfraJsonContext))]
+[HpdProviderPayload(ProviderClientFamily.ModelCatalog, ProviderPayloadKind.Configuration, typeof(DeepInfraProviderConfig), typeof(DeepInfraJsonContext))]
 [HpdProviderSecretAlias("deepinfra:ApiKey", "DEEPINFRA_API_KEY")]
 [HpdProviderSecretAlias("deepinfra:Endpoint", "DEEPINFRA_ENDPOINT", "DEEPINFRA_BASE_URL")]
-internal class DeepInfraProvider : IProvider, IProviderClientFactory<Meai.IChatClient>, IProviderSecretAliasProvider
+internal class DeepInfraProvider :
+    IProvider,
+    IProviderClientFactory<Meai.IChatClient>,
+    IProviderClientFactory<IModelCatalogClient>,
+    IProviderSecretAliasProvider
 {
     internal static readonly Uri DefaultEndpoint = new("https://api.deepinfra.com/v1/openai/");
     internal const string DefaultChatModel = "meta-llama/Meta-Llama-3-8B-Instruct";
@@ -102,6 +108,30 @@ internal class DeepInfraProvider : IProvider, IProviderClientFactory<Meai.IChatC
         });
     }
 
+    /// <summary>DeepInfra's own model catalog, read from the native <c>/models/list</c> route at the host root.</summary>
+    ValueTask<ProviderClientConstruction<IModelCatalogClient>> IProviderClientFactory<IModelCatalogClient>.CreateAsync(
+        ProviderClientConstructionContext context,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(context);
+        cancellationToken.ThrowIfCancellationRequested();
+        var config = context.EffectiveConfig;
+        var apiKey = ProviderClientConstructionUtilities.GetRequiredApiKey(context.CredentialBinding);
+        var httpClient = context.Services.HttpClientFactory.CreateClient("hpd-provider-deepinfra-models");
+        httpClient.DefaultRequestHeaders.Add("Authorization", $"Bearer {apiKey}");
+        foreach (var header in config.CustomHeaders)
+            httpClient.DefaultRequestHeaders.TryAddWithoutValidation(header.Key, header.Value);
+        return ValueTask.FromResult(new ProviderClientConstruction<IModelCatalogClient>
+        {
+            Client = new DeepInfraModelCatalogClient(
+                httpClient,
+                DeepInfraModelCatalogClient.NativeRoot(config.Endpoint ?? DefaultEndpoint),
+                config.Provider.Backend.BackendKey,
+                context.Services.TimeProvider),
+            Owner = ProviderClientConstructionUtilities.Own(httpClient)
+        });
+    }
+
     public IProviderErrorHandler CreateErrorHandler()
     {
         return new DeepInfraErrorHandler();
@@ -129,6 +159,11 @@ internal class DeepInfraProvider : IProvider, IProviderClientFactory<Meai.IChatC
                         ["SupportsVision"] = true,
                         ["OpenAICompatibleEndpoint"] = "https://api.deepinfra.com/v1/openai/"
                     }
+                },
+                [ProviderClientFamily.ModelCatalog] = new()
+                {
+                    Family = ProviderClientFamily.ModelCatalog,
+                    BindsModelToClient = false
                 }
             }
         };
@@ -141,8 +176,10 @@ internal class DeepInfraProvider : IProvider, IProviderClientFactory<Meai.IChatC
 
         var errors = new List<ProviderValidationIssue>();
 
+        if (config.Family == ProviderClientFamily.ModelCatalog)
+            return ProviderValidationResult.Success();
         if (config.Family != ProviderClientFamily.Chat)
-            errors.Add(new ProviderValidationIssue("provider.family_unsupported", "family", "DeepInfra supports only chat."));
+            errors.Add(new ProviderValidationIssue("provider.family_unsupported", "family", "DeepInfra supports only chat and its model catalog."));
         if (config.Family == ProviderClientFamily.Chat && string.IsNullOrWhiteSpace(config.ModelName))
         {
             errors.Add(new ProviderValidationIssue("provider.model_required", "modelName", "Model name is required for DeepInfra"));

@@ -20,6 +20,10 @@ Secrets:
 
 Default endpoint: `https://api.venice.ai/api/v1/`
 
+## Model catalog
+
+Venice's `/models?type=text` list supplies the context window, completion cap, prices (already USD per million), tool, reasoning (with effort options and default), structured-output and vision/audio/video input flags, and offline or deprecated status. The list is cached for 10 minutes and needs no model name to be configured.
+
 ## Documentation and source
 
 - [package guide](https://github.com/HPD-AI/HPD-Agent/blob/ff1e52cffe1ea579cb15387e80278224adce5986/guides/providers/venice.md)

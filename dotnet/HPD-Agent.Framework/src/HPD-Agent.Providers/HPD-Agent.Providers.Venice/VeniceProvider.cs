@@ -2,13 +2,16 @@ using HPD.Agent.ErrorHandling;
 using HPD.Agent.Providers.OpenAICompatible;
 using System;
 using System.Collections.Generic;
+using System.Net.Http;
 
 namespace HPD.Agent.Providers.Venice;
 
 [HpdProvider("venice", "Venice.ai")]
 [HpdProviderBackend("platform", ProviderAuthenticationKind.ApiKey, IsDefaultBackend = true, IsDefaultAuthentication = true, DefaultSecretKey = "venice:ApiKey")]
 [HpdProviderFamily(ProviderClientFamily.Chat)]
+[HpdProviderFamily(ProviderClientFamily.ModelCatalog, BindsModelToClient = false)]
 [HpdProviderPayload(ProviderClientFamily.Chat, ProviderPayloadKind.Configuration, typeof(VeniceProviderConfig), typeof(VeniceJsonContext))]
+[HpdProviderPayload(ProviderClientFamily.ModelCatalog, ProviderPayloadKind.Configuration, typeof(VeniceProviderConfig), typeof(VeniceJsonContext))]
 [HpdProviderSecretAlias("venice:ApiKey", "VENICE_API_KEY")]
 [HpdProviderSecretAlias("venice:Endpoint", "VENICE_ENDPOINT", "VENICE_BASE_URL")]
 internal sealed class VeniceProvider : OpenAICompatibleChatProviderBase<VeniceProviderConfig>
@@ -87,4 +90,14 @@ internal sealed class VeniceProvider : OpenAICompatibleChatProviderBase<VenicePr
             _ => null
         };
     }
+
+    protected override bool HasModelCatalog => true;
+
+    /// <summary>The provider's own model catalog.</summary>
+    protected override IModelCatalogClient CreateModelCatalogClient(
+        HttpClient httpClient,
+        EffectiveProviderClientConfig config,
+        Uri endpoint,
+        TimeProvider time) =>
+        new VeniceModelCatalogClient(httpClient, endpoint, config.Provider.Backend.BackendKey, time);
 }

@@ -20,6 +20,10 @@ Secrets:
 
 Default endpoint: `https://api.sambanova.ai/v1/`
 
+## Model catalog
+
+SambaNova's `/models` list supplies the context length, completion cap (kept as reported, even when it equals the context length) and prices (converted from USD per token to USD per million), including cache read and write prices. The list is cached for 10 minutes and needs no model name to be configured.
+
 ## Documentation and source
 
 - [package guide](https://github.com/HPD-AI/HPD-Agent/blob/ff1e52cffe1ea579cb15387e80278224adce5986/guides/providers/sambanova.md)

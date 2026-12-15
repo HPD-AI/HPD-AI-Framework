@@ -2,13 +2,16 @@ using HPD.Agent.ErrorHandling;
 using HPD.Agent.Providers.OpenAICompatible;
 using System;
 using System.Collections.Generic;
+using System.Net.Http;
 
 namespace HPD.Agent.Providers.Cerebras;
 
 [HpdProvider("cerebras", "Cerebras", DocumentationUrl = "https://inference-docs.cerebras.ai/resources/openai")]
 [HpdProviderBackend("platform", ProviderAuthenticationKind.ApiKey, IsDefaultBackend = true, IsDefaultAuthentication = true, DefaultSecretKey = "cerebras:ApiKey")]
 [HpdProviderFamily(ProviderClientFamily.Chat)]
+[HpdProviderFamily(ProviderClientFamily.ModelCatalog, BindsModelToClient = false)]
 [HpdProviderPayload(ProviderClientFamily.Chat, ProviderPayloadKind.Configuration, typeof(CerebrasProviderConfig), typeof(CerebrasJsonContext))]
+[HpdProviderPayload(ProviderClientFamily.ModelCatalog, ProviderPayloadKind.Configuration, typeof(CerebrasProviderConfig), typeof(CerebrasJsonContext))]
 [HpdProviderSecretAlias("cerebras:ApiKey", "CEREBRAS_API_KEY")]
 [HpdProviderSecretAlias("cerebras:Endpoint", "CEREBRAS_ENDPOINT", "CEREBRAS_BASE_URL")]
 internal sealed class CerebrasProvider : OpenAICompatibleChatProviderBase<CerebrasProviderConfig>
@@ -63,4 +66,14 @@ internal sealed class CerebrasProvider : OpenAICompatibleChatProviderBase<Cerebr
 
     public override IProviderErrorHandler CreateErrorHandler()
         => new OpenAICompatibleErrorHandler(DisplayName);
+
+    protected override bool HasModelCatalog => true;
+
+    /// <summary>The provider's own model catalog.</summary>
+    protected override IModelCatalogClient CreateModelCatalogClient(
+        HttpClient httpClient,
+        EffectiveProviderClientConfig config,
+        Uri endpoint,
+        TimeProvider time) =>
+        new CerebrasModelCatalogClient(httpClient, CerebrasModelCatalogClient.PublicRoute(endpoint), config.Provider.Backend.BackendKey, time);
 }

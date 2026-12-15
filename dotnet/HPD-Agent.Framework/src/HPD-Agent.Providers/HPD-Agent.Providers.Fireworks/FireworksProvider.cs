@@ -14,10 +14,16 @@ namespace HPD.Agent.Providers.Fireworks;
 [HpdProvider("fireworks", "Fireworks AI", DocumentationUrl = "https://docs.fireworks.ai/")]
 [HpdProviderBackend("platform", ProviderAuthenticationKind.ApiKey, IsDefaultBackend = true, IsDefaultAuthentication = true, DefaultSecretKey = "fireworks:ApiKey")]
 [HpdProviderFamily(ProviderClientFamily.Chat)]
+[HpdProviderFamily(ProviderClientFamily.ModelCatalog, BindsModelToClient = false)]
 [HpdProviderPayload(ProviderClientFamily.Chat, ProviderPayloadKind.Configuration, typeof(FireworksProviderConfig), typeof(FireworksJsonContext))]
+[HpdProviderPayload(ProviderClientFamily.ModelCatalog, ProviderPayloadKind.Configuration, typeof(FireworksProviderConfig), typeof(FireworksJsonContext))]
 [HpdProviderSecretAlias("fireworks:ApiKey", "FIREWORKS_API_KEY")]
 [HpdProviderSecretAlias("fireworks:Endpoint", "FIREWORKS_ENDPOINT", "FIREWORKS_BASE_URL")]
-internal class FireworksProvider : IProvider, IProviderClientFactory<Meai.IChatClient>, IProviderSecretAliasProvider
+internal class FireworksProvider :
+    IProvider,
+    IProviderClientFactory<Meai.IChatClient>,
+    IProviderClientFactory<IModelCatalogClient>,
+    IProviderSecretAliasProvider
 {
     private static readonly Uri DefaultEndpoint = new("https://api.fireworks.ai/inference/v1/");
     private const string DefaultChatModel = "accounts/fireworks/models/llama-v3p1-8b-instruct";
@@ -102,6 +108,30 @@ internal class FireworksProvider : IProvider, IProviderClientFactory<Meai.IChatC
         });
     }
 
+    /// <summary>Fireworks' own model catalog, read from <c>/v1/accounts/fireworks/models</c> at the host root.</summary>
+    ValueTask<ProviderClientConstruction<IModelCatalogClient>> IProviderClientFactory<IModelCatalogClient>.CreateAsync(
+        ProviderClientConstructionContext context,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(context);
+        cancellationToken.ThrowIfCancellationRequested();
+        var config = context.EffectiveConfig;
+        var apiKey = ProviderClientConstructionUtilities.GetRequiredApiKey(context.CredentialBinding);
+        var httpClient = context.Services.HttpClientFactory.CreateClient("hpd-provider-fireworks-models");
+        httpClient.DefaultRequestHeaders.Add("Authorization", $"Bearer {apiKey}");
+        foreach (var header in config.CustomHeaders)
+            httpClient.DefaultRequestHeaders.TryAddWithoutValidation(header.Key, header.Value);
+        return ValueTask.FromResult(new ProviderClientConstruction<IModelCatalogClient>
+        {
+            Client = new FireworksModelCatalogClient(
+                httpClient,
+                FireworksModelCatalogClient.NativeRoot(config.Endpoint ?? DefaultEndpoint),
+                config.Provider.Backend.BackendKey,
+                context.Services.TimeProvider),
+            Owner = ProviderClientConstructionUtilities.Own(httpClient)
+        });
+    }
+
     public IProviderErrorHandler CreateErrorHandler()
     {
         return new FireworksErrorHandler();
@@ -127,6 +157,11 @@ internal class FireworksProvider : IProvider, IProviderClientFactory<Meai.IChatC
                         ["SupportsJsonResponseFormat"] = true,
                         ["SupportsSeed"] = true
                     }
+                },
+                [ProviderClientFamily.ModelCatalog] = new()
+                {
+                    Family = ProviderClientFamily.ModelCatalog,
+                    BindsModelToClient = false
                 }
             }
         };
@@ -139,9 +174,12 @@ internal class FireworksProvider : IProvider, IProviderClientFactory<Meai.IChatC
 
         var errors = new List<ProviderValidationIssue>();
 
+        if (config.Family == ProviderClientFamily.ModelCatalog)
+            return ProviderValidationResult.Success();
+
         if (config.Family != ProviderClientFamily.Chat)
         {
-            errors.Add(new ProviderValidationIssue("provider.family_unsupported", "family", "Fireworks AI currently supports only the chat provider family."));
+            errors.Add(new ProviderValidationIssue("provider.family_unsupported", "family", "Fireworks AI currently supports only the chat and model catalog provider families."));
         }
 
         if (string.IsNullOrWhiteSpace(config.ModelName))

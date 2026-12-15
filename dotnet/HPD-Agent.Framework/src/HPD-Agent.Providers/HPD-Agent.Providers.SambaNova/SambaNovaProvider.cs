@@ -2,13 +2,16 @@ using HPD.Agent.ErrorHandling;
 using HPD.Agent.Providers.OpenAICompatible;
 using System;
 using System.Collections.Generic;
+using System.Net.Http;
 
 namespace HPD.Agent.Providers.SambaNova;
 
 [HpdProvider("sambanova", "SambaNova")]
 [HpdProviderBackend("platform", ProviderAuthenticationKind.ApiKey, IsDefaultBackend = true, IsDefaultAuthentication = true, DefaultSecretKey = "sambanova:ApiKey")]
 [HpdProviderFamily(ProviderClientFamily.Chat)]
+[HpdProviderFamily(ProviderClientFamily.ModelCatalog, BindsModelToClient = false)]
 [HpdProviderPayload(ProviderClientFamily.Chat, ProviderPayloadKind.Configuration, typeof(SambaNovaProviderConfig), typeof(SambaNovaJsonContext))]
+[HpdProviderPayload(ProviderClientFamily.ModelCatalog, ProviderPayloadKind.Configuration, typeof(SambaNovaProviderConfig), typeof(SambaNovaJsonContext))]
 [HpdProviderSecretAlias("sambanova:ApiKey", "SAMBANOVA_API_KEY")]
 [HpdProviderSecretAlias("sambanova:Endpoint", "SAMBANOVA_ENDPOINT", "SAMBANOVA_BASE_URL")]
 internal sealed class SambaNovaProvider : OpenAICompatibleChatProviderBase<SambaNovaProviderConfig>
@@ -81,4 +84,14 @@ internal sealed class SambaNovaProvider : OpenAICompatibleChatProviderBase<Samba
             _ => null
         };
     }
+
+    protected override bool HasModelCatalog => true;
+
+    /// <summary>The provider's own model catalog.</summary>
+    protected override IModelCatalogClient CreateModelCatalogClient(
+        HttpClient httpClient,
+        EffectiveProviderClientConfig config,
+        Uri endpoint,
+        TimeProvider time) =>
+        new SambaNovaModelCatalogClient(httpClient, endpoint, config.Provider.Backend.BackendKey, time);
 }

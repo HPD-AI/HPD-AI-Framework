@@ -12,6 +12,7 @@ namespace HPD.Agent.Providers.OpenAICompatible;
 public abstract class OpenAICompatibleChatProviderBase<TConfig> :
     IProvider,
     IProviderClientFactory<IChatClient>,
+    IProviderClientFactory<IModelCatalogClient>,
     IProviderSecretAliasProvider
     where TConfig : OpenAICompatibleProviderConfig
 {
@@ -78,16 +79,62 @@ public abstract class OpenAICompatibleChatProviderBase<TConfig> :
         });
     }
 
+    /// <summary>
+    /// Gets whether the host lists its models with more than their names, so the provider answers for its own model
+    /// catalog. A subclass that returns true also overrides <see cref="CreateModelCatalogClient"/> and declares the
+    /// family with <c>[HpdProviderFamily(ProviderClientFamily.ModelCatalog, BindsModelToClient = false)]</c> and a
+    /// <c>[HpdProviderPayload]</c> for its configuration.
+    /// </summary>
+    protected virtual bool HasModelCatalog => false;
+
+    /// <summary>Creates the host's model catalog client over an HTTP client that carries the credential and headers.</summary>
+    /// <param name="httpClient">The client, authorized and headed like the chat client; its base address is unset.</param>
+    /// <param name="config">The effective configuration of the catalog family.</param>
+    /// <param name="endpoint">The chat endpoint, normalized to end with a slash.</param>
+    /// <param name="time">The clock that stamps the descriptors.</param>
+    protected virtual IModelCatalogClient CreateModelCatalogClient(
+        HttpClient httpClient,
+        EffectiveProviderClientConfig config,
+        Uri endpoint,
+        TimeProvider time) =>
+        throw new NotSupportedException($"{DisplayName} does not provide a model catalog.");
+
+    /// <inheritdoc />
+    ValueTask<ProviderClientConstruction<IModelCatalogClient>> IProviderClientFactory<IModelCatalogClient>.CreateAsync(
+        ProviderClientConstructionContext context,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(context);
+        cancellationToken.ThrowIfCancellationRequested();
+        if (!HasModelCatalog)
+            throw new NotSupportedException($"{DisplayName} does not provide a model catalog.");
+        var config = context.EffectiveConfig;
+        var apiKey = GetApiKey(context.CredentialBinding, Definition.RequiresApiKey);
+        var endpoint = EnsureTrailingSlash(config.Endpoint ?? Definition.DefaultEndpoint);
+        var httpClient = context.Services.HttpClientFactory.CreateClient($"hpd-provider-{ProviderKey}-models");
+        ConfigureHttpClient(httpClient, config, apiKey);
+        return ValueTask.FromResult(new ProviderClientConstruction<IModelCatalogClient>
+        {
+            Client = CreateModelCatalogClient(httpClient, config, endpoint, context.Services.TimeProvider),
+            Owner = ProviderClientConstructionUtilities.Own(httpClient)
+        });
+    }
+
+    /// <inheritdoc />
+    ProviderClientCredentialBinding IProviderClientFactory<IModelCatalogClient>.ResolveCredentialBinding(
+        ProviderClientBindingDescriptor descriptor)
+    {
+        ArgumentNullException.ThrowIfNull(descriptor);
+        return ProviderClientCredentialBinding.ConstructionTime;
+    }
+
     /// <inheritdoc />
     public abstract IProviderErrorHandler CreateErrorHandler();
 
     /// <inheritdoc />
-    public virtual ProviderMetadata GetMetadata() => new()
+    public virtual ProviderMetadata GetMetadata()
     {
-        ProviderKey = ProviderKey,
-        DisplayName = DisplayName,
-        DocumentationUri = Definition.DocumentationUri,
-        Families = new Dictionary<ProviderClientFamily, ProviderFamilyDescriptor>
+        var families = new Dictionary<ProviderClientFamily, ProviderFamilyDescriptor>
         {
             [ProviderClientFamily.Chat] = new()
             {
@@ -95,14 +142,29 @@ public abstract class OpenAICompatibleChatProviderBase<TConfig> :
                 DefaultModelId = Definition.DefaultModelId,
                 Capabilities = Definition.Capabilities
             }
-        }
-    };
+        };
+        if (HasModelCatalog)
+            families[ProviderClientFamily.ModelCatalog] = new()
+            {
+                Family = ProviderClientFamily.ModelCatalog,
+                BindsModelToClient = false
+            };
+        return new ProviderMetadata
+        {
+            ProviderKey = ProviderKey,
+            DisplayName = DisplayName,
+            DocumentationUri = Definition.DocumentationUri,
+            Families = families
+        };
+    }
 
     /// <inheritdoc />
     public virtual ProviderValidationResult ValidateConfiguration(EffectiveProviderClientConfig config)
     {
         ArgumentNullException.ThrowIfNull(config);
         var errors = new List<ProviderValidationIssue>();
+        if (config.Family == ProviderClientFamily.ModelCatalog && HasModelCatalog)
+            return ProviderValidationResult.Success();
         if (config.Family != ProviderClientFamily.Chat)
             errors.Add(new ProviderValidationIssue("provider.family_unsupported", "family", $"{DisplayName} currently supports only the chat provider family."));
         if (string.IsNullOrWhiteSpace(config.ModelName))

@@ -3,13 +3,16 @@ using HPD.Agent.Providers.OpenAICompatible;
 using Microsoft.Extensions.AI;
 using System;
 using System.Collections.Generic;
+using System.Net.Http;
 
 namespace HPD.Agent.Providers.DeepSeek;
 
 [HpdProvider("deepseek", "DeepSeek", DocumentationUrl = "https://api-docs.deepseek.com/")]
 [HpdProviderBackend("platform", ProviderAuthenticationKind.ApiKey, IsDefaultBackend = true, IsDefaultAuthentication = true, DefaultSecretKey = "deepseek:ApiKey")]
 [HpdProviderFamily(ProviderClientFamily.Chat)]
+[HpdProviderFamily(ProviderClientFamily.ModelCatalog, BindsModelToClient = false)]
 [HpdProviderPayload(ProviderClientFamily.Chat, ProviderPayloadKind.Configuration, typeof(DeepSeekProviderConfig), typeof(DeepSeekJsonContext))]
+[HpdProviderPayload(ProviderClientFamily.ModelCatalog, ProviderPayloadKind.Configuration, typeof(DeepSeekProviderConfig), typeof(DeepSeekJsonContext))]
 [HpdProviderSecretAlias("deepseek:ApiKey", "DEEPSEEK_API_KEY")]
 [HpdProviderSecretAlias("deepseek:Endpoint", "DEEPSEEK_ENDPOINT", "DEEPSEEK_BASE_URL")]
 internal sealed class DeepSeekProvider : OpenAICompatibleChatProviderBase<DeepSeekProviderConfig>
@@ -64,6 +67,16 @@ internal sealed class DeepSeekProvider : OpenAICompatibleChatProviderBase<DeepSe
 
     public override IProviderErrorHandler CreateErrorHandler()
         => new OpenAICompatibleErrorHandler(DisplayName);
+
+    protected override bool HasModelCatalog => true;
+
+    /// <summary>DeepSeek's own model catalog, read from <c>models</c> beside the chat route.</summary>
+    protected override IModelCatalogClient CreateModelCatalogClient(
+        HttpClient httpClient,
+        EffectiveProviderClientConfig config,
+        Uri endpoint,
+        TimeProvider time) =>
+        new DeepSeekModelCatalogClient(httpClient, endpoint, config.Provider.Backend.BackendKey, time);
 
     /// <summary>
     /// Applies DeepSeek's thinking and reasoning-effort request fields.

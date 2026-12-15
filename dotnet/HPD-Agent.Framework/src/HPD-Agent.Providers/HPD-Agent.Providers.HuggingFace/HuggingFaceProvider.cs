@@ -39,10 +39,12 @@ namespace HPD.Agent.Providers.HuggingFace;
 [HpdProviderBackend("platform", ProviderAuthenticationKind.ApiKey, IsDefaultBackend = true, IsDefaultAuthentication = true, DefaultSecretKey = "huggingface:ApiKey")]
 [HpdProviderBackend("platform", ProviderAuthenticationKind.OAuth, IsInteractive = true, SupportsRefresh = true)]
 [HpdProviderFamily(ProviderClientFamily.Chat)]
+[HpdProviderFamily(ProviderClientFamily.ModelCatalog, BindsModelToClient = false)]
 [HpdProviderPayload(ProviderClientFamily.Chat, ProviderPayloadKind.Configuration, typeof(HuggingFaceProviderConfig), typeof(HuggingFaceJsonContext))]
 [HpdProviderPayload(ProviderClientFamily.Chat, ProviderPayloadKind.OperationOptions, typeof(HuggingFaceChatRequestOptions), typeof(HuggingFaceJsonContext))]
+[HpdProviderPayload(ProviderClientFamily.ModelCatalog, ProviderPayloadKind.Configuration, typeof(HuggingFaceProviderConfig), typeof(HuggingFaceJsonContext))]
 [HpdProviderSecretAlias("huggingface:ApiKey", "HUGGINGFACE_API_KEY")]
-internal class HuggingFaceProvider : IProvider, IProviderClientFactory<IChatClient>, IProviderSecretAliasProvider
+internal class HuggingFaceProvider : IProvider, IProviderClientFactory<IChatClient>, IProviderClientFactory<IModelCatalogClient>, IProviderSecretAliasProvider
 {
     private static readonly Uri DefaultEndpoint = new("https://router.huggingface.co/");
 
@@ -99,6 +101,42 @@ internal class HuggingFaceProvider : IProvider, IProviderClientFactory<IChatClie
         });
     }
 
+    /// <summary>The Inference Providers model catalog, read from <c>v1/models</c> on the router.</summary>
+    ValueTask<ProviderClientConstruction<IModelCatalogClient>> IProviderClientFactory<IModelCatalogClient>.CreateAsync(
+        ProviderClientConstructionContext context,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(context);
+        cancellationToken.ThrowIfCancellationRequested();
+        var config = context.EffectiveConfig;
+        // The list itself is public, but the catalog uses the same API-key or OAuth bearer credential as chat, which every
+        // Hugging Face setup has, so one credential path serves both.
+        var apiKey = context.CredentialBinding is ProviderCredentialBindingContext.ConstructionTime construction
+            ? construction.Lease.Credential switch
+            {
+                ProviderCredential.ApiKey value => value.Value.Value.ToString(),
+                ProviderCredential.BearerToken value => value.Value.Value.ToString(),
+                _ => throw new InvalidOperationException("Hugging Face requires API-key or OAuth bearer authentication.")
+            }
+            : throw new InvalidOperationException("Hugging Face captures its credential during construction.");
+        var httpClient = context.Services.HttpClientFactory.CreateClient("hpd-provider-huggingface-models");
+        httpClient.DefaultRequestHeaders.Add("Authorization", $"Bearer {apiKey}");
+        foreach (var header in config.CustomHeaders)
+            httpClient.DefaultRequestHeaders.TryAddWithoutValidation(header.Key, header.Value);
+        var endpoint = config.Endpoint ?? DefaultEndpoint;
+        // The chat endpoint may name the router's /v1 path; the catalog adds it itself.
+        var path = endpoint.AbsoluteUri.TrimEnd('/');
+        if (path.EndsWith("/v1", StringComparison.OrdinalIgnoreCase))
+            path = path[..^"/v1".Length];
+        endpoint = new Uri(path + "/");
+        return ValueTask.FromResult(new ProviderClientConstruction<IModelCatalogClient>
+        {
+            Client = new HuggingFaceModelCatalogClient(
+                httpClient, endpoint, config.Provider.Backend.BackendKey, context.Services.TimeProvider),
+            Owner = ProviderClientConstructionUtilities.Own(httpClient)
+        });
+    }
+
     public IProviderErrorHandler CreateErrorHandler()
     {
         return new HuggingFaceErrorHandler();
@@ -122,6 +160,11 @@ internal class HuggingFaceProvider : IProvider, IProviderClientFactory<IChatClie
                         ["SupportsFunctionCalling"] = false,
                         ["SupportsVision"] = false
                     }
+                },
+                [ProviderClientFamily.ModelCatalog] = new()
+                {
+                    Family = ProviderClientFamily.ModelCatalog,
+                    BindsModelToClient = false
                 }
             }
         };
@@ -132,10 +175,10 @@ internal class HuggingFaceProvider : IProvider, IProviderClientFactory<IChatClie
     {
         var errors = new List<ProviderValidationIssue>();
 
-        if (config.Family != ProviderClientFamily.Chat)
-            errors.Add(new ProviderValidationIssue("provider.family_unsupported", "family", "Hugging Face supports only chat."));
+        if (config.Family != ProviderClientFamily.Chat && config.Family != ProviderClientFamily.ModelCatalog)
+            errors.Add(new ProviderValidationIssue("provider.family_unsupported", "family", "Hugging Face supports only chat and the model catalog."));
 
-        if (string.IsNullOrEmpty(config.ModelName))
+        if (config.Family != ProviderClientFamily.ModelCatalog && string.IsNullOrEmpty(config.ModelName))
             errors.Add(new ProviderValidationIssue("provider.model_required", "modelName", "Model name (repository ID like 'meta-llama/Meta-Llama-3-8B-Instruct') is required"));
 
         return errors.Count > 0

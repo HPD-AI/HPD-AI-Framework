@@ -18,10 +18,12 @@ namespace HPD.Agent.Providers.Groq;
 [HpdProvider("groq", "Groq", DocumentationUrl = "https://console.groq.com/docs/")]
 [HpdProviderBackend("platform", ProviderAuthenticationKind.ApiKey, IsDefaultBackend = true, IsDefaultAuthentication = true, DefaultSecretKey = "groq:ApiKey")]
 [HpdProviderFamily(ProviderClientFamily.Chat)]
+[HpdProviderFamily(ProviderClientFamily.ModelCatalog, BindsModelToClient = false)]
 [HpdProviderPayload(ProviderClientFamily.Chat, ProviderPayloadKind.Configuration, typeof(GroqProviderConfig), typeof(GroqJsonContext))]
+[HpdProviderPayload(ProviderClientFamily.ModelCatalog, ProviderPayloadKind.Configuration, typeof(GroqProviderConfig), typeof(GroqJsonContext))]
 [HpdProviderSecretAlias("groq:ApiKey", "GROQ_API_KEY")]
 [HpdProviderSecretAlias("groq:Endpoint", "GROQ_ENDPOINT")]
-internal sealed class GroqProvider : IProvider, IProviderClientFactory<Meai.IChatClient>, IProviderSecretAliasProvider
+internal sealed class GroqProvider : IProvider, IProviderClientFactory<Meai.IChatClient>, IProviderClientFactory<IModelCatalogClient>, IProviderSecretAliasProvider
 {
     internal static readonly Uri DefaultEndpoint = new("https://api.groq.com/openai/v1/");
     internal const string DefaultChatModel = "llama-3.3-70b-versatile";
@@ -111,6 +113,28 @@ internal sealed class GroqProvider : IProvider, IProviderClientFactory<Meai.ICha
         });
     }
 
+    /// <summary>Groq's model list, read from <c>models</c> beside the chat route.</summary>
+    ValueTask<ProviderClientConstruction<IModelCatalogClient>> IProviderClientFactory<IModelCatalogClient>.CreateAsync(
+        ProviderClientConstructionContext context,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(context);
+        cancellationToken.ThrowIfCancellationRequested();
+        var config = context.EffectiveConfig;
+        var apiKey = ProviderClientConstructionUtilities.GetRequiredApiKey(context.CredentialBinding);
+        var endpoint = config.Endpoint is null ? DefaultEndpoint : EnsureTrailingSlash(config.Endpoint);
+        var httpClient = context.Services.HttpClientFactory.CreateClient("hpd-provider-groq-models");
+        httpClient.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", apiKey);
+        foreach (var header in config.CustomHeaders)
+            httpClient.DefaultRequestHeaders.TryAddWithoutValidation(header.Key, header.Value);
+        return ValueTask.FromResult(new ProviderClientConstruction<IModelCatalogClient>
+        {
+            Client = new GroqModelCatalogClient(
+                httpClient, endpoint, config.Provider.Backend.BackendKey, context.Services.TimeProvider),
+            Owner = ProviderClientConstructionUtilities.Own(httpClient)
+        });
+    }
+
     public IProviderErrorHandler CreateErrorHandler()
     {
         return new GroqErrorHandler();
@@ -136,6 +160,11 @@ internal sealed class GroqProvider : IProvider, IProviderClientFactory<Meai.ICha
                         ["SupportsVision"] = true,
                         ["SupportsJsonResponseFormat"] = true
                     }
+                },
+                [ProviderClientFamily.ModelCatalog] = new()
+                {
+                    Family = ProviderClientFamily.ModelCatalog,
+                    BindsModelToClient = false
                 }
             }
         };
@@ -148,12 +177,12 @@ internal sealed class GroqProvider : IProvider, IProviderClientFactory<Meai.ICha
 
         var errors = new List<ProviderValidationIssue>();
 
-        if (config.Family != ProviderClientFamily.Chat)
+        if (config.Family != ProviderClientFamily.Chat && config.Family != ProviderClientFamily.ModelCatalog)
         {
-            errors.Add(new ProviderValidationIssue("provider.configuration_invalid", "providerConfig", "Groq currently supports the chat client family."));
+            errors.Add(new ProviderValidationIssue("provider.configuration_invalid", "providerConfig", "Groq supports the chat and model catalog client families."));
         }
 
-        if (string.IsNullOrWhiteSpace(config.ModelName))
+        if (config.Family != ProviderClientFamily.ModelCatalog && string.IsNullOrWhiteSpace(config.ModelName))
         {
             errors.Add(new ProviderValidationIssue("provider.model_required", "modelName", "Model name is required for Groq"));
         }

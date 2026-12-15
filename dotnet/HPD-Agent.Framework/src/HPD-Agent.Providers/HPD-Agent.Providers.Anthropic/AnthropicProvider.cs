@@ -13,6 +13,7 @@ namespace HPD.Agent.Providers.Anthropic;
 [HpdProvider("anthropic", "Anthropic (Claude)", DocumentationUrl = "https://docs.anthropic.com/")]
 [HpdProviderBackend("platform", ProviderAuthenticationKind.ApiKey, IsDefaultBackend = true, IsDefaultAuthentication = true, DefaultSecretKey = "anthropic:ApiKey")]
 [HpdProviderFamily(ProviderClientFamily.Chat)]
+[HpdProviderFamily(ProviderClientFamily.ModelCatalog, BindsModelToClient = false)]
 [HpdProviderPayload(
     ProviderClientFamily.Chat,
     ProviderPayloadKind.Configuration,
@@ -23,8 +24,17 @@ namespace HPD.Agent.Providers.Anthropic;
     ProviderPayloadKind.OperationOptions,
     typeof(AnthropicChatRequestOptions),
     typeof(AnthropicJsonContext))]
+[HpdProviderPayload(
+    ProviderClientFamily.ModelCatalog,
+    ProviderPayloadKind.Configuration,
+    typeof(AnthropicProviderConfig),
+    typeof(AnthropicJsonContext))]
 [HpdProviderSecretAlias("anthropic:ApiKey", "ANTHROPIC_API_KEY")]
-internal class AnthropicProvider : IProvider, IProviderClientFactory<IChatClient>, IProviderSecretAliasProvider
+internal class AnthropicProvider :
+    IProvider,
+    IProviderClientFactory<IChatClient>,
+    IProviderClientFactory<IModelCatalogClient>,
+    IProviderSecretAliasProvider
 {
     public string ProviderKey => "anthropic";
     public string DisplayName => "Anthropic (Claude)";
@@ -72,6 +82,31 @@ internal class AnthropicProvider : IProvider, IProviderClientFactory<IChatClient
         });
     }
 
+    /// <summary>Anthropic's own model catalog, read from <c>/v1/models</c>.</summary>
+    ValueTask<ProviderClientConstruction<IModelCatalogClient>> IProviderClientFactory<IModelCatalogClient>.CreateAsync(
+        ProviderClientConstructionContext context,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(context);
+        cancellationToken.ThrowIfCancellationRequested();
+        var config = context.EffectiveConfig;
+        var apiKey = ProviderClientConstructionUtilities.GetRequiredApiKey(context.CredentialBinding);
+        var httpClient = context.Services.HttpClientFactory.CreateClient("hpd-provider-anthropic-models");
+        httpClient.DefaultRequestHeaders.TryAddWithoutValidation("x-api-key", apiKey);
+        httpClient.DefaultRequestHeaders.TryAddWithoutValidation("anthropic-version", "2023-06-01");
+        foreach (var header in config.CustomHeaders)
+            httpClient.DefaultRequestHeaders.TryAddWithoutValidation(header.Key, header.Value);
+        return ValueTask.FromResult(new ProviderClientConstruction<IModelCatalogClient>
+        {
+            Client = new AnthropicModelCatalogClient(
+                httpClient,
+                config.Endpoint ?? new Uri("https://api.anthropic.com"),
+                config.Provider.Backend.BackendKey,
+                context.Services.TimeProvider),
+            Owner = ProviderClientConstructionUtilities.Own(httpClient)
+        });
+    }
+
     /// <summary>Builds the chat client stack that <see cref="CreateAsync"/> returns.</summary>
     internal static IChatClient CreateChatClient(IAnthropicClient anthropicClient, string modelName, int maxTokens) =>
         new AnthropicConfiguredChatClient(
@@ -114,6 +149,11 @@ internal class AnthropicProvider : IProvider, IProviderClientFactory<IChatClient
                         ["SupportsVision"] = true,
                         ["DefaultMetadataWindow"] = 200000
                     }
+                },
+                [ProviderClientFamily.ModelCatalog] = new()
+                {
+                    Family = ProviderClientFamily.ModelCatalog,
+                    BindsModelToClient = false
                 }
             }
         };
@@ -121,9 +161,9 @@ internal class AnthropicProvider : IProvider, IProviderClientFactory<IChatClient
 
     public ProviderValidationResult ValidateConfiguration(EffectiveProviderClientConfig config)
     {
-        if (config.Family != ProviderClientFamily.Chat)
-            return ProviderValidationResult.Failure(new ProviderValidationIssue("provider.configuration_invalid", "providerConfig", "Anthropic supports only chat."));
-        if (string.IsNullOrWhiteSpace(config.ModelName))
+        if (config.Family is not (ProviderClientFamily.Chat or ProviderClientFamily.ModelCatalog))
+            return ProviderValidationResult.Failure(new ProviderValidationIssue("provider.configuration_invalid", "providerConfig", "Anthropic supports only chat and its model catalog."));
+        if (config.Family == ProviderClientFamily.Chat && string.IsNullOrWhiteSpace(config.ModelName))
             return ProviderValidationResult.Failure(new ProviderValidationIssue("provider.model_required", "modelName", "Model name is required"));
 
         return ProviderValidationResult.Success();
