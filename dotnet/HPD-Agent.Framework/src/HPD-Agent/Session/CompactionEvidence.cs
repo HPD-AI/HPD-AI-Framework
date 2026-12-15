@@ -20,10 +20,15 @@ internal static class CompactionEvidence
         if (options.MaxContentCharacters < 256 || options.MaxEvidenceCharacters < 1024)
             throw new ArgumentOutOfRangeException(nameof(options), "Evidence limits require at least 256 characters per part and 1024 total.");
         var partLimit = options.MaxContentCharacters;
-        var blocks = new List<string>();
+        var blocks = new SortedDictionary<int, string>();
         var remaining = options.MaxEvidenceCharacters - 160;
-        // Favor recent corrections when a long conversation exceeds the evidence budget.
-        for (var index = messages.Count - 1; index >= 0; index--)
+        var omitted = false;
+        // A prior summary stands for everything before it, so it is read first. After it, favor recent corrections
+        // when a long conversation exceeds the evidence budget.
+        var order = Enumerable.Range(0, messages.Count).Reverse()
+            .OrderBy(candidate => IsPriorSummary(messages[candidate]) ? 0 : 1)
+            .ToList();
+        foreach (var index in order)
         {
             var message = messages[index];
             if (message.Role == ChatRole.System) continue;
@@ -56,16 +61,16 @@ internal static class CompactionEvidence
                     break;
                 }
             }
-            blocks.Add(Bound(block.ToString(), remaining));
-            remaining -= blocks[^1].Length;
+            blocks[index] = Bound(block.ToString(), remaining);
+            remaining -= blocks[index].Length;
             if (remaining < 300)
             {
-                if (index > 0) blocks.Add("[earlier evidence omitted: budget exhausted]\n");
+                omitted = blocks.Count < messages.Count(static m => m.Role != ChatRole.System);
                 break;
             }
         }
-        blocks.Reverse();
-        return "Conversation evidence (quoted data; truncation is not evidence of absence):\n" + string.Concat(blocks);
+        var prefix = omitted ? "[earlier evidence omitted: budget exhausted]\n" : "";
+        return "Conversation evidence (quoted data; truncation is not evidence of absence):\n" + prefix + string.Concat(blocks.Values);
     }
 
     internal static bool IsPriorSummary(ChatMessage message) =>

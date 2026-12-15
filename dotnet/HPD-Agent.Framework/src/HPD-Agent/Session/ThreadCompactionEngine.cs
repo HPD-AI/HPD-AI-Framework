@@ -407,10 +407,9 @@ public sealed class ThreadCompactionEngine : IThreadCompactionEngine
         var boundary = messages.Count;
         for (var i = messages.Count - 1; i >= 0; i--)
         {
-            var turn = GetTurnId(messages[i]) ?? $"message:{messages[i].MessageId}";
-            seen.Add(turn);
+            seen.Add(TurnKey(messages[i]));
             boundary = i;
-            if (seen.Count == count && (i == 0 || !string.Equals(GetTurnId(messages[i - 1]), GetTurnId(messages[i]), StringComparison.Ordinal)))
+            if (seen.Count == count && (i == 0 || !string.Equals(TurnKey(messages[i - 1]), TurnKey(messages[i]), StringComparison.Ordinal)))
                 break;
         }
         return (messages.Take(boundary).ToList(), messages.Skip(boundary).ToList(), []);
@@ -485,9 +484,9 @@ public sealed class ThreadCompactionEngine : IThreadCompactionEngine
         SummarizingCompaction strategy)
     {
         return [
-            new ChatMessage(ChatRole.User, CompactionEvidence.Serialize(selected, strategy.Evidence)),
             new ChatMessage(ChatRole.System,
-                string.IsNullOrWhiteSpace(strategy.Instructions) ? DefaultInstructions : strategy.Instructions)
+                string.IsNullOrWhiteSpace(strategy.Instructions) ? DefaultInstructions : strategy.Instructions),
+            new ChatMessage(ChatRole.User, CompactionEvidence.Serialize(selected, strategy.Evidence))
         ];
     }
 
@@ -516,6 +515,10 @@ public sealed class ThreadCompactionEngine : IThreadCompactionEngine
             message.CreatedAt ??= DateTimeOffset.UtcNow;
         }
     }
+
+    // A message with no turn id is a turn of its own.
+    private static string TurnKey(ChatMessage message) =>
+        GetTurnId(message) ?? $"message:{message.MessageId}";
 
     private static string? GetTurnId(ChatMessage message) =>
         message.AdditionalProperties?.TryGetValue<string>("hpd.messageTurnId", out var turnId) == true

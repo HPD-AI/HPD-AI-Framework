@@ -160,12 +160,12 @@ public sealed class ThreadCompactionEngineTests
         client.Options!.ToolMode.Should().Be(ChatToolMode.None);
         client.Options.Tools.Should().BeEmpty();
         client.Messages.Should().HaveCount(2);
-        client.Messages[0].Text.Should().Contain("Inspect the workspace.")
+        client.Messages[1].Text.Should().Contain("Inspect the workspace.")
             .And.Contain("The workspace uses .NET.").And.Contain("ReadFile")
             .And.Contain("file contents").And.Contain("partial read failed")
             .And.Contain("Reading the workspace file").And.Contain("workspace.cs")
             .And.NotContain("You are the coding agent.");
-        client.Messages[1].Role.Should().Be(ChatRole.System);
+        client.Messages[0].Role.Should().Be(ChatRole.System);
         client.Messages.SelectMany(static message => message.Contents)
             .Should().NotContain(content =>
                 content.GetType() == typeof(FunctionCallContent) ||
@@ -194,9 +194,9 @@ public sealed class ThreadCompactionEngineTests
             new ThreadCompactionContext(thread, thread.Messages, null, client),
             SummarizeAtHead());
 
-        client.Messages[0].Text.Should().Contain("[prior-summary]").And.Contain("Earlier continuation handoff")
+        client.Messages[1].Text.Should().Contain("[prior-summary]").And.Contain("Earlier continuation handoff")
             .And.Contain("Continue the implementation");
-        client.Messages[^1].Role.Should().Be(ChatRole.System);
+        client.Messages[0].Role.Should().Be(ChatRole.System);
         prepared!.ResultingMessages.Should().ContainSingle().Which.Text.Should().Be("Updated continuation handoff");
     }
 
@@ -392,6 +392,59 @@ public sealed class ThreadCompactionEngineTests
         await foreach (var batch in store.ReadThreadEventsAsync(key, new ThreadEventReadRequest(ThreadJournalCursor.Start)))
             replay.AddRange(batch.Events);
         Assert.Empty(replay.OfType<ThreadHistoryCompactionCheckpointEvent>());
+    }
+
+    // 038 defect 4: messages with no turn id are keyed per message, but the boundary check compares raw ids.
+    [Fact]
+    public async Task PreservePreviousTurns_WithoutTurnIds_StillStopsAtTheCount()
+    {
+        var thread = CreateThread(6);
+        foreach (var message in thread.Messages)
+            message.AdditionalProperties = null;
+
+        var prepared = await new ThreadCompactionEngine().PrepareAsync(
+            new ThreadCompactionContext(thread, thread.Messages, null, null),
+            RemoveAtHead() with { Preservation = new PreservePreviousTurns(2) });
+
+        prepared!.CompactedMessageIds.Should().NotBeEmpty("messages without a turn id are separate turns");
+        prepared.PreservedMessageIds.Should().HaveCount(2);
+    }
+
+    // 038 defect 9: evidence is collected newest first, so a small budget drops the prior summary.
+    [Fact]
+    public void Evidence_UnderABudget_KeepsThePriorSummary()
+    {
+        var summary = new ChatMessage(ChatRole.Assistant, "PRIOR-SUMMARY-MARKER")
+        {
+            MessageId = "summary",
+            AdditionalProperties = new AdditionalPropertiesDictionary { [CompactionEvidence.PriorSummaryKey] = true }
+        };
+        var messages = new List<ChatMessage> { summary };
+        for (var i = 0; i < 30; i++)
+            messages.Add(new ChatMessage(ChatRole.User, new string('x', 400)) { MessageId = $"m{i}" });
+
+        var evidence = CompactionEvidence.Serialize(
+            messages,
+            new CompactionEvidenceOptions { MaxEvidenceCharacters = 2_000 });
+
+        evidence.Should().Contain("PRIOR-SUMMARY-MARKER");
+    }
+
+    // 038 defect 11: some backends require the system message first.
+    [Fact]
+    public async Task SummarizerRequest_PutsTheSystemMessageFirst()
+    {
+        var thread = CreateThread(4);
+        var client = new CapturingChatClient(new ChatMessage(ChatRole.Assistant, "handoff"))
+        {
+            FinishReason = ChatFinishReason.Stop
+        };
+
+        await new ThreadCompactionEngine().PrepareAsync(
+            new ThreadCompactionContext(thread, thread.Messages, null, client),
+            SummarizeAtHead());
+
+        client.Messages[0].Role.Should().Be(ChatRole.System);
     }
 
     private static CompactionSpecification RemoveAtHead() => new()
