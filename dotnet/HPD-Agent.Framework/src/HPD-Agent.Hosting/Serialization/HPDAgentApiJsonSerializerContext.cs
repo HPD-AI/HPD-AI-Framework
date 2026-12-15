@@ -83,6 +83,8 @@ namespace HPD.Agent.Hosting.Serialization;
 [JsonSerializable(typeof(TurnCountCompactionTrigger))]
 [JsonSerializable(typeof(InputTokenCompactionTrigger))]
 [JsonSerializable(typeof(ContextPercentageCompactionTrigger))]
+[JsonSerializable(typeof(CompactionTarget))]
+[JsonSerializable(typeof(ContextPercentageCompactionTarget))]
 [JsonSerializable(typeof(CompactionPoint))]
 [JsonSerializable(typeof(CompactAtCurrentHead))]
 [JsonSerializable(typeof(CompactAtMessage))]

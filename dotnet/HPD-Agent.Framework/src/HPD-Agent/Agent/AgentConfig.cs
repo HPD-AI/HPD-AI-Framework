@@ -693,9 +693,26 @@ public sealed record TurnCountCompactionTrigger(int Turns) : CompactionTrigger;
 
 public sealed record InputTokenCompactionTrigger(long InputTokens) : CompactionTrigger;
 
-public sealed record ContextPercentageCompactionTrigger(
-    long TotalInputTokens,
-    double Percentage) : CompactionTrigger;
+/// <summary>
+/// Fires when the whole next request reaches <paramref name="Percentage"/> of the usable input budget of the model
+/// the request is sent to. The policy holds no model limits: the budget is resolved per iteration from the model
+/// catalog (proposal 038, Model budget), so one policy serves every model, run, and subagent.
+/// </summary>
+/// <param name="Percentage">The fraction of the usable input budget, greater than zero and less than one.</param>
+/// <remarks>
+/// When the model's limits are unknown the trigger cannot fire and
+/// <see cref="AutomaticCompactionPolicy.WhenLimitsUnknown"/> applies instead.
+/// </remarks>
+public sealed record ContextPercentageCompactionTrigger(double Percentage) : CompactionTrigger;
+
+/// <summary>Where automatic compaction stops reducing history once it has fired.</summary>
+[JsonPolymorphic(TypeDiscriminatorPropertyName = "$type")]
+[JsonDerivedType(typeof(ContextPercentageCompactionTarget), "contextPercentage")]
+public abstract record CompactionTarget;
+
+/// <summary>A target expressed as a fraction of the current request's usable input budget.</summary>
+/// <param name="Percentage">The fraction of the usable input budget, greater than zero and less than one.</param>
+public sealed record ContextPercentageCompactionTarget(double Percentage) : CompactionTarget;
 
 [JsonPolymorphic(TypeDiscriminatorPropertyName = "$type")]
 [JsonDerivedType(typeof(CompactAtCurrentHead), "currentHead")]
@@ -783,6 +800,20 @@ public sealed record CompactionSpecification
 public sealed record AutomaticCompactionPolicy
 {
     public required CompactionTrigger Trigger { get; init; }
+
+    /// <summary>
+    /// Gets the trigger that applies when the model's limits are unknown and <see cref="Trigger"/> is a percentage.
+    /// It must be a turn-count or absolute-token trigger. Configuration validation requires it whenever a
+    /// percentage trigger or target is configured (proposal 059).
+    /// </summary>
+    public CompactionTrigger? WhenLimitsUnknown { get; init; }
+
+    /// <summary>
+    /// Gets where compaction stops reducing history. Carried and validated only: target-driven selection is not
+    /// implemented yet, so compaction currently ignores it.
+    /// </summary>
+    public CompactionTarget? Target { get; init; }
+
     public required CompactionSpecification Compaction { get; init; }
     public CompactionContinuation Continuation { get; init; } = CompactionContinuation.Continue;
 

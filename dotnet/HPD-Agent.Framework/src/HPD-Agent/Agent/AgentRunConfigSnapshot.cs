@@ -303,6 +303,18 @@ internal static class AgentRunConfigSnapshot
     {
         if (source is null)
             return null;
+        if (source.Automatic is { } policy)
+        {
+            var errors = new List<string>();
+            Validation.AgentConfigValidator.ValidateAutomaticCompactionPolicy(policy, errors);
+            if (errors.Count > 0)
+                throw new AgentRunConfigurationException(
+                    errors[0].StartsWith("compaction_limits_fallback_required", StringComparison.Ordinal)
+                        ? "compaction_limits_fallback_required"
+                        : "compaction_policy_invalid",
+                    $"{nameof(AgentRunConfig.Compaction)}.Automatic",
+                    string.Join(' ', errors));
+        }
         return source with
         {
             Automatic = source.Automatic is null ? null : source.Automatic with

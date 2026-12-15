@@ -397,7 +397,7 @@ public static class AgentConfigValidator
 
         if (config.Compaction.Automatic is { } automatic)
         {
-            ValidateCompactionTrigger(automatic.Trigger, errors);
+            ValidateAutomaticCompactionPolicy(automatic, errors);
             ValidateCompactionSpecification(automatic.Compaction, errors);
         }
         if (config.Compaction.ForkCompaction is { } fork)
@@ -430,6 +430,46 @@ public static class AgentConfigValidator
         }
     }
 
+    /// <summary>
+    /// Validates an automatic policy. A percentage trigger or target resolves against the model's limits, which may be
+    /// unknown for a model the run has not reached, so 059 requires an explicit absolute fallback up front.
+    /// </summary>
+    internal static void ValidateAutomaticCompactionPolicy(AutomaticCompactionPolicy automatic, List<string> errors)
+    {
+        ValidateCompactionTrigger(automatic.Trigger, errors);
+        if (automatic.WhenLimitsUnknown is { } fallback)
+        {
+            if (fallback is ContextPercentageCompactionTrigger)
+                errors.Add("AutomaticCompactionPolicy.WhenLimitsUnknown must be a turn-count or input-token trigger, not a percentage.");
+            else
+                ValidateCompactionTrigger(fallback, errors);
+        }
+
+        var percentageTarget = false;
+        switch (automatic.Target)
+        {
+            case null:
+                break;
+            case ContextPercentageCompactionTarget { Percentage: <= 0 or >= 1 or double.NaN }:
+                errors.Add("ContextPercentageCompactionTarget requires a percentage between zero and one.");
+                percentageTarget = true;
+                break;
+            case ContextPercentageCompactionTarget target:
+                percentageTarget = true;
+                if (automatic.Trigger is ContextPercentageCompactionTrigger trigger && target.Percentage >= trigger.Percentage)
+                    errors.Add("ContextPercentageCompactionTarget must be below the percentage trigger.");
+                break;
+            default:
+                errors.Add("AutomaticCompactionPolicy.Target is an unknown target.");
+                break;
+        }
+
+        if ((automatic.Trigger is ContextPercentageCompactionTrigger || percentageTarget) &&
+            automatic.WhenLimitsUnknown is null)
+            errors.Add("compaction_limits_fallback_required: AutomaticCompactionPolicy.WhenLimitsUnknown must be set " +
+                "(a turn-count or input-token trigger) when the trigger or target is a percentage, because a model's limits can be unknown.");
+    }
+
     private static void ValidateCompactionTrigger(CompactionTrigger trigger, List<string> errors)
     {
         switch (trigger)
@@ -440,9 +480,8 @@ public static class AgentConfigValidator
             case InputTokenCompactionTrigger { InputTokens: <= 0 }:
                 errors.Add("InputTokenCompactionTrigger.InputTokens must be greater than zero.");
                 break;
-            case ContextPercentageCompactionTrigger percentage
-                when percentage.TotalInputTokens <= 0 || percentage.Percentage is <= 0 or >= 1:
-                errors.Add("ContextPercentageCompactionTrigger requires positive total input tokens and a percentage between zero and one.");
+            case ContextPercentageCompactionTrigger { Percentage: <= 0 or >= 1 or double.NaN }:
+                errors.Add("ContextPercentageCompactionTrigger requires a percentage between zero and one.");
                 break;
         }
     }

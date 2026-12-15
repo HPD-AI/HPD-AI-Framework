@@ -1,6 +1,7 @@
 using HPD.Agent.Middleware;
 using Microsoft.Extensions.AI;
 using Microsoft.Extensions.DependencyInjection;
+using System.Runtime.CompilerServices;
 
 namespace HPD.Agent;
 
@@ -18,7 +19,26 @@ public sealed class CompactionMiddleware : IAgentMiddleware
         CancellationToken cancellationToken)
     {
         var automatic = context.RunConfig.Compaction is { } runPolicy ? runPolicy.Automatic : Config.Automatic;
-        if (automatic is null || context.Thread is null || !ShouldCompact(automatic.Trigger, context.Messages, context.Options.Instructions, context.Options.Tools))
+        if (automatic is null || context.Thread is null)
+            return;
+
+        // A percentage resolves against the model this iteration is sent to; an unknown model falls back.
+        var trigger = automatic.Trigger;
+        long? usableBudget = null;
+        if (trigger is ContextPercentageCompactionTrigger)
+        {
+            usableBudget = await ResolveUsableBudgetAsync(context, cancellationToken).ConfigureAwait(false);
+            if (usableBudget is not null)
+                ForgetUnknownLimits(context.Thread);
+            else if (automatic.WhenLimitsUnknown is { } fallback and not ContextPercentageCompactionTrigger)
+                trigger = fallback;
+            else
+            {
+                await AnnounceUnknownLimitsAsync(context, automatic, cancellationToken).ConfigureAwait(false);
+                return;
+            }
+        }
+        if (!ShouldCompact(trigger, context.Messages, context.Options.Instructions, context.Options.Tools, usableBudget))
             return;
 
         ThreadCompactionExecutionResult result;
@@ -139,20 +159,76 @@ public sealed class CompactionMiddleware : IAgentMiddleware
             .ToArray();
     }
 
+    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<Thread, StrongBox<string?>> UnknownLimitAnnouncements = new();
+
+    /// <summary>Describes the iteration's final model through the catalog; any catalog failure reads as unknown.</summary>
+    private static async ValueTask<long?> ResolveUsableBudgetAsync(
+        BeforeIterationContext context,
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            var model = await context.GetModelAsync(
+                HPD.Agent.Providers.ProviderClientFamily.Chat,
+                context.Options.ModelId,
+                cancellationToken).ConfigureAwait(false);
+            return CompactionBudget.UsableInputTokens(model?.Limits, context.Options.MaxOutputTokens);
+        }
+        catch (Exception) when (!cancellationToken.IsCancellationRequested)
+        {
+            return null;
+        }
+    }
+
+    private static void ForgetUnknownLimits(Thread thread)
+    {
+        if (UnknownLimitAnnouncements.TryGetValue(thread, out var box))
+            box.Value = null;
+    }
+
+    // Percentage compaction without limits or fallback does nothing; say so once per model, not every iteration.
+    private static async ValueTask AnnounceUnknownLimitsAsync(
+        BeforeIterationContext context,
+        AutomaticCompactionPolicy automatic,
+        CancellationToken cancellationToken)
+    {
+        var thread = context.Thread!;
+        var model = context.Options.ModelId ?? "(default model)";
+        var box = UnknownLimitAnnouncements.GetOrCreateValue(thread);
+        if (string.Equals(box.Value, model, StringComparison.Ordinal) || context.Base.ThreadEvents is not { } publisher)
+            return;
+        box.Value = model;
+        var now = DateTimeOffset.UtcNow;
+        await publisher.CommitAndPublishAsync(
+            new ThreadKey(thread.SessionId, thread.Id),
+            new CompactionEvent(
+                context.AgentName, context.Iteration, CompactionStatus.Skipped, now, now,
+                OriginalMessageCount: context.Messages.Count,
+                CompactedMessageCount: context.Messages.Count,
+                MessagesRemoved: 0,
+                Reason: $"Automatic compaction is off for model '{model}': its context limits are unknown and the policy sets no WhenLimitsUnknown trigger.",
+                Strategy: automatic.Compaction.Strategy is SummarizingCompaction ? "summarizing" : "removal",
+                Continuation: automatic.Continuation,
+                Origin: CompactionOrigin.Automatic),
+            cancellationToken).ConfigureAwait(false);
+    }
+
     // Token triggers measure the whole request for the iteration: messages plus
     // ChatOptions.Instructions plus the tools visible in the final ChatOptions.Tools.
     internal static bool ShouldCompact(
         CompactionTrigger trigger,
         IReadOnlyList<ChatMessage> messages,
         string? instructions = null,
-        IEnumerable<AITool>? tools = null) =>
+        IEnumerable<AITool>? tools = null,
+        long? usableInputBudget = null) =>
         trigger switch
         {
             TurnCountCompactionTrigger turns => CountTurns(messages) >= turns.Turns,
             InputTokenCompactionTrigger tokens => EstimateRequestTokens(messages, instructions, tools) >= tokens.InputTokens,
+            // A percentage cannot fire without a known budget; the caller applies WhenLimitsUnknown instead.
             ContextPercentageCompactionTrigger percentage =>
-                percentage.TotalInputTokens > 0 &&
-                EstimateRequestTokens(messages, instructions, tools) >= percentage.TotalInputTokens * percentage.Percentage,
+                usableInputBudget is { } budget &&
+                EstimateRequestTokens(messages, instructions, tools) >= budget * percentage.Percentage,
             _ => throw new ArgumentOutOfRangeException(nameof(trigger), "Unknown compaction trigger.")
         };
 

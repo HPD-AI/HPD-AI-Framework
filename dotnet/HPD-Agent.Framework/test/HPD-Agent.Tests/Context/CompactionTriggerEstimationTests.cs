@@ -24,7 +24,7 @@ public class CompactionTriggerEstimationTests
     public void PercentageTrigger_FiresOnToolHeavyHistory()
     {
         CompactionMiddleware.ShouldCompact(
-                new ContextPercentageCompactionTrigger(20_000, 0.5), ToolHeavyHistory)
+                new ContextPercentageCompactionTrigger(0.5), ToolHeavyHistory, usableInputBudget: 20_000)
             .Should().BeTrue();
     }
 
