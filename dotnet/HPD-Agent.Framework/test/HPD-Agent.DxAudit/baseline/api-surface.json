@@ -1,11 +1,11 @@
 {
-  "TypeCount": 1531,
-  "MethodCount": 5891,
-  "ConstructorCount": 1009,
-  "PropertyCount": 5333,
-  "FieldCount": 1049,
+  "TypeCount": 1539,
+  "MethodCount": 5923,
+  "ConstructorCount": 1014,
+  "PropertyCount": 5368,
+  "FieldCount": 1054,
   "EventCount": 1,
-  "Fingerprint": "a03f49aac834b9f58aca694da8d2c98a6dbd76b43f8dabe91a4c5fa8fdfd7cac",
+  "Fingerprint": "cb2eb0696bdcf8bab5d1bab65815d9fe05f8c9a51fba4f8d572b84dce21b09ee",
   "Types": [
     {
       "FullName": "AIDescriptionAttribute",
@@ -5052,10 +5052,10 @@
         "System.IEquatable\u003CHPD.Events.Event\u003E"
       ],
       "Constructors": [
-        "System.String[].ctor(System.String[]System.String MessageTurnId,System.String[]System.Int32 Iteration,System.String[]System.String ProviderAttemptId,System.String[]System.String? ProviderRequestId,System.String[]System.Int32 Attempt,System.String[]HPD.Agent.Providers.ProviderClientFamily Family,System.String[]HPD.Agent.ProviderOperationOutcome Outcome,System.String[]Microsoft.Extensions.AI.UsageDetails? Usage,System.String[]System.String? ProviderKey,System.String[]System.String? ModelId,System.String[]System.String? ResponseId,System.String[]HPD.Agent.ProviderAttemptKind AttemptKind)"
+        "System.String[].ctor(System.String[]System.String MessageTurnId,System.String[]System.Int32 Iteration,System.String[]System.String ProviderAttemptId,System.String[]System.String? ProviderRequestId,System.String[]System.Int32 Attempt,System.String[]HPD.Agent.Providers.ProviderClientFamily Family,System.String[]HPD.Agent.ProviderOperationOutcome Outcome,System.String[]Microsoft.Extensions.AI.UsageDetails? Usage,System.String[]System.String? ProviderKey,System.String[]System.String? ModelId,System.String[]System.String? ResponseId,System.String[]HPD.Agent.ProviderAttemptKind AttemptKind,System.String[]HPD.Agent.ContextAnchor? Anchor)"
       ],
       "Methods": [
-        "System.String[]System.String[]System.Void Deconstruct(System.String[]out System.String MessageTurnId,System.String[]out System.Int32 Iteration,System.String[]out System.String ProviderAttemptId,System.String[]out System.String? ProviderRequestId,System.String[]out System.Int32 Attempt,System.String[]out HPD.Agent.Providers.ProviderClientFamily Family,System.String[]out HPD.Agent.ProviderOperationOutcome Outcome,System.String[]out Microsoft.Extensions.AI.UsageDetails? Usage,System.String[]out System.String? ProviderKey,System.String[]out System.String? ModelId,System.String[]out System.String? ResponseId,System.String[]out HPD.Agent.ProviderAttemptKind AttemptKind)",
+        "System.String[]System.String[]System.Void Deconstruct(System.String[]out System.String MessageTurnId,System.String[]out System.Int32 Iteration,System.String[]out System.String ProviderAttemptId,System.String[]out System.String? ProviderRequestId,System.String[]out System.Int32 Attempt,System.String[]out HPD.Agent.Providers.ProviderClientFamily Family,System.String[]out HPD.Agent.ProviderOperationOutcome Outcome,System.String[]out Microsoft.Extensions.AI.UsageDetails? Usage,System.String[]out System.String? ProviderKey,System.String[]out System.String? ModelId,System.String[]out System.String? ResponseId,System.String[]out HPD.Agent.ProviderAttemptKind AttemptKind,System.String[]out HPD.Agent.ContextAnchor? Anchor)",
         "System.String[]System.String[]override System.Boolean Equals(System.String[]HPD.Agent.AgentTurnEvent? other)",
         "System.String[]System.String[]override System.Boolean Equals(System.String[]System.Object? obj)",
         "System.String[]System.String[]override System.Int32 GetHashCode()",
@@ -5064,6 +5064,7 @@
         "System.String[]System.String[]virtual System.Boolean Equals(System.String[]HPD.Agent.AgentTurnFinishedEvent? other)"
       ],
       "Properties": [
+        "System.String[]HPD.Agent.ContextAnchor? Anchor { get; init; }",
         "System.String[]HPD.Agent.ProviderAttemptKind AttemptKind { get; init; }",
         "System.String[]HPD.Agent.ProviderOperationOutcome Outcome { get; init; }",
         "System.String[]HPD.Agent.Providers.ProviderClientFamily Family { get; init; }",
@@ -5444,7 +5445,9 @@
         "System.String[]HPD.Agent.CompactionContinuation Continuation { get; init; }",
         "System.String[]HPD.Agent.CompactionFailurePolicy OnFailure { get; init; }",
         "System.String[]HPD.Agent.CompactionSpecification Compaction { get; init; }",
-        "System.String[]HPD.Agent.CompactionTrigger Trigger { get; init; }"
+        "System.String[]HPD.Agent.CompactionTarget? Target { get; init; }",
+        "System.String[]HPD.Agent.CompactionTrigger Trigger { get; init; }",
+        "System.String[]HPD.Agent.CompactionTrigger? WhenLimitsUnknown { get; init; }"
       ],
       "Fields": [],
       "Events": []
@@ -9558,6 +9561,28 @@
       "Events": []
     },
     {
+      "FullName": "HPD.Agent.CompactionTarget",
+      "Attributes": [
+        "[JsonDerivedTypeAttribute(typeof(HPD.Agent.ContextPercentageCompactionTarget),\u0022contextPercentage\u0022)]",
+        "[JsonPolymorphicAttribute(TypeDiscriminatorPropertyName=\u0022$type\u0022)]"
+      ],
+      "BaseType": "System.Object",
+      "Interfaces": [
+        "System.IEquatable\u003CHPD.Agent.CompactionTarget\u003E"
+      ],
+      "Constructors": [],
+      "Methods": [
+        "System.String[]System.String[]abstract HPD.Agent.CompactionTarget \u003CClone\u003E$()",
+        "System.String[]System.String[]override System.Boolean Equals(System.String[]System.Object? obj)",
+        "System.String[]System.String[]override System.Int32 GetHashCode()",
+        "System.String[]System.String[]override System.String ToString()",
+        "System.String[]System.String[]virtual System.Boolean Equals(System.String[]HPD.Agent.CompactionTarget? other)"
+      ],
+      "Properties": [],
+      "Fields": [],
+      "Events": []
+    },
+    {
       "FullName": "HPD.Agent.CompactionTrigger",
       "Attributes": [
         "[JsonDerivedTypeAttribute(typeof(HPD.Agent.ContextPercentageCompactionTrigger),\u0022contextPercentage\u0022)]",
@@ -10943,6 +10968,135 @@
       "Events": []
     },
     {
+      "FullName": "HPD.Agent.ContextAnchor",
+      "Attributes": [],
+      "BaseType": "System.Object",
+      "Interfaces": [
+        "System.IEquatable\u003CHPD.Agent.ContextAnchor\u003E"
+      ],
+      "Constructors": [
+        "System.String[].ctor(System.String[]System.Int32 MessageCount,System.String[]System.String MessagePrefixFingerprint,System.String[]System.String InstructionsFingerprint,System.String[]System.Int64 InstructionsEstimate,System.String[]System.String ToolSetFingerprint,System.String[]System.Int64 ToolSchemaEstimate,System.String[]System.String EstimatorVersion,System.String[]System.String ProviderKey,System.String[]System.String ModelId)"
+      ],
+      "Methods": [
+        "System.String[]System.String[]HPD.Agent.ContextAnchor \u003CClone\u003E$()",
+        "System.String[]System.String[]System.Boolean Equals(System.String[]HPD.Agent.ContextAnchor? other)",
+        "System.String[]System.String[]System.Void Deconstruct(System.String[]out System.Int32 MessageCount,System.String[]out System.String MessagePrefixFingerprint,System.String[]out System.String InstructionsFingerprint,System.String[]out System.Int64 InstructionsEstimate,System.String[]out System.String ToolSetFingerprint,System.String[]out System.Int64 ToolSchemaEstimate,System.String[]out System.String EstimatorVersion,System.String[]out System.String ProviderKey,System.String[]out System.String ModelId)",
+        "System.String[]System.String[]override System.Boolean Equals(System.String[]System.Object? obj)",
+        "System.String[]System.String[]override System.Int32 GetHashCode()",
+        "System.String[]System.String[]override System.String ToString()",
+        "System.String[]System.String[]static HPD.Agent.ContextAnchor? Create(System.String[]System.Collections.Generic.IReadOnlyList\u003CMicrosoft.Extensions.AI.ChatMessage\u003E messages,System.String[]System.String? instructions,System.String[]System.Collections.Generic.IEnumerable\u003CMicrosoft.Extensions.AI.AITool\u003E? tools,System.String[]System.String? providerKey,System.String[]System.String? modelId)"
+      ],
+      "Properties": [
+        "System.String[]System.Int32 MessageCount { get; init; }",
+        "System.String[]System.Int64 InstructionsEstimate { get; init; }",
+        "System.String[]System.Int64 ToolSchemaEstimate { get; init; }",
+        "System.String[]System.String EstimatorVersion { get; init; }",
+        "System.String[]System.String InstructionsFingerprint { get; init; }",
+        "System.String[]System.String MessagePrefixFingerprint { get; init; }",
+        "System.String[]System.String ModelId { get; init; }",
+        "System.String[]System.String ProviderKey { get; init; }",
+        "System.String[]System.String ToolSetFingerprint { get; init; }"
+      ],
+      "Fields": [],
+      "Events": []
+    },
+    {
+      "FullName": "HPD.Agent.ContextMeasurement",
+      "Attributes": [],
+      "BaseType": "System.Object",
+      "Interfaces": [
+        "System.IEquatable\u003CHPD.Agent.ContextMeasurement\u003E"
+      ],
+      "Constructors": [
+        "System.String[].ctor()"
+      ],
+      "Methods": [
+        "System.String[]System.String[]HPD.Agent.ContextMeasurement \u003CClone\u003E$()",
+        "System.String[]System.String[]System.Boolean Equals(System.String[]HPD.Agent.ContextMeasurement? other)",
+        "System.String[]System.String[]override System.Boolean Equals(System.String[]System.Object? obj)",
+        "System.String[]System.String[]override System.Int32 GetHashCode()",
+        "System.String[]System.String[]override System.String ToString()"
+      ],
+      "Properties": [
+        "System.String[]HPD.Agent.ContextUsageConfidence Confidence { get; init; }",
+        "System.String[]System.Int64 EstimatedNextInputTokens { get; init; }",
+        "System.String[]System.Int64 TailTokens { get; init; }",
+        "System.String[]System.Nullable\u003CSystem.Int64\u003E? AnchorInputTokens { get; init; }",
+        "System.String[]System.String EstimatorVersion { get; init; }",
+        "System.String[]System.String? AnchorRejectedReason { get; init; }"
+      ],
+      "Fields": [],
+      "Events": []
+    },
+    {
+      "FullName": "HPD.Agent.ContextMeasurementRequest",
+      "Attributes": [],
+      "BaseType": "System.Object",
+      "Interfaces": [
+        "System.IEquatable\u003CHPD.Agent.ContextMeasurementRequest\u003E"
+      ],
+      "Constructors": [
+        "System.String[].ctor(System.String[]System.Collections.Generic.IReadOnlyList\u003CMicrosoft.Extensions.AI.ChatMessage\u003E Messages,System.String[]System.String? ProviderKey,System.String[]System.String? ModelId,System.String[]System.String? Instructions = null,System.String[]System.Collections.Generic.IReadOnlyList\u003CMicrosoft.Extensions.AI.AITool\u003E? Tools = null)"
+      ],
+      "Methods": [
+        "System.String[]System.String[]HPD.Agent.ContextMeasurementRequest \u003CClone\u003E$()",
+        "System.String[]System.String[]System.Boolean Equals(System.String[]HPD.Agent.ContextMeasurementRequest? other)",
+        "System.String[]System.String[]System.Void Deconstruct(System.String[]out System.Collections.Generic.IReadOnlyList\u003CMicrosoft.Extensions.AI.ChatMessage\u003E Messages,System.String[]out System.String? ProviderKey,System.String[]out System.String? ModelId,System.String[]out System.String? Instructions,System.String[]out System.Collections.Generic.IReadOnlyList\u003CMicrosoft.Extensions.AI.AITool\u003E? Tools)",
+        "System.String[]System.String[]override System.Boolean Equals(System.String[]System.Object? obj)",
+        "System.String[]System.String[]override System.Int32 GetHashCode()",
+        "System.String[]System.String[]override System.String ToString()"
+      ],
+      "Properties": [
+        "System.String[]System.Collections.Generic.IReadOnlyList\u003CMicrosoft.Extensions.AI.AITool\u003E? Tools { get; init; }",
+        "System.String[]System.Collections.Generic.IReadOnlyList\u003CMicrosoft.Extensions.AI.ChatMessage\u003E Messages { get; init; }",
+        "System.String[]System.String? Instructions { get; init; }",
+        "System.String[]System.String? ModelId { get; init; }",
+        "System.String[]System.String? ProviderKey { get; init; }"
+      ],
+      "Fields": [],
+      "Events": []
+    },
+    {
+      "FullName": "HPD.Agent.ContextMeasurer",
+      "Attributes": [],
+      "BaseType": "System.Object",
+      "Interfaces": [],
+      "Constructors": [],
+      "Methods": [
+        "System.String[]System.String[]static HPD.Agent.AgentTurnFinishedEvent? FindLatestAnchor(System.String[]System.Collections.Generic.IEnumerable\u003CHPD.Agent.AgentEvent\u003E threadEvents)",
+        "System.String[]System.String[]static HPD.Agent.ContextMeasurement Measure(System.String[]HPD.Agent.AgentTurnFinishedEvent? anchorEvent,System.String[]HPD.Agent.ContextMeasurementRequest request)"
+      ],
+      "Properties": [],
+      "Fields": [],
+      "Events": []
+    },
+    {
+      "FullName": "HPD.Agent.ContextPercentageCompactionTarget",
+      "Attributes": [],
+      "BaseType": "HPD.Agent.CompactionTarget",
+      "Interfaces": [
+        "System.IEquatable\u003CHPD.Agent.CompactionTarget\u003E",
+        "System.IEquatable\u003CHPD.Agent.ContextPercentageCompactionTarget\u003E"
+      ],
+      "Constructors": [
+        "System.String[].ctor(System.String[]System.Double Percentage)"
+      ],
+      "Methods": [
+        "System.String[]System.String[]System.Boolean Equals(System.String[]HPD.Agent.ContextPercentageCompactionTarget? other)",
+        "System.String[]System.String[]System.Void Deconstruct(System.String[]out System.Double Percentage)",
+        "System.String[]System.String[]override System.Boolean Equals(System.String[]HPD.Agent.CompactionTarget? other)",
+        "System.String[]System.String[]override System.Boolean Equals(System.String[]System.Object? obj)",
+        "System.String[]System.String[]override System.Int32 GetHashCode()",
+        "System.String[]System.String[]override System.String ToString()",
+        "System.String[]System.String[]virtual HPD.Agent.ContextPercentageCompactionTarget \u003CClone\u003E$()"
+      ],
+      "Properties": [
+        "System.String[]System.Double Percentage { get; init; }"
+      ],
+      "Fields": [],
+      "Events": []
+    },
+    {
       "FullName": "HPD.Agent.ContextPercentageCompactionTrigger",
       "Attributes": [],
       "BaseType": "HPD.Agent.CompactionTrigger",
@@ -10951,11 +11105,11 @@
         "System.IEquatable\u003CHPD.Agent.ContextPercentageCompactionTrigger\u003E"
       ],
       "Constructors": [
-        "System.String[].ctor(System.String[]System.Int64 TotalInputTokens,System.String[]System.Double Percentage)"
+        "System.String[].ctor(System.String[]System.Double Percentage)"
       ],
       "Methods": [
         "System.String[]System.String[]System.Boolean Equals(System.String[]HPD.Agent.ContextPercentageCompactionTrigger? other)",
-        "System.String[]System.String[]System.Void Deconstruct(System.String[]out System.Int64 TotalInputTokens,System.String[]out System.Double Percentage)",
+        "System.String[]System.String[]System.Void Deconstruct(System.String[]out System.Double Percentage)",
         "System.String[]System.String[]override System.Boolean Equals(System.String[]HPD.Agent.CompactionTrigger? other)",
         "System.String[]System.String[]override System.Boolean Equals(System.String[]System.Object? obj)",
         "System.String[]System.String[]override System.Int32 GetHashCode()",
@@ -10963,9 +11117,45 @@
         "System.String[]System.String[]virtual HPD.Agent.ContextPercentageCompactionTrigger \u003CClone\u003E$()"
       ],
       "Properties": [
-        "System.String[]System.Double Percentage { get; init; }",
-        "System.String[]System.Int64 TotalInputTokens { get; init; }"
+        "System.String[]System.Double Percentage { get; init; }"
       ],
+      "Fields": [],
+      "Events": []
+    },
+    {
+      "FullName": "HPD.Agent.ContextUsageConfidence",
+      "Attributes": [
+        "[JsonConverterAttribute(typeof(HPD.Agent.ContextUsageConfidenceJsonConverter))]"
+      ],
+      "BaseType": "System.Enum",
+      "Interfaces": [
+        "System.IComparable",
+        "System.IConvertible",
+        "System.IFormattable",
+        "System.ISpanFormattable"
+      ],
+      "Constructors": [],
+      "Methods": [],
+      "Properties": [],
+      "Fields": [
+        "System.String[]System.Int32 value__",
+        "System.String[]const HPD.Agent.ContextUsageConfidence Anchored = 0",
+        "System.String[]const HPD.Agent.ContextUsageConfidence Conservative = 3",
+        "System.String[]const HPD.Agent.ContextUsageConfidence Counted = 1",
+        "System.String[]const HPD.Agent.ContextUsageConfidence Estimated = 2"
+      ],
+      "Events": []
+    },
+    {
+      "FullName": "HPD.Agent.ContextUsageConfidenceJsonConverter",
+      "Attributes": [],
+      "BaseType": "System.Text.Json.Serialization.JsonStringEnumConverter\u003CHPD.Agent.ContextUsageConfidence\u003E",
+      "Interfaces": [],
+      "Constructors": [
+        "System.String[].ctor()"
+      ],
+      "Methods": [],
+      "Properties": [],
       "Fields": [],
       "Events": []
     },
@@ -16497,6 +16687,7 @@
         "System.String[]HPD.Agent.AgentRunConfig RunConfig { get; }",
         "System.String[]Microsoft.Extensions.AI.ChatMessage? OverrideResponse { get; set; }",
         "System.String[]Microsoft.Extensions.AI.ChatOptions Options { get; }",
+        "System.String[]Microsoft.Extensions.AI.UsageDetails? LatestIterationUsage { get; }",
         "System.String[]Microsoft.Extensions.AI.UsageDetails? PreviousIterationsUsage { get; }",
         "System.String[]System.Boolean IsFirstIteration { get; }",
         "System.String[]System.Boolean SkipLLMCall { get; set; }",
@@ -28873,6 +29064,7 @@
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.CompactionStatus\u003E CompactionStatus { get; }",
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.CompactionStrategy\u003E CompactionStrategy { get; }",
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.CompactionStrategyDescriptor\u003E CompactionStrategyDescriptor { get; }",
+        "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.CompactionTarget\u003E CompactionTarget { get; }",
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.CompactionTrigger\u003E CompactionTrigger { get; }",
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.ContainerRecoveryHistoryMode\u003E ContainerRecoveryHistoryMode { get; }",
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.ContainerType\u003E ContainerType { get; }",
@@ -28888,7 +29080,9 @@
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.ContentStatResult\u003E ContentStatResult { get; }",
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.ContentStorePersistenceCapability\u003E ContentStorePersistenceCapability { get; }",
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.ContentToolReadResult\u003E ContentToolReadResult { get; }",
+        "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.ContextPercentageCompactionTarget\u003E ContextPercentageCompactionTarget { get; }",
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.ContextPercentageCompactionTrigger\u003E ContextPercentageCompactionTrigger { get; }",
+        "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.ContextUsageConfidence\u003E ContextUsageConfidence { get; }",
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.ContractValuationProvenance\u003E ContractValuationProvenance { get; }",
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.DecisionClientConfig\u003E DecisionClientConfig { get; }",
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.DeclaredSubAgentTarget\u003E DeclaredSubAgentTarget { get; }",
@@ -29158,6 +29352,7 @@
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CSystem.Nullable\u003CHPD.Agent.AgentInvocationModePolicy\u003E\u003E NullableAgentInvocationModePolicy { get; }",
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CSystem.Nullable\u003CHPD.Agent.AgentModelTransportMode\u003E\u003E NullableAgentModelTransportMode { get; }",
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CSystem.Nullable\u003CHPD.Agent.ContainerRecoveryHistoryMode\u003E\u003E NullableContainerRecoveryHistoryMode { get; }",
+        "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CSystem.Nullable\u003CHPD.Agent.ContextUsageConfidence\u003E\u003E NullableContextUsageConfidence { get; }",
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CSystem.Nullable\u003CHPD.Agent.Goals.GoalToolAccess\u003E\u003E NullableGoalToolAccess { get; }",
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CSystem.Nullable\u003CHPD.Agent.ProviderUsageValuationAuthorityKind\u003E\u003E NullableProviderUsageValuationAuthorityKind { get; }",
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CSystem.Nullable\u003CHPD.Agent.ReadAloudMode\u003E\u003E NullableReadAloudMode { get; }",
@@ -32838,11 +33033,14 @@
       ],
       "Properties": [
         "System.String[]System.Boolean IsEstimate { get; init; }",
+        "System.String[]System.Nullable\u003CHPD.Agent.ContextUsageConfidence\u003E? Confidence { get; init; }",
         "System.String[]System.Nullable\u003CSystem.Double\u003E? UsageRatio { get; init; }",
+        "System.String[]System.Nullable\u003CSystem.Int64\u003E? AnchorInputTokens { get; init; }",
         "System.String[]System.Nullable\u003CSystem.Int64\u003E? ContextWindow { get; init; }",
         "System.String[]System.Nullable\u003CSystem.Int64\u003E? EffectiveInputTokens { get; init; }",
         "System.String[]System.Nullable\u003CSystem.Int64\u003E? EstimatedInputTokens { get; init; }",
         "System.String[]System.Nullable\u003CSystem.Int64\u003E? LastObservedInputTokens { get; init; }",
+        "System.String[]System.Nullable\u003CSystem.Int64\u003E? TailTokens { get; init; }",
         "System.String[]System.String SessionId { get; init; }",
         "System.String[]System.String ThreadId { get; init; }",
         "System.String[]System.String? ModelId { get; init; }",
@@ -32863,7 +33061,7 @@
         "System.String[].ctor()"
       ],
       "Methods": [
-        "System.String[]System.String[]System.Threading.Tasks.ValueTask\u003CHPD.Agent.ThreadContextUsage\u003E EstimateAsync(System.String[]HPD.Agent.Thread thread,System.String[]HPD.Agent.AgentRunConfig runConfig,System.String[]HPD.Agent.Providers.ModelDescriptor? model,System.String[]System.String? modelUnavailableReason = null,System.String[]System.Threading.CancellationToken cancellationToken = null)",
+        "System.String[]System.String[]System.Threading.Tasks.ValueTask\u003CHPD.Agent.ThreadContextUsage\u003E EstimateAsync(System.String[]HPD.Agent.Thread thread,System.String[]HPD.Agent.AgentRunConfig runConfig,System.String[]HPD.Agent.Providers.ModelDescriptor? model,System.String[]System.String? modelUnavailableReason = null,System.String[]HPD.Agent.AgentTurnFinishedEvent? latestAnchor = null,System.String[]System.Threading.CancellationToken cancellationToken = null)",
         "System.String[]System.String[]System.Threading.Tasks.ValueTask\u003CHPD.Agent.ThreadContextUsage\u003E EstimateAsync(System.String[]HPD.Agent.Thread thread,System.String[]HPD.Agent.AgentRunConfig runConfig,System.String[]System.Threading.CancellationToken cancellationToken = null)",
         "System.String[]System.String[]static System.Int64 EstimateInputTokens(System.String[]System.Collections.Generic.IEnumerable\u003CMicrosoft.Extensions.AI.ChatMessage\u003E messages)"
       ],
@@ -36696,6 +36894,7 @@
         "[JsonSerializableAttribute(typeof(HPD.Agent.CompactionSpecification))]",
         "[JsonSerializableAttribute(typeof(HPD.Agent.CompactionStrategy))]",
         "[JsonSerializableAttribute(typeof(HPD.Agent.CompactionStrategyDescriptor))]",
+        "[JsonSerializableAttribute(typeof(HPD.Agent.CompactionTarget))]",
         "[JsonSerializableAttribute(typeof(HPD.Agent.CompactionTrigger))]",
         "[JsonSerializableAttribute(typeof(HPD.Agent.ContainerRecoveryHistoryMode))]",
         "[JsonSerializableAttribute(typeof(HPD.Agent.ContentDisposition))]",
@@ -36709,6 +36908,7 @@
         "[JsonSerializableAttribute(typeof(HPD.Agent.ContentSourceInfo))]",
         "[JsonSerializableAttribute(typeof(HPD.Agent.ContentStatResult))]",
         "[JsonSerializableAttribute(typeof(HPD.Agent.ContentToolReadResult))]",
+        "[JsonSerializableAttribute(typeof(HPD.Agent.ContextPercentageCompactionTarget))]",
         "[JsonSerializableAttribute(typeof(HPD.Agent.ContextPercentageCompactionTrigger))]",
         "[JsonSerializableAttribute(typeof(HPD.Agent.DecisionClientConfig))]",
         "[JsonSerializableAttribute(typeof(HPD.Agent.DeclaredSubAgentTarget))]",
@@ -37028,6 +37228,7 @@
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.CompactionSpecification\u003E CompactionSpecification { get; }",
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.CompactionStrategy\u003E CompactionStrategy { get; }",
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.CompactionStrategyDescriptor\u003E CompactionStrategyDescriptor { get; }",
+        "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.CompactionTarget\u003E CompactionTarget { get; }",
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.CompactionTrigger\u003E CompactionTrigger { get; }",
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.ConsecutiveErrorPolicy\u003E ConsecutiveErrorPolicy { get; }",
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.ContainerRecoveryHistoryMode\u003E ContainerRecoveryHistoryMode { get; }",
@@ -37045,7 +37246,9 @@
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.ContentSourceInfo\u003E ContentSourceInfo { get; }",
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.ContentStatResult\u003E ContentStatResult { get; }",
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.ContentToolReadResult\u003E ContentToolReadResult { get; }",
+        "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.ContextPercentageCompactionTarget\u003E ContextPercentageCompactionTarget { get; }",
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.ContextPercentageCompactionTrigger\u003E ContextPercentageCompactionTrigger { get; }",
+        "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.ContextUsageConfidence\u003E ContextUsageConfidence { get; }",
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.DecisionClientConfig\u003E DecisionClientConfig { get; }",
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.DeclarativePIIDetector\u003E DeclarativePIIDetector { get; }",
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.DeclaredSubAgentTarget\u003E DeclaredSubAgentTarget { get; }",
@@ -37355,6 +37558,7 @@
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CSystem.Nullable\u003CHPD.Agent.AgentOperationObservationStatus\u003E\u003E NullableAgentOperationObservationStatus { get; }",
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CSystem.Nullable\u003CHPD.Agent.AgentOperationProviderStatus\u003E\u003E NullableAgentOperationProviderStatus { get; }",
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CSystem.Nullable\u003CHPD.Agent.ContainerRecoveryHistoryMode\u003E\u003E NullableContainerRecoveryHistoryMode { get; }",
+        "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CSystem.Nullable\u003CHPD.Agent.ContextUsageConfidence\u003E\u003E NullableContextUsageConfidence { get; }",
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CSystem.Nullable\u003CHPD.Agent.Goals.GoalToolAccess\u003E\u003E NullableGoalToolAccess { get; }",
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CSystem.Nullable\u003CHPD.Agent.ReadAloudMode\u003E\u003E NullableReadAloudMode { get; }",
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CSystem.Nullable\u003CHPD.Agent.ReasoningEffort\u003E\u003E NullableReasoningEffort { get; }",
