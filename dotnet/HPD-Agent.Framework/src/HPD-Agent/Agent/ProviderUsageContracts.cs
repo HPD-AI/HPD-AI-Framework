@@ -402,6 +402,7 @@ public enum ProviderUsageValuationDiagnosticSeverity
 [JsonDerivedType(typeof(ContractValuationProvenance), "contract")]
 [JsonDerivedType(typeof(InvoiceValuationProvenance), "invoice")]
 [JsonDerivedType(typeof(AuthorityAttemptValuationProvenance), "authority_attempt")]
+[JsonDerivedType(typeof(CatalogPricingValuationProvenance), "catalog_pricing")]
 public abstract record ProviderUsageValuationProvenance
 {
     [JsonIgnore]
@@ -409,9 +410,11 @@ public abstract record ProviderUsageValuationProvenance
 }
 
 [JsonPolymorphic(TypeDiscriminatorPropertyName = "$type")]
+[JsonDerivedType(typeof(CatalogPricingValuationDetails), "catalog_pricing")]
 public abstract record ProviderUsageValuationDetails;
 
 [JsonPolymorphic(TypeDiscriminatorPropertyName = "$type")]
+[JsonDerivedType(typeof(CatalogPricingRateSelection), "catalog_pricing")]
 public abstract record ProviderValuationComponentProvenance;
 
 public sealed record ProviderReportedValuationProvenance(
