@@ -72,6 +72,38 @@ public sealed class AgentContext
     internal IEventCoordinator EventCoordinator => _events;
     internal IAgentEventPublisher? ThreadEvents => _threadEvents;
 
+    // The newest model call of this run that can anchor context measurement. The loop sets it as each call finishes,
+    // so a measurement inside the run never waits on the journal commit of the call before it.
+    private AgentTurnFinishedEvent? _runAnchor;
+    private AgentTurnFinishedEvent? _priorAnchor;
+    private bool _priorAnchorLoaded;
+
+    /// <summary>Reads the latest anchor committed to the thread before this run; set by the agent loop.</summary>
+    internal Func<CancellationToken, ValueTask<AgentTurnFinishedEvent?>>? PriorAnchorLoader { get; set; }
+
+    /// <summary>Records a model call of this run that finished; only calls that can anchor are kept.</summary>
+    internal void ObserveAnchorCandidate(AgentEvent evt)
+    {
+        if (evt is AgentTurnFinishedEvent finished && ContextMeasurer.FindLatestAnchor([finished]) is { } candidate)
+            _runAnchor = candidate;
+    }
+
+    /// <summary>
+    /// The latest anchor for measuring the next request: this run's newest anchoring call, else the thread's newest from
+    /// before the run (read once). Null when there is none; <see cref="ContextMeasurer"/> decides whether it applies.
+    /// </summary>
+    internal async ValueTask<AgentTurnFinishedEvent?> ResolveLatestAnchorAsync(CancellationToken cancellationToken)
+    {
+        if (_runAnchor is { } latest)
+            return latest;
+        if (!_priorAnchorLoaded)
+        {
+            _priorAnchor = PriorAnchorLoader is { } loader ? await loader(cancellationToken).ConfigureAwait(false) : null;
+            _priorAnchorLoaded = true;
+        }
+        return _priorAnchor;
+    }
+
     internal IStructEventHub StructEvents => _structEvents;
     internal ToolHarnessPipelineRegistry? ToolHarnessPipelines => _toolHarnessExecutionScope?.Registry;
     internal ToolHarnessExecutionScope? ToolHarnessExecutionScope => _toolHarnessExecutionScope;

@@ -37,7 +37,12 @@ public sealed record CompactionEvent(
     CompactionSummarizer? Summarizer = null,
     int? ToolResultsReduced = null,
     long? ToolResultTokensSaved = null,
-    bool Repeated = false) : AgentThreadEvent;
+    bool Repeated = false,
+    CompactionMeasurement? MeasurementBefore = null,
+    CompactionMeasurement? MeasurementAfter = null,
+    string? Model = null,
+    long? UsableBudgetTokens = null,
+    int? GroupsCompacted = null) : AgentThreadEvent;
 
 /// <summary>Identifies the resolved summarizer and its successful response without authentication data.</summary>
 /// <param name="Provider">Resolved provider key; null when unavailable.</param>
@@ -170,6 +175,15 @@ public sealed partial class ThreadCompactionEngine : IThreadCompactionEngine
         ArgumentException.ThrowIfNullOrWhiteSpace(agentName);
 
         var originalMessageCount = context.ModelHistory.Count;
+        var plan = origin == CompactionOrigin.Automatic ? context.Automatic : null;
+        var before = MeasureRequest(context, plan, context.ModelHistory);
+        // Every event of this compaction reports the same measurement, model and budget (059 'Compaction events').
+        CompactionEvent Stamp(CompactionEvent evt) => evt with
+        {
+            MeasurementBefore = before,
+            Model = plan?.Model,
+            UsableBudgetTokens = plan?.UsableBudgetTokens
+        };
         var summarizer = DescribeSummarizer(context, specification.Strategy);
         var startedAt = DateTimeOffset.UtcNow;
         var automatic = origin == CompactionOrigin.Automatic;
@@ -179,7 +193,7 @@ public sealed partial class ThreadCompactionEngine : IThreadCompactionEngine
             if (started)
                 return;
             started = true;
-            await PublishLifecycleAsync(context, new CompactionEvent(
+            await PublishLifecycleAsync(context, Stamp(new CompactionEvent(
                 agentName,
                 iteration,
                 CompactionStatus.Started,
@@ -189,7 +203,7 @@ public sealed partial class ThreadCompactionEngine : IThreadCompactionEngine
                 Strategy: GetStrategyKind(specification.Strategy),
                 Continuation: continuation,
                 Origin: origin,
-                Summarizer: summarizer), token).ConfigureAwait(false);
+                Summarizer: summarizer)), token).ConfigureAwait(false);
         }
 
         // Automatic compaction runs every iteration, so it announces itself only once there is work;
@@ -208,7 +222,7 @@ public sealed partial class ThreadCompactionEngine : IThreadCompactionEngine
             var prepared = outcome.Prepared;
             if (prepared is null)
             {
-                var skipped = new CompactionEvent(
+                var skipped = Stamp(new CompactionEvent(
                     agentName,
                     iteration,
                     CompactionStatus.Skipped,
@@ -221,7 +235,7 @@ public sealed partial class ThreadCompactionEngine : IThreadCompactionEngine
                     Strategy: GetStrategyKind(specification.Strategy),
                     Continuation: continuation,
                     Origin: origin,
-                    Summarizer: summarizer);
+                    Summarizer: summarizer));
                 if (!automatic || !IsRepeatedSkip(context.Thread, outcome.SkipSignature))
                     await PublishLifecycleAsync(context, skipped, cancellationToken).ConfigureAwait(false);
                 return new ThreadCompactionExecutionResult(null, null, skipped);
@@ -230,7 +244,7 @@ public sealed partial class ThreadCompactionEngine : IThreadCompactionEngine
             RecordSuccess(context.Thread, automatic ? EligibleSignatureAfter(prepared.ResultingMessages, specification) : null);
             summarizer = prepared.Checkpoint.Summarizer;
             var commit = await CommitAsync(context, prepared, cancellationToken).ConfigureAwait(false);
-            var completed = new CompactionEvent(
+            var completed = Stamp(new CompactionEvent(
                 agentName,
                 iteration,
                 CompactionStatus.Completed,
@@ -245,7 +259,11 @@ public sealed partial class ThreadCompactionEngine : IThreadCompactionEngine
                 Strategy: GetStrategyKind(specification.Strategy),
                 Continuation: continuation,
                 Origin: origin,
-                Summarizer: summarizer);
+                Summarizer: summarizer)) with
+            {
+                MeasurementAfter = MeasureRequest(context, plan, prepared.ResultingMessages),
+                GroupsCompacted = outcome.GroupCount
+            };
             await PublishLifecycleAsync(context, completed, cancellationToken).ConfigureAwait(false);
             return new ThreadCompactionExecutionResult(prepared, commit, completed);
         }
@@ -253,7 +271,7 @@ public sealed partial class ThreadCompactionEngine : IThreadCompactionEngine
         {
             if (!started)
                 await PublishStartedAsync(CancellationToken.None).ConfigureAwait(false);
-            var failed = new CompactionEvent(
+            var failed = Stamp(new CompactionEvent(
                 agentName,
                 iteration,
                 CompactionStatus.Failed,
@@ -265,7 +283,7 @@ public sealed partial class ThreadCompactionEngine : IThreadCompactionEngine
                 Continuation: continuation,
                 Origin: origin,
                 Summarizer: summarizer,
-                Repeated: automatic && RecordFailure(context.Thread) >= RepeatedFailureThreshold);
+                Repeated: automatic && RecordFailure(context.Thread) >= RepeatedFailureThreshold));
             await PublishLifecycleAsync(context, failed, CancellationToken.None).ConfigureAwait(false);
             throw;
         }

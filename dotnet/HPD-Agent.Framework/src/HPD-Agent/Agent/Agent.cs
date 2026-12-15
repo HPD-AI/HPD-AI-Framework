@@ -3842,6 +3842,15 @@ internal sealed partial class Agent : IAsyncDisposable
                 sourceInput: sourceInput ?? activeInput?.Input ?? new UserMessagesInputEvent { Messages = turn.NewInputMessages.ToArray() },
                 saidOutput: saidOutput);
 
+            // Context measurement reads the thread's latest anchor (059) from before this run on demand; anchors of the
+            // run's own calls are taken from the loop as each call finishes.
+            if (RuntimeOptions.SessionStore is { } anchorStore && thread is not null)
+            {
+                var anchorKey = new ThreadKey(thread.SessionId, thread.Id);
+                agentContext.PriorAnchorLoader = async ct => ContextMeasurer.FindLatestAnchor(
+                    await anchorStore.CollectThreadEventsAsync(anchorKey, ct).ConfigureAwait(false) ?? []);
+            }
+
             // IMPORTANT: Create runConfig instance ONCE and reuse it throughout the entire turn
             // Middleware may modify the consolidated per-run concern objects.
             // We must use the SAME instance for BeforeMessageTurnAsync and BeforeIterationAsync
@@ -4979,6 +4988,7 @@ internal sealed partial class Agent : IAsyncDisposable
 
                     foreach (var terminalAttempt in accountingBridge?.DrainTerminals() ?? [])
                     {
+                        agentContext.ObserveAnchorCandidate(terminalAttempt);
                         yield return terminalAttempt;
                     }
 

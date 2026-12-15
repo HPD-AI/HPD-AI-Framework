@@ -1,0 +1,190 @@
+using FluentAssertions;
+using HPD.Agent.Middleware;
+using HPD.Agent.Providers;
+using Microsoft.Extensions.AI;
+using Xunit;
+
+namespace HPD.Agent.Tests.Session;
+
+/// <summary>059: the trigger, the target and the compaction event use the anchored measurement.</summary>
+public sealed class CompactionAnchoredMeasurementTests
+{
+    private const string Model = "anchored-model";
+
+    private static ChatMessage Msg(string id, ChatRole role, int tokens) =>
+        new(role, new string('x', tokens * ChatRequestTokenEstimator.BytesPerToken)) { MessageId = id };
+
+    private static AgentTurnFinishedEvent AnchorOf(
+        IReadOnlyList<ChatMessage> sent, long input, string provider = "test", string model = Model) =>
+        new("turn", 0, "attempt", "op", 1, ProviderClientFamily.Chat, ProviderOperationOutcome.Succeeded,
+            new UsageDetails { InputTokenCount = input, OutputTokenCount = 10 },
+            provider, model, "resp", ProviderAttemptKind.Initial,
+            ContextAnchor.Create(sent, "", [], provider, model))
+        { ThreadSequenceNumber = 1 };
+
+    private static (CompactionMiddleware Middleware, BeforeIterationContext Context, CompactionMiddlewareTests.ScriptedEngine Engine, List<ChatMessage> Messages)
+        Create(AutomaticCompactionPolicy policy, List<ChatMessage> messages, AgentTurnFinishedEvent? anchor, string model = Model)
+    {
+        var thread = new Thread("s", "t");
+        thread.Messages.AddRange(messages);
+        var identity = ProviderClientExecutionIdentity.CreateSafe(
+            "test", "default", ProviderClientFamily.Chat, "base", "adapter", "usage");
+        var clients = AgentClientSet.ForChat(new CompactionModelBudgetTests.StubChatClient(), null, identity);
+        var agentContext = new AgentContext("agent",
+            AgentLoopState.InitialSafe(messages, "run", "agent"),
+            new HPD.Events.Core.EventCoordinator(), null, thread, default, clientSet: clients);
+        if (anchor is not null)
+            agentContext.ObserveAnchorCandidate(anchor);
+        var engine = new CompactionMiddlewareTests.ScriptedEngine();
+        var middleware = new CompactionMiddleware { Config = new CompactionConfig { Automatic = policy }, Engine = engine };
+        var context = agentContext.AsBeforeIteration(0, messages, new ChatOptions { ModelId = model }, new AgentRunConfig());
+        return (middleware, context, engine, messages);
+    }
+
+    private static AutomaticCompactionPolicy TokenTrigger(long tokens) => new()
+    {
+        Trigger = new InputTokenCompactionTrigger(tokens),
+        Compaction = CompactionMiddlewareTests.Removal()
+    };
+
+    [Fact]
+    public async Task AnchorReportingMoreThanTheEstimate_FiresTheTriggerEarlier()
+    {
+        // ~200 estimated tokens, but the provider reported 90,000 for this very request.
+        var history = new List<ChatMessage> { Msg("m1", ChatRole.User, 100), Msg("m2", ChatRole.Assistant, 100) };
+        var (middleware, context, engine, _) = Create(TokenTrigger(50_000), history, AnchorOf(history, 90_000));
+
+        await middleware.BeforeIterationAsync(context, default);
+
+        engine.ExecuteCalls.Should().Be(1);
+    }
+
+    [Fact]
+    public async Task WithoutAnAnchor_TheSameHistoryDoesNotFire()
+    {
+        var history = new List<ChatMessage> { Msg("m1", ChatRole.User, 100), Msg("m2", ChatRole.Assistant, 100) };
+        var (middleware, context, engine, _) = Create(TokenTrigger(50_000), history, anchor: null);
+
+        await middleware.BeforeIterationAsync(context, default);
+
+        engine.ExecuteCalls.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task AnchorReportingLessThanTheEstimate_FiresTheTriggerLater()
+    {
+        // ~100,000 estimated tokens; the provider reported 10,000 (the estimator over-counts this content).
+        var history = new List<ChatMessage> { Msg("m1", ChatRole.User, 100_000) };
+        var anchored = Create(TokenTrigger(50_000), history, AnchorOf(history, 10_000));
+        var estimated = Create(TokenTrigger(50_000), history, anchor: null);
+
+        await anchored.Middleware.BeforeIterationAsync(anchored.Context, default);
+        await estimated.Middleware.BeforeIterationAsync(estimated.Context, default);
+
+        anchored.Engine.ExecuteCalls.Should().Be(0);
+        estimated.Engine.ExecuteCalls.Should().Be(1);
+    }
+
+    [Fact]
+    public async Task AnchorPlusATail_IsTheMeasurementAndReportsAnchoredConfidence()
+    {
+        var sent = new List<ChatMessage> { Msg("m1", ChatRole.User, 100) };
+        var next = new List<ChatMessage>(sent) { Msg("m2", ChatRole.Assistant, 10), Msg("m3", ChatRole.User, 2_000) };
+        var (middleware, context, engine, _) = Create(TokenTrigger(1_000), next, AnchorOf(sent, 60_000));
+
+        await middleware.BeforeIterationAsync(context, default);
+
+        var plan = engine.LastContext!.Automatic!;
+        var measurement = plan.Measure!(next);
+        measurement.Confidence.Should().Be(ContextUsageConfidence.Anchored);
+        measurement.Tokens.Should().BeInRange(62_000, 63_000, "60,000 reported plus the 2,000-token tail and the reply");
+        plan.Model.Should().Be(Model);
+    }
+
+    [Fact]
+    public async Task AnAnchorOfAnotherModel_IsIgnored_AndTheEstimateIsReported()
+    {
+        var history = new List<ChatMessage> { Msg("m1", ChatRole.User, 2_000) };
+        var (middleware, context, engine, _) = Create(
+            TokenTrigger(1_000), history, AnchorOf(history, 90_000, model: "some-other-model"));
+
+        await middleware.BeforeIterationAsync(context, default);
+
+        var measurement = engine.LastContext!.Automatic!.Measure!(history);
+        measurement.Confidence.Should().Be(ContextUsageConfidence.Estimated);
+        measurement.Tokens.Should().BeLessThan(5_000);
+    }
+
+    [Fact]
+    public async Task AfterACompaction_TheOldAnchorNoLongerApplies()
+    {
+        var sent = new List<ChatMessage> { Msg("m1", ChatRole.User, 100), Msg("m2", ChatRole.Assistant, 100) };
+        var (middleware, context, engine, _) = Create(TokenTrigger(1_000), sent, AnchorOf(sent, 90_000));
+        await middleware.BeforeIterationAsync(context, default);
+
+        var compacted = new List<ChatMessage>
+        {
+            new ChatMessage(ChatRole.Assistant, "summary") { MessageId = "s1" },
+            sent[1]
+        };
+        var after = engine.LastContext!.Automatic!.Measure!(compacted);
+
+        after.Confidence.Should().Be(ContextUsageConfidence.Estimated);
+        after.Tokens.Should().BeLessThan(1_000);
+    }
+
+    // The engine reports the measurement before and after, with the model, budget and groups compacted.
+    [Fact]
+    public async Task CompletedEvent_ReportsMeasurementBeforeAndAfter_Model_Budget_AndGroups()
+    {
+        var thread = new Thread("s", "t");
+        for (var i = 0; i < 6; i++)
+            thread.Messages.Add(Msg($"m{i}", i % 2 == 0 ? ChatRole.User : ChatRole.Assistant, 500));
+        var sink = new List<AgentEvent>();
+        var context = new ThreadCompactionContext(thread, thread.Messages, null, null)
+        {
+            LifecycleSink = sink,
+            Automatic = new CompactionAutomaticPlan
+            {
+                TargetTokens = 1_500,
+                UsableBudgetTokens = 10_000,
+                Model = "m",
+                Measure = messages => messages.Count == 6
+                    ? new CompactionMeasurement(8_000, ContextUsageConfidence.Anchored)
+                    : new CompactionMeasurement(messages.Count * 500, ContextUsageConfidence.Estimated)
+            }
+        };
+
+        var result = await new ThreadCompactionEngine().ExecuteAsync(
+            context, CompactionMiddlewareTests.Removal(), "agent", 0, CompactionOrigin.Automatic, CompactionContinuation.Continue);
+
+        var completed = result.TerminalEvent;
+        completed.Status.Should().Be(CompactionStatus.Completed);
+        completed.MeasurementBefore.Should().Be(new CompactionMeasurement(8_000, ContextUsageConfidence.Anchored));
+        // 8,000 measured; taking five 500-token groups leaves 5,500, one group fewer leaves 6,000... until <= 1,500.
+        completed.GroupsCompacted.Should().BeGreaterThan(0);
+        completed.MeasurementAfter!.Confidence.Should().Be(ContextUsageConfidence.Estimated);
+        completed.MeasurementAfter.Tokens.Should().Be(result.Compaction!.ResultingMessages.Count * 500);
+        completed.Model.Should().Be("m");
+        completed.UsableBudgetTokens.Should().Be(10_000);
+        sink.OfType<CompactionEvent>().Select(static e => e.Status).Should().Equal(CompactionStatus.Started, CompactionStatus.Completed);
+        sink.OfType<CompactionEvent>().First().MeasurementBefore!.Confidence.Should().Be(ContextUsageConfidence.Anchored);
+    }
+
+    [Fact]
+    public async Task ExplicitCompaction_ReportsEstimatedMeasurements()
+    {
+        var thread = new Thread("s", "t");
+        thread.Messages.Add(Msg("m0", ChatRole.User, 500));
+        thread.Messages.Add(Msg("m1", ChatRole.Assistant, 500));
+        var context = new ThreadCompactionContext(thread, thread.Messages, null, null);
+
+        var result = await new ThreadCompactionEngine().ExecuteAsync(
+            context, CompactionMiddlewareTests.Removal(), "agent", 0, CompactionOrigin.Explicit, CompactionContinuation.Continue);
+
+        result.TerminalEvent.MeasurementBefore!.Confidence.Should().Be(ContextUsageConfidence.Estimated);
+        result.TerminalEvent.MeasurementBefore.Tokens.Should().BeGreaterThan(900);
+        result.TerminalEvent.MeasurementAfter!.Tokens.Should().BeLessThan(result.TerminalEvent.MeasurementBefore.Tokens);
+        result.TerminalEvent.Model.Should().BeNull();
+    }
+}

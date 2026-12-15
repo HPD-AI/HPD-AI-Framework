@@ -416,6 +416,50 @@ public class MessageTurnFinishedEventTests : AgentTestBase
 
     // ── Context anchors (proposal 059) ─────────────────────────────────────────
 
+    // 059: a measurement inside a run takes the anchor from the loop's own finished calls, not from the journal commit
+    // of the call before it; the first iteration of a later run takes the thread's last committed anchor.
+    [Fact]
+    public async Task InRunAnchor_IsTheCallBeforeTheIteration_AndAnAnchorSurvivesIntoTheNextRun()
+    {
+        var store = new InMemorySessionStore(HPD.Agent.Tests.TestEventApplication.Codec);
+        var client = new FakeChatClientWithUsage();
+        client.EnqueueToolCall("get_weather", "call-1", inputTokens: 1_000, outputTokens: 20);
+        client.EnqueueResponse("Sunny", inputTokens: 1_100, outputTokens: 4);
+        client.EnqueueResponse("Still sunny", inputTokens: 1_200, outputTokens: 4);
+        var probe = new AnchorProbeMiddleware();
+        var weather = AIFunctionFactory.Create(() => "Sunny", name: "get_weather");
+        var agent = CreateAgentWithMiddlewaresAndSessionStore(
+            DefaultConfig(), store, client, [probe], tools: [weather]);
+        var key = (await agent.CreateSessionAsync("probe-session", cancellationToken: TestCancellationToken)).Key;
+
+        await agent.RunAsync("weather?", key.SessionId, key.ThreadId, cancellationToken: TestCancellationToken);
+        await agent.RunAsync("and now?", key.SessionId, key.ThreadId, cancellationToken: TestCancellationToken);
+
+        probe.Seen.Should().HaveCount(3);
+        probe.Seen[0].Should().BeNull("a new thread has no anchor");
+        probe.Seen[1]!.Usage!.InputTokenCount.Should().Be(1_000, "iteration 1 anchors on iteration 0's call");
+        probe.Seen[2]!.Usage!.InputTokenCount.Should().Be(1_100, "the second run starts from the first run's last committed anchor");
+        probe.Measured.Select(static m => m!.Confidence).Should().Equal(
+            ContextUsageConfidence.Estimated, ContextUsageConfidence.Anchored, ContextUsageConfidence.Anchored);
+        probe.Measured[1]!.EstimatedNextInputTokens.Should().BeGreaterThanOrEqualTo(1_000);
+    }
+
+    private sealed class AnchorProbeMiddleware : IAgentMiddleware
+    {
+        public List<AgentTurnFinishedEvent?> Seen { get; } = [];
+        public List<ContextMeasurement?> Measured { get; } = [];
+
+        public async Task BeforeIterationAsync(BeforeIterationContext context, CancellationToken cancellationToken)
+        {
+            var anchor = await context.Base.ResolveLatestAnchorAsync(cancellationToken);
+            Seen.Add(anchor);
+            var identity = context.Base.EffectiveChatClient?.ExecutionIdentity ?? context.ClientSet?.GetExecutionIdentity(ProviderClientFamily.Chat);
+            Measured.Add(ContextMeasurer.Measure(anchor, new ContextMeasurementRequest(
+                context.Messages, identity?.ProviderKey, context.Options.ModelId ?? identity?.ModelName,
+                context.Options.Instructions ?? "", context.Options.Tools?.ToList() ?? [])));
+        }
+    }
+
     [Fact]
     public async Task SucceededChatCalls_RecordAnAnchorOfTheirRequest()
     {

@@ -40,9 +40,17 @@ public sealed class CompactionMiddleware : IAgentMiddleware
         }
         if (usableBudget is null && automatic.Target is ContextPercentageCompactionTarget && trigger is not ContextPercentageCompactionTrigger)
             usableBudget = await ResolveUsableBudgetAsync(context, cancellationToken).ConfigureAwait(false);
-        if (!ShouldCompact(trigger, context.Messages, context.Options.Instructions, context.Options.Tools, usableBudget))
+        // Token triggers and the target measure the request as the latest anchor plus its tail when an anchor applies
+        // (059), and as an estimate otherwise; turn-count triggers need no measurement to decide.
+        var anchor = trigger is TurnCountCompactionTrigger
+            ? null
+            : await context.Base.ResolveLatestAnchorAsync(cancellationToken).ConfigureAwait(false);
+        var measure = CreateMeasure(context, anchor);
+        if (!ShouldCompact(trigger, context.Messages, measure(context.Messages).Tokens, usableBudget))
             return;
-        var plan = CreatePlan(context, automatic, usableBudget);
+        if (anchor is null && trigger is TurnCountCompactionTrigger)
+            measure = CreateMeasure(context, await context.Base.ResolveLatestAnchorAsync(cancellationToken).ConfigureAwait(false));
+        var plan = CreatePlan(context, automatic, usableBudget, measure);
         if (InFailureBackoff(context.Thread, trigger, plan, context.Messages))
             return;
 
@@ -127,10 +135,9 @@ public sealed class CompactionMiddleware : IAgentMiddleware
     private static CompactionAutomaticPlan CreatePlan(
         BeforeIterationContext context,
         AutomaticCompactionPolicy automatic,
-        long? usableBudget)
+        long? usableBudget,
+        Func<IReadOnlyList<ChatMessage>, CompactionMeasurement> measure)
     {
-        var instructions = context.Options.Instructions;
-        var tools = context.Options.Tools?.ToList();
         return new CompactionAutomaticPlan
         {
             TargetTokens = automatic.Target is ContextPercentageCompactionTarget target && usableBudget is { } budget
@@ -138,8 +145,30 @@ public sealed class CompactionMiddleware : IAgentMiddleware
                 : null,
             UsableBudgetTokens = usableBudget,
             Model = context.Options.ModelId,
-            Measure = messages => new CompactionMeasurement(
-                EstimateRequestTokens(messages, instructions, tools), ContextUsageConfidence.Estimated)
+            Measure = measure
+        };
+    }
+
+    /// <summary>
+    /// Measures a message list as this iteration's whole request: <see cref="ContextMeasurer"/> over the latest anchor,
+    /// which applies only while its model, provider, instructions basis and message prefix still match, and the estimator
+    /// with confidence Estimated (or Conservative) otherwise.
+    /// </summary>
+    private static Func<IReadOnlyList<ChatMessage>, CompactionMeasurement> CreateMeasure(
+        BeforeIterationContext context, AgentTurnFinishedEvent? anchor)
+    {
+        // The loop attributes each call to the run's chat client handle; use the same identity so keys match.
+        var identity = context.Base.EffectiveChatClient?.ExecutionIdentity
+            ?? context.ClientSet?.GetExecutionIdentity(HPD.Agent.Providers.ProviderClientFamily.Chat);
+        var providerKey = identity?.ProviderKey;
+        var modelId = context.Options.ModelId ?? identity?.ModelName;
+        var instructions = context.Options.Instructions ?? "";
+        var tools = context.Options.Tools?.ToList() ?? [];
+        return messages =>
+        {
+            var measurement = ContextMeasurer.Measure(
+                anchor, new ContextMeasurementRequest(messages, providerKey, modelId, instructions, tools));
+            return new CompactionMeasurement(Math.Max(1, measurement.EstimatedNextInputTokens), measurement.Confidence);
         };
     }
 
@@ -339,14 +368,25 @@ public sealed class CompactionMiddleware : IAgentMiddleware
         string? instructions = null,
         IEnumerable<AITool>? tools = null,
         long? usableInputBudget = null) =>
+        ShouldCompact(
+            trigger,
+            messages,
+            trigger is TurnCountCompactionTrigger ? 0 : EstimateRequestTokens(messages, instructions, tools),
+            usableInputBudget);
+
+    /// <summary>Decides the trigger from an already measured request size.</summary>
+    internal static bool ShouldCompact(
+        CompactionTrigger trigger,
+        IReadOnlyList<ChatMessage> messages,
+        long measuredTokens,
+        long? usableInputBudget) =>
         trigger switch
         {
             TurnCountCompactionTrigger turns => CountTurns(messages) >= turns.Turns,
-            InputTokenCompactionTrigger tokens => EstimateRequestTokens(messages, instructions, tools) >= tokens.InputTokens,
+            InputTokenCompactionTrigger tokens => measuredTokens >= tokens.InputTokens,
             // A percentage cannot fire without a known budget; the caller applies WhenLimitsUnknown instead.
             ContextPercentageCompactionTrigger percentage =>
-                usableInputBudget is { } budget &&
-                EstimateRequestTokens(messages, instructions, tools) >= budget * percentage.Percentage,
+                usableInputBudget is { } budget && measuredTokens >= budget * percentage.Percentage,
             _ => throw new ArgumentOutOfRangeException(nameof(trigger), "Unknown compaction trigger.")
         };
 
