@@ -34,6 +34,19 @@ public sealed partial class ThreadCompactionEngine
     }
 
     /// <summary>
+    /// Whether the reduced history already fits the target. An explicit message-token target compares the reduced
+    /// messages; an automatic plan's request target compares the measured request less the tokens the stage saved.
+    /// </summary>
+    private static bool ReductionReachesTarget(ThreadCompactionContext context, StageResult reduction)
+    {
+        if (context.TargetMessageTokens is { } messageTarget)
+            return ChatRequestTokenEstimator.EstimateMessages(reduction.Outcome.Messages) <= messageTarget;
+        if (context.Automatic is { TargetTokens: { } requestTarget } plan)
+            return MeasureRequest(context, plan, context.ModelHistory).Tokens - reduction.TokensSaved <= requestTarget;
+        return false;
+    }
+
+    /// <summary>
     /// When a target is set and the reduced history already fits it, the stub replacements become the whole
     /// checkpoint and the strategy (and any summarizer call) is skipped. The stubs replace a contiguous range of
     /// the original messages in order, so a journal replay places them where the originals stood.
@@ -46,9 +59,7 @@ public sealed partial class ThreadCompactionEngine
         IReadOnlyList<ChatMessage> afterPoint,
         ThreadJournalCursor? expectedCursor)
     {
-        if (!reduction.Outcome.Changed || context.TargetMessageTokens is not { } target)
-            return null;
-        if (ChatRequestTokenEstimator.EstimateMessages(reduction.Outcome.Messages) > target)
+        if (!reduction.Outcome.Changed || !ReductionReachesTarget(context, reduction))
             return null;
 
         var first = messages.ToList().FindIndex(m => ReferenceEquals(m, reduction.Outcome.Originals[0]));

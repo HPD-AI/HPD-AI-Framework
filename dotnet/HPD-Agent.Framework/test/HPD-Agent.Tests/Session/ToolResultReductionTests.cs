@@ -172,6 +172,50 @@ public sealed class ToolResultReductionTests
     }
 
     [Fact]
+    public async Task Engine_AutomaticPlanTarget_ReductionAloneReachingItSkipsTheSummarizer()
+    {
+        var history = History(8);
+        var thread = ThreadOf(history);
+        var client = new ThrowingClient();
+        var overhead = 500L; // instructions and tool schemas the message estimate does not include
+        var full = ChatRequestTokenEstimator.EstimateMessages(history) + overhead;
+        var plan = new CompactionAutomaticPlan
+        {
+            TargetTokens = full / 2,
+            Measure = messages => new CompactionMeasurement(
+                ChatRequestTokenEstimator.EstimateMessages(messages) + overhead, ContextUsageConfidence.Estimated)
+        };
+
+        var prepared = await new ThreadCompactionEngine().PrepareAsync(
+            new ThreadCompactionContext(thread, thread.Messages, null, client) { Automatic = plan }, Spec());
+
+        prepared.Should().NotBeNull();
+        client.Calls.Should().Be(0);
+        prepared!.ToolResultsReduced.Should().BeGreaterThan(0);
+        prepared.Checkpoint.Summarizer.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task Engine_AutomaticPlanTarget_ReductionBelowItStillSummarizes()
+    {
+        var history = History(8);
+        var thread = ThreadOf(history);
+        var client = new ThrowingClient { Reply = new ChatMessage(ChatRole.Assistant, "handoff") };
+        var plan = new CompactionAutomaticPlan
+        {
+            TargetTokens = 1,
+            Measure = messages => new CompactionMeasurement(
+                ChatRequestTokenEstimator.EstimateMessages(messages), ContextUsageConfidence.Estimated)
+        };
+
+        var prepared = await new ThreadCompactionEngine().PrepareAsync(
+            new ThreadCompactionContext(thread, thread.Messages, null, client) { Automatic = plan }, Spec());
+
+        client.Calls.Should().Be(1);
+        prepared!.Checkpoint.Summarizer.Should().NotBeNull();
+    }
+
+    [Fact]
     public async Task Engine_ReductionBelowTarget_StillSummarizes_WithReducedEvidence()
     {
         var history = History(8);
