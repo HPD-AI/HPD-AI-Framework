@@ -39,6 +39,12 @@ public sealed record ContextMeasurement
 
     /// <summary>The estimator version the estimated parts were made with.</summary>
     public string EstimatorVersion { get; init; } = ChatRequestTokenEstimator.FallbackVersion;
+
+    /// <summary>The <see cref="IChatRequestTokenCounter.CounterId"/> that counted the tail or whole request; null when only the estimator was used.</summary>
+    public string? CounterId { get; init; }
+
+    /// <summary>Why a supplied counter was not used (<c>counter_declined</c>, <c>counter_failed:&lt;exception type&gt;</c>, <c>counter_invalid_count</c>, <c>model_unknown</c>); null when it was used or none was supplied.</summary>
+    public string? CounterDiagnostic { get; init; }
 }
 
 /// <summary>
@@ -80,14 +86,48 @@ public static class ContextMeasurer
     /// </summary>
     /// <param name="anchorEvent">The latest anchor candidate from <see cref="FindLatestAnchor"/>, or null.</param>
     /// <param name="request">The next request.</param>
-    public static ContextMeasurement Measure(AgentTurnFinishedEvent? anchorEvent, ContextMeasurementRequest request)
+    public static ContextMeasurement Measure(AgentTurnFinishedEvent? anchorEvent, ContextMeasurementRequest request) =>
+        MeasureCore(anchorEvent, request, counter: null, cancellationToken: default).GetAwaiter().GetResult();
+
+    /// <summary>
+    /// As <see cref="Measure"/>, but counts the tail (anchored) or the whole request (unanchored) with
+    /// <paramref name="counter"/> when it returns a count: an unanchored result is then <see cref="ContextUsageConfidence.Counted"/>.
+    /// Instruction and tool deltas stay in estimator units, matching the anchor's recorded estimates. A counter that
+    /// declines (null), throws, or returns an invalid count never fails the measurement: the estimator is used and
+    /// <see cref="ContextMeasurement.CounterDiagnostic"/> says why. Cancellation propagates.
+    /// </summary>
+    /// <param name="counter">The request chat client's counter (see <see cref="ChatRequestTokenCounterExtensions.GetRequestTokenCounter"/>), or null.</param>
+    public static ValueTask<ContextMeasurement> MeasureAsync(
+        AgentTurnFinishedEvent? anchorEvent,
+        ContextMeasurementRequest request,
+        IChatRequestTokenCounter? counter,
+        CancellationToken cancellationToken = default) =>
+        MeasureCore(anchorEvent, request, counter, cancellationToken);
+
+    private static async ValueTask<ContextMeasurement> MeasureCore(
+        AgentTurnFinishedEvent? anchorEvent,
+        ContextMeasurementRequest request,
+        IChatRequestTokenCounter? counter,
+        CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(request);
         ArgumentNullException.ThrowIfNull(request.Messages);
 
         var rejected = anchorEvent is null ? null : Validate(anchorEvent, request);
         if (anchorEvent is not null && rejected is null)
-            return Anchored(anchorEvent, request);
+            return await AnchoredAsync(anchorEvent, request, counter, cancellationToken).ConfigureAwait(false);
+
+        var (counted, diagnostic) = await TryCountAsync(
+            counter, request, request.Messages, request.Instructions, request.Tools, cancellationToken).ConfigureAwait(false);
+        if (counted is { } wholeCount)
+            return new ContextMeasurement
+            {
+                EstimatedNextInputTokens = wholeCount,
+                TailTokens = wholeCount,
+                Confidence = ContextUsageConfidence.Counted,
+                AnchorRejectedReason = rejected,
+                CounterId = counter!.CounterId
+            };
 
         var whole = ChatRequestTokenEstimator.EstimateRequest(request.Messages, request.Instructions, request.Tools);
         return new ContextMeasurement
@@ -95,8 +135,41 @@ public static class ContextMeasurer
             EstimatedNextInputTokens = whole.TotalTokens,
             TailTokens = whole.TotalTokens,
             Confidence = whole.HasUnmeasuredContent ? ContextUsageConfidence.Conservative : ContextUsageConfidence.Estimated,
-            AnchorRejectedReason = rejected
+            AnchorRejectedReason = rejected,
+            CounterDiagnostic = diagnostic
         };
+    }
+
+    /// <summary>Counts a snapshot of the request's model; (null, reason) when the counter is absent, declines or fails.</summary>
+    private static async ValueTask<(long? Tokens, string? Diagnostic)> TryCountAsync(
+        IChatRequestTokenCounter? counter,
+        ContextMeasurementRequest request,
+        IReadOnlyList<ChatMessage> messages,
+        string? instructions,
+        IReadOnlyList<AITool>? tools,
+        CancellationToken cancellationToken)
+    {
+        if (counter is null)
+            return (null, null);
+        if (string.IsNullOrWhiteSpace(request.ModelId))
+            return (null, "model_unknown");
+        try
+        {
+            var count = await counter.CountAsync(
+                new ChatRequestSnapshot(request.ModelId, request.ProviderKey, messages, instructions, tools),
+                cancellationToken).ConfigureAwait(false);
+            if (count is null)
+                return (null, "counter_declined");
+            return count.Tokens < 0 ? (null, "counter_invalid_count") : (count.Tokens, null);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            return (null, "counter_failed:" + ex.GetType().Name);
+        }
     }
 
     private static string? Validate(AgentTurnFinishedEvent evt, ContextMeasurementRequest request)
@@ -119,8 +192,14 @@ public static class ContextMeasurer
         return null;
     }
 
-    private static ContextMeasurement Anchored(AgentTurnFinishedEvent evt, ContextMeasurementRequest request)
+    private static async ValueTask<ContextMeasurement> AnchoredAsync(
+        AgentTurnFinishedEvent evt,
+        ContextMeasurementRequest request,
+        IChatRequestTokenCounter? counter,
+        CancellationToken cancellationToken)
     {
+        string? diagnostic = null;
+        var counterUsed = false;
         var anchor = evt.Anchor!;
         var usage = evt.Usage!;
         var anchorInput = usage.InputTokenCount!.Value;
@@ -134,7 +213,11 @@ public static class ContextMeasurer
         var replyTokens = 0L;
         if (reply.Count > 0)
         {
-            replyTokens = ChatRequestTokenEstimator.EstimateMessages(reply);
+            var (replyCount, replyDiagnostic) = await TryCountAsync(
+                counter, request, reply, null, null, cancellationToken).ConfigureAwait(false);
+            diagnostic ??= replyDiagnostic;
+            counterUsed |= replyCount is not null;
+            replyTokens = replyCount ?? ChatRequestTokenEstimator.EstimateMessages(reply);
             var reportedOutput = usage.OutputTokenCount ?? 0;
             var replaysReasoning = reply.Any(static m => m.Contents.OfType<TextReasoningContent>().Any());
             var floor = replaysReasoning ? reportedOutput : reportedOutput - (usage.ReasoningTokenCount ?? 0);
@@ -142,7 +225,15 @@ public static class ContextMeasurer
         }
 
         var rest = request.Messages.Skip(replyEnd).ToList();
-        var restTokens = rest.Count == 0 ? 0 : ChatRequestTokenEstimator.EstimateMessages(rest);
+        var restTokens = 0L;
+        if (rest.Count > 0)
+        {
+            var (restCount, restDiagnostic) = await TryCountAsync(
+                counter, request, rest, null, null, cancellationToken).ConfigureAwait(false);
+            diagnostic ??= restDiagnostic;
+            counterUsed |= restCount is not null;
+            restTokens = restCount ?? ChatRequestTokenEstimator.EstimateMessages(rest);
+        }
 
         long deltas = 0;
         if (request.Instructions is not null &&
@@ -157,7 +248,9 @@ public static class ContextMeasurer
             EstimatedNextInputTokens = anchorInput + tail,
             AnchorInputTokens = anchorInput,
             TailTokens = tail,
-            Confidence = ContextUsageConfidence.Anchored
+            Confidence = ContextUsageConfidence.Anchored,
+            CounterId = counterUsed ? counter!.CounterId : null,
+            CounterDiagnostic = counterUsed ? null : diagnostic
         };
     }
 }
