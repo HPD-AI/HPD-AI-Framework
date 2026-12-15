@@ -224,4 +224,192 @@ public sealed class ToolResultReductionTests
         public object? GetService(Type serviceType, object? serviceKey = null) => null;
         public void Dispose() { }
     }
+
+    // ---- Content references (proposal 012 offload) ----
+
+    private static ContentReference Ref(string id, params string[] parts) => new()
+    {
+        ContentId = id,
+        Version = "v1",
+        Digest = "sha256:" + id,
+        MediaType = "application/json",
+        SizeBytes = 123456,
+        Disposition = ContentDisposition.ModelRetrievable,
+        Lifetime = ContentLifetime.Ephemeral,
+        Sensitivity = ContentSensitivity.Internal,
+        Source = new ContentSourceInfo { SessionId = "s", ThreadId = "t", CallId = "c0", FunctionName = "Run" },
+        Parts = parts.Select(n => new ContentPartReference
+        {
+            Name = n, Digest = "d-" + n, MediaType = "text/plain", SizeBytes = 99, Sensitivity = ContentSensitivity.Internal
+        }).ToList()
+    };
+
+    private static System.Text.Json.Nodes.JsonNode RefNode(ContentReference r) =>
+        System.Text.Json.JsonSerializer.SerializeToNode(r, HPDJsonContext.Default.ContentReference)!;
+
+    private static System.Text.Json.JsonElement Json(System.Text.Json.Nodes.JsonNode node) =>
+        System.Text.Json.JsonSerializer.SerializeToElement(node, HPDJsonContext.Default.JsonNode);
+
+    private static List<ChatMessage> HistoryWith(object? result)
+    {
+        var list = new List<ChatMessage> { User("u"), Call("call-0", "c0", "Run"),
+            new(ChatRole.Tool, [new FunctionResultContent("c0", result)]) { MessageId = "res-0" } };
+        for (var i = 1; i < 3; i++)
+        {
+            list.Add(Call($"call-{i}", $"c{i}"));
+            list.Add(Result($"res-{i}", $"c{i}", "ok"));
+        }
+        return list;
+    }
+
+    private static ToolResultReductionOutcome ReduceOld(List<ChatMessage> h) =>
+        ToolResultReducer.Reduce(h, new ToolResultReduction { RecentToolCallGroups = 2 });
+
+    private static object? ResultOf(ToolResultReductionOutcome o) =>
+        o.Messages.First(static m => m.MessageId == "res-0").Contents.OfType<FunctionResultContent>().Single().Result;
+
+    private static System.Text.Json.Nodes.JsonObject WithBulk(System.Text.Json.Nodes.JsonNode reference) =>
+        new() { ["log"] = Big, ["output"] = reference };
+
+    [Fact]
+    public void LiveReferenceInsideBulkResult_IsCarriedIntoTheStub()
+    {
+        var reference = Ref("cnt-1", "stdout", "stderr");
+        var outcome = ReduceOld(HistoryWith(WithBulk(RefNode(reference))));
+
+        outcome.ReducedResults.Should().Be(1);
+        var text = (string)ResultOf(outcome)!;
+        text.Should().StartWith(ToolResultReducer.StubPrefix)
+            .And.Contain("contentId=cnt-1").And.Contain("version=v1").And.Contain("mediaType=application/json")
+            .And.Contain("sizeBytes=123456").And.Contain("digest=sha256:cnt-1")
+            .And.Contain("stdout (text/plain, 99 bytes, digest=d-stdout)").And.Contain("stderr (")
+            .And.Contain("sensitivity=Internal").And.Contain("disposition=ModelRetrievable").And.Contain("Content tool");
+        text.Should().Contain("line0");
+    }
+
+    [Fact]
+    public void LiveContentReferenceObjectInsideAContainer_IsCarried()
+    {
+        var outcome = ReduceOld(HistoryWith(new Dictionary<string, object?> { ["log"] = Big, ["output"] = Ref("cnt-live", "stdout") }));
+        ((string)ResultOf(outcome)!).Should().Contain("contentId=cnt-live").And.Contain("stdout (");
+    }
+
+    [Fact]
+    public void JsonReplayedResultWithReference_IsCarried()
+    {
+        var node = WithBulk(RefNode(Ref("cnt-2", "stdout")));
+        foreach (var shape in new object[] { Json(node), node.DeepClone(), node.ToJsonString() })
+        {
+            var outcome = ReduceOld(HistoryWith(shape));
+            outcome.ReducedResults.Should().Be(1, shape.GetType().Name);
+            ((string)ResultOf(outcome)!).Should().Contain("contentId=cnt-2").And.Contain("digest=sha256:cnt-2").And.Contain("stdout (");
+        }
+    }
+
+    [Fact]
+    public void NestedReference_IsFoundAtAnyDepth()
+    {
+        var nested = new System.Text.Json.Nodes.JsonObject
+        {
+            ["log"] = Big,
+            ["a"] = new System.Text.Json.Nodes.JsonObject { ["b"] = new System.Text.Json.Nodes.JsonArray(RefNode(Ref("deep-1", "p"))) }
+        };
+        var outcome = ReduceOld(HistoryWith(Json(nested)));
+        ((string)ResultOf(outcome)!).Should().Contain("contentId=deep-1");
+    }
+
+    [Fact]
+    public void MultipleReferences_AreAllCarried_AndTheExcerptDoesNotInlineThem()
+    {
+        var node = new System.Text.Json.Nodes.JsonObject
+        {
+            ["head"] = "first", ["one"] = RefNode(Ref("m-1", "x")), ["two"] = RefNode(Ref("m-2", "y")), ["log"] = Big
+        };
+        var text = (string)ResultOf(ReduceOld(HistoryWith(Json(node))))!;
+        text.Should().Contain("contentId=m-1").And.Contain("contentId=m-2");
+        text.Should().Contain("[content reference: contentId=m-1]");
+        text.Split("digest=sha256:m-1").Length.Should().Be(2);   // detailed once, not repeated in the excerpt
+    }
+
+    [Fact]
+    public void ReferenceOnlyResult_IsUntouched()
+    {
+        var big = Ref("only", Enumerable.Range(0, 200).Select(i => $"part{i}").ToArray());
+        foreach (var shape in new object[] { big, Json(RefNode(big)), RefNode(big) })
+        {
+            var history = HistoryWith(shape);
+            var outcome = ReduceOld(history);
+            outcome.ReducedResults.Should().Be(0, shape.GetType().Name);
+            outcome.Messages[2].Should().BeSameAs(history[2]);
+        }
+    }
+
+    [Fact]
+    public void StubLargerThanOriginal_KeepsTheOriginal_EvenWithAReference()
+    {
+        var small = new System.Text.Json.Nodes.JsonObject { ["output"] = RefNode(Ref("tiny")) };
+        var history = HistoryWith(Json(small));
+        var outcome = ToolResultReducer.Reduce(history, new ToolResultReduction { RecentToolCallGroups = 2, MaxResultTokens = 1 });
+        outcome.ReducedResults.Should().Be(0);
+        outcome.Messages[2].Should().BeSameAs(history[2]);
+    }
+
+    [Fact]
+    public void ReductionWithReferences_IsIdempotent()
+    {
+        var first = ReduceOld(HistoryWith(Json(WithBulk(RefNode(Ref("idem", "stdout"))))));
+        var second = ToolResultReducer.Reduce(first.Messages, new ToolResultReduction { RecentToolCallGroups = 2 });
+        second.ReducedResults.Should().Be(0);
+        second.Messages[2].Should().BeSameAs(first.Messages[2]);
+        ((string)ResultOf(second)!).Should().Contain("contentId=idem");
+    }
+
+    [Fact]
+    public async Task ReferenceSurvivesTheJournalRoundTrip()
+    {
+        var history = new List<ChatMessage> { User("u") };
+        for (var i = 0; i < 6; i++)
+        {
+            history.Add(Call($"call-{i}", $"c{i}", "Run"));
+            history.Add(new ChatMessage(ChatRole.Tool, [new FunctionResultContent($"c{i}", i == 0 ? Json(WithBulk(RefNode(Ref("journal", "stdout")))) : "ok")]) { MessageId = $"res-{i}" });
+        }
+        var thread = ThreadOf(history);
+        var original = thread.Messages.ToArray();
+        var prepared = await new ThreadCompactionEngine().PrepareAsync(
+            new ThreadCompactionContext(thread, thread.Messages, null, new ThrowingClient())
+            { TargetMessageTokens = ChatRequestTokenEstimator.EstimateMessages(history) - 1 }, Spec());
+
+        prepared.Should().NotBeNull();
+        prepared!.ToolResultsReduced.Should().Be(1);
+        var events = ThreadJournalEncoder.Encode(thread, original).ToList();
+        events.Add(prepared.Checkpoint);
+        var replay = ThreadProjector.Project("session", "thread", events, ThreadProjectionPurpose.ModelContext);
+        var text = ResultText(replay.Messages.First(static m => m.MessageId == "res-0"));
+        text.Should().StartWith(ToolResultReducer.StubPrefix).And.Contain("contentId=journal").And.Contain("stdout (");
+    }
+
+    [Fact]
+    public void ReferenceStraddlingTheExcerptCut_IsNeverSplit()
+    {
+        var node = new System.Text.Json.Nodes.JsonObject
+        {
+            ["pad"] = new string('p', 700), ["output"] = RefNode(Ref("straddle", "stdout")), ["tail"] = Big
+        };
+        var text = (string)ResultOf(ReduceOld(HistoryWith(Json(node))))!;
+        text.Should().Contain("contentId=straddle");
+        var excerpt = text[text.IndexOf("Head excerpt:", StringComparison.Ordinal)..];
+        excerpt.Should().NotContain("\"contentId\"").And.NotContain("\"digest\"");
+    }
+
+    [Fact]
+    public void InternalOnlyReference_IsPreserved_WithoutClaimingRetrievability()
+    {
+        var node = new System.Text.Json.Nodes.JsonObject
+        {
+            ["log"] = Big,
+            ["output"] = RefNode(Ref("secret") with { Disposition = ContentDisposition.InternalOnly, Sensitivity = ContentSensitivity.Restricted })
+        };
+        var text = (string)ResultOf(ReduceOld(HistoryWith(Json(node))))!;
+        text.Should().Contain("contentId=secret").And.Contain("internalOnly").And.Contain("cannot retrieve").And.NotContain("Content tool");
+    }
 }
