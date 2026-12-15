@@ -1,11 +1,11 @@
 {
-  "TypeCount": 1539,
-  "MethodCount": 5923,
-  "ConstructorCount": 1014,
-  "PropertyCount": 5368,
+  "TypeCount": 1545,
+  "MethodCount": 5949,
+  "ConstructorCount": 1018,
+  "PropertyCount": 5394,
   "FieldCount": 1054,
   "EventCount": 1,
-  "Fingerprint": "cb2eb0696bdcf8bab5d1bab65815d9fe05f8c9a51fba4f8d572b84dce21b09ee",
+  "Fingerprint": "a16be6799489422e4276ef22e8137151fb7b4d7598a2a3a2f251479a6e33b759",
   "Types": [
     {
       "FullName": "AIDescriptionAttribute",
@@ -6940,6 +6940,47 @@
       "Events": []
     },
     {
+      "FullName": "HPD.Agent.ChatRequestSnapshot",
+      "Attributes": [],
+      "BaseType": "System.Object",
+      "Interfaces": [
+        "System.IEquatable\u003CHPD.Agent.ChatRequestSnapshot\u003E"
+      ],
+      "Constructors": [
+        "System.String[].ctor(System.String[]System.String ModelId,System.String[]System.String? ProviderKey,System.String[]System.Collections.Generic.IReadOnlyList\u003CMicrosoft.Extensions.AI.ChatMessage\u003E Messages,System.String[]System.String? Instructions = null,System.String[]System.Collections.Generic.IReadOnlyList\u003CMicrosoft.Extensions.AI.AITool\u003E? Tools = null)"
+      ],
+      "Methods": [
+        "System.String[]System.String[]HPD.Agent.ChatRequestSnapshot \u003CClone\u003E$()",
+        "System.String[]System.String[]System.Boolean Equals(System.String[]HPD.Agent.ChatRequestSnapshot? other)",
+        "System.String[]System.String[]System.Void Deconstruct(System.String[]out System.String ModelId,System.String[]out System.String? ProviderKey,System.String[]out System.Collections.Generic.IReadOnlyList\u003CMicrosoft.Extensions.AI.ChatMessage\u003E Messages,System.String[]out System.String? Instructions,System.String[]out System.Collections.Generic.IReadOnlyList\u003CMicrosoft.Extensions.AI.AITool\u003E? Tools)",
+        "System.String[]System.String[]override System.Boolean Equals(System.String[]System.Object? obj)",
+        "System.String[]System.String[]override System.Int32 GetHashCode()",
+        "System.String[]System.String[]override System.String ToString()"
+      ],
+      "Properties": [
+        "System.String[]System.Collections.Generic.IReadOnlyList\u003CMicrosoft.Extensions.AI.AITool\u003E? Tools { get; init; }",
+        "System.String[]System.Collections.Generic.IReadOnlyList\u003CMicrosoft.Extensions.AI.ChatMessage\u003E Messages { get; init; }",
+        "System.String[]System.String ModelId { get; init; }",
+        "System.String[]System.String? Instructions { get; init; }",
+        "System.String[]System.String? ProviderKey { get; init; }"
+      ],
+      "Fields": [],
+      "Events": []
+    },
+    {
+      "FullName": "HPD.Agent.ChatRequestTokenCounterExtensions",
+      "Attributes": [],
+      "BaseType": "System.Object",
+      "Interfaces": [],
+      "Constructors": [],
+      "Methods": [
+        "System.String[]System.String[]static HPD.Agent.IChatRequestTokenCounter? GetRequestTokenCounter(System.String[]Microsoft.Extensions.AI.IChatClient? client)"
+      ],
+      "Properties": [],
+      "Fields": [],
+      "Events": []
+    },
+    {
       "FullName": "HPD.Agent.CircuitBreakerMiddleware",
       "Attributes": [],
       "BaseType": "System.Object",
@@ -9191,11 +9232,11 @@
         "System.IEquatable\u003CHPD.Events.Event\u003E"
       ],
       "Constructors": [
-        "System.String[].ctor(System.String[]System.String AgentName,System.String[]System.Int32 Iteration,System.String[]HPD.Agent.CompactionStatus Status,System.String[]System.DateTimeOffset StartedAt,System.String[]System.DateTimeOffset CompletedAt,System.String[]System.Nullable\u003CSystem.Int32\u003E? OriginalMessageCount = null,System.String[]System.Nullable\u003CSystem.Int32\u003E? CompactedMessageCount = null,System.String[]System.Nullable\u003CSystem.Int32\u003E? MessagesRemoved = null,System.String[]System.String? SummaryContent = null,System.String[]System.String? Reason = null,System.String[]System.String? Strategy = null,System.String[]HPD.Agent.CompactionContinuation Continuation = Continue,System.String[]HPD.Agent.CompactionOrigin Origin = Automatic,System.String[]HPD.Agent.CompactionSummarizer? Summarizer = null)"
+        "System.String[].ctor(System.String[]System.String AgentName,System.String[]System.Int32 Iteration,System.String[]HPD.Agent.CompactionStatus Status,System.String[]System.DateTimeOffset StartedAt,System.String[]System.DateTimeOffset CompletedAt,System.String[]System.Nullable\u003CSystem.Int32\u003E? OriginalMessageCount = null,System.String[]System.Nullable\u003CSystem.Int32\u003E? CompactedMessageCount = null,System.String[]System.Nullable\u003CSystem.Int32\u003E? MessagesRemoved = null,System.String[]System.String? SummaryContent = null,System.String[]System.String? Reason = null,System.String[]System.String? Strategy = null,System.String[]HPD.Agent.CompactionContinuation Continuation = Continue,System.String[]HPD.Agent.CompactionOrigin Origin = Automatic,System.String[]HPD.Agent.CompactionSummarizer? Summarizer = null,System.String[]System.Nullable\u003CSystem.Int32\u003E? ToolResultsReduced = null,System.String[]System.Nullable\u003CSystem.Int64\u003E? ToolResultTokensSaved = null,System.String[]System.Boolean Repeated = false,System.String[]HPD.Agent.CompactionMeasurement? MeasurementBefore = null,System.String[]HPD.Agent.CompactionMeasurement? MeasurementAfter = null,System.String[]System.String? Model = null,System.String[]System.Nullable\u003CSystem.Int64\u003E? UsableBudgetTokens = null,System.String[]System.Nullable\u003CSystem.Int32\u003E? GroupsCompacted = null)"
       ],
       "Methods": [
         "System.String[]System.String[]System.Boolean Equals(System.String[]HPD.Agent.CompactionEvent? other)",
-        "System.String[]System.String[]System.Void Deconstruct(System.String[]out System.String AgentName,System.String[]out System.Int32 Iteration,System.String[]out HPD.Agent.CompactionStatus Status,System.String[]out System.DateTimeOffset StartedAt,System.String[]out System.DateTimeOffset CompletedAt,System.String[]out System.Nullable\u003CSystem.Int32\u003E? OriginalMessageCount,System.String[]out System.Nullable\u003CSystem.Int32\u003E? CompactedMessageCount,System.String[]out System.Nullable\u003CSystem.Int32\u003E? MessagesRemoved,System.String[]out System.String? SummaryContent,System.String[]out System.String? Reason,System.String[]out System.String? Strategy,System.String[]out HPD.Agent.CompactionContinuation Continuation,System.String[]out HPD.Agent.CompactionOrigin Origin,System.String[]out HPD.Agent.CompactionSummarizer? Summarizer)",
+        "System.String[]System.String[]System.Void Deconstruct(System.String[]out System.String AgentName,System.String[]out System.Int32 Iteration,System.String[]out HPD.Agent.CompactionStatus Status,System.String[]out System.DateTimeOffset StartedAt,System.String[]out System.DateTimeOffset CompletedAt,System.String[]out System.Nullable\u003CSystem.Int32\u003E? OriginalMessageCount,System.String[]out System.Nullable\u003CSystem.Int32\u003E? CompactedMessageCount,System.String[]out System.Nullable\u003CSystem.Int32\u003E? MessagesRemoved,System.String[]out System.String? SummaryContent,System.String[]out System.String? Reason,System.String[]out System.String? Strategy,System.String[]out HPD.Agent.CompactionContinuation Continuation,System.String[]out HPD.Agent.CompactionOrigin Origin,System.String[]out HPD.Agent.CompactionSummarizer? Summarizer,System.String[]out System.Nullable\u003CSystem.Int32\u003E? ToolResultsReduced,System.String[]out System.Nullable\u003CSystem.Int64\u003E? ToolResultTokensSaved,System.String[]out System.Boolean Repeated,System.String[]out HPD.Agent.CompactionMeasurement? MeasurementBefore,System.String[]out HPD.Agent.CompactionMeasurement? MeasurementAfter,System.String[]out System.String? Model,System.String[]out System.Nullable\u003CSystem.Int64\u003E? UsableBudgetTokens,System.String[]out System.Nullable\u003CSystem.Int32\u003E? GroupsCompacted)",
         "System.String[]System.String[]override System.Boolean Equals(System.String[]HPD.Agent.AgentThreadEvent? other)",
         "System.String[]System.String[]override System.Boolean Equals(System.String[]System.Object? obj)",
         "System.String[]System.String[]override System.Int32 GetHashCode()",
@@ -9204,16 +9245,24 @@
       ],
       "Properties": [
         "System.String[]HPD.Agent.CompactionContinuation Continuation { get; init; }",
+        "System.String[]HPD.Agent.CompactionMeasurement? MeasurementAfter { get; init; }",
+        "System.String[]HPD.Agent.CompactionMeasurement? MeasurementBefore { get; init; }",
         "System.String[]HPD.Agent.CompactionOrigin Origin { get; init; }",
         "System.String[]HPD.Agent.CompactionStatus Status { get; init; }",
         "System.String[]HPD.Agent.CompactionSummarizer? Summarizer { get; init; }",
+        "System.String[]System.Boolean Repeated { get; init; }",
         "System.String[]System.DateTimeOffset CompletedAt { get; init; }",
         "System.String[]System.DateTimeOffset StartedAt { get; init; }",
         "System.String[]System.Int32 Iteration { get; init; }",
         "System.String[]System.Nullable\u003CSystem.Int32\u003E? CompactedMessageCount { get; init; }",
+        "System.String[]System.Nullable\u003CSystem.Int32\u003E? GroupsCompacted { get; init; }",
         "System.String[]System.Nullable\u003CSystem.Int32\u003E? MessagesRemoved { get; init; }",
         "System.String[]System.Nullable\u003CSystem.Int32\u003E? OriginalMessageCount { get; init; }",
+        "System.String[]System.Nullable\u003CSystem.Int32\u003E? ToolResultsReduced { get; init; }",
+        "System.String[]System.Nullable\u003CSystem.Int64\u003E? ToolResultTokensSaved { get; init; }",
+        "System.String[]System.Nullable\u003CSystem.Int64\u003E? UsableBudgetTokens { get; init; }",
         "System.String[]System.String AgentName { get; init; }",
+        "System.String[]System.String? Model { get; init; }",
         "System.String[]System.String? Reason { get; init; }",
         "System.String[]System.String? Strategy { get; init; }",
         "System.String[]System.String? SummaryContent { get; init; }"
@@ -9266,6 +9315,31 @@
         "System.String[]const HPD.Agent.CompactionFailurePolicy Continue = 0",
         "System.String[]const HPD.Agent.CompactionFailurePolicy Fail = 1"
       ],
+      "Events": []
+    },
+    {
+      "FullName": "HPD.Agent.CompactionMeasurement",
+      "Attributes": [],
+      "BaseType": "System.Object",
+      "Interfaces": [
+        "System.IEquatable\u003CHPD.Agent.CompactionMeasurement\u003E"
+      ],
+      "Constructors": [
+        "System.String[].ctor(System.String[]System.Int64 Tokens,System.String[]HPD.Agent.ContextUsageConfidence Confidence)"
+      ],
+      "Methods": [
+        "System.String[]System.String[]HPD.Agent.CompactionMeasurement \u003CClone\u003E$()",
+        "System.String[]System.String[]System.Boolean Equals(System.String[]HPD.Agent.CompactionMeasurement? other)",
+        "System.String[]System.String[]System.Void Deconstruct(System.String[]out System.Int64 Tokens,System.String[]out HPD.Agent.ContextUsageConfidence Confidence)",
+        "System.String[]System.String[]override System.Boolean Equals(System.String[]System.Object? obj)",
+        "System.String[]System.String[]override System.Int32 GetHashCode()",
+        "System.String[]System.String[]override System.String ToString()"
+      ],
+      "Properties": [
+        "System.String[]HPD.Agent.ContextUsageConfidence Confidence { get; init; }",
+        "System.String[]System.Int64 Tokens { get; init; }"
+      ],
+      "Fields": [],
       "Events": []
     },
     {
@@ -9455,7 +9529,8 @@
       "Properties": [
         "System.String[]HPD.Agent.CompactionPoint Point { get; init; }",
         "System.String[]HPD.Agent.CompactionPreservation Preservation { get; init; }",
-        "System.String[]HPD.Agent.CompactionStrategy Strategy { get; init; }"
+        "System.String[]HPD.Agent.CompactionStrategy Strategy { get; init; }",
+        "System.String[]HPD.Agent.ToolResultReduction? ToolResults { get; init; }"
       ],
       "Fields": [],
       "Events": []
@@ -11023,7 +11098,9 @@
         "System.String[]System.Int64 TailTokens { get; init; }",
         "System.String[]System.Nullable\u003CSystem.Int64\u003E? AnchorInputTokens { get; init; }",
         "System.String[]System.String EstimatorVersion { get; init; }",
-        "System.String[]System.String? AnchorRejectedReason { get; init; }"
+        "System.String[]System.String? AnchorRejectedReason { get; init; }",
+        "System.String[]System.String? CounterDiagnostic { get; init; }",
+        "System.String[]System.String? CounterId { get; init; }"
       ],
       "Fields": [],
       "Events": []
@@ -11064,7 +11141,8 @@
       "Constructors": [],
       "Methods": [
         "System.String[]System.String[]static HPD.Agent.AgentTurnFinishedEvent? FindLatestAnchor(System.String[]System.Collections.Generic.IEnumerable\u003CHPD.Agent.AgentEvent\u003E threadEvents)",
-        "System.String[]System.String[]static HPD.Agent.ContextMeasurement Measure(System.String[]HPD.Agent.AgentTurnFinishedEvent? anchorEvent,System.String[]HPD.Agent.ContextMeasurementRequest request)"
+        "System.String[]System.String[]static HPD.Agent.ContextMeasurement Measure(System.String[]HPD.Agent.AgentTurnFinishedEvent? anchorEvent,System.String[]HPD.Agent.ContextMeasurementRequest request)",
+        "System.String[]System.String[]static System.Threading.Tasks.ValueTask\u003CHPD.Agent.ContextMeasurement\u003E MeasureAsync(System.String[]HPD.Agent.AgentTurnFinishedEvent? anchorEvent,System.String[]HPD.Agent.ContextMeasurementRequest request,System.String[]HPD.Agent.IChatRequestTokenCounter? counter,System.String[]System.Threading.CancellationToken cancellationToken = null)"
       ],
       "Properties": [],
       "Fields": [],
@@ -14409,6 +14487,21 @@
         "System.String[]System.String[]abstract System.Void ApplyTo(System.String[]Microsoft.Extensions.AI.ChatOptions options)"
       ],
       "Properties": [],
+      "Fields": [],
+      "Events": []
+    },
+    {
+      "FullName": "HPD.Agent.IChatRequestTokenCounter",
+      "Attributes": [],
+      "BaseType": null,
+      "Interfaces": [],
+      "Constructors": [],
+      "Methods": [
+        "System.String[]System.String[]abstract System.Threading.Tasks.ValueTask\u003CHPD.Agent.RequestTokenCount\u003E CountAsync(System.String[]HPD.Agent.ChatRequestSnapshot request,System.String[]System.Threading.CancellationToken cancellationToken = null)"
+      ],
+      "Properties": [
+        "System.String[]System.String CounterId { get; }"
+      ],
       "Fields": [],
       "Events": []
     },
@@ -20632,12 +20725,12 @@
         "System.IEquatable\u003CHPD.Agent.PreparedThreadCompaction\u003E"
       ],
       "Constructors": [
-        "System.String[].ctor(System.String[]System.String CompactionId,System.String[]System.Nullable\u003CHPD.Agent.ThreadJournalCursor\u003E? ExpectedCursor,System.String[]HPD.Agent.CompactionSpecification Specification,System.String[]System.Collections.Generic.IReadOnlyList\u003CSystem.String\u003E CompactedMessageIds,System.String[]System.Collections.Generic.IReadOnlyList\u003CSystem.String\u003E PreservedMessageIds,System.String[]System.Collections.Generic.IReadOnlyList\u003CSystem.String\u003E CarriedUserMessageSourceIds,System.String[]System.Collections.Generic.IReadOnlyList\u003CSystem.String\u003E AfterPointMessageIds,System.String[]System.Collections.Generic.IReadOnlyList\u003CMicrosoft.Extensions.AI.ChatMessage\u003E ResultingMessages,System.String[]HPD.Agent.ThreadHistoryCompactionCheckpointEvent Checkpoint)"
+        "System.String[].ctor(System.String[]System.String CompactionId,System.String[]System.Nullable\u003CHPD.Agent.ThreadJournalCursor\u003E? ExpectedCursor,System.String[]HPD.Agent.CompactionSpecification Specification,System.String[]System.Collections.Generic.IReadOnlyList\u003CSystem.String\u003E CompactedMessageIds,System.String[]System.Collections.Generic.IReadOnlyList\u003CSystem.String\u003E PreservedMessageIds,System.String[]System.Collections.Generic.IReadOnlyList\u003CSystem.String\u003E CarriedUserMessageSourceIds,System.String[]System.Collections.Generic.IReadOnlyList\u003CSystem.String\u003E AfterPointMessageIds,System.String[]System.Collections.Generic.IReadOnlyList\u003CMicrosoft.Extensions.AI.ChatMessage\u003E ResultingMessages,System.String[]HPD.Agent.ThreadHistoryCompactionCheckpointEvent Checkpoint,System.String[]System.Int32 ToolResultsReduced = 0,System.String[]System.Int64 ToolResultTokensSaved = 0)"
       ],
       "Methods": [
         "System.String[]System.String[]HPD.Agent.PreparedThreadCompaction \u003CClone\u003E$()",
         "System.String[]System.String[]System.Boolean Equals(System.String[]HPD.Agent.PreparedThreadCompaction? other)",
-        "System.String[]System.String[]System.Void Deconstruct(System.String[]out System.String CompactionId,System.String[]out System.Nullable\u003CHPD.Agent.ThreadJournalCursor\u003E? ExpectedCursor,System.String[]out HPD.Agent.CompactionSpecification Specification,System.String[]out System.Collections.Generic.IReadOnlyList\u003CSystem.String\u003E CompactedMessageIds,System.String[]out System.Collections.Generic.IReadOnlyList\u003CSystem.String\u003E PreservedMessageIds,System.String[]out System.Collections.Generic.IReadOnlyList\u003CSystem.String\u003E CarriedUserMessageSourceIds,System.String[]out System.Collections.Generic.IReadOnlyList\u003CSystem.String\u003E AfterPointMessageIds,System.String[]out System.Collections.Generic.IReadOnlyList\u003CMicrosoft.Extensions.AI.ChatMessage\u003E ResultingMessages,System.String[]out HPD.Agent.ThreadHistoryCompactionCheckpointEvent Checkpoint)",
+        "System.String[]System.String[]System.Void Deconstruct(System.String[]out System.String CompactionId,System.String[]out System.Nullable\u003CHPD.Agent.ThreadJournalCursor\u003E? ExpectedCursor,System.String[]out HPD.Agent.CompactionSpecification Specification,System.String[]out System.Collections.Generic.IReadOnlyList\u003CSystem.String\u003E CompactedMessageIds,System.String[]out System.Collections.Generic.IReadOnlyList\u003CSystem.String\u003E PreservedMessageIds,System.String[]out System.Collections.Generic.IReadOnlyList\u003CSystem.String\u003E CarriedUserMessageSourceIds,System.String[]out System.Collections.Generic.IReadOnlyList\u003CSystem.String\u003E AfterPointMessageIds,System.String[]out System.Collections.Generic.IReadOnlyList\u003CMicrosoft.Extensions.AI.ChatMessage\u003E ResultingMessages,System.String[]out HPD.Agent.ThreadHistoryCompactionCheckpointEvent Checkpoint,System.String[]out System.Int32 ToolResultsReduced,System.String[]out System.Int64 ToolResultTokensSaved)",
         "System.String[]System.String[]override System.Boolean Equals(System.String[]System.Object? obj)",
         "System.String[]System.String[]override System.Int32 GetHashCode()",
         "System.String[]System.String[]override System.String ToString()"
@@ -20650,6 +20743,8 @@
         "System.String[]System.Collections.Generic.IReadOnlyList\u003CSystem.String\u003E CarriedUserMessageSourceIds { get; init; }",
         "System.String[]System.Collections.Generic.IReadOnlyList\u003CSystem.String\u003E CompactedMessageIds { get; init; }",
         "System.String[]System.Collections.Generic.IReadOnlyList\u003CSystem.String\u003E PreservedMessageIds { get; init; }",
+        "System.String[]System.Int32 ToolResultsReduced { get; init; }",
+        "System.String[]System.Int64 ToolResultTokensSaved { get; init; }",
         "System.String[]System.Nullable\u003CHPD.Agent.ThreadJournalCursor\u003E? ExpectedCursor { get; init; }",
         "System.String[]System.String CompactionId { get; init; }"
       ],
@@ -27397,6 +27492,30 @@
       "Events": []
     },
     {
+      "FullName": "HPD.Agent.RequestTokenCount",
+      "Attributes": [],
+      "BaseType": "System.Object",
+      "Interfaces": [
+        "System.IEquatable\u003CHPD.Agent.RequestTokenCount\u003E"
+      ],
+      "Constructors": [
+        "System.String[].ctor(System.String[]System.Int64 Tokens)"
+      ],
+      "Methods": [
+        "System.String[]System.String[]HPD.Agent.RequestTokenCount \u003CClone\u003E$()",
+        "System.String[]System.String[]System.Boolean Equals(System.String[]HPD.Agent.RequestTokenCount? other)",
+        "System.String[]System.String[]System.Void Deconstruct(System.String[]out System.Int64 Tokens)",
+        "System.String[]System.String[]override System.Boolean Equals(System.String[]System.Object? obj)",
+        "System.String[]System.String[]override System.Int32 GetHashCode()",
+        "System.String[]System.String[]override System.String ToString()"
+      ],
+      "Properties": [
+        "System.String[]System.Int64 Tokens { get; init; }"
+      ],
+      "Fields": [],
+      "Events": []
+    },
+    {
       "FullName": "HPD.Agent.ResilienceConfig",
       "Attributes": [],
       "BaseType": "System.Object",
@@ -29230,6 +29349,7 @@
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.ToolOutputProjectionFailedEvent\u003E ToolOutputProjectionFailedEvent { get; }",
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.ToolOutputRunPolicy\u003E ToolOutputRunPolicy { get; }",
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.ToolResultPayload\u003E ToolResultPayload { get; }",
+        "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.ToolResultReduction\u003E ToolResultReduction { get; }",
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.TurnCountCompactionTrigger\u003E TurnCountCompactionTrigger { get; }",
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.UnboundedSubAgentClientPropagation\u003E UnboundedSubAgentClientPropagation { get; }",
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.UploadedAudioHandling\u003E UploadedAudioHandling { get; }",
@@ -35741,6 +35861,30 @@
       "Events": []
     },
     {
+      "FullName": "HPD.Agent.ToolResultReduction",
+      "Attributes": [],
+      "BaseType": "System.Object",
+      "Interfaces": [
+        "System.IEquatable\u003CHPD.Agent.ToolResultReduction\u003E"
+      ],
+      "Constructors": [
+        "System.String[].ctor()"
+      ],
+      "Methods": [
+        "System.String[]System.String[]HPD.Agent.ToolResultReduction \u003CClone\u003E$()",
+        "System.String[]System.String[]System.Boolean Equals(System.String[]HPD.Agent.ToolResultReduction? other)",
+        "System.String[]System.String[]override System.Boolean Equals(System.String[]System.Object? obj)",
+        "System.String[]System.String[]override System.Int32 GetHashCode()",
+        "System.String[]System.String[]override System.String ToString()"
+      ],
+      "Properties": [
+        "System.String[]System.Int32 MaxResultTokens { get; init; }",
+        "System.String[]System.Int32 RecentToolCallGroups { get; init; }"
+      ],
+      "Fields": [],
+      "Events": []
+    },
+    {
       "FullName": "HPD.Agent.ToolSelectionConfig",
       "Attributes": [],
       "BaseType": "System.Object",
@@ -37413,6 +37557,7 @@
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.ToolOutputRunPolicy\u003E ToolOutputRunPolicy { get; }",
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.ToolResultError\u003E ToolResultError { get; }",
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.ToolResultPayload\u003E ToolResultPayload { get; }",
+        "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.ToolResultReduction\u003E ToolResultReduction { get; }",
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.ToolSelectionConfig\u003E ToolSelectionConfig { get; }",
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.TotalErrorPolicy\u003E TotalErrorPolicy { get; }",
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.TurnCountCompactionTrigger\u003E TurnCountCompactionTrigger { get; }",
