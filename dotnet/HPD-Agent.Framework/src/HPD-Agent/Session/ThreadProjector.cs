@@ -512,7 +512,7 @@ internal static class ThreadProjector
                 return this;
 
             AdditionalProperties ??= [];
-            AdditionalProperties["hpd.messageTurnId"] = messageTurnId;
+            AdditionalProperties[MessageTurnIdProperty.Key] = messageTurnId;
             return this;
         }
 

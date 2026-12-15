@@ -190,12 +190,32 @@ public sealed class BeforeIterationContext : HookContext
     public int Iteration { get; }
 
     /// <summary>
-    /// Messages to send to the LLM for this iteration - shared mutable reference.
+    /// Messages to send to the LLM for this iteration: the provider-bound projection of the working history.
     ///   Always available (never NULL)
-    /// MUTABLE - add context, modify history in-place.
-    /// Changes are visible to Agent.cs LLM call immediately.
+    /// MUTABLE - add context, filter, or rewrite messages for this iteration's request.
+    /// This list is a per-iteration copy of the loop's working history. Edits to it reach this iteration's
+    /// provider request only and are NOT carried into later iterations or persisted. To change the working
+    /// history that later iterations continue from (for example after compaction), call
+    /// <see cref="ReplaceHistory"/>.
     /// </summary>
     public List<ChatMessage> Messages { get; }
+
+    /// <summary>
+    /// Replaces the loop's working history with <paramref name="messages"/>. Later iterations of this turn
+    /// start from the replacement. The replacement is copied; it does not change <see cref="Messages"/> for
+    /// the current iteration (set that too if this iteration's request should use it), and it does not rewrite
+    /// the durable thread journal.
+    /// </summary>
+    /// <param name="messages">The new working history, in order.</param>
+    public void ReplaceHistory(IReadOnlyList<ChatMessage> messages)
+    {
+        ArgumentNullException.ThrowIfNull(messages);
+        if (_replaceHistory is null)
+            throw new InvalidOperationException("This context is not attached to a running agent loop.");
+        _replaceHistory(messages);
+    }
+
+    private readonly Action<IReadOnlyList<ChatMessage>>? _replaceHistory;
 
     /// <summary>
     /// Chat options for this LLM call.
@@ -257,9 +277,11 @@ public sealed class BeforeIterationContext : HookContext
         int iteration,
         List<ChatMessage> messages,
         ChatOptions options,
-        AgentRunConfig runConfig)
+        AgentRunConfig runConfig,
+        Action<IReadOnlyList<ChatMessage>>? replaceHistory = null)
         : base(baseContext)
     {
+        _replaceHistory = replaceHistory;
         Iteration = iteration;
         Messages = messages ?? throw new ArgumentNullException(nameof(messages));
         Options = options ?? throw new ArgumentNullException(nameof(options));

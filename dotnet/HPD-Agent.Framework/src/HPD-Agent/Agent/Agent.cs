@@ -149,6 +149,7 @@ internal sealed partial class Agent : IAsyncDisposable
         ActiveRuntimeInput? activeInput,
         List<ChatMessage> sharedMessages,
         List<ChatMessage> turnHistory,
+        string messageTurnId,
         Session? session,
         Thread? thread,
         HPD.Events.IEventCoordinator eventCoordinator,
@@ -161,6 +162,8 @@ internal sealed partial class Agent : IAsyncDisposable
         while (activeInput.Continuations.Reader.TryRead(out var accepted))
         {
             var messages = accepted.Messages.ToArray();
+            foreach (var message in messages)
+                MessageTurnIdProperty.StampIfAbsent(message, messageTurnId);
             if (accepted.OperationNotification is null)
             {
                 foreach (var message in messages)
@@ -204,6 +207,7 @@ internal sealed partial class Agent : IAsyncDisposable
         ExecutionSaidOutput saidOutput,
         List<ChatMessage> sharedMessages,
         List<ChatMessage> turnHistory,
+        string messageTurnId,
         Thread? thread,
         string? threadExecutionId,
         HPD.Events.IEventCoordinator eventCoordinator,
@@ -212,6 +216,8 @@ internal sealed partial class Agent : IAsyncDisposable
         var said = saidOutput.Take();
         if (said.Count == 0)
             return;
+        foreach (var message in said)
+            MessageTurnIdProperty.StampIfAbsent(message, messageTurnId);
         if (thread is not null)
         {
             await CommitSaidMessagesAsync(
@@ -3961,6 +3967,7 @@ internal sealed partial class Agent : IAsyncDisposable
                         activeInput,
                         sharedMessages,
                         turnHistory,
+                        messageTurnId,
                         session,
                         thread,
                         eventCoordinator!,
@@ -3970,7 +3977,7 @@ internal sealed partial class Agent : IAsyncDisposable
                 }
                 // Said text goes before the model reply that follows it.
                 await CommitSaidInTurnAsync(
-                    saidOutput, sharedMessages, turnHistory, thread, agentContext.ThreadExecutionId, eventCoordinator!,
+                    saidOutput, sharedMessages, turnHistory, messageTurnId, thread, agentContext.ThreadExecutionId, eventCoordinator!,
                     effectiveCancellationToken).ConfigureAwait(false);
 
                 // Generate message ID for this iteration
@@ -4042,23 +4049,12 @@ internal sealed partial class Agent : IAsyncDisposable
                 if (decision is AgentDecision.CallLLM)
                 {
 
-                    // Select the provider input for this iteration.
+                    // The provider-bound projection for this iteration is a copy of the working history
+                    // (sharedMessages, which is also state.CurrentMessages). Middleware edits to
+                    // BeforeIterationContext.Messages affect this iteration's request only; a middleware that
+                    // changes the working history calls BeforeIterationContext.ReplaceHistory.
                     IEnumerable<ChatMessage> messagesToSend;
-
-                    if (state.Iteration == 0)
-                    {
-                        // The first iteration begins with the prepared thread history and new input.
-                        // BeforeIteration middleware performs any final provider-input projection.
-                        messagesToSend = effectiveMessages;
-                    }
-                    else
-                    {
-                        // Subsequent iterations begin from current loop history. BeforeIteration
-                        // middleware owns the final provider-bound projection.
-                        messagesToSend = state.CurrentMessages;
-                    }
-
-                    var modelVisibleMessages = messagesToSend as List<ChatMessage> ?? messagesToSend.ToList();
+                    var modelVisibleMessages = new List<ChatMessage>(sharedMessages);
 
                     // ═══════════════════════════════════════════════════════════════
                     // RUNTIME TOOL MODE OVERRIDE (for structured output tool/union mode)
@@ -4084,7 +4080,13 @@ internal sealed partial class Agent : IAsyncDisposable
                         iteration: state.Iteration,
                         messages: modelVisibleMessages,
                         options: effectiveOptions ?? new ChatOptions(),
-                        runConfig: effectiveRunConfig);  // Use the SAME instance from BeforeMessageTurnAsync
+                        runConfig: effectiveRunConfig,  // Use the SAME instance from BeforeMessageTurnAsync
+                        replaceHistory: replacement =>
+                        {
+                            var snapshot = replacement.ToList();
+                            sharedMessages.Clear();
+                            sharedMessages.AddRange(snapshot);
+                        });
 
                     // EXECUTE BEFORE ITERATION MIDDLEWARES
                     await turnPipeline.ExecuteBeforeIterationAsync(
@@ -4986,6 +4988,7 @@ internal sealed partial class Agent : IAsyncDisposable
                         {
                             MessageId = assistantMessageId
                         };
+                        MessageTurnIdProperty.StampIfAbsent(assistantMessage, messageTurnId);
 
                         // Add to shared message list - visible to all contexts immediately
                         sharedMessages.Add(assistantMessage);
@@ -5001,6 +5004,7 @@ internal sealed partial class Agent : IAsyncDisposable
                             {
                                 MessageId = assistantMessageId
                             };
+                            MessageTurnIdProperty.StampIfAbsent(historyMessage, messageTurnId);
                             turnHistory.Add(historyMessage);
                             await CommitThreadMessagesAsync(
                                 session,
@@ -5043,6 +5047,7 @@ internal sealed partial class Agent : IAsyncDisposable
                                 (AIContent)FunctionResultOutcomes.Stamp(
                                     new FunctionResultContent(call.CallId, reason), skippedOutcome)).ToList())
                             { MessageId = Guid.NewGuid().ToString("N") };
+                            MessageTurnIdProperty.StampIfAbsent(skippedResults, messageTurnId);
                             sharedMessages.Add(skippedResults);
                             turnHistory.Add(skippedResults);
                             await CommitThreadMessagesAsync(session, thread, [skippedResults], null, eventCoordinator!,
@@ -5081,6 +5086,7 @@ internal sealed partial class Agent : IAsyncDisposable
 
                         // Extract structured results from ToolExecutionResult
                         var toolResultMessage = executionResult.Message;
+                        MessageTurnIdProperty.StampIfAbsent(toolResultMessage, messageTurnId);
                         var successfulFunctions = executionResult.SuccessfulFunctions;
 
                         // ═══════════════════════════════════════════════════════════════
@@ -5104,6 +5110,7 @@ internal sealed partial class Agent : IAsyncDisposable
                                             FunctionInvocationOutcome.ShortCircuited("turn_ended_by_output"))))
                                 .ToList())
                             { MessageId = Guid.NewGuid().ToString("N") };
+                            MessageTurnIdProperty.StampIfAbsent(outputResults, messageTurnId);
                             sharedMessages.Add(outputResults);
                             turnHistory.Add(outputResults);
                             foreach (var call in toolRequests)
@@ -5275,6 +5282,7 @@ internal sealed partial class Agent : IAsyncDisposable
                         {
                             var finalAssistantMessage = finalResponse.Messages[0];
                             finalAssistantMessage.MessageId = assistantMessageId;
+                            MessageTurnIdProperty.StampIfAbsent(finalAssistantMessage, messageTurnId);
                             if (finalAssistantMessage.Contents.Count > 0)
                             {
                                 var existingTurnIndex = turnHistory.FindIndex(
@@ -5351,6 +5359,7 @@ internal sealed partial class Agent : IAsyncDisposable
                     var finalAssistantMessage = finalResponse.Messages[0];
                     if (currentAssistantMessageId is not null)
                         finalAssistantMessage.MessageId = currentAssistantMessageId;
+                    MessageTurnIdProperty.StampIfAbsent(finalAssistantMessage, messageTurnId);
 
                     if (finalAssistantMessage.Contents.Count > 0)
                     {
@@ -5371,7 +5380,7 @@ internal sealed partial class Agent : IAsyncDisposable
             }
 
             await CommitSaidInTurnAsync(
-                saidOutput, sharedMessages, turnHistory, thread, agentContext.ThreadExecutionId, eventCoordinator!,
+                saidOutput, sharedMessages, turnHistory, messageTurnId, thread, agentContext.ThreadExecutionId, eventCoordinator!,
                 effectiveCancellationToken).ConfigureAwait(false);
 
             errorScope.Source = ErrorSource.MessageTurn;
@@ -5437,7 +5446,7 @@ internal sealed partial class Agent : IAsyncDisposable
                 effectiveCancellationToken).ConfigureAwait(false);
             // What AfterMessageTurnAsync said.
             await CommitSaidInTurnAsync(
-                saidOutput, sharedMessages, turnHistory, thread, agentContext.ThreadExecutionId, eventCoordinator!,
+                saidOutput, sharedMessages, turnHistory, messageTurnId, thread, agentContext.ThreadExecutionId, eventCoordinator!,
                 effectiveCancellationToken).ConfigureAwait(false);
 
             // Emit MESSAGE TURN finished event after all turn-owned provider work has settled.

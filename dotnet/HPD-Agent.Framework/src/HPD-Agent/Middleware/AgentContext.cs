@@ -760,8 +760,9 @@ public sealed class AgentContext
         int iteration,
         List<ChatMessage> messages,
         ChatOptions options,
-        AgentRunConfig runConfig)
-        => new(this, iteration, messages, options, runConfig);
+        AgentRunConfig runConfig,
+        Action<IReadOnlyList<ChatMessage>>? replaceHistory = null)
+        => new(this, iteration, messages, options, runConfig, replaceHistory);
 
     /// <summary>
     /// Creates a typed context for BeforeToolExecution hook.

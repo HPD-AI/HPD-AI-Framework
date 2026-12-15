@@ -43,6 +43,8 @@ public sealed class CompactionMiddleware : IAgentMiddleware
             .ConfigureAwait(false);
         if (result.Compaction is not { } prepared)
             return;
+        // The compacted history is both this iteration's request and the history later iterations continue from.
+        context.ReplaceHistory(prepared.ResultingMessages);
         context.Messages.Clear();
         context.Messages.AddRange(prepared.ResultingMessages);
 
