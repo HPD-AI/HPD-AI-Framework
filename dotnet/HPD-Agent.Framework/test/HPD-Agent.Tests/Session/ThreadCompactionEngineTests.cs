@@ -447,6 +447,45 @@ public sealed class ThreadCompactionEngineTests
         client.Messages[0].Role.Should().Be(ChatRole.System);
     }
 
+    // 038 defect 10 and Placement: summary, carried users, preserved, after point; the request ends on user material.
+    [Fact]
+    public async Task UserMessagePreservation_PlacesSummaryBeforeCarriedUsers()
+    {
+        var thread = CreateThread(4);
+        var client = new CapturingChatClient(new ChatMessage(ChatRole.Assistant, "handoff"))
+        {
+            FinishReason = ChatFinishReason.Stop
+        };
+
+        var prepared = await new ThreadCompactionEngine().PrepareAsync(
+            new ThreadCompactionContext(thread, thread.Messages, null, client),
+            SummarizeAtHead() with { Preservation = new PreservePreviousUserMessages(new PreviousItemCountLimit(1)) });
+
+        prepared!.ResultingMessages.Select(static m => m.Role).Should().Equal(ChatRole.Assistant, ChatRole.User);
+        prepared.ResultingMessages[1].Text.Should().Be("message 2");
+    }
+
+    // The journal must replay to the same history the thread holds, carried copies included.
+    [Fact]
+    public async Task UserMessagePreservation_ReplaysToTheCommittedHistory()
+    {
+        var thread = CreateThread(4);
+        var original = thread.Messages.ToArray();
+        var client = new CapturingChatClient(new ChatMessage(ChatRole.Assistant, "handoff"))
+        {
+            FinishReason = ChatFinishReason.Stop
+        };
+        var prepared = await new ThreadCompactionEngine().PrepareAsync(
+            new ThreadCompactionContext(thread, thread.Messages, null, client),
+            SummarizeAtHead() with { Preservation = new PreservePreviousUserMessages(new PreviousItemCountLimit(1)) });
+        var events = ThreadJournalEncoder.Encode(thread, original).ToList();
+        events.Add(prepared!.Checkpoint);
+
+        var replay = ThreadProjector.Project("session", "thread", events, ThreadProjectionPurpose.ModelContext);
+
+        replay.Messages.Select(static m => m.MessageId).Should().Equal(prepared.ResultingMessages.Select(static m => m.MessageId));
+    }
+
     private static CompactionSpecification RemoveAtHead() => new()
     {
         Point = new CompactAtCurrentHead(),

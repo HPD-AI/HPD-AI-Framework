@@ -59,6 +59,32 @@ public sealed class CompactionMiddlewareTests
         await act.Should().ThrowAsync<OperationCanceledException>();
     }
 
+    // 038 defect 12: fork compaction must write Started and Completed into the target's historical events.
+    [Fact]
+    public async Task ForkCompaction_WritesLifecycleEventsAfterTheCheckpoint()
+    {
+        var source = new Thread("s", "src");
+        var target = new Thread("s", "fork");
+        for (var i = 0; i < 4; i++)
+            target.Messages.Add(new ChatMessage(i % 2 == 0 ? ChatRole.User : ChatRole.Assistant, $"m{i}") { MessageId = $"m{i}" });
+        var agentContext = new AgentContext("agent",
+            AgentLoopState.InitialSafe([], "run", "agent"),
+            new HPD.Events.Core.EventCoordinator(), null, target, default);
+        var context = agentContext.AsBeforeThreadForkCommit(source, target, 3, "m3",
+            new ThreadForkOptions { Compaction = new ApplyThreadForkCompaction(Removal()) });
+        var middleware = new CompactionMiddleware { Config = new CompactionConfig() };
+
+        await middleware.BeforeThreadForkCommitAsync(context, default);
+
+        var events = context.HistoricalEvents!.ToList();
+        var checkpoint = events.FindIndex(static e => e is ThreadHistoryCompactionCheckpointEvent);
+        checkpoint.Should().BeGreaterThanOrEqualTo(0);
+        events.OfType<CompactionEvent>().Select(static e => (e.Status, e.Origin)).Should().Equal(
+            (CompactionStatus.Started, CompactionOrigin.Fork),
+            (CompactionStatus.Completed, CompactionOrigin.Fork));
+        events.FindIndex(static e => e is CompactionEvent).Should().BeGreaterThan(checkpoint);
+    }
+
     internal static (CompactionMiddleware Middleware, BeforeIterationContext Context, List<ChatMessage> Messages) Create(
         IThreadCompactionEngine engine,
         AutomaticCompactionPolicy policy,

@@ -58,7 +58,14 @@ public sealed record ThreadCompactionContext(
     IAgentEventPublisher? Publisher,
     IChatClient? SummarizerClient,
     ChatOptions? SummarizerOptions = null,
-    ProviderClientExecutionIdentity? SummarizerIdentity = null);
+    ProviderClientExecutionIdentity? SummarizerIdentity = null)
+{
+    /// <summary>
+    /// Receives lifecycle events when there is no <see cref="Publisher"/>, so a caller that writes its own
+    /// journal (fork construction) can persist them instead of losing them.
+    /// </summary>
+    internal ICollection<AgentEvent>? LifecycleSink { get; init; }
+}
 
 public sealed record PreparedThreadCompaction(
     string CompactionId,
@@ -254,11 +261,11 @@ public sealed class ThreadCompactionEngine : IThreadCompactionEngine
                 await SummarizeAsync(context, selected, summarizing, cancellationToken).ConfigureAwait(false),
             _ => throw new ArgumentOutOfRangeException(nameof(specification), "Unknown compaction strategy.")
         };
-        ChatMessage[] replacements = summary is null ? [] : [summary.Message];
-
         var carriedCopies = carriedUsers.Select(CloneCarriedUserMessage).ToList();
-        var result = carriedCopies
-            .Concat(replacements)
+        // The checkpoint replaces the compacted range with the summary and then the carried copies, so a
+        // journal replay yields the same order as the committed thread and the request ends on user or tool material.
+        ChatMessage[] replacements = (summary is null ? Enumerable.Empty<ChatMessage>() : [summary.Message]).Concat(carriedCopies).ToArray();
+        var result = replacements
             .Concat(preserved)
             .Concat(afterPoint)
             .ToList();
@@ -539,11 +546,17 @@ public sealed class ThreadCompactionEngine : IThreadCompactionEngine
         CompactionEvent evt,
         CancellationToken cancellationToken) =>
         context.Publisher is null
-            ? ValueTask.CompletedTask
+            ? RecordLifecycle(context, evt)
             : new ValueTask(context.Publisher.CommitAndPublishAsync(
                 new ThreadKey(context.Thread.SessionId, context.Thread.Id),
                 evt,
                 cancellationToken).AsTask());
+
+    private static ValueTask RecordLifecycle(ThreadCompactionContext context, CompactionEvent evt)
+    {
+        context.LifecycleSink?.Add(evt);
+        return ValueTask.CompletedTask;
+    }
 
     private static string GetStrategyKind(CompactionStrategy strategy) => strategy switch
     {
@@ -554,6 +567,7 @@ public sealed class ThreadCompactionEngine : IThreadCompactionEngine
 
     private static string? GetSummary(PreparedThreadCompaction prepared) =>
         prepared.Checkpoint.ReplacementMessages
+            .Where(static message => message.AdditionalProperties?.ContainsKey(CompactionEvidence.PriorSummaryKey) == true)
             .SelectMany(static message => message.Contents)
             .OfType<TextContent>()
             .Select(static content => content.Text)

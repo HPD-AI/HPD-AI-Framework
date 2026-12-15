@@ -104,16 +104,28 @@ public sealed class CompactionMiddleware : IAgentMiddleware
             context,
             specification,
             cancellationToken).ConfigureAwait(false);
+        var lifecycle = new List<AgentEvent>();
         var engineContext = new ThreadCompactionContext(
             context.TargetThread,
             context.TargetThread.Messages,
             Publisher: null,
             SummarizerClient: chatLease?.Client,
             SummarizerOptions: CreateSummarizerOptions(chatLease?.Handle.ResolvedConfig as ChatClientConfig),
-            SummarizerIdentity: chatLease?.Handle.ExecutionIdentity);
-        var prepared = await Engine.PrepareAsync(engineContext, specification, cancellationToken)
+            SummarizerIdentity: chatLease?.Handle.ExecutionIdentity)
+        {
+            LifecycleSink = lifecycle
+        };
+        // Fork compaction always fails the fork on error: the engine's exception propagates.
+        var result = await Engine.ExecuteAsync(
+                engineContext,
+                specification,
+                context.AgentName,
+                iteration: 0,
+                CompactionOrigin.Fork,
+                CompactionContinuation.Continue,
+                cancellationToken)
             .ConfigureAwait(false);
-        if (prepared is null)
+        if (result.Compaction is not { } prepared)
             return;
 
         context.TargetThread.Messages.Clear();
@@ -121,7 +133,7 @@ public sealed class CompactionMiddleware : IAgentMiddleware
         context.HistoricalEvents = ThreadJournalEncoder.Encode(
             context.TargetThread,
             prepared.ResultingMessages,
-            [prepared.Checkpoint])
+            [prepared.Checkpoint, .. lifecycle])
             .Where(static evt => evt is not ThreadCreatedEvent and not ThreadUpdatedEvent and
                 not ThreadMiddlewareStateCommittedEvent)
             .ToArray();
