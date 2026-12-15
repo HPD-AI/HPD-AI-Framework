@@ -172,7 +172,9 @@ public sealed class ThreadCompactionEngineTests
                 content.GetType() == typeof(FunctionResultContent) ||
                 content.GetType() == typeof(TestInputRequestContent) ||
                 content.GetType() == typeof(TestInputResponseContent));
-        prepared!.ResultingMessages.Should().ContainSingle().Which.Text.Should().Be("Continuation handoff");
+        // The system instruction is not compacted and stays ahead of the handoff.
+        prepared!.ResultingMessages.Select(static m => m.Text).Should().Equal("You are the coding agent.", "Continuation handoff");
+        prepared.CompactedMessageIds.Should().NotContain("message-0");
     }
 
     [Fact]
@@ -484,6 +486,50 @@ public sealed class ThreadCompactionEngineTests
         var replay = ThreadProjector.Project("session", "thread", events, ThreadProjectionPurpose.ModelContext);
 
         replay.Messages.Select(static m => m.MessageId).Should().Equal(prepared.ResultingMessages.Select(static m => m.MessageId));
+    }
+
+    // A system message is not compactable, but it must not vanish when the result replaces the history.
+    [Fact]
+    public async Task SystemMessages_SurviveCompactionInPlace()
+    {
+        var thread = CreateThread(4);
+        var system = new ChatMessage(ChatRole.System, "be brief") { MessageId = "system-0" };
+        thread.Messages.Insert(0, system);
+
+        var prepared = await new ThreadCompactionEngine().PrepareAsync(
+            new ThreadCompactionContext(thread, thread.Messages, null, null),
+            RemoveAtHead() with { Preservation = new PreservePreviousTurns(1) });
+
+        prepared!.ResultingMessages.Select(static m => m.MessageId)
+            .Should().Equal("system-0", "message-2", "message-3");
+        prepared.CompactedMessageIds.Should().NotContain("system-0");
+
+        await new ThreadCompactionEngine().CommitAsync(
+            new ThreadCompactionContext(thread, thread.Messages, null, null), prepared);
+        thread.Messages.Select(static m => m.MessageId).Should().Equal("system-0", "message-2", "message-3");
+    }
+
+    // The loop list handed to the engine is provider-bound (projected, plus uncommitted run messages).
+    // Committing must apply the checkpoint to the thread's own history, not adopt that list.
+    [Fact]
+    public async Task Commit_DoesNotAdoptTheProviderBoundProjectionAsThreadHistory()
+    {
+        var thread = CreateThread(4);
+        var projected = thread.Messages
+            .Select(static m => new ChatMessage(m.Role, "PROJECTED " + m.Text)
+            {
+                MessageId = m.MessageId, CreatedAt = m.CreatedAt, AdditionalProperties = m.AdditionalProperties
+            })
+            .Append(new ChatMessage(ChatRole.User, "uncommitted") { MessageId = "run-only", AdditionalProperties = new() { ["hpd.messageTurnId"] = "turn-1" } })
+            .ToList();
+        var context = new ThreadCompactionContext(thread, projected, null, null);
+        var prepared = await new ThreadCompactionEngine().PrepareAsync(
+            context, RemoveAtHead() with { Preservation = new PreservePreviousTurns(1) });
+
+        await new ThreadCompactionEngine().CommitAsync(context, prepared!);
+
+        thread.Messages.Select(static m => m.MessageId).Should().Equal("message-2", "message-3");
+        thread.Messages.Select(static m => m.Text).Should().NotContain(text => text.StartsWith("PROJECTED"));
     }
 
     private static CompactionSpecification RemoveAtHead() => new()

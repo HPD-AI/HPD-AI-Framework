@@ -59,6 +59,33 @@ public sealed class CompactionMiddlewareTests
         await act.Should().ThrowAsync<OperationCanceledException>();
     }
 
+    // A turn is a user-delimited unit of real input; injected and carried copies are not turns.
+    [Fact]
+    public async Task TurnCount_IgnoresInjectedAndCarriedUserMessages()
+    {
+        var engine = new ScriptedEngine();
+        var injected = new ChatMessage(ChatRole.User, "context") { MessageId = "ctx" }
+            .WithPolicy(AgentMessageSource.RuntimeContext, AgentMessageVisibility.Hidden, AgentMessagePersistence.ModelContextOnly);
+        var carried = new ChatMessage(ChatRole.User, "carried")
+        {
+            MessageId = "carried",
+            AdditionalProperties = new() { [ThreadCompactionEngine.CarriedUserMessageKey] = true }
+        };
+        var messages = new List<ChatMessage>
+        {
+            carried, injected, new ChatMessage(ChatRole.User, "real") { MessageId = "real" }
+        };
+        var (middleware, context, _) = Create(engine, new AutomaticCompactionPolicy
+        {
+            Trigger = new TurnCountCompactionTrigger(2),
+            Compaction = Removal()
+        }, messages);
+
+        await middleware.BeforeIterationAsync(context, default);
+
+        engine.ExecuteCalls.Should().Be(0);
+    }
+
     // 038 defect 12: fork compaction must write Started and Completed into the target's historical events.
     [Fact]
     public async Task ForkCompaction_WritesLifecycleEventsAfterTheCheckpoint()

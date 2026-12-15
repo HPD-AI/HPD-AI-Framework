@@ -162,7 +162,10 @@ public sealed class CompactionMiddleware : IAgentMiddleware
         var anonymous = 0;
         foreach (var message in messages)
         {
-            if (message.Role != ChatRole.User)
+            // A turn is user-delimited real input: injected context and carried copies do not start one.
+            if (message.Role != ChatRole.User ||
+                message.GetSource() != AgentMessageSource.UserInput ||
+                message.AdditionalProperties?.ContainsKey(ThreadCompactionEngine.CarriedUserMessageKey) == true)
                 continue;
             if (message.AdditionalProperties?.TryGetValue<string>("hpd.messageTurnId", out var turnId) == true &&
                 !string.IsNullOrWhiteSpace(turnId))

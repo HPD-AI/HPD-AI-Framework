@@ -265,10 +265,7 @@ public sealed class ThreadCompactionEngine : IThreadCompactionEngine
         // The checkpoint replaces the compacted range with the summary and then the carried copies, so a
         // journal replay yields the same order as the committed thread and the request ends on user or tool material.
         ChatMessage[] replacements = (summary is null ? Enumerable.Empty<ChatMessage>() : [summary.Message]).Concat(carriedCopies).ToArray();
-        var result = replacements
-            .Concat(preserved)
-            .Concat(afterPoint)
-            .ToList();
+        var result = ReplaceRange(context.ModelHistory, selected, replacements);
 
         var compactionId = Guid.NewGuid().ToString("N");
         var checkpoint = (ThreadHistoryCompactionCheckpointEvent)ThreadEventFactory
@@ -324,10 +321,46 @@ public sealed class ThreadCompactionEngine : IThreadCompactionEngine
             committed = result.CommittedEvents[0];
         }
 
+        // The model history is provider-bound (projected, plus uncommitted run messages); the thread keeps its
+        // own stored history, to which only the checkpoint's replacement is applied, as a journal replay does.
+        var stored = ReplaceRange(
+            context.Thread.Messages,
+            context.Thread.Messages.Where(message => message.MessageId is { } id &&
+                compaction.CompactedMessageIds.Contains(id)).ToList(),
+            compaction.Checkpoint.ReplacementMessages);
         context.Thread.Messages.Clear();
-        context.Thread.Messages.AddRange(compaction.ResultingMessages);
+        context.Thread.Messages.AddRange(stored);
         context.Thread.LastActivity = DateTime.UtcNow;
         return new ThreadCompactionCommitResult(compaction, committed);
+    }
+
+    /// <summary>
+    /// Removes the compacted messages from the full list and inserts the replacements where the first of them stood.
+    /// Messages that are not compactable (system messages) and everything not selected keep their place.
+    /// </summary>
+    private static List<ChatMessage> ReplaceRange(
+        IReadOnlyList<ChatMessage> all,
+        IReadOnlyCollection<ChatMessage> removed,
+        IReadOnlyList<ChatMessage> replacements)
+    {
+        var removedSet = new HashSet<ChatMessage>(removed, ReferenceEqualityComparer.Instance);
+        var result = new List<ChatMessage>(all.Count);
+        // With nothing to remove there is no position to insert at, as in journal replay.
+        var inserted = removedSet.Count == 0;
+        foreach (var message in all)
+        {
+            if (removedSet.Contains(message))
+            {
+                if (!inserted)
+                {
+                    result.AddRange(replacements);
+                    inserted = true;
+                }
+                continue;
+            }
+            result.Add(message);
+        }
+        return result;
     }
 
     private static void ValidateSpecification(CompactionSpecification specification)
@@ -503,16 +536,23 @@ public sealed class ThreadCompactionEngine : IThreadCompactionEngine
         or InputRequestContent
         or InputResponseContent;
 
-    private static ChatMessage CloneCarriedUserMessage(ChatMessage source) =>
-        new(source.Role, source.Contents.ToArray())
+    /// <summary>Marks a user message copied forward by user-message preservation; it is not a turn of its own.</summary>
+    internal const string CarriedUserMessageKey = "hpd.compactionCarried";
+
+    private static ChatMessage CloneCarriedUserMessage(ChatMessage source)
+    {
+        var copy = new ChatMessage(source.Role, source.Contents.ToArray())
         {
             MessageId = Guid.NewGuid().ToString("N"),
             AuthorName = source.AuthorName,
             CreatedAt = DateTimeOffset.UtcNow,
             AdditionalProperties = source.AdditionalProperties is null
-                ? null
+                ? new AdditionalPropertiesDictionary()
                 : new AdditionalPropertiesDictionary(source.AdditionalProperties)
         };
+        copy.AdditionalProperties[CarriedUserMessageKey] = true;
+        return copy;
+    }
 
     private static void EnsureMessageIdentity(IEnumerable<ChatMessage> messages)
     {
