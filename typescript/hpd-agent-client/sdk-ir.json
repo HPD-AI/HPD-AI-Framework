@@ -1,8 +1,8 @@
 {
   "irVersion": "1.0",
   "generatorVersion": "0.1.0",
-  "sourceOpenApiSha256": "sha256:a4faa1faaeb5e8da556e60a051677988d84cd84e2230f40e825bf5fee38acb66",
-  "eventDigest": "38d01cd25c47328591c1a52eeacf3c55447ebc1a41113fc294589bfd9128d58c",
+  "sourceOpenApiSha256": "sha256:ec6b2edc5b6e2c579ed157dd8cff32a83b65d2cc441ea53bb5445c23e421f56c",
+  "eventDigest": "9dd0629ad4541ebd02273e53436a47fae1997d26605c5fa408b88993bc6ae375",
   "inputDigest": "sha256:6601e6f18271d0f5d8ef8d892588718b871a52a093a10a0044a8c2b63d3fe093",
   "api": {
     "title": "HPD Agent API",
@@ -6951,6 +6951,27 @@
               "kind": "reference",
               "nullable": true,
               "reference": "#/components/schemas/CompactionPreservation"
+            }
+          },
+          {
+            "name": "toolResults",
+            "required": false,
+            "type": {
+              "kind": "union",
+              "nullable": true,
+              "composition": "oneOf",
+              "branches": [
+                {
+                  "kind": "primitive",
+                  "primitive": "null",
+                  "nullable": false
+                },
+                {
+                  "kind": "reference",
+                  "nullable": false,
+                  "reference": "#/components/schemas/ToolResultReduction"
+                }
+              ]
             }
           },
           {
@@ -15603,6 +15624,97 @@
             }
           },
           {
+            "name": "toolResultsReduced",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "integer",
+              "format": "int32",
+              "nullable": true,
+              "annotations": {
+                "pattern": "^-?(?:0|[1-9]\\d*)$"
+              }
+            }
+          },
+          {
+            "name": "toolResultTokensSaved",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "integer",
+              "format": "int64",
+              "nullable": true,
+              "annotations": {
+                "pattern": "^-?(?:0|[1-9]\\d*)$"
+              }
+            }
+          },
+          {
+            "name": "repeated",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "boolean",
+              "nullable": true,
+              "annotations": {
+                "default": false
+              }
+            }
+          },
+          {
+            "name": "measurementBefore",
+            "required": false,
+            "type": {
+              "kind": "reference",
+              "nullable": true,
+              "reference": "#/components/schemas/Inline_HPD.Agent.CompactionEvent_measurementBefore"
+            }
+          },
+          {
+            "name": "measurementAfter",
+            "required": false,
+            "type": {
+              "kind": "reference",
+              "nullable": true,
+              "reference": "#/components/schemas/Inline_HPD.Agent.CompactionEvent_measurementAfter"
+            }
+          },
+          {
+            "name": "model",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": true
+            }
+          },
+          {
+            "name": "usableBudgetTokens",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "integer",
+              "format": "int64",
+              "nullable": true,
+              "annotations": {
+                "pattern": "^-?(?:0|[1-9]\\d*)$"
+              }
+            }
+          },
+          {
+            "name": "groupsCompacted",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "integer",
+              "format": "int32",
+              "nullable": true,
+              "annotations": {
+                "pattern": "^-?(?:0|[1-9]\\d*)$"
+              }
+            }
+          },
+          {
             "name": "eventId",
             "required": false,
             "type": {
@@ -15791,7 +15903,7 @@
         ],
         "objectModel": true,
         "annotations": {
-          "x-hpd-event-contract-digest": "6ecac476a4a6e2b3875516477130a4e9544bcff7730e80819c53a4c22d5644e7",
+          "x-hpd-event-contract-digest": "3c4f3d8821b43a829daf0311e4f6c7eaaf951c847e2d0cd50804955f5733e995",
           "x-hpd-event-discriminator": "COMPACTION",
           "x-hpd-event-durability": "Durable",
           "x-hpd-event-family": "thread",
@@ -48573,6 +48685,15 @@
             }
           },
           {
+            "name": "toolResults",
+            "required": false,
+            "type": {
+              "kind": "reference",
+              "nullable": true,
+              "reference": "#/components/schemas/Inline_AutomaticCompactionPolicy_compaction_toolResults"
+            }
+          },
+          {
             "name": "strategy",
             "required": true,
             "type": {
@@ -49434,6 +49555,42 @@
               "kind": "primitive",
               "primitive": "integer",
               "nullable": true
+            }
+          }
+        ],
+        "objectModel": true
+      }
+    },
+    {
+      "componentId": "Inline_AutomaticCompactionPolicy_compaction_toolResults",
+      "schema": {
+        "kind": "object",
+        "nullable": true,
+        "properties": [
+          {
+            "name": "recentToolCallGroups",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "integer",
+              "format": "int32",
+              "nullable": true,
+              "annotations": {
+                "pattern": "^-?(?:0|[1-9]\\d*)$"
+              }
+            }
+          },
+          {
+            "name": "maxResultTokens",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "integer",
+              "format": "int32",
+              "nullable": true,
+              "annotations": {
+                "pattern": "^-?(?:0|[1-9]\\d*)$"
+              }
             }
           }
         ],
@@ -50640,6 +50797,15 @@
             }
           },
           {
+            "name": "toolResults",
+            "required": false,
+            "type": {
+              "kind": "reference",
+              "nullable": true,
+              "reference": "#/components/schemas/Inline_CompactionRunPolicy_automatic_compaction_toolResults"
+            }
+          },
+          {
             "name": "strategy",
             "required": true,
             "type": {
@@ -51501,6 +51667,42 @@
               "kind": "primitive",
               "primitive": "integer",
               "nullable": true
+            }
+          }
+        ],
+        "objectModel": true
+      }
+    },
+    {
+      "componentId": "Inline_CompactionRunPolicy_automatic_compaction_toolResults",
+      "schema": {
+        "kind": "object",
+        "nullable": true,
+        "properties": [
+          {
+            "name": "recentToolCallGroups",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "integer",
+              "format": "int32",
+              "nullable": true,
+              "annotations": {
+                "pattern": "^-?(?:0|[1-9]\\d*)$"
+              }
+            }
+          },
+          {
+            "name": "maxResultTokens",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "integer",
+              "format": "int32",
+              "nullable": true,
+              "annotations": {
+                "pattern": "^-?(?:0|[1-9]\\d*)$"
+              }
             }
           }
         ],
@@ -56733,6 +56935,15 @@
             }
           },
           {
+            "name": "toolResults",
+            "required": false,
+            "type": {
+              "kind": "reference",
+              "nullable": true,
+              "reference": "#/components/schemas/Inline_HPD.Agent.CompactThreadInputEvent_request_compaction_toolResults"
+            }
+          },
+          {
             "name": "strategy",
             "required": true,
             "type": {
@@ -57596,6 +57807,124 @@
               "nullable": true
             }
           }
+        ],
+        "objectModel": true
+      }
+    },
+    {
+      "componentId": "Inline_HPD.Agent.CompactThreadInputEvent_request_compaction_toolResults",
+      "schema": {
+        "kind": "object",
+        "nullable": true,
+        "properties": [
+          {
+            "name": "recentToolCallGroups",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "integer",
+              "format": "int32",
+              "nullable": true,
+              "annotations": {
+                "pattern": "^-?(?:0|[1-9]\\d*)$"
+              }
+            }
+          },
+          {
+            "name": "maxResultTokens",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "integer",
+              "format": "int32",
+              "nullable": true,
+              "annotations": {
+                "pattern": "^-?(?:0|[1-9]\\d*)$"
+              }
+            }
+          }
+        ],
+        "objectModel": true
+      }
+    },
+    {
+      "componentId": "Inline_HPD.Agent.CompactionEvent_measurementAfter",
+      "schema": {
+        "kind": "object",
+        "nullable": true,
+        "properties": [
+          {
+            "name": "tokens",
+            "required": true,
+            "type": {
+              "kind": "primitive",
+              "primitive": "integer",
+              "format": "int64",
+              "nullable": false,
+              "annotations": {
+                "pattern": "^-?(?:0|[1-9]\\d*)$"
+              }
+            }
+          },
+          {
+            "name": "confidence",
+            "required": true,
+            "type": {
+              "kind": "enum",
+              "nullable": false,
+              "enumValues": [
+                "anchored",
+                "counted",
+                "estimated",
+                "conservative"
+              ]
+            }
+          }
+        ],
+        "requiredProperties": [
+          "confidence",
+          "tokens"
+        ],
+        "objectModel": true
+      }
+    },
+    {
+      "componentId": "Inline_HPD.Agent.CompactionEvent_measurementBefore",
+      "schema": {
+        "kind": "object",
+        "nullable": true,
+        "properties": [
+          {
+            "name": "tokens",
+            "required": true,
+            "type": {
+              "kind": "primitive",
+              "primitive": "integer",
+              "format": "int64",
+              "nullable": false,
+              "annotations": {
+                "pattern": "^-?(?:0|[1-9]\\d*)$"
+              }
+            }
+          },
+          {
+            "name": "confidence",
+            "required": true,
+            "type": {
+              "kind": "enum",
+              "nullable": false,
+              "enumValues": [
+                "anchored",
+                "counted",
+                "estimated",
+                "conservative"
+              ]
+            }
+          }
+        ],
+        "requiredProperties": [
+          "confidence",
+          "tokens"
         ],
         "objectModel": true
       }
@@ -96310,6 +96639,15 @@
             }
           },
           {
+            "name": "toolResults",
+            "required": false,
+            "type": {
+              "kind": "reference",
+              "nullable": true,
+              "reference": "#/components/schemas/Inline_HPD.Agent.SubAgentCreationAdvancedEvent_record_request_handoffCompaction_toolResults"
+            }
+          },
+          {
             "name": "strategy",
             "required": true,
             "type": {
@@ -97178,6 +97516,42 @@
       }
     },
     {
+      "componentId": "Inline_HPD.Agent.SubAgentCreationAdvancedEvent_record_request_handoffCompaction_toolResults",
+      "schema": {
+        "kind": "object",
+        "nullable": true,
+        "properties": [
+          {
+            "name": "recentToolCallGroups",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "integer",
+              "format": "int32",
+              "nullable": true,
+              "annotations": {
+                "pattern": "^-?(?:0|[1-9]\\d*)$"
+              }
+            }
+          },
+          {
+            "name": "maxResultTokens",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "integer",
+              "format": "int32",
+              "nullable": true,
+              "annotations": {
+                "pattern": "^-?(?:0|[1-9]\\d*)$"
+              }
+            }
+          }
+        ],
+        "objectModel": true
+      }
+    },
+    {
       "componentId": "Inline_HPD.Agent.SubAgentCreationReservedEvent_record",
       "schema": {
         "kind": "object",
@@ -97665,6 +98039,15 @@
                   }
                 }
               }
+            }
+          },
+          {
+            "name": "toolResults",
+            "required": false,
+            "type": {
+              "kind": "reference",
+              "nullable": true,
+              "reference": "#/components/schemas/Inline_HPD.Agent.SubAgentCreationReservedEvent_record_request_handoffCompaction_toolResults"
             }
           },
           {
@@ -98529,6 +98912,42 @@
               "kind": "primitive",
               "primitive": "integer",
               "nullable": true
+            }
+          }
+        ],
+        "objectModel": true
+      }
+    },
+    {
+      "componentId": "Inline_HPD.Agent.SubAgentCreationReservedEvent_record_request_handoffCompaction_toolResults",
+      "schema": {
+        "kind": "object",
+        "nullable": true,
+        "properties": [
+          {
+            "name": "recentToolCallGroups",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "integer",
+              "format": "int32",
+              "nullable": true,
+              "annotations": {
+                "pattern": "^-?(?:0|[1-9]\\d*)$"
+              }
+            }
+          },
+          {
+            "name": "maxResultTokens",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "integer",
+              "format": "int32",
+              "nullable": true,
+              "annotations": {
+                "pattern": "^-?(?:0|[1-9]\\d*)$"
+              }
             }
           }
         ],
@@ -166510,6 +166929,14 @@
             }
           },
           {
+            "name": "toolResults",
+            "required": false,
+            "type": {
+              "kind": "any-json",
+              "nullable": true
+            }
+          },
+          {
             "name": "strategy",
             "required": true,
             "type": {
@@ -167194,6 +167621,15 @@
                   }
                 }
               }
+            }
+          },
+          {
+            "name": "toolResults",
+            "required": false,
+            "type": {
+              "kind": "reference",
+              "nullable": true,
+              "reference": "#/components/schemas/Inline_SubAgentRunConfigCollection_Item_descendantDefaults_compaction_automatic_compaction_toolResults"
             }
           },
           {
@@ -168065,6 +168501,42 @@
       }
     },
     {
+      "componentId": "Inline_SubAgentRunConfigCollection_Item_descendantDefaults_compaction_automatic_compaction_toolResults",
+      "schema": {
+        "kind": "object",
+        "nullable": true,
+        "properties": [
+          {
+            "name": "recentToolCallGroups",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "integer",
+              "format": "int32",
+              "nullable": true,
+              "annotations": {
+                "pattern": "^-?(?:0|[1-9]\\d*)$"
+              }
+            }
+          },
+          {
+            "name": "maxResultTokens",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "integer",
+              "format": "int32",
+              "nullable": true,
+              "annotations": {
+                "pattern": "^-?(?:0|[1-9]\\d*)$"
+              }
+            }
+          }
+        ],
+        "objectModel": true
+      }
+    },
+    {
       "componentId": "Inline_SubAgentRunConfigCollection_Item_descendantDefaults_compaction_automatic_target_anyOf_0",
       "schema": {
         "kind": "object",
@@ -168420,6 +168892,15 @@
                   }
                 }
               }
+            }
+          },
+          {
+            "name": "toolResults",
+            "required": false,
+            "type": {
+              "kind": "reference",
+              "nullable": true,
+              "reference": "#/components/schemas/Inline_SubAgentRunConfigCollection_Item_descendantDefaults_handoffCompaction_toolResults"
             }
           },
           {
@@ -169291,6 +169772,42 @@
       }
     },
     {
+      "componentId": "Inline_SubAgentRunConfigCollection_Item_descendantDefaults_handoffCompaction_toolResults",
+      "schema": {
+        "kind": "object",
+        "nullable": true,
+        "properties": [
+          {
+            "name": "recentToolCallGroups",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "integer",
+              "format": "int32",
+              "nullable": true,
+              "annotations": {
+                "pattern": "^-?(?:0|[1-9]\\d*)$"
+              }
+            }
+          },
+          {
+            "name": "maxResultTokens",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "integer",
+              "format": "int32",
+              "nullable": true,
+              "annotations": {
+                "pattern": "^-?(?:0|[1-9]\\d*)$"
+              }
+            }
+          }
+        ],
+        "objectModel": true
+      }
+    },
+    {
       "componentId": "Inline_SubAgentRunConfigCollection_Item_descendantDefaults_harnesses_Item",
       "schema": {
         "kind": "object",
@@ -169806,6 +170323,15 @@
                   }
                 }
               }
+            }
+          },
+          {
+            "name": "toolResults",
+            "required": false,
+            "type": {
+              "kind": "reference",
+              "nullable": true,
+              "reference": "#/components/schemas/Inline_SubAgentRunConfigCollection_Item_handoffCompaction_toolResults"
             }
           },
           {
@@ -170670,6 +171196,42 @@
               "kind": "primitive",
               "primitive": "integer",
               "nullable": true
+            }
+          }
+        ],
+        "objectModel": true
+      }
+    },
+    {
+      "componentId": "Inline_SubAgentRunConfigCollection_Item_handoffCompaction_toolResults",
+      "schema": {
+        "kind": "object",
+        "nullable": true,
+        "properties": [
+          {
+            "name": "recentToolCallGroups",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "integer",
+              "format": "int32",
+              "nullable": true,
+              "annotations": {
+                "pattern": "^-?(?:0|[1-9]\\d*)$"
+              }
+            }
+          },
+          {
+            "name": "maxResultTokens",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "integer",
+              "format": "int32",
+              "nullable": true,
+              "annotations": {
+                "pattern": "^-?(?:0|[1-9]\\d*)$"
+              }
             }
           }
         ],
@@ -188665,6 +189227,42 @@
               "kind": "primitive",
               "primitive": "boolean",
               "nullable": true
+            }
+          }
+        ],
+        "objectModel": true
+      }
+    },
+    {
+      "componentId": "ToolResultReduction",
+      "schema": {
+        "kind": "object",
+        "nullable": true,
+        "properties": [
+          {
+            "name": "recentToolCallGroups",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "integer",
+              "format": "int32",
+              "nullable": true,
+              "annotations": {
+                "pattern": "^-?(?:0|[1-9]\\d*)$"
+              }
+            }
+          },
+          {
+            "name": "maxResultTokens",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "integer",
+              "format": "int32",
+              "nullable": true,
+              "annotations": {
+                "pattern": "^-?(?:0|[1-9]\\d*)$"
+              }
             }
           }
         ],

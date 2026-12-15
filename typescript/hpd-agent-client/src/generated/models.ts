@@ -850,6 +850,7 @@ export interface CompactionRunPolicy {
 export interface CompactionSpecification {
   point: CompactionPoint;
   preservation?: CompactionPreservation | null;
+  toolResults?: null | ToolResultReduction;
   strategy: CompactionStrategy;
 }
 
@@ -1775,6 +1776,14 @@ export interface HPDAgentCompactionEvent {
   continuation?: number | null;
   origin?: number | null;
   summarizer?: InlineHPDAgentCompactionEventSummarizer | null;
+  toolResultsReduced?: number | null;
+  toolResultTokensSaved?: number | null;
+  repeated?: boolean | null;
+  measurementBefore?: InlineHPDAgentCompactionEventMeasurementBefore | null;
+  measurementAfter?: InlineHPDAgentCompactionEventMeasurementAfter | null;
+  model?: string | null;
+  usableBudgetTokens?: number | null;
+  groupsCompacted?: number | null;
   eventId?: string | null;
   threadSequenceNumber?: number | null;
   sessionId?: string | null;
@@ -5296,6 +5305,7 @@ export interface InlineAgentToolsRunConfigClientInputContextItem {
 export interface InlineAutomaticCompactionPolicyCompaction {
   point: InlineAutomaticCompactionPolicyCompactionPointAnyOf0 | InlineAutomaticCompactionPolicyCompactionPointAnyOf1 | InlineAutomaticCompactionPolicyCompactionPointAnyOf2;
   preservation?: InlineAutomaticCompactionPolicyCompactionPreservationAnyOf0 | InlineAutomaticCompactionPolicyCompactionPreservationAnyOf1 | InlineAutomaticCompactionPolicyCompactionPreservationAnyOf2 | null;
+  toolResults?: InlineAutomaticCompactionPolicyCompactionToolResults | null;
   strategy: InlineAutomaticCompactionPolicyCompactionStrategyAnyOf0 | InlineAutomaticCompactionPolicyCompactionStrategyAnyOf1;
 }
 
@@ -5403,6 +5413,11 @@ export interface InlineAutomaticCompactionPolicyCompactionStrategyAnyOf1Summariz
 export interface InlineAutomaticCompactionPolicyCompactionStrategyAnyOf1SummarizerReasoning {
   effort?: number | null;
   output?: number | null;
+}
+
+export interface InlineAutomaticCompactionPolicyCompactionToolResults {
+  recentToolCallGroups?: number | null;
+  maxResultTokens?: number | null;
 }
 
 export interface InlineAutomaticCompactionPolicyTargetAnyOf0 {
@@ -5552,6 +5567,7 @@ export interface InlineCompactionRunPolicyAutomatic {
 export interface InlineCompactionRunPolicyAutomaticCompaction {
   point: InlineCompactionRunPolicyAutomaticCompactionPointAnyOf0 | InlineCompactionRunPolicyAutomaticCompactionPointAnyOf1 | InlineCompactionRunPolicyAutomaticCompactionPointAnyOf2;
   preservation?: InlineCompactionRunPolicyAutomaticCompactionPreservationAnyOf0 | InlineCompactionRunPolicyAutomaticCompactionPreservationAnyOf1 | InlineCompactionRunPolicyAutomaticCompactionPreservationAnyOf2 | null;
+  toolResults?: InlineCompactionRunPolicyAutomaticCompactionToolResults | null;
   strategy: InlineCompactionRunPolicyAutomaticCompactionStrategyAnyOf0 | InlineCompactionRunPolicyAutomaticCompactionStrategyAnyOf1;
 }
 
@@ -5659,6 +5675,11 @@ export interface InlineCompactionRunPolicyAutomaticCompactionStrategyAnyOf1Summa
 export interface InlineCompactionRunPolicyAutomaticCompactionStrategyAnyOf1SummarizerReasoning {
   effort?: number | null;
   output?: number | null;
+}
+
+export interface InlineCompactionRunPolicyAutomaticCompactionToolResults {
+  recentToolCallGroups?: number | null;
+  maxResultTokens?: number | null;
 }
 
 export interface InlineCompactionRunPolicyAutomaticTargetAnyOf0 {
@@ -6327,6 +6348,7 @@ export interface InlineHPDAgentCompactThreadInputEventRequest {
 export interface InlineHPDAgentCompactThreadInputEventRequestCompaction {
   point: InlineHPDAgentCompactThreadInputEventRequestCompactionPointAnyOf0 | InlineHPDAgentCompactThreadInputEventRequestCompactionPointAnyOf1 | InlineHPDAgentCompactThreadInputEventRequestCompactionPointAnyOf2;
   preservation?: InlineHPDAgentCompactThreadInputEventRequestCompactionPreservationAnyOf0 | InlineHPDAgentCompactThreadInputEventRequestCompactionPreservationAnyOf1 | InlineHPDAgentCompactThreadInputEventRequestCompactionPreservationAnyOf2 | null;
+  toolResults?: InlineHPDAgentCompactThreadInputEventRequestCompactionToolResults | null;
   strategy: InlineHPDAgentCompactThreadInputEventRequestCompactionStrategyAnyOf0 | InlineHPDAgentCompactThreadInputEventRequestCompactionStrategyAnyOf1;
 }
 
@@ -6434,6 +6456,21 @@ export interface InlineHPDAgentCompactThreadInputEventRequestCompactionStrategyA
 export interface InlineHPDAgentCompactThreadInputEventRequestCompactionStrategyAnyOf1SummarizerReasoning {
   effort?: number | null;
   output?: number | null;
+}
+
+export interface InlineHPDAgentCompactThreadInputEventRequestCompactionToolResults {
+  recentToolCallGroups?: number | null;
+  maxResultTokens?: number | null;
+}
+
+export interface InlineHPDAgentCompactionEventMeasurementAfter {
+  tokens: number;
+  confidence: "anchored" | "counted" | "estimated" | "conservative";
+}
+
+export interface InlineHPDAgentCompactionEventMeasurementBefore {
+  tokens: number;
+  confidence: "anchored" | "counted" | "estimated" | "conservative";
 }
 
 export interface InlineHPDAgentCompactionEventSummarizer {
@@ -11029,6 +11066,7 @@ export interface InlineHPDAgentSubAgentCreationAdvancedEventRecordRequestContext
 export interface InlineHPDAgentSubAgentCreationAdvancedEventRecordRequestHandoffCompaction {
   point: InlineHPDAgentSubAgentCreationAdvancedEventRecordRequestHandoffCompactionPointAnyOf0 | InlineHPDAgentSubAgentCreationAdvancedEventRecordRequestHandoffCompactionPointAnyOf1 | InlineHPDAgentSubAgentCreationAdvancedEventRecordRequestHandoffCompactionPointAnyOf2;
   preservation?: InlineHPDAgentSubAgentCreationAdvancedEventRecordRequestHandoffCompactionPreservationAnyOf0 | InlineHPDAgentSubAgentCreationAdvancedEventRecordRequestHandoffCompactionPreservationAnyOf1 | InlineHPDAgentSubAgentCreationAdvancedEventRecordRequestHandoffCompactionPreservationAnyOf2 | null;
+  toolResults?: InlineHPDAgentSubAgentCreationAdvancedEventRecordRequestHandoffCompactionToolResults | null;
   strategy: InlineHPDAgentSubAgentCreationAdvancedEventRecordRequestHandoffCompactionStrategyAnyOf0 | InlineHPDAgentSubAgentCreationAdvancedEventRecordRequestHandoffCompactionStrategyAnyOf1;
 }
 
@@ -11138,6 +11176,11 @@ export interface InlineHPDAgentSubAgentCreationAdvancedEventRecordRequestHandoff
   output?: number | null;
 }
 
+export interface InlineHPDAgentSubAgentCreationAdvancedEventRecordRequestHandoffCompactionToolResults {
+  recentToolCallGroups?: number | null;
+  maxResultTokens?: number | null;
+}
+
 export interface InlineHPDAgentSubAgentCreationReservedEventRecord {
   key: InlineHPDAgentSubAgentCreationReservedEventRecordKey;
   request: InlineHPDAgentSubAgentCreationReservedEventRecordRequest;
@@ -11199,6 +11242,7 @@ export interface InlineHPDAgentSubAgentCreationReservedEventRecordRequestContext
 export interface InlineHPDAgentSubAgentCreationReservedEventRecordRequestHandoffCompaction {
   point: InlineHPDAgentSubAgentCreationReservedEventRecordRequestHandoffCompactionPointAnyOf0 | InlineHPDAgentSubAgentCreationReservedEventRecordRequestHandoffCompactionPointAnyOf1 | InlineHPDAgentSubAgentCreationReservedEventRecordRequestHandoffCompactionPointAnyOf2;
   preservation?: InlineHPDAgentSubAgentCreationReservedEventRecordRequestHandoffCompactionPreservationAnyOf0 | InlineHPDAgentSubAgentCreationReservedEventRecordRequestHandoffCompactionPreservationAnyOf1 | InlineHPDAgentSubAgentCreationReservedEventRecordRequestHandoffCompactionPreservationAnyOf2 | null;
+  toolResults?: InlineHPDAgentSubAgentCreationReservedEventRecordRequestHandoffCompactionToolResults | null;
   strategy: InlineHPDAgentSubAgentCreationReservedEventRecordRequestHandoffCompactionStrategyAnyOf0 | InlineHPDAgentSubAgentCreationReservedEventRecordRequestHandoffCompactionStrategyAnyOf1;
 }
 
@@ -11306,6 +11350,11 @@ export interface InlineHPDAgentSubAgentCreationReservedEventRecordRequestHandoff
 export interface InlineHPDAgentSubAgentCreationReservedEventRecordRequestHandoffCompactionStrategyAnyOf1SummarizerReasoning {
   effort?: number | null;
   output?: number | null;
+}
+
+export interface InlineHPDAgentSubAgentCreationReservedEventRecordRequestHandoffCompactionToolResults {
+  recentToolCallGroups?: number | null;
+  maxResultTokens?: number | null;
 }
 
 export interface InlineHPDAgentSubAgentQuestionRaisedEventChild {
@@ -19474,6 +19523,7 @@ export interface InlineSubAgentRunConfigCollectionItemCompactionAutomatic {
 export interface InlineSubAgentRunConfigCollectionItemCompactionAutomaticCompaction {
   point: unknown;
   preservation?: unknown;
+  toolResults?: unknown;
   strategy: unknown;
 }
 
@@ -19551,6 +19601,7 @@ export interface InlineSubAgentRunConfigCollectionItemDescendantDefaultsCompacti
 export interface InlineSubAgentRunConfigCollectionItemDescendantDefaultsCompactionAutomaticCompaction {
   point: InlineSubAgentRunConfigCollectionItemDescendantDefaultsCompactionAutomaticCompactionPointAnyOf0 | InlineSubAgentRunConfigCollectionItemDescendantDefaultsCompactionAutomaticCompactionPointAnyOf1 | InlineSubAgentRunConfigCollectionItemDescendantDefaultsCompactionAutomaticCompactionPointAnyOf2;
   preservation?: InlineSubAgentRunConfigCollectionItemDescendantDefaultsCompactionAutomaticCompactionPreservationAnyOf0 | InlineSubAgentRunConfigCollectionItemDescendantDefaultsCompactionAutomaticCompactionPreservationAnyOf1 | InlineSubAgentRunConfigCollectionItemDescendantDefaultsCompactionAutomaticCompactionPreservationAnyOf2 | null;
+  toolResults?: InlineSubAgentRunConfigCollectionItemDescendantDefaultsCompactionAutomaticCompactionToolResults | null;
   strategy: InlineSubAgentRunConfigCollectionItemDescendantDefaultsCompactionAutomaticCompactionStrategyAnyOf0 | InlineSubAgentRunConfigCollectionItemDescendantDefaultsCompactionAutomaticCompactionStrategyAnyOf1;
 }
 
@@ -19660,6 +19711,11 @@ export interface InlineSubAgentRunConfigCollectionItemDescendantDefaultsCompacti
   output?: number | null;
 }
 
+export interface InlineSubAgentRunConfigCollectionItemDescendantDefaultsCompactionAutomaticCompactionToolResults {
+  recentToolCallGroups?: number | null;
+  maxResultTokens?: number | null;
+}
+
 export interface InlineSubAgentRunConfigCollectionItemDescendantDefaultsCompactionAutomaticTargetAnyOf0 {
   $type?: "contextPercentage" | null;
   percentage: number;
@@ -19702,6 +19758,7 @@ export interface InlineSubAgentRunConfigCollectionItemDescendantDefaultsContext 
 export interface InlineSubAgentRunConfigCollectionItemDescendantDefaultsHandoffCompaction {
   point: InlineSubAgentRunConfigCollectionItemDescendantDefaultsHandoffCompactionPointAnyOf0 | InlineSubAgentRunConfigCollectionItemDescendantDefaultsHandoffCompactionPointAnyOf1 | InlineSubAgentRunConfigCollectionItemDescendantDefaultsHandoffCompactionPointAnyOf2;
   preservation?: InlineSubAgentRunConfigCollectionItemDescendantDefaultsHandoffCompactionPreservationAnyOf0 | InlineSubAgentRunConfigCollectionItemDescendantDefaultsHandoffCompactionPreservationAnyOf1 | InlineSubAgentRunConfigCollectionItemDescendantDefaultsHandoffCompactionPreservationAnyOf2 | null;
+  toolResults?: InlineSubAgentRunConfigCollectionItemDescendantDefaultsHandoffCompactionToolResults | null;
   strategy: InlineSubAgentRunConfigCollectionItemDescendantDefaultsHandoffCompactionStrategyAnyOf0 | InlineSubAgentRunConfigCollectionItemDescendantDefaultsHandoffCompactionStrategyAnyOf1;
 }
 
@@ -19811,6 +19868,11 @@ export interface InlineSubAgentRunConfigCollectionItemDescendantDefaultsHandoffC
   output?: number | null;
 }
 
+export interface InlineSubAgentRunConfigCollectionItemDescendantDefaultsHandoffCompactionToolResults {
+  recentToolCallGroups?: number | null;
+  maxResultTokens?: number | null;
+}
+
 export interface InlineSubAgentRunConfigCollectionItemDescendantDefaultsHarnessesItem {
   name?: string | null;
   config?: unknown;
@@ -19876,6 +19938,7 @@ export interface InlineSubAgentRunConfigCollectionItemGoalsPolicies {
 export interface InlineSubAgentRunConfigCollectionItemHandoffCompaction {
   point: InlineSubAgentRunConfigCollectionItemHandoffCompactionPointAnyOf0 | InlineSubAgentRunConfigCollectionItemHandoffCompactionPointAnyOf1 | InlineSubAgentRunConfigCollectionItemHandoffCompactionPointAnyOf2;
   preservation?: InlineSubAgentRunConfigCollectionItemHandoffCompactionPreservationAnyOf0 | InlineSubAgentRunConfigCollectionItemHandoffCompactionPreservationAnyOf1 | InlineSubAgentRunConfigCollectionItemHandoffCompactionPreservationAnyOf2 | null;
+  toolResults?: InlineSubAgentRunConfigCollectionItemHandoffCompactionToolResults | null;
   strategy: InlineSubAgentRunConfigCollectionItemHandoffCompactionStrategyAnyOf0 | InlineSubAgentRunConfigCollectionItemHandoffCompactionStrategyAnyOf1;
 }
 
@@ -19983,6 +20046,11 @@ export interface InlineSubAgentRunConfigCollectionItemHandoffCompactionStrategyA
 export interface InlineSubAgentRunConfigCollectionItemHandoffCompactionStrategyAnyOf1SummarizerReasoning {
   effort?: number | null;
   output?: number | null;
+}
+
+export interface InlineSubAgentRunConfigCollectionItemHandoffCompactionToolResults {
+  recentToolCallGroups?: number | null;
+  maxResultTokens?: number | null;
 }
 
 export interface InlineSubAgentRunConfigCollectionItemHarnessesItem {
@@ -22059,6 +22127,11 @@ export interface ToolOutputRunPolicy {
   contentRetrievalEnabled?: boolean | null;
   retrievalLimits?: InlineToolOutputRunPolicyRetrievalLimits | null;
   showResultShape?: boolean | null;
+}
+
+export interface ToolResultReduction {
+  recentToolCallGroups?: number | null;
+  maxResultTokens?: number | null;
 }
 
 export interface ToolSelectionConfig {
