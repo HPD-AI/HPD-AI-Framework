@@ -19,13 +19,16 @@ namespace HPD.Agent.Providers.OpenRouter;
 [HpdProviderBackend("platform", ProviderAuthenticationKind.ApiKey, IsDefaultBackend = true, IsDefaultAuthentication = true, DefaultSecretKey = "openrouter:ApiKey")]
 [HpdProviderFamily(ProviderClientFamily.Chat)]
 [HpdProviderFamily(ProviderClientFamily.Decision)]
+[HpdProviderFamily(ProviderClientFamily.ModelCatalog, BindsModelToClient = false)]
 [HpdProviderPayload(ProviderClientFamily.Chat, ProviderPayloadKind.Configuration, typeof(OpenRouterProviderConfig), typeof(OpenRouterJsonContext))]
 [HpdProviderPayload(ProviderClientFamily.Decision, ProviderPayloadKind.Configuration, typeof(OpenRouterProviderConfig), typeof(OpenRouterJsonContext))]
+[HpdProviderPayload(ProviderClientFamily.ModelCatalog, ProviderPayloadKind.Configuration, typeof(OpenRouterProviderConfig), typeof(OpenRouterJsonContext))]
 [HpdProviderSecretAlias("openrouter:ApiKey", "OPENROUTER_API_KEY")]
 internal class OpenRouterProvider :
     IProvider,
     IProviderClientFactory<IChatClient>,
     IProviderClientFactory<IDecisionClient>,
+    IProviderClientFactory<IModelCatalogClient>,
     IProviderSecretAliasProvider
 {
     internal static readonly Uri DefaultEndpoint = new("https://openrouter.ai/api/v1/");
@@ -105,6 +108,27 @@ internal class OpenRouterProvider :
         });
     }
 
+    /// <summary>OpenRouter's own model catalog, read from <c>/models</c> beside the chat route.</summary>
+    ValueTask<ProviderClientConstruction<IModelCatalogClient>> IProviderClientFactory<IModelCatalogClient>.CreateAsync(
+        ProviderClientConstructionContext context,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(context);
+        cancellationToken.ThrowIfCancellationRequested();
+        var config = context.EffectiveConfig;
+        var apiKey = ProviderClientConstructionUtilities.GetRequiredApiKey(context.CredentialBinding);
+        var httpClient = CreateHttpClient(context, apiKey, "hpd-provider-openrouter-models");
+        var endpoint = config.Endpoint ?? DefaultEndpoint;
+        if (!endpoint.AbsoluteUri.EndsWith('/'))
+            endpoint = new Uri(endpoint.AbsoluteUri + "/");
+        return ValueTask.FromResult(new ProviderClientConstruction<IModelCatalogClient>
+        {
+            Client = new OpenRouterModelCatalogClient(
+                httpClient, endpoint, config.Provider.Backend.BackendKey, context.Services.TimeProvider),
+            Owner = ProviderClientConstructionUtilities.Own(httpClient)
+        });
+    }
+
     private static HttpClient CreateHttpClient(ProviderClientConstructionContext context, string apiKey, string name)
     {
         var attributionInfo = ExtractAttributionInfo(context.EffectiveConfig);
@@ -149,6 +173,11 @@ internal class OpenRouterProvider :
                 [ProviderClientFamily.Decision] = new()
                 {
                     Family = ProviderClientFamily.Decision
+                },
+                [ProviderClientFamily.ModelCatalog] = new()
+                {
+                    Family = ProviderClientFamily.ModelCatalog,
+                    BindsModelToClient = false
                 }
             }
         };
@@ -158,7 +187,7 @@ internal class OpenRouterProvider :
     {
         // Credential availability is validated by the authentication coordinator during acquisition.
         // This method only validates config structure, not secret resolution
-        if (string.IsNullOrEmpty(config.ModelName))
+        if (config.Family != ProviderClientFamily.ModelCatalog && string.IsNullOrEmpty(config.ModelName))
             return ProviderValidationResult.Failure(new ProviderValidationIssue("provider.model_required", "modelName", "Model name is required"));
 
         return ProviderValidationResult.Success();

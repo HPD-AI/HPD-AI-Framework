@@ -1,9 +1,12 @@
 using System.Collections.Concurrent;
+using System.Collections.Immutable;
 using System.Net;
 using System.Text;
+using HPD.Agent.Providers.GoogleAI;
 using HPD.Agent.Providers.LMStudio;
 using HPD.Agent.Providers.Ollama;
 using HPD.Agent.Providers.OpenAI;
+using HPD.Agent.Providers.OpenRouter;
 
 namespace HPD.Agent.Providers.Tests;
 
@@ -231,11 +234,162 @@ public sealed class NativeModelCatalogClientTests
         Assert.False(provider.GetMetadata().Families[ProviderClientFamily.ModelCatalog].BindsModelToClient);
     }
 
+    // OpenRouter -------------------------------------------------------------------------------------------------
+
+    private const string OpenRouterModels = """
+        {"data":[
+          {"id":"anthropic/claude-sonnet-4.5","name":"Anthropic: Claude Sonnet 4.5","created":1759161676,"context_length":1000000,
+           "architecture":{"input_modalities":["text","image","file"],"output_modalities":["text"]},
+           "pricing":{"prompt":"0.000003","completion":"0.000015","internal_reasoning":"0","input_cache_read":"0.0000003","input_cache_write":"0.00000375"},
+           "top_provider":{"context_length":1000000,"max_completion_tokens":64000},
+           "supported_parameters":["tools","tool_choice","reasoning","temperature","structured_outputs"]},
+          {"id":"openrouter/auto","name":"Auto Router","context_length":2000000,
+           "architecture":{"input_modalities":["text"],"output_modalities":["text"]},
+           "pricing":{"prompt":"-1","completion":"-1"},"supported_parameters":[]}
+        ]}
+        """;
+
+    [Fact]
+    public async Task OpenRouter_DescribesARoutedModel_WithLimitsPricesAndParameters()
+    {
+        var server = new FakeServer().On("GET", "/api/v1/models", OpenRouterModels);
+        var catalog = OpenRouter(server);
+
+        var model = await catalog.GetModelAsync(new ModelKey("openrouter", "platform", "anthropic/claude-sonnet-4.5"));
+
+        Assert.Equal(new ModelLimits(1_000_000, null, 64_000), model!.Limits);
+        Assert.Equal(3m, model.Pricing!.InputPerMillion);
+        Assert.Equal(15m, model.Pricing.OutputPerMillion);
+        Assert.Equal(0.3m, model.Pricing.CacheReadPerMillion);
+        Assert.Equal(3.75m, model.Pricing.CacheWritePerMillion);
+        Assert.Null(model.Pricing.ReasoningPerMillion);
+        Assert.True(model.Capabilities!.Tools);
+        Assert.True(model.Capabilities.Reasoning);
+        Assert.True(model.Capabilities.StructuredOutput);
+        Assert.True(model.Capabilities.Attachments);
+        Assert.Equal("2025-09-29", model.Lifecycle!.ReleaseDate);
+        Assert.Equal("Anthropic: Claude Sonnet 4.5", model.DisplayName);
+        Assert.Equal("openrouter", model.Sources[ModelFieldPaths.Pricing].SourceId);
+    }
+
+    [Fact]
+    public async Task OpenRouter_ReadsTheListOnce_DescribesAVariantByItsBaseModel_AndLeavesOutRouterPrices()
+    {
+        var server = new FakeServer().On("GET", "/api/v1/models", OpenRouterModels);
+        var catalog = OpenRouter(server);
+
+        var nitro = await catalog.GetModelAsync(new ModelKey("openrouter", "platform", "anthropic/claude-sonnet-4.5:nitro"));
+        var router = await catalog.GetModelAsync(new ModelKey("openrouter", "platform", "openrouter/auto"));
+        var missing = await catalog.GetModelAsync(new ModelKey("openrouter", "platform", "nobody/nothing"));
+        var tools = await catalog.ListModelsAsync(new ModelQuery { Require = new() { Tools = true } }).ToListAsync();
+
+        Assert.Equal(1_000_000, nitro!.Limits!.ContextWindow);
+        Assert.Equal("anthropic/claude-sonnet-4.5:nitro", nitro.Key.ModelName);
+        Assert.Null(router!.Pricing);
+        Assert.Null(missing);
+        Assert.Equal(["anthropic/claude-sonnet-4.5"], tools.Select(static model => model.Key.ModelName));
+        Assert.Equal(1, server.Requests);
+    }
+
+    [Fact]
+    public void OpenRouter_DescribesItsCatalog_WhichNeedsNoModel()
+    {
+        var provider = new OpenRouterProvider();
+        Assert.False(provider.GetMetadata().Families[ProviderClientFamily.ModelCatalog].BindsModelToClient);
+        Assert.True(provider.ValidateConfiguration(CatalogConfig("openrouter", "platform")).IsValid);
+    }
+
+    private static OpenRouterModelCatalogClient OpenRouter(FakeServer server) =>
+        new(new HttpClient(server), new Uri("https://openrouter.ai/api/v1/"), "platform", Time);
+
+    // Google AI --------------------------------------------------------------------------------------------------
+
+    [Fact]
+    public async Task Gemini_ReportsItsInputAndOutputLimits_AndThinking()
+    {
+        var server = new FakeServer().On("GET", "/v1beta/models/gemini-2.5-pro", """
+            {"name":"models/gemini-2.5-pro","displayName":"Gemini 2.5 Pro","inputTokenLimit":1048576,"outputTokenLimit":65536,
+             "supportedGenerationMethods":["generateContent","countTokens"],"temperature":1,"thinking":true}
+            """);
+        var catalog = Gemini(server);
+
+        var model = await catalog.GetModelAsync(new ModelKey("google-ai", "platform", "gemini-2.5-pro"));
+
+        Assert.Equal(new ModelLimits(null, 1_048_576, 65_536), model!.Limits);
+        Assert.Equal(1_048_576, model.Limits!.EffectiveInputTokens);
+        Assert.True(model.Capabilities!.Reasoning);
+        Assert.Equal("Gemini 2.5 Pro", model.DisplayName);
+        Assert.Null(await catalog.GetModelAsync(new ModelKey("google-ai", "platform", "gemini-0")));
+    }
+
+    [Fact]
+    public async Task Gemini_ListsEveryPage_AndMarksEmbeddingModels()
+    {
+        var server = new FakeServer()
+            .On("GET", "/v1beta/models", request => request.Query.Contains("pageToken=next")
+                ? """{"models":[{"name":"models/text-embedding-004","inputTokenLimit":2048,"supportedGenerationMethods":["embedContent"]}]}"""
+                : """{"models":[{"name":"models/gemini-2.5-flash","inputTokenLimit":1048576,"thinking":true}],"nextPageToken":"next"}""");
+
+        var models = await Gemini(server).ListModelsAsync(new ModelQuery()).ToListAsync();
+
+        Assert.Equal(["gemini-2.5-flash", "text-embedding-004"], models.Select(static model => model.Key.ModelName));
+        Assert.Equal(["embedding"], models[1].Capabilities!.OutputModalities);
+        Assert.Equal(2, server.Requests);
+    }
+
+    [Theory]
+    [InlineData(null, "v1beta", "https://generativelanguage.googleapis.com/v1beta/")]
+    [InlineData("https://proxy.example/gemini", "v1", "https://proxy.example/gemini/v1/")]
+    [InlineData("https://proxy.example/gemini/v1beta/", "v1beta", "https://proxy.example/gemini/v1beta/")]
+    public void Gemini_ReadsTheCatalog_UnderTheConfiguredApiVersion(string? endpoint, string version, string root) =>
+        Assert.Equal(new Uri(root), GoogleAIModelCatalogClient.ApiRoot(endpoint is null ? null : new Uri(endpoint), version));
+
+    [Fact]
+    public void Gemini_DescribesItsCatalog_WhichNeedsNoModel()
+    {
+        var provider = new GoogleAIProvider();
+        Assert.False(provider.GetMetadata().Families[ProviderClientFamily.ModelCatalog].BindsModelToClient);
+        Assert.True(provider.ValidateConfiguration(CatalogConfig("google-ai", "platform")).IsValid);
+    }
+
+    private static GoogleAIModelCatalogClient Gemini(FakeServer server) =>
+        new(new HttpClient(server), new Uri("https://generativelanguage.googleapis.com/v1beta/"), "platform", Time);
+
+    private static EffectiveProviderClientConfig CatalogConfig(string provider, string backend)
+    {
+        var empty = new ProviderPayloadSnapshot { ContractId = "test", CanonicalPayload = [], Fingerprint = "test" };
+        return new EffectiveProviderClientConfig
+        {
+            Provider = new ResolvedProviderSelection
+            {
+                Backend = new ProviderBackendIdentity(provider, backend),
+                Authentication = new EffectiveProviderAuthentication
+                {
+                    Configuration = new ApiKeyProviderAuthentication { SecretKey = provider + ":ApiKey" },
+                    Kind = ProviderAuthenticationKind.ApiKey,
+                    StableReferenceIdentity = provider + ":ApiKey",
+                    Scopes = []
+                }
+            },
+            Family = ProviderClientFamily.ModelCatalog,
+            CustomHeaders = ImmutableDictionary<string, string>.Empty,
+            ProviderConfiguration = empty,
+            FamilyOperation = empty,
+            FamilyDefaults = new ProviderFamilyDefaultsSnapshot { OutputModalities = [], StopSequences = [] },
+            Provenance = new ProviderConfigurationProvenance
+            {
+                Fields = ImmutableDictionary<string, ProviderConfigurationLayer>.Empty
+            },
+            ProviderManifestRevision = "test",
+            ConstructionFingerprint = "test"
+        };
+    }
+
     // Fakes ------------------------------------------------------------------------------------------------------
 
     private sealed class FakeServer : HttpMessageHandler
     {
-        private readonly Dictionary<(string Method, string Path), (HttpStatusCode Status, string? Body)> _routes = new();
+        private readonly Dictionary<(string Method, string Path), (HttpStatusCode Status, Func<Uri, string>? Body)> _routes = new();
         private int _requests;
 
         public int Requests => _requests;
@@ -244,6 +398,12 @@ public sealed class NativeModelCatalogClientTests
         public string? LastSignature { get; private set; }
 
         public FakeServer On(string method, string path, string body)
+        {
+            _routes[(method, path)] = (HttpStatusCode.OK, _ => body);
+            return this;
+        }
+
+        public FakeServer On(string method, string path, Func<Uri, string> body)
         {
             _routes[(method, path)] = (HttpStatusCode.OK, body);
             return this;
@@ -267,7 +427,7 @@ public sealed class NativeModelCatalogClientTests
                 return new HttpResponseMessage(HttpStatusCode.NotFound);
             return new HttpResponseMessage(route.Status)
             {
-                Content = route.Body is null ? null : new StringContent(route.Body, Encoding.UTF8, "application/json")
+                Content = route.Body is null ? null : new StringContent(route.Body(uri), Encoding.UTF8, "application/json")
             };
         }
     }
