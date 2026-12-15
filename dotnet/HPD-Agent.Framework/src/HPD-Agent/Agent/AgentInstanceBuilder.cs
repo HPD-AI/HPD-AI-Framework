@@ -1658,7 +1658,8 @@ internal sealed partial class AgentInstanceBuilder
         {
             _middlewares.Add(new CompactionMiddleware
             {
-                Config = _config.Compaction
+                Config = _config.Compaction,
+                Engine = ThreadCompactionEngineResolution.Resolve(_serviceProvider)
             });
         }
 

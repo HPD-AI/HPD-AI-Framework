@@ -326,7 +326,7 @@ internal sealed class CompactThreadInputHandler : IBuiltInInputHandler<CompactTh
             chatLease?.Client,
             CreateSummarizerOptions(chatLease?.Handle.ResolvedConfig as ChatClientConfig),
             SummarizerIdentity: chatLease?.Handle.ExecutionIdentity);
-        await new ThreadCompactionEngine().ExecuteAsync(
+        await ThreadCompactionEngineResolution.Resolve(context.Services).ExecuteAsync(
                 engineContext,
                 input.Request.Compaction,
                 context.AgentName,
