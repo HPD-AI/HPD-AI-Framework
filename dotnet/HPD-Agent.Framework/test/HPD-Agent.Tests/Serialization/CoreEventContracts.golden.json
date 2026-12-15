@@ -1,6 +1,6 @@
 {
   "Version": "1.0",
-  "Digest": "0719ad5e16447758bc2c051d8fa5ebb983c1b7d8f839076057a8f8c2164e0372",
+  "Digest": "972b31613545ba15f99e6cbd9ea5d0a6db57e715cbc33548f67896570f2a1d20",
   "BehaviorDigest": "be170aff141b17607ed8a07988472e6adc6cd235e59edaaa16ecc5851ed4d4fc",
   "EventCount": 132,
   "Events": [
@@ -97,7 +97,7 @@
     },
     {
       "Discriminator": "AGENT_TURN_FINISHED",
-      "ContractDigest": "e34da76b8e2875466e6372b67a727cd4bfd93be6375d6e7c4b7f4270fc26886e",
+      "ContractDigest": "3c6ef75f7d2f0343c770d1e9519554bc4245d6727b06df20b9252b3c43d6fc49",
       "Durability": "Durable",
       "RequiresDurable": true,
       "ModuleId": "hpd.agent.core"
@@ -524,7 +524,7 @@
     },
     {
       "Discriminator": "PROVIDER_OPERATION_USAGE",
-      "ContractDigest": "8b0e87530133dd4eb2c457fbd46d9fe14a35bb17a36891a8e9e0abf94a03479f",
+      "ContractDigest": "5c06970413c8aaaeffda1535ed2c195e452892e2ba6f91f4adc882a9d3e753f9",
       "Durability": "Durable",
       "RequiresDurable": true,
       "ModuleId": "hpd.agent.core"

@@ -74,6 +74,11 @@ public sealed class AgentDefinitionReadTests
                 ClientOverride<IDecisionClient>.Borrow(Probe.Create<IDecisionClient>().Client)),
         ["DecisionClientConfig.Middleware"] = ("clients.Decision.middleware[0]", ProcessLocalPartKinds.ClientMiddleware,
             config => Family<DecisionClientConfig>(config, ProviderClientFamily.Decision).Middleware.Add(static (client, _) => client)),
+        ["ModelCatalogClientConfig.Override"] = ("clients.ModelCatalog.override", ProcessLocalPartKinds.Client,
+            config => Family<ModelCatalogClientConfig>(config, ProviderClientFamily.ModelCatalog).Override =
+                ClientOverride<IModelCatalogClient>.Borrow(Probe.Create<IModelCatalogClient>().Client)),
+        ["ModelCatalogClientConfig.Middleware"] = ("clients.ModelCatalog.middleware[0]", ProcessLocalPartKinds.ClientMiddleware,
+            config => Family<ModelCatalogClientConfig>(config, ProviderClientFamily.ModelCatalog).Middleware.Add(static (client, _) => client)),
         ["ExplicitApiKeyProviderAuthentication.RuntimeRegistrationName"] = ("clients.Chat.provider.authentication", ProcessLocalPartKinds.Credential,
             config => config.EnsureChatClientConfig().Provider = new ProviderReference
             {

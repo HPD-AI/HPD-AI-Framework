@@ -136,6 +136,7 @@ internal static class ProcessLocalDescriptions
                 static client => client.GetService<DecisionClientMetadata>() is { } metadata
                     ? new(metadata.ProviderName, metadata.ProviderUri, metadata.DefaultModelId)
                     : null),
+            ModelCatalogClientConfig { Override: { } value } => Client(path, family, value, static _ => null),
             _ => null
         };
 
