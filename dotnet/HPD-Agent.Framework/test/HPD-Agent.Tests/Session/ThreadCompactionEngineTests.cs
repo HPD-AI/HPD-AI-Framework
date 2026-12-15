@@ -408,8 +408,9 @@ public sealed class ThreadCompactionEngineTests
             new ThreadCompactionContext(thread, thread.Messages, null, null),
             RemoveAtHead() with { Preservation = new PreservePreviousTurns(2) });
 
-        prepared!.CompactedMessageIds.Should().NotBeEmpty("messages without a turn id are separate turns");
-        prepared.PreservedMessageIds.Should().HaveCount(2);
+        // 038 Groups: without turn ids a turn runs from one user message to the next, so 2 turns are 4 messages.
+        prepared!.CompactedMessageIds.Should().Equal("message-0", "message-1");
+        prepared.PreservedMessageIds.Should().HaveCount(4);
     }
 
     // 038 defect 9: evidence is collected newest first, so a small budget drops the prior summary.
@@ -520,7 +521,8 @@ public sealed class ThreadCompactionEngineTests
             {
                 MessageId = m.MessageId, CreatedAt = m.CreatedAt, AdditionalProperties = m.AdditionalProperties
             })
-            .Append(new ChatMessage(ChatRole.User, "uncommitted") { MessageId = "run-only", AdditionalProperties = new() { ["hpd.messageTurnId"] = "turn-1" } })
+            // A user message would start a new turn under 038 Groups; the run-only message continues turn-1.
+            .Append(new ChatMessage(ChatRole.Assistant, "uncommitted") { MessageId = "run-only", AdditionalProperties = new() { ["hpd.messageTurnId"] = "turn-1" } })
             .ToList();
         var context = new ThreadCompactionContext(thread, projected, null, null);
         var prepared = await new ThreadCompactionEngine().PrepareAsync(
@@ -590,6 +592,99 @@ public sealed class ThreadCompactionEngineTests
             SummarizeAtHead(), "agent", 0, CompactionOrigin.Explicit, CompactionContinuation.Continue);
 
         result.TerminalEvent.Status.Should().Be(CompactionStatus.Completed);
+    }
+
+    // 038 defect 6: one long agent turn is one "turn", so PreservePreviousTurns(1) used to keep all of it.
+    [Fact]
+    public async Task PreservePreviousTurns_CompactsOlderToolGroupsOfASingleLongTurn()
+    {
+        var thread = new Thread("session", "thread");
+        thread.Messages.Add(new ChatMessage(ChatRole.User, "do the long task") { MessageId = "user", AdditionalProperties = new() { ["hpd.messageTurnId"] = "turn-1" } });
+        for (var i = 0; i < 200; i++)
+        {
+            thread.Messages.Add(new ChatMessage(ChatRole.Assistant, [new FunctionCallContent($"call-{i}", "Tool", new Dictionary<string, object?>())])
+            { MessageId = $"call-msg-{i}", AdditionalProperties = new() { ["hpd.messageTurnId"] = "turn-1" } });
+            thread.Messages.Add(new ChatMessage(ChatRole.Tool, [new FunctionResultContent($"call-{i}", "result")])
+            { MessageId = $"result-msg-{i}", AdditionalProperties = new() { ["hpd.messageTurnId"] = "turn-1" } });
+        }
+
+        var prepared = await new ThreadCompactionEngine().PrepareAsync(
+            new ThreadCompactionContext(thread, thread.Messages, null, null),
+            RemoveAtHead() with { Preservation = new PreservePreviousTurns(1) });
+
+        prepared.Should().NotBeNull("the older tool groups of the in-progress turn are compactable");
+        prepared!.CompactedMessageIds.Should().HaveCount(196 * 2);
+        prepared.CompactedMessageIds.Should().NotContain("user");
+        prepared.CompactedMessageIds.Should().NotContain("call-msg-196").And.NotContain("result-msg-199");
+        prepared.ResultingMessages.Select(static m => m.MessageId).Should().Equal(
+            new[] { "user" }.Concat(Enumerable.Range(196, 4).SelectMany(i => new[] { $"call-msg-{i}", $"result-msg-{i}" })));
+    }
+
+    [Fact]
+    public async Task InProgressTurn_WithFewToolGroups_StaysWhole_AndEarlierTurnsAreCompacted()
+    {
+        var thread = CreateThread(2);
+        thread.Messages.Add(new ChatMessage(ChatRole.User, "go") { MessageId = "u2", AdditionalProperties = new() { ["hpd.messageTurnId"] = "turn-9" } });
+        thread.Messages.Add(new ChatMessage(ChatRole.Assistant, [new FunctionCallContent("c", "Tool", new Dictionary<string, object?>())]) { MessageId = "c-msg" });
+        thread.Messages.Add(new ChatMessage(ChatRole.Tool, [new FunctionResultContent("c", "r")]) { MessageId = "r-msg" });
+
+        var prepared = await new ThreadCompactionEngine().PrepareAsync(
+            new ThreadCompactionContext(thread, thread.Messages, null, null),
+            RemoveAtHead() with { Preservation = new PreservePreviousTurns(1) });
+
+        prepared!.CompactedMessageIds.Should().Equal("message-0", "message-1");
+        prepared.PreservedMessageIds.Should().Equal("u2", "c-msg", "r-msg");
+    }
+
+    [Fact]
+    public async Task CompletedLongTurn_IsProtectedWhole()
+    {
+        var thread = new Thread("session", "thread");
+        thread.Messages.Add(new ChatMessage(ChatRole.User, "task") { MessageId = "user" });
+        for (var i = 0; i < 10; i++)
+        {
+            thread.Messages.Add(new ChatMessage(ChatRole.Assistant, [new FunctionCallContent($"c{i}", "Tool", new Dictionary<string, object?>())]) { MessageId = $"c-msg-{i}" });
+            thread.Messages.Add(new ChatMessage(ChatRole.Tool, [new FunctionResultContent($"c{i}", "r")]) { MessageId = $"r-msg-{i}" });
+        }
+        thread.Messages.Add(new ChatMessage(ChatRole.Assistant, "finished") { MessageId = "final" });
+
+        var prepared = await new ThreadCompactionEngine().PrepareAsync(
+            new ThreadCompactionContext(thread, thread.Messages, null, null),
+            RemoveAtHead() with { Preservation = new PreservePreviousTurns(1) });
+
+        prepared.Should().BeNull("the only turn is complete and protected");
+    }
+
+    [Fact]
+    public async Task InFlightToolGroup_IsNeverSelected()
+    {
+        var thread = CreateThread(2);
+        thread.Messages.Add(new ChatMessage(ChatRole.Assistant, [new FunctionCallContent("pending", "Tool", new Dictionary<string, object?>())]) { MessageId = "pending-msg" });
+
+        var prepared = await new ThreadCompactionEngine().PrepareAsync(
+            new ThreadCompactionContext(thread, thread.Messages, null, null),
+            RemoveAtHead());
+
+        prepared!.CompactedMessageIds.Should().Equal("message-0", "message-1");
+        prepared.PreservedMessageIds.Should().Equal("pending-msg");
+        prepared.ResultingMessages.Select(static m => m.MessageId).Should().Equal("pending-msg");
+    }
+
+    [Fact]
+    public async Task ToolGroups_AreSelectedAtomically_WhenResultsAreNotAdjacent()
+    {
+        var thread = new Thread("session", "thread");
+        thread.Messages.Add(new ChatMessage(ChatRole.User, "q") { MessageId = "u" });
+        thread.Messages.Add(new ChatMessage(ChatRole.Assistant, [new FunctionCallContent("a", "Tool", new Dictionary<string, object?>()), new FunctionCallContent("b", "Tool", new Dictionary<string, object?>())]) { MessageId = "calls" });
+        thread.Messages.Add(new ChatMessage(ChatRole.Tool, [new FunctionResultContent("b", "r")]) { MessageId = "rb" });
+        thread.Messages.Add(new ChatMessage(ChatRole.Tool, [new FunctionResultContent("a", "r")]) { MessageId = "ra" });
+        thread.Messages.Add(new ChatMessage(ChatRole.Assistant, "done") { MessageId = "done" });
+
+        var prepared = await new ThreadCompactionEngine().PrepareAsync(
+            new ThreadCompactionContext(thread, thread.Messages, null, null),
+            RemoveAtHead());
+
+        prepared!.CompactedMessageIds.Should().Equal("u", "calls", "rb", "ra", "done");
     }
 
     private static CompactionSpecification RemoveAtHead() => new()

@@ -288,7 +288,7 @@ public sealed class ThreadCompactionEngine : IThreadCompactionEngine
 
         var beforePoint = messages.Take(pointIndex).ToList();
         var afterPoint = messages.Skip(pointIndex).ToList();
-        var (selected, preserved, carriedUsers) = SelectHistory(beforePoint, specification.Preservation);
+        var (selected, preserved, carriedUsers) = SelectHistory(beforePoint, specification.Preservation, atHead: afterPoint.Count == 0);
         if (selected.Count == 0)
             return Skip(EmptyRangeReason, []);
         if (skipLonePriorSummary && specification.Strategy is SummarizingCompaction && selected.All(IsPriorSummary))
@@ -496,56 +496,79 @@ public sealed class ThreadCompactionEngine : IThreadCompactionEngine
         return -1;
     }
 
+    /// <summary>The newest tool-call groups of an in-progress turn that are never compacted (038 'Preservation').</summary>
+    internal const int RecentToolCallGroups = 4;
+
     private static (List<ChatMessage> Selected, List<ChatMessage> Preserved, List<ChatMessage> CarriedUsers)
-        SelectHistory(IReadOnlyList<ChatMessage> beforePoint, CompactionPreservation preservation)
+        SelectHistory(IReadOnlyList<ChatMessage> beforePoint, CompactionPreservation preservation, bool atHead)
     {
-        return preservation switch
+        var index = CompactionGroupIndex.Build(beforePoint);
+        var (eligible, carried) = preservation switch
         {
-            PreserveNoPreviousHistory => (beforePoint.ToList(), [], []),
-            PreservePreviousTurns turns => PreserveTurns(beforePoint, turns.Count),
-            PreservePreviousUserMessages users => PreserveUsers(beforePoint, users.Limit),
+            PreserveNoPreviousHistory => (index.Groups.ToList(), []),
+            PreservePreviousTurns turns => (EligibleOutsideTail(index, turns.Count, atHead), new List<ChatMessage>()),
+            PreservePreviousUserMessages users => (index.Groups.ToList(), CarriedUsersFor(index, users.Limit)),
             _ => throw new ArgumentOutOfRangeException(nameof(preservation), "Unknown preservation policy.")
         };
+
+        // A group whose call has no result yet is in flight and is never selected.
+        var chosen = new HashSet<ChatMessage>(
+            eligible.Where(static group => group.Selectable).SelectMany(static group => group.Messages),
+            ReferenceEqualityComparer.Instance);
+        var selected = beforePoint.Where(chosen.Contains).ToList();
+        var preserved = beforePoint.Where(message => message.Role != ChatRole.System && !chosen.Contains(message)).ToList();
+        return (selected, preserved, carried);
     }
 
-    private static (List<ChatMessage>, List<ChatMessage>, List<ChatMessage>) PreserveTurns(
-        IReadOnlyList<ChatMessage> messages,
-        int count)
+    /// <summary>
+    /// Protects the last <paramref name="count"/> complete turns. At the head, a last turn that does not end in
+    /// assistant text is still in progress: its user group and newest tool-call groups stay and its older groups
+    /// become eligible, so one long agent turn can be compacted.
+    /// </summary>
+    private static List<CompactionGroup> EligibleOutsideTail(CompactionGroupIndex index, int count, bool atHead)
     {
         if (count == 0)
-            return (messages.ToList(), [], []);
+            return index.Groups.ToList();
 
-        var seen = new HashSet<string>(StringComparer.Ordinal);
-        var boundary = messages.Count;
-        for (var i = messages.Count - 1; i >= 0; i--)
+        var turns = index.Turns;
+        var userTurns = turns.Select((turn, position) => (turn, position)).Where(static t => t.turn.HasUser).ToList();
+        if (userTurns.Count < count)
+            return [];
+
+        var tailStart = userTurns[^count].position;
+        var eligible = turns.Take(tailStart).SelectMany(static turn => turn.Groups).ToList();
+
+        var last = turns[^1];
+        var inProgress = atHead && last.HasUser && last.Groups[^1].Kind != CompactionGroupKind.AssistantText;
+        if (inProgress)
         {
-            seen.Add(TurnKey(messages[i]));
-            boundary = i;
-            if (seen.Count == count && (i == 0 || !string.Equals(TurnKey(messages[i - 1]), TurnKey(messages[i]), StringComparison.Ordinal)))
-                break;
+            var toolGroups = last.Groups.Where(static group => group.Kind == CompactionGroupKind.ToolCall).ToList();
+            if (toolGroups.Count > RecentToolCallGroups)
+            {
+                var firstProtected = toolGroups[^RecentToolCallGroups];
+                var cutoff = last.Groups.IndexOf(firstProtected);
+                eligible.AddRange(last.Groups.Skip(1).Take(cutoff - 1)
+                    .Where(static group => group.Kind != CompactionGroupKind.User));
+            }
         }
-        return (messages.Take(boundary).ToList(), messages.Skip(boundary).ToList(), []);
+        return eligible;
     }
 
-    private static (List<ChatMessage>, List<ChatMessage>, List<ChatMessage>) PreserveUsers(
-        IReadOnlyList<ChatMessage> messages,
-        PreviousHistoryLimit limit)
+    private static List<ChatMessage> CarriedUsersFor(CompactionGroupIndex index, PreviousHistoryLimit limit)
     {
         var carried = new Stack<ChatMessage>();
         long used = 0;
-        foreach (var message in messages.Reverse())
+        foreach (var group in index.Groups.Reverse().Where(static g => g.Kind == CompactionGroupKind.User))
         {
-            if (message.Role != ChatRole.User)
-                continue;
+            var message = group.Messages[0];
             if (limit is PreviousItemCountLimit count && carried.Count >= count.Count)
                 break;
-            var tokens = EstimateTokens(message);
-            if (limit is PreviousTokenBudgetLimit budget && carried.Count > 0 && used + tokens > budget.Tokens)
+            if (limit is PreviousTokenBudgetLimit budget && carried.Count > 0 && used + group.EstimatedTokens > budget.Tokens)
                 break;
             carried.Push(message);
-            used += tokens;
+            used += group.EstimatedTokens;
         }
-        return (messages.ToList(), [], carried.ToList());
+        return carried.ToList();
     }
 
     private sealed record SummaryResult(ChatMessage Message, CompactionSummarizer Summarizer);
@@ -635,10 +658,6 @@ public sealed class ThreadCompactionEngine : IThreadCompactionEngine
         }
     }
 
-    // A message with no turn id is a turn of its own.
-    private static string TurnKey(ChatMessage message) =>
-        GetTurnId(message) ?? $"message:{message.MessageId}";
-
     private static string? GetTurnId(ChatMessage message) =>
         message.AdditionalProperties?.TryGetValue<string>("hpd.messageTurnId", out var turnId) == true
             ? turnId
@@ -649,9 +668,6 @@ public sealed class ThreadCompactionEngine : IThreadCompactionEngine
             .Where(static id => !string.IsNullOrWhiteSpace(id))
             .Select(static id => id!)
             .ToArray();
-
-    private static long EstimateTokens(ChatMessage message) =>
-        ChatRequestTokenEstimator.EstimateMessage(message);
 
     private static ValueTask PublishLifecycleAsync(
         ThreadCompactionContext context,
