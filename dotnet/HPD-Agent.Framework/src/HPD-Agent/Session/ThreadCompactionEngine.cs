@@ -36,7 +36,8 @@ public sealed record CompactionEvent(
     CompactionOrigin Origin = CompactionOrigin.Automatic,
     CompactionSummarizer? Summarizer = null,
     int? ToolResultsReduced = null,
-    long? ToolResultTokensSaved = null) : AgentThreadEvent;
+    long? ToolResultTokensSaved = null,
+    bool Repeated = false) : AgentThreadEvent;
 
 /// <summary>Identifies the resolved summarizer and its successful response without authentication data.</summary>
 /// <param name="Provider">Resolved provider key; null when unavailable.</param>
@@ -263,7 +264,8 @@ public sealed partial class ThreadCompactionEngine : IThreadCompactionEngine
                 Strategy: GetStrategyKind(specification.Strategy),
                 Continuation: continuation,
                 Origin: origin,
-                Summarizer: summarizer);
+                Summarizer: summarizer,
+                Repeated: automatic && RecordFailure(context.Thread) >= RepeatedFailureThreshold);
             await PublishLifecycleAsync(context, failed, CancellationToken.None).ConfigureAwait(false);
             throw;
         }

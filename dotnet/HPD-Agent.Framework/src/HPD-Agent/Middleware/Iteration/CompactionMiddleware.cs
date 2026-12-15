@@ -43,6 +43,8 @@ public sealed class CompactionMiddleware : IAgentMiddleware
         if (!ShouldCompact(trigger, context.Messages, context.Options.Instructions, context.Options.Tools, usableBudget))
             return;
         var plan = CreatePlan(context, automatic, usableBudget);
+        if (InFailureBackoff(context.Thread, trigger, plan, context.Messages))
+            return;
 
         ThreadCompactionExecutionResult result;
         var engineStarted = false;
@@ -82,6 +84,7 @@ public sealed class CompactionMiddleware : IAgentMiddleware
         {
             // The engine publishes Failed itself and commits nothing; the run proceeds uncompacted.
             // A failure before the engine ran (client resolution) still has to be visible.
+            var failures = RecordFailure(context.Thread, plan.Measure!(context.Messages).Tokens, CountTurns(context.Messages));
             if (!engineStarted && context.Base.ThreadEvents is { } publisher)
             {
                 var now = DateTimeOffset.UtcNow;
@@ -93,11 +96,13 @@ public sealed class CompactionMiddleware : IAgentMiddleware
                         Reason: error.Message,
                         Strategy: automatic.Compaction.Strategy is SummarizingCompaction ? "summarizing" : "removal",
                         Continuation: automatic.Continuation,
-                        Origin: CompactionOrigin.Automatic),
+                        Origin: CompactionOrigin.Automatic,
+                        Repeated: failures >= ThreadCompactionEngine.RepeatedFailureThreshold),
                     CancellationToken.None).ConfigureAwait(false);
             }
             return;
         }
+        ClearFailures(context.Thread);
         if (result.Compaction is not { } prepared)
             return;
         // The compacted history is both this iteration's request and the history later iterations continue from.
@@ -195,6 +200,49 @@ public sealed class CompactionMiddleware : IAgentMiddleware
     }
 
     private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<Thread, StrongBox<string?>> UnknownLimitAnnouncements = new();
+
+    /// <summary>What a thread's last failed automatic compaction looked like, so the next attempt waits for growth.</summary>
+    private sealed class FailureRecord
+    {
+        public int Consecutive;
+        public long TokensAtFailure;
+        public int TurnsAtFailure;
+    }
+
+    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<Thread, FailureRecord> Failures = new();
+
+    private static int RecordFailure(Thread thread, long tokens, int turns)
+    {
+        var record = Failures.GetOrCreateValue(thread);
+        record.Consecutive++;
+        record.TokensAtFailure = tokens;
+        record.TurnsAtFailure = turns;
+        return record.Consecutive;
+    }
+
+    private static void ClearFailures(Thread thread) => Failures.Remove(thread);
+
+    /// <summary>
+    /// After a failure under <see cref="CompactionFailurePolicy.Continue"/> compaction is not retried until the request
+    /// has grown by the distance between trigger and target (038 'Failure'), so a persistently failing summarizer is
+    /// not called, and does not write events, every iteration. A turn-count trigger waits for another turn.
+    /// </summary>
+    private static bool InFailureBackoff(
+        Thread thread, CompactionTrigger trigger, CompactionAutomaticPlan plan, IReadOnlyList<ChatMessage> messages)
+    {
+        if (!Failures.TryGetValue(thread, out var failure))
+            return false;
+        var triggerTokens = trigger switch
+        {
+            InputTokenCompactionTrigger tokens => tokens.InputTokens,
+            ContextPercentageCompactionTrigger percentage when plan.UsableBudgetTokens is { } budget => (long)(budget * percentage.Percentage),
+            _ => (long?)null
+        };
+        if (triggerTokens is null)
+            return CountTurns(messages) <= failure.TurnsAtFailure;
+        var gap = Math.Max(1, triggerTokens.Value - (plan.TargetTokens ?? triggerTokens.Value / 2));
+        return plan.Measure!(messages).Tokens < failure.TokensAtFailure + gap;
+    }
 
     /// <summary>Describes the iteration's final model through the catalog; any catalog failure reads as unknown.</summary>
     private static async ValueTask<long?> ResolveUsableBudgetAsync(
