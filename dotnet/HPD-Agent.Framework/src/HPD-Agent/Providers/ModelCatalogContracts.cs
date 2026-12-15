@@ -166,7 +166,14 @@ public sealed record ModelDescriptor
             if (capabilities.OutputModalities is not null) yield return ModelFieldPaths.OutputModalities;
         }
         if (Pricing is not null) yield return ModelFieldPaths.Pricing;
-        if (Lifecycle is not null) yield return ModelFieldPaths.Lifecycle;
+        if (Lifecycle is { } lifecycle)
+        {
+            if (lifecycle.Family is not null) yield return ModelFieldPaths.Family;
+            if (lifecycle.ReleaseDate is not null) yield return ModelFieldPaths.ReleaseDate;
+            if (lifecycle.Status is not null) yield return ModelFieldPaths.Status;
+            if (lifecycle.OpenWeights is not null) yield return ModelFieldPaths.OpenWeights;
+            if (lifecycle.ShutdownDate is not null) yield return ModelFieldPaths.ShutdownDate;
+        }
     }
 
     /// <summary>
@@ -301,7 +308,13 @@ public sealed record ModelPricingTier
 /// <param name="ReleaseDate">The release date as the source states it.</param>
 /// <param name="Status">The lifecycle status as the source states it, such as <c>deprecated</c>.</param>
 /// <param name="OpenWeights">Whether the weights are published.</param>
-public sealed record ModelLifecycle(string? Family, string? ReleaseDate, string? Status, bool? OpenWeights);
+/// <param name="ShutdownDate">The date the provider stops serving the model, as <c>yyyy-MM-dd</c>, or null when none is announced.</param>
+public sealed record ModelLifecycle(
+    string? Family,
+    string? ReleaseDate,
+    string? Status,
+    bool? OpenWeights,
+    string? ShutdownDate = null);
 
 /// <summary>Where one descriptor field came from.</summary>
 /// <param name="SourceId">The source, normally a provider key such as <c>modelsdev</c> or <c>ollama</c>.</param>
@@ -359,6 +372,14 @@ public static class ModelFieldPaths
     public const string OutputModalities = "capabilities.outputModalities";
     /// <summary><see cref="ModelDescriptor.Pricing"/>, which is resolved as one value.</summary>
     public const string Pricing = "pricing";
-    /// <summary><see cref="ModelDescriptor.Lifecycle"/>, which is resolved as one value.</summary>
-    public const string Lifecycle = "lifecycle";
+    /// <summary><see cref="ModelLifecycle.Family"/>.</summary>
+    public const string Family = "lifecycle.family";
+    /// <summary><see cref="ModelLifecycle.ReleaseDate"/>.</summary>
+    public const string ReleaseDate = "lifecycle.releaseDate";
+    /// <summary><see cref="ModelLifecycle.Status"/>.</summary>
+    public const string Status = "lifecycle.status";
+    /// <summary><see cref="ModelLifecycle.OpenWeights"/>.</summary>
+    public const string OpenWeights = "lifecycle.openWeights";
+    /// <summary><see cref="ModelLifecycle.ShutdownDate"/>.</summary>
+    public const string ShutdownDate = "lifecycle.shutdownDate";
 }

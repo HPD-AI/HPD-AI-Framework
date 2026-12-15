@@ -62,10 +62,13 @@ public sealed class OpenAIModelCatalogTests
         var retiring = await catalog.GetModelAsync(new ModelKey("openai", "platform", "gpt-4-old"));
         var current = await catalog.GetModelAsync(new ModelKey("openai", "platform", "gpt-5"));
 
-        Assert.Equal("shutdown:2026-03-26", retiring!.Lifecycle!.Status);
+        Assert.Equal("2026-03-26", retiring!.Lifecycle!.ShutdownDate);
         Assert.Equal("2023-09-03", retiring.Lifecycle.ReleaseDate);
-        Assert.Equal("openai", retiring.Sources[ModelFieldPaths.Lifecycle].SourceId);
-        Assert.Equal(ModelFieldConfidence.Reported, retiring.Sources[ModelFieldPaths.Lifecycle].Confidence);
+        Assert.Null(retiring.Lifecycle.Status);
+        Assert.Equal("openai", retiring.Sources[ModelFieldPaths.ShutdownDate].SourceId);
+        Assert.Equal(ModelFieldConfidence.Reported, retiring.Sources[ModelFieldPaths.ShutdownDate].Confidence);
+        Assert.Equal("openai", retiring.Sources[ModelFieldPaths.ReleaseDate].SourceId);
+        Assert.False(retiring.Sources.ContainsKey(ModelFieldPaths.Status));
         // Without a shutdown date the lifecycle stays unknown, so a fallback catalog's family and release date survive.
         Assert.Null(current!.Lifecycle);
     }
@@ -156,9 +159,18 @@ public sealed class OpenAIModelCatalogTests
         Assert.Equal(16_384, merged.Limits.OutputTokens);
         Assert.Equal("modelsdev", merged.Sources[ModelFieldPaths.ContextWindow].SourceId);
         Assert.Equal(2.5m, merged.Pricing!.InputPerMillion);
-        Assert.Equal("shutdown:2026-03-26", merged.Lifecycle!.Status);
-        Assert.Equal("openai", merged.Sources[ModelFieldPaths.Lifecycle].SourceId);
-        Assert.Equal(ModelFieldConfidence.Reported, merged.Sources[ModelFieldPaths.Lifecycle].Confidence);
+        // The lifecycle merges field by field: the native shutdown date and release date sit next to models.dev's
+        // family and open-weights flag, each with its own source.
+        Assert.Equal("2026-03-26", merged.Lifecycle!.ShutdownDate);
+        Assert.Equal("2023-09-03", merged.Lifecycle.ReleaseDate);
+        Assert.Equal("gpt", merged.Lifecycle.Family);
+        Assert.False(merged.Lifecycle.OpenWeights);
+        Assert.Null(merged.Lifecycle.Status);
+        Assert.Equal("openai", merged.Sources[ModelFieldPaths.ShutdownDate].SourceId);
+        Assert.Equal(ModelFieldConfidence.Reported, merged.Sources[ModelFieldPaths.ShutdownDate].Confidence);
+        Assert.Equal("modelsdev", merged.Sources[ModelFieldPaths.Family].SourceId);
+        Assert.Equal("modelsdev", merged.Sources[ModelFieldPaths.OpenWeights].SourceId);
+        Assert.Equal(ModelFieldConfidence.Cataloged, merged.Sources[ModelFieldPaths.Family].Confidence);
 
         // A model with no shutdown date leaves models.dev's lifecycle untouched.
         var currentKey = new ModelKey("openai", "platform", "gpt-5");
@@ -166,6 +178,47 @@ public sealed class OpenAIModelCatalogTests
             currentKey, null, await catalog.GetModelAsync(currentKey), null, modelsDev with { Key = currentKey });
         Assert.Equal("gpt", current.Lifecycle!.Family);
         Assert.Equal(128_000, current.Limits!.ContextWindow);
+    }
+
+    [Fact]
+    public void Merge_Lifecycle_ResolvesFieldByField_ByPrecedence()
+    {
+        var key = new ModelKey("openai", "platform", "m");
+        var fallback = new ModelDescriptor
+        {
+            Key = key,
+            Lifecycle = new ModelLifecycle("fam-fallback", "2020-01-01", "stable", true, "2030-01-01")
+        }.Attribute("modelsdev", ModelFieldConfidence.Cataloged);
+        var native = new ModelDescriptor
+        {
+            Key = key,
+            Lifecycle = new ModelLifecycle(null, "2021-02-02", null, null, "2028-08-08")
+        }.Attribute("openai", ModelFieldConfidence.Reported);
+        var declared = new ModelDescriptor
+        {
+            Key = key,
+            Lifecycle = new ModelLifecycle(null, null, "deprecated", null, "2027-07-07")
+        }.Attribute(DeclaredModels.DeclaredSourceId, ModelFieldConfidence.Declared);
+
+        var nativeOverFallback = ModelDescriptorMerge.Merge(key, null, native, null, fallback);
+        Assert.Equal(new ModelLifecycle("fam-fallback", "2021-02-02", "stable", true, "2028-08-08"), nativeOverFallback.Lifecycle);
+        Assert.Equal("modelsdev", nativeOverFallback.Sources[ModelFieldPaths.Family].SourceId);
+        Assert.Equal("openai", nativeOverFallback.Sources[ModelFieldPaths.ReleaseDate].SourceId);
+        Assert.Equal("modelsdev", nativeOverFallback.Sources[ModelFieldPaths.Status].SourceId);
+        Assert.Equal("modelsdev", nativeOverFallback.Sources[ModelFieldPaths.OpenWeights].SourceId);
+        Assert.Equal("openai", nativeOverFallback.Sources[ModelFieldPaths.ShutdownDate].SourceId);
+        Assert.Equal(ModelFieldConfidence.Reported, nativeOverFallback.Sources[ModelFieldPaths.ShutdownDate].Confidence);
+
+        var all = ModelDescriptorMerge.Merge(key, declared, native, null, fallback);
+        Assert.Equal(new ModelLifecycle("fam-fallback", "2021-02-02", "deprecated", true, "2027-07-07"), all.Lifecycle);
+        Assert.Equal(ModelFieldConfidence.Declared, all.Sources[ModelFieldPaths.ShutdownDate].Confidence);
+        Assert.Equal(ModelFieldConfidence.Declared, all.Sources[ModelFieldPaths.Status].Confidence);
+        Assert.Equal(ModelFieldConfidence.Reported, all.Sources[ModelFieldPaths.ReleaseDate].Confidence);
+        Assert.Equal(ModelFieldConfidence.Cataloged, all.Sources[ModelFieldPaths.Family].Confidence);
+
+        var none = ModelDescriptorMerge.Merge(key, null, null, null, null);
+        Assert.Null(none.Lifecycle);
+        Assert.DoesNotContain(none.Sources.Keys, static path => path.StartsWith("lifecycle.", StringComparison.Ordinal));
     }
 
     [Fact]

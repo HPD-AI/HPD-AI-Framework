@@ -10,7 +10,8 @@ namespace HPD.Agent.Providers;
 /// input limit.
 /// </summary>
 /// <remarks>
-/// Pricing and lifecycle are merged as whole values: prices from different sources are never combined. Every
+/// Pricing is merged as a whole value: prices from different sources are never combined. Lifecycle merges field by
+/// field, so a source that states only a shutdown date keeps another source's family and open-weights flag. Every
 /// resolved field keeps the source its winning descriptor named, or the source's own identity when it named none.
 /// </remarks>
 public static class ModelDescriptorMerge
@@ -64,7 +65,12 @@ public static class ModelDescriptorMerge
             OutputModalities = PickRef(ModelFieldPaths.OutputModalities, static model => model.Capabilities?.OutputModalities)
         };
         var pricing = PickRef(ModelFieldPaths.Pricing, static model => model.Pricing);
-        var lifecycle = PickRef(ModelFieldPaths.Lifecycle, static model => model.Lifecycle);
+        var lifecycle = new ModelLifecycle(
+            PickRef(ModelFieldPaths.Family, static model => model.Lifecycle?.Family),
+            PickRef(ModelFieldPaths.ReleaseDate, static model => model.Lifecycle?.ReleaseDate),
+            PickRef(ModelFieldPaths.Status, static model => model.Lifecycle?.Status),
+            PickValue(ModelFieldPaths.OpenWeights, static model => model.Lifecycle?.OpenWeights),
+            PickRef(ModelFieldPaths.ShutdownDate, static model => model.Lifecycle?.ShutdownDate));
 
         return new ModelDescriptor
         {
@@ -75,7 +81,7 @@ public static class ModelDescriptorMerge
                 : new ModelLimits(contextWindow, inputTokens, outputTokens),
             Capabilities = capabilities == new ModelCapabilities() ? null : capabilities,
             Pricing = pricing,
-            Lifecycle = lifecycle,
+            Lifecycle = lifecycle == new ModelLifecycle(null, null, null, null) ? null : lifecycle,
             Sources = sources,
             Diagnostics = notes
         };

@@ -2,10 +2,10 @@
   "TypeCount": 1545,
   "MethodCount": 5949,
   "ConstructorCount": 1018,
-  "PropertyCount": 5394,
-  "FieldCount": 1055,
+  "PropertyCount": 5395,
+  "FieldCount": 1059,
   "EventCount": 1,
-  "Fingerprint": "0998953d356b3fbbff590fa940f63d0efa336f13380d7e95d527179199cbfe14",
+  "Fingerprint": "16c94230cbbdf71ee98edb79e2ebd65b4c5587879e630f35e086a14ec77b4aa3",
   "Types": [
     {
       "FullName": "AIDescriptionAttribute",
@@ -23212,14 +23212,18 @@
         "System.String[]const System.String ContextWindow = \u0022limits.contextWindow\u0022",
         "System.String[]const System.String DefaultReasoningEffort = \u0022capabilities.defaultReasoningEffort\u0022",
         "System.String[]const System.String DisplayName = \u0022displayName\u0022",
+        "System.String[]const System.String Family = \u0022lifecycle.family\u0022",
         "System.String[]const System.String InputModalities = \u0022capabilities.inputModalities\u0022",
         "System.String[]const System.String InputTokens = \u0022limits.inputTokens\u0022",
-        "System.String[]const System.String Lifecycle = \u0022lifecycle\u0022",
+        "System.String[]const System.String OpenWeights = \u0022lifecycle.openWeights\u0022",
         "System.String[]const System.String OutputModalities = \u0022capabilities.outputModalities\u0022",
         "System.String[]const System.String OutputTokens = \u0022limits.outputTokens\u0022",
         "System.String[]const System.String Pricing = \u0022pricing\u0022",
         "System.String[]const System.String Reasoning = \u0022capabilities.reasoning\u0022",
         "System.String[]const System.String ReasoningEfforts = \u0022capabilities.reasoningEfforts\u0022",
+        "System.String[]const System.String ReleaseDate = \u0022lifecycle.releaseDate\u0022",
+        "System.String[]const System.String ShutdownDate = \u0022lifecycle.shutdownDate\u0022",
+        "System.String[]const System.String Status = \u0022lifecycle.status\u0022",
         "System.String[]const System.String StructuredOutput = \u0022capabilities.structuredOutput\u0022",
         "System.String[]const System.String Temperature = \u0022capabilities.temperature\u0022",
         "System.String[]const System.String Tools = \u0022capabilities.tools\u0022"
@@ -23304,12 +23308,12 @@
         "System.IEquatable\u003CHPD.Agent.Providers.ModelLifecycle\u003E"
       ],
       "Constructors": [
-        "System.String[].ctor(System.String[]System.String? Family,System.String[]System.String? ReleaseDate,System.String[]System.String? Status,System.String[]System.Nullable\u003CSystem.Boolean\u003E? OpenWeights)"
+        "System.String[].ctor(System.String[]System.String? Family,System.String[]System.String? ReleaseDate,System.String[]System.String? Status,System.String[]System.Nullable\u003CSystem.Boolean\u003E? OpenWeights,System.String[]System.String? ShutdownDate = null)"
       ],
       "Methods": [
         "System.String[]System.String[]HPD.Agent.Providers.ModelLifecycle \u003CClone\u003E$()",
         "System.String[]System.String[]System.Boolean Equals(System.String[]HPD.Agent.Providers.ModelLifecycle? other)",
-        "System.String[]System.String[]System.Void Deconstruct(System.String[]out System.String? Family,System.String[]out System.String? ReleaseDate,System.String[]out System.String? Status,System.String[]out System.Nullable\u003CSystem.Boolean\u003E? OpenWeights)",
+        "System.String[]System.String[]System.Void Deconstruct(System.String[]out System.String? Family,System.String[]out System.String? ReleaseDate,System.String[]out System.String? Status,System.String[]out System.Nullable\u003CSystem.Boolean\u003E? OpenWeights,System.String[]out System.String? ShutdownDate)",
         "System.String[]System.String[]override System.Boolean Equals(System.String[]System.Object? obj)",
         "System.String[]System.String[]override System.Int32 GetHashCode()",
         "System.String[]System.String[]override System.String ToString()"
@@ -23318,6 +23322,7 @@
         "System.String[]System.Nullable\u003CSystem.Boolean\u003E? OpenWeights { get; init; }",
         "System.String[]System.String? Family { get; init; }",
         "System.String[]System.String? ReleaseDate { get; init; }",
+        "System.String[]System.String? ShutdownDate { get; init; }",
         "System.String[]System.String? Status { get; init; }"
       ],
       "Fields": [],

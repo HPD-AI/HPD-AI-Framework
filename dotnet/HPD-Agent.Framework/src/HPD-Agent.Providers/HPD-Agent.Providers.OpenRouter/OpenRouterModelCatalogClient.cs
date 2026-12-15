@@ -70,6 +70,7 @@ internal sealed class OpenRouterModelCatalogClient(HttpClient http, Uri endpoint
         var output = Number(entry["top_provider"]?["max_completion_tokens"]);
         var pricing = entry["pricing"] as JsonObject;
         var created = Number(entry["created"]);
+        var shutdown = ShutdownDate(entry["expiration_date"]);
         return new ModelDescriptor
         {
             Key = key,
@@ -99,13 +100,16 @@ internal sealed class OpenRouterModelCatalogClient(HttpClient http, Uri endpoint
                     CacheReadPerMillion = PerMillion(pricing["input_cache_read"]),
                     CacheWritePerMillion = PerMillion(pricing["input_cache_write"])
                 },
-            Lifecycle = created is null
+            Lifecycle = created is null && shutdown is null
                 ? null
                 : new ModelLifecycle(
                     null,
-                    DateTimeOffset.FromUnixTimeSeconds(created.Value).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
-                    Text(entry["expiration_date"]) is null ? null : "deprecated",
-                    null)
+                    created is null
+                        ? null
+                        : DateTimeOffset.FromUnixTimeSeconds(created.Value).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
+                    shutdown is null ? null : "deprecated",
+                    null,
+                    shutdown)
         }.Attribute(SourceId, ModelFieldConfidence.Reported, time.GetUtcNow());
     }
 
@@ -143,6 +147,13 @@ internal sealed class OpenRouterModelCatalogClient(HttpClient http, Uri endpoint
 
     private static string? Text(JsonNode? node) =>
         node is JsonValue value && value.TryGetValue<string>(out var text) && !string.IsNullOrEmpty(text) ? text : null;
+
+    // "expiration_date" is the day the model stops being served; only its leading yyyy-MM-dd is kept.
+    private static string? ShutdownDate(JsonNode? node) =>
+        Text(node) is { Length: >= 10 } text &&
+        DateOnly.TryParseExact(text[..10], "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var date)
+            ? date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)
+            : null;
 
     private static long? Number(JsonNode? node) =>
         node is JsonValue value && value.TryGetValue<long>(out var number) && number > 0 ? number : null;

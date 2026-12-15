@@ -243,6 +243,8 @@ public sealed class NativeModelCatalogClientTests
            "pricing":{"prompt":"0.000003","completion":"0.000015","internal_reasoning":"0","input_cache_read":"0.0000003","input_cache_write":"0.00000375"},
            "top_provider":{"context_length":1000000,"max_completion_tokens":64000},
            "supported_parameters":["tools","tool_choice","reasoning","temperature","structured_outputs"]},
+          {"id":"old/retiring","name":"Retiring","created":1700000000,"expiration_date":"2027-02-03","context_length":8000,
+           "pricing":{"prompt":"0.000001","completion":"0.000002"},"supported_parameters":[]},
           {"id":"openrouter/auto","name":"Auto Router","context_length":2000000,
            "architecture":{"input_modalities":["text"],"output_modalities":["text"]},
            "pricing":{"prompt":"-1","completion":"-1"},"supported_parameters":[]}
@@ -270,6 +272,20 @@ public sealed class NativeModelCatalogClientTests
         Assert.Equal("2025-09-29", model.Lifecycle!.ReleaseDate);
         Assert.Equal("Anthropic: Claude Sonnet 4.5", model.DisplayName);
         Assert.Equal("openrouter", model.Sources[ModelFieldPaths.Pricing].SourceId);
+    }
+
+    [Fact]
+    public async Task OpenRouter_MapsTheExpirationDate_ToTheShutdownDate()
+    {
+        var catalog = OpenRouter(new FakeServer().On("GET", "/api/v1/models", OpenRouterModels));
+
+        var retiring = await catalog.GetModelAsync(new ModelKey("openrouter", "platform", "old/retiring"));
+        var current = await catalog.GetModelAsync(new ModelKey("openrouter", "platform", "anthropic/claude-sonnet-4.5"));
+
+        Assert.Equal("2027-02-03", retiring!.Lifecycle!.ShutdownDate);
+        Assert.Equal("deprecated", retiring.Lifecycle.Status);
+        Assert.Equal("openrouter", retiring.Sources[ModelFieldPaths.ShutdownDate].SourceId);
+        Assert.Null(current!.Lifecycle!.ShutdownDate);
     }
 
     [Fact]

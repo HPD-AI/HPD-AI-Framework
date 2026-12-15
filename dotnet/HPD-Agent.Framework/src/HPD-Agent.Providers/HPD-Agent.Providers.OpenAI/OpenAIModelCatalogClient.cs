@@ -17,10 +17,10 @@ namespace HPD.Agent.Providers.OpenAI;
 /// <see cref="ListLifetime"/>.
 /// </para>
 /// <para>
-/// The contracts' <see cref="ModelLifecycle"/> has no shutdown field, and the lifecycle is resolved as one value, so
-/// it is set only for a model that states a <c>shutdown_date</c>: <see cref="ModelLifecycle.Status"/> is
-/// <c>shutdown:YYYY-MM-DD</c> and <see cref="ModelLifecycle.ReleaseDate"/> is the <c>created</c> date. Every other
-/// model leaves the lifecycle unknown so a fallback catalog's family and release date are kept.
+/// The lifecycle is set only for a model that states a <c>shutdown_date</c>: <see cref="ModelLifecycle.ShutdownDate"/>
+/// is that date and <see cref="ModelLifecycle.ReleaseDate"/> is the <c>created</c> date. The status is left unknown.
+/// Every other model leaves the lifecycle unknown, and because the lifecycle merges field by field a fallback
+/// catalog's family, open-weights flag and release date are kept next to the shutdown date.
 /// </para>
 /// <para>Every value is labelled <see cref="ModelFieldConfidence.Reported"/> with source <c>openai</c>.</para>
 /// </remarks>
@@ -67,7 +67,7 @@ internal sealed class OpenAIModelCatalogClient(HttpClient http, Uri endpoint, st
         {
             Key = key,
             DisplayName = key.ModelName,
-            Lifecycle = shutdown is null ? null : new ModelLifecycle(null, ReleaseDate(entry["created"]), "shutdown:" + shutdown, null)
+            Lifecycle = shutdown is null ? null : new ModelLifecycle(null, ReleaseDate(entry["created"]), null, null, shutdown)
         }.Attribute(SourceId, ModelFieldConfidence.Reported, time.GetUtcNow());
     }
 
