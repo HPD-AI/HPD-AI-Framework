@@ -179,7 +179,7 @@ public sealed class AfterMessageTurnContext : HookContext
 
 /// <summary>
 /// Context for BeforeIteration hook.
-/// Available properties: Iteration, Messages, Options, RunConfig, PreviousIterationsUsage, PreviousIterationUsage
+/// Available properties: Iteration, Messages, Options, RunConfig, PreviousIterationsUsage, LatestIterationUsage, PreviousIterationUsage
 /// </summary>
 public sealed class BeforeIterationContext : HookContext
 {
@@ -259,12 +259,29 @@ public sealed class BeforeIterationContext : HookContext
     public bool IsFirstIteration => Iteration == 0;
 
     /// <summary>
-    /// Token usage accumulated from all previous iterations in this turn.
-    /// Useful for making cost-aware decisions before launching the next LLM call —
-    /// e.g. trigger compaction or bail early if tokens are already high.
+    /// The turn's cost total: usage summed across all previous iterations. Every model call's input already
+    /// contains the whole context, so this sum counts the context once per iteration and is NOT the size of the
+    /// conversation. Use it for cost-aware decisions only. To decide on context size, use
+    /// <see cref="LatestIterationUsage"/> or the anchored context measurement (<c>ContextMeasurer</c>).
     /// Null on the first iteration (no previous LLM calls yet).
     /// </summary>
     public UsageDetails? PreviousIterationsUsage => State.AccumulatedUsage;
+
+    /// <summary>
+    /// Usage of the most recent iteration that reported any: its <c>InputTokenCount</c> is the provider-reported
+    /// size of that call's whole request. Null on the first iteration or when no earlier iteration reported usage.
+    /// </summary>
+    public UsageDetails? LatestIterationUsage
+    {
+        get
+        {
+            var usage = State.IterationUsage;
+            for (var i = usage.Count - 1; i >= 0; i--)
+                if (usage[i] is { } latest)
+                    return latest;
+            return null;
+        }
+    }
 
     /// <summary>
     /// Per-iteration token usage for all completed iterations so far.
