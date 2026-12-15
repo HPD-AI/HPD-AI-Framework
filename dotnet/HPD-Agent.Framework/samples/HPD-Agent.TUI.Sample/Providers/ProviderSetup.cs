@@ -52,9 +52,8 @@ internal sealed class ProviderSetup
         var state = new HpdModelsDevProviderState(registry, secrets);
         var providers = ListProviders(composition);
         var catalog = new ModelCatalog(
-            new ModelsDevStore(new HttpClient()),
+            new ModelsDevModelCatalogClient(new ModelsDevStore(new HttpClient())),
             state,
-            ModelsDevProviderMappings.Default,
             () => providers.Select(static provider => provider.Key).ToArray());
 
         return new ProviderSetup(configuration, state, catalog, providers);

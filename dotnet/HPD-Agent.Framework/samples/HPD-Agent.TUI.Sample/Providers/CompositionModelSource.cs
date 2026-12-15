@@ -1,4 +1,5 @@
 using HPD.Agent.Hosting.Lifecycle;
+using HPD.Agent.Providers;
 
 namespace HPD.Agent.TUI.Sample.Providers;
 
@@ -21,23 +22,20 @@ internal sealed class CompositionModelSource(IAgentCompositionService compositio
             .OrderBy(static provider => provider.Name, StringComparer.OrdinalIgnoreCase)
             .ToArray());
 
-    public Task<IReadOnlyList<ModelChoice>> GetModelsAsync(string providerKey, CancellationToken cancellationToken = default)
+    public Task<IReadOnlyList<ModelDescriptor>> GetModelsAsync(string providerKey, CancellationToken cancellationToken = default)
     {
         var provider = composition.ListProviders()
             .FirstOrDefault(provider => string.Equals(provider.Key, providerKey, StringComparison.OrdinalIgnoreCase));
-        IReadOnlyList<ModelChoice> models = provider is null
+        IReadOnlyList<ModelDescriptor> models = provider is null
             ? []
-            : provider.Models
-                .Select(static model => new ModelChoice(
-                    model.Id,
-                    model.DisplayName ?? model.Id,
-                    IsStable: model.Status is null || string.Equals(model.Status, "stable", StringComparison.OrdinalIgnoreCase),
-                    IsFree: false,
-                    SupportsTools: model.SupportsToolCalls,
-                    ContextWindow: model.ContextWindow))
-                .OrderByDescending(static model => model.IsStable)
-                .ThenBy(static model => model.Name, StringComparer.OrdinalIgnoreCase)
-                .ToArray();
+            : ModelPresentation.Order(provider.Models.Select(model => new ModelDescriptor
+            {
+                Key = new ModelKey(provider.Key, "", model.Id),
+                DisplayName = model.DisplayName,
+                Limits = model.ContextWindow is null ? null : new ModelLimits(model.ContextWindow, null, null),
+                Capabilities = new ModelCapabilities { Tools = model.SupportsToolCalls },
+                Lifecycle = model.Status is null ? null : new ModelLifecycle(null, null, model.Status, null)
+            }));
         return Task.FromResult(models);
     }
 

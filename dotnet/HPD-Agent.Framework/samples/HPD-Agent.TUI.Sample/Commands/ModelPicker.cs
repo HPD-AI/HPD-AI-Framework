@@ -1,3 +1,4 @@
+using HPD.Agent.Providers;
 using HPD.Agent.TUI.Sample.Providers;
 using HPD.Agent.TUI.Sample.Shell;
 using HPD.TUI.Flows;
@@ -16,7 +17,7 @@ internal static class ModelPicker
     private sealed class Choice
     {
         public ProviderChoice? Provider;
-        public ModelChoice? Model;
+        public ModelDescriptor? Model;
     }
 
     public static void Register(ChatApp app, IModelSource source)
@@ -70,14 +71,14 @@ internal static class ModelPicker
                 {
                     // A server without a model catalog lists providers only: ask for the model id.
                     var typed = await dialogs.InputAsync($"{state.Provider.Name} model id", cancellationToken: ct);
-                    state.Model = typed.IsSubmitted ? new ModelChoice(typed.Value!.Trim(), typed.Value.Trim(), true, false, true, null) : null;
+                    state.Model = typed.IsSubmitted ? new ModelDescriptor { Key = new ModelKey(state.Provider.Key, "", typed.Value!.Trim()) } : null;
                     return typed.ToStep();
                 }
 
                 var model = await dialogs.SelectAsync(
                     $"{state.Provider.Name} model",
                     models,
-                    static choice => choice.Describe(),
+                    static choice => ModelPresentation.Describe(choice),
                     allowFilter: true,
                     cancellationToken: ct);
                 state.Model = model.Value;
@@ -86,12 +87,12 @@ internal static class ModelPicker
 
         if (!picked.IsSubmitted || picked.Value is not { Provider: { } chosenProvider, Model: { } chosenModel })
             return;
-        Use(app, chosenProvider.Key, chosenModel.Id);
+        Use(app, chosenProvider.Key, chosenModel.Key.ModelName);
         await app.NoticeAsync(
             "Model selected",
             chosenProvider.IsReady
-                ? $"{chosenProvider.Key} / {chosenModel.Id}"
-                : $"{chosenProvider.Key} / {chosenModel.Id}\n{chosenProvider.Name} needs setup first: /provider {chosenProvider.Key} setup",
+                ? $"{chosenProvider.Key} / {chosenModel.Key.ModelName}"
+                : $"{chosenProvider.Key} / {chosenModel.Key.ModelName}\n{chosenProvider.Name} needs setup first: /provider {chosenProvider.Key} setup",
             chosenProvider.IsReady ? TranscriptSeverity.Info : TranscriptSeverity.Warning);
     }
 

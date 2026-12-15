@@ -1,27 +1,31 @@
 using HPD.Agent.ModelsDev;
+using HPD.Agent.Providers;
 
 namespace HPD.Agent.TUI.Sample.Providers;
 
-/// <summary>Providers and their models, from the models.dev catalog (downloaded once, then cached on disk).</summary>
+/// <summary>Providers and their models, from a model catalog client (models.dev by default, which caches on disk).</summary>
 internal sealed class ModelCatalog(
-    ModelsDevStore store,
+    IModelCatalogClient catalog,
     IModelsDevProviderState state,
-    ModelsDevProviderMappings mappings,
-    Func<IReadOnlyList<string>> providerKeys) : IModelSource
+    Func<IReadOnlyList<string>> providerKeys,
+    string origin = "models.dev") : IModelSource
 {
     public IReadOnlyList<string> ProviderKeys => providerKeys();
 
-    public string Origin => "models.dev";
+    public string Origin => origin;
 
-    /// <summary>The providers models.dev knows that this app can use, with whether each is ready to call.</summary>
+    /// <summary>The providers the catalog lists that this app can use, with whether each is ready to call.</summary>
     public async Task<IReadOnlyList<ProviderChoice>> GetProvidersAsync(CancellationToken cancellationToken = default)
     {
-        var database = (await store.GetSnapshotAsync(cancellationToken: cancellationToken).ConfigureAwait(false)).Database;
+        var usable = providerKeys().ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var listed = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        await foreach (var model in catalog.ListModelsAsync(new ModelQuery(), cancellationToken).ConfigureAwait(false))
+            if (usable.Contains(model.Key.ProviderKey))
+                listed.Add(model.Key.ProviderKey);
+
         var providers = new List<ProviderChoice>();
-        foreach (var (modelsDevId, providerKey) in mappings.ModelsDevToHpd)
+        foreach (var providerKey in listed)
         {
-            if (!database.Providers.ContainsKey(modelsDevId))
-                continue;
             var status = await state.GetStatusAsync(providerKey, cancellationToken).ConfigureAwait(false);
             if (status.IsRegistered)
                 providers.Add(new ProviderChoice(providerKey, DisplayName(providerKey), status.IsAuthenticated));
@@ -34,26 +38,12 @@ internal sealed class ModelCatalog(
     }
 
     /// <summary>The provider's models: stable ones first, then free ones, then by name.</summary>
-    public async Task<IReadOnlyList<ModelChoice>> GetModelsAsync(string providerKey, CancellationToken cancellationToken = default)
+    public async Task<IReadOnlyList<ModelDescriptor>> GetModelsAsync(string providerKey, CancellationToken cancellationToken = default)
     {
-        if (mappings.ToModelsDevProviderId(providerKey) is not { } modelsDevId)
-            return [];
-        var database = (await store.GetSnapshotAsync(cancellationToken: cancellationToken).ConfigureAwait(false)).Database;
-        if (!database.Providers.TryGetValue(modelsDevId, out var provider))
-            return [];
-
-        return provider.Models
-            .Select(pair => new ModelChoice(
-                pair.Key,
-                pair.Value.Name ?? pair.Key,
-                IsStable: string.Equals(pair.Value.Status, "stable", StringComparison.OrdinalIgnoreCase),
-                IsFree: pair.Value.Cost?.Input == 0m && pair.Value.Cost?.Output == 0m,
-                SupportsTools: pair.Value.ToolCall,
-                ContextWindow: pair.Value.Limit?.Context))
-            .OrderByDescending(static model => model.IsStable)
-            .ThenByDescending(static model => model.IsFree)
-            .ThenBy(static model => model.Name, StringComparer.OrdinalIgnoreCase)
-            .ToArray();
+        var models = new List<ModelDescriptor>();
+        await foreach (var model in catalog.ListModelsAsync(new ModelQuery { ProviderKey = providerKey }, cancellationToken).ConfigureAwait(false))
+            models.Add(model);
+        return ModelPresentation.Order(models);
     }
 
     private static string DisplayName(string providerKey) => providerKey switch
@@ -79,7 +69,7 @@ internal interface IModelSource
 
     Task<IReadOnlyList<ProviderChoice>> GetProvidersAsync(CancellationToken cancellationToken = default);
 
-    Task<IReadOnlyList<ModelChoice>> GetModelsAsync(string providerKey, CancellationToken cancellationToken = default);
+    Task<IReadOnlyList<ModelDescriptor>> GetModelsAsync(string providerKey, CancellationToken cancellationToken = default);
 }
 
 /// <summary>A provider for the model picker.</summary>
@@ -88,22 +78,33 @@ internal interface IModelSource
 /// <param name="IsReady">Whether its secrets are set.</param>
 internal sealed record ProviderChoice(string Key, string Name, bool IsReady);
 
-/// <summary>A model for the model picker.</summary>
-internal sealed record ModelChoice(
-    string Id,
-    string Name,
-    bool IsStable,
-    bool IsFree,
-    bool SupportsTools,
-    long? ContextWindow)
+/// <summary>How the model picker orders and words <see cref="ModelDescriptor"/>s.</summary>
+internal static class ModelPresentation
 {
+    /// <summary>The model name the user sees: the display name, else the id.</summary>
+    public static string Name(ModelDescriptor model) => model.DisplayName ?? model.Key.ModelName;
+
+    /// <summary>Stable models first (a model with no stated status counts as stable), then free ones, then by name.</summary>
+    public static IReadOnlyList<ModelDescriptor> Order(IEnumerable<ModelDescriptor> models)
+        => models
+            .OrderByDescending(IsStable)
+            .ThenByDescending(IsFree)
+            .ThenBy(Name, StringComparer.OrdinalIgnoreCase)
+            .ToArray();
+
+    public static bool IsStable(ModelDescriptor model)
+        => model.Lifecycle?.Status is null || string.Equals(model.Lifecycle.Status, "stable", StringComparison.OrdinalIgnoreCase);
+
+    public static bool IsFree(ModelDescriptor model)
+        => model.Pricing is { InputPerMillion: 0m, OutputPerMillion: 0m };
+
     /// <summary>One line for a list: the id, then what is worth knowing before picking it.</summary>
-    public string Describe()
+    public static string Describe(ModelDescriptor model)
     {
         var notes = new List<string>();
-        if (IsFree) notes.Add("free");
-        if (!SupportsTools) notes.Add("no tools");
-        if (ContextWindow is { } context) notes.Add($"{context / 1000:N0}k context");
-        return notes.Count == 0 ? Id : $"{Id}  ({string.Join(", ", notes)})";
+        if (IsFree(model)) notes.Add("free");
+        if (model.Capabilities?.Tools == false) notes.Add("no tools");
+        if ((model.Limits?.ContextWindow ?? model.Limits?.InputTokens) is { } context) notes.Add($"{context / 1000:N0}k context");
+        return notes.Count == 0 ? model.Key.ModelName : $"{model.Key.ModelName}  ({string.Join(", ", notes)})";
     }
 }
