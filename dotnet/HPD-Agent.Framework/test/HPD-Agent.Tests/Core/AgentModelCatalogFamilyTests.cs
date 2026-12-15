@@ -160,6 +160,60 @@ public sealed class AgentModelCatalogFamilyTests
     }
 
     [Fact]
+    public async Task AContextWindowFailureThatStatesALimit_LowersTheResolvedLimit()
+    {
+        var fallback = new FakeCatalog(Describe(contextWindow: 200_000)
+            .Attribute("fallback-test", ModelFieldConfidence.Cataloged));
+        var provider = new NativeTestProvider
+        {
+            ImplementsCatalog = false,
+            ErrorHandler = new MessageErrorHandler()
+        };
+        await using var runtime = await BuildAsync(provider, Modeller(fallback));
+        await using var clients = await runtime.AcquireClientsAsync(Agent);
+        var agent = await runtime.GetAgentAsync(Agent);
+
+        agent.RecordStatedInputLimit(
+            new HttpRequestException("Status: 400 This model's maximum context length is 128000 tokens. However, your messages resulted in 150000 tokens"),
+            Model.ProviderKey, Model.BackendKey, Model.ModelName);
+        var model = (await clients.GetModelAsync(ProviderClientFamily.Chat))!;
+
+        model.Limits!.InputTokens.Should().Be(128_000);
+        model.Sources[ModelFieldPaths.InputTokens].Confidence.Should().Be(ModelFieldConfidence.Observed);
+    }
+
+    [Fact]
+    public async Task AContextWindowFailureWithoutALimit_AndOtherFailures_ChangeNothing()
+    {
+        var fallback = new FakeCatalog(Describe(contextWindow: 200_000)
+            .Attribute("fallback-test", ModelFieldConfidence.Cataloged));
+        var provider = new NativeTestProvider
+        {
+            ImplementsCatalog = false,
+            ErrorHandler = new MessageErrorHandler()
+        };
+        await using var runtime = await BuildAsync(provider, Modeller(fallback));
+        await using var clients = await runtime.AcquireClientsAsync(Agent);
+        var agent = await runtime.GetAgentAsync(Agent);
+
+        agent.RecordStatedInputLimit(
+            new HttpRequestException("Status: 400 context length exceeded"),
+            Model.ProviderKey, Model.BackendKey, Model.ModelName);
+        agent.RecordStatedInputLimit(
+            new HttpRequestException("Status: 500 maximum context length is 1000 tokens"),
+            Model.ProviderKey, Model.BackendKey, Model.ModelName);
+        agent.RecordStatedInputLimit(
+            new InvalidOperationException("boom"), Model.ProviderKey, Model.BackendKey, Model.ModelName);
+        agent.RecordStatedInputLimit(
+            new HttpRequestException("Status: 400 maximum context length is 1000 tokens"),
+            Model.ProviderKey, Model.BackendKey, "");
+        var model = (await clients.GetModelAsync(ProviderClientFamily.Chat))!;
+
+        model.Limits!.EffectiveInputTokens.Should().Be(200_000);
+        runtime.Models.Observed.Get(Model).Should().BeNull();
+    }
+
+    [Fact]
     public async Task ARequestsOwnModel_IsDescribedInsteadOfTheFamilysModel()
     {
         var fallback = new FakeCatalog(null);
@@ -265,6 +319,31 @@ public sealed class AgentModelCatalogFamilyTests
         return builder.BuildAsync();
     }
 
+    /// <summary>Classifies "context" messages as ContextWindow, "500" as ServerError, and states the limit like a real handler.</summary>
+    private sealed class MessageErrorHandler : HPD.Agent.ErrorHandling.IProviderErrorHandler
+    {
+        public HPD.Agent.ErrorHandling.ProviderErrorDetails? ParseError(Exception exception)
+        {
+            var context = exception.Message.Contains("context", StringComparison.OrdinalIgnoreCase) &&
+                          !exception.Message.StartsWith("Status: 500", StringComparison.Ordinal);
+            return new HPD.Agent.ErrorHandling.ProviderErrorDetails
+            {
+                Category = context
+                    ? HPD.Agent.ErrorHandling.ErrorCategory.ContextWindow
+                    : HPD.Agent.ErrorHandling.ErrorCategory.ServerError,
+                Message = exception.Message,
+                StatedInputLimit = context
+                    ? HPD.Agent.ErrorHandling.StatedLimitParser.TryParseInputLimit(exception.Message)
+                    : null
+            };
+        }
+
+        public TimeSpan? GetRetryDelay(HPD.Agent.ErrorHandling.ProviderErrorDetails details, int attempt,
+            TimeSpan initialDelay, double multiplier, TimeSpan maxDelay) => null;
+
+        public bool RequiresSpecialHandling(HPD.Agent.ErrorHandling.ProviderErrorDetails details) => false;
+    }
+
     private sealed class FakeCatalog(ModelDescriptor? answer) : IModelCatalogClient
     {
         private int _lookups;
@@ -353,8 +432,10 @@ public sealed class AgentModelCatalogFamilyTests
         public ProviderValidationResult ValidateConfiguration(EffectiveProviderClientConfig config) =>
             ProviderValidationResult.Success();
 
-        public HPD.Agent.ErrorHandling.IProviderErrorHandler CreateErrorHandler() =>
+        public HPD.Agent.ErrorHandling.IProviderErrorHandler ErrorHandler { get; init; } =
             new HPD.Agent.ErrorHandling.GenericErrorHandler();
+
+        public HPD.Agent.ErrorHandling.IProviderErrorHandler CreateErrorHandler() => ErrorHandler;
 
         private sealed class Descriptor(ProviderClientFamily[] families) : IProviderDescriptor
         {

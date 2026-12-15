@@ -60,12 +60,16 @@ internal class AnthropicErrorHandler : IProviderErrorHandler
         if (exception is HttpRequestException httpEx)
         {
             var statusCode = (int?)httpEx.StatusCode;
+            var category = ClassifyError(statusCode, httpEx.Message);
             return new ProviderErrorDetails
             {
                 StatusCode = statusCode,
-                Category = ClassifyError(statusCode, httpEx.Message),
+                Category = category,
                 Message = httpEx.Message,
-                ErrorCode = ExtractErrorCode(httpEx.Message)
+                ErrorCode = ExtractErrorCode(httpEx.Message),
+                StatedInputLimit = category == ErrorCategory.ContextWindow
+                    ? StatedLimitParser.TryParseInputLimit(httpEx.Message)
+                    : null
             };
         }
 
@@ -177,7 +181,10 @@ internal class AnthropicErrorHandler : IProviderErrorHandler
             Message = errorMessage ?? message,
             ErrorType = errorType,
             ErrorCode = errorCode,
-            RetryAfter = retryAfter
+            RetryAfter = retryAfter,
+            StatedInputLimit = category == ErrorCategory.ContextWindow
+                ? StatedLimitParser.TryParseInputLimit(errorMessage ?? message)
+                : null
         };
     }
 

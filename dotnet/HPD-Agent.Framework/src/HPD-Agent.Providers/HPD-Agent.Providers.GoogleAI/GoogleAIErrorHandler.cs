@@ -62,7 +62,8 @@ internal partial class GoogleAIErrorHandler : IProviderErrorHandler
                 StatusCode = statusCode,
                 Category = ClassifyError(statusCode, httpEx.Message),
                 Message = httpEx.Message,
-                ErrorCode = ExtractErrorCode(httpEx.Message)
+                ErrorCode = ExtractErrorCode(httpEx.Message),
+                StatedInputLimit = StatedLimit(ClassifyError(statusCode, httpEx.Message), httpEx.Message)
             };
         }
 
@@ -80,7 +81,8 @@ internal partial class GoogleAIErrorHandler : IProviderErrorHandler
             StatusCode = errorCode,
             Category = ClassifyError(errorCode, errorMessage),
             Message = errorMessage,
-            ErrorCode = errorStatus
+            ErrorCode = errorStatus,
+            StatedInputLimit = StatedLimit(ClassifyError(errorCode, errorMessage), errorMessage)
         };
     }
 
@@ -94,7 +96,8 @@ internal partial class GoogleAIErrorHandler : IProviderErrorHandler
             StatusCode = ExtractStatusCodeFromMessage(combinedMessage),
             Category = ClassifyError(null, combinedMessage),
             Message = exception.Message,
-            ErrorCode = ExtractErrorCode(combinedMessage)
+            ErrorCode = ExtractErrorCode(combinedMessage),
+            StatedInputLimit = StatedLimit(ClassifyError(null, combinedMessage), combinedMessage)
         };
     }
 
@@ -108,7 +111,8 @@ internal partial class GoogleAIErrorHandler : IProviderErrorHandler
             StatusCode = code,
             Category = ClassifyError(code, message),
             Message = message,
-            ErrorCode = ExtractErrorCode(message)
+            ErrorCode = ExtractErrorCode(message),
+            StatedInputLimit = StatedLimit(ClassifyError(code, message), message)
         };
     }
 
@@ -188,6 +192,9 @@ internal partial class GoogleAIErrorHandler : IProviderErrorHandler
         return null;
     }
 
+    private static long? StatedLimit(ErrorCategory category, string message)
+        => category == ErrorCategory.ContextWindow ? StatedLimitParser.TryParseInputLimit(message) : null;
+
     private static ErrorCategory ClassifyError(int? status, string message)
     {
         // Check for model not found errors first (Gemini: "is not found for API version")
@@ -195,6 +202,12 @@ internal partial class GoogleAIErrorHandler : IProviderErrorHandler
         if (ModelNotFoundDetector.IsModelNotFoundError(status, message, errorCode, errorType: null))
         {
             return ErrorCategory.ModelNotFound;
+        }
+
+        // Gemini: "input token count (N) exceeds the maximum number of tokens allowed (M)"
+        if (message.Contains("exceeds the maximum number of tokens allowed", StringComparison.OrdinalIgnoreCase))
+        {
+            return ErrorCategory.ContextWindow;
         }
 
         // Classify by HTTP status code

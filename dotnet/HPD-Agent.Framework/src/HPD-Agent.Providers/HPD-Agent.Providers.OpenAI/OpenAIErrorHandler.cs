@@ -66,14 +66,18 @@ internal partial class OpenAIErrorHandler : IProviderErrorHandler
             string? requestId = ExtractRequestId(message);
             TimeSpan? retryAfter = ExtractRetryDelay(message);
 
+            var category = ClassifyError(status, message, errorCode, errorType);
             return new ProviderErrorDetails
             {
                 StatusCode = status,
-                Category = ClassifyError(status, message, errorCode, errorType),
+                Category = category,
                 Message = message,
                 ErrorCode = errorCode,
                 RequestId = requestId,
-                RetryAfter = retryAfter
+                RetryAfter = retryAfter,
+                StatedInputLimit = category == ErrorCategory.ContextWindow
+                    ? StatedLimitParser.TryParseInputLimit(message)
+                    : null
             };
         }
 

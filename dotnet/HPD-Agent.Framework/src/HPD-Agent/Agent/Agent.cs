@@ -253,6 +253,36 @@ internal sealed partial class Agent : IAsyncDisposable
     /// <summary>The runtime that built this agent and runs it with every other agent it knows.</summary>
     internal AgentRuntime Runtime { get; }
 
+    /// <summary>
+    /// Records the input limit a provider's context-window error states as an upper bound on the model's limit.
+    /// Best effort: it never throws and never changes the failure.
+    /// </summary>
+    internal void RecordStatedInputLimit(Exception failure, string providerKey, string backendKey, string? modelName)
+    {
+        try
+        {
+            if (failure is OperationCanceledException || string.IsNullOrWhiteSpace(modelName) ||
+                string.IsNullOrWhiteSpace(providerKey))
+                return;
+            var models = Runtime?.Models;
+            if (models is null)
+                return;
+            var handler = _providerRegistry?.GetProvider(providerKey)?.CreateErrorHandler()
+                ?? new ErrorHandling.GenericErrorHandler();
+            var details = handler.ParseError(failure);
+            if (details is not { Category: ErrorHandling.ErrorCategory.ContextWindow })
+                return;
+            var limit = details.StatedInputLimit ?? ErrorHandling.StatedLimitParser.TryParseInputLimit(details.Message);
+            if (limit is > 0)
+                models.Observed.RecordStatedLimit(
+                    new Providers.ModelKey(providerKey, backendKey, modelName), limit.Value, providerKey);
+        }
+        catch
+        {
+            // Observed limits are advisory; the original failure must surface unchanged.
+        }
+    }
+
     /// <summary>The runtime parts this agent was built with, paired with <see cref="Config"/>.</summary>
     internal AgentRuntimeOptions RuntimeOptions { get; }
 
@@ -4465,6 +4495,11 @@ internal sealed partial class Agent : IAsyncDisposable
                                             transcription.Usage, selected?.Provider?.Key, selected?.ModelName, itemId));
                                     }
                                     transcriptionAttempts.Clear();
+                                    RecordStatedInputLimit(
+                                        failure,
+                                        selectedIdentity.ProviderKey,
+                                        selectedIdentity.BackendKey,
+                                        request.Options.ModelId ?? selectedIdentity.ModelName);
                                     accountingBridge?.EnqueueTerminal(new AgentTurnFinishedEvent(
                                         messageTurnId, state.Iteration, operationId, logicalModelOperationId,
                                         attemptNumber, family,

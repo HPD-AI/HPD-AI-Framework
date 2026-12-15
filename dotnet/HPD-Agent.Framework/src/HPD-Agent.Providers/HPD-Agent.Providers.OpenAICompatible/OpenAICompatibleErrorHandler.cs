@@ -21,12 +21,16 @@ public sealed class OpenAICompatibleErrorHandler : IProviderErrorHandler
         {
             var statusCode = (int?)httpException.StatusCode;
             var errorCode = ExtractErrorCode(httpException.Message);
+            var category = ClassifyError(statusCode, httpException.Message, errorCode);
             return new ProviderErrorDetails
             {
                 StatusCode = statusCode,
-                Category = ClassifyError(statusCode, httpException.Message, errorCode),
+                Category = category,
                 Message = ExtractMessage(httpException.Message) ?? httpException.Message,
-                ErrorCode = errorCode
+                ErrorCode = errorCode,
+                StatedInputLimit = category == ErrorCategory.ContextWindow
+                    ? StatedLimitParser.TryParseInputLimit(httpException.Message)
+                    : null
             };
         }
 
@@ -34,12 +38,16 @@ public sealed class OpenAICompatibleErrorHandler : IProviderErrorHandler
         var parsedCode = ExtractErrorCode(exception.Message);
         if (parsedStatus.HasValue || parsedCode is not null)
         {
+            var category = ClassifyError(parsedStatus, exception.Message, parsedCode);
             return new ProviderErrorDetails
             {
                 StatusCode = parsedStatus,
-                Category = ClassifyError(parsedStatus, exception.Message, parsedCode),
+                Category = category,
                 Message = ExtractMessage(exception.Message) ?? exception.Message,
-                ErrorCode = parsedCode
+                ErrorCode = parsedCode,
+                StatedInputLimit = category == ErrorCategory.ContextWindow
+                    ? StatedLimitParser.TryParseInputLimit(exception.Message)
+                    : null
             };
         }
 

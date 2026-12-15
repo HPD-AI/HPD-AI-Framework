@@ -41,6 +41,12 @@ public class ProviderErrorDetails
     public string? RequestId { get; set; }
 
     /// <summary>
+    /// The model's input limit, in tokens, that the provider's error message states. Set only for context-window
+    /// errors whose message names the limit; null when it names none or the handler cannot tell.
+    /// </summary>
+    public long? StatedInputLimit { get; set; }
+
+    /// <summary>
     /// Raw provider-specific details for advanced scenarios.
     /// </summary>
     public Dictionary<string, object>? RawDetails { get; set; }
