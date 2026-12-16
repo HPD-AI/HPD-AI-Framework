@@ -352,7 +352,7 @@ public class DtoSerializationTests
             AgentId = "default",
             RunConfig = new AgentRunConfig
             {
-                Clients = new AgentClientsConfig { Chat = new ChatClientConfig
+                Clients = new AgentClientsConfigOverrides { Chat = ChatClientConfigOverrides.FromDefinition(new ChatClientConfig
                 {
                     Provider = new ProviderReference
                     {
@@ -362,7 +362,7 @@ public class DtoSerializationTests
                     ModelName = "claude-sonnet-4-5",
                     Temperature = 0.7,
                     MaxOutputTokens = 4000
-                } },
+                }) },
                 SystemInstructions = new SystemInstructionsRunConfig { Append = "Be concise" },
                 Context = new AgentContextRunConfig
                 {
@@ -388,10 +388,10 @@ public class DtoSerializationTests
         deserialized.ThreadId.Should().Be(original.ThreadId);
         deserialized.AgentId.Should().Be(original.AgentId);
         deserialized.RunConfig.Should().NotBeNull();
-        deserialized.RunConfig!.Clients.Chat.Should().NotBeNull();
-        deserialized.RunConfig.Clients.Chat!.Temperature.Should().Be(0.7);
-        deserialized.RunConfig.Clients.Chat.MaxOutputTokens.Should().Be(4000);
-        deserialized.RunConfig.Clients.Chat.ModelName.Should().Be("claude-sonnet-4-5");
+        deserialized.RunConfig!.Clients.Chat.IsSpecified.Should().BeTrue();
+        deserialized.RunConfig.Clients.Chat.GetValueOrDefault()!.Temperature.GetValueOrDefault().Should().Be(0.7);
+        deserialized.RunConfig.Clients.Chat.GetValueOrDefault()!.MaxOutputTokens.GetValueOrDefault().Should().Be(4000);
+        deserialized.RunConfig.Clients.Chat.GetValueOrDefault()!.ModelName.GetValueOrDefault().Should().Be("claude-sonnet-4-5");
         deserialized.RunConfig.SystemInstructions!.Append.Should().Be("Be concise");
         deserialized.RunConfig.Context!.Properties.Should().ContainKey("key");
         deserialized.RunConfig.Security.PermissionOverrides.Should()

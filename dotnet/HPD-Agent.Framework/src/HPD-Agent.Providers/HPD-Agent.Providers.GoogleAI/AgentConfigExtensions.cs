@@ -34,7 +34,7 @@ public static class AgentConfigExtensions
             },
             ModelName = model
         };
-        chatConfig.ProviderConfig = providerConfig;
+        chatConfig = chatConfig with { ProviderConfig = providerConfig };
 
         config.SetChatClientConfig(chatConfig);
 

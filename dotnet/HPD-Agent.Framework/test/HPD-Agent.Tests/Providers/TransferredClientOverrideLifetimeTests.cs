@@ -14,7 +14,7 @@ public sealed class TransferredClientOverrideLifetimeTests
         var transferred = ClientOverride<IChatClient>.Transfer(
             client, owner, RuntimeOverrideLifetime.Agent, "test", "local");
         var original = new ChatClientConfig { Override = transferred };
-        var clone = (ChatClientConfig)ProviderClientConfigSnapshot.Clone(original);
+        var clone = original with { };
         var agent = new AgentConfig
         {
             Clients = new AgentClientsConfig { Chat = original }
@@ -26,7 +26,7 @@ public sealed class TransferredClientOverrideLifetimeTests
             AgentConfig = agent,
             RunConfig = new AgentRunConfig
             {
-                Clients = new AgentClientsConfig { Chat = clone }
+                Clients = new AgentClientsConfigOverrides { Chat = ChatClientConfigOverrides.FromDefinition(clone) }
             }
         }))
         {

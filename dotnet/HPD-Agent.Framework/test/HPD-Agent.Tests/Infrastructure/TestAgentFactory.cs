@@ -59,9 +59,8 @@ public static class TestAgentFactory
     internal static AgentConfig CreateDefinition(AgentConfig? config = null, IChatClient? chatClient = null)
     {
         config ??= CreateDefaultConfig();
-        config.Clients.Chat ??= new ChatClientConfig();
-        config.Clients.Chat.Override = ClientOverride<IChatClient>.Borrow(
-            chatClient ?? new FakeChatClient(), "test", "local", "test.chat");
+        config.UpdateChatClientConfig(c => c with { Override = ClientOverride<IChatClient>.Borrow(
+            chatClient ?? new FakeChatClient(), "test", "local", "test.chat") });
         return config;
     }
 
@@ -76,8 +75,7 @@ public static class TestAgentFactory
         // Use defaults if not provided
         config ??= CreateDefaultConfig();
         chatClient ??= new FakeChatClient();
-        config.Clients.Chat ??= new ChatClientConfig();
-        config.Clients.Chat.Override = ClientOverride<IChatClient>.Borrow(chatClient, "test", "local", "test.chat");
+        config.UpdateChatClientConfig(c => c with { Override = ClientOverride<IChatClient>.Borrow(chatClient, "test", "local", "test.chat") });
 
         var configuredTools = config.Functions;
         for (var index = 0; index < configuredTools.Count; index++)

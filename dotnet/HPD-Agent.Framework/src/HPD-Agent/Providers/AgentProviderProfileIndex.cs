@@ -116,7 +116,7 @@ internal sealed class AgentProviderProfileIndex
         {
             var config = source.GetFamilyConfig(family);
             if (config is not null)
-                snapshot.SetFamilyConfig(
+                snapshot = snapshot.WithFamilyConfig(
                     family,
                     ProviderClientConfigSnapshot.Clone(config, providerKey, family, composition));
         }

@@ -153,7 +153,7 @@ public sealed class ProviderManifestContractsTests
             null,
             ProviderClientFamily.Chat,
             ProviderPayloadKind.Configuration,
-            new ProviderClientConfig(),
+            new ChatClientConfig(),
             "Clients.Chat.ProviderConfig"));
         var mismatch = Assert.Throws<ClientSetupException>(() => composition.ValidatePayload(
             "test",

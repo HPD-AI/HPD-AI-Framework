@@ -35,7 +35,7 @@ public sealed class AgentDecisionClientFamilyTests
     public async Task AnAgentWithoutADecisionClient_GetsNull()
     {
         var config = Decider();
-        config.Clients.Decision = null;
+        config.Clients = config.Clients with { Decision = null };
         await using var runtime = await BuildAsync(new DecisionTestProvider(), config);
 
         await using var clients = await runtime.AcquireClientsAsync("decider");
@@ -49,7 +49,7 @@ public sealed class AgentDecisionClientFamilyTests
         var provider = new DecisionTestProvider();
         var own = new FakeDecisionClient();
         var config = Decider();
-        config.Clients.Decision!.Override = ClientOverride<IDecisionClient>.Borrow(own, "custom", "local", "custom/decision");
+        config.UpdateClientConfig<DecisionClientConfig>(HPD.Agent.Providers.ProviderClientFamily.Decision, c => c with { Override = ClientOverride<IDecisionClient>.Borrow(own, "custom", "local", "custom/decision") });
         await using var runtime = await BuildAsync(provider, config);
 
         await using var clients = await runtime.AcquireClientsAsync("decider");
@@ -65,10 +65,10 @@ public sealed class AgentDecisionClientFamilyTests
         await using var runtime = await BuildAsync(new DecisionTestProvider(), Decider());
         var runClient = new FakeDecisionClient();
         var run = new AgentRunConfig();
-        run.Clients.Decision = new DecisionClientConfig
+        run.Clients = run.Clients with { Decision = DecisionClientConfigOverrides.FromDefinition(new DecisionClientConfig
         {
             Override = ClientOverride<IDecisionClient>.Borrow(runClient, "run", "local", "run/decision")
-        };
+        }) };
 
         await using var clients = await runtime.AcquireClientsAsync("decider", run);
 
@@ -130,12 +130,12 @@ public sealed class AgentDecisionClientFamilyTests
         var clients = new AgentClientsConfig();
         var decision = new DecisionClientConfig { ModelName = "decision-model" };
 
-        clients.SetFamilyConfig(ProviderClientFamily.Decision, decision);
+        clients = clients.WithFamilyConfig(ProviderClientFamily.Decision, decision);
 
         Assert.Same(decision, clients.Decision);
         Assert.Same(decision, clients.GetFamilyConfig(ProviderClientFamily.Decision));
         Assert.Throws<ArgumentException>(() =>
-            clients.SetFamilyConfig(ProviderClientFamily.Decision, new ChatClientConfig()));
+            clients.WithFamilyConfig(ProviderClientFamily.Decision, new ChatClientConfig()));
     }
 
     [Fact]
@@ -148,11 +148,11 @@ public sealed class AgentDecisionClientFamilyTests
     public void TheDecisionFamily_SerializesUnderClients()
     {
         var config = new AgentConfig { Name = "decider" };
-        config.Clients.Decision = new DecisionClientConfig
+        config.Clients = config.Clients with { Decision = new DecisionClientConfig
         {
             Provider = new ProviderReference { Key = "decision-test" },
             ModelName = "decision-model"
-        };
+        } };
 
         var json = JsonSerializer.Serialize(config, HPDJsonContext.Default.AgentConfig);
         var read = JsonSerializer.Deserialize(json, HPDJsonContext.Default.AgentConfig)!;
@@ -170,12 +170,12 @@ public sealed class AgentDecisionClientFamilyTests
     private static AgentConfig Decider()
     {
         var config = new AgentConfig { Name = "decider" };
-        config.Clients.Chat = new ChatClientConfig { Provider = new ProviderReference { Key = "decision-test" } };
-        config.Clients.Decision = new DecisionClientConfig
+        config.Clients = config.Clients with { Chat = new ChatClientConfig { Provider = new ProviderReference { Key = "decision-test" } } };
+        config.Clients = config.Clients with { Decision = new DecisionClientConfig
         {
             Provider = new ProviderReference { Key = "decision-test" },
             ModelName = "decision-model"
-        };
+        } };
         return config;
     }
 

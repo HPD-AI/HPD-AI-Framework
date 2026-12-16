@@ -34,57 +34,60 @@ public sealed class AgentDefinitionReadTests
         ["AgentConfig.McpOptions"] = ("mcpOptions", ProcessLocalPartKinds.McpOptions,
             config => config.WithMcpOptions(static options => options.FailOnServerError = false)),
         ["ChatClientConfig.Override"] = ("clients.Chat.override", ProcessLocalPartKinds.Client,
-            config => config.EnsureChatClientConfig().Override = ClientOverride<IChatClient>.Borrow(new FakeChatClient())),
+            config => config.UpdateChatClientConfig(c => c with { Override = ClientOverride<IChatClient>.Borrow(new FakeChatClient()) })),
         ["ChatClientConfig.Middleware"] = ("clients.Chat.middleware[0]", ProcessLocalPartKinds.ClientMiddleware,
-            config => config.EnsureChatClientConfig().Middleware.Add(static (client, _) => client)),
+            config => config.UpdateChatClientConfig(c => c with { Middleware = c.Middleware.Add(static (client, _) => client) })),
         ["ChatClientConfig.ConfigureOptions"] = ("clients.Chat.configureOptions", ProcessLocalPartKinds.ChatOptions,
-            config => config.EnsureChatClientConfig().ConfigureOptions = static _ => { }),
+            config => config.UpdateChatClientConfig(c => c with { ConfigureOptions = static _ => { } })),
         ["RealtimeClientConfig.Override"] = ("clients.Realtime.override", ProcessLocalPartKinds.Client,
-            config => Family<RealtimeClientConfig>(config, ProviderClientFamily.Realtime).Override =
-                ClientOverride<IRealtimeClient>.Borrow(Probe.Create<IRealtimeClient>().Client)),
+            config => config.UpdateClientConfig<RealtimeClientConfig>(ProviderClientFamily.Realtime, c => c with { Override =
+                ClientOverride<IRealtimeClient>.Borrow(Probe.Create<IRealtimeClient>().Client) })),
         ["RealtimeClientConfig.Middleware"] = ("clients.Realtime.middleware[0]", ProcessLocalPartKinds.ClientMiddleware,
-            config => Family<RealtimeClientConfig>(config, ProviderClientFamily.Realtime).Middleware.Add(static (client, _) => client)),
+            config => config.UpdateClientConfig<RealtimeClientConfig>(ProviderClientFamily.Realtime, c => c with { Middleware = c.Middleware.Add(static (client, _) => client) })),
         ["ImageGenerationClientConfig.Override"] = ("clients.ImageGeneration.override", ProcessLocalPartKinds.Client,
-            config => Family<ImageGenerationClientConfig>(config, ProviderClientFamily.ImageGeneration).Override =
-                ClientOverride<IImageGenerator>.Borrow(Probe.Create<IImageGenerator>().Client)),
+            config => config.UpdateClientConfig<ImageGenerationClientConfig>(ProviderClientFamily.ImageGeneration, c => c with { Override =
+                ClientOverride<IImageGenerator>.Borrow(Probe.Create<IImageGenerator>().Client) })),
         ["ImageGenerationClientConfig.Middleware"] = ("clients.ImageGeneration.middleware[0]", ProcessLocalPartKinds.ClientMiddleware,
-            config => Family<ImageGenerationClientConfig>(config, ProviderClientFamily.ImageGeneration).Middleware.Add(static (client, _) => client)),
+            config => config.UpdateClientConfig<ImageGenerationClientConfig>(ProviderClientFamily.ImageGeneration, c => c with { Middleware = c.Middleware.Add(static (client, _) => client) })),
         ["EmbeddingsClientConfig.Override"] = ("clients.Embeddings.override", ProcessLocalPartKinds.Client,
-            config => Family<EmbeddingsClientConfig>(config, ProviderClientFamily.Embeddings).Override =
-                ClientOverride<IEmbeddingGenerator>.Borrow(Probe.Create<IEmbeddingGenerator<string, Embedding<float>>>().Client)),
+            config => config.UpdateClientConfig<EmbeddingsClientConfig>(ProviderClientFamily.Embeddings, c => c with { Override =
+                ClientOverride<IEmbeddingGenerator>.Borrow(Probe.Create<IEmbeddingGenerator<string, Embedding<float>>>().Client) })),
         ["EmbeddingsClientConfig.Middleware"] = ("clients.Embeddings.middleware[0]", ProcessLocalPartKinds.ClientMiddleware,
-            config => Family<EmbeddingsClientConfig>(config, ProviderClientFamily.Embeddings).Middleware.Add(static (client, _) => client)),
+            config => config.UpdateClientConfig<EmbeddingsClientConfig>(ProviderClientFamily.Embeddings, c => c with { Middleware = c.Middleware.Add(static (client, _) => client) })),
         ["TextToSpeechClientConfig.Override"] = ("clients.TextToSpeech.override", ProcessLocalPartKinds.Client,
-            config => Family<TextToSpeechClientConfig>(config, ProviderClientFamily.TextToSpeech).Override =
-                ClientOverride<ITextToSpeechClient>.Borrow(Probe.Create<ITextToSpeechClient>().Client)),
+            config => config.UpdateClientConfig<TextToSpeechClientConfig>(ProviderClientFamily.TextToSpeech, c => c with { Override =
+                ClientOverride<ITextToSpeechClient>.Borrow(Probe.Create<ITextToSpeechClient>().Client) })),
         ["TextToSpeechClientConfig.Middleware"] = ("clients.TextToSpeech.middleware[0]", ProcessLocalPartKinds.ClientMiddleware,
-            config => Family<TextToSpeechClientConfig>(config, ProviderClientFamily.TextToSpeech).Middleware.Add(static (client, _) => client)),
+            config => config.UpdateClientConfig<TextToSpeechClientConfig>(ProviderClientFamily.TextToSpeech, c => c with { Middleware = c.Middleware.Add(static (client, _) => client) })),
         ["SpeechToTextClientConfig.Override"] = ("clients.SpeechToText.override", ProcessLocalPartKinds.Client,
-            config => Family<SpeechToTextClientConfig>(config, ProviderClientFamily.SpeechToText).Override =
-                ClientOverride<ISpeechToTextClient>.Borrow(Probe.Create<ISpeechToTextClient>().Client)),
+            config => config.UpdateClientConfig<SpeechToTextClientConfig>(ProviderClientFamily.SpeechToText, c => c with { Override =
+                ClientOverride<ISpeechToTextClient>.Borrow(Probe.Create<ISpeechToTextClient>().Client) })),
         ["SpeechToTextClientConfig.Middleware"] = ("clients.SpeechToText.middleware[0]", ProcessLocalPartKinds.ClientMiddleware,
-            config => Family<SpeechToTextClientConfig>(config, ProviderClientFamily.SpeechToText).Middleware.Add(static (client, _) => client)),
+            config => config.UpdateClientConfig<SpeechToTextClientConfig>(ProviderClientFamily.SpeechToText, c => c with { Middleware = c.Middleware.Add(static (client, _) => client) })),
         ["HostedFilesClientConfig.Override"] = ("clients.HostedFiles.override", ProcessLocalPartKinds.Client,
-            config => Family<HostedFilesClientConfig>(config, ProviderClientFamily.HostedFiles).Override =
-                ClientOverride<IHostedFileClient>.Borrow(Probe.Create<IHostedFileClient>().Client)),
+            config => config.UpdateClientConfig<HostedFilesClientConfig>(ProviderClientFamily.HostedFiles, c => c with { Override =
+                ClientOverride<IHostedFileClient>.Borrow(Probe.Create<IHostedFileClient>().Client) })),
         ["HostedFilesClientConfig.Middleware"] = ("clients.HostedFiles.middleware[0]", ProcessLocalPartKinds.ClientMiddleware,
-            config => Family<HostedFilesClientConfig>(config, ProviderClientFamily.HostedFiles).Middleware.Add(static (client, _) => client)),
+            config => config.UpdateClientConfig<HostedFilesClientConfig>(ProviderClientFamily.HostedFiles, c => c with { Middleware = c.Middleware.Add(static (client, _) => client) })),
         ["DecisionClientConfig.Override"] = ("clients.Decision.override", ProcessLocalPartKinds.Client,
-            config => Family<DecisionClientConfig>(config, ProviderClientFamily.Decision).Override =
-                ClientOverride<IDecisionClient>.Borrow(Probe.Create<IDecisionClient>().Client)),
+            config => config.UpdateClientConfig<DecisionClientConfig>(ProviderClientFamily.Decision, c => c with { Override =
+                ClientOverride<IDecisionClient>.Borrow(Probe.Create<IDecisionClient>().Client) })),
         ["DecisionClientConfig.Middleware"] = ("clients.Decision.middleware[0]", ProcessLocalPartKinds.ClientMiddleware,
-            config => Family<DecisionClientConfig>(config, ProviderClientFamily.Decision).Middleware.Add(static (client, _) => client)),
+            config => config.UpdateClientConfig<DecisionClientConfig>(ProviderClientFamily.Decision, c => c with { Middleware = c.Middleware.Add(static (client, _) => client) })),
         ["ModelCatalogClientConfig.Override"] = ("clients.ModelCatalog.override", ProcessLocalPartKinds.Client,
-            config => Family<ModelCatalogClientConfig>(config, ProviderClientFamily.ModelCatalog).Override =
-                ClientOverride<IModelCatalogClient>.Borrow(Probe.Create<IModelCatalogClient>().Client)),
+            config => config.UpdateClientConfig<ModelCatalogClientConfig>(ProviderClientFamily.ModelCatalog, c => c with { Override =
+                ClientOverride<IModelCatalogClient>.Borrow(Probe.Create<IModelCatalogClient>().Client) })),
         ["ModelCatalogClientConfig.Middleware"] = ("clients.ModelCatalog.middleware[0]", ProcessLocalPartKinds.ClientMiddleware,
-            config => Family<ModelCatalogClientConfig>(config, ProviderClientFamily.ModelCatalog).Middleware.Add(static (client, _) => client)),
+            config => config.UpdateClientConfig<ModelCatalogClientConfig>(ProviderClientFamily.ModelCatalog, c => c with { Middleware = c.Middleware.Add(static (client, _) => client) })),
         ["ExplicitApiKeyProviderAuthentication.RuntimeRegistrationName"] = ("clients.Chat.provider.authentication", ProcessLocalPartKinds.Credential,
-            config => config.EnsureChatClientConfig().Provider = new ProviderReference
+            config => config.UpdateChatClientConfig(c => c with
             {
-                Key = "test",
-                Authentication = ExplicitApiKeyProviderAuthentication.FromLiteral(LiteralKey)
-            }),
+                Provider = new ProviderReference
+                {
+                    Key = "test",
+                    Authentication = ExplicitApiKeyProviderAuthentication.FromLiteral(LiteralKey)
+                }
+            })),
         ["ToolHarnessReference.Instance"] = ("toolHarnesses[0].instance", ProcessLocalPartKinds.HarnessInstance,
             config => config.ToolHarnesses.Add(new ToolHarnessReference { Name = nameof(CounterHarness), Instance = new CounterHarness() })),
         ["ToolHarnessReference.Context"] = ("toolHarnesses[0].context", ProcessLocalPartKinds.HarnessContext,
@@ -335,10 +338,6 @@ public sealed class AgentDefinitionReadTests
     private static HPDAIFunctionFactory.HPDAIFunction Native(AIFunction function) =>
         (HPDAIFunctionFactory.HPDAIFunction)HPDAIFunctionFactory.Import(function, explicitlyUngoverned: true);
 
-    private static TConfig Family<TConfig>(AgentConfig config, ProviderClientFamily family)
-        where TConfig : ProviderClientConfig =>
-        (TConfig)config.EnsureClientConfig(family);
-
     private static HashSet<string> AllKinds() =>
         typeof(ProcessLocalPartKinds)
             .GetFields(BindingFlags.Public | BindingFlags.Static)
@@ -427,18 +426,20 @@ public sealed class AgentDefinitionReadTests
                     Interlocked.Increment(ref _invocations);
                     return Task.FromResult<IEnumerable<PIIMatch>>([]);
                 });
-            config.Clients.Chat!.Override = ClientOverride<IChatClient>.Borrow(chat, "test", "local", "test.chat");
-            Family<RealtimeClientConfig>(config, ProviderClientFamily.Realtime).Override = ClientOverride<IRealtimeClient>.Borrow(realtime);
-            Family<ImageGenerationClientConfig>(config, ProviderClientFamily.ImageGeneration).Override = ClientOverride<IImageGenerator>.Borrow(images);
-            Family<EmbeddingsClientConfig>(config, ProviderClientFamily.Embeddings).Override = ClientOverride<IEmbeddingGenerator>.Borrow(embeddings);
-            Family<SpeechToTextClientConfig>(config, ProviderClientFamily.SpeechToText).Override = ClientOverride<ISpeechToTextClient>.Borrow(transcription);
-            Family<HostedFilesClientConfig>(config, ProviderClientFamily.HostedFiles).Override = ClientOverride<IHostedFileClient>.Borrow(files);
-            var textToSpeech = Family<TextToSpeechClientConfig>(config, ProviderClientFamily.TextToSpeech);
-            textToSpeech.Override = ClientOverride<ITextToSpeechClient>.Borrow(speech);
-            textToSpeech.Middleware.Add((client, _) =>
+            config.UpdateChatClientConfig(c => c with { Override = ClientOverride<IChatClient>.Borrow(chat, "test", "local", "test.chat") });
+            config.UpdateClientConfig<RealtimeClientConfig>(ProviderClientFamily.Realtime, c => c with { Override = ClientOverride<IRealtimeClient>.Borrow(realtime) });
+            config.UpdateClientConfig<ImageGenerationClientConfig>(ProviderClientFamily.ImageGeneration, c => c with { Override = ClientOverride<IImageGenerator>.Borrow(images) });
+            config.UpdateClientConfig<EmbeddingsClientConfig>(ProviderClientFamily.Embeddings, c => c with { Override = ClientOverride<IEmbeddingGenerator>.Borrow(embeddings) });
+            config.UpdateClientConfig<SpeechToTextClientConfig>(ProviderClientFamily.SpeechToText, c => c with { Override = ClientOverride<ISpeechToTextClient>.Borrow(transcription) });
+            config.UpdateClientConfig<HostedFilesClientConfig>(ProviderClientFamily.HostedFiles, c => c with { Override = ClientOverride<IHostedFileClient>.Borrow(files) });
+            config.UpdateClientConfig<TextToSpeechClientConfig>(ProviderClientFamily.TextToSpeech, c => c with
             {
-                Interlocked.Increment(ref _invocations);
-                return client;
+                Override = ClientOverride<ITextToSpeechClient>.Borrow(speech),
+                Middleware = c.Middleware.Add((client, _) =>
+                {
+                    Interlocked.Increment(ref _invocations);
+                    return client;
+                })
             });
             config.ToolHarnesses.Add(new ToolHarnessReference
             {

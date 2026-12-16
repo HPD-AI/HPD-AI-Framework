@@ -13,14 +13,14 @@ public sealed class SubAgentTransportTests
         var parentConfig = new AgentConfig { Name = "parent" }.WithTransport(AgentModelTransportMode.Realtime);
         var parentRun = new AgentRunConfig
         {
-            Clients = new AgentClientsConfig { Transport = AgentModelTransportMode.Realtime }
+            Clients = new AgentClientsConfigOverrides { Transport = AgentModelTransportMode.Realtime }
         };
         var context = ParentContext(parentConfig, parentRun);
 
         var clients = SubAgentRuntime.ResolveChildClients(new AgentConfig { Name = "worker" }, null, context);
 
         // Unset here, so the child's own definition, then the runtime default, then Chat decide when it runs.
-        Assert.Null(clients.Transport);
+        Assert.False(clients.Transport.IsSpecified);
     }
 
     [Fact]
@@ -31,7 +31,7 @@ public sealed class SubAgentTransportTests
             new AgentRunConfig());
         var childRun = new SubAgentRunConfig
         {
-            Clients = new AgentClientsConfig { Transport = AgentModelTransportMode.Realtime }
+            Clients = new AgentClientsConfigOverrides { Transport = AgentModelTransportMode.Realtime }
         };
 
         var clients = SubAgentRuntime.ResolveChildClients(new AgentConfig { Name = "worker" }, childRun, context);

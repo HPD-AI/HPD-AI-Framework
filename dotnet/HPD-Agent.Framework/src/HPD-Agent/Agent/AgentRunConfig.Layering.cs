@@ -36,7 +36,11 @@ public partial class AgentRunConfig
         result.EnableParentCommunication = layer.EnableParentCommunication ?? result.EnableParentCommunication;
         if (layer.SecurityAssigned)
             result.Security = layer.Security;
-        result.Clients = LayerClients(result.Clients, layer.Clients);
+        // Credentials a lower layer inherited from a parent cannot be moved by a higher layer that names no provider of its own.
+        foreach (var family in Enum.GetValues<ProviderClientFamily>())
+            if (result.Clients.GetFamilyConfig(family) is { } below && layer.Clients.GetFamilyConfig(family) is { } above)
+                EffectiveProviderClientConfigResolver.EnsureInheritedDestinationKept(family, below, above);
+        result.Clients = AgentClientsConfigOverrides.Layer(result.Clients, layer.Clients, "the lower layer", "the higher layer", nameof(Clients));
         result.SystemInstructions = LayerInstructions(result.SystemInstructions, layer.SystemInstructions);
         result.Tools = LayerTools(result.Tools, layer.Tools);
         result.Context = layer.Context ?? result.Context;
@@ -58,36 +62,6 @@ public partial class AgentRunConfig
             result.RuntimeTools = [.. result.RuntimeTools ?? [], .. tools];
         result.RuntimeToolMode = layer.RuntimeToolMode ?? result.RuntimeToolMode;
         result.Evaluations = layer.Evaluations ?? result.Evaluations;
-    }
-
-    private static AgentClientsConfig LayerClients(AgentClientsConfig lower, AgentClientsConfig higher)
-    {
-        lower.Transport = higher.Transport ?? lower.Transport;
-        foreach (var family in Enum.GetValues<ProviderClientFamily>())
-        {
-            if (higher.GetFamilyConfig(family) is not { } overlay)
-                continue;
-            var current = lower.GetFamilyConfig(family);
-            if (current is null)
-            {
-                lower.SetFamilyConfig(family, overlay);
-            }
-            else if (current is ChatClientConfig && overlay is ChatClientConfig chat)
-            {
-                var combined = (ChatClientConfig)EffectiveProviderClientConfigResolver.OverlayResolvedInheritance(current, chat);
-                if (chat.Override is not null)
-                    combined.Override = chat.Override;
-                lower.SetFamilyConfig(family, combined);
-            }
-            else
-            {
-                lower.SetFamilyConfig(family, SubAgentClientSelections.HasRuntimeOverride(overlay)
-                    ? overlay
-                    : EffectiveProviderClientConfigResolver.OverlayResolvedInheritance(current, overlay));
-            }
-        }
-
-        return lower;
     }
 
     private static SystemInstructionsRunConfig? LayerInstructions(

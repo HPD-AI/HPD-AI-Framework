@@ -291,9 +291,9 @@ public sealed class AgentConfigMethodsTests
     public async Task ALoadedDefinitionAndAMethodBuiltDefinition_GetTheSameImpliedParts()
     {
         var fromYaml = PlannerFromYaml();
-        fromYaml.Clients.Chat = TestChatProviderComposition.Chat();
+        fromYaml.Clients = fromYaml.Clients with { Chat = TestChatProviderComposition.Chat() };
         var fromMethods = PlannerFromMethods();
-        fromMethods.Clients.Chat = TestChatProviderComposition.Chat();
+        fromMethods.Clients = fromMethods.Clients with { Chat = TestChatProviderComposition.Chat() };
 
         await using var loaded = await new AgentRuntimeBuilder(TestChatProviderComposition.Create(new FakeChatClient()))
             .WithEventComposition(TestEventApplication.Composition)
@@ -325,9 +325,9 @@ public sealed class AgentConfigMethodsTests
             .AddAgent("root", new AgentConfig { Name = "root", Clients = new AgentClientsConfig { Chat = TestChatProviderComposition.Chat() } })
             .BuildAsync();
         var stored = PlannerFromYaml();
-        stored.Clients.Chat = TestChatProviderComposition.Chat();
+        stored.Clients = stored.Clients with { Chat = TestChatProviderComposition.Chat() };
         var code = PlannerFromMethods();
-        code.Clients.Chat = TestChatProviderComposition.Chat();
+        code.Clients = code.Clients with { Chat = TestChatProviderComposition.Chat() };
         await root.Agents.CreateAsync("stored-planner", stored);
         root.Catalog.RegisterCode("code-planner", code, "test");
 

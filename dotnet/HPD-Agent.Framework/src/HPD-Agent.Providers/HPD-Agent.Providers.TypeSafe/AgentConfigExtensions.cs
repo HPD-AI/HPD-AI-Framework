@@ -24,7 +24,7 @@ public static class AgentConfigExtensions
         if (string.IsNullOrWhiteSpace(model))
             throw new ArgumentException("Model is required for the TypeSafe provider.", nameof(model));
 
-        config.Clients.Decision = new DecisionClientConfig
+        config.SetClientConfig(ProviderClientFamily.Decision, new DecisionClientConfig
         {
             Provider = new ProviderReference
             {
@@ -34,7 +34,7 @@ public static class AgentConfigExtensions
             },
             Endpoint = endpoint,
             ModelName = model
-        };
+        });
         return config;
     }
 

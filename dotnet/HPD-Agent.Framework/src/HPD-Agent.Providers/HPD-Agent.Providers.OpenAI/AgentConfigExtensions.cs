@@ -35,7 +35,7 @@ public static class AgentConfigExtensions
 
         var providerConfig = new OpenAIProviderConfig();
         configure?.Invoke(providerConfig);
-        chatConfig.ProviderConfig = providerConfig;
+        chatConfig = chatConfig with { ProviderConfig = providerConfig };
 
         config.SetChatClientConfig(chatConfig);
 
@@ -127,7 +127,7 @@ public static class AgentConfigExtensions
 
         var providerConfig = new AzureOpenAIProviderConfig();
         configure?.Invoke(providerConfig);
-        chatConfig.ProviderConfig = providerConfig;
+        chatConfig = chatConfig with { ProviderConfig = providerConfig };
 
         config.SetChatClientConfig(chatConfig);
 

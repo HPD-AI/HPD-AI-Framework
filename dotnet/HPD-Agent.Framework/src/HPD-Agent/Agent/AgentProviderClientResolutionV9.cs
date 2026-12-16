@@ -161,35 +161,35 @@ internal sealed partial class Agent
         CancellationToken cancellationToken) => family switch
     {
         ProviderClientFamily.TextToSpeech => await ResolveFamilyAsync(
-            family, runConfig.Clients.TextToSpeech,
+            family, runConfig.Clients.TextToSpeech.GetValueOrDefault(),
             Config!.Clients.TextToSpeech?.Middleware,
             _textToSpeechClientManager, leases, resolved, identities, cancellationToken).ConfigureAwait(false),
         ProviderClientFamily.SpeechToText => await ResolveFamilyAsync(
-            family, runConfig.Clients.SpeechToText,
+            family, runConfig.Clients.SpeechToText.GetValueOrDefault(),
             Config!.Clients.SpeechToText?.Middleware,
             _speechToTextClientManager, leases, resolved, identities, cancellationToken).ConfigureAwait(false),
         ProviderClientFamily.Realtime => await ResolveFamilyAsync(
-            family, runConfig.Clients.Realtime,
+            family, runConfig.Clients.Realtime.GetValueOrDefault(),
             Config!.Clients.Realtime?.Middleware,
             _realtimeClientManager, leases, resolved, identities, cancellationToken).ConfigureAwait(false),
         ProviderClientFamily.ImageGeneration => await ResolveFamilyAsync(
-            family, runConfig.Clients.ImageGeneration,
+            family, runConfig.Clients.ImageGeneration.GetValueOrDefault(),
             Config!.Clients.ImageGeneration?.Middleware,
             _imageGeneratorManager, leases, resolved, identities, cancellationToken).ConfigureAwait(false),
         ProviderClientFamily.Embeddings => await ResolveFamilyAsync(
-            family, runConfig.Clients.Embeddings,
+            family, runConfig.Clients.Embeddings.GetValueOrDefault(),
             Config!.Clients.Embeddings?.Middleware,
             _embeddingGeneratorManager, leases, resolved, identities, cancellationToken).ConfigureAwait(false),
         ProviderClientFamily.HostedFiles => await ResolveFamilyAsync(
-            family, runConfig.Clients.HostedFiles,
+            family, runConfig.Clients.HostedFiles.GetValueOrDefault(),
             Config!.Clients.HostedFiles?.Middleware,
             _hostedFileClientManager, leases, resolved, identities, cancellationToken).ConfigureAwait(false),
         ProviderClientFamily.Decision => await ResolveFamilyAsync(
-            family, runConfig.Clients.Decision,
+            family, runConfig.Clients.Decision.GetValueOrDefault(),
             Config!.Clients.Decision?.Middleware,
             _decisionClientManager, leases, resolved, identities, cancellationToken).ConfigureAwait(false),
         ProviderClientFamily.ModelCatalog => await ResolveFamilyAsync(
-            family, runConfig.Clients.ModelCatalog,
+            family, runConfig.Clients.ModelCatalog.GetValueOrDefault(),
             Config!.Clients.ModelCatalog?.Middleware,
             _modelCatalogClientManager, leases, resolved, identities, cancellationToken).ConfigureAwait(false),
         _ => throw new ArgumentOutOfRangeException(nameof(family))
@@ -197,7 +197,7 @@ internal sealed partial class Agent
 
     private async ValueTask<TClient?> ResolveFamilyAsync<TClient>(
         ProviderClientFamily family,
-        ProviderClientConfig? runConfig,
+        IProviderClientConfigOverrides? runConfig,
         IReadOnlyList<Func<TClient, IServiceProvider?, TClient>>? middleware,
         ProviderClientManager<TClient> manager,
         List<IAsyncDisposable> leases,
@@ -213,8 +213,11 @@ internal sealed partial class Agent
         {
         var agent = definition ?? Config!;
         var runtimeOverride = GetOverride<TClient>(runConfig);
+        var runAuthoring = runConfig is null
+            ? null
+            : ProviderClientConfigs.Apply(runConfig, agent.Clients.GetFamilyConfig(family), family, $"run.clients.{family}");
         if (runtimeOverride is not null)
-            return InstallRunOverride(runtimeOverride, family, runConfig, leases, resolved, identities);
+            return InstallRunOverride(runtimeOverride, family, runAuthoring, leases, resolved, identities);
         var agentOverride = GetOverride<TClient>(agent.Clients.GetFamilyConfig(family));
         if (agentOverride is not null)
             return InstallAgentOverride(
@@ -264,8 +267,8 @@ internal sealed partial class Agent
                 "Register an IProviderCredentialSource in the host service provider.");
         var scope = _serviceProvider?.GetService<ProviderAuthorizationScope>()
             ?? new ProviderAuthorizationScope { TrustDomainId = "local-process" };
-        var runAuthentication = runConfig?.Provider?.Authentication;
-        if (runAuthentication is not null && runConfig?.AuthenticationIsInherited != true)
+        var runAuthentication = runConfig?.Provider.GetValueOrDefault()?.Authentication;
+        if (runAuthentication is not null && (runConfig is null || !ProviderClientConfigs.IsAuthenticationInherited(runConfig)))
         {
             var authorizer = _serviceProvider?.GetService<IProviderAuthenticationSelectionAuthorizer>();
             if (authorizer is null)
@@ -339,9 +342,9 @@ internal sealed partial class Agent
             leases.Add(owner);
         lock (resolved)
         {
-        var authoring = runConfig ?? agent.Clients.GetFamilyConfig(family);
+        var authoring = runAuthoring ?? agent.Clients.GetFamilyConfig(family);
         if (authoring is not null)
-            resolved[family] = ProviderClientConfigSnapshot.Clone(authoring);
+            resolved[family] = ProviderClientConfigSnapshot.Clone(authoring, providerKey, family, composition);
         identities[family] = ProviderClientExecutionIdentity.CreateSafe(
             effective.Provider.Backend.ProviderKey,
             effective.Provider.Backend.BackendKey,
@@ -481,14 +484,24 @@ internal sealed partial class Agent
         ProviderManifestRevision = effective.ProviderManifestRevision
     };
 
-    private static AgentClientsConfig CreateRunFamily(
+    private static AgentClientsConfigOverrides CreateRunFamily(
         ProviderClientFamily family,
-        ProviderClientConfig config)
+        IProviderClientConfigOverrides config) =>
+        new AgentClientsConfigOverrides().WithFamilyConfig(family, config);
+
+    private static ClientOverride<TClient>? GetOverride<TClient>(IProviderClientConfigOverrides? layer)
+        where TClient : class => layer switch
     {
-        var clients = new AgentClientsConfig();
-        clients.SetFamilyConfig(family, config);
-        return clients;
-    }
+        TextToSpeechClientConfigOverrides value => value.Override.GetValueOrDefault() as ClientOverride<TClient>,
+        SpeechToTextClientConfigOverrides value => value.Override.GetValueOrDefault() as ClientOverride<TClient>,
+        RealtimeClientConfigOverrides value => value.Override.GetValueOrDefault() as ClientOverride<TClient>,
+        ImageGenerationClientConfigOverrides value => value.Override.GetValueOrDefault() as ClientOverride<TClient>,
+        EmbeddingsClientConfigOverrides value => value.Override.GetValueOrDefault() as ClientOverride<TClient>,
+        HostedFilesClientConfigOverrides value => value.Override.GetValueOrDefault() as ClientOverride<TClient>,
+        DecisionClientConfigOverrides value => value.Override.GetValueOrDefault() as ClientOverride<TClient>,
+        ModelCatalogClientConfigOverrides value => value.Override.GetValueOrDefault() as ClientOverride<TClient>,
+        _ => null
+    };
 
     private static ClientOverride<TClient>? GetOverride<TClient>(ProviderClientConfig? config)
         where TClient : class => config switch

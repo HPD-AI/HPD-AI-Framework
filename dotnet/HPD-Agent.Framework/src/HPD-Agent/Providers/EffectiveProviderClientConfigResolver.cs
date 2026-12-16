@@ -28,13 +28,13 @@ internal sealed class EffectiveProviderClientConfigResolver
     public EffectiveProviderClientConfig Resolve(
         AgentConfig agent,
         ProviderClientFamily family,
-        AgentClientsConfig? runClients = null,
+        AgentClientsConfigOverrides? runClients = null,
         AgentProviderProfileIndex? profileIndex = null)
     {
         ArgumentNullException.ThrowIfNull(agent);
         var agentFamily = agent.Clients.GetFamilyConfig(family);
         var runFamily = runClients?.GetFamilyConfig(family);
-        var explicitDraft = runFamily?.Provider ?? agentFamily?.Provider;
+        var explicitDraft = runFamily?.Provider.GetValueOrDefault() ?? agentFamily?.Provider;
         AgentProviderBackendProfile? profile;
         ProviderReference draft;
 
@@ -72,17 +72,17 @@ internal sealed class EffectiveProviderClientConfigResolver
         var provenance = ImmutableDictionary.CreateBuilder<string, ProviderConfigurationLayer>(StringComparer.Ordinal);
 
         ProviderClientConfig? effective = null;
-        ApplyCompatible(profile?.Clients.GetFamilyConfig(family), ProviderConfigurationLayer.Profile);
-        ApplyCompatible(agentFamily, ProviderConfigurationLayer.Agent);
+        ApplyCompatible(profile?.Clients.GetFamilyConfig(family) is { } profileFamily ? ProviderClientConfigs.FromDefinition(profileFamily) : null, ProviderConfigurationLayer.Profile);
+        ApplyCompatible(agentFamily is null ? null : ProviderClientConfigs.FromDefinition(agentFamily), ProviderConfigurationLayer.Agent);
         // A run that names no authentication of its own uses credentials configured elsewhere (the agent's, a
         // profile's, or a default). It cannot send them anywhere but where they would otherwise go. A run layer
         // whose authentication the framework inherited from a parent was checked where it was inherited.
-        if (runFamily is not null && runFamily.Provider?.Authentication is null)
+        if (runFamily is not null && runFamily.Provider.GetValueOrDefault()?.Authentication is null)
             EnsureCredentialDestinationUnchanged(
                 runFamily, effective?.Endpoint, effective?.ProviderConfig,
                 canonicalProvider, family, authentication);
         ApplyCompatible(runFamily, ProviderConfigurationLayer.Run);
-        effective ??= CreateFamilyConfig(family);
+        effective ??= ProviderClientConfigs.Create(family);
 
         var headers = effective.CustomHeaders is null
             ? ImmutableDictionary<string, string>.Empty.WithComparers(StringComparer.OrdinalIgnoreCase)
@@ -91,7 +91,7 @@ internal sealed class EffectiveProviderClientConfigResolver
         var providerPayload = SnapshotPayload(
             canonicalProvider, family, ProviderPayloadKind.Configuration, effective.ProviderConfig);
         var operationPayload = SnapshotPayload(
-            canonicalProvider, family, ProviderPayloadKind.OperationOptions, GetOperationPayload(effective));
+            canonicalProvider, family, ProviderPayloadKind.OperationOptions, ProviderClientConfigs.ProviderOptions(effective));
         var familyDefaults = SnapshotFamilyDefaults(effective);
         var manifestRevision = ComputeHash(string.Join('|',
             canonicalProvider,
@@ -138,36 +138,17 @@ internal sealed class EffectiveProviderClientConfigResolver
             ConstructionFingerprint = fingerprint
         };
 
-        void ApplyCompatible(ProviderClientConfig? layer, ProviderConfigurationLayer source)
+        void ApplyCompatible(IProviderClientConfigOverrides? layer, ProviderConfigurationLayer source)
         {
-            if (layer is null || !IsCompatible(layer.Provider, selectedIdentity))
+            if (layer is null || !IsCompatible(layer.Provider.GetValueOrDefault(), selectedIdentity))
                 return;
-            effective ??= CreateFamilyConfig(family);
-            if (layer.Provider is not null)
-            {
-                effective.Provider = layer.Provider;
-                provenance[nameof(ProviderClientConfig.Provider)] = source;
-            }
-            Set(layer.ModelName, value => effective.ModelName = value, nameof(ProviderClientConfig.ModelName));
-            Set(layer.Endpoint, value => effective.Endpoint = value, nameof(ProviderClientConfig.Endpoint));
-            if (layer.CustomHeaders is not null)
-            {
-                effective.CustomHeaders = new Dictionary<string, string>(layer.CustomHeaders, StringComparer.OrdinalIgnoreCase);
-                provenance[nameof(ProviderClientConfig.CustomHeaders)] = source;
-            }
-            if (layer.ProviderConfig is not null)
-            {
-                effective.ProviderConfig = layer.ProviderConfig;
-                provenance[nameof(ProviderClientConfig.ProviderConfig)] = source;
-            }
-            ApplyFamilyFields(layer, effective, provenance, source);
-
-            void Set(string? value, Action<string> assign, string name)
-            {
-                if (value is null) return;
-                assign(value);
-                provenance[name] = source;
-            }
+            // Both sides name the provider by its canonical key, so an alias never reads as a provider switch.
+            if (layer.Provider.GetValueOrDefault() is { } named)
+                layer = ProviderClientConfigs.WithProvider(layer, named with { Key = canonicalProvider });
+            effective = ProviderClientConfigs.Apply(layer, effective, family, $"clients.{family}");
+            foreach (var member in layer.SpecifiedMembers())
+                if (member is not (nameof(ChatClientConfig.Override) or nameof(ChatClientConfig.ConfigureOptions) or "AuthenticationIsInherited" or "ProviderOptions"))
+                    provenance[member] = source;
         }
     }
 
@@ -178,25 +159,25 @@ internal sealed class EffectiveProviderClientConfigResolver
     /// </summary>
     internal void EnsureRunOverlayKeepsCredentialDestination(
         EffectiveProviderClientConfig inherited,
-        ProviderClientConfig runOverlay)
+        IProviderClientConfigOverrides runOverlay)
     {
         ArgumentNullException.ThrowIfNull(inherited);
         ArgumentNullException.ThrowIfNull(runOverlay);
-        if (runOverlay.Provider is not null)
+        if (runOverlay.Provider.GetValueOrDefault() is not null)
             return;
         var providerKey = inherited.Provider.Backend.ProviderKey;
         if (inherited.Provider.Authentication.Configuration is AnonymousProviderAuthentication)
             return;
-        if (runOverlay.Endpoint is not null && !SameEndpoint(runOverlay.Endpoint, inherited.Endpoint?.AbsoluteUri))
+        if (runOverlay.Endpoint.GetValueOrDefault() is { } endpoint && !SameEndpoint(endpoint, inherited.Endpoint?.AbsoluteUri))
             throw RunDestinationError(inherited.Family, providerKey, "endpoint");
-        if (runOverlay.ProviderConfig is not null &&
-            SnapshotPayload(providerKey, inherited.Family, ProviderPayloadKind.Configuration, runOverlay.ProviderConfig)
+        if (runOverlay.ProviderConfig.GetValueOrDefault() is { } providerConfig &&
+            SnapshotPayload(providerKey, inherited.Family, ProviderPayloadKind.Configuration, providerConfig)
                 .Fingerprint != inherited.ProviderConfiguration.Fingerprint)
             throw RunDestinationError(inherited.Family, providerKey, "providerConfig");
     }
 
     private void EnsureCredentialDestinationUnchanged(
-        ProviderClientConfig runLayer,
+        IProviderClientConfigOverrides runLayer,
         string? currentEndpoint,
         IProviderConfig? currentProviderConfig,
         string providerKey,
@@ -206,14 +187,14 @@ internal sealed class EffectiveProviderClientConfigResolver
         // Anonymous access carries no secret, so there is nothing to keep bound.
         if (authentication is AnonymousProviderAuthentication)
             return;
-        if (runLayer.Endpoint is not null && !SameEndpoint(runLayer.Endpoint, currentEndpoint))
+        if (runLayer.Endpoint.GetValueOrDefault() is { } endpoint && !SameEndpoint(endpoint, currentEndpoint))
             throw RunDestinationError(family, providerKey, "endpoint");
-        if (runLayer.ProviderConfig is not null && !ReferenceEquals(runLayer.ProviderConfig, currentProviderConfig))
+        if (runLayer.ProviderConfig.GetValueOrDefault() is { } requestedConfig && !ReferenceEquals(requestedConfig, currentProviderConfig))
         {
             var current = currentProviderConfig is null
                 ? null
                 : SnapshotPayload(providerKey, family, ProviderPayloadKind.Configuration, currentProviderConfig).Fingerprint;
-            var requested = SnapshotPayload(providerKey, family, ProviderPayloadKind.Configuration, runLayer.ProviderConfig).Fingerprint;
+            var requested = SnapshotPayload(providerKey, family, ProviderPayloadKind.Configuration, requestedConfig).Fingerprint;
             if (!string.Equals(current, requested, StringComparison.Ordinal))
                 throw RunDestinationError(family, providerKey, "providerConfig");
         }
@@ -243,99 +224,106 @@ internal sealed class EffectiveProviderClientConfigResolver
             providerKey,
             family);
 
+    /// <summary>
+    /// Layers a child's selection over a resolved parent selection. A layer that names a provider replaces the parent's
+    /// selection; one that names none keeps the parent's provider and overrides members. Credentials the framework
+    /// inherited from a parent (<paramref name="parentAuthenticationIsInherited"/>) were bound to the parent's destination
+    /// when they were inherited; nothing layered over them afterwards may move them.
+    /// </summary>
     internal static ProviderClientConfig OverlayResolvedInheritance(
         ProviderClientConfig resolvedParent,
-        ProviderClientConfig childOverlay)
+        bool parentAuthenticationIsInherited,
+        IProviderClientConfigOverrides childOverlay)
     {
         ArgumentNullException.ThrowIfNull(resolvedParent);
         ArgumentNullException.ThrowIfNull(childOverlay);
-        if (childOverlay.Provider is not null)
-            return ProviderClientConfigSnapshot.Clone(childOverlay);
-        // Credentials the framework inherited from a parent were bound to the parent's destination when they were
-        // inherited; nothing layered over them afterwards may move them.
-        if (resolvedParent.AuthenticationIsInherited &&
-            resolvedParent.Provider?.Authentication is not null and not AnonymousProviderAuthentication)
-        {
-            if (childOverlay.Endpoint is not null && !SameEndpoint(childOverlay.Endpoint, resolvedParent.Endpoint))
-                throw RunDestinationError(FamilyOf(resolvedParent), resolvedParent.Provider.Key, "endpoint");
-            if (childOverlay.ProviderConfig is not null &&
-                !ReferenceEquals(childOverlay.ProviderConfig, resolvedParent.ProviderConfig))
-                throw RunDestinationError(FamilyOf(resolvedParent), resolvedParent.Provider.Key, "providerConfig");
-        }
+        var family = ProviderClientConfigs.FamilyOf(resolvedParent);
+        if (childOverlay.Provider.GetValueOrDefault() is not null)
+            return ProviderClientConfigs.Apply(childOverlay, null, family, $"clients.{family}");
+        EnsureInheritedDestinationKept(resolvedParent, parentAuthenticationIsInherited, childOverlay);
+        return ProviderClientConfigs.Apply(childOverlay, resolvedParent, family, $"clients.{family}");
+    }
 
-        var result = ProviderClientConfigSnapshot.Clone(resolvedParent);
-        if (childOverlay.ModelName is not null) result.ModelName = childOverlay.ModelName;
-        if (childOverlay.Endpoint is not null) result.Endpoint = childOverlay.Endpoint;
-        if (childOverlay.CustomHeaders is not null)
-            result.CustomHeaders = new Dictionary<string, string>(childOverlay.CustomHeaders, StringComparer.OrdinalIgnoreCase);
-        if (childOverlay.ProviderConfig is not null) result.ProviderConfig = childOverlay.ProviderConfig;
-        var provenance = ImmutableDictionary.CreateBuilder<string, ProviderConfigurationLayer>(StringComparer.Ordinal);
-        ApplyFamilyFields(childOverlay, result, provenance, ProviderConfigurationLayer.Run);
-        return result;
+    /// <summary>Refuses an overlay that would move credentials the framework inherited from a parent to another destination.</summary>
+    internal static void EnsureInheritedDestinationKept(
+        ProviderClientConfig resolvedParent,
+        bool parentAuthenticationIsInherited,
+        IProviderClientConfigOverrides childOverlay)
+    {
+        if (!parentAuthenticationIsInherited ||
+            resolvedParent.Provider?.Authentication is null or AnonymousProviderAuthentication)
+            return;
+        var family = ProviderClientConfigs.FamilyOf(resolvedParent);
+        if (childOverlay.Endpoint.GetValueOrDefault() is { } endpoint && !SameEndpoint(endpoint, resolvedParent.Endpoint))
+            throw RunDestinationError(family, resolvedParent.Provider.Key, "endpoint");
+        if (childOverlay.ProviderConfig.GetValueOrDefault() is { } providerConfig &&
+            !ReferenceEquals(providerConfig, resolvedParent.ProviderConfig))
+            throw RunDestinationError(family, resolvedParent.Provider.Key, "providerConfig");
+    }
+
+    /// <summary>Refuses a higher run layer that would move credentials a lower run layer inherited from a parent to another destination.</summary>
+    internal static void EnsureInheritedDestinationKept(
+        ProviderClientFamily family,
+        IProviderClientConfigOverrides lower,
+        IProviderClientConfigOverrides higher)
+    {
+        if (!ProviderClientConfigs.IsAuthenticationInherited(lower) || higher.Provider.GetValueOrDefault() is not null ||
+            lower.Provider.GetValueOrDefault() is not { Authentication: not null and not AnonymousProviderAuthentication } provider)
+            return;
+        if (higher.Endpoint.GetValueOrDefault() is { } endpoint && !SameEndpoint(endpoint, lower.Endpoint.GetValueOrDefault()))
+            throw RunDestinationError(family, provider.Key, "endpoint");
+        if (higher.ProviderConfig.GetValueOrDefault() is { } providerConfig &&
+            !ReferenceEquals(providerConfig, lower.ProviderConfig.GetValueOrDefault()))
+            throw RunDestinationError(family, provider.Key, "providerConfig");
     }
 
     /// <summary>Restores one fully resolved provider selection to portable authoring form.</summary>
     internal ProviderClientConfig ToAuthoringConfig(EffectiveProviderClientConfig effective)
     {
         ArgumentNullException.ThrowIfNull(effective);
-        var target = CreateFamilyConfig(effective.Family);
-        target.Provider = new ProviderReference
+        var providerKey = effective.Provider.Backend.ProviderKey;
+        var provider = new ProviderReference
         {
-            Key = effective.Provider.Backend.ProviderKey,
+            Key = providerKey,
             Backend = effective.Provider.Backend.BackendKey,
             Authentication = ProviderClientConfigSnapshot.CloneAuthentication(
                 effective.Provider.Authentication.Configuration)
         };
-        target.ModelName = effective.ModelName;
-        target.Endpoint = effective.Endpoint?.AbsoluteUri;
-        target.CustomHeaders = effective.CustomHeaders.Count == 0
+        var endpoint = effective.Endpoint?.AbsoluteUri;
+        var headers = effective.CustomHeaders.Count == 0
             ? null
-            : new Dictionary<string, string>(effective.CustomHeaders, StringComparer.OrdinalIgnoreCase);
-        target.ProviderConfig = RestorePayload(
-            effective.Provider.Backend.ProviderKey,
-            effective.ProviderConfiguration,
-            effective.Family,
-            ProviderPayloadKind.Configuration) as IProviderConfig;
-        ProviderClientConfigSnapshot.SetProviderOptions(target, RestorePayload(
-            effective.Provider.Backend.ProviderKey,
-            effective.FamilyOperation,
-            effective.Family,
-            ProviderPayloadKind.OperationOptions));
+            : effective.CustomHeaders.ToImmutableDictionary(StringComparer.OrdinalIgnoreCase);
+        var providerConfig = RestorePayload(
+            providerKey, effective.ProviderConfiguration, effective.Family, ProviderPayloadKind.Configuration) as IProviderConfig;
+        var options = RestorePayload(
+            providerKey, effective.FamilyOperation, effective.Family, ProviderPayloadKind.OperationOptions);
 
         var defaults = effective.FamilyDefaults;
-        switch (target)
+        ProviderClientConfig target = effective.Family switch
         {
-            case ChatClientConfig chat:
-                chat.Temperature = defaults.Temperature;
-                chat.TopP = defaults.TopP;
-                chat.TopK = defaults.TopK;
-                chat.MaxOutputTokens = defaults.MaxOutputTokens;
-                chat.FrequencyPenalty = defaults.FrequencyPenalty;
-                chat.PresencePenalty = defaults.PresencePenalty;
-                chat.Seed = defaults.Seed;
-                chat.StopSequences = defaults.StopSequences.IsDefault ? null : defaults.StopSequences.ToArray();
-                chat.Reasoning = defaults.ReasoningEffort is null && defaults.ReasoningOutput is null
+            ProviderClientFamily.Chat => new ChatClientConfig
+            {
+                Temperature = defaults.Temperature,
+                TopP = defaults.TopP,
+                TopK = defaults.TopK,
+                MaxOutputTokens = defaults.MaxOutputTokens,
+                FrequencyPenalty = defaults.FrequencyPenalty,
+                PresencePenalty = defaults.PresencePenalty,
+                Seed = defaults.Seed,
+                StopSequences = defaults.StopSequences.IsDefault ? null : defaults.StopSequences,
+                Reasoning = defaults.ReasoningEffort is null && defaults.ReasoningOutput is null
                     ? null
-                    : new ReasoningOptions
-                    {
-                        Effort = defaults.ReasoningEffort,
-                        Output = defaults.ReasoningOutput
-                    };
-                break;
-            case RealtimeClientConfig realtime:
-                realtime.Voice = defaults.VoiceId;
-                realtime.MaxOutputTokens = defaults.MaxOutputTokens;
-                realtime.OutputModalities = defaults.OutputModalities.IsDefault
+                    : new ReasoningOptions { Effort = defaults.ReasoningEffort, Output = defaults.ReasoningOutput }
+            },
+            ProviderClientFamily.Realtime => new RealtimeClientConfig
+            {
+                Voice = defaults.VoiceId,
+                MaxOutputTokens = defaults.MaxOutputTokens,
+                OutputModalities = defaults.OutputModalities.IsDefault ? null : defaults.OutputModalities,
+                OutputAudioFormat = defaults.MediaType is null && defaults.SampleRate is null
                     ? null
-                    : defaults.OutputModalities.ToArray();
-                realtime.OutputAudioFormat = defaults.MediaType is null && defaults.SampleRate is null
-                    ? null
-                    : new RealtimeAudioFormatRunConfig
-                    {
-                        MediaType = defaults.MediaType,
-                        SampleRate = defaults.SampleRate
-                    };
-                realtime.Transcription = defaults.TranscriptionModel is null &&
+                    : new RealtimeAudioFormatRunConfig { MediaType = defaults.MediaType, SampleRate = defaults.SampleRate },
+                Transcription = defaults.TranscriptionModel is null &&
                     defaults.TranscriptionLanguage is null &&
                     defaults.TranscriptionPrompt is null
                     ? null
@@ -344,129 +332,50 @@ internal sealed class EffectiveProviderClientConfigResolver
                         ModelName = defaults.TranscriptionModel,
                         SpeechLanguage = defaults.TranscriptionLanguage,
                         Prompt = defaults.TranscriptionPrompt
-                    };
-                break;
-            case ImageGenerationClientConfig image:
-                image.Count = defaults.Count;
-                image.StreamingCount = defaults.StreamingCount;
-                image.MediaType = defaults.MediaType;
-                image.ImageSize = defaults.Width is null && defaults.Height is null
+                    }
+            },
+            ProviderClientFamily.ImageGeneration => new ImageGenerationClientConfig
+            {
+                Count = defaults.Count,
+                StreamingCount = defaults.StreamingCount,
+                MediaType = defaults.MediaType,
+                ImageSize = defaults.Width is null && defaults.Height is null
                     ? null
-                    : new ImageSizeRunConfig
-                    {
-                        Width = defaults.Width ?? 0,
-                        Height = defaults.Height ?? 0
-                    };
-                break;
-            case EmbeddingsClientConfig embeddings:
-                embeddings.Dimensions = defaults.Dimensions;
-                break;
-            case TextToSpeechClientConfig tts:
-                tts.VoiceId = defaults.VoiceId;
-                tts.Language = defaults.Language;
-                tts.AudioFormat = defaults.AudioFormat;
-                tts.Speed = defaults.Speed;
-                tts.Pitch = defaults.Pitch;
-                tts.Volume = defaults.Volume;
-                break;
-            case SpeechToTextClientConfig stt:
-                stt.SpeechLanguage = defaults.SpeechLanguage;
-                stt.SpeechSampleRate = defaults.SampleRate;
-                stt.TextLanguage = defaults.TextLanguage;
-                break;
-            case HostedFilesClientConfig files:
-                files.Scope = defaults.Scope;
-                files.Purpose = defaults.Purpose;
-                files.Limit = defaults.Limit;
-                break;
-        }
-        return target;
-    }
-
-    private static void ApplyFamilyFields(
-        ProviderClientConfig layer,
-        ProviderClientConfig effective,
-        ImmutableDictionary<string, ProviderConfigurationLayer>.Builder provenance,
-        ProviderConfigurationLayer source)
-    {
-        void SetStruct<T>(T? value, Action<T> assign, string name) where T : struct
-        { if (value.HasValue) { assign(value.Value); provenance[name] = source; } }
-        void SetText(string? value, Action<string> assign, string name)
-        { if (value is not null) { assign(value); provenance[name] = source; } }
-
-        switch (layer, effective)
+                    : new ImageSizeRunConfig { Width = defaults.Width ?? 0, Height = defaults.Height ?? 0 }
+            },
+            ProviderClientFamily.Embeddings => new EmbeddingsClientConfig { Dimensions = defaults.Dimensions },
+            ProviderClientFamily.TextToSpeech => new TextToSpeechClientConfig
+            {
+                VoiceId = defaults.VoiceId,
+                Language = defaults.Language,
+                AudioFormat = defaults.AudioFormat,
+                Speed = defaults.Speed,
+                Pitch = defaults.Pitch,
+                Volume = defaults.Volume
+            },
+            ProviderClientFamily.SpeechToText => new SpeechToTextClientConfig
+            {
+                SpeechLanguage = defaults.SpeechLanguage,
+                SpeechSampleRate = defaults.SampleRate,
+                TextLanguage = defaults.TextLanguage
+            },
+            ProviderClientFamily.HostedFiles => new HostedFilesClientConfig
+            {
+                Scope = defaults.Scope,
+                Purpose = defaults.Purpose,
+                Limit = defaults.Limit
+            },
+            var other => ProviderClientConfigs.Create(other)
+        };
+        target = target with
         {
-            case (TextToSpeechClientConfig from, TextToSpeechClientConfig to):
-                SetText(from.VoiceId, value => to.VoiceId = value, nameof(from.VoiceId));
-                SetText(from.Language, value => to.Language = value, nameof(from.Language));
-                SetText(from.AudioFormat, value => to.AudioFormat = value, nameof(from.AudioFormat));
-                SetStruct(from.Speed, value => to.Speed = value, nameof(from.Speed));
-                SetStruct(from.Pitch, value => to.Pitch = value, nameof(from.Pitch));
-                SetStruct(from.Volume, value => to.Volume = value, nameof(from.Volume));
-                if (from.ProviderOptions is not null) to.ProviderOptions = from.ProviderOptions;
-                break;
-            case (SpeechToTextClientConfig from, SpeechToTextClientConfig to):
-                SetText(from.SpeechLanguage, value => to.SpeechLanguage = value, nameof(from.SpeechLanguage));
-                SetStruct(from.SpeechSampleRate, value => to.SpeechSampleRate = value, nameof(from.SpeechSampleRate));
-                SetText(from.TextLanguage, value => to.TextLanguage = value, nameof(from.TextLanguage));
-                if (from.ProviderOptions is not null) to.ProviderOptions = from.ProviderOptions;
-                break;
-            case (RealtimeClientConfig from, RealtimeClientConfig to):
-                SetText(from.Voice, value => to.Voice = value, nameof(from.Voice));
-                SetStruct(from.MaxOutputTokens, value => to.MaxOutputTokens = value, nameof(from.MaxOutputTokens));
-                if (from.OutputModalities is not null) to.OutputModalities = from.OutputModalities.ToArray();
-                if (from.OutputAudioFormat is not null) to.OutputAudioFormat = new RealtimeAudioFormatRunConfig
-                    { MediaType = from.OutputAudioFormat.MediaType, SampleRate = from.OutputAudioFormat.SampleRate };
-                if (from.Transcription is not null) to.Transcription = new RealtimeTranscriptionRunConfig
-                    { ModelName = from.Transcription.ModelName, SpeechLanguage = from.Transcription.SpeechLanguage, Prompt = from.Transcription.Prompt };
-                if (from.ProviderOptions is not null) to.ProviderOptions = from.ProviderOptions;
-                break;
-            case (ImageGenerationClientConfig from, ImageGenerationClientConfig to):
-                SetStruct(from.Count, value => to.Count = value, nameof(from.Count));
-                SetText(from.MediaType, value => to.MediaType = value, nameof(from.MediaType));
-                SetStruct(from.StreamingCount, value => to.StreamingCount = value, nameof(from.StreamingCount));
-                if (from.ImageSize is not null) to.ImageSize = new ImageSizeRunConfig { Width = from.ImageSize.Width, Height = from.ImageSize.Height };
-                if (from.ProviderOptions is not null) to.ProviderOptions = from.ProviderOptions;
-                break;
-            case (EmbeddingsClientConfig from, EmbeddingsClientConfig to):
-                SetStruct(from.Dimensions, value => to.Dimensions = value, nameof(from.Dimensions));
-                if (from.ProviderOptions is not null) to.ProviderOptions = from.ProviderOptions;
-                break;
-            case (HostedFilesClientConfig from, HostedFilesClientConfig to):
-                SetText(from.Scope, value => to.Scope = value, nameof(from.Scope));
-                SetText(from.Purpose, value => to.Purpose = value, nameof(from.Purpose));
-                SetStruct(from.Limit, value => to.Limit = value, nameof(from.Limit));
-                if (from.ProviderOptions is not null) to.ProviderOptions = from.ProviderOptions;
-                break;
-            case (DecisionClientConfig from, DecisionClientConfig to):
-                if (from.ProviderOptions is not null) to.ProviderOptions = from.ProviderOptions;
-                break;
-            case (ChatClientConfig from, ChatClientConfig to):
-                SetStruct(from.Temperature, value => to.Temperature = value, nameof(from.Temperature));
-                SetStruct(from.TopP, value => to.TopP = value, nameof(from.TopP));
-                SetStruct(from.TopK, value => to.TopK = value, nameof(from.TopK));
-                SetStruct(from.MaxOutputTokens, value => to.MaxOutputTokens = value, nameof(from.MaxOutputTokens));
-                SetStruct(from.FrequencyPenalty, value => to.FrequencyPenalty = value, nameof(from.FrequencyPenalty));
-                SetStruct(from.PresencePenalty, value => to.PresencePenalty = value, nameof(from.PresencePenalty));
-                SetStruct(from.Seed, value => to.Seed = value, nameof(from.Seed));
-                if (from.StopSequences is not null)
-                {
-                    to.StopSequences = from.StopSequences.ToArray();
-                    provenance[nameof(from.StopSequences)] = source;
-                }
-                if (from.Reasoning is not null)
-                {
-                    to.Reasoning = from.Reasoning.Clone();
-                    provenance[nameof(from.Reasoning)] = source;
-                }
-                if (from.RuntimeResponseFormat is not null)
-                {
-                    to.RuntimeResponseFormat = from.RuntimeResponseFormat;
-                    provenance[nameof(from.RuntimeResponseFormat)] = source;
-                }
-                if (from.ProviderOptions is not null) to.ProviderOptions = from.ProviderOptions;
-                break;
-        }
+            Provider = provider,
+            ModelName = effective.ModelName,
+            Endpoint = endpoint,
+            CustomHeaders = headers,
+            ProviderConfig = providerConfig
+        };
+        return ProviderClientConfigs.WithProviderOptions(target, options);
     }
 
     private static ProviderFamilyDefaultsSnapshot SnapshotFamilyDefaults(ProviderClientConfig config) => config switch
@@ -476,7 +385,7 @@ internal sealed class EffectiveProviderClientConfigResolver
             Temperature = value.Temperature, TopP = value.TopP, TopK = value.TopK,
             MaxOutputTokens = value.MaxOutputTokens, FrequencyPenalty = value.FrequencyPenalty,
             PresencePenalty = value.PresencePenalty, Seed = value.Seed,
-            StopSequences = (value.StopSequences ?? []).ToImmutableArray(),
+            StopSequences = value.StopSequences ?? ImmutableArray<string>.Empty,
             ReasoningEffort = value.Reasoning?.Effort, ReasoningOutput = value.Reasoning?.Output
         },
         TextToSpeechClientConfig value => EmptyDefaults() with
@@ -487,7 +396,7 @@ internal sealed class EffectiveProviderClientConfigResolver
           TextLanguage = value.TextLanguage, SampleRate = value.SpeechSampleRate },
         RealtimeClientConfig value => EmptyDefaults() with
         { VoiceId = value.Voice, MediaType = value.OutputAudioFormat?.MediaType, SampleRate = value.OutputAudioFormat?.SampleRate,
-          MaxOutputTokens = value.MaxOutputTokens, OutputModalities = (value.OutputModalities ?? []).ToImmutableArray(),
+          MaxOutputTokens = value.MaxOutputTokens, OutputModalities = value.OutputModalities ?? ImmutableArray<string>.Empty,
           TranscriptionModel = value.Transcription?.ModelName,
           TranscriptionLanguage = value.Transcription?.SpeechLanguage,
           TranscriptionPrompt = value.Transcription?.Prompt },
@@ -632,51 +541,6 @@ internal sealed class EffectiveProviderClientConfigResolver
         ExternalIdentityProviderAuthentication value => $"external:{value.CredentialName}",
         AnonymousProviderAuthentication => "anonymous",
         _ => throw new ArgumentOutOfRangeException(nameof(authentication))
-    };
-
-    private static object? GetOperationPayload(ProviderClientConfig config) => config switch
-    {
-        ChatClientConfig value => value.ProviderOptions,
-        RealtimeClientConfig value => value.ProviderOptions,
-        ImageGenerationClientConfig value => value.ProviderOptions,
-        EmbeddingsClientConfig value => value.ProviderOptions,
-        TextToSpeechClientConfig value => value.ProviderOptions,
-        SpeechToTextClientConfig value => value.ProviderOptions,
-        HostedFilesClientConfig value => value.ProviderOptions,
-        DecisionClientConfig value => value.ProviderOptions,
-        _ => null
-    };
-
-    private static ProviderClientFamily FamilyOf(ProviderClientConfig config) => config switch
-    {
-        ChatClientConfig => ProviderClientFamily.Chat,
-        RealtimeClientConfig => ProviderClientFamily.Realtime,
-        ImageGenerationClientConfig => ProviderClientFamily.ImageGeneration,
-        EmbeddingsClientConfig => ProviderClientFamily.Embeddings,
-        TextToSpeechClientConfig => ProviderClientFamily.TextToSpeech,
-        SpeechToTextClientConfig => ProviderClientFamily.SpeechToText,
-        HostedFilesClientConfig => ProviderClientFamily.HostedFiles,
-        VoiceActivityClientConfig => ProviderClientFamily.VoiceActivityDetection,
-        EndOfTurnClientConfig => ProviderClientFamily.EndOfTurnDetection,
-        DecisionClientConfig => ProviderClientFamily.Decision,
-        ModelCatalogClientConfig => ProviderClientFamily.ModelCatalog,
-        _ => ProviderClientFamily.Chat
-    };
-
-    private static ProviderClientConfig CreateFamilyConfig(ProviderClientFamily family) => family switch
-    {
-        ProviderClientFamily.Chat => new ChatClientConfig(),
-        ProviderClientFamily.Realtime => new RealtimeClientConfig(),
-        ProviderClientFamily.ImageGeneration => new ImageGenerationClientConfig(),
-        ProviderClientFamily.Embeddings => new EmbeddingsClientConfig(),
-        ProviderClientFamily.TextToSpeech => new TextToSpeechClientConfig(),
-        ProviderClientFamily.SpeechToText => new SpeechToTextClientConfig(),
-        ProviderClientFamily.HostedFiles => new HostedFilesClientConfig(),
-        ProviderClientFamily.VoiceActivityDetection => new VoiceActivityClientConfig(),
-        ProviderClientFamily.EndOfTurnDetection => new EndOfTurnClientConfig(),
-        ProviderClientFamily.Decision => new DecisionClientConfig(),
-        ProviderClientFamily.ModelCatalog => new ModelCatalogClientConfig(),
-        _ => new ProviderClientConfig()
     };
 
     private static void RejectCredentialHeaders(

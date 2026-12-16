@@ -101,16 +101,15 @@ public class ContentLifecycleMiddlewareTests
         var runConfig = new AgentRunConfig
         {
             UploadStrategy = UploadStrategy.Hosted,
-            Clients = new AgentClientsConfig
-            {
-                HostedFiles = new HostedFilesClientConfig
+            Clients = new AgentClientsConfigOverrides {
+                HostedFiles = HostedFilesClientConfigOverrides.FromDefinition(new HostedFilesClientConfig
                 {
                     Override = ClientOverride<IHostedFileClient>.Borrow(
                         hostedClient,
                         "test",
                         "local",
                         "test.hosted-files")
-                }
+                })
             }
         };
         var context = CreateBeforeMessageTurnContext(session, message, capture.Coordinator, runConfig);

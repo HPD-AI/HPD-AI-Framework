@@ -83,6 +83,7 @@ namespace HPD.Agent.FFI;
 [JsonSerializable(typeof(ProviderDeviceAuthorizationFfiRequest))]
 [JsonSerializable(typeof(ProviderAccountFfiError))]
 [JsonSerializable(typeof(AgentClientsConfig))]
+[JsonSerializable(typeof(AgentClientsConfigOverrides))]
 [JsonSerializable(typeof(ValidationConfig))]
 [JsonSerializable(typeof(ErrorHandlingConfig))]
 [JsonSerializable(typeof(CompactionConfig))]

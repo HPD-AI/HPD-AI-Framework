@@ -12,7 +12,9 @@ internal static class HostedFileOperationOptionsCompiler
     {
         var config = clientSet?.GetResolvedConfig(Providers.ProviderClientFamily.HostedFiles)
             as HostedFilesClientConfig
-            ?? runConfig.Clients.HostedFiles;
+            ?? (runConfig.Clients.HostedFiles.GetValueOrDefault() is { } overrides
+                ? overrides.Apply(new HostedFilesClientConfig(), "run.clients.hostedFiles")
+                : null);
 
         return new HostedFileClientOptions
         {

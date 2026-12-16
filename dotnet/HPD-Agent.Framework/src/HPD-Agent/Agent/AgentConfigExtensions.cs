@@ -66,7 +66,7 @@ public static class AgentConfigExtensions
     {
         ArgumentNullException.ThrowIfNull(config);
         ArgumentNullException.ThrowIfNull(configureOptions);
-        config.EnsureChatClientConfig().ConfigureOptions = configureOptions;
+        config.UpdateChatClientConfig(chat => chat with { ConfigureOptions = configureOptions });
         return config;
     }
 
@@ -84,11 +84,10 @@ public static class AgentConfigExtensions
         ReasoningOutput output = ReasoningOutput.Full)
     {
         ArgumentNullException.ThrowIfNull(config);
-        config.EnsureChatClientConfig().Reasoning = new ReasoningOptions
+        config.UpdateChatClientConfig(chat => chat with
         {
-            Effort = effort,
-            Output = output
-        };
+            Reasoning = new ReasoningOptions { Effort = effort, Output = output }
+        });
         return config;
     }
 
@@ -120,7 +119,7 @@ public static class AgentConfigExtensions
     {
         ArgumentNullException.ThrowIfNull(config);
         ArgumentNullException.ThrowIfNull(middleware);
-        config.EnsureChatClientConfig().Middleware.Add(middleware);
+        config.UpdateChatClientConfig(chat => chat with { Middleware = chat.Middleware.Add(middleware) });
         return config;
     }
 
@@ -134,7 +133,7 @@ public static class AgentConfigExtensions
     {
         ArgumentNullException.ThrowIfNull(config);
         ArgumentNullException.ThrowIfNull(middleware);
-        Family<TextToSpeechClientConfig>(config, ProviderClientFamily.TextToSpeech).Middleware.Add(middleware);
+        config.UpdateClientConfig<TextToSpeechClientConfig>(ProviderClientFamily.TextToSpeech, family => family with { Middleware = family.Middleware.Add(middleware) });
         return config;
     }
 
@@ -148,7 +147,7 @@ public static class AgentConfigExtensions
     {
         ArgumentNullException.ThrowIfNull(config);
         ArgumentNullException.ThrowIfNull(middleware);
-        Family<SpeechToTextClientConfig>(config, ProviderClientFamily.SpeechToText).Middleware.Add(middleware);
+        config.UpdateClientConfig<SpeechToTextClientConfig>(ProviderClientFamily.SpeechToText, family => family with { Middleware = family.Middleware.Add(middleware) });
         return config;
     }
 
@@ -162,7 +161,7 @@ public static class AgentConfigExtensions
     {
         ArgumentNullException.ThrowIfNull(config);
         ArgumentNullException.ThrowIfNull(middleware);
-        Family<RealtimeClientConfig>(config, ProviderClientFamily.Realtime).Middleware.Add(middleware);
+        config.UpdateClientConfig<RealtimeClientConfig>(ProviderClientFamily.Realtime, family => family with { Middleware = family.Middleware.Add(middleware) });
         return config;
     }
 
@@ -176,7 +175,7 @@ public static class AgentConfigExtensions
     {
         ArgumentNullException.ThrowIfNull(config);
         ArgumentNullException.ThrowIfNull(middleware);
-        Family<ImageGenerationClientConfig>(config, ProviderClientFamily.ImageGeneration).Middleware.Add(middleware);
+        config.UpdateClientConfig<ImageGenerationClientConfig>(ProviderClientFamily.ImageGeneration, family => family with { Middleware = family.Middleware.Add(middleware) });
         return config;
     }
 
@@ -190,7 +189,7 @@ public static class AgentConfigExtensions
     {
         ArgumentNullException.ThrowIfNull(config);
         ArgumentNullException.ThrowIfNull(middleware);
-        Family<EmbeddingsClientConfig>(config, ProviderClientFamily.Embeddings).Middleware.Add(middleware);
+        config.UpdateClientConfig<EmbeddingsClientConfig>(ProviderClientFamily.Embeddings, family => family with { Middleware = family.Middleware.Add(middleware) });
         return config;
     }
 
@@ -204,7 +203,7 @@ public static class AgentConfigExtensions
     {
         ArgumentNullException.ThrowIfNull(config);
         ArgumentNullException.ThrowIfNull(middleware);
-        Family<HostedFilesClientConfig>(config, ProviderClientFamily.HostedFiles).Middleware.Add(middleware);
+        config.UpdateClientConfig<HostedFilesClientConfig>(ProviderClientFamily.HostedFiles, family => family with { Middleware = family.Middleware.Add(middleware) });
         return config;
     }
 
@@ -218,7 +217,7 @@ public static class AgentConfigExtensions
     {
         ArgumentNullException.ThrowIfNull(config);
         ArgumentNullException.ThrowIfNull(middleware);
-        Family<DecisionClientConfig>(config, ProviderClientFamily.Decision).Middleware.Add(middleware);
+        config.UpdateClientConfig<DecisionClientConfig>(ProviderClientFamily.Decision, family => family with { Middleware = family.Middleware.Add(middleware) });
         return config;
     }
 
@@ -232,7 +231,7 @@ public static class AgentConfigExtensions
     {
         ArgumentNullException.ThrowIfNull(config);
         ArgumentNullException.ThrowIfNull(middleware);
-        Family<ModelCatalogClientConfig>(config, ProviderClientFamily.ModelCatalog).Middleware.Add(middleware);
+        config.UpdateClientConfig<ModelCatalogClientConfig>(ProviderClientFamily.ModelCatalog, family => family with { Middleware = family.Middleware.Add(middleware) });
         return config;
     }
 
@@ -248,10 +247,13 @@ public static class AgentConfigExtensions
     {
         ArgumentNullException.ThrowIfNull(config);
         ArgumentNullException.ThrowIfNull(client);
-        config.EnsureChatClientConfig().Override = ClientOverride<IChatClient>.TransferHostOwned(
-            client,
-            new ChatClientDisposalOwner(client),
-            RuntimeOverrideLifetime.Agent);
+        config.UpdateChatClientConfig(chat => chat with
+        {
+            Override = ClientOverride<IChatClient>.TransferHostOwned(
+                client,
+                new ChatClientDisposalOwner(client),
+                RuntimeOverrideLifetime.Agent)
+        });
         return config;
     }
 
@@ -269,7 +271,7 @@ public static class AgentConfigExtensions
         ArgumentNullException.ThrowIfNull(config);
         if (!Enum.IsDefined(transport))
             throw new ArgumentOutOfRangeException(nameof(transport), transport, "Choose Chat or Realtime.");
-        config.Clients.Transport = transport;
+        config.Clients = config.Clients with { Transport = transport };
         return config;
     }
 
@@ -463,10 +465,6 @@ public static class AgentConfigExtensions
         (config.Privacy ??= new PrivacyConfig()).ExternalPIIDetector = detector;
         return config;
     }
-
-    private static TConfig Family<TConfig>(AgentConfig config, ProviderClientFamily family)
-        where TConfig : ProviderClientConfig
-        => (TConfig)config.EnsureClientConfig(family);
 
     /// <summary>Disposes a client handed to <see cref="WithChatClient"/> once, when the runtime is disposed.</summary>
     private sealed class ChatClientDisposalOwner(IChatClient client) : IAsyncDisposable

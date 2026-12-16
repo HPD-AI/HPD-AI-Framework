@@ -18,15 +18,14 @@ public sealed partial class SubAgentRunConfigTests
         var config = new SubAgentRunConfig
         {
             SystemInstructions = new SystemInstructionsRunConfig { Append = "child-only" },
-            Clients = new AgentClientsConfig
-            {
-                Chat = new ChatClientConfig { ModelName = "child-model" }
+            Clients = new AgentClientsConfigOverrides {
+                Chat = ChatClientConfigOverrides.FromDefinition(new ChatClientConfig { ModelName = "child-model" })
             }
         };
 
         Assert.IsAssignableFrom<AgentRunConfig>(config);
         Assert.Equal("child-only", config.SystemInstructions!.Append);
-        Assert.Equal("child-model", config.Clients.Chat!.ModelName);
+        Assert.Equal("child-model", config.Clients.Chat.GetValueOrDefault()!.ModelName.GetValueOrDefault());
     }
 
     [Fact]
@@ -131,9 +130,9 @@ public sealed partial class SubAgentRunConfigTests
         var clients = SubAgentRuntime.ResolveChildClients(
             ((SuppliedAgentConfiguration)definition.Configuration).Config, null, context);
 
-        Assert.Equal("payload-model", clients.Chat!.ModelName);
-        Assert.Equal("payload-marker", Assert.IsType<TestPayload>(clients.Chat.ProviderConfig).Value);
-        Assert.True(clients.Chat.AuthenticationIsInherited);
+        Assert.Equal("payload-model", clients.Chat.GetValueOrDefault()!.ModelName.GetValueOrDefault());
+        Assert.Equal("payload-marker", Assert.IsType<TestPayload>(clients.Chat.GetValueOrDefault()!.ProviderConfig.GetValueOrDefault()).Value);
+        Assert.True(clients.Chat.GetValueOrDefault()!.AuthenticationIsInherited.GetValueOrDefault());
     }
 
     [Fact]
@@ -150,14 +149,13 @@ public sealed partial class SubAgentRunConfigTests
         {
             Target = SubAgentTarget.Declared<TestHarness>(nameof(TestHarness.Worker)),
             SystemInstructions = new() { Append = "worker" },
-            Clients = new AgentClientsConfig
-            {
-                Chat = new ChatClientConfig
+            Clients = new AgentClientsConfigOverrides {
+                Chat = ChatClientConfigOverrides.FromDefinition(new ChatClientConfig
                 {
                     Provider = new ProviderReference { Key = "test", Backend = "default" },
                     ModelName = "worker-model",
                     ProviderConfig = new TestPayload { Value = "worker-payload" }
-                }
+                })
             }
         };
         var reviewer = new SubAgentRunConfig
@@ -179,9 +177,9 @@ public sealed partial class SubAgentRunConfigTests
         var reviewerRun = SubAgentRunConfigurations.Merge(normalized[0], normalized[2], composition);
 
         Assert.Equal("worker", workerRun.SystemInstructions!.Append);
-        Assert.Equal("worker-model", workerRun.Clients.Chat!.ModelName);
+        Assert.Equal("worker-model", workerRun.Clients.Chat.GetValueOrDefault()!.ModelName.GetValueOrDefault());
         Assert.Equal("reviewer", reviewerRun.SystemInstructions!.Append);
-        Assert.Null(reviewerRun.Clients.Chat);
+        Assert.False(reviewerRun.Clients.Chat.IsSpecified);
         Assert.Equal(ClientFamilyInheritanceMode.UseOwn, reviewerRun.ClientInheritance.Chat);
         Assert.Equal(
             ClientFamilyInheritanceMode.FallbackToParent,
@@ -228,12 +226,12 @@ public sealed partial class SubAgentRunConfigTests
         };
         var childRun = new SubAgentRunConfig
         {
-            Clients = new AgentClientsConfig { Chat = new ChatClientConfig { ModelName = "nearer" } },
+            Clients = new AgentClientsConfigOverrides { Chat = ChatClientConfigOverrides.FromDefinition(new ChatClientConfig { ModelName = "nearer" }) },
             PropagationScopes = [outer, nearer]
         };
 
         var descendant = SubAgentRuntime.CreateDescendantRunConfig(childRun)!;
-        Assert.Equal("nearer", descendant.Clients.Chat!.ModelName);
+        Assert.Equal("nearer", descendant.Clients.Chat.GetValueOrDefault()!.ModelName.GetValueOrDefault());
         Assert.Equal(2, descendant.PropagationScopes.Count);
 
         var afterNearerExpires = SubAgentRuntime.AdvancePropagationScopes(descendant.PropagationScopes);
@@ -247,13 +245,13 @@ public sealed partial class SubAgentRunConfigTests
     {
         var childRun = new SubAgentRunConfig
         {
-            Clients = new AgentClientsConfig { Chat = new ChatClientConfig { ModelName = "forced" } },
+            Clients = new AgentClientsConfigOverrides { Chat = ChatClientConfigOverrides.FromDefinition(new ChatClientConfig { ModelName = "forced" }) },
             ClientPropagation = SubAgentClientPropagation.ThroughDepth(2)
         };
 
         var descendant = SubAgentRuntime.CreateDescendantRunConfig(childRun)!;
 
-        Assert.Equal("forced", descendant.Clients.Chat!.ModelName);
+        Assert.Equal("forced", descendant.Clients.Chat.GetValueOrDefault()!.ModelName.GetValueOrDefault());
         Assert.IsType<DirectSubAgentClientPropagation>(Assert.Single(descendant.PropagationScopes).Remaining);
         Assert.Null(SubAgentRuntime.CreateDescendantRunConfig(new SubAgentRunConfig()));
     }

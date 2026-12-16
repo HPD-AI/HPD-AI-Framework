@@ -242,10 +242,10 @@ public sealed class RealtimeApprovalTests
         };
         var agent = new AgentConfig { Name = AgentId, Voice = new VoiceConfig { Greeting = greeting, GreetingRedialWindow = TimeSpan.Zero } }
             .WithTransport(AgentModelTransportMode.Realtime);
-        agent.Clients.Realtime = new RealtimeClientConfig
+        agent.Clients = agent.Clients with { Realtime = new RealtimeClientConfig
         {
             Override = ClientOverride<IRealtimeClient>.Borrow(model, "test", "local", "test.realtime")
-        };
+        } };
         await using var runtime = await new AgentRuntimeBuilder().AddAgent(AgentId, agent, isDefault: true).AddVoice().BuildAsync();
         var events = new ConcurrentQueue<AgentEvent>();
         using var watch = runtime.Subscribe<AgentEvent>(events.Enqueue);
@@ -390,10 +390,10 @@ public sealed class RealtimeApprovalTests
             var pipeline = new RealtimePipeline { AnswerWait = answerWait };
             RealtimeApprovalCall? call = null;
             var agent = new AgentConfig { Name = AgentId }.WithTransport(AgentModelTransportMode.Realtime);
-            agent.Clients.Realtime = new RealtimeClientConfig
+            agent.Clients = agent.Clients with { Realtime = new RealtimeClientConfig
             {
                 Override = ClientOverride<IRealtimeClient>.Borrow(model, "test", "local", "test.realtime")
-            };
+            } };
             agent.Functions.Add(HPDAIFunctionFactory.Create(
                 async (_, _, _) =>
                 {

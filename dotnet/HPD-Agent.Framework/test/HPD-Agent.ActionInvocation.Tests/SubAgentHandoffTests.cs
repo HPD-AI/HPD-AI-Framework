@@ -169,7 +169,7 @@ public class SubAgentHandoffTests
         var decodedRun = Assert.Single(decoded.SubAgentRunConfigs!);
         Assert.NotNull(decodedRun.DescendantDefaults);
         var descendant = SubAgentRuntime.CreateDescendantRunConfig(decodedRun)!;
-        Assert.Null(descendant.Clients.Chat);
+        Assert.False(descendant.Clients.Chat.IsSpecified);
         Assert.True(descendant.Collapsing!.EnableErrorRecovery.Value);
         Assert.Contains("workspace", descendant.Context!.Properties!.Keys);
         Assert.NotNull(descendant.DescendantDefaults);

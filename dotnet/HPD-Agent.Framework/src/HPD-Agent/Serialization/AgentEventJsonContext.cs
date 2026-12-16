@@ -57,6 +57,7 @@ namespace HPD.Agent.Serialization;
 [JsonSerializable(typeof(List<List<HarnessRunOverride>>))]
 [JsonSerializable(typeof(AgentRunConfig))]
 [JsonSerializable(typeof(AgentClientsConfig))]
+[JsonSerializable(typeof(AgentClientsConfigOverrides))]
 [JsonSerializable(typeof(AgentSecurityRunConfig))]
 [JsonSerializable(typeof(AgentSandboxRunConfig))]
 [JsonSerializable(typeof(AgentApprovalPolicy))]

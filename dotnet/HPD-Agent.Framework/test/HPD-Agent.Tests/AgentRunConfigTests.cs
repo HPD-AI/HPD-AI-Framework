@@ -64,7 +64,7 @@ public class AgentRunConfigTests
     {
         var runConfig = new AgentRunConfig
         {
-            Clients = new AgentClientsConfig { Chat = new ChatClientConfig
+            Clients = new AgentClientsConfigOverrides { Chat = ChatClientConfigOverrides.FromDefinition(new ChatClientConfig
             {
                 Provider = new ProviderReference
                 {
@@ -73,7 +73,7 @@ public class AgentRunConfigTests
                     Authentication = new OAuthProviderAuthentication { AccountId = "openai-work" }
                 },
                 ModelName = "gpt-test",
-            } }
+            }) }
         };
 
         var json = JsonSerializer.Serialize(runConfig, HPDJsonContext.Default.AgentRunConfig);
@@ -87,10 +87,10 @@ public class AgentRunConfigTests
     {
         var runConfig = new AgentRunConfig
         {
-            Clients = new AgentClientsConfig { Chat = new ChatClientConfig
+            Clients = new AgentClientsConfigOverrides { Chat = ChatClientConfigOverrides.FromDefinition(new ChatClientConfig
             {
                 ProviderConfig = new TestProviderConfig()
-            } }
+            }) }
         };
 
         var json = JsonSerializer.Serialize(runConfig, HPDJsonContext.Default.AgentRunConfig);

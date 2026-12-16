@@ -40,8 +40,8 @@ public static class AgentConfigExtensions
             ModelName = model
         };
 
+        chatConfig = chatConfig with { ProviderConfig = providerConfig };
         config.SetChatClientConfig(chatConfig);
-        chatConfig.ProviderConfig = providerConfig;
 
         return config;
     }
@@ -82,8 +82,8 @@ public static class AgentConfigExtensions
             Dimensions = dimensions
         };
 
+        embeddingConfig = embeddingConfig with { ProviderConfig = providerConfig };
         config.SetClientConfig(ProviderClientFamily.Embeddings, embeddingConfig);
-        embeddingConfig.ProviderConfig = providerConfig;
 
         return config;
     }
@@ -99,8 +99,7 @@ public static class AgentConfigExtensions
         ArgumentNullException.ThrowIfNull(config);
         ArgumentNullException.ThrowIfNull(options);
 
-        var chatConfig = config.EnsureChatClientConfig();
-        options.ApplyTo(chatConfig);
+        config.UpdateChatClientConfig(chat => options.ApplyTo(chat));
 
         return config;
     }

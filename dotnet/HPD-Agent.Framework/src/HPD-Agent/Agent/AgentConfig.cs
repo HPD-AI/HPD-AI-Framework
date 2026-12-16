@@ -111,48 +111,30 @@ public class AgentConfig
         set => _providerDefaults = value ?? [];
     }
 
-    public void SetClientConfig(HPD.Agent.Providers.ProviderClientFamily family, ProviderClientConfig? config)
-    {
-        Clients ??= new AgentClientsConfig();
-        Clients.SetFamilyConfig(family, config);
-    }
+    /// <summary>Replaces the agent-default configuration of one client family (<see cref="Clients"/> is replaced, not changed).</summary>
+    public void SetClientConfig(HPD.Agent.Providers.ProviderClientFamily family, ProviderClientConfig? config) =>
+        Clients = (Clients ?? new AgentClientsConfig()).WithFamilyConfig(family, config);
 
     /// <summary>Replaces the agent-default Chat family configuration.</summary>
     /// <param name="config">The new Chat configuration, or <see langword="null"/> to clear it.</param>
     public void SetChatClientConfig(ChatClientConfig? config) =>
         SetClientConfig(HPD.Agent.Providers.ProviderClientFamily.Chat, config);
 
-    public ProviderClientConfig EnsureClientConfig(HPD.Agent.Providers.ProviderClientFamily family)
-    {
-        Clients ??= new AgentClientsConfig();
+    /// <summary>
+    /// Replaces the agent-default Chat family configuration with <paramref name="update"/> applied to the current one
+    /// (an empty configuration when there is none).
+    /// </summary>
+    /// <param name="update">Returns the new Chat configuration.</param>
+    public void UpdateChatClientConfig(Func<ChatClientConfig, ChatClientConfig> update) =>
+        Clients = (Clients ?? new AgentClientsConfig()).UpdateFamilyConfig(HPD.Agent.Providers.ProviderClientFamily.Chat, update);
 
-        var config = Clients.GetFamilyConfig(family);
-        if (config is not null)
-            return config;
-
-        config = family switch
-        {
-            HPD.Agent.Providers.ProviderClientFamily.Chat => new ChatClientConfig(),
-            HPD.Agent.Providers.ProviderClientFamily.Realtime => new RealtimeClientConfig(),
-            HPD.Agent.Providers.ProviderClientFamily.ImageGeneration => new ImageGenerationClientConfig(),
-            HPD.Agent.Providers.ProviderClientFamily.Embeddings => new EmbeddingsClientConfig(),
-            HPD.Agent.Providers.ProviderClientFamily.TextToSpeech => new TextToSpeechClientConfig(),
-            HPD.Agent.Providers.ProviderClientFamily.SpeechToText => new SpeechToTextClientConfig(),
-            HPD.Agent.Providers.ProviderClientFamily.HostedFiles => new HostedFilesClientConfig(),
-            HPD.Agent.Providers.ProviderClientFamily.VoiceActivityDetection => new VoiceActivityClientConfig(),
-            HPD.Agent.Providers.ProviderClientFamily.EndOfTurnDetection => new EndOfTurnClientConfig(),
-            HPD.Agent.Providers.ProviderClientFamily.Decision => new DecisionClientConfig(),
-            HPD.Agent.Providers.ProviderClientFamily.ModelCatalog => new ModelCatalogClientConfig(),
-            _ => throw new ArgumentOutOfRangeException(nameof(family), family, "Unknown provider client family.")
-        };
-        Clients.SetFamilyConfig(family, config);
-        return config;
-    }
-
-    /// <summary>Gets the Chat family configuration, creating it when absent.</summary>
-    /// <returns>The mutable agent-default Chat configuration.</returns>
-    public ChatClientConfig EnsureChatClientConfig() =>
-        (ChatClientConfig)EnsureClientConfig(HPD.Agent.Providers.ProviderClientFamily.Chat);
+    /// <summary>Replaces one agent-default family configuration with <paramref name="update"/> applied to the current one.</summary>
+    /// <typeparam name="TConfig">The family configuration type.</typeparam>
+    /// <param name="family">The family to update.</param>
+    /// <param name="update">Returns the new family configuration.</param>
+    public void UpdateClientConfig<TConfig>(HPD.Agent.Providers.ProviderClientFamily family, Func<TConfig, TConfig> update)
+        where TConfig : ProviderClientConfig, new() =>
+        Clients = (Clients ?? new AgentClientsConfig()).UpdateFamilyConfig(family, update);
 
     /// <summary>
     /// Configuration for provider validation behavior during agent building.
@@ -346,9 +328,12 @@ public class AgentConfig
 
     public ProviderClientConfig? ResolveClientConfig(
         HPD.Agent.Providers.ProviderClientFamily family,
-        AgentClientsConfig? runClients = null)
+        AgentClientsConfigOverrides? runClients = null)
     {
-        return runClients?.GetFamilyConfig(family) ?? Clients.GetFamilyConfig(family);
+        var agent = Clients.GetFamilyConfig(family);
+        return runClients?.GetFamilyConfig(family) is { } layer
+            ? HPD.Agent.Providers.ProviderClientConfigs.Apply(layer, agent, family, $"run.clients.{family}")
+            : agent;
     }
 
     /// <summary>
@@ -386,33 +371,45 @@ public class AgentConfig
 #region Supporting Configuration Classes
 
 /// <summary>
-/// Configuration for AI provider settings.
-/// The provider selection of one client family.
+/// The provider selection of one client family: which provider and model, where requests go, and the provider-owned
+/// payloads. Every family configuration is an immutable record; change one with <c>with</c>.
 /// </summary>
-public class ProviderClientConfig
+/// <remarks>
+/// A run changes a family through <see cref="ChatClientConfigOverrides"/> and its siblings, which are generated from the
+/// members marked <see cref="RunOverridableAttribute"/>. A run layer that names a different provider starts the family
+/// fresh: the endpoint, headers and provider payloads of the lower layers are dropped, not carried to the new provider.
+/// </remarks>
+public abstract record ProviderClientConfig
 {
-    /// <summary>Gets or sets the portable provider/backend/authentication reference.</summary>
-    public ProviderReference? Provider { get; set; }
+    /// <summary>Gets the portable provider/backend/authentication reference.</summary>
+    [RunOverridable, SelectsProvider]
+    public ProviderReference? Provider { get; init; }
 
-    /// <summary>Gets or sets the portable model name selected for this client family.</summary>
-    public string? ModelName { get; set; }
-    /// <summary>Gets or sets the optional provider endpoint override used for client construction.</summary>
-    public string? Endpoint { get; set; }
+    /// <summary>Gets the portable model name selected for this client family.</summary>
+    [RunOverridable]
+    public string? ModelName { get; init; }
+
+    /// <summary>Gets the optional provider endpoint override used for client construction.</summary>
+    [RunOverridable, ProviderBound]
+    public string? Endpoint { get; init; }
 
     /// <summary>
-    /// Custom HTTP headers to include in all requests to this provider.
+    /// Gets custom HTTP headers to include in all requests to this provider.
     /// Authentication headers are rejected; use static authentication registration instead.
     /// </summary>
-    public Dictionary<string, string>? CustomHeaders { get; set; }
+    [RunOverridable, ProviderBound]
+    public ImmutableDictionary<string, string>? CustomHeaders { get; init; }
 
-    /// <summary>Gets or sets the strongly typed provider-specific client configuration.</summary>
-    [JsonIgnore]
-    public IProviderConfig? ProviderConfig { get; set; }
+    /// <summary>
+    /// Gets the strongly typed provider-specific client configuration. A run replaces it as a whole, never member by member;
+    /// it is bound out of band by the configuration serializer, so it is not part of the run document's own schema.
+    /// </summary>
+    [RunOverridable, ProviderBound, JsonIgnore]
+    public IProviderConfig? ProviderConfig { get; init; }
 
     /// <summary>Identifies a trusted framework-inherited authentication reference.</summary>
-    [JsonIgnore]
-    internal bool AuthenticationIsInherited { get; set; }
-
+    [RunOverridable, ProviderBound, JsonIgnore]
+    internal bool AuthenticationIsInherited { get; init; }
 }
 
 /// <summary>
@@ -420,37 +417,38 @@ public class ProviderClientConfig
 /// Shared provider defaults live in <see cref="Providers"/> and are merged with
 /// family-specific settings when a client family is resolved.
 /// </summary>
-public class AgentClientsConfig
+public sealed record AgentClientsConfig
 {
     /// <summary>
-    /// Gets or sets the model transport that drives the agent turn, or null to leave it to the next layer: a run's
+    /// Gets the model transport that drives the agent turn, or null to leave it to the next layer: a run's
     /// setting comes before the agent's, the agent's before the runtime default, and <see cref="AgentModelTransportMode.Chat"/>
     /// applies when none is set.
     /// </summary>
-    public AgentModelTransportMode? Transport { get; set; }
+    [RunOverridable] public AgentModelTransportMode? Transport { get; init; }
 
-    /// <summary>Gets or sets Chat client selection and defaults.</summary>
-    public ChatClientConfig? Chat { get; set; }
-    /// <summary>Gets or sets text-to-speech client selection and defaults.</summary>
-    public TextToSpeechClientConfig? TextToSpeech { get; set; }
-    /// <summary>Gets or sets speech-to-text client selection and defaults.</summary>
-    public SpeechToTextClientConfig? SpeechToText { get; set; }
-    /// <summary>Gets or sets realtime client selection and defaults.</summary>
-    public RealtimeClientConfig? Realtime { get; set; }
-    /// <summary>Gets or sets image-generation client selection and defaults.</summary>
-    public ImageGenerationClientConfig? ImageGeneration { get; set; }
-    /// <summary>Gets or sets embedding client selection and defaults.</summary>
-    public EmbeddingsClientConfig? Embeddings { get; set; }
-    /// <summary>Gets or sets hosted-file client selection and defaults.</summary>
-    public HostedFilesClientConfig? HostedFiles { get; set; }
-    /// <summary>Gets or sets voice-activity-detection component selection.</summary>
-    public VoiceActivityClientConfig? VoiceActivity { get; set; }
-    /// <summary>Gets or sets semantic end-of-turn-detection component selection.</summary>
-    public EndOfTurnClientConfig? EndOfTurn { get; set; }
-    /// <summary>Gets or sets decision client selection.</summary>
-    public DecisionClientConfig? Decision { get; set; }
-    /// <summary>Gets or sets the model catalog the run falls back on for model details.</summary>
-    public ModelCatalogClientConfig? ModelCatalog { get; set; }
+    /// <summary>Gets Chat client selection and defaults.</summary>
+    [RunOverridable] public ChatClientConfig? Chat { get; init; }
+    /// <summary>Gets text-to-speech client selection and defaults.</summary>
+    [RunOverridable] public TextToSpeechClientConfig? TextToSpeech { get; init; }
+    /// <summary>Gets speech-to-text client selection and defaults.</summary>
+    [RunOverridable] public SpeechToTextClientConfig? SpeechToText { get; init; }
+    /// <summary>Gets realtime client selection and defaults.</summary>
+    [RunOverridable] public RealtimeClientConfig? Realtime { get; init; }
+    /// <summary>Gets image-generation client selection and defaults.</summary>
+    [RunOverridable] public ImageGenerationClientConfig? ImageGeneration { get; init; }
+    /// <summary>Gets embedding client selection and defaults.</summary>
+    [RunOverridable] public EmbeddingsClientConfig? Embeddings { get; init; }
+    /// <summary>Gets hosted-file client selection and defaults.</summary>
+    [RunOverridable] public HostedFilesClientConfig? HostedFiles { get; init; }
+    /// <summary>Gets voice-activity-detection component selection.</summary>
+    [RunOverridable] public VoiceActivityClientConfig? VoiceActivity { get; init; }
+    /// <summary>Gets semantic end-of-turn-detection component selection.</summary>
+    [RunOverridable] public EndOfTurnClientConfig? EndOfTurn { get; init; }
+    /// <summary>Gets decision client selection.</summary>
+    [RunOverridable] public DecisionClientConfig? Decision { get; init; }
+    /// <summary>Gets the model catalog the run falls back on for model details.</summary>
+    [RunOverridable] public ModelCatalogClientConfig? ModelCatalog { get; init; }
+
     /// <summary>Gets the configuration stored for one provider client family.</summary>
     /// <param name="family">The family to inspect.</param>
     /// <returns>The configured family value, or <see langword="null"/> when absent.</returns>
@@ -471,50 +469,42 @@ public class AgentClientsConfig
             _ => null
         };
 
-    /// <summary>Replaces the configuration stored for one provider client family.</summary>
+    /// <summary>Returns a copy with the configuration of one provider client family replaced.</summary>
     /// <param name="family">The family to update.</param>
     /// <param name="config">The new family value, or <see langword="null"/> to clear it.</param>
-    public void SetFamilyConfig(HPD.Agent.Providers.ProviderClientFamily family, ProviderClientConfig? config)
-    {
-        switch (family)
+    /// <returns>The updated copy; this value is not changed.</returns>
+    public AgentClientsConfig WithFamilyConfig(HPD.Agent.Providers.ProviderClientFamily family, ProviderClientConfig? config) =>
+        family switch
         {
-            case HPD.Agent.Providers.ProviderClientFamily.Chat:
-                Chat = config is null
-                    ? null
-                    : config as ChatClientConfig ?? throw new ArgumentException(
-                        $"Chat configuration must be {nameof(ChatClientConfig)}.", nameof(config));
-                break;
-            case HPD.Agent.Providers.ProviderClientFamily.TextToSpeech:
-                TextToSpeech = RequireFamilyType<TextToSpeechClientConfig>(config, family);
-                break;
-            case HPD.Agent.Providers.ProviderClientFamily.SpeechToText:
-                SpeechToText = RequireFamilyType<SpeechToTextClientConfig>(config, family);
-                break;
-            case HPD.Agent.Providers.ProviderClientFamily.Realtime:
-                Realtime = RequireFamilyType<RealtimeClientConfig>(config, family);
-                break;
-            case HPD.Agent.Providers.ProviderClientFamily.ImageGeneration:
-                ImageGeneration = RequireFamilyType<ImageGenerationClientConfig>(config, family);
-                break;
-            case HPD.Agent.Providers.ProviderClientFamily.Embeddings:
-                Embeddings = RequireFamilyType<EmbeddingsClientConfig>(config, family);
-                break;
-            case HPD.Agent.Providers.ProviderClientFamily.HostedFiles:
-                HostedFiles = RequireFamilyType<HostedFilesClientConfig>(config, family);
-                break;
-            case HPD.Agent.Providers.ProviderClientFamily.VoiceActivityDetection:
-                VoiceActivity = RequireFamilyType<VoiceActivityClientConfig>(config, family);
-                break;
-            case HPD.Agent.Providers.ProviderClientFamily.EndOfTurnDetection:
-                EndOfTurn = RequireFamilyType<EndOfTurnClientConfig>(config, family);
-                break;
-            case HPD.Agent.Providers.ProviderClientFamily.Decision:
-                Decision = RequireFamilyType<DecisionClientConfig>(config, family);
-                break;
-            case HPD.Agent.Providers.ProviderClientFamily.ModelCatalog:
-                ModelCatalog = RequireFamilyType<ModelCatalogClientConfig>(config, family);
-                break;
-        }
+            HPD.Agent.Providers.ProviderClientFamily.Chat => this with { Chat = RequireFamilyType<ChatClientConfig>(config, family) },
+            HPD.Agent.Providers.ProviderClientFamily.TextToSpeech => this with { TextToSpeech = RequireFamilyType<TextToSpeechClientConfig>(config, family) },
+            HPD.Agent.Providers.ProviderClientFamily.SpeechToText => this with { SpeechToText = RequireFamilyType<SpeechToTextClientConfig>(config, family) },
+            HPD.Agent.Providers.ProviderClientFamily.Realtime => this with { Realtime = RequireFamilyType<RealtimeClientConfig>(config, family) },
+            HPD.Agent.Providers.ProviderClientFamily.ImageGeneration => this with { ImageGeneration = RequireFamilyType<ImageGenerationClientConfig>(config, family) },
+            HPD.Agent.Providers.ProviderClientFamily.Embeddings => this with { Embeddings = RequireFamilyType<EmbeddingsClientConfig>(config, family) },
+            HPD.Agent.Providers.ProviderClientFamily.HostedFiles => this with { HostedFiles = RequireFamilyType<HostedFilesClientConfig>(config, family) },
+            HPD.Agent.Providers.ProviderClientFamily.VoiceActivityDetection => this with { VoiceActivity = RequireFamilyType<VoiceActivityClientConfig>(config, family) },
+            HPD.Agent.Providers.ProviderClientFamily.EndOfTurnDetection => this with { EndOfTurn = RequireFamilyType<EndOfTurnClientConfig>(config, family) },
+            HPD.Agent.Providers.ProviderClientFamily.Decision => this with { Decision = RequireFamilyType<DecisionClientConfig>(config, family) },
+            HPD.Agent.Providers.ProviderClientFamily.ModelCatalog => this with { ModelCatalog = RequireFamilyType<ModelCatalogClientConfig>(config, family) },
+            _ => throw new ArgumentOutOfRangeException(nameof(family), family, "Unknown provider client family.")
+        };
+
+    /// <summary>
+    /// Returns a copy with one family's configuration replaced by <paramref name="update"/> applied to the current value
+    /// (a new, empty value when the family has none).
+    /// </summary>
+    /// <typeparam name="TConfig">The family configuration type.</typeparam>
+    /// <param name="family">The family to update.</param>
+    /// <param name="update">Returns the new family value.</param>
+    /// <returns>The updated copy; this value is not changed.</returns>
+    public AgentClientsConfig UpdateFamilyConfig<TConfig>(
+        HPD.Agent.Providers.ProviderClientFamily family,
+        Func<TConfig, TConfig> update)
+        where TConfig : ProviderClientConfig, new()
+    {
+        ArgumentNullException.ThrowIfNull(update);
+        return WithFamilyConfig(family, update(RequireFamilyType<TConfig>(GetFamilyConfig(family), family) ?? new TConfig()));
     }
 
     private static TConfig? RequireFamilyType<TConfig>(
@@ -525,6 +515,76 @@ public class AgentClientsConfig
             ? null
             : config as TConfig ?? throw new ArgumentException(
                 $"{family} configuration must be {typeof(TConfig).Name}.", nameof(config));
+}
+
+/// <summary>
+/// The run-time overrides of <see cref="AgentClientsConfig"/>; every member is generated from the record's <c>[RunOverridable]</c> settings.
+/// This declaration exists only so the source-generated JSON contexts of this assembly can see the type; they cannot see generated code.
+/// </summary>
+[JsonConverter(typeof(ConfigOverridesJsonConverter<AgentClientsConfigOverrides>))]
+public sealed partial record AgentClientsConfigOverrides
+{
+    /// <summary>Gets the overrides of one client family, or <see langword="null"/> when this layer gives none.</summary>
+    /// <param name="family">The family to inspect.</param>
+    public IProviderClientConfigOverrides? GetFamilyConfig(HPD.Agent.Providers.ProviderClientFamily family) =>
+        family switch
+        {
+            HPD.Agent.Providers.ProviderClientFamily.Chat => Chat.GetValueOrDefault(),
+            HPD.Agent.Providers.ProviderClientFamily.TextToSpeech => TextToSpeech.GetValueOrDefault(),
+            HPD.Agent.Providers.ProviderClientFamily.SpeechToText => SpeechToText.GetValueOrDefault(),
+            HPD.Agent.Providers.ProviderClientFamily.Realtime => Realtime.GetValueOrDefault(),
+            HPD.Agent.Providers.ProviderClientFamily.ImageGeneration => ImageGeneration.GetValueOrDefault(),
+            HPD.Agent.Providers.ProviderClientFamily.Embeddings => Embeddings.GetValueOrDefault(),
+            HPD.Agent.Providers.ProviderClientFamily.HostedFiles => HostedFiles.GetValueOrDefault(),
+            HPD.Agent.Providers.ProviderClientFamily.VoiceActivityDetection => VoiceActivity.GetValueOrDefault(),
+            HPD.Agent.Providers.ProviderClientFamily.EndOfTurnDetection => EndOfTurn.GetValueOrDefault(),
+            HPD.Agent.Providers.ProviderClientFamily.Decision => Decision.GetValueOrDefault(),
+            HPD.Agent.Providers.ProviderClientFamily.ModelCatalog => ModelCatalog.GetValueOrDefault(),
+            _ => null
+        };
+
+    /// <summary>Returns a copy with the overrides of one client family replaced (or removed when <paramref name="overrides"/> is null).</summary>
+    /// <param name="family">The family to update.</param>
+    /// <param name="overrides">The new overrides, whose type must be the family's.</param>
+    public AgentClientsConfigOverrides WithFamilyConfig(HPD.Agent.Providers.ProviderClientFamily family, IProviderClientConfigOverrides? overrides) =>
+        family switch
+        {
+            HPD.Agent.Providers.ProviderClientFamily.Chat => this with { Chat = Typed<ChatClientConfigOverrides>(overrides, family) },
+            HPD.Agent.Providers.ProviderClientFamily.TextToSpeech => this with { TextToSpeech = Typed<TextToSpeechClientConfigOverrides>(overrides, family) },
+            HPD.Agent.Providers.ProviderClientFamily.SpeechToText => this with { SpeechToText = Typed<SpeechToTextClientConfigOverrides>(overrides, family) },
+            HPD.Agent.Providers.ProviderClientFamily.Realtime => this with { Realtime = Typed<RealtimeClientConfigOverrides>(overrides, family) },
+            HPD.Agent.Providers.ProviderClientFamily.ImageGeneration => this with { ImageGeneration = Typed<ImageGenerationClientConfigOverrides>(overrides, family) },
+            HPD.Agent.Providers.ProviderClientFamily.Embeddings => this with { Embeddings = Typed<EmbeddingsClientConfigOverrides>(overrides, family) },
+            HPD.Agent.Providers.ProviderClientFamily.HostedFiles => this with { HostedFiles = Typed<HostedFilesClientConfigOverrides>(overrides, family) },
+            HPD.Agent.Providers.ProviderClientFamily.VoiceActivityDetection => this with { VoiceActivity = Typed<VoiceActivityClientConfigOverrides>(overrides, family) },
+            HPD.Agent.Providers.ProviderClientFamily.EndOfTurnDetection => this with { EndOfTurn = Typed<EndOfTurnClientConfigOverrides>(overrides, family) },
+            HPD.Agent.Providers.ProviderClientFamily.Decision => this with { Decision = Typed<DecisionClientConfigOverrides>(overrides, family) },
+            HPD.Agent.Providers.ProviderClientFamily.ModelCatalog => this with { ModelCatalog = Typed<ModelCatalogClientConfigOverrides>(overrides, family) },
+            _ => throw new ArgumentOutOfRangeException(nameof(family), family, "Unknown provider client family.")
+        };
+
+    private static T? Typed<T>(IProviderClientConfigOverrides? value, HPD.Agent.Providers.ProviderClientFamily family) where T : class, IProviderClientConfigOverrides
+        => value is null ? null : value as T ?? throw new ArgumentException($"{family} overrides must be {typeof(T).Name}.", nameof(value));
+}
+
+/// <summary>
+/// What every client family's generated overrides type shares, so code that handles a family by its enum value can read a
+/// layer without knowing the family's type.
+/// </summary>
+public interface IProviderClientConfigOverrides : IConfigOverrides
+{
+    /// <summary>Gets the layer's provider selection.</summary>
+    OverrideValue<ProviderReference?> Provider { get; }
+    /// <summary>Gets the layer's model name.</summary>
+    OverrideValue<string?> ModelName { get; }
+    /// <summary>Gets the layer's endpoint.</summary>
+    OverrideValue<string?> Endpoint { get; }
+    /// <summary>Gets the layer's custom headers.</summary>
+    OverrideValue<System.Collections.Immutable.ImmutableDictionary<string, string>?> CustomHeaders { get; }
+    /// <summary>Gets the layer's provider configuration payload.</summary>
+    OverrideValue<IProviderConfig?> ProviderConfig { get; }
+    /// <summary>Gets the names of the members this layer gives, for provenance.</summary>
+    System.Collections.Generic.IEnumerable<string> SpecifiedMembers();
 }
 
 /// <summary>
@@ -694,7 +754,7 @@ public sealed record CompactionConfig
 /// This declaration exists only so the source-generated JSON contexts of this assembly can see the type; they cannot see generated code.
 /// </summary>
 [JsonConverter(typeof(ConfigOverridesJsonConverter<CompactionConfigOverrides>))]
-public sealed partial class CompactionConfigOverrides;
+public sealed partial record CompactionConfigOverrides;
 
 /// <summary>Combines an agent's compaction settings with a run's overrides.</summary>
 internal static class CompactionSettings
@@ -1089,7 +1149,7 @@ public sealed record CollapsingConfig
 /// This declaration exists only so the source-generated JSON contexts of this assembly can see the type; they cannot see generated code.
 /// </summary>
 [JsonConverter(typeof(ConfigOverridesJsonConverter<CollapsingConfigOverrides>))]
-public sealed partial class CollapsingConfigOverrides;
+public sealed partial record CollapsingConfigOverrides;
 
 /// <summary>Combines an agent's collapsing settings with a run's overrides.</summary>
 internal static class CollapsingSettings

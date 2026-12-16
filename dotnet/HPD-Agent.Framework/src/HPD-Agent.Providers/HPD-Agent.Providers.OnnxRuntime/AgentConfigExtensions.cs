@@ -45,8 +45,8 @@ public static class AgentConfigExtensions
             ModelName = Path.GetFileName(modelPath)
         };
 
+        chatConfig = chatConfig with { ProviderConfig = providerConfig };
         config.SetChatClientConfig(chatConfig);
-        chatConfig.ProviderConfig = providerConfig;
 
         return config;
     }
@@ -62,8 +62,7 @@ public static class AgentConfigExtensions
         ArgumentNullException.ThrowIfNull(config);
         ArgumentNullException.ThrowIfNull(options);
 
-        var chatConfig = config.EnsureChatClientConfig();
-        options.ApplyTo(chatConfig);
+        config.UpdateChatClientConfig(chat => options.ApplyTo(chat));
 
         return config;
     }

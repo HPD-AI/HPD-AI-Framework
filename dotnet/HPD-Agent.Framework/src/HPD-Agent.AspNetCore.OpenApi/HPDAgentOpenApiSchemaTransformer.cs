@@ -69,8 +69,15 @@ internal sealed class HPDAgentOpenApiSchemaTransformer : IOpenApiSchemaTransform
             return;
         foreach (var (name, node) in properties)
         {
-            if (node is not JsonObject { } member || member["x-hpd-whole"]?.GetValue<string>() is not { } typeName)
+            if (node is not JsonObject { } member)
                 continue;
+            if (member["x-hpd-whole"]?.GetValue<string>() is not { } typeName)
+            {
+                // A section of the overrides (a family of clients, a nested record) carries its own whole-value members.
+                if (schema.Properties.TryGetValue(name, out var nested) && nested is OpenApiSchema nestedSchema)
+                    await ResolveWholeValuesAsync(nestedSchema, member, overridesType, context, cancellationToken).ConfigureAwait(false);
+                continue;
+            }
             var type = overridesType.Assembly.GetType(typeName)
                 ?? throw new InvalidOperationException($"The whole-value setting '{name}' names '{typeName}', which is not in the assembly of {overridesType}.");
             var resolved = await context.GetOrCreateSchemaAsync(type, null, cancellationToken).ConfigureAwait(false);

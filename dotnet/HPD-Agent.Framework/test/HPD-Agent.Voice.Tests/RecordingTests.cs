@@ -147,10 +147,10 @@ public sealed class RecordingTests
     {
         var config = new AgentConfig { Name = AgentId }.WithChatClient(chat);
         var provider = new ProviderReference { Key = VoiceFakeProvider.Key };
-        config.Clients.SpeechToText = new SpeechToTextClientConfig { Provider = provider, ModelName = "stt-model" };
-        config.Clients.TextToSpeech = new TextToSpeechClientConfig { Provider = provider, ModelName = "tts-model" };
-        config.Clients.VoiceActivity = new VoiceActivityClientConfig { Provider = provider };
-        config.Clients.EndOfTurn = new EndOfTurnClientConfig { Provider = provider };
+        config.Clients = config.Clients with { SpeechToText = new SpeechToTextClientConfig { Provider = provider, ModelName = "stt-model" } };
+        config.Clients = config.Clients with { TextToSpeech = new TextToSpeechClientConfig { Provider = provider, ModelName = "tts-model" } };
+        config.Clients = config.Clients with { VoiceActivity = new VoiceActivityClientConfig { Provider = provider } };
+        config.Clients = config.Clients with { EndOfTurn = new EndOfTurnClientConfig { Provider = provider } };
         return config;
     }
 

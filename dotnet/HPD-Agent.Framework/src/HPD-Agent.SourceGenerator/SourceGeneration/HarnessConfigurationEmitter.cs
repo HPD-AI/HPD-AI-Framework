@@ -34,9 +34,17 @@ internal static class HarnessConfigurationEmitter
         var result = new List<IPropertySymbol>(); var names = new HashSet<string>(StringComparer.Ordinal);
         for (var current = type; current is not null && current.SpecialType != SpecialType.System_Object; current = current.BaseType)
             foreach (var property in current.GetMembers().OfType<IPropertySymbol>())
-                if (!property.IsStatic && !property.IsIndexer && property.DeclaredAccessibility == Accessibility.Public && names.Add(property.Name)) result.Add(property);
+                if (!property.IsStatic && !property.IsIndexer && (property.DeclaredAccessibility == Accessibility.Public || property.DeclaredAccessibility == Accessibility.Internal && Opaque(property)) && names.Add(property.Name)) result.Add(property);
         return result;
     }
+    private static bool HasAttribute(IPropertySymbol property, string name) => property.GetAttributes().Any(attribute => attribute.AttributeClass?.ToDisplayString() == name);
+    private static bool ProcessLocal(IPropertySymbol property) => HasAttribute(property, "HPD.Agent.ProcessLocalAttribute");
+    /// <summary>A member that is not on the wire: process-local (a live object or delegate) or [JsonIgnore]d (a provider payload bound out of band). It layers as a whole value and is never read, written or described.</summary>
+    private static bool Opaque(IPropertySymbol property) => ProcessLocal(property) || HasAttribute(property, "System.Text.Json.Serialization.JsonIgnoreAttribute");
+    /// <summary>The property that selects a provider: a layer that changes its key starts the family fresh.</summary>
+    private static bool SelectsProvider(IPropertySymbol property) => HasAttribute(property, "HPD.Agent.SelectsProviderAttribute");
+    /// <summary>A member that belongs to the selected provider and is dropped when the selection changes.</summary>
+    private static bool ProviderBound(IPropertySymbol property) => HasAttribute(property, "HPD.Agent.ProviderBoundAttribute");
     private static bool Run(IPropertySymbol property) => property.GetAttributes().Any(attribute => attribute.AttributeClass?.ToDisplayString() == "HPD.Agent.RunOverridableAttribute");
     /// <summary>The <c>Combine</c> rule of a property: 0 Replace, 1 Append, 2 Narrow, 3 Subset.</summary>
     private static int CombineOf(IPropertySymbol property)
@@ -57,7 +65,7 @@ internal static class HarnessConfigurationEmitter
                 if (member is INamespaceSymbol child) Walk(child);
                 else if (member is INamedTypeSymbol type)
                 {
-                    if (type.IsRecord && !type.IsValueType && type.GetMembers().OfType<IPropertySymbol>().Any(Run)) result.Add(type);
+                    if (type.IsRecord && !type.IsValueType && !type.IsAbstract && type.GetMembers().OfType<IPropertySymbol>().Any(Run)) result.Add(type);
                     Walk(type);
                 }
             }
@@ -106,9 +114,10 @@ internal static class HarnessConfigurationEmitter
             }
             foreach (var property in Properties(record))
             {
-                if (property.SetMethod is null || !property.SetMethod.IsInitOnly || property.SetMethod.DeclaredAccessibility != Accessibility.Public)
-                    return $"'{record}.{property.Name}' must be a public init-only setting";
-                var error = Check(property.Type);
+                if (property.SetMethod is null || !property.SetMethod.IsInitOnly || property.SetMethod.DeclaredAccessibility != property.DeclaredAccessibility)
+                    return $"'{record}.{property.Name}' must be an init-only setting";
+                // An opaque member (process-local or [JsonIgnore]d) is a live object or a provider payload the generator does not walk.
+                var error = Opaque(property) ? null : Check(property.Type);
                 if (error is not null) return error;
                 if (Run(property))
                 {
@@ -138,7 +147,7 @@ internal static class HarnessConfigurationEmitter
             if (Dictionary(type)) { Add(((INamedTypeSymbol)type).TypeArguments[1]); return; }
             if (Leaf(type) || type is not INamedTypeSymbol named || all.Any(value => SymbolEqualityComparer.Default.Equals(value, named))) return;
             if (!SymbolEqualityComparer.Default.Equals(named.ContainingAssembly, assembly)) return;
-            all.Add(named); foreach (var property in Properties(named)) Add(property.Type);
+            all.Add(named); foreach (var property in Properties(named)) if (!Opaque(property)) Add(property.Type);
         }
         foreach (var root in roots) Add(root);
         var overrides = new RunOverrideShape(roots, assembly);
@@ -147,7 +156,7 @@ internal static class HarnessConfigurationEmitter
             sb.AppendLine($"[assembly: global::HPD.Agent.GeneratedConfigContract(typeof({TypeName(type)}))]");
         foreach (var type in all)
         {
-            var fqn = TypeName(type); var codec = Name(type).Replace("global::HPD.Agent.Generated.", ""); var properties = Properties(type);
+            var fqn = TypeName(type); var codec = Name(type).Replace("global::HPD.Agent.Generated.", ""); var properties = Properties(type).Where(property => !Opaque(property)).ToList();
             sb.AppendLine("namespace HPD.Agent.Generated {");
             sb.AppendLine($"public static class {codec} {{");
             sb.AppendLine($"public static readonly global::HPD.Agent.ConfigContract<{fqn}> Contract = new(() => new {fqn}(), json => Read(json, \"config\"), value => global::HPD.Agent.ConfigJson.Encode(writer => Write(writer, value)), {Schema(type, false)}{(type.AllInterfaces.Any(value => value.ToDisplayString() == "HPD.Agent.IConfigValidator") ? ", value => ((global::HPD.Agent.IConfigValidator)value).Validate()" : "")});");
@@ -172,20 +181,23 @@ internal static class HarnessConfigurationEmitter
             // is declared once by hand as a partial stub carrying its own [JsonConverter]; this half then leaves the attribute off.
             if (!HasHandWrittenConverter(assembly, ns, type.Name + "Overrides"))
                 sb.AppendLine($"[global::System.Text.Json.Serialization.JsonConverter(typeof(global::HPD.Agent.ConfigOverridesJsonConverter<{type.Name}Overrides>))]");
-            sb.AppendLine($"public sealed partial class {type.Name}Overrides : global::HPD.Agent.IConfigOverrides, global::HPD.Agent.IConfigOverridesReader<{type.Name}Overrides> {{");
+            sb.AppendLine($"public sealed partial record {type.Name}Overrides : global::HPD.Agent.IConfigOverrides, global::HPD.Agent.IConfigOverridesReader<{type.Name}Overrides> {{");
             sb.AppendLine($"public global::System.Type ConfigurationType => typeof({fqn});");
             sb.AppendLine("public global::System.Collections.Immutable.ImmutableArray<string> Resets { get; init; } = global::System.Collections.Immutable.ImmutableArray<string>.Empty;");
             foreach (var property in patchable)
             {
                 var propType = Underlying(property.Type);
-                var patchType = !Leaf(propType) && !Array(propType) && !Dictionary(propType) ? PatchName((INamedTypeSymbol)propType) + (IsNullable(property.Type) ? "?" : "") : TypeName(property.Type);
-                sb.AppendLine($"public global::HPD.Agent.OverrideValue<{patchType}> @{property.Name} {{ get; init; }}");
+                var patchType = IsNested(property) ? PatchName((INamedTypeSymbol)propType) + (IsNullable(property.Type) ? "?" : "") : TypeName(property.Type);
+                {
+                var access = property.DeclaredAccessibility == Accessibility.Public ? "public" : "internal";
+                sb.AppendLine($"{access} global::HPD.Agent.OverrideValue<{patchType}> @{property.Name} {{ get; init; }}");
+            }
             }
             sb.AppendLine("public global::System.Text.Json.JsonElement ToJson() => global::HPD.Agent.ConfigJson.Encode(writer => { writer.WriteStartObject();");
-            foreach (var property in patchable)
+            foreach (var property in patchable.Where(property => !Opaque(property)))
             {
                 var propType = Underlying(property.Type); var value = "this.@" + property.Name + ".Value";
-                var write = !Leaf(propType) && !Array(propType) && !Dictionary(propType)
+                var write = IsNested(property)
                     ? (IsNullable(property.Type) ? $"if ({value} is null) writer.WriteNullValue(); else " : "") + $"{value}.ToJson().WriteTo(writer);"
                     : NamedEnum(propType) ? (IsNullable(property.Type) ? $"if ({value} is null) writer.WriteNullValue(); else " : "") + $"writer.WriteStringValue(global::HPD.Agent.ConfigOverrideSupport.EnumName({value}{(Nullable(property.Type) ? ".Value" : "")}));"
                     : Write(property.Type, value);
@@ -225,7 +237,9 @@ internal static class HarnessConfigurationEmitter
         sb.AppendLine("var list = new global::System.Collections.Generic.List<string>(); var index = 0;");
         sb.AppendLine($"foreach (var item in property.Value.EnumerateArray()) {{ if (item.ValueKind != global::System.Text.Json.JsonValueKind.String) {Error("override_invalid_type", "member + \"[\" + index + \"]\"", "member + \"[\" + index + \"] must be a string pointer.\"")} var pointer = item.GetString()!; {support}.Pointer(pointer, path); if (!list.Contains(pointer)) list.Add(pointer); index++; }}");
         sb.AppendLine("resets = global::System.Collections.Immutable.ImmutableArray.CreateRange(list); break; }");
-        foreach (var property in patchable)
+        foreach (var property in patchable.Where(Opaque))
+            sb.AppendLine($"case {Quote(JsonName(property))}: {Error("override_member_not_readable", "member", "member + \" is set in code or bound by the run configuration serializer; it is not read from this JSON.\"")}");
+        foreach (var property in patchable.Where(property => !Opaque(property)))
         {
             var name = property.Name; var json = Quote(JsonName(property)); var nested = IsNested(property); var underlying = Underlying(property.Type);
             sb.AppendLine($"case {json}: {{");
@@ -265,7 +279,7 @@ internal static class HarnessConfigurationEmitter
     {
         sb.AppendLine("/// <summary>Describes the wire shape of this type as a JSON Schema.</summary>");
         sb.AppendLine("public static global::System.Text.Json.Nodes.JsonObject JsonSchema() { var properties = new global::System.Text.Json.Nodes.JsonObject {");
-        foreach (var property in patchable)
+        foreach (var property in patchable.Where(property => !Opaque(property)))
         {
             var value = IsNested(property)
                 ? PatchName((INamedTypeSymbol)Underlying(property.Type)) + ".JsonSchema()"
@@ -307,7 +321,7 @@ internal static class HarnessConfigurationEmitter
         assembly.GetTypeByMetadataName((ns is null ? "" : ns + ".") + name)?.GetAttributes()
             .Any(attribute => attribute.AttributeClass?.ToDisplayString() == "System.Text.Json.Serialization.JsonConverterAttribute") == true;
 
-    private static bool IsNested(IPropertySymbol property) { var type = Underlying(property.Type); return !Leaf(type) && !Array(type) && !Dictionary(type); }
+    private static bool IsNested(IPropertySymbol property) { if (Opaque(property)) return false; var type = Underlying(property.Type); return !Leaf(type) && !Array(type) && !Dictionary(type); }
 
     /// <summary>Emits Normalize, Validate, Apply and Layer for one overrides type.</summary>
     private static void EmitLayering(StringBuilder sb, INamedTypeSymbol type, List<IPropertySymbol> patchable)
@@ -375,6 +389,14 @@ internal static class HarnessConfigurationEmitter
         sb.AppendLine($"/// <summary>Returns the effective settings: this layer's values combined with <paramref name=\"definition\"/>.</summary>");
         sb.AppendLine($"public {fqn} Apply({fqn} definition, string path = \"overrides\") {{");
         sb.AppendLine("if (definition is null) throw new global::System.ArgumentNullException(nameof(definition)); var layer = Normalize(path); var result = definition;");
+        var selector = patchable.FirstOrDefault(SelectsProvider);
+        var bound = selector is null ? new List<IPropertySymbol>() : patchable.Where(ProviderBound).ToList();
+        if (selector is not null && bound.Count > 0)
+        {
+            // A layer that selects a different provider starts the family fresh: what belongs to the previous provider is dropped before the layer's own members apply.
+            var sel = "@" + selector.Name;
+            sb.AppendLine($"if (layer.{sel}.IsSpecified && layer.{sel}.Value is {{ }} selected && definition.{sel} is {{ }} current && !string.Equals(selected.Key, current.Key, global::System.StringComparison.OrdinalIgnoreCase)) result = result with {{ {string.Join(", ", bound.Select(property => $"@{property.Name} = default"))} }};");
+        }
         foreach (var property in patchable)
         {
             var name = property.Name; var json = Quote(JsonName(property)); var rule = CombineOf(property); var nested = IsNested(property);
@@ -418,12 +440,17 @@ internal static class HarnessConfigurationEmitter
         sb.AppendLine($"public static {self} Layer({self} lower, {self} higher, string lowerLayer = \"the lower layer\", string higherLayer = \"the higher layer\", string path = \"overrides\") {{");
         sb.AppendLine("if (lower is null) throw new global::System.ArgumentNullException(nameof(lower)); if (higher is null) throw new global::System.ArgumentNullException(nameof(higher));");
         sb.AppendLine("lower = lower.Normalize(path); higher = higher.Normalize(path);");
+        var layerSelector = patchable.FirstOrDefault(SelectsProvider);
+        var layerBound = layerSelector is null ? new List<IPropertySymbol>() : patchable.Where(ProviderBound).ToList();
+        if (layerSelector is not null && layerBound.Count > 0)
+            sb.AppendLine($"var switched = lower.@{layerSelector.Name}.IsSpecified && higher.@{layerSelector.Name}.IsSpecified && lower.@{layerSelector.Name}.Value is {{ }} lowerSelection && higher.@{layerSelector.Name}.Value is {{ }} higherSelection && !string.Equals(lowerSelection.Key, higherSelection.Key, global::System.StringComparison.OrdinalIgnoreCase);");
         foreach (var property in patchable)
         {
             var name = property.Name; var json = Quote(JsonName(property)); var rule = CombineOf(property); var nested = IsNested(property);
             var member = $"path + \".\" + {json}";
             var patch = nested ? PatchName((INamedTypeSymbol)Underlying(property.Type)) + (IsNullable(property.Type) ? "?" : "") : TypeName(property.Type);
-            sb.AppendLine($"global::HPD.Agent.OverrideValue<{patch}> v_{name} = {support}.HasReset(higher.Resets, \"/\" + {json}) ? default : lower.@{name};");
+            var dropped = layerBound.Any(value => value.Name == name) ? " || switched" : "";
+            sb.AppendLine($"global::HPD.Agent.OverrideValue<{patch}> v_{name} = {support}.HasReset(higher.Resets, \"/\" + {json}){dropped} ? default : lower.@{name};");
             sb.AppendLine($"if (higher.@{name}.IsSpecified) {{");
             if (nested)
                 sb.AppendLine($"if (!v_{name}.IsSpecified || v_{name}.Value is null || higher.@{name}.Value is null) v_{name} = higher.@{name}; else v_{name} = {PatchName((INamedTypeSymbol)Underlying(property.Type))}.Layer(v_{name}.Value, higher.@{name}.Value, lowerLayer, higherLayer, {member});");
@@ -435,13 +462,42 @@ internal static class HarnessConfigurationEmitter
                     1 => $"{support}.AppendString(v_{name}.Value, higher.@{name}.Value)!",
                     2 => $"{support}.Narrow(v_{name}.Value, higher.@{name}.Value, {member}, lowerLayer, higherLayer)",
                     3 => $"{support}.Subset(v_{name}.Value, higher.@{name}.Value, {member}, lowerLayer, higherLayer)",
-                    _ => $"higher.@{name}.Value"
+                    _ => null
                 };
-                sb.AppendLine($"v_{name} = v_{name}.IsSpecified ? {combined} : higher.@{name};");
+                sb.AppendLine(combined is null ? $"v_{name} = higher.@{name};" : $"v_{name} = v_{name}.IsSpecified ? {combined} : higher.@{name};");
             }
             sb.AppendLine("}");
         }
         sb.AppendLine($"return new {self} {{ Resets = {support}.MergeResets(lower.Resets, higher.Resets),");
+        foreach (var property in patchable) sb.AppendLine($"@{property.Name} = v_{property.Name},");
+        sb.AppendLine("}; }");
+
+        // SpecifiedMembers: the names of the members this layer gives (resets alone do not count), for provenance.
+        sb.AppendLine("/// <summary>Gets the names of the members this layer gives a value for; resets alone do not count.</summary>");
+        sb.AppendLine("public global::System.Collections.Generic.IEnumerable<string> SpecifiedMembers() {");
+        foreach (var property in patchable)
+            sb.AppendLine($"if (this.@{property.Name}.IsSpecified) yield return {Quote(property.Name)};");
+        sb.AppendLine("yield break; }");
+
+        // FromDefinition: a definition value read as a run layer. Every member the definition gives is specified; an absent (null) member is left to the layer beneath.
+        sb.AppendLine("/// <summary>Reads a definition value as a layer: every member it gives is specified, and a null member is left unspecified.</summary>");
+        sb.AppendLine($"public static {self} FromDefinition({fqn} value) {{");
+        sb.AppendLine("if (value is null) throw new global::System.ArgumentNullException(nameof(value));");
+        foreach (var property in patchable)
+        {
+            var name = property.Name; var nested = IsNested(property);
+            var patch = nested ? PatchName((INamedTypeSymbol)Underlying(property.Type)) + (IsNullable(property.Type) ? "?" : "") : TypeName(property.Type);
+            sb.AppendLine($"global::HPD.Agent.OverrideValue<{patch}> v_{name} = default;");
+            if (nested)
+                sb.AppendLine($"if (value.@{name} is not null) v_{name} = {PatchName((INamedTypeSymbol)Underlying(property.Type))}.FromDefinition(value.@{name});");
+            else if (Array(Underlying(property.Type)) && !IsNullable(property.Type))
+                sb.AppendLine($"if (!value.@{name}.IsDefault) v_{name} = global::HPD.Agent.OverrideValue<{patch}>.Of(value.@{name});");
+            else if (IsNullable(property.Type) || Underlying(property.Type).IsReferenceType)
+                sb.AppendLine($"if (value.@{name} is not null) v_{name} = global::HPD.Agent.OverrideValue<{patch}>.Of(value.@{name});");
+            else
+                sb.AppendLine($"v_{name} = global::HPD.Agent.OverrideValue<{patch}>.Of(value.@{name});");
+        }
+        sb.AppendLine($"return new {self} {{");
         foreach (var property in patchable) sb.AppendLine($"@{property.Name} = v_{property.Name},");
         sb.AppendLine("}; }");
     }
@@ -469,7 +525,7 @@ internal static class HarnessConfigurationEmitter
                 if (Leaf(type) || type is not INamedTypeSymbol named) return;
                 // A type reached through a run-settable property is run-settable in full.
                 if (!(run ? _underRun.Add(named) : plain.Add(named))) return;
-                foreach (var property in Properties(named)) Visit(property.Type, run || Run(property));
+                foreach (var property in Properties(named)) if (!Opaque(property)) Visit(property.Type, run || Run(property));
             }
             foreach (var root in roots) Visit(root, false);
         }
@@ -482,7 +538,7 @@ internal static class HarnessConfigurationEmitter
             foreach (var property in Properties(type))
             {
                 var value = Underlying(property.Type);
-                var include = !Leaf(value) && !Array(value) && !Dictionary(value) && value is INamedTypeSymbol nested
+                var include = Opaque(property) ? Run(property) : !Leaf(value) && !Array(value) && !Dictionary(value) && value is INamedTypeSymbol nested
                     ? HasOverrides(nested)
                     : _underRun.Contains(type) || Run(property);
                 if (include) result.Add(property);
@@ -502,7 +558,7 @@ internal static class HarnessConfigurationEmitter
     private static string Schema(ITypeSymbol input, bool run)
     {
         var type = Underlying(input); var kind = type.ToDisplayString() == "System.Text.Json.JsonElement" || Whole(type) ? "Json" : Leaf(type) ? "Scalar" : Array(type) ? "Array" : Dictionary(type) ? "Dictionary" : "Object";
-        var extra = kind == "Object" ? ", new global::System.Collections.Generic.Dictionary<string, global::HPD.Agent.ConfigSchema> { " + string.Join(", ", Properties((INamedTypeSymbol)type).Select(property => $"[{Quote(JsonName(property))}] = {Schema(property.Type, run || Run(property))}")) + " }" : "";
+        var extra = kind == "Object" ? ", new global::System.Collections.Generic.Dictionary<string, global::HPD.Agent.ConfigSchema> { " + string.Join(", ", Properties((INamedTypeSymbol)type).Where(property => !Opaque(property)).Select(property => $"[{Quote(JsonName(property))}] = {Schema(property.Type, run || Run(property))}")) + " }" : "";
         return $"new global::HPD.Agent.ConfigSchema(global::HPD.Agent.ConfigKind.{kind}, {run.ToString().ToLowerInvariant()}, {IsNullable(input).ToString().ToLowerInvariant()}{extra})";
     }
     private static string Read(ITypeSymbol input, string json, string path)

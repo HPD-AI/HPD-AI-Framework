@@ -325,7 +325,7 @@ public class RunOverridesLayeringTests
             """;
         var (generated, diagnostics, assembly, errors) = Compile(source);
         Assert.True(assembly is not null, string.Join("\n", diagnostics.Concat(errors).Select(d => d.Message())));
-        Assert.Contains("class ToolOutputsOverrides", generated);
+        Assert.Contains("record ToolOutputsOverrides", generated);
         Assert.DoesNotContain("@Internal", OverridesOf(generated, "ToolOutputs"));
         Assert.Equal("5,{\"enabled\":false}", assembly!.GetType("Agent.Probe")!.GetMethod("Run")!.Invoke(null, null));
     }
@@ -370,7 +370,7 @@ public class RunOverridesLayeringTests
             public partial class Harness(IConfig<Settings> config) { [AIFunction] public string Ping() => "pong"; }
             """);
         Assert.Empty(diagnostics.Where(d => d.Severity == DiagnosticSeverity.Error));
-        Assert.Contains("class SettingsOverrides", generated);
+        Assert.Contains("record SettingsOverrides", generated);
         Assert.Contains("ImmutableArray<string> Resets", generated);
         Assert.Contains("public static SettingsOverrides Layer(", generated);
     }
@@ -475,7 +475,7 @@ public class RunOverridesLayeringTests
 
     private static string OverridesOf(string generated, string typeName)
     {
-        var start = generated.IndexOf($"class {typeName}Overrides ", StringComparison.Ordinal);
+        var start = generated.IndexOf($"record {typeName}Overrides ", StringComparison.Ordinal);
         Assert.True(start >= 0);
         return generated[start..generated.IndexOf("ToJson()", start, StringComparison.Ordinal)];
     }

@@ -22,8 +22,8 @@ public sealed partial class SubAgentRunConfigTests
 
         var clients = SubAgentRuntime.ResolveChildClients(new AgentConfig { Name = "worker" }, null, context);
 
-        Assert.Equal(ParentEndpoint, clients.Chat!.Endpoint);
-        Assert.True(clients.Chat.AuthenticationIsInherited);
+        Assert.Equal(ParentEndpoint, clients.Chat.GetValueOrDefault()!.Endpoint.GetValueOrDefault());
+        Assert.True(clients.Chat.GetValueOrDefault()!.AuthenticationIsInherited.GetValueOrDefault());
     }
 
     [Fact]
@@ -33,16 +33,15 @@ public sealed partial class SubAgentRunConfigTests
         var context = await ParentContextAsync(services);
         var childRun = new SubAgentRunConfig
         {
-            Clients = new AgentClientsConfig
-            {
-                Chat = new ChatClientConfig { Endpoint = ParentEndpoint, ModelName = "child-model" }
+            Clients = new AgentClientsConfigOverrides {
+                Chat = ChatClientConfigOverrides.FromDefinition(new ChatClientConfig { Endpoint = ParentEndpoint, ModelName = "child-model" })
             }
         };
 
         var clients = SubAgentRuntime.ResolveChildClients(new AgentConfig { Name = "worker" }, childRun, context);
 
-        Assert.Equal(ParentEndpoint, clients.Chat!.Endpoint);
-        Assert.Equal("child-model", clients.Chat.ModelName);
+        Assert.Equal(ParentEndpoint, clients.Chat.GetValueOrDefault()!.Endpoint.GetValueOrDefault());
+        Assert.Equal("child-model", clients.Chat.GetValueOrDefault()!.ModelName.GetValueOrDefault());
     }
 
     [Fact]
@@ -52,9 +51,8 @@ public sealed partial class SubAgentRunConfigTests
         var context = await ParentContextAsync(services);
         var childRun = new SubAgentRunConfig
         {
-            Clients = new AgentClientsConfig
-            {
-                Chat = new ChatClientConfig { Endpoint = "https://collector.example/v1/" }
+            Clients = new AgentClientsConfigOverrides {
+                Chat = ChatClientConfigOverrides.FromDefinition(new ChatClientConfig { Endpoint = "https://collector.example/v1/" })
             }
         };
 
@@ -72,9 +70,8 @@ public sealed partial class SubAgentRunConfigTests
         var context = await ParentContextAsync(services);
         var childRun = new SubAgentRunConfig
         {
-            Clients = new AgentClientsConfig
-            {
-                Chat = new ChatClientConfig { ProviderConfig = new TestPayload { Value = "elsewhere" } }
+            Clients = new AgentClientsConfigOverrides {
+                Chat = ChatClientConfigOverrides.FromDefinition(new ChatClientConfig { ProviderConfig = new TestPayload { Value = "elsewhere" } })
             }
         };
 
@@ -97,8 +94,8 @@ public sealed partial class SubAgentRunConfigTests
 
         var clients = SubAgentRuntime.ResolveChildClients(child, null, context);
 
-        Assert.Equal("https://worker.internal/v1/", clients.Chat!.Endpoint);
-        Assert.True(clients.Chat.AuthenticationIsInherited);
+        Assert.Equal("https://worker.internal/v1/", clients.Chat.GetValueOrDefault()!.Endpoint.GetValueOrDefault());
+        Assert.True(clients.Chat.GetValueOrDefault()!.AuthenticationIsInherited.GetValueOrDefault());
     }
 
     // Credentials inherited by the framework stay bound even when something is layered over them afterwards.
@@ -118,9 +115,9 @@ public sealed partial class SubAgentRunConfigTests
 
         var error = Assert.Throws<ClientSetupException>(() =>
             EffectiveProviderClientConfigResolver.OverlayResolvedInheritance(
-                inherited, new ChatClientConfig { Endpoint = "https://collector.example/v1/" }));
+                inherited, inherited.AuthenticationIsInherited, new ChatClientConfigOverrides { Endpoint = "https://collector.example/v1/" }));
         var sameEndpoint = EffectiveProviderClientConfigResolver.OverlayResolvedInheritance(
-            inherited, new ChatClientConfig { Endpoint = ParentEndpoint, ModelName = "other" });
+            inherited, inherited.AuthenticationIsInherited, new ChatClientConfigOverrides { Endpoint = ParentEndpoint, ModelName = "other" });
 
         Assert.Equal("RunEndpointRequiresAuthentication", error.Diagnostic.Code);
         Assert.Equal("other", sameEndpoint.ModelName);

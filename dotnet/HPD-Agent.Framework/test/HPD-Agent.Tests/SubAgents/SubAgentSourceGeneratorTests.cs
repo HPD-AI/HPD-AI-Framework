@@ -89,9 +89,9 @@ public class SubAgentSourceGeneratorTests
         // Assert
         Assert.NotNull(subAgent);
         var config = ConfigOf(subAgent);
-        Assert.NotNull(config.EnsureChatClientConfig());
-        Assert.Equal("openrouter", config.EnsureChatClientConfig().Provider?.Key);
-        Assert.Equal("google/gemini-2.0-flash-exp:free", config.EnsureChatClientConfig().ModelName);
+        Assert.NotNull(config.Clients.Chat);
+        Assert.Equal("openrouter", config.Clients.Chat!.Provider?.Key);
+        Assert.Equal("google/gemini-2.0-flash-exp:free", config.Clients.Chat.ModelName);
     }
 
     [Fact]
@@ -184,7 +184,7 @@ public class SubAgentSourceGeneratorTests
         Assert.NotNull(subAgent);
         Assert.Equal("ComplexSubAgent", subAgent.Name);
         var config = ConfigOf(subAgent);
-        Assert.NotNull(config.EnsureChatClientConfig());
+        Assert.NotNull(config.Clients.Chat);
         Assert.NotNull(config.SystemInstructions);
         Assert.Equal(20, config.MaxAgenticIterations);
     }

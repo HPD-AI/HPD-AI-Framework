@@ -139,10 +139,10 @@ public sealed class AgentRuntimeCompositionTests
         [nameof(UnknownMiddleware)] = (UnknownMiddleware, "TestConfiguredFirst"),
     };
 
-    private static void UnknownProvider(AgentConfig config) => config.Clients.Chat!.Provider = new ProviderReference { Key = "tset" };
+    private static void UnknownProvider(AgentConfig config) => config.UpdateChatClientConfig(c => c with { Provider = new ProviderReference { Key = "tset" } });
 
     private static void UnsupportedFamily(AgentConfig config) =>
-        config.Clients.Embeddings = new EmbeddingsClientConfig { Provider = new ProviderReference { Key = "test" } };
+        config.Clients = config.Clients with { Embeddings = new EmbeddingsClientConfig { Provider = new ProviderReference { Key = "test" } } };
 
     private static void ShortHarnessName(AgentConfig config) =>
         config.ToolHarnesses.Add(new ToolHarnessReference { Name = nameof(NamedWeatherToolHarness) });
@@ -198,7 +198,7 @@ public sealed class AgentRuntimeCompositionTests
             .WithEventComposition(TestEventApplication.Composition)
             .BuildAsync();
         var definition = Definition();
-        definition.Clients.Chat!.Provider = new ProviderReference { Key = "Tester" };
+        definition.UpdateChatClientConfig(c => c with { Provider = new ProviderReference { Key = "Tester" } });
 
         Assert.Empty(runtime.Agents.Validate(definition));
         Assert.Equal(["tester"], Assert.Single(runtime.Composition.Providers).Aliases);
@@ -208,13 +208,13 @@ public sealed class AgentRuntimeCompositionTests
     public async Task ProviderRule_IsSkipped_ForAFamilyWithAProcessLocalClient()
     {
         var definition = Definition();
-        definition.Clients.Embeddings = new EmbeddingsClientConfig
+        definition.Clients = definition.Clients with { Embeddings = new EmbeddingsClientConfig
         {
             Provider = new ProviderReference { Key = "test" },
             Override = ClientOverride<IEmbeddingGenerator>.Borrow(new NullEmbeddingGenerator())
-        };
-        definition.Clients.Chat!.Override = ClientOverride<IChatClient>.Borrow(new ScriptedModelsChatClient());
-        definition.Clients.Chat.Provider = new ProviderReference { Key = "absent" };
+        } };
+        definition.UpdateChatClientConfig(c => c with { Override = ClientOverride<IChatClient>.Borrow(new ScriptedModelsChatClient()) });
+        definition.UpdateChatClientConfig(c => c with { Provider = new ProviderReference { Key = "absent" } });
 
         await using var runtime = await Builder().AddAgent("assistant", definition).BuildAsync();
 

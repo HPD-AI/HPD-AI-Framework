@@ -68,11 +68,11 @@ public sealed class HostedRuntimeExecutionIntegrationTests
                 Name = agentId,
                 MaxAgenticIterations = 5
             };
-            config.EnsureChatClientConfig().Override = HPD.Agent.Providers.ClientOverride<IChatClient>.Borrow(
+            config.UpdateChatClientConfig(c => c with { Override = HPD.Agent.Providers.ClientOverride<IChatClient>.Borrow(
                 client,
                 "test",
                 "local",
-                "test.adapter");
+                "test.adapter") });
             return config;
         }
 

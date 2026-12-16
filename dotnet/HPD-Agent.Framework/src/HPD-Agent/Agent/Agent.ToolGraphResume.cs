@@ -67,7 +67,7 @@ internal sealed partial class Agent
         AgentChatClientLease? chatLease = null;
         try
         {
-            if (runConfig.Clients.Chat?.Override is not null || runConfig.Clients.Chat is not null || Config?.Clients.Chat?.Override is not null || _defaultChatClientHandle is not null)
+            if (runConfig.Clients.Chat.GetValueOrDefault() is not null || Config?.Clients.Chat?.Override is not null || _defaultChatClientHandle is not null)
             {
                 chatLease = await _chatClientResolver.ResolveAsync(
                     new AgentChatClientResolutionRequest { AgentConfig = Config!, RunConfig = runConfig, BuilderDefault = _defaultChatClientHandle },
@@ -98,7 +98,7 @@ internal sealed partial class Agent
                 agentResources: _agentResources.Resources);
             context.GetInvocationScope();
             await EndStaleRequestsAsync(context, sessions, record).ConfigureAwait(false);
-            var options = runConfig.Clients.Chat?.MergeWith(_messageProcessor.DefaultOptions) ?? _messageProcessor.DefaultOptions ?? new ChatOptions();
+            var options = runConfig.Clients.Chat.GetValueOrDefault()?.MergeWith(_messageProcessor.DefaultOptions) ?? _messageProcessor.DefaultOptions ?? new ChatOptions();
             var parent = new InvocationIdentity(record.InvocationId, record.IdentityExecutionId, null, record.ProviderCallId, record.GroupId, record.GroupOrder);
             var scope = new BodyInvocationScope(
                 new InvocationCoordinator(_functionExecutionCore, _stateFactories, Config!.AgenticLoop), options, context, runConfig, parent, operationId, cancellation);

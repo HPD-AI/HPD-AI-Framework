@@ -190,11 +190,12 @@ internal static class SubAgentRunConfigurations
         merged.ClientInheritance = MergeInheritance(merged.ClientInheritance, exact.ClientInheritance);
         if (exact.ClientPropagation is not DirectSubAgentClientPropagation)
             merged.ClientPropagation = exact.ClientPropagation;
-        merged.PropagationScopes.AddRange(exact.PropagationScopes.Select(static scope => scope with
-        {
-            Client = (ChatClientConfig)ProviderClientConfigSnapshot.Clone(scope.Client)
-        }));
-        merged.Clients = MergeClients(merged.Clients, exact.Clients);
+        merged.PropagationScopes.AddRange(exact.PropagationScopes);
+        foreach (var family in Enum.GetValues<ProviderClientFamily>())
+            if (merged.Clients.GetFamilyConfig(family) is { } below && exact.Clients.GetFamilyConfig(family) is { } above)
+                EffectiveProviderClientConfigResolver.EnsureInheritedDestinationKept(family, below, above);
+        merged.Clients = AgentClientsConfigOverrides.Layer(
+            merged.Clients, exact.Clients, "the shared sub-agent run config", "the exact sub-agent run config", nameof(AgentRunConfig.Clients));
         merged.HarnessOverrideLayers = AgentRunConfigSnapshot.CloneHarnessOverrideLayers(
             (merged.HarnessOverrideLayers ?? [])
             .Concat(exact.HarnessOverrideLayers ?? [])
@@ -250,23 +251,6 @@ internal static class SubAgentRunConfigurations
                 ? sharedSnapshot.Security
                 : exactSnapshot.Security
         };
-    }
-
-    private static AgentClientsConfig MergeClients(AgentClientsConfig shared, AgentClientsConfig exact)
-    {
-        var result = SubAgentClientSelections.CloneClients(shared);
-        result.Transport = exact.Transport ?? shared.Transport;
-        foreach (var family in Enum.GetValues<ProviderClientFamily>())
-        {
-            var overlay = exact.GetFamilyConfig(family);
-            if (overlay is null)
-                continue;
-            var inherited = result.GetFamilyConfig(family);
-            result.SetFamilyConfig(family, inherited is null
-                ? ProviderClientConfigSnapshot.Clone(overlay)
-                : EffectiveProviderClientConfigResolver.OverlayResolvedInheritance(inherited, overlay));
-        }
-        return result;
     }
 
     private static IReadOnlyList<SubAgentActionDescriptor> ResolveMatches(

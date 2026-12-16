@@ -77,7 +77,7 @@ public sealed class SetupPathTests
         var mine = new FakeTextToSpeechClient { Provider = "mine" };
         var config = HpdAgentConfigSerializer.Deserialize(Json, VoiceFakeProvider.Composition(provider))!
             .WithChatClient(new ScriptedChatClient { Reply = "It is noon." });
-        config.Clients.TextToSpeech!.Override = ClientOverride<ITextToSpeechClient>.Borrow(mine, "mine", "local", "mine.tts");
+        config.UpdateClientConfig<TextToSpeechClientConfig>(HPD.Agent.Providers.ProviderClientFamily.TextToSpeech, c => c with { Override = ClientOverride<ITextToSpeechClient>.Borrow(mine, "mine", "local", "mine.tts") });
         await using (var runtime = await BuildAsync(provider, config))
         {
             var call = new LiveCall(Caller);
@@ -102,7 +102,7 @@ public sealed class SetupPathTests
         var provider = new VoiceFakeProvider();
         var mine = new FakeTextToSpeechClient { Provider = "mine" };
         var config = HpdAgentConfigSerializer.Deserialize(Json, VoiceFakeProvider.Composition(provider))!;
-        config.Clients.TextToSpeech!.Override = ClientOverride<ITextToSpeechClient>.Borrow(mine);
+        config.UpdateClientConfig<TextToSpeechClientConfig>(HPD.Agent.Providers.ProviderClientFamily.TextToSpeech, c => c with { Override = ClientOverride<ITextToSpeechClient>.Borrow(mine) });
         await using var runtime = await BuildAsync(provider, config);
         var call = new LiveCall(Caller);
 
@@ -146,8 +146,8 @@ public sealed class SetupPathTests
         var mine = new FakeTextToSpeechClient { Provider = "mine" };
         var owner = new TrackingOwner();
         var config = HpdAgentConfigSerializer.Deserialize(Json, VoiceFakeProvider.Composition(provider))!;
-        config.Clients.TextToSpeech!.Override = ClientOverride<ITextToSpeechClient>.Transfer(
-            mine, owner, RuntimeOverrideLifetime.Agent, "mine", "local", "mine.tts");
+        config.UpdateClientConfig<TextToSpeechClientConfig>(HPD.Agent.Providers.ProviderClientFamily.TextToSpeech, c => c with { Override = ClientOverride<ITextToSpeechClient>.Transfer(
+            mine, owner, RuntimeOverrideLifetime.Agent, "mine", "local", "mine.tts") });
 
         await using (var runtime = await BuildAsync(provider, config))
         {
@@ -172,11 +172,11 @@ public sealed class SetupPathTests
         var provider = new VoiceFakeProvider();
         var model = new RealtimeCallLegTests.ScriptedRealtimeClient();
         var config = new AgentConfig { Name = AgentId }.WithChatClient(new ScriptedChatClient());
-        config.Clients.Realtime = new RealtimeClientConfig
+        config.Clients = config.Clients with { Realtime = new RealtimeClientConfig
         {
             Override = ClientOverride<IRealtimeClient>.Borrow(model, "test", "local", "test.realtime")
-        };
-        config.Clients.VoiceActivity = new VoiceActivityClientConfig { Provider = new ProviderReference { Key = VoiceFakeProvider.Key } };
+        } };
+        config.Clients = config.Clients with { VoiceActivity = new VoiceActivityClientConfig { Provider = new ProviderReference { Key = VoiceFakeProvider.Key } } };
         Assert.Null(config.Clients.Transport);
         await using var runtime = await new AgentRuntimeBuilder(VoiceFakeProvider.Composition(provider))
             .AddAgent(AgentId, config, isDefault: true)

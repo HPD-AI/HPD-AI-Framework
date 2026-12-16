@@ -54,12 +54,12 @@ public sealed class WorkflowRunSettingsTests
         var writer = ContentClient.Text("report");
         var workflow = Chain(node => node.WithRunConfig(new AgentRunConfig
             {
-                Clients = { Chat = new ChatClientConfig { Temperature = 0.2 } },
+                Clients = new AgentClientsConfigOverrides { Chat = new ChatClientConfigOverrides { Temperature = 0.2 } },
                 SystemInstructions = new SystemInstructionsRunConfig { Append = "Write plainly." }
             }))
             .WithRunConfig(new AgentRunConfig
             {
-                Clients = { Chat = new ChatClientConfig { Temperature = 0.9, TopP = 0.5 } },
+                Clients = new AgentClientsConfigOverrides { Chat = new ChatClientConfigOverrides { Temperature = 0.9, TopP = 0.5 } },
                 SystemInstructions = new SystemInstructionsRunConfig { Append = "Be brief." }
             });
         await using var runtime = await Builder(("researcher", researcher), ("writer", writer))
@@ -68,11 +68,11 @@ public sealed class WorkflowRunSettingsTests
 
         var result = await runtime.RunWorkflowAsync("report", "go", runConfigs:
             [
-                new WorkflowRunConfig { Clients = { Chat = new ChatClientConfig { MaxOutputTokens = 100, Seed = 1 } } },
+                new WorkflowRunConfig { Clients = new AgentClientsConfigOverrides { Chat = new ChatClientConfigOverrides { MaxOutputTokens = 100, Seed = 1 } } },
                 new WorkflowRunConfig
                 {
                     Target = WorkflowTarget.Node("write"),
-                    Clients = { Chat = new ChatClientConfig { Seed = 7 } },
+                    Clients = new AgentClientsConfigOverrides { Chat = new ChatClientConfigOverrides { Seed = 7 } },
                     SystemInstructions = new SystemInstructionsRunConfig { Append = "Today only." }
                 }
             ]).Completion.WaitAsync(Wait);
@@ -401,7 +401,7 @@ public sealed class WorkflowRunSettingsTests
             EnableParentCommunication = true,
             Security = new AgentSecurityRunConfig { Approval = AgentApprovalPolicy.AutoApprove },
             SystemInstructions = new SystemInstructionsRunConfig { Override = "base", Append = "one" },
-            Clients = { Chat = new ChatClientConfig { Temperature = 0.3 } }
+            Clients = new AgentClientsConfigOverrides { Chat = new ChatClientConfigOverrides { Temperature = 0.3 } }
         };
 
         var layered = AgentRunConfig.Layer(
@@ -412,7 +412,7 @@ public sealed class WorkflowRunSettingsTests
         Assert.Equal(AgentApprovalPolicy.AutoApprove, layered.Security.Approval);
         Assert.Equal("base", layered.SystemInstructions!.Override);
         Assert.Equal("one\ntwo", layered.SystemInstructions.Append);
-        Assert.Equal(0.3, layered.Clients.Chat!.Temperature);
+        Assert.Equal(0.3, layered.Clients.Chat.GetValueOrDefault()!.Temperature.GetValueOrDefault());
         Assert.Equal("one", lower.SystemInstructions.Append);
         Assert.NotSame(lower.Clients, layered.Clients);
     }

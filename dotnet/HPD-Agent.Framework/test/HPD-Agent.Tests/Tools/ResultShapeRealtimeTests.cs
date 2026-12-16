@@ -100,10 +100,10 @@ public sealed class ResultShapeRealtimeTests
         var chat = new FakeChatClient();
         var definition = TestAgentFactory.CreateDefinition(Definition(showResultShape), chat)
             .WithTransport(AgentModelTransportMode.Realtime);
-        definition.Clients.Realtime = new RealtimeClientConfig
+        definition.Clients = definition.Clients with { Realtime = new RealtimeClientConfig
         {
             Override = ClientOverride<IRealtimeClient>.Borrow(new FakeRealtimeClient(session), "test", "local", "test.realtime")
-        };
+        } };
         await using (var runtime = await new AgentRuntimeBuilder()
                          .WithEventComposition(TestEventApplication.Composition)
                          .WithHostAutoApproval()

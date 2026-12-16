@@ -215,7 +215,7 @@ public sealed class WorkflowToolTests
             {
                 Security = new AgentSecurityRunConfig { Approval = AgentApprovalPolicy.AutoApprove },
                 // The caller's own settings stay with the caller.
-                Clients = { Chat = new ChatClientConfig { TopP = 0.9 } },
+                Clients = new AgentClientsConfigOverrides { Chat = new ChatClientConfigOverrides { TopP = 0.9 } },
                 FeatureRunConfigs = overrides
             }).WaitAsync(Wait);
 
@@ -233,21 +233,21 @@ public sealed class WorkflowToolTests
         var turn = await Ask(
             runtime,
             (await runtime.CreateSessionAsync()).SessionId,
-            new WorkflowRunConfig { Clients = { Chat = new ChatClientConfig { Temperature = 0.1, Seed = 1 } } },
+            new WorkflowRunConfig { Clients = new AgentClientsConfigOverrides { Chat = new ChatClientConfigOverrides { Temperature = 0.1, Seed = 1 } } },
             new WorkflowRunConfig
             {
                 Workflow = report,
-                Clients = { Chat = new ChatClientConfig { Seed = 2 } }
+                Clients = new AgentClientsConfigOverrides { Chat = new ChatClientConfigOverrides { Seed = 2 } }
             },
             new WorkflowRunConfig
             {
                 Workflow = report,
                 Target = WorkflowTarget.Node("write"),
-                Clients = { Chat = new ChatClientConfig { ModelName = "bigger", Seed = 3 } },
+                Clients = new AgentClientsConfigOverrides { Chat = new ChatClientConfigOverrides { ModelName = "bigger", Seed = 3 } },
                 SystemInstructions = new SystemInstructionsRunConfig { Append = "In French." }
             },
             // Names a node this workflow lacks; for all workflows, so it is simply not used here.
-            new WorkflowRunConfig { Target = WorkflowTarget.Node("elsewhere"), Clients = { Chat = new ChatClientConfig { Seed = 9 } } });
+            new WorkflowRunConfig { Target = WorkflowTarget.Node("elsewhere"), Clients = new AgentClientsConfigOverrides { Chat = new ChatClientConfigOverrides { Seed = 9 } } });
 
         Assert.Equal("done", turn.Text);
         var research = researcher.Calls.Single().Options!;
@@ -302,7 +302,7 @@ public sealed class WorkflowToolTests
         await Ask(runtime, sessionId, new WorkflowRunConfig
         {
             Workflow = WorkflowSelector.Registered("one"),
-            Clients = { Chat = new ChatClientConfig { Temperature = 0.7 } }
+            Clients = new AgentClientsConfigOverrides { Chat = new ChatClientConfigOverrides { Temperature = 0.7 } }
         });
         Assert.Equal(0.7f, worker.Calls.Single().Options!.Temperature);
 

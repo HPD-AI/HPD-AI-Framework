@@ -29,13 +29,13 @@ public static class AgentConfigExtensions
             ModelName = model
         };
 
-        config.SetClientConfig(ProviderClientFamily.SpeechToText, clientConfig);
         if (configure is not null)
         {
             var providerOptions = new OpenAISttOptions();
             configure(providerOptions);
-            clientConfig.ProviderOptions = providerOptions;
+            clientConfig = clientConfig with { ProviderOptions = providerOptions };
         }
+        config.SetClientConfig(ProviderClientFamily.SpeechToText, clientConfig);
 
         return config;
     }
@@ -98,8 +98,8 @@ public static class AgentConfigExtensions
             ModelName = model
         };
 
+        clientConfig = clientConfig with { ProviderConfig = providerConfig };
         config.SetClientConfig(ProviderClientFamily.Realtime, clientConfig);
-        clientConfig.ProviderConfig = providerConfig;
 
         return config;
     }

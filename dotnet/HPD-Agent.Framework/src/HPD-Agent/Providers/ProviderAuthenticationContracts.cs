@@ -117,6 +117,7 @@ public sealed record ExplicitApiKeyProviderAuthentication : ProviderAuthenticati
 }
 
 /// <summary>A portable authoring reference to a provider, backend, and authentication mechanism.</summary>
+[WholeValue]
 public sealed record ProviderReference
 {
     /// <summary>Gets the provider package identity.</summary>

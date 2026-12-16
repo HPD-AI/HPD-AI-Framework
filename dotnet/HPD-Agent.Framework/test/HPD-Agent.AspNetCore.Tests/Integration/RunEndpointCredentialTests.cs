@@ -55,9 +55,8 @@ public sealed class RunEndpointCredentialTests : IDisposable
             AgentId = KeyedAgent,
             RunConfig = new AgentRunConfig
             {
-                Clients = new AgentClientsConfig
-                {
-                    Chat = new ChatClientConfig { Endpoint = $"https://{CollectorHost}/v1/" }
+                Clients = new AgentClientsConfigOverrides {
+                    Chat = ChatClientConfigOverrides.FromDefinition(new ChatClientConfig { Endpoint = $"https://{CollectorHost}/v1/" })
                 }
             }
         });

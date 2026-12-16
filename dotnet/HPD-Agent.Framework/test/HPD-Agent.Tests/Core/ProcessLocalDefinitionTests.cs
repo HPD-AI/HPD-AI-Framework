@@ -24,10 +24,10 @@ public sealed class ProcessLocalDefinitionTests
 
         var copy = source.Clone();
 
-        Assert.NotSame(source.Clients.Chat, copy.Clients.Chat);
+        // The family configurations are immutable records: the copy shares them, process-local parts and all.
+        Assert.Same(source.Clients.Chat, copy.Clients.Chat);
         Assert.Same(source.Clients.Chat!.Override, copy.Clients.Chat!.Override);
         Assert.Equal(source.Clients.Chat.Middleware, copy.Clients.Chat.Middleware);
-        Assert.NotSame(source.Clients.Chat.Middleware, copy.Clients.Chat.Middleware);
         Assert.Same(source.Clients.Chat.ConfigureOptions, copy.Clients.Chat.ConfigureOptions);
         Assert.Equal(source.Functions, copy.Functions);
         Assert.NotSame(source.Functions, copy.Functions);
@@ -48,15 +48,18 @@ public sealed class ProcessLocalDefinitionTests
 
     public static TheoryData<string, Action<AgentConfig>> ProcessLocalMembers() => new()
     {
-        { "clients.Chat.override", config => config.EnsureChatClientConfig().Override = ClientOverride<IChatClient>.Borrow(new FakeChatClient()) },
-        { "clients.Chat.middleware[0]", config => config.EnsureChatClientConfig().Middleware.Add(static (client, _) => client) },
-        { "clients.Chat.configureOptions", config => config.EnsureChatClientConfig().ConfigureOptions = static _ => { } },
-        { "clients.TextToSpeech.middleware[0]", config => ((TextToSpeechClientConfig)config.EnsureClientConfig(ProviderClientFamily.TextToSpeech)).Middleware.Add(static (client, _) => client) },
-        { "clients.Chat.provider.authentication", config => config.EnsureChatClientConfig().Provider = new ProviderReference
+        { "clients.Chat.override", config => config.UpdateChatClientConfig(c => c with { Override = ClientOverride<IChatClient>.Borrow(new FakeChatClient()) }) },
+        { "clients.Chat.middleware[0]", config => config.UpdateChatClientConfig(c => c with { Middleware = c.Middleware.Add(static (client, _) => client) }) },
+        { "clients.Chat.configureOptions", config => config.UpdateChatClientConfig(c => c with { ConfigureOptions = static _ => { } }) },
+        { "clients.TextToSpeech.middleware[0]", config => config.UpdateClientConfig<TextToSpeechClientConfig>(ProviderClientFamily.TextToSpeech, c => c with { Middleware = c.Middleware.Add(static (client, _) => client) }) },
+        { "clients.Chat.provider.authentication", config => config.UpdateChatClientConfig(c => c with
             {
-                Key = "test",
-                Authentication = new ExplicitApiKeyProviderAuthentication { RuntimeRegistrationName = "runtime:opaque" }
-            } },
+                Provider = new ProviderReference
+                {
+                    Key = "test",
+                    Authentication = new ExplicitApiKeyProviderAuthentication { RuntimeRegistrationName = "runtime:opaque" }
+                }
+            }) },
         { "providerProfiles[0].clients.Chat.override", config => config.ProviderProfiles.Add(new AgentProviderBackendProfile
             {
                 ProviderKey = "test",
@@ -415,7 +418,7 @@ public sealed class ProcessLocalDefinitionTests
             builder.ClearPermissionOverride("Native");
             builder.DisablePermissionFor("Native");
             if (chatOverride is not null)
-                builder.EnsureChatClientConfig().Override = chatOverride;
+                builder.UpdateChatClientConfig(c => c with { Override = chatOverride });
             return builder;
         }
 

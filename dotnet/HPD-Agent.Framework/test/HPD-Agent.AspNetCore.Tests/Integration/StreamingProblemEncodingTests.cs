@@ -159,7 +159,7 @@ public sealed class StreamingProblemEncodingTests : IDisposable
             seen = runConfig;
             return AgentServiceResult<ThreadContextUsage>.NotFound;
         };
-        var runConfig = new AgentRunConfig { Clients = new AgentClientsConfig { Chat = TestChatProviderComposition.Chat() } };
+        var runConfig = new AgentRunConfig { Clients = new AgentClientsConfigOverrides { Chat = ChatClientConfigOverrides.FromDefinition(TestChatProviderComposition.Chat()) } };
         var json = HpdAgentConfigSerializer.Serialize(runConfig, _factory.Server.Services
             .GetRequiredService<HPDApplicationComposition>().Providers);
 
@@ -167,8 +167,8 @@ public sealed class StreamingProblemEncodingTests : IDisposable
 
         response.StatusCode.Should().Be(HttpStatusCode.NotFound);
         seen.Should().NotBeNull();
-        seen!.Clients.Chat!.Provider!.Key.Should().Be("test");
-        seen.Clients.Chat.ModelName.Should().Be("test-model");
+        seen!.Clients.Chat.GetValueOrDefault()!.Provider.GetValueOrDefault()!.Key.Should().Be("test");
+        seen.Clients.Chat.GetValueOrDefault()!.ModelName.GetValueOrDefault().Should().Be("test-model");
     }
 
     [Fact]

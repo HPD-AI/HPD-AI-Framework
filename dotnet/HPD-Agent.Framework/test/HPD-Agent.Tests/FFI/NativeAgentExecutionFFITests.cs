@@ -46,7 +46,7 @@ public sealed class NativeAgentExecutionFFITests
                 MaxTurnDuration = TimeSpan.FromSeconds(10),
             },
         };
-        config.Clients.Chat!.Override = ClientOverride<IChatClient>.Borrow(fakeClient, "test", "local", "test.adapter");
+        config.UpdateChatClientConfig(c => c with { Override = ClientOverride<IChatClient>.Borrow(fakeClient, "test", "local", "test.adapter") });
 
         var builder = config;
         var builderRuntime = new AgentRuntimeBuilder().WithProviderRegistry(new TestProviderRegistry(fakeClient));

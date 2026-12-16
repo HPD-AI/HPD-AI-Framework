@@ -131,9 +131,9 @@ public class StateSnapshotTests : AgentTestBase
 
         var config = DefaultConfig();
         // Ensure provider is configured
-        config.EnsureChatClientConfig();
-        config.EnsureChatClientConfig().Provider = new HPD.Agent.Providers.ProviderReference { Key = "test" };
-        config.EnsureChatClientConfig().ModelName = "test-model";
+        config.UpdateChatClientConfig(c => c);
+        config.UpdateChatClientConfig(c => c with { Provider = new HPD.Agent.Providers.ProviderReference { Key = "test" } });
+        config.UpdateChatClientConfig(c => c with { ModelName = "test-model" });
 
         var agent = CreateAgent(
             config: config,
@@ -203,9 +203,9 @@ public class StateSnapshotTests : AgentTestBase
         var config = DefaultConfig();
         config.MaxAgenticIterations = 5; // Set low limit
         // Ensure provider is configured
-        config.EnsureChatClientConfig();
-        config.EnsureChatClientConfig().Provider = new HPD.Agent.Providers.ProviderReference { Key = "test" };
-        config.EnsureChatClientConfig().ModelName = "test-model";
+        config.UpdateChatClientConfig(c => c);
+        config.UpdateChatClientConfig(c => c with { Provider = new HPD.Agent.Providers.ProviderReference { Key = "test" } });
+        config.UpdateChatClientConfig(c => c with { ModelName = "test-model" });
 
         var agent = CreateAgentWithMiddlewares(
             config: config,

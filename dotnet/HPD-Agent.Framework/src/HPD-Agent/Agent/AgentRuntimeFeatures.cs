@@ -189,7 +189,7 @@ public sealed class AgentRuntimeFeatureContext
     /// <param name="agent">The agent's configuration; null when none is known, so only the run and the default apply.</param>
     /// <param name="run">The run's configuration, when there is one.</param>
     public AgentModelTransportMode ResolveTransport(AgentConfig? agent, AgentRunConfig? run = null) =>
-        run?.Clients.Transport
+        run?.Clients.Transport.GetValueOrDefault()
             ?? agent?.Clients.Transport
             ?? _runtime.DefaultTransport
             ?? AgentModelTransportMode.Chat;

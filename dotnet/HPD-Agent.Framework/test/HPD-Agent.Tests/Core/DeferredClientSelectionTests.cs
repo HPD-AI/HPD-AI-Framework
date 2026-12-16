@@ -11,7 +11,7 @@ public sealed class DeferredClientSelectionTests
     public async Task OpenAIMissingModel_ReturnsStructuredProviderIssue()
     {
         var definition = new AgentConfig().WithOpenAI("placeholder");
-        definition.Clients.Chat!.ModelName = null;
+        definition.UpdateChatClientConfig(c => c with { ModelName = null });
         await using var agent = await new AgentRuntimeBuilder()
             .WithEventComposition(TestEventApplication.Composition)
             .AddAgent(definition.Name, definition)
@@ -105,7 +105,7 @@ public sealed class DeferredClientSelectionTests
             .AddAgent("HPD-Agent", new AgentConfig())
             .BuildAsync();
         var exception = await Assert.ThrowsAsync<ClientSetupException>(async () => await agent.RunAsync(
-            "hello", runConfig: new AgentRunConfig { Clients = new AgentClientsConfig { Chat = unknown } }));
+            "hello", runConfig: new AgentRunConfig { Clients = new AgentClientsConfigOverrides { Chat = ChatClientConfigOverrides.FromDefinition(unknown) } }));
 
         Assert.Equal("provider.not_registered", exception.Diagnostic.Code);
         Assert.Equal("not-installed", exception.Diagnostic.ProviderKey);
@@ -125,12 +125,11 @@ public sealed class DeferredClientSelectionTests
 
         var result = await agent.RunAsync("hello", runConfig: new AgentRunConfig
         {
-            Clients = new AgentClientsConfig
-            {
-                Chat = new ChatClientConfig
+            Clients = new AgentClientsConfigOverrides {
+                Chat = ChatClientConfigOverrides.FromDefinition(new ChatClientConfig
                 {
                     Override = ClientOverride<IChatClient>.Borrow(client, "test", "local", "test.chat")
-                }
+                })
             }
         });
 

@@ -59,7 +59,7 @@ public static class HpdAgentConfigSerializer
     public static string Serialize(AgentRunConfig config, HpdConfigFormat format = HpdConfigFormat.Json)
     {
         ValidatePortableClients("clients", config.Clients);
-        EnsureProviderCompositionNotRequired("clients", config.Clients.GetFamilyConfig);
+        EnsureProviderCompositionNotRequired("clients", config.Clients);
         return HpdConfigSerializer.Serialize(config, HPDJsonContext.Default.AgentRunConfig, format);
     }
 
@@ -83,7 +83,7 @@ public static class HpdAgentConfigSerializer
     {
         ArgumentNullException.ThrowIfNull(config);
         ValidatePortableClients("clients", config.Clients);
-        EnsureProviderCompositionNotRequired("clients", config.Clients.GetFamilyConfig);
+        EnsureProviderCompositionNotRequired("clients", config.Clients);
         return HpdConfigSerializer.Serialize(config, HPDJsonContext.Default.SubAgentRunConfig, format);
     }
     public static AgentConfig? ReadFile(string path)
@@ -238,26 +238,34 @@ public static class HpdAgentConfigSerializer
     private static void EnsureProviderCompositionNotRequired(AgentConfig config)
     {
         ValidatePortableDefinition(config);
-        EnsureProviderCompositionNotRequired("clients", config.Clients.GetFamilyConfig);
+        EnsureProviderCompositionNotRequired("clients", config.Clients);
         for (var index = 0; index < config.ProviderProfiles.Count; index++)
         {
             EnsureProviderCompositionNotRequired(
                 $"providerProfiles[{index}].clients",
-                config.ProviderProfiles[index].Clients.GetFamilyConfig);
+                config.ProviderProfiles[index].Clients);
         }
     }
 
+    private static void EnsureProviderCompositionNotRequired(string path, AgentClientsConfig clients)
+        => EnsureProviderCompositionNotRequired(
+            path,
+            family => clients.GetFamilyConfig(family) is { } client
+                ? (client.ProviderConfig is not null || GetOperationOptions(client) is not null)
+                : false);
+
+    private static void EnsureProviderCompositionNotRequired(string path, AgentClientsConfigOverrides clients)
+        => EnsureProviderCompositionNotRequired(
+            path,
+            family => clients.GetFamilyConfig(family) is { } layer && ProviderClientConfigs.HasProviderPayload(layer));
+
     private static void EnsureProviderCompositionNotRequired(
         string path,
-        Func<ProviderClientFamily, ProviderClientConfig?> getFamilyConfig)
+        Func<ProviderClientFamily, bool> carriesPayload)
     {
         foreach (var (_, family) in FamilyNames)
-        {
-            var client = getFamilyConfig(family);
-            if (client is not null &&
-                (client.ProviderConfig is not null || GetOperationOptions(client) is not null))
+            if (carriesPayload(family))
                 ThrowProviderCompositionNotInstalled($"{path}.{family}");
-        }
     }
 
     private static void ThrowProviderCompositionNotInstalled(string path)
@@ -298,25 +306,18 @@ public static class HpdAgentConfigSerializer
 
             var providerKey = ResolvePayloadProviderKey(
                 providerComposition, payload, target.Provider?.Key);
-            if (payload.Configuration is not null)
+            var (providerConfig, options) = BindPayloads(providerComposition, providerKey, payload);
+            var bound = ProviderClientConfigs.WithBoundPayloads(target, providerConfig, options);
+            if (payload.ProfileIndex is null)
+                config.Clients = config.Clients.WithFamilyConfig(payload.Family, bound);
+            else
             {
-                target.ProviderConfig = (IProviderConfig)BindPayload(
-                    providerComposition,
-                    providerKey,
-                    payload.Family,
-                    ProviderPayloadKind.Configuration,
-                    payload.Configuration,
-                    payload.Path + ".providerConfig");
+                var profile = config.ProviderProfiles[payload.ProfileIndex.Value];
+                config.ProviderProfiles[payload.ProfileIndex.Value] = profile with
+                {
+                    Clients = profile.Clients.WithFamilyConfig(payload.Family, bound)
+                };
             }
-
-            if (payload.OperationOptions is not null)
-                SetOperationOptions(target, BindPayload(
-                    providerComposition,
-                    providerKey,
-                    payload.Family,
-                    ProviderPayloadKind.OperationOptions,
-                    payload.OperationOptions,
-                    payload.Path + ".providerOptions"));
         }
 
         return Attach(config, root);
@@ -390,7 +391,7 @@ public static class HpdAgentConfigSerializer
         if (config is null)
             return null;
 
-        BindFamilies(config.Clients, payloads, providerComposition);
+        config.Clients = BindFamilies(config.Clients, payloads, providerComposition);
         return Attach(config, root);
     }
 
@@ -414,7 +415,7 @@ public static class HpdAgentConfigSerializer
         if (config is null)
             return null;
 
-        BindFamilies(config.Clients, payloads, providerComposition);
+        config.Clients = BindFamilies(config.Clients, payloads, providerComposition);
         return AttachSubAgent(config, root);
     }
 
@@ -533,11 +534,13 @@ public static class HpdAgentConfigSerializer
             ValidateNoRuntimeResponseFormat($"providerProfiles[{index}].clients", config.ProviderProfiles[index].Clients);
     }
 
-    private static void ValidatePortableClients(string path, AgentClientsConfig clients)
+    private static void ValidatePortableClients(string path, AgentClientsConfigOverrides clients)
     {
         ArgumentNullException.ThrowIfNull(clients);
         AgentConfigCopies.ThrowIfProcessLocal(path, clients);
-        ValidateNoRuntimeResponseFormat(path, clients);
+        if (clients.Chat.GetValueOrDefault() is { RuntimeResponseFormat.IsSpecified: true })
+            throw AgentConfigCopies.RuntimeOnly(
+                $"{path}.{ProviderClientFamily.Chat}.responseFormat", "a runtime response format");
     }
 
     private static void ValidateNoRuntimeResponseFormat(string path, AgentClientsConfig clients)
@@ -554,7 +557,25 @@ public static class HpdAgentConfigSerializer
         _ => throw new ArgumentOutOfRangeException(nameof(format), format, null)
     };
 
-    private static void BindFamilies(
+    private static AgentClientsConfigOverrides BindFamilies(
+        AgentClientsConfigOverrides clients,
+        IEnumerable<ExtractedPayload> payloads,
+        ProviderComposition composition)
+    {
+        foreach (var payload in payloads)
+        {
+            var target = clients.GetFamilyConfig(payload.Family);
+            if (target is null)
+                continue;
+            var providerKey = payload.ProviderKey ?? target.Provider.GetValueOrDefault()?.Key;
+            var (providerConfig, options) = BindPayloads(composition, providerKey, payload);
+            clients = clients.WithFamilyConfig(
+                payload.Family, ProviderClientConfigs.WithBoundPayloads(target, providerConfig, options));
+        }
+        return clients;
+    }
+
+    private static AgentClientsConfig BindFamilies(
         AgentClientsConfig clients,
         IEnumerable<ExtractedPayload> payloads,
         ProviderComposition composition)
@@ -565,15 +586,29 @@ public static class HpdAgentConfigSerializer
             if (target is null)
                 continue;
             var providerKey = payload.ProviderKey ?? target.Provider?.Key;
-            if (payload.Configuration is not null)
-                target.ProviderConfig = (IProviderConfig)BindPayload(
-                    composition, providerKey, payload.Family, ProviderPayloadKind.Configuration,
-                    payload.Configuration, payload.Path + ".providerConfig");
-            if (payload.OperationOptions is not null)
-                SetOperationOptions(target, BindPayload(
-                    composition, providerKey, payload.Family, ProviderPayloadKind.OperationOptions,
-                    payload.OperationOptions, payload.Path + ".providerOptions"));
+            var (providerConfig, options) = BindPayloads(composition, providerKey, payload);
+            clients = clients.WithFamilyConfig(
+                payload.Family, ProviderClientConfigs.WithBoundPayloads(target, providerConfig, options));
         }
+        return clients;
+    }
+
+    private static (IProviderConfig? ProviderConfig, object? Options) BindPayloads(
+        ProviderComposition composition,
+        string? providerKey,
+        ExtractedPayload payload)
+    {
+        IProviderConfig? providerConfig = null;
+        object? options = null;
+        if (payload.Configuration is not null)
+            providerConfig = (IProviderConfig)BindPayload(
+                composition, providerKey, payload.Family, ProviderPayloadKind.Configuration,
+                payload.Configuration, payload.Path + ".providerConfig");
+        if (payload.OperationOptions is not null)
+            options = BindPayload(
+                composition, providerKey, payload.Family, ProviderPayloadKind.OperationOptions,
+                payload.OperationOptions, payload.Path + ".providerOptions");
+        return (providerConfig, options);
     }
 
     private static void InjectProfile(
@@ -597,6 +632,23 @@ public static class HpdAgentConfigSerializer
             InjectFamily(owner, name, family, clients.GetFamilyConfig(family), composition, path);
     }
 
+    private static void InjectFamilies(
+        JsonObject owner,
+        AgentClientsConfigOverrides clients,
+        ProviderComposition composition,
+        string path)
+    {
+        foreach (var (name, family) in FamilyNames)
+        {
+            if (clients.GetFamilyConfig(family) is not { } layer)
+                continue;
+            InjectFamily(
+                owner, name, family, layer.Provider.GetValueOrDefault()?.Key,
+                layer.ProviderConfig.GetValueOrDefault(), ProviderClientConfigs.ProviderOptions(layer),
+                composition, path, null);
+        }
+    }
+
     private static void InjectFamily(
         JsonObject owner,
         string name,
@@ -606,22 +658,39 @@ public static class HpdAgentConfigSerializer
         string path,
         string? profileName = null)
     {
-        if (config is null || GetObject(owner, name) is not { } familyNode)
+        if (config is null)
+            return;
+        InjectFamily(
+            owner, name, family, config.Provider?.Key, config.ProviderConfig, GetOperationOptions(config),
+            composition, path, profileName);
+    }
+
+    private static void InjectFamily(
+        JsonObject owner,
+        string name,
+        ProviderClientFamily family,
+        string? configuredProviderKey,
+        IProviderConfig? providerConfig,
+        object? operationOptions,
+        ProviderComposition composition,
+        string path,
+        string? profileName)
+    {
+        if (GetObject(owner, name) is not { } familyNode)
             return;
         var providerKey = ResolveProfileProviderKey(
             composition,
             profileName,
-            config.Provider?.Key,
+            configuredProviderKey,
             $"{path}.{name}.providerKey");
-        if (config.ProviderConfig is not null)
+        if (providerConfig is not null)
             familyNode["providerConfig"] = SerializePayload(
                 composition,
                 providerKey,
                 family,
                 ProviderPayloadKind.Configuration,
-                config.ProviderConfig,
+                providerConfig,
                 $"{path}.{name}.providerConfig");
-        var operationOptions = GetOperationOptions(config);
         if (operationOptions is not null)
             familyNode["providerOptions"] = SerializePayload(
                 composition,
@@ -743,37 +812,6 @@ public static class HpdAgentConfigSerializer
                 Issues = validation.Errors
             });
         return value;
-    }
-
-    private static void SetOperationOptions(ProviderClientConfig target, object value)
-    {
-        switch (target)
-        {
-            case ChatClientConfig chat:
-                chat.ProviderOptions = (IChatRequestOptions)value;
-                break;
-            case RealtimeClientConfig realtime:
-                realtime.ProviderOptions = (IRealtimeSessionProviderOptions)value;
-                break;
-            case ImageGenerationClientConfig image:
-                image.ProviderOptions = (IImageGenerationProviderOptions)value;
-                break;
-            case EmbeddingsClientConfig embeddings:
-                embeddings.ProviderOptions = (IEmbeddingGenerationProviderOptions)value;
-                break;
-            case TextToSpeechClientConfig tts:
-                tts.ProviderOptions = (ITextToSpeechProviderOptions)value;
-                break;
-            case SpeechToTextClientConfig stt:
-                stt.ProviderOptions = (ISpeechToTextProviderOptions)value;
-                break;
-            case HostedFilesClientConfig files:
-                files.ProviderOptions = (IHostedFileProviderOptions)value;
-                break;
-            case DecisionClientConfig decision:
-                decision.ProviderOptions = (IDecisionProviderOptions)value;
-                break;
-        }
     }
 
     private static List<ExtractedPayload> ExtractPayloads(JsonObject root)

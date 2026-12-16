@@ -109,7 +109,7 @@ public sealed record VoiceConfig
 /// This declaration exists only so the source-generated JSON contexts of this assembly can see the type; they cannot see generated code.
 /// </summary>
 [JsonConverter(typeof(ConfigOverridesJsonConverter<VoiceConfigOverrides>))]
-public sealed partial class VoiceConfigOverrides;
+public sealed partial record VoiceConfigOverrides;
 
 /// <summary>Combines an agent's voice settings with a run's overrides.</summary>
 internal static class VoiceSettings

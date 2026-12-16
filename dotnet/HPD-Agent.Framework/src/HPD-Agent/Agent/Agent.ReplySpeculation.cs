@@ -91,7 +91,7 @@ internal sealed partial class Agent
     {
         var baseDefaultOptions =
             (Config?.ResolveClientConfig(ProviderClientFamily.Chat) as ChatClientConfig)?.ToMicrosoftChatOptions();
-        var chatOptions = runConfig?.Clients.Chat?.MergeWith(baseDefaultOptions) ?? baseDefaultOptions;
+        var chatOptions = runConfig?.Clients.Chat.GetValueOrDefault()?.MergeWith(baseDefaultOptions) ?? baseDefaultOptions;
         return ApplySystemInstructionOverrides(chatOptions, runConfig);
     }
 

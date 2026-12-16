@@ -121,7 +121,7 @@ public sealed class SubAgentRunTimeResolutionTests
 
     private static SubAgentRunConfig RunModel(string model) => new()
     {
-        Clients = new AgentClientsConfig { Chat = new ChatClientConfig { ModelName = model } }
+        Clients = new AgentClientsConfigOverrides { Chat = ChatClientConfigOverrides.FromDefinition(new ChatClientConfig { ModelName = model }) }
     };
 
     private sealed record ModelCall(string Agent, string? Model, string? Key);
@@ -167,11 +167,11 @@ public sealed class SubAgentRunTimeResolutionTests
                 EnableParentCommunication = true
             };
             if (childClient is not null)
-                childConfig.Clients.Chat = new ChatClientConfig
+                childConfig.Clients = childConfig.Clients with { Chat = new ChatClientConfig
                 {
                     Provider = new ProviderReference { Key = "test" },
                     ModelName = childClient
-                };
+                } };
             var definition = SubAgent.FromConfig("test/worker", "Worker", "Does work.", childConfig);
             var invoke = HPDAIFunctionFactory.Create(async (_, context, ct) =>
             {
@@ -193,7 +193,7 @@ public sealed class SubAgentRunTimeResolutionTests
             }, new HPDAIFunctionFactoryOptions { Name = "continue_worker" });
 
             var parentConfig = new AgentConfig { Name = "parent", SystemInstructions = "Parent agent." };
-            parentConfig.Clients.Chat = new ChatClientConfig
+            parentConfig.Clients = parentConfig.Clients with { Chat = new ChatClientConfig
             {
                 Provider = new ProviderReference
                 {
@@ -201,7 +201,7 @@ public sealed class SubAgentRunTimeResolutionTests
                     Authentication = literalKey ? ExplicitApiKeyProviderAuthentication.FromLiteral(LiteralKey) : null
                 },
                 ModelName = "runtime-model"
-            };
+            } };
             parentConfig.Functions = [(AIFunction)invoke, (AIFunction)resume];
             var parent = await new AgentRuntimeBuilder(RecordingComposition.Create(Client, _calls))
                 .WithEventComposition(TestEventApplication.Composition)

@@ -60,10 +60,10 @@ public sealed class HuggingFaceChatRequestOptions : IChatRequestOptions
     /// <summary>
     /// Applies these options to a serializable HPD chat run configuration.
     /// </summary>
-    public void ApplyTo(ChatClientConfig chat)
+    public ChatClientConfig ApplyTo(ChatClientConfig chat)
     {
         ArgumentNullException.ThrowIfNull(chat);
-        chat.ProviderOptions = this;
+        return chat with { ProviderOptions = this };
     }
 
     /// <summary>
@@ -118,8 +118,7 @@ public static class HuggingFaceChatRequestOptionExtensions
         HuggingFaceChatRequestOptions options)
     {
         ArgumentNullException.ThrowIfNull(options);
-        options.ApplyTo(chat);
-        return chat;
+        return options.ApplyTo(chat);
     }
 
     /// <summary>

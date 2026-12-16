@@ -19,12 +19,11 @@ public class AgentClientMiddlewareTests
             Name = "middleware-test",
             SystemInstructions = "You are terse."
         };
-        config.EnsureChatClientConfig().Override =
-            HPD.Agent.Providers.ClientOverride<IChatClient>.Borrow(
+        config.UpdateChatClientConfig(c => c with { Override = HPD.Agent.Providers.ClientOverride<IChatClient>.Borrow(
                 fake,
                 "test",
                 "local",
-                "test.chat");
+                "test.chat") });
         var agent = await new AgentRuntimeBuilder()
             .WithEventComposition(HPD.Agent.Tests.TestEventApplication.Composition)
             .AddAgent(config.Name, config

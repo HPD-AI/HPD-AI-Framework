@@ -153,7 +153,7 @@ public sealed class WorkflowStoreTests
         await runtime.Agents.CreateAsync("helper", new AgentConfig
         {
             Name = "helper",
-            Clients = { Chat = new ChatClientConfig { Provider = new() { Key = "test" }, ModelName = "m" } }
+            Clients = new AgentClientsConfig { Chat = new ChatClientConfig { Provider = new HPD.Agent.Providers.ProviderReference { Key = "test" }, ModelName = "m" } }
         });
         await runtime.Workflows.CreateAsync("w", Registered("helper"));
         Assert.True((await runtime.RunWorkflowAsync("w", "go").Completion.WaitAsync(Wait)).Success);

@@ -857,9 +857,10 @@ public sealed class McpAgentConfigurationTests
             using var inlineHttp = new HttpClient(handler, disposeHandler: false);
             using var externalHttp = new HttpClient(handler, disposeHandler: false);
             var chat = new FakeChatClient();
-            config.Clients.Chat ??= new ChatClientConfig();
-            config.Clients.Chat.Override =
-                ClientOverride<IChatClient>.Borrow(chat, "test", "local", "test.chat");
+            config.UpdateChatClientConfig(c => c with
+            {
+                Override = ClientOverride<IChatClient>.Borrow(chat, "test", "local", "test.chat")
+            });
             chat.EnqueueToolCalls(
                 ("inline_echo", "call-inline", new Dictionary<string, object?>()),
                 ("external_echo", "call-external", new Dictionary<string, object?>()));

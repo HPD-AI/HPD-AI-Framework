@@ -30,9 +30,8 @@ public sealed class GeneratedProviderCompositionIntegrationTests
         var composition = services.GetRequiredService<ProviderComposition>();
         var input = new AgentRunConfig
         {
-            Clients = new AgentClientsConfig
-            {
-                Chat = new ChatClientConfig
+            Clients = new AgentClientsConfigOverrides {
+                Chat = ChatClientConfigOverrides.FromDefinition(new ChatClientConfig
                 {
                     Provider = new ProviderReference
                     {
@@ -42,18 +41,18 @@ public sealed class GeneratedProviderCompositionIntegrationTests
                     ModelName = "claude-test",
                     ProviderConfig = new AnthropicProviderConfig(),
                     ProviderOptions = new AnthropicChatRequestOptions { ThinkingBudgetTokens = 2048 }
-                }
+                })
             }
         };
 
         var document = HpdAgentConfigSerializer.Serialize(input, composition, format);
         var output = HpdAgentConfigSerializer.DeserializeRunConfig(document, composition, format)!;
 
-        Assert.Equal("anthropic", output.Clients.Chat!.Provider!.Key);
-        Assert.Equal("platform", output.Clients.Chat.Provider.Backend);
-        Assert.IsType<ApiKeyProviderAuthentication>(output.Clients.Chat.Provider.Authentication);
-        Assert.IsType<AnthropicProviderConfig>(output.Clients.Chat.ProviderConfig);
-        Assert.Equal(2048, Assert.IsType<AnthropicChatRequestOptions>(output.Clients.Chat.ProviderOptions).ThinkingBudgetTokens);
+        Assert.Equal("anthropic", output.Clients.Chat.GetValueOrDefault()!.Provider.GetValueOrDefault()!.Key);
+        Assert.Equal("platform", output.Clients.Chat.GetValueOrDefault()!.Provider.GetValueOrDefault()!.Backend);
+        Assert.IsType<ApiKeyProviderAuthentication>(output.Clients.Chat.GetValueOrDefault()!.Provider.GetValueOrDefault()!.Authentication);
+        Assert.IsType<AnthropicProviderConfig>(output.Clients.Chat.GetValueOrDefault()!.ProviderConfig.GetValueOrDefault());
+        Assert.Equal(2048, Assert.IsType<AnthropicChatRequestOptions>(output.Clients.Chat.GetValueOrDefault()!.ProviderOptions.GetValueOrDefault()).ThinkingBudgetTokens);
     }
 
     [Fact]
@@ -173,7 +172,7 @@ public sealed class GeneratedProviderCompositionIntegrationTests
                         Authentication = new ApiKeyProviderAuthentication { SecretKey = "anthropic:ApiKey" }
                     },
                     ModelName = "claude-test",
-                    CustomHeaders = new Dictionary<string, string> { [header] = "secret-material" }
+                    CustomHeaders = System.Collections.Immutable.ImmutableDictionary.CreateRange(new Dictionary<string, string> { [header] = "secret-material" })
                 }
             }
         };

@@ -23,7 +23,7 @@ public sealed class EvaluationJudgeRunConfig
     internal EvaluationJudgeRunConfig Snapshot() => new()
     {
         Inheritance = Inheritance,
-        Chat = Chat is null ? null : (ChatClientConfig)ProviderClientConfigSnapshot.Clone(Chat),
+        Chat = Chat is null ? null : Chat with { Provider = ProviderClientConfigSnapshot.CloneProviderReference(Chat.Provider) },
         Timeout = Timeout
     };
 }

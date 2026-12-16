@@ -210,7 +210,7 @@ public class HPDToolSourceGeneratorTests
         // Otherwise only its marked properties are.
         Assert.Contains("@Soft", OverridesBody(generated, "Limits"));
         Assert.DoesNotContain("@Hard", OverridesBody(generated, "Limits"));
-        Assert.DoesNotContain("class LockedOverrides", generated);
+        Assert.DoesNotContain("record LockedOverrides", generated);
     }
 
     [Fact]
@@ -224,7 +224,7 @@ public class HPDToolSourceGeneratorTests
             """;
         var (generated, diagnostics) = RunGenerator(source);
         Assert.Empty(diagnostics.Where(d => d.Severity == DiagnosticSeverity.Error));
-        Assert.DoesNotContain("class SettingsOverrides", generated);
+        Assert.DoesNotContain("record SettingsOverrides", generated);
     }
 
     [Fact]
@@ -253,7 +253,7 @@ public class HPDToolSourceGeneratorTests
 
     private static string OverridesBody(string generated, string typeName)
     {
-        var start = generated.IndexOf($"class {typeName}Overrides ", StringComparison.Ordinal);
+        var start = generated.IndexOf($"record {typeName}Overrides ", StringComparison.Ordinal);
         Assert.True(start >= 0, $"{typeName}Overrides was not generated.");
         var end = generated.IndexOf("ToJson()", start, StringComparison.Ordinal);
         return generated[start..end];

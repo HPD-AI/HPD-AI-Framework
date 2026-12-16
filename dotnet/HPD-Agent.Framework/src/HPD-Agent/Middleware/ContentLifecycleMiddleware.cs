@@ -37,7 +37,7 @@ public sealed class ContentLifecycleMiddleware : IAgentMiddleware
         if (context.Session is null ||
             _store is null &&
             context.ClientSet is null &&
-            context.RunConfig.Clients.HostedFiles?.Override?.Client is null)
+            context.RunConfig.Clients.HostedFiles.GetValueOrDefault()?.Override.GetValueOrDefault()?.Client is null)
             return;
         var strategy = context.RunConfig.UploadStrategy;
         for (var messageIndex = 0; messageIndex < context.UserInputMessages.Count; messageIndex++)
@@ -218,7 +218,7 @@ public sealed class ContentLifecycleMiddleware : IAgentMiddleware
         AgentClientSet? clientSet,
         CancellationToken cancellationToken)
     {
-        if (runConfig.Clients.HostedFiles?.Override?.Client is { } client) return client;
+        if (runConfig.Clients.HostedFiles.GetValueOrDefault()?.Override.GetValueOrDefault()?.Client is { } client) return client;
         return clientSet is null ? null : await clientSet.GetHostedFilesAsync(cancellationToken).ConfigureAwait(false);
     }
 

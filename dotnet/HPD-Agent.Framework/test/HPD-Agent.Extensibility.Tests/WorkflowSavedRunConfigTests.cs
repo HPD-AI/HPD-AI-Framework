@@ -35,7 +35,7 @@ public sealed class WorkflowSavedRunConfigTests : IDisposable
     private static WorkflowRunConfig Warm(float temperature) => new()
     {
         Target = WorkflowTarget.Node("write"),
-        Clients = { Chat = new ChatClientConfig { Temperature = temperature } }
+        Clients = new AgentClientsConfigOverrides { Chat = new ChatClientConfigOverrides { Temperature = temperature } }
     };
 
     private static async Task Finished(AgentRuntime runtime)
@@ -86,7 +86,7 @@ public sealed class WorkflowSavedRunConfigTests : IDisposable
     {
         var inCode = new WorkflowRunConfig
         {
-            Clients = { Chat = new ChatClientConfig { Temperature = 0.3f, ConfigureOptions = _ => { } } }
+            Clients = new AgentClientsConfigOverrides { Chat = new ChatClientConfigOverrides { Temperature = 0.3f, ConfigureOptions = OverrideValue<Action<Microsoft.Extensions.AI.ChatOptions>?>.Of(_ => { }) } }
         };
         var holding = new PausingStep(hold: true);
         WorkflowRunStart start;
@@ -120,7 +120,7 @@ public sealed class WorkflowSavedRunConfigTests : IDisposable
         var entry = Assert.Single(WorkflowRunConfig.Read(json.RootElement));
 
         Assert.Equal("write", entry.Target.NodeId);
-        Assert.Equal(0.4f, (float)entry.Clients.Chat!.Temperature!);
+        Assert.Equal(0.4f, (float)entry.Clients.Chat.GetValueOrDefault()!.Temperature.GetValueOrDefault()!);
         Assert.Equal(ClientFamilyInheritanceMode.UseOwn, entry.ClientInheritance!.Chat);
         Assert.Equal(new AgentClientInheritance().Realtime, entry.ClientInheritance.Realtime);
     }

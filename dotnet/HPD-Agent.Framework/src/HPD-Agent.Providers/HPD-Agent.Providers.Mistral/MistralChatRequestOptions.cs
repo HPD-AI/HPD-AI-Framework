@@ -39,10 +39,10 @@ public sealed class MistralChatRequestOptions : IChatRequestOptions
     /// <summary>
     /// Applies these options to serializable HPD chat run configuration.
     /// </summary>
-    public void ApplyTo(ChatClientConfig chat)
+    public ChatClientConfig ApplyTo(ChatClientConfig chat)
     {
         ArgumentNullException.ThrowIfNull(chat);
-        chat.ProviderOptions = this;
+        return chat with { ProviderOptions = this };
     }
 
     /// <summary>
@@ -76,8 +76,7 @@ public static class MistralChatRequestOptionsExtensions
         this ChatClientConfig chat,
         MistralChatRequestOptions options)
     {
-        options.ApplyTo(chat);
-        return chat;
+        return options.ApplyTo(chat);
     }
 
     /// <summary>
@@ -90,8 +89,7 @@ public static class MistralChatRequestOptionsExtensions
         ArgumentNullException.ThrowIfNull(configure);
         var options = new MistralChatRequestOptions();
         configure(options);
-        options.ApplyTo(chat);
-        return chat;
+        return options.ApplyTo(chat);
     }
 
     /// <summary>

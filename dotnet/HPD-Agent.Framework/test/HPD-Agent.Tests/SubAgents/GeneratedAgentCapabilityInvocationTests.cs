@@ -24,7 +24,7 @@ public sealed class GeneratedAgentCapabilityInvocationTests
         var subAgentFunction = CreateGeneratedShapeSubAgentFunction();
         var workflowFunction = CreateGeneratedShapeWorkflowFunction();
         var config = DefaultConfig();
-        config.Clients.Chat!.Override = ClientOverride<IChatClient>.Borrow(parentClient, "test", "local", "test.chat");
+        config.UpdateChatClientConfig(c => c with { Override = ClientOverride<IChatClient>.Borrow(parentClient, "test", "local", "test.chat") });
         var builder = config;
         var builderRuntime = new AgentRuntimeBuilder().WithProviderRegistry(new TestProviderRegistry(parentClient));
         builder.Functions = [(AIFunction)subAgentFunction, (AIFunction)workflowFunction];

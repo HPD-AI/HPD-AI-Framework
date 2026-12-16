@@ -76,51 +76,10 @@ public sealed record UnboundedSubAgentClientPropagation : SubAgentClientPropagat
 /// <summary>Client-configuration helpers shared by subagent and workflow run resolution.</summary>
 internal static class SubAgentClientSelections
 {
-    internal static AgentClientsConfig CloneClients(AgentClientsConfig source)
-    {
-        var clone = new AgentClientsConfig { Transport = source.Transport };
-        foreach (var family in Enum.GetValues<ProviderClientFamily>())
-            if (source.GetFamilyConfig(family) is { } config)
-            {
-                var snapshot = ProviderClientConfigSnapshot.Clone(config);
-                snapshot.CustomHeaders = snapshot.CustomHeaders is null
-                    ? null
-                    : snapshot.CustomHeaders.OrderBy(static pair => pair.Key, StringComparer.OrdinalIgnoreCase)
-                        .ToDictionary(static pair => pair.Key, static pair => pair.Value, StringComparer.OrdinalIgnoreCase);
-                clone.SetFamilyConfig(family, snapshot);
-            }
-        return clone;
-    }
-
-    internal static bool HasRuntimeOverride(ProviderClientConfig config) => config switch
-    {
-        ChatClientConfig value => value.Override is not null,
-        RealtimeClientConfig value => value.Override is not null,
-        ImageGenerationClientConfig value => value.Override is not null,
-        EmbeddingsClientConfig value => value.Override is not null,
-        TextToSpeechClientConfig value => value.Override is not null,
-        SpeechToTextClientConfig value => value.Override is not null,
-        HostedFilesClientConfig value => value.Override is not null,
-        DecisionClientConfig value => value.Override is not null,
-        ModelCatalogClientConfig value => value.Override is not null,
-        VoiceActivityClientConfig => false,
-        EndOfTurnClientConfig => false,
-        _ => true
-    };
+    internal static bool HasRuntimeOverride(ProviderClientConfig config) => ProviderClientConfigs.HasRuntimeOverride(config);
 
     internal static bool HasProviderPayload(ProviderClientConfig config) =>
-        config.ProviderConfig is not null || config switch
-        {
-            ChatClientConfig value => value.ProviderOptions is not null,
-            RealtimeClientConfig value => value.ProviderOptions is not null,
-            ImageGenerationClientConfig value => value.ProviderOptions is not null,
-            EmbeddingsClientConfig value => value.ProviderOptions is not null,
-            TextToSpeechClientConfig value => value.ProviderOptions is not null,
-            SpeechToTextClientConfig value => value.ProviderOptions is not null,
-            HostedFilesClientConfig value => value.ProviderOptions is not null,
-            DecisionClientConfig value => value.ProviderOptions is not null,
-            _ => false
-        };
+        config.ProviderConfig is not null || ProviderClientConfigs.ProviderOptions(config) is not null;
 }
 
 /// <summary>Controls client inheritance for workflow nodes and specialized roles.</summary>

@@ -311,7 +311,7 @@ public sealed class AgentConfigSerializationTests
     [Fact]
     public void ProviderConfig_IsStoredAsTypedPayload()
     {
-        var config = new ProviderClientConfig
+        var config = new ChatClientConfig
         {
             Provider = new HPD.Agent.Providers.ProviderReference { Key = "provider-options" },
             ProviderConfig = new ProviderTestOptions { budget = 512, enabled = true }

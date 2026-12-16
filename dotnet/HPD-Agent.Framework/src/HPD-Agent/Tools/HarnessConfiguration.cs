@@ -19,6 +19,21 @@ public enum Combine
     Subset
 }
 
+/// <summary>
+/// Marks the property of a family configuration that selects the provider (its type exposes a <c>Key</c>). A run layer that gives
+/// a provider whose key differs from the one beneath it starts the family fresh: the members marked <see cref="ProviderBoundAttribute"/>
+/// beneath that layer are dropped, not carried to the new provider. A layer that gives no provider keeps the effective one.
+/// </summary>
+[AttributeUsage(AttributeTargets.Property)]
+public sealed class SelectsProviderAttribute : Attribute;
+
+/// <summary>
+/// Marks a member that belongs to the provider the family selects (its endpoint, headers and provider-owned payloads).
+/// The generated layering drops it when a layer switches the provider; see <see cref="SelectsProviderAttribute"/>.
+/// </summary>
+[AttributeUsage(AttributeTargets.Property)]
+public sealed class ProviderBoundAttribute : Attribute;
+
 /// <summary>Allows this setting (or complete immutable section) to vary per execution.</summary>
 /// <param name="combine">How two layers combine this setting's value.</param>
 [AttributeUsage(AttributeTargets.Property)]
@@ -102,7 +117,11 @@ public readonly struct OverrideValue<T>
     private OverrideValue(T value) => (_value, IsSpecified) = (value, true);
     public bool IsSpecified { get; }
     public T Value => IsSpecified ? _value : throw new InvalidOperationException("Override is omitted.");
+    /// <summary>Gets the value when the layer gives one, otherwise <see langword="default"/>.</summary>
+    public T? GetValueOrDefault() => IsSpecified ? _value : default;
     public static implicit operator OverrideValue<T>(T value) => new(value);
+    /// <summary>Gives a value; unlike the implicit conversion, usable where <typeparamref name="T"/> is an interface.</summary>
+    public static OverrideValue<T> Of(T value) => new(value);
 }
 
 public interface IConfigValidator { void Validate(); }

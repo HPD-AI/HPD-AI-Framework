@@ -267,8 +267,8 @@ public static class RunEvals
             // Task failure — return a case with an error result
             return new ReportCase(
                 caseName,
-                caseRunConfig.Clients.Chat?.Provider?.Key,
-                caseRunConfig.Clients.Chat?.ModelName,
+                caseRunConfig.Clients.Chat.GetValueOrDefault()?.Provider.GetValueOrDefault()?.Key,
+                caseRunConfig.Clients.Chat.GetValueOrDefault()?.ModelName.GetValueOrDefault(),
                 null,
                 new EvaluationResult(),
                 [new EvaluatorFailure("Agent", ex.Message)],
@@ -588,9 +588,9 @@ public static class RunEvals
             IterationUsage = source.IterationUsage,
             IterationCount = source.IterationCount,
             Duration = source.Duration == TimeSpan.Zero ? taskDuration : source.Duration,
-            ModelId = source.ModelId ?? runConfig.Clients.Chat?.ModelName ?? source.FinalResponse?.ModelId,
+            ModelId = source.ModelId ?? runConfig.Clients.Chat.GetValueOrDefault()?.ModelName.GetValueOrDefault() ?? source.FinalResponse?.ModelId,
             ResponseModelId = source.ResponseModelId ?? source.FinalResponse?.ModelId,
-            ProviderKey = source.ProviderKey ?? runConfig.Clients.Chat?.Provider?.Key,
+            ProviderKey = source.ProviderKey ?? runConfig.Clients.Chat.GetValueOrDefault()?.Provider.GetValueOrDefault()?.Key,
             Attributes = attributes,
             Metrics = source.Metrics,
             StopKind = source.StopKind,

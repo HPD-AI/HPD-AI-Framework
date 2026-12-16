@@ -373,7 +373,7 @@ public class AgentConfigWithToolTests
                 MaxTurnDuration = TimeSpan.FromSeconds(20)
             }
         };
-        config.Clients.Chat!.Override = ClientOverride<IChatClient>.Borrow(client, "test", "local", "test.adapter");
+        config.UpdateChatClientConfig(c => c with { Override = ClientOverride<IChatClient>.Borrow(client, "test", "local", "test.adapter") });
 
         using var cancellation = new CancellationTokenSource();
         var builder = new AgentRuntimeBuilder()

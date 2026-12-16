@@ -11,7 +11,7 @@ public sealed class AgentModelTransportTests
     {
         Assert.Null(new AgentClientsConfig().Transport);
         Assert.Null(new AgentConfig().Clients.Transport);
-        Assert.Null(new AgentRunConfig().Clients.Transport);
+        Assert.False(new AgentRunConfig().Clients.Transport.IsSpecified);
     }
 
     [Theory]
@@ -34,7 +34,8 @@ public sealed class AgentModelTransportTests
     [InlineData("2")]
     public void Json_RefusesAutoAndNumbers(string value)
     {
-        Assert.ThrowsAny<JsonException>(() =>
+        // A run's clients are read by the generated strict reader, which names the member that is wrong.
+        Assert.Throws<AgentRunConfigurationException>(() =>
             HpdAgentConfigSerializer.DeserializeRunConfig($$"""{ "clients": { "transport": {{value}} } }"""));
         Assert.ThrowsAny<JsonException>(() =>
             HpdAgentConfigSerializer.Deserialize($$"""{ "name": "a", "clients": { "transport": {{value}} } }"""));
@@ -44,7 +45,7 @@ public sealed class AgentModelTransportTests
     public void Json_WritesTheTransportName_AndOmitsAnUnsetTransport()
     {
         var set = HpdAgentConfigSerializer.Serialize(
-            new AgentRunConfig { Clients = new AgentClientsConfig { Transport = AgentModelTransportMode.Realtime } });
+            new AgentRunConfig { Clients = new AgentClientsConfigOverrides { Transport = AgentModelTransportMode.Realtime } });
         var unset = HpdAgentConfigSerializer.Serialize(new AgentRunConfig());
 
         Assert.Contains("\"transport\": \"realtime\"", set, StringComparison.Ordinal);
@@ -76,7 +77,7 @@ public sealed class AgentModelTransportTests
     {
         var lower = new AgentRunConfig
         {
-            Clients = new AgentClientsConfig { Transport = AgentModelTransportMode.Realtime }
+            Clients = new AgentClientsConfigOverrides { Transport = AgentModelTransportMode.Realtime }
         };
         var higher = new AgentRunConfig();
 
@@ -85,7 +86,7 @@ public sealed class AgentModelTransportTests
             AgentModelTransportMode.Chat,
             AgentRunConfig.Layer(lower, new AgentRunConfig
             {
-                Clients = new AgentClientsConfig { Transport = AgentModelTransportMode.Chat }
+                Clients = new AgentClientsConfigOverrides { Transport = AgentModelTransportMode.Chat }
             }).Clients.Transport);
     }
 }

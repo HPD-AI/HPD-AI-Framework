@@ -57,11 +57,10 @@ internal static class AgentConfigCopies
         var copy = JsonSerializer.Deserialize(json, HPDJsonContext.Default.AgentConfig)
             ?? throw new InvalidOperationException("Failed to copy the agent definition.");
 
-        copy.Clients = CloneClients(source.Clients);
-        copy.ProviderProfiles = (source.ProviderProfiles ?? [])
-            .Select(profile => profile with { Clients = CloneClients(profile.Clients) })
-            .ToList();
-        copy.Compaction = CloneCompaction(source.Compaction);
+        // The family configurations and compaction are immutable records, so the copy shares them.
+        copy.Clients = source.Clients ?? new AgentClientsConfig();
+        copy.ProviderProfiles = [.. source.ProviderProfiles ?? []];
+        copy.Compaction = source.Compaction;
         copy.Functions = [.. source.Functions ?? []];
         copy.CapabilitySources = [.. source.CapabilitySources ?? []];
         copy.McpOptions = source.McpOptions;
@@ -115,11 +114,9 @@ internal static class AgentConfigCopies
     internal static AgentConfig PortablePart(AgentConfig source)
     {
         var copy = Clone(source);
-        ClearClients(copy.Clients);
-        foreach (var profile in copy.ProviderProfiles)
-            ClearClients(profile.Clients);
-        foreach (var summarizer in Summarizers(copy.Compaction))
-            ClearFamily(summarizer.Config);
+        copy.Clients = ClearClients(copy.Clients);
+        copy.ProviderProfiles = [.. copy.ProviderProfiles.Select(profile => profile with { Clients = ClearClients(profile.Clients) })];
+        copy.Compaction = ClearSummarizers(copy.Compaction);
         copy.Functions = [];
         copy.CapabilitySources = [];
         copy.McpOptions = null;
@@ -153,6 +150,13 @@ internal static class AgentConfigCopies
 
     /// <summary>Throws when any process-local member of a client-family set is set.</summary>
     internal static void ThrowIfProcessLocal(string path, AgentClientsConfig clients)
+    {
+        foreach (var part in ProcessLocalParts(path, clients))
+            throw RuntimeOnly(part.Path, part.Description);
+    }
+
+    /// <summary>Throws when any process-local member of a run's client layers is set.</summary>
+    internal static void ThrowIfProcessLocal(string path, AgentClientsConfigOverrides clients)
     {
         foreach (var part in ProcessLocalParts(path, clients))
             throw RuntimeOnly(part.Path, part.Description);
@@ -250,6 +254,21 @@ internal static class AgentConfigCopies
         }
     }
 
+    /// <summary>Describes every process-local member that a run's client layers set.</summary>
+    internal static IEnumerable<ProcessLocalPart> ProcessLocalParts(string path, AgentClientsConfigOverrides? clients)
+    {
+        if (clients is null)
+            yield break;
+        foreach (var family in Families)
+        {
+            if (clients.GetFamilyConfig(family) is not { } layer)
+                continue;
+            var config = ProviderClientConfigs.Apply(layer, null, family, $"{path}.{family}");
+            foreach (var part in FamilyParts($"{path}.{family}", family, config))
+                yield return part;
+        }
+    }
+
     private static IEnumerable<ProcessLocalPart> FamilyParts(
         string path,
         ProviderClientFamily family,
@@ -324,108 +343,64 @@ internal static class AgentConfigCopies
 
     private static IReadOnlyList<Delegate> Middleware(ProviderClientConfig config) => config switch
     {
-        ChatClientConfig value => value.Middleware ?? [],
-        RealtimeClientConfig value => value.Middleware ?? [],
-        ImageGenerationClientConfig value => value.Middleware ?? [],
-        EmbeddingsClientConfig value => value.Middleware ?? [],
-        TextToSpeechClientConfig value => value.Middleware ?? [],
-        SpeechToTextClientConfig value => value.Middleware ?? [],
-        HostedFilesClientConfig value => value.Middleware ?? [],
-        DecisionClientConfig value => value.Middleware ?? [],
-        ModelCatalogClientConfig value => value.Middleware ?? [],
+        ChatClientConfig value => Delegates(value.Middleware),
+        RealtimeClientConfig value => Delegates(value.Middleware),
+        ImageGenerationClientConfig value => Delegates(value.Middleware),
+        EmbeddingsClientConfig value => Delegates(value.Middleware),
+        TextToSpeechClientConfig value => Delegates(value.Middleware),
+        SpeechToTextClientConfig value => Delegates(value.Middleware),
+        HostedFilesClientConfig value => Delegates(value.Middleware),
+        DecisionClientConfig value => Delegates(value.Middleware),
+        ModelCatalogClientConfig value => Delegates(value.Middleware),
         _ => []
     };
 
-    private static void ClearClients(AgentClientsConfig clients)
+    private static IReadOnlyList<Delegate> Delegates<T>(System.Collections.Immutable.ImmutableArray<T> middleware) where T : Delegate =>
+        middleware.IsDefaultOrEmpty ? [] : [.. middleware];
+
+    private static AgentClientsConfig ClearClients(AgentClientsConfig clients)
     {
         foreach (var family in Families)
             if (clients.GetFamilyConfig(family) is { } config)
-                ClearFamily(config);
+                clients = clients.WithFamilyConfig(family, ClearFamily(config));
+        return clients;
     }
 
-    private static void ClearFamily(ProviderClientConfig config)
+    /// <summary>The family configuration without its process-local members (client objects, wrappers, delegates and literal credentials).</summary>
+    private static T ClearFamily<T>(T config) where T : ProviderClientConfig
     {
-        if (config.Provider?.Authentication is ExplicitApiKeyProviderAuthentication)
-            config.Provider = config.Provider with { Authentication = null };
-        switch (config)
+        ProviderClientConfig cleared = config.Provider?.Authentication is ExplicitApiKeyProviderAuthentication
+            ? config with { Provider = config.Provider with { Authentication = null } }
+            : config;
+        return (T)(cleared switch
         {
-            case ChatClientConfig value:
-                value.Override = null;
-                value.Middleware = [];
-                value.ConfigureOptions = null;
-                break;
-            case RealtimeClientConfig value:
-                value.Override = null;
-                value.Middleware = [];
-                break;
-            case ImageGenerationClientConfig value:
-                value.Override = null;
-                value.Middleware = [];
-                break;
-            case EmbeddingsClientConfig value:
-                value.Override = null;
-                value.Middleware = [];
-                break;
-            case TextToSpeechClientConfig value:
-                value.Override = null;
-                value.Middleware = [];
-                break;
-            case SpeechToTextClientConfig value:
-                value.Override = null;
-                value.Middleware = [];
-                break;
-            case HostedFilesClientConfig value:
-                value.Override = null;
-                value.Middleware = [];
-                break;
-            case DecisionClientConfig value:
-                value.Override = null;
-                value.Middleware = [];
-                break;
-            case ModelCatalogClientConfig value:
-                value.Override = null;
-                value.Middleware = [];
-                break;
-        }
+            ChatClientConfig value => value with { Override = null, Middleware = [], ConfigureOptions = null },
+            RealtimeClientConfig value => value with { Override = null, Middleware = [] },
+            ImageGenerationClientConfig value => value with { Override = null, Middleware = [] },
+            EmbeddingsClientConfig value => value with { Override = null, Middleware = [] },
+            TextToSpeechClientConfig value => value with { Override = null, Middleware = [] },
+            SpeechToTextClientConfig value => value with { Override = null, Middleware = [] },
+            HostedFilesClientConfig value => value with { Override = null, Middleware = [] },
+            DecisionClientConfig value => value with { Override = null, Middleware = [] },
+            ModelCatalogClientConfig value => value with { Override = null, Middleware = [] },
+            _ => cleared
+        });
     }
 
-    private static AgentClientsConfig CloneClients(AgentClientsConfig? source)
+    private static CompactionConfig? ClearSummarizers(CompactionConfig? compaction)
     {
-        var copy = new AgentClientsConfig();
-        if (source is null)
-            return copy;
-        copy.Transport = source.Transport;
-        foreach (var family in Families)
-            if (source.GetFamilyConfig(family) is { } config)
-                copy.SetFamilyConfig(family, ProviderClientConfigSnapshot.Clone(config));
-        return copy;
-    }
-
-    private static CompactionConfig? CloneCompaction(CompactionConfig? source)
-    {
-        if (source is null)
+        if (compaction is null)
             return null;
-        return new CompactionConfig
+        CompactionSpecification Clear(CompactionSpecification specification) =>
+            specification.Strategy is SummarizingCompaction { Summarizer: { } summarizer } summarizing
+                ? specification with { Strategy = summarizing with { Summarizer = ClearFamily(summarizer) } }
+                : specification;
+        return compaction with
         {
-            Automatic = source.Automatic is { } automatic
-                ? automatic with { Compaction = CloneSpecification(automatic.Compaction) }
-                : null,
-            ForkCompaction = source.ForkCompaction is { } fork ? CloneSpecification(fork) : null
+            Automatic = compaction.Automatic is { } automatic ? automatic with { Compaction = Clear(automatic.Compaction) } : null,
+            ForkCompaction = compaction.ForkCompaction is { } fork ? Clear(fork) : null
         };
     }
-
-    private static CompactionSpecification CloneSpecification(CompactionSpecification source) =>
-        source with
-        {
-            Strategy = source.Strategy is SummarizingCompaction summarizing
-                ? summarizing with
-                {
-                    Summarizer = summarizing.Summarizer is null
-                        ? null
-                        : (ChatClientConfig)ProviderClientConfigSnapshot.Clone(summarizing.Summarizer)
-                }
-                : source.Strategy
-        };
 
     private static IEnumerable<(string Path, ChatClientConfig Config)> Summarizers(CompactionConfig? compaction)
     {

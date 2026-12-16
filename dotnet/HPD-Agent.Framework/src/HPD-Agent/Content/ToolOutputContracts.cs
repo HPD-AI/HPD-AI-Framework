@@ -162,7 +162,7 @@ public sealed record ToolOutputConfig
 /// This declaration exists only so the source-generated JSON contexts of this assembly can see the type; they cannot see generated code.
 /// </summary>
 [JsonConverter(typeof(ConfigOverridesJsonConverter<ToolOutputConfigOverrides>))]
-public sealed partial class ToolOutputConfigOverrides;
+public sealed partial record ToolOutputConfigOverrides;
 
 /// <summary>Controls final result behavior after offload projection.</summary>
 public enum ToolOutputFailureMode

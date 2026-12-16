@@ -111,6 +111,7 @@ namespace HPD.Agent.Hosting.Serialization;
 [JsonSerializable(typeof(AgentApprovalPolicy))]
 [JsonSerializable(typeof(AgentSandboxEscapePolicy))]
 [JsonSerializable(typeof(AgentClientsConfig))]
+[JsonSerializable(typeof(AgentClientsConfigOverrides))]
 [JsonSerializable(typeof(AgentProviderBackendProfile))]
 [JsonSerializable(typeof(AgentProviderFamilyDefault))]
 [JsonSerializable(typeof(ProviderReference))]

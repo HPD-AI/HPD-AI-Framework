@@ -28,12 +28,12 @@ public sealed class RunEvalsTests
         var dataset = SingleCaseDataset("hello");
         var baseConfig = new AgentRunConfig
         {
-            Clients = new AgentClientsConfig { Chat = new ChatClientConfig
+            Clients = new AgentClientsConfigOverrides { Chat = ChatClientConfigOverrides.FromDefinition(new ChatClientConfig
             {
                 Provider = TestProviderSelections.Anonymous("openai"),
                 Override = ClientOverride<IChatClient>.Borrow(agent.Client),
                 ModelName = "gpt-test"
-            } },
+            }) },
             Context = new AgentContextRunConfig
             {
                 Properties = new Dictionary<string, object> { ["tenant"] = "alpha" }
@@ -49,8 +49,8 @@ public sealed class RunEvalsTests
 
         agent.Configs.Should().ContainSingle();
         agent.Configs[0].Should().NotBeSameAs(baseConfig);
-        agent.Configs[0].Clients.Chat!.Provider!.Key.Should().Be("openai");
-        agent.Configs[0].Clients.Chat.ModelName.Should().Be("gpt-test");
+        agent.Configs[0].Clients.Chat.GetValueOrDefault()!.Provider.GetValueOrDefault()!.Key.Should().Be("openai");
+        agent.Configs[0].Clients.Chat.GetValueOrDefault()!.ModelName.GetValueOrDefault().Should().Be("gpt-test");
         agent.Configs[0].Evaluations.Should().BeOfType<EvaluationRunConfig>();
         agent.Configs[0].Context!.Properties.Should().ContainKey("tenant");
 
@@ -135,12 +135,12 @@ public sealed class RunEvalsTests
             {
                 BaseRunConfig = new AgentRunConfig
                 {
-                    Clients = new AgentClientsConfig { Chat = new ChatClientConfig
+                    Clients = new AgentClientsConfigOverrides { Chat = ChatClientConfigOverrides.FromDefinition(new ChatClientConfig
                     {
                         Provider = TestProviderSelections.Anonymous("openai"),
                         Override = ClientOverride<IChatClient>.Borrow(agent.Client),
                         ModelName = "gpt-test"
-                    } }
+                    }) }
                 },
                 PersistResults = true,
                 ScoreStore = store,
@@ -289,12 +289,12 @@ public sealed class RunEvalsTests
             {
                 BaseRunConfig = new AgentRunConfig
                 {
-                    Clients = new AgentClientsConfig { Chat = new ChatClientConfig
+                    Clients = new AgentClientsConfigOverrides { Chat = ChatClientConfigOverrides.FromDefinition(new ChatClientConfig
                     {
                         Provider = TestProviderSelections.Anonymous("openai"),
                         Override = ClientOverride<IChatClient>.Borrow(agent.Client),
                         ModelName = "gpt-test"
-                    } }
+                    }) }
                 },
                 PersistResults = true,
                 ScoreStore = store,

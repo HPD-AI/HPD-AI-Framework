@@ -256,7 +256,7 @@ public sealed class RealtimeProviderProtocolParticipantV1Tests
         {
             RunConfig = new AgentRunConfig
             {
-                Clients = new AgentClientsConfig { Realtime = new RealtimeClientConfig
+                Clients = new AgentClientsConfigOverrides { Realtime = RealtimeClientConfigOverrides.FromDefinition(new RealtimeClientConfig
                 {
                     Transcription = new RealtimeTranscriptionRunConfig
                     {
@@ -264,7 +264,7 @@ public sealed class RealtimeProviderProtocolParticipantV1Tests
                         SpeechLanguage = transcriptionOptions.SpeechLanguage,
                         Prompt = transcriptionOptions.Prompt
                     }
-                } }
+                }) }
             }
         };
 
@@ -366,10 +366,10 @@ public sealed class RealtimeProviderProtocolParticipantV1Tests
             ],
             new AgentRunConfig
             {
-                Clients = new AgentClientsConfig { Realtime = new RealtimeClientConfig
+                Clients = new AgentClientsConfigOverrides { Realtime = RealtimeClientConfigOverrides.FromDefinition(new RealtimeClientConfig
                 {
                     Transcription = new RealtimeTranscriptionRunConfig { ModelName = "whisper-1" }
-                } }
+                }) }
             });
 
         var updates = await ReadUpdatesAsync(executor.RunAsync(request));

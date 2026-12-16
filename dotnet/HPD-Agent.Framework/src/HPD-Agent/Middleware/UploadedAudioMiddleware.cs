@@ -22,7 +22,7 @@ internal sealed class UploadedAudioMiddleware : IAgentMiddleware
     /// <inheritdoc />
     public async Task BeforeMessageTurnAsync(BeforeMessageTurnContext context, CancellationToken cancellationToken)
     {
-        if (context.RunConfig.Clients.Transport is AgentModelTransportMode.Realtime)
+        if (context.RunConfig.Clients.Transport.GetValueOrDefault() is AgentModelTransportMode.Realtime)
             return;
         if (!context.UserInputMessages.Any(static message => message.Contents.Any(IsAudio)))
             return;

@@ -52,7 +52,7 @@ public sealed class AgentStreamingServiceTests : IAsyncLifetime
         };
         var runConfig = new AgentRunConfig
         {
-            Clients = new AgentClientsConfig { Chat = new ChatClientConfig
+            Clients = new AgentClientsConfigOverrides { Chat = ChatClientConfigOverrides.FromDefinition(new ChatClientConfig
             {
                 Provider = new ProviderReference
                 {
@@ -60,7 +60,7 @@ public sealed class AgentStreamingServiceTests : IAsyncLifetime
                     Authentication = new ApiKeyProviderAuthentication { SecretKey = "openrouter:ApiKey" }
                 },
                 ModelName = "model-1"
-            } },
+            }) },
             Context = new AgentContextRunConfig
             {
                 Properties = new Dictionary<string, object>
@@ -100,7 +100,7 @@ public sealed class AgentStreamingServiceTests : IAsyncLifetime
     {
         var runConfig = new AgentRunConfig
         {
-            Clients = new AgentClientsConfig { Chat = new ChatClientConfig
+            Clients = new AgentClientsConfigOverrides { Chat = ChatClientConfigOverrides.FromDefinition(new ChatClientConfig
             {
                 Provider = new ProviderReference
                 {
@@ -108,7 +108,7 @@ public sealed class AgentStreamingServiceTests : IAsyncLifetime
                     Authentication = new ApiKeyProviderAuthentication { SecretKey = "openrouter:ApiKey" }
                 },
                 ModelName = "model-1"
-            } }
+            }) }
         };
         var input = new AgentOperationNotificationInputEvent(
             [
@@ -399,11 +399,11 @@ public sealed class AgentStreamingServiceTests : IAsyncLifetime
         // A chat client the run config names but the runtime cannot build.
         var run = new AgentRunConfig
         {
-            Clients = new AgentClientsConfig { Chat = new ChatClientConfig
+            Clients = new AgentClientsConfigOverrides { Chat = ChatClientConfigOverrides.FromDefinition(new ChatClientConfig
             {
                 Provider = new ProviderReference { Key = "no-such-provider", Backend = "platform" },
                 ModelName = "model-1"
-            } }
+            }) }
         };
 
         var result = await _service.EstimateContextUsageAsync(sessionId, threadId, run);

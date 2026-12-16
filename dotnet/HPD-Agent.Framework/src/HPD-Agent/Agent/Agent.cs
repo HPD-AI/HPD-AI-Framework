@@ -3505,8 +3505,7 @@ internal sealed partial class Agent : IAsyncDisposable
         var runConfig = AgentRunConfigSnapshot.Capture(input.RunConfig, _chatClientResolver.Composition) ?? new AgentRunConfig();
         if (input.ResponseFormat is { } responseFormat)
         {
-            runConfig.Clients.Chat ??= new ChatClientConfig();
-            runConfig.Clients.Chat.RuntimeResponseFormat = responseFormat;
+            SetRuntimeResponseFormat(runConfig, responseFormat);
         }
 
         ValidateCommunicationRunConfig(runConfig);
@@ -3567,7 +3566,14 @@ internal sealed partial class Agent : IAsyncDisposable
 
     /// <summary>Records the transport the run resolves, so middleware reading the run's clients sees what runs.</summary>
     private void ApplyTransportDefault(AgentRunConfig runConfig)
-        => runConfig.Clients.Transport = ResolveTransportMode(runConfig);
+        => runConfig.Clients = runConfig.Clients with { Transport = ResolveTransportMode(runConfig) };
+
+    /// <summary>Gives the run's chat layer a process-local response format, keeping the rest of the layer.</summary>
+    private static void SetRuntimeResponseFormat(AgentRunConfig runConfig, ChatResponseFormat format)
+        => runConfig.Clients = runConfig.Clients with
+        {
+            Chat = (runConfig.Clients.Chat.GetValueOrDefault() ?? new ChatClientConfigOverrides()) with { RuntimeResponseFormat = format }
+        };
 
     private void ApplyCommunicationDefaults(AgentRunConfig runConfig)
     {
@@ -6895,8 +6901,6 @@ internal sealed partial class Agent : IAsyncDisposable
         AgentRunConfig options,
         JsonSerializerOptions serializerOptions) where T : class
     {
-        options.Clients.Chat ??= new ChatClientConfig();
-        var chatOptions = options.Clients.Chat;
         var structuredOpts = options.StructuredOutput!;
         var schemaName = structuredOpts.SchemaName ?? typeof(T).Name;
         var schemaDesc = structuredOpts.SchemaDescription ?? $"Response of type {schemaName}";
@@ -6941,18 +6945,18 @@ internal sealed partial class Agent : IAsyncDisposable
                     schemaDesc,
                     serializerOptions);
 
-                chatOptions.RuntimeResponseFormat = ChatResponseFormat.ForJsonSchema(
+                SetRuntimeResponseFormat(options, ChatResponseFormat.ForJsonSchema(
                     anyOfSchema,
                     schemaName: schemaName,
-                    schemaDescription: schemaDesc);
+                    schemaDescription: schemaDesc));
             }
             else
             {
                 // Single type native mode: Use provided serializerOptions for consistent schema generation
-                chatOptions.RuntimeResponseFormat = ChatResponseFormat.ForJsonSchema<T>(
+                SetRuntimeResponseFormat(options, ChatResponseFormat.ForJsonSchema<T>(
                     serializerOptions,
                     schemaName: schemaName,
-                    schemaDescription: schemaDesc);
+                    schemaDescription: schemaDesc));
             }
         }
         else
@@ -7309,14 +7313,14 @@ internal sealed partial class Agent : IAsyncDisposable
     /// <see cref="AgentModelTransportMode.Chat"/>. A configured realtime client never selects realtime by itself.
     /// </summary>
     private AgentModelTransportMode ResolveTransportMode(AgentRunConfig runConfig)
-        => runConfig.Clients.Transport
+        => runConfig.Clients.Transport.GetValueOrDefault()
             ?? Config?.Clients.Transport
             ?? RuntimeOptions.DefaultTransport
             ?? AgentModelTransportMode.Chat;
 
     /// <summary>Whether a realtime client is configured for the run, through the run, the agent, or the builder.</summary>
     private bool HasRealtimeClientConfigured(AgentRunConfig runConfig)
-        => runConfig.Clients.Realtime is not null ||
+        => runConfig.Clients.Realtime.GetValueOrDefault() is not null ||
             Config?.Clients.Realtime is not null ||
             Config?.ProviderDefaults.Any(static value => value.Family == ProviderClientFamily.Realtime) == true;
 
@@ -7345,7 +7349,7 @@ internal sealed partial class Agent : IAsyncDisposable
         return instructions;
     }
 
-    private static AgentClientsConfig? CreateRunClientOverrides(AgentRunConfig? options) => options?.Clients;
+    private static AgentClientsConfigOverrides? CreateRunClientOverrides(AgentRunConfig? options) => options?.Clients;
 
     /// <summary>
     /// Applies system instruction overrides from AgentRunConfig to ChatOptions.

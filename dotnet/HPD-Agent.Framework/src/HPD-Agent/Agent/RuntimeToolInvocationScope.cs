@@ -71,7 +71,7 @@ internal sealed class RuntimeToolInvocationScope : IToolInvocationScope
                 },
                 cancellationToken).ConfigureAwait(false)
             : null;
-        var effectiveOptions = effectiveRunConfig.Clients.Chat?.MergeWith(_messageProcessor.DefaultOptions)
+        var effectiveOptions = effectiveRunConfig.Clients.Chat.GetValueOrDefault()?.MergeWith(_messageProcessor.DefaultOptions)
             ?? _messageProcessor.DefaultOptions
             ?? new ChatOptions();
         var messages = new List<ChatMessage>();
@@ -135,8 +135,7 @@ internal sealed class RuntimeToolInvocationScope : IToolInvocationScope
     }
 
     private bool HasChatResolutionSource(AgentRunConfig runConfig)
-        => runConfig.Clients.Chat?.Override is not null ||
-           runConfig.Clients.Chat is not null ||
+        => runConfig.Clients.Chat.GetValueOrDefault() is not null ||
            _config?.Clients.Chat?.Override is not null ||
            _defaultChatClient is not null;
 }

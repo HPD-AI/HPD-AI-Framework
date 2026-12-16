@@ -74,14 +74,13 @@ public sealed class AgentRunConfigSnapshotTests
         var evaluations = new SnapshottingEvaluationConfig();
         var source = new AgentRunConfig
         {
-            Clients = new AgentClientsConfig
-            {
-                Chat = new ChatClientConfig
+            Clients = new AgentClientsConfigOverrides {
+                Chat = ChatClientConfigOverrides.FromDefinition(new ChatClientConfig
                 {
                     Provider = new HPD.Agent.Providers.ProviderReference { Key = "test" },
                     ModelName = "model",
                     StopSequences = ["stop"]
-                }
+                })
             },
             Context = new AgentContextRunConfig
             {
@@ -101,8 +100,10 @@ public sealed class AgentRunConfigSnapshotTests
 
         Assert.NotSame(source, snapshot);
         Assert.NotSame(source.Clients, snapshot.Clients);
-        Assert.NotSame(source.Clients.Chat, snapshot.Clients.Chat);
-        Assert.NotSame(source.Clients.Chat!.StopSequences, snapshot.Clients.Chat!.StopSequences);
+        // The client layers are immutable values: the snapshot carries equal ones.
+        Assert.Equal(
+            source.Clients.Chat.GetValueOrDefault()!.StopSequences.GetValueOrDefault(),
+            snapshot.Clients.Chat.GetValueOrDefault()!.StopSequences.GetValueOrDefault());
         Assert.NotSame(source.Context!.Properties, snapshot.Context!.Properties);
         Assert.Same(opaque, snapshot.Context.Properties!["opaque"]);
         Assert.NotSame(source.StructuredOutput!.UnionTypes, snapshot.StructuredOutput!.UnionTypes);

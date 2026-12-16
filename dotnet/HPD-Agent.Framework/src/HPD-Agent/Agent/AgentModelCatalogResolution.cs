@@ -26,7 +26,7 @@ internal sealed partial class Agent
         var agentConfig = Config ?? throw new InvalidOperationException("Agent configuration is not available.");
         var runFamily = runConfig.Clients.GetFamilyConfig(family);
         var agentFamily = agentConfig.Clients.GetFamilyConfig(family);
-        if (runFamily is not null && AgentConfigCopies.HasClientOverride(runFamily) ||
+        if (runFamily is not null && ProviderClientConfigs.HasRuntimeOverride(runFamily) ||
             runFamily is null && agentFamily is not null && AgentConfigCopies.HasClientOverride(agentFamily))
             return null;
         var composition = _chatClientResolver.Composition;
@@ -37,12 +37,12 @@ internal sealed partial class Agent
             return null;
 
         // The run's provider selection, when it made one, stays the run's: it is authorized as a run selection.
-        ModelCatalogClientConfig? runCatalog = runFamily?.Provider is { } runProvider &&
+        ModelCatalogClientConfigOverrides? runCatalog = runFamily?.Provider.GetValueOrDefault() is { } runProvider &&
             Matches(runProvider, identity.ProviderKey)
-                ? Carry(runFamily, new ModelCatalogClientConfig
+                ? CarryRun(runFamily, new ModelCatalogClientConfigOverrides
                 {
                     Provider = Retarget(runProvider, identity),
-                    AuthenticationIsInherited = runFamily.AuthenticationIsInherited
+                    AuthenticationIsInherited = ProviderClientConfigs.IsAuthenticationInherited(runFamily)
                 })
                 : null;
         var definition = agentConfig.MemberwiseCopy();
@@ -76,13 +76,26 @@ internal sealed partial class Agent
         // provider settings too when the provider accepts them for its catalog.
         ModelCatalogClientConfig Carry(ProviderClientConfig source, ModelCatalogClientConfig target)
         {
-            target.Endpoint = source.Endpoint;
-            target.CustomHeaders = source.CustomHeaders is null ? null : new(source.CustomHeaders);
+            var carried = target with
+            {
+                Endpoint = source.Endpoint,
+                CustomHeaders = source.CustomHeaders
+            };
             if (source.ProviderConfig is not null &&
                 composition.Serialization.TryGet(
                     identity.ProviderKey, ProviderClientFamily.ModelCatalog, ProviderPayloadKind.Configuration, out _))
-                target.ProviderConfig = source.ProviderConfig;
-            return target;
+                carried = carried with { ProviderConfig = source.ProviderConfig };
+            return carried;
+        }
+
+        ModelCatalogClientConfigOverrides CarryRun(IProviderClientConfigOverrides source, ModelCatalogClientConfigOverrides target)
+        {
+            var carried = target with { Endpoint = source.Endpoint, CustomHeaders = source.CustomHeaders };
+            if (source.ProviderConfig.GetValueOrDefault() is not null &&
+                composition.Serialization.TryGet(
+                    identity.ProviderKey, ProviderClientFamily.ModelCatalog, ProviderPayloadKind.Configuration, out _))
+                carried = carried with { ProviderConfig = source.ProviderConfig };
+            return carried;
         }
 
         static bool Matches(ProviderReference reference, string providerKey) =>

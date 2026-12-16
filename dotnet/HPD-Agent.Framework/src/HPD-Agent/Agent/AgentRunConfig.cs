@@ -3,6 +3,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.Collections.Immutable;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Microsoft.Extensions.AI;
@@ -186,9 +187,10 @@ public partial class AgentRunConfig
     internal bool SecurityAssigned;
 
     /// <summary>
-    /// Provider-created client-family overrides for this run.
+    /// Provider-created client-family overrides for this run: only what a run may change, so a family's definition-only
+    /// members (its middleware) are not here.
     /// </summary>
-    public AgentClientsConfig Clients { get; set; } = new();
+    public AgentClientsConfigOverrides Clients { get; set; } = new();
 
     [JsonIgnore]
     internal SubAgentDeclarationCatalogPin? SubAgentCatalogPin { get; set; }
@@ -381,29 +383,26 @@ public interface IAgentRunEvaluationConfig
 /// Subset of Microsoft.Extensions.AI.ChatOptions with only JSON primitives.
 /// FFI-friendly - no complex types, no dependencies.
 /// </summary>
-public sealed class ChatClientConfig : ProviderClientConfig
+public sealed record ChatClientConfig : ProviderClientConfig
 {
-    /// <summary>Gets or sets a code-supplied Chat client used instead of one the provider creates.</summary>
-    [ProcessLocal]
-    [JsonIgnore]
-    public ClientOverride<IChatClient>? Override { get; set; }
+    /// <summary>Gets a code-supplied Chat client used instead of one the provider creates.</summary>
+    [RunOverridable, ProcessLocal, JsonIgnore]
+    public ClientOverride<IChatClient>? Override { get; init; }
 
     /// <summary>
     /// Gets the code-supplied wrappers applied, in order, to every Chat client the agent resolves.
-    /// The first wrapper is outermost. Read from the agent definition.
+    /// The first wrapper is outermost. Definition only: the wrappers shape the client built with the agent.
     /// </summary>
-    [ProcessLocal]
-    [JsonIgnore]
-    public List<Func<IChatClient, IServiceProvider?, IChatClient>> Middleware { get; set; } = [];
+    [ProcessLocal, JsonIgnore]
+    public ImmutableArray<Func<IChatClient, IServiceProvider?, IChatClient>> Middleware { get; init; } = ImmutableArray<Func<IChatClient, IServiceProvider?, IChatClient>>.Empty;
 
     /// <summary>
-    /// Gets or sets a code-supplied callback that adjusts the final <see cref="ChatOptions"/> before each
-    /// model call. Read from the agent definition. Typed provider options remain the serializable way to
-    /// set chat options.
+    /// Gets a code-supplied callback that adjusts the final <see cref="ChatOptions"/> before each
+    /// model call. Typed provider options remain the serializable way to set chat options.
     /// </summary>
-    [ProcessLocal]
-    [JsonIgnore]
-    public Action<ChatOptions>? ConfigureOptions { get; set; }
+    [RunOverridable, ProcessLocal, JsonIgnore]
+    public Action<ChatOptions>? ConfigureOptions { get; init; }
+
     /// <summary>
     /// Creates a new instance of ChatClientConfig.
     /// </summary>
@@ -425,7 +424,7 @@ public sealed class ChatClientConfig : ProviderClientConfig
         PresencePenalty = options.PresencePenalty.HasValue ? (double)options.PresencePenalty.Value : null;
         Seed = options.Seed;
         ModelName = options.ModelId;
-        StopSequences = options.StopSequences as IReadOnlyList<string>;
+        StopSequences = options.StopSequences is null ? null : [.. options.StopSequences];
         Reasoning = ReasoningOptions.FromMicrosoftReasoningOptions(options.Reasoning);
 
     }
@@ -434,66 +433,67 @@ public sealed class ChatClientConfig : ProviderClientConfig
     /// Temperature (0.0-2.0). Higher = more creative, lower = more deterministic.
     /// Null = use config default.
     /// </summary>
-    [JsonPropertyName("temperature")]
-    public double? Temperature { get; set; }
+    [RunOverridable, JsonPropertyName("temperature")]
+    public double? Temperature { get; init; }
 
     /// <summary>
     /// Top-P (nucleus) sampling (0.0-1.0). Controls diversity of output.
     /// Null = use config default.
     /// </summary>
-    [JsonPropertyName("topP")]
-    public double? TopP { get; set; }
+    [RunOverridable, JsonPropertyName("topP")]
+    public double? TopP { get; init; }
 
     /// <summary>
     /// Top-K sampling. The number of most probable tokens that the model considers when generating the next part of the text.
     /// This property reduces the probability of generating nonsense. A higher value gives more diverse answers, while a lower value is more conservative.
     /// Null = use config default.
     /// </summary>
-    [JsonPropertyName("topK")]
-    public int? TopK { get; set; }
+    [RunOverridable, JsonPropertyName("topK")]
+    public int? TopK { get; init; }
 
     /// <summary>
     /// Maximum output tokens for this run.
     /// Null = use config default.
     /// </summary>
-    [JsonPropertyName("maxOutputTokens")]
-    public int? MaxOutputTokens { get; set; }
+    [RunOverridable, JsonPropertyName("maxOutputTokens")]
+    public int? MaxOutputTokens { get; init; }
 
     /// <summary>
     /// Frequency penalty (-2.0 to 2.0). Reduces repetition.
     /// Null = use config default.
     /// </summary>
-    [JsonPropertyName("frequencyPenalty")]
-    public double? FrequencyPenalty { get; set; }
+    [RunOverridable, JsonPropertyName("frequencyPenalty")]
+    public double? FrequencyPenalty { get; init; }
 
     /// <summary>
     /// Presence penalty (-2.0 to 2.0). Encourages new topics.
     /// Null = use config default.
     /// </summary>
-    [JsonPropertyName("presencePenalty")]
-    public double? PresencePenalty { get; set; }
+    [RunOverridable, JsonPropertyName("presencePenalty")]
+    public double? PresencePenalty { get; init; }
 
     /// <summary>
     /// Random seed for deterministic generation where supported.
     /// Null = use config default.
     /// </summary>
-    [JsonPropertyName("seed")]
-    public long? Seed { get; set; }
+    [RunOverridable, JsonPropertyName("seed")]
+    public long? Seed { get; init; }
 
     /// <summary>
     /// Stop sequences that signal end of generation.
     /// </summary>
-    [JsonPropertyName("stopSequences")]
-    public IReadOnlyList<string>? StopSequences { get; set; }
+    [RunOverridable, JsonPropertyName("stopSequences")]
+    public ImmutableArray<string>? StopSequences { get; init; }
 
     /// <summary>
-    /// Provider-specific operation options for the selected Chat provider.
+    /// Provider-specific operation options for the selected Chat provider. A run replaces them as a whole.
     /// </summary>
-    [JsonIgnore]
-    public IChatRequestOptions? ProviderOptions { get; set; }
+    [RunOverridable, ProviderBound, JsonIgnore]
+    public IChatRequestOptions? ProviderOptions { get; init; }
 
-    [JsonIgnore]
-    internal ChatResponseFormat? RuntimeResponseFormat { get; set; }
+    /// <summary>The response format the runtime sets for one structured-output run; never part of a definition.</summary>
+    [RunOverridable, JsonIgnore]
+    internal ChatResponseFormat? RuntimeResponseFormat { get; init; }
 
     /// <summary>
     /// Reasoning options for the chat request.
@@ -504,8 +504,8 @@ public sealed class ChatClientConfig : ProviderClientConfig
     /// Use <see cref="ReasoningEffort"/> values: None, Low, Medium, High, ExtraHigh.
     /// Use <see cref="ReasoningOutput"/> values: None, Summary, Full.
     /// </remarks>
-    [JsonPropertyName("reasoning")]
-    public ReasoningOptions? Reasoning { get; set; }
+    [RunOverridable, JsonPropertyName("reasoning")]
+    public ReasoningOptions? Reasoning { get; init; }
 
     /// <summary>
     /// Converts to Microsoft.Extensions.AI.ChatOptions for internal use.
@@ -516,7 +516,7 @@ public sealed class ChatClientConfig : ProviderClientConfig
         if (Temperature == null && TopP == null && TopK == null && MaxOutputTokens == null &&
             FrequencyPenalty == null && PresencePenalty == null &&
             Seed == null &&
-            string.IsNullOrEmpty(ModelName) && StopSequences == null &&
+            string.IsNullOrEmpty(ModelName) && StopSequences is null &&
             Reasoning == null && RuntimeResponseFormat == null &&
             ProviderOptions == null)
         {
@@ -542,9 +542,9 @@ public sealed class ChatClientConfig : ProviderClientConfig
         if (!string.IsNullOrEmpty(ModelName))
             options.ModelId = ModelName;
 
-        if (StopSequences?.Count > 0)
+        if (StopSequences is { Length: > 0 } stopSequences)
         {
-            options.StopSequences = StopSequences.ToList();
+            options.StopSequences = stopSequences.ToList();
         }
 
         if (Reasoning != null)
@@ -692,19 +692,19 @@ public enum ReasoningOutput
 /// Represents options for configuring reasoning behavior in chat requests.
 /// Wrapper around Microsoft.Extensions.AI.ReasoningOptions for FFI-friendly usage.
 /// </summary>
-public class ReasoningOptions
+public sealed record ReasoningOptions
 {
     /// <summary>
-    /// Gets or sets the level of reasoning effort to apply.
+    /// Gets the level of reasoning effort to apply.
     /// </summary>
-    [JsonPropertyName("effort")]
-    public ReasoningEffort? Effort { get; set; }
+    [RunOverridable, JsonPropertyName("effort")]
+    public ReasoningEffort? Effort { get; init; }
 
     /// <summary>
-    /// Gets or sets how reasoning content should be included in the response.
+    /// Gets how reasoning content should be included in the response.
     /// </summary>
-    [JsonPropertyName("output")]
-    public ReasoningOutput? Output { get; set; }
+    [RunOverridable, JsonPropertyName("output")]
+    public ReasoningOutput? Output { get; init; }
 
     /// <summary>
     /// Converts to Microsoft.Extensions.AI.ReasoningOptions for internal use.
@@ -732,15 +732,6 @@ public class ReasoningOptions
             Output = options.Output.HasValue ? (ReasoningOutput)options.Output.Value : null,
         };
     }
-
-    /// <summary>
-    /// Creates a shallow clone of this instance.
-    /// </summary>
-    public ReasoningOptions Clone() => new()
-    {
-        Effort = Effort,
-        Output = Output,
-    };
 }
 
 /// <summary>References a workspace registered by the host application.</summary>

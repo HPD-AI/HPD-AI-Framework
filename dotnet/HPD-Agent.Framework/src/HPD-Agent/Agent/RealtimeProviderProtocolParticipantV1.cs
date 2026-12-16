@@ -79,7 +79,7 @@ internal sealed class RealtimeProviderProtocolParticipantV1 : IAgentInteractiveM
         var conversationItems = CollectConversationItems(unseenMessages);
         var callTurns = call is null ? 0 : unseenMessages.Count(message => call.IsCommittedTurn(message.MessageId));
         // A call's session always transcribes the caller (see CreateSessionOptions); any other only when configured.
-        var pendingInputTranscripts = call is not null || request.RunConfig?.Clients.Realtime?.Transcription is not null
+        var pendingInputTranscripts = call is not null || request.RunConfig?.Clients.Realtime.GetValueOrDefault()?.Transcription.GetValueOrDefault() is not null
             ? realtimeAudioInputs.Count + callTurns
             : 0;
 
@@ -533,7 +533,7 @@ internal sealed class RealtimeProviderProtocolParticipantV1 : IAgentInteractiveM
                 InputAudioFormat = callFormat,
                 OutputAudioFormat = callFormat,
                 VoiceActivityDetection = new VoiceActivityDetectionOptions { Enabled = false },
-                TranscriptionOptions = CreateTranscriptionOptions(request.RunConfig?.Clients.Realtime?.Transcription)
+                TranscriptionOptions = CreateTranscriptionOptions(request.RunConfig?.Clients.Realtime.GetValueOrDefault()?.Transcription.GetValueOrDefault())
                     ?? new TranscriptionOptions(),
                 ToolMode = request.Options.ToolMode,
                 Tools = request.Options.Tools?.ToArray()
@@ -550,7 +550,7 @@ internal sealed class RealtimeProviderProtocolParticipantV1 : IAgentInteractiveM
                 : new RealtimeAudioFormat(
                     AudioContent.GetRealtimeInputAudioFormatMediaType(firstAudio.MediaType)!,
                     AudioContent.GetSampleRate(firstAudio.MediaType) ?? AudioContent.DefaultRealtimeInputSampleRate),
-            TranscriptionOptions = CreateTranscriptionOptions(request.RunConfig?.Clients.Realtime?.Transcription),
+            TranscriptionOptions = CreateTranscriptionOptions(request.RunConfig?.Clients.Realtime.GetValueOrDefault()?.Transcription.GetValueOrDefault()),
             ToolMode = request.Options.ToolMode,
             Tools = request.Options.Tools?.ToArray()
         };
@@ -563,14 +563,14 @@ internal sealed class RealtimeProviderProtocolParticipantV1 : IAgentInteractiveM
                 ? $"{format.MediaType};rate={format.SampleRate}"
                 : format.MediaType;
 
-    private static TranscriptionOptions? CreateTranscriptionOptions(RealtimeTranscriptionRunConfig? config)
+    private static TranscriptionOptions? CreateTranscriptionOptions(RealtimeTranscriptionRunConfigOverrides? config)
         => config is null
             ? null
             : new TranscriptionOptions
             {
-                ModelId = config.ModelName,
-                SpeechLanguage = config.SpeechLanguage,
-                Prompt = config.Prompt
+                ModelId = config.ModelName.GetValueOrDefault(),
+                SpeechLanguage = config.SpeechLanguage.GetValueOrDefault(),
+                Prompt = config.Prompt.GetValueOrDefault()
             };
 
     // No input items: the response answers the session's conversation.

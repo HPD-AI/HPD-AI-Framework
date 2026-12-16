@@ -623,12 +623,12 @@ public sealed class ToolGraphApprovalWaitTests
         public static async Task<World> BuildAsync(FakeChatClient client, AIFunction[] tools, bool countWaits, Action<AgentConfig>? configure = null)
         {
             var config = new AgentConfig { Name = "tg-wait" }.WithToolGraph(g => g with { CountApprovalWaits = countWaits });
-            config.Clients.Chat = new ChatClientConfig
+            config.Clients = config.Clients with { Chat = new ChatClientConfig
             {
                 Provider = new ProviderReference { Key = "test", Backend = "local", Authentication = new AnonymousProviderAuthentication() },
                 ModelName = "test-model",
                 Override = ClientOverride<IChatClient>.Borrow(client, "test", "local", "test.chat")
-            };
+            } };
             config.MaxAgenticIterations = 10;
             foreach (var tool in tools)
                 config.Functions.Add(tool);

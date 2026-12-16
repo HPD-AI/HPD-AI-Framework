@@ -103,12 +103,12 @@ public class AgentEndpointsTests : IClassFixture<TestWebApplicationFactory>
     public async Task POST_agents_Returns400_With_Each_Composition_Code_And_Its_Path()
     {
         var config = MakeConfig("Mistaken Agent");
-        config.Clients.Chat!.Provider = new HPD.Agent.Providers.ProviderReference { Key = "tset" };
-        config.Clients.Embeddings = new EmbeddingsClientConfig
+        config.UpdateChatClientConfig(c => c with { Provider = new HPD.Agent.Providers.ProviderReference { Key = "tset" } });
+        config.Clients = config.Clients with { Embeddings = new EmbeddingsClientConfig
         {
             Provider = new HPD.Agent.Providers.ProviderReference { Key = "test" },
             ModelName = "test-embeddings"
-        };
+        } };
         var content = new AgentConfig().WithToolHarness<ContentToolHarness>().ToolHarnesses[0].Name;
         config.ToolHarnesses = ["NoSuchHarness", new ToolHarnessReference { Name = content, Functions = ["no_such_function"] }];
         config.Middlewares = [new MiddlewareReference { Name = "no-such-middleware" }];

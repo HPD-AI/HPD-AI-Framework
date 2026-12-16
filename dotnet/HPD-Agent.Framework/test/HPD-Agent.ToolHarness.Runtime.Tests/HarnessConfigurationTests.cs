@@ -117,7 +117,7 @@ public sealed class HarnessConfigurationTests
 
         // The chat client supplied in code is process-local; the harness settings are portable.
         var portable = builder.Clone();
-        portable.Clients.Chat!.Override = null;
+        portable.UpdateChatClientConfig(c => c with { Override = null });
         var document = HpdAgentConfigSerializer.Serialize(
             portable,
             HpdConfigFormat.Json);

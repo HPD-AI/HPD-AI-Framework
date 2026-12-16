@@ -16,9 +16,9 @@ public sealed class SessionPendingRequestTests
         client.EnqueueTextResponse("done");
         client.EnqueueTextResponse("done");
         var config = new AgentConfig { Name = "asker" };
-        config.EnsureChatClientConfig().Provider = new ProviderReference { Key = "test" };
-        config.EnsureChatClientConfig().ModelName = "test-model";
-        config.EnsureChatClientConfig().Override = ClientOverride<IChatClient>.Borrow(client, "test", "local", "test.chat");
+        config.UpdateChatClientConfig(c => c with { Provider = new ProviderReference { Key = "test" } });
+        config.UpdateChatClientConfig(c => c with { ModelName = "test-model" });
+        config.UpdateChatClientConfig(c => c with { Override = ClientOverride<IChatClient>.Borrow(client, "test", "local", "test.chat") });
         config.Functions.Add(HPDAIFunctionFactory.Create(
             async (_, _, _) => "erased",
             new HPDAIFunctionFactoryOptions

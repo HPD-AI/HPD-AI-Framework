@@ -248,7 +248,7 @@ internal sealed class AgentChatClientResolver : IAsyncDisposable
                 return request.ParentResolved.AcquireLease();
             return await CreateProviderLeaseAsync(
                 request.AgentConfig,
-                new AgentClientsConfig { Chat = specialized },
+                new AgentClientsConfigOverrides { Chat = ChatClientConfigOverrides.FromDefinition(specialized) },
                 specialized,
                 AgentChatClientSource.SpecializedRole,
                 cancellationToken).ConfigureAwait(false);
@@ -264,8 +264,12 @@ internal sealed class AgentChatClientResolver : IAsyncDisposable
                 Guidance = "Configure a default Chat client on the agent or select one for this run."
             });
 
-        if (request.RunConfig?.Clients.Chat?.Override is { } runOverride)
-            return InstallOverride(runOverride, AgentChatClientSource.InjectedOverride, request.RunConfig.Clients.Chat);
+        var runChatLayer = request.RunConfig?.Clients.Chat.GetValueOrDefault();
+        if (runChatLayer?.Override.GetValueOrDefault() is { } runOverride)
+            return InstallOverride(
+                runOverride,
+                AgentChatClientSource.InjectedOverride,
+                runChatLayer.Apply(request.AgentConfig.Clients.Chat ?? new ChatClientConfig(), "run.clients.chat"));
 
         if (request.AgentConfig.Clients.Chat?.Override is { } agentOverride)
             return InstallOverride(
@@ -273,11 +277,11 @@ internal sealed class AgentChatClientResolver : IAsyncDisposable
                 AgentChatClientSource.InjectedOverride,
                 request.AgentConfig.Clients.Chat);
 
-        if (request.RunConfig?.Clients.Chat is { } runChat)
+        if (runChatLayer is not null)
             return await CreateProviderLeaseAsync(
                 request.AgentConfig,
-                request.RunConfig.Clients,
-                runChat,
+                request.RunConfig!.Clients,
+                runChatLayer.Apply(request.AgentConfig.Clients.Chat ?? new ChatClientConfig(), "run.clients.chat"),
                 AgentChatClientSource.RuntimeProvider,
                 cancellationToken).ConfigureAwait(false);
 
@@ -340,7 +344,7 @@ internal sealed class AgentChatClientResolver : IAsyncDisposable
 
     private async ValueTask<AgentChatClientLease> CreateProviderLeaseAsync(
         AgentConfig agent,
-        AgentClientsConfig? runClients,
+        AgentClientsConfigOverrides? runClients,
         ProviderClientConfig? authoringConfig,
         AgentChatClientSource source,
         CancellationToken cancellationToken)
@@ -385,8 +389,8 @@ internal sealed class AgentChatClientResolver : IAsyncDisposable
                 "Register an IProviderCredentialSource in the host service provider.");
         var scope = _services?.GetService<ProviderAuthorizationScope>()
             ?? new ProviderAuthorizationScope { TrustDomainId = "local-process" };
-        var runAuthentication = runClients?.Chat?.Provider?.Authentication;
-        if (runAuthentication is not null && runClients?.Chat?.AuthenticationIsInherited != true)
+        var runAuthentication = runClients?.Chat.GetValueOrDefault()?.Provider.GetValueOrDefault()?.Authentication;
+        if (runAuthentication is not null && runClients?.Chat.GetValueOrDefault()?.AuthenticationIsInherited.GetValueOrDefault() != true)
         {
             var authorizer = _services?.GetService<IProviderAuthenticationSelectionAuthorizer>();
             if (authorizer is null)
