@@ -12,11 +12,11 @@ internal static class OpenAIStreamingUsage
     /// <summary>Builds the chat client stack the OpenAI and Azure OpenAI chat factories return.</summary>
     public static IChatClient CreateChatClient(
         OpenAIClient openAIClient, string modelName, OpenAIChatApi? chatApi, string providerKey) =>
-        chatApi == OpenAIChatApi.ChatCompletions
+        new OpenAIRequestTokenCountingChatClient(chatApi == OpenAIChatApi.ChatCompletions
             ? new ImageToolResultChatClient(openAIClient.GetChatClient(modelName).AsIChatClient(), supportsImages: false)
                 .WithStreamingUsageSemantics(ChatCompletions(providerKey))
             : new ImageToolResultChatClient(openAIClient.GetResponsesClient().AsIChatClient(modelName))
-                .WithStreamingUsageSemantics(Responses(providerKey));
+                .WithStreamingUsageSemantics(Responses(providerKey)));
 
     /// <summary>
     /// <c>OpenAIResponsesChatClient.GetStreamingResponseAsync</c> creates a <c>UsageContent</c> only for
