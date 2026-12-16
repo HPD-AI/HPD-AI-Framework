@@ -406,7 +406,12 @@ public sealed class HarnessScopedMiddlewareTests
     {
         var builder = WebApplication.CreateBuilder(new WebApplicationOptions
         {
-            EnvironmentName = "Development"
+            EnvironmentName = "Development",
+            // The host's default appsettings sources watch their files, and each watch holds one of the
+            // user's few inotify instances (128 by default on Linux). Those are shared with every other
+            // process of the user, so a busy machine can run out. This test is about service scopes, not
+            // configuration reload.
+            Args = ["--hostBuilder:reloadConfigOnChange=false"]
         });
         builder.Services.AddScoped<ScopedProbe>();
         await using var app = builder.Build();

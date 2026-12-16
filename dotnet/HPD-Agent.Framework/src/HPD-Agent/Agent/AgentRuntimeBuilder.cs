@@ -784,6 +784,7 @@ public sealed partial class AgentRuntimeBuilder
 
         var ownsSessionStore = false;
         var ownsContentStore = false;
+        IDisposable? applicationConfiguration = null;
         ISessionStore? sessionStore = null;
         IContentStore? contentStore = null;
         try
@@ -831,12 +832,14 @@ public sealed partial class AgentRuntimeBuilder
             }
 
             var secretRegistry = new ProviderRuntimeSecretRegistry();
+            var secretResolver = BuildSecretResolver(out applicationConfiguration);
             return new AgentRuntime(new Composition
             {
                 ProviderRegistry = _providerRegistry,
                 HostServices = _serviceProvider,
                 LoggerFactory = _loggerFactory,
-                SecretResolver = BuildSecretResolver(),
+                SecretResolver = secretResolver,
+                OwnedResources = applicationConfiguration is null ? [] : [applicationConfiguration],
                 SecretRegistry = secretRegistry,
                 ExternalIdentityRegistrations = _externalIdentityRegistrations.ToArray(),
                 AuthenticationStrategies = _authenticationStrategies.ToArray(),
@@ -876,6 +879,7 @@ public sealed partial class AgentRuntimeBuilder
                 (contentStore as IDisposable)?.Dispose();
             if (ownsSessionStore)
                 (sessionStore as IDisposable)?.Dispose();
+            applicationConfiguration?.Dispose();
             throw;
         }
     }
@@ -970,14 +974,23 @@ public sealed partial class AgentRuntimeBuilder
             : $"Multiple agent event compositions are registered ({string.Join(", ", identities)}). Select one with WithEventApplicationIdentity(...).");
     }
 
-    private ISecretResolver BuildSecretResolver()
+    /// <param name="ownedConfiguration">
+    /// The application configuration the resolver reads, when the builder created it. It watches its files, and each
+    /// watch holds an operating-system file-notification handle (an inotify instance on Linux, of which a user has
+    /// 128 by default), so the runtime must dispose it when it shuts down.
+    /// </param>
+    private ISecretResolver BuildSecretResolver(out IDisposable? ownedConfiguration)
     {
+        ownedConfiguration = null;
         if (_secretResolver is not null)
             return new ChainedSecretResolver([_secretResolver]);
         var resolvers = new List<ISecretResolver> { new EnvironmentSecretResolver(BuildSecretAliasRegistry()) };
         resolvers.AddRange(_additionalResolvers);
         if (LoadApplicationConfiguration() is { } configuration)
-            resolvers.Add(new ConfigurationSecretResolver(configuration));
+        {
+            ownedConfiguration = configuration;
+            resolvers.Add(new ConfigurationSecretResolver(configuration.Root));
+        }
         return new ChainedSecretResolver(resolvers);
     }
 
@@ -985,26 +998,55 @@ public sealed partial class AgentRuntimeBuilder
     /// Loads the application configuration secrets fall back to: <c>appsettings.json</c> from the output and current
     /// directories, the entry assembly's user secrets, and environment variables.
     /// </summary>
-    private static IConfiguration? LoadApplicationConfiguration()
+    /// <remarks>
+    /// The appsettings files are watched through file providers this method creates and the result disposes: the
+    /// configuration root does not dispose the providers it builds for itself, so each runtime would otherwise keep
+    /// an inotify instance per file until the garbage collector finalized it. User secrets are read once; their
+    /// provider cannot be supplied or disposed from here.
+    /// </remarks>
+    private static ApplicationConfiguration? LoadApplicationConfiguration()
     {
+        var owned = new List<IDisposable>();
         try
         {
             var basePath = AppContext.BaseDirectory ?? Directory.GetCurrentDirectory();
             var currentPath = Directory.GetCurrentDirectory();
             var configuration = new ConfigurationBuilder()
-                .SetBasePath(basePath)
-                .AddJsonFile("appsettings.json", optional: true, reloadOnChange: true);
+                .AddJsonFile(WatchedDirectory(basePath), "appsettings.json", optional: true, reloadOnChange: true);
             if (!string.Equals(basePath, currentPath, StringComparison.Ordinal))
-                configuration.AddJsonFile(Path.Combine(currentPath, "appsettings.json"), optional: true, reloadOnChange: true);
+                configuration.AddJsonFile(WatchedDirectory(currentPath), "appsettings.json", optional: true, reloadOnChange: true);
             if (Assembly.GetEntryAssembly() is { } entryAssembly)
-                configuration.AddUserSecrets(entryAssembly, optional: true, reloadOnChange: true);
-            return configuration.AddEnvironmentVariables().Build();
+                configuration.AddUserSecrets(entryAssembly, optional: true, reloadOnChange: false);
+            var root = configuration.AddEnvironmentVariables().Build();
+            return new ApplicationConfiguration(root, owned);
+
+            Microsoft.Extensions.FileProviders.IFileProvider WatchedDirectory(string directory)
+            {
+                var provider = new Microsoft.Extensions.FileProviders.PhysicalFileProvider(directory);
+                owned.Add(provider);
+                return provider;
+            }
         }
         catch (Exception)
         {
+            foreach (var resource in owned)
+                resource.Dispose();
             // Without application configuration, secrets resolve from the environment and added resolvers; a
             // missing secret is reported with setup guidance when a provider asks for it.
             return null;
+        }
+    }
+
+    /// <summary>The application configuration and the file providers that watch its files, released together.</summary>
+    private sealed class ApplicationConfiguration(IConfigurationRoot root, IReadOnlyList<IDisposable> providers) : IDisposable
+    {
+        public IConfigurationRoot Root { get; } = root;
+
+        public void Dispose()
+        {
+            (Root as IDisposable)?.Dispose();
+            foreach (var provider in providers)
+                provider.Dispose();
         }
     }
 
@@ -1100,6 +1142,8 @@ public sealed partial class AgentRuntimeBuilder
         public bool OwnsSessionStore { get; init; }
         public required IContentStore ContentStore { get; init; }
         public bool OwnsContentStore { get; init; }
+        /// <summary>Resources the builder created for the runtime, disposed when the runtime is.</summary>
+        public IReadOnlyList<IDisposable> OwnedResources { get; init; } = [];
         public required IAgentStore AgentStore { get; init; }
         public required HPD.Agent.Channels.IChannelStore ChannelStore { get; init; }
         public TimeSpan ChannelOpenedTimeout { get; init; } = TimeSpan.FromSeconds(5);

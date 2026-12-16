@@ -40,6 +40,7 @@ public sealed partial class AgentRuntime : IAsyncDisposable
     private readonly IAgentEventContentArchiver _eventContentArchiver;
     private readonly bool _ownsSessionStore;
     private readonly bool _ownsContentStore;
+    private readonly IReadOnlyList<IDisposable> _ownedResources;
     private readonly ILogger? _logger;
     private int _disposeState;
     private readonly TaskCompletionSource _disposeCompletion =
@@ -138,6 +139,7 @@ public sealed partial class AgentRuntime : IAsyncDisposable
         Models = new RuntimeModels(composition.DeclaredModels, composition.HostServices?.GetService(typeof(TimeProvider)) as TimeProvider);
         _ownsSessionStore = composition.OwnsSessionStore;
         _ownsContentStore = composition.OwnsContentStore;
+        _ownedResources = composition.OwnedResources;
         ValidationLimits = composition.ValidationLimits;
         SkillStore = composition.SkillStore;
         ToolSerializerOptions = composition.ToolSerializerOptions;
@@ -824,6 +826,10 @@ public sealed partial class AgentRuntime : IAsyncDisposable
             await AttemptAsync(() => DisposeOwnedAsync(ContentStore)).ConfigureAwait(false);
         if (_ownsSessionStore)
             await AttemptAsync(() => DisposeOwnedAsync(SessionStore)).ConfigureAwait(false);
+        foreach (var owned in _ownedResources)
+        {
+            try { owned.Dispose(); } catch (Exception ex) { failures.Add(ex); }
+        }
 
         if (failures.Count > 0)
             throw new AggregateException("Agent runtime shutdown encountered one or more cleanup failures.", failures);

@@ -342,12 +342,18 @@ public sealed class DirectorySkillSourceTests
         var resource = Path.Combine(references, "guide.md");
         await File.WriteAllTextAsync(resource, "Version one.");
         var source = new DirectorySkillSource(directory.Path, SkillDirectoryImportMode.Compatibility);
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+        // Generous, because the notification is delivered on the thread pool, which a busy full run can starve.
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         await using var watcher = source.WatchAsync(Context(), timeout.Token).GetAsyncEnumerator();
         var next = watcher.MoveNextAsync().AsTask();
-        await Task.Delay(50, timeout.Token);
 
-        await File.WriteAllTextAsync(resource, "Version two.", timeout.Token);
+        // Keep changing the resource until the change is reported instead of guessing how long the watcher
+        // takes to start: a write that lands before the watch is live is simply not observed, so write again.
+        for (var version = 2; !next.IsCompleted; version++)
+        {
+            await File.WriteAllTextAsync(resource, $"Version {version}.", timeout.Token);
+            await Task.WhenAny(next, Task.Delay(TimeSpan.FromMilliseconds(250), timeout.Token));
+        }
 
         Assert.True(await next);
         Assert.Equal(SkillSourceChangeKind.Reset, watcher.Current.Kind);

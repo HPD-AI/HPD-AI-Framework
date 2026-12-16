@@ -22,7 +22,14 @@ namespace HPD.Agent.Providers.Tests;
 /// </summary>
 public sealed class GoogleJsonSchemaTests(ITestOutputHelper output)
 {
-    private const string LiveModel = "gemini-3.5-flash-lite";
+    /// <summary>
+    /// The model the live test plans with. The lite model followed the step-list contract in only about three runs
+    /// in four (it wrote steps as call-like strings or returned an empty group), which is the model failing the
+    /// task, not HPD's contract; the full flash model failed in about one run in twenty with the same kind of slip.
+    /// Gemini does not enforce the schema it is given, so this test measures the model and cannot be made
+    /// deterministic. Set HPD_LIVE_GEMINI_MODEL to try another.
+    /// </summary>
+    private static readonly string LiveModel = System.Environment.GetEnvironmentVariable("HPD_LIVE_GEMINI_MODEL") is { Length: > 0 } model ? model : "gemini-3.5-flash";
 
     private static readonly JsonSerializerOptions SdkJson = new()
     {
