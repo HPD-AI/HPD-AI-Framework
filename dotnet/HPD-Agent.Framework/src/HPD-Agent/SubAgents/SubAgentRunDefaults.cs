@@ -9,12 +9,12 @@ public sealed record SubAgentRunDefaults
     public bool AllowUserQuestions { get; init; }
     public List<HarnessRunOverride> Harnesses { get; init; } = [];
     public ToolOutputConfigOverrides? ToolOutputs { get; init; }
-    public AgentContextRunConfig? Context { get; init; }
+    public AgentContextSettingsOverrides? Context { get; init; }
     public CollapsingConfigOverrides? Collapsing { get; init; }
-    public ToolGraphRunPolicy? ToolGraph { get; init; }
+    public ToolGraphConfigOverrides? ToolGraph { get; init; }
     public CompactionConfigOverrides? Compaction { get; init; }
     public CompactionSpecification? HandoffCompaction { get; init; }
-    public AgentSecurityRunConfig Security { get; init; } = new();
+    public AgentSecuritySettingsOverrides? Security { get; init; }
 
     internal SubAgentRunDefaults Snapshot()
     {
@@ -36,8 +36,8 @@ public sealed record SubAgentRunDefaults
             Compaction = copy.Compaction, HandoffCompaction = copy.HandoffCompaction,
             DescendantDefaults = copy
         };
-        // Defaults that chose no security must not stop a descendant inheriting its parent's.
-        if (!SubAgentRuntime.IsDefaultSecurity(copy.Security))
+        // Defaults that chose no security must not stop a descendant inheriting its parent's: a layer chose security by giving it.
+        if (copy.Security is not null)
             run.Security = copy.Security;
         return run;
     }

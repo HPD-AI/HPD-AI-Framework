@@ -167,8 +167,9 @@ internal sealed class GoalPolicyResolver
 
     internal IGoalForkPolicy Fork { get; }
 
-    internal EffectiveGoalPolicies Resolve(GoalRunConfig? run)
+    internal EffectiveGoalPolicies Resolve(GoalRunSettingsOverrides? layer)
     {
+        var run = layer?.Apply(new GoalRunSettings(), "Goals");
         var access = run?.ToolAccess ?? GoalToolAccess.All;
         if (!Enum.IsDefined(access))
             throw new AgentRunConfigurationException("goal_access_invalid", "Goals.ToolAccess", "Unknown Goal tool access.");

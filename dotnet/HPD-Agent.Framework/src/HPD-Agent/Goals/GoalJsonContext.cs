@@ -8,7 +8,7 @@ namespace HPD.Agent.Goals;
 [JsonSerializable(typeof(GoalAction))]
 [JsonSerializable(typeof(GoalPersistentState))]
 [JsonSerializable(typeof(GoalConfig))]
-[JsonSerializable(typeof(GoalRunConfig))]
+[JsonSerializable(typeof(GoalRunSettingsOverrides))]
 [JsonSerializable(typeof(GoalPolicyContext))]
 [JsonSerializable(typeof(GoalPolicyDecision))]
 [JsonSerializable(typeof(GoalUsageProjection))]

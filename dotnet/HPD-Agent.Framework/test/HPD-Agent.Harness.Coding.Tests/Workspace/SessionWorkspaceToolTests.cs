@@ -225,9 +225,9 @@ public sealed class SessionWorkspaceToolTests
     {
         var config = new AgentRunConfig
         {
-            Context = new AgentContextRunConfig
+            Context = new AgentContextSettingsOverrides
             {
-                Properties = new Dictionary<string, object>(),
+                Properties = System.Collections.Immutable.ImmutableDictionary<string, object>.Empty,
             },
         };
         var state = AgentLoopState.InitialSafe(

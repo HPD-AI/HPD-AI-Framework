@@ -276,9 +276,9 @@ public class LoggingMiddleware : IAgentMiddleware
         }
 
         // Show additional instructions if present (e.g., plan mode, custom overrides)
-        if (_options.IncludeInstructions && !string.IsNullOrEmpty(context.RunConfig?.SystemInstructions?.Append))
+        if (_options.IncludeInstructions && !string.IsNullOrEmpty(context.RunConfig?.SystemInstructions?.Append.GetValueOrDefault()))
         {
-            var additional = TruncateString(context.RunConfig.SystemInstructions.Append);
+            var additional = TruncateString(context.RunConfig.SystemInstructions!.Append.Value);
             sb.AppendLine($"  Additional Instructions: {additional}");
         }
 

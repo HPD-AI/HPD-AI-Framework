@@ -39,7 +39,7 @@ public sealed class ContentLifecycleMiddleware : IAgentMiddleware
             context.ClientSet is null &&
             context.RunConfig.Clients.HostedFiles.GetValueOrDefault()?.Override.GetValueOrDefault()?.Client is null)
             return;
-        var strategy = context.RunConfig.UploadStrategy;
+        var strategy = context.RunConfig.UploadStrategy ?? UploadStrategy.Auto;
         for (var messageIndex = 0; messageIndex < context.UserInputMessages.Count; messageIndex++)
         {
             var message = context.UserInputMessages[messageIndex];

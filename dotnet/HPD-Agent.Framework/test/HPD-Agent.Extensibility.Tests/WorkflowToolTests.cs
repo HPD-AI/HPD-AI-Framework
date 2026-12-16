@@ -100,7 +100,7 @@ public sealed class WorkflowToolTests
             sessionId,
             runConfig: new AgentRunConfig
             {
-                Security = new AgentSecurityRunConfig { Approval = AgentApprovalPolicy.AutoApprove }
+                Security = new AgentSecuritySettingsOverrides { Approval = AgentApprovalPolicy.AutoApprove }
             }).WaitAsync(Wait);
 
     private static string ToolResult(ModelCall call) => call.Messages
@@ -213,7 +213,7 @@ public sealed class WorkflowToolTests
             sessionId,
             runConfig: new AgentRunConfig
             {
-                Security = new AgentSecurityRunConfig { Approval = AgentApprovalPolicy.AutoApprove },
+                Security = new AgentSecuritySettingsOverrides { Approval = AgentApprovalPolicy.AutoApprove },
                 // The caller's own settings stay with the caller.
                 Clients = new AgentClientsConfigOverrides { Chat = new ChatClientConfigOverrides { TopP = 0.9 } },
                 FeatureRunConfigs = overrides
@@ -244,7 +244,7 @@ public sealed class WorkflowToolTests
                 Workflow = report,
                 Target = WorkflowTarget.Node("write"),
                 Clients = new AgentClientsConfigOverrides { Chat = new ChatClientConfigOverrides { ModelName = "bigger", Seed = 3 } },
-                SystemInstructions = new SystemInstructionsRunConfig { Append = "In French." }
+                SystemInstructions = new SystemInstructionsSettingsOverrides { Append = "In French." }
             },
             // Names a node this workflow lacks; for all workflows, so it is simply not used here.
             new WorkflowRunConfig { Target = WorkflowTarget.Node("elsewhere"), Clients = new AgentClientsConfigOverrides { Chat = new ChatClientConfigOverrides { Seed = 9 } } });
@@ -281,7 +281,7 @@ public sealed class WorkflowToolTests
 
         var turn = await Ask(runtime, sessionId, new WorkflowRunConfig
         {
-            Security = new AgentSecurityRunConfig { Approval = AgentApprovalPolicy.AutoApprove }
+            Security = new AgentSecuritySettingsOverrides { Approval = AgentApprovalPolicy.AutoApprove }
         });
 
         Assert.Equal("done", turn.Text);
@@ -369,7 +369,7 @@ public sealed class WorkflowToolTests
         var sessionId = (await runtime.CreateSessionAsync()).SessionId;
 
         WorkflowRunConfig[] approve =
-            [new WorkflowRunConfig { Security = new AgentSecurityRunConfig { Approval = AgentApprovalPolicy.AutoApprove } }];
+            [new WorkflowRunConfig { Security = new AgentSecuritySettingsOverrides { Approval = AgentApprovalPolicy.AutoApprove } }];
 
         var first = runtime.RunWorkflowAsync("outer", "one", sessionId, approve);
         var second = runtime.RunWorkflowAsync("outer", "two", sessionId, approve);

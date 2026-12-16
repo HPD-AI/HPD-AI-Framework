@@ -92,7 +92,7 @@ public class CodingToolHarnessRuntimeTests
         var sessionId = (await agent.CreateSessionAsync()).SessionId;
         await agent.RunAsync("List debugger sessions.", sessionId, runConfig: new AgentRunConfig
         {
-            Security = new AgentSecurityRunConfig { Approval = AgentApprovalPolicy.AutoApprove }
+            Security = new AgentSecuritySettingsOverrides { Approval = AgentApprovalPolicy.AutoApprove }
         });
 
         chatClient.DebugResult.Should().Contain("listSessions")
@@ -129,7 +129,7 @@ public class CodingToolHarnessRuntimeTests
             await agent.RunAsync("Read the marker using the shell.", sessionId, runConfig: new AgentRunConfig
             {
                 Workspace = reference,
-                Security = new AgentSecurityRunConfig { Approval = AgentApprovalPolicy.AutoApprove },
+                Security = new AgentSecuritySettingsOverrides { Approval = AgentApprovalPolicy.AutoApprove },
             });
 
             chatClient.CommandResult.Should().Contain("registered-workspace-content");

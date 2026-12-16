@@ -54,11 +54,10 @@ public class ClientToolMiddleware : IAgentMiddleware
     public async Task BeforeMessageTurnAsync(BeforeMessageTurnContext context, CancellationToken ct)
     {
         // Get AgentClientInput from RunConfig (if provided)
-        var clientinput = context.RunConfig.Tools?.ClientInput;
+        var clientinput = context.RunConfig.Tools?.ClientInput.GetValueOrDefault();
 
-        var providerReferences = context.RunConfig.Tools?.ClientAppProviders;
-        if (clientinput == null &&
-            (providerReferences is null || providerReferences.Count == 0))
+        var providerReferences = context.RunConfig.Tools?.ClientAppProviders.GetValueOrDefault() ?? default;
+        if (clientinput == null && providerReferences.IsDefaultOrEmpty)
         {
             return;
         }
@@ -164,8 +163,8 @@ public class ClientToolMiddleware : IAgentMiddleware
         List<clientToolHarnessDefinition> pendingToolHarnesses,
         CancellationToken cancellationToken)
     {
-        var references = context.RunConfig.Tools?.ClientAppProviders;
-        if (references is null || references.Count == 0)
+        var references = context.RunConfig.Tools?.ClientAppProviders.GetValueOrDefault() ?? default;
+        if (references.IsDefaultOrEmpty)
             return state;
 
         var registry = context.Services?.GetService<IClientToolProviderRegistry>();

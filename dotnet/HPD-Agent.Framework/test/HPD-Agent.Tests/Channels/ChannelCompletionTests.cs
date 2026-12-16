@@ -266,7 +266,7 @@ public sealed class ChannelCompletionTests : IDisposable
     {
         public Task BeforeMessageTurnAsync(BeforeMessageTurnContext context, CancellationToken cancellationToken)
         {
-            context.RunConfig.Security = context.RunConfig.Security with
+            context.RunConfig.Security = (context.RunConfig.Security ?? new AgentSecuritySettingsOverrides()) with
             {
                 Approval = context.AgentName == agentName
                     ? AgentApprovalPolicy.AutoApprove

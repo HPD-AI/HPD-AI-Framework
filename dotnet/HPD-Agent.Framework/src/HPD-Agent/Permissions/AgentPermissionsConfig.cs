@@ -10,7 +10,7 @@ public sealed class AgentPermissionsConfig
     /// <summary>
     /// Gets or sets per-function permission decisions that replace the functions' declared requirement for
     /// this agent. The permission middleware reads them from the calling agent's definition; a run's
-    /// <see cref="AgentSecurityRunConfig.PermissionOverrides"/> take precedence.
+    /// <see cref="AgentSecuritySettings.PermissionOverrides"/> take precedence.
     /// </summary>
     public List<PermissionOverride> Overrides
     {

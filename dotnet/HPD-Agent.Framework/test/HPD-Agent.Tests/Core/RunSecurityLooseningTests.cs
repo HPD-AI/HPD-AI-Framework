@@ -7,14 +7,12 @@ public sealed class RunSecurityLooseningTests
     [Fact]
     public void FindsLooseningAtEveryLevel()
     {
-        var loose = new AgentSecurityRunConfig
+        var loose = new AgentSecuritySettingsOverrides
         {
             Approval = AgentApprovalPolicy.AutoApprove,
-            PermissionOverrides =
-            [
-                new(new PermissionOverrideSelector("Strict"), RequiresPermission: true),
-                new(new PermissionOverrideSelector("Loose"), RequiresPermission: false)
-            ]
+            PermissionOverrides = System.Collections.Immutable.ImmutableArray.Create(
+                new PermissionOverride(new PermissionOverrideSelector("Strict"), RequiresPermission: true),
+                new PermissionOverride(new PermissionOverrideSelector("Loose"), RequiresPermission: false))
         };
 
         var found = RunSecurityLoosenings.Find(
@@ -38,10 +36,10 @@ public sealed class RunSecurityLooseningTests
     [Fact]
     public void StricterSettingsAreNotLoosening()
     {
-        var strict = new AgentSecurityRunConfig
+        var strict = new AgentSecuritySettingsOverrides
         {
-            Sandbox = new AgentSandboxRunConfig { Escape = AgentSandboxEscapePolicy.Deny },
-            PermissionOverrides = [new(new PermissionOverrideSelector("Tool"), RequiresPermission: true)]
+            Sandbox = new AgentSandboxSettingsOverrides { Escape = AgentSandboxEscapePolicy.Deny },
+            PermissionOverrides = System.Collections.Immutable.ImmutableArray.Create(new PermissionOverride(new PermissionOverrideSelector("Tool"), RequiresPermission: true))
         };
 
         Assert.Empty(RunSecurityLoosenings.Find(

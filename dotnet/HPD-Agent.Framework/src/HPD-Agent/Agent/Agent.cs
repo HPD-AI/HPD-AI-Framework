@@ -3494,6 +3494,12 @@ internal sealed partial class Agent : IAsyncDisposable
                 "RunConfig.ToolGraph",
                 "RunConfig.ToolGraph is set, but the agent does not use ToolGraph. Configure ToolGraph on the agent with WithToolGraph, or remove the run setting.");
         }
+        if (Config?.ToolGraph is { } agentToolGraph && input.RunConfig?.ToolGraph is { } toolGraphLayer)
+        {
+            var toolGraphErrors = toolGraphLayer.Apply(agentToolGraph, "RunConfig.ToolGraph").Validate("RunConfig.ToolGraph").ToArray();
+            if (toolGraphErrors.Length > 0)
+                throw new AgentRunConfigurationException("toolgraph_invalid", "RunConfig.ToolGraph", string.Join(" ", toolGraphErrors));
+        }
         if (input.SubAgentRunConfigs is not null &&
             input is not (UserMessagesInputEvent or AgentOperationNotificationInputEvent or Goals.CreateGoalInputEvent or Goals.GoalContinuationInputEvent))
         {
@@ -3758,7 +3764,7 @@ internal sealed partial class Agent : IAsyncDisposable
                 turn.CatalogLease?.Snapshot,
                 effectiveOptions?.Tools,
                 runConfig?.RuntimeTools,
-                runConfig?.Tools?.Additional);
+                AdditionalTools(runConfig));
             effectiveOptions = effectiveOptions?.Clone() ?? new ChatOptions();
             effectiveOptions.Tools = capabilityOverlay.Tools.ToArray();
             yield return new AgentTurnCapabilitiesPinnedEvent
@@ -4101,7 +4107,7 @@ internal sealed partial class Agent : IAsyncDisposable
                     // Only apply on first iteration - subsequent iterations follow same mode
                     // ═══════════════════════════════════════════════════════════════
                     // Public Tools.Mode takes precedence over internal RuntimeToolMode.
-                    var toolModeOverride = runConfig?.Tools?.Mode ?? runConfig?.RuntimeToolMode;
+                    var toolModeOverride = runConfig?.Tools?.Mode.GetValueOrDefault() ?? runConfig?.RuntimeToolMode;
                     if (toolModeOverride != null && state.Iteration == 0)
                     {
                         effectiveOptions = effectiveOptions?.Clone() ?? new ChatOptions();
@@ -4371,7 +4377,7 @@ internal sealed partial class Agent : IAsyncDisposable
                         }
 
                         // Check if we should coalesce deltas (run options override config default)
-                        bool coalesceDeltas = effectiveRunConfig.Streaming?.CoalesceDeltas ?? Config?.CoalesceDeltas ?? false;
+                        bool coalesceDeltas = effectiveRunConfig.Streaming?.CoalesceDeltas.GetValueOrDefault() ?? Config?.CoalesceDeltas ?? false;
 
                         static ChatResponseUpdate? ToChatResponseUpdate(Middleware.AgentModelUpdate modelUpdate)
                         {
@@ -6410,11 +6416,11 @@ internal sealed partial class Agent : IAsyncDisposable
             }
 
             // Custom streaming callback if provided
-            if (options?.Streaming?.Callback != null)
+            if (options?.Streaming?.Callback.GetValueOrDefault() is { } streamCallback)
             {
                 try
                 {
-                    await options.Streaming.Callback(outputEvent).ConfigureAwait(false);
+                    await streamCallback(outputEvent).ConfigureAwait(false);
                 }
                 catch (Exception ex) when (!turnFinished && !cancellationToken.IsCancellationRequested)
                 {
@@ -7276,10 +7282,10 @@ internal sealed partial class Agent : IAsyncDisposable
         Dictionary<string, object>? properties = null;
 
         // Add ClientToolInput if present
-        if (options.Tools?.ClientInput != null)
+        if (options.Tools?.ClientInput.GetValueOrDefault() is { } clientInput)
         {
             properties ??= new Dictionary<string, object>();
-            properties["AgentClientInput"] = options.Tools.ClientInput;
+            properties["AgentClientInput"] = clientInput;
         }
 
         // Add AgentRunConfig itself for middleware access
@@ -7287,10 +7293,10 @@ internal sealed partial class Agent : IAsyncDisposable
         properties["AgentRunConfig"] = options;
 
         // Merge context overrides
-        if (options.Context?.Properties != null)
+        if (options.Context?.Properties.GetValueOrDefault() is { } contextProperties)
         {
             properties ??= new Dictionary<string, object>();
-            foreach (var kvp in options.Context.Properties)
+            foreach (var kvp in contextProperties)
             {
                 properties[kvp.Key] = kvp.Value;
             }
@@ -7334,16 +7340,16 @@ internal sealed partial class Agent : IAsyncDisposable
     private string? ResolveSystemInstructions(AgentRunConfig? options)
     {
         // Use override if provided, otherwise fall back to config
-        var instructions = options?.SystemInstructions?.Override
+        var instructions = options?.SystemInstructions?.Override.GetValueOrDefault()
             ?? Config?.SystemInstructions
             ?? _messageProcessor.SystemInstructions;
 
         // Append additional instructions if provided
-        if (!string.IsNullOrEmpty(options?.SystemInstructions?.Append))
+        if (options?.SystemInstructions?.Append.GetValueOrDefault() is { Length: > 0 } append)
         {
             instructions = string.IsNullOrEmpty(instructions)
-                ? options.SystemInstructions.Append
-                : $"{instructions}\n\n{options.SystemInstructions.Append}";
+                ? append
+                : $"{instructions}\n\n{append}";
         }
 
         return instructions;
@@ -7362,8 +7368,8 @@ internal sealed partial class Agent : IAsyncDisposable
     {
         // If no overrides, return as-is
         if (runConfig == null ||
-            (string.IsNullOrEmpty(runConfig.SystemInstructions?.Override) &&
-             string.IsNullOrEmpty(runConfig.SystemInstructions?.Append)))
+            (string.IsNullOrEmpty(runConfig.SystemInstructions?.Override.GetValueOrDefault()) &&
+             string.IsNullOrEmpty(runConfig.SystemInstructions?.Append.GetValueOrDefault())))
         {
             return chatOptions;
         }

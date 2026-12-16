@@ -166,16 +166,14 @@ internal static class SubAgentRunConfigurations
         merged.ToolOutputs = ToolOutputSettings.Layer(merged.ToolOutputs, exact.ToolOutputs, "the shared sub-agent run config", "the exact sub-agent run config");
         merged.AllowUserQuestions = exact.AllowUserQuestions ?? merged.AllowUserQuestions;
         merged.EnableParentCommunication = exact.EnableParentCommunication ?? merged.EnableParentCommunication;
-        if (!SubAgentRuntime.IsDefaultSecurity(exact.Security))
+        if (exact.Security is not null)
             merged.Security = exact.Security;
         merged.SystemInstructions = exact.SystemInstructions ?? merged.SystemInstructions;
         merged.Tools = exact.Tools ?? merged.Tools;
         merged.Context = exact.Context ?? merged.Context;
         merged.Workspace = exact.Workspace ?? merged.Workspace;
         merged.Streaming = exact.Streaming ?? merged.Streaming;
-        merged.UploadStrategy = exact.UploadStrategy != UploadStrategy.Auto
-            ? exact.UploadStrategy
-            : merged.UploadStrategy;
+        merged.UploadStrategy = exact.UploadStrategy ?? merged.UploadStrategy;
         merged.Voice = VoiceSettings.Layer(merged.Voice, exact.Voice, "the shared sub-agent run config", "the exact sub-agent run config");
         merged.FeatureRunConfigs = exact.FeatureRunConfigs ?? merged.FeatureRunConfigs;
         merged.Compaction = CompactionSettings.Layer(merged.Compaction, exact.Compaction, "the shared sub-agent run config", "the exact sub-agent run config");
@@ -247,9 +245,7 @@ internal static class SubAgentRunConfigurations
             ToolGraph = exactSnapshot.ToolGraph ?? sharedSnapshot.ToolGraph,
             Compaction = CompactionSettings.Layer(sharedSnapshot.Compaction, exactSnapshot.Compaction, "the shared sub-agent defaults", "the exact sub-agent defaults"),
             HandoffCompaction = exactSnapshot.HandoffCompaction ?? sharedSnapshot.HandoffCompaction,
-            Security = SubAgentRuntime.IsDefaultSecurity(exactSnapshot.Security)
-                ? sharedSnapshot.Security
-                : exactSnapshot.Security
+            Security = exactSnapshot.Security ?? sharedSnapshot.Security
         };
     }
 

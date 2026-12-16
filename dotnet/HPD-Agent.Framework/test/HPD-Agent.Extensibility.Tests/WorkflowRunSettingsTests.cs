@@ -55,12 +55,12 @@ public sealed class WorkflowRunSettingsTests
         var workflow = Chain(node => node.WithRunConfig(new AgentRunConfig
             {
                 Clients = new AgentClientsConfigOverrides { Chat = new ChatClientConfigOverrides { Temperature = 0.2 } },
-                SystemInstructions = new SystemInstructionsRunConfig { Append = "Write plainly." }
+                SystemInstructions = new SystemInstructionsSettingsOverrides { Append = "Write plainly." }
             }))
             .WithRunConfig(new AgentRunConfig
             {
                 Clients = new AgentClientsConfigOverrides { Chat = new ChatClientConfigOverrides { Temperature = 0.9, TopP = 0.5 } },
-                SystemInstructions = new SystemInstructionsRunConfig { Append = "Be brief." }
+                SystemInstructions = new SystemInstructionsSettingsOverrides { Append = "Be brief." }
             });
         await using var runtime = await Builder(("researcher", researcher), ("writer", writer))
             .AddWorkflow("report", workflow)
@@ -73,7 +73,7 @@ public sealed class WorkflowRunSettingsTests
                 {
                     Target = WorkflowTarget.Node("write"),
                     Clients = new AgentClientsConfigOverrides { Chat = new ChatClientConfigOverrides { Seed = 7 } },
-                    SystemInstructions = new SystemInstructionsRunConfig { Append = "Today only." }
+                    SystemInstructions = new SystemInstructionsSettingsOverrides { Append = "Today only." }
                 }
             ]).Completion.WaitAsync(Wait);
 
@@ -115,7 +115,7 @@ public sealed class WorkflowRunSettingsTests
             .BuildAsync();
 
         var result = await runtime.RunWorkflowAsync("report", "go", runConfigs:
-            [new WorkflowRunConfig { ToolGraph = new ToolGraphRunPolicy { MaxSteps = 8 } }]).Completion.WaitAsync(Wait);
+            [new WorkflowRunConfig { ToolGraph = new ToolGraphConfigOverrides { MaxSteps = 8 } }]).Completion.WaitAsync(Wait);
 
         Assert.True(result.Success, result.Error);
         Assert.Single(researcher.Calls);
@@ -123,7 +123,7 @@ public sealed class WorkflowRunSettingsTests
         var seen = probe.Seen.Select(static entry => entry.RunConfig.ToolGraph).ToList();
         Assert.Equal(2, seen.Count);
         Assert.Contains(seen, static toolGraph => toolGraph is null);
-        Assert.Contains(seen, static toolGraph => toolGraph?.MaxSteps == 8);
+        Assert.Contains(seen, static toolGraph => toolGraph?.MaxSteps.Value == 8);
     }
 
     [Theory]
@@ -146,10 +146,10 @@ public sealed class WorkflowRunSettingsTests
             .WithMiddleware(probe)
             .AddWorkflow("report", Chain(node => node.WithRunConfig(new AgentRunConfig
             {
-                Security = new AgentSecurityRunConfig
+                Security = new AgentSecuritySettingsOverrides
                 {
-                    Sandbox = new AgentSandboxRunConfig { Escape = AgentSandboxEscapePolicy.Deny },
-                    PermissionOverrides = [definitionPermission]
+                    Sandbox = new AgentSandboxSettingsOverrides { Escape = AgentSandboxEscapePolicy.Deny },
+                    PermissionOverrides = System.Collections.Immutable.ImmutableArray.Create(definitionPermission)
                 }
             })))
             .BuildAsync();
@@ -158,9 +158,9 @@ public sealed class WorkflowRunSettingsTests
             runConfigs: WorkflowRunConfig.Read(json.RootElement)).Completion.WaitAsync(Wait);
 
         Assert.True(result.Success, result.Error);
-        var applied = probe.Seen.Last().RunConfig.Security;
+        var applied = probe.Seen.Last().RunConfig.EffectiveSecurity();
         Assert.Equal(AgentSandboxEscapePolicy.Deny, applied.Sandbox.Escape);
-        Assert.Collection(applied.PermissionOverrides!,
+        Assert.Collection(applied.PermissionOverrides,
             permission => Assert.Equal(definitionPermission, permission),
             permission =>
             {
@@ -181,10 +181,10 @@ public sealed class WorkflowRunSettingsTests
             .WithMiddleware(probe)
             .AddWorkflow("report", Chain(node => node.WithRunConfig(new AgentRunConfig
             {
-                Security = new AgentSecurityRunConfig
+                Security = new AgentSecuritySettingsOverrides
                 {
-                    Sandbox = new AgentSandboxRunConfig { Escape = AgentSandboxEscapePolicy.Deny },
-                    PermissionOverrides = [definitionPermission]
+                    Sandbox = new AgentSandboxSettingsOverrides { Escape = AgentSandboxEscapePolicy.Deny },
+                    PermissionOverrides = System.Collections.Immutable.ImmutableArray.Create(definitionPermission)
                 }
             })))
             .BuildAsync();
@@ -194,15 +194,15 @@ public sealed class WorkflowRunSettingsTests
                 new WorkflowRunConfig
                 {
                     Target = WorkflowTarget.Node("write"),
-                    Security = new AgentSecurityRunConfig { Approval = AgentApprovalPolicy.AutoApprove }
+                    Security = new AgentSecuritySettingsOverrides { Approval = AgentApprovalPolicy.AutoApprove }
                 }
             ]).Completion.WaitAsync(Wait);
 
         Assert.True(result.Success, result.Error);
-        var applied = probe.Seen.Last().RunConfig.Security;
+        var applied = probe.Seen.Last().RunConfig.EffectiveSecurity();
         Assert.Equal(AgentApprovalPolicy.AutoApprove, applied.Approval);
         Assert.Equal(AgentSandboxEscapePolicy.Deny, applied.Sandbox.Escape);
-        Assert.Equal([definitionPermission], applied.PermissionOverrides!);
+        Assert.Equal([definitionPermission], applied.PermissionOverrides.ToArray());
     }
 
     [Fact]
@@ -218,21 +218,21 @@ public sealed class WorkflowRunSettingsTests
             [
                 new WorkflowRunConfig
                 {
-                    Security = new AgentSecurityRunConfig { Approval = AgentApprovalPolicy.AutoApprove },
+                    Security = new AgentSecuritySettingsOverrides { Approval = AgentApprovalPolicy.AutoApprove },
                     AllowUserQuestions = false,
                     RuntimeMiddleware = [probe]
                 },
                 new WorkflowRunConfig
                 {
                     Target = WorkflowTarget.Node("write"),
-                    Security = new AgentSecurityRunConfig()
+                    Security = new AgentSecuritySettingsOverrides()
                 }
             ]).Completion.WaitAsync(Wait);
 
         Assert.True(result.Success, result.Error);
         var turns = probe.Seen.ToList();
-        Assert.Equal(AgentApprovalPolicy.AutoApprove, turns[0].RunConfig.Security.Approval);
-        Assert.Equal(AgentApprovalPolicy.ReviewProtectedActions, turns[1].RunConfig.Security.Approval);
+        Assert.Equal(AgentApprovalPolicy.AutoApprove, turns[0].RunConfig.EffectiveSecurity().Approval);
+        Assert.Equal(AgentApprovalPolicy.ReviewProtectedActions, turns[1].RunConfig.EffectiveSecurity().Approval);
         Assert.All(turns, turn => Assert.False(turn.RunConfig.AllowUserQuestions));
     }
 
@@ -280,8 +280,8 @@ public sealed class WorkflowRunSettingsTests
             [
                 new WorkflowRunConfig
                 {
-                    Tools = new AgentToolsRunConfig { Mode = ChatToolMode.None },
-                    SystemInstructions = new SystemInstructionsRunConfig { Append = "Be kind." }
+                    Tools = new AgentToolsSettingsOverrides { Mode = ChatToolMode.None },
+                    SystemInstructions = new SystemInstructionsSettingsOverrides { Append = "Be kind." }
                 }
             ]).Completion.WaitAsync(Wait);
 
@@ -399,17 +399,17 @@ public sealed class WorkflowRunSettingsTests
         {
             AllowUserQuestions = true,
             EnableParentCommunication = true,
-            Security = new AgentSecurityRunConfig { Approval = AgentApprovalPolicy.AutoApprove },
-            SystemInstructions = new SystemInstructionsRunConfig { Override = "base", Append = "one" },
+            Security = new AgentSecuritySettingsOverrides { Approval = AgentApprovalPolicy.AutoApprove },
+            SystemInstructions = new SystemInstructionsSettingsOverrides { Override = "base", Append = "one" },
             Clients = new AgentClientsConfigOverrides { Chat = new ChatClientConfigOverrides { Temperature = 0.3 } }
         };
 
         var layered = AgentRunConfig.Layer(
-            lower, new AgentRunConfig { SystemInstructions = new SystemInstructionsRunConfig { Append = "two" } });
+            lower, new AgentRunConfig { SystemInstructions = new SystemInstructionsSettingsOverrides { Append = "two" } });
 
         Assert.True(layered.AllowUserQuestions);
         Assert.True(layered.EnableParentCommunication);
-        Assert.Equal(AgentApprovalPolicy.AutoApprove, layered.Security.Approval);
+        Assert.Equal(AgentApprovalPolicy.AutoApprove, layered.EffectiveSecurity().Approval);
         Assert.Equal("base", layered.SystemInstructions!.Override);
         Assert.Equal("one\ntwo", layered.SystemInstructions.Append);
         Assert.Equal(0.3, layered.Clients.Chat.GetValueOrDefault()!.Temperature.GetValueOrDefault());

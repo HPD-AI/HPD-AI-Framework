@@ -26,7 +26,7 @@ internal sealed partial class GoalMiddleware : IAgentMiddleware
         => function.Name == "goal" && function.AdditionalProperties.TryGetValue("ToolHarnessName", out var owner)
             && owner is string name && name == nameof(AgentGoalToolHarness);
 
-    internal void ValidateRunConfig(GoalRunConfig? config) => _ = _policies.Resolve(config);
+    internal void ValidateRunConfig(GoalRunSettingsOverrides? config) => _ = _policies.Resolve(config);
 
     public Task BeforeThreadForkCommitAsync(BeforeThreadForkCommitContext context, CancellationToken cancellationToken)
     {

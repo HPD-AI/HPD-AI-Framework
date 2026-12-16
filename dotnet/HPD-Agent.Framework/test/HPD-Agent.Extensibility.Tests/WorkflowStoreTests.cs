@@ -210,7 +210,7 @@ public sealed class WorkflowStoreTests
             (await runtime.CreateSessionAsync()).SessionId,
             runConfig: new AgentRunConfig
             {
-                Security = new AgentSecurityRunConfig { Approval = AgentApprovalPolicy.AutoApprove }
+                Security = new AgentSecuritySettingsOverrides { Approval = AgentApprovalPolicy.AutoApprove }
             }).WaitAsync(Wait);
 
         var result = lead.Calls.ElementAt(1).Messages.SelectMany(message => message.Contents)

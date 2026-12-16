@@ -95,6 +95,12 @@ internal sealed partial class Agent
         return ApplySystemInstructionOverrides(chatOptions, runConfig);
     }
 
+    /// <summary>The functions a run adds to the agent's tools, in layer order, or null when it adds none.</summary>
+    private static IEnumerable<AITool>? AdditionalTools(AgentRunConfig? runConfig) =>
+        runConfig?.Tools?.Additional is { IsSpecified: true, Value.IsDefaultOrEmpty: false } additional
+            ? additional.Value.Cast<AITool>()
+            : null;
+
     /// <summary>
     /// A turn's options as its first iteration starts, before middleware: the prepared options with the turn's tool
     /// overlay (catalog, run tools) and the run's tool mode.
@@ -105,10 +111,10 @@ internal sealed partial class Agent
             turn.CatalogLease?.Snapshot,
             turn.Options?.Tools,
             runConfig?.RuntimeTools,
-            runConfig?.Tools?.Additional);
+            AdditionalTools(runConfig));
         var options = turn.Options?.Clone() ?? new ChatOptions();
         options.Tools = overlay.Tools.ToArray();
-        if ((runConfig?.Tools?.Mode ?? runConfig?.RuntimeToolMode) is { } toolMode)
+        if ((runConfig?.Tools?.Mode.GetValueOrDefault() ?? runConfig?.RuntimeToolMode) is { } toolMode)
             options.ToolMode = toolMode;
         return options;
     }

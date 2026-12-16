@@ -1175,8 +1175,8 @@ public sealed class RealtimeAgentModelTurnTests : AgentTestBase
                         }
                 })
             },
-            Tools = new AgentToolsRunConfig { Additional = tools, Mode = ChatToolMode.Auto },
-            Streaming = new StreamingRunConfig { CoalesceDeltas = coalesceDeltas },
+            Tools = new AgentToolsSettingsOverrides { Additional = System.Collections.Immutable.ImmutableArray.CreateRange(tools), Mode = ChatToolMode.Auto },
+            Streaming = new StreamingSettingsOverrides { CoalesceDeltas = coalesceDeltas },
         };
 
     private static IReadOnlyList<AIFunction> CreateMathTools() =>

@@ -124,23 +124,23 @@ public sealed class GoalContractTests
         var config = new AgentConfig { Goals = new() { Policies = new() { Completion = "verified" } } };
         var restored = HpdAgentConfigSerializer.Deserialize(HpdAgentConfigSerializer.Serialize(config, format), format)!;
         Assert.Equal("verified", restored.Goals!.Policies.Completion);
-        var run = new AgentRunConfig { Goals = new() { ToolAccess = GoalToolAccess.ReadOnly, Policies = new() { Blocker = "strict" } } };
+        var run = new AgentRunConfig { Goals = new GoalRunSettingsOverrides { ToolAccess = GoalToolAccess.ReadOnly, Policies = new GoalPolicyRunSettingsOverrides { Blocker = "strict" } } };
         var composition = ProviderComposition.Create([]);
         var restoredRun = HpdAgentConfigSerializer.DeserializeRunConfig(HpdAgentConfigSerializer.Serialize(run, composition, format), composition, format)!;
-        Assert.Equal(GoalToolAccess.ReadOnly, restoredRun.Goals!.ToolAccess);
-        Assert.Null(restoredRun.Goals.Policies!.Completion);
-        Assert.Equal("strict", restoredRun.Goals.Policies.Blocker);
+        Assert.Equal(GoalToolAccess.ReadOnly, restoredRun.Goals!.ToolAccess.Value);
+        Assert.False(restoredRun.Goals.Policies.Value!.Completion.IsSpecified);
+        Assert.Equal("strict", restoredRun.Goals.Policies.Value.Blocker.Value);
     }
 
     [Fact]
     public void RunCaptureCannotBeChangedByTheSubmitter()
     {
-        var source = new AgentRunConfig { Goals = new() { ToolAccess = GoalToolAccess.ReadOnly, Policies = new() { Completion = "verified" } } };
+        var source = new AgentRunConfig { Goals = new GoalRunSettingsOverrides { ToolAccess = GoalToolAccess.ReadOnly, Policies = new GoalPolicyRunSettingsOverrides { Completion = "verified" } } };
         var snapshot = AgentRunConfigSnapshot.Capture(source, null)!;
-        source.Goals.ToolAccess = GoalToolAccess.All;
-        source.Goals.Policies!.Completion = "other";
-        Assert.Equal(GoalToolAccess.ReadOnly, snapshot.Goals!.ToolAccess);
-        Assert.Equal("verified", snapshot.Goals.Policies!.Completion);
+        // The run's Goal settings are immutable: changing what the submitter holds means giving a new value, which the capture does not see.
+        source.Goals = source.Goals with { ToolAccess = GoalToolAccess.All };
+        Assert.Equal(GoalToolAccess.ReadOnly, snapshot.Goals!.ToolAccess.Value);
+        Assert.Equal("verified", snapshot.Goals.Policies.Value!.Completion.Value);
         Assert.Contains(nameof(AgentRunConfig.Goals), AgentRunConfigSnapshot.CapturedPropertyNames);
     }
 
@@ -178,7 +178,7 @@ public sealed class GoalContractTests
         }
         Assert.Throws<JsonException>(() => JsonSerializer.Deserialize(
             "{\"action\":\"replaceEverything\"}", GoalJsonContext.Default.GoalAction));
-        var configJson = JsonSerializer.Serialize(new GoalRunConfig { ToolAccess = GoalToolAccess.ReadOnly }, GoalJsonContext.Default.GoalRunConfig);
+        var configJson = JsonSerializer.Serialize(new GoalRunSettingsOverrides { ToolAccess = GoalToolAccess.ReadOnly }, GoalJsonContext.Default.GoalRunSettingsOverrides);
         Assert.Contains("\"toolAccess\":\"readOnly\"", configJson);
     }
 

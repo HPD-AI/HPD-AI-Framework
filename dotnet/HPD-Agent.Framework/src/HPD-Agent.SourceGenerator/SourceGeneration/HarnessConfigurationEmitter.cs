@@ -82,7 +82,7 @@ internal static class HarnessConfigurationEmitter
     private static bool Whole(ITypeSymbol type) => type.TypeKind == TypeKind.Class && type.GetAttributes().Any(attribute => attribute.AttributeClass?.ToDisplayString() == "HPD.Agent.WholeValueAttribute");
     /// <summary>An enum that carries its own JSON converter, which writes camel-case names and refuses numbers.</summary>
     private static bool NamedEnum(ITypeSymbol type) => type.TypeKind == TypeKind.Enum && type.GetAttributes().Any(attribute => attribute.AttributeClass?.ToDisplayString() == "System.Text.Json.Serialization.JsonConverterAttribute");
-    private static bool Leaf(ITypeSymbol type) => Whole(type) || type.SpecialType is SpecialType.System_String or SpecialType.System_Boolean or SpecialType.System_Byte or SpecialType.System_SByte or SpecialType.System_Int16 or SpecialType.System_UInt16 or SpecialType.System_Int32 or SpecialType.System_UInt32 or SpecialType.System_Int64 or SpecialType.System_UInt64 or SpecialType.System_Single or SpecialType.System_Double or SpecialType.System_Decimal || type.TypeKind == TypeKind.Enum ||
+    private static bool Leaf(ITypeSymbol type) => Whole(type) || type.SpecialType is SpecialType.System_Object or SpecialType.System_String or SpecialType.System_Boolean or SpecialType.System_Byte or SpecialType.System_SByte or SpecialType.System_Int16 or SpecialType.System_UInt16 or SpecialType.System_Int32 or SpecialType.System_UInt32 or SpecialType.System_Int64 or SpecialType.System_UInt64 or SpecialType.System_Single or SpecialType.System_Double or SpecialType.System_Decimal || type.TypeKind == TypeKind.Enum ||
         new[] { "System.TimeSpan", "System.DateTime", "System.DateTimeOffset", "System.Guid", "System.Text.Json.JsonElement" }.Contains(type.ToDisplayString());
 
     internal static string? Validate(INamedTypeSymbol root, IAssemblySymbol assembly)
@@ -313,6 +313,7 @@ internal static class HarnessConfigurationEmitter
             case SpecialType.System_String: return $"{{\"type\":{Typed("string")}}}";
         }
         // A whole value is described by its own record schema; the document exporter resolves the named type (x-hpd-whole).
+        if (type.SpecialType == SpecialType.System_Object) return "{}";
         if (Whole(type)) return $"{{\"type\":{Typed("object")},\"x-hpd-whole\":\"{type.ToDisplayString()}\"}}";
         return type.ToDisplayString() == "System.Text.Json.JsonElement" ? "{}" : $"{{\"type\":{Typed("string")}}}";
     }
@@ -568,6 +569,8 @@ internal static class HarnessConfigurationEmitter
         if (Array(type)) return $"global::HPD.Agent.ConfigJson.Array({json}, static (item, itemPath) => {Read(((INamedTypeSymbol)type).TypeArguments[0], "item", "itemPath")}, {path})";
         if (Dictionary(type)) return $"global::HPD.Agent.ConfigJson.Dictionary({json}, static (item, itemPath) => {Read(((INamedTypeSymbol)type).TypeArguments[1], "item", "itemPath")}, {path})";
         if (Whole(type)) return $"global::HPD.Agent.ConfigJson.Whole<{TypeName(type)}>({json})";
+        // A free-form JSON value (a context property): read as its JSON element.
+        if (type.SpecialType == SpecialType.System_Object) return $"(object){json}.Clone()";
         if (type.TypeKind == TypeKind.Enum) return $"global::HPD.Agent.ConfigJson.EnumValue<{TypeName(type)}>({json})";
         var method = type.SpecialType switch
         {
@@ -589,6 +592,7 @@ internal static class HarnessConfigurationEmitter
         if (Array(type)) return $"global::HPD.Agent.ConfigJson.WriteArray(writer, {value}, static (writer, item) => {{ {Write(((INamedTypeSymbol)type).TypeArguments[0], "item")} }});";
         if (Dictionary(type)) return $"global::HPD.Agent.ConfigJson.WriteDictionary(writer, {value}, static (writer, item) => {{ {Write(((INamedTypeSymbol)type).TypeArguments[1], "item")} }});";
         if (Whole(type)) return $"global::HPD.Agent.ConfigJson.WriteWhole(writer, {value});";
+        if (type.SpecialType == SpecialType.System_Object) return $"global::HPD.Agent.ConfigJson.WriteObject(writer, {value});";
         if (type.TypeKind == TypeKind.Enum) return $"writer.WriteStringValue({value}.ToString());";
         if (type.SpecialType == SpecialType.System_String) return $"writer.WriteStringValue({value});";
         if (type.SpecialType == SpecialType.System_Boolean) return $"writer.WriteBooleanValue({value});";

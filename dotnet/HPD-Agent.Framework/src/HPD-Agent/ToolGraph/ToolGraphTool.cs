@@ -86,10 +86,10 @@ internal static class ToolGraphTool
     {
         var scope = context.BodyInvocations
             ?? throw new InvalidOperationException("execute_tool_graph runs only as a call of an agent turn.");
-        var config = context.RunConfig?.ToolGraph is { } policy ? policy.Resolve(agentConfig) : agentConfig;
+        var config = context.RunConfig?.ToolGraph is { } overrides ? overrides.Apply(agentConfig, "RunConfig.ToolGraph") : agentConfig;
         var plan = arguments.GetJson();
         var catalog = new BodyToolGraphCatalog(scope);
-        var excluded = config.ExcludedTools is { Count: > 0 } extra
+        var excluded = config.ExcludedTools is { IsDefaultOrEmpty: false } extra
             ? new HashSet<string>(AlwaysExcluded.Concat(extra), StringComparer.Ordinal)
             : new HashSet<string>(AlwaysExcluded, StringComparer.Ordinal);
 

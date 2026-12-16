@@ -74,15 +74,16 @@ public class AgentPlanAgentMiddleware : IAgentMiddleware
             var planModeInstructions = _config.CustomInstructions ?? GetDefaultPlanModeInstructions();
 
             // Append to existing additional instructions (if any)
-            context.RunConfig.SystemInstructions ??= new SystemInstructionsRunConfig();
-            if (string.IsNullOrEmpty(context.RunConfig.SystemInstructions.Append))
+            var instructions = context.RunConfig.SystemInstructions ?? new SystemInstructionsSettingsOverrides();
+            var existing = instructions.Append.GetValueOrDefault();
+            if (string.IsNullOrEmpty(existing))
             {
-                context.RunConfig.SystemInstructions.Append = planModeInstructions;
+                context.RunConfig.SystemInstructions = instructions with { Append = planModeInstructions };
             }
-            else if (!context.RunConfig.SystemInstructions.Append.Contains("[PLAN MODE ENABLED]"))
+            else if (!existing.Contains("[PLAN MODE ENABLED]"))
             {
                 // Only add if not already present
-                context.RunConfig.SystemInstructions.Append += "\n\n" + planModeInstructions;
+                context.RunConfig.SystemInstructions = instructions with { Append = existing + "\n\n" + planModeInstructions };
             }
 
             _logger?.LogDebug("Injected plan mode instructions for agent {AgentName}", context.AgentName);

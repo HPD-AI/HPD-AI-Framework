@@ -82,9 +82,9 @@ public sealed class AgentRunConfigSnapshotTests
                     StopSequences = ["stop"]
                 })
             },
-            Context = new AgentContextRunConfig
+            Context = new AgentContextSettingsOverrides
             {
-                Properties = new Dictionary<string, object> { ["opaque"] = opaque },
+                Properties = System.Collections.Immutable.ImmutableDictionary.CreateRange(new Dictionary<string, object> { ["opaque"] = opaque }),
                 SharedProperties = new HashSet<string> { "opaque" }
             },
             StructuredOutput = new StructuredOutputOptions { UnionTypes = [typeof(string)] },
@@ -104,8 +104,8 @@ public sealed class AgentRunConfigSnapshotTests
         Assert.Equal(
             source.Clients.Chat.GetValueOrDefault()!.StopSequences.GetValueOrDefault(),
             snapshot.Clients.Chat.GetValueOrDefault()!.StopSequences.GetValueOrDefault());
-        Assert.NotSame(source.Context!.Properties, snapshot.Context!.Properties);
-        Assert.Same(opaque, snapshot.Context.Properties!["opaque"]);
+        Assert.NotSame(source.Context!.Properties.Value, snapshot.Context!.Properties.Value);
+        Assert.Same(opaque, snapshot.Context.Properties.Value!["opaque"]);
         Assert.NotSame(source.StructuredOutput!.UnionTypes, snapshot.StructuredOutput!.UnionTypes);
         // The collapsing overrides are immutable, so the snapshot shares them.
         Assert.Equal(ContainerRecoveryHistoryMode.Preserve, snapshot.Collapsing!.RecoveryHistoryMode.Value);

@@ -115,7 +115,7 @@ public sealed class WorkflowThreadRouteTests : IDisposable
                     sessionId,
                     runConfig: new AgentRunConfig
                     {
-                        Security = new AgentSecurityRunConfig { Approval = AgentApprovalPolicy.AutoApprove }
+                        Security = new AgentSecuritySettingsOverrides { Approval = AgentApprovalPolicy.AutoApprove }
                     }).WaitAsync(Wait);
                 live.AddRange(await DrainUntilAsync(observation, evt => evt is WorkflowCompletedEvent));
             }

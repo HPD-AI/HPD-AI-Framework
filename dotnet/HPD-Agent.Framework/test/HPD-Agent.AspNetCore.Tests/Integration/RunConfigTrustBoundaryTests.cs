@@ -84,9 +84,9 @@ public sealed class RunConfigTrustBoundaryTests : IDisposable
     [Fact]
     public async Task CallerPermissionOverride_DoesNotLetGuardedToolRunWithoutAsking()
     {
-        var outcome = await SubmitAsync(GuardedAgent, Security(new AgentSecurityRunConfig
+        var outcome = await SubmitAsync(GuardedAgent, Security(new AgentSecuritySettingsOverrides
         {
-            PermissionOverrides = [new(new PermissionOverrideSelector(GuardedTool), RequiresPermission: false)]
+            PermissionOverrides = System.Collections.Immutable.ImmutableArray.Create(new PermissionOverride(new PermissionOverrideSelector(GuardedTool), RequiresPermission: false))
         }));
 
         outcome.Should().BeOneOf([Outcome.Refused, Outcome.AskedForPermission],
@@ -169,9 +169,9 @@ public sealed class RunConfigTrustBoundaryTests : IDisposable
     [Fact]
     public async Task CallerTighteningOverride_IsAccepted()
     {
-        var outcome = await SubmitAsync(GuardedAgent, Security(new AgentSecurityRunConfig
+        var outcome = await SubmitAsync(GuardedAgent, Security(new AgentSecuritySettingsOverrides
         {
-            PermissionOverrides = [new(new PermissionOverrideSelector(GuardedTool), RequiresPermission: true)]
+            PermissionOverrides = System.Collections.Immutable.ImmutableArray.Create(new PermissionOverride(new PermissionOverrideSelector(GuardedTool), RequiresPermission: true))
         }));
 
         outcome.Should().Be(Outcome.AskedForPermission, "requiring permission only makes the run stricter");
@@ -229,9 +229,9 @@ public sealed class RunConfigTrustBoundaryTests : IDisposable
         return config;
     }
 
-    private static AgentSecurityRunConfig AutoApprove => new() { Approval = AgentApprovalPolicy.AutoApprove };
+    private static AgentSecuritySettingsOverrides AutoApprove => new() { Approval = AgentApprovalPolicy.AutoApprove };
 
-    private static AgentRunConfig Security(AgentSecurityRunConfig security) => new() { Security = security };
+    private static AgentRunConfig Security(AgentSecuritySettingsOverrides security) => new() { Security = security };
 
     /// <summary>
     /// Sends one message to <paramref name="agentId"/>. Each agent in the chain of <paramref name="subAgentCalls"/>

@@ -30,7 +30,7 @@ internal static class PermissionBindingResolver
         var declaration = ResolveDeclaration(hpd, invocation?.Action);
         var authority = declaration?.Authority ?? $"function/{Uri.EscapeDataString(hpd.Name)}";
         var selector = new PermissionOverrideSelector(hpd.Name, invocation?.Action, authority);
-        var runOverride = PermissionOverrideRegistry.Resolve(runConfig.Security.PermissionOverrides, selector);
+        var runOverride = PermissionOverrideRegistry.Resolve(runConfig.EffectiveSecurity().PermissionOverrides, selector);
         var builderOverride = PermissionOverrideRegistry.Resolve(definitionOverrides, selector);
         var required = runOverride ?? builderOverride ?? declaration?.RequiresPermission == true;
         var source = runOverride is not null ? PermissionBindingSource.RunOverride : builderOverride is not null

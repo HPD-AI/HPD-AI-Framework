@@ -76,31 +76,35 @@ public enum AgentSandboxEscapePolicy
 }
 
 /// <summary>
-/// Independent security controls applied to one agent run.
+/// Independent security controls of one agent run. A run can tighten or restate them; whether it may loosen them is decided where
+/// the run enters (the host's run-security authorization), not by layering.
 /// </summary>
-public sealed record AgentSecurityRunConfig
+/// <remarks>
+/// <see cref="Approval"/> and the sandbox's escape policy are enums, so a layer replaces them (<see cref="Combine.Narrow"/> and
+/// <see cref="Combine.Subset"/> are for lists). <see cref="PermissionOverrides"/> are per-tool decisions that can require or
+/// waive approval, so they are neither a deny list nor an allow list: a later layer's entries follow an earlier layer's, and the
+/// most specific entry wins, a later one winning a tie.
+/// </remarks>
+public sealed record AgentSecuritySettings
 {
     /// <summary>Gets the protected-operation approval policy.</summary>
+    [RunOverridable]
     public AgentApprovalPolicy Approval { get; init; } = AgentApprovalPolicy.ReviewProtectedActions;
 
     /// <summary>Gets how this run treats the host sandbox boundary.</summary>
-    // A document that leaves it out reads as null, which means the default.
-    public AgentSandboxRunConfig Sandbox
-    {
-        get => _sandbox;
-        init => _sandbox = value ?? new();
-    }
-
-    private readonly AgentSandboxRunConfig _sandbox = new();
+    [RunOverridable]
+    public AgentSandboxSettings Sandbox { get; init; } = new();
 
     /// <summary>Gets per-tool permission decisions for this run.</summary>
-    public IReadOnlyList<PermissionOverride>? PermissionOverrides { get; init; }
+    [RunOverridable(Combine.Append)]
+    public ImmutableArray<PermissionOverride> PermissionOverrides { get; init; } = ImmutableArray<PermissionOverride>.Empty;
 }
 
 /// <summary>How one agent run treats the host sandbox. The host decides what the sandbox allows.</summary>
-public sealed record AgentSandboxRunConfig
+public sealed record AgentSandboxSettings
 {
     /// <summary>Gets the behavior when an operation needs more than the sandbox allows.</summary>
+    [RunOverridable]
     public AgentSandboxEscapePolicy Escape { get; init; } = AgentSandboxEscapePolicy.Ask;
 }
 
@@ -169,22 +173,13 @@ public partial class AgentRunConfig
     public bool? EnableParentCommunication { get; set; }
 
     /// <summary>
-    /// Security controls for this run.
+    /// Security controls this run gives. Null means the run chose none; whether a layer chose security is whether it gave it.
+    /// Read the effective value, with library defaults for what is not given, from <see cref="EffectiveSecurity"/>.
     /// </summary>
-    public AgentSecurityRunConfig Security
-    {
-        get => _security;
-        set
-        {
-            _security = value;
-            SecurityAssigned = true;
-        }
-    }
+    public AgentSecuritySettingsOverrides? Security { get; set; }
 
-    private AgentSecurityRunConfig _security = new();
-
-    // Tells Layer whether security was chosen or is only the default.
-    internal bool SecurityAssigned;
+    /// <summary>Gets the effective security controls: what <see cref="Security"/> gives over the library defaults.</summary>
+    public AgentSecuritySettings EffectiveSecurity() => Security?.Apply(new AgentSecuritySettings(), nameof(Security)) ?? new AgentSecuritySettings();
 
     /// <summary>
     /// Provider-created client-family overrides for this run: only what a run may change, so a family's definition-only
@@ -196,19 +191,19 @@ public partial class AgentRunConfig
     internal SubAgentDeclarationCatalogPin? SubAgentCatalogPin { get; set; }
 
     /// <summary>Gets or sets per-run system-instruction behavior.</summary>
-    public SystemInstructionsRunConfig? SystemInstructions { get; set; }
+    public SystemInstructionsSettingsOverrides? SystemInstructions { get; set; }
 
     /// <summary>Gets or sets per-run tool behavior.</summary>
-    public AgentToolsRunConfig? Tools { get; set; }
+    public AgentToolsSettingsOverrides? Tools { get; set; }
 
     /// <summary>Gets or sets per-run context values.</summary>
-    public AgentContextRunConfig? Context { get; set; }
+    public AgentContextSettingsOverrides? Context { get; set; }
 
     /// <summary>Opaque workspace selection resolved and authorized by the host.</summary>
     public AgentWorkspaceReference? Workspace { get; set; }
 
     /// <summary>Gets or sets per-run streaming behavior.</summary>
-    public StreamingRunConfig? Streaming { get; set; }
+    public StreamingSettingsOverrides? Streaming { get; set; }
 
     /// <summary>
     /// Settings for packages whose tools run during this run. They stay in this process: a serialized run config does
@@ -233,7 +228,7 @@ public partial class AgentRunConfig
     /// </summary>
     /// <remarks>
     /// <para>
-    /// <b>UploadStrategy.Auto (default):</b>
+    /// <b>UploadStrategy.Auto (when not set):</b>
     /// Intelligently routes uploads to HostedFileClient if the current provider supports it,
     /// otherwise falls back to IContentStore. Provides best-of-both-worlds behavior.
     /// </para>
@@ -263,7 +258,7 @@ public partial class AgentRunConfig
     /// </code>
     /// </para>
     /// </remarks>
-    public UploadStrategy UploadStrategy { get; set; } = UploadStrategy.Auto;
+    public UploadStrategy? UploadStrategy { get; set; }
 
     #region Voice
 
@@ -284,7 +279,7 @@ public partial class AgentRunConfig
     public CompactionConfigOverrides? Compaction { get; set; }
 
     /// <summary>Optional Goal action restrictions and policy overrides for this execution.</summary>
-    public Goals.GoalRunConfig? Goals { get; set; }
+    public HPD.Agent.Goals.GoalRunSettingsOverrides? Goals { get; set; }
 
     #endregion
 
@@ -301,10 +296,10 @@ public partial class AgentRunConfig
     #region ToolGraph
 
     /// <summary>
-    /// Gets or sets per-run overrides of the agent's ToolGraph limits. Null means use the agent's
+    /// Gets or sets per-run overrides of the agent's ToolGraph limits, approval-wait accounting and excluded tools. Null means use the agent's
     /// <see cref="AgentConfig.ToolGraph"/>; a run of an agent that does not use ToolGraph cannot set it.
     /// </summary>
-    public ToolGraphRunPolicy? ToolGraph { get; set; }
+    public ToolGraphConfigOverrides? ToolGraph { get; set; }
 
     #endregion
 

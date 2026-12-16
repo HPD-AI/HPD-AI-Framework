@@ -1,8 +1,10 @@
+using System.Collections.Immutable;
+
 namespace HPD.Agent;
 
 /// <summary>
 /// How an agent runs ToolGraph plans: the limits of one plan. Set it with
-/// <see cref="AgentConfigToolGraphExtensions.WithToolGraph"/>; override it per run with <see cref="AgentRunConfig.ToolGraph"/>.
+/// <see cref="AgentConfigToolGraphExtensions.WithToolGraph"/>; override its run-overridable limits per run with <see cref="AgentRunConfig.ToolGraph"/> (<see cref="ToolGraphConfigOverrides"/>).
 /// </summary>
 /// <remarks>
 /// Plain serializable data: the <c>toolGraph</c> section of an agent definition.
@@ -10,15 +12,18 @@ namespace HPD.Agent;
 public sealed record ToolGraphConfig
 {
     /// <summary>The most tool calls one plan may make. Default: 64.</summary>
+    [RunOverridable]
     public int MaxSteps { get; init; } = 64;
 
     /// <summary>The most tool calls of one plan that run at once. Default: 4.</summary>
+    [RunOverridable]
     public int MaxConcurrency { get; init; } = 4;
 
     /// <summary>The default of <see cref="Timeout"/>: 30 minutes. A plan that sets no <c>timeout</c> asks for 5 minutes and is held to this ceiling.</summary>
     public static readonly TimeSpan DefaultTimeout = TimeSpan.FromMinutes(30);
 
     /// <summary>The ceiling of how long one plan may run. Default: <see cref="DefaultTimeout"/>.</summary>
+    [RunOverridable]
     public TimeSpan Timeout { get; init; } = DefaultTimeout;
 
     /// <summary>
@@ -26,6 +31,7 @@ public sealed record ToolGraphConfig
     /// deadline is paused while any call of the plan waits for an approval (048 9.10), so a person answering slowly does not time
     /// the plan out. The calls' own per-call timeouts are not affected either way.
     /// </summary>
+    [RunOverridable]
     public bool CountApprovalWaits { get; init; }
 
     /// <summary>
@@ -47,13 +53,17 @@ public sealed record ToolGraphConfig
     /// </summary>
     public bool IncludeMathOperators { get; init; }
 
-    /// <summary>Tool names a plan may not call, besides <c>execute_tool_graph</c> and <c>Parent</c>. Default: none.</summary>
-    public IReadOnlyList<string>? ExcludedTools { get; init; }
+    /// <summary>
+    /// Tool names a plan may not call, besides <c>execute_tool_graph</c> and <c>Parent</c>. Default: none. A deny list: a run can
+    /// add names and cannot drop one the agent or an earlier layer set (<see cref="Combine.Narrow"/>).
+    /// </summary>
+    [RunOverridable(Combine.Narrow)]
+    public ImmutableArray<string> ExcludedTools { get; init; } = ImmutableArray<string>.Empty;
 
     /// <summary>The problems with these settings, each naming its member under <paramref name="path"/>.</summary>
     internal IEnumerable<string> Validate(string path)
     {
-        if (ExcludedTools is { } excluded && excluded.Any(string.IsNullOrWhiteSpace))
+        if (!ExcludedTools.IsDefault && ExcludedTools.Any(string.IsNullOrWhiteSpace))
             yield return $"{path}.ExcludedTools must not contain empty names.";
         if (MaxSteps <= 0)
             yield return $"{path}.MaxSteps must be positive.";
@@ -65,39 +75,9 @@ public sealed record ToolGraphConfig
 }
 
 /// <summary>
-/// One run's overrides of the agent's <see cref="ToolGraphConfig"/>. A null member keeps the agent's value. A run of
-/// an agent that does not use ToolGraph cannot set it.
+/// One run's overrides of the agent's <see cref="ToolGraphConfig"/>: its limits, approval-wait accounting and extra excluded tools.
+/// Generated from the <c>[RunOverridable]</c> members of the record. A run of an agent that does not use ToolGraph cannot set it.
 /// </summary>
-public sealed record ToolGraphRunPolicy
-{
-    /// <summary>Overrides <see cref="ToolGraphConfig.MaxSteps"/>.</summary>
-    public int? MaxSteps { get; init; }
-
-    /// <summary>Overrides <see cref="ToolGraphConfig.MaxConcurrency"/>.</summary>
-    public int? MaxConcurrency { get; init; }
-
-    /// <summary>Overrides <see cref="ToolGraphConfig.Timeout"/>.</summary>
-    public TimeSpan? Timeout { get; init; }
-
-    internal ToolGraphConfig Resolve(ToolGraphConfig defaults)
-    {
-        ArgumentNullException.ThrowIfNull(defaults);
-        return defaults with
-        {
-            MaxSteps = MaxSteps ?? defaults.MaxSteps,
-            MaxConcurrency = MaxConcurrency ?? defaults.MaxConcurrency,
-            Timeout = Timeout ?? defaults.Timeout
-        };
-    }
-
-    /// <summary>The problems with these overrides, each naming its member under <paramref name="path"/>.</summary>
-    internal IEnumerable<string> Validate(string path)
-    {
-        if (MaxSteps is <= 0)
-            yield return $"{path}.MaxSteps must be positive.";
-        if (MaxConcurrency is <= 0)
-            yield return $"{path}.MaxConcurrency must be positive.";
-        if (Timeout is { } timeout && timeout <= TimeSpan.Zero)
-            yield return $"{path}.Timeout must be positive.";
-    }
-}
+/// <remarks>This declaration exists only so the source-generated JSON contexts of this assembly can see the type.</remarks>
+[System.Text.Json.Serialization.JsonConverter(typeof(ConfigOverridesJsonConverter<ToolGraphConfigOverrides>))]
+public sealed partial record ToolGraphConfigOverrides;

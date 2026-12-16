@@ -70,15 +70,16 @@ public static class RunSecurityLoosenings
         return found;
     }
 
-    private static void AddSecurity(AgentSecurityRunConfig? security, string path, List<RunSecurityLoosening> found)
+    private static void AddSecurity(AgentSecuritySettingsOverrides? security, string path, List<RunSecurityLoosening> found)
     {
         if (security is null)
             return;
-        if (security.Approval != AgentApprovalPolicy.ReviewProtectedActions)
-            found.Add(new($"{path}.approval", $"approval policy '{security.Approval}'"));
-        if (security.PermissionOverrides is { } overrides)
+        if (security.Approval.IsSpecified && security.Approval.Value != AgentApprovalPolicy.ReviewProtectedActions)
+            found.Add(new($"{path}.approval", $"approval policy '{security.Approval.Value}'"));
+        if (security.PermissionOverrides.IsSpecified && !security.PermissionOverrides.Value.IsDefaultOrEmpty)
         {
-            for (var index = 0; index < overrides.Count; index++)
+            var overrides = security.PermissionOverrides.Value;
+            for (var index = 0; index < overrides.Length; index++)
             {
                 if (overrides[index] is { RequiresPermission: false } value)
                     found.Add(new(
@@ -97,5 +98,25 @@ public static class RunSecurityLoosenings
             $"Run settings from {context.Source} cannot make security looser: {first.Path} sets {first.Setting}. " +
             "Callers outside the host may only make security stricter. A host that lets them loosen it registers an " +
             $"{nameof(IRunSecurityLooseningAuthorizer)}.");
+    }
+}
+
+/// <summary>The rules of <see cref="AgentSecuritySettings"/> that relate its members, checked on an effective value.</summary>
+internal static class RunSecurityRules
+{
+    /// <summary>The problems with these settings, each naming its member under <paramref name="path"/>.</summary>
+    internal static IReadOnlyList<string> Validate(AgentSecuritySettings security, string path)
+    {
+        var errors = new List<string>();
+        if (!Enum.IsDefined(security.Approval))
+            errors.Add($"{path}.Approval is not a known approval policy.");
+        if (!Enum.IsDefined(security.Sandbox.Escape))
+            errors.Add($"{path}.Sandbox.Escape is not a known sandbox escape policy.");
+        for (var index = 0; index < security.PermissionOverrides.Length; index++)
+        {
+            try { security.PermissionOverrides[index].Selector.Validate(); }
+            catch (ArgumentException exception) { errors.Add($"{path}.PermissionOverrides[{index}]: {exception.Message}"); }
+        }
+        return errors;
     }
 }

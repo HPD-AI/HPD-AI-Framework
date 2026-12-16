@@ -5,7 +5,7 @@ namespace HPD.Agent;
 /// <summary>Methods that write an agent definition's per-function permission decisions (<see cref="AgentConfig.Permissions"/>).</summary>
 /// <remarks>
 /// The decisions are definition data read by the permission middleware from the calling agent's definition, so they
-/// apply to this agent only. A run's <see cref="AgentSecurityRunConfig.PermissionOverrides"/> take precedence.
+/// apply to this agent only. A run's <see cref="AgentSecuritySettings.PermissionOverrides"/> take precedence.
 /// </remarks>
 public static class AgentConfigPermissionExtensions
 {

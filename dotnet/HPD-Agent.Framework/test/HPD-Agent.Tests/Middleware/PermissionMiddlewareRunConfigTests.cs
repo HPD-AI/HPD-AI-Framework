@@ -23,7 +23,7 @@ public class PermissionMiddlewareRunConfigTests
             function,
             new AgentRunConfig
             {
-                Security = new AgentSecurityRunConfig
+                Security = new AgentSecuritySettingsOverrides
                 {
                     Approval = AgentApprovalPolicy.AutoApprove
                 }
@@ -44,8 +44,8 @@ public class PermissionMiddlewareRunConfigTests
             function,
             new AgentRunConfig
             {
-                Security = new AgentSecurityRunConfig { PermissionOverrides =
-                    [new(new("SensitiveTool"), RequiresPermission: false)] }
+                Security = new AgentSecuritySettingsOverrides { PermissionOverrides =
+                    System.Collections.Immutable.ImmutableArray.Create(new PermissionOverride(new PermissionOverrideSelector("SensitiveTool"), RequiresPermission: false)) }
             });
 
         context.ResolvedFunction = middleware.ResolveFunction(function, null, context.RunConfig, agentConfig: null);
@@ -67,8 +67,8 @@ public class PermissionMiddlewareRunConfigTests
             function,
             new AgentRunConfig
             {
-                Security = new AgentSecurityRunConfig { PermissionOverrides =
-                    [new(new("NormallyRequiredByBuilder"), RequiresPermission: false)] }
+                Security = new AgentSecuritySettingsOverrides { PermissionOverrides =
+                    System.Collections.Immutable.ImmutableArray.Create(new PermissionOverride(new PermissionOverrideSelector("NormallyRequiredByBuilder"), RequiresPermission: false)) }
             });
 
         context.ResolvedFunction = middleware.ResolveFunction(function, null, context.RunConfig, agentConfig: definition);
@@ -88,8 +88,8 @@ public class PermissionMiddlewareRunConfigTests
             function,
             new AgentRunConfig
             {
-                Security = new AgentSecurityRunConfig { PermissionOverrides =
-                    [new(new("MissingTool"), RequiresPermission: true)] }
+                Security = new AgentSecuritySettingsOverrides { PermissionOverrides =
+                    System.Collections.Immutable.ImmutableArray.Create(new PermissionOverride(new PermissionOverrideSelector("MissingTool"), RequiresPermission: true)) }
             });
 
         context.ResolvedFunction = middleware.ResolveFunction(function, null, context.RunConfig, agentConfig: null);

@@ -172,10 +172,10 @@ public sealed class ExecuteCommandTests : IDisposable
     {
         var runner = new FakeProcessProvider();
         var runConfig = CreateWorkspaceRunConfig();
-        runConfig.Security = new AgentSecurityRunConfig
+        runConfig.Security = new AgentSecuritySettingsOverrides
         {
             Approval = AgentApprovalPolicy.AutoApprove,
-            Sandbox = new AgentSandboxRunConfig { Escape = AgentSandboxEscapePolicy.Deny }
+            Sandbox = new AgentSandboxSettingsOverrides { Escape = AgentSandboxEscapePolicy.Deny }
         };
 
         await CodingHarnessTestFactory.Create().ExecuteCommandCore(
@@ -413,10 +413,10 @@ public sealed class ExecuteCommandTests : IDisposable
         {
             var runner = new FakeProcessProvider();
             var runConfig = CreateWorkspaceRunConfig(_tempRoot);
-            runConfig.Security = new AgentSecurityRunConfig
+            runConfig.Security = new AgentSecuritySettingsOverrides
             {
                 Approval = AgentApprovalPolicy.AutoApprove,
-                Sandbox = new AgentSandboxRunConfig { Escape = AgentSandboxEscapePolicy.Deny }
+                Sandbox = new AgentSandboxSettingsOverrides { Escape = AgentSandboxEscapePolicy.Deny }
             };
 
             var result = await CodingHarnessTestFactory.Create().ExecuteCommandCore(

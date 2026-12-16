@@ -1,8 +1,10 @@
+using System.Text.Json.Serialization;
+
 namespace HPD.Agent.Permissions;
 
 /// <summary>
 /// Resolves and validates permission overrides: an agent definition's
-/// (<see cref="AgentConfig.Permissions"/>) and a run's (<see cref="AgentSecurityRunConfig.PermissionOverrides"/>).
+/// (<see cref="AgentConfig.Permissions"/>) and a run's (<see cref="AgentSecuritySettings.PermissionOverrides"/>).
 /// </summary>
 internal static class PermissionOverrideRegistry
 {
@@ -41,6 +43,7 @@ internal static class PermissionOverrideRegistry
 }
 
 /// <summary>Identifies one generated permission declaration without concatenated security keys.</summary>
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record PermissionOverrideSelector(string? FunctionName = null, string? Action = null, string? Authority = null)
 {
     internal int Specificity => Authority is not null ? Action is not null ? 3 : 2 : Action is not null ? 1 : 0;
@@ -59,5 +62,12 @@ public sealed record PermissionOverrideSelector(string? FunctionName = null, str
     }
 }
 
-/// <summary>Pairs one typed override selector with its required/not-required decision.</summary>
-public sealed record PermissionOverride(PermissionOverrideSelector Selector, bool RequiresPermission);
+/// <summary>
+/// Pairs one typed override selector with its required/not-required decision. A run replaces an entry as a whole, and a document
+/// that misspells a member or leaves one out is refused, so a typo cannot waive an approval.
+/// </summary>
+[WholeValue]
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+public sealed record PermissionOverride(
+    [property: JsonRequired] PermissionOverrideSelector Selector,
+    [property: JsonRequired] bool RequiresPermission);

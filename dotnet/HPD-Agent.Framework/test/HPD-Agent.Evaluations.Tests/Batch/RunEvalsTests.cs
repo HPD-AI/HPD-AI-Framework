@@ -34,9 +34,9 @@ public sealed class RunEvalsTests
                 Override = ClientOverride<IChatClient>.Borrow(agent.Client),
                 ModelName = "gpt-test"
             }) },
-            Context = new AgentContextRunConfig
+            Context = new AgentContextSettingsOverrides
             {
-                Properties = new Dictionary<string, object> { ["tenant"] = "alpha" }
+                Properties = System.Collections.Immutable.ImmutableDictionary.CreateRange(new Dictionary<string, object> { ["tenant"] = "alpha" })
             },
         };
 
@@ -52,7 +52,7 @@ public sealed class RunEvalsTests
         agent.Configs[0].Clients.Chat.GetValueOrDefault()!.Provider.GetValueOrDefault()!.Key.Should().Be("openai");
         agent.Configs[0].Clients.Chat.GetValueOrDefault()!.ModelName.GetValueOrDefault().Should().Be("gpt-test");
         agent.Configs[0].Evaluations.Should().BeOfType<EvaluationRunConfig>();
-        agent.Configs[0].Context!.Properties.Should().ContainKey("tenant");
+        agent.Configs[0].Context!.Properties.Value.Should().ContainKey("tenant");
 
         var reportCase = report.Cases.Should().ContainSingle().Subject;
         reportCase.ProviderKey.Should().Be("openai");

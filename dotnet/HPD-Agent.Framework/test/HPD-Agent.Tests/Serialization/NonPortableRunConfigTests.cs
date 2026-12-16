@@ -2,6 +2,7 @@ using System.Reflection;
 using System.Text.Json.Serialization;
 using HPD.Agent.Providers;
 using HPD.Agent.Serialization;
+using HPD.Events;
 using Microsoft.Extensions.AI;
 
 namespace HPD.Agent.Tests.Serialization;
@@ -17,11 +18,12 @@ public sealed class NonPortableRunConfigTests
         {
             if (IsIgnored(property))
                 ignored.Add(Camel(property.Name));
-            else if (property.PropertyType.IsClass
-                     && property.PropertyType.Namespace == typeof(AgentRunConfig).Namespace
-                     && property.PropertyType.Name.EndsWith("RunConfig", StringComparison.Ordinal))
+            else if (property.PropertyType.Name.EndsWith("SettingsOverrides", StringComparison.Ordinal)
+                     && property.PropertyType.Assembly.GetType(
+                         property.PropertyType.Namespace + "." + property.PropertyType.Name[..^"Overrides".Length]) is { } settings)
             {
-                foreach (var nested in PublicProperties(property.PropertyType))
+                // A run-only concern is declared once, on its settings record; the process-local members are marked there.
+                foreach (var nested in PublicProperties(settings))
                     if (IsIgnored(nested))
                         ignored.Add($"{Camel(property.Name)}.{Camel(nested.Name)}");
             }
@@ -46,7 +48,7 @@ public sealed class NonPortableRunConfigTests
             Messages = [new ChatMessage(ChatRole.User, "hi")],
             RunConfig = new AgentRunConfig
             {
-                Streaming = new StreamingRunConfig { Callback = static _ => Task.CompletedTask }
+                Streaming = new StreamingSettingsOverrides { Callback = (Func<AgentEvent, Task>)(static _ => Task.CompletedTask) }
             }
         };
 
@@ -67,7 +69,7 @@ public sealed class NonPortableRunConfigTests
                 new SubAgentRunConfig
                 {
                     Target = SubAgentTarget.All,
-                    Context = new AgentContextRunConfig { SharedProperties = new HashSet<string> { "x" } }
+                    Context = new AgentContextSettingsOverrides { SharedProperties = new HashSet<string> { "x" } }
                 }
             ]
         };
@@ -84,7 +86,7 @@ public sealed class NonPortableRunConfigTests
         var input = new UserMessagesInputEvent
         {
             Messages = [new ChatMessage(ChatRole.User, "hi")],
-            RunConfig = new AgentRunConfig { Streaming = new StreamingRunConfig() }
+            RunConfig = new AgentRunConfig { Streaming = new StreamingSettingsOverrides() }
         };
 
         Assert.Contains("\"runConfig\"", codec.Serialize(input));

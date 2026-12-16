@@ -178,23 +178,23 @@ internal sealed record WorkflowRunSettings(
         var defaults = AgentRunConfig.Layer(workflow, node);
         var overrides = AgentRunConfig.Layer([.. entries.Select(entry => entry.Config)]);
         var config = AgentRunConfig.Layer(workflow, node, overrides);
-        var security = defaults.Security;
+        var security = defaults.EffectiveSecurity();
         foreach (var entry in entries)
         {
             // Every entry that assigns security merges, auto-approval included: an entry's approval policy wins, but
             // it never lifts a sandbox denial or drops the permission overrides beneath it.
-            if (!entry.Config.SecurityAssigned)
+            if (entry.Config.Security is null)
                 continue;
 
-            var next = entry.Config.Security;
+            var next = entry.Config.EffectiveSecurity();
             security = next with
             {
                 Sandbox = security.Sandbox.Escape == AgentSandboxEscapePolicy.Deny ? security.Sandbox : next.Sandbox,
-                PermissionOverrides = next.PermissionOverrides is { Count: > 0 } permissions
-                    ? [.. (security.PermissionOverrides ?? []), .. permissions]
+                PermissionOverrides = next.PermissionOverrides.Length > 0
+                    ? security.PermissionOverrides.AddRange(next.PermissionOverrides)
                     : security.PermissionOverrides
             };
-            config.Security = security;
+            config.Security = AgentSecuritySettingsOverrides.FromDefinition(security);
         }
 
         return config;

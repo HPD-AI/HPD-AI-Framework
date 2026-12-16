@@ -52,6 +52,23 @@ public static class ConfigJson
     /// <summary>Writes a whole-value setting (<see cref="WholeValueAttribute"/>) through the assembly's JSON context.</summary>
     public static void WriteWhole<T>(Utf8JsonWriter writer, T value) where T : class
         => JsonSerializer.SerializeToElement(value, typeof(T), Serialization.AgentEventJsonContext.Default).WriteTo(writer);
+    /// <summary>Writes a free-form JSON value: JSON elements and nodes, strings, booleans, numbers and null. Anything else is a live object that has no wire form.</summary>
+    public static void WriteObject(Utf8JsonWriter writer, object? value)
+    {
+        switch (value)
+        {
+            case null: writer.WriteNullValue(); break;
+            case JsonElement element: element.WriteTo(writer); break;
+            case System.Text.Json.Nodes.JsonNode node: node.WriteTo(writer); break;
+            case string text: writer.WriteStringValue(text); break;
+            case bool flag: writer.WriteBooleanValue(flag); break;
+            case int number: writer.WriteNumberValue(number); break;
+            case long number: writer.WriteNumberValue(number); break;
+            case double number: writer.WriteNumberValue(number); break;
+            case decimal number: writer.WriteNumberValue(number); break;
+            default: throw new JsonException($"A value of type '{value.GetType()}' has no JSON form.");
+        }
+    }
     public static ImmutableArray<T> Array<T>(JsonElement value, Func<JsonElement, string, T> read, string path)
     {
         var builder = ImmutableArray.CreateBuilder<T>(); var index = 0;

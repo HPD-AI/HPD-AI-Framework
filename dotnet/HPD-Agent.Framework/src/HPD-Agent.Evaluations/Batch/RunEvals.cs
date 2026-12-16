@@ -595,7 +595,7 @@ public static class RunEvals
             Metrics = source.Metrics,
             StopKind = source.StopKind,
             GroundTruth = source.GroundTruth ?? groundTruth,
-            ExperimentContext = source.ExperimentContext ?? runConfig.Context?.Properties,
+            ExperimentContext = source.ExperimentContext ?? runConfig.Context?.Properties.GetValueOrDefault(),
         };
     }
 

@@ -189,7 +189,7 @@ public sealed class PermissionMiddleware : IAgentMiddleware
                 "PermissionPersistenceUnavailable: reusable approval is unavailable.",
                 PermissionDeniedBehavior.ReturnToModel).ConfigureAwait(false);
         }
-        if (runConfig.Security.Approval == AgentApprovalPolicy.AutoApprove)
+        if (runConfig.EffectiveSecurity().Approval == AgentApprovalPolicy.AutoApprove)
             return await Resolve(PermissionDecisionKind.Allow, null, PermissionGrantSource.HostAutoApprove).ConfigureAwait(false);
         PermissionChoice selected;
         PermissionDeniedBehavior? deniedBehaviorOverride = null;

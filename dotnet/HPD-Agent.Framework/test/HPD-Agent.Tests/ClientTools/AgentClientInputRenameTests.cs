@@ -11,15 +11,15 @@ namespace HPD.Agent.Tests.ClientTools;
 /// </summary>
 public class AgentClientInputRenameTests
 {
-    // ── 7.1  AgentToolsRunConfig.ClientInput is typed AgentClientInput ─────────
+    // ── 7.1  AgentToolsSettingsOverrides.ClientInput is typed AgentClientInput ─────────
 
     [Fact]
     public void AgentToolsRunConfig_ClientInput_IsTyped_AgentClientInput()
     {
-        var prop = typeof(AgentToolsRunConfig).GetProperty(nameof(AgentToolsRunConfig.ClientInput));
+        var prop = typeof(AgentToolsSettingsOverrides).GetProperty(nameof(AgentToolsSettingsOverrides.ClientInput));
 
         prop.Should().NotBeNull();
-        prop!.PropertyType.Should().Be(typeof(AgentClientInput),
+        prop!.PropertyType.Should().Be(typeof(OverrideValue<AgentClientInput>),
             "ClientInput must be AgentClientInput, not the old AgentRunInput");
     }
 
@@ -35,10 +35,10 @@ public class AgentClientInputRenameTests
 
         var config = new AgentRunConfig
         {
-            Tools = new AgentToolsRunConfig { ClientInput = input }
+            Tools = new AgentToolsSettingsOverrides { ClientInput = input }
         };
 
-        config.Tools.ClientInput.Should().BeSameAs(input);
+        config.Tools!.ClientInput.Value.Should().BeSameAs(input);
     }
 
     // ── 7.3  AgentClientInput type exists and AgentRunInput does not ──────────

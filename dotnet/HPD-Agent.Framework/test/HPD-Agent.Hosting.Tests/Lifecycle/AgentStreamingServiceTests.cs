@@ -61,12 +61,12 @@ public sealed class AgentStreamingServiceTests : IAsyncLifetime
                 },
                 ModelName = "model-1"
             }) },
-            Context = new AgentContextRunConfig
+            Context = new AgentContextSettingsOverrides
             {
-                Properties = new Dictionary<string, object>
+                Properties = System.Collections.Immutable.ImmutableDictionary.CreateRange(new Dictionary<string, object>
                 {
                     ["workspace"] = workspaceOverride
-                }
+                })
             }
         };
         var input = new UserMessagesInputEvent { Messages = [new ChatMessage(ChatRole.User, "run tests")],
@@ -91,8 +91,8 @@ public sealed class AgentStreamingServiceTests : IAsyncLifetime
         messages.ThreadExecutionId.Should().Be("route-run");
         messages.ClientInputId.Should().Be("client-input-1");
         messages.RunConfig.Should().BeSameAs(runConfig);
-        messages.RunConfig!.Context!.Properties.Should().ContainKey("workspace");
-        messages.RunConfig.Context.Properties!["workspace"].Should().BeSameAs(workspaceOverride);
+        messages.RunConfig!.Context!.Properties.Value.Should().ContainKey("workspace");
+        messages.RunConfig.Context.Properties.Value!["workspace"].Should().BeSameAs(workspaceOverride);
     }
 
     [Fact]

@@ -16,14 +16,14 @@ public sealed class AgentContextSnapshotTests
         var source = Config(nested);
         var first = AgentRunConfigSnapshot.Capture(source, null)!;
         var second = AgentRunConfigSnapshot.Capture(source, null)!;
-        var firstData = Assert.IsType<Dictionary<string, object>>(first.Context!.Properties!["value"]);
+        var firstData = Assert.IsType<Dictionary<string, object>>(first.Context!.Properties.Value!["value"]);
         var firstList = Assert.IsType<List<object>>(firstData["items"]);
         Assert.IsType<string[]>(firstList[0])[0] = "changed";
         ((JsonNode)firstData["json"])["allowed"]![0] = "write";
 
         foreach (var other in new[] { source, second })
         {
-            var data = (Dictionary<string, object>)other.Context!.Properties!["value"];
+            var data = (Dictionary<string, object>)other.Context!.Properties.Value!["value"];
             Assert.Equal("evidence", ((string[])((List<object>)data["items"])[0])[0]);
             Assert.Equal("read", ((JsonNode)data["json"])["allowed"]![0]!.GetValue<string>());
         }
@@ -35,7 +35,7 @@ public sealed class AgentContextSnapshotTests
         AgentRunConfig snapshot;
         using (var document = JsonDocument.Parse("{\"root\":\"evidence\"}"))
             snapshot = AgentRunConfigSnapshot.Capture(Config(document.RootElement), null)!;
-        Assert.Equal("evidence", ((JsonElement)snapshot.Context!.Properties!["value"]).GetProperty("root").GetString());
+        Assert.Equal("evidence", ((JsonElement)snapshot.Context!.Properties.Value!["value"]).GetProperty("root").GetString());
     }
 
     [Fact]
@@ -55,11 +55,11 @@ public sealed class AgentContextSnapshotTests
     {
         var service = new object();
         var source = Config(service);
-        source.Context!.SharedProperties = new HashSet<string> { "value" };
+        source.Context = source.Context! with { SharedProperties = new HashSet<string> { "value" } };
         var first = AgentRunConfigSnapshot.Capture(source, null)!;
         var second = AgentRunConfigSnapshot.Capture(first, null)!;
-        Assert.Same(service, second.Context!.Properties!["value"]);
-        Assert.NotSame(source.Context.SharedProperties, first.Context!.SharedProperties);
+        Assert.Same(service, second.Context!.Properties.Value!["value"]);
+        Assert.NotSame(source.Context.SharedProperties.Value, first.Context!.SharedProperties.Value);
     }
 
     [Fact]
@@ -69,8 +69,8 @@ public sealed class AgentContextSnapshotTests
         var source = Config(metadata);
         var first = AgentRunConfigSnapshot.Capture(source, null)!;
         var second = AgentRunConfigSnapshot.Capture(source, null)!;
-        Assert.IsType<Metadata>(first.Context!.Properties!["value"]).Value = "changed";
-        Assert.Equal("original", Assert.IsType<Metadata>(second.Context!.Properties!["value"]).Value);
+        Assert.IsType<Metadata>(first.Context!.Properties.Value!["value"]).Value = "changed";
+        Assert.Equal("original", Assert.IsType<Metadata>(second.Context!.Properties.Value!["value"]).Value);
         Assert.Equal("original", metadata.Value);
     }
 
@@ -79,7 +79,7 @@ public sealed class AgentContextSnapshotTests
     {
         var immutable = new ImmutableValue("read");
         var snapshot = AgentRunConfigSnapshot.Capture(Config(immutable), null)!;
-        Assert.Same(immutable, snapshot.Context!.Properties!["value"]);
+        Assert.Same(immutable, snapshot.Context!.Properties.Value!["value"]);
     }
 
     [Fact]
@@ -87,7 +87,7 @@ public sealed class AgentContextSnapshotTests
     {
         var source = Config(new Dictionary<string, object>(StringComparer.OrdinalIgnoreCase) { ["Read"] = true });
         var snapshot = AgentRunConfigSnapshot.Capture(source, null)!;
-        var dictionary = Assert.IsType<Dictionary<string, object>>(snapshot.Context!.Properties!["value"]);
+        var dictionary = Assert.IsType<Dictionary<string, object>>(snapshot.Context!.Properties.Value!["value"]);
         Assert.True((bool)dictionary["READ"]);
     }
 
@@ -112,7 +112,7 @@ public sealed class AgentContextSnapshotTests
 
     private static AgentRunConfig Config(object value) => new()
     {
-        Context = new() { Properties = new Dictionary<string, object> { ["value"] = value } }
+        Context = new AgentContextSettingsOverrides { Properties = System.Collections.Immutable.ImmutableDictionary.CreateRange(new Dictionary<string, object> { ["value"] = value }) }
     };
 
     private sealed class InvalidSnapshot : IAgentContextSnapshotValue

@@ -293,15 +293,15 @@ public sealed class ToolGraphToolTests
         var config = new ToolGraphConfig();
         Assert.False(config.FullSchema);
         Assert.False(config.IncludeMathOperators);
-        Assert.Null(config.ExcludedTools);
+        Assert.True(config.ExcludedTools.IsEmpty);
         Assert.Equal(ToolGraphConfig.DefaultTimeout, config.Timeout);
         Assert.Equal(TimeSpan.FromMinutes(30), ToolGraphConfig.DefaultTimeout);
 
         var set = config with { FullSchema = true, IncludeMathOperators = true, ExcludedTools = ["Danger"] };
-        var run = new ToolGraphRunPolicy { MaxSteps = 3 }.Resolve(set);
+        var run = new ToolGraphConfigOverrides { MaxSteps = 3 }.Apply(set);
         Assert.True(run.FullSchema);
         Assert.True(run.IncludeMathOperators);
-        Assert.Equal(["Danger"], run.ExcludedTools);
+        Assert.Equal(["Danger"], run.ExcludedTools.ToArray());
         Assert.Equal(3, run.MaxSteps);
         Assert.Contains(
             "ExcludedTools",

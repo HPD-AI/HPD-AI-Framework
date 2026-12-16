@@ -393,7 +393,7 @@ public class AgentConfigWithToolTests
             Messages = [new ChatMessage(ChatRole.User, "Please escalate this.")],
             SessionId = first.SessionId,
             ThreadId = first.ThreadId,
-            RunConfig = new AgentRunConfig { Security = new AgentSecurityRunConfig { Approval = AgentApprovalPolicy.AutoApprove } }
+            RunConfig = new AgentRunConfig { Security = new AgentSecuritySettingsOverrides { Approval = AgentApprovalPolicy.AutoApprove } }
         };
         if (cancelAfterFunction)
         {

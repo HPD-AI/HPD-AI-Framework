@@ -55,7 +55,7 @@ public sealed class CodingAgentShutdownTests
         var sessionId = (await runtime.CreateSessionAsync()).SessionId;
         var run = agent.RunAsync("activate-coding", sessionId, runConfig: new AgentRunConfig
         {
-            Security = new AgentSecurityRunConfig { Approval = AgentApprovalPolicy.AutoApprove },
+            Security = new AgentSecuritySettingsOverrides { Approval = AgentApprovalPolicy.AutoApprove },
         });
         await await Task.WhenAny(run, client.BlockedAfterExpansion.Task.WaitAsync(TimeSpan.FromSeconds(10)));
 

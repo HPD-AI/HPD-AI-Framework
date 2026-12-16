@@ -363,16 +363,16 @@ public class DtoSerializationTests
                     Temperature = 0.7,
                     MaxOutputTokens = 4000
                 }) },
-                SystemInstructions = new SystemInstructionsRunConfig { Append = "Be concise" },
-                Context = new AgentContextRunConfig
+                SystemInstructions = new SystemInstructionsSettingsOverrides { Append = "Be concise" },
+                Context = new AgentContextSettingsOverrides
                 {
-                    Properties = new Dictionary<string, object> { ["key"] = "value" }
+                    Properties = System.Collections.Immutable.ImmutableDictionary.CreateRange(new Dictionary<string, object> { ["key"] = "value" })
                 },
-                Security = new AgentSecurityRunConfig
+                Security = new AgentSecuritySettingsOverrides
                 {
-                    PermissionOverrides = [new(new("file_write"), RequiresPermission: true)]
+                    PermissionOverrides = System.Collections.Immutable.ImmutableArray.Create(new PermissionOverride(new("file_write"), RequiresPermission: true))
                 },
-                Streaming = new StreamingRunConfig { CoalesceDeltas = true }
+                Streaming = new StreamingSettingsOverrides { CoalesceDeltas = true }
             }
         };
 
@@ -392,11 +392,11 @@ public class DtoSerializationTests
         deserialized.RunConfig.Clients.Chat.GetValueOrDefault()!.Temperature.GetValueOrDefault().Should().Be(0.7);
         deserialized.RunConfig.Clients.Chat.GetValueOrDefault()!.MaxOutputTokens.GetValueOrDefault().Should().Be(4000);
         deserialized.RunConfig.Clients.Chat.GetValueOrDefault()!.ModelName.GetValueOrDefault().Should().Be("claude-sonnet-4-5");
-        deserialized.RunConfig.SystemInstructions!.Append.Should().Be("Be concise");
-        deserialized.RunConfig.Context!.Properties.Should().ContainKey("key");
-        deserialized.RunConfig.Security.PermissionOverrides.Should()
+        deserialized.RunConfig.SystemInstructions!.Append.Value.Should().Be("Be concise");
+        deserialized.RunConfig.Context!.Properties.Value.Should().ContainKey("key");
+        deserialized.RunConfig.EffectiveSecurity().PermissionOverrides.Should()
             .ContainSingle(value => value.Selector.FunctionName == "file_write");
-        deserialized.RunConfig.Streaming!.CoalesceDeltas.Should().BeTrue();
+        deserialized.RunConfig.Streaming!.CoalesceDeltas.Value.Should().BeTrue();
     }
 
     [Fact]

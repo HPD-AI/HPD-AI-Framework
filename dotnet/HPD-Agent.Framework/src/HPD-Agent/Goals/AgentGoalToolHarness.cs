@@ -19,7 +19,7 @@ public sealed class AgentGoalToolHarness
         FunctionExecutionContext context)
     {
         ArgumentNullException.ThrowIfNull(operation);
-        CheckAccess(operation, context.RunConfig.Goals?.ToolAccess ?? GoalToolAccess.All);
+        CheckAccess(operation, context.RunConfig.Goals?.ToolAccess.GetValueOrDefault() ?? GoalToolAccess.All);
         var state = context.Analyze(s => s.MiddlewareState.GetState<GoalPersistentState>(GoalPersistence.StateKey)) ?? new();
         if (state.Current is { } current) GoalTransitions.Validate(current);
         if (operation is GetGoalAction)

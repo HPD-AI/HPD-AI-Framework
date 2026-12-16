@@ -70,7 +70,7 @@ public sealed class WorkflowClientBorrowingTests
             (await runtime.CreateSessionAsync()).SessionId,
             runConfig: new AgentRunConfig
             {
-                Security = new AgentSecurityRunConfig { Approval = AgentApprovalPolicy.AutoApprove },
+                Security = new AgentSecuritySettingsOverrides { Approval = AgentApprovalPolicy.AutoApprove },
                 FeatureRunConfigs = [overrides]
             }).WaitAsync(Wait);
         return (lead, writer, turn);

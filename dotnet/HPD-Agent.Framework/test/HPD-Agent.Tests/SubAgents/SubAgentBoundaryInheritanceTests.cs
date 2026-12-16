@@ -5,9 +5,9 @@ public sealed class SubAgentBoundaryInheritanceTests
     private static AgentRunConfig Parent() => new()
     {
         Workspace = new AgentWorkspaceReference("review"),
-        Security = new AgentSecurityRunConfig
+        Security = new AgentSecuritySettingsOverrides
         {
-            Sandbox = new AgentSandboxRunConfig { Escape = AgentSandboxEscapePolicy.Deny }
+            Sandbox = new AgentSandboxSettingsOverrides { Escape = AgentSandboxEscapePolicy.Deny }
         }
     };
 
@@ -20,7 +20,7 @@ public sealed class SubAgentBoundaryInheritanceTests
         SubAgentRuntime.InheritControllerBoundary(child, parent);
 
         Assert.Equal(parent.Workspace, child.Workspace);
-        Assert.Equal(AgentSandboxEscapePolicy.Deny, child.Security.Sandbox.Escape);
+        Assert.Equal(AgentSandboxEscapePolicy.Deny, child.EffectiveSecurity().Sandbox.Escape);
     }
 
     [Fact]
@@ -29,12 +29,12 @@ public sealed class SubAgentBoundaryInheritanceTests
         var child = new AgentRunConfig
         {
             Workspace = new AgentWorkspaceReference("build"),
-            Security = new AgentSecurityRunConfig()
+            Security = new AgentSecuritySettingsOverrides()
         };
 
         SubAgentRuntime.InheritControllerBoundary(child, Parent());
 
         Assert.Equal("build", child.Workspace!.Id);
-        Assert.Equal(AgentSandboxEscapePolicy.Ask, child.Security.Sandbox.Escape);
+        Assert.Equal(AgentSandboxEscapePolicy.Ask, child.EffectiveSecurity().Sandbox.Escape);
     }
 }

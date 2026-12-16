@@ -24,7 +24,7 @@ immutable metadata can declare immutability. A host deliberately sharing a servi
 lists its property or tool key in `SharedProperties` or `SharedToolInstances`:
 
 ```csharp
-var context = new AgentContextRunConfig
+var context = new AgentContextSettingsOverrides
 {
     Properties = new Dictionary<string, object>
     {

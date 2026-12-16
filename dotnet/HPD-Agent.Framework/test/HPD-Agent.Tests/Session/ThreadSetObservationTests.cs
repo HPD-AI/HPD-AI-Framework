@@ -55,7 +55,7 @@ public sealed class ThreadSetObservationTests : IDisposable
         ThreadId = thread.ThreadId,
         RunConfig = new AgentRunConfig
         {
-            Security = new AgentSecurityRunConfig { Approval = AgentApprovalPolicy.AutoApprove }
+            Security = new AgentSecuritySettingsOverrides { Approval = AgentApprovalPolicy.AutoApprove }
         }
     };
 

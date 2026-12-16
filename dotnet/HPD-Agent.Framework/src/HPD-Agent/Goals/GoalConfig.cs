@@ -68,22 +68,16 @@ public sealed class GoalPolicySelectionConfig
 }
 
 /// <summary>Restricts Goal actions or overrides policy selection for one captured execution.</summary>
-public sealed class GoalRunConfig
+/// <remarks>A run-only concern: a run holds it as the generated <see cref="GoalRunSettingsOverrides"/>.</remarks>
+public sealed record GoalRunSettings
 {
     /// <summary>Restricts the model's actions without changing the persistent Goal or its context.</summary>
-    public GoalToolAccess? ToolAccess { get; set; }
-    /// <summary>Overrides selected policy keys; omitted members independently inherit agent defaults.</summary>
-    public GoalPolicyOverrideConfig? Policies { get; set; }
+    [RunOverridable]
+    public GoalToolAccess? ToolAccess { get; init; }
 
-    internal GoalRunConfig Snapshot() => new()
-    {
-        ToolAccess = ToolAccess,
-        Policies = Policies is null ? null : new()
-        {
-            Completion = Policies.Completion, Blocker = Policies.Blocker,
-            Continuation = Policies.Continuation, Accounting = Policies.Accounting
-        }
-    };
+    /// <summary>Overrides selected policy keys; omitted members independently inherit agent defaults.</summary>
+    [RunOverridable]
+    public GoalPolicyRunSettings? Policies { get; init; }
 }
 
 /// <summary>Permitted model-facing access to the unified Goal function.</summary>
@@ -99,17 +93,25 @@ public enum GoalToolAccess
 }
 
 /// <summary>Nullable per-execution policy keys. Fork policy belongs to agent configuration.</summary>
-public sealed class GoalPolicyOverrideConfig
+public sealed record GoalPolicyRunSettings
 {
     /// <summary>Overrides completion verification.</summary>
-    public string? Completion { get; set; }
+    [RunOverridable]
+    public string? Completion { get; init; }
     /// <summary>Overrides blocker verification.</summary>
-    public string? Blocker { get; set; }
+    [RunOverridable]
+    public string? Blocker { get; init; }
     /// <summary>Overrides continuation decisions.</summary>
-    public string? Continuation { get; set; }
+    [RunOverridable]
+    public string? Continuation { get; init; }
     /// <summary>Overrides compatible usage attribution.</summary>
-    public string? Accounting { get; set; }
+    [RunOverridable]
+    public string? Accounting { get; init; }
 }
+
+/// <summary>The run's Goal settings; this declaration exists only so the source-generated JSON contexts of this assembly can see the type.</summary>
+[JsonConverter(typeof(ConfigOverridesJsonConverter<GoalRunSettingsOverrides>))]
+public sealed partial record GoalRunSettingsOverrides;
 
 /// <summary>Methods that write an agent definition's persistent Goals (<see cref="AgentConfig.Goals"/>).</summary>
 public static class GoalAgentConfigExtensions

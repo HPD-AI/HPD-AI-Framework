@@ -7,12 +7,13 @@ namespace HPD.Agent.Tests;
 public class AgentRunConfigTests
 {
     [Fact]
-    public void Security_DefaultsToReviewAndSandbox()
+    public void Security_IsNotChosenByDefault_AndItsEffectiveValueIsReviewAndSandbox()
     {
         var runConfig = new AgentRunConfig();
 
-        Assert.Equal(AgentApprovalPolicy.ReviewProtectedActions, runConfig.Security.Approval);
-        Assert.Equal(AgentSandboxEscapePolicy.Ask, runConfig.Security.Sandbox.Escape);
+        Assert.Null(runConfig.Security);
+        Assert.Equal(AgentApprovalPolicy.ReviewProtectedActions, runConfig.EffectiveSecurity().Approval);
+        Assert.Equal(AgentSandboxEscapePolicy.Ask, runConfig.EffectiveSecurity().Sandbox.Escape);
     }
 
     [Fact]
@@ -20,10 +21,10 @@ public class AgentRunConfigTests
     {
         var runConfig = new AgentRunConfig
         {
-            Security = new AgentSecurityRunConfig
+            Security = new AgentSecuritySettingsOverrides
             {
                 Approval = AgentApprovalPolicy.AutoApprove,
-                Sandbox = new AgentSandboxRunConfig
+                Sandbox = new AgentSandboxSettingsOverrides
                 {
                     Escape = AgentSandboxEscapePolicy.Deny
                 }
@@ -34,8 +35,8 @@ public class AgentRunConfigTests
         var deserialized = JsonSerializer.Deserialize(json, HPDJsonContext.Default.AgentRunConfig);
 
         Assert.NotNull(deserialized);
-        Assert.Equal(AgentApprovalPolicy.AutoApprove, deserialized.Security.Approval);
-        Assert.Equal(AgentSandboxEscapePolicy.Deny, deserialized.Security.Sandbox.Escape);
+        Assert.Equal(AgentApprovalPolicy.AutoApprove, deserialized.EffectiveSecurity().Approval);
+        Assert.Equal(AgentSandboxEscapePolicy.Deny, deserialized.EffectiveSecurity().Sandbox.Escape);
     }
 
     [Fact]

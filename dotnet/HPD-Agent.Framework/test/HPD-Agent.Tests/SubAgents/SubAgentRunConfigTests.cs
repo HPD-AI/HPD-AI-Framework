@@ -17,7 +17,7 @@ public sealed partial class SubAgentRunConfigTests
     {
         var config = new SubAgentRunConfig
         {
-            SystemInstructions = new SystemInstructionsRunConfig { Append = "child-only" },
+            SystemInstructions = new SystemInstructionsSettingsOverrides { Append = "child-only" },
             Clients = new AgentClientsConfigOverrides {
                 Chat = ChatClientConfigOverrides.FromDefinition(new ChatClientConfig { ModelName = "child-model" })
             }

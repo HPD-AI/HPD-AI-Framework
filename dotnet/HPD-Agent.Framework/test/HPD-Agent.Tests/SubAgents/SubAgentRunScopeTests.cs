@@ -52,7 +52,7 @@ public sealed class SubAgentRunScopeTests
                 ThreadId = first.ThreadId,
                 RunConfig = new AgentRunConfig
                 {
-                    Security = new AgentSecurityRunConfig { Approval = AgentApprovalPolicy.AutoApprove }
+                    Security = new AgentSecuritySettingsOverrides { Approval = AgentApprovalPolicy.AutoApprove }
                 }
             },
             new AgentRunOptions
