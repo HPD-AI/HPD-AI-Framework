@@ -338,42 +338,52 @@ public sealed class AgentStreamingService : IAgentStreamingService
                 $"Thread '{threadId}' was not found in session '{sessionId}'.");
 
         var run = runConfig ?? new AgentRunConfig();
-        var (model, unavailableReason) = await ResolveChatModelAsync(sessionId, threadId, run, cancellationToken)
-            .ConfigureAwait(false);
-        var usage = await new ThreadContextUsageEstimator()
-            .EstimateAsync(thread, run, model, unavailableReason, ContextMeasurer.FindLatestAnchor(events!), cancellationToken)
+        var anchor = ContextMeasurer.FindLatestAnchor(events!);
+        var usage = await ResolveAndEstimateAsync(thread, sessionId, threadId, run, anchor, cancellationToken)
             .ConfigureAwait(false);
         return AgentServiceResult<ThreadContextUsage>.Success(usage);
     }
 
     /// <summary>
-    /// The chat model of the agent running the thread, else the default agent, under <paramref name="run"/>. The catalog
-    /// never fails the endpoint: any failure other than cancellation becomes a null descriptor and a reason code.
+    /// Measures the thread against the chat model of the agent running it, else the default agent, under
+    /// <paramref name="run"/>, counting with the chat client's exact counter when it exposes one (the counter compaction's
+    /// trigger uses). The client is resolved through the agent's client cache and released before returning; no run is
+    /// started. The catalog never fails the endpoint: any failure other than cancellation becomes a null descriptor and
+    /// a reason code, and the estimator and anchor are used.
     /// </summary>
-    private async Task<(HPD.Agent.Providers.ModelDescriptor? Model, string? Reason)> ResolveChatModelAsync(
+    private async Task<ThreadContextUsage> ResolveAndEstimateAsync(
+        Thread thread,
         string sessionId,
         string threadId,
         AgentRunConfig run,
+        AgentTurnFinishedEvent? anchor,
         CancellationToken cancellationToken)
     {
+        var estimator = new ThreadContextUsageEstimator();
         try
         {
             var state = await _host.Runtime.Executions
                 .GetStateAsync(new ThreadKey(sessionId, threadId), cancellationToken).ConfigureAwait(false);
             var agentId = state?.Active is { IsActive: true, AgentId: { Length: > 0 } active } ? active : null;
-            var model = await _host.Runtime.GetChatModelAsync(agentId, run, cancellationToken).ConfigureAwait(false);
-            return (model, model is null ? "no-model-descriptor" : null);
+            return await _host.Runtime.MeasureWithChatModelAsync(
+                agentId,
+                run,
+                (model, counter) => estimator.EstimateAsync(
+                    thread, run, model, model is null ? "no-model-descriptor" : null, anchor, counter, cancellationToken),
+                cancellationToken).ConfigureAwait(false);
         }
         catch (NoDefaultAgentException)
         {
-            return (null, "no-agent");
+            return await estimator.EstimateAsync(thread, run, null, "no-agent", anchor, cancellationToken: cancellationToken)
+                .ConfigureAwait(false);
         }
         catch (Exception exception) when (exception is not OperationCanceledException)
         {
             _logger?.LogWarning(exception,
                 "Model lookup for context usage of thread {ThreadId} in session {SessionId} failed.",
                 threadId, sessionId);
-            return (null, "model-lookup-failed");
+            return await estimator.EstimateAsync(thread, run, null, "model-lookup-failed", anchor, cancellationToken: cancellationToken)
+                .ConfigureAwait(false);
         }
     }
 

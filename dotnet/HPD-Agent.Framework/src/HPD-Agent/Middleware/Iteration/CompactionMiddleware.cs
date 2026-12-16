@@ -52,9 +52,10 @@ public sealed class CompactionMiddleware : IAgentMiddleware
             : await context.Base.ResolveLatestAnchorAsync(cancellationToken).ConfigureAwait(false);
         var measure = CreateMeasure(context, anchor);
         var measureAsync = CreateMeasureAsync(context, anchor);
-        var triggerTokens = measureAsync is null
-            ? measure(context.Messages).Tokens
-            : (await measureAsync(context.Messages, cancellationToken).ConfigureAwait(false)).Tokens;
+        var triggerMeasurement = measureAsync is null
+            ? measure(context.Messages)
+            : await measureAsync(context.Messages, cancellationToken).ConfigureAwait(false);
+        var triggerTokens = triggerMeasurement.Tokens;
         if (!ShouldCompact(trigger, context.Messages, triggerTokens, usableBudget))
             return;
         if (anchor is null && trigger is TurnCountCompactionTrigger)
@@ -64,7 +65,7 @@ public sealed class CompactionMiddleware : IAgentMiddleware
             measureAsync = CreateMeasureAsync(context, anchor);
         }
         var plan = CreatePlan(context, automatic, usableBudget, measure, measureAsync);
-        if (InFailureBackoff(context.Thread, trigger, plan, context.Messages))
+        if (await InFailureBackoffAsync(context, trigger, plan, triggerMeasurement, cancellationToken).ConfigureAwait(false))
             return;
 
         ThreadCompactionExecutionResult result;
@@ -105,7 +106,9 @@ public sealed class CompactionMiddleware : IAgentMiddleware
         {
             // The engine publishes Failed itself and commits nothing; the run proceeds uncompacted.
             // A failure before the engine ran (client resolution) still has to be visible.
-            var failures = RecordFailure(context.Thread, plan.Measure!(context.Messages).Tokens, CountTurns(context.Messages));
+            var failures = RecordFailure(
+                context.Thread, trigger is TurnCountCompactionTrigger ? null : triggerMeasurement, context.Messages,
+                CountTurns(context.Messages));
             if (!engineStarted && context.Base.ThreadEvents is { } publisher)
             {
                 var now = DateTimeOffset.UtcNow;
@@ -349,17 +352,21 @@ public sealed class CompactionMiddleware : IAgentMiddleware
     private sealed class FailureRecord
     {
         public int Consecutive;
-        public long TokensAtFailure;
+        /// <summary>The trigger's own measurement of the request that failed; null for a turn-count trigger.</summary>
+        public CompactionMeasurement? AtFailure;
+        /// <summary>The request that failed, kept so growth can be re-measured on one basis when the trigger's basis changed.</summary>
+        public IReadOnlyList<ChatMessage> MessagesAtFailure = [];
         public int TurnsAtFailure;
     }
 
     private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<Thread, FailureRecord> Failures = new();
 
-    private static int RecordFailure(Thread thread, long tokens, int turns)
+    private static int RecordFailure(Thread thread, CompactionMeasurement? measurement, IReadOnlyList<ChatMessage> messages, int turns)
     {
         var record = Failures.GetOrCreateValue(thread);
         record.Consecutive++;
-        record.TokensAtFailure = tokens;
+        record.AtFailure = measurement;
+        record.MessagesAtFailure = messages.ToArray();
         record.TurnsAtFailure = turns;
         return record.Consecutive;
     }
@@ -371,10 +378,21 @@ public sealed class CompactionMiddleware : IAgentMiddleware
     /// has grown by the distance between trigger and target (038 'Failure'), so a persistently failing summarizer is
     /// not called, and does not write events, every iteration. A turn-count trigger waits for another turn.
     /// </summary>
-    private static bool InFailureBackoff(
-        Thread thread, CompactionTrigger trigger, CompactionAutomaticPlan plan, IReadOnlyList<ChatMessage> messages)
+    /// <remarks>
+    /// Sizes are only ever compared on one basis. When the current trigger measurement has the same confidence as the
+    /// one recorded at failure (both anchored, both counted, both estimated) the two trigger numbers are compared
+    /// directly. When it differs (an anchor appeared after the failure) the trigger numbers are in different units, so
+    /// growth is measured instead with the request's counter or estimator, anchor-free, on the failed request and the
+    /// current one.
+    /// </remarks>
+    private static async ValueTask<bool> InFailureBackoffAsync(
+        BeforeIterationContext context,
+        CompactionTrigger trigger,
+        CompactionAutomaticPlan plan,
+        CompactionMeasurement current,
+        CancellationToken cancellationToken)
     {
-        if (!Failures.TryGetValue(thread, out var failure))
+        if (!Failures.TryGetValue(context.Thread, out var failure))
             return false;
         var triggerTokens = trigger switch
         {
@@ -382,10 +400,22 @@ public sealed class CompactionMiddleware : IAgentMiddleware
             ContextPercentageCompactionTrigger percentage when plan.UsableBudgetTokens is { } budget => (long)(budget * percentage.Percentage),
             _ => (long?)null
         };
-        if (triggerTokens is null)
-            return CountTurns(messages) <= failure.TurnsAtFailure;
+        if (triggerTokens is null || failure.AtFailure is not { } atFailure)
+            return CountTurns(context.Messages) <= failure.TurnsAtFailure;
         var gap = Math.Max(1, triggerTokens.Value - (plan.TargetTokens ?? triggerTokens.Value / 2));
-        return plan.Measure!(messages).Tokens < failure.TokensAtFailure + gap;
+        if (atFailure.Confidence == current.Confidence)
+            return current.Tokens < atFailure.Tokens + gap;
+
+        var measureAsync = CreateMeasureAsync(context, anchor: null);
+        var measure = measureAsync is null ? CreateMeasure(context, anchor: null) : null;
+        var before = await MeasureOnceAsync(failure.MessagesAtFailure).ConfigureAwait(false);
+        var now = await MeasureOnceAsync(context.Messages).ConfigureAwait(false);
+        return now < before + gap;
+
+        async ValueTask<long> MeasureOnceAsync(IReadOnlyList<ChatMessage> messages) =>
+            measureAsync is not null
+                ? (await measureAsync(messages, cancellationToken).ConfigureAwait(false)).Tokens
+                : measure!(messages).Tokens;
     }
 
     /// <summary>Describes the iteration's final model through the catalog; any catalog failure reads as unknown.</summary>

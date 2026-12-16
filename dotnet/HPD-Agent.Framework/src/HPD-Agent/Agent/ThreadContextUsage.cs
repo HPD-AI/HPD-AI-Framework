@@ -72,7 +72,7 @@ public sealed class ThreadContextUsageEstimator : IThreadContextUsageEstimator
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(runConfig);
-        return BuildAsync(thread, null, null, null, lookedUp: false, cancellationToken);
+        return BuildAsync(thread, null, null, null, lookedUp: false, counter: null, cancellationToken);
     }
 
     /// <summary>
@@ -92,28 +92,50 @@ public sealed class ThreadContextUsageEstimator : IThreadContextUsageEstimator
         HPD.Agent.Providers.ModelDescriptor? model,
         string? modelUnavailableReason = null,
         AgentTurnFinishedEvent? latestAnchor = null,
+        CancellationToken cancellationToken = default) =>
+        EstimateAsync(thread, runConfig, model, modelUnavailableReason, latestAnchor, counter: null, cancellationToken);
+
+    /// <summary>
+    /// As the overload without a counter, counting the tail (anchored) or the whole message list (unanchored) with
+    /// <paramref name="counter"/> when it returns a count, exactly as compaction's trigger does
+    /// (<see cref="ContextMeasurer.MeasureAsync"/>). The thread's instructions and tools are not known here, so an
+    /// unanchored count covers messages only while the trigger's also covers the run's instructions and tools; an
+    /// anchored measurement agrees with the trigger's.
+    /// </summary>
+    /// <param name="counter">The request chat client's counter, or null to estimate.</param>
+    public ValueTask<ThreadContextUsage> EstimateAsync(
+        Thread thread,
+        AgentRunConfig runConfig,
+        HPD.Agent.Providers.ModelDescriptor? model,
+        string? modelUnavailableReason,
+        AgentTurnFinishedEvent? latestAnchor,
+        IChatRequestTokenCounter? counter,
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(runConfig);
-        return BuildAsync(thread, model, modelUnavailableReason, latestAnchor, lookedUp: true, cancellationToken);
+        return BuildAsync(thread, model, modelUnavailableReason, latestAnchor, lookedUp: true, counter, cancellationToken);
     }
 
-    private static ValueTask<ThreadContextUsage> BuildAsync(
+    private static async ValueTask<ThreadContextUsage> BuildAsync(
         Thread thread,
         HPD.Agent.Providers.ModelDescriptor? model,
         string? unavailableReason,
         AgentTurnFinishedEvent? latestAnchor,
         bool lookedUp,
+        IChatRequestTokenCounter? counter,
         CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(thread);
         cancellationToken.ThrowIfCancellationRequested();
 
         var estimated = EstimateInputTokens(thread.Messages);
-        var measurement = ContextMeasurer.Measure(
+        var measurement = await ContextMeasurer.MeasureAsync(
             latestAnchor,
-            new ContextMeasurementRequest(thread.Messages, model?.Key.ProviderKey, model?.Key.ModelName));
-        var effective = measurement.Confidence is ContextUsageConfidence.Anchored
+            new ContextMeasurementRequest(thread.Messages, model?.Key.ProviderKey, model?.Key.ModelName),
+            counter,
+            cancellationToken).ConfigureAwait(false);
+        var counted = measurement.Confidence is ContextUsageConfidence.Counted;
+        var effective = measurement.Confidence is ContextUsageConfidence.Anchored or ContextUsageConfidence.Counted
             ? measurement.EstimatedNextInputTokens
             : estimated;
         var limit = model?.Limits?.EffectiveInputTokens;
@@ -121,14 +143,14 @@ public sealed class ThreadContextUsageEstimator : IThreadContextUsageEstimator
 
         var baseSource = measurement.Confidence is ContextUsageConfidence.Anchored
             ? "anchored-provider-usage"
-            : "rough-message-estimate";
+            : counted ? "counted-request-tokens" : "rough-message-estimate";
         var source = !lookedUp ? baseSource
             : ratio is not null ? baseSource + "+model-catalog"
             : model is null ? baseSource + "; " + (unavailableReason ?? "no-model-descriptor")
             : baseSource + "; no-model-limits";
         var anchored = measurement.Confidence is ContextUsageConfidence.Anchored;
 
-        return ValueTask.FromResult(new ThreadContextUsage
+        return new ThreadContextUsage
         {
             SessionId = thread.SessionId,
             ThreadId = thread.Id,
@@ -139,12 +161,12 @@ public sealed class ThreadContextUsageEstimator : IThreadContextUsageEstimator
             EstimatedInputTokens = estimated,
             EffectiveInputTokens = effective,
             AnchorInputTokens = measurement.AnchorInputTokens,
-            TailTokens = anchored ? measurement.TailTokens : estimated,
+            TailTokens = anchored || counted ? measurement.TailTokens : estimated,
             Confidence = measurement.Confidence,
             UsageRatio = ratio,
             IsEstimate = !(anchored && measurement.TailTokens == 0),
             Source = source
-        });
+        };
     }
 
     /// <summary>Estimates message content only; does not include tools or provider tokenization.</summary>

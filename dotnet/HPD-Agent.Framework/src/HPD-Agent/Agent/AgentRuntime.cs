@@ -566,6 +566,53 @@ public sealed partial class AgentRuntime : IAsyncDisposable
     }
 
     /// <summary>
+    /// Describes the chat model <paramref name="agentId"/> runs with under <paramref name="run"/> and measures with
+    /// the chat client's exact <see cref="IChatRequestTokenCounter"/> inside the same short-lived client lease, so a
+    /// context-usage number can agree with the one compaction uses for the same request.
+    /// </summary>
+    /// <param name="agentId">The agent, or null for the runtime's default agent.</param>
+    /// <param name="run">The run configuration that may override the agent's chat client or model; null for none.</param>
+    /// <param name="measure">Called with the descriptor (null when none is known) and the client's counter (null when
+    /// the client exposes none); its result is returned. The counter is valid only during the call.</param>
+    /// <param name="cancellationToken">Cancels building the agent, the lookup and the measurement.</param>
+    /// <remarks>
+    /// Resolving the chat client has the same effect as <see cref="GetChatModelAsync"/>, which resolves it too; a
+    /// client that cannot be built throws as there, and no run, lease on the thread, or event is created.
+    /// </remarks>
+    public async ValueTask<T> MeasureWithChatModelAsync<T>(
+        string? agentId,
+        AgentRunConfig? run,
+        Func<HPD.Agent.Providers.ModelDescriptor?, IChatRequestTokenCounter?, ValueTask<T>> measure,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(measure);
+        var agent = await GetAgentAsync(agentId, cancellationToken).ConfigureAwait(false);
+        var clients = agent.AcquireClients(run);
+        try
+        {
+            var model = await clients.GetModelAsync(HPD.Agent.Providers.ProviderClientFamily.Chat, null, cancellationToken)
+                .ConfigureAwait(false);
+            IChatRequestTokenCounter? counter = null;
+            if (model is not null)
+            {
+                try
+                {
+                    counter = (await clients.GetChatAsync(cancellationToken).ConfigureAwait(false)).GetRequestTokenCounter();
+                }
+                catch (Exception ex) when (ex is not OperationCanceledException)
+                {
+                    counter = null;
+                }
+            }
+            return await measure(model, counter).ConfigureAwait(false);
+        }
+        finally
+        {
+            await clients.DisposeAsync().ConfigureAwait(false);
+        }
+    }
+
+    /// <summary>
     /// Returns the built agent for <paramref name="agentId"/>, building it on first use; null resolves the default agent.
     /// </summary>
     /// <exception cref="NoDefaultAgentException">No id was given and the runtime has no default agent.</exception>

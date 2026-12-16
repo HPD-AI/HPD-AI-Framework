@@ -229,10 +229,10 @@ public sealed class AgentStreamingServiceTests : IAsyncLifetime
         result.Value.Source.Should().Be("rough-message-estimate+model-catalog");
     }
 
-    private async Task<(HPDAgentHost Host, InMemorySessionStore Store, string SessionId, string ThreadId)> AnchoredHostAsync(string name)
+    private async Task<(HPDAgentHost Host, InMemorySessionStore Store, string SessionId, string ThreadId)> AnchoredHostAsync(string name, IChatClient? client = null)
     {
         var store = new InMemorySessionStore(HPD.Agent.Serialization.CoreAgentEventComposition.Instance.Codec);
-        var runtime = await new AgentRuntimeBuilder(TestChatProviderComposition.Create(new FakeChatClient()))
+        var runtime = await new AgentRuntimeBuilder(TestChatProviderComposition.Create(client ?? new FakeChatClient()))
             .WithEventComposition(HPD.Agent.Serialization.CoreAgentEventComposition.Instance)
             .WithSessionStore(store)
             .WithAgentStore(new InMemoryAgentStore())
@@ -264,6 +264,59 @@ public sealed class AgentStreamingServiceTests : IAsyncLifetime
                 "test", "test-model", "r1", ProviderAttemptKind.Initial,
                 ContextAnchor.Create(sent, null, null, "test", "test-model"))
             { SessionId = sessionId, ThreadId = threadId });
+    }
+
+    private sealed class CountingChatClient(IChatRequestTokenCounter counter) : IChatClient
+    {
+        public Task<ChatResponse> GetResponseAsync(IEnumerable<ChatMessage> messages, ChatOptions? options = null, CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException();
+        public IAsyncEnumerable<ChatResponseUpdate> GetStreamingResponseAsync(IEnumerable<ChatMessage> messages, ChatOptions? options = null, CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException();
+        public object? GetService(Type serviceType, object? serviceKey = null) =>
+            serviceType == typeof(IChatRequestTokenCounter) ? counter : null;
+        public void Dispose() { }
+    }
+
+    private sealed class PerMessageCounter : IChatRequestTokenCounter
+    {
+        public string CounterId => "per-message/v1";
+        public ValueTask<RequestTokenCount?> CountAsync(ChatRequestSnapshot request, CancellationToken cancellationToken = default) =>
+            ValueTask.FromResult<RequestTokenCount?>(new RequestTokenCount(request.Messages.Count * 100L));
+    }
+
+    [Fact]
+    public async Task EstimateContextUsageAsync_WithAChatClientCounter_CountsTheMessages()
+    {
+        var (host, store, sessionId, threadId) = await AnchoredHostAsync("session-usage-counted", new CountingChatClient(new PerMessageCounter()));
+        await using var _ = host;
+        await AppendMessageAsync(store, sessionId, threadId, "m1", 40, ChatRole.User.Value);
+        await AppendMessageAsync(store, sessionId, threadId, "m2", 40, ChatRole.Assistant.Value);
+
+        var usage = (await new AgentStreamingService(host).EstimateContextUsageAsync(
+            sessionId, threadId, new AgentRunConfig())).Value!;
+
+        usage.Confidence.Should().Be(ContextUsageConfidence.Counted);
+        usage.EffectiveInputTokens.Should().Be(200);
+        usage.EstimatedInputTokens.Should().NotBe(200);
+        usage.Source.Should().StartWith("counted-request-tokens");
+    }
+
+    [Fact]
+    public async Task EstimateContextUsageAsync_AnchoredWithACounter_CountsOnlyTheTail()
+    {
+        var (host, store, sessionId, threadId) = await AnchoredHostAsync("session-usage-counted-tail", new CountingChatClient(new PerMessageCounter()));
+        await using var _ = host;
+        await AppendMessageAsync(store, sessionId, threadId, "m1", 400, ChatRole.User.Value);
+        await AppendCallAsync(store, sessionId, threadId, 10_000, "m1");
+        await AppendMessageAsync(store, sessionId, threadId, "m2", 40, ChatRole.User.Value);
+
+        var usage = (await new AgentStreamingService(host).EstimateContextUsageAsync(
+            sessionId, threadId, new AgentRunConfig())).Value!;
+
+        usage.Confidence.Should().Be(ContextUsageConfidence.Anchored);
+        usage.AnchorInputTokens.Should().Be(10_000);
+        usage.TailTokens.Should().Be(100, "the counter sizes the one message after the anchor");
+        usage.EffectiveInputTokens.Should().Be(10_100);
     }
 
     [Fact]

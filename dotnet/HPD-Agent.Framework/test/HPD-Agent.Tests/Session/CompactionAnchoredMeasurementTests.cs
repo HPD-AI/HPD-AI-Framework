@@ -256,4 +256,120 @@ public sealed class CompactionAnchoredMeasurementTests
         var measured = await engine.LastContext!.Automatic!.MeasureAsync!(history, default);
         measured.Should().Be(new CompactionMeasurement(90_000, ContextUsageConfidence.Counted));
     }
+
+    /// <summary>100 tokens per message, ignoring instructions and tools: easy to tell from the estimator.</summary>
+    private sealed class PerMessageCounter : IChatRequestTokenCounter
+    {
+        public string CounterId => "per-message/v1";
+        public ValueTask<RequestTokenCount?> CountAsync(ChatRequestSnapshot request, CancellationToken cancellationToken = default) =>
+            ValueTask.FromResult<RequestTokenCount?>(new RequestTokenCount(request.Messages.Count * 100L));
+    }
+
+    private static (CompactionMiddleware Middleware, BeforeIterationContext Context, CompactionMiddlewareTests.ScriptedEngine Engine, AgentContext Agent)
+        CreateCounted(AutomaticCompactionPolicy policy, List<ChatMessage> messages, IChatRequestTokenCounter? counter,
+            AgentTurnFinishedEvent? anchor = null, Exception? failure = null)
+    {
+        var thread = new Thread("s", "t");
+        thread.Messages.AddRange(messages);
+        var identity = ProviderClientExecutionIdentity.CreateSafe(
+            "test", "default", ProviderClientFamily.Chat, "base", "adapter", "usage");
+        IChatClient client = counter is null ? new CompactionModelBudgetTests.StubChatClient() : new CountingClient(counter);
+        var clients = AgentClientSet.ForChat(client, null, identity);
+        var agentContext = new AgentContext("agent",
+            AgentLoopState.InitialSafe(messages, "run", "agent"),
+            new HPD.Events.Core.EventCoordinator(), null, thread, default, clientSet: clients,
+            effectiveChatClient: AgentChatClientHandle.Borrowed(client, AgentChatClientSource.BuilderDefault, null, identity));
+        if (anchor is not null)
+            agentContext.ObserveAnchorCandidate(anchor);
+        var engine = new CompactionMiddlewareTests.ScriptedEngine { Throw = failure };
+        var middleware = new CompactionMiddleware { Config = new CompactionConfig { Automatic = policy }, Engine = engine };
+        var context = agentContext.AsBeforeIteration(0, messages, new ChatOptions { ModelId = Model }, new AgentRunConfig());
+        return (middleware, context, engine, agentContext);
+    }
+
+    private static ModelDescriptor ModelOf() => new() { Key = new ModelKey("test", "default", Model) };
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ContextUsageEndpoint_AndCompactionTrigger_ReportTheSameNumber_WhenACounterExists(bool anchored)
+    {
+        var history = new List<ChatMessage> { Msg("m1", ChatRole.User, 5), Msg("m2", ChatRole.Assistant, 5), Msg("m3", ChatRole.User, 5) };
+        var anchor = anchored ? AnchorOf(history.Take(1).ToList(), 7_000) : null;
+        var counter = new PerMessageCounter();
+        var (middleware, context, engine, _) = CreateCounted(TokenTrigger(50), history, counter, anchor);
+
+        await middleware.BeforeIterationAsync(context, default);
+        var trigger = await engine.LastContext!.Automatic!.MeasureAsync!(history, default);
+
+        var thread = new Thread("s", "t");
+        thread.Messages.AddRange(history);
+        var usage = await new ThreadContextUsageEstimator().EstimateAsync(
+            thread, new AgentRunConfig(), ModelOf(), null, anchor, counter);
+
+        usage.EffectiveInputTokens.Should().Be(trigger.Tokens);
+        usage.Confidence.Should().Be(trigger.Confidence);
+        usage.Confidence.Should().Be(anchored ? ContextUsageConfidence.Anchored : ContextUsageConfidence.Counted);
+        usage.EffectiveInputTokens.Should().Be(anchored ? 7_000 + 200 : 300);
+        usage.Source.Should().StartWith(anchored ? "anchored-provider-usage" : "counted-request-tokens");
+    }
+
+    [Fact]
+    public async Task ContextUsageEndpoint_WithoutACounter_KeepsTheEstimatorAndAnchor()
+    {
+        var history = new List<ChatMessage> { Msg("m1", ChatRole.User, 5), Msg("m2", ChatRole.Assistant, 5) };
+        var thread = new Thread("s", "t");
+        thread.Messages.AddRange(history);
+
+        var usage = await new ThreadContextUsageEstimator().EstimateAsync(
+            thread, new AgentRunConfig(), ModelOf(), null, null, counter: null);
+
+        usage.Confidence.Should().Be(ContextUsageConfidence.Estimated);
+        usage.EffectiveInputTokens.Should().Be(usage.EstimatedInputTokens);
+        usage.Source.Should().StartWith("rough-message-estimate");
+    }
+
+    [Fact]
+    public async Task FailureBackoff_ComparesCountedSizesWithCountedSizes()
+    {
+        // The estimator sees a few tokens per message; the counter says 100. Back-off must use the counter's units:
+        // trigger 1,000, default target 500, so a retry needs 500 more counted tokens (5 messages).
+        var messages = Enumerable.Range(0, 11).Select(i => Msg($"m{i}", ChatRole.User, 1)).ToList();
+        var (middleware, context, engine, _) = CreateCounted(
+            TokenTrigger(1_000), messages, new PerMessageCounter(), failure: new InvalidOperationException("down"));
+
+        await middleware.BeforeIterationAsync(context, default);
+        await middleware.BeforeIterationAsync(context, default);
+        engine.ExecuteCalls.Should().Be(1, "the request has not grown since the failure");
+
+        for (var i = 0; i < 4; i++)
+            messages.Add(Msg($"n{i}", ChatRole.User, 1));
+        await middleware.BeforeIterationAsync(context, default);
+        engine.ExecuteCalls.Should().Be(1, "400 counted tokens is below the 500 gap");
+
+        messages.Add(Msg("n4", ChatRole.User, 1));
+        await middleware.BeforeIterationAsync(context, default);
+        engine.ExecuteCalls.Should().Be(2, "500 counted tokens reaches the gap");
+    }
+
+    [Fact]
+    public async Task FailureBackoff_WhenAnAnchorAppearsAfterTheFailure_DoesNotMixAnchoredAndEstimatedSizes()
+    {
+        // Failed on an estimated 1,250 tokens; the provider later reports 5,000 for the same request. Comparing 5,000
+        // with 1,250 + gap would retry at once although the request has not grown.
+        var messages = new List<ChatMessage> { Msg("m0", ChatRole.User, 1_250) };
+        var (middleware, context, engine, agent) = CreateCounted(
+            TokenTrigger(1_000), messages, counter: null, failure: new InvalidOperationException("down"));
+
+        await middleware.BeforeIterationAsync(context, default);
+        engine.ExecuteCalls.Should().Be(1);
+
+        agent.ObserveAnchorCandidate(AnchorOf(messages.ToList(), 5_000));
+        await middleware.BeforeIterationAsync(context, default);
+        engine.ExecuteCalls.Should().Be(1, "no growth on one basis, whatever the anchor says");
+
+        messages.Add(Msg("m1", ChatRole.Assistant, 600));
+        await middleware.BeforeIterationAsync(context, default);
+        engine.ExecuteCalls.Should().Be(2, "600 more tokens exceeds the 500 gap on the same basis");
+    }
 }
