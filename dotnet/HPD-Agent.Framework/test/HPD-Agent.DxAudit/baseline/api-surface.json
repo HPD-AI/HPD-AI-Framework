@@ -1,11 +1,11 @@
 {
-  "TypeCount": 1546,
-  "MethodCount": 5956,
+  "TypeCount": 1547,
+  "MethodCount": 5959,
   "ConstructorCount": 1019,
   "PropertyCount": 5399,
   "FieldCount": 1060,
   "EventCount": 1,
-  "Fingerprint": "20f5087c227278d82a35777ff2f996b71e8d2bc4acb0c22debdbc9030b9031b5",
+  "Fingerprint": "1248263311ada958e77c1b584f96f8580b70309481613276566117812abfc9d7",
   "Types": [
     {
       "FullName": "AIDescriptionAttribute",
@@ -4394,6 +4394,7 @@
         "System.String[]System.String[]System.Threading.Tasks.ValueTask\u003CHPD.Agent.AgentClientSet\u003E AcquireClientsAsync(System.String[]System.String agentId,System.String[]HPD.Agent.AgentRunConfig? run = null,System.String[]System.Threading.CancellationToken cancellationToken = null)",
         "System.String[]System.String[]System.Threading.Tasks.ValueTask\u003CHPD.Agent.ModelListing\u003E ListModelsAsync(System.String[]System.String providerKey,System.String[]System.String? backendKey = null,System.String[]System.Threading.CancellationToken cancellationToken = null)",
         "System.String[]System.String[]System.Threading.Tasks.ValueTask\u003CHPD.Agent.Providers.ModelDescriptor\u003E GetChatModelAsync(System.String[]System.String? agentId = null,System.String[]HPD.Agent.AgentRunConfig? run = null,System.String[]System.Threading.CancellationToken cancellationToken = null)",
+        "System.String[]System.String[]System.Threading.Tasks.ValueTask\u003CT\u003E MeasureWithChatModelAsync\u003CT\u003E(System.String[]System.String? agentId,System.String[]HPD.Agent.AgentRunConfig? run,System.String[]System.Func\u003CHPD.Agent.Providers.ModelDescriptor,HPD.Agent.IChatRequestTokenCounter,System.Threading.Tasks.ValueTask\u003CT\u003E\u003E measure,System.String[]System.Threading.CancellationToken cancellationToken = null)",
         "System.String[]System.String[]TFeature GetFeature\u003CTFeature\u003E where TFeature : class,HPD.Agent.IAgentRuntimeFeature()"
       ],
       "Properties": [
@@ -11532,6 +11533,19 @@
         "System.String[].ctor()"
       ],
       "Methods": [],
+      "Properties": [],
+      "Fields": [],
+      "Events": []
+    },
+    {
+      "FullName": "HPD.Agent.ErrorHandling.ContextOverflowDetector",
+      "Attributes": [],
+      "BaseType": "System.Object",
+      "Interfaces": [],
+      "Constructors": [],
+      "Methods": [
+        "System.String[]System.String[]static System.Boolean IsContextOverflow(System.String[]System.String? message)"
+      ],
       "Properties": [],
       "Fields": [],
       "Events": []
@@ -33218,6 +33232,7 @@
       ],
       "Methods": [
         "System.String[]System.String[]System.Threading.Tasks.ValueTask\u003CHPD.Agent.ThreadContextUsage\u003E EstimateAsync(System.String[]HPD.Agent.Thread thread,System.String[]HPD.Agent.AgentRunConfig runConfig,System.String[]HPD.Agent.Providers.ModelDescriptor? model,System.String[]System.String? modelUnavailableReason = null,System.String[]HPD.Agent.AgentTurnFinishedEvent? latestAnchor = null,System.String[]System.Threading.CancellationToken cancellationToken = null)",
+        "System.String[]System.String[]System.Threading.Tasks.ValueTask\u003CHPD.Agent.ThreadContextUsage\u003E EstimateAsync(System.String[]HPD.Agent.Thread thread,System.String[]HPD.Agent.AgentRunConfig runConfig,System.String[]HPD.Agent.Providers.ModelDescriptor? model,System.String[]System.String? modelUnavailableReason,System.String[]HPD.Agent.AgentTurnFinishedEvent? latestAnchor,System.String[]HPD.Agent.IChatRequestTokenCounter? counter,System.String[]System.Threading.CancellationToken cancellationToken = null)",
         "System.String[]System.String[]System.Threading.Tasks.ValueTask\u003CHPD.Agent.ThreadContextUsage\u003E EstimateAsync(System.String[]HPD.Agent.Thread thread,System.String[]HPD.Agent.AgentRunConfig runConfig,System.String[]System.Threading.CancellationToken cancellationToken = null)",
         "System.String[]System.String[]static System.Int64 EstimateInputTokens(System.String[]System.Collections.Generic.IEnumerable\u003CMicrosoft.Extensions.AI.ChatMessage\u003E messages)"
       ],
