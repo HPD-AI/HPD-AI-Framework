@@ -17,7 +17,7 @@ public abstract class AgentThreadScenarios(HostMode mode)
 {
     protected HostMode Mode { get; } = mode;
 
-    protected Task<AgentTestHost> CreateHostAsync(Action<AgentConfig>? configure = null, bool permissions = false)
+    protected Task<AgentTestHost> CreateHostAsync(Func<AgentConfig, AgentConfig>? configure = null, bool permissions = false)
         => AgentTestHost.CreateAsync(configure, permissions, Mode);
 
     [Fact]
@@ -130,7 +130,7 @@ public abstract class AgentThreadScenarios(HostMode mode)
     [Fact]
     public async Task ToolCall_IsOneEntryUpdatedInPlace_AndRenders()
     {
-        await using var host = await CreateHostAsync(config => config.WithNativeFunction(HPDAIFunctionFactory.Create(
+        await using var host = await CreateHostAsync(config => config = config.WithNativeFunction(HPDAIFunctionFactory.Create(
             (_, _, _) => Task.FromResult<object?>("found it"),
             new HPDAIFunctionFactoryOptions { Name = "lookup", Description = "Looks things up." })));
         host.Chat.ToolCall("lookup", "call-1", new Dictionary<string, object?> { ["query"] = "cats" });
@@ -175,7 +175,7 @@ public abstract class AgentThreadScenarios(HostMode mode)
     [Fact]
     public async Task ToolCell_Option_ReplacesOrHidesTheCell()
     {
-        await using var host = await CreateHostAsync(config => config.WithNativeFunction(HPDAIFunctionFactory.Create(
+        await using var host = await CreateHostAsync(config => config = config.WithNativeFunction(HPDAIFunctionFactory.Create(
             (_, _, _) => Task.FromResult<object?>("x"),
             new HPDAIFunctionFactoryOptions { Name = "quiet", Description = "Quiet." })));
         host.Chat.ToolCall("quiet", "call-1");
@@ -517,7 +517,7 @@ public abstract class AgentThreadScenarios(HostMode mode)
     [Fact]
     public async Task Compact_ShowsTheNotice_AndTheThreadStaysUsable()
     {
-        await using var host = await CreateHostAsync(config => config.WithCompaction());
+        await using var host = await CreateHostAsync(config => config = config.WithCompaction());
         var (thread, transcript) = await OpenMappedAsync(host, ThreadTarget.Draft(AgentTestHost.AgentId));
         await using var _ = thread;
         await thread.Actions.SubmitAsync("remember this");

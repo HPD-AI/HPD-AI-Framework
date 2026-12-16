@@ -43,7 +43,7 @@ public sealed class RunConfigTrustBoundaryTests : IDisposable
     private RunConfigTrustBoundaryTests(bool allowLoosening)
     {
         var guarded = TestAgentDefinitions.Create(GuardedAgent);
-        guarded.Functions.Add(HPDAIFunctionFactory.Create((_, _, _) =>
+        guarded = guarded with { Functions = guarded.Functions.Add(HPDAIFunctionFactory.Create((_, _, _) =>
         {
             _toolRan.TrySetResult();
             return Task.FromResult<object?>("deleted");
@@ -51,7 +51,7 @@ public sealed class RunConfigTrustBoundaryTests : IDisposable
         {
             Name = GuardedTool,
             FunctionPermission = AIFunctionPermissionDeclaration.Required(GuardedTool)
-        }));
+        })) };
         _factory = new TestWebApplicationFactory(runtime => runtime
             .AddAgent(GuardedAgent, guarded)
             .AddAgent(ParentAgent, Delegating(ParentAgent).WithToolHarness<GuardedSubAgentHarness>())
@@ -222,10 +222,10 @@ public sealed class RunConfigTrustBoundaryTests : IDisposable
     private static AgentConfig Delegating(string name)
     {
         var config = TestAgentDefinitions.Create(name);
-        config.Permissions = new AgentPermissionsConfig
+        config = config with { Permissions = new AgentPermissionsConfig
         {
             Overrides = [new(new PermissionOverrideSelector("SubAgents"), RequiresPermission: false)]
-        };
+        } };
         return config;
     }
 

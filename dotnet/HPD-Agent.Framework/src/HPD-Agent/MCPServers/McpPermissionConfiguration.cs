@@ -21,22 +21,22 @@ internal sealed class McpPermissionConfigurationException : ArgumentException
 }
 
 /// <summary>Declares construction-time permission policy for one MCP server and its tools.</summary>
-public sealed class McpPermissionConfig
+public sealed record McpPermissionConfig
 {
     private IReadOnlyDictionary<string, McpToolPermissionOverride> _tools =
         new Dictionary<string, McpToolPermissionOverride>(StringComparer.Ordinal);
 
     /// <summary>Gets or sets whether admitted tools require permission mediation.</summary>
     [JsonPropertyName("requiresPermission")]
-    public bool RequiresPermission { get; set; } = true;
+    public bool RequiresPermission { get; init; } = true;
 
     /// <summary>Gets or sets the stable server authority base.</summary>
     [JsonPropertyName("authority")]
-    public string? Authority { get; set; }
+    public string? Authority { get; init; }
 
     /// <summary>Gets or sets the stable default policy descriptor ID.</summary>
     [JsonPropertyName("policy")]
-    public string? Policy { get; set; }
+    public string? Policy { get; init; }
 
 
     /// <summary>Gets or sets exact original MCP tool permission overrides.</summary>
@@ -44,7 +44,7 @@ public sealed class McpPermissionConfig
     public IReadOnlyDictionary<string, McpToolPermissionOverride> Tools
     {
         get => _tools;
-        set => _tools = new Dictionary<string, McpToolPermissionOverride>(
+        init => _tools = new Dictionary<string, McpToolPermissionOverride>(
             value ?? new Dictionary<string, McpToolPermissionOverride>(),
             StringComparer.Ordinal);
     }

@@ -11,23 +11,22 @@ using HPD.Agent.MCP;
 
 namespace HPD.Agent;
 
-/// A data-centric class that holds all the serializable configuration
-/// for creating a new agent.
+/// <summary>
+/// The immutable definition of an agent. Change one with an object initializer or <c>with</c>; every builder
+/// extension returns a new definition and leaves the one it was given unchanged.
 /// </summary>
-public class AgentConfig
+/// <remarks>
+/// The definition is deeply immutable except for its process-local live parts, which belong to the code that
+/// supplied them: <see cref="Functions"/>, <see cref="CapabilitySources"/>, the harness instances, metadata objects,
+/// dependencies, middleware factories and skill sources of <see cref="ToolHarnesses"/>, the retry strategies of
+/// <see cref="Resilience"/>, the PII detector of <see cref="Privacy"/>, the strategy of <see cref="ImageHandling"/>,
+/// the MCP runtime policy, and the clients, wrappers and delegates of <see cref="Clients"/>. The collections that hold
+/// them are immutable arrays; the objects in them are shared by every definition derived with <c>with</c>.
+/// </remarks>
+public sealed record AgentConfig
 {
     /// <summary>
-    /// Returns an independent copy of this definition. Definition data is copied deeply; members marked
-    /// <see cref="ProcessLocalAttribute"/> are kept by reference, so the copy runs with the same live
-    /// clients, wrappers, delegates, functions, and harness instances.
-    /// </summary>
-    public AgentConfig Clone() => AgentConfigCopies.Clone(this);
-
-    internal AgentConfig MemberwiseCopy() => (AgentConfig)MemberwiseClone();
-
-    /// <summary>
-    /// Returns an independent copy of this definition that can leave the process: be written to an agent
-    /// store, a file, or an HTTP response.
+    /// Returns this definition when it can leave the process: be written to an agent store, a file, or an HTTP response.
     /// </summary>
     /// <exception cref="AgentRunConfigurationException">
     /// A member marked <see cref="ProcessLocalAttribute"/> is set. The exception's code is
@@ -36,7 +35,13 @@ public class AgentConfig
     public AgentConfig ToPortable()
     {
         AgentConfigCopies.ThrowIfProcessLocal(this);
-        return AgentConfigCopies.Clone(this);
+        return this;
+    }
+
+    private bool PrintMembers(System.Text.StringBuilder builder)
+    {
+        builder.Append("Name = ").Append(Name);
+        return true;
     }
 
     /// <summary>
@@ -44,7 +49,12 @@ public class AgentConfig
     /// </summary>
     [ProcessLocal]
     [JsonIgnore]
-    public List<AIFunction> Functions { get; set; } = [];
+    public ImmutableArray<AIFunction> Functions
+    {
+        get => _functions;
+        init => _functions = value.IsDefault ? [] : value;
+    }
+    private ImmutableArray<AIFunction> _functions = [];
 
     /// <summary>
     /// Code-supplied capability sources (for example MCP manifests and OpenAPI specifications registered in code).
@@ -52,7 +62,12 @@ public class AgentConfig
     /// </summary>
     [ProcessLocal]
     [JsonIgnore]
-    public List<AgentCapabilitySourceRegistration> CapabilitySources { get; set; } = [];
+    public ImmutableArray<AgentCapabilitySourceRegistration> CapabilitySources
+    {
+        get => _capabilitySources;
+        init => _capabilitySources = value.IsDefault ? [] : value;
+    }
+    private ImmutableArray<AgentCapabilitySourceRegistration> _capabilitySources = [];
 
     /// <summary>
     /// Code-supplied MCP runtime policy (the MCP package's options, including live process and HTTP providers) for
@@ -61,119 +76,119 @@ public class AgentConfig
     /// </summary>
     [ProcessLocal]
     [JsonIgnore]
-    internal object? McpOptions { get; set; }
+    internal object? McpOptions { get; init; }
 
     /// <summary>Permission decisions that belong to this agent.</summary>
-    public AgentPermissionsConfig? Permissions { get; set; }
+    public AgentPermissionsConfig? Permissions { get; init; }
 
-    public string Name { get; set; } = "HPD-Agent";
-    public string SystemInstructions { get; set; } = "You are a helpful assistant.";
+    public string Name { get; init; } = "HPD-Agent";
+    public string SystemInstructions { get; init; } = "You are a helpful assistant.";
 
     /// <summary>
     /// Maximum number of turns the agent can take to call functions before the turn ends.
     /// Each turn allows the LLM to analyze previous results and decide whether to call more functions or provide a final response.
     /// </summary>
-    public int MaxAgenticIterations { get; set; } = 10;
+    public int MaxAgenticIterations { get; init; } = 10;
 
     /// <summary>Maximum nested subagent depth. Root agents are depth zero.</summary>
-    public int MaxSubAgentDepth { get; set; } = 4;
+    public int MaxSubAgentDepth { get; init; } = 4;
 
     /// <summary>Gets or sets bounded asynchronous shutdown behavior.</summary>
-    public AgentShutdownOptions Shutdown { get; set; } = new();
+    public AgentShutdownOptions Shutdown { get; init; } = new();
 
     /// <summary>Gets or sets operation snapshot, tombstone, and replay-protection retention.</summary>
-    public AgentOperationRetentionPolicy OperationRetention { get; set; } = new();
+    public AgentOperationRetentionPolicy OperationRetention { get; init; } = new();
 
     /// <summary>
     /// What input to this agent does when its thread is busy, unless the call sets <see cref="AgentRunOptions.WhenBusy"/>.
     /// Defaults to <see cref="AgentBusyBehavior.Join"/>.
     /// </summary>
-    public AgentBusyBehavior WhenBusy { get; set; } = AgentBusyBehavior.Join;
+    public AgentBusyBehavior WhenBusy { get; init; } = AgentBusyBehavior.Join;
 
     /// <summary>
     /// Configuration for provider-created client families.
     /// </summary>
-    public AgentClientsConfig Clients { get; set; } = new();
+    public AgentClientsConfig Clients { get; init; } = new();
 
-    private IList<AgentProviderBackendProfile> _providerProfiles = [];
     /// <summary>Gets provider/backend family baselines serialized with explicit identities.</summary>
-    public IList<AgentProviderBackendProfile> ProviderProfiles
+    public ImmutableArray<AgentProviderBackendProfile> ProviderProfiles
     {
         get => _providerProfiles;
-        set => _providerProfiles = value ?? [];
+        init => _providerProfiles = value.IsDefault ? [] : value;
     }
+    private ImmutableArray<AgentProviderBackendProfile> _providerProfiles = [];
 
-    private IList<AgentProviderFamilyDefault> _providerDefaults = [];
     /// <summary>Gets the explicit provider/backend default for each configured client family.</summary>
-    public IList<AgentProviderFamilyDefault> ProviderDefaults
+    public ImmutableArray<AgentProviderFamilyDefault> ProviderDefaults
     {
         get => _providerDefaults;
-        set => _providerDefaults = value ?? [];
+        init => _providerDefaults = value.IsDefault ? [] : value;
     }
+    private ImmutableArray<AgentProviderFamilyDefault> _providerDefaults = [];
 
-    /// <summary>Replaces the agent-default configuration of one client family (<see cref="Clients"/> is replaced, not changed).</summary>
-    public void SetClientConfig(HPD.Agent.Providers.ProviderClientFamily family, ProviderClientConfig? config) =>
-        Clients = (Clients ?? new AgentClientsConfig()).WithFamilyConfig(family, config);
+    /// <summary>Returns a definition whose agent-default configuration of one client family is <paramref name="config"/>.</summary>
+    public AgentConfig WithClientConfig(HPD.Agent.Providers.ProviderClientFamily family, ProviderClientConfig? config) =>
+        this with { Clients = (Clients ?? new AgentClientsConfig()).WithFamilyConfig(family, config) };
 
-    /// <summary>Replaces the agent-default Chat family configuration.</summary>
+    /// <summary>Returns a definition whose agent-default Chat family configuration is <paramref name="config"/>.</summary>
     /// <param name="config">The new Chat configuration, or <see langword="null"/> to clear it.</param>
-    public void SetChatClientConfig(ChatClientConfig? config) =>
-        SetClientConfig(HPD.Agent.Providers.ProviderClientFamily.Chat, config);
+    public AgentConfig WithChatClientConfig(ChatClientConfig? config) =>
+        WithClientConfig(HPD.Agent.Providers.ProviderClientFamily.Chat, config);
 
     /// <summary>
-    /// Replaces the agent-default Chat family configuration with <paramref name="update"/> applied to the current one
-    /// (an empty configuration when there is none).
+    /// Returns a definition whose agent-default Chat family configuration is <paramref name="update"/> applied to the
+    /// current one (an empty configuration when there is none).
     /// </summary>
     /// <param name="update">Returns the new Chat configuration.</param>
-    public void UpdateChatClientConfig(Func<ChatClientConfig, ChatClientConfig> update) =>
-        Clients = (Clients ?? new AgentClientsConfig()).UpdateFamilyConfig(HPD.Agent.Providers.ProviderClientFamily.Chat, update);
+    public AgentConfig WithChatClientConfig(Func<ChatClientConfig, ChatClientConfig> update) =>
+        this with { Clients = (Clients ?? new AgentClientsConfig()).UpdateFamilyConfig(HPD.Agent.Providers.ProviderClientFamily.Chat, update) };
 
-    /// <summary>Replaces one agent-default family configuration with <paramref name="update"/> applied to the current one.</summary>
+    /// <summary>Returns a definition whose agent-default configuration of one family is <paramref name="update"/> applied to the current one.</summary>
     /// <typeparam name="TConfig">The family configuration type.</typeparam>
     /// <param name="family">The family to update.</param>
     /// <param name="update">Returns the new family configuration.</param>
-    public void UpdateClientConfig<TConfig>(HPD.Agent.Providers.ProviderClientFamily family, Func<TConfig, TConfig> update)
+    public AgentConfig WithClientConfig<TConfig>(HPD.Agent.Providers.ProviderClientFamily family, Func<TConfig, TConfig> update)
         where TConfig : ProviderClientConfig, new() =>
-        Clients = (Clients ?? new AgentClientsConfig()).UpdateFamilyConfig(family, update);
+        this with { Clients = (Clients ?? new AgentClientsConfig()).UpdateFamilyConfig(family, update) };
 
     /// <summary>
     /// Configuration for provider validation behavior during agent building.
     /// </summary>
-    public ValidationConfig? Validation { get; set; }
+    public ValidationConfig? Validation { get; init; }
 
     /// <summary>
     /// Configuration for error handling behavior.
     /// </summary>
-    public ErrorHandlingConfig? ErrorHandling { get; set; }
+    public ErrorHandlingConfig? ErrorHandling { get; init; }
 
     /// <summary>Retry, loop-protection, and function-timeout policies.</summary>
-    public ResilienceConfig? Resilience { get; set; }
+    public ResilienceConfig? Resilience { get; init; }
 
     /// <summary>Deterministic privacy handling for model and tool boundaries.</summary>
-    public PrivacyConfig? Privacy { get; set; }
+    public PrivacyConfig? Privacy { get; init; }
 
     /// <summary>
     /// Configuration for conversation compaction to manage context window size.
     /// </summary>
-    public CompactionConfig? Compaction { get; set; }
+    public CompactionConfig? Compaction { get; init; }
 
     /// <summary>
     /// Configuration for ToolGraph plans. Null means the agent does not use ToolGraph.
     /// </summary>
-    public ToolGraphConfig? ToolGraph { get; set; }
+    public ToolGraphConfig? ToolGraph { get; init; }
 
     /// <summary>Optional persistent Goal capability and default policies.</summary>
-    public Goals.GoalConfig? Goals { get; set; }
+    public Goals.GoalConfig? Goals { get; init; }
 
     /// <summary>Optional plan mode: plan-tracking tools and plan instructions for this agent.</summary>
-    public Planning.PlanModeConfig? PlanMode { get; set; }
+    public Planning.PlanModeConfig? PlanMode { get; init; }
 
     /// <summary>
     /// Gets or sets whether this agent can use the <c>Parent</c> communication tool when it
     /// runs as a controlled subagent. <see langword="null"/> uses the framework default:
     /// enabled automatically for materialized subagents and disabled for standalone agents.
     /// </summary>
-    public bool? EnableParentCommunication { get; set; }
+    public bool? EnableParentCommunication { get; init; }
 
     /// <summary>
     /// Gets or sets whether this agent exposes the <c>AskUser</c> tool by default.
@@ -181,23 +196,23 @@ public class AgentConfig
     /// for one run, but this setting must be enabled when the agent is built so the harmless
     /// tool definition is available for that run-time policy decision.
     /// </summary>
-    public bool AllowUserQuestions { get; set; }
+    public bool AllowUserQuestions { get; init; }
 
     /// <summary>
     /// Configuration for agentic loop safety controls (timeouts, circuit breakers).
     /// </summary>
-    public AgenticLoopConfig? AgenticLoop { get; set; }
+    public AgenticLoopConfig? AgenticLoop { get; init; }
 
     /// <summary>
     /// Configuration for agent system messages (termination messages, error messages, etc.).
     /// Allows customization for internationalization, branding, or context-specific needs.
     /// </summary>
-    public AgentMessagesConfig Messages { get; set; } = new();
+    public AgentMessagesConfig Messages { get; init; } = new();
 
     /// <summary>
     /// Configuration for tool selection behavior (how the LLM chooses which tools to use).
     /// </summary>
-    public ToolSelectionConfig? ToolSelection { get; set; }
+    public ToolSelectionConfig? ToolSelection { get; init; }
 
     /// <summary>
     /// Configuration for harness collapsing, which organizes functions hierarchically to reduce token usage.
@@ -208,17 +223,17 @@ public class AgentConfig
     public CollapsingConfig Collapsing
     {
         get => _collapsing;
-        set => _collapsing = value ?? throw new ArgumentNullException(nameof(value),
+        init => _collapsing = value ?? throw new ArgumentNullException(nameof(value),
             "Agent collapsing configuration cannot be null. Omit the property to use the enabled default, or set enabled to false to opt out.");
     }
 
     private CollapsingConfig _collapsing = new();
 
     /// <summary>Gets or sets progressive skill runtime behavior.</summary>
-    public SkillRuntimeOptions Skills { get; set; } = new();
+    public SkillRuntimeOptions Skills { get; init; } = new();
 
     /// <summary>Gets or sets native tool-output offloading and retrieval behavior.</summary>
-    public ToolOutputConfig ToolOutputs { get; set; } = new();
+    public ToolOutputConfig ToolOutputs { get; init; } = new();
 
     /// <summary>
     /// ToolHarnesses to include, each named by its exact activation identity (<c>Assembly:Namespace:ClassName</c>).
@@ -246,12 +261,17 @@ public class AgentConfig
     /// </para>
     /// </remarks>
     [JsonPropertyName("toolHarnesses")]
-    public List<ToolHarnessReference> ToolHarnesses { get; set; } = new();
+    public ImmutableArray<ToolHarnessReference> ToolHarnesses
+    {
+        get => _toolHarnesses;
+        init => _toolHarnesses = value.IsDefault ? [] : value;
+    }
+    private ImmutableArray<ToolHarnessReference> _toolHarnesses = [];
 
     /// <summary>
     /// Inline MCP servers and external MCP manifest references activated while the agent is built.
     /// </summary>
-    public AgentMcpConfig? Mcp { get; set; }
+    public AgentMcpConfig? Mcp { get; init; }
 
     /// <summary>
     /// Middleware names to include (in order). Supports both simple string names and rich references.
@@ -280,26 +300,31 @@ public class AgentConfig
     /// </code>
     /// </para>
     /// </remarks>
-    public List<MiddlewareReference> Middlewares { get; set; } = new();
+    public ImmutableArray<MiddlewareReference> Middlewares
+    {
+        get => _middlewares;
+        init => _middlewares = value.IsDefault ? [] : value;
+    }
+    private ImmutableArray<MiddlewareReference> _middlewares = [];
 
     /// <summary>
     /// Configuration for event observer sampling and performance optimization.
     /// Controls circuit breaker thresholds and event sampling rates for high-volume events.
     /// </summary>
-    public ObservabilityConfig? Observability { get; set; }
+    public ObservabilityConfig? Observability { get; init; }
 
     /// <summary>
     /// How the agent behaves by voice, on calls and when replies are read aloud: the <c>voice</c> section. Null means
     /// the defaults. Set it with <see cref="AgentConfigVoiceExtensions.WithVoice"/>; providers and the voice itself are
     /// in <see cref="Clients"/>.
     /// </summary>
-    public VoiceConfig? Voice { get; set; }
+    public VoiceConfig? Voice { get; init; }
 
     /// <summary>
     /// How the agent processes images in user input. The agent's image middleware is derived from it when the
     /// agent is built; without it, images pass through to the model unchanged.
     /// </summary>
-    public Middleware.Image.ImageHandlingConfig? ImageHandling { get; set; }
+    public Middleware.Image.ImageHandlingConfig? ImageHandling { get; init; }
 
     /// <summary>
     /// Whether reasoning content should be included when projecting thread history back into model input.
@@ -324,7 +349,7 @@ public class AgentConfig
     /// Including this in history means paying for those tokens on every subsequent request.
     /// </para>
     /// </remarks>
-    public bool IncludeReasoningInModelHistory { get; set; } = false;
+    public bool IncludeReasoningInModelHistory { get; init; } = false;
 
     public ProviderClientConfig? ResolveClientConfig(
         HPD.Agent.Providers.ProviderClientFamily family,
@@ -364,7 +389,7 @@ public class AgentConfig
     /// - Tool calls, message boundaries, and other events are unaffected
     /// </para>
     /// </remarks>
-    public bool CoalesceDeltas { get; set; } = false;
+    public bool CoalesceDeltas { get; init; } = false;
 
 }
 
@@ -590,7 +615,7 @@ public interface IProviderClientConfigOverrides : IConfigOverrides
 /// <summary>
 /// Configuration for provider validation behavior during agent building.
 /// </summary>
-public class ValidationConfig
+public sealed record ValidationConfig
 {
     /// <summary>
     /// Whether to perform async validation (network calls) during agent building.
@@ -603,35 +628,35 @@ public class ValidationConfig
     /// - Development/Testing: false (fast iteration)
     /// - Production/CI: true (catch issues early)
     /// </summary>
-    public bool EnableAsyncValidation { get; set; } = false;
+    public bool EnableAsyncValidation { get; init; } = false;
 
     /// <summary>
     /// Timeout for async validation operations in milliseconds.
     /// Only applies when EnableAsyncValidation is true.
     /// </summary>
-    public int TimeoutMs { get; set; } = 3000; // 3 seconds
+    public int TimeoutMs { get; init; } = 3000; // 3 seconds
 
     /// <summary>
     /// Whether to fail agent building if validation fails.
     /// When false, validation failures are logged but don't prevent building.
     /// </summary>
-    public bool FailOnValidationError { get; set; } = false;
+    public bool FailOnValidationError { get; init; } = false;
 }
 
 /// <summary>
 /// Configuration for error handling behavior.
 /// </summary>
-public class ErrorHandlingConfig
+public sealed record ErrorHandlingConfig
 {
     /// <summary>
     /// Whether to normalize provider-specific errors into standard formats
     /// </summary>
-    public bool NormalizeErrors { get; set; } = true;
+    public bool NormalizeErrors { get; init; } = true;
 
     /// <summary>
     /// Whether to include provider-specific details in error messages
     /// </summary>
-    public bool IncludeProviderDetails { get; set; } = false;
+    public bool IncludeProviderDetails { get; init; } = false;
 
     /// <summary>
     /// Whether to include detailed exception messages in function results sent to the LLM.
@@ -655,85 +680,85 @@ public class ErrorHandlingConfig
     /// </para>
     /// <para>
     /// </remarks>
-    public bool IncludeDetailedErrorsInChat { get; set; } = true;
+    public bool IncludeDetailedErrorsInChat { get; init; } = true;
 
 }
 
 /// <summary>Configures retry attempts and backoff for one execution scope.</summary>
-public class RetryPolicyConfig
+public abstract record RetryPolicyConfig
 {
     /// <summary>Gets or sets the number of retries after the initial attempt.</summary>
-    public int MaxRetries { get; set; } = 3;
+    public int MaxRetries { get; init; } = 3;
 
     /// <summary>
     /// Gets or sets the delay before retrying a failed call. The default is one second.
     /// </summary>
-    public TimeSpan RetryDelay { get; set; } = TimeSpan.FromSeconds(1);
+    public TimeSpan RetryDelay { get; init; } = TimeSpan.FromSeconds(1);
 
     /// <summary>
     /// Whether to use provider-specific retry delays from Retry-After headers or error messages.
     /// Default is true (opinionated: respect provider guidance).
     /// </summary>
-    public bool UseProviderRetryDelays { get; set; } = true;
+    public bool UseProviderRetryDelays { get; init; } = true;
 
     /// <summary>
     /// Maximum retry delay cap to prevent excessive waiting.
     /// Default is 30 seconds.
     /// </summary>
-    public TimeSpan MaxRetryDelay { get; set; } = TimeSpan.FromSeconds(30);
+    public TimeSpan MaxRetryDelay { get; init; } = TimeSpan.FromSeconds(30);
 
     /// <summary>
     /// Exponential backoff multiplier for retry delays.
     /// Default is 2.0 (doubles the delay each attempt).
     /// </summary>
-    public double BackoffMultiplier { get; set; } = 2.0;
+    public double BackoffMultiplier { get; init; } = 2.0;
 
     /// <summary>
     /// Optional per-category retry limits. If null, uses MaxRetries for all categories.
     /// Example: { ErrorCategory.RateLimitRetryable: 5, ErrorCategory.ServerError: 3 }
     /// </summary>
-    public Dictionary<HPD.Agent.ErrorHandling.ErrorCategory, int>? MaxRetriesByCategory { get; set; }
+    public ImmutableDictionary<HPD.Agent.ErrorHandling.ErrorCategory, int>? MaxRetriesByCategory { get; init; }
 }
 
 /// <summary>Configures retry behavior for model calls.</summary>
-public sealed class ModelRetryConfig : RetryPolicyConfig
+public sealed record ModelRetryConfig : RetryPolicyConfig
 {
     /// <summary>
     /// Gets or sets whether model retries attempt to refresh authentication after a 401.
     /// </summary>
-    public bool AutoRefreshTokensOn401 { get; set; } = true;
+    public bool AutoRefreshTokensOn401 { get; init; } = true;
 }
 
 /// <summary>Configures retry behavior and replay exclusions for function calls.</summary>
-public sealed class FunctionRetryConfig : RetryPolicyConfig
+public sealed record FunctionRetryConfig : RetryPolicyConfig
 {
     /// <summary>
     /// Gets or sets selectors that disable automatic replay for otherwise eligible calls.
     /// </summary>
-    public RetryExclusionConfig Exclude { get; set; } = new();
+    public RetryExclusionConfig Exclude { get; init; } = new();
 }
 
 /// <summary>Identifies exact function and action selectors excluded from automatic replay.</summary>
-public sealed class RetryExclusionConfig
+public sealed record RetryExclusionConfig
 {
     /// <summary>Gets or sets exact ToolHarness owner names.</summary>
-    public List<string> Harnesses { get; set; } = [];
+    public ImmutableArray<string> Harnesses { get; init; } = [];
 
     /// <summary>Gets or sets exact model-facing function names.</summary>
-    public List<string> Functions { get; set; } = [];
+    public ImmutableArray<string> Functions { get; init; } = [];
 
     /// <summary>Gets or sets exact function action selectors.</summary>
-    public List<ActionRetryExclusion> Actions { get; set; } = [];
+    public ImmutableArray<ActionRetryExclusion> Actions { get; init; } = [];
 }
 
 /// <summary>Identifies one exact function action excluded from automatic replay.</summary>
-public sealed class ActionRetryExclusion
+public sealed record ActionRetryExclusion
 {
     /// <summary>Gets or sets the exact model-facing function name.</summary>
-    public string Function { get; set; } = string.Empty;
+    public string Function { get; init; } = string.Empty;
 
     /// <summary>Gets or sets the exact validated action discriminator.</summary>
-    public string Action { get; set; } = string.Empty;
+    public string Action { get; init; } = string.Empty;
 }
 
 /// <summary>Configuration for canonical thread compaction.</summary>
@@ -980,19 +1005,19 @@ public enum CompactionContinuation
 /// <summary>
 /// Configuration for agentic loop safety controls to prevent runaway execution.
 /// </summary>
-public class AgenticLoopConfig
+public sealed record AgenticLoopConfig
 {
     /// <summary>
     /// Maximum duration for a single turn before timeout. Null means no deadline.
     /// </summary>
-    public TimeSpan? MaxTurnDuration { get; set; }
+    public TimeSpan? MaxTurnDuration { get; init; }
 
     /// <summary>
     /// Maximum number of functions to execute in parallel (default: null = unlimited).
     /// Useful for limiting resource consumption when functions are CPU-intensive,
     /// respecting external API rate limits, or matching database connection pool sizes.
     /// </summary>
-    public int? MaxParallelFunctions { get; set; } = null;
+    public int? MaxParallelFunctions { get; init; } = null;
 
     /// <summary>
     /// Controls behavior when the LLM requests a function that isn't available.
@@ -1015,26 +1040,26 @@ public class AgenticLoopConfig
     /// this setting, as they cannot be invoked by the agent.
     /// </para>
     /// </remarks>
-    public bool TerminateOnUnknownCalls { get; set; } = false;
+    public bool TerminateOnUnknownCalls { get; init; } = false;
 }
 
 /// <summary>
 /// Configuration for tool selection behavior.
 /// FFI-friendly: Uses primitives (strings) instead of complex types for cross-language compatibility.
 /// </summary>
-public class ToolSelectionConfig
+public sealed record ToolSelectionConfig
 {
     /// <summary>
     /// Tool selection mode: "Auto" (LLM decides), "None" (no tools), "RequireAny" (must call at least one), or "RequireSpecific" (must call the named function).
     /// Default is "Auto".
     /// </summary>
-    public string ToolMode { get; set; } = "Auto";
+    public string ToolMode { get; init; } = "Auto";
 
     /// <summary>
     /// Required function name when ToolMode = "RequireSpecific".
     /// Ignored for other modes.
     /// </summary>
-    public string? RequiredFunctionName { get; set; }
+    public string? RequiredFunctionName { get; init; }
 }
 
 /// <summary>
@@ -1169,14 +1194,14 @@ internal static class CollapsingSettings
 /// Configuration for agent system messages.
 /// Allows customization of messages for internationalization, branding, or context-specific needs.
 /// </summary>
-public class AgentMessagesConfig
+public sealed record AgentMessagesConfig
 {
     /// <summary>
     /// Message shown when the maximum iteration limit is reached.
     /// Placeholders: {maxIterations}
     /// Default: "Maximum iteration limit reached ({maxIterations} iterations). The agent was unable to complete the task within the allowed number of turns."
     /// </summary>
-    public string MaxIterationsReached { get; set; } =
+    public string MaxIterationsReached { get; init; } =
         "Maximum iteration limit reached ({maxIterations} iterations). The agent was unable to complete the task within the allowed number of turns.";
 
     /// <summary>
@@ -1184,7 +1209,7 @@ public class AgentMessagesConfig
     /// Placeholders: {toolName}, {count}
     /// Default: "Circuit breaker triggered: '{toolName}' called {count} times with the same arguments. This may indicate the agent is stuck in a loop."
     /// </summary>
-    public string CircuitBreakerTriggered { get; set; } =
+    public string CircuitBreakerTriggered { get; init; } =
         "Circuit breaker triggered: '{toolName}' called {count} times with the same arguments. This may indicate the agent is stuck in a loop.";
 
     /// <summary>
@@ -1192,7 +1217,7 @@ public class AgentMessagesConfig
     /// Placeholders: {maxErrors}
     /// Default: "Exceeded maximum consecutive errors ({maxErrors}). The agent is unable to proceed due to repeated failures."
     /// </summary>
-    public string MaxConsecutiveErrors { get; set; } =
+    public string MaxConsecutiveErrors { get; init; } =
         "Exceeded maximum consecutive errors ({maxErrors}). The agent is unable to proceed due to repeated failures.";
 
     /// <summary>
@@ -1201,7 +1226,7 @@ public class AgentMessagesConfig
     /// Set to empty string if you want no message sent to LLM.
     /// Default: "Permission denied by user."
     /// </summary>
-    public string PermissionDeniedDefault { get; set; } =
+    public string PermissionDeniedDefault { get; init; } =
         "Permission denied by user.";
 
     /// <summary>

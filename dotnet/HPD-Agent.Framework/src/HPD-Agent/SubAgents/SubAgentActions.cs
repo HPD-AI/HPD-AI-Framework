@@ -162,16 +162,19 @@ internal static class SubAgentRunConfigurations
             ["the shared sub-agent run config", "the exact sub-agent run config"],
             [shared, exact]);
         result.Target = exact?.Target ?? shared?.Target ?? SubAgentTarget.All;
-        result.HandoffCompaction = exact?.HandoffCompaction ?? shared?.HandoffCompaction;
+        // An exact entry's reset returns the member to the definition, whatever the shared entry gave.
+        bool Resets(string member) => exact?.ResetsMember(member) == true;
+        result.HandoffCompaction = Resets("handoffCompaction") ? exact!.HandoffCompaction : exact?.HandoffCompaction ?? shared?.HandoffCompaction;
         result.ClientPropagation = exact is { ClientPropagation: not DirectSubAgentClientPropagation }
             ? exact.ClientPropagation
-            : shared?.ClientPropagation ?? SubAgentClientPropagation.DirectChildren;
-        result.PropagationScopes = [.. shared?.PropagationScopes ?? [], .. exact?.PropagationScopes ?? []];
-        result.ClientInheritance = shared is null ? exact?.ClientInheritance ?? new AgentClientInheritance()
+            : Resets("clientPropagation") ? SubAgentClientPropagation.DirectChildren : shared?.ClientPropagation ?? SubAgentClientPropagation.DirectChildren;
+        result.PropagationScopes = [.. Resets("clientPropagation") ? [] : shared?.PropagationScopes ?? [], .. exact?.PropagationScopes ?? []];
+        result.ClientInheritance = Resets("clientInheritance") ? exact!.ClientInheritance
+            : shared is null ? exact?.ClientInheritance ?? new AgentClientInheritance()
             : exact is null ? shared.ClientInheritance
             : AgentClientInheritance.Layer(shared.ClientInheritance, exact.ClientInheritance,
                 "the shared sub-agent run config", "the exact sub-agent run config", "clientInheritance");
-        result.DescendantDefaults = (shared?.DescendantDefaults, exact?.DescendantDefaults) switch
+        result.DescendantDefaults = (Resets("descendantDefaults") ? null : shared?.DescendantDefaults, exact?.DescendantDefaults) switch
         {
             (null, null) => null,
             ({ } only, null) => only.Snapshot(),

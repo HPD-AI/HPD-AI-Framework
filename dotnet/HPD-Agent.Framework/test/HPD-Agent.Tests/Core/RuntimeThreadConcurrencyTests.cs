@@ -194,9 +194,9 @@ public sealed class RuntimeThreadConcurrencyTests
         var client = new GatedChatClient();
         var drain = new AgentShutdownOptions { GracefulDrainTimeout = TimeSpan.FromMilliseconds(200) };
         var firstConfig = Config("first");
-        firstConfig.Shutdown = drain;
+        firstConfig = firstConfig with { Shutdown = drain };
         var secondConfig = Config("second");
-        secondConfig.Shutdown = drain;
+        secondConfig = secondConfig with { Shutdown = drain };
         var runtime = await new AgentRuntimeBuilder(TestChatProviderComposition.Create(client))
             .WithEventComposition(TestEventApplication.Composition)
             .AddAgent("first", firstConfig, isDefault: true)
@@ -222,9 +222,9 @@ public sealed class RuntimeThreadConcurrencyTests
     {
         var client = new GatedChatClient();
         var firstConfig = Config("first");
-        firstConfig.WhenBusy = firstWhenBusy;
+        firstConfig = firstConfig with { WhenBusy = firstWhenBusy };
         var secondConfig = Config("second");
-        secondConfig.WhenBusy = secondWhenBusy;
+        secondConfig = secondConfig with { WhenBusy = secondWhenBusy };
         var runtime = await new AgentRuntimeBuilder(TestChatProviderComposition.Create(client))
             .WithEventComposition(TestEventApplication.Composition)
             .AddAgent("first", firstConfig, isDefault: true)

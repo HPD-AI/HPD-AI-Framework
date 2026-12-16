@@ -90,7 +90,7 @@ public sealed class AgentRuntimeTests
     public async Task RetryConfiguredOnOneAgent_DoesNotRunForAnother()
     {
         await using var runtime = await Runtime(new FakeChatClient())
-            .AddAgent("careful", Definition("Careful").WithRetry(retry => retry.FunctionRetries.MaxRetries = 2), isDefault: true)
+            .AddAgent("careful", Definition("Careful").WithRetry(retry => retry with { FunctionRetries = retry.FunctionRetries with { MaxRetries = 2 } }), isDefault: true)
             .AddAgent("plain", Definition("Plain"))
             .BuildAsync();
 
@@ -107,7 +107,7 @@ public sealed class AgentRuntimeTests
         var definition = Definition("Organizer")
             .WithGoals()
             .WithPlanMode()
-            .WithRetry(retry => retry.FunctionRetries.MaxRetries = 2);
+            .WithRetry(retry => retry with { FunctionRetries = retry.FunctionRetries with { MaxRetries = 2 } });
         await using var runtime = await Runtime(new FakeChatClient())
             .AddAgent("code", definition)
             .BuildAsync();
@@ -148,7 +148,7 @@ public sealed class AgentRuntimeTests
     public async Task InvalidCodeDefinition_FailsAtBuildAsync()
     {
         var invalid = Definition("Unbounded");
-        invalid.MaxAgenticIterations = 500;
+        invalid = invalid with { MaxAgenticIterations = 500 };
 
         var builder = Runtime(new FakeChatClient())
             .WithDefinitionValidationLimits(new AgentConfigValidationLimits { MaximumAgenticIterations = 10 })
@@ -188,7 +188,7 @@ public sealed class AgentRuntimeTests
         var client = new FakeChatClient();
         client.EnqueueTextResponse("authenticated");
         var definition = Definition("Keyed").WithProvider("test", "test-model", "sk-literal-key".AsSpan());
-        definition.UpdateChatClientConfig(c => c with { Override = ClientOverride<IChatClient>.Borrow(client, "test", "local", "test.chat") });
+        definition = definition.WithChatClientConfig(c => c with { Override = ClientOverride<IChatClient>.Borrow(client, "test", "local", "test.chat") });
         var authentication = Assert.IsType<ExplicitApiKeyProviderAuthentication>(definition.Clients.Chat.Provider!.Authentication);
 
         var portable = Assert.Throws<AgentRunConfigurationException>(() => definition.ToPortable());

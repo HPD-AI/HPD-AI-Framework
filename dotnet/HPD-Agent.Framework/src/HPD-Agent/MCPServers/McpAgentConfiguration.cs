@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using System.Text.Json.Serialization;
 using HPD.Agent.Secrets;
 using HPD.Serialization;
@@ -15,20 +16,20 @@ public sealed record McpManifestReference
     public string? SourceName { get; init; }
 
     [JsonIgnore]
-    internal string? SourcePath { get; set; }
+    internal string? SourcePath { get; init; }
 
     [JsonIgnore]
-    internal IReadOnlyDictionary<string, HpdConfigSourceLocation>? SourceLocations { get; set; }
+    internal IReadOnlyDictionary<string, HpdConfigSourceLocation>? SourceLocations { get; init; }
 }
 
 /// <summary>Declares inline MCP servers and external MCP manifests for one agent.</summary>
 public sealed record AgentMcpConfig
 {
     /// <summary>Gets or sets inline MCP server declarations.</summary>
-    public List<McpServerConfig> Servers { get; set; } = [];
+    public ImmutableArray<McpServerConfig> Servers { get; init; } = [];
 
     /// <summary>Gets or sets external MCP manifest references.</summary>
-    public List<McpManifestReference> Manifests { get; set; } = [];
+    public ImmutableArray<McpManifestReference> Manifests { get; init; } = [];
 }
 
 /// <summary>Runtime-only manifest reference with its resolved absolute path.</summary>

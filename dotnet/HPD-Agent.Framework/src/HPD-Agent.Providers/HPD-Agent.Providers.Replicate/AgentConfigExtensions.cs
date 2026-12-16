@@ -6,13 +6,13 @@ using HPD.Agent.Providers;
 namespace HPD.Agent.Providers.Replicate;
 
 /// <summary>Methods that select this provider for an agent definition and set its provider options.</summary>
-/// <remarks>Each method writes the <see cref="AgentConfig"/> it is called on and returns it.</remarks>
+/// <remarks>Each method returns a new <see cref="AgentConfig"/> and leaves the one it is called on unchanged.</remarks>
 public static class AgentConfigExtensions
 {
     /// <summary>
     /// Configures the agent to use Replicate as the image generation provider.
     /// </summary>
-    /// <returns>The same definition.</returns>
+    /// <returns>A new definition; the one this was called on is unchanged.</returns>
     public static AgentConfig WithReplicateImageGeneration(
         this AgentConfig config,
         string model = ReplicateProvider.DefaultModel,
@@ -47,7 +47,7 @@ public static class AgentConfigExtensions
             ProviderOptions = providerOptions
         };
 
-        config.SetClientConfig(ProviderClientFamily.ImageGeneration, imageConfig);
+        config = config.WithClientConfig(ProviderClientFamily.ImageGeneration, imageConfig);
         return config;
     }
 

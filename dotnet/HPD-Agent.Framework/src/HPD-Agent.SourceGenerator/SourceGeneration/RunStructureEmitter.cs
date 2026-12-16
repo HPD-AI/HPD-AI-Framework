@@ -233,7 +233,7 @@ internal static class RunStructureEmitter
             {
                 Kind.Overrides => Plain(property) + ".JsonSchema()",
                 Kind.Bool => "global::System.Text.Json.Nodes.JsonNode.Parse(\"{\\\"type\\\":\\\"boolean\\\"}\")!",
-                Kind.List => "global::System.Text.Json.Nodes.JsonNode.Parse(\"{\\\"type\\\":\\\"array\\\"}\")!",
+                Kind.List => "global::System.Text.Json.Nodes.JsonNode.Parse(\"{\\\"type\\\":\\\"array\\\",\\\"items\\\":{\\\"type\\\":\\\"object\\\",\\\"x-hpd-whole\\\":\\\"" + ((INamedTypeSymbol)property.Type).TypeArguments[0].ToDisplayString() + "\\\"}}\")!",
                 _ => "global::System.Text.Json.Nodes.JsonNode.Parse(\"{\\\"type\\\":\\\"object\\\"}\")!"
             };
             sb.AppendLine($"[{Quote(Camel(property.Name))}] = {schema},");

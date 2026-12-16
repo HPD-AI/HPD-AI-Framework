@@ -124,10 +124,10 @@ public sealed class DefaultPipelineTests
             RealtimeCallLegTests.Output(RealtimeServerMessageType.OutputAudioTranscriptionDone),
             RealtimeCallLegTests.ResponseDone());
         var config = Agent(new ScriptedChatClient()).WithTransport(AgentModelTransportMode.Realtime);
-        config.Clients = config.Clients with { Realtime = new RealtimeClientConfig
+        config = config with { Clients = config.Clients with { Realtime = new RealtimeClientConfig
         {
             Override = ClientOverride<IRealtimeClient>.Borrow(model, "test", "local", "test.realtime")
-        } };
+        } } };
         await using var runtime = await BuildAsync(provider, config);
         var call = new LiveCall(Caller);
 
@@ -160,7 +160,7 @@ public sealed class DefaultPipelineTests
         var provider = new VoiceFakeProvider();
         var chat = new ScriptedChatClient();
         var config = Agent(chat);
-        config.Clients = config.Clients with { SpeechToText = null };
+        config = config with { Clients = config.Clients with { SpeechToText = null } };
         await using var runtime = await BuildAsync(provider, config);
         var call = new LiveCall(Caller);
 
@@ -233,10 +233,10 @@ public sealed class DefaultPipelineTests
         var config = Agent(new ScriptedChatClient())
             .WithTransport(AgentModelTransportMode.Realtime)
             .WithVoice(voice => voice with { Greeting = "Hello from the realtime agent." });
-        config.Clients = config.Clients with { Realtime = new RealtimeClientConfig
+        config = config with { Clients = config.Clients with { Realtime = new RealtimeClientConfig
         {
             Override = ClientOverride<IRealtimeClient>.Borrow(model, "test", "local", "test.realtime")
-        } };
+        } } };
         await using var runtime = await BuildAsync(provider, config);
         var call = new LiveCall(Caller);
 
@@ -331,10 +331,10 @@ public sealed class DefaultPipelineTests
     {
         var config = new AgentConfig { Name = AgentId }.WithChatClient(chat);
         var provider = new ProviderReference { Key = VoiceFakeProvider.Key };
-        config.Clients = config.Clients with { SpeechToText = new SpeechToTextClientConfig { Provider = provider, ModelName = "stt-model" } };
-        config.Clients = config.Clients with { TextToSpeech = new TextToSpeechClientConfig { Provider = provider, ModelName = "tts-model" } };
-        config.Clients = config.Clients with { VoiceActivity = new VoiceActivityClientConfig { Provider = provider } };
-        config.Clients = config.Clients with { EndOfTurn = new EndOfTurnClientConfig { Provider = provider } };
+        config = config with { Clients = config.Clients with { SpeechToText = new SpeechToTextClientConfig { Provider = provider, ModelName = "stt-model" } } };
+        config = config with { Clients = config.Clients with { TextToSpeech = new TextToSpeechClientConfig { Provider = provider, ModelName = "tts-model" } } };
+        config = config with { Clients = config.Clients with { VoiceActivity = new VoiceActivityClientConfig { Provider = provider } } };
+        config = config with { Clients = config.Clients with { EndOfTurn = new EndOfTurnClientConfig { Provider = provider } } };
         return config;
     }
 

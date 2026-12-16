@@ -82,7 +82,7 @@ public partial class CodingToolHarness
             MaxAgenticIterations = maxIterations
         };
         foreach (var function in functions)
-            config.WithTool<CodingToolHarness>(function);
+            config = config.WithTool<CodingToolHarness>(function);
         return config;
     }
 }

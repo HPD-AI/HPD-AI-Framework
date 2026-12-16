@@ -260,7 +260,7 @@ public static class AgentConfigValidator
         if (config.Privacy?.PII is not { } pii)
             return;
         var names = new HashSet<string>(StringComparer.Ordinal);
-        for (var index = 0; index < pii.CustomDetectors.Count; index++)
+        for (var index = 0; index < pii.CustomDetectors.Length; index++)
         {
             var detector = pii.CustomDetectors[index];
             var path = $"privacy.pii.customDetectors[{index}]";
@@ -289,7 +289,7 @@ public static class AgentConfigValidator
         if (config.Permissions is not { } permissions)
             return;
         var seen = new HashSet<Permissions.PermissionOverrideSelector>();
-        for (var index = 0; index < permissions.Overrides.Count; index++)
+        for (var index = 0; index < permissions.Overrides.Length; index++)
         {
             var path = $"permissions.overrides[{index}]";
             if (permissions.Overrides[index]?.Selector is not { } selector)
@@ -358,7 +358,7 @@ public static class AgentConfigValidator
         ValidateExactSelectors(exclusions.Functions, path + ".functions", errors);
 
         var actions = new HashSet<(string Function, string Action)>();
-        for (var index = 0; index < exclusions.Actions.Count; index++)
+        for (var index = 0; index < exclusions.Actions.Length; index++)
         {
             var selector = exclusions.Actions[index];
             var actionPath = $"{path}.actions[{index}]";

@@ -46,11 +46,11 @@ public sealed class NativeAgentExecutionFFITests
                 MaxTurnDuration = TimeSpan.FromSeconds(10),
             },
         };
-        config.UpdateChatClientConfig(c => c with { Override = ClientOverride<IChatClient>.Borrow(fakeClient, "test", "local", "test.adapter") });
+        config = config.WithChatClientConfig(c => c with { Override = ClientOverride<IChatClient>.Borrow(fakeClient, "test", "local", "test.adapter") });
 
         var builder = config;
         var builderRuntime = new AgentRuntimeBuilder().WithProviderRegistry(new TestProviderRegistry(fakeClient));
-        builder.Functions = [(Microsoft.Extensions.AI.AIFunction)tool];
+        builder = builder with { Functions = [(Microsoft.Extensions.AI.AIFunction)tool] };
         var agent = await builderRuntime.WithEventComposition(HPD.Agent.Tests.TestEventApplication.Composition).WithPermissions().AddAgent(builder.Name, builder).BuildAsync(CancellationToken.None);
 
         var agentHandle = NativeExports.RegisterManagedAgentForTesting(agent);

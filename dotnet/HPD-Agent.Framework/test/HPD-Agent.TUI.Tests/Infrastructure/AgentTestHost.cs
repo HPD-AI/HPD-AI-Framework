@@ -79,7 +79,7 @@ public sealed class AgentTestHost : IAsyncDisposable
     public TestDispatcher Dispatcher { get; } = new();
 
     public static async Task<AgentTestHost> CreateAsync(
-        Action<AgentConfig>? configure = null,
+        Func<AgentConfig, AgentConfig>? configure = null,
         bool permissions = false,
         HostMode mode = HostMode.InProcess)
     {
@@ -90,7 +90,7 @@ public sealed class AgentTestHost : IAsyncDisposable
             Clients = new AgentClientsConfig { Chat = TestProviders.Chat() },
             AgenticLoop = new AgenticLoopConfig { MaxTurnDuration = TimeSpan.FromMinutes(1) }
         };
-        configure?.Invoke(config);
+        if (configure is not null) config = configure(config);
         if (mode == HostMode.Remote)
             return await CreateRemoteAsync(chat, config, permissions);
         var builder = new AgentRuntimeBuilder(TestProviders.Create(chat))

@@ -10,10 +10,10 @@ public sealed class ProviderErrorHandlerWiringTests
     public async Task WithRetry_UsesSelectedProviderErrorHandler()
     {
         var config = new AgentConfig { Name = "provider-error-handler" };
-        config.Clients = config.Clients with { Chat = new ChatClientConfig
+        config = config with { Clients = config.Clients with { Chat = new ChatClientConfig
         {
             Provider = new ProviderReference { Key = "test" }
-        } };
+        } } };
         var builder = config.WithChatClient(new FakeChatClient()).WithRetry();
         var builderRuntime = new AgentRuntimeBuilder().WithProviderRegistry(new TestProviderRegistry());
 

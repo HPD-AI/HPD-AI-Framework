@@ -1506,9 +1506,9 @@ internal static class SubAgentRuntime
             };
             if (config is not null)
             {
-                var snapshot = config.Clone();
-                snapshot.EnableParentCommunication ??= true;
-                runtime.Catalog.RegisterCode(subAgent.AgentId, snapshot, "invocation");
+                // A child built from the parent's definition uses it directly; what the child changes is a `with`.
+                var childConfig = config with { EnableParentCommunication = config.EnableParentCommunication ?? true };
+                runtime.Catalog.RegisterCode(subAgent.AgentId, childConfig, "invocation");
             }
         }
         return resolver.GetOrBuildAsync(subAgent.AgentId, route.SessionId, route.ThreadId, cancellationToken);

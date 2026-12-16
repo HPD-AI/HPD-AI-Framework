@@ -10,83 +10,83 @@ namespace HPD.Agent.Middleware;
 /// Configuration options for the unified logging middleware.
 /// Control what gets logged at each lifecycle stage.
 /// </summary>
-public class LoggingMiddlewareOptions
+public sealed record LoggingMiddlewareOptions
 {
     /// <summary>
     /// Log at message turn level (before/after user message processing).
     /// Includes: agent name, message count, instructions.
     /// </summary>
-    public bool LogMessageTurn { get; set; } = true;
+    public bool LogMessageTurn { get; init; } = true;
 
     /// <summary>
     /// Log at iteration level (before/after each LLM call).
     /// Includes: iteration number, tool call count, response preview.
     /// </summary>
-    public bool LogIteration { get; set; } = true;
+    public bool LogIteration { get; init; } = true;
 
     /// <summary>
     /// Log at function level (before/after each function execution).
     /// Includes: function name, arguments, results, timing.
     /// </summary>
-    public bool LogFunction { get; set; } = true;
+    public bool LogFunction { get; init; } = true;
 
     /// <summary>
     /// Include timing information for function calls.
     /// Only applies when LogFunction is true.
     /// </summary>
-    public bool IncludeTiming { get; set; } = true;
+    public bool IncludeTiming { get; init; } = true;
 
     /// <summary>
     /// Include full arguments in function logs.
     /// When false, only logs function name.
     /// </summary>
-    public bool IncludeArguments { get; set; } = true;
+    public bool IncludeArguments { get; init; } = true;
 
     /// <summary>
     /// Include full results in function logs.
     /// When false, only logs success/failure.
     /// </summary>
-    public bool IncludeResults { get; set; } = true;
+    public bool IncludeResults { get; init; } = true;
 
     /// <summary>
     /// Include full instructions in message turn logs.
     /// When false, only logs instruction length.
     /// </summary>
-    public bool IncludeInstructions { get; set; } = true;
+    public bool IncludeInstructions { get; init; } = true;
 
     /// <summary>
     /// Maximum length for logged strings (arguments, results, instructions).
     /// 0 = unlimited.
     /// </summary>
-    public int MaxStringLength { get; set; } = 1000;
+    public int MaxStringLength { get; init; } = 1000;
 
     /// <summary>
     /// Maximum number of model-visible messages to log at iteration start.
     /// 0 = unlimited.
     /// </summary>
-    public int MaxLoggedMessages { get; set; } = 3;
+    public int MaxLoggedMessages { get; init; } = 3;
 
     /// <summary>
     /// Maximum length for each logged model-visible message preview.
     /// 0 = unlimited.
     /// </summary>
-    public int MessagePreviewLength { get; set; } = 100;
+    public int MessagePreviewLength { get; init; } = 100;
 
     /// <summary>
     /// Log compaction middleware state during iteration logging.
     /// </summary>
-    public bool LogCompactionDetails { get; set; } = true;
+    public bool LogCompactionDetails { get; init; } = true;
 
     /// <summary>
     /// Log toolharness expansion and collapse events (when a [Collapse] toolharness is called by the LLM).
     /// Includes: toolharness name, functions being expanded into scope, timing.
     /// </summary>
-    public bool LogToolHarnessExpansion { get; set; } = true;
+    public bool LogToolHarnessExpansion { get; init; } = true;
 
     /// <summary>
     /// Prefix for all log messages.
     /// </summary>
-    public string LogPrefix { get; set; } = "[HPD-Agent]";
+    public string LogPrefix { get; init; } = "[HPD-Agent]";
 
     /// <summary>
     /// Creates default options that log message turns and functions with full details.

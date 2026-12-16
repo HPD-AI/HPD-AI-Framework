@@ -40,8 +40,10 @@ public class ImageMiddlewareTests
         // Act
         var result = builder.WithImageHandling();
 
-        // Assert - Should return builder for chaining
-        Assert.Same(builder, result);
+        // Assert - Returns a new definition that carries the image handling; the original is unchanged
+        Assert.NotSame(builder, result);
+        Assert.Null(builder.ImageHandling);
+        Assert.NotNull(result.ImageHandling);
     }
 
     [Fact]
@@ -57,8 +59,10 @@ public class ImageMiddlewareTests
         // Act
         var result = builder.WithImageHandling(options);
 
-        // Assert - Should return builder for chaining
-        Assert.Same(builder, result);
+        // Assert - Returns a new definition that carries the image handling; the original is unchanged
+        Assert.NotSame(builder, result);
+        Assert.Null(builder.ImageHandling);
+        Assert.NotNull(result.ImageHandling);
     }
 
     [Fact]
@@ -106,8 +110,10 @@ public class ImageMiddlewareTests
         // Act
         var result = builder.WithImageHandling(customStrategy);
 
-        // Assert - Should return builder for chaining
-        Assert.Same(builder, result);
+        // Assert - Returns a new definition that carries the image handling; the original is unchanged
+        Assert.NotSame(builder, result);
+        Assert.Null(builder.ImageHandling);
+        Assert.NotNull(result.ImageHandling);
     }
 
     [Fact]

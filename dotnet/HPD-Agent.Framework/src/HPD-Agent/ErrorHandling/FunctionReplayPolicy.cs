@@ -41,17 +41,17 @@ public static class FunctionReplayPolicy
         ArgumentNullException.ThrowIfNull(exclusions);
 
         if (request.ToolHarnessName is { } harness &&
-            exclusions.Harnesses?.Contains(harness, StringComparer.Ordinal) == true)
+            exclusions.Harnesses.Contains(harness, StringComparer.Ordinal) == true)
         {
             return true;
         }
 
-        if (exclusions.Functions?.Contains(request.FunctionName, StringComparer.Ordinal) == true)
+        if (exclusions.Functions.Contains(request.FunctionName, StringComparer.Ordinal) == true)
             return true;
 
         var action = request.InvocationMode?.Action;
         return action is not null &&
-            exclusions.Actions?.Any(selector =>
+            exclusions.Actions.Any(selector =>
                 string.Equals(selector.Function, request.FunctionName, StringComparison.Ordinal) &&
                 string.Equals(selector.Action, action, StringComparison.Ordinal)) == true;
     }

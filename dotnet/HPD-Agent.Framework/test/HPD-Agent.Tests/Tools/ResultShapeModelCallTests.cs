@@ -148,7 +148,7 @@ public sealed class ResultShapeModelCallTests
         client.Fake.EnqueueToolCall(ContainerName, "expand");
         client.Fake.EnqueueTextResponse("done");
         var config = Definition(showResultShape: true).WithToolHarness<CollapsedShapeTools>();
-        config.Collapsing = new CollapsingConfig { Enabled = true };
+        config = config with { Collapsing = new CollapsingConfig { Enabled = true } };
 
         await RunAsync(client, config);
 

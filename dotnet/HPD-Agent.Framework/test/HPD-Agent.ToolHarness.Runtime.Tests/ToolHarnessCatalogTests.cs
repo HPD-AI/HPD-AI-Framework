@@ -62,7 +62,7 @@ public sealed class ToolHarnessCatalogTests
     {
         AgentGeneratedRegistry.Register([FirstFactory, SecondFactory]);
         var definition = new AgentConfig();
-        definition.WithToolHarness<Second.CatalogCollisionHarness>();
+        definition = definition.WithToolHarness<Second.CatalogCollisionHarness>();
         Assert.Same(SecondFactory, Assert.Single(await BuiltAgent.SelectedHarnessesAsync(definition)));
     }
 

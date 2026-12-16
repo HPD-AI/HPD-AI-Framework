@@ -73,7 +73,7 @@ public class CodingToolHarnessRuntimeTests
     {
         using var chatClient = new RecordingTestChatClient(debugOnFirstTurn: true);
         var config = CreateTestConfig();
-        config.MaxAgenticIterations = 6;
+        config = config with { MaxAgenticIterations = 6 };
         await using var agent = await new AgentRuntimeBuilder()
             .WithProviderRegistry(new TestProviderRegistry(chatClient))
             .WithEventComposition(CodingEventTestCodec.Composition)
@@ -226,14 +226,14 @@ public class CodingToolHarnessRuntimeTests
         using var chatClient = new TestChatClient();
         var subAgent = CodingHarnessTestFactory.Create().Explore();
         var config = GetConfig(subAgent);
-        config.Clients = new AgentClientsConfig
+        config = config with { Clients = new AgentClientsConfig
         {
             Chat = new ChatClientConfig
             {
                 Provider = new ProviderReference { Key = "test" },
                 ModelName = "test-model"
             }
-        };
+        } };
 
         var agent = await new AgentRuntimeBuilder()
             .WithProviderRegistry(new TestProviderRegistry(chatClient))
@@ -298,7 +298,7 @@ public class CodingToolHarnessRuntimeTests
     {
         using var chatClient = new RecordingTestChatClient(expandContainerOnFirstRequest: true);
         var reviewerConfig = GetConfig(CodingHarnessTestFactory.Create().Reviewer());
-        reviewerConfig.Clients = CreateTestConfig().Clients;
+        reviewerConfig = reviewerConfig with { Clients = CreateTestConfig().Clients };
 
         var reviewer = await new AgentRuntimeBuilder()
             .WithProviderRegistry(new TestProviderRegistry(chatClient))

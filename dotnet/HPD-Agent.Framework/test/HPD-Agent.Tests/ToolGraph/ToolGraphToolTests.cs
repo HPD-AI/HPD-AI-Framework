@@ -508,15 +508,15 @@ public sealed class ToolGraphToolTests
         AgentConfig config, FakeChatClient client, IGraphFunction? host = null, IReadOnlyList<IAgentMiddleware>? middlewares = null,
         AIFunction[]? tools = null, bool permissions = false)
     {
-        config.Clients = config.Clients with { Chat = new ChatClientConfig
+        config = config with { Clients = config.Clients with { Chat = new ChatClientConfig
         {
             Provider = new ProviderReference { Key = "test", Backend = "local", Authentication = new AnonymousProviderAuthentication() },
             ModelName = "test-model",
             Override = ClientOverride<IChatClient>.Borrow(client, "test", "local", "test.chat")
-        } };
-        config.MaxAgenticIterations = 10;
+        } } };
+        config = config with { MaxAgenticIterations = 10 };
         foreach (var tool in tools ?? [])
-            config.Functions.Add(tool is HPDAIFunctionFactory.HPDAIFunction ? tool : HPDAIFunctionFactory.Import(tool, explicitlyUngoverned: true));
+            config = config with { Functions = config.Functions.Add(tool is HPDAIFunctionFactory.HPDAIFunction ? tool : HPDAIFunctionFactory.Import(tool, explicitlyUngoverned: true)) };
         var builder = new AgentRuntimeBuilder()
             .WithProviderRegistry(new TestProviderRegistry(client))
             .WithEventComposition(TestEventApplication.Composition);

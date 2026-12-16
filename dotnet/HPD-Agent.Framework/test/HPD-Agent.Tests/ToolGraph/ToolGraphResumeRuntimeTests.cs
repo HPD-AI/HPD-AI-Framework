@@ -357,15 +357,15 @@ public sealed class ToolGraphResumeRuntimeTests : IDisposable
         private static async Task<Process> BuildAsync(string directory, FakeChatClient client, AIFunction[] tools, string? sessionId, string? threadId)
         {
             var config = new AgentConfig { Name = "tg-resume" }.WithToolGraph();
-            config.Clients = config.Clients with { Chat = new ChatClientConfig
+            config = config with { Clients = config.Clients with { Chat = new ChatClientConfig
             {
                 Provider = new ProviderReference { Key = "test", Backend = "local", Authentication = new AnonymousProviderAuthentication() },
                 ModelName = "test-model",
                 Override = ClientOverride<IChatClient>.Borrow(client, "test", "local", "test.chat")
-            } };
-            config.MaxAgenticIterations = 10;
+            } } };
+            config = config with { MaxAgenticIterations = 10 };
             foreach (var tool in tools)
-                config.Functions.Add(tool);
+                config = config with { Functions = config.Functions.Add(tool) };
             var store = new FileSessionStore(directory, TestEventApplication.Codec);
             var runtime = await new AgentRuntimeBuilder()
                 .WithProviderRegistry(new TestProviderRegistry(client))

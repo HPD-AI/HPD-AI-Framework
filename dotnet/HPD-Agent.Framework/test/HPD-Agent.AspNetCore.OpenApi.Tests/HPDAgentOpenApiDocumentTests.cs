@@ -57,6 +57,29 @@ public sealed class HPDAgentOpenApiDocumentTests
     }
 
     [Fact]
+    public async Task DescendantDefaultsHarnesses_AreTypedAsHarnessRunOverrides_AndRunConfigsCarryResets()
+    {
+        using var server = CreateServer();
+        var provider = server.Services.GetRequiredKeyedService<IOpenApiDocumentProvider>(HPDAgentOpenApiExtensions.DefaultDocumentName);
+        var document = await provider.GetOpenApiDocumentAsync();
+        IOpenApiSchema Resolve(IOpenApiSchema schema) => schema is OpenApiSchemaReference reference ? document.Components!.Schemas![reference.Reference.Id!] : schema;
+
+        var entry = Assert.IsType<OpenApiSchema>(Resolve(Assert.IsType<OpenApiSchema>(document.Components!.Schemas!["SubAgentRunConfigCollection"]).Items!));
+        var defaults = Assert.IsType<OpenApiSchema>(Resolve(entry.Properties!["descendantDefaults"]) is OpenApiSchema { AnyOf: { } branches }
+            ? branches.Select(Resolve).Single(static branch => branch is OpenApiSchema { Properties.Count: > 0 })
+            : Resolve(entry.Properties["descendantDefaults"]));
+        var harnesses = Assert.IsType<OpenApiSchema>(Resolve(defaults.Properties!["harnesses"]));
+        var item = Assert.IsType<OpenApiSchema>(Resolve(Assert.IsAssignableFrom<IOpenApiSchema>(harnesses.Items)));
+
+        Assert.Equal(["config", "name", "resets"], item.Properties!.Keys.OrderBy(static key => key, StringComparer.Ordinal));
+
+        var runConfig = Assert.IsType<OpenApiSchema>(document.Components.Schemas["AgentRunConfig"]);
+        var resets = Assert.IsType<OpenApiSchema>(Resolve(runConfig.Properties!["resets"]));
+        Assert.True(resets.Type!.Value.HasFlag(JsonSchemaType.Array));
+        Assert.True(Assert.IsType<OpenApiSchema>(Resolve(resets.Items!)).Type!.Value.HasFlag(JsonSchemaType.String));
+    }
+
+    [Fact]
     public async Task RunConfigToolOutputs_DescribesTheGeneratedOverrides()
     {
         using var server = CreateServer();

@@ -99,7 +99,7 @@ public sealed class WorkflowRunConfigTrustBoundaryTests
         var ran = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var asked = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var cleaner = new AgentConfig { Name = "cleaner" }.WithChatClient(new CallsGuardedTool());
-        cleaner.Functions.Add(HPDAIFunctionFactory.Create((_, _, _) =>
+        cleaner = cleaner with { Functions = cleaner.Functions.Add(HPDAIFunctionFactory.Create((_, _, _) =>
         {
             ran.TrySetResult();
             return Task.FromResult<object?>("deleted");
@@ -107,7 +107,7 @@ public sealed class WorkflowRunConfigTrustBoundaryTests
         {
             Name = GuardedTool,
             FunctionPermission = AIFunctionPermissionDeclaration.Required(GuardedTool)
-        }));
+        })) };
 
         var builder = WebApplication.CreateBuilder();
         builder.WebHost.UseTestServer();

@@ -11,7 +11,7 @@ public sealed class DeferredClientSelectionTests
     public async Task OpenAIMissingModel_ReturnsStructuredProviderIssue()
     {
         var definition = new AgentConfig().WithOpenAI("placeholder");
-        definition.UpdateChatClientConfig(c => c with { ModelName = null });
+        definition = definition.WithChatClientConfig(c => c with { ModelName = null });
         await using var agent = await new AgentRuntimeBuilder()
             .WithEventComposition(TestEventApplication.Composition)
             .AddAgent(definition.Name, definition)

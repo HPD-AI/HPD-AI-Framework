@@ -857,7 +857,7 @@ public sealed class McpAgentConfigurationTests
             using var inlineHttp = new HttpClient(handler, disposeHandler: false);
             using var externalHttp = new HttpClient(handler, disposeHandler: false);
             var chat = new FakeChatClient();
-            config.UpdateChatClientConfig(c => c with
+            config = config.WithChatClientConfig(c => c with
             {
                 Override = ClientOverride<IChatClient>.Borrow(chat, "test", "local", "test.chat")
             });

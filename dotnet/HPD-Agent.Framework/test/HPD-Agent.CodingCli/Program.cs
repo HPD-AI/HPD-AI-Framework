@@ -30,17 +30,17 @@ var runtimeBuilder = new AgentRuntimeBuilder()
     .WithSandbox(new HostProcessProviderModule(), HostProcessSandbox.ForDirectory(Directory.GetCurrentDirectory()))
     .WithPermissions();
 
-ConfigureDefaultCompaction(definition);
+definition = ConfigureDefaultCompaction(definition);
 
 var sessionStorePath = ResolveProjectSessionStorePath();
 runtimeBuilder.WithFileSessionStore(sessionStorePath);
 
 if (string.IsNullOrWhiteSpace(options.ConfigPath))
 {
-    definition.WithName("Coding CLI Test Agent");
+    definition = definition.WithName("Coding CLI Test Agent");
 }
 
-if (!TryConfigureProvider(definition, options, appsettingsPath, out var providerError))
+if (!TryConfigureProvider(ref definition, options, appsettingsPath, out var providerError))
 {
     Console.Error.WriteLine(providerError);
     return 2;
@@ -283,9 +283,9 @@ while (true)
 
 return 0;
 
-static void ConfigureDefaultCompaction(AgentConfig definition)
+static AgentConfig ConfigureDefaultCompaction(AgentConfig definition)
 {
-    definition.Compaction = (definition.Compaction ?? new CompactionConfig()) with { Automatic = new AutomaticCompactionPolicy
+    return definition with { Compaction = (definition.Compaction ?? new CompactionConfig()) with { Automatic = new AutomaticCompactionPolicy
     {
         Trigger = new TurnCountCompactionTrigger(2),
         Compaction = new CompactionSpecification
@@ -295,7 +295,7 @@ static void ConfigureDefaultCompaction(AgentConfig definition)
             Strategy = new SummarizingCompaction()
         },
         Continuation = CompactionContinuation.Continue
-    } };
+    } } };
 }
 
 static bool IsCompactCommand(string prompt) =>
@@ -353,7 +353,7 @@ static async Task<string> EnsureThreadAsync(AgentRuntime agent, string sessionId
 }
 
 static bool TryConfigureProvider(
-    AgentConfig definition,
+    ref AgentConfig definition,
     CodingCliOptions options,
     string? appsettingsPath,
     out string? error)
@@ -363,7 +363,7 @@ static bool TryConfigureProvider(
     {
         if (!string.IsNullOrWhiteSpace(options.Model))
         {
-            definition.UpdateChatClientConfig(chat => chat with { ModelName = options.Model });
+            definition = definition.WithChatClientConfig(chat => chat with { ModelName = options.Model });
         }
 
         error = null;
@@ -383,7 +383,7 @@ static bool TryConfigureProvider(
         return false;
     }
 
-    definition.WithOpenRouter(
+    definition = definition.WithOpenRouter(
         options.Model
             ?? System.Environment.GetEnvironmentVariable("OPENROUTER_MODEL")
             ?? "deepseek/deepseek-v4-pro",

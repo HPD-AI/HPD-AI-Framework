@@ -110,7 +110,7 @@ public sealed class CommunicationToolConfigurationTests
         Assert.True(builder.EnableParentCommunication);
         Assert.True(builder.AllowUserQuestions);
 
-        builder
+        builder = builder
             .WithParentCommunication(false)
             .WithUserQuestions(false);
 

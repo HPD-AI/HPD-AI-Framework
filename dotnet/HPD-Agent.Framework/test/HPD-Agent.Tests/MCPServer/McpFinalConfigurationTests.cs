@@ -23,7 +23,7 @@ public sealed class McpFinalConfigurationTests
     public void ReservedHeadersAreRejectedCaseInsensitively(string header)
     {
         var server = HttpServer();
-        server.Headers = new() { [header] = "forbidden" };
+        server = server with { Headers = new Dictionary<string, string> { [header] = "forbidden" } };
 
         Assert.Throws<ArgumentException>(server.Validate);
     }
@@ -32,14 +32,14 @@ public sealed class McpFinalConfigurationTests
     public void DynamicRegistrationRequiresExplicitAuthority()
     {
         var server = HttpServer();
-        server.OAuth = new McpOAuthOptions
+        server = server with { OAuth = new McpOAuthOptions
         {
             RedirectUri = new Uri("https://client.example/callback"),
             RegistrationMode = McpOAuthClientRegistrationMode.DynamicRegistration
-        };
+        } };
 
         Assert.Throws<ArgumentException>(server.Validate);
-        server.OAuth.AllowDynamicRegistration = true;
+        server = server with { OAuth = server.OAuth with { AllowDynamicRegistration = true } };
         server.Validate();
     }
 

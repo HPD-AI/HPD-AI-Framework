@@ -3,7 +3,7 @@ using System;
 namespace HPD.Agent.Providers.TypeSafe;
 
 /// <summary>Methods that select TypeSafe's Jev as an agent's decision client.</summary>
-/// <remarks>Each method writes the <see cref="AgentConfig"/> it is called on and returns it.</remarks>
+/// <remarks>Each method returns a new <see cref="AgentConfig"/> and leaves the one it is called on unchanged.</remarks>
 public static class AgentConfigExtensions
 {
     /// <summary>
@@ -24,7 +24,7 @@ public static class AgentConfigExtensions
         if (string.IsNullOrWhiteSpace(model))
             throw new ArgumentException("Model is required for the TypeSafe provider.", nameof(model));
 
-        config.SetClientConfig(ProviderClientFamily.Decision, new DecisionClientConfig
+        config = config.WithClientConfig(ProviderClientFamily.Decision, new DecisionClientConfig
         {
             Provider = new ProviderReference
             {

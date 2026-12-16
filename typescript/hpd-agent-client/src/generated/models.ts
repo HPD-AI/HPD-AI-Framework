@@ -552,6 +552,7 @@ export interface AgentRunConfig {
   collapsing?: CollapsingConfigOverrides | null;
   toolGraph?: ToolGraphConfigOverrides | null;
   structuredOutput?: null | StructuredOutputOptions;
+  resets?: Array<string | null> | null;
 }
 
 export interface AgentSecuritySettingsOverrides {
@@ -5119,6 +5120,14 @@ export interface InlineAgentClientsConfigOverridesVoiceActivityProviderAnyOf1Aut
 }
 
 export interface InlineAgentSecuritySettingsOverridesPermissionOverridesItem {
+  selector: InlineAgentSecuritySettingsOverridesPermissionOverridesItemSelector;
+  requiresPermission: boolean;
+}
+
+export interface InlineAgentSecuritySettingsOverridesPermissionOverridesItemSelector {
+  functionName?: string | null;
+  action?: string | null;
+  authority?: string | null;
 }
 
 export interface InlineAgentSecuritySettingsOverridesSandbox {
@@ -18424,6 +18433,7 @@ export interface InlineSubAgentRunConfigCollectionItem {
   collapsing?: InlineSubAgentRunConfigCollectionItemCollapsing | null;
   toolGraph?: InlineSubAgentRunConfigCollectionItemToolGraph | null;
   structuredOutput?: InlineSubAgentRunConfigCollectionItemStructuredOutput | null;
+  resets?: Array<string> | null;
 }
 
 export interface InlineSubAgentRunConfigCollectionItemClientInheritance {
@@ -19112,7 +19122,7 @@ export interface InlineSubAgentRunConfigCollectionItemDescendantDefaults {
   compaction?: InlineSubAgentRunConfigCollectionItemDescendantDefaultsCompaction | null;
   context?: InlineSubAgentRunConfigCollectionItemDescendantDefaultsContext | null;
   handoffCompaction?: InlineSubAgentRunConfigCollectionItemDescendantDefaultsHandoffCompaction | null;
-  harnesses?: Array<unknown> | null;
+  harnesses?: Array<InlineSubAgentRunConfigCollectionItemDescendantDefaultsHarnessesItem> | null;
   security?: InlineSubAgentRunConfigCollectionItemDescendantDefaultsSecurity | null;
   toolGraph?: InlineSubAgentRunConfigCollectionItemDescendantDefaultsToolGraph | null;
   toolOutputs?: InlineSubAgentRunConfigCollectionItemDescendantDefaultsToolOutputs | null;
@@ -19305,6 +19315,12 @@ export interface InlineSubAgentRunConfigCollectionItemDescendantDefaultsContext 
 export interface InlineSubAgentRunConfigCollectionItemDescendantDefaultsHandoffCompaction {
 }
 
+export interface InlineSubAgentRunConfigCollectionItemDescendantDefaultsHarnessesItem {
+  name?: string | null;
+  config?: unknown;
+  resets?: Array<string> | null;
+}
+
 export interface InlineSubAgentRunConfigCollectionItemDescendantDefaultsSecurity {
   approval?: "ReviewProtectedActions" | "AutoApprove" | null;
   sandbox?: InlineSubAgentRunConfigCollectionItemDescendantDefaultsSecuritySandbox | null;
@@ -19313,6 +19329,14 @@ export interface InlineSubAgentRunConfigCollectionItemDescendantDefaultsSecurity
 }
 
 export interface InlineSubAgentRunConfigCollectionItemDescendantDefaultsSecurityPermissionOverridesItem {
+  selector: InlineSubAgentRunConfigCollectionItemDescendantDefaultsSecurityPermissionOverridesItemSelector;
+  requiresPermission: boolean;
+}
+
+export interface InlineSubAgentRunConfigCollectionItemDescendantDefaultsSecurityPermissionOverridesItemSelector {
+  functionName?: string | null;
+  action?: string | null;
+  authority?: string | null;
 }
 
 export interface InlineSubAgentRunConfigCollectionItemDescendantDefaultsSecuritySandbox {
@@ -19568,6 +19592,14 @@ export interface InlineSubAgentRunConfigCollectionItemSecurity {
 }
 
 export interface InlineSubAgentRunConfigCollectionItemSecurityPermissionOverridesItem {
+  selector: InlineSubAgentRunConfigCollectionItemSecurityPermissionOverridesItemSelector;
+  requiresPermission: boolean;
+}
+
+export interface InlineSubAgentRunConfigCollectionItemSecurityPermissionOverridesItemSelector {
+  functionName?: string | null;
+  action?: string | null;
+  authority?: string | null;
 }
 
 export interface InlineSubAgentRunConfigCollectionItemSecuritySandbox {

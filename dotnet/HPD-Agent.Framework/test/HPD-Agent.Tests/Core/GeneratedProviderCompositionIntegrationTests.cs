@@ -63,11 +63,11 @@ public sealed class GeneratedProviderCompositionIntegrationTests
         var input = new AgentConfig
         {
             ProviderDefaults =
-            {
+            [
                 new AgentProviderFamilyDefault { Family = ProviderClientFamily.Chat, ProviderKey = "anthropic", BackendKey = "platform" }
-            },
+            ],
             ProviderProfiles =
-            {
+            [
                 new AgentProviderBackendProfile
                 {
                     ProviderKey = "anthropic", BackendKey = "platform",
@@ -84,7 +84,7 @@ public sealed class GeneratedProviderCompositionIntegrationTests
                         }
                     }
                 }
-            }
+            ]
         };
 
         var document = HpdAgentConfigSerializer.Serialize(input, composition);
@@ -105,16 +105,16 @@ public sealed class GeneratedProviderCompositionIntegrationTests
         var config = new AgentConfig
         {
             ProviderDefaults =
-            {
+            [
                 new AgentProviderFamilyDefault
                 {
                     Family = ProviderClientFamily.Chat,
                     ProviderKey = "anthropic",
                     BackendKey = "platform"
                 }
-            },
+            ],
             ProviderProfiles =
-            {
+            [
                 new AgentProviderBackendProfile
                 {
                     ProviderKey = "anthropic",
@@ -134,14 +134,14 @@ public sealed class GeneratedProviderCompositionIntegrationTests
                         }
                     }
                 }
-            }
+            ]
         };
 
         var index = AgentProviderProfileIndex.Create(config, composition);
         var resolver = new EffectiveProviderClientConfigResolver(composition);
         var beforeMutation = resolver.Resolve(config, ProviderClientFamily.Chat, profileIndex: index);
         options.ThinkingBudgetTokens = 8192;
-        config.ProviderProfiles.Clear();
+        config = config with { ProviderProfiles = config.ProviderProfiles.Clear() };
 
         var afterMutation = resolver.Resolve(config, ProviderClientFamily.Chat, profileIndex: index);
 

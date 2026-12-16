@@ -129,7 +129,7 @@ public class CoalesceDeltasTests : AgentTestBase
     {
         // Arrange: Create config with CoalesceDeltas = true
         var config = DefaultConfig();
-        config.CoalesceDeltas = true;
+        config = config with { CoalesceDeltas = true };
 
         var fakeClient = new FakeChatClient();
         fakeClient.EnqueueStreamingResponse("Config", " ", "default");
@@ -160,7 +160,7 @@ public class CoalesceDeltasTests : AgentTestBase
     {
         // Arrange: Config says coalesce=true, but run options says false
         var config = DefaultConfig();
-        config.CoalesceDeltas = true;  // Config wants coalescing
+        config = config with { CoalesceDeltas = true };  // Config wants coalescing
 
         var fakeClient = new FakeChatClient();
         fakeClient.EnqueueStreamingResponse("Override", " ", "test");

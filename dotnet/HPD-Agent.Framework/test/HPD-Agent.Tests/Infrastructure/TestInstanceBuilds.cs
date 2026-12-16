@@ -30,7 +30,7 @@ internal static class TestInstanceBuilds
             .BuildAsync().GetAwaiter().GetResult();
         try
         {
-            var build = new AgentInstanceBuilder(config.Clone(), runtime, config.Name, sourceDirectory: null);
+            var build = new AgentInstanceBuilder(config, runtime, config.Name, sourceDirectory: null);
             build.ResolveConfigToolHarnesses();
             return build._selectedToolHarnessFactories;
         }
@@ -48,7 +48,7 @@ internal static class TestInstanceBuilds
             .BuildAsync().GetAwaiter().GetResult();
         try
         {
-            var build = new AgentInstanceBuilder(config.Clone(), runtime, config.Name, sourceDirectory: null);
+            var build = new AgentInstanceBuilder(config, runtime, config.Name, sourceDirectory: null);
             build.ResolveConfigToolHarnesses();
             return (build._selectedToolHarnessFactories, build._toolFunctionFilters);
         }

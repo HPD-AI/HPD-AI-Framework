@@ -19,7 +19,7 @@ public class AgentClientMiddlewareTests
             Name = "middleware-test",
             SystemInstructions = "You are terse."
         };
-        config.UpdateChatClientConfig(c => c with { Override = HPD.Agent.Providers.ClientOverride<IChatClient>.Borrow(
+        config = config.WithChatClientConfig(c => c with { Override = HPD.Agent.Providers.ClientOverride<IChatClient>.Borrow(
                 fake,
                 "test",
                 "local",

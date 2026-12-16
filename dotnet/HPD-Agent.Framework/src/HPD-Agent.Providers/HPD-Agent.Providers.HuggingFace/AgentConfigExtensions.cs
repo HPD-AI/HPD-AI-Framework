@@ -5,7 +5,7 @@ using HPD.Agent.Providers;
 namespace HPD.Agent.Providers.HuggingFace;
 
 /// <summary>Methods that select this provider for an agent definition and set its provider options.</summary>
-/// <remarks>Each method writes the <see cref="AgentConfig"/> it is called on and returns it.</remarks>
+/// <remarks>Each method returns a new <see cref="AgentConfig"/> and leaves the one it is called on unchanged.</remarks>
 public static class AgentConfigExtensions
 {
     /// <summary>
@@ -14,7 +14,7 @@ public static class AgentConfigExtensions
     /// <param name="config">The agent definition.</param>
     /// <param name="model">The model repository ID (e.g., "meta-llama/Meta-Llama-3-8B-Instruct", "mistralai/Mistral-7B-Instruct-v0.2")</param>
     /// <param name="endpoint">Optional Hugging Face-compatible endpoint override.</param>
-    /// <returns>The same definition.</returns>
+    /// <returns>A new definition; the one this was called on is unchanged.</returns>
     /// <remarks>The canonical <c>huggingface:ApiKey</c> secret reference is resolved at acquisition time.</remarks>
     /// <example>
     /// <code>
@@ -48,7 +48,7 @@ public static class AgentConfigExtensions
             Endpoint = endpoint
         };
 
-        config.SetChatClientConfig(chatConfig);
+        config = config.WithChatClientConfig(chatConfig);
 
         return config;
     }
@@ -59,7 +59,7 @@ public static class AgentConfigExtensions
     /// <param name="accountId">The host-defined durable account label.</param>
     /// <param name="storeKey">The protected authorization-store registration key, or the explicit default.</param>
     /// <param name="endpoint">An optional inference endpoint.</param>
-    /// <returns>The same definition.</returns>
+    /// <returns>A new definition; the one this was called on is unchanged.</returns>
     /// <remarks>
     /// The OAuth strategy that performs the authorization is a runtime-wide registration
     /// (<c>AddProviderAuthenticationStrategy</c>); the builder's <c>WithHuggingFaceOAuth</c> registers it.
@@ -75,7 +75,7 @@ public static class AgentConfigExtensions
         ArgumentException.ThrowIfNullOrWhiteSpace(model);
         ArgumentException.ThrowIfNullOrWhiteSpace(accountId);
 
-        config.SetChatClientConfig(new ChatClientConfig
+        config = config.WithChatClientConfig(new ChatClientConfig
         {
             Provider = new ProviderReference
             {
@@ -97,7 +97,7 @@ public static class AgentConfigExtensions
     /// <summary>
     /// Adds Hugging Face-specific runtime chat request options to the chat defaults.
     /// </summary>
-    /// <returns>The same definition.</returns>
+    /// <returns>A new definition; the one this was called on is unchanged.</returns>
     public static AgentConfig WithHuggingFaceChatRequestOptions(
         this AgentConfig config,
         HuggingFaceChatRequestOptions options)
@@ -105,7 +105,7 @@ public static class AgentConfigExtensions
         ArgumentNullException.ThrowIfNull(config);
         ArgumentNullException.ThrowIfNull(options);
 
-        config.UpdateChatClientConfig(chat => options.ApplyTo(chat));
+        config = config.WithChatClientConfig(chat => options.ApplyTo(chat));
 
         return config;
     }
@@ -113,7 +113,7 @@ public static class AgentConfigExtensions
     /// <summary>
     /// Adds Hugging Face-specific runtime chat request options to the chat defaults.
     /// </summary>
-    /// <returns>The same definition.</returns>
+    /// <returns>A new definition; the one this was called on is unchanged.</returns>
     public static AgentConfig WithHuggingFaceChatRequestOptions(
         this AgentConfig config,
         Action<HuggingFaceChatRequestOptions> configure)
@@ -130,7 +130,7 @@ public static class AgentConfigExtensions
     /// <param name="model">The model repository identifier.</param>
     /// <param name="apiKey">The API key copied immediately into the definition as a process-local credential.</param>
     /// <param name="endpoint">An optional inference endpoint override.</param>
-    /// <returns>The same definition.</returns>
+    /// <returns>A new definition; the one this was called on is unchanged.</returns>
     public static AgentConfig WithHuggingFace(
         this AgentConfig config,
         string model,

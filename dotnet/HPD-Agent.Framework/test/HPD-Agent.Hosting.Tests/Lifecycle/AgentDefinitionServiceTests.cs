@@ -37,9 +37,9 @@ public class AgentDefinitionServiceTests : IDisposable
     public async Task CreateAgent_GroupsCompositionErrorsByCode_AndOtherErrorsUnderConfig()
     {
         var config = Portable("Mistaken");
-        config.MaxAgenticIterations = 0;
-        config.ToolHarnesses = ["NoSuchHarness"];
-        config.Middlewares = [new MiddlewareReference { Name = "no-such-middleware" }];
+        config = config with { MaxAgenticIterations = 0 };
+        config = config with { ToolHarnesses = ["NoSuchHarness"] };
+        config = config with { Middlewares = [new MiddlewareReference { Name = "no-such-middleware" }] };
 
         var result = await _definitions.CreateAgentAsync(new CreateAgentRequest("mistaken", config));
 

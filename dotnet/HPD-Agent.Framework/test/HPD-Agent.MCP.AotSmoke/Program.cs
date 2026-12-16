@@ -83,7 +83,7 @@ try
 {
     var agentConfig = HpdAgentConfigSerializer.ReadFile(agentConfigPath)
         ?? throw new InvalidOperationException("Agent MCP configuration did not deserialize.");
-    if (agentConfig.Mcp?.Servers.Count != 1 || agentConfig.Mcp.Manifests.Count != 1)
+    if (agentConfig.Mcp?.Servers.Length != 1 || agentConfig.Mcp.Manifests.Length != 1)
         throw new InvalidOperationException("Agent MCP configuration lost declarations.");
 
     var handler = new SmokeMcpHandler();

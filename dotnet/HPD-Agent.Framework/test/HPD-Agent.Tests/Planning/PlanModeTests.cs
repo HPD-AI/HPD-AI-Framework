@@ -397,7 +397,7 @@ public class PlanModeTests
     [Fact]
     public void WithPlanMode_SetsAgentConfigPlanMode()
     {
-        var builder = new AgentConfig().WithPlanMode(config => config.CustomInstructions = "Plan first.");
+        var builder = new AgentConfig().WithPlanMode(config => config with { CustomInstructions = "Plan first." });
 
         Assert.NotNull(builder.PlanMode);
         Assert.True(builder.PlanMode!.Enabled);

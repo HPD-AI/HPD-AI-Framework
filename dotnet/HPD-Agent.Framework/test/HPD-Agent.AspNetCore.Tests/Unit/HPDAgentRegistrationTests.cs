@@ -181,7 +181,7 @@ public sealed class HPDAgentRegistrationTests
     public async Task DefinitionAboveTheHostLimit_FailsStartup()
     {
         var definition = TestAgentDefinitions.Create("limited");
-        definition.MaxAgenticIterations = 500;
+        definition = definition with { MaxAgenticIterations = 500 };
         await using var provider = BuildProvider(services => services.AddHPDAgentRuntime(
             "limited",
             runtime => runtime

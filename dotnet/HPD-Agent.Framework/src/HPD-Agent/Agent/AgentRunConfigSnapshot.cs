@@ -38,7 +38,10 @@ internal static class AgentRunConfigSnapshot
         nameof(AgentRunConfig.StructuredOutput),
         nameof(AgentRunConfig.RuntimeTools),
         nameof(AgentRunConfig.RuntimeToolMode),
-        nameof(AgentRunConfig.Evaluations)
+        nameof(AgentRunConfig.Evaluations),
+        nameof(AgentRunConfig.Resets),
+        nameof(AgentRunConfig.IsLayered),
+        nameof(AgentRunConfig.ExtraResettableMembers)
     };
 
     internal static AgentRunConfig? Capture(AgentRunConfig? source, ProviderComposition? composition)
@@ -53,8 +56,10 @@ internal static class AgentRunConfigSnapshot
         if (voiceErrors.Length > 0)
             throw new InvalidOperationException(string.Join(" ", voiceErrors));
         ValidateConcerns(source);
+        source.ValidateResets();
         var snapshot = CloneCore(source, composition);
-        snapshot.Clients = SnapshotClients(source.Clients, composition);
+        snapshot.NormalizeResets();
+        snapshot.Clients = SnapshotClients(snapshot.Clients, composition);
         snapshot.Evaluations = SnapshotEvaluations(source.Evaluations);
         return snapshot;
     }
@@ -122,6 +127,9 @@ internal static class AgentRunConfigSnapshot
 
     private static AgentRunConfig CloneCore(AgentRunConfig source, ProviderComposition? composition) => new()
     {
+        Resets = source.Resets,
+        IsLayered = source.IsLayered,
+        Clients = source.Clients,
         Harnesses = source.Harnesses.Select(value => value.Capture()).ToList(),
         Middlewares = source.Middlewares.Select(value => value.Capture()).ToList(),
         ToolOutputs = source.ToolOutputs,

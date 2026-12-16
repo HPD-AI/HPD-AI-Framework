@@ -110,7 +110,7 @@ public sealed class AgentRuntimeCompositionTests
     public async Task Composition_IsCapturedAtBuild_AndAgentsAreBuiltFromIt()
     {
         var definition = Definition();
-        definition.WithToolHarness<NamedWeatherToolHarness>();
+        definition = definition.WithToolHarness<NamedWeatherToolHarness>();
         await using var runtime = await Builder().AddAgent("assistant", definition).BuildAsync();
 
         var inspection = await runtime.InspectCapabilitiesAsync("assistant");
@@ -130,7 +130,7 @@ public sealed class AgentRuntimeCompositionTests
         { nameof(UnknownMiddleware), AgentCompositionErrorCodes.MiddlewareUnknown, "'middlewares[0].name' names middleware 'TestConfiguredFrist'" },
     };
 
-    private static readonly Dictionary<string, (Action<AgentConfig> Apply, string? Suggestion)> MistakeDefinitions = new()
+    private static readonly Dictionary<string, (Func<AgentConfig, AgentConfig> Apply, string? Suggestion)> MistakeDefinitions = new()
     {
         [nameof(UnknownProvider)] = (UnknownProvider, "test"),
         [nameof(UnsupportedFamily)] = (UnsupportedFamily, null),
@@ -139,29 +139,29 @@ public sealed class AgentRuntimeCompositionTests
         [nameof(UnknownMiddleware)] = (UnknownMiddleware, "TestConfiguredFirst"),
     };
 
-    private static void UnknownProvider(AgentConfig config) => config.UpdateChatClientConfig(c => c with { Provider = new ProviderReference { Key = "tset" } });
+    private static AgentConfig UnknownProvider(AgentConfig config) => config.WithChatClientConfig(c => c with { Provider = new ProviderReference { Key = "tset" } });
 
-    private static void UnsupportedFamily(AgentConfig config) =>
-        config.Clients = config.Clients with { Embeddings = new EmbeddingsClientConfig { Provider = new ProviderReference { Key = "test" } } };
+    private static AgentConfig UnsupportedFamily(AgentConfig config) =>
+        config with { Clients = config.Clients with { Embeddings = new EmbeddingsClientConfig { Provider = new ProviderReference { Key = "test" } } } };
 
-    private static void ShortHarnessName(AgentConfig config) =>
-        config.ToolHarnesses.Add(new ToolHarnessReference { Name = nameof(NamedWeatherToolHarness) });
+    private static AgentConfig ShortHarnessName(AgentConfig config) =>
+        config with { ToolHarnesses = config.ToolHarnesses.Add(new ToolHarnessReference { Name = nameof(NamedWeatherToolHarness) }) };
 
-    private static void UnknownFunction(AgentConfig config)
+    private static AgentConfig UnknownFunction(AgentConfig config)
     {
-        config.WithToolHarness<NamedWeatherToolHarness>();
-        config.ToolHarnesses[0].Functions = ["get_weather", "get_wether"];
+        config = config.WithToolHarness<NamedWeatherToolHarness>();
+        return config with { ToolHarnesses = [config.ToolHarnesses[0] with { Functions = ["get_weather", "get_wether"] }] };
     }
 
-    private static void UnknownMiddleware(AgentConfig config) =>
-        config.Middlewares.Add(new MiddlewareReference { Name = "TestConfiguredFrist" });
+    private static AgentConfig UnknownMiddleware(AgentConfig config) =>
+        config with { Middlewares = config.Middlewares.Add(new MiddlewareReference { Name = "TestConfiguredFrist" }) };
 
     [Theory]
     [MemberData(nameof(Mistakes))]
     public async Task CodeAgent_WithTheMistake_FailsAtBuildAsync(string mistake, string code, string message)
     {
         var definition = Definition();
-        MistakeDefinitions[mistake].Apply(definition);
+        definition = MistakeDefinitions[mistake].Apply(definition);
 
         var refused = await Assert.ThrowsAsync<ValidationException>(() =>
             Builder().AddAgent("assistant", definition).BuildAsync());
@@ -177,7 +177,7 @@ public sealed class AgentRuntimeCompositionTests
         var store = new InMemoryAgentStore();
         await using var runtime = await Builder().WithAgentStore(store).BuildAsync();
         var definition = Definition();
-        MistakeDefinitions[mistake].Apply(definition);
+        definition = MistakeDefinitions[mistake].Apply(definition);
         var suggestion = MistakeDefinitions[mistake].Suggestion;
 
         AssertError(runtime.Agents.Validate(definition), code, message, suggestion);
@@ -198,7 +198,7 @@ public sealed class AgentRuntimeCompositionTests
             .WithEventComposition(TestEventApplication.Composition)
             .BuildAsync();
         var definition = Definition();
-        definition.UpdateChatClientConfig(c => c with { Provider = new ProviderReference { Key = "Tester" } });
+        definition = definition.WithChatClientConfig(c => c with { Provider = new ProviderReference { Key = "Tester" } });
 
         Assert.Empty(runtime.Agents.Validate(definition));
         Assert.Equal(["tester"], Assert.Single(runtime.Composition.Providers).Aliases);
@@ -208,13 +208,13 @@ public sealed class AgentRuntimeCompositionTests
     public async Task ProviderRule_IsSkipped_ForAFamilyWithAProcessLocalClient()
     {
         var definition = Definition();
-        definition.Clients = definition.Clients with { Embeddings = new EmbeddingsClientConfig
+        definition = definition with { Clients = definition.Clients with { Embeddings = new EmbeddingsClientConfig
         {
             Provider = new ProviderReference { Key = "test" },
             Override = ClientOverride<IEmbeddingGenerator>.Borrow(new NullEmbeddingGenerator())
-        } };
-        definition.UpdateChatClientConfig(c => c with { Override = ClientOverride<IChatClient>.Borrow(new ScriptedModelsChatClient()) });
-        definition.UpdateChatClientConfig(c => c with { Provider = new ProviderReference { Key = "absent" } });
+        } } };
+        definition = definition.WithChatClientConfig(c => c with { Override = ClientOverride<IChatClient>.Borrow(new ScriptedModelsChatClient()) });
+        definition = definition.WithChatClientConfig(c => c with { Provider = new ProviderReference { Key = "absent" } });
 
         await using var runtime = await Builder().AddAgent("assistant", definition).BuildAsync();
 
@@ -226,9 +226,9 @@ public sealed class AgentRuntimeCompositionTests
     {
         await using var runtime = await Builder().BuildAsync();
         var definition = Definition();
-        UnknownProvider(definition);
-        ShortHarnessName(definition);
-        UnknownMiddleware(definition);
+        definition = UnknownProvider(definition);
+        definition = ShortHarnessName(definition);
+        definition = UnknownMiddleware(definition);
 
         var errors = runtime.Agents.Validate(definition);
 
@@ -242,8 +242,8 @@ public sealed class AgentRuntimeCompositionTests
     {
         await using var runtime = await Builder().BuildAsync();
         var definition = Definition();
-        definition.WithToolHarness<NamedWeatherToolHarness>();
-        definition.ToolHarnesses[0].Functions = ["get_weather", "NamedWeatherToolHarness.get_forecast", "GetWeather"];
+        definition = definition.WithToolHarness<NamedWeatherToolHarness>();
+        definition = definition with { ToolHarnesses = [definition.ToolHarnesses[0] with { Functions = ["get_weather", "NamedWeatherToolHarness.get_forecast", "GetWeather"] }] };
 
         Assert.Empty(runtime.Agents.Validate(definition));
     }
@@ -255,7 +255,7 @@ public sealed class AgentRuntimeCompositionTests
     {
         var client = new ScriptedModelsChatClient();
         var definition = Definition();
-        definition.WithToolHarness<NamedWeatherToolHarness>();
+        definition = definition.WithToolHarness<NamedWeatherToolHarness>();
         await using var runtime = await Builder(client).AddAgent("assistant", definition).BuildAsync();
         var first = (await runtime.CreateSessionAsync()).Key;
         var sessionId = first.SessionId;
@@ -312,7 +312,7 @@ public sealed class AgentRuntimeCompositionTests
     private static AgentConfig WeatherDefinition()
     {
         var definition = Definition();
-        definition.WithToolHarness<NamedWeatherToolHarness>();
+        definition = definition.WithToolHarness<NamedWeatherToolHarness>();
         return definition;
     }
 

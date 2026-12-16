@@ -328,14 +328,14 @@ public sealed class ChannelOutputTests : IDisposable
         client.EnqueueTextResponse("done");
         await using var runtime = await BuildAsync(client, builder => builder.WithPermissions(), config =>
         {
-            config.Functions.Add(HPDAIFunctionFactory.Create(
+            config = config with { Functions = config.Functions.Add(HPDAIFunctionFactory.Create(
                 async (_, _, _) => "erased",
                 new HPDAIFunctionFactoryOptions
                 {
                     Name = "Erase",
                     Description = "Erases a value",
                     FunctionPermission = AIFunctionPermissionDeclaration.Required("Erase")
-                }));
+                })) };
             return config;
         });
         var channel = await runtime.Channels.GetOrOpenAsync(Slack, new ChannelOptions());

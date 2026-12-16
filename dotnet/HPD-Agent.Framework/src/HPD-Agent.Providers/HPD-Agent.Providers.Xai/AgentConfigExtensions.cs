@@ -4,13 +4,13 @@ using HPD.Agent.Providers;
 namespace HPD.Agent.Providers.Xai;
 
 /// <summary>Methods that select this provider for an agent definition and set its provider options.</summary>
-/// <remarks>Each method writes the <see cref="AgentConfig"/> it is called on and returns it.</remarks>
+/// <remarks>Each method returns a new <see cref="AgentConfig"/> and leaves the one it is called on unchanged.</remarks>
 public static class AgentConfigExtensions
 {
     /// <summary>
     /// Configures the agent to use xAI as the chat provider.
     /// </summary>
-    /// <returns>The same definition.</returns>
+    /// <returns>A new definition; the one this was called on is unchanged.</returns>
     public static AgentConfig WithXai(
         this AgentConfig config,
         string model = XaiProvider.DefaultChatModel,
@@ -33,7 +33,7 @@ public static class AgentConfigExtensions
             ModelName = model
         };
 
-        config.SetChatClientConfig(chatConfig);
+        config = config.WithChatClientConfig(chatConfig);
 
         return config;
     }

@@ -59,8 +59,10 @@ public class PermissionMiddlewareRunConfigTests
     [Fact]
     public async Task BeforeFunction_RunConfigOverride_WinsOverDefinitionOverride()
     {
-        var definition = new AgentConfig { Permissions = new AgentPermissionsConfig() };
-        definition.Permissions.Set(new PermissionOverrideSelector("NormallyRequiredByBuilder"), requiresPermission: true);
+        var definition = new AgentConfig
+        {
+            Permissions = new AgentPermissionsConfig().With(new PermissionOverrideSelector("NormallyRequiredByBuilder"), requiresPermission: true)
+        };
         var middleware = new PermissionMiddleware();
         var function = CreateFunction("NormallyRequiredByBuilder", requiresPermission: false);
         var context = CreateBeforeFunctionContext(

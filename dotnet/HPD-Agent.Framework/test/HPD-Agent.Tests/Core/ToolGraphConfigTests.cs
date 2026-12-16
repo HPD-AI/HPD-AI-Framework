@@ -225,7 +225,7 @@ public sealed class ToolGraphConfigTests
     public void Validator_RefusesTheFullSchema_OnlyForGoogleAi(string provider, bool fullSchema, bool refused)
     {
         var config = new AgentConfig { Name = "a" }.WithToolGraph(g => g with { FullSchema = fullSchema });
-        config.Clients = config.Clients with { Chat = new ChatClientConfig { Provider = new HPD.Agent.Providers.ProviderReference { Key = provider } } };
+        config = config with { Clients = config.Clients with { Chat = new ChatClientConfig { Provider = new HPD.Agent.Providers.ProviderReference { Key = provider } } } };
 
         var errors = AgentConfigValidator.Validate(config);
 
@@ -241,7 +241,7 @@ public sealed class ToolGraphConfigTests
         AgentConfig Google(bool full)
         {
             var config = Definition().WithToolGraph(g => g with { FullSchema = full });
-            config.UpdateChatClientConfig(c => c with { Provider = new HPD.Agent.Providers.ProviderReference { Key = "google-ai" } });
+            config = config.WithChatClientConfig(c => c with { Provider = new HPD.Agent.Providers.ProviderReference { Key = "google-ai" } });
             return TestAgentFactory.CreateDefinition(config, client);
         }
 

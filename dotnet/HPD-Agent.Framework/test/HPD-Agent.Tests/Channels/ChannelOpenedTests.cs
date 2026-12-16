@@ -244,7 +244,7 @@ public sealed class ChannelOpenedTests : IDisposable
             builder => builder.WithMiddleware(shared),
             config =>
             {
-                config.Middlewares = ["ChannelOpenedAgentOnly"];
+                config = config with { Middlewares = ["ChannelOpenedAgentOnly"] };
                 return config;
             });
 

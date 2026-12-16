@@ -6,7 +6,7 @@ namespace HPD.Agent.Middleware.Image;
 /// <summary>
 /// Configuration options for ImageMiddleware.
 /// </summary>
-public class ImageMiddlewareOptions
+public sealed record ImageMiddlewareOptions
 {
     /// <summary>
     /// Gets or sets the processing strategy for images.
@@ -20,7 +20,7 @@ public class ImageMiddlewareOptions
     /// </list>
     /// </para>
     /// </remarks>
-    public string ProcessingStrategy { get; set; } = ImageProcessingStrategy.PassThrough;
+    public string ProcessingStrategy { get; init; } = ImageProcessingStrategy.PassThrough;
 
 }
 

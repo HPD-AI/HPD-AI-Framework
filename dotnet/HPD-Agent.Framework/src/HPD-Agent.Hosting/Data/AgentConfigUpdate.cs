@@ -27,9 +27,9 @@ public sealed class AgentConfigUpdate
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public AgentClientsConfig Clients { get; init; } = null!;
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-    public IList<AgentProviderBackendProfile> ProviderProfiles { get; init; } = null!;
+    public System.Collections.Immutable.ImmutableArray<AgentProviderBackendProfile>? ProviderProfiles { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-    public IList<AgentProviderFamilyDefault> ProviderDefaults { get; init; } = null!;
+    public System.Collections.Immutable.ImmutableArray<AgentProviderFamilyDefault>? ProviderDefaults { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public ValidationConfig Validation { get; init; } = null!;
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
@@ -63,11 +63,11 @@ public sealed class AgentConfigUpdate
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public ToolOutputConfig ToolOutputs { get; init; } = null!;
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-    public List<ToolHarnessReference> ToolHarnesses { get; init; } = null!;
+    public System.Collections.Immutable.ImmutableArray<ToolHarnessReference>? ToolHarnesses { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public HPD.Agent.MCP.AgentMcpConfig Mcp { get; init; } = null!;
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-    public List<MiddlewareReference> Middlewares { get; init; } = null!;
+    public System.Collections.Immutable.ImmutableArray<MiddlewareReference>? Middlewares { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public ObservabilityConfig Observability { get; init; } = null!;
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
@@ -159,70 +159,70 @@ public sealed class AgentConfigUpdate
         {
             switch (field)
             {
-                case "validation": config.Validation = null; break;
-                case "errorHandling": config.ErrorHandling = null; break;
-                case "resilience": config.Resilience = null; break;
-                case "privacy": config.Privacy = null; break;
-                case "compaction": config.Compaction = null; break;
-                case "toolGraph": config.ToolGraph = null; break;
-                case "goals": config.Goals = null; break;
-                case "planMode": config.PlanMode = null; break;
-                case "permissions": config.Permissions = null; break;
-                case "enableParentCommunication": config.EnableParentCommunication = null; break;
-                case "agenticLoop": config.AgenticLoop = null; break;
-                case "toolSelection": config.ToolSelection = null; break;
-                case "mcp": config.Mcp = null; break;
-                case "observability": config.Observability = null; break;
-                case "voice": config.Voice = null; break;
-                case "imageHandling": config.ImageHandling = null; break;
+                case "validation": config = config with { Validation = null }; break;
+                case "errorHandling": config = config with { ErrorHandling = null }; break;
+                case "resilience": config = config with { Resilience = null }; break;
+                case "privacy": config = config with { Privacy = null }; break;
+                case "compaction": config = config with { Compaction = null }; break;
+                case "toolGraph": config = config with { ToolGraph = null }; break;
+                case "goals": config = config with { Goals = null }; break;
+                case "planMode": config = config with { PlanMode = null }; break;
+                case "permissions": config = config with { Permissions = null }; break;
+                case "enableParentCommunication": config = config with { EnableParentCommunication = null }; break;
+                case "agenticLoop": config = config with { AgenticLoop = null }; break;
+                case "toolSelection": config = config with { ToolSelection = null }; break;
+                case "mcp": config = config with { Mcp = null }; break;
+                case "observability": config = config with { Observability = null }; break;
+                case "voice": config = config with { Voice = null }; break;
+                case "imageHandling": config = config with { ImageHandling = null }; break;
                 default:
                     errors.Add($"clear contains unsupported or non-nullable field '{field}'.");
                     break;
             }
         }
 
-        if (Name is not null) config.Name = Name;
-        if (SystemInstructions is not null) config.SystemInstructions = SystemInstructions;
+        if (Name is not null) config = config with { Name = Name };
+        if (SystemInstructions is not null) config = config with { SystemInstructions = SystemInstructions };
         if (MaxAgenticIterations is { } maxAgenticIterations)
-            config.MaxAgenticIterations = maxAgenticIterations;
+            config = config with { MaxAgenticIterations = maxAgenticIterations };
         if (MaxSubAgentDepth is { } maxSubAgentDepth)
-            config.MaxSubAgentDepth = maxSubAgentDepth;
+            config = config with { MaxSubAgentDepth = maxSubAgentDepth };
         if (WhenBusy is { } whenBusy)
-            config.WhenBusy = whenBusy;
-        if (Shutdown is not null) config.Shutdown = Shutdown;
-        if (OperationRetention is not null) config.OperationRetention = OperationRetention;
-        if (Clients is not null) config.Clients = Clients;
-        if (ProviderProfiles is not null) config.ProviderProfiles = ProviderProfiles;
-        if (ProviderDefaults is not null) config.ProviderDefaults = ProviderDefaults;
-        if (Validation is not null) config.Validation = Validation;
-        if (ErrorHandling is not null) config.ErrorHandling = ErrorHandling;
-        if (Resilience is not null) config.Resilience = Resilience;
-        if (Privacy is not null) config.Privacy = Privacy;
-        if (Compaction is not null) config.Compaction = Compaction;
-        if (ToolGraph is not null) config.ToolGraph = ToolGraph;
-        if (Goals is not null) config.Goals = Goals;
-        if (PlanMode is not null) config.PlanMode = PlanMode;
-        if (Permissions is not null) config.Permissions = Permissions;
+            config = config with { WhenBusy = whenBusy };
+        if (Shutdown is not null) config = config with { Shutdown = Shutdown };
+        if (OperationRetention is not null) config = config with { OperationRetention = OperationRetention };
+        if (Clients is not null) config = config with { Clients = Clients };
+        if (ProviderProfiles is { } providerprofiles) config = config with { ProviderProfiles = providerprofiles };
+        if (ProviderDefaults is { } providerdefaults) config = config with { ProviderDefaults = providerdefaults };
+        if (Validation is not null) config = config with { Validation = Validation };
+        if (ErrorHandling is not null) config = config with { ErrorHandling = ErrorHandling };
+        if (Resilience is not null) config = config with { Resilience = Resilience };
+        if (Privacy is not null) config = config with { Privacy = Privacy };
+        if (Compaction is not null) config = config with { Compaction = Compaction };
+        if (ToolGraph is not null) config = config with { ToolGraph = ToolGraph };
+        if (Goals is not null) config = config with { Goals = Goals };
+        if (PlanMode is not null) config = config with { PlanMode = PlanMode };
+        if (Permissions is not null) config = config with { Permissions = Permissions };
         if (EnableParentCommunication is { } enableParentCommunication)
-            config.EnableParentCommunication = enableParentCommunication;
+            config = config with { EnableParentCommunication = enableParentCommunication };
         if (AllowUserQuestions is { } allowUserQuestions)
-            config.AllowUserQuestions = allowUserQuestions;
-        if (AgenticLoop is not null) config.AgenticLoop = AgenticLoop;
-        if (Messages is not null) config.Messages = Messages;
-        if (ToolSelection is not null) config.ToolSelection = ToolSelection;
-        if (Collapsing is not null) config.Collapsing = Collapsing;
-        if (Skills is not null) config.Skills = Skills;
-        if (ToolOutputs is not null) config.ToolOutputs = ToolOutputs;
-        if (ToolHarnesses is not null) config.ToolHarnesses = ToolHarnesses;
-        if (Mcp is not null) config.Mcp = Mcp;
-        if (Middlewares is not null) config.Middlewares = Middlewares;
-        if (Observability is not null) config.Observability = Observability;
-        if (Voice is not null) config.Voice = Voice;
-        if (ImageHandling is not null) config.ImageHandling = ImageHandling;
+            config = config with { AllowUserQuestions = allowUserQuestions };
+        if (AgenticLoop is not null) config = config with { AgenticLoop = AgenticLoop };
+        if (Messages is not null) config = config with { Messages = Messages };
+        if (ToolSelection is not null) config = config with { ToolSelection = ToolSelection };
+        if (Collapsing is not null) config = config with { Collapsing = Collapsing };
+        if (Skills is not null) config = config with { Skills = Skills };
+        if (ToolOutputs is not null) config = config with { ToolOutputs = ToolOutputs };
+        if (ToolHarnesses is { } toolharnesses) config = config with { ToolHarnesses = toolharnesses };
+        if (Mcp is not null) config = config with { Mcp = Mcp };
+        if (Middlewares is { } middlewares) config = config with { Middlewares = middlewares };
+        if (Observability is not null) config = config with { Observability = Observability };
+        if (Voice is not null) config = config with { Voice = Voice };
+        if (ImageHandling is not null) config = config with { ImageHandling = ImageHandling };
         if (IncludeReasoningInModelHistory is { } includeReasoning)
-            config.IncludeReasoningInModelHistory = includeReasoning;
+            config = config with { IncludeReasoningInModelHistory = includeReasoning };
         if (CoalesceDeltas is { } coalesceDeltas)
-            config.CoalesceDeltas = coalesceDeltas;
+            config = config with { CoalesceDeltas = coalesceDeltas };
 
         return config;
     }

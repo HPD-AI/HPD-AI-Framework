@@ -29,12 +29,12 @@ public static class TestAgentFactory
         chatClient ??= new FakeChatClient();
 
         if (tools.Length > 0)
-            config.Functions.AddRange(tools);
+            config = config with { Functions = config.Functions.AddRange(tools) };
 
         // Standard iteration middleware for loop protection, which tests rely on to prevent infinite loops.
         if (circuitBreakerThreshold.HasValue && circuitBreakerThreshold.Value > 0)
-            config.WithCircuitBreaker(circuitBreakerThreshold.Value);
-        config.WithErrorTracking(maxConsecutiveErrors: 3);
+            config = config.WithCircuitBreaker(circuitBreakerThreshold.Value);
+        config = config.WithErrorTracking(maxConsecutiveErrors: 3);
 
         return new AgentRuntimeBuilder()
             .WithProviderRegistry(new TestProviderRegistry(chatClient))

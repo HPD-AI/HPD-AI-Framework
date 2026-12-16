@@ -102,19 +102,12 @@ public sealed class AgentDefinitionService : IAgentDefinitionService
         if (!existing.IsEditable)
             return ReadOnly<AgentDefinitionDto>(agentId, existing.Owner, "changed");
 
-        // Definitions return a fresh snapshot per read; the patch edits a second one so the first
-        // stays the unchanged expected value for the conditional update.
+        // A definition is immutable: the patch builds a new definition and the one read stays the unchanged
+        // expected value for the conditional update.
         var patchErrors = new List<string>();
         var config = existing.Config;
         if (request.Config is not null)
-        {
-            var working = await Definitions.GetAsync(agentId, cancellationToken).ConfigureAwait(false);
-            if (working is null)
-                return AgentServiceResult<AgentDefinitionDto>.NotFoundWith(
-                ThreadServiceErrorCodes.AgentDefinitionNotFound,
-                $"Agent definition '{agentId}' was not found.");
-            config = request.Config.ApplyTo(working.Config, patchErrors);
-        }
+            config = request.Config.ApplyTo(existing.Config, patchErrors);
         if (patchErrors.Count > 0)
             return AgentServiceResult<AgentDefinitionDto>.Validation(ByCode(patchErrors));
 

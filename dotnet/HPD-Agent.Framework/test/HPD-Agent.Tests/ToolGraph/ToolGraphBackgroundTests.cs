@@ -118,7 +118,7 @@ public sealed class ToolGraphBackgroundTests
         client.EnqueueTextResponse("started");
         client.EnqueueTextResponse("noted");
         await using var world = await World.BuildAsync(
-            client, null, [WaitTool()], configure: config => config.WithFunctionTimeout(TimeSpan.FromMilliseconds(1000)));
+            client, null, [WaitTool()], configure: config => config = config.WithFunctionTimeout(TimeSpan.FromMilliseconds(1000)));
         await world.RunAsync("go");
         var id = Assert.Single(world.Runtime.ListOperations()).OperationId;
 
@@ -300,19 +300,19 @@ public sealed class ToolGraphBackgroundTests
         public AgentRuntime Runtime { get; private init; } = null!;
 
         public static async Task<World> BuildAsync(
-            FakeChatClient client, IAgentMiddleware? middleware, AIFunction[] tools, Action<AgentConfig>? configure = null)
+            FakeChatClient client, IAgentMiddleware? middleware, AIFunction[] tools, Func<AgentConfig, AgentConfig>? configure = null)
         {
             var config = new AgentConfig { Name = "tg-bg" }.WithToolGraph();
-            config.Clients = config.Clients with { Chat = new ChatClientConfig
+            config = config with { Clients = config.Clients with { Chat = new ChatClientConfig
             {
                 Provider = new ProviderReference { Key = "test", Backend = "local", Authentication = new AnonymousProviderAuthentication() },
                 ModelName = "test-model",
                 Override = ClientOverride<IChatClient>.Borrow(client, "test", "local", "test.chat")
-            } };
-            config.MaxAgenticIterations = 10;
+            } } };
+            config = config with { MaxAgenticIterations = 10 };
             foreach (var tool in tools)
-                config.Functions.Add(tool is HPDAIFunctionFactory.HPDAIFunction ? tool : HPDAIFunctionFactory.Import(tool, explicitlyUngoverned: true));
-            configure?.Invoke(config);
+                config = config with { Functions = config.Functions.Add(tool is HPDAIFunctionFactory.HPDAIFunction ? tool : HPDAIFunctionFactory.Import(tool, explicitlyUngoverned: true)) };
+            if (configure is not null) config = configure(config);
             var builder = new AgentRuntimeBuilder()
                 .WithProviderRegistry(new TestProviderRegistry(client))
                 .WithEventComposition(TestEventApplication.Composition);

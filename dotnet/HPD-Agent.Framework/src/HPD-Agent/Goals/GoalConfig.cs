@@ -3,20 +3,20 @@ using System.Text.Json.Serialization;
 namespace HPD.Agent.Goals;
 
 /// <summary>Installs persistent Goals and defines agent-wide defaults.</summary>
-public sealed class GoalConfig
+public sealed record GoalConfig
 {
     /// <summary>Enables the Goal capability. Does not start the continuous runtime.</summary>
-    public bool Enabled { get; set; } = true;
+    public bool Enabled { get; init; } = true;
     /// <summary>Allows explicitly requested conversational Goal creation.</summary>
-    public bool AllowModelCreatedGoals { get; set; } = true;
+    public bool AllowModelCreatedGoals { get; init; } = true;
     /// <summary>Limits the complete objective's character count.</summary>
-    public int MaximumObjectiveLength { get; set; } = 4_000;
+    public int MaximumObjectiveLength { get; init; } = 4_000;
     /// <summary>Requires matching blocker reports across this many distinct consecutive executions.</summary>
-    public int RequiredConsecutiveBlockerExecutions { get; set; } = 3;
+    public int RequiredConsecutiveBlockerExecutions { get; init; } = 3;
     /// <summary>Optionally suspends continuation after this many executions without progress.</summary>
-    public int? MaximumConsecutiveNoProgressExecutions { get; set; }
+    public int? MaximumConsecutiveNoProgressExecutions { get; init; }
     /// <summary>Selects registered runtime policies by stable key.</summary>
-    public GoalPolicySelectionConfig Policies { get; set; } = new();
+    public GoalPolicySelectionConfig Policies { get; init; } = new();
 
     internal GoalConfig Snapshot() => new()
     {
@@ -44,18 +44,18 @@ public sealed class GoalConfig
 }
 
 /// <summary>Serializable names of runtime-owned Goal policy implementations.</summary>
-public sealed class GoalPolicySelectionConfig
+public sealed record GoalPolicySelectionConfig
 {
     /// <summary>Selects completion verification.</summary>
-    public string Completion { get; set; } = "default";
+    public string Completion { get; init; } = "default";
     /// <summary>Selects impasse verification.</summary>
-    public string Blocker { get; set; } = "default";
+    public string Blocker { get; init; } = "default";
     /// <summary>Selects automatic continuation decisions.</summary>
-    public string Continuation { get; set; } = "default";
+    public string Continuation { get; init; } = "default";
     /// <summary>Selects compatible provider-usage attribution.</summary>
-    public string Accounting { get; set; } = "default";
+    public string Accounting { get; init; } = "default";
     /// <summary>Selects thread-fork Goal inheritance.</summary>
-    public string Fork { get; set; } = "default";
+    public string Fork { get; init; } = "default";
 
     internal IEnumerable<(string Name, string Value)> Entries()
     {
@@ -121,15 +121,15 @@ public static class GoalAgentConfigExtensions
     /// no runtime is started.
     /// </summary>
     /// <param name="config">The definition.</param>
-    /// <param name="configure">Optional updates to the single authoritative Goal configuration.</param>
-    /// <returns>The same definition.</returns>
-    public static AgentConfig WithGoals(this AgentConfig config, Action<GoalConfig>? configure = null)
+    /// <param name="configure">Optional update of the single authoritative Goal configuration, such as <c>g =&gt; g with { ... }</c>.</param>
+    /// <returns>A new definition with Goals enabled.</returns>
+    public static AgentConfig WithGoals(this AgentConfig config, Func<GoalConfig, GoalConfig>? configure = null)
     {
         ArgumentNullException.ThrowIfNull(config);
-        var goals = config.Goals ?? new GoalConfig();
-        goals.Enabled = true;
-        configure?.Invoke(goals);
-        config.Goals = goals;
-        return config;
+        var goals = (config.Goals ?? new GoalConfig()) with { Enabled = true };
+        if (configure is not null)
+            goals = configure(goals) ?? throw new InvalidOperationException(
+                "The WithGoals callback returned null. Return the settings to use, such as g => g with { ... }.");
+        return config with { Goals = goals };
     }
 }

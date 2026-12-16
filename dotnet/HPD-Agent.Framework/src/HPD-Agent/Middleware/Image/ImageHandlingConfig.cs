@@ -10,10 +10,10 @@ namespace HPD.Agent.Middleware.Image;
 /// When the agent is built, its <see cref="ImageMiddleware"/> is derived from this configuration. Without it, images
 /// pass through to the model unchanged.
 /// </remarks>
-public sealed class ImageHandlingConfig
+public sealed record ImageHandlingConfig
 {
     /// <summary>Gets or sets the image processing options, including the named processing strategy.</summary>
-    public ImageMiddlewareOptions Options { get; set; } = new();
+    public ImageMiddlewareOptions Options { get; init; } = new();
 
     /// <summary>
     /// Gets or sets a code-supplied image strategy, used instead of the strategy named by
@@ -21,7 +21,7 @@ public sealed class ImageHandlingConfig
     /// </summary>
     [ProcessLocal]
     [JsonIgnore]
-    public IImageStrategy? Strategy { get; set; }
+    public IImageStrategy? Strategy { get; init; }
 
     /// <summary>Creates the strategy this configuration selects.</summary>
     /// <exception cref="ArgumentException">The named strategy is not supported.</exception>

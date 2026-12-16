@@ -1,27 +1,29 @@
+using System.Collections.Immutable;
+
 namespace HPD.Agent;
 
 /// <summary>Portable retry, loop protection, and function timeout policy.</summary>
-public sealed class ResilienceConfig
+public sealed record ResilienceConfig
 {
     /// <summary>Requests provider-aware retry handling. Null disables retry middleware.</summary>
-    public RetryPolicySection? Retry { get; set; }
+    public RetryPolicySection? Retry { get; init; }
 
     /// <summary>Requests repeated-call circuit-breaker protection.</summary>
-    public CircuitBreakerPolicy? CircuitBreaker { get; set; }
+    public CircuitBreakerPolicy? CircuitBreaker { get; init; }
 
     /// <summary>Requests consecutive-error tracking.</summary>
-    public ConsecutiveErrorPolicy? ConsecutiveErrors { get; set; }
+    public ConsecutiveErrorPolicy? ConsecutiveErrors { get; init; }
 
     /// <summary>Requests total-error tracking.</summary>
-    public TotalErrorPolicy? TotalErrors { get; set; }
+    public TotalErrorPolicy? TotalErrors { get; init; }
 
     /// <summary>Requests a per-function execution timeout.</summary>
-    public TimeSpan? FunctionTimeout { get; set; }
+    public TimeSpan? FunctionTimeout { get; init; }
 
     /// <summary>
     /// Resumption of model responses a provider leaves incomplete. Null uses the defaults: enabled, ten hops.
     /// </summary>
-    public ModelContinuationPolicy? ModelContinuation { get; set; }
+    public ModelContinuationPolicy? ModelContinuation { get; init; }
 
     /// <summary>
     /// Gets or sets the code-supplied strategy that chooses the delay before retrying a failed function call.
@@ -29,7 +31,7 @@ public sealed class ResilienceConfig
     /// </summary>
     [ProcessLocal]
     [System.Text.Json.Serialization.JsonIgnore]
-    public Func<Exception, int, CancellationToken, Task<TimeSpan?>>? FunctionRetryStrategy { get; set; }
+    public Func<Exception, int, CancellationToken, Task<TimeSpan?>>? FunctionRetryStrategy { get; init; }
 
     /// <summary>
     /// Gets or sets the code-supplied strategy that chooses the delay before retrying a failed model call.
@@ -37,14 +39,14 @@ public sealed class ResilienceConfig
     /// </summary>
     [ProcessLocal]
     [System.Text.Json.Serialization.JsonIgnore]
-    public Func<Exception, int, CancellationToken, Task<TimeSpan?>>? ModelRetryStrategy { get; set; }
+    public Func<Exception, int, CancellationToken, Task<TimeSpan?>>? ModelRetryStrategy { get; init; }
 }
 
 /// <summary>
 /// Resumes a model response the provider ended before it was finished: the stream ends while its last update still
 /// carries a <c>ContinuationToken</c>. Each resumption is another accounted provider attempt.
 /// </summary>
-public sealed class ModelContinuationPolicy
+public sealed record ModelContinuationPolicy
 {
     /// <summary>Default number of follow-up requests per model call.</summary>
     public const int DefaultMaxHops = 10;
@@ -56,60 +58,60 @@ public sealed class ModelContinuationPolicy
     public const string TokenPropertyKey = "hpd.continuation_token";
 
     /// <summary>Whether incomplete responses are resumed. When false the incomplete response is returned as it is.</summary>
-    public bool Enabled { get; set; } = true;
+    public bool Enabled { get; init; } = true;
 
     /// <summary>
     /// The most follow-up requests one model call may make. When reached, the call ends with
     /// <c>ChatFinishReason.Length</c> and the token in <c>AdditionalProperties["hpd.continuation_token"]</c>.
     /// </summary>
-    public int MaxHops { get; set; } = DefaultMaxHops;
+    public int MaxHops { get; init; } = DefaultMaxHops;
 }
 
 /// <summary>Portable retry scopes.</summary>
-public sealed class RetryPolicySection
+public sealed record RetryPolicySection
 {
     /// <summary>Gets or sets model-call retry behavior.</summary>
-    public ModelRetryConfig ModelRetries { get; set; } = new();
+    public ModelRetryConfig ModelRetries { get; init; } = new();
 
     /// <summary>Gets or sets function-call retry behavior.</summary>
-    public FunctionRetryConfig FunctionRetries { get; set; } = new();
+    public FunctionRetryConfig FunctionRetries { get; init; } = new();
 }
 
 /// <summary>Portable repeated-call circuit-breaker policy.</summary>
-public sealed class CircuitBreakerPolicy
+public sealed record CircuitBreakerPolicy
 {
-    public int MaxConsecutiveCalls { get; set; } = 3;
+    public int MaxConsecutiveCalls { get; init; } = 3;
 
-    public string TerminationMessageTemplate { get; set; } =
+    public string TerminationMessageTemplate { get; init; } =
         "Circuit breaker triggered: Function '{toolName}' with same arguments would be called {count} times consecutively. " +
         "Stopping to prevent infinite loop.";
 }
 
 /// <summary>Portable consecutive-error policy.</summary>
-public sealed class ConsecutiveErrorPolicy
+public sealed record ConsecutiveErrorPolicy
 {
-    public int MaxConsecutiveErrors { get; set; } = 3;
+    public int MaxConsecutiveErrors { get; init; } = 3;
 
-    public string TerminationMessageTemplate { get; set; } =
+    public string TerminationMessageTemplate { get; init; } =
         "Maximum consecutive errors ({count}/{max}) exceeded. " +
         "Stopping execution to prevent infinite error loop.";
 }
 
 /// <summary>Portable total-error policy.</summary>
-public sealed class TotalErrorPolicy
+public sealed record TotalErrorPolicy
 {
-    public int MaxTotalErrors { get; set; } = 10;
+    public int MaxTotalErrors { get; init; } = 10;
 
-    public string TerminationMessageTemplate { get; set; } =
+    public string TerminationMessageTemplate { get; init; } =
         "Total error threshold ({totalErrors}/{maxErrors}) exceeded. " +
         "Encountered too many errors of varying types. Stopping execution.";
 }
 
 /// <summary>Portable privacy policy.</summary>
-public sealed class PrivacyConfig
+public sealed record PrivacyConfig
 {
     /// <summary>Requests built-in and declarative-regex PII protection.</summary>
-    public PIIProtectionPolicy? PII { get; set; }
+    public PIIProtectionPolicy? PII { get; init; }
 
     /// <summary>
     /// Gets or sets a code-supplied PII detector run in addition to the built-in and declarative detectors.
@@ -117,28 +119,28 @@ public sealed class PrivacyConfig
     /// </summary>
     [ProcessLocal]
     [System.Text.Json.Serialization.JsonIgnore]
-    public Func<string, CancellationToken, Task<IEnumerable<PIIMatch>>>? ExternalPIIDetector { get; set; }
+    public Func<string, CancellationToken, Task<IEnumerable<PIIMatch>>>? ExternalPIIDetector { get; init; }
 }
 
 /// <summary>Portable built-in PII detection policy.</summary>
-public sealed class PIIProtectionPolicy
+public sealed record PIIProtectionPolicy
 {
-    public PIIStrategy EmailStrategy { get; set; } = PIIStrategy.Redact;
-    public PIIStrategy CreditCardStrategy { get; set; } = PIIStrategy.Block;
-    public PIIStrategy SSNStrategy { get; set; } = PIIStrategy.Block;
-    public PIIStrategy PhoneStrategy { get; set; } = PIIStrategy.Mask;
-    public PIIStrategy IPAddressStrategy { get; set; } = PIIStrategy.Hash;
-    public bool ApplyToInput { get; set; } = true;
-    public bool ApplyToOutput { get; set; }
-    public bool ApplyToToolResults { get; set; }
-    public List<DeclarativePIIDetector> CustomDetectors { get; set; } = [];
+    public PIIStrategy EmailStrategy { get; init; } = PIIStrategy.Redact;
+    public PIIStrategy CreditCardStrategy { get; init; } = PIIStrategy.Block;
+    public PIIStrategy SSNStrategy { get; init; } = PIIStrategy.Block;
+    public PIIStrategy PhoneStrategy { get; init; } = PIIStrategy.Mask;
+    public PIIStrategy IPAddressStrategy { get; init; } = PIIStrategy.Hash;
+    public bool ApplyToInput { get; init; } = true;
+    public bool ApplyToOutput { get; init; }
+    public bool ApplyToToolResults { get; init; }
+    public ImmutableArray<DeclarativePIIDetector> CustomDetectors { get; init; } = [];
 }
 
 /// <summary>Portable bounded regular-expression PII detector.</summary>
-public sealed class DeclarativePIIDetector
+public sealed record DeclarativePIIDetector
 {
-    public string Name { get; set; } = string.Empty;
-    public string Pattern { get; set; } = string.Empty;
-    public PIIStrategy Strategy { get; set; } = PIIStrategy.Redact;
-    public string? Replacement { get; set; }
+    public string Name { get; init; } = string.Empty;
+    public string Pattern { get; init; } = string.Empty;
+    public PIIStrategy Strategy { get; init; } = PIIStrategy.Redact;
+    public string? Replacement { get; init; }
 }

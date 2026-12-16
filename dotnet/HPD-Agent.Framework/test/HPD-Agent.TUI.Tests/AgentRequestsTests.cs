@@ -19,7 +19,7 @@ public abstract class AgentRequestScenarios(HostMode mode)
 {
     private static readonly AgentRunConfig Questions = new() { AllowUserQuestions = true };
 
-    protected Task<AgentTestHost> CreateHostAsync(Action<AgentConfig>? configure = null, bool permissions = false)
+    protected Task<AgentTestHost> CreateHostAsync(Func<AgentConfig, AgentConfig>? configure = null, bool permissions = false)
         => AgentTestHost.CreateAsync(configure, permissions, mode);
 
     [Fact]
@@ -27,7 +27,7 @@ public abstract class AgentRequestScenarios(HostMode mode)
     {
         var erased = 0;
         await using var host = await CreateHostAsync(
-            config => config.WithNativeFunction(HPDAIFunctionFactory.Create(
+            config => config = config.WithNativeFunction(HPDAIFunctionFactory.Create(
                 (_, _, _) => { Interlocked.Increment(ref erased); return Task.FromResult<object?>("erased"); },
                 new HPDAIFunctionFactoryOptions
                 {
@@ -63,7 +63,7 @@ public abstract class AgentRequestScenarios(HostMode mode)
     [Fact]
     public async Task Question_EscapeMinimizes_AndReopenAsksAgain()
     {
-        await using var host = await CreateHostAsync(config => config.AllowUserQuestions = true);
+        await using var host = await CreateHostAsync(config => config with { AllowUserQuestions = true });
         AskOneQuestion(host);
         host.Chat.Text("thanks");
         var (thread, transcript) = await OpenMappedAsync(host, ThreadTarget.Draft(AgentTestHost.AgentId));
@@ -105,7 +105,7 @@ public abstract class AgentRequestScenarios(HostMode mode)
     [Fact]
     public async Task RestoredPendingRequest_IsShownOnOpen()
     {
-        await using var host = await CreateHostAsync(config => config.AllowUserQuestions = true);
+        await using var host = await CreateHostAsync(config => config with { AllowUserQuestions = true });
         AskOneQuestion(host);
         host.Chat.Text("thanks");
         ThreadKey key;
@@ -147,7 +147,7 @@ public abstract class AgentRequestScenarios(HostMode mode)
         Assert.Equal("red", ((QuestionResponseEvent)response).Answers[0].CustomText);
     }
 
-    private static Action<AgentConfig> EraseTool(Action onCall) => config => config.WithNativeFunction(HPDAIFunctionFactory.Create(
+    private static Func<AgentConfig, AgentConfig> EraseTool(Action onCall) => config => config = config.WithNativeFunction(HPDAIFunctionFactory.Create(
         (_, _, _) => { onCall(); return Task.FromResult<object?>("erased"); },
         new HPDAIFunctionFactoryOptions
         {
@@ -235,7 +235,7 @@ public abstract class AgentRequestScenarios(HostMode mode)
     [Fact]
     public async Task Question_AnsweredThroughActions_CompletesTheTurn()
     {
-        await using var host = await CreateHostAsync(config => config.AllowUserQuestions = true);
+        await using var host = await CreateHostAsync(config => config with { AllowUserQuestions = true });
         AskOneQuestion(host);
         host.Chat.Text("thanks");
         var (thread, transcript) = await OpenMappedAsync(host, ThreadTarget.Draft(AgentTestHost.AgentId));
@@ -263,7 +263,7 @@ public abstract class AgentRequestScenarios(HostMode mode)
     [Fact]
     public async Task AskUserToolCall_ShowsItsQuestionAndAnswerAsText()
     {
-        await using var host = await CreateHostAsync(config => config.AllowUserQuestions = true);
+        await using var host = await CreateHostAsync(config => config with { AllowUserQuestions = true });
         AskOneQuestion(host);
         host.Chat.Text("thanks");
         var (thread, transcript) = await OpenMappedAsync(host, ThreadTarget.Draft(AgentTestHost.AgentId));

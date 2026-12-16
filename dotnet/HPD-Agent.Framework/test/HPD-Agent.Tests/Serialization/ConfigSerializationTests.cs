@@ -40,7 +40,7 @@ public class ConfigSerializationTests
     }
 
     [Fact]
-    public void Clone_PreservesCollapsingConfiguration()
+    public void With_PreservesCollapsingConfiguration()
     {
         var source = new AgentConfig
         {
@@ -55,9 +55,9 @@ public class ConfigSerializationTests
             }
         };
 
-        var snapshot = source.Clone();
+        var snapshot = source;
 
-        Assert.NotSame(source.Collapsing, snapshot.Collapsing);
+        Assert.Same(source.Collapsing, snapshot.Collapsing);
         Assert.False(snapshot.Collapsing.Enabled);
         Assert.Equal(3, snapshot.Collapsing.MaxFunctionNamesInDescription);
         Assert.False(snapshot.Collapsing.EnableErrorRecovery);
@@ -82,7 +82,7 @@ public class ConfigSerializationTests
             Collapsing = new CollapsingConfig { Enabled = false }
         };
 
-        builder.ConfigureHarnessCollapsing(config => config with { NeverCollapse = config.NeverCollapse.Add("SmallHarness") });
+        builder = builder.ConfigureHarnessCollapsing(config => config with { NeverCollapse = config.NeverCollapse.Add("SmallHarness") });
 
         Assert.False(builder.Collapsing.Enabled);
         Assert.Contains("SmallHarness", builder.Collapsing.NeverCollapse);
@@ -147,7 +147,7 @@ public class ConfigSerializationTests
         Assert.NotNull(reference);
         Assert.Equal("FileToolHarness", reference.Name);
         Assert.NotNull(reference.Functions);
-        Assert.Equal(2, reference.Functions.Count);
+        Assert.Equal(2, reference.Functions.Value.Length);
         Assert.Contains("ReadFile", reference.Functions);
         Assert.Contains("WriteFile", reference.Functions);
         Assert.True(reference.Config.HasValue);
@@ -226,15 +226,14 @@ public class ConfigSerializationTests
         {
             Name = "TestAgent",
             SystemInstructions = "You are a helpful assistant.",
-            ToolHarnesses = new List<ToolHarnessReference>
-            {
+            ToolHarnesses = [
                 "MathToolHarness",
                 new ToolHarnessReference
                 {
                     Name = "SearchToolHarness",
-                    Functions = new List<string> { "WebSearch" }
+                    Functions = [ "WebSearch" ]
                 }
-            }
+            ]
         };
 
         // Act
@@ -244,7 +243,7 @@ public class ConfigSerializationTests
         // Assert
         Assert.NotNull(deserialized);
         Assert.Equal("TestAgent", deserialized.Name);
-        Assert.Equal(2, deserialized.ToolHarnesses.Count);
+        Assert.Equal(2, deserialized.ToolHarnesses.Length);
         Assert.Equal("MathToolHarness", deserialized.ToolHarnesses[0].Name);
         Assert.Equal("SearchToolHarness", deserialized.ToolHarnesses[1].Name);
     }
@@ -256,11 +255,10 @@ public class ConfigSerializationTests
         var config = new AgentConfig
         {
             Name = "TestAgent",
-            Middlewares = new List<MiddlewareReference>
-            {
+            Middlewares = [
                 "LoggingMiddleware",
                 new MiddlewareReference { Name = "RetryMiddleware" }
-            }
+            ]
         };
 
         // Act
@@ -269,7 +267,7 @@ public class ConfigSerializationTests
 
         // Assert
         Assert.NotNull(deserialized);
-        Assert.Equal(2, deserialized.Middlewares.Count);
+        Assert.Equal(2, deserialized.Middlewares.Length);
         Assert.Equal("LoggingMiddleware", deserialized.Middlewares[0].Name);
         Assert.Equal("RetryMiddleware", deserialized.Middlewares[1].Name);
     }
@@ -307,15 +305,15 @@ public class ConfigSerializationTests
         Assert.Equal("You are a research assistant.", config.SystemInstructions);
 
         // ToolHarnesses
-        Assert.Equal(3, config.ToolHarnesses.Count);
+        Assert.Equal(3, config.ToolHarnesses.Length);
         Assert.Equal("MathToolHarness", config.ToolHarnesses[0].Name);
         Assert.Equal("SearchToolHarness", config.ToolHarnesses[1].Name);
         Assert.Equal("FileToolHarness", config.ToolHarnesses[2].Name);
         Assert.Single(config.ToolHarnesses[2].Functions!);
-        Assert.Equal("ReadFile", config.ToolHarnesses[2].Functions![0]);
+        Assert.Equal("ReadFile", config.ToolHarnesses[2].Functions!.Value[0]);
 
         // Middlewares
-        Assert.Equal(2, config.Middlewares.Count);
+        Assert.Equal(2, config.Middlewares.Length);
         Assert.Equal("LoggingMiddleware", config.Middlewares[0].Name);
         Assert.Equal("RetryMiddleware", config.Middlewares[1].Name);
 
@@ -344,7 +342,7 @@ public class ConfigSerializationTests
         var reference = new ToolHarnessReference
         {
             Name = "SearchToolHarness",
-            Functions = new List<string> { "WebSearch" }
+            Functions = [ "WebSearch" ]
         };
 
         // Act

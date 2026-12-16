@@ -99,7 +99,7 @@ public class GoalPolicyTests
         using var provider = services.BuildServiceProvider();
         var config = new GoalConfig { Policies = new() { Accounting = "custom" } };
         var resolver = new GoalPolicyResolver(config, provider);
-        config.Policies.Completion = "mutated-after-build";
+        config = config with { Policies = config.Policies with { Completion = "mutated-after-build" } };
         Assert.Same(DefaultGoalPolicies.Instance, resolver.Resolve(new GoalRunSettingsOverrides { ToolAccess = GoalToolAccess.ReadOnly }).Accounting);
         var error = Assert.Throws<AgentRunConfigurationException>(() => resolver.Resolve(new GoalRunSettingsOverrides { Policies = new GoalPolicyRunSettingsOverrides { Blocker = "unknown" } }));
         Assert.Equal("Goals.Policies.Blocker", error.Path);

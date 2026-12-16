@@ -609,7 +609,7 @@ public sealed class AgentChannelTests
         AgentBusyBehavior firstWhenBusy = AgentBusyBehavior.Join)
     {
         var first = Config("first");
-        first.WhenBusy = firstWhenBusy;
+        first = first with { WhenBusy = firstWhenBusy };
         var builder = new AgentRuntimeBuilder(TestChatProviderComposition.Create(client))
             .WithEventComposition(TestEventApplication.Composition)
             .AddAgent("first", first, isDefault: true)

@@ -39,7 +39,7 @@ public sealed class AgentConfigMethodsTests
             .WithCompaction(compaction => compaction with { Automatic = null })
             .WithParentCommunication()
             .WithUserQuestions()
-            .WithGoals(goals => goals.Enabled = true)
+            .WithGoals(goals => goals with { Enabled = true })
             .WithPlanMode()
             .WithProvider("test", "test-model")
             .WithImageHandling(new ImageMiddlewareOptions())
@@ -55,7 +55,7 @@ public sealed class AgentConfigMethodsTests
             .WithCompaction(compaction => compaction with { Automatic = null })
             .WithParentCommunication()
             .WithUserQuestions()
-            .WithGoals(goals => goals.Enabled = true)
+            .WithGoals(goals => goals with { Enabled = true })
             .WithPlanMode()
             .WithProvider("test", "test-model")
             .WithImageHandling(new ImageMiddlewareOptions())
@@ -75,7 +75,7 @@ public sealed class AgentConfigMethodsTests
 
         var builder = new AgentConfig()
             .WithErrorHandling(maxConsecutiveCalls: 4)
-            .WithRetry(retry => retry.FunctionRetries.MaxRetries = 2)
+            .WithRetry(retry => retry with { FunctionRetries = retry.FunctionRetries with { MaxRetries = 2 } })
             .WithFunctionTimeout(TimeSpan.FromSeconds(9))
             .WithErrorFormatting(includeDetailedErrors: false)
             .WithPIIProtection(pii => pii.EmailStrategy = PIIStrategy.Mask)
@@ -84,7 +84,7 @@ public sealed class AgentConfigMethodsTests
             .WithExternalPIIDetector(piiDetector);
         var config = new AgentConfig()
             .WithErrorHandling(maxConsecutiveCalls: 4)
-            .WithRetry(retry => retry.FunctionRetries.MaxRetries = 2)
+            .WithRetry(retry => retry with { FunctionRetries = retry.FunctionRetries with { MaxRetries = 2 } })
             .WithFunctionTimeout(TimeSpan.FromSeconds(9))
             .WithErrorFormatting(includeDetailedErrors: false)
             .WithPIIProtection(pii => pii.EmailStrategy = PIIStrategy.Mask)
@@ -124,7 +124,7 @@ public sealed class AgentConfigMethodsTests
             .ClearPermissionOverride("Temporary");
 
         AssertSamePortablePart(builder, config);
-        Assert.Equal(2, config.Permissions!.Overrides.Count);
+        Assert.Equal(2, config.Permissions!.Overrides.Length);
     }
 
     [Fact]
@@ -154,12 +154,12 @@ public sealed class AgentConfigMethodsTests
         var identity = Assert.Single(config.ToolHarnesses).Name;
 
         var replacement = new ToolHarnessReference { Name = identity, Functions = ["get_weather"] };
-        config.WithToolHarnessOverride(replacement);
+        config = config.WithToolHarnessOverride(replacement);
 
         Assert.Same(replacement, Assert.Single(config.ToolHarnesses));
 
         // References match by exact activation identity only; a short name is another reference.
-        config.WithToolHarnessOverride(new ToolHarnessReference { Name = nameof(NamedWeatherToolHarness) });
+        config = config.WithToolHarnessOverride(new ToolHarnessReference { Name = nameof(NamedWeatherToolHarness) });
         Assert.Equal([identity, nameof(NamedWeatherToolHarness)], config.ToolHarnesses.Select(static reference => reference.Name));
     }
 
@@ -270,7 +270,7 @@ public sealed class AgentConfigMethodsTests
     private static AgentConfig PlannerFromMethods() => new AgentConfig { Name = "Planner" }
         .WithGoals()
         .WithPlanMode()
-        .WithRetry(retry => retry.FunctionRetries.MaxRetries = 2)
+        .WithRetry(retry => retry with { FunctionRetries = retry.FunctionRetries with { MaxRetries = 2 } })
         .WithPIIProtection(pii => pii.EmailStrategy = PIIStrategy.Mask);
 
     private static AgentConfig PlannerFromYaml()
@@ -291,9 +291,9 @@ public sealed class AgentConfigMethodsTests
     public async Task ALoadedDefinitionAndAMethodBuiltDefinition_GetTheSameImpliedParts()
     {
         var fromYaml = PlannerFromYaml();
-        fromYaml.Clients = fromYaml.Clients with { Chat = TestChatProviderComposition.Chat() };
+        fromYaml = fromYaml with { Clients = fromYaml.Clients with { Chat = TestChatProviderComposition.Chat() } };
         var fromMethods = PlannerFromMethods();
-        fromMethods.Clients = fromMethods.Clients with { Chat = TestChatProviderComposition.Chat() };
+        fromMethods = fromMethods with { Clients = fromMethods.Clients with { Chat = TestChatProviderComposition.Chat() } };
 
         await using var loaded = await new AgentRuntimeBuilder(TestChatProviderComposition.Create(new FakeChatClient()))
             .WithEventComposition(TestEventApplication.Composition)
@@ -325,9 +325,9 @@ public sealed class AgentConfigMethodsTests
             .AddAgent("root", new AgentConfig { Name = "root", Clients = new AgentClientsConfig { Chat = TestChatProviderComposition.Chat() } })
             .BuildAsync();
         var stored = PlannerFromYaml();
-        stored.Clients = stored.Clients with { Chat = TestChatProviderComposition.Chat() };
+        stored = stored with { Clients = stored.Clients with { Chat = TestChatProviderComposition.Chat() } };
         var code = PlannerFromMethods();
-        code.Clients = code.Clients with { Chat = TestChatProviderComposition.Chat() };
+        code = code with { Clients = code.Clients with { Chat = TestChatProviderComposition.Chat() } };
         await root.Agents.CreateAsync("stored-planner", stored);
         root.Catalog.RegisterCode("code-planner", code, "test");
 

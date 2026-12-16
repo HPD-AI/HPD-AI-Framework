@@ -18,7 +18,7 @@ internal sealed class McpConfigurationActivator : IMcpConfigurationActivator
     {
         ArgumentNullException.ThrowIfNull(config);
         ArgumentNullException.ThrowIfNull(context);
-        var options = AgentConfigMcpExtensions.CreateOptions(context.Builder.Config, null);
+        var options = AgentConfigMcpExtensions.PolicyOf(context.Builder.Config);
         options.Validate();
         ValidateServerNames(config);
         var registrations = new List<AgentCapabilitySourceRegistration>(

@@ -83,7 +83,7 @@ public class AgentConfigWithToolTests
                 }
             ]
         };
-        config.WithToolHarness<NamedWeatherToolHarness>();
+        config = config.WithToolHarness<NamedWeatherToolHarness>();
 
         var (selected, filters) = TestInstanceBuilds.ResolveHarnesses(config);
 
@@ -159,7 +159,7 @@ public class AgentConfigWithToolTests
             Functions = ["get_forecast"]
         };
 
-        builder.WithToolHarnessOverride(replacement);
+        builder = builder.WithToolHarnessOverride(replacement);
 
         Assert.Same(replacement, Assert.Single(builder.ToolHarnesses));
     }
@@ -373,7 +373,7 @@ public class AgentConfigWithToolTests
                 MaxTurnDuration = TimeSpan.FromSeconds(20)
             }
         };
-        config.UpdateChatClientConfig(c => c with { Override = ClientOverride<IChatClient>.Borrow(client, "test", "local", "test.adapter") });
+        config = config.WithChatClientConfig(c => c with { Override = ClientOverride<IChatClient>.Borrow(client, "test", "local", "test.adapter") });
 
         using var cancellation = new CancellationTokenSource();
         var builder = new AgentRuntimeBuilder()

@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using HPD.Agent;
 using HPD.Agent.Tests.Middleware.V2;
 using static HPD.Agent.Tests.Middleware.V2.MiddlewareTestHelpers;
@@ -281,7 +282,7 @@ public class RetryMiddlewareTests
                 MaxRetriesByCategory = new Dictionary<ErrorCategory, int>
                 {
                     [ErrorCategory.RateLimitRetryable] = 2 // Category-specific limit
-                },
+                }.ToImmutableDictionary(),
                 RetryDelay = TimeSpan.FromMilliseconds(10)
             }
         };

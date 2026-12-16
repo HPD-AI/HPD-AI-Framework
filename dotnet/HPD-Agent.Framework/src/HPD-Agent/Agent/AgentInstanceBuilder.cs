@@ -65,7 +65,7 @@ internal sealed partial class AgentInstanceBuilder
     }
 
     private readonly AgentRuntime _runtime;
-    private readonly AgentConfig _config;
+    private AgentConfig _config;
     private readonly AgentRuntimeOptions _runtimeOptions;
     private readonly IProviderRegistry _providerRegistry;
 
@@ -295,7 +295,7 @@ internal sealed partial class AgentInstanceBuilder
         };
         // An agent known by its id carries that name unless its definition names it.
         if (_config.Name == new AgentConfig().Name)
-            _config.Name = agentId;
+            _config = _config with { Name = agentId };
 
         // Harnesses, middleware, and state types come from the runtime's composition, captured when it was built.
         var components = runtime.Composition.Components;
@@ -552,9 +552,9 @@ internal sealed partial class AgentInstanceBuilder
     internal void ResolveConfigToolHarnesses()
     {
         var seen = new HashSet<string>(StringComparer.Ordinal);
-        for (var index = 0; index < (_config.ToolHarnesses?.Count ?? 0); index++)
+        for (var index = 0; index < _config.ToolHarnesses.Length; index++)
         {
-            var reference = _config.ToolHarnesses![index];
+            var reference = _config.ToolHarnesses[index];
             if (!_availableToolHarnesses.TryGetValue(reference.Name, out var factory))
                 throw new AgentRunConfigurationException("HarnessNotRegistered", $"toolHarnesses[{index}].name",
                     $"Harness '{reference.Name}' has no generated registration.");
@@ -587,10 +587,10 @@ internal sealed partial class AgentInstanceBuilder
                 _toolHarnessMiddlewareOverrides[identity] = new Dictionary<Type, ToolHarnessMiddlewareFactory>(middlewareOverrides);
             // Visibility reads the harness names generated function metadata carries.
             _explicitlyRegisteredToolHarnesses.Add(factory.Name);
-            if (reference.Functions is not null) _toolFunctionFilters[identity] = reference.Functions.ToArray();
+            if (reference.Functions is not null) _toolFunctionFilters[identity] = reference.Functions.Value.ToArray();
             if (reference.Config is { } config)
             {
-                _toolharnessConfigs[identity] = config.Clone();
+                _toolharnessConfigs[identity] = config;
                 _harnessConfigurationSources[identity] = reference;
             }
             if (suppliedContext is { } context)
@@ -611,9 +611,9 @@ internal sealed partial class AgentInstanceBuilder
 
         // Harnesses that a referenced harness's skills use are implied by the definition and selected after every
         // explicit reference, so an explicit reference keeps its own function selection.
-        for (var index = 0; index < (_config.ToolHarnesses?.Count ?? 0); index++)
+        for (var index = 0; index < _config.ToolHarnesses.Length; index++)
         {
-            if (_availableToolHarnesses.TryGetValue(_config.ToolHarnesses![index].Name, out var factory))
+            if (_availableToolHarnesses.TryGetValue(_config.ToolHarnesses[index].Name, out var factory))
                 SelectSkillDependencies(factory);
         }
     }
@@ -656,7 +656,7 @@ internal sealed partial class AgentInstanceBuilder
                 if (TryGetAvailableHarness(dependencyName, out var dependency))
                     Add(dependency);
         }
-        foreach (var reference in _config.ToolHarnesses ?? [])
+        foreach (var reference in _config.ToolHarnesses)
         {
             if (reference.Instance is null && TryGetAvailableHarness(reference.Name, out var factory))
                 Add(factory);
@@ -708,7 +708,7 @@ internal sealed partial class AgentInstanceBuilder
     /// <returns>The resolved declarations, or null when the definition declares no MCP servers.</returns>
     internal static ResolvedAgentMcpConfig? ResolveMcpDeclarations(AgentConfig config, string agentId, string? sourceDirectory)
     {
-        if (config.Mcp is not { } configured || (configured.Servers.Count == 0 && configured.Manifests.Count == 0))
+        if (config.Mcp is not { } configured || (configured.Servers.Length == 0 && configured.Manifests.Length == 0))
             return null;
 
         var activator = McpConfigurationActivation.Current
@@ -718,7 +718,7 @@ internal sealed partial class AgentInstanceBuilder
                 "MCP configuration requires a reference to HPD-Agent.MCP.");
 
         var inlineNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        for (var index = 0; index < configured.Servers.Count; index++)
+        for (var index = 0; index < configured.Servers.Length; index++)
         {
             var server = configured.Servers[index];
             var path = server.SourcePath ?? $"mcp.servers[{index}]";
@@ -755,10 +755,10 @@ internal sealed partial class AgentInstanceBuilder
                     server.SourceLocations);
         }
 
-        var manifests = new List<ResolvedMcpManifestReference>(configured.Manifests.Count);
+        var manifests = new List<ResolvedMcpManifestReference>(configured.Manifests.Length);
         var resolvedPaths = new HashSet<string>(
             OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
-        for (var index = 0; index < configured.Manifests.Count; index++)
+        for (var index = 0; index < configured.Manifests.Length; index++)
         {
             var reference = configured.Manifests[index];
             var path = reference.SourcePath ?? $"mcp.manifests[{index}]";
@@ -860,14 +860,14 @@ internal sealed partial class AgentInstanceBuilder
     /// </summary>
     private void ResolveConfigMiddlewares()
     {
-        if (_config.Middlewares == null || _config.Middlewares.Count == 0)
+        if (_config.Middlewares == null || _config.Middlewares.Length == 0)
             return;
 
         var logger = _logger?.CreateLogger<AgentInstanceBuilder>();
-        logger?.LogDebug("Resolving {Count} middlewares from config", _config.Middlewares.Count);
+        logger?.LogDebug("Resolving {Count} middlewares from config", _config.Middlewares.Length);
         var failures = new List<AgentRunConfigurationException>();
 
-        for (var index = 0; index < _config.Middlewares.Count; index++)
+        for (var index = 0; index < _config.Middlewares.Length; index++)
         {
             var middlewareRef = _config.Middlewares[index];
             var path = $"middlewares[{index}]";
@@ -1212,7 +1212,7 @@ internal sealed partial class AgentInstanceBuilder
             }
         }
 
-        for (var index = 0; index < exclusions.Actions.Count; index++)
+        for (var index = 0; index < exclusions.Actions.Length; index++)
         {
             var selector = exclusions.Actions[index];
             var candidates = functions
@@ -1390,11 +1390,11 @@ internal sealed partial class AgentInstanceBuilder
             // they are needed, and nothing is written to the agent store.
             var config = definition.Configuration switch
             {
-                SuppliedAgentConfiguration supplied => supplied.Config.Clone(),
-                ParentAgentConfiguration => _config.Clone(),
+                SuppliedAgentConfiguration supplied => supplied.Config,
+                ParentAgentConfiguration => _config,
                 _ => throw new ArgumentOutOfRangeException(nameof(definition.Configuration))
             };
-            config.EnableParentCommunication ??= true;
+            config = config with { EnableParentCommunication = config.EnableParentCommunication ?? true };
             _runtime.Catalog.RegisterCode(definition.AgentId, config, declaration.CapabilityId.Value);
         }
     }
@@ -1403,7 +1403,7 @@ internal sealed partial class AgentInstanceBuilder
     private HashSet<Type> DeclaredMiddlewareTypes(AgentConfig config)
     {
         var types = new HashSet<Type>();
-        foreach (var reference in config.Middlewares ?? [])
+        foreach (var reference in config.Middlewares)
             if (_availableMiddlewares.TryGetValue(reference.Name, out var factory))
                 types.Add(factory.MiddlewareType);
         return types;
@@ -1771,7 +1771,7 @@ internal sealed partial class AgentInstanceBuilder
         // No reflection fallback - the catalog is required.
         var toolFunctions = CreateFunctionsFromCatalog();
         ValidatePermissionEventAuthority(toolFunctions.Concat(
-            (_config.Functions ?? [])));
+            _config.Functions));
         var staticFunctions = toolFunctions.ToArray();
         var staticMetadata = staticFunctions
             .Where(function => TryGetCapabilityMetadata(function, out _))
@@ -2381,7 +2381,7 @@ internal sealed partial class AgentInstanceBuilder
         // their defaults and runtime services; the run resolver acquires clients lazily.
         // The definition's capability sources come first; MCP configuration is resolved next so its errors
         // carry their codes and source locations.
-        foreach (var registration in _config.CapabilitySources ?? [])
+        foreach (var registration in _config.CapabilitySources)
             AddBuildCapabilitySource(registration);
         ResolveConfiguredMcpSources();
         AgentConfigValidator.ValidateAndThrow(_config, _runtimeOptions.DefinitionValidationLimits, _runtime.Composition);
@@ -2409,7 +2409,7 @@ internal sealed partial class AgentInstanceBuilder
     /// </summary>
     private ChatOptions? MergeToolFunctions(ChatOptions? defaultOptions, List<AIFunction> toolFunctions)
     {
-        var serverFunctions = (_config.Functions ?? []).ToArray();
+        var serverFunctions = _config.Functions.ToArray();
         if (toolFunctions.Count == 0 && serverFunctions.Length == 0)
             return defaultOptions;
 
@@ -2465,10 +2465,13 @@ internal sealed partial class AgentInstanceBuilder
                 $"Harness '{typeof(T).FullName}' is not in the runtime's composition.");
         if (!_config.ToolHarnesses.Any(reference =>
                 string.Equals(reference.Name, factory.ActivationIdentity, StringComparison.Ordinal)))
-            _config.ToolHarnesses.Add(new ToolHarnessReference { Name = factory.ActivationIdentity });
+            _config = _config with
+            {
+                ToolHarnesses = _config.ToolHarnesses.Add(new ToolHarnessReference { Name = factory.ActivationIdentity })
+            };
     }
 
-    /// <summary>The definition being built (a copy the build owns).</summary>
+    /// <summary>The definition being built. The registered definition is immutable; what the build adds is part of this value, not of the definition it started from.</summary>
     internal AgentConfig Config => _config;
 
     /// <summary>The runtime the agent is built for.</summary>

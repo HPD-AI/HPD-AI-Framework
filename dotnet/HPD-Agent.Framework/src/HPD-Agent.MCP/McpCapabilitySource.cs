@@ -149,20 +149,18 @@ public sealed class McpCapabilitySourceFactory : IAgentCapabilitySourceFactory
         CapabilityId? parentCapabilityId)
     {
         ArgumentNullException.ThrowIfNull(server);
-        var json = JsonSerializer.Serialize(server, McpJsonSerializerContext.Default.McpServerConfig);
-        var snapshot = JsonSerializer.Deserialize(
-                json,
-                McpJsonSerializerContext.Default.McpServerConfig)
-            ?? throw new InvalidOperationException($"Failed to snapshot MCP server '{server.Name}'.");
-        snapshot.ParentToolHarness = parentToolHarness;
-        snapshot.ParentCapabilityId = parentCapabilityId;
-        snapshot.CollapseWithinToolHarness = collapseWithinToolHarness;
-        if (permissionOverride is not null)
-            snapshot.Permission = MergePermission(
-                snapshot.Permission,
-                SnapshotPermission(permissionOverride)!);
-        snapshot.Validate();
-        return snapshot;
+        // A declaration is immutable, so the prepared server is a new one derived with `with`.
+        var prepared = server with
+        {
+            ParentToolHarness = parentToolHarness,
+            ParentCapabilityId = parentCapabilityId,
+            CollapseWithinToolHarness = collapseWithinToolHarness,
+            Permission = permissionOverride is not null
+                ? MergePermission(server.Permission, permissionOverride)
+                : server.Permission
+        };
+        prepared.Validate();
+        return prepared;
     }
 
     private static McpPermissionConfig? SnapshotPermission(McpPermissionConfig? permission)
@@ -294,11 +292,15 @@ internal sealed class McpCapabilitySource : IAgentCapabilitySource
                     string.Equals(candidate.Name, _selectedServerName, StringComparison.Ordinal))
                     ?? throw new InvalidOperationException(
                         $"MCP manifest does not contain server '{_selectedServerName}'.");
-                server.ParentToolHarness = _parentToolHarness;
-                server.ParentCapabilityId = _parentCapabilityId;
-                server.CollapseWithinToolHarness = _collapseWithinToolHarness;
-                if (_permissionOverride is not null)
-                    server.Permission = MergePermission(server.Permission, _permissionOverride);
+                server = server with
+                {
+                    ParentToolHarness = _parentToolHarness,
+                    ParentCapabilityId = _parentCapabilityId,
+                    CollapseWithinToolHarness = _collapseWithinToolHarness,
+                    Permission = _permissionOverride is not null
+                        ? MergePermission(server.Permission, _permissionOverride)
+                        : server.Permission
+                };
                 server.Validate();
                 functions = await runtime.LoadToolsForToolHarnessAsync(
                     server,

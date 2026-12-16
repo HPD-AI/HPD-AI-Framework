@@ -1,7 +1,7 @@
 {
   "irVersion": "1.0",
   "generatorVersion": "0.1.0",
-  "sourceOpenApiSha256": "sha256:a464a47c2cdbc44f3496ac94c9f8f4d359369c96ac92ad6bc5617a362c0449f6",
+  "sourceOpenApiSha256": "sha256:67f94b67596a8ad729ec51d66763cb38619f11d69849cddf4030a1d223912f33",
   "eventDigest": "65bb3943ffa6c2495b81d28ea510a128829f6449547ca43c710920e1878d5ca8",
   "inputDigest": "sha256:6601e6f18271d0f5d8ef8d892588718b871a52a093a10a0044a8c2b63d3fe093",
   "api": {
@@ -4155,6 +4155,19 @@
                   "reference": "#/components/schemas/StructuredOutputOptions"
                 }
               ]
+            }
+          },
+          {
+            "name": "resets",
+            "required": false,
+            "type": {
+              "kind": "array",
+              "nullable": true,
+              "itemType": {
+                "kind": "primitive",
+                "primitive": "string",
+                "nullable": true
+              }
             }
           }
         ],
@@ -47433,6 +47446,67 @@
       "schema": {
         "kind": "object",
         "nullable": false,
+        "properties": [
+          {
+            "name": "selector",
+            "required": true,
+            "type": {
+              "kind": "reference",
+              "nullable": false,
+              "reference": "#/components/schemas/Inline_AgentSecuritySettingsOverrides_permissionOverrides_Item_selector"
+            }
+          },
+          {
+            "name": "requiresPermission",
+            "required": true,
+            "type": {
+              "kind": "primitive",
+              "primitive": "boolean",
+              "nullable": false
+            }
+          }
+        ],
+        "requiredProperties": [
+          "requiresPermission",
+          "selector"
+        ],
+        "objectModel": true
+      }
+    },
+    {
+      "componentId": "Inline_AgentSecuritySettingsOverrides_permissionOverrides_Item_selector",
+      "schema": {
+        "kind": "object",
+        "nullable": false,
+        "properties": [
+          {
+            "name": "functionName",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": true
+            }
+          },
+          {
+            "name": "action",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": true
+            }
+          },
+          {
+            "name": "authority",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": true
+            }
+          }
+        ],
         "objectModel": true
       }
     },
@@ -158325,6 +158399,19 @@
               "nullable": true,
               "reference": "#/components/schemas/Inline_SubAgentRunConfigCollection_Item_structuredOutput"
             }
+          },
+          {
+            "name": "resets",
+            "required": false,
+            "type": {
+              "kind": "array",
+              "nullable": true,
+              "itemType": {
+                "kind": "primitive",
+                "primitive": "string",
+                "nullable": false
+              }
+            }
           }
         ],
         "objectModel": true
@@ -164198,8 +164285,9 @@
               "kind": "array",
               "nullable": true,
               "itemType": {
-                "kind": "any-json",
-                "nullable": false
+                "kind": "reference",
+                "nullable": false,
+                "reference": "#/components/schemas/Inline_SubAgentRunConfigCollection_Item_descendantDefaults_harnesses_Item"
               }
             }
           },
@@ -165827,6 +165915,46 @@
       }
     },
     {
+      "componentId": "Inline_SubAgentRunConfigCollection_Item_descendantDefaults_harnesses_Item",
+      "schema": {
+        "kind": "object",
+        "nullable": false,
+        "properties": [
+          {
+            "name": "name",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": true
+            }
+          },
+          {
+            "name": "config",
+            "required": false,
+            "type": {
+              "kind": "any-json",
+              "nullable": true
+            }
+          },
+          {
+            "name": "resets",
+            "required": false,
+            "type": {
+              "kind": "array",
+              "nullable": true,
+              "itemType": {
+                "kind": "primitive",
+                "primitive": "string",
+                "nullable": false
+              }
+            }
+          }
+        ],
+        "objectModel": true
+      }
+    },
+    {
       "componentId": "Inline_SubAgentRunConfigCollection_Item_descendantDefaults_security",
       "schema": {
         "kind": "object",
@@ -165888,6 +166016,67 @@
       "schema": {
         "kind": "object",
         "nullable": false,
+        "properties": [
+          {
+            "name": "selector",
+            "required": true,
+            "type": {
+              "kind": "reference",
+              "nullable": false,
+              "reference": "#/components/schemas/Inline_SubAgentRunConfigCollection_Item_descendantDefaults_security_permissionOverrides_Item_selector"
+            }
+          },
+          {
+            "name": "requiresPermission",
+            "required": true,
+            "type": {
+              "kind": "primitive",
+              "primitive": "boolean",
+              "nullable": false
+            }
+          }
+        ],
+        "requiredProperties": [
+          "requiresPermission",
+          "selector"
+        ],
+        "objectModel": true
+      }
+    },
+    {
+      "componentId": "Inline_SubAgentRunConfigCollection_Item_descendantDefaults_security_permissionOverrides_Item_selector",
+      "schema": {
+        "kind": "object",
+        "nullable": false,
+        "properties": [
+          {
+            "name": "functionName",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": true
+            }
+          },
+          {
+            "name": "action",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": true
+            }
+          },
+          {
+            "name": "authority",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": true
+            }
+          }
+        ],
         "objectModel": true
       }
     },
@@ -167961,6 +168150,67 @@
       "schema": {
         "kind": "object",
         "nullable": false,
+        "properties": [
+          {
+            "name": "selector",
+            "required": true,
+            "type": {
+              "kind": "reference",
+              "nullable": false,
+              "reference": "#/components/schemas/Inline_SubAgentRunConfigCollection_Item_security_permissionOverrides_Item_selector"
+            }
+          },
+          {
+            "name": "requiresPermission",
+            "required": true,
+            "type": {
+              "kind": "primitive",
+              "primitive": "boolean",
+              "nullable": false
+            }
+          }
+        ],
+        "requiredProperties": [
+          "requiresPermission",
+          "selector"
+        ],
+        "objectModel": true
+      }
+    },
+    {
+      "componentId": "Inline_SubAgentRunConfigCollection_Item_security_permissionOverrides_Item_selector",
+      "schema": {
+        "kind": "object",
+        "nullable": false,
+        "properties": [
+          {
+            "name": "functionName",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": true
+            }
+          },
+          {
+            "name": "action",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": true
+            }
+          },
+          {
+            "name": "authority",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": true
+            }
+          }
+        ],
         "objectModel": true
       }
     },

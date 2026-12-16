@@ -408,7 +408,7 @@ public sealed class InvocationLaneTests
             .ToArray();
         var config = new AgentConfig { Name = "invocation-scope-test", AgenticLoop = new AgenticLoopConfig { MaxParallelFunctions = 1 } }
             .WithChatClient(new FakeChatClient());
-        foreach (var tool in tools) config.Functions.Add(tool);
+        foreach (var tool in tools) config = config with { Functions = config.Functions.Add(tool) };
         await using var runtime = await new AgentRuntimeBuilder()
             .WithEventComposition(TestEventApplication.Composition)
             .BuildAsync();

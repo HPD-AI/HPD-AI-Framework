@@ -290,7 +290,7 @@ public sealed class EraserHarness
     public static SubAgent Eraser()
     {
         var config = new AgentConfig { Name = "Eraser", SystemInstructions = "You erase values." };
-        config.Functions.Add(HPDAIFunctionFactory.Create(
+        config = config with { Functions = config.Functions.Add(HPDAIFunctionFactory.Create(
             (_, _, _) =>
             {
                 Interlocked.Increment(ref _erased);
@@ -301,7 +301,7 @@ public sealed class EraserHarness
                 Name = "Erase",
                 Description = "Erases a value",
                 FunctionPermission = AIFunctionPermissionDeclaration.Required("Erase")
-            }));
+            })) };
         return SubAgent.FromConfig("test/eraser", "eraser", "Erases values.", config, SubAgentContextPolicy.Fresh);
     }
 }

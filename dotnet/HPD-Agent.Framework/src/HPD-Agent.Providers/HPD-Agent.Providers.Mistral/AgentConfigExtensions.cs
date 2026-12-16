@@ -5,7 +5,7 @@ using System;
 namespace HPD.Agent.Providers.Mistral;
 
 /// <summary>Methods that select this provider for an agent definition and set its provider options.</summary>
-/// <remarks>Each method writes the <see cref="AgentConfig"/> it is called on and returns it.</remarks>
+/// <remarks>Each method returns a new <see cref="AgentConfig"/> and leaves the one it is called on unchanged.</remarks>
 public static class AgentConfigExtensions
 {
     /// <summary>
@@ -13,7 +13,7 @@ public static class AgentConfigExtensions
     /// </summary>
     /// <param name="agentConfig">The agent definition.</param>
     /// <param name="model">The model ID to use (e.g., "mistral-large-latest", "mistral-small-latest", "open-mixtral-8x7b")</param>
-    /// <returns>The same definition.</returns>
+    /// <returns>A new definition; the one this was called on is unchanged.</returns>
     /// <remarks>
     /// <para>
     /// The Mistral provider targets net10.0 because the generated Mistral SDK package targets net10.0.
@@ -63,7 +63,7 @@ public static class AgentConfigExtensions
             ModelName = model
         };
 
-        agentConfig.SetChatClientConfig(chatConfig);
+        agentConfig = agentConfig.WithChatClientConfig(chatConfig);
 
         return agentConfig;
     }
@@ -71,7 +71,7 @@ public static class AgentConfigExtensions
     /// <summary>
     /// Applies Mistral-specific per-request defaults to the configured chat client.
     /// </summary>
-    /// <returns>The same definition.</returns>
+    /// <returns>A new definition; the one this was called on is unchanged.</returns>
     public static AgentConfig WithMistralChatRequestOptions(
         this AgentConfig config,
         MistralChatRequestOptions options)
@@ -79,14 +79,14 @@ public static class AgentConfigExtensions
         ArgumentNullException.ThrowIfNull(config);
         ArgumentNullException.ThrowIfNull(options);
 
-        config.UpdateChatClientConfig(chat => options.ApplyTo(chat));
+        config = config.WithChatClientConfig(chat => options.ApplyTo(chat));
         return config;
     }
 
     /// <summary>
     /// Applies Mistral-specific per-request defaults to the configured chat client.
     /// </summary>
-    /// <returns>The same definition.</returns>
+    /// <returns>A new definition; the one this was called on is unchanged.</returns>
     public static AgentConfig WithMistralChatRequestOptions(
         this AgentConfig config,
         Action<MistralChatRequestOptions> configure)

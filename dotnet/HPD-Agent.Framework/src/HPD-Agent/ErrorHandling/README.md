@@ -67,10 +67,10 @@ Middleware added with `WithMiddleware(instance)` on the runtime builder is share
 ```csharp
 var definition = new AgentConfig()
     .WithChatClient(chatClient)
-    .WithRetry(config =>
+    .WithRetry(retry => retry with
     {
-        config.ModelRetries.MaxRetries = 2;
-        config.FunctionRetries.MaxRetries = 2;
+        ModelRetries = retry.ModelRetries with { MaxRetries = 2 },
+        FunctionRetries = retry.FunctionRetries with { MaxRetries = 2 }
     })
     .WithFunctionTimeout(TimeSpan.FromSeconds(10))
     .WithErrorFormatting();

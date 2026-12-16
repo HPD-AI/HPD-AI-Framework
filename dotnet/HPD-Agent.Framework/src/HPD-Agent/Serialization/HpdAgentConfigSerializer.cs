@@ -21,28 +21,44 @@ public static class HpdAgentConfigSerializer
     }
     private static AgentConfig? Attach(AgentConfig? config, JsonObject root)
     {
-        if (config is not null && Sources.TryGetValue(root, out var source))
+        if (config is null || !Sources.TryGetValue(root, out var source))
+            return config;
+
+        config = config with
         {
-            for (var index = 0; index < config.ToolHarnesses.Count; index++)
-            {
-                config.ToolHarnesses[index].SourcePath = $"toolHarnesses[{index}]";
-                config.ToolHarnesses[index].SourceLocations = source.Locations;
-            }
-            if (config.Mcp is not null)
-            {
-                config.Mcp.Servers ??= [];
-                config.Mcp.Manifests ??= [];
-                for (var index = 0; index < config.Mcp.Servers.Count; index++)
+            ToolHarnesses =
+            [
+                .. config.ToolHarnesses.Select((reference, index) => reference with
                 {
-                    config.Mcp.Servers[index].SourcePath = $"mcp.servers[{index}]";
-                    config.Mcp.Servers[index].SourceLocations = source.Locations;
-                }
-                for (var index = 0; index < config.Mcp.Manifests.Count; index++)
+                    SourcePath = $"toolHarnesses[{index}]",
+                    SourceLocations = source.Locations
+                })
+            ]
+        };
+        if (config.Mcp is { } mcp)
+        {
+            config = config with
+            {
+                Mcp = mcp with
                 {
-                    config.Mcp.Manifests[index].SourcePath = $"mcp.manifests[{index}]";
-                    config.Mcp.Manifests[index].SourceLocations = source.Locations;
+                    Servers =
+                    [
+                        .. mcp.Servers.Select((server, index) => server with
+                        {
+                            SourcePath = $"mcp.servers[{index}]",
+                            SourceLocations = source.Locations
+                        })
+                    ],
+                    Manifests =
+                    [
+                        .. mcp.Manifests.Select((manifest, index) => manifest with
+                        {
+                            SourcePath = $"mcp.manifests[{index}]",
+                            SourceLocations = source.Locations
+                        })
+                    ]
                 }
-            }
+            };
         }
         return config;
     }
@@ -53,7 +69,9 @@ public static class HpdAgentConfigSerializer
         if (root is null) return null;
         if (ExtractPayloads(root).FirstOrDefault() is { } payload)
             ThrowProviderCompositionNotInstalled(payload.Path);
-        return Attach(JsonSerializer.Deserialize(root.ToJsonString(), HPDJsonContext.Default.AgentRunConfig), root);
+        var decoded = JsonSerializer.Deserialize(root.ToJsonString(), HPDJsonContext.Default.AgentRunConfig);
+        decoded?.ValidateResets();
+        return Attach(decoded, root);
     }
 
     public static string Serialize(AgentRunConfig config, HpdConfigFormat format = HpdConfigFormat.Json)
@@ -72,8 +90,9 @@ public static class HpdAgentConfigSerializer
         if (root is null) return null;
         if (ExtractPayloads(root).FirstOrDefault() is { } payload)
             ThrowProviderCompositionNotInstalled(payload.Path);
-        return AttachSubAgent(JsonSerializer.Deserialize(
-            root.ToJsonString(), HPDJsonContext.Default.SubAgentRunConfig), root);
+        var decoded = JsonSerializer.Deserialize(root.ToJsonString(), HPDJsonContext.Default.SubAgentRunConfig);
+        decoded?.ValidateResets();
+        return AttachSubAgent(decoded, root);
     }
 
     /// <summary>Serializes a portable subagent run configuration to JSON or YAML.</summary>
@@ -206,26 +225,27 @@ public static class HpdAgentConfigSerializer
 
         var sourceDirectory = Path.GetDirectoryName(Path.GetFullPath(path))
             ?? throw new InvalidOperationException("The configuration file has no parent directory.");
-        NormalizeRelativeReferences(config, sourceDirectory);
-        return new LoadedAgentConfig(config, sourceDirectory);
+        return new LoadedAgentConfig(NormalizeRelativeReferences(config, sourceDirectory), sourceDirectory);
     }
 
-    private static void NormalizeRelativeReferences(AgentConfig config, string sourceDirectory)
+    private static AgentConfig NormalizeRelativeReferences(AgentConfig config, string sourceDirectory)
     {
-        if (config.Mcp is null)
-            return;
+        if (config.Mcp is not { } mcp)
+            return config;
 
-        for (var index = 0; index < config.Mcp.Manifests.Count; index++)
+        return config with
         {
-            var manifest = config.Mcp.Manifests[index];
-            if (string.IsNullOrWhiteSpace(manifest.Path) || Path.IsPathRooted(manifest.Path))
-                continue;
-
-            config.Mcp.Manifests[index] = manifest with
+            Mcp = mcp with
             {
-                Path = Path.GetFullPath(manifest.Path, sourceDirectory)
-            };
-        }
+                Manifests =
+                [
+                    .. mcp.Manifests.Select(manifest =>
+                        string.IsNullOrWhiteSpace(manifest.Path) || Path.IsPathRooted(manifest.Path)
+                            ? manifest
+                            : manifest with { Path = Path.GetFullPath(manifest.Path, sourceDirectory) })
+                ]
+            }
+        };
     }
 
     private static HpdConfigFormat GetFileFormat(string path)
@@ -239,7 +259,7 @@ public static class HpdAgentConfigSerializer
     {
         ValidatePortableDefinition(config);
         EnsureProviderCompositionNotRequired("clients", config.Clients);
-        for (var index = 0; index < config.ProviderProfiles.Count; index++)
+        for (var index = 0; index < config.ProviderProfiles.Length; index++)
         {
             EnsureProviderCompositionNotRequired(
                 $"providerProfiles[{index}].clients",
@@ -298,7 +318,7 @@ public static class HpdAgentConfigSerializer
         {
             var target = payload.ProfileIndex is null
                 ? config.Clients.GetFamilyConfig(payload.Family)
-                : payload.ProfileIndex.Value >= 0 && payload.ProfileIndex.Value < config.ProviderProfiles.Count
+                : payload.ProfileIndex.Value >= 0 && payload.ProfileIndex.Value < config.ProviderProfiles.Length
                     ? config.ProviderProfiles[payload.ProfileIndex.Value].Clients.GetFamilyConfig(payload.Family)
                     : null;
             if (target is null)
@@ -309,13 +329,16 @@ public static class HpdAgentConfigSerializer
             var (providerConfig, options) = BindPayloads(providerComposition, providerKey, payload);
             var bound = ProviderClientConfigs.WithBoundPayloads(target, providerConfig, options);
             if (payload.ProfileIndex is null)
-                config.Clients = config.Clients.WithFamilyConfig(payload.Family, bound);
+                config = config with { Clients = config.Clients.WithFamilyConfig(payload.Family, bound) };
             else
             {
                 var profile = config.ProviderProfiles[payload.ProfileIndex.Value];
-                config.ProviderProfiles[payload.ProfileIndex.Value] = profile with
+                config = config with
                 {
-                    Clients = profile.Clients.WithFamilyConfig(payload.Family, bound)
+                    ProviderProfiles = config.ProviderProfiles.SetItem(payload.ProfileIndex.Value, profile with
+                    {
+                        Clients = profile.Clients.WithFamilyConfig(payload.Family, bound)
+                    })
                 };
             }
         }
@@ -392,6 +415,7 @@ public static class HpdAgentConfigSerializer
             return null;
 
         config.Clients = BindFamilies(config.Clients, payloads, providerComposition);
+        config.ValidateResets();
         return Attach(config, root);
     }
 
@@ -416,6 +440,7 @@ public static class HpdAgentConfigSerializer
             return null;
 
         config.Clients = BindFamilies(config.Clients, payloads, providerComposition);
+        config.ValidateResets();
         return AttachSubAgent(config, root);
     }
 
@@ -436,7 +461,7 @@ public static class HpdAgentConfigSerializer
             InjectFamilies(clients, config.Clients, providerComposition, "clients");
         if (GetArray(root, "providerProfiles") is { } profiles)
         {
-            for (var index = 0; index < config.ProviderProfiles.Count; index++)
+            for (var index = 0; index < config.ProviderProfiles.Length; index++)
             {
                 var profile = config.ProviderProfiles[index];
                 if (profiles[index] is JsonObject profileNode && GetObject(profileNode, "clients") is { } clientsNode)
@@ -530,7 +555,7 @@ public static class HpdAgentConfigSerializer
     {
         AgentConfigCopies.ThrowIfProcessLocal(config);
         ValidateNoRuntimeResponseFormat("clients", config.Clients);
-        for (var index = 0; index < config.ProviderProfiles.Count; index++)
+        for (var index = 0; index < config.ProviderProfiles.Length; index++)
             ValidateNoRuntimeResponseFormat($"providerProfiles[{index}].clients", config.ProviderProfiles[index].Clients);
     }
 

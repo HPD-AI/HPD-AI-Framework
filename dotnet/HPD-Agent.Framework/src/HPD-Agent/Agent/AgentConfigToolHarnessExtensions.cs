@@ -14,7 +14,7 @@ public static class AgentConfigToolHarnessExtensions
     /// <param name="config">The definition.</param>
     /// <param name="functionName">The function name, exactly as the harness declares it.</param>
     /// <param name="context">Optional harness metadata.</param>
-    /// <returns>The same definition.</returns>
+    /// <returns>A new definition; the one this was called on is unchanged.</returns>
     /// <exception cref="ArgumentException">The function name is empty.</exception>
     /// <exception cref="InvalidOperationException">The harness or generated function is not found.</exception>
     public static AgentConfig WithTool<T>(this AgentConfig config, string functionName, IToolMetadata? context = null) where T : class
@@ -25,7 +25,7 @@ public static class AgentConfigToolHarnessExtensions
     /// <param name="toolharnessType">The harness type.</param>
     /// <param name="functionName">The function name, exactly as the harness declares it.</param>
     /// <param name="context">Optional harness metadata.</param>
-    /// <returns>The same definition.</returns>
+    /// <returns>A new definition; the one this was called on is unchanged.</returns>
     /// <exception cref="ArgumentException">The function name is empty.</exception>
     /// <exception cref="InvalidOperationException">The harness or generated function is not found.</exception>
     public static AgentConfig WithTool(this AgentConfig config, Type toolharnessType, string functionName, IToolMetadata? context = null)
@@ -38,13 +38,13 @@ public static class AgentConfigToolHarnessExtensions
     /// <typeparam name="T">The harness type.</typeparam>
     /// <param name="config">The definition.</param>
     /// <param name="context">Optional harness metadata. Metadata with a generated JSON contract is written as data; other metadata is process-local.</param>
-    /// <returns>The same definition.</returns>
+    /// <returns>A new definition; the one this was called on is unchanged.</returns>
     /// <exception cref="InvalidOperationException">The harness has no generated registration.</exception>
     public static AgentConfig WithToolHarness<T>(this AgentConfig config, IToolMetadata? context = null) where T : class
     {
         ArgumentNullException.ThrowIfNull(config);
-        AddReference(config, GeneratedAgentCatalog.GetHarness(typeof(T)), context);
-        return config;
+        var (updated, reference) = AddReference(config, GeneratedAgentCatalog.GetHarness(typeof(T)), context);
+        return Store(updated, reference);
     }
 
     /// <summary>
@@ -55,7 +55,7 @@ public static class AgentConfigToolHarnessExtensions
     /// <param name="config">The definition.</param>
     /// <param name="configure">Sets the harness options.</param>
     /// <param name="context">Optional harness metadata.</param>
-    /// <returns>The same definition.</returns>
+    /// <returns>A new definition; the one this was called on is unchanged.</returns>
     /// <remarks>
     /// Settings are written as JSON through the harness's generated contracts. Dependencies, middleware overrides,
     /// code skill sources, and explicit skill stores are process-local parts of the reference; a stored-skill
@@ -73,7 +73,7 @@ public static class AgentConfigToolHarnessExtensions
         ArgumentNullException.ThrowIfNull(config);
         ArgumentNullException.ThrowIfNull(configure);
         var factory = GeneratedAgentCatalog.GetHarness(typeof(T));
-        var reference = AddReference(config, factory, context);
+        var (updated, reference) = AddReference(config, factory, context);
         var options = new ToolHarnessOptions();
         configure(options);
 
@@ -88,25 +88,25 @@ public static class AgentConfigToolHarnessExtensions
                     baseline = composed.Merge(baseline, existing, false, "config");
                 var merged = composed.Merge(baseline, composed.EncodeOwnerConfig(options.Configuration), false, "config");
                 composed.Validate(composed.Decode(merged));
-                reference.Config = merged.Clone();
+                reference = reference with { Config = merged.Clone() };
             }
             else
             {
                 var captured = contract.Decode(contract.Encode(options.Configuration));
                 contract.Validate(captured);
-                reference.Config = contract.Encode(captured).Clone();
+                reference = reference with { Config = contract.Encode(captured).Clone() };
             }
         }
 
         if (options.MiddlewareConfigs.Count > 0)
-            ApplyMiddlewareConfigs(reference, factory, options.MiddlewareConfigs);
+            reference = ApplyMiddlewareConfigs(reference, factory, options.MiddlewareConfigs);
 
         if (options.Dependencies.Count > 0)
         {
             if (reference.Dependencies is { Count: > 0 })
                 throw new InvalidOperationException(
                     $"Harness '{factory.ActivationIdentity}' already has supplied dependencies.");
-            reference.Dependencies = new Dictionary<Type, object>(options.Dependencies);
+            reference = reference with { Dependencies = new Dictionary<Type, object>(options.Dependencies) };
         }
 
         if (options.MiddlewareOverrides.Count > 0)
@@ -130,11 +130,11 @@ public static class AgentConfigToolHarnessExtensions
                     throw new InvalidOperationException(
                         $"Duplicate ToolHarness middleware overrides were registered: {toolharnessName}:{pair.Key.FullName}");
             }
-            reference.MiddlewareOverrides = registeredOverrides;
+            reference = reference with { MiddlewareOverrides = registeredOverrides };
         }
 
         if (options.SkillSources.Count > 0)
-            reference.SkillSources = [.. reference.SkillSources ?? [], .. options.SkillSources];
+            reference = reference with { SkillSources = [.. reference.SkillSources ?? [], .. options.SkillSources] };
 
         if (options.StoredSkillSources.Count > 0)
         {
@@ -142,13 +142,13 @@ public static class AgentConfigToolHarnessExtensions
             var runtimeStore = options.StoredSkillSources.Where(static source => source.Store is null).ToArray();
             var explicitStores = options.StoredSkillSources.Where(static source => source.Store is not null).ToArray();
             if (runtimeStore.Length > 0)
-                reference.StoredSkills = [.. reference.StoredSkills ?? [], .. runtimeStore.Select(static source => source.Query)];
+                reference = reference with { StoredSkills = [.. reference.StoredSkills ?? [], .. runtimeStore.Select(static source => source.Query)] };
             if (explicitStores.Length > 0)
-                reference.SkillStores = [.. reference.SkillStores ?? [],
-                    .. explicitStores.Select(static source => new ToolHarnessSkillStoreSource(source.Store!, source.Query))];
+                reference = reference with { SkillStores = [.. reference.SkillStores ?? [],
+                    .. explicitStores.Select(static source => new ToolHarnessSkillStoreSource(source.Store!, source.Query))] };
         }
 
-        return config;
+        return Store(updated, reference);
     }
 
     /// <summary>Adds the harness <typeparamref name="T"/> with a supplied instance, used instead of generated activation.</summary>
@@ -156,7 +156,7 @@ public static class AgentConfigToolHarnessExtensions
     /// <param name="config">The definition.</param>
     /// <param name="instance">The harness instance. It is a process-local part of the reference.</param>
     /// <param name="context">Optional harness metadata.</param>
-    /// <returns>The same definition.</returns>
+    /// <returns>A new definition; the one this was called on is unchanged.</returns>
     /// <exception cref="InvalidOperationException">The harness has no generated registration, or already has a supplied instance.</exception>
     public static AgentConfig WithToolHarness<T>(this AgentConfig config, T instance, IToolMetadata? context = null) where T : class
     {
@@ -174,33 +174,32 @@ public static class AgentConfigToolHarnessExtensions
 
         // The instance is a process-local part of the harness reference; its functions are created through
         // the generated ToolHarnessFactory delegate.
-        AddReference(config, factory, context).Instance = instance;
-        return config;
+        var (updated, reference) = AddReference(config, factory, context);
+        return Store(updated, reference with { Instance = instance });
     }
 
     /// <summary>Adds the harness type <paramref name="toolharnessType"/>, activated through its generated registration.</summary>
     /// <param name="config">The definition.</param>
     /// <param name="toolharnessType">The harness type.</param>
     /// <param name="context">Optional harness metadata.</param>
-    /// <returns>The same definition.</returns>
+    /// <returns>A new definition; the one this was called on is unchanged.</returns>
     /// <exception cref="InvalidOperationException">The harness has no generated registration.</exception>
     public static AgentConfig WithToolHarness(this AgentConfig config, Type toolharnessType, IToolMetadata? context = null)
     {
         ArgumentNullException.ThrowIfNull(config);
         ArgumentNullException.ThrowIfNull(toolharnessType);
-        AddReference(config, GeneratedAgentCatalog.GetHarness(toolharnessType), context);
-        return config;
+        var (updated, reference) = AddReference(config, GeneratedAgentCatalog.GetHarness(toolharnessType), context);
+        return Store(updated, reference);
     }
 
     private static AgentConfig AddTool(AgentConfig config, Type toolharnessType, string functionName, IToolMetadata? context)
     {
         ArgumentNullException.ThrowIfNull(config);
         ArgumentException.ThrowIfNullOrWhiteSpace(functionName);
-        AddGeneratedTool(config, GeneratedAgentCatalog.GetHarness(toolharnessType), functionName, context);
-        return config;
+        return AddGeneratedTool(config, GeneratedAgentCatalog.GetHarness(toolharnessType), functionName, context);
     }
 
-    private static void AddGeneratedTool(AgentConfig config, ToolHarnessFactory factory, string functionName, IToolMetadata? context)
+    private static AgentConfig AddGeneratedTool(AgentConfig config, ToolHarnessFactory factory, string functionName, IToolMetadata? context)
     {
         var availableFunctions = factory.FunctionNames ?? Array.Empty<string>();
         if (!availableFunctions.Contains(functionName, StringComparer.Ordinal))
@@ -214,14 +213,17 @@ public static class AgentConfigToolHarnessExtensions
                 $"Available generated functions: {availableList}.");
         }
 
-        var reference = AddReference(config, factory, context);
-        reference.Functions = reference.Functions is { } existing
-            ? existing.Append(functionName).Distinct(StringComparer.Ordinal).ToList()
-            : [functionName];
+        var (updated, reference) = AddReference(config, factory, context);
+        return Store(updated, reference with
+        {
+            Functions = reference.Functions is { } existing
+                ? [.. existing.Append(functionName).Distinct(StringComparer.Ordinal)]
+                : [functionName]
+        });
     }
 
     /// <summary>Merges middleware configuration into the harness's composed configuration.</summary>
-    private static void ApplyMiddlewareConfigs(ToolHarnessReference reference, ToolHarnessFactory factory,
+    private static ToolHarnessReference ApplyMiddlewareConfigs(ToolHarnessReference reference, ToolHarnessFactory factory,
         IReadOnlyDictionary<Type, object> configs)
     {
         if (factory.Configuration is not ComposedHarnessConfigurationContract composed)
@@ -250,31 +252,31 @@ public static class AgentConfigToolHarnessExtensions
             new System.Text.Json.Nodes.JsonObject { ["middlewares"] = entries }, HPDJsonContext.Default.JsonObject);
         var merged = composed.Merge(baseline, patch, false, "config");
         composed.Validate(composed.Decode(merged));
-        reference.Config = merged.Clone();
+        return reference with { Config = merged.Clone() };
     }
 
     /// <summary>Finds or adds the reference to <paramref name="factory"/>'s harness and records its metadata.</summary>
-    private static ToolHarnessReference AddReference(AgentConfig config, ToolHarnessFactory factory, IToolMetadata? context)
+    private static (AgentConfig Config, ToolHarnessReference Reference) AddReference(
+        AgentConfig config, ToolHarnessFactory factory, IToolMetadata? context)
     {
         var reference = config.ToolHarnesses.FirstOrDefault(candidate =>
             string.Equals(candidate.Name, factory.ActivationIdentity, StringComparison.Ordinal));
         if (reference is null)
         {
             reference = new ToolHarnessReference { Name = factory.ActivationIdentity };
-            config.ToolHarnesses.Add(reference);
+            config = config with { ToolHarnesses = config.ToolHarnesses.Add(reference) };
         }
 
         if (context is not null)
         {
             // Metadata with a JSON contract is definition data; metadata without one stays a
             // process-local part of the reference.
-            reference.Context = context;
+            reference = reference with { Context = context };
             if (factory.SerializeMetadata is null)
-                return reference;
+                return (config, reference);
             try
             {
-                reference.Metadata = factory.SerializeMetadata(context).Clone();
-                reference.Context = null;
+                reference = reference with { Metadata = factory.SerializeMetadata(context).Clone(), Context = null };
             }
             catch (NotSupportedException)
             {
@@ -289,6 +291,17 @@ public static class AgentConfigToolHarnessExtensions
             }
         }
 
-        return reference;
+        return (config, reference);
+    }
+
+    /// <summary>Replaces the reference with the same name in the definition's harness list.</summary>
+    private static AgentConfig Store(AgentConfig config, ToolHarnessReference reference)
+    {
+        var index = config.ToolHarnesses.FindIndex(candidate =>
+            string.Equals(candidate.Name, reference.Name, StringComparison.Ordinal));
+        return config with
+        {
+            ToolHarnesses = index >= 0 ? config.ToolHarnesses.SetItem(index, reference) : config.ToolHarnesses.Add(reference)
+        };
     }
 }

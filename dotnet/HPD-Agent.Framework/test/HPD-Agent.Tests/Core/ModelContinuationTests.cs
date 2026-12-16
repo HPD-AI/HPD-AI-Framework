@@ -57,7 +57,7 @@ public sealed class ModelContinuationTests : AgentTestBase
             new Hop("b", 1, 1, Token: "t2"),
             new Hop("c", 1, 1, Token: "t3"));
         var config = DefaultConfig();
-        config.Resilience = new ResilienceConfig { ModelContinuation = new ModelContinuationPolicy { MaxHops = 1 } };
+        config = config with { Resilience = new ResilienceConfig { ModelContinuation = new ModelContinuationPolicy { MaxHops = 1 } } };
         var agent = CreatePersistentAgent(client, config);
         var events = Capture(agent);
 
@@ -76,7 +76,7 @@ public sealed class ModelContinuationTests : AgentTestBase
             new Hop("partial", 1, 1, Token: "t1"),
             new Hop("never", 1, 1, Token: null));
         var config = DefaultConfig();
-        config.Resilience = new ResilienceConfig { ModelContinuation = new ModelContinuationPolicy { Enabled = false } };
+        config = config with { Resilience = new ResilienceConfig { ModelContinuation = new ModelContinuationPolicy { Enabled = false } } };
         var agent = CreatePersistentAgent(client, config);
 
         var result = await RunPersistedAsync(agent, "go");
@@ -92,11 +92,11 @@ public sealed class ModelContinuationTests : AgentTestBase
             new Hop("", 0, 0, Token: null, Fails: true),
             new Hop("ok", 1, 1, Token: null));
         var config = DefaultConfig();
-        config.Resilience = new ResilienceConfig
+        config = config with { Resilience = new ResilienceConfig
         {
-            Retry = new RetryPolicySection { ModelRetries = { MaxRetries = 1 } },
+            Retry = new RetryPolicySection { ModelRetries = new() { MaxRetries = 1 } },
             ModelRetryStrategy = static (_, _, _) => Task.FromResult<TimeSpan?>(TimeSpan.Zero)
-        };
+        } };
         var agent = CreatePersistentAgent(client, config);
         var events = Capture(agent);
 

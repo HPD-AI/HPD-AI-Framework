@@ -165,11 +165,11 @@ public class SubAgentRuntimeTests
         client.EnqueueTextResponse("Parent finished.");
         var store = new InMemorySessionStore(TestEventApplication.Codec);
         var childConfig = MinimalConfig();
-        childConfig.ToolHarnesses.Add(new ToolHarnessReference
+        childConfig = childConfig with { ToolHarnesses = childConfig.ToolHarnesses.Add(new ToolHarnessReference
         {
             Name = new AgentConfig().WithToolHarness<SubAgentConfiguredHarness>().ToolHarnesses[0].Name,
             Config = System.Text.Json.JsonSerializer.SerializeToElement(new Dictionary<string, object> { ["maxItems"] = 20 })
-        });
+        }) };
 
         AgentInvocationResult? result = null;
         var definition = SubAgent.FromConfig(
@@ -186,10 +186,10 @@ public class SubAgentRuntimeTests
             return result.Text;
         }, new HPDAIFunctionFactoryOptions { Name = "invoke_configured_reviewer" });
         var parentConfig = MinimalConfig();
-        parentConfig.Name = "ParentAgent";
+        parentConfig = parentConfig with { Name = "ParentAgent" };
         var parentBuilder = parentConfig;
         var parentBuilderRuntime = new AgentRuntimeBuilder(TestChatProviderComposition.Create(client));
-        parentBuilder.Functions = [(AIFunction)invoke];
+        parentBuilder = parentBuilder with { Functions = [(AIFunction)invoke] };
         await using var parent = await parentBuilderRuntime.WithEventComposition(TestEventApplication.Composition).WithSessionStore(store).AddAgent(parentBuilder.Name, parentBuilder).BuildAsync();
         var first = (await parent.CreateSessionAsync("parent-session")).Key;
         var childRun = new SubAgentRunConfig();
@@ -242,8 +242,8 @@ public class SubAgentRuntimeTests
             return result.Text;
         }, new HPDAIFunctionFactoryOptions { Name = "invoke_reviewer" });
         var parentConfig = MinimalConfig();
-        parentConfig.Name = "ParentAgent";
-        parentConfig.Functions = [(AIFunction)invoke];
+        parentConfig = parentConfig with { Name = "ParentAgent" };
+        parentConfig = parentConfig with { Functions = [(AIFunction)invoke] };
         await using var parent = await new AgentRuntimeBuilder(TestChatProviderComposition.Create(client))
             .WithEventComposition(TestEventApplication.Composition).WithSessionStore(store)
             .AddAgent(parentConfig.Name, parentConfig).BuildAsync();
@@ -301,10 +301,10 @@ public class SubAgentRuntimeTests
             return result.Text;
         }, new HPDAIFunctionFactoryOptions { Name = "invoke_reviewer" });
         var config = MinimalConfig();
-        config.Name = "ParentAgent";
+        config = config with { Name = "ParentAgent" };
         var builder = config;
         var builderRuntime = new AgentRuntimeBuilder(TestChatProviderComposition.Create(client));
-        builder.Functions = [(AIFunction)invoke];
+        builder = builder with { Functions = [(AIFunction)invoke] };
         await using var parent = await builderRuntime.WithEventComposition(TestEventApplication.Composition).WithSessionStore(store).AddAgent(builder.Name, builder).BuildAsync();
         var first = (await parent.CreateSessionAsync("parent-session")).Key;
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
@@ -404,7 +404,7 @@ public class SubAgentRuntimeTests
         params IAgentMiddleware[] middlewares)
     {
         var config = MinimalConfig();
-        config.UpdateChatClientConfig(c => c with { Override = ClientOverride<IChatClient>.Borrow(client, "test", "local", "test.chat") });
+        config = config.WithChatClientConfig(c => c with { Override = ClientOverride<IChatClient>.Borrow(client, "test", "local", "test.chat") });
         var builder = new AgentRuntimeBuilder()
             .WithProviderRegistry(new TestProviderRegistry(client))
             .WithSessionStore(store);

@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using System;
 using System.Collections.Generic;
 using System.Text.Json;
@@ -38,15 +39,15 @@ namespace HPD.Agent;
 /// </para>
 /// </remarks>
 [JsonConverter(typeof(ToolHarnessReferenceConverter))]
-public class ToolHarnessReference
+public sealed record ToolHarnessReference
 {
-    internal string? SourcePath { get; set; }
-    internal IReadOnlyDictionary<string, HPD.Serialization.HpdConfigSourceLocation>? SourceLocations { get; set; }
+    internal string? SourcePath { get; init; }
+    internal IReadOnlyDictionary<string, HPD.Serialization.HpdConfigSourceLocation>? SourceLocations { get; init; }
 
     /// <summary>
     /// The harness's exact generated activation identity (<c>Assembly:Namespace:ClassName</c>), matched ordinally.
     /// </summary>
-    public string Name { get; set; } = "";
+    public string Name { get; init; } = "";
 
     /// <summary>
     /// Specific functions to include from this toolharness.
@@ -65,7 +66,7 @@ public class ToolHarnessReference
     /// This exposes only ReadFile and ListFiles, hiding WriteFile and DeleteFile.
     /// </para>
     /// </remarks>
-    public List<string>? Functions { get; set; }
+    public ImmutableArray<string>? Functions { get; init; }
 
     /// <summary>
     /// ToolHarness-specific configuration (constructor parameters, API keys, etc.).
@@ -83,7 +84,7 @@ public class ToolHarnessReference
     /// </code>
     /// </para>
     /// </remarks>
-    public JsonElement? Config { get; set; }
+    public JsonElement? Config { get; init; }
 
     /// <summary>
     /// ToolHarness metadata for dynamic descriptions and conditional functions.
@@ -108,7 +109,7 @@ public class ToolHarnessReference
     /// </code>
     /// </para>
     /// </remarks>
-    public JsonElement? Metadata { get; set; }
+    public JsonElement? Metadata { get; init; }
 
     /// <summary>
     /// Gets or sets a code-supplied harness instance used instead of activating the harness from
@@ -116,7 +117,7 @@ public class ToolHarnessReference
     /// </summary>
     [ProcessLocal]
     [JsonIgnore]
-    public object? Instance { get; set; }
+    public object? Instance { get; init; }
 
     /// <summary>
     /// Gets or sets a code-supplied metadata object for dynamic descriptions and conditional functions,
@@ -124,12 +125,12 @@ public class ToolHarnessReference
     /// </summary>
     [ProcessLocal]
     [JsonIgnore]
-    public IToolMetadata? Context { get; set; }
+    public IToolMetadata? Context { get; init; }
 
     /// <summary>Gets or sets borrowed dependencies supplied to this harness's generated activation.</summary>
     [ProcessLocal]
     [JsonIgnore]
-    public IReadOnlyDictionary<Type, object>? Dependencies { get; set; }
+    public IReadOnlyDictionary<Type, object>? Dependencies { get; init; }
 
     /// <summary>
     /// Gets or sets exact-type activation overrides for middleware this harness declares, keyed by the
@@ -137,7 +138,7 @@ public class ToolHarnessReference
     /// </summary>
     [ProcessLocal]
     [JsonIgnore]
-    public IReadOnlyDictionary<Type, ToolHarnessMiddlewareFactory>? MiddlewareOverrides { get; set; }
+    public IReadOnlyDictionary<Type, ToolHarnessMiddlewareFactory>? MiddlewareOverrides { get; init; }
 
     /// <summary>
     /// Gets or sets selectors of managed skills this harness loads from the runtime's content-backed skill
@@ -148,19 +149,19 @@ public class ToolHarnessReference
     /// { "name": "MyApp:MyApp.Tools:SupportHarness", "storedSkills": [ { "idPrefix": "support." }, { "tags": { "team": "billing" } } ] }
     /// </code>
     /// </remarks>
-    public List<SkillQuery>? StoredSkills { get; set; }
+    public ImmutableArray<SkillQuery>? StoredSkills { get; init; }
 
     /// <summary>Gets or sets code-supplied runtime skill sources owned by this harness.</summary>
     [ProcessLocal]
     [JsonIgnore]
-    public IReadOnlyList<ISkillSource>? SkillSources { get; set; }
+    public IReadOnlyList<ISkillSource>? SkillSources { get; init; }
 
     /// <summary>
     /// Gets or sets managed skills this harness loads from explicit content-backed skill stores supplied in code.
     /// </summary>
     [ProcessLocal]
     [JsonIgnore]
-    public IReadOnlyList<ToolHarnessSkillStoreSource>? SkillStores { get; set; }
+    public IReadOnlyList<ToolHarnessSkillStoreSource>? SkillStores { get; init; }
 
     /// <summary>
     /// Implicit conversion from string for simple syntax support.
@@ -219,19 +220,19 @@ public class ToolHarnessReferenceConverter : JsonConverter<ToolHarnessReference>
                 switch (propertyName)
                 {
                     case "name":
-                        reference.Name = reader.GetString() ?? "";
+                        reference = reference with { Name = reader.GetString() ?? "" };
                         break;
                     case "functions":
-                        reference.Functions = ReadStringList(ref reader);
+                        reference = reference with { Functions = [.. ReadStringList(ref reader)] };
                         break;
                     case "config":
-                        reference.Config = JsonElement.ParseValue(ref reader);
+                        reference = reference with { Config = JsonElement.ParseValue(ref reader) };
                         break;
                     case "metadata":
-                        reference.Metadata = JsonElement.ParseValue(ref reader);
+                        reference = reference with { Metadata = JsonElement.ParseValue(ref reader) };
                         break;
                     case "storedSkills":
-                        reference.StoredSkills = ReadSkillQueries(ref reader);
+                        reference = reference with { StoredSkills = [.. ReadSkillQueries(ref reader)] };
                         break;
                     default:
                         throw new JsonException($"Unknown harness reference property '{propertyName}'.");

@@ -40,105 +40,39 @@ internal static class AgentConfigCopies
         ProviderClientFamily.ModelCatalog
     ];
 
-    /// <summary>Copies data deeply and keeps process-local members by reference.</summary>
-    internal static AgentConfig Clone(AgentConfig source)
-    {
-        ArgumentNullException.ThrowIfNull(source);
-
-        // Members outside the JSON contract (client families with their typed payloads and process-local
-        // members, compaction summarizers, functions) are detached from the JSON copy and copied by type.
-        var detached = source.MemberwiseCopy();
-        detached.Clients = new AgentClientsConfig();
-        detached.ProviderProfiles = [];
-        detached.Compaction = null;
-        detached.Functions = [];
-        detached.CapabilitySources = [];
-        var json = JsonSerializer.Serialize(detached, HPDJsonContext.Default.AgentConfig);
-        var copy = JsonSerializer.Deserialize(json, HPDJsonContext.Default.AgentConfig)
-            ?? throw new InvalidOperationException("Failed to copy the agent definition.");
-
-        // The family configurations and compaction are immutable records, so the copy shares them.
-        copy.Clients = source.Clients ?? new AgentClientsConfig();
-        copy.ProviderProfiles = [.. source.ProviderProfiles ?? []];
-        copy.Compaction = source.Compaction;
-        copy.Functions = [.. source.Functions ?? []];
-        copy.CapabilitySources = [.. source.CapabilitySources ?? []];
-        copy.McpOptions = source.McpOptions;
-
-        if (source.Resilience is { } resilience && copy.Resilience is { } resilienceCopy)
-        {
-            resilienceCopy.FunctionRetryStrategy = resilience.FunctionRetryStrategy;
-            resilienceCopy.ModelRetryStrategy = resilience.ModelRetryStrategy;
-        }
-        if (source.Privacy is { } privacy && copy.Privacy is { } privacyCopy)
-            privacyCopy.ExternalPIIDetector = privacy.ExternalPIIDetector;
-        if (source.ImageHandling is { } imageHandling && copy.ImageHandling is { } imageHandlingCopy)
-            imageHandlingCopy.Strategy = imageHandling.Strategy;
-
-        var harnesses = source.ToolHarnesses ?? [];
-        for (var index = 0; index < harnesses.Count && index < copy.ToolHarnesses.Count; index++)
-        {
-            var reference = harnesses[index];
-            var referenceCopy = copy.ToolHarnesses[index];
-            referenceCopy.Instance = reference.Instance;
-            referenceCopy.Context = reference.Context;
-            referenceCopy.Dependencies = reference.Dependencies;
-            referenceCopy.MiddlewareOverrides = reference.MiddlewareOverrides;
-            referenceCopy.SkillSources = reference.SkillSources;
-            referenceCopy.SkillStores = reference.SkillStores;
-            referenceCopy.SourcePath = reference.SourcePath;
-            referenceCopy.SourceLocations = reference.SourceLocations;
-        }
-
-        if (source.Mcp is { } mcp && copy.Mcp is { } mcpCopy)
-        {
-            for (var index = 0; index < mcp.Servers.Count && index < mcpCopy.Servers.Count; index++)
-            {
-                mcpCopy.Servers[index].SourcePath = mcp.Servers[index].SourcePath;
-                mcpCopy.Servers[index].SourceLocations = mcp.Servers[index].SourceLocations;
-            }
-            for (var index = 0; index < mcp.Manifests.Count && index < mcpCopy.Manifests.Count; index++)
-            {
-                mcpCopy.Manifests[index].SourcePath = mcp.Manifests[index].SourcePath;
-                mcpCopy.Manifests[index].SourceLocations = mcp.Manifests[index].SourceLocations;
-            }
-        }
-
-        return copy;
-    }
-
     /// <summary>
-    /// Copies the portable part of a definition: everything except its process-local members, which the copy
-    /// leaves unset.
+    /// The portable part of a definition: everything except its process-local members, which the result
+    /// leaves unset. A definition is immutable, so the result is a new definition and the source is unchanged.
     /// </summary>
     internal static AgentConfig PortablePart(AgentConfig source)
     {
-        var copy = Clone(source);
-        copy.Clients = ClearClients(copy.Clients);
-        copy.ProviderProfiles = [.. copy.ProviderProfiles.Select(profile => profile with { Clients = ClearClients(profile.Clients) })];
-        copy.Compaction = ClearSummarizers(copy.Compaction);
-        copy.Functions = [];
-        copy.CapabilitySources = [];
-        copy.McpOptions = null;
-        foreach (var reference in copy.ToolHarnesses)
+        ArgumentNullException.ThrowIfNull(source);
+        return source with
         {
-            reference.Instance = null;
-            reference.Context = null;
-            reference.Dependencies = null;
-            reference.MiddlewareOverrides = null;
-            reference.SkillSources = null;
-            reference.SkillStores = null;
-        }
-        if (copy.Resilience is { } resilience)
-        {
-            resilience.FunctionRetryStrategy = null;
-            resilience.ModelRetryStrategy = null;
-        }
-        if (copy.Privacy is { } privacy)
-            privacy.ExternalPIIDetector = null;
-        if (copy.ImageHandling is { } imageHandling)
-            imageHandling.Strategy = null;
-        return copy;
+            Clients = ClearClients(source.Clients),
+            ProviderProfiles = [.. source.ProviderProfiles.Select(profile => profile with { Clients = ClearClients(profile.Clients) })],
+            Compaction = ClearSummarizers(source.Compaction),
+            Functions = [],
+            CapabilitySources = [],
+            McpOptions = null,
+            ToolHarnesses =
+            [
+                .. source.ToolHarnesses.Select(static reference => reference with
+                {
+                    Instance = null,
+                    Context = null,
+                    Dependencies = null,
+                    MiddlewareOverrides = null,
+                    SkillSources = null,
+                    SkillStores = null
+                })
+            ],
+            Resilience = source.Resilience is { } resilience
+                ? resilience with { FunctionRetryStrategy = null, ModelRetryStrategy = null }
+                : null,
+            Privacy = source.Privacy is { } privacy ? privacy with { ExternalPIIDetector = null } : null,
+            ImageHandling = source.ImageHandling is { } imageHandling ? imageHandling with { Strategy = null } : null
+        };
     }
 
     /// <summary>Throws when any process-local member of <paramref name="config"/> is set.</summary>
@@ -182,26 +116,26 @@ internal static class AgentConfigCopies
         ArgumentNullException.ThrowIfNull(config);
         foreach (var part in ProcessLocalParts("clients", config.Clients))
             yield return part;
-        var profiles = config.ProviderProfiles ?? [];
-        for (var index = 0; index < profiles.Count; index++)
+        var profiles = config.ProviderProfiles;
+        for (var index = 0; index < profiles.Length; index++)
             foreach (var part in ProcessLocalParts($"providerProfiles[{index}].clients", profiles[index].Clients))
                 yield return part;
         foreach (var (path, summarizer) in Summarizers(config.Compaction))
             foreach (var part in FamilyParts(path, ProviderClientFamily.Chat, summarizer))
                 yield return part;
 
-        var functions = config.Functions ?? [];
-        for (var index = 0; index < functions.Count; index++)
+        var functions = config.Functions;
+        for (var index = 0; index < functions.Length; index++)
             yield return ProcessLocalDescriptions.Function($"functions[{index}]", functions[index]);
-        var sources = config.CapabilitySources ?? [];
-        for (var index = 0; index < sources.Count; index++)
+        var sources = config.CapabilitySources;
+        for (var index = 0; index < sources.Length; index++)
             yield return ProcessLocalDescriptions.CapabilitySource($"capabilitySources[{index}]", sources[index]);
         if (config.McpOptions is { } mcpOptions)
             yield return ProcessLocalDescriptions.PackageValue(
                 "mcpOptions", ProcessLocalPartKinds.McpOptions, "MCP runtime policy", mcpOptions);
 
-        var harnesses = config.ToolHarnesses ?? [];
-        for (var index = 0; index < harnesses.Count; index++)
+        var harnesses = config.ToolHarnesses;
+        for (var index = 0; index < harnesses.Length; index++)
             foreach (var part in HarnessParts($"toolHarnesses[{index}]", harnesses[index]))
                 yield return part;
 
@@ -233,7 +167,7 @@ internal static class AgentConfigCopies
                 ? []
                 : AgentConfigCopies.Families.Select(clients.GetFamilyConfig).OfType<ProviderClientConfig>();
         var configs = Families(config.Clients)
-            .Concat((config.ProviderProfiles ?? []).SelectMany(profile => Families(profile.Clients)))
+            .Concat(config.ProviderProfiles.SelectMany(profile => Families(profile.Clients)))
             .Concat(Summarizers(config.Compaction).Select(static summarizer => summarizer.Config));
         foreach (var family in configs)
             if (family.Provider?.Authentication is ExplicitApiKeyProviderAuthentication { Literal.IsEmpty: false } literal)

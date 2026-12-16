@@ -26,6 +26,8 @@ internal sealed class McpRuntime : IAsyncDisposable
 
     private readonly Dictionary<string, McpClient> _clients = new();
     private readonly Dictionary<string, McpServerConfig> _serverConfigs = new(StringComparer.Ordinal);
+    // Descriptions read from a connected server, for servers whose declaration gives none. Declarations are immutable.
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, string> _discoveredDescriptions = new(StringComparer.Ordinal);
     private readonly Dictionary<string, string> _oauthClientSecrets = new(StringComparer.Ordinal);
     private readonly ILogger _logger;
     private readonly McpOptions _options;
@@ -156,11 +158,12 @@ internal sealed class McpRuntime : IAsyncDisposable
         var enabledServers = manifest.Servers.Where(s => s.Enabled).ToList();
         _logger.LogInformation("Found {Count} enabled servers in manifest", enabledServers.Count);
 
-        foreach (var serverConfig in enabledServers)
+        foreach (var declaredServer in enabledServers)
         {
+            var serverConfig = declaredServer;
             try
             {
-                await ResolveServerSecretsAsync(serverConfig, secretResolver, cancellationToken).ConfigureAwait(false);
+                serverConfig = await ResolveServerSecretsAsync(declaredServer, secretResolver, cancellationToken).ConfigureAwait(false);
                 _serverConfigs[serverConfig.Name] = serverConfig;
                 var functions = await LoadServerFunctionsAsync(
                     serverConfig,
@@ -180,7 +183,7 @@ internal sealed class McpRuntime : IAsyncDisposable
                         maxFunctionNamesInDescription,
                         FunctionResult: null,
                         SystemPrompt: null,
-                        customDescription: serverConfig.Description);
+                        customDescription: DescriptionOf(serverConfig));
 
                     allTools.Add(container);
                     allTools.AddRange(CollapsedTools);
@@ -245,11 +248,12 @@ internal sealed class McpRuntime : IAsyncDisposable
         var enabledServers = manifest.Servers.Where(s => s.Enabled).ToList();
         _logger.LogInformation("Found {Count} enabled servers in manifest", enabledServers.Count);
 
-        foreach (var serverConfig in enabledServers)
+        foreach (var declaredServer in enabledServers)
         {
+            var serverConfig = declaredServer;
             try
             {
-                await ResolveServerSecretsAsync(serverConfig, secretResolver, cancellationToken).ConfigureAwait(false);
+                serverConfig = await ResolveServerSecretsAsync(declaredServer, secretResolver, cancellationToken).ConfigureAwait(false);
                 _serverConfigs[serverConfig.Name] = serverConfig;
                 var functions = await LoadServerFunctionsAsync(
                     serverConfig,
@@ -269,7 +273,7 @@ internal sealed class McpRuntime : IAsyncDisposable
                         maxFunctionNamesInDescription,
                         FunctionResult: null,
                         SystemPrompt: null,
-                        customDescription: serverConfig.Description);
+                        customDescription: DescriptionOf(serverConfig));
 
                     allTools.Add(container);
                     allTools.AddRange(CollapsedTools);
@@ -1309,50 +1313,58 @@ internal sealed class McpRuntime : IAsyncDisposable
         return string.IsNullOrEmpty(result) ? "server" : result;
     }
 
-    internal async Task ResolveServerSecretsAsync(
+    private string? DescriptionOf(McpServerConfig config) =>
+        string.IsNullOrWhiteSpace(config.Description) && _discoveredDescriptions.TryGetValue(config.Name, out var discovered)
+            ? discovered
+            : config.Description;
+
+    /// <summary>Returns the declaration with the secrets it names resolved into its environment and headers.</summary>
+    internal async Task<McpServerConfig> ResolveServerSecretsAsync(
         McpServerConfig config,
         ISecretResolver? secretResolver,
         CancellationToken cancellationToken = default)
     {
         if (secretResolver == null)
         {
-            return;
+            return config;
         }
 
         if (config.EnvironmentSecretKeys is { Count: > 0 })
         {
-            config.Environment ??= new Dictionary<string, string?>();
+            var environment = new Dictionary<string, string?>(config.Environment ?? new Dictionary<string, string?>());
             foreach (var (name, key) in config.EnvironmentSecretKeys)
             {
-                if (config.Environment.TryGetValue(name, out var explicitValue) && explicitValue is not null)
+                if (environment.TryGetValue(name, out var explicitValue) && explicitValue is not null)
                 {
                     continue;
                 }
 
-                config.Environment[name] = await ResolveRequiredSecretAsync(
+                environment[name] = await ResolveRequiredSecretAsync(
                     secretResolver,
                     key,
                     $"MCP server '{config.Name}' environment variable '{name}'",
                     cancellationToken).ConfigureAwait(false);
             }
+            config = config with { Environment = environment };
         }
 
         if (config.HeaderSecretKeys is { Count: > 0 })
         {
-            config.Headers ??= new Dictionary<string, string>();
+            var headers = new Dictionary<string, string>(config.Headers ?? new Dictionary<string, string>());
             foreach (var (name, key) in config.HeaderSecretKeys)
             {
-                if (config.Headers.ContainsKey(name))
+                if (headers.ContainsKey(name))
                 {
                     continue;
                 }
 
-                config.Headers[name] = await ResolveRequiredSecretAsync(
+                headers[name] = await ResolveRequiredSecretAsync(
                     secretResolver,
                     key,
                     $"MCP server '{config.Name}' HTTP header '{name}'",
                     cancellationToken).ConfigureAwait(false);
             }
+            config = config with { Headers = headers };
         }
 
         if (config.OAuth != null)
@@ -1366,6 +1378,8 @@ internal sealed class McpRuntime : IAsyncDisposable
                     cancellationToken).ConfigureAwait(false);
             }
         }
+
+        return config;
     }
 
     private static async Task<string> ResolveRequiredSecretAsync(
@@ -1408,7 +1422,7 @@ internal sealed class McpRuntime : IAsyncDisposable
 
         if (string.IsNullOrWhiteSpace(serverConfig.Description))
         {
-            serverConfig.Description = CreateDescriptionFromServerInfo(client);
+            _discoveredDescriptions[serverConfig.Name] = CreateDescriptionFromServerInfo(client);
         }
 
         _clients[serverConfig.Name] = client;
@@ -1541,7 +1555,7 @@ internal sealed class McpRuntime : IAsyncDisposable
             Name = serverConfig.Name,
             Endpoint = serverConfig.Endpoint!,
             ConnectionTimeout = _options.Protocol.DiscoveryTimeout,
-            AdditionalHeaders = serverConfig.Headers,
+            AdditionalHeaders = serverConfig.Headers is null ? null : new Dictionary<string, string>(serverConfig.Headers),
             OAuth = CreateOAuthOptions(serverConfig)
         };
 
@@ -1634,7 +1648,7 @@ internal sealed class McpRuntime : IAsyncDisposable
         _logger.LogInformation("Loading MCP tools for toolharness-owned server '{ServerName}' (Parent: {ParentToolHarness}, Nested: {CollapseWithinToolHarness})",
             config.Name, config.ParentToolHarness, config.CollapseWithinToolHarness);
 
-        await ResolveServerSecretsAsync(config, secretResolver, cancellationToken).ConfigureAwait(false);
+        config = await ResolveServerSecretsAsync(config, secretResolver, cancellationToken).ConfigureAwait(false);
         _serverConfigs[config.Name] = config;
         var functions = await LoadServerFunctionsAsync(
             config,
@@ -1656,7 +1670,7 @@ internal sealed class McpRuntime : IAsyncDisposable
                 maxFunctionNamesInDescription: maxFunctionNamesInDescription,
                 FunctionResult: null,
                 SystemPrompt: null,
-                customDescription: config.Description,
+                customDescription: DescriptionOf(config),
                 parentContainer: config.ParentToolHarness,
                 parentCapabilityId: config.ParentCapabilityId);
 

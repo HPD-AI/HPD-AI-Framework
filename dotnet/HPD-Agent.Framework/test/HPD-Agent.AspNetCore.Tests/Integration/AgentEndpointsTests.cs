@@ -103,15 +103,15 @@ public class AgentEndpointsTests : IClassFixture<TestWebApplicationFactory>
     public async Task POST_agents_Returns400_With_Each_Composition_Code_And_Its_Path()
     {
         var config = MakeConfig("Mistaken Agent");
-        config.UpdateChatClientConfig(c => c with { Provider = new HPD.Agent.Providers.ProviderReference { Key = "tset" } });
-        config.Clients = config.Clients with { Embeddings = new EmbeddingsClientConfig
+        config = config.WithChatClientConfig(c => c with { Provider = new HPD.Agent.Providers.ProviderReference { Key = "tset" } });
+        config = config with { Clients = config.Clients with { Embeddings = new EmbeddingsClientConfig
         {
             Provider = new HPD.Agent.Providers.ProviderReference { Key = "test" },
             ModelName = "test-embeddings"
-        } };
+        } } };
         var content = new AgentConfig().WithToolHarness<ContentToolHarness>().ToolHarnesses[0].Name;
-        config.ToolHarnesses = ["NoSuchHarness", new ToolHarnessReference { Name = content, Functions = ["no_such_function"] }];
-        config.Middlewares = [new MiddlewareReference { Name = "no-such-middleware" }];
+        config = config with { ToolHarnesses = ["NoSuchHarness", new ToolHarnessReference { Name = content, Functions = ["no_such_function"] }] };
+        config = config with { Middlewares = [new MiddlewareReference { Name = "no-such-middleware" }] };
 
         var response = await _client.PostAsJsonAsync("/agents", new CreateAgentRequest("mistaken-agent", config));
 
@@ -279,7 +279,7 @@ public class AgentEndpointsTests : IClassFixture<TestWebApplicationFactory>
         var config = MakeConfig("Array Agent");
         var content = new AgentConfig().WithToolHarness<ContentToolHarness>().ToolHarnesses[0].Name;
         var question = new AgentConfig().WithToolHarness<QuestionToolHarness>().ToolHarnesses[0].Name;
-        config.ToolHarnesses = [content, question];
+        config = config with { ToolHarnesses = [content, question] };
         var created = await CreateAgentAsync($"array-{Guid.NewGuid():N}", config);
 
         var replaced = await _client.PatchAsJsonAsync(
@@ -306,7 +306,7 @@ public class AgentEndpointsTests : IClassFixture<TestWebApplicationFactory>
     public async Task PATCH_agents_agentId_Clears_Nullable_Sections_With_Explicit_Null()
     {
         var config = MakeConfig("Nullable Agent");
-        config.Validation = new ValidationConfig { TimeoutMs = 1234 };
+        config = config with { Validation = new ValidationConfig { TimeoutMs = 1234 } };
         var created = await CreateAgentAsync($"nullable-{Guid.NewGuid():N}", config);
 
         var response = await _client.PatchAsJsonAsync(

@@ -53,7 +53,7 @@ public sealed class ParentQuestionRoundTripTests
             .WithSessionStore(store)
             .WithEventComposition(CoreAgentEventComposition.Instance);
         if (initial)
-            definition.WithNativeFunction(HPDAIFunctionFactory.Create(async (AIFunctionArguments _, FunctionExecutionContext context, CancellationToken token) =>
+            definition = definition.WithNativeFunction(HPDAIFunctionFactory.Create(async (AIFunctionArguments _, FunctionExecutionContext context, CancellationToken token) =>
             {
                 var result = await SubAgentRuntime.InvokeAsync(new()
                 {
@@ -72,8 +72,8 @@ public sealed class ParentQuestionRoundTripTests
                 InvocationModeHandling = AgentInvocationModeHandling.ToolBody,
                 SchemaProvider = () => JsonDocument.Parse("""{"type":"object","properties":{},"additionalProperties":false}""").RootElement.Clone()
             }));
-        else definition.WithNativeFunction(Control("StartChild", "continue", """{"child":"worker-1","input":"Do work"}""", background));
-        definition.WithNativeFunction(Control("WaitChild", "wait", """{"children":["worker-1"],"mode":"all","timeoutSeconds":5}"""));
+        else definition = definition.WithNativeFunction(Control("StartChild", "continue", """{"child":"worker-1","input":"Do work"}""", background));
+        definition = definition.WithNativeFunction(Control("WaitChild", "wait", """{"children":["worker-1"],"mode":"all","timeoutSeconds":5}"""));
         await using var runtime = parent = await builder.AddAgent("parent", definition).BuildAsync();
         parentKey = (await parent.CreateSessionAsync("session")).Key;
         if (!initial)

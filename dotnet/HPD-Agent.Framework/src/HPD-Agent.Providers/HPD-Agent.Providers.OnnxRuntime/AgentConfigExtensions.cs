@@ -7,13 +7,13 @@ using HPD.Agent.Providers;
 namespace HPD.Agent.Providers.OnnxRuntime;
 
 /// <summary>Methods that select this provider for an agent definition and set its provider options.</summary>
-/// <remarks>Each method writes the <see cref="AgentConfig"/> it is called on and returns it.</remarks>
+/// <remarks>Each method returns a new <see cref="AgentConfig"/> and leaves the one it is called on unchanged.</remarks>
 public static class AgentConfigExtensions
 {
     /// <summary>
     /// Configures the agent to use ONNX Runtime GenAI for local model inference.
     /// </summary>
-    /// <returns>The same definition.</returns>
+    /// <returns>A new definition; the one this was called on is unchanged.</returns>
     public static AgentConfig WithOnnxRuntime(
         this AgentConfig config,
         string modelPath,
@@ -46,7 +46,7 @@ public static class AgentConfigExtensions
         };
 
         chatConfig = chatConfig with { ProviderConfig = providerConfig };
-        config.SetChatClientConfig(chatConfig);
+        config = config.WithChatClientConfig(chatConfig);
 
         return config;
     }
@@ -54,7 +54,7 @@ public static class AgentConfigExtensions
     /// <summary>
     /// Adds ONNX Runtime GenAI-specific runtime chat request options to the chat defaults.
     /// </summary>
-    /// <returns>The same definition.</returns>
+    /// <returns>A new definition; the one this was called on is unchanged.</returns>
     public static AgentConfig WithOnnxRuntimeChatRequestOptions(
         this AgentConfig config,
         OnnxRuntimeChatRequestOptions options)
@@ -62,7 +62,7 @@ public static class AgentConfigExtensions
         ArgumentNullException.ThrowIfNull(config);
         ArgumentNullException.ThrowIfNull(options);
 
-        config.UpdateChatClientConfig(chat => options.ApplyTo(chat));
+        config = config.WithChatClientConfig(chat => options.ApplyTo(chat));
 
         return config;
     }
@@ -70,7 +70,7 @@ public static class AgentConfigExtensions
     /// <summary>
     /// Adds ONNX Runtime GenAI-specific runtime chat request options to the chat defaults.
     /// </summary>
-    /// <returns>The same definition.</returns>
+    /// <returns>A new definition; the one this was called on is unchanged.</returns>
     public static AgentConfig WithOnnxRuntimeChatRequestOptions(
         this AgentConfig config,
         Action<OnnxRuntimeChatRequestOptions> configure)

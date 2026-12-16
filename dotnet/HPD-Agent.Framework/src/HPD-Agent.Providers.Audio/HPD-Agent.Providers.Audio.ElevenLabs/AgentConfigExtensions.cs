@@ -4,13 +4,13 @@ using HPD.Agent.Providers;
 namespace HPD.Agent.Providers.Audio.ElevenLabs;
 
 /// <summary>Methods that select this provider for an agent definition and set its provider options.</summary>
-/// <remarks>Each method writes the <see cref="AgentConfig"/> it is called on and returns it.</remarks>
+/// <remarks>Each method returns a new <see cref="AgentConfig"/> and leaves the one it is called on unchanged.</remarks>
 public static class AgentConfigExtensions
 {
     /// <summary>
     /// Configures ElevenLabs as the speech-to-text provider.
     /// </summary>
-    /// <returns>The same definition.</returns>
+    /// <returns>A new definition; the one this was called on is unchanged.</returns>
     public static AgentConfig WithElevenLabsSpeechToText(
         this AgentConfig config,
         string? model = null,
@@ -39,14 +39,14 @@ public static class AgentConfigExtensions
             ProviderOptions = providerOptions
         };
 
-        config.SetClientConfig(ProviderClientFamily.SpeechToText, clientConfig);
+        config = config.WithClientConfig(ProviderClientFamily.SpeechToText, clientConfig);
         return config;
     }
 
     /// <summary>
     /// Configures ElevenLabs as the text-to-speech provider.
     /// </summary>
-    /// <returns>The same definition.</returns>
+    /// <returns>A new definition; the one this was called on is unchanged.</returns>
     public static AgentConfig WithElevenLabsTextToSpeech(
         this AgentConfig config,
         string? model = null,
@@ -79,7 +79,7 @@ public static class AgentConfigExtensions
             ProviderOptions = providerOptions
         };
 
-        config.SetClientConfig(ProviderClientFamily.TextToSpeech, clientConfig);
+        config = config.WithClientConfig(ProviderClientFamily.TextToSpeech, clientConfig);
         return config;
     }
 

@@ -32,7 +32,6 @@ public sealed partial class FunctionExecutionContext
         inheritance ??= new AgentClientInheritance();
 
         // The agent's transport is its own (its definition, then the runtime default), never the caller's.
-        var definition = new AgentConfig();
         var definitionClients = new AgentClientsConfig();
         var effective = inheritance;
         var lending = new List<ProviderClientFamily>();
@@ -60,7 +59,7 @@ public sealed partial class FunctionExecutionContext
                 effective = UseOwn(effective, family);
         }
 
-        definition.Clients = definitionClients;
+        var definition = new AgentConfig { Clients = definitionClients };
         var clients = SubAgentRuntime.ResolveChildClients(
             definition, new SubAgentRunConfig { Clients = requested, ClientInheritance = effective }, this);
         foreach (var family in lending)

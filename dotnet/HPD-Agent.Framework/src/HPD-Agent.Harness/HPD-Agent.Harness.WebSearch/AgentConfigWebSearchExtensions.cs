@@ -18,7 +18,7 @@ public static class AgentConfigWebSearchExtensions
     /// <summary>Adds the Tavily web search provider, configured with a fluent builder.</summary>
     /// <param name="config">The definition.</param>
     /// <param name="configure">Sets the Tavily options, including the name of the API key secret.</param>
-    /// <returns>The same definition.</returns>
+    /// <returns>A new definition; the one this was called on is unchanged.</returns>
     /// <exception cref="InvalidOperationException">Tavily is already configured.</exception>
     public static AgentConfig WithTavilyWebSearch(this AgentConfig config,
         Func<ITavilyWebSearchBuilder, ITavilyWebSearchBuilder> configure)
@@ -36,7 +36,7 @@ public static class AgentConfigWebSearchExtensions
     /// under <c>Tavily:ApiKey</c> for each agent built from the definition.
     /// </summary>
     /// <param name="config">The definition.</param>
-    /// <returns>The same definition.</returns>
+    /// <returns>A new definition; the one this was called on is unchanged.</returns>
     /// <exception cref="InvalidOperationException">Tavily is already configured.</exception>
     public static AgentConfig WithTavilyWebSearch(this AgentConfig config)
     {
@@ -49,7 +49,7 @@ public static class AgentConfigWebSearchExtensions
     /// <summary>Sets the default web search provider to use when no provider is specified.</summary>
     /// <param name="config">The definition.</param>
     /// <param name="providerName">Name of a provider already configured on this definition.</param>
-    /// <returns>The same definition.</returns>
+    /// <returns>A new definition; the one this was called on is unchanged.</returns>
     /// <exception cref="InvalidOperationException">No web search provider is configured yet.</exception>
     /// <exception cref="ArgumentException">The provider is not configured.</exception>
     public static AgentConfig WithDefaultWebSearchProvider(this AgentConfig config, string providerName)
@@ -65,8 +65,7 @@ public static class AgentConfigWebSearchExtensions
             throw new ArgumentException(
                 $"Web search provider '{providerName}' is not configured. Configured providers: {current.ConfiguredProviders}.",
                 nameof(providerName));
-        SetContext(reference, new WebSearchContext(current.Connectors, providerName));
-        return config;
+        return WithContext(config, reference, new WebSearchContext(current.Connectors, providerName));
     }
 
     private static AgentConfig AddWebSearchConnector(AgentConfig config, IWebSearchConnector connector)
@@ -77,29 +76,29 @@ public static class AgentConfigWebSearchExtensions
             if (current.HasProvider(connector.ProviderName))
                 throw new InvalidOperationException(
                     $"Web search provider '{connector.ProviderName}' is already configured.");
-            SetContext(reference, new WebSearchContext(
+            return WithContext(config, reference, new WebSearchContext(
                 current.Connectors.Append(connector),
                 current.RequestedDefaultProvider));
-            return config;
         }
 
         var context = new WebSearchContext([connector]);
-        config.WithToolHarness(new WebSearchTools(context), context);
+        config = config.WithToolHarness(new WebSearchTools(context), context);
         // The context's provider flags drive conditional functions; it stays live on the reference.
         var registered = FindWebSearchReference(config)
             ?? throw new InvalidOperationException("The web search harness was not registered.");
-        registered.Context = context;
-        return config;
+        return WithContext(config, registered, context);
     }
 
     private static ToolHarnessReference? FindWebSearchReference(AgentConfig config) =>
         config.ToolHarnesses.FirstOrDefault(static reference => reference.Instance is WebSearchTools);
 
-    private static void SetContext(ToolHarnessReference reference, WebSearchContext context)
+    private static AgentConfig WithContext(AgentConfig config, ToolHarnessReference reference, WebSearchContext context)
     {
-        reference.Instance = new WebSearchTools(context);
-        reference.Context = context;
-        reference.Metadata = null;
+        var updated = reference with { Instance = new WebSearchTools(context), Context = context, Metadata = null };
+        return config with
+        {
+            ToolHarnesses = [.. config.ToolHarnesses.Select(candidate => ReferenceEquals(candidate, reference) ? updated : candidate)]
+        };
     }
 }
 

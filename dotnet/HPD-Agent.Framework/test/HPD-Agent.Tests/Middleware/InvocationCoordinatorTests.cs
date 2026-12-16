@@ -189,7 +189,7 @@ public sealed class InvocationCoordinatorTests
         var tools = new[] { Tool("Alpha", null), Tool("Beta", null) };
         var config = new AgentConfig { Name = "runtime-executor-group-test" }
             .WithChatClient(new FakeChatClient());
-        foreach (var tool in tools) config.Functions.Add(tool);
+        foreach (var tool in tools) config = config with { Functions = config.Functions.Add(tool) };
         await using var runtime = await new AgentRuntimeBuilder()
             .WithEventComposition(TestEventApplication.Composition)
             .BuildAsync();
@@ -242,7 +242,7 @@ public sealed class InvocationCoordinatorTests
             lock (order) { inFlight--; order.Add($"bodyend:{name}"); }
         }
         var config = new AgentConfig { Name = "runtime-sequential-test" }.WithChatClient(new FakeChatClient());
-        foreach (var tool in tools) config.Functions.Add(tool);
+        foreach (var tool in tools) config = config with { Functions = config.Functions.Add(tool) };
         await using var runtime = await new AgentRuntimeBuilder()
             .WithEventComposition(TestEventApplication.Composition)
             .BuildAsync();

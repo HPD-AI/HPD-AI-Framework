@@ -14,7 +14,7 @@ public static class AgentConfigOpenApiExtensions
     /// <param name="name">Display name and function name prefix (e.g., "stripe" → "stripe_listCustomers").</param>
     /// <param name="specPath">Path to the JSON OpenAPI spec file.</param>
     /// <param name="configure">Optional callback to configure authentication, filtering, etc.</param>
-    /// <returns>The same definition.</returns>
+    /// <returns>A new definition; the one this was called on is unchanged.</returns>
     public static AgentConfig WithOpenApi(
         this AgentConfig agentConfig,
         string name,
@@ -31,7 +31,7 @@ public static class AgentConfigOpenApiExtensions
     /// <param name="name">Display name and function name prefix.</param>
     /// <param name="specUri">URI of the OpenAPI spec.</param>
     /// <param name="configure">Optional callback to configure authentication, filtering, etc.</param>
-    /// <returns>The same definition.</returns>
+    /// <returns>A new definition; the one this was called on is unchanged.</returns>
     public static AgentConfig WithOpenApi(
         this AgentConfig agentConfig,
         string name,
@@ -47,7 +47,7 @@ public static class AgentConfigOpenApiExtensions
     /// <param name="agentConfig">The definition.</param>
     /// <param name="name">Display name and function name prefix.</param>
     /// <param name="config">Complete OpenAPI configuration including spec source.</param>
-    /// <returns>The same definition.</returns>
+    /// <returns>A new definition; the one this was called on is unchanged.</returns>
     public static AgentConfig WithOpenApi(
         this AgentConfig agentConfig,
         string name,

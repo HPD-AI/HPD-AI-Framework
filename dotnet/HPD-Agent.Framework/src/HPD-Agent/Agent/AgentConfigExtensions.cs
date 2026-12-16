@@ -11,7 +11,7 @@ namespace HPD.Agent;
 /// instances and wrappers, functions, capability sources, and retry and detector strategies.
 /// </summary>
 /// <remarks>
-/// Each method sets members of the <see cref="AgentConfig"/> it is called on and returns it, so calls chain.
+/// Each method returns a new <see cref="AgentConfig"/> and leaves the one it is called on unchanged, so calls chain.
 /// Methods that take a live object or delegate set a process-local member (<see cref="ProcessLocalAttribute"/>).
 /// </remarks>
 public static class AgentConfigExtensions
@@ -19,22 +19,22 @@ public static class AgentConfigExtensions
     /// <summary>Sets the system instructions (persona) of the agent.</summary>
     /// <param name="config">The definition.</param>
     /// <param name="instructions">The system instructions.</param>
-    /// <returns>The same definition.</returns>
+    /// <returns>A new definition; the one this was called on is unchanged.</returns>
     public static AgentConfig WithInstructions(this AgentConfig config, string instructions)
     {
         ArgumentNullException.ThrowIfNull(config);
-        config.SystemInstructions = instructions ?? throw new ArgumentNullException(nameof(instructions));
+        config = config with { SystemInstructions = instructions ?? throw new ArgumentNullException(nameof(instructions)) };
         return config;
     }
 
     /// <summary>Sets the agent name.</summary>
     /// <param name="config">The definition.</param>
     /// <param name="name">The agent name.</param>
-    /// <returns>The same definition.</returns>
+    /// <returns>A new definition; the one this was called on is unchanged.</returns>
     public static AgentConfig WithName(this AgentConfig config, string name)
     {
         ArgumentNullException.ThrowIfNull(config);
-        config.Name = name ?? throw new ArgumentNullException(nameof(name));
+        config = config with { Name = name ?? throw new ArgumentNullException(nameof(name)) };
         return config;
     }
 
@@ -43,21 +43,21 @@ public static class AgentConfigExtensions
     /// </summary>
     /// <param name="config">The definition.</param>
     /// <param name="maxTurns">Maximum number of function-calling turns (default: 10).</param>
-    /// <returns>The same definition.</returns>
+    /// <returns>A new definition; the one this was called on is unchanged.</returns>
     public static AgentConfig WithMaxFunctionCallTurns(this AgentConfig config, int maxTurns)
     {
         ArgumentNullException.ThrowIfNull(config);
         if (maxTurns <= 0)
             throw new ArgumentOutOfRangeException(nameof(maxTurns), "Maximum function call turns must be greater than 0");
 
-        config.MaxAgenticIterations = maxTurns;
+        config = config with { MaxAgenticIterations = maxTurns };
         return config;
     }
 
     /// <summary>Sets a callback that adjusts <see cref="ChatOptions"/> before each model call.</summary>
     /// <param name="config">The definition.</param>
     /// <param name="configureOptions">Modifies the chat options of each request.</param>
-    /// <returns>The same definition.</returns>
+    /// <returns>A new definition; the one this was called on is unchanged.</returns>
     /// <remarks>
     /// The callback is a process-local part of the definition (<see cref="ChatClientConfig.ConfigureOptions"/>).
     /// Typed provider options are the serializable way to set chat options.
@@ -66,7 +66,7 @@ public static class AgentConfigExtensions
     {
         ArgumentNullException.ThrowIfNull(config);
         ArgumentNullException.ThrowIfNull(configureOptions);
-        config.UpdateChatClientConfig(chat => chat with { ConfigureOptions = configureOptions });
+        config = config.WithChatClientConfig(chat => chat with { ConfigureOptions = configureOptions });
         return config;
     }
 
@@ -77,14 +77,14 @@ public static class AgentConfigExtensions
     /// <param name="config">The definition.</param>
     /// <param name="effort">How much reasoning effort the model should apply.</param>
     /// <param name="output">Whether reasoning content is returned in the response.</param>
-    /// <returns>The same definition.</returns>
+    /// <returns>A new definition; the one this was called on is unchanged.</returns>
     public static AgentConfig WithReasoning(
         this AgentConfig config,
         ReasoningEffort effort = ReasoningEffort.Medium,
         ReasoningOutput output = ReasoningOutput.Full)
     {
         ArgumentNullException.ThrowIfNull(config);
-        config.UpdateChatClientConfig(chat => chat with
+        config = config.WithChatClientConfig(chat => chat with
         {
             Reasoning = new ReasoningOptions { Effort = effort, Output = output }
         });
@@ -97,18 +97,18 @@ public static class AgentConfigExtensions
     /// </summary>
     /// <param name="config">The definition.</param>
     /// <param name="include">Whether reasoning blocks are sent back to the provider.</param>
-    /// <returns>The same definition.</returns>
+    /// <returns>A new definition; the one this was called on is unchanged.</returns>
     public static AgentConfig WithReasoningInModelHistory(this AgentConfig config, bool include = true)
     {
         ArgumentNullException.ThrowIfNull(config);
-        config.IncludeReasoningInModelHistory = include;
+        config = config with { IncludeReasoningInModelHistory = include };
         return config;
     }
 
     /// <summary>Appends a wrapper applied to the agent's chat client on every request.</summary>
     /// <param name="config">The definition.</param>
     /// <param name="middleware">Wraps an <see cref="IChatClient"/>.</param>
-    /// <returns>The same definition.</returns>
+    /// <returns>A new definition; the one this was called on is unchanged.</returns>
     /// <remarks>
     /// The wrapper is a process-local part of the definition (<see cref="ChatClientConfig.Middleware"/>). Wrappers
     /// apply in the order added (first added is outermost), and a per-run provider switch is wrapped the same way.
@@ -119,126 +119,126 @@ public static class AgentConfigExtensions
     {
         ArgumentNullException.ThrowIfNull(config);
         ArgumentNullException.ThrowIfNull(middleware);
-        config.UpdateChatClientConfig(chat => chat with { Middleware = chat.Middleware.Add(middleware) });
+        config = config.WithChatClientConfig(chat => chat with { Middleware = chat.Middleware.Add(middleware) });
         return config;
     }
 
     /// <summary>Appends a wrapper applied to the agent's text-to-speech client.</summary>
     /// <param name="config">The definition.</param>
     /// <param name="middleware">Wraps an <see cref="ITextToSpeechClient"/>.</param>
-    /// <returns>The same definition.</returns>
+    /// <returns>A new definition; the one this was called on is unchanged.</returns>
     public static AgentConfig UseTextToSpeechClientMiddleware(
         this AgentConfig config,
         Func<ITextToSpeechClient, IServiceProvider?, ITextToSpeechClient> middleware)
     {
         ArgumentNullException.ThrowIfNull(config);
         ArgumentNullException.ThrowIfNull(middleware);
-        config.UpdateClientConfig<TextToSpeechClientConfig>(ProviderClientFamily.TextToSpeech, family => family with { Middleware = family.Middleware.Add(middleware) });
+        config = config.WithClientConfig<TextToSpeechClientConfig>(ProviderClientFamily.TextToSpeech, family => family with { Middleware = family.Middleware.Add(middleware) });
         return config;
     }
 
     /// <summary>Appends a wrapper applied to the agent's speech-to-text client.</summary>
     /// <param name="config">The definition.</param>
     /// <param name="middleware">Wraps an <see cref="ISpeechToTextClient"/>.</param>
-    /// <returns>The same definition.</returns>
+    /// <returns>A new definition; the one this was called on is unchanged.</returns>
     public static AgentConfig UseSpeechToTextClientMiddleware(
         this AgentConfig config,
         Func<ISpeechToTextClient, IServiceProvider?, ISpeechToTextClient> middleware)
     {
         ArgumentNullException.ThrowIfNull(config);
         ArgumentNullException.ThrowIfNull(middleware);
-        config.UpdateClientConfig<SpeechToTextClientConfig>(ProviderClientFamily.SpeechToText, family => family with { Middleware = family.Middleware.Add(middleware) });
+        config = config.WithClientConfig<SpeechToTextClientConfig>(ProviderClientFamily.SpeechToText, family => family with { Middleware = family.Middleware.Add(middleware) });
         return config;
     }
 
     /// <summary>Appends a wrapper applied to the agent's realtime client.</summary>
     /// <param name="config">The definition.</param>
     /// <param name="middleware">Wraps an <see cref="IRealtimeClient"/>.</param>
-    /// <returns>The same definition.</returns>
+    /// <returns>A new definition; the one this was called on is unchanged.</returns>
     public static AgentConfig UseRealtimeClientMiddleware(
         this AgentConfig config,
         Func<IRealtimeClient, IServiceProvider?, IRealtimeClient> middleware)
     {
         ArgumentNullException.ThrowIfNull(config);
         ArgumentNullException.ThrowIfNull(middleware);
-        config.UpdateClientConfig<RealtimeClientConfig>(ProviderClientFamily.Realtime, family => family with { Middleware = family.Middleware.Add(middleware) });
+        config = config.WithClientConfig<RealtimeClientConfig>(ProviderClientFamily.Realtime, family => family with { Middleware = family.Middleware.Add(middleware) });
         return config;
     }
 
     /// <summary>Appends a wrapper applied to the agent's image generator.</summary>
     /// <param name="config">The definition.</param>
     /// <param name="middleware">Wraps an <see cref="IImageGenerator"/>.</param>
-    /// <returns>The same definition.</returns>
+    /// <returns>A new definition; the one this was called on is unchanged.</returns>
     public static AgentConfig UseImageGeneratorMiddleware(
         this AgentConfig config,
         Func<IImageGenerator, IServiceProvider?, IImageGenerator> middleware)
     {
         ArgumentNullException.ThrowIfNull(config);
         ArgumentNullException.ThrowIfNull(middleware);
-        config.UpdateClientConfig<ImageGenerationClientConfig>(ProviderClientFamily.ImageGeneration, family => family with { Middleware = family.Middleware.Add(middleware) });
+        config = config.WithClientConfig<ImageGenerationClientConfig>(ProviderClientFamily.ImageGeneration, family => family with { Middleware = family.Middleware.Add(middleware) });
         return config;
     }
 
     /// <summary>Appends a wrapper applied to the agent's embedding generator.</summary>
     /// <param name="config">The definition.</param>
     /// <param name="middleware">Wraps an <see cref="IEmbeddingGenerator"/>.</param>
-    /// <returns>The same definition.</returns>
+    /// <returns>A new definition; the one this was called on is unchanged.</returns>
     public static AgentConfig UseEmbeddingGeneratorMiddleware(
         this AgentConfig config,
         Func<IEmbeddingGenerator, IServiceProvider?, IEmbeddingGenerator> middleware)
     {
         ArgumentNullException.ThrowIfNull(config);
         ArgumentNullException.ThrowIfNull(middleware);
-        config.UpdateClientConfig<EmbeddingsClientConfig>(ProviderClientFamily.Embeddings, family => family with { Middleware = family.Middleware.Add(middleware) });
+        config = config.WithClientConfig<EmbeddingsClientConfig>(ProviderClientFamily.Embeddings, family => family with { Middleware = family.Middleware.Add(middleware) });
         return config;
     }
 
     /// <summary>Appends a wrapper applied to the agent's hosted file client.</summary>
     /// <param name="config">The definition.</param>
     /// <param name="middleware">Wraps an <see cref="IHostedFileClient"/>.</param>
-    /// <returns>The same definition.</returns>
+    /// <returns>A new definition; the one this was called on is unchanged.</returns>
     public static AgentConfig UseHostedFileClientMiddleware(
         this AgentConfig config,
         Func<IHostedFileClient, IServiceProvider?, IHostedFileClient> middleware)
     {
         ArgumentNullException.ThrowIfNull(config);
         ArgumentNullException.ThrowIfNull(middleware);
-        config.UpdateClientConfig<HostedFilesClientConfig>(ProviderClientFamily.HostedFiles, family => family with { Middleware = family.Middleware.Add(middleware) });
+        config = config.WithClientConfig<HostedFilesClientConfig>(ProviderClientFamily.HostedFiles, family => family with { Middleware = family.Middleware.Add(middleware) });
         return config;
     }
 
     /// <summary>Appends a wrapper applied to the agent's decision client.</summary>
     /// <param name="config">The definition.</param>
     /// <param name="middleware">Wraps an <see cref="IDecisionClient"/>.</param>
-    /// <returns>The same definition.</returns>
+    /// <returns>A new definition; the one this was called on is unchanged.</returns>
     public static AgentConfig UseDecisionClientMiddleware(
         this AgentConfig config,
         Func<IDecisionClient, IServiceProvider?, IDecisionClient> middleware)
     {
         ArgumentNullException.ThrowIfNull(config);
         ArgumentNullException.ThrowIfNull(middleware);
-        config.UpdateClientConfig<DecisionClientConfig>(ProviderClientFamily.Decision, family => family with { Middleware = family.Middleware.Add(middleware) });
+        config = config.WithClientConfig<DecisionClientConfig>(ProviderClientFamily.Decision, family => family with { Middleware = family.Middleware.Add(middleware) });
         return config;
     }
 
     /// <summary>Appends a wrapper applied to the agent's fallback model catalog client.</summary>
     /// <param name="config">The definition.</param>
     /// <param name="middleware">Wraps an <see cref="IModelCatalogClient"/>.</param>
-    /// <returns>The same definition.</returns>
+    /// <returns>A new definition; the one this was called on is unchanged.</returns>
     public static AgentConfig UseModelCatalogClientMiddleware(
         this AgentConfig config,
         Func<IModelCatalogClient, IServiceProvider?, IModelCatalogClient> middleware)
     {
         ArgumentNullException.ThrowIfNull(config);
         ArgumentNullException.ThrowIfNull(middleware);
-        config.UpdateClientConfig<ModelCatalogClientConfig>(ProviderClientFamily.ModelCatalog, family => family with { Middleware = family.Middleware.Add(middleware) });
+        config = config.WithClientConfig<ModelCatalogClientConfig>(ProviderClientFamily.ModelCatalog, family => family with { Middleware = family.Middleware.Add(middleware) });
         return config;
     }
 
     /// <summary>Sets an existing chat client to use instead of creating one from a provider.</summary>
     /// <param name="config">The definition.</param>
     /// <param name="client">The chat client. The runtime takes ownership and disposes it once.</param>
-    /// <returns>The same definition.</returns>
+    /// <returns>A new definition; the one this was called on is unchanged.</returns>
     /// <remarks>
     /// The client is a process-local part of the definition: a transferred <see cref="ChatClientConfig.Override"/>
     /// with the agent's lifetime. The provider configuration is still validated but is not used to create a client.
@@ -247,7 +247,7 @@ public static class AgentConfigExtensions
     {
         ArgumentNullException.ThrowIfNull(config);
         ArgumentNullException.ThrowIfNull(client);
-        config.UpdateChatClientConfig(chat => chat with
+        config = config.WithChatClientConfig(chat => chat with
         {
             Override = ClientOverride<IChatClient>.TransferHostOwned(
                 client,
@@ -265,13 +265,13 @@ public static class AgentConfigExtensions
     /// <param name="config">The definition.</param>
     /// <param name="transport">The transport: <see cref="AgentModelTransportMode.Realtime"/> runs on the agent's
     /// realtime client, which a configured realtime client does not select by itself.</param>
-    /// <returns>The same definition.</returns>
+    /// <returns>A new definition; the one this was called on is unchanged.</returns>
     public static AgentConfig WithTransport(this AgentConfig config, AgentModelTransportMode transport)
     {
         ArgumentNullException.ThrowIfNull(config);
         if (!Enum.IsDefined(transport))
             throw new ArgumentOutOfRangeException(nameof(transport), transport, "Choose Chat or Realtime.");
-        config.Clients = config.Clients with { Transport = transport };
+        config = config with { Clients = config.Clients with { Transport = transport } };
         return config;
     }
 
@@ -282,7 +282,7 @@ public static class AgentConfigExtensions
     /// services.
     /// </param>
     /// <param name="configure">Optional callback for cache-client behavior such as response coalescing.</param>
-    /// <returns>The same definition.</returns>
+    /// <returns>A new definition; the one this was called on is unchanged.</returns>
     /// <remarks>
     /// <para>
     /// Cache expiration and storage policy belong to the registered <see cref="IDistributedCache"/>. This wrapper
@@ -328,35 +328,34 @@ public static class AgentConfigExtensions
     /// <summary>Sets whether provider configuration is validated asynchronously (with network calls) when the agent is built.</summary>
     /// <param name="config">The definition.</param>
     /// <param name="enableAsync">Whether to perform asynchronous validation.</param>
-    /// <returns>The same definition.</returns>
+    /// <returns>A new definition; the one this was called on is unchanged.</returns>
     public static AgentConfig WithValidation(this AgentConfig config, bool enableAsync)
     {
         ArgumentNullException.ThrowIfNull(config);
-        config.Validation = new ValidationConfig
+        config = config with { Validation = new ValidationConfig
         {
             EnableAsyncValidation = enableAsync
-        };
+        } };
         return config;
     }
 
     /// <summary>Adds a native function (supplied, for example, through the FFI layer) to the agent.</summary>
     /// <param name="config">The definition.</param>
     /// <param name="function">The function.</param>
-    /// <returns>The same definition.</returns>
+    /// <returns>A new definition; the one this was called on is unchanged.</returns>
     /// <remarks>The function is a process-local part of the definition (<see cref="AgentConfig.Functions"/>).</remarks>
     public static AgentConfig WithNativeFunction(this AgentConfig config, HPDAIFunctionFactory.HPDAIFunction function)
     {
         ArgumentNullException.ThrowIfNull(config);
         ArgumentNullException.ThrowIfNull(function);
-        config.Functions ??= [];
-        config.Functions.Add(function);
+        config = config with { Functions = config.Functions.Add(function) };
         return config;
     }
 
     /// <summary>Adds one protocol-neutral, asynchronously owned capability source.</summary>
     /// <param name="config">The definition.</param>
     /// <param name="registration">The factory and explicit failure policies.</param>
-    /// <returns>The same definition.</returns>
+    /// <returns>A new definition; the one this was called on is unchanged.</returns>
     /// <remarks>
     /// The registration is a process-local part of the definition (<see cref="AgentConfig.CapabilitySources"/>);
     /// every agent built from the definition creates its own source from the factory.
@@ -366,10 +365,9 @@ public static class AgentConfigExtensions
     {
         ArgumentNullException.ThrowIfNull(config);
         ArgumentNullException.ThrowIfNull(registration);
-        config.CapabilitySources ??= [];
         if (config.CapabilitySources.Any(existing => existing.Factory.Id == registration.Factory.Id))
             throw new InvalidOperationException($"Capability source '{registration.Factory.Id}' is already registered.");
-        config.CapabilitySources.Add(registration);
+        config = config with { CapabilitySources = config.CapabilitySources.Add(registration) };
         return config;
     }
 
@@ -397,7 +395,7 @@ public static class AgentConfigExtensions
     /// </summary>
     /// <param name="config">The definition.</param>
     /// <param name="reference">The harness reference.</param>
-    /// <returns>The same definition.</returns>
+    /// <returns>A new definition; the one this was called on is unchanged.</returns>
     public static AgentConfig WithToolHarnessOverride(this AgentConfig config, ToolHarnessReference reference)
     {
         ArgumentNullException.ThrowIfNull(config);
@@ -406,16 +404,16 @@ public static class AgentConfigExtensions
         var existingIndex = config.ToolHarnesses.FindIndex(candidate =>
             string.Equals(candidate.Name, reference.Name, StringComparison.Ordinal));
         if (existingIndex >= 0)
-            config.ToolHarnesses[existingIndex] = reference;
+            config = config with { ToolHarnesses = config.ToolHarnesses.SetItem(existingIndex, reference) };
         else
-            config.ToolHarnesses.Add(reference);
+            config = config with { ToolHarnesses = config.ToolHarnesses.Add(reference) };
         return config;
     }
 
     /// <summary>Sets the strategy that chooses the delay before retrying a failed function call.</summary>
     /// <param name="config">The definition.</param>
     /// <param name="strategy">Returns the delay, or <see langword="null"/> to defer to provider-aware handling.</param>
-    /// <returns>The same definition.</returns>
+    /// <returns>A new definition; the one this was called on is unchanged.</returns>
     /// <remarks>
     /// The strategy is a process-local part of the definition (<see cref="ResilienceConfig.FunctionRetryStrategy"/>).
     /// It applies when retry is enabled (<see cref="ResilienceConfig.Retry"/>).
@@ -426,14 +424,14 @@ public static class AgentConfigExtensions
     {
         ArgumentNullException.ThrowIfNull(config);
         ArgumentNullException.ThrowIfNull(strategy);
-        (config.Resilience ??= new ResilienceConfig()).FunctionRetryStrategy = strategy;
+        config = config with { Resilience = (config.Resilience ?? new ResilienceConfig()) with { FunctionRetryStrategy = strategy } };
         return config;
     }
 
     /// <summary>Sets the strategy that chooses the delay before retrying a failed model call.</summary>
     /// <param name="config">The definition.</param>
     /// <param name="strategy">Returns the delay, or <see langword="null"/> to defer to provider-aware handling.</param>
-    /// <returns>The same definition.</returns>
+    /// <returns>A new definition; the one this was called on is unchanged.</returns>
     /// <remarks>
     /// The strategy is a process-local part of the definition (<see cref="ResilienceConfig.ModelRetryStrategy"/>).
     /// It applies when retry is enabled (<see cref="ResilienceConfig.Retry"/>).
@@ -444,14 +442,14 @@ public static class AgentConfigExtensions
     {
         ArgumentNullException.ThrowIfNull(config);
         ArgumentNullException.ThrowIfNull(strategy);
-        (config.Resilience ??= new ResilienceConfig()).ModelRetryStrategy = strategy;
+        config = config with { Resilience = (config.Resilience ?? new ResilienceConfig()) with { ModelRetryStrategy = strategy } };
         return config;
     }
 
     /// <summary>Sets a PII detector run in addition to the built-in and declarative detectors.</summary>
     /// <param name="config">The definition.</param>
     /// <param name="detector">Finds PII in a text.</param>
-    /// <returns>The same definition.</returns>
+    /// <returns>A new definition; the one this was called on is unchanged.</returns>
     /// <remarks>
     /// The detector is a process-local part of the definition (<see cref="PrivacyConfig.ExternalPIIDetector"/>).
     /// It applies when PII protection is enabled (<see cref="PrivacyConfig.PII"/>).
@@ -462,7 +460,7 @@ public static class AgentConfigExtensions
     {
         ArgumentNullException.ThrowIfNull(config);
         ArgumentNullException.ThrowIfNull(detector);
-        (config.Privacy ??= new PrivacyConfig()).ExternalPIIDetector = detector;
+        config = config with { Privacy = (config.Privacy ?? new PrivacyConfig()) with { ExternalPIIDetector = detector } };
         return config;
     }
 
@@ -488,16 +486,16 @@ public static class AgentConfigMemoryExtensions
     /// Receives the current settings (the defaults when none are set) and returns the settings to use, typically
     /// <c>c =&gt; c with { Automatic = policy }</c>. Null keeps them as they are.
     /// </param>
-    /// <returns>The same definition.</returns>
+    /// <returns>A new definition; the one this was called on is unchanged.</returns>
     /// <exception cref="InvalidOperationException"><paramref name="configure"/> returned null.</exception>
     public static AgentConfig WithCompaction(this AgentConfig config, Func<CompactionConfig, CompactionConfig>? configure = null)
     {
         ArgumentNullException.ThrowIfNull(config);
         var compaction = config.Compaction ?? new CompactionConfig();
-        config.Compaction = configure is null
+        config = config with { Compaction = configure is null
             ? compaction
             : configure(compaction) ?? throw new InvalidOperationException(
-                "The WithCompaction callback returned null. Return the settings to use, such as c => c with { ... }.");
+                "The WithCompaction callback returned null. Return the settings to use, such as c => c with { ... }.") };
         return config;
     }
 }
@@ -515,16 +513,16 @@ public static class AgentConfigVoiceExtensions
     /// Receives the current settings (the defaults when none are set) and returns the settings to use, typically
     /// <c>v =&gt; v with { Greeting = "Hi, this is Acme support." }</c>. Null keeps them as they are.
     /// </param>
-    /// <returns>The same definition.</returns>
+    /// <returns>A new definition; the one this was called on is unchanged.</returns>
     /// <exception cref="InvalidOperationException"><paramref name="configure"/> returned null.</exception>
     public static AgentConfig WithVoice(this AgentConfig config, Func<VoiceConfig, VoiceConfig>? configure = null)
     {
         ArgumentNullException.ThrowIfNull(config);
         var voice = config.Voice ?? new VoiceConfig();
-        config.Voice = configure is null
+        config = config with { Voice = configure is null
             ? voice
             : configure(voice) ?? throw new InvalidOperationException(
-                "The WithVoice callback returned null. Return the settings to use, such as v => v with { ... }.");
+                "The WithVoice callback returned null. Return the settings to use, such as v => v with { ... }.") };
         return config;
     }
 }
@@ -541,16 +539,16 @@ public static class AgentConfigToolGraphExtensions
     /// Receives the current settings (the defaults when none are set) and returns the settings to use, typically
     /// <c>g =&gt; g with { MaxSteps = 32 }</c>. Null keeps them as they are.
     /// </param>
-    /// <returns>The same definition.</returns>
+    /// <returns>A new definition; the one this was called on is unchanged.</returns>
     /// <exception cref="InvalidOperationException"><paramref name="configure"/> returned null.</exception>
     public static AgentConfig WithToolGraph(this AgentConfig config, Func<ToolGraphConfig, ToolGraphConfig>? configure = null)
     {
         ArgumentNullException.ThrowIfNull(config);
         var toolGraph = config.ToolGraph ?? new ToolGraphConfig();
-        config.ToolGraph = configure is null
+        config = config with { ToolGraph = configure is null
             ? toolGraph
             : configure(toolGraph) ?? throw new InvalidOperationException(
-                "The WithToolGraph callback returned null. Return the settings to use, such as g => g with { ... }.");
+                "The WithToolGraph callback returned null. Return the settings to use, such as g => g with { ... }.") };
         return config;
     }
 }
@@ -564,11 +562,11 @@ public static class AgentConfigCommunicationExtensions
     /// </summary>
     /// <param name="config">The definition.</param>
     /// <param name="enabled">Whether to include the capability.</param>
-    /// <returns>The same definition.</returns>
+    /// <returns>A new definition; the one this was called on is unchanged.</returns>
     public static AgentConfig WithParentCommunication(this AgentConfig config, bool enabled = true)
     {
         ArgumentNullException.ThrowIfNull(config);
-        config.EnableParentCommunication = enabled;
+        config = config with { EnableParentCommunication = enabled };
         return config;
     }
 
@@ -578,11 +576,11 @@ public static class AgentConfigCommunicationExtensions
     /// </summary>
     /// <param name="config">The definition.</param>
     /// <param name="enabled">Whether to include and expose the capability by default.</param>
-    /// <returns>The same definition.</returns>
+    /// <returns>A new definition; the one this was called on is unchanged.</returns>
     public static AgentConfig WithUserQuestions(this AgentConfig config, bool enabled = true)
     {
         ArgumentNullException.ThrowIfNull(config);
-        config.AllowUserQuestions = enabled;
+        config = config with { AllowUserQuestions = enabled };
         return config;
     }
 }
@@ -594,7 +592,7 @@ public static class AgentConfigProviderExtensions
     /// <param name="config">The definition.</param>
     /// <param name="providerKey">The provider key.</param>
     /// <param name="modelName">The model.</param>
-    /// <returns>The same definition.</returns>
+    /// <returns>A new definition; the one this was called on is unchanged.</returns>
     public static AgentConfig WithProvider(this AgentConfig config, string providerKey, string modelName)
         => config.WithProvider(
             providerKey,
@@ -606,7 +604,7 @@ public static class AgentConfigProviderExtensions
     /// <param name="providerKey">The provider key.</param>
     /// <param name="modelName">The model.</param>
     /// <param name="authentication">The provider authentication.</param>
-    /// <returns>The same definition.</returns>
+    /// <returns>A new definition; the one this was called on is unchanged.</returns>
     public static AgentConfig WithProvider(
         this AgentConfig config,
         string providerKey,
@@ -618,7 +616,7 @@ public static class AgentConfigProviderExtensions
         ArgumentException.ThrowIfNullOrWhiteSpace(modelName);
         ArgumentNullException.ThrowIfNull(authentication);
 
-        config.SetChatClientConfig(new ChatClientConfig
+        config = config.WithChatClientConfig(new ChatClientConfig
         {
             Provider = new ProviderReference
             {
@@ -635,7 +633,7 @@ public static class AgentConfigProviderExtensions
     /// <param name="providerKey">The provider key.</param>
     /// <param name="modelName">The model.</param>
     /// <param name="apiKey">The API key, copied immediately (<see cref="ExplicitApiKeyProviderAuthentication.FromLiteral"/>).</param>
-    /// <returns>The same definition.</returns>
+    /// <returns>A new definition; the one this was called on is unchanged.</returns>
     /// <remarks>
     /// The key is a process-local part of the definition: the runtime registers it in its secret registry when it
     /// builds the agent, and the definition cannot be stored. Stored agents name secrets instead.

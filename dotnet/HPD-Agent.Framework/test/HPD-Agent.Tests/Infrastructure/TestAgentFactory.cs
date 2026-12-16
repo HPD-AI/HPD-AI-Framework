@@ -59,7 +59,7 @@ public static class TestAgentFactory
     internal static AgentConfig CreateDefinition(AgentConfig? config = null, IChatClient? chatClient = null)
     {
         config ??= CreateDefaultConfig();
-        config.UpdateChatClientConfig(c => c with { Override = ClientOverride<IChatClient>.Borrow(
+        config = config.WithChatClientConfig(c => c with { Override = ClientOverride<IChatClient>.Borrow(
             chatClient ?? new FakeChatClient(), "test", "local", "test.chat") });
         return config;
     }
@@ -75,18 +75,17 @@ public static class TestAgentFactory
         // Use defaults if not provided
         config ??= CreateDefaultConfig();
         chatClient ??= new FakeChatClient();
-        config.UpdateChatClientConfig(c => c with { Override = ClientOverride<IChatClient>.Borrow(chatClient, "test", "local", "test.chat") });
+        config = config.WithChatClientConfig(c => c with { Override = ClientOverride<IChatClient>.Borrow(chatClient, "test", "local", "test.chat") });
 
-        var configuredTools = config.Functions;
-        for (var index = 0; index < configuredTools.Count; index++)
-            configuredTools[index] = (AIFunction)NormalizeTool(configuredTools[index]);
-        foreach (var tool in tools)
-            configuredTools.Add((AIFunction)NormalizeTool(tool));
+        config = config with
+        {
+            Functions = [.. config.Functions.Select(tool => (AIFunction)NormalizeTool(tool)), .. tools.Select(tool => (AIFunction)NormalizeTool(tool))]
+        };
 
         // Standard iteration middleware for loop protection, which tests rely on to prevent infinite loops.
         if (circuitBreakerThreshold.HasValue && circuitBreakerThreshold.Value > 0)
-            config.WithCircuitBreaker(circuitBreakerThreshold.Value);
-        config.WithErrorTracking(maxConsecutiveErrors: 3);
+            config = config.WithCircuitBreaker(circuitBreakerThreshold.Value);
+        config = config.WithErrorTracking(maxConsecutiveErrors: 3);
 
         // A runtime with a test provider registry that knows about our chat client.
         var builder = new AgentRuntimeBuilder()

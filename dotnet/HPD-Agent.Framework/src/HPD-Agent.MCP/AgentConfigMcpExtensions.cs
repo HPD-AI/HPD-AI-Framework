@@ -18,20 +18,21 @@ public static class AgentConfigMcpExtensions
     /// </summary>
     /// <param name="config">The definition.</param>
     /// <param name="configure">The policy mutation.</param>
-    /// <returns>The same definition.</returns>
+    /// <returns>A new definition; the one this was called on is unchanged.</returns>
     public static AgentConfig WithMcpOptions(this AgentConfig config, Action<McpOptions> configure)
     {
         ArgumentNullException.ThrowIfNull(config);
         ArgumentNullException.ThrowIfNull(configure);
-        configure(OptionsOf(config));
-        return config;
+        var options = PolicyOf(config).Copy();
+        configure(options);
+        return config with { McpOptions = options };
     }
 
     /// <summary>Adds an MCP manifest file as a required capability source.</summary>
     /// <param name="config">The definition.</param>
     /// <param name="manifestPath">The path to the final MCP manifest.</param>
     /// <param name="configure">Optional final runtime-policy configuration.</param>
-    /// <returns>The same definition.</returns>
+    /// <returns>A new definition; the one this was called on is unchanged.</returns>
     public static AgentConfig WithMcp(
         this AgentConfig config,
         string manifestPath,
@@ -41,7 +42,7 @@ public static class AgentConfigMcpExtensions
         ArgumentException.ThrowIfNullOrWhiteSpace(manifestPath);
         var fullPath = Path.GetFullPath(manifestPath);
         var options = CreateOptions(config, configure);
-        return config.AddCapabilitySource(CreateManifestRegistration(fullPath, options, null, null));
+        return (config with { McpOptions = options }).AddCapabilitySource(CreateManifestRegistration(fullPath, options, null, null));
     }
 
     /// <summary>Adds final MCP manifest JSON as a required capability source.</summary>
@@ -49,7 +50,7 @@ public static class AgentConfigMcpExtensions
     /// <param name="manifestContent">The final manifest JSON.</param>
     /// <param name="sourceName">A stable application-defined source name.</param>
     /// <param name="configure">Optional final runtime-policy configuration.</param>
-    /// <returns>The same definition.</returns>
+    /// <returns>A new definition; the one this was called on is unchanged.</returns>
     public static AgentConfig WithMcpContent(
         this AgentConfig config,
         string manifestContent,
@@ -60,7 +61,7 @@ public static class AgentConfigMcpExtensions
         ArgumentException.ThrowIfNullOrWhiteSpace(manifestContent);
         ArgumentException.ThrowIfNullOrWhiteSpace(sourceName);
         var options = CreateOptions(config, configure);
-        return config.AddCapabilitySource(new AgentCapabilitySourceRegistration(
+        return (config with { McpOptions = options }).AddCapabilitySource(new AgentCapabilitySourceRegistration(
             new McpCapabilitySourceFactory(
                 CapabilitySourceId.Create($"mcp.content:{sourceName}"),
                 null,
@@ -78,7 +79,7 @@ public static class AgentConfigMcpExtensions
     /// <param name="config">The definition.</param>
     /// <param name="manifestContent">The final manifest JSON.</param>
     /// <param name="configure">Optional final runtime-policy configuration.</param>
-    /// <returns>The same definition.</returns>
+    /// <returns>A new definition; the one this was called on is unchanged.</returns>
     public static AgentConfig WithMcpContent(
         this AgentConfig config,
         string manifestContent,
@@ -91,22 +92,17 @@ public static class AgentConfigMcpExtensions
         return config.WithMcpContent(manifestContent, digest, configure);
     }
 
-    internal static McpOptions CreateOptions(AgentConfig config, Action<McpOptions>? configure)
+    /// <summary>A copy of the definition's MCP policy with <paramref name="configure"/> applied; the definition's own is not changed.</summary>
+    private static McpOptions CreateOptions(AgentConfig config, Action<McpOptions>? configure)
     {
-        var options = OptionsOf(config);
+        var options = PolicyOf(config).Copy();
         configure?.Invoke(options);
         return options;
     }
 
-    /// <summary>The definition's MCP policy (<see cref="AgentConfig.McpOptions"/>), created when it has none.</summary>
-    private static McpOptions OptionsOf(AgentConfig config)
-    {
-        if (config.McpOptions is McpOptions existing)
-            return existing;
-        var options = new McpOptions();
-        config.McpOptions = options;
-        return options;
-    }
+    /// <summary>The definition's MCP policy (<see cref="AgentConfig.McpOptions"/>), or the defaults when it has none. Not for changing.</summary>
+    internal static McpOptions PolicyOf(AgentConfig config)
+        => config.McpOptions as McpOptions ?? new McpOptions();
 
     internal static AgentCapabilitySourceRegistration CreateManifestRegistration(
         string fullPath,

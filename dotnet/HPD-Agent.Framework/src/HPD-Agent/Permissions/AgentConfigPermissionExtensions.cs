@@ -15,35 +15,32 @@ public static class AgentConfigPermissionExtensions
     /// </summary>
     /// <param name="config">The definition.</param>
     /// <param name="functionName">The name of the function to require permission for.</param>
-    /// <returns>The same definition.</returns>
+    /// <returns>A new definition; the one this was called on is unchanged.</returns>
     public static AgentConfig RequirePermissionFor(this AgentConfig config, string functionName)
     {
         ArgumentNullException.ThrowIfNull(config);
-        (config.Permissions ??= new AgentPermissionsConfig())
-            .Set(new PermissionOverrideSelector(functionName), requiresPermission: true);
-        return config;
+        return config with { Permissions = (config.Permissions ?? new AgentPermissionsConfig()).With(new PermissionOverrideSelector(functionName), requiresPermission: true) };
     }
 
     /// <summary>Removes the permission requirement for a function, overriding its <c>[RequiresPermission]</c> declaration.</summary>
     /// <param name="config">The definition.</param>
     /// <param name="functionName">The name of the function to disable permission for.</param>
-    /// <returns>The same definition.</returns>
+    /// <returns>A new definition; the one this was called on is unchanged.</returns>
     public static AgentConfig DisablePermissionFor(this AgentConfig config, string functionName)
     {
         ArgumentNullException.ThrowIfNull(config);
-        (config.Permissions ??= new AgentPermissionsConfig())
-            .Set(new PermissionOverrideSelector(functionName), requiresPermission: false);
-        return config;
+        return config with { Permissions = (config.Permissions ?? new AgentPermissionsConfig()).With(new PermissionOverrideSelector(functionName), requiresPermission: false) };
     }
 
     /// <summary>Removes the permission decision for a function, restoring its declared requirement.</summary>
     /// <param name="config">The definition.</param>
     /// <param name="functionName">The name of the function whose decision is removed.</param>
-    /// <returns>The same definition.</returns>
+    /// <returns>A new definition; the one this was called on is unchanged.</returns>
     public static AgentConfig ClearPermissionOverride(this AgentConfig config, string functionName)
     {
         ArgumentNullException.ThrowIfNull(config);
-        config.Permissions?.Clear(new PermissionOverrideSelector(functionName));
-        return config;
+        return config.Permissions is null
+            ? config
+            : config with { Permissions = config.Permissions.Without(new PermissionOverrideSelector(functionName)) };
     }
 }

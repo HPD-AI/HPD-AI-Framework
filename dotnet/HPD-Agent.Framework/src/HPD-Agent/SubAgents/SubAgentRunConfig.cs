@@ -31,6 +31,18 @@ public sealed class SubAgentRunConfig : AgentRunConfig
 
     /// <summary>Gets overlapping explicit Chat propagation scopes, ordered outermost to nearest.</summary>
     public List<SubAgentClientPropagationScope> PropagationScopes { get; set; } = [];
+
+    internal override IReadOnlyList<string> ExtraResettableMembers { get; } =
+        ["handoffCompaction", "clientPropagation", "clientInheritance", "descendantDefaults"];
+
+    internal override bool GivesExtraValue(string json) => json switch
+    {
+        "handoffCompaction" => HandoffCompaction is not null,
+        "clientPropagation" => ClientPropagation is not DirectSubAgentClientPropagation,
+        "clientInheritance" => Enum.GetValues<ProviderClientFamily>().Any(ClientInheritance.Gives),
+        "descendantDefaults" => DescendantDefaults is not null,
+        _ => false
+    };
 }
 
 /// <summary>One explicit Chat selection propagating through descendants and how far it still reaches.</summary>

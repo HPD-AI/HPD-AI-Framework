@@ -49,7 +49,7 @@ internal sealed class AgentRuntimeCatalog : IAsyncDisposable
     internal string? DefaultAgentId { get; set; }
 
     /// <summary>
-    /// Records a code definition, copied with <see cref="AgentConfig.Clone"/> so its process-local parts are kept.
+    /// Records a code definition. The definition is immutable, so it is kept as given, process-local parts included.
     /// The first declaration of an id wins; later declarations of the same id (for example a child declaring the
     /// harness subagents its parent already declared) are ignored.
     /// </summary>
@@ -57,7 +57,7 @@ internal sealed class AgentRuntimeCatalog : IAsyncDisposable
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(agentId);
         ArgumentNullException.ThrowIfNull(config);
-        _code.TryAdd(agentId, new CodeDefinition(config.Clone(), owner, sourceDirectory));
+        _code.TryAdd(agentId, new CodeDefinition(config, owner, sourceDirectory));
     }
 
     internal bool IsCodeOwned(string agentId, out string owner)
@@ -87,7 +87,7 @@ internal sealed class AgentRuntimeCatalog : IAsyncDisposable
         if (await _store.LoadAsync(agentId, cancellationToken).ConfigureAwait(false) is not null)
             throw new AgentDefinitionExistsException(agentId);
 
-        var definition = new CodeDefinition(config.Clone(), owner, sourceDirectory) { Hidden = true };
+        var definition = new CodeDefinition(config, owner, sourceDirectory) { Hidden = true };
         _code.AddOrUpdate(agentId, definition, (_, existing) =>
         {
             ThrowIfOwnedByOther(agentId, owner);
@@ -188,14 +188,14 @@ internal sealed class AgentRuntimeCatalog : IAsyncDisposable
         string? sourceDirectory = null;
         if (_code.TryGetValue(agentId, out var code))
         {
-            config = code.Config.Clone();
+            config = code.Config;
             sourceDirectory = code.SourceDirectory;
         }
         else
         {
             var stored = await _store.LoadAsync(agentId, CancellationToken.None).ConfigureAwait(false)
                 ?? throw new KeyNotFoundException($"Agent definition '{agentId}' was not found.");
-            config = stored.Config.Clone();
+            config = stored.Config;
         }
         return await _build(config, agentId, sourceDirectory, CancellationToken.None).ConfigureAwait(false);
     }

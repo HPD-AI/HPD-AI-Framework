@@ -5,13 +5,13 @@ using HPD.Agent.Providers;
 namespace HPD.Agent.Providers.Together;
 
 /// <summary>Methods that select this provider for an agent definition and set its provider options.</summary>
-/// <remarks>Each method writes the <see cref="AgentConfig"/> it is called on and returns it.</remarks>
+/// <remarks>Each method returns a new <see cref="AgentConfig"/> and leaves the one it is called on unchanged.</remarks>
 public static class AgentConfigExtensions
 {
     /// <summary>
     /// Configures the agent to use Together AI as the chat provider.
     /// </summary>
-    /// <returns>The same definition.</returns>
+    /// <returns>A new definition; the one this was called on is unchanged.</returns>
     public static AgentConfig WithTogether(
         this AgentConfig config,
         string model = "meta-llama/Llama-3.3-70B-Instruct-Turbo",
@@ -34,7 +34,7 @@ public static class AgentConfigExtensions
             ModelName = model
         };
 
-        config.SetChatClientConfig(chatConfig);
+        config = config.WithChatClientConfig(chatConfig);
 
         return config;
     }
@@ -42,7 +42,7 @@ public static class AgentConfigExtensions
     /// <summary>
     /// Adds Together-specific runtime chat request options to the chat defaults.
     /// </summary>
-    /// <returns>The same definition.</returns>
+    /// <returns>A new definition; the one this was called on is unchanged.</returns>
     public static AgentConfig WithTogetherChatRequestOptions(
         this AgentConfig config,
         TogetherChatRequestOptions options)
@@ -50,7 +50,7 @@ public static class AgentConfigExtensions
         ArgumentNullException.ThrowIfNull(config);
         ArgumentNullException.ThrowIfNull(options);
 
-        config.UpdateChatClientConfig(chat => options.ApplyTo(chat));
+        config = config.WithChatClientConfig(chat => options.ApplyTo(chat));
 
         return config;
     }
@@ -58,7 +58,7 @@ public static class AgentConfigExtensions
     /// <summary>
     /// Adds Together-specific runtime chat request options to the chat defaults.
     /// </summary>
-    /// <returns>The same definition.</returns>
+    /// <returns>A new definition; the one this was called on is unchanged.</returns>
     public static AgentConfig WithTogetherChatRequestOptions(
         this AgentConfig config,
         Action<TogetherChatRequestOptions> configure)
@@ -73,7 +73,7 @@ public static class AgentConfigExtensions
     /// <summary>
     /// Configures the agent to use Together AI as the embedding provider.
     /// </summary>
-    /// <returns>The same definition.</returns>
+    /// <returns>A new definition; the one this was called on is unchanged.</returns>
     public static AgentConfig WithTogetherEmbeddings(
         this AgentConfig config,
         string model = "BAAI/bge-base-en-v1.5",
@@ -96,7 +96,7 @@ public static class AgentConfigExtensions
             ModelName = model
         };
 
-        config.SetClientConfig(ProviderClientFamily.Embeddings, embeddingConfig);
+        config = config.WithClientConfig(ProviderClientFamily.Embeddings, embeddingConfig);
         return config;
     }
 

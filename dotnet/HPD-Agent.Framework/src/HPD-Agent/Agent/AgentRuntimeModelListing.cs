@@ -154,7 +154,7 @@ public sealed partial class AgentRuntime
                 {
                     var config = new AgentConfig { Name = ModelListingAgentId };
                     if (withFallbackCatalog)
-                        config.SetClientConfig(ProviderClientFamily.ModelCatalog, new ModelCatalogClientConfig
+                        config = config.WithClientConfig(ProviderClientFamily.ModelCatalog, new ModelCatalogClientConfig
                         {
                             Provider = new ProviderReference { Key = FallbackCatalogProviderKey }
                         });

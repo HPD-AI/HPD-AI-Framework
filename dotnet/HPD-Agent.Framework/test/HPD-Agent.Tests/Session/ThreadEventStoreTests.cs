@@ -681,7 +681,7 @@ public class ThreadEventStoreTests : AgentTestBase
     {
         var store = new InMemorySessionStore(HPD.Agent.Tests.TestEventApplication.Codec);
         var config = DefaultConfig();
-        config.IncludeReasoningInModelHistory = false;
+        config = config with { IncludeReasoningInModelHistory = false };
         var client = new FakeChatClient();
         client.EnqueueReasoningThenTextResponse("private thought", "public answer", "protected-reasoning");
         client.EnqueueTextResponse("second answer");

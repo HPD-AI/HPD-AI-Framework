@@ -4,13 +4,13 @@ using HPD.Agent.Providers;
 namespace HPD.Agent.Providers.OpenAI;
 
 /// <summary>Methods that select this provider for an agent definition and set its provider options.</summary>
-/// <remarks>Each method writes the <see cref="AgentConfig"/> it is called on and returns it.</remarks>
+/// <remarks>Each method returns a new <see cref="AgentConfig"/> and leaves the one it is called on unchanged.</remarks>
 public static class AgentConfigExtensions
 {
     /// <summary>
     /// Configures the agent to use OpenAI as the chat provider.
     /// </summary>
-    /// <returns>The same definition.</returns>
+    /// <returns>A new definition; the one this was called on is unchanged.</returns>
     public static AgentConfig WithOpenAI(
         this AgentConfig config,
         string model,
@@ -37,7 +37,7 @@ public static class AgentConfigExtensions
         configure?.Invoke(providerConfig);
         chatConfig = chatConfig with { ProviderConfig = providerConfig };
 
-        config.SetChatClientConfig(chatConfig);
+        config = config.WithChatClientConfig(chatConfig);
 
         return config;
     }
@@ -46,7 +46,7 @@ public static class AgentConfigExtensions
     /// <param name="config">The agent definition.</param>
     /// <param name="model">The OpenAI model identifier.</param>
     /// <param name="configure">Optional provider configuration.</param>
-    /// <returns>The same definition.</returns>
+    /// <returns>A new definition; the one this was called on is unchanged.</returns>
     public static AgentConfig WithOpenAI(
         this AgentConfig config,
         string model,
@@ -60,7 +60,7 @@ public static class AgentConfigExtensions
     /// <param name="model">The Codex model identifier.</param>
     /// <param name="accountId">The host-defined durable account label.</param>
     /// <param name="storeKey">The protected authorization-store registration key, or the explicit default.</param>
-    /// <returns>The same definition.</returns>
+    /// <returns>A new definition; the one this was called on is unchanged.</returns>
     /// <remarks>
     /// This method only authors the portable account selection. It never opens a browser or
     /// embeds credentials. Account connection is performed through the host account-management
@@ -76,7 +76,7 @@ public static class AgentConfigExtensions
         ArgumentException.ThrowIfNullOrWhiteSpace(model);
         ArgumentException.ThrowIfNullOrWhiteSpace(accountId);
 
-        config.SetChatClientConfig(new ChatClientConfig
+        config = config.WithChatClientConfig(new ChatClientConfig
         {
             Provider = new ProviderReference
             {
@@ -97,7 +97,7 @@ public static class AgentConfigExtensions
     /// <summary>
     /// Configures the agent to use traditional Azure OpenAI endpoints.
     /// </summary>
-    /// <returns>The same definition.</returns>
+    /// <returns>A new definition; the one this was called on is unchanged.</returns>
     public static AgentConfig WithAzureOpenAI(
         this AgentConfig config,
         string endpoint,
@@ -129,7 +129,7 @@ public static class AgentConfigExtensions
         configure?.Invoke(providerConfig);
         chatConfig = chatConfig with { ProviderConfig = providerConfig };
 
-        config.SetChatClientConfig(chatConfig);
+        config = config.WithChatClientConfig(chatConfig);
 
         return config;
     }
@@ -139,7 +139,7 @@ public static class AgentConfigExtensions
     /// <param name="endpoint">The Azure OpenAI endpoint.</param>
     /// <param name="model">The deployment or model identifier.</param>
     /// <param name="configure">Optional provider configuration.</param>
-    /// <returns>The same definition.</returns>
+    /// <returns>A new definition; the one this was called on is unchanged.</returns>
     public static AgentConfig WithAzureOpenAI(
         this AgentConfig config,
         string endpoint,
@@ -152,7 +152,7 @@ public static class AgentConfigExtensions
     /// <param name="model">The OpenAI model identifier.</param>
     /// <param name="apiKey">The API key copied immediately into the definition as a process-local credential.</param>
     /// <param name="configure">Optional provider configuration.</param>
-    /// <returns>The same definition.</returns>
+    /// <returns>A new definition; the one this was called on is unchanged.</returns>
     /// <remarks>The literal is represented only by a non-serializable runtime registration.</remarks>
     public static AgentConfig WithOpenAI(
         this AgentConfig config,
@@ -167,7 +167,7 @@ public static class AgentConfigExtensions
     /// <param name="model">The deployment or model identifier.</param>
     /// <param name="apiKey">The API key copied immediately into the definition as a process-local credential.</param>
     /// <param name="configure">Optional provider configuration.</param>
-    /// <returns>The same definition.</returns>
+    /// <returns>A new definition; the one this was called on is unchanged.</returns>
     public static AgentConfig WithAzureOpenAI(
         this AgentConfig config,
         string endpoint,

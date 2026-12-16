@@ -33,9 +33,9 @@ public class ContainerExpansionTests : AgentTestBase
             CollapsedToolHarnessTestHelper.MemberFunc("ReadFile", "Reads a file", () => "contents"),
             CollapsedToolHarnessTestHelper.MemberFunc("WriteFile", "Writes a file", () => "written"));
         var config = DefaultConfig();
-        config.Collapsing = new CollapsingConfig { Enabled = true };
-        config.UpdateChatClientConfig(c => c with { Provider = new HPD.Agent.Providers.ProviderReference { Key = "test" } });
-        config.UpdateChatClientConfig(c => c with { ModelName = "test-model" });
+        config = config with { Collapsing = new CollapsingConfig { Enabled = true } };
+        config = config.WithChatClientConfig(c => c with { Provider = new HPD.Agent.Providers.ProviderReference { Key = "test" } });
+        config = config.WithChatClientConfig(c => c with { ModelName = "test-model" });
         var agent = CreateAgent(config, fakeLLM, tools: [container, .. members]);
 
         await foreach (var _ in (await agent.GetAgentAsync()).RunAgenticLoopAsync(
@@ -100,13 +100,13 @@ public class ContainerExpansionTests : AgentTestBase
 
         // Note: We need Collapsing enabled for container expansion to work
         var config = DefaultConfig();
-        config.Collapsing = new CollapsingConfig
+        config = config with { Collapsing = new CollapsingConfig
         {
             Enabled = true
-        };
-        config.UpdateChatClientConfig(c => c);
-        config.UpdateChatClientConfig(c => c with { Provider = new HPD.Agent.Providers.ProviderReference { Key = "test" } });
-        config.UpdateChatClientConfig(c => c with { ModelName = "test-model" });
+        } };
+        config = config.WithChatClientConfig(c => c);
+        config = config.WithChatClientConfig(c => c with { Provider = new HPD.Agent.Providers.ProviderReference { Key = "test" } });
+        config = config.WithChatClientConfig(c => c with { ModelName = "test-model" });
 
         // Register both container and member functions
         var allFunctions = new List<AIFunction> { container };
@@ -190,10 +190,10 @@ public class ContainerExpansionTests : AgentTestBase
             CollapsedToolHarnessTestHelper.MemberFunc("Lowercase", "Convert to lowercase", () => "hello"));
 
         var config = DefaultConfig();
-        config.Collapsing = new CollapsingConfig { Enabled = true };
-        config.UpdateChatClientConfig(c => c);
-        config.UpdateChatClientConfig(c => c with { Provider = new HPD.Agent.Providers.ProviderReference { Key = "test" } });
-        config.UpdateChatClientConfig(c => c with { ModelName = "test-model" });
+        config = config with { Collapsing = new CollapsingConfig { Enabled = true } };
+        config = config.WithChatClientConfig(c => c);
+        config = config.WithChatClientConfig(c => c with { Provider = new HPD.Agent.Providers.ProviderReference { Key = "test" } });
+        config = config.WithChatClientConfig(c => c with { ModelName = "test-model" });
 
         var allFunctions = new List<AIFunction> { container };
         allFunctions.AddRange(members);
@@ -269,10 +269,10 @@ public class ContainerExpansionTests : AgentTestBase
             CollapsedToolHarnessTestHelper.MemberFunc("Echo", "Echoes input", () => "Echo: test"));
 
         var config = DefaultConfig();
-        config.Collapsing = new CollapsingConfig { Enabled = true };
-        config.UpdateChatClientConfig(c => c);
-        config.UpdateChatClientConfig(c => c with { Provider = new HPD.Agent.Providers.ProviderReference { Key = "test" } });
-        config.UpdateChatClientConfig(c => c with { ModelName = "test-model" });
+        config = config with { Collapsing = new CollapsingConfig { Enabled = true } };
+        config = config.WithChatClientConfig(c => c);
+        config = config.WithChatClientConfig(c => c with { Provider = new HPD.Agent.Providers.ProviderReference { Key = "test" } });
+        config = config.WithChatClientConfig(c => c with { ModelName = "test-model" });
 
         var allFunctions = new List<AIFunction> { getTime, container };
         allFunctions.AddRange(members);

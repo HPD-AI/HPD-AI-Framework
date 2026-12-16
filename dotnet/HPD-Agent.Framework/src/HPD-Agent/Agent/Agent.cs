@@ -434,7 +434,10 @@ internal sealed partial class Agent : IAsyncDisposable
         _stateFactories = stateFactories?.ToImmutableDictionary()
             ?? ImmutableDictionary<string, MiddlewareStateFactory>.Empty;
         _ownedHttpClients = ownedHttpClients;
-        Config = config ?? throw new ArgumentNullException(nameof(config));
+        ArgumentNullException.ThrowIfNull(config);
+        // What the built agent needs beyond its definition belongs to the agent, not to the definition it was built from.
+        config = config.ErrorHandling is null ? config with { ErrorHandling = new ErrorHandlingConfig() } : config;
+        Config = config;
         RuntimeOptions = runtimeOptions ?? throw new ArgumentNullException(nameof(runtimeOptions));
         if (string.IsNullOrWhiteSpace(RuntimeOptions.AgentId))
             throw new ArgumentException("The runtime must resolve the agent's id before Agent construction.", nameof(runtimeOptions));
@@ -451,7 +454,7 @@ internal sealed partial class Agent : IAsyncDisposable
         _defaultChatClientHandle = _chatClientResolver.InstallDefinitionDefault(config);
         // The agent's own clients, for work outside a run: resolved from the definition alone, held until disposal.
         _clientSet = CreateClientSet(new AgentRunConfig());
-        _serverFunctions = (config.Functions ?? []).Cast<AITool>().ToList();
+        _serverFunctions = config.Functions.Cast<AITool>().ToList();
         _providerProfileIndex = _chatClientResolver.Composition is null
             ? null
             : AgentProviderProfileIndex.Create(config, _chatClientResolver.Composition);
@@ -459,7 +462,6 @@ internal sealed partial class Agent : IAsyncDisposable
 
         // Initialize unified middleware pipeline
         // Note: Error handler is now passed directly to FunctionRetryMiddleware, not stored here
-        if (Config.ErrorHandling == null) Config.ErrorHandling = new ErrorHandlingConfig();
 
 
         // Initialize Microsoft.Extensions.AI compliance metadata

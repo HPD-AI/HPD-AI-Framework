@@ -45,20 +45,21 @@ internal sealed partial class Agent
                     AuthenticationIsInherited = ProviderClientConfigs.IsAuthenticationInherited(runFamily)
                 })
                 : null;
-        var definition = agentConfig.MemberwiseCopy();
-        definition.Clients = new AgentClientsConfig
+        var definition = agentConfig with
         {
+            Clients = new AgentClientsConfig
+            {
             ModelCatalog = agentFamily?.Provider is { } agentProvider && Matches(agentProvider, identity.ProviderKey)
                 ? Carry(agentFamily, new ModelCatalogClientConfig { Provider = Retarget(agentProvider, identity) })
                 : new ModelCatalogClientConfig
                 {
                     Provider = new ProviderReference { Key = identity.ProviderKey, Backend = identity.BackendKey }
                 }
+            },
+            ProviderDefaults = [.. agentConfig.ProviderDefaults
+                .Where(value => value.Family == family)
+                .Select(static value => value with { Family = ProviderClientFamily.ModelCatalog })]
         };
-        definition.ProviderDefaults = agentConfig.ProviderDefaults
-            .Where(value => value.Family == family)
-            .Select(static value => value with { Family = ProviderClientFamily.ModelCatalog })
-            .ToList();
 
         // The native catalog is the set's own, but it is not the family selection: its identity is not recorded.
         return await ResolveFamilyAsync<IModelCatalogClient>(

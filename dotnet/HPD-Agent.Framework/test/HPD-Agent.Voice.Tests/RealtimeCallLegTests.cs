@@ -332,10 +332,10 @@ public sealed class RealtimeCallLegTests
         var model = new ScriptedRealtimeClient();
         var pipeline = new RealtimePipeline();
         var config = new AgentConfig { Name = AgentId }.WithChatClient(new ScriptedChatClient());
-        config.Clients = config.Clients with { Realtime = new RealtimeClientConfig
+        config = config with { Clients = config.Clients with { Realtime = new RealtimeClientConfig
         {
             Override = ClientOverride<IRealtimeClient>.Borrow(model, "test", "local", "test.realtime")
-        } };
+        } } };
         await using var runtime = await BuildWithAsync(config, pipeline);
         var call = new FakeCall(Caller);
 
@@ -530,10 +530,10 @@ public sealed class RealtimeCallLegTests
         var config = new AgentConfig { Name = AgentId }.WithTransport(AgentModelTransportMode.Realtime);
         if (voice is not null)
             config = config.WithVoice(voice);
-        config.Clients = config.Clients with { Realtime = new RealtimeClientConfig
+        config = config with { Clients = config.Clients with { Realtime = new RealtimeClientConfig
         {
             Override = ClientOverride<IRealtimeClient>.Borrow(model, "test", "local", "test.realtime")
-        } };
+        } } };
         return await BuildWithAsync(config, pipeline);
     }
 

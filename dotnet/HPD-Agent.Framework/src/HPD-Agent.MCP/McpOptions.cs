@@ -99,7 +99,7 @@ public sealed class McpOptions : IDescribesProcessLocalPart
     /// <summary>Gets subscription options.</summary>
     public McpSubscriptionOptions Subscriptions { get; } = new();
     /// <summary>Gets OAuth options.</summary>
-    public McpOAuthOptions OAuth { get; } = new();
+    public McpOAuthOptions OAuth { get; init; } = new();
     /// <summary>Gets or sets the application-owned isolated-process provider.</summary>
     public IProcessProvider? ProcessProvider { get; set; }
     /// <summary>Gets or sets an application-owned HTTP client factory for MCP transports.</summary>
@@ -122,6 +122,37 @@ public sealed class McpOptions : IDescribesProcessLocalPart
         if (AuthorizationStore is not null)
             details["authorizationStore"] = ProcessLocalDescriptions.TypeName(AuthorizationStore.GetType());
         return "MCP runtime policy";
+    }
+
+    /// <summary>An independent copy: a definition's policy is changed by copying it, so the definition it came from is unchanged.</summary>
+    internal McpOptions Copy()
+    {
+        var copy = new McpOptions
+        {
+            FailOnServerError = FailOnServerError,
+            OAuth = OAuth,
+            ProcessProvider = ProcessProvider,
+            HttpClientFactory = HttpClientFactory,
+            AuthorizationStore = AuthorizationStore
+        };
+        copy.Protocol.ExactVersion = Protocol.ExactVersion;
+        copy.Protocol.DiscoveryTimeout = Protocol.DiscoveryTimeout;
+        copy.Invocation.MaxInputPayloadCharacters = Invocation.MaxInputPayloadCharacters;
+        copy.Invocation.HandlerTimeout = Invocation.HandlerTimeout;
+        copy.Invocation.EnableRemoteTasks = Invocation.EnableRemoteTasks;
+        copy.Invocation.InputResolver = Invocation.InputResolver;
+        copy.Invocation.InputAuthorizer = Invocation.InputAuthorizer;
+        copy.Invocation.RecoveryReferenceProtector = Invocation.RecoveryReferenceProtector;
+        copy.Invocation.RemoteTaskAdapter = Invocation.RemoteTaskAdapter;
+        copy.Catalog.LoadMode = Catalog.LoadMode;
+        copy.Catalog.StaleRetention = Catalog.StaleRetention;
+        copy.Catalog.MaximumTtl = Catalog.MaximumTtl;
+        copy.Catalog.RefreshOnInvalidation = Catalog.RefreshOnInvalidation;
+        copy.Catalog.ServeStaleOnTransientFailure = Catalog.ServeStaleOnTransientFailure;
+        copy.Subscriptions.EnableCatalogInvalidation = Subscriptions.EnableCatalogInvalidation;
+        copy.Subscriptions.ResourceUris = Subscriptions.ResourceUris;
+        copy.Subscriptions.FailurePolicy = Subscriptions.FailurePolicy;
+        return copy;
     }
 
     internal void Validate()

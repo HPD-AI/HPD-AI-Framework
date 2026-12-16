@@ -121,9 +121,9 @@ public class CharacterizationTests : AgentTestBase
 
         var config = DefaultConfig();
         // Ensure provider is configured
-        config.UpdateChatClientConfig(c => c);
-        config.UpdateChatClientConfig(c => c with { Provider = new HPD.Agent.Providers.ProviderReference { Key = "test" } });
-        config.UpdateChatClientConfig(c => c with { ModelName = "test-model" });
+        config = config.WithChatClientConfig(c => c);
+        config = config.WithChatClientConfig(c => c with { Provider = new HPD.Agent.Providers.ProviderReference { Key = "test" } });
+        config = config.WithChatClientConfig(c => c with { ModelName = "test-model" });
 
         var agent = CreateAgent(
             config: config,
@@ -199,11 +199,11 @@ public class CharacterizationTests : AgentTestBase
             description: "A dummy tool");
 
         var config = DefaultConfig();
-        config.MaxAgenticIterations = 5; // Set low limit
+        config = config with { MaxAgenticIterations = 5 }; // Set low limit
         // Ensure provider is configured
-        config.UpdateChatClientConfig(c => c);
-        config.UpdateChatClientConfig(c => c with { Provider = new HPD.Agent.Providers.ProviderReference { Key = "test" } });
-        config.UpdateChatClientConfig(c => c with { ModelName = "test-model" });
+        config = config.WithChatClientConfig(c => c);
+        config = config.WithChatClientConfig(c => c with { Provider = new HPD.Agent.Providers.ProviderReference { Key = "test" } });
+        config = config.WithChatClientConfig(c => c with { ModelName = "test-model" });
 
         var agent = CreateAgentWithMiddlewares(
             config: config,
@@ -324,14 +324,14 @@ public class CharacterizationTests : AgentTestBase
             description: "A tool that always throws errors");
 
         var config = DefaultConfig();
-        config.ErrorHandling ??= new ErrorHandlingConfig();
-        config.Resilience ??= new ResilienceConfig();
-        config.Resilience.Retry ??= new RetryPolicySection();
-        config.Resilience.Retry.FunctionRetries.MaxRetries = 3;
+        config = config with { ErrorHandling = config.ErrorHandling ?? new ErrorHandlingConfig() };
+        config = config with { Resilience = config.Resilience ?? new ResilienceConfig() };
+        config = config with { Resilience = config.Resilience with { Retry = config.Resilience.Retry ?? new RetryPolicySection() } };
+        config = config with { Resilience = config.Resilience with { Retry = config.Resilience.Retry with { FunctionRetries = config.Resilience.Retry.FunctionRetries with { MaxRetries = 3 } } } };
         // Ensure provider is configured
-        config.UpdateChatClientConfig(c => c);
-        config.UpdateChatClientConfig(c => c with { Provider = new HPD.Agent.Providers.ProviderReference { Key = "test" } });
-        config.UpdateChatClientConfig(c => c with { ModelName = "test-model" });
+        config = config.WithChatClientConfig(c => c);
+        config = config.WithChatClientConfig(c => c with { Provider = new HPD.Agent.Providers.ProviderReference { Key = "test" } });
+        config = config.WithChatClientConfig(c => c with { ModelName = "test-model" });
 
         var agent = CreateAgent(
             config: config,

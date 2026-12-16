@@ -6,11 +6,11 @@ using HPD.Serialization;
 namespace HPD.Agent.MCP;
 
 /// <summary>Contains the authoritative portable MCP server declaration.</summary>
-public sealed class McpManifest
+public sealed record McpManifest
 {
     /// <summary>Gets or sets uniquely named MCP server registrations.</summary>
     [JsonPropertyName("servers")]
-    public List<McpServerConfig> Servers { get; set; } = [];
+    public List<McpServerConfig> Servers { get; init; } = [];
 
     /// <summary>Validates uniqueness and every enabled registration.</summary>
     public void Validate()
@@ -34,109 +34,109 @@ public sealed class McpManifest
 }
 
 /// <summary>Configures one MCP server registration without claiming negotiated runtime facts.</summary>
-public sealed class McpServerConfig
+public sealed record McpServerConfig
 {
     [JsonIgnore]
-    internal string? SourcePath { get; set; }
+    internal string? SourcePath { get; init; }
     [JsonIgnore]
-    internal IReadOnlyDictionary<string, HpdConfigSourceLocation>? SourceLocations { get; set; }
+    internal IReadOnlyDictionary<string, HpdConfigSourceLocation>? SourceLocations { get; init; }
 
     /// <summary>Gets or sets the stable registration name.</summary>
     [JsonPropertyName("name")]
-    public string Name { get; set; } = string.Empty;
+    public string Name { get; init; } = string.Empty;
     /// <summary>Gets or sets the transport kind: <c>stdio</c> or <c>http</c>.</summary>
     [JsonPropertyName("transport")]
-    public string Transport { get; set; } = string.Empty;
+    public string Transport { get; init; } = string.Empty;
     /// <summary>Gets or sets the stdio executable.</summary>
     [JsonPropertyName("command")]
-    public string? Command { get; set; }
+    public string? Command { get; init; }
     /// <summary>Gets or sets stdio arguments.</summary>
     [JsonPropertyName("arguments")]
-    public List<string> Arguments { get; set; } = [];
+    public IReadOnlyList<string> Arguments { get; init; } = [];
     /// <summary>Gets or sets the stdio working directory.</summary>
     [JsonPropertyName("workingDirectory")]
-    public string? WorkingDirectory { get; set; }
+    public string? WorkingDirectory { get; init; }
     /// <summary>Gets or sets whether the process inherits the host environment.</summary>
     [JsonPropertyName("inheritEnvironmentVariables")]
-    public bool InheritEnvironmentVariables { get; set; } = true;
+    public bool InheritEnvironmentVariables { get; init; } = true;
     /// <summary>Gets or sets whether HPD's default process environment is applied.</summary>
     [JsonPropertyName("useDefaultEnvironmentVariables")]
-    public bool UseDefaultEnvironmentVariables { get; set; }
+    public bool UseDefaultEnvironmentVariables { get; init; }
     /// <summary>Gets or sets literal environment overrides.</summary>
     [JsonPropertyName("environment")]
-    public Dictionary<string, string?>? Environment { get; set; }
+    public IReadOnlyDictionary<string, string?>? Environment { get; init; }
     /// <summary>Gets or sets environment-variable to secret-key mappings.</summary>
     [JsonPropertyName("environmentSecretKeys")]
-    public Dictionary<string, string>? EnvironmentSecretKeys { get; set; }
+    public IReadOnlyDictionary<string, string>? EnvironmentSecretKeys { get; init; }
     /// <summary>Gets or sets process-isolation policy.</summary>
     [JsonPropertyName("processIsolation")]
-    public McpProcessIsolationOptions? ProcessIsolation { get; set; }
+    public McpProcessIsolationOptions? ProcessIsolation { get; init; }
     /// <summary>Gets or sets the Streamable HTTP endpoint.</summary>
     [JsonPropertyName("endpoint")]
-    public Uri? Endpoint { get; set; }
+    public Uri? Endpoint { get; init; }
     /// <summary>Gets or sets additive non-reserved HTTP headers.</summary>
     [JsonPropertyName("headers")]
-    public Dictionary<string, string>? Headers { get; set; }
+    public IReadOnlyDictionary<string, string>? Headers { get; init; }
     /// <summary>Gets or sets HTTP-header to secret-key mappings.</summary>
     [JsonPropertyName("headerSecretKeys")]
-    public Dictionary<string, string>? HeaderSecretKeys { get; set; }
+    public IReadOnlyDictionary<string, string>? HeaderSecretKeys { get; init; }
     /// <summary>Gets or sets a server-level exact protocol override.</summary>
     [JsonPropertyName("exactVersion")]
-    public string? ExactVersion { get; set; }
+    public string? ExactVersion { get; init; }
     /// <summary>Gets or sets an optional container description.</summary>
     [JsonPropertyName("description")]
-    public string? Description { get; set; }
+    public string? Description { get; init; }
     /// <summary>Gets or sets whether this registration contributes capabilities.</summary>
     [JsonPropertyName("enabled")]
-    public bool Enabled { get; set; } = true;
+    public bool Enabled { get; init; } = true;
     /// <summary>Gets or sets whether functions appear behind an MCP container.</summary>
     [JsonPropertyName("enableCollapsing")]
-    public bool EnableCollapsing { get; set; }
+    public bool EnableCollapsing { get; init; }
     /// <summary>Gets or sets whether explicit resource functions are projected.</summary>
     [JsonPropertyName("enableResources")]
-    public bool EnableResources { get; set; }
+    public bool EnableResources { get; init; }
     /// <summary>Gets or sets whether explicit prompt functions are projected.</summary>
     [JsonPropertyName("enablePrompts")]
-    public bool EnablePrompts { get; set; }
+    public bool EnablePrompts { get; init; }
     /// <summary>Gets or sets invocation mode policy for ordinary local observation.</summary>
     [JsonPropertyName("invocationModePolicy")]
-    public AgentInvocationModePolicy InvocationModePolicy { get; set; } =
+    public AgentInvocationModePolicy InvocationModePolicy { get; init; } =
         AgentInvocationModePolicy.SynchronousOnly;
     /// <summary>Gets or sets exact original-tool invocation policy overrides.</summary>
     [JsonPropertyName("toolInvocationModePolicies")]
-    public Dictionary<string, AgentInvocationModePolicy> ToolInvocationModePolicies { get; set; } =
-        new(StringComparer.Ordinal);
+    public IReadOnlyDictionary<string, AgentInvocationModePolicy> ToolInvocationModePolicies { get; init; } =
+        new Dictionary<string, AgentInvocationModePolicy>(StringComparer.Ordinal);
     /// <summary>Gets or sets the maximum number of resources returned by one projected list call.</summary>
     [JsonPropertyName("maxResourceListResults")]
-    public int MaxResourceListResults { get; set; } = 100;
+    public int MaxResourceListResults { get; init; } = 100;
     /// <summary>Gets or sets the maximum text length returned by one projected resource read.</summary>
     [JsonPropertyName("maxResourceContentLength")]
-    public int MaxResourceContentLength { get; set; } = 200_000;
+    public int MaxResourceContentLength { get; init; } = 200_000;
     /// <summary>Gets or sets the maximum number of prompts returned by one projected list call.</summary>
     [JsonPropertyName("maxPromptListResults")]
-    public int MaxPromptListResults { get; set; } = 100;
+    public int MaxPromptListResults { get; init; } = 100;
     /// <summary>Gets or sets the maximum text length returned by one projected prompt retrieval.</summary>
     [JsonPropertyName("maxPromptContentLength")]
-    public int MaxPromptContentLength { get; set; } = 200_000;
+    public int MaxPromptContentLength { get; init; } = 200_000;
     /// <summary>Gets or sets exact original MCP tool names admitted as capabilities.</summary>
     [JsonPropertyName("allowedTools")]
-    public IReadOnlyList<string>? AllowedTools { get; set; }
+    public IReadOnlyList<string>? AllowedTools { get; init; }
     /// <summary>Gets or sets the server default and per-tool permission bindings.</summary>
     [JsonPropertyName("permission")]
-    public McpPermissionConfig? Permission { get; set; }
+    public McpPermissionConfig? Permission { get; init; }
     /// <summary>Gets or sets OAuth registration policy for this HTTP resource.</summary>
     [JsonPropertyName("oauth")]
-    public McpOAuthOptions? OAuth { get; set; }
+    public McpOAuthOptions? OAuth { get; init; }
 
     /// <summary>Gets the generated parent ToolHarness identity.</summary>
     [JsonIgnore]
-    public string? ParentToolHarness { get; internal set; }
+    public string? ParentToolHarness { get; internal init; }
     /// <summary>Gets the exact generated parent activation capability, when the harness is collapsed.</summary>
     [JsonIgnore]
-    public CapabilityId? ParentCapabilityId { get; internal set; }
+    public CapabilityId? ParentCapabilityId { get; internal init; }
     /// <summary>Gets whether generated ToolHarness ownership adds a nested MCP container.</summary>
     [JsonIgnore]
-    public bool CollapseWithinToolHarness { get; internal set; }
+    public bool CollapseWithinToolHarness { get; internal init; }
 
     /// <summary>Validates final configuration and rejects session-era or reserved-header behavior.</summary>
     public void Validate()
@@ -233,20 +233,20 @@ public sealed class McpServerConfig
 }
 
 /// <summary>Configures enforcement delegated to the application process provider.</summary>
-public sealed class McpProcessIsolationOptions
+public sealed record McpProcessIsolationOptions
 {
     /// <summary>Gets or sets whether the process must use the isolated provider path.</summary>
     [JsonPropertyName("enabled")]
-    public bool Enabled { get; set; }
+    public bool Enabled { get; init; }
     /// <summary>Gets or sets whether network access is requested.</summary>
     [JsonPropertyName("allowNetwork")]
-    public bool AllowNetwork { get; set; }
+    public bool AllowNetwork { get; init; }
     /// <summary>Gets or sets allowed filesystem roots.</summary>
     [JsonPropertyName("allowedPaths")]
-    public IReadOnlyList<string> AllowedPaths { get; set; } = [];
+    public IReadOnlyList<string> AllowedPaths { get; init; } = [];
     /// <summary>Gets or sets the maximum accepted newline-delimited JSON-RPC message size.</summary>
     [JsonPropertyName("maxMessageBytes")]
-    public int MaximumMessageBytes { get; set; } = 4 * 1024 * 1024;
+    public int MaximumMessageBytes { get; init; } = 4 * 1024 * 1024;
 
     /// <summary>Validates bounded isolation inputs without claiming enforcement.</summary>
     internal void Validate()

@@ -88,7 +88,7 @@ internal sealed class BuiltAgent : IAsyncDisposable
         await using var runtime = await new AgentRuntimeBuilder()
             .WithEventComposition(Infrastructure.TestEventComposition.Current)
             .BuildAsync();
-        var build = new AgentInstanceBuilder(definition.Clone(), runtime, "test-agent", sourceDirectory: null);
+        var build = new AgentInstanceBuilder(definition, runtime, "test-agent", sourceDirectory: null);
         build.ResolveConfigToolHarnesses();
         return build._selectedToolHarnessFactories;
     }

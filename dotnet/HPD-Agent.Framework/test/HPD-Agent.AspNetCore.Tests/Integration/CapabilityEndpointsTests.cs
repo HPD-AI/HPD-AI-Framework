@@ -136,7 +136,7 @@ public class CapabilityEndpointsTests : IClassFixture<TestWebApplicationFactory>
                     ModelName = "test-model"
                 }
             },
-            ToolHarnesses = harnesses.Select(name => new ToolHarnessReference { Name = name }).ToList()
+            ToolHarnesses = [.. harnesses.Select(name => new ToolHarnessReference { Name = name })]
         };
         var response = await _client.PostAsJsonAsync("/agents", new CreateAgentRequest(agentId, config));
         response.StatusCode.Should().Be(HttpStatusCode.Created);

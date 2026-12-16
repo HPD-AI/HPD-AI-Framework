@@ -35,7 +35,7 @@ public sealed class AgentDecisionClientFamilyTests
     public async Task AnAgentWithoutADecisionClient_GetsNull()
     {
         var config = Decider();
-        config.Clients = config.Clients with { Decision = null };
+        config = config with { Clients = config.Clients with { Decision = null } };
         await using var runtime = await BuildAsync(new DecisionTestProvider(), config);
 
         await using var clients = await runtime.AcquireClientsAsync("decider");
@@ -49,7 +49,7 @@ public sealed class AgentDecisionClientFamilyTests
         var provider = new DecisionTestProvider();
         var own = new FakeDecisionClient();
         var config = Decider();
-        config.UpdateClientConfig<DecisionClientConfig>(HPD.Agent.Providers.ProviderClientFamily.Decision, c => c with { Override = ClientOverride<IDecisionClient>.Borrow(own, "custom", "local", "custom/decision") });
+        config = config.WithClientConfig<DecisionClientConfig>(HPD.Agent.Providers.ProviderClientFamily.Decision, c => c with { Override = ClientOverride<IDecisionClient>.Borrow(own, "custom", "local", "custom/decision") });
         await using var runtime = await BuildAsync(provider, config);
 
         await using var clients = await runtime.AcquireClientsAsync("decider");
@@ -148,11 +148,11 @@ public sealed class AgentDecisionClientFamilyTests
     public void TheDecisionFamily_SerializesUnderClients()
     {
         var config = new AgentConfig { Name = "decider" };
-        config.Clients = config.Clients with { Decision = new DecisionClientConfig
+        config = config with { Clients = config.Clients with { Decision = new DecisionClientConfig
         {
             Provider = new ProviderReference { Key = "decision-test" },
             ModelName = "decision-model"
-        } };
+        } } };
 
         var json = JsonSerializer.Serialize(config, HPDJsonContext.Default.AgentConfig);
         var read = JsonSerializer.Deserialize(json, HPDJsonContext.Default.AgentConfig)!;
@@ -170,12 +170,12 @@ public sealed class AgentDecisionClientFamilyTests
     private static AgentConfig Decider()
     {
         var config = new AgentConfig { Name = "decider" };
-        config.Clients = config.Clients with { Chat = new ChatClientConfig { Provider = new ProviderReference { Key = "decision-test" } } };
-        config.Clients = config.Clients with { Decision = new DecisionClientConfig
+        config = config with { Clients = config.Clients with { Chat = new ChatClientConfig { Provider = new ProviderReference { Key = "decision-test" } } } };
+        config = config with { Clients = config.Clients with { Decision = new DecisionClientConfig
         {
             Provider = new ProviderReference { Key = "decision-test" },
             ModelName = "decision-model"
-        } };
+        } } };
         return config;
     }
 

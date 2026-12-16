@@ -5,7 +5,7 @@ using System;
 namespace HPD.Agent;
 
 /// <summary>Methods that select this provider for an agent definition and set its provider options.</summary>
-/// <remarks>Each method writes the <see cref="AgentConfig"/> it is called on and returns it.</remarks>
+/// <remarks>Each method returns a new <see cref="AgentConfig"/> and leaves the one it is called on unchanged.</remarks>
 public static class AgentConfigExtensions
 {
     public static AgentConfig WithNebius(
@@ -32,7 +32,7 @@ public static class AgentConfigExtensions
             ModelName = model
         };
 
-        config.SetChatClientConfig(chatConfig);
+        config = config.WithChatClientConfig(chatConfig);
 
         return config;
     }

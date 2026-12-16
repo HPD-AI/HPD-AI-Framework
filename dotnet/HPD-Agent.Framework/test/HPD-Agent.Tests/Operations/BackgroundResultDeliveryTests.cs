@@ -233,15 +233,15 @@ public sealed class BackgroundResultDeliveryTests
         public static async Task<World> BuildAsync(FakeChatClient client, AIFunction tool, ToolOutputConfig? toolOutputs = null)
         {
             var config = new AgentConfig { Name = "bg-result" };
-            config.Clients = config.Clients with { Chat = new ChatClientConfig
+            config = config with { Clients = config.Clients with { Chat = new ChatClientConfig
             {
                 Provider = new ProviderReference { Key = "test", Backend = "local", Authentication = new AnonymousProviderAuthentication() },
                 ModelName = "test-model",
                 Override = ClientOverride<IChatClient>.Borrow(client, "test", "local", "test.chat")
-            } };
-            config.MaxAgenticIterations = 10;
-            if (toolOutputs is not null) config.ToolOutputs = toolOutputs;
-            config.Functions.Add(tool);
+            } } };
+            config = config with { MaxAgenticIterations = 10 };
+            if (toolOutputs is not null) config = config with { ToolOutputs = toolOutputs };
+            config = config with { Functions = config.Functions.Add(tool) };
             var runtime = await new AgentRuntimeBuilder()
                 .WithProviderRegistry(new TestProviderRegistry(client))
                 .WithEventComposition(TestEventApplication.Composition)

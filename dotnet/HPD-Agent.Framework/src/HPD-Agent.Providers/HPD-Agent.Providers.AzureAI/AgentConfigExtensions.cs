@@ -4,7 +4,7 @@ using HPD.Agent.Providers;
 namespace HPD.Agent.Providers.AzureAI;
 
 /// <summary>Methods that select this provider for an agent definition and set its provider options.</summary>
-/// <remarks>Each method writes the <see cref="AgentConfig"/> it is called on and returns it.</remarks>
+/// <remarks>Each method returns a new <see cref="AgentConfig"/> and leaves the one it is called on unchanged.</remarks>
 public static class AgentConfigExtensions
 {
     /// <summary>Configures Azure AI chat with an atomic authentication selection.</summary>
@@ -13,7 +13,7 @@ public static class AgentConfigExtensions
     /// <param name="model">The Azure deployment name.</param>
     /// <param name="authentication">The API-key secret reference or registered external identity.</param>
     /// <param name="configure">An optional Azure SDK configuration callback.</param>
-    /// <returns>The same definition.</returns>
+    /// <returns>A new definition; the one this was called on is unchanged.</returns>
     public static AgentConfig WithAzureAI(
         this AgentConfig config,
         string endpoint,
@@ -32,7 +32,7 @@ public static class AgentConfigExtensions
 
         var providerConfig = new AzureAIProviderConfig();
         configure?.Invoke(providerConfig);
-        config.SetChatClientConfig(new ChatClientConfig
+        config = config.WithChatClientConfig(new ChatClientConfig
         {
             Provider = new ProviderReference
             {
@@ -53,7 +53,7 @@ public static class AgentConfigExtensions
     /// <param name="model">The Azure deployment name.</param>
     /// <param name="apiKey">The API key copied immediately into the definition as a process-local credential.</param>
     /// <param name="configure">An optional Azure SDK configuration callback.</param>
-    /// <returns>The same definition.</returns>
+    /// <returns>A new definition; the one this was called on is unchanged.</returns>
     public static AgentConfig WithAzureAI(
         this AgentConfig config,
         string endpoint,

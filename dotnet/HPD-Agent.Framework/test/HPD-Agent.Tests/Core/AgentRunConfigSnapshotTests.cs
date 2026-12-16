@@ -31,7 +31,7 @@ public sealed class AgentRunConfigSnapshotTests
     {
         var publicProperties = typeof(AgentRunConfig)
             .GetProperties(BindingFlags.Instance | BindingFlags.Public)
-            .Where(static property => property.GetCustomAttribute<JsonIgnoreAttribute>() is null)
+            .Where(static property => property.GetCustomAttribute<JsonIgnoreAttribute>() is not { Condition: JsonIgnoreCondition.Always })
             .ToArray();
         var expectedJsonNames = publicProperties
             .Select(static property =>

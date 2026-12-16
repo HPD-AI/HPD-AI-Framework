@@ -259,7 +259,7 @@ public sealed class ChannelLifetimeTests
             Clients = new AgentClientsConfig { Chat = TestChatProviderComposition.Chat() }
         };
         if (drain is { } graceful)
-            config.Shutdown = new AgentShutdownOptions { GracefulDrainTimeout = graceful };
+            config = config with { Shutdown = new AgentShutdownOptions { GracefulDrainTimeout = graceful } };
         var builder = new AgentRuntimeBuilder(TestChatProviderComposition.Create(client))
             .WithEventComposition(TestEventApplication.Composition)
             .AddAgent("first", config, isDefault: true);

@@ -418,7 +418,7 @@ public static partial class NativeExports
                         {
                             Console.WriteLine($"[FFI] Adding native function: {nativeFunc.Name} - {nativeFunc.Description}");
                             var aiFunction = CreateNativeFunctionWrapper(nativeFunc);
-                            agentConfig.WithNativeFunction(aiFunction);
+                            agentConfig = agentConfig.WithNativeFunction(aiFunction);
 
                             // Track ToolHarness name for registration
                             if (!string.IsNullOrEmpty(nativeFunc.ToolHarnessName))

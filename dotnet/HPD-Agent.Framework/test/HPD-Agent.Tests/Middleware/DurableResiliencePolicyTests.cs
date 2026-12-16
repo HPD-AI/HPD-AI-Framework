@@ -17,8 +17,8 @@ public sealed class DurableResiliencePolicyTests
         {
             Name = "Durable policies"
         };
-        var builder = config
-            .WithRetry(retry => retry.FunctionRetries.MaxRetries = 7)
+        config = config
+            .WithRetry(retry => retry with { FunctionRetries = retry.FunctionRetries with { MaxRetries = 7 } })
             .WithCircuitBreaker(4)
             .WithErrorTracking(5)
             .WithTotalErrorThreshold(6)
@@ -33,7 +33,7 @@ public sealed class DurableResiliencePolicyTests
                     PIIStrategy.Redact,
                     "[employee-id]");
             });
-        config.Observability = new ObservabilityConfig
+        config = config with { Observability = new ObservabilityConfig
         {
             Logging = new LoggingMiddlewareOptions
             {
@@ -43,7 +43,7 @@ public sealed class DurableResiliencePolicyTests
                 IncludeArguments = false,
                 IncludeResults = false
             }
-        };
+        } };
 
         Assert.Equal(7, config.Resilience!.Retry!.FunctionRetries.MaxRetries);
         Assert.Equal(4, config.Resilience.CircuitBreaker!.MaxConsecutiveCalls);
@@ -56,7 +56,6 @@ public sealed class DurableResiliencePolicyTests
         Assert.Equal("[employee-id]", Assert.Single(config.Privacy.PII.CustomDetectors).Replacement);
         Assert.NotNull(config.Observability!.Logging);
         // The methods write the definition only; the build derives the middleware from it.
-        Assert.Same(config, builder);
         Assert.Empty(config.Middlewares);
 
         var document = HpdAgentConfigSerializer.Serialize(config, HpdConfigFormat.Json);

@@ -35,7 +35,7 @@ foreach (var authentication in portable)
 var profileConfig = new AgentConfig
 {
     ProviderProfiles =
-    {
+    [
         new AgentProviderBackendProfile
         {
             ProviderKey = "provider",
@@ -53,11 +53,11 @@ var profileConfig = new AgentConfig
                 }
             }
         }
-    }
+    ]
 };
 var profileJson = JsonSerializer.Serialize(profileConfig, HPDJsonContext.Default.AgentConfig);
 var profileRoundTrip = JsonSerializer.Deserialize(profileJson, HPDJsonContext.Default.AgentConfig);
-if (profileRoundTrip?.ProviderProfiles.Count != 1 ||
+if (profileRoundTrip?.ProviderProfiles.Length != 1 ||
     profileRoundTrip.ProviderProfiles[0].ProviderKey != "provider")
     return 2;
 

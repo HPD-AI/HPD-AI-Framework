@@ -153,14 +153,14 @@ public sealed class GeneratedPermissionArchitectureTests
     [Fact]
     public void Permission_override_registry_prefers_exact_typed_selector()
     {
-        var permissions = new AgentPermissionsConfig();
-        permissions.Set(new PermissionOverrideSelector("Portfolio"), false);
-        permissions.Set(
-            new PermissionOverrideSelector(
-                "Portfolio",
-                "submit",
-                "function/Portfolio/action/submit"),
-            true);
+        var permissions = new AgentPermissionsConfig()
+            .With(new PermissionOverrideSelector("Portfolio"), false)
+            .With(
+                new PermissionOverrideSelector(
+                    "Portfolio",
+                    "submit",
+                    "function/Portfolio/action/submit"),
+                true);
 
         Assert.True(PermissionOverrideRegistry.Resolve(permissions.Overrides, new PermissionOverrideSelector(
             "Portfolio", "submit", "function/Portfolio/action/submit")));

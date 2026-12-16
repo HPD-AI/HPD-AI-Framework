@@ -109,7 +109,7 @@ public class WithTracingBuilderTests : AgentTestBase, IDisposable
         fakeLLM.EnqueueStreamingResponse("Custom source test.");
 
         var config = DefaultConfig();
-        config.UpdateChatClientConfig(c => c with { Override = HPD.Agent.Providers.ClientOverride<IChatClient>.Borrow(fakeLLM, "test", "local", "test.chat") });
+        config = config.WithChatClientConfig(c => c with { Override = HPD.Agent.Providers.ClientOverride<IChatClient>.Borrow(fakeLLM, "test", "local", "test.chat") });
         var builder = config;
         var builderRuntime = new AgentRuntimeBuilder().WithProviderRegistry(new TestProviderRegistry(fakeLLM));
         builderRuntime.WithTracing(sourceName: customSource);
@@ -134,7 +134,7 @@ public class WithTracingBuilderTests : AgentTestBase, IDisposable
         fakeLLM.EnqueueStreamingResponse("Both observers active.");
 
         var config = DefaultConfig();
-        config.UpdateChatClientConfig(c => c with { Override = HPD.Agent.Providers.ClientOverride<IChatClient>.Borrow(fakeLLM, "test", "local", "test.chat") });
+        config = config.WithChatClientConfig(c => c with { Override = HPD.Agent.Providers.ClientOverride<IChatClient>.Borrow(fakeLLM, "test", "local", "test.chat") });
         var builder = config;
         var builderRuntime = new AgentRuntimeBuilder().WithProviderRegistry(new TestProviderRegistry(fakeLLM));
         builderRuntime.WithTracing(sourceName: _testSourceName);
@@ -166,18 +166,18 @@ public class WithTracingBuilderTests : AgentTestBase, IDisposable
             AIFunctionFactory.Create(() => bigResult, "big_tool"), explicitlyUngoverned: true);
 
         var config = DefaultConfig();
-        config.UpdateChatClientConfig(c => c with { Override = HPD.Agent.Providers.ClientOverride<IChatClient>.Borrow(fakeLLM, "test", "local", "test.chat") });
+        config = config.WithChatClientConfig(c => c with { Override = HPD.Agent.Providers.ClientOverride<IChatClient>.Borrow(fakeLLM, "test", "local", "test.chat") });
         var builder = config;
         var builderRuntime = new AgentRuntimeBuilder().WithProviderRegistry(new TestProviderRegistry(fakeLLM));
         builderRuntime.WithTracing(
             sourceName: _testSourceName,
             sanitizerOptions: new SpanSanitizerOptions { MaxStringLength = 50 });
         var tools = new[] { bigTool };
-        config.UpdateChatClientConfig(c => c);
-        config.UpdateChatClientConfig(c => c with { Provider = new HPD.Agent.Providers.ProviderReference { Key = "test" } });
-        config.UpdateChatClientConfig(c => c with { ModelName = "test-model" });
+        config = config.WithChatClientConfig(c => c);
+        config = config.WithChatClientConfig(c => c with { Provider = new HPD.Agent.Providers.ProviderReference { Key = "test" } });
+        config = config.WithChatClientConfig(c => c with { ModelName = "test-model" });
         foreach (var tool in tools)
-            builder.Functions.Add((AIFunction)tool);
+            builder = builder with { Functions = builder.Functions.Add((AIFunction)tool) };
         var agent = builderRuntime.AddAgent(builder.Name, builder).BuildAsync(CancellationToken.None).GetAwaiter().GetResult();
 
         await RunTurnAsync(agent);
@@ -212,7 +212,7 @@ public class WithTracingBuilderTests : AgentTestBase, IDisposable
         fakeLLM.EnqueueStreamingResponse("No listener registered.");
 
         var config = DefaultConfig();
-        config.UpdateChatClientConfig(c => c with { Override = HPD.Agent.Providers.ClientOverride<IChatClient>.Borrow(fakeLLM, "test", "local", "test.chat") });
+        config = config.WithChatClientConfig(c => c with { Override = HPD.Agent.Providers.ClientOverride<IChatClient>.Borrow(fakeLLM, "test", "local", "test.chat") });
         var builder = config;
         var builderRuntime = new AgentRuntimeBuilder().WithProviderRegistry(new TestProviderRegistry(fakeLLM));
         builderRuntime.WithTracing(sourceName: unlistenedSource);
@@ -228,20 +228,20 @@ public class WithTracingBuilderTests : AgentTestBase, IDisposable
     private AgentRuntime BuildTracingAgent(FakeChatClient fakeLLM, params AIFunction[] tools)
     {
         var config = DefaultConfig();
-        config.UpdateChatClientConfig(c => c with { Override = HPD.Agent.Providers.ClientOverride<IChatClient>.Borrow(fakeLLM, "test", "local", "test.chat") });
+        config = config.WithChatClientConfig(c => c with { Override = HPD.Agent.Providers.ClientOverride<IChatClient>.Borrow(fakeLLM, "test", "local", "test.chat") });
         if (tools.Length > 0)
         {
-            config.UpdateChatClientConfig(c => c);
-        config.UpdateChatClientConfig(c => c with { Provider = new HPD.Agent.Providers.ProviderReference { Key = "test" } });
-        config.UpdateChatClientConfig(c => c with { ModelName = "test-model" });
+            config = config.WithChatClientConfig(c => c);
+        config = config.WithChatClientConfig(c => c with { Provider = new HPD.Agent.Providers.ProviderReference { Key = "test" } });
+        config = config.WithChatClientConfig(c => c with { ModelName = "test-model" });
         }
 
         var builder = config;
         var builderRuntime = new AgentRuntimeBuilder().WithProviderRegistry(new TestProviderRegistry(fakeLLM));
         foreach (var tool in tools)
-            builder.Functions.Add(tool is HPDAIFunctionFactory.HPDAIFunction
+            builder = builder with { Functions = builder.Functions.Add(tool is HPDAIFunctionFactory.HPDAIFunction
                 ? (AIFunction)tool
-                : HPDAIFunctionFactory.Import((AIFunction)tool, explicitlyUngoverned: true));
+                : HPDAIFunctionFactory.Import((AIFunction)tool, explicitlyUngoverned: true)) };
         builderRuntime.WithTracing(sourceName: _testSourceName);
         return builderRuntime.AddAgent(builder.Name, builder).BuildAsync(CancellationToken.None).GetAwaiter().GetResult();
     }

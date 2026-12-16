@@ -62,7 +62,7 @@ internal static class AgentCompositionChecks
     private static void CheckHarnesses(AgentConfig config, AgentRuntimeComposition composition, List<string> errors)
     {
         var harnesses = composition.Components.Harnesses;
-        for (var index = 0; index < config.ToolHarnesses.Count; index++)
+        for (var index = 0; index < config.ToolHarnesses.Length; index++)
         {
             var reference = config.ToolHarnesses[index];
             var path = $"toolHarnesses[{index}]";
@@ -81,7 +81,7 @@ internal static class AgentCompositionChecks
             }
             if (reference.Functions is not { } functions)
                 continue;
-            for (var functionIndex = 0; functionIndex < functions.Count; functionIndex++)
+            for (var functionIndex = 0; functionIndex < functions.Length; functionIndex++)
             {
                 var name = functions[functionIndex];
                 if (!string.IsNullOrWhiteSpace(name) && Declares(factory, name))
@@ -98,9 +98,9 @@ internal static class AgentCompositionChecks
     private static void CheckMiddleware(AgentConfig config, AgentRuntimeComposition composition, List<string> errors)
     {
         var middlewares = composition.Components.Middlewares;
-        for (var index = 0; index < (config.Middlewares?.Count ?? 0); index++)
+        for (var index = 0; index < config.Middlewares.Length; index++)
         {
-            var name = config.Middlewares![index].Name;
+            var name = config.Middlewares[index].Name;
             if (!string.IsNullOrWhiteSpace(name) && middlewares.ContainsKey(name))
                 continue;
             var path = $"middlewares[{index}].name";

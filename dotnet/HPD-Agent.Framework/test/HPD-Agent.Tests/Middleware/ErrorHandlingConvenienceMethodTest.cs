@@ -27,14 +27,15 @@ public class ErrorHandlingConvenienceMethodTest
 
         var builder = config.WithErrorHandling();
 
-        Assert.Same(config, builder);
-        Assert.Empty(config.Middlewares);
-        Assert.Equal(5, config.Resilience!.CircuitBreaker!.MaxConsecutiveCalls);
-        Assert.Equal(3, config.Resilience.ConsecutiveErrors!.MaxConsecutiveErrors);
-        Assert.Equal(10, config.Resilience.TotalErrors!.MaxTotalErrors);
-        Assert.NotNull(config.Resilience.Retry);
-        Assert.Equal(TimeSpan.FromSeconds(30), config.Resilience.FunctionTimeout);
-        Assert.NotNull(config.ErrorHandling);
+        Assert.NotSame(config, builder);
+        Assert.Null(config.Resilience);
+        Assert.Empty(builder.Middlewares);
+        Assert.Equal(5, builder.Resilience!.CircuitBreaker!.MaxConsecutiveCalls);
+        Assert.Equal(3, builder.Resilience.ConsecutiveErrors!.MaxConsecutiveErrors);
+        Assert.Equal(10, builder.Resilience.TotalErrors!.MaxTotalErrors);
+        Assert.NotNull(builder.Resilience.Retry);
+        Assert.Equal(TimeSpan.FromSeconds(30), builder.Resilience.FunctionTimeout);
+        Assert.NotNull(builder.ErrorHandling);
     }
 
     [Fact]
@@ -42,7 +43,7 @@ public class ErrorHandlingConvenienceMethodTest
     {
         var config = new AgentConfig();
 
-        config.WithErrorHandling(
+        config = config.WithErrorHandling(
             maxConsecutiveCalls: 3,
             maxConsecutiveErrors: 5,
             maxTotalErrors: 15);
@@ -57,7 +58,7 @@ public class ErrorHandlingConvenienceMethodTest
     {
         var config = new AgentConfig();
 
-        config.WithErrorHandling(
+        config = config.WithErrorHandling(
             configureCircuitBreaker: cb =>
             {
                 cb.MaxConsecutiveCalls = 2;
@@ -65,8 +66,7 @@ public class ErrorHandlingConvenienceMethodTest
             },
             configureRetry: retry =>
             {
-                retry.FunctionRetries.MaxRetries = 10;
-                retry.FunctionRetries.RetryDelay = TimeSpan.FromSeconds(5);
+                return retry with { FunctionRetries = retry.FunctionRetries with { MaxRetries = 10, RetryDelay = TimeSpan.FromSeconds(5) } };
             },
             configureFunctionTimeout: TimeSpan.FromMinutes(3));
 
@@ -124,8 +124,8 @@ public class ErrorHandlingConvenienceMethodTest
             }
         };
 
-        config.WithRetry(retry =>
-            retry.FunctionRetries.MaxRetries = 3);
+        config = config.WithRetry(retry =>
+            retry with { FunctionRetries = retry.FunctionRetries with { MaxRetries = 3 } });
 
         Assert.Equal(3, config.Resilience.Retry.FunctionRetries.MaxRetries);
         Assert.Equal(TimeSpan.FromSeconds(2), config.Resilience.Retry.FunctionRetries.RetryDelay);
@@ -136,7 +136,7 @@ public class ErrorHandlingConvenienceMethodTest
     {
         var builder = new AgentConfig()
             .WithRetry()
-            .WithRetry(retry => retry.ModelRetries.MaxRetries = 1);
+            .WithRetry(retry => retry with { ModelRetries = retry.ModelRetries with { MaxRetries = 1 } });
 
         Assert.Equal(1, builder.Resilience!.Retry!.ModelRetries.MaxRetries);
         await using var agent = await new AgentRuntimeBuilder()
@@ -171,7 +171,8 @@ public class ErrorHandlingConvenienceMethodTest
         var builder = config.WithFunctionTimeout(TimeSpan.FromMinutes(5));
 
         Assert.Empty(builder.Middlewares);
-        Assert.Equal(TimeSpan.FromMinutes(5), config.Resilience!.FunctionTimeout);
+        Assert.Null(config.Resilience);
+        Assert.Equal(TimeSpan.FromMinutes(5), builder.Resilience!.FunctionTimeout);
     }
 
     [Fact]

@@ -114,7 +114,7 @@ internal static class AuditSuite
         {
             var config = CreateConfig(new ToolCallingChatClient());
             var builder = new AgentRuntimeBuilder();
-            config.WithNativeFunction(HPDAIFunctionFactory.Create(
+            config = config.WithNativeFunction(HPDAIFunctionFactory.Create(
                     (arguments, _, _) =>
                     {
                         var value = Convert.ToInt32(arguments["value"]);
@@ -150,7 +150,7 @@ internal static class AuditSuite
         {
             var config = CreateConfig(new ToolCallingChatClient());
             var builder = new AgentRuntimeBuilder();
-            config.WithNativeFunction(HPDAIFunctionFactory.Import(
+            config = config.WithNativeFunction(HPDAIFunctionFactory.Import(
                     AIFunctionFactory.Create((int value) => value * 2, "double"),
                     explicitlyUngoverned: true));
 
@@ -990,7 +990,7 @@ internal static class AuditSuite
                 new Dictionary<string, object?>(),
                 "The tool failed cleanly."));
             var builder = new AgentRuntimeBuilder();
-            config.WithNativeFunction(HPDAIFunctionFactory.Create(
+            config = config.WithNativeFunction(HPDAIFunctionFactory.Create(
                     (_, _, _) => throw new InvalidOperationException("probe explosion"),
                     new HPDAIFunctionFactoryOptions
                     {
@@ -1033,7 +1033,7 @@ internal static class AuditSuite
                 new Dictionary<string, object?>(),
                 "The slow tool was stopped."));
             var builder = new AgentRuntimeBuilder();
-            config.WithNativeFunction(HPDAIFunctionFactory.Create(
+            config = config.WithNativeFunction(HPDAIFunctionFactory.Create(
                     async (_, _, token) =>
                     {
                         await Task.Delay(TimeSpan.FromSeconds(10), token);
@@ -1086,7 +1086,7 @@ internal static class AuditSuite
                 new Dictionary<string, object?>(),
                 "The retry completed."));
             var builder = new AgentRuntimeBuilder();
-            config.WithNativeFunction(HPDAIFunctionFactory.Create(
+            config = config.WithNativeFunction(HPDAIFunctionFactory.Create(
                     (_, _, _) =>
                     {
                         if (Interlocked.Increment(ref calls) == 1)
@@ -1102,12 +1102,16 @@ internal static class AuditSuite
 
             await using var agent = await builder
                 .AddAgent("DX Audit", config.WithRetry(configure =>
-                {
-                    configure.FunctionRetries.MaxRetries = 1;
-                    configure.FunctionRetries.RetryDelay = TimeSpan.Zero;
-                    configure.FunctionRetries.MaxRetryDelay = TimeSpan.Zero;
-                    configure.FunctionRetries.UseProviderRetryDelays = false;
-                }))
+                    configure with
+                    {
+                        FunctionRetries = configure.FunctionRetries with
+                        {
+                            MaxRetries = 1,
+                            RetryDelay = TimeSpan.Zero,
+                            MaxRetryDelay = TimeSpan.Zero,
+                            UseProviderRetryDelays = false
+                        }
+                    }))
                 .BuildAsync(cancellationToken);
             _ = await agent.RunAsync(
                 "Call flaky",
@@ -1143,7 +1147,7 @@ internal static class AuditSuite
                 new Dictionary<string, object?>(),
                 approve ? "The protected tool ran." : "The protected tool was denied."));
             var builder = new AgentRuntimeBuilder();
-            config.WithNativeFunction(HPDAIFunctionFactory.Create(
+            config = config.WithNativeFunction(HPDAIFunctionFactory.Create(
                     (_, _, _) =>
                     {
                         Interlocked.Increment(ref executions);
@@ -1335,7 +1339,7 @@ internal static class AuditSuite
                 "offload complete");
             var config = CreateConfig(chatClient);
             var builder = new AgentRuntimeBuilder();
-            config.WithNativeFunction(tool);
+            config = config.WithNativeFunction(tool);
 
             await using var agent = await builder
                 .WithInMemorySessionStore()
@@ -1429,7 +1433,7 @@ internal static class AuditSuite
         try
         {
             var config = new AgentConfig();
-            config.WithProvider(
+            config = config.WithProvider(
                 "openai",
                 "gpt-dx",
                 new ApiKeyProviderAuthentication
@@ -1480,7 +1484,7 @@ internal static class AuditSuite
         try
         {
             var config = new AgentConfig();
-            config.WithProvider("openai", "gpt-dx", secret.AsSpan());
+            config = config.WithProvider("openai", "gpt-dx", secret.AsSpan());
             try
             {
                 _ = HpdAgentConfigSerializer.Serialize(config);
@@ -1528,7 +1532,7 @@ internal static class AuditSuite
             Name = "DX Audit",
             SystemInstructions = "Be concise."
         };
-        config.UpdateChatClientConfig(c => c with { Override = ClientOverride<IChatClient>.Borrow(
+        config = config.WithChatClientConfig(c => c with { Override = ClientOverride<IChatClient>.Borrow(
             client,
             "dx-audit",
             "in-memory",

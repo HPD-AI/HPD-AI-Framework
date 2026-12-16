@@ -516,7 +516,7 @@ public sealed class SystemOneDecisionClientTests
     {
         var server = new FakeServer(FullResponse);
         var config = new AgentConfig { Name = "decider" }.WithTypeSafe("jev-latest", "typesafe-test-key");
-        config.UpdateClientConfig<DecisionClientConfig>(HPD.Agent.Providers.ProviderClientFamily.Decision, c => c with { ProviderConfig = new HPD.Agent.Providers.TypeSafe.TypeSafeProviderConfig { LongContext = true } });
+        config = config.WithClientConfig<DecisionClientConfig>(HPD.Agent.Providers.ProviderClientFamily.Decision, c => c with { ProviderConfig = new HPD.Agent.Providers.TypeSafe.TypeSafeProviderConfig { LongContext = true } });
         var decisions = await ResolveAsync(config, server);
 
         await decisions.GetDecisionAsync(Request());
@@ -543,11 +543,11 @@ public sealed class SystemOneDecisionClientTests
     {
         var server = new FakeServer(FullResponse);
         var config = new AgentConfig { Name = "decider" }.WithOllama("llama3");
-        config.Clients = config.Clients with { Decision = new DecisionClientConfig
+        config = config with { Clients = config.Clients with { Decision = new DecisionClientConfig
         {
             Provider = config.Clients.Chat!.Provider,
             ModelName = "clm-latest"
-        } };
+        } } };
 
         var decisions = await ResolveAsync(config, server);
         await decisions.GetDecisionAsync(Request());
@@ -569,11 +569,11 @@ public sealed class SystemOneDecisionClientTests
     {
         var server = new FakeServer(FullResponse);
         var config = new AgentConfig { Name = "decider" }.WithOpenRouter("openai/gpt-5", "openrouter-test-key");
-        config.Clients = config.Clients with { Decision = new DecisionClientConfig
+        config = config with { Clients = config.Clients with { Decision = new DecisionClientConfig
         {
             Provider = config.Clients.Chat!.Provider,
             ModelName = "typesafe/jev-latest"
-        } };
+        } } };
 
         var decisions = await ResolveAsync(config, server);
         await decisions.GetDecisionAsync(Request());

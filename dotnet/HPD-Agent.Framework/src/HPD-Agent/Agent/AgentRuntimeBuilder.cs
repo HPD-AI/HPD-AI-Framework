@@ -136,7 +136,7 @@ public sealed partial class AgentRuntimeBuilder
         ArgumentNullException.ThrowIfNull(config);
         if (_agents.Any(agent => string.Equals(agent.Id, id, StringComparison.Ordinal)))
             throw new InvalidOperationException($"An agent with id '{id}' is already registered.");
-        _agents.Add(new AgentRegistration(id, config.Clone(), sourceDirectory, isDefault));
+        _agents.Add(new AgentRegistration(id, config, sourceDirectory, isDefault));
         return this;
     }
 

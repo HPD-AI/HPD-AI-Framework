@@ -240,8 +240,8 @@ public sealed class AgentModelCatalogFamilyTests
     {
         var provider = new NativeTestProvider { Native = Describe(contextWindow: 8_192) };
         var config = Modeller(null);
-        config.UpdateChatClientConfig(c => c with { Endpoint = "http://gpu-box:11434/" });
-        config.UpdateChatClientConfig(c => c with { CustomHeaders = System.Collections.Immutable.ImmutableDictionary.CreateRange(new Dictionary<string, string> { ["X-Team"] = "models" }) });
+        config = config.WithChatClientConfig(c => c with { Endpoint = "http://gpu-box:11434/" });
+        config = config.WithChatClientConfig(c => c with { CustomHeaders = System.Collections.Immutable.ImmutableDictionary.CreateRange(new Dictionary<string, string> { ["X-Team"] = "models" }) });
         await using var runtime = await BuildAsync(provider, config);
         await using var clients = await runtime.AcquireClientsAsync(Agent);
 
@@ -322,7 +322,7 @@ public sealed class AgentModelCatalogFamilyTests
     public void TheModelCatalogFamily_SerializesUnderClients()
     {
         var config = new AgentConfig { Name = Agent };
-        config.Clients = config.Clients with { ModelCatalog = new ModelCatalogClientConfig { Provider = new ProviderReference { Key = "modelsdev" } } };
+        config = config with { Clients = config.Clients with { ModelCatalog = new ModelCatalogClientConfig { Provider = new ProviderReference { Key = "modelsdev" } } } };
 
         var json = JsonSerializer.Serialize(config, HPDJsonContext.Default.AgentConfig);
         var read = JsonSerializer.Deserialize(json, HPDJsonContext.Default.AgentConfig)!;
@@ -342,16 +342,16 @@ public sealed class AgentModelCatalogFamilyTests
     private static AgentConfig Modeller(FakeCatalog? fallback)
     {
         var config = new AgentConfig { Name = Agent };
-        config.Clients = config.Clients with { Chat = new ChatClientConfig
+        config = config with { Clients = config.Clients with { Chat = new ChatClientConfig
         {
             Provider = new ProviderReference { Key = "native-test" },
             ModelName = "m1"
-        } };
+        } } };
         if (fallback is not null)
-            config.Clients = config.Clients with { ModelCatalog = new ModelCatalogClientConfig
+            config = config with { Clients = config.Clients with { ModelCatalog = new ModelCatalogClientConfig
             {
                 Override = ClientOverride<IModelCatalogClient>.Borrow(fallback, "fallback-test", "local", "fallback-test/catalog")
-            } };
+            } } };
         return config;
     }
 

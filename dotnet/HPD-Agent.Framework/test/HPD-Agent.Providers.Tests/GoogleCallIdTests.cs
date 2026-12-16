@@ -75,7 +75,7 @@ public sealed class GoogleCallIdTests
                     """{"type":"object","properties":{"orderId":{"type":"string"}},"required":["orderId"]}""").RootElement.Clone()
             });
         var config = new AgentConfig { Name = "orders", MaxAgenticIterations = 4 }.WithChatClient(client);
-        config.Functions.Add(getOrder);
+        config = config with { Functions = config.Functions.Add(getOrder) };
 
         await using var runtime = await new AgentRuntimeBuilder()
             .WithEventApplicationIdentity("HPD-Agent.Providers.Tests")

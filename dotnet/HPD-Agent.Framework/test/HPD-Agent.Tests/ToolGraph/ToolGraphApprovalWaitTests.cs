@@ -274,7 +274,7 @@ public sealed class ToolGraphApprovalWaitTests
             """{"steps":[{"id":"a","call":"Guarded","args":{"text":"x"}},{"id":"b","call":"Wait","args":{"ms":900},"after":["a"],"onError":"continue"}]}"""));
         client.EnqueueTextResponse("done");
         await using var world = await World.BuildAsync(client, [GuardedTool(ran), WaitTool()], countWaits: false,
-            configure: config => config.WithFunctionTimeout(TimeSpan.FromMilliseconds(300)));
+            configure: config => config = config.WithFunctionTimeout(TimeSpan.FromMilliseconds(300)));
         using var approver = world.Approver(TimeSpan.FromMilliseconds(1200));
 
         var result = await world.RunAsync("go");
@@ -620,19 +620,19 @@ public sealed class ToolGraphApprovalWaitTests
         private Agent _agent = null!;
         public AgentRuntime Runtime { get; private init; } = null!;
 
-        public static async Task<World> BuildAsync(FakeChatClient client, AIFunction[] tools, bool countWaits, Action<AgentConfig>? configure = null)
+        public static async Task<World> BuildAsync(FakeChatClient client, AIFunction[] tools, bool countWaits, Func<AgentConfig, AgentConfig>? configure = null)
         {
             var config = new AgentConfig { Name = "tg-wait" }.WithToolGraph(g => g with { CountApprovalWaits = countWaits });
-            config.Clients = config.Clients with { Chat = new ChatClientConfig
+            config = config with { Clients = config.Clients with { Chat = new ChatClientConfig
             {
                 Provider = new ProviderReference { Key = "test", Backend = "local", Authentication = new AnonymousProviderAuthentication() },
                 ModelName = "test-model",
                 Override = ClientOverride<IChatClient>.Borrow(client, "test", "local", "test.chat")
-            } };
-            config.MaxAgenticIterations = 10;
+            } } };
+            config = config with { MaxAgenticIterations = 10 };
             foreach (var tool in tools)
-                config.Functions.Add(tool);
-            configure?.Invoke(config);
+                config = config with { Functions = config.Functions.Add(tool) };
+            if (configure is not null) config = configure(config);
             var runtime = await new AgentRuntimeBuilder()
                 .WithProviderRegistry(new TestProviderRegistry(client))
                 .WithEventComposition(TestEventApplication.Composition)

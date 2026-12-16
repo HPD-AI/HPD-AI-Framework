@@ -5,7 +5,7 @@ using HPD.Agent.Providers;
 namespace HPD.Agent.Providers.Anthropic;
 
 /// <summary>Methods that select this provider for an agent definition and set its provider options.</summary>
-/// <remarks>Each method writes the <see cref="AgentConfig"/> it is called on and returns it.</remarks>
+/// <remarks>Each method returns a new <see cref="AgentConfig"/> and leaves the one it is called on unchanged.</remarks>
 public static class AgentConfigExtensions
 {
     /// <summary>
@@ -14,7 +14,7 @@ public static class AgentConfigExtensions
     /// <param name="config">The agent definition.</param>
     /// <param name="model">The model to use (e.g., "claude-sonnet-4-5-20250929")</param>
     /// <param name="authentication">Optional provider authentication. Defaults to the portable <c>anthropic:ApiKey</c> reference.</param>
-    /// <returns>The same definition.</returns>
+    /// <returns>A new definition; the one this was called on is unchanged.</returns>
     /// <remarks>
     /// The generated provider manifest selects the portable <c>anthropic:ApiKey</c> secret reference.
     /// Hosts resolve that reference through their configured secret resolver chain.
@@ -60,7 +60,7 @@ public static class AgentConfigExtensions
             ModelName = model
         };
 
-        config.SetChatClientConfig(chatConfig);
+        config = config.WithChatClientConfig(chatConfig);
 
         return config;
     }
@@ -68,7 +68,7 @@ public static class AgentConfigExtensions
     /// <summary>
     /// Adds Anthropic-specific runtime chat request options to the chat defaults.
     /// </summary>
-    /// <returns>The same definition.</returns>
+    /// <returns>A new definition; the one this was called on is unchanged.</returns>
     public static AgentConfig WithAnthropicChatRequestOptions(
         this AgentConfig config,
         AnthropicChatRequestOptions options)
@@ -76,7 +76,7 @@ public static class AgentConfigExtensions
         ArgumentNullException.ThrowIfNull(config);
         ArgumentNullException.ThrowIfNull(options);
 
-        config.UpdateChatClientConfig(chat => options.ApplyTo(chat));
+        config = config.WithChatClientConfig(chat => options.ApplyTo(chat));
 
         return config;
     }
@@ -84,7 +84,7 @@ public static class AgentConfigExtensions
     /// <summary>
     /// Adds Anthropic-specific runtime chat request options to the chat defaults.
     /// </summary>
-    /// <returns>The same definition.</returns>
+    /// <returns>A new definition; the one this was called on is unchanged.</returns>
     public static AgentConfig WithAnthropicChatRequestOptions(
         this AgentConfig config,
         Action<AnthropicChatRequestOptions> configure)
@@ -100,7 +100,7 @@ public static class AgentConfigExtensions
     /// <param name="config">The definition.</param>
     /// <param name="model">The Anthropic model identifier.</param>
     /// <param name="apiKey">The API key copied immediately into the definition as a process-local credential.</param>
-    /// <returns>The same definition.</returns>
+    /// <returns>A new definition; the one this was called on is unchanged.</returns>
     public static AgentConfig WithAnthropic(
         this AgentConfig config,
         string model,

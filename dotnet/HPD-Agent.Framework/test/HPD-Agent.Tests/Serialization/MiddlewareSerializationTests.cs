@@ -173,11 +173,10 @@ public class MiddlewareSerializationTests
         var config = new AgentConfig
         {
             Name = "TestAgent",
-            Middlewares = new List<MiddlewareReference>
-            {
+            Middlewares = [
                 "LoggingMiddleware",
                 new MiddlewareReference { Name = "RetryMiddleware" }
-            }
+            ]
         };
 
         // Act
@@ -186,7 +185,7 @@ public class MiddlewareSerializationTests
 
         // Assert
         Assert.NotNull(deserialized);
-        Assert.Equal(2, deserialized.Middlewares.Count);
+        Assert.Equal(2, deserialized.Middlewares.Length);
         Assert.Equal("LoggingMiddleware", deserialized.Middlewares[0].Name);
         Assert.Equal("RetryMiddleware", deserialized.Middlewares[1].Name);
     }
@@ -210,7 +209,7 @@ public class MiddlewareSerializationTests
 
         // Assert
         Assert.NotNull(config);
-        Assert.Equal(2, config.Middlewares.Count);
+        Assert.Equal(2, config.Middlewares.Length);
         Assert.Equal("LoggingMiddleware", config.Middlewares[0].Name);
         Assert.Null(config.Middlewares[0].Config);
         Assert.Equal("RateLimitMiddleware", config.Middlewares[1].Name);

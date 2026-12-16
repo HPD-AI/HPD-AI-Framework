@@ -4,13 +4,13 @@ using HPD.Agent.Providers;
 namespace HPD.Agent.Providers.Audio.OpenAI;
 
 /// <summary>Methods that select this provider for an agent definition and set its provider options.</summary>
-/// <remarks>Each method writes the <see cref="AgentConfig"/> it is called on and returns it.</remarks>
+/// <remarks>Each method returns a new <see cref="AgentConfig"/> and leaves the one it is called on unchanged.</remarks>
 public static class AgentConfigExtensions
 {
     /// <summary>
     /// Configures OpenAI as the speech-to-text provider.
     /// </summary>
-    /// <returns>The same definition.</returns>
+    /// <returns>A new definition; the one this was called on is unchanged.</returns>
     public static AgentConfig WithOpenAISpeechToText(
         this AgentConfig config,
         string? model = null,
@@ -35,7 +35,7 @@ public static class AgentConfigExtensions
             configure(providerOptions);
             clientConfig = clientConfig with { ProviderOptions = providerOptions };
         }
-        config.SetClientConfig(ProviderClientFamily.SpeechToText, clientConfig);
+        config = config.WithClientConfig(ProviderClientFamily.SpeechToText, clientConfig);
 
         return config;
     }
@@ -43,7 +43,7 @@ public static class AgentConfigExtensions
     /// <summary>
     /// Configures OpenAI as the text-to-speech provider.
     /// </summary>
-    /// <returns>The same definition.</returns>
+    /// <returns>A new definition; the one this was called on is unchanged.</returns>
     public static AgentConfig WithOpenAITextToSpeech(
         this AgentConfig config,
         string? model = null,
@@ -67,7 +67,7 @@ public static class AgentConfigExtensions
             Speed = speed
         };
 
-        config.SetClientConfig(ProviderClientFamily.TextToSpeech, clientConfig);
+        config = config.WithClientConfig(ProviderClientFamily.TextToSpeech, clientConfig);
         return config;
     }
 
@@ -76,7 +76,7 @@ public static class AgentConfigExtensions
     /// transport: set <see cref="AgentModelTransportMode.Realtime"/> with <c>WithTransport</c>, on the run, or as the
     /// runtime default for runs to use it.
     /// </summary>
-    /// <returns>The same definition.</returns>
+    /// <returns>A new definition; the one this was called on is unchanged.</returns>
     public static AgentConfig WithOpenAIRealtime(
         this AgentConfig config,
         string? model = null,
@@ -99,7 +99,7 @@ public static class AgentConfigExtensions
         };
 
         clientConfig = clientConfig with { ProviderConfig = providerConfig };
-        config.SetClientConfig(ProviderClientFamily.Realtime, clientConfig);
+        config = config.WithClientConfig(ProviderClientFamily.Realtime, clientConfig);
 
         return config;
     }

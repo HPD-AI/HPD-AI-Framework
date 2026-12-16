@@ -71,6 +71,15 @@ internal sealed class HPDAgentOpenApiSchemaTransformer : IOpenApiSchemaTransform
         {
             if (node is not JsonObject { } member)
                 continue;
+            // A list of whole values (the harness overrides a descendant default carries) is described by its item's own record schema.
+            if (member["items"] is JsonObject { } itemMember && itemMember["x-hpd-whole"]?.GetValue<string>() is { } itemTypeName
+                && schema.Properties.TryGetValue(name, out var list) && list is OpenApiSchema listSchema)
+            {
+                var itemType = overridesType.Assembly.GetType(itemTypeName)
+                    ?? throw new InvalidOperationException($"The list setting '{name}' names item type '{itemTypeName}', which is not in the assembly of {overridesType}.");
+                listSchema.Items = await context.GetOrCreateSchemaAsync(itemType, null, cancellationToken).ConfigureAwait(false);
+                continue;
+            }
             if (member["x-hpd-whole"]?.GetValue<string>() is not { } typeName)
             {
                 // A section of the overrides (a family of clients, a nested record) carries its own whole-value members.

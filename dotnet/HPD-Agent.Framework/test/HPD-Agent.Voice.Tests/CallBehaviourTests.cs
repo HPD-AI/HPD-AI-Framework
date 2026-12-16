@@ -305,7 +305,7 @@ public sealed class CallBehaviourTests
             var clock = new ManualTimeProvider();
             ApprovalCall? call = null;
             var agent = new AgentConfig { Name = AgentId }.WithChatClient(chat).WithVoice(voice => voice with { Approvals = mode });
-            agent.Functions.Add(HPDAIFunctionFactory.Create(
+            agent = agent with { Functions = agent.Functions.Add(HPDAIFunctionFactory.Create(
                 async (_, _, _) =>
                 {
                     Interlocked.Increment(ref call!._erased);
@@ -317,7 +317,7 @@ public sealed class CallBehaviourTests
                     Name = "Erase",
                     Description = "Erases a value",
                     FunctionPermission = AIFunctionPermissionDeclaration.Required("Erase")
-                }));
+                })) };
             var runtime = await new AgentRuntimeBuilder()
                 .AddAgent(AgentId, agent, isDefault: true)
                 .WithPermissions()

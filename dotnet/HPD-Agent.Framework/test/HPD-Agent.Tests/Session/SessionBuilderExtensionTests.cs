@@ -296,16 +296,18 @@ public class SessionBuilderExtensionTests : AgentTestBase
         var definition = new AgentConfig();
 
         // Act - Chain multiple builder methods
+        var configured = definition
+            .WithName("TestAgent")
+            .WithMaxFunctionCallTurns(50);
         var result = builder
             .WithSessionStore(store, persistAfterTurn: true)
-            .AddAgent("TestAgent", definition
-                .WithName("TestAgent")
-                .WithMaxFunctionCallTurns(50));
+            .AddAgent("TestAgent", configured);
 
         // Assert
         Assert.Same(builder, result);
-        Assert.Equal("TestAgent", definition.Name);
-        Assert.Equal(50, definition.MaxAgenticIterations);
+        Assert.Equal("TestAgent", configured.Name);
+        Assert.Equal(50, configured.MaxAgenticIterations);
+        Assert.NotEqual("TestAgent", definition.Name);
         await using var runtime = await builder.BuildAsync();
         Assert.Same(store, runtime.SessionStore);
     }

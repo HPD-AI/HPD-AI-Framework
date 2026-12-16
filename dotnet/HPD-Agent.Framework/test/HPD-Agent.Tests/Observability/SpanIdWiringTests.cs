@@ -306,15 +306,15 @@ public class SpanIdWiringTests : AgentTestBase
             async (args, _, ct) => "result", sensitiveOptions);
 
         var config = DefaultConfig();
-        config.UpdateChatClientConfig(c => c);
-        config.UpdateChatClientConfig(c => c with { Provider = new HPD.Agent.Providers.ProviderReference { Key = "test" } });
-        config.UpdateChatClientConfig(c => c with { ModelName = "test-model" });
+        config = config.WithChatClientConfig(c => c);
+        config = config.WithChatClientConfig(c => c with { Provider = new HPD.Agent.Providers.ProviderReference { Key = "test" } });
+        config = config.WithChatClientConfig(c => c with { ModelName = "test-model" });
         fakeLLM.EnqueueToolCall("guarded_tool", "call-1");
         fakeLLM.EnqueueStreamingResponse("Done.");
 
         var builder = config;
         var builderRuntime = new AgentRuntimeBuilder().WithProviderRegistry(new TestProviderRegistry(fakeLLM));
-        builder.Functions = [(AIFunction)guardedTool];
+        builder = builder with { Functions = [(AIFunction)guardedTool] };
         builderRuntime.WithPermissions();
         var agent = builderRuntime.AddAgent(builder.Name, builder).BuildAsync(CancellationToken.None).GetAwaiter().GetResult();
 

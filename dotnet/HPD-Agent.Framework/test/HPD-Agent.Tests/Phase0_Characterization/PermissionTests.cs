@@ -20,13 +20,13 @@ public class PermissionTests : AgentTestBase
     private AgentRuntime CreateAgentWithPermissions(FakeChatClient client, params AIFunction[] tools)
     {
         var config = DefaultConfig();
-        config.UpdateChatClientConfig(c => c);
-        config.UpdateChatClientConfig(c => c with { Provider = new HPD.Agent.Providers.ProviderReference { Key = "test" } });
-        config.UpdateChatClientConfig(c => c with { ModelName = "test-model" });
-        config.UpdateChatClientConfig(c => c with { Override = ClientOverride<IChatClient>.Borrow(client, "test", "local", "test.chat") });
+        config = config.WithChatClientConfig(c => c);
+        config = config.WithChatClientConfig(c => c with { Provider = new HPD.Agent.Providers.ProviderReference { Key = "test" } });
+        config = config.WithChatClientConfig(c => c with { ModelName = "test-model" });
+        config = config.WithChatClientConfig(c => c with { Override = ClientOverride<IChatClient>.Borrow(client, "test", "local", "test.chat") });
         var builder = config;
         var builderRuntime = new AgentRuntimeBuilder().WithProviderRegistry(new TestProviderRegistry(client));
-        builder.Functions.AddRange(tools);
+        builder = builder with { Functions = builder.Functions.AddRange(tools) };
         builderRuntime.WithEventComposition(TestEventApplication.Composition).WithSessionStore(new InMemorySessionStore(TestEventApplication.Codec)).WithPermissions();
         return builderRuntime.AddAgent(builder.Name, builder).BuildAsync(CancellationToken.None).GetAwaiter().GetResult();
     }

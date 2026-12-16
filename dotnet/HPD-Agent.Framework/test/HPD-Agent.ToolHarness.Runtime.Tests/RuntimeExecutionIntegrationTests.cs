@@ -144,12 +144,12 @@ public sealed class RuntimeExecutionIntegrationTests
             Name = name,
             MaxAgenticIterations = 5
         };
-        config.UpdateChatClientConfig(c => c with { Override = HPD.Agent.Providers.ClientOverride<IChatClient>.Borrow(
+        config = config.WithChatClientConfig(c => c with { Override = HPD.Agent.Providers.ClientOverride<IChatClient>.Borrow(
             new HarnessDrivingChatClient(),
             "test",
             "local",
             "test.adapter") });
-        config.WithToolHarness<ExecutionIsolationHarness>();
+        config = config.WithToolHarness<ExecutionIsolationHarness>();
         var builder = new AgentRuntimeBuilder()
             .WithEventComposition(CoreAgentEventComposition.Instance);
         if (services is not null)

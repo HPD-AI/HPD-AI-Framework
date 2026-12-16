@@ -42,7 +42,7 @@ public sealed class DefinitionPartsTravelTests
         // A selector against the runtime's store is portable and round-trips.
         var json = HpdAgentConfigSerializer.Serialize(definition);
         var restored = HpdAgentConfigSerializer.Deserialize(json)!;
-        var query = Assert.Single(Assert.Single(restored.ToolHarnesses).StoredSkills!);
+        var query = Assert.Single(Assert.Single(restored.ToolHarnesses).StoredSkills!.Value);
         Assert.Equal(["support"], query.Ids!);
         Assert.Contains("\"storedSkills\"", json, StringComparison.Ordinal);
 
@@ -86,7 +86,7 @@ public sealed class DefinitionPartsTravelTests
                 CapabilitySourceInitialLoadPolicy.Required,
                 CapabilitySourceRefreshFailurePolicy.RetainLastKnownGood));
         Assert.Same(factory, Assert.Single(definition.CapabilitySources).Factory);
-        var copy = definition.Clone();
+        var copy = definition;
         Assert.Same(definition.CapabilitySources[0], Assert.Single(copy.CapabilitySources));
 
         await using var root = await BuildRootAsync();
@@ -115,32 +115,32 @@ public sealed class DefinitionPartsTravelTests
         Assert.Equal(7, Assert.Single(worker.Middlewares.OfType<TestConfigurable>()).Config.AgentDefaults.Limit);
     }
 
-    public static TheoryData<string, Action<AgentConfig>> LiveParts() => new()
+    public static TheoryData<string, Func<AgentConfig, AgentConfig>> LiveParts() => new()
     {
-        { "toolHarnesses[0].skillSources[0]", config => config.ToolHarnesses.Add(new ToolHarnessReference
+        { "toolHarnesses[0].skillSources[0]", config => config with { ToolHarnesses = config.ToolHarnesses.Add(new ToolHarnessReference
             {
                 Name = nameof(CombinedCapabilitiesTools),
                 SkillSources = [new InMemorySkillSource()]
-            }) },
-        { "toolHarnesses[0].skillStores[0]", config => config.ToolHarnesses.Add(new ToolHarnessReference
+            }) }},
+        { "toolHarnesses[0].skillStores[0]", config => config with { ToolHarnesses = config.ToolHarnesses.Add(new ToolHarnessReference
             {
                 Name = nameof(CombinedCapabilitiesTools),
                 SkillStores = [new ToolHarnessSkillStoreSource(
                     new ContentStoreSkillStore(new InMemoryContentStore(), ContentStoreScopes.Skills),
                     new SkillQuery())]
-            }) },
-        { "capabilitySources[0]", config => config.CapabilitySources.Add(new AgentCapabilitySourceRegistration(
+            }) }},
+        { "capabilitySources[0]", config => config with { CapabilitySources = config.CapabilitySources.Add(new AgentCapabilitySourceRegistration(
                 new MarkerSourceFactory(),
                 CapabilitySourceInitialLoadPolicy.Required,
-                CapabilitySourceRefreshFailurePolicy.RetainLastKnownGood)) }
+                CapabilitySourceRefreshFailurePolicy.RetainLastKnownGood)) }}
     };
 
     [Theory]
     [MemberData(nameof(LiveParts))]
-    public void ToPortable_RefusesALivePart_AtItsPath(string path, Action<AgentConfig> set)
+    public void ToPortable_RefusesALivePart_AtItsPath(string path, Func<AgentConfig, AgentConfig> set)
     {
         var config = new AgentConfig { Name = "live" };
-        set(config);
+        config = set(config);
 
         var error = Assert.Throws<AgentRunConfigurationException>(() => config.ToPortable());
 

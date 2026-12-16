@@ -5,13 +5,13 @@ using HPD.Agent.Providers;
 namespace HPD.Agent.Providers.Cohere;
 
 /// <summary>Methods that select this provider for an agent definition and set its provider options.</summary>
-/// <remarks>Each method writes the <see cref="AgentConfig"/> it is called on and returns it.</remarks>
+/// <remarks>Each method returns a new <see cref="AgentConfig"/> and leaves the one it is called on unchanged.</remarks>
 public static class AgentConfigExtensions
 {
     /// <summary>
     /// Configures the agent to use Cohere as the chat provider.
     /// </summary>
-    /// <returns>The same definition.</returns>
+    /// <returns>A new definition; the one this was called on is unchanged.</returns>
     public static AgentConfig WithCohere(
         this AgentConfig config,
         string model = "command-r-plus",
@@ -34,7 +34,7 @@ public static class AgentConfigExtensions
             ModelName = model
         };
 
-        config.SetChatClientConfig(chatConfig);
+        config = config.WithChatClientConfig(chatConfig);
 
         return config;
     }
@@ -42,7 +42,7 @@ public static class AgentConfigExtensions
     /// <summary>
     /// Adds Cohere-specific runtime chat request options to the chat defaults.
     /// </summary>
-    /// <returns>The same definition.</returns>
+    /// <returns>A new definition; the one this was called on is unchanged.</returns>
     public static AgentConfig WithCohereChatRequestOptions(
         this AgentConfig config,
         CohereChatRequestOptions options)
@@ -50,7 +50,7 @@ public static class AgentConfigExtensions
         ArgumentNullException.ThrowIfNull(config);
         ArgumentNullException.ThrowIfNull(options);
 
-        config.UpdateChatClientConfig(chat => options.ApplyTo(chat));
+        config = config.WithChatClientConfig(chat => options.ApplyTo(chat));
 
         return config;
     }
@@ -58,7 +58,7 @@ public static class AgentConfigExtensions
     /// <summary>
     /// Adds Cohere-specific runtime chat request options to the chat defaults.
     /// </summary>
-    /// <returns>The same definition.</returns>
+    /// <returns>A new definition; the one this was called on is unchanged.</returns>
     public static AgentConfig WithCohereChatRequestOptions(
         this AgentConfig config,
         Action<CohereChatRequestOptions> configure)
@@ -73,7 +73,7 @@ public static class AgentConfigExtensions
     /// <summary>
     /// Configures the agent to use Cohere as the embedding provider.
     /// </summary>
-    /// <returns>The same definition.</returns>
+    /// <returns>A new definition; the one this was called on is unchanged.</returns>
     public static AgentConfig WithCohereEmbeddings(
         this AgentConfig config,
         string model = "embed-english-v3.0",
@@ -94,7 +94,7 @@ public static class AgentConfigExtensions
             ModelName = model
         };
 
-        config.SetClientConfig(ProviderClientFamily.Embeddings, embeddingConfig);
+        config = config.WithClientConfig(ProviderClientFamily.Embeddings, embeddingConfig);
         return config;
     }
 

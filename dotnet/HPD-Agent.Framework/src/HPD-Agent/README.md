@@ -67,7 +67,8 @@ var definition = new AgentConfig
     SystemInstructions = "Resolve support requests accurately."
 };
 
-definition.WithChatClient(chatClient);
+// An AgentConfig is a value: a builder returns a new definition and leaves this one unchanged.
+definition = definition.WithChatClient(chatClient);
 
 await using var runtime = await new AgentRuntimeBuilder()
     .WithFileSessionStore("./sessions")
@@ -83,7 +84,9 @@ clients; concrete clients, callbacks, and other code-only parts set on a definit
 are process-local and are not stored. Stores, service providers, secrets, shared
 middleware, and event authority are supplied through `AgentRuntimeBuilder`. A code
 agent registered with `AddAgent` is read-only and is never written to the agent
-store; each agent is built the first time it runs.
+store; each agent is built the first time it runs. `AgentConfig` and every section
+it holds are immutable records: a builder (`WithChatClient`, `WithToolHarness<T>`,
+...) returns a new definition, and `definition with { Name = "Other" }` makes a variant.
 
 Use `AgentRunConfig` for one invocation:
 
@@ -162,7 +165,7 @@ await using var runtime = await new AgentRuntimeBuilder()
 `WithModelRetryStrategy` and `WithExternalPIIDetector` set the model retry
 strategy and the external PII detector.
 They live on `ResilienceConfig` and `PrivacyConfig` as members marked
-`[ProcessLocal]`. A copy of the definition (`AgentConfig.Clone()`) keeps them, so
+`[ProcessLocal]`. A copy of the definition (`definition with { ... }`) keeps them, so
 an agent the runtime builds from a code definition uses them; a definition that
 carries them cannot be stored or serialized (`AgentConfig.ToPortable()` throws
 `RuntimeOnlyProviderConfiguration` naming the member's path).

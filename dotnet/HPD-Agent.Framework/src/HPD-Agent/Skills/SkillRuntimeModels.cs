@@ -30,8 +30,8 @@ public enum SkillInstructionDelivery
 }
 
 /// <summary>Configures runtime skill activation behavior.</summary>
-public sealed class SkillRuntimeOptions
+public sealed record SkillRuntimeOptions
 {
     /// <summary>Gets or sets how instructions are delivered.</summary>
-    public SkillInstructionDelivery InstructionDelivery { get; set; } = SkillInstructionDelivery.ToolResult;
+    public SkillInstructionDelivery InstructionDelivery { get; init; } = SkillInstructionDelivery.ToolResult;
 }

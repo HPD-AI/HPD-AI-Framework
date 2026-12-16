@@ -34,13 +34,13 @@ namespace HPD.Agent;
 /// </para>
 /// </remarks>
 [JsonConverter(typeof(MiddlewareReferenceConverter))]
-public class MiddlewareReference
+public sealed record MiddlewareReference
 {
     /// <summary>
     /// Name of the middleware (class name or [Middleware(Name = "...")]).
     /// This is the lookup key in the source-generated middleware registry.
     /// </summary>
-    public string Name { get; set; } = "";
+    public string Name { get; init; } = "";
 
     /// <summary>
     /// Middleware-specific configuration.
@@ -59,7 +59,7 @@ public class MiddlewareReference
     /// </code>
     /// </para>
     /// </remarks>
-    public JsonElement? Config { get; set; }
+    public JsonElement? Config { get; init; }
 
     /// <summary>
     /// Implicit conversion from string for simple syntax support.
@@ -119,10 +119,10 @@ public class MiddlewareReferenceConverter : JsonConverter<MiddlewareReference>
                 switch (propertyName)
                 {
                     case "name":
-                        reference.Name = reader.GetString() ?? "";
+                        reference = reference with { Name = reader.GetString() ?? "" };
                         break;
                     case "config":
-                        reference.Config = JsonElement.ParseValue(ref reader);
+                        reference = reference with { Config = JsonElement.ParseValue(ref reader) };
                         break;
                     default:
                         throw new JsonException($"Unknown middleware reference property '{propertyName}'.");

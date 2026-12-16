@@ -205,7 +205,7 @@ var restoredUpdate = JsonSerializer.Deserialize(
     HPDAgentApiJsonSerializerContext.Default.UpdateAgentRequest);
 if (restoredUpdate?.Config?.Name != "AOT Updated Agent" ||
     restoredUpdate.Config.MaxAgenticIterations != 20 ||
-    restoredUpdate.Config.ToolHarnesses.Count != 0 ||
+    restoredUpdate.Config.ToolHarnesses?.Length != 0 ||
     restoredUpdate.Config.Clear.Single() != "validation" ||
     restoredUpdate.ClearMetadata != true)
 {

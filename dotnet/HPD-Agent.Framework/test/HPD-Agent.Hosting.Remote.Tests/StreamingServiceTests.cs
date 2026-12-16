@@ -28,17 +28,17 @@ public sealed class StreamingServiceTests : IAsyncLifetime
         _server = new RemoteServerFixture(configureAgent: runtime =>
         {
             var asker = TestAgentDefinitions.Create(Asker);
-            asker.Functions.Add(HPDAIFunctionFactory.Create(
+            asker = asker with { Functions = asker.Functions.Add(HPDAIFunctionFactory.Create(
                 async (_, _, _) => "erased",
                 new HPDAIFunctionFactoryOptions
                 {
                     Name = "Erase",
                     Description = "Erases a value",
                     FunctionPermission = AIFunctionPermissionDeclaration.Required("Erase")
-                }));
-            asker.WithUserQuestions();
+                })) };
+            asker = asker.WithUserQuestions();
             var fast = TestAgentDefinitions.Create(Fast);
-            fast.UpdateChatClientConfig(c => c with { Override = ClientOverride<IChatClient>.Borrow(_burst, "test", "local", "test.chat") });
+            fast = fast.WithChatClientConfig(c => c with { Override = ClientOverride<IChatClient>.Borrow(_burst, "test", "local", "test.chat") });
             runtime.WithPermissions().AddAgent(Asker, asker).AddAgent(Fast, fast);
         });
         await _server.InitializeAsync();

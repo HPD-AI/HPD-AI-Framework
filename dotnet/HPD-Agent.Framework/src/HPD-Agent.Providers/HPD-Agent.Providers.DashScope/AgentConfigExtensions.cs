@@ -6,13 +6,13 @@ using HPD.Agent.Providers;
 namespace HPD.Agent.Providers.DashScope;
 
 /// <summary>Methods that select this provider for an agent definition and set its provider options.</summary>
-/// <remarks>Each method writes the <see cref="AgentConfig"/> it is called on and returns it.</remarks>
+/// <remarks>Each method returns a new <see cref="AgentConfig"/> and leaves the one it is called on unchanged.</remarks>
 public static class AgentConfigExtensions
 {
     /// <summary>
     /// Configures the agent to use DashScope as the chat provider.
     /// </summary>
-    /// <returns>The same definition.</returns>
+    /// <returns>A new definition; the one this was called on is unchanged.</returns>
     public static AgentConfig WithDashScope(
         this AgentConfig config,
         string model = "qwen-plus",
@@ -41,7 +41,7 @@ public static class AgentConfigExtensions
         };
 
         chatConfig = chatConfig with { ProviderConfig = providerConfig };
-        config.SetChatClientConfig(chatConfig);
+        config = config.WithChatClientConfig(chatConfig);
 
         return config;
     }
@@ -49,7 +49,7 @@ public static class AgentConfigExtensions
     /// <summary>
     /// Configures the agent to use DashScope as the embedding provider.
     /// </summary>
-    /// <returns>The same definition.</returns>
+    /// <returns>A new definition; the one this was called on is unchanged.</returns>
     public static AgentConfig WithDashScopeEmbeddings(
         this AgentConfig config,
         string model = "text-embedding-v4",
@@ -83,7 +83,7 @@ public static class AgentConfigExtensions
         };
 
         embeddingConfig = embeddingConfig with { ProviderConfig = providerConfig };
-        config.SetClientConfig(ProviderClientFamily.Embeddings, embeddingConfig);
+        config = config.WithClientConfig(ProviderClientFamily.Embeddings, embeddingConfig);
 
         return config;
     }
@@ -91,7 +91,7 @@ public static class AgentConfigExtensions
     /// <summary>
     /// Adds DashScope-specific runtime chat request options to the chat defaults.
     /// </summary>
-    /// <returns>The same definition.</returns>
+    /// <returns>A new definition; the one this was called on is unchanged.</returns>
     public static AgentConfig WithDashScopeChatRequestOptions(
         this AgentConfig config,
         DashScopeChatRequestOptions options)
@@ -99,7 +99,7 @@ public static class AgentConfigExtensions
         ArgumentNullException.ThrowIfNull(config);
         ArgumentNullException.ThrowIfNull(options);
 
-        config.UpdateChatClientConfig(chat => options.ApplyTo(chat));
+        config = config.WithChatClientConfig(chat => options.ApplyTo(chat));
 
         return config;
     }
@@ -107,7 +107,7 @@ public static class AgentConfigExtensions
     /// <summary>
     /// Adds DashScope-specific runtime chat request options to the chat defaults.
     /// </summary>
-    /// <returns>The same definition.</returns>
+    /// <returns>A new definition; the one this was called on is unchanged.</returns>
     public static AgentConfig WithDashScopeChatRequestOptions(
         this AgentConfig config,
         Action<DashScopeChatRequestOptions> configure)

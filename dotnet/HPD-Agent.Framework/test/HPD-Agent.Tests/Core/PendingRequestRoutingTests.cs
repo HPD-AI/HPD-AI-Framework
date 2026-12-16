@@ -13,17 +13,17 @@ public sealed class PendingRequestRoutingTests
         client.EnqueueToolCall("Erase", "call_1", new Dictionary<string, object?>());
         client.EnqueueTextResponse("done");
         var config = new AgentConfig { Name = "asker" };
-        config.UpdateChatClientConfig(c => c with { Provider = new ProviderReference { Key = "test" } });
-        config.UpdateChatClientConfig(c => c with { ModelName = "test-model" });
-        config.UpdateChatClientConfig(c => c with { Override = ClientOverride<IChatClient>.Borrow(client, "test", "local", "test.chat") });
-        config.Functions.Add(HPDAIFunctionFactory.Create(
+        config = config.WithChatClientConfig(c => c with { Provider = new ProviderReference { Key = "test" } });
+        config = config.WithChatClientConfig(c => c with { ModelName = "test-model" });
+        config = config.WithChatClientConfig(c => c with { Override = ClientOverride<IChatClient>.Borrow(client, "test", "local", "test.chat") });
+        config = config with { Functions = config.Functions.Add(HPDAIFunctionFactory.Create(
             async (_, _, _) => "erased",
             new HPDAIFunctionFactoryOptions
             {
                 Name = "Erase",
                 Description = "Erases a value",
                 FunctionPermission = AIFunctionPermissionDeclaration.Required("Erase")
-            }));
+            })) };
         var builder = new AgentRuntimeBuilder().WithProviderRegistry(new TestProviderRegistry(client));
         builder.WithEventComposition(TestEventApplication.Composition)
             .WithSessionStore(new InMemorySessionStore(TestEventApplication.Codec))

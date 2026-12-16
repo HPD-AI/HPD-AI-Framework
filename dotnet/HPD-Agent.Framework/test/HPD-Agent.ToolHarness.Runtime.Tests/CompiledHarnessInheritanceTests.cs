@@ -210,10 +210,10 @@ public sealed class CompiledHarnessInheritanceTests
         var (owner, producer) = CompileSkillOwner();
         var config = new AgentConfig();
         if (filterByMember)
-            config.ToolHarnesses = [new ToolHarnessReference
+            config = config with { ToolHarnesses = [new ToolHarnessReference
             {
                 Name = $"{owner.Assembly.GetName().Name}:{owner.Namespace}:{owner.Name}", Functions = ["Research", "Backtest"]
-            }];
+            }] };
         await using var agent = await config
             .WithChatClient(new MiddlewareTestHelpers.TestChatClient())
             .WithToolHarness(owner)

@@ -11,14 +11,14 @@ public static class PlanModeConfigExtensions
     /// </summary>
     /// <param name="config">The definition.</param>
     /// <param name="configure">Optional updates to the plan mode configuration.</param>
-    /// <returns>The same definition.</returns>
-    public static AgentConfig WithPlanMode(this AgentConfig config, Action<PlanModeConfig>? configure = null)
+    /// <returns>A new definition; the one this was called on is unchanged.</returns>
+    public static AgentConfig WithPlanMode(this AgentConfig config, Func<PlanModeConfig, PlanModeConfig>? configure = null)
     {
         ArgumentNullException.ThrowIfNull(config);
-        var planMode = config.PlanMode ?? new PlanModeConfig();
-        planMode.Enabled = true;
-        configure?.Invoke(planMode);
-        config.PlanMode = planMode;
-        return config;
+        var planMode = (config.PlanMode ?? new PlanModeConfig()) with { Enabled = true };
+        if (configure is not null)
+            planMode = configure(planMode) ?? throw new InvalidOperationException(
+                "The WithPlanMode callback returned null. Return the settings to use, such as p => p with { ... }.");
+        return config with { PlanMode = planMode };
     }
 }

@@ -782,7 +782,7 @@ public sealed class RealtimeAgentModelTurnTests : AgentTestBase
                 [ToolCallDone("resp-add-2", "call-add-2", "Add", new Dictionary<string, object?> { ["left"] = 3, ["right"] = 4 })]
             ]);
         var config = DefaultConfig();
-        config.MaxAgenticIterations = 1;
+        config = config with { MaxAgenticIterations = 1 };
         var agent = TestAgentFactory.CreateWithMiddlewares(
             config,
             circuitBreakerThreshold: 10);
@@ -842,8 +842,8 @@ public sealed class RealtimeAgentModelTurnTests : AgentTestBase
                 [TextDelta("resp-unreached", "Should not be reached."), TextDone("resp-unreached")]
             ]);
         var config = DefaultConfig();
-        config.AgenticLoop ??= new AgenticLoopConfig();
-        config.AgenticLoop.TerminateOnUnknownCalls = true;
+        config = config with { AgenticLoop = config.AgenticLoop ?? new AgenticLoopConfig() };
+        config = config with { AgenticLoop = config.AgenticLoop with { TerminateOnUnknownCalls = true } };
         var agent = TestAgentFactory.Create(config, circuitBreakerThreshold: 10);
         var capture = SubscribeEvents(agent);
 
@@ -1079,10 +1079,10 @@ public sealed class RealtimeAgentModelTurnTests : AgentTestBase
         var chat = new FakeChatClient();
         var definition = new AgentConfig { Name = "transport-agent" }
             .WithTransport(AgentModelTransportMode.Realtime);
-        definition.Clients = definition.Clients with { Chat = new ChatClientConfig
+        definition = definition with { Clients = definition.Clients with { Chat = new ChatClientConfig
         {
             Override = ClientOverride<IChatClient>.Borrow(chat, "test", "local", "test.chat")
-        } };
+        } } };
         var (runtime, _) = await CreateTransportRuntimeAsync(definition, runtimeDefault: null);
         var events = new List<MessageTurnErrorEvent>();
         using var subscription = runtime.Subscribe<MessageTurnErrorEvent>(events.Add);
@@ -1116,17 +1116,17 @@ public sealed class RealtimeAgentModelTurnTests : AgentTestBase
         var config = new AgentConfig { Name = "transport-agent" };
         if (chat is not null)
         {
-            config.Clients = config.Clients with { Chat = new ChatClientConfig
+            config = config with { Clients = config.Clients with { Chat = new ChatClientConfig
             {
                 Override = ClientOverride<IChatClient>.Borrow(chat, "test", "local", "test.chat")
-            } };
+            } } };
         }
 
-        config.Clients = config.Clients with { Realtime = new RealtimeClientConfig
+        config = config with { Clients = config.Clients with { Realtime = new RealtimeClientConfig
         {
             Override = ClientOverride<IRealtimeClient>.Borrow(
                 new FakeRealtimeClient(session), "test", "local", "test.realtime")
-        } };
+        } } };
         return config;
     }
 

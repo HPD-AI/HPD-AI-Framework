@@ -16,13 +16,13 @@ namespace HPD.Agent.Tests.Core;
 public sealed class ProcessLocalDefinitionTests
 {
     [Fact]
-    public void Clone_CopiesDataDeeply_AndKeepsProcessLocalMembersByReference()
+    public void With_CopiesTheDefinition_AndKeepsProcessLocalMembersByReference()
     {
         var parts = new Parts();
         var source = parts.CreateDefinition(chatOverride: ClientOverride<IChatClient>.Borrow(parts.Client, "test", "local", "test.chat"));
-        source.Collapsing = source.Collapsing with { NeverCollapse = source.Collapsing.NeverCollapse.Add("Kept") };
+        source = source with { Collapsing = source.Collapsing with { NeverCollapse = source.Collapsing.NeverCollapse.Add("Kept") } };
 
-        var copy = source.Clone();
+        var copy = source with { Name = "copy" };
 
         // The family configurations are immutable records: the copy shares them, process-local parts and all.
         Assert.Same(source.Clients.Chat, copy.Clients.Chat);
@@ -30,10 +30,9 @@ public sealed class ProcessLocalDefinitionTests
         Assert.Equal(source.Clients.Chat.Middleware, copy.Clients.Chat.Middleware);
         Assert.Same(source.Clients.Chat.ConfigureOptions, copy.Clients.Chat.ConfigureOptions);
         Assert.Equal(source.Functions, copy.Functions);
-        Assert.NotSame(source.Functions, copy.Functions);
         var sourceHarness = source.ToolHarnesses.Single(reference => reference.Instance is CounterHarness);
         var copiedHarness = copy.ToolHarnesses.Single(reference => reference.Instance is CounterHarness);
-        Assert.NotSame(sourceHarness, copiedHarness);
+        Assert.Same(sourceHarness, copiedHarness);
         Assert.Same(sourceHarness.Instance, copiedHarness.Instance);
         Assert.Same(
             source.ToolHarnesses.Single(reference => reference.Instance is WebSearchTools).Instance,
@@ -43,16 +42,16 @@ public sealed class ProcessLocalDefinitionTests
         Assert.Same(source.Privacy!.ExternalPIIDetector, copy.Privacy!.ExternalPIIDetector);
         Assert.Contains("Kept", copy.Collapsing.NeverCollapse);
         Assert.Equal(source.Permissions!.Overrides, copy.Permissions!.Overrides);
-        Assert.NotSame(source.Permissions.Overrides, copy.Permissions.Overrides);
+        Assert.Equal("worker", source.Name);
     }
 
-    public static TheoryData<string, Action<AgentConfig>> ProcessLocalMembers() => new()
+    public static TheoryData<string, Func<AgentConfig, AgentConfig>> ProcessLocalMembers() => new()
     {
-        { "clients.Chat.override", config => config.UpdateChatClientConfig(c => c with { Override = ClientOverride<IChatClient>.Borrow(new FakeChatClient()) }) },
-        { "clients.Chat.middleware[0]", config => config.UpdateChatClientConfig(c => c with { Middleware = c.Middleware.Add(static (client, _) => client) }) },
-        { "clients.Chat.configureOptions", config => config.UpdateChatClientConfig(c => c with { ConfigureOptions = static _ => { } }) },
-        { "clients.TextToSpeech.middleware[0]", config => config.UpdateClientConfig<TextToSpeechClientConfig>(ProviderClientFamily.TextToSpeech, c => c with { Middleware = c.Middleware.Add(static (client, _) => client) }) },
-        { "clients.Chat.provider.authentication", config => config.UpdateChatClientConfig(c => c with
+        { "clients.Chat.override", config => config.WithChatClientConfig(c => c with { Override = ClientOverride<IChatClient>.Borrow(new FakeChatClient()) }) },
+        { "clients.Chat.middleware[0]", config => config.WithChatClientConfig(c => c with { Middleware = c.Middleware.Add(static (client, _) => client) }) },
+        { "clients.Chat.configureOptions", config => config.WithChatClientConfig(c => c with { ConfigureOptions = static _ => { } }) },
+        { "clients.TextToSpeech.middleware[0]", config => config.WithClientConfig<TextToSpeechClientConfig>(ProviderClientFamily.TextToSpeech, c => c with { Middleware = c.Middleware.Add(static (client, _) => client) }) },
+        { "clients.Chat.provider.authentication", config => config.WithChatClientConfig(c => c with
             {
                 Provider = new ProviderReference
                 {
@@ -60,7 +59,7 @@ public sealed class ProcessLocalDefinitionTests
                     Authentication = new ExplicitApiKeyProviderAuthentication { RuntimeRegistrationName = "runtime:opaque" }
                 }
             }) },
-        { "providerProfiles[0].clients.Chat.override", config => config.ProviderProfiles.Add(new AgentProviderBackendProfile
+        { "providerProfiles[0].clients.Chat.override", config => config with { ProviderProfiles = config.ProviderProfiles.Add(new AgentProviderBackendProfile
             {
                 ProviderKey = "test",
                 BackendKey = "local",
@@ -68,28 +67,28 @@ public sealed class ProcessLocalDefinitionTests
                 {
                     Chat = new ChatClientConfig { Override = ClientOverride<IChatClient>.Borrow(new FakeChatClient()) }
                 }
-            }) },
-        { "functions[0]", config => config.Functions.Add(NativeFunction(() => "native")) },
-        { "toolHarnesses[0].instance", config => config.ToolHarnesses.Add(new ToolHarnessReference { Name = nameof(CounterHarness), Instance = new CounterHarness() }) },
-        { "toolHarnesses[0].context", config => config.ToolHarnesses.Add(new ToolHarnessReference { Name = nameof(CounterHarness), Context = new OpaqueMetadata() }) },
-        { "toolHarnesses[0].dependencies[0]", config => config.ToolHarnesses.Add(new ToolHarnessReference
+            }) }},
+        { "functions[0]", config => config with { Functions = config.Functions.Add(NativeFunction(() => "native")) }},
+        { "toolHarnesses[0].instance", config => config with { ToolHarnesses = config.ToolHarnesses.Add(new ToolHarnessReference { Name = nameof(CounterHarness), Instance = new CounterHarness() }) }},
+        { "toolHarnesses[0].context", config => config with { ToolHarnesses = config.ToolHarnesses.Add(new ToolHarnessReference { Name = nameof(CounterHarness), Context = new OpaqueMetadata() }) }},
+        { "toolHarnesses[0].dependencies[0]", config => config with { ToolHarnesses = config.ToolHarnesses.Add(new ToolHarnessReference
             {
                 Name = nameof(CounterHarness),
                 Dependencies = new Dictionary<Type, object> { [typeof(string)] = "dependency" }
-            }) },
-        { "toolHarnesses[0].middlewareOverrides[0]", config => config.ToolHarnesses.Add(new ToolHarnessReference
+            }) }},
+        { "toolHarnesses[0].middlewareOverrides[0]", config => config with { ToolHarnesses = config.ToolHarnesses.Add(new ToolHarnessReference
             {
                 Name = nameof(CounterHarness),
                 MiddlewareOverrides = new Dictionary<Type, ToolHarnessMiddlewareFactory>
                 {
                     [typeof(object)] = static _ => throw new NotSupportedException()
                 }
-            }) },
-        { "resilience.functionRetryStrategy", config => (config.Resilience ??= new()).FunctionRetryStrategy = static (_, _, _) => Task.FromResult<TimeSpan?>(null) },
-        { "resilience.modelRetryStrategy", config => (config.Resilience ??= new()).ModelRetryStrategy = static (_, _, _) => Task.FromResult<TimeSpan?>(null) },
-        { "privacy.externalPIIDetector", config => (config.Privacy ??= new()).ExternalPIIDetector = static (_, _) => Task.FromResult<IEnumerable<PIIMatch>>([]) },
-        { "imageHandling.strategy", config => config.ImageHandling = new HPD.Agent.Middleware.Image.ImageHandlingConfig { Strategy = new HPD.Agent.Middleware.Image.PassThroughImageStrategy() } },
-        { "compaction.forkCompaction.strategy.summarizer.override", config => config.Compaction = new CompactionConfig
+            }) }},
+        { "resilience.functionRetryStrategy", config => config with { Resilience = (config.Resilience ?? new()) with { FunctionRetryStrategy = static (_, _, _) => Task.FromResult<TimeSpan?>(null) } } },
+        { "resilience.modelRetryStrategy", config => config with { Resilience = (config.Resilience ?? new()) with { ModelRetryStrategy = static (_, _, _) => Task.FromResult<TimeSpan?>(null) } } },
+        { "privacy.externalPIIDetector", config => config with { Privacy = (config.Privacy ?? new()) with { ExternalPIIDetector = static (_, _) => Task.FromResult<IEnumerable<PIIMatch>>([]) } } },
+        { "imageHandling.strategy", config => config with { ImageHandling = new HPD.Agent.Middleware.Image.ImageHandlingConfig { Strategy = new HPD.Agent.Middleware.Image.PassThroughImageStrategy() } }},
+        { "compaction.forkCompaction.strategy.summarizer.override", config => config with { Compaction = new CompactionConfig
             {
                 ForkCompaction = new CompactionSpecification
                 {
@@ -99,15 +98,15 @@ public sealed class ProcessLocalDefinitionTests
                         Summarizer = new ChatClientConfig { Override = ClientOverride<IChatClient>.Borrow(new FakeChatClient()) }
                     }
                 }
-            } }
+            } }}
     };
 
     [Theory]
     [MemberData(nameof(ProcessLocalMembers))]
-    public void ToPortable_AndSerialization_RefuseAProcessLocalMember_NamingItsPath(string path, Action<AgentConfig> set)
+    public void ToPortable_AndSerialization_RefuseAProcessLocalMember_NamingItsPath(string path, Func<AgentConfig, AgentConfig> set)
     {
         var config = new AgentConfig { Name = "local" };
-        set(config);
+        config = set(config);
 
         var portable = Assert.Throws<AgentRunConfigurationException>(() => config.ToPortable());
         var serialized = Assert.Throws<AgentRunConfigurationException>(() => HpdAgentConfigSerializer.Serialize(config));
@@ -119,7 +118,7 @@ public sealed class ProcessLocalDefinitionTests
     }
 
     [Fact]
-    public void ToPortable_CopiesADefinitionWithoutProcessLocalMembers()
+    public void ToPortable_ReturnsADefinitionWithoutProcessLocalMembers_AsItIs()
     {
         var config = new AgentConfig
         {
@@ -130,7 +129,7 @@ public sealed class ProcessLocalDefinitionTests
 
         var portable = config.ToPortable();
 
-        Assert.NotSame(config, portable);
+        Assert.Same(config, portable);
         Assert.Equal("test", portable.Clients.Chat!.Provider!.Key);
         Assert.NotNull(portable.Resilience!.Retry);
     }
@@ -296,14 +295,14 @@ public sealed class ProcessLocalDefinitionTests
             .DisablePermissionFor("Read")
             .RequirePermissionFor("Write")
             .ClearPermissionOverride("Write");
-        config.Permissions!.Set(new PermissionOverrideSelector("Portfolio", "submit", "function/Portfolio/action/submit"), true);
+        config = config with { Permissions = config.Permissions!.With(new PermissionOverrideSelector("Portfolio", "submit", "function/Portfolio/action/submit"), true) };
 
         var json = HpdAgentConfigSerializer.Serialize(config);
         var restored = HpdAgentConfigSerializer.Deserialize(json)!;
 
         Assert.Contains("\"permissions\"", json, StringComparison.Ordinal);
-        Assert.Equal(config.Permissions.Overrides, restored.Permissions!.Overrides);
-        Assert.Equal(3, restored.Permissions.Overrides.Count);
+        Assert.Equal(config.Permissions.Overrides.ToArray(), restored.Permissions!.Overrides.ToArray());
+        Assert.Equal(3, restored.Permissions.Overrides.Length);
         Assert.Equal(
             true,
             PermissionOverrideRegistry.Resolve(restored.Permissions.Overrides, new PermissionOverrideSelector("Delete", null, "function/Delete")));
@@ -415,10 +414,10 @@ public sealed class ProcessLocalDefinitionTests
                     Interlocked.Increment(ref NativeCalls);
                     return "native";
                 })).WithToolHarness(Harness).WithFunctionRetryStrategy(RetryStrategy).WithModelRetryStrategy(RetryStrategy).WithExternalPIIDetector(PIIDetector).WithTavilyWebSearch(tavily => tavily.WithApiKeySecret("Tavily:TestKey")).RequirePermissionFor("Native");
-            builder.ClearPermissionOverride("Native");
-            builder.DisablePermissionFor("Native");
+            builder = builder.ClearPermissionOverride("Native");
+            builder = builder.DisablePermissionFor("Native");
             if (chatOverride is not null)
-                builder.UpdateChatClientConfig(c => c with { Override = chatOverride });
+                builder = builder.WithChatClientConfig(c => c with { Override = chatOverride });
             return builder;
         }
 
