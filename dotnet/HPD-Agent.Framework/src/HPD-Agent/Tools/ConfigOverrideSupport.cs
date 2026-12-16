@@ -54,6 +54,21 @@ public static class ConfigOverrideSupport
         return higher;
     }
 
+    /// <summary>
+    /// Narrow for an enum setting whose members are declared from the loosest to the strictest: <paramref name="higher"/> must not
+    /// be looser than <paramref name="lower"/>, so a denial set beneath cannot be lifted.
+    /// </summary>
+    public static T NarrowEnum<T>(T lower, T higher, string path, string lowerLayer, string higherLayer) where T : struct, Enum
+    {
+        if (Comparer<T>.Default.Compare(higher, lower) < 0)
+            throw Error("override_narrow_violation", path, $"{path} would drop \"{lower}\" set by {lowerLayer}; {higherLayer} must keep it.");
+        return higher;
+    }
+
+    /// <summary>A reset returns a member to the definition, which would loosen a Narrow or Subset member a lower layer gave.</summary>
+    public static void RefuseReset(string path, string lowerLayer, string higherLayer)
+        => throw Error("override_narrow_violation", path, $"{path} would drop what {lowerLayer} set; {higherLayer} cannot reset a member that only tightens.");
+
     /// <summary>Returns <paramref name="higher"/> when every item is in <paramref name="lower"/>.</summary>
     public static ImmutableArray<T> Subset<T>(ImmutableArray<T> lower, ImmutableArray<T> higher, string path, string lowerLayer, string higherLayer)
     {

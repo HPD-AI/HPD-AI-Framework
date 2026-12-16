@@ -195,7 +195,7 @@ public sealed class AgentInputCodec
                     ? propagationElement.Deserialize(AgentEventJsonContext.Default.SubAgentClientPropagation)
                     : SubAgentClientPropagation.DirectChildren;
                 var child = AgentRunConfigSnapshot.Promote(
-                    decoded, propagation, target, clientInheritance);
+                    decoded, ProviderComposition, propagation, target, clientInheritance);
                 if (childEntry.TryGetProperty("propagationScopes", out var scopes))
                     child.PropagationScopes = scopes.Deserialize(
                         AgentEventJsonContext.Default.ListSubAgentClientPropagationScope) ?? [];

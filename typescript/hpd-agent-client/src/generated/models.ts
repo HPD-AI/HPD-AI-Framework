@@ -18427,17 +18427,18 @@ export interface InlineSubAgentRunConfigCollectionItem {
 }
 
 export interface InlineSubAgentRunConfigCollectionItemClientInheritance {
-  chat?: number | null;
-  realtime?: number | null;
-  imageGeneration?: number | null;
-  embeddings?: number | null;
-  textToSpeech?: number | null;
-  speechToText?: number | null;
-  hostedFiles?: number | null;
-  voiceActivityDetection?: number | null;
-  endOfTurnDetection?: number | null;
-  decision?: number | null;
-  modelCatalog?: number | null;
+  chat?: "inheritResolved" | "useOwn" | "fallbackToParent" | null;
+  textToSpeech?: "inheritResolved" | "useOwn" | "fallbackToParent" | null;
+  speechToText?: "inheritResolved" | "useOwn" | "fallbackToParent" | null;
+  realtime?: "inheritResolved" | "useOwn" | "fallbackToParent" | null;
+  imageGeneration?: "inheritResolved" | "useOwn" | "fallbackToParent" | null;
+  embeddings?: "inheritResolved" | "useOwn" | "fallbackToParent" | null;
+  hostedFiles?: "inheritResolved" | "useOwn" | "fallbackToParent" | null;
+  voiceActivityDetection?: "inheritResolved" | "useOwn" | "fallbackToParent" | null;
+  endOfTurnDetection?: "inheritResolved" | "useOwn" | "fallbackToParent" | null;
+  decision?: "inheritResolved" | "useOwn" | "fallbackToParent" | null;
+  modelCatalog?: "inheritResolved" | "useOwn" | "fallbackToParent" | null;
+  resets?: Array<string> | null;
 }
 
 export interface InlineSubAgentRunConfigCollectionItemClientPropagationAnyOf0 {
@@ -19107,14 +19108,14 @@ export interface InlineSubAgentRunConfigCollectionItemContext {
 
 export interface InlineSubAgentRunConfigCollectionItemDescendantDefaults {
   allowUserQuestions?: boolean | null;
-  harnesses?: Array<InlineSubAgentRunConfigCollectionItemDescendantDefaultsHarnessesItem> | null;
-  toolOutputs?: InlineSubAgentRunConfigCollectionItemDescendantDefaultsToolOutputs | null;
-  context?: InlineSubAgentRunConfigCollectionItemDescendantDefaultsContext | null;
   collapsing?: InlineSubAgentRunConfigCollectionItemDescendantDefaultsCollapsing | null;
-  toolGraph?: InlineSubAgentRunConfigCollectionItemDescendantDefaultsToolGraph | null;
   compaction?: InlineSubAgentRunConfigCollectionItemDescendantDefaultsCompaction | null;
+  context?: InlineSubAgentRunConfigCollectionItemDescendantDefaultsContext | null;
   handoffCompaction?: InlineSubAgentRunConfigCollectionItemDescendantDefaultsHandoffCompaction | null;
+  harnesses?: Array<unknown> | null;
   security?: InlineSubAgentRunConfigCollectionItemDescendantDefaultsSecurity | null;
+  toolGraph?: InlineSubAgentRunConfigCollectionItemDescendantDefaultsToolGraph | null;
+  toolOutputs?: InlineSubAgentRunConfigCollectionItemDescendantDefaultsToolOutputs | null;
 }
 
 export interface InlineSubAgentRunConfigCollectionItemDescendantDefaultsCollapsing {
@@ -19302,128 +19303,6 @@ export interface InlineSubAgentRunConfigCollectionItemDescendantDefaultsContext 
 }
 
 export interface InlineSubAgentRunConfigCollectionItemDescendantDefaultsHandoffCompaction {
-  point: InlineSubAgentRunConfigCollectionItemDescendantDefaultsHandoffCompactionPointAnyOf0 | InlineSubAgentRunConfigCollectionItemDescendantDefaultsHandoffCompactionPointAnyOf1 | InlineSubAgentRunConfigCollectionItemDescendantDefaultsHandoffCompactionPointAnyOf2;
-  preservation?: InlineSubAgentRunConfigCollectionItemDescendantDefaultsHandoffCompactionPreservationAnyOf0 | InlineSubAgentRunConfigCollectionItemDescendantDefaultsHandoffCompactionPreservationAnyOf1 | InlineSubAgentRunConfigCollectionItemDescendantDefaultsHandoffCompactionPreservationAnyOf2 | null;
-  toolResults?: InlineSubAgentRunConfigCollectionItemDescendantDefaultsHandoffCompactionToolResults | null;
-  strategy: InlineSubAgentRunConfigCollectionItemDescendantDefaultsHandoffCompactionStrategyAnyOf0 | InlineSubAgentRunConfigCollectionItemDescendantDefaultsHandoffCompactionStrategyAnyOf1;
-}
-
-export interface InlineSubAgentRunConfigCollectionItemDescendantDefaultsHandoffCompactionPointAnyOf0 {
-  $type?: "currentHead" | null;
-}
-
-export interface InlineSubAgentRunConfigCollectionItemDescendantDefaultsHandoffCompactionPointAnyOf1 {
-  $type?: "message" | null;
-  messageId: string;
-}
-
-export interface InlineSubAgentRunConfigCollectionItemDescendantDefaultsHandoffCompactionPointAnyOf2 {
-  $type?: "turn" | null;
-  turnId: string;
-}
-
-export interface InlineSubAgentRunConfigCollectionItemDescendantDefaultsHandoffCompactionPreservationAnyOf0 {
-  $type?: "none" | null;
-}
-
-export interface InlineSubAgentRunConfigCollectionItemDescendantDefaultsHandoffCompactionPreservationAnyOf1 {
-  $type?: "previousTurns" | null;
-  count: number;
-  recentToolCallGroups?: number | null;
-}
-
-export interface InlineSubAgentRunConfigCollectionItemDescendantDefaultsHandoffCompactionPreservationAnyOf2 {
-  $type?: "previousUserMessages" | null;
-  limit: InlineSubAgentRunConfigCollectionItemDescendantDefaultsHandoffCompactionPreservationAnyOf2LimitAnyOf0 | InlineSubAgentRunConfigCollectionItemDescendantDefaultsHandoffCompactionPreservationAnyOf2LimitAnyOf1;
-}
-
-export interface InlineSubAgentRunConfigCollectionItemDescendantDefaultsHandoffCompactionPreservationAnyOf2LimitAnyOf0 {
-  $type?: "count" | null;
-  count: number;
-}
-
-export interface InlineSubAgentRunConfigCollectionItemDescendantDefaultsHandoffCompactionPreservationAnyOf2LimitAnyOf1 {
-  $type?: "tokenBudget" | null;
-  tokens: number;
-}
-
-export interface InlineSubAgentRunConfigCollectionItemDescendantDefaultsHandoffCompactionStrategyAnyOf0 {
-  $type?: "removal" | null;
-}
-
-export interface InlineSubAgentRunConfigCollectionItemDescendantDefaultsHandoffCompactionStrategyAnyOf1 {
-  $type?: "summarizing" | null;
-  summarizer?: InlineSubAgentRunConfigCollectionItemDescendantDefaultsHandoffCompactionStrategyAnyOf1Summarizer | null;
-  instructions?: string | null;
-  evidence?: InlineSubAgentRunConfigCollectionItemDescendantDefaultsHandoffCompactionStrategyAnyOf1Evidence | null;
-}
-
-export interface InlineSubAgentRunConfigCollectionItemDescendantDefaultsHandoffCompactionStrategyAnyOf1Evidence {
-  includeToolCalls?: boolean | null;
-  includeToolResults?: boolean | null;
-  includeErrors?: boolean | null;
-  maxContentCharacters?: number | null;
-  maxEvidenceCharacters?: number | null;
-}
-
-export interface InlineSubAgentRunConfigCollectionItemDescendantDefaultsHandoffCompactionStrategyAnyOf1Summarizer {
-  temperature?: number | null;
-  topP?: number | null;
-  topK?: number | null;
-  maxOutputTokens?: number | null;
-  frequencyPenalty?: number | null;
-  presencePenalty?: number | null;
-  seed?: number | null;
-  stopSequences?: Array<string> | null;
-  reasoning?: InlineSubAgentRunConfigCollectionItemDescendantDefaultsHandoffCompactionStrategyAnyOf1SummarizerReasoning | null;
-  provider?: InlineSubAgentRunConfigCollectionItemDescendantDefaultsHandoffCompactionStrategyAnyOf1SummarizerProvider | null;
-  modelName?: string | null;
-  endpoint?: string | null;
-  customHeaders?: Record<string, string> | null;
-}
-
-export interface InlineSubAgentRunConfigCollectionItemDescendantDefaultsHandoffCompactionStrategyAnyOf1SummarizerProvider {
-  key: string;
-  backend?: string | null;
-  authentication?: InlineSubAgentRunConfigCollectionItemDescendantDefaultsHandoffCompactionStrategyAnyOf1SummarizerProviderAuthenticationAnyOf0 | InlineSubAgentRunConfigCollectionItemDescendantDefaultsHandoffCompactionStrategyAnyOf1SummarizerProviderAuthenticationAnyOf1 | InlineSubAgentRunConfigCollectionItemDescendantDefaultsHandoffCompactionStrategyAnyOf1SummarizerProviderAuthenticationAnyOf2 | InlineSubAgentRunConfigCollectionItemDescendantDefaultsHandoffCompactionStrategyAnyOf1SummarizerProviderAuthenticationAnyOf3 | null;
-}
-
-export interface InlineSubAgentRunConfigCollectionItemDescendantDefaultsHandoffCompactionStrategyAnyOf1SummarizerProviderAuthenticationAnyOf0 {
-  type: "api-key";
-  secretKey: string;
-}
-
-export interface InlineSubAgentRunConfigCollectionItemDescendantDefaultsHandoffCompactionStrategyAnyOf1SummarizerProviderAuthenticationAnyOf1 {
-  type: "oauth";
-  accountId: string;
-  scopes?: Array<string> | null;
-  authorizationProfile?: string | null;
-  storeKey?: string | null;
-}
-
-export interface InlineSubAgentRunConfigCollectionItemDescendantDefaultsHandoffCompactionStrategyAnyOf1SummarizerProviderAuthenticationAnyOf2 {
-  type: "external-identity";
-  credentialName: string;
-}
-
-export interface InlineSubAgentRunConfigCollectionItemDescendantDefaultsHandoffCompactionStrategyAnyOf1SummarizerProviderAuthenticationAnyOf3 {
-  type: "anonymous";
-}
-
-export interface InlineSubAgentRunConfigCollectionItemDescendantDefaultsHandoffCompactionStrategyAnyOf1SummarizerReasoning {
-  effort?: number | null;
-  output?: number | null;
-}
-
-export interface InlineSubAgentRunConfigCollectionItemDescendantDefaultsHandoffCompactionToolResults {
-  recentToolCallGroups?: number | null;
-  maxResultTokens?: number | null;
-}
-
-export interface InlineSubAgentRunConfigCollectionItemDescendantDefaultsHarnessesItem {
-  name?: string | null;
-  config?: unknown;
-  resets?: Array<string> | null;
 }
 
 export interface InlineSubAgentRunConfigCollectionItemDescendantDefaultsSecurity {

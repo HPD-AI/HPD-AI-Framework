@@ -141,7 +141,7 @@ public sealed class AgentDecisionClientFamilyTests
     [Fact]
     public void ChildAgents_FallBackToTheParentsDecisionClient_ByDefault()
     {
-        Assert.Equal(ClientFamilyInheritanceMode.FallbackToParent, new AgentClientInheritance().Decision);
+        Assert.Equal(ClientFamilyInheritanceMode.FallbackToParent, new AgentClientInheritance().For(ProviderClientFamily.Decision));
     }
 
     [Fact]

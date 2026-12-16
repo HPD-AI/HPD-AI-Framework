@@ -74,8 +74,10 @@ public sealed record WorkflowSelector
 /// <remarks>
 /// Settings stack, and the later one wins: the agent's definition, the workflow's settings for all nodes, the node's
 /// settings, then the entries: for all workflows and all nodes, for all workflows and the node, for the workflow and
-/// all nodes, and for the workflow and the node. See <see cref="AgentRunConfig.Layer"/> for how two layers combine.
-/// Workflow run entries preserve an existing sandbox denial and accumulate tool permission overrides.
+/// all nodes, and for the workflow and the node. The six layers fold with <see cref="AgentRunConfig.Layer"/>, so a node and a
+/// subagent given the same layers resolve the same: each setting combines by its own rule (a sandbox denial is kept, tool
+/// permission overrides append) and a layer that would loosen a narrowing setting is an error naming the item and the layer.
+/// A node's <c>resets</c> return settings to the node agent's definition, whatever the workflow-wide settings gave.
 /// The caller's own run settings do not reach a workflow's agents; only these entries do.
 /// </remarks>
 public sealed class WorkflowRunConfig : AgentRunConfig, IAgentFeatureRunConfig
@@ -111,7 +113,8 @@ public sealed class WorkflowRunConfig : AgentRunConfig, IAgentFeatureRunConfig
 internal sealed record NodeRunSettings(
     AgentRunConfig Config,
     IReadOnlyList<SubAgentRunConfig>? SubAgents,
-    AgentClientInheritance? ClientInheritance);
+    AgentClientInheritance? ClientInheritance,
+    string Name);
 
 /// <summary>The run settings of one workflow run, resolved for each node when it starts.</summary>
 /// <param name="Inherited">The entries as given, which workflows called from inside this one read too.</param>
@@ -131,8 +134,10 @@ internal sealed record WorkflowRunSettings(
         bool direct)
     {
         var entries = new Dictionary<(bool Named, string? Node), NodeRunSettings>();
+        var position = -1;
         foreach (var entry in (features ?? []).OfType<WorkflowRunConfig>())
         {
+            position++;
             if (entry.Workflow.Id is { } id && !registered.Contains(id))
                 throw new ArgumentException($"A run config names workflow '{id}', which is not registered.");
             var named = entry.Workflow != WorkflowSelector.All;
@@ -146,7 +151,7 @@ internal sealed record WorkflowRunSettings(
             }
 
             var settings = new NodeRunSettings(
-                AgentRunConfig.Layer(entry), entry.SubAgents?.ToArray(), entry.ClientInheritance);
+                AgentRunConfig.Layer(entry), entry.SubAgents?.ToArray(), entry.ClientInheritance, $"workflowRunConfigs[{position}]");
             if (!entries.TryAdd((named, entry.Target.NodeId), settings))
             {
                 throw new ArgumentException(
@@ -164,39 +169,37 @@ internal sealed record WorkflowRunSettings(
             nodes[node] = new NodeRunSettings(
                 LayerNodeRunConfig(workflow.Run, plan.Run, layers),
                 layers.Select(layer => layer.SubAgents).LastOrDefault(subAgents => subAgents is not null),
-                layers.Select(layer => layer.ClientInheritance).LastOrDefault(inheritance => inheritance is not null));
+                LayerInheritance(layers),
+                $"node '{node}'");
         }
 
         return new WorkflowRunSettings(nodes, features?.ToArray());
     }
 
+    // The layers fold in order, so a family a more specific entry gives replaces the one beneath it, in either direction.
+    private static AgentClientInheritance? LayerInheritance(IReadOnlyList<NodeRunSettings> entries)
+    {
+        AgentClientInheritance? result = null;
+        string? below = null;
+        foreach (var entry in entries)
+        {
+            if (entry.ClientInheritance is not { } inheritance)
+                continue;
+            result = result is null ? inheritance : AgentClientInheritance.Layer(result, inheritance, below!, entry.Name, "clientInheritance");
+            below = below is null ? entry.Name : $"the run configs before {entry.Name}";
+        }
+
+        return result;
+    }
+
+    // Definition, workflow settings for all nodes, the node, then the entries: one fold, so every setting combines by its own rule.
     private static AgentRunConfig LayerNodeRunConfig(
         AgentRunConfig? workflow,
         AgentRunConfig? node,
-        IReadOnlyList<NodeRunSettings> entries)
-    {
-        var defaults = AgentRunConfig.Layer(workflow, node);
-        var overrides = AgentRunConfig.Layer([.. entries.Select(entry => entry.Config)]);
-        var config = AgentRunConfig.Layer(workflow, node, overrides);
-        var security = defaults.EffectiveSecurity();
-        foreach (var entry in entries)
-        {
-            // Every entry that assigns security merges, auto-approval included: an entry's approval policy wins, but
-            // it never lifts a sandbox denial or drops the permission overrides beneath it.
-            if (entry.Config.Security is null)
-                continue;
-
-            var next = entry.Config.EffectiveSecurity();
-            security = next with
-            {
-                Sandbox = security.Sandbox.Escape == AgentSandboxEscapePolicy.Deny ? security.Sandbox : next.Sandbox,
-                PermissionOverrides = next.PermissionOverrides.Length > 0
-                    ? security.PermissionOverrides.AddRange(next.PermissionOverrides)
-                    : security.PermissionOverrides
-            };
-            config.Security = AgentSecuritySettingsOverrides.FromDefinition(security);
-        }
-
-        return config;
-    }
+        IReadOnlyList<NodeRunSettings> entries) =>
+        AgentRunConfig.LayerInto(
+            new AgentRunConfig(),
+            composition: null,
+            ["the workflow's run config for all nodes", "the node's run config", .. entries.Select(entry => entry.Name)],
+            [workflow, node, .. entries.Select(entry => entry.Config)]);
 }

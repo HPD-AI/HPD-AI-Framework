@@ -33,7 +33,7 @@ public sealed class HarnessConfigurationTests
     [Theory]
     [InlineData(HpdConfigFormat.Json)]
     [InlineData(HpdConfigFormat.Yaml)]
-    public async Task RunOverrides_RoundTrip_AndResetUsesLibraryBaseline(HpdConfigFormat format)
+    public async Task RunOverrides_RoundTrip_AndResetRestoresTheDefinition(HpdConfigFormat format)
     {
         await using var agent = await Builder().WithToolHarness<ConfiguredHarness>(options =>
             options.Configure(new HarnessTestSettings { MaxItems = 20 })).BuildAgentAsync();
@@ -41,7 +41,29 @@ public sealed class HarnessConfigurationTests
         original.Harnesses.For<ConfiguredHarness>().Override(new HarnessTestSettingsOverrides(), "/maxItems");
         var document = HpdAgentConfigSerializer.Serialize(original, format);
         var loaded = HpdAgentConfigSerializer.DeserializeRunConfig(document, format)!;
-        Assert.Equal("10:library", await Invoke(agent, agent.CaptureRunConfig(loaded)));
+        // The agent's configured value, not the library default of 10: a reset restores the definition.
+        Assert.Equal("20:library", await Invoke(agent, agent.CaptureRunConfig(loaded)));
+    }
+
+    [Fact]
+    public async Task Reset_UndoesAnEarlierLayerAndRestoresTheDefinitionNotTheLibraryDefault()
+    {
+        await using var agent = await Builder().WithToolHarness<ConfiguredHarness>(options =>
+            options.Configure(new HarnessTestSettings { MaxItems = 20 })).BuildAgentAsync();
+        var run = new AgentRunConfig
+        {
+            HarnessOverrideLayers = [[HarnessOverride(new HarnessTestSettingsOverrides { MaxItems = 3 })]]
+        };
+        run.Harnesses.For<ConfiguredHarness>().Override(new HarnessTestSettingsOverrides(), "/maxItems");
+
+        Assert.Equal("20:library", await Invoke(agent, agent.CaptureRunConfig(run)));
+    }
+
+    private static HarnessRunOverride HarnessOverride(HarnessTestSettingsOverrides config)
+    {
+        var list = new List<HarnessRunOverride>();
+        list.For<ConfiguredHarness>().Override(config);
+        return list.Single();
     }
 
     [Theory]

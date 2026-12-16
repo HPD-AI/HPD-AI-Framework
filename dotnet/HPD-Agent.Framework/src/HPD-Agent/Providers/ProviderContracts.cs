@@ -167,8 +167,10 @@ public enum ProviderClientFamily
     /// <summary>Provider-hosted file operations.</summary>
     HostedFiles,
     /// <summary>Voice-activity detection.</summary>
+    [FamilyDefault(ClientFamilyInheritanceMode.UseOwn)]
     VoiceActivityDetection,
     /// <summary>Semantic end-of-turn detection.</summary>
+    [FamilyDefault(ClientFamilyInheritanceMode.UseOwn)]
     EndOfTurnDetection,
     /// <summary>Closed-form decisions: probabilities over yes/no, choice and score questions.</summary>
     Decision,

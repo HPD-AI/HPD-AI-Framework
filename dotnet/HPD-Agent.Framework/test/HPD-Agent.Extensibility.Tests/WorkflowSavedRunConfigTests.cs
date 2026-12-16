@@ -1,3 +1,4 @@
+using HPD.Agent.Providers;
 using System.Text.Json;
 using HPD.Agent;
 using HPD.Agent.Workflows;
@@ -121,7 +122,7 @@ public sealed class WorkflowSavedRunConfigTests : IDisposable
 
         Assert.Equal("write", entry.Target.NodeId);
         Assert.Equal(0.4f, (float)entry.Clients.Chat.GetValueOrDefault()!.Temperature.GetValueOrDefault()!);
-        Assert.Equal(ClientFamilyInheritanceMode.UseOwn, entry.ClientInheritance!.Chat);
-        Assert.Equal(new AgentClientInheritance().Realtime, entry.ClientInheritance.Realtime);
+        Assert.Equal(ClientFamilyInheritanceMode.UseOwn, entry.ClientInheritance!.For(ProviderClientFamily.Chat));
+        Assert.Equal(new AgentClientInheritance().For(ProviderClientFamily.Realtime), entry.ClientInheritance.For(ProviderClientFamily.Realtime));
     }
 }

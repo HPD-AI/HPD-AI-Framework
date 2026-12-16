@@ -546,6 +546,8 @@ public class HPDToolSourceGenerator : IIncrementalGenerator
         }
         if (settingsRoots.Count > 0)
             context.AddSource("HPD.Agent.Generated.HarnessSettings.g.cs", HarnessConfigurationEmitter.Generate(settingsRoots, compilation.Assembly));
+        if (RunStructureEmitter.Generate(compilation.Assembly) is { } runStructures)
+            context.AddSource("HPD.Agent.Generated.RunStructures.g.cs", runStructures);
 
         // Report diagnostics for all ToolHarnesses
         foreach (var ToolHarness in ToolHarnessGroups)

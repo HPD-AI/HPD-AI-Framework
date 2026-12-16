@@ -232,9 +232,9 @@ public sealed class SubAgentCreationCrashRecoveryTests
             session, thread, CancellationToken.None, services: services,
             subAgentRunConfigs: [new SubAgentRunConfig
             {
-                Clients = new AgentClientsConfig
+                Clients = new AgentClientsConfigOverrides
                 {
-                    Chat = new ChatClientConfig
+                    Chat = new ChatClientConfigOverrides
                     {
                         Provider = new HPD.Agent.Providers.ProviderReference { Key = "test" },
                         ModelName = "test-model"
@@ -253,9 +253,9 @@ public sealed class SubAgentCreationCrashRecoveryTests
             EventCoordinator = agentContext.EventCoordinator,
             SubAgentRunConfigs = [new SubAgentRunConfig
             {
-                Clients = new AgentClientsConfig
+                Clients = new AgentClientsConfigOverrides
                 {
-                    Chat = new ChatClientConfig
+                    Chat = new ChatClientConfigOverrides
                     {
                         Provider = new HPD.Agent.Providers.ProviderReference { Key = "test" },
                         ModelName = "test-model"

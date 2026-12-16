@@ -173,17 +173,18 @@ public sealed partial class SubAgentRunConfigTests
         submitted.Clear();
         var workerDeclaration = SubAgentRunConfigurations.ResolveExact(worker.Target, catalog)!;
         var reviewerDeclaration = SubAgentRunConfigurations.ResolveExact(reviewer.Target, catalog)!;
-        var workerRun = SubAgentRunConfigurations.Merge(normalized[0], normalized[1], composition);
-        var reviewerRun = SubAgentRunConfigurations.Merge(normalized[0], normalized[2], composition);
+        var workerRun = SubAgentRunConfigurations.Layer(normalized[0], normalized[1], composition);
+        var reviewerRun = SubAgentRunConfigurations.Layer(normalized[0], normalized[2], composition);
 
-        Assert.Equal("worker", workerRun.SystemInstructions!.Append);
+        // An exact entry appends to the shared entry's instructions, as any later run layer does.
+        Assert.Equal("shared\nworker", workerRun.SystemInstructions!.Append);
         Assert.Equal("worker-model", workerRun.Clients.Chat.GetValueOrDefault()!.ModelName.GetValueOrDefault());
-        Assert.Equal("reviewer", reviewerRun.SystemInstructions!.Append);
+        Assert.Equal("shared\nreviewer", reviewerRun.SystemInstructions!.Append);
         Assert.False(reviewerRun.Clients.Chat.IsSpecified);
-        Assert.Equal(ClientFamilyInheritanceMode.UseOwn, reviewerRun.ClientInheritance.Chat);
+        Assert.Equal(ClientFamilyInheritanceMode.UseOwn, reviewerRun.ClientInheritance.For(ProviderClientFamily.Chat));
         Assert.Equal(
             ClientFamilyInheritanceMode.FallbackToParent,
-            workerRun.ClientInheritance.Chat);
+            workerRun.ClientInheritance.For(ProviderClientFamily.Chat));
         Assert.Equal(TestHarnessWorkerIdentity, workerDeclaration.DeclarationIdentity!.CanonicalValue);
         Assert.Equal("coding/reviewer", reviewerDeclaration.Definition.AgentId);
     }

@@ -47,7 +47,7 @@ public sealed class ComposedMiddlewareConfigTests
         var reset = new AgentRunConfig();
         reset.Harnesses.For<ComposedSettingsHarness>().Middleware<ComposedLimitMiddleware>()
             .Override(new ComposedLimitSettingsOverrides(), "/limit");
-        Assert.Equal("15:5", await Invoke(agent, agent.CaptureRunConfig(reset)));
+        Assert.Equal("15:7", await Invoke(agent, agent.CaptureRunConfig(reset)));
     }
 
     [Theory]
@@ -85,7 +85,7 @@ public sealed class ComposedMiddlewareConfigTests
 
         var reset = new AgentRunConfig();
         reset.Middlewares.For<GlobalLimitMiddleware>().Override(new GlobalLimitConfigOverrides(), "/limit");
-        Assert.Equal(5, middleware.Config.For(Context(agent, agent.CaptureRunConfig(reset))).Limit);
+        Assert.Equal(7, middleware.Config.For(Context(agent, agent.CaptureRunConfig(reset))).Limit);
 
         // The instance spans runs; only its configuration varies per run.
         Assert.Same(middleware, agent.Middlewares.OfType<GlobalLimitMiddleware>().Single());

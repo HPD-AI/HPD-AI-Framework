@@ -103,8 +103,11 @@ public sealed record AgentSecuritySettings
 /// <summary>How one agent run treats the host sandbox. The host decides what the sandbox allows.</summary>
 public sealed record AgentSandboxSettings
 {
-    /// <summary>Gets the behavior when an operation needs more than the sandbox allows.</summary>
-    [RunOverridable]
+    /// <summary>
+    /// Gets the behavior when an operation needs more than the sandbox allows. Declared from loosest to strictest, so a run can deny
+    /// an escape the definition or a lower layer asks about and can never turn a denial back into a question.
+    /// </summary>
+    [RunOverridable(Combine.Narrow)]
     public AgentSandboxEscapePolicy Escape { get; init; } = AgentSandboxEscapePolicy.Ask;
 }
 
@@ -139,12 +142,14 @@ public sealed record AgentSandboxSettings
 public partial class AgentRunConfig
 {
     /// <summary>Portable overrides for already registered harnesses.</summary>
+    [DescendantDefault]
     public List<HarnessRunOverride> Harnesses { get; set; } = [];
 
     /// <summary>Portable overrides for already registered global middleware, addressed by identity.</summary>
     public List<MiddlewareRunOverride> Middlewares { get; set; } = [];
 
     /// <summary>Gets or sets per-run native tool-output behavior overrides.</summary>
+    [DescendantDefault]
     public ToolOutputConfigOverrides? ToolOutputs { get; set; }
 
     /// <summary>Runtime-only portable layers applied before <see cref="Harnesses"/>.</summary>
@@ -163,6 +168,7 @@ public partial class AgentRunConfig
     /// from <see cref="AgentConfig.AllowUserQuestions"/> is used. The tool must be enabled on
     /// the built agent before a run can expose it.
     /// </summary>
+    [DescendantDefault]
     public bool? AllowUserQuestions { get; set; }
 
     /// <summary>
@@ -176,6 +182,7 @@ public partial class AgentRunConfig
     /// Security controls this run gives. Null means the run chose none; whether a layer chose security is whether it gave it.
     /// Read the effective value, with library defaults for what is not given, from <see cref="EffectiveSecurity"/>.
     /// </summary>
+    [DescendantDefault]
     public AgentSecuritySettingsOverrides? Security { get; set; }
 
     /// <summary>Gets the effective security controls: what <see cref="Security"/> gives over the library defaults.</summary>
@@ -197,6 +204,7 @@ public partial class AgentRunConfig
     public AgentToolsSettingsOverrides? Tools { get; set; }
 
     /// <summary>Gets or sets per-run context values.</summary>
+    [DescendantDefault]
     public AgentContextSettingsOverrides? Context { get; set; }
 
     /// <summary>Opaque workspace selection resolved and authorized by the host.</summary>
@@ -276,6 +284,7 @@ public partial class AgentRunConfig
     /// Per-run compaction overrides: a replacement automatic policy, or null for none. Null here means use the agent's
     /// configured compaction.
     /// </summary>
+    [DescendantDefault]
     public CompactionConfigOverrides? Compaction { get; set; }
 
     /// <summary>Optional Goal action restrictions and policy overrides for this execution.</summary>
@@ -289,6 +298,7 @@ public partial class AgentRunConfig
     /// Gets or sets per-run overrides for container recovery and model-visible history behavior.
     /// Null means use the agent's configured collapsing defaults.
     /// </summary>
+    [DescendantDefault]
     public CollapsingConfigOverrides? Collapsing { get; set; }
 
     #endregion
@@ -299,6 +309,7 @@ public partial class AgentRunConfig
     /// Gets or sets per-run overrides of the agent's ToolGraph limits, approval-wait accounting and excluded tools. Null means use the agent's
     /// <see cref="AgentConfig.ToolGraph"/>; a run of an agent that does not use ToolGraph cannot set it.
     /// </summary>
+    [DescendantDefault]
     public ToolGraphConfigOverrides? ToolGraph { get; set; }
 
     #endregion

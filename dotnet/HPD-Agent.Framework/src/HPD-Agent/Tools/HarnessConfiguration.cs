@@ -51,6 +51,39 @@ public sealed class RunOverridableAttribute(Combine combine = Combine.Replace) :
 [AttributeUsage(AttributeTargets.Class)]
 public sealed class WholeValueAttribute : Attribute;
 
+/// <summary>
+/// Marks a run member that a parent may pass to its descendants. The generator emits <c>SubAgentRunDefaults</c> from every marked
+/// member, with its layering, JSON reader and writer, and JSON schema, so a descendant default is declared once, on the run member.
+/// </summary>
+[AttributeUsage(AttributeTargets.Property)]
+public sealed class DescendantDefaultAttribute : Attribute;
+
+/// <summary>
+/// Marks a partial record whose members are one <see cref="OverrideValue{T}"/> per member of a family enum, all of one value enum.
+/// The generator emits the members, <c>For</c>, <c>With</c>, the layering, the strict JSON reader, the writer and the schema, so a new
+/// family is one enum member. The enum member may carry <see cref="FamilyDefaultAttribute"/>.
+/// </summary>
+[AttributeUsage(AttributeTargets.Class)]
+public sealed class PerFamilyOverridesAttribute(Type familyEnum, Type valueEnum, object defaultValue) : Attribute
+{
+    /// <summary>Gets the value a family holds when no layer gives one and its enum member has no <see cref="FamilyDefaultAttribute"/>.</summary>
+    public object DefaultValue { get; } = defaultValue;
+
+    /// <summary>Gets the enum that lists the families.</summary>
+    public Type FamilyEnum { get; } = familyEnum;
+
+    /// <summary>Gets the enum of the value each family holds.</summary>
+    public Type ValueEnum { get; } = valueEnum;
+}
+
+/// <summary>The value this family holds when no layer gives one, where it differs from the default of the record.</summary>
+[AttributeUsage(AttributeTargets.Field)]
+public sealed class FamilyDefaultAttribute(object value) : Attribute
+{
+    /// <summary>Gets the default value.</summary>
+    public object Value { get; } = value;
+}
+
 /// <summary>Generated assembly evidence for a verified immutable configuration contract.</summary>
 [AttributeUsage(AttributeTargets.Assembly, AllowMultiple = true)]
 public sealed class GeneratedConfigContractAttribute(Type configurationType) : Attribute
@@ -451,7 +484,8 @@ public abstract class ConfigContract
         baseline = target;
     }
 
-    internal JsonElement ApplyRun(JsonElement baseline, JsonElement libraryDefaults, RunOverride input, string path)
+    /// <summary>Applies one run override. A reset restores <paramref name="definition"/>: the value the agent config, the harness declaration or the middleware registration gives, which is the library default where the definition gives none.</summary>
+    internal JsonElement ApplyRun(JsonElement baseline, JsonElement definition, RunOverride input, string path)
     {
         var patch = input.Config ?? JsonSerializer.SerializeToElement(new JsonObject(), HPDJsonContext.Default.JsonObject);
         if (patch.ValueKind != JsonValueKind.Object) throw Error("HarnessConfigInvalidType", path + ".config", "Expected an object.");
@@ -535,7 +569,7 @@ public abstract class ConfigContract
         }
         foreach (var (_, parts) in parsed)
         {
-            var resetPatch = BuildReset(Schema, libraryDefaults, parts, 0);
+            var resetPatch = BuildReset(Schema, definition, parts, 0);
             baseline = Merge(baseline, JsonSerializer.SerializeToElement(resetPatch, HPDJsonContext.Default.JsonNode), true, path + ".config");
         }
         return Merge(baseline, patch, true, path + ".config");
@@ -650,10 +684,10 @@ internal sealed record HarnessExecutionConfiguration(object AgentToken, Immutabl
 }
 
 internal sealed record MiddlewareConfigurationEntry(ConfigDefinition Definition, object LibraryDefaults,
-    object AgentDefaults, JsonElement LibraryJson, JsonElement AgentJson, object Handle);
+    object AgentDefaults, JsonElement AgentJson, object Handle);
 
 internal sealed record HarnessConfigurationEntry(ToolHarnessFactory Factory, object LibraryDefaults,
-    object AgentDefaults, JsonElement LibraryJson, JsonElement AgentJson, object Handle);
+    object AgentDefaults, JsonElement AgentJson, object Handle);
 
 internal sealed class HarnessConfigurationCatalog(object token)
 {
@@ -681,7 +715,7 @@ internal sealed class HarnessConfigurationCatalog(object token)
             var defaults = contract.Decode(agentJson);
             contract.Validate(defaults);
             var handle = contract.CreateMiddlewareHandle(token, definition.Identity, defaults);
-            _middlewares.Add(definition.Identity, new(definition, baseline, defaults, libraryJson, agentJson, handle));
+            _middlewares.Add(definition.Identity, new(definition, baseline, defaults, agentJson, handle));
             return handle;
         }
         catch (AgentRunConfigurationException ex) { throw HarnessConfigurationDiagnostics.At(ex, path, null); }
@@ -717,7 +751,7 @@ internal sealed class HarnessConfigurationCatalog(object token)
             : document is { } json ? contract.Merge(libraryJson, json, false, path + ".config") : libraryJson;
         var defaults = contract.Decode(agentJson);
         contract.Validate(defaults);
-        var entry = new HarnessConfigurationEntry(factory, baseline, defaults, libraryJson, agentJson,
+        var entry = new HarnessConfigurationEntry(factory, baseline, defaults, agentJson,
             contract.CreateHandle(token, factory.ActivationIdentity, defaults));
         _entries.Add(factory.ActivationIdentity, entry);
         return entry;
@@ -758,7 +792,7 @@ internal sealed class HarnessConfigurationCatalog(object token)
             try
             {
                 var contract = entry.Definition.Contract;
-                var json = contract.ApplyRun(entry.AgentJson, entry.LibraryJson, input, path);
+                var json = contract.ApplyRun(entry.AgentJson, entry.AgentJson, input, path);
                 object value;
                 try { value = contract.Decode(json); }
                 catch (Exception ex) when (ex is JsonException or FormatException or OverflowException or
@@ -836,7 +870,7 @@ internal sealed class HarnessConfigurationCatalog(object token)
                 try
                 {
                     var json = entry.Factory.Configuration!.ApplyRun(
-                        effectiveJson[owner], entry.LibraryJson, input, path);
+                        effectiveJson[owner], entry.AgentJson, input, path);
                     object value;
                     try
                     {

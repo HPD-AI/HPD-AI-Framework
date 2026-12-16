@@ -123,9 +123,9 @@ internal static class HarnessConfigurationEmitter
                 {
                     if (property.Name == "Resets") return $"'{record}.{property.Name}' collides with the generated Resets member of its overrides type";
                     var rule = CombineOf(property); var propertyType = Underlying(property.Type);
-                    var valid = rule == 0 || (rule == 1 && (Array(propertyType) || propertyType.SpecialType == SpecialType.System_String)) || (rule is 2 or 3 && Array(propertyType));
+                    var valid = rule == 0 || (rule == 1 && (Array(propertyType) || propertyType.SpecialType == SpecialType.System_String)) || (rule is 2 or 3 && Array(propertyType)) || (rule == 2 && propertyType.TypeKind == TypeKind.Enum && !IsNullable(property.Type));
                     if (!valid)
-                        return $"'{record}.{property.Name}' uses Combine.{CombineNames[Math.Min(Math.Max(rule, 0), 3)]}, which is valid only on {(rule == 1 ? "ImmutableArray<T> or string" : "ImmutableArray<T>")} settings";
+                        return $"'{record}.{property.Name}' uses Combine.{CombineNames[Math.Min(Math.Max(rule, 0), 3)]}, which is valid only on {(rule == 1 ? "ImmutableArray<T> or string" : rule == 2 ? "ImmutableArray<T> or non-nullable enum" : "ImmutableArray<T>")} settings";
                 }
             }
             visiting.Remove(record); return null;
@@ -205,7 +205,7 @@ internal static class HarnessConfigurationEmitter
             }
             sb.AppendLine("if (!this.Resets.IsDefaultOrEmpty) { writer.WritePropertyName(\"resets\"); writer.WriteStartArray(); foreach (var reset in this.Resets) writer.WriteStringValue(reset); writer.WriteEndArray(); }");
             sb.AppendLine("writer.WriteEndObject(); });");
-            EmitLayering(sb, type, patchable);
+            EmitLayering(sb, type, patchable, overrides);
             EmitFromJson(sb, type, patchable);
             EmitJsonSchema(sb, patchable);
             sb.AppendLine("}");
@@ -325,7 +325,7 @@ internal static class HarnessConfigurationEmitter
     private static bool IsNested(IPropertySymbol property) { if (Opaque(property)) return false; var type = Underlying(property.Type); return !Leaf(type) && !Array(type) && !Dictionary(type); }
 
     /// <summary>Emits Normalize, Validate, Apply and Layer for one overrides type.</summary>
-    private static void EmitLayering(StringBuilder sb, INamedTypeSymbol type, List<IPropertySymbol> patchable)
+    private static void EmitLayering(StringBuilder sb, INamedTypeSymbol type, List<IPropertySymbol> patchable, RunOverrideShape shape)
     {
         var self = type.Name + "Overrides"; var fqn = TypeName(type);
         const string support = "global::HPD.Agent.ConfigOverrideSupport";
@@ -426,6 +426,7 @@ internal static class HarnessConfigurationEmitter
                 {
                     1 when Array(Underlying(property.Type)) => $"{support}.AppendArray(definition.@{name}, {value})",
                     1 => $"{support}.AppendString(definition.@{name}, {value})!",
+                    2 when Underlying(property.Type).TypeKind == TypeKind.Enum => $"{support}.NarrowEnum(definition.@{name}, {value}, {member}, \"the definition\", \"the run overrides\")",
                     2 => $"{support}.Narrow(definition.@{name}, {value}, {member}, \"the definition\", \"the run overrides\")",
                     3 => $"{support}.Subset(definition.@{name}, {value}, {member}, \"the definition\", \"the run overrides\")",
                     _ => value
@@ -451,6 +452,8 @@ internal static class HarnessConfigurationEmitter
             var member = $"path + \".\" + {json}";
             var patch = nested ? PatchName((INamedTypeSymbol)Underlying(property.Type)) + (IsNullable(property.Type) ? "?" : "") : TypeName(property.Type);
             var dropped = layerBound.Any(value => value.Name == name) ? " || switched" : "";
+            if (shape.Tightens(property))
+                sb.AppendLine($"if (lower.@{name}.IsSpecified && {support}.HasReset(higher.Resets, \"/\" + {json})) {support}.RefuseReset({member}, lowerLayer, higherLayer);");
             sb.AppendLine($"global::HPD.Agent.OverrideValue<{patch}> v_{name} = {support}.HasReset(higher.Resets, \"/\" + {json}){dropped} ? default : lower.@{name};");
             sb.AppendLine($"if (higher.@{name}.IsSpecified) {{");
             if (nested)
@@ -461,6 +464,7 @@ internal static class HarnessConfigurationEmitter
                 {
                     1 when Array(Underlying(property.Type)) => $"{support}.AppendArray(v_{name}.Value, higher.@{name}.Value)",
                     1 => $"{support}.AppendString(v_{name}.Value, higher.@{name}.Value)!",
+                    2 when Underlying(property.Type).TypeKind == TypeKind.Enum => $"{support}.NarrowEnum(v_{name}.Value, higher.@{name}.Value, {member}, lowerLayer, higherLayer)",
                     2 => $"{support}.Narrow(v_{name}.Value, higher.@{name}.Value, {member}, lowerLayer, higherLayer)",
                     3 => $"{support}.Subset(v_{name}.Value, higher.@{name}.Value, {member}, lowerLayer, higherLayer)",
                     _ => null
@@ -545,6 +549,18 @@ internal static class HarnessConfigurationEmitter
                 if (include) result.Add(property);
             }
             return result;
+        }
+
+        /// <summary>Whether a member only tightens: it is Narrow or Subset, or a nested record that holds such a member.</summary>
+        public bool Tightens(IPropertySymbol property) => Tightens(property, new HashSet<INamedTypeSymbol>(SymbolEqualityComparer.Default));
+
+        private bool Tightens(IPropertySymbol property, HashSet<INamedTypeSymbol> seen)
+        {
+            if (CombineOf(property) is 2 or 3) return true;
+            var value = Underlying(property.Type);
+            if (Opaque(property) || Leaf(value) || Array(value) || Dictionary(value) || value is not INamedTypeSymbol nested ||
+                !SymbolEqualityComparer.Default.Equals(nested.ContainingAssembly, _assembly) || !seen.Add(nested)) return false;
+            return Patchable(nested).Any(inner => Tightens(inner, seen));
         }
 
         // A nested type contributes a patch only when it has something a run may change. Types from

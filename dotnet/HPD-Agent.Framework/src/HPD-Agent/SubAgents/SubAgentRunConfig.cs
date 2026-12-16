@@ -16,6 +16,7 @@ public sealed class SubAgentRunConfig : AgentRunConfig
     public SubAgentTarget Target { get; set; } = SubAgentTarget.All;
 
     /// <summary>Explicit additional compaction of the initial parent text handoff. Null disables it.</summary>
+    [DescendantDefault]
     public CompactionSpecification? HandoffCompaction { get; set; }
 
     /// <summary>Explicit settings for further descendants; independent of client-selection depth.</summary>
@@ -73,27 +74,14 @@ public sealed record BoundedSubAgentClientPropagation(int Depth) : SubAgentClien
 /// <summary>Applies an explicit selection to every descendant level.</summary>
 public sealed record UnboundedSubAgentClientPropagation : SubAgentClientPropagation;
 
-/// <summary>Client-configuration helpers shared by subagent and workflow run resolution.</summary>
-internal static class SubAgentClientSelections
-{
-    internal static bool HasRuntimeOverride(ProviderClientConfig config) => ProviderClientConfigs.HasRuntimeOverride(config);
-
-    internal static bool HasProviderPayload(ProviderClientConfig config) =>
-        config.ProviderConfig is not null || ProviderClientConfigs.ProviderOptions(config) is not null;
-}
-
-/// <summary>Controls client inheritance for workflow nodes and specialized roles.</summary>
-public sealed record AgentClientInheritance
-{
-    public ClientFamilyInheritanceMode Chat { get; init; } = ClientFamilyInheritanceMode.FallbackToParent;
-    public ClientFamilyInheritanceMode Realtime { get; init; } = ClientFamilyInheritanceMode.FallbackToParent;
-    public ClientFamilyInheritanceMode ImageGeneration { get; init; } = ClientFamilyInheritanceMode.FallbackToParent;
-    public ClientFamilyInheritanceMode Embeddings { get; init; } = ClientFamilyInheritanceMode.FallbackToParent;
-    public ClientFamilyInheritanceMode TextToSpeech { get; init; } = ClientFamilyInheritanceMode.FallbackToParent;
-    public ClientFamilyInheritanceMode SpeechToText { get; init; } = ClientFamilyInheritanceMode.FallbackToParent;
-    public ClientFamilyInheritanceMode HostedFiles { get; init; } = ClientFamilyInheritanceMode.FallbackToParent;
-    public ClientFamilyInheritanceMode VoiceActivityDetection { get; init; } = ClientFamilyInheritanceMode.UseOwn;
-    public ClientFamilyInheritanceMode EndOfTurnDetection { get; init; } = ClientFamilyInheritanceMode.UseOwn;
-    public ClientFamilyInheritanceMode Decision { get; init; } = ClientFamilyInheritanceMode.FallbackToParent;
-    public ClientFamilyInheritanceMode ModelCatalog { get; init; } = ClientFamilyInheritanceMode.FallbackToParent;
-}
+/// <summary>
+/// Controls client inheritance for subagents, workflow nodes and specialized roles: how each client family is borrowed from the
+/// controlling parent. It is generated from <see cref="Providers.ProviderClientFamily"/>: one <see cref="OverrideValue{T}"/> per
+/// family, with its JSON, schema and layering. A layer can set a family to <see cref="ClientFamilyInheritanceMode.UseOwn"/> and
+/// back to <see cref="ClientFamilyInheritanceMode.FallbackToParent"/>; a family no layer gives holds its own default (see
+/// <see cref="For"/>), which is <see cref="ClientFamilyInheritanceMode.FallbackToParent"/> except where the family says otherwise.
+/// A new family is one enum member.
+/// </summary>
+[PerFamilyOverrides(typeof(Providers.ProviderClientFamily), typeof(ClientFamilyInheritanceMode), ClientFamilyInheritanceMode.FallbackToParent)]
+[JsonConverter(typeof(ConfigOverridesJsonConverter<AgentClientInheritance>))]
+public sealed partial record AgentClientInheritance;

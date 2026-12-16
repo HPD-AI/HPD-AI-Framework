@@ -86,7 +86,7 @@ public sealed class CompactionConfigOverridesTests
         var exact = new SubAgentRunConfig { Compaction = new CompactionConfigOverrides { Resets = ["/automatic"] } };
 
         var viaLayer = AgentRunConfig.Layer(shared, exact).Compaction!.Apply(new CompactionConfig { Automatic = Policy(9) });
-        var viaMerge = SubAgentRunConfigurations.Merge(shared, exact, null).Compaction!.Apply(new CompactionConfig { Automatic = Policy(9) });
+        var viaMerge = SubAgentRunConfigurations.Layer(shared, exact, null).Compaction!.Apply(new CompactionConfig { Automatic = Policy(9) });
 
         Assert.Equal(viaLayer, viaMerge);
         Assert.Equal(new TurnCountCompactionTrigger(9), viaMerge.Automatic!.Trigger);

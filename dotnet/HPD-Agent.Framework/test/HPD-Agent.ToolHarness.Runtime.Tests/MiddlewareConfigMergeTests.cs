@@ -47,10 +47,18 @@ public sealed class MiddlewareConfigMergeTests
         contract.Validate(decoded);
         Assert.Equal(15, agent.GetProperty("count").GetInt32());
         Assert.Equal(30, agent.GetProperty("middlewares")[0].GetProperty("config").GetProperty("limit").GetInt32());
-        var result = contract.ApplyRun(agent, defaults,
+        // A reset restores the definition (the agent's 30), not the library default (20).
+        var result = contract.ApplyRun(agent, agent,
             new HarnessRunOverride { Resets = ["/middlewares/rateLimit/limit"] }, "harnesses[0]");
         Assert.Equal(15, result.GetProperty("count").GetInt32());
-        Assert.Equal(20, result.GetProperty("middlewares")[0].GetProperty("config").GetProperty("limit").GetInt32());
+        Assert.Equal(30, result.GetProperty("middlewares")[0].GetProperty("config").GetProperty("limit").GetInt32());
+        // After an earlier layer changed the value, a reset still restores the definition.
+        var layered = contract.ApplyRun(agent, agent,
+            new HarnessRunOverride { Config = Json("""{"middlewares":[{"name":"rateLimit","config":{"limit":99}}]}""") }, "harnesses[0]");
+        var restored = contract.ApplyRun(layered, agent,
+            new HarnessRunOverride { Resets = ["/middlewares/rateLimit/limit"] }, "harnesses[1]");
+        Assert.Equal(99, layered.GetProperty("middlewares")[0].GetProperty("config").GetProperty("limit").GetInt32());
+        Assert.Equal(30, restored.GetProperty("middlewares")[0].GetProperty("config").GetProperty("limit").GetInt32());
     }
 
     [Fact]

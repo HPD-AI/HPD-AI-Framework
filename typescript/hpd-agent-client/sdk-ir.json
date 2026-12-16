@@ -1,7 +1,7 @@
 {
   "irVersion": "1.0",
   "generatorVersion": "0.1.0",
-  "sourceOpenApiSha256": "sha256:0e28d12925885762d83a511aad5f494af29f93f6bed820142f4fc53a40b3f6f7",
+  "sourceOpenApiSha256": "sha256:a464a47c2cdbc44f3496ac94c9f8f4d359369c96ac92ad6bc5617a362c0449f6",
   "eventDigest": "65bb3943ffa6c2495b81d28ea510a128829f6449547ca43c710920e1878d5ca8",
   "inputDigest": "sha256:6601e6f18271d0f5d8ef8d892588718b871a52a093a10a0044a8c2b63d3fe093",
   "api": {
@@ -158340,99 +158340,156 @@
             "name": "chat",
             "required": false,
             "type": {
-              "kind": "primitive",
-              "primitive": "integer",
-              "nullable": true
-            }
-          },
-          {
-            "name": "realtime",
-            "required": false,
-            "type": {
-              "kind": "primitive",
-              "primitive": "integer",
-              "nullable": true
-            }
-          },
-          {
-            "name": "imageGeneration",
-            "required": false,
-            "type": {
-              "kind": "primitive",
-              "primitive": "integer",
-              "nullable": true
-            }
-          },
-          {
-            "name": "embeddings",
-            "required": false,
-            "type": {
-              "kind": "primitive",
-              "primitive": "integer",
-              "nullable": true
+              "kind": "enum",
+              "nullable": true,
+              "enumValues": [
+                "inheritResolved",
+                "useOwn",
+                "fallbackToParent"
+              ]
             }
           },
           {
             "name": "textToSpeech",
             "required": false,
             "type": {
-              "kind": "primitive",
-              "primitive": "integer",
-              "nullable": true
+              "kind": "enum",
+              "nullable": true,
+              "enumValues": [
+                "inheritResolved",
+                "useOwn",
+                "fallbackToParent"
+              ]
             }
           },
           {
             "name": "speechToText",
             "required": false,
             "type": {
-              "kind": "primitive",
-              "primitive": "integer",
-              "nullable": true
+              "kind": "enum",
+              "nullable": true,
+              "enumValues": [
+                "inheritResolved",
+                "useOwn",
+                "fallbackToParent"
+              ]
+            }
+          },
+          {
+            "name": "realtime",
+            "required": false,
+            "type": {
+              "kind": "enum",
+              "nullable": true,
+              "enumValues": [
+                "inheritResolved",
+                "useOwn",
+                "fallbackToParent"
+              ]
+            }
+          },
+          {
+            "name": "imageGeneration",
+            "required": false,
+            "type": {
+              "kind": "enum",
+              "nullable": true,
+              "enumValues": [
+                "inheritResolved",
+                "useOwn",
+                "fallbackToParent"
+              ]
+            }
+          },
+          {
+            "name": "embeddings",
+            "required": false,
+            "type": {
+              "kind": "enum",
+              "nullable": true,
+              "enumValues": [
+                "inheritResolved",
+                "useOwn",
+                "fallbackToParent"
+              ]
             }
           },
           {
             "name": "hostedFiles",
             "required": false,
             "type": {
-              "kind": "primitive",
-              "primitive": "integer",
-              "nullable": true
+              "kind": "enum",
+              "nullable": true,
+              "enumValues": [
+                "inheritResolved",
+                "useOwn",
+                "fallbackToParent"
+              ]
             }
           },
           {
             "name": "voiceActivityDetection",
             "required": false,
             "type": {
-              "kind": "primitive",
-              "primitive": "integer",
-              "nullable": true
+              "kind": "enum",
+              "nullable": true,
+              "enumValues": [
+                "inheritResolved",
+                "useOwn",
+                "fallbackToParent"
+              ]
             }
           },
           {
             "name": "endOfTurnDetection",
             "required": false,
             "type": {
-              "kind": "primitive",
-              "primitive": "integer",
-              "nullable": true
+              "kind": "enum",
+              "nullable": true,
+              "enumValues": [
+                "inheritResolved",
+                "useOwn",
+                "fallbackToParent"
+              ]
             }
           },
           {
             "name": "decision",
             "required": false,
             "type": {
-              "kind": "primitive",
-              "primitive": "integer",
-              "nullable": true
+              "kind": "enum",
+              "nullable": true,
+              "enumValues": [
+                "inheritResolved",
+                "useOwn",
+                "fallbackToParent"
+              ]
             }
           },
           {
             "name": "modelCatalog",
             "required": false,
             "type": {
-              "kind": "primitive",
-              "primitive": "integer",
-              "nullable": true
+              "kind": "enum",
+              "nullable": true,
+              "enumValues": [
+                "inheritResolved",
+                "useOwn",
+                "fallbackToParent"
+              ]
+            }
+          },
+          {
+            "name": "resets",
+            "required": false,
+            "type": {
+              "kind": "array",
+              "nullable": true,
+              "itemType": {
+                "kind": "primitive",
+                "primitive": "string",
+                "nullable": false
+              }
             }
           }
         ],
@@ -164099,52 +164156,12 @@
             }
           },
           {
-            "name": "harnesses",
-            "required": false,
-            "type": {
-              "kind": "array",
-              "nullable": true,
-              "itemType": {
-                "kind": "reference",
-                "nullable": false,
-                "reference": "#/components/schemas/Inline_SubAgentRunConfigCollection_Item_descendantDefaults_harnesses_Item"
-              }
-            }
-          },
-          {
-            "name": "toolOutputs",
-            "required": false,
-            "type": {
-              "kind": "reference",
-              "nullable": true,
-              "reference": "#/components/schemas/Inline_SubAgentRunConfigCollection_Item_descendantDefaults_toolOutputs"
-            }
-          },
-          {
-            "name": "context",
-            "required": false,
-            "type": {
-              "kind": "reference",
-              "nullable": true,
-              "reference": "#/components/schemas/Inline_SubAgentRunConfigCollection_Item_descendantDefaults_context"
-            }
-          },
-          {
             "name": "collapsing",
             "required": false,
             "type": {
               "kind": "reference",
               "nullable": true,
               "reference": "#/components/schemas/Inline_SubAgentRunConfigCollection_Item_descendantDefaults_collapsing"
-            }
-          },
-          {
-            "name": "toolGraph",
-            "required": false,
-            "type": {
-              "kind": "reference",
-              "nullable": true,
-              "reference": "#/components/schemas/Inline_SubAgentRunConfigCollection_Item_descendantDefaults_toolGraph"
             }
           },
           {
@@ -164157,12 +164174,33 @@
             }
           },
           {
+            "name": "context",
+            "required": false,
+            "type": {
+              "kind": "reference",
+              "nullable": true,
+              "reference": "#/components/schemas/Inline_SubAgentRunConfigCollection_Item_descendantDefaults_context"
+            }
+          },
+          {
             "name": "handoffCompaction",
             "required": false,
             "type": {
               "kind": "reference",
               "nullable": true,
               "reference": "#/components/schemas/Inline_SubAgentRunConfigCollection_Item_descendantDefaults_handoffCompaction"
+            }
+          },
+          {
+            "name": "harnesses",
+            "required": false,
+            "type": {
+              "kind": "array",
+              "nullable": true,
+              "itemType": {
+                "kind": "any-json",
+                "nullable": false
+              }
             }
           },
           {
@@ -164173,6 +164211,24 @@
               "nullable": true,
               "reference": "#/components/schemas/Inline_SubAgentRunConfigCollection_Item_descendantDefaults_security"
             }
+          },
+          {
+            "name": "toolGraph",
+            "required": false,
+            "type": {
+              "kind": "reference",
+              "nullable": true,
+              "reference": "#/components/schemas/Inline_SubAgentRunConfigCollection_Item_descendantDefaults_toolGraph"
+            }
+          },
+          {
+            "name": "toolOutputs",
+            "required": false,
+            "type": {
+              "kind": "reference",
+              "nullable": true,
+              "reference": "#/components/schemas/Inline_SubAgentRunConfigCollection_Item_descendantDefaults_toolOutputs"
+            }
           }
         ],
         "objectModel": true
@@ -164182,7 +164238,7 @@
       "componentId": "Inline_SubAgentRunConfigCollection_Item_descendantDefaults_collapsing",
       "schema": {
         "kind": "object",
-        "nullable": true,
+        "nullable": false,
         "properties": [
           {
             "name": "persistSystemPromptInjections",
@@ -164280,7 +164336,7 @@
       "componentId": "Inline_SubAgentRunConfigCollection_Item_descendantDefaults_compaction",
       "schema": {
         "kind": "object",
-        "nullable": true,
+        "nullable": false,
         "properties": [
           {
             "name": "automatic",
@@ -165730,7 +165786,7 @@
       "componentId": "Inline_SubAgentRunConfigCollection_Item_descendantDefaults_context",
       "schema": {
         "kind": "object",
-        "nullable": true,
+        "nullable": false,
         "properties": [
           {
             "name": "properties",
@@ -165766,1046 +165822,7 @@
       "componentId": "Inline_SubAgentRunConfigCollection_Item_descendantDefaults_handoffCompaction",
       "schema": {
         "kind": "object",
-        "nullable": true,
-        "properties": [
-          {
-            "name": "point",
-            "required": true,
-            "type": {
-              "kind": "union",
-              "nullable": false,
-              "objectModel": true,
-              "composition": "anyOf",
-              "branches": [
-                {
-                  "kind": "reference",
-                  "nullable": false,
-                  "reference": "#/components/schemas/Inline_SubAgentRunConfigCollection_Item_descendantDefaults_handoffCompaction_point_anyOf_0"
-                },
-                {
-                  "kind": "reference",
-                  "nullable": false,
-                  "reference": "#/components/schemas/Inline_SubAgentRunConfigCollection_Item_descendantDefaults_handoffCompaction_point_anyOf_1"
-                },
-                {
-                  "kind": "reference",
-                  "nullable": false,
-                  "reference": "#/components/schemas/Inline_SubAgentRunConfigCollection_Item_descendantDefaults_handoffCompaction_point_anyOf_2"
-                }
-              ],
-              "annotations": {
-                "discriminator": {
-                  "propertyName": "$type",
-                  "mapping": {
-                    "currentHead": "#/components/schemas/CompactionPointCompactAtCurrentHead",
-                    "message": "#/components/schemas/CompactionPointCompactAtMessage",
-                    "turn": "#/components/schemas/CompactionPointCompactAtTurn"
-                  }
-                }
-              }
-            }
-          },
-          {
-            "name": "preservation",
-            "required": false,
-            "type": {
-              "kind": "union",
-              "nullable": true,
-              "objectModel": true,
-              "composition": "anyOf",
-              "branches": [
-                {
-                  "kind": "reference",
-                  "nullable": false,
-                  "reference": "#/components/schemas/Inline_SubAgentRunConfigCollection_Item_descendantDefaults_handoffCompaction_preservation_anyOf_0"
-                },
-                {
-                  "kind": "reference",
-                  "nullable": false,
-                  "reference": "#/components/schemas/Inline_SubAgentRunConfigCollection_Item_descendantDefaults_handoffCompaction_preservation_anyOf_1"
-                },
-                {
-                  "kind": "reference",
-                  "nullable": false,
-                  "reference": "#/components/schemas/Inline_SubAgentRunConfigCollection_Item_descendantDefaults_handoffCompaction_preservation_anyOf_2"
-                }
-              ],
-              "annotations": {
-                "discriminator": {
-                  "propertyName": "$type",
-                  "mapping": {
-                    "none": "#/components/schemas/CompactionPreservationPreserveNoPreviousHistory",
-                    "previousTurns": "#/components/schemas/CompactionPreservationPreservePreviousTurns",
-                    "previousUserMessages": "#/components/schemas/CompactionPreservationPreservePreviousUserMessages"
-                  }
-                }
-              }
-            }
-          },
-          {
-            "name": "toolResults",
-            "required": false,
-            "type": {
-              "kind": "reference",
-              "nullable": true,
-              "reference": "#/components/schemas/Inline_SubAgentRunConfigCollection_Item_descendantDefaults_handoffCompaction_toolResults"
-            }
-          },
-          {
-            "name": "strategy",
-            "required": true,
-            "type": {
-              "kind": "union",
-              "nullable": false,
-              "objectModel": true,
-              "composition": "anyOf",
-              "branches": [
-                {
-                  "kind": "reference",
-                  "nullable": false,
-                  "reference": "#/components/schemas/Inline_SubAgentRunConfigCollection_Item_descendantDefaults_handoffCompaction_strategy_anyOf_0"
-                },
-                {
-                  "kind": "reference",
-                  "nullable": false,
-                  "reference": "#/components/schemas/Inline_SubAgentRunConfigCollection_Item_descendantDefaults_handoffCompaction_strategy_anyOf_1"
-                }
-              ],
-              "annotations": {
-                "discriminator": {
-                  "propertyName": "$type",
-                  "mapping": {
-                    "removal": "#/components/schemas/CompactionStrategyRemovalCompaction",
-                    "summarizing": "#/components/schemas/CompactionStrategySummarizingCompaction"
-                  }
-                }
-              }
-            }
-          }
-        ],
-        "requiredProperties": [
-          "point",
-          "strategy"
-        ],
-        "objectModel": true
-      }
-    },
-    {
-      "componentId": "Inline_SubAgentRunConfigCollection_Item_descendantDefaults_handoffCompaction_point_anyOf_0",
-      "schema": {
-        "kind": "object",
         "nullable": false,
-        "properties": [
-          {
-            "name": "$type",
-            "required": false,
-            "type": {
-              "kind": "enum",
-              "nullable": true,
-              "enumValues": [
-                "currentHead"
-              ]
-            }
-          }
-        ],
-        "objectModel": true
-      }
-    },
-    {
-      "componentId": "Inline_SubAgentRunConfigCollection_Item_descendantDefaults_handoffCompaction_point_anyOf_1",
-      "schema": {
-        "kind": "object",
-        "nullable": false,
-        "properties": [
-          {
-            "name": "$type",
-            "required": false,
-            "type": {
-              "kind": "enum",
-              "nullable": true,
-              "enumValues": [
-                "message"
-              ]
-            }
-          },
-          {
-            "name": "messageId",
-            "required": true,
-            "type": {
-              "kind": "primitive",
-              "primitive": "string",
-              "nullable": false
-            }
-          }
-        ],
-        "requiredProperties": [
-          "messageId"
-        ],
-        "objectModel": true
-      }
-    },
-    {
-      "componentId": "Inline_SubAgentRunConfigCollection_Item_descendantDefaults_handoffCompaction_point_anyOf_2",
-      "schema": {
-        "kind": "object",
-        "nullable": false,
-        "properties": [
-          {
-            "name": "$type",
-            "required": false,
-            "type": {
-              "kind": "enum",
-              "nullable": true,
-              "enumValues": [
-                "turn"
-              ]
-            }
-          },
-          {
-            "name": "turnId",
-            "required": true,
-            "type": {
-              "kind": "primitive",
-              "primitive": "string",
-              "nullable": false
-            }
-          }
-        ],
-        "requiredProperties": [
-          "turnId"
-        ],
-        "objectModel": true
-      }
-    },
-    {
-      "componentId": "Inline_SubAgentRunConfigCollection_Item_descendantDefaults_handoffCompaction_preservation_anyOf_0",
-      "schema": {
-        "kind": "object",
-        "nullable": false,
-        "properties": [
-          {
-            "name": "$type",
-            "required": false,
-            "type": {
-              "kind": "enum",
-              "nullable": true,
-              "enumValues": [
-                "none"
-              ]
-            }
-          }
-        ],
-        "objectModel": true
-      }
-    },
-    {
-      "componentId": "Inline_SubAgentRunConfigCollection_Item_descendantDefaults_handoffCompaction_preservation_anyOf_1",
-      "schema": {
-        "kind": "object",
-        "nullable": false,
-        "properties": [
-          {
-            "name": "$type",
-            "required": false,
-            "type": {
-              "kind": "enum",
-              "nullable": true,
-              "enumValues": [
-                "previousTurns"
-              ]
-            }
-          },
-          {
-            "name": "count",
-            "required": true,
-            "type": {
-              "kind": "primitive",
-              "primitive": "integer",
-              "format": "int32",
-              "nullable": false,
-              "annotations": {
-                "pattern": "^-?(?:0|[1-9]\\d*)$"
-              }
-            }
-          },
-          {
-            "name": "recentToolCallGroups",
-            "required": false,
-            "type": {
-              "kind": "primitive",
-              "primitive": "integer",
-              "format": "int32",
-              "nullable": true,
-              "annotations": {
-                "default": 4,
-                "pattern": "^-?(?:0|[1-9]\\d*)$"
-              }
-            }
-          }
-        ],
-        "requiredProperties": [
-          "count"
-        ],
-        "objectModel": true
-      }
-    },
-    {
-      "componentId": "Inline_SubAgentRunConfigCollection_Item_descendantDefaults_handoffCompaction_preservation_anyOf_2",
-      "schema": {
-        "kind": "object",
-        "nullable": false,
-        "properties": [
-          {
-            "name": "$type",
-            "required": false,
-            "type": {
-              "kind": "enum",
-              "nullable": true,
-              "enumValues": [
-                "previousUserMessages"
-              ]
-            }
-          },
-          {
-            "name": "limit",
-            "required": true,
-            "type": {
-              "kind": "union",
-              "nullable": false,
-              "objectModel": true,
-              "composition": "anyOf",
-              "branches": [
-                {
-                  "kind": "reference",
-                  "nullable": false,
-                  "reference": "#/components/schemas/Inline_SubAgentRunConfigCollection_Item_descendantDefaults_handoffCompaction_preservation_anyOf_2_limit_anyOf_0"
-                },
-                {
-                  "kind": "reference",
-                  "nullable": false,
-                  "reference": "#/components/schemas/Inline_SubAgentRunConfigCollection_Item_descendantDefaults_handoffCompaction_preservation_anyOf_2_limit_anyOf_1"
-                }
-              ],
-              "annotations": {
-                "discriminator": {
-                  "propertyName": "$type",
-                  "mapping": {
-                    "count": "#/components/schemas/PreviousHistoryLimitPreviousItemCountLimit",
-                    "tokenBudget": "#/components/schemas/PreviousHistoryLimitPreviousTokenBudgetLimit"
-                  }
-                }
-              }
-            }
-          }
-        ],
-        "requiredProperties": [
-          "limit"
-        ],
-        "objectModel": true
-      }
-    },
-    {
-      "componentId": "Inline_SubAgentRunConfigCollection_Item_descendantDefaults_handoffCompaction_preservation_anyOf_2_limit_anyOf_0",
-      "schema": {
-        "kind": "object",
-        "nullable": false,
-        "properties": [
-          {
-            "name": "$type",
-            "required": false,
-            "type": {
-              "kind": "enum",
-              "nullable": true,
-              "enumValues": [
-                "count"
-              ]
-            }
-          },
-          {
-            "name": "count",
-            "required": true,
-            "type": {
-              "kind": "primitive",
-              "primitive": "integer",
-              "format": "int32",
-              "nullable": false,
-              "annotations": {
-                "pattern": "^-?(?:0|[1-9]\\d*)$"
-              }
-            }
-          }
-        ],
-        "requiredProperties": [
-          "count"
-        ],
-        "objectModel": true
-      }
-    },
-    {
-      "componentId": "Inline_SubAgentRunConfigCollection_Item_descendantDefaults_handoffCompaction_preservation_anyOf_2_limit_anyOf_1",
-      "schema": {
-        "kind": "object",
-        "nullable": false,
-        "properties": [
-          {
-            "name": "$type",
-            "required": false,
-            "type": {
-              "kind": "enum",
-              "nullable": true,
-              "enumValues": [
-                "tokenBudget"
-              ]
-            }
-          },
-          {
-            "name": "tokens",
-            "required": true,
-            "type": {
-              "kind": "primitive",
-              "primitive": "integer",
-              "format": "int64",
-              "nullable": false,
-              "annotations": {
-                "pattern": "^-?(?:0|[1-9]\\d*)$"
-              }
-            }
-          }
-        ],
-        "requiredProperties": [
-          "tokens"
-        ],
-        "objectModel": true
-      }
-    },
-    {
-      "componentId": "Inline_SubAgentRunConfigCollection_Item_descendantDefaults_handoffCompaction_strategy_anyOf_0",
-      "schema": {
-        "kind": "object",
-        "nullable": false,
-        "properties": [
-          {
-            "name": "$type",
-            "required": false,
-            "type": {
-              "kind": "enum",
-              "nullable": true,
-              "enumValues": [
-                "removal"
-              ]
-            }
-          }
-        ],
-        "objectModel": true
-      }
-    },
-    {
-      "componentId": "Inline_SubAgentRunConfigCollection_Item_descendantDefaults_handoffCompaction_strategy_anyOf_1",
-      "schema": {
-        "kind": "object",
-        "nullable": false,
-        "properties": [
-          {
-            "name": "$type",
-            "required": false,
-            "type": {
-              "kind": "enum",
-              "nullable": true,
-              "enumValues": [
-                "summarizing"
-              ]
-            }
-          },
-          {
-            "name": "summarizer",
-            "required": false,
-            "type": {
-              "kind": "reference",
-              "nullable": true,
-              "reference": "#/components/schemas/Inline_SubAgentRunConfigCollection_Item_descendantDefaults_handoffCompaction_strategy_anyOf_1_summarizer"
-            }
-          },
-          {
-            "name": "instructions",
-            "required": false,
-            "type": {
-              "kind": "primitive",
-              "primitive": "string",
-              "nullable": true
-            }
-          },
-          {
-            "name": "evidence",
-            "required": false,
-            "type": {
-              "kind": "reference",
-              "nullable": true,
-              "reference": "#/components/schemas/Inline_SubAgentRunConfigCollection_Item_descendantDefaults_handoffCompaction_strategy_anyOf_1_evidence"
-            }
-          }
-        ],
-        "objectModel": true
-      }
-    },
-    {
-      "componentId": "Inline_SubAgentRunConfigCollection_Item_descendantDefaults_handoffCompaction_strategy_anyOf_1_evidence",
-      "schema": {
-        "kind": "object",
-        "nullable": false,
-        "properties": [
-          {
-            "name": "includeToolCalls",
-            "required": false,
-            "type": {
-              "kind": "primitive",
-              "primitive": "boolean",
-              "nullable": true
-            }
-          },
-          {
-            "name": "includeToolResults",
-            "required": false,
-            "type": {
-              "kind": "primitive",
-              "primitive": "boolean",
-              "nullable": true
-            }
-          },
-          {
-            "name": "includeErrors",
-            "required": false,
-            "type": {
-              "kind": "primitive",
-              "primitive": "boolean",
-              "nullable": true
-            }
-          },
-          {
-            "name": "maxContentCharacters",
-            "required": false,
-            "type": {
-              "kind": "primitive",
-              "primitive": "integer",
-              "format": "int32",
-              "nullable": true,
-              "annotations": {
-                "pattern": "^-?(?:0|[1-9]\\d*)$"
-              }
-            }
-          },
-          {
-            "name": "maxEvidenceCharacters",
-            "required": false,
-            "type": {
-              "kind": "primitive",
-              "primitive": "integer",
-              "format": "int32",
-              "nullable": true,
-              "annotations": {
-                "pattern": "^-?(?:0|[1-9]\\d*)$"
-              }
-            }
-          }
-        ],
-        "objectModel": true
-      }
-    },
-    {
-      "componentId": "Inline_SubAgentRunConfigCollection_Item_descendantDefaults_handoffCompaction_strategy_anyOf_1_summarizer",
-      "schema": {
-        "kind": "object",
-        "nullable": true,
-        "properties": [
-          {
-            "name": "temperature",
-            "required": false,
-            "type": {
-              "kind": "primitive",
-              "primitive": "number",
-              "format": "double",
-              "nullable": true,
-              "annotations": {
-                "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d\u002B)?(?:[eE][\u002B-]?\\d\u002B)?$"
-              }
-            }
-          },
-          {
-            "name": "topP",
-            "required": false,
-            "type": {
-              "kind": "primitive",
-              "primitive": "number",
-              "format": "double",
-              "nullable": true,
-              "annotations": {
-                "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d\u002B)?(?:[eE][\u002B-]?\\d\u002B)?$"
-              }
-            }
-          },
-          {
-            "name": "topK",
-            "required": false,
-            "type": {
-              "kind": "primitive",
-              "primitive": "integer",
-              "format": "int32",
-              "nullable": true,
-              "annotations": {
-                "pattern": "^-?(?:0|[1-9]\\d*)$"
-              }
-            }
-          },
-          {
-            "name": "maxOutputTokens",
-            "required": false,
-            "type": {
-              "kind": "primitive",
-              "primitive": "integer",
-              "format": "int32",
-              "nullable": true,
-              "annotations": {
-                "pattern": "^-?(?:0|[1-9]\\d*)$"
-              }
-            }
-          },
-          {
-            "name": "frequencyPenalty",
-            "required": false,
-            "type": {
-              "kind": "primitive",
-              "primitive": "number",
-              "format": "double",
-              "nullable": true,
-              "annotations": {
-                "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d\u002B)?(?:[eE][\u002B-]?\\d\u002B)?$"
-              }
-            }
-          },
-          {
-            "name": "presencePenalty",
-            "required": false,
-            "type": {
-              "kind": "primitive",
-              "primitive": "number",
-              "format": "double",
-              "nullable": true,
-              "annotations": {
-                "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d\u002B)?(?:[eE][\u002B-]?\\d\u002B)?$"
-              }
-            }
-          },
-          {
-            "name": "seed",
-            "required": false,
-            "type": {
-              "kind": "primitive",
-              "primitive": "integer",
-              "format": "int64",
-              "nullable": true,
-              "annotations": {
-                "pattern": "^-?(?:0|[1-9]\\d*)$"
-              }
-            }
-          },
-          {
-            "name": "stopSequences",
-            "required": false,
-            "type": {
-              "kind": "array",
-              "nullable": true,
-              "itemType": {
-                "kind": "primitive",
-                "primitive": "string",
-                "nullable": false
-              }
-            }
-          },
-          {
-            "name": "reasoning",
-            "required": false,
-            "type": {
-              "kind": "reference",
-              "nullable": true,
-              "reference": "#/components/schemas/Inline_SubAgentRunConfigCollection_Item_descendantDefaults_handoffCompaction_strategy_anyOf_1_summarizer_reasoning"
-            }
-          },
-          {
-            "name": "provider",
-            "required": false,
-            "type": {
-              "kind": "reference",
-              "nullable": true,
-              "reference": "#/components/schemas/Inline_SubAgentRunConfigCollection_Item_descendantDefaults_handoffCompaction_strategy_anyOf_1_summarizer_provider"
-            }
-          },
-          {
-            "name": "modelName",
-            "required": false,
-            "type": {
-              "kind": "primitive",
-              "primitive": "string",
-              "nullable": true
-            }
-          },
-          {
-            "name": "endpoint",
-            "required": false,
-            "type": {
-              "kind": "primitive",
-              "primitive": "string",
-              "nullable": true
-            }
-          },
-          {
-            "name": "customHeaders",
-            "required": false,
-            "type": {
-              "kind": "map",
-              "nullable": true,
-              "valueType": {
-                "kind": "primitive",
-                "primitive": "string",
-                "nullable": false
-              },
-              "objectModel": true
-            }
-          }
-        ],
-        "objectModel": true
-      }
-    },
-    {
-      "componentId": "Inline_SubAgentRunConfigCollection_Item_descendantDefaults_handoffCompaction_strategy_anyOf_1_summarizer_provider",
-      "schema": {
-        "kind": "object",
-        "nullable": true,
-        "properties": [
-          {
-            "name": "key",
-            "required": true,
-            "type": {
-              "kind": "primitive",
-              "primitive": "string",
-              "nullable": false
-            }
-          },
-          {
-            "name": "backend",
-            "required": false,
-            "type": {
-              "kind": "primitive",
-              "primitive": "string",
-              "nullable": true
-            }
-          },
-          {
-            "name": "authentication",
-            "required": false,
-            "type": {
-              "kind": "union",
-              "nullable": true,
-              "objectModel": true,
-              "composition": "anyOf",
-              "branches": [
-                {
-                  "kind": "reference",
-                  "nullable": false,
-                  "reference": "#/components/schemas/Inline_SubAgentRunConfigCollection_Item_descendantDefaults_handoffCompaction_strategy_anyOf_1_summarizer_provider_authentication_anyOf_0"
-                },
-                {
-                  "kind": "reference",
-                  "nullable": false,
-                  "reference": "#/components/schemas/Inline_SubAgentRunConfigCollection_Item_descendantDefaults_handoffCompaction_strategy_anyOf_1_summarizer_provider_authentication_anyOf_1"
-                },
-                {
-                  "kind": "reference",
-                  "nullable": false,
-                  "reference": "#/components/schemas/Inline_SubAgentRunConfigCollection_Item_descendantDefaults_handoffCompaction_strategy_anyOf_1_summarizer_provider_authentication_anyOf_2"
-                },
-                {
-                  "kind": "reference",
-                  "nullable": false,
-                  "reference": "#/components/schemas/Inline_SubAgentRunConfigCollection_Item_descendantDefaults_handoffCompaction_strategy_anyOf_1_summarizer_provider_authentication_anyOf_3"
-                }
-              ],
-              "annotations": {
-                "discriminator": {
-                  "propertyName": "type",
-                  "mapping": {
-                    "api-key": "#/components/schemas/ProviderAuthenticationApiKeyProviderAuthentication",
-                    "oauth": "#/components/schemas/ProviderAuthenticationOAuthProviderAuthentication",
-                    "external-identity": "#/components/schemas/ProviderAuthenticationExternalIdentityProviderAuthentication",
-                    "anonymous": "#/components/schemas/ProviderAuthenticationAnonymousProviderAuthentication"
-                  }
-                }
-              }
-            }
-          }
-        ],
-        "requiredProperties": [
-          "key"
-        ],
-        "objectModel": true
-      }
-    },
-    {
-      "componentId": "Inline_SubAgentRunConfigCollection_Item_descendantDefaults_handoffCompaction_strategy_anyOf_1_summarizer_provider_authentication_anyOf_0",
-      "schema": {
-        "kind": "object",
-        "nullable": false,
-        "properties": [
-          {
-            "name": "type",
-            "required": true,
-            "type": {
-              "kind": "enum",
-              "nullable": false,
-              "enumValues": [
-                "api-key"
-              ]
-            }
-          },
-          {
-            "name": "secretKey",
-            "required": true,
-            "type": {
-              "kind": "primitive",
-              "primitive": "string",
-              "nullable": false
-            }
-          }
-        ],
-        "requiredProperties": [
-          "secretKey",
-          "type"
-        ],
-        "objectModel": true
-      }
-    },
-    {
-      "componentId": "Inline_SubAgentRunConfigCollection_Item_descendantDefaults_handoffCompaction_strategy_anyOf_1_summarizer_provider_authentication_anyOf_1",
-      "schema": {
-        "kind": "object",
-        "nullable": false,
-        "properties": [
-          {
-            "name": "type",
-            "required": true,
-            "type": {
-              "kind": "enum",
-              "nullable": false,
-              "enumValues": [
-                "oauth"
-              ]
-            }
-          },
-          {
-            "name": "accountId",
-            "required": true,
-            "type": {
-              "kind": "primitive",
-              "primitive": "string",
-              "nullable": false
-            }
-          },
-          {
-            "name": "scopes",
-            "required": false,
-            "type": {
-              "kind": "array",
-              "nullable": true,
-              "itemType": {
-                "kind": "primitive",
-                "primitive": "string",
-                "nullable": false
-              }
-            }
-          },
-          {
-            "name": "authorizationProfile",
-            "required": false,
-            "type": {
-              "kind": "primitive",
-              "primitive": "string",
-              "nullable": true
-            }
-          },
-          {
-            "name": "storeKey",
-            "required": false,
-            "type": {
-              "kind": "primitive",
-              "primitive": "string",
-              "nullable": true
-            }
-          }
-        ],
-        "requiredProperties": [
-          "accountId",
-          "type"
-        ],
-        "objectModel": true
-      }
-    },
-    {
-      "componentId": "Inline_SubAgentRunConfigCollection_Item_descendantDefaults_handoffCompaction_strategy_anyOf_1_summarizer_provider_authentication_anyOf_2",
-      "schema": {
-        "kind": "object",
-        "nullable": false,
-        "properties": [
-          {
-            "name": "type",
-            "required": true,
-            "type": {
-              "kind": "enum",
-              "nullable": false,
-              "enumValues": [
-                "external-identity"
-              ]
-            }
-          },
-          {
-            "name": "credentialName",
-            "required": true,
-            "type": {
-              "kind": "primitive",
-              "primitive": "string",
-              "nullable": false
-            }
-          }
-        ],
-        "requiredProperties": [
-          "credentialName",
-          "type"
-        ],
-        "objectModel": true
-      }
-    },
-    {
-      "componentId": "Inline_SubAgentRunConfigCollection_Item_descendantDefaults_handoffCompaction_strategy_anyOf_1_summarizer_provider_authentication_anyOf_3",
-      "schema": {
-        "kind": "object",
-        "nullable": false,
-        "properties": [
-          {
-            "name": "type",
-            "required": true,
-            "type": {
-              "kind": "enum",
-              "nullable": false,
-              "enumValues": [
-                "anonymous"
-              ]
-            }
-          }
-        ],
-        "requiredProperties": [
-          "type"
-        ],
-        "objectModel": true
-      }
-    },
-    {
-      "componentId": "Inline_SubAgentRunConfigCollection_Item_descendantDefaults_handoffCompaction_strategy_anyOf_1_summarizer_reasoning",
-      "schema": {
-        "kind": "object",
-        "nullable": true,
-        "properties": [
-          {
-            "name": "effort",
-            "required": false,
-            "type": {
-              "kind": "primitive",
-              "primitive": "integer",
-              "nullable": true
-            }
-          },
-          {
-            "name": "output",
-            "required": false,
-            "type": {
-              "kind": "primitive",
-              "primitive": "integer",
-              "nullable": true
-            }
-          }
-        ],
-        "objectModel": true
-      }
-    },
-    {
-      "componentId": "Inline_SubAgentRunConfigCollection_Item_descendantDefaults_handoffCompaction_toolResults",
-      "schema": {
-        "kind": "object",
-        "nullable": true,
-        "properties": [
-          {
-            "name": "recentToolCallGroups",
-            "required": false,
-            "type": {
-              "kind": "primitive",
-              "primitive": "integer",
-              "format": "int32",
-              "nullable": true,
-              "annotations": {
-                "pattern": "^-?(?:0|[1-9]\\d*)$"
-              }
-            }
-          },
-          {
-            "name": "maxResultTokens",
-            "required": false,
-            "type": {
-              "kind": "primitive",
-              "primitive": "integer",
-              "format": "int32",
-              "nullable": true,
-              "annotations": {
-                "pattern": "^-?(?:0|[1-9]\\d*)$"
-              }
-            }
-          }
-        ],
-        "objectModel": true
-      }
-    },
-    {
-      "componentId": "Inline_SubAgentRunConfigCollection_Item_descendantDefaults_harnesses_Item",
-      "schema": {
-        "kind": "object",
-        "nullable": false,
-        "properties": [
-          {
-            "name": "name",
-            "required": false,
-            "type": {
-              "kind": "primitive",
-              "primitive": "string",
-              "nullable": true
-            }
-          },
-          {
-            "name": "config",
-            "required": false,
-            "type": {
-              "kind": "any-json",
-              "nullable": true
-            }
-          },
-          {
-            "name": "resets",
-            "required": false,
-            "type": {
-              "kind": "array",
-              "nullable": true,
-              "itemType": {
-                "kind": "primitive",
-                "primitive": "string",
-                "nullable": false
-              }
-            }
-          }
-        ],
         "objectModel": true
       }
     },
@@ -166813,7 +165830,7 @@
       "componentId": "Inline_SubAgentRunConfigCollection_Item_descendantDefaults_security",
       "schema": {
         "kind": "object",
-        "nullable": true,
+        "nullable": false,
         "properties": [
           {
             "name": "approval",
@@ -166913,7 +165930,7 @@
       "componentId": "Inline_SubAgentRunConfigCollection_Item_descendantDefaults_toolGraph",
       "schema": {
         "kind": "object",
-        "nullable": true,
+        "nullable": false,
         "properties": [
           {
             "name": "maxSteps",
@@ -166985,7 +166002,7 @@
       "componentId": "Inline_SubAgentRunConfigCollection_Item_descendantDefaults_toolOutputs",
       "schema": {
         "kind": "object",
-        "nullable": true,
+        "nullable": false,
         "properties": [
           {
             "name": "enabled",

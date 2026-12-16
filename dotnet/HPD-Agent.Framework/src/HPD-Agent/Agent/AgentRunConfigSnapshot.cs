@@ -89,9 +89,9 @@ internal static class AgentRunConfigSnapshot
     internal static SubAgentRunConfig? Capture(SubAgentRunConfig? source, ProviderComposition? composition)
     {
         if (source is null) return null;
-        var core = Capture((AgentRunConfig)source, composition)!;
         var result = Promote(
-            core,
+            source,
+            composition,
             source.ClientPropagation,
             source.Target,
             source.ClientInheritance);
@@ -101,43 +101,23 @@ internal static class AgentRunConfigSnapshot
         return result;
     }
 
+    /// <summary>
+    /// A subagent entry holding what <paramref name="core"/> gives. The members are carried by the run layering itself, not copied
+    /// one by one, so a member the layering handles can never be left out.
+    /// </summary>
     internal static SubAgentRunConfig Promote(
         AgentRunConfig core,
+        ProviderComposition? composition = null,
         SubAgentClientPropagation? propagation = null,
         SubAgentTarget? target = null,
         AgentClientInheritance? clientInheritance = null)
     {
         ArgumentNullException.ThrowIfNull(core);
-        return new SubAgentRunConfig
-        {
-            Target = target ?? SubAgentTarget.All,
-            ClientInheritance = clientInheritance ?? new AgentClientInheritance(),
-            Harnesses = core.Harnesses.Select(static value => value.Capture()).ToList(),
-            Middlewares = core.Middlewares.Select(static value => value.Capture()).ToList(),
-            ToolOutputs = core.ToolOutputs,
-            HarnessOverrideLayers = CloneHarnessOverrideLayers(core.HarnessOverrideLayers),
-            HarnessOverridePath = core.HarnessOverridePath,
-            Security = core.Security,
-            Clients = core.Clients,
-            SystemInstructions = core.SystemInstructions,
-            Tools = core.Tools,
-            Context = core.Context,
-            Workspace = core.Workspace,
-            Streaming = core.Streaming,
-            RuntimeMiddleware = core.RuntimeMiddleware,
-            FeatureRunConfigs = core.FeatureRunConfigs,
-            UploadStrategy = core.UploadStrategy,
-            Voice = core.Voice,
-            Compaction = core.Compaction,
-            Goals = core.Goals,
-            AllowUserQuestions = core.AllowUserQuestions,
-            EnableParentCommunication = core.EnableParentCommunication,
-            Collapsing = core.Collapsing,
-            ToolGraph = core.ToolGraph,
-            StructuredOutput = core.StructuredOutput,
-            Evaluations = core.Evaluations,
-            ClientPropagation = propagation ?? SubAgentClientPropagation.DirectChildren
-        };
+        var result = AgentRunConfig.LayerInto(new SubAgentRunConfig(), composition, null, [core]);
+        result.Target = target ?? SubAgentTarget.All;
+        result.ClientInheritance = clientInheritance ?? new AgentClientInheritance();
+        result.ClientPropagation = propagation ?? SubAgentClientPropagation.DirectChildren;
+        return result;
     }
 
     private static AgentRunConfig CloneCore(AgentRunConfig source, ProviderComposition? composition) => new()

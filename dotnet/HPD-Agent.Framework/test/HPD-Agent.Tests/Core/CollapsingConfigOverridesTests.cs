@@ -94,7 +94,7 @@ public sealed class CollapsingConfigOverridesTests
         var exact = new SubAgentRunConfig { Collapsing = new CollapsingConfigOverrides { PersistSystemPromptInjections = false } };
 
         var viaLayer = AgentRunConfig.Layer(shared, exact).Collapsing!.Apply(new CollapsingConfig());
-        var viaMerge = SubAgentRunConfigurations.Merge(shared, exact, null).Collapsing!.Apply(new CollapsingConfig());
+        var viaMerge = SubAgentRunConfigurations.Layer(shared, exact, null).Collapsing!.Apply(new CollapsingConfig());
 
         Assert.Equal(viaLayer, viaMerge);
         Assert.False(viaMerge.EnableErrorRecovery);

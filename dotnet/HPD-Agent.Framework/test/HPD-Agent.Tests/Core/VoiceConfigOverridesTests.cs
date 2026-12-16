@@ -109,7 +109,7 @@ public sealed class VoiceConfigOverridesTests
         var exact = new SubAgentRunConfig { Voice = new VoiceConfigOverrides { Enabled = true } };
 
         var viaLayer = AgentRunConfig.Layer(shared, exact).Voice!.Apply(new VoiceConfig());
-        var viaMerge = SubAgentRunConfigurations.Merge(shared, exact, null).Voice!.Apply(new VoiceConfig());
+        var viaMerge = SubAgentRunConfigurations.Layer(shared, exact, null).Voice!.Apply(new VoiceConfig());
 
         Assert.Equal(viaLayer, viaMerge);
         Assert.True(viaMerge.Enabled);

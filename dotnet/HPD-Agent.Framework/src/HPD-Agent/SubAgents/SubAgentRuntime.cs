@@ -1751,25 +1751,8 @@ internal static class SubAgentRuntime
 
     internal static ClientFamilyInheritanceMode InheritanceFor(
         ProviderClientFamily family,
-        AgentClientInheritance? inheritance)
-    {
-        inheritance ??= new AgentClientInheritance();
-        return family switch
-        {
-            ProviderClientFamily.Chat => inheritance.Chat,
-            ProviderClientFamily.Realtime => inheritance.Realtime,
-            ProviderClientFamily.ImageGeneration => inheritance.ImageGeneration,
-            ProviderClientFamily.Embeddings => inheritance.Embeddings,
-            ProviderClientFamily.TextToSpeech => inheritance.TextToSpeech,
-            ProviderClientFamily.SpeechToText => inheritance.SpeechToText,
-            ProviderClientFamily.HostedFiles => inheritance.HostedFiles,
-            ProviderClientFamily.VoiceActivityDetection => inheritance.VoiceActivityDetection,
-            ProviderClientFamily.EndOfTurnDetection => inheritance.EndOfTurnDetection,
-            ProviderClientFamily.Decision => inheritance.Decision,
-            ProviderClientFamily.ModelCatalog => inheritance.ModelCatalog,
-            _ => ClientFamilyInheritanceMode.UseOwn
-        };
-    }
+        AgentClientInheritance? inheritance) =>
+        (inheritance ?? new AgentClientInheritance()).For(family);
 
     private static SubAgentRunConfig? ResolveChildRunConfiguration(
         CapabilityId capabilityId,
@@ -1795,7 +1778,7 @@ internal static class SubAgentRuntime
                     $"More than one run configuration matched child capability '{capabilityId.Value}'.");
             exact = entry;
         }
-        return SubAgentRunConfigurations.Merge(
+        return SubAgentRunConfigurations.Layer(
             shared,
             exact,
             context.ProviderComposition);
@@ -1873,7 +1856,7 @@ internal static class SubAgentRuntime
                 Remaining = reach
             });
         }
-        var result = childRun.DescendantDefaults?.CreateRun();
+        var result = childRun.DescendantDefaults?.ToRunLayer();
         if (scopes.Count == 0)
             return result;
         result ??= new SubAgentRunConfig();

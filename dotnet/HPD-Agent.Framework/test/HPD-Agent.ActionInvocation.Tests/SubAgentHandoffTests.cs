@@ -160,7 +160,7 @@ public class SubAgentHandoffTests
     {
         var run = new SubAgentRunConfig { DescendantDefaults = new()
         {
-            Context = new() { Properties = new Dictionary<string, object> { ["workspace"] = "workspace-json" } },
+            Context = new() { Properties = System.Collections.Immutable.ImmutableDictionary<string, object>.Empty.Add("workspace", "workspace-json") },
             Collapsing = new() { EnableErrorRecovery = true }
         } };
         var codec = new AgentInputCodec(HPD.Agent.Providers.ProviderComposition.Create([]));
@@ -171,7 +171,7 @@ public class SubAgentHandoffTests
         var descendant = SubAgentRuntime.CreateDescendantRunConfig(decodedRun)!;
         Assert.False(descendant.Clients.Chat.IsSpecified);
         Assert.True(descendant.Collapsing!.EnableErrorRecovery.Value);
-        Assert.Contains("workspace", descendant.Context!.Properties!.Keys);
+        Assert.Contains("workspace", descendant.Context!.Properties.Value!.Keys);
         Assert.NotNull(descendant.DescendantDefaults);
     }
 
@@ -205,7 +205,7 @@ public class SubAgentHandoffTests
         var decoded = Assert.Single(codec.Deserialize(codec.Serialize(input)).SubAgentRunConfigs!);
         Assert.Equal("summary", Assert.IsType<SummarizingCompaction>(decoded.HandoffCompaction!.Strategy).Summarizer!.ModelName);
         var captured = Admit(AgentRunConfigSnapshot.Capture(run, ProviderComposition.Create([]))!);
-        config.ModelName = "mutated";
+        config = config with { ModelName = "mutated" };
         Assert.Equal("summary", Assert.IsType<SummarizingCompaction>(captured.HandoffCompaction!.Strategy).Summarizer!.ModelName);
         var child = SubAgentRuntime.CreateDescendantRunConfig(captured)!;
         var grandchild = SubAgentRuntime.CreateDescendantRunConfig(Admit(child))!;

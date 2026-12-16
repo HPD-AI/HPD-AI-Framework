@@ -1,11 +1,11 @@
 {
-  "TypeCount": 1622,
-  "MethodCount": 6742,
-  "ConstructorCount": 1053,
-  "PropertyCount": 5646,
+  "TypeCount": 1625,
+  "MethodCount": 6757,
+  "ConstructorCount": 1056,
+  "PropertyCount": 5651,
   "FieldCount": 1101,
   "EventCount": 1,
-  "Fingerprint": "4a3306c8962fe16737b2d156033854fa6ec015b01c9ba4d98cca5610c65cc4fb",
+  "Fingerprint": "c62a4c73f0118e59bd58ea33da1d6f17ca9e5f36ec53b2b3884ed61462b69b11",
   "Types": [
     {
       "FullName": "AIDescriptionAttribute",
@@ -1437,9 +1437,14 @@
     },
     {
       "FullName": "HPD.Agent.AgentClientInheritance",
-      "Attributes": [],
+      "Attributes": [
+        "[JsonConverterAttribute(typeof(HPD.Agent.ConfigOverridesJsonConverter\u003CHPD.Agent.AgentClientInheritance\u003E))]",
+        "[PerFamilyOverridesAttribute(typeof(HPD.Agent.Providers.ProviderClientFamily),typeof(HPD.Agent.ClientFamilyInheritanceMode),2)]"
+      ],
       "BaseType": "System.Object",
       "Interfaces": [
+        "HPD.Agent.IConfigOverrides",
+        "HPD.Agent.IConfigOverridesReader\u003CHPD.Agent.AgentClientInheritance\u003E",
         "System.IEquatable\u003CHPD.Agent.AgentClientInheritance\u003E"
       ],
       "Constructors": [
@@ -1447,23 +1452,34 @@
       ],
       "Methods": [
         "System.String[]System.String[]HPD.Agent.AgentClientInheritance \u003CClone\u003E$()",
+        "System.String[]System.String[]HPD.Agent.AgentClientInheritance With(System.String[]HPD.Agent.Providers.ProviderClientFamily family,System.String[]HPD.Agent.ClientFamilyInheritanceMode value)",
+        "System.String[]System.String[]HPD.Agent.ClientFamilyInheritanceMode For(System.String[]HPD.Agent.Providers.ProviderClientFamily family)",
         "System.String[]System.String[]System.Boolean Equals(System.String[]HPD.Agent.AgentClientInheritance? other)",
+        "System.String[]System.String[]System.Boolean Gives(System.String[]HPD.Agent.Providers.ProviderClientFamily family)",
+        "System.String[]System.String[]System.Text.Json.JsonElement ToJson()",
+        "System.String[]System.String[]System.Void Validate(System.String[]System.String path = \u0022clientInheritance\u0022)",
         "System.String[]System.String[]override System.Boolean Equals(System.String[]System.Object? obj)",
         "System.String[]System.String[]override System.Int32 GetHashCode()",
-        "System.String[]System.String[]override System.String ToString()"
+        "System.String[]System.String[]override System.String ToString()",
+        "System.String[]System.String[]static HPD.Agent.AgentClientInheritance FromJson(System.String[]System.Text.Json.JsonElement json,System.String[]System.String path = \u0022clientInheritance\u0022)",
+        "System.String[]System.String[]static HPD.Agent.AgentClientInheritance Layer(System.String[]HPD.Agent.AgentClientInheritance lower,System.String[]HPD.Agent.AgentClientInheritance higher,System.String[]System.String lowerLayer = \u0022the lower layer\u0022,System.String[]System.String higherLayer = \u0022the higher layer\u0022,System.String[]System.String path = \u0022clientInheritance\u0022)",
+        "System.String[]System.String[]static HPD.Agent.ClientFamilyInheritanceMode DefaultFor(System.String[]HPD.Agent.Providers.ProviderClientFamily family)",
+        "System.String[]System.String[]static System.Text.Json.Nodes.JsonObject JsonSchema()"
       ],
       "Properties": [
-        "System.String[]HPD.Agent.ClientFamilyInheritanceMode Chat { get; init; }",
-        "System.String[]HPD.Agent.ClientFamilyInheritanceMode Decision { get; init; }",
-        "System.String[]HPD.Agent.ClientFamilyInheritanceMode Embeddings { get; init; }",
-        "System.String[]HPD.Agent.ClientFamilyInheritanceMode EndOfTurnDetection { get; init; }",
-        "System.String[]HPD.Agent.ClientFamilyInheritanceMode HostedFiles { get; init; }",
-        "System.String[]HPD.Agent.ClientFamilyInheritanceMode ImageGeneration { get; init; }",
-        "System.String[]HPD.Agent.ClientFamilyInheritanceMode ModelCatalog { get; init; }",
-        "System.String[]HPD.Agent.ClientFamilyInheritanceMode Realtime { get; init; }",
-        "System.String[]HPD.Agent.ClientFamilyInheritanceMode SpeechToText { get; init; }",
-        "System.String[]HPD.Agent.ClientFamilyInheritanceMode TextToSpeech { get; init; }",
-        "System.String[]HPD.Agent.ClientFamilyInheritanceMode VoiceActivityDetection { get; init; }"
+        "System.String[]HPD.Agent.OverrideValue\u003CHPD.Agent.ClientFamilyInheritanceMode\u003E Chat { get; init; }",
+        "System.String[]HPD.Agent.OverrideValue\u003CHPD.Agent.ClientFamilyInheritanceMode\u003E Decision { get; init; }",
+        "System.String[]HPD.Agent.OverrideValue\u003CHPD.Agent.ClientFamilyInheritanceMode\u003E Embeddings { get; init; }",
+        "System.String[]HPD.Agent.OverrideValue\u003CHPD.Agent.ClientFamilyInheritanceMode\u003E EndOfTurnDetection { get; init; }",
+        "System.String[]HPD.Agent.OverrideValue\u003CHPD.Agent.ClientFamilyInheritanceMode\u003E HostedFiles { get; init; }",
+        "System.String[]HPD.Agent.OverrideValue\u003CHPD.Agent.ClientFamilyInheritanceMode\u003E ImageGeneration { get; init; }",
+        "System.String[]HPD.Agent.OverrideValue\u003CHPD.Agent.ClientFamilyInheritanceMode\u003E ModelCatalog { get; init; }",
+        "System.String[]HPD.Agent.OverrideValue\u003CHPD.Agent.ClientFamilyInheritanceMode\u003E Realtime { get; init; }",
+        "System.String[]HPD.Agent.OverrideValue\u003CHPD.Agent.ClientFamilyInheritanceMode\u003E SpeechToText { get; init; }",
+        "System.String[]HPD.Agent.OverrideValue\u003CHPD.Agent.ClientFamilyInheritanceMode\u003E TextToSpeech { get; init; }",
+        "System.String[]HPD.Agent.OverrideValue\u003CHPD.Agent.ClientFamilyInheritanceMode\u003E VoiceActivityDetection { get; init; }",
+        "System.String[]System.Collections.Immutable.ImmutableArray\u003CSystem.String\u003E Resets { get; init; }",
+        "System.String[]System.Type ConfigurationType { get; }"
       ],
       "Fields": [],
       "Events": []
@@ -10290,8 +10306,10 @@
         "System.String[]System.String[]static System.String? AppendString(System.String[]System.String? lower,System.String[]System.String? higher)",
         "System.String[]System.String[]static System.String[] Pointer(System.String[]System.String? pointer,System.String[]System.String path)",
         "System.String[]System.String[]static System.Text.Json.Nodes.JsonObject NullableSchema(System.String[]System.Text.Json.Nodes.JsonObject schema)",
+        "System.String[]System.String[]static System.Void RefuseReset(System.String[]System.String path,System.String[]System.String lowerLayer,System.String[]System.String higherLayer)",
         "System.String[]System.String[]static T EnumNamed\u003CT\u003E where T : struct,System.Enum(System.String[]System.Text.Json.JsonElement value)",
         "System.String[]System.String[]static T EnumValue\u003CT\u003E where T : struct,System.Enum(System.String[]System.Text.Json.JsonElement value)",
+        "System.String[]System.String[]static T NarrowEnum\u003CT\u003E where T : struct,System.Enum(System.String[]T lower,System.String[]T higher,System.String[]System.String path,System.String[]System.String lowerLayer,System.String[]System.String higherLayer)",
         "System.String[]System.String[]static T? ReadValue\u003CT\u003E(System.String[]System.Func\u003CT\u003E read,System.String[]System.String path)"
       ],
       "Properties": [],
@@ -11956,6 +11974,21 @@
       "Events": []
     },
     {
+      "FullName": "HPD.Agent.DescendantDefaultAttribute",
+      "Attributes": [
+        "[AttributeUsageAttribute(128)]"
+      ],
+      "BaseType": "System.Attribute",
+      "Interfaces": [],
+      "Constructors": [
+        "System.String[].ctor()"
+      ],
+      "Methods": [],
+      "Properties": [],
+      "Fields": [],
+      "Events": []
+    },
+    {
       "FullName": "HPD.Agent.DirectSubAgentClientPropagation",
       "Attributes": [],
       "BaseType": "HPD.Agent.SubAgentClientPropagation",
@@ -12394,6 +12427,23 @@
       "Properties": [
         "System.String[]System.Int32 MaxConsecutiveErrors { get; set; }",
         "System.String[]System.String TerminationMessageTemplate { get; set; }"
+      ],
+      "Fields": [],
+      "Events": []
+    },
+    {
+      "FullName": "HPD.Agent.FamilyDefaultAttribute",
+      "Attributes": [
+        "[AttributeUsageAttribute(256)]"
+      ],
+      "BaseType": "System.Attribute",
+      "Interfaces": [],
+      "Constructors": [
+        "System.String[].ctor(System.String[]System.Object value)"
+      ],
+      "Methods": [],
+      "Properties": [
+        "System.String[]System.Object Value { get; }"
       ],
       "Fields": [],
       "Events": []
@@ -20791,6 +20841,25 @@
         "System.String[]System.String[]System.Threading.Tasks.Task\u003CSystem.String\u003E ParentAsync(System.String[]HPD.Agent.ParentAction request,System.String[]HPD.Agent.Middleware.FunctionExecutionContext context,System.String[]System.Threading.CancellationToken cancellationToken)"
       ],
       "Properties": [],
+      "Fields": [],
+      "Events": []
+    },
+    {
+      "FullName": "HPD.Agent.PerFamilyOverridesAttribute",
+      "Attributes": [
+        "[AttributeUsageAttribute(4)]"
+      ],
+      "BaseType": "System.Attribute",
+      "Interfaces": [],
+      "Constructors": [
+        "System.String[].ctor(System.String[]System.Type familyEnum,System.String[]System.Type valueEnum,System.String[]System.Object defaultValue)"
+      ],
+      "Methods": [],
+      "Properties": [
+        "System.String[]System.Object DefaultValue { get; }",
+        "System.String[]System.Type FamilyEnum { get; }",
+        "System.String[]System.Type ValueEnum { get; }"
+      ],
       "Fields": [],
       "Events": []
     },
@@ -31049,7 +31118,6 @@
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.CatalogPricingValuationDetails\u003E CatalogPricingValuationDetails { get; }",
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.CatalogPricingValuationProvenance\u003E CatalogPricingValuationProvenance { get; }",
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.ChatClientConfig\u003E ChatClientConfig { get; }",
-        "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.ClientFamilyInheritanceMode\u003E ClientFamilyInheritanceMode { get; }",
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.ClientTools.AgentClientInput\u003E AgentClientInput { get; }",
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.ClientTools.BinaryContent\u003E BinaryContent { get; }",
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.ClientTools.ClientSkillDefinition\u003E ClientSkillDefinition { get; }",
@@ -34572,9 +34640,13 @@
     },
     {
       "FullName": "HPD.Agent.SubAgentRunDefaults",
-      "Attributes": [],
+      "Attributes": [
+        "[JsonConverterAttribute(typeof(HPD.Agent.ConfigOverridesJsonConverter\u003CHPD.Agent.SubAgentRunDefaults\u003E))]"
+      ],
       "BaseType": "System.Object",
       "Interfaces": [
+        "HPD.Agent.IConfigOverrides",
+        "HPD.Agent.IConfigOverridesReader\u003CHPD.Agent.SubAgentRunDefaults\u003E",
         "System.IEquatable\u003CHPD.Agent.SubAgentRunDefaults\u003E"
       ],
       "Constructors": [
@@ -34583,9 +34655,13 @@
       "Methods": [
         "System.String[]System.String[]HPD.Agent.SubAgentRunDefaults \u003CClone\u003E$()",
         "System.String[]System.String[]System.Boolean Equals(System.String[]HPD.Agent.SubAgentRunDefaults? other)",
+        "System.String[]System.String[]System.Text.Json.JsonElement ToJson()",
         "System.String[]System.String[]override System.Boolean Equals(System.String[]System.Object? obj)",
         "System.String[]System.String[]override System.Int32 GetHashCode()",
-        "System.String[]System.String[]override System.String ToString()"
+        "System.String[]System.String[]override System.String ToString()",
+        "System.String[]System.String[]static HPD.Agent.SubAgentRunDefaults FromJson(System.String[]System.Text.Json.JsonElement json,System.String[]System.String path = \u0022descendantDefaults\u0022)",
+        "System.String[]System.String[]static HPD.Agent.SubAgentRunDefaults Layer(System.String[]HPD.Agent.SubAgentRunDefaults lower,System.String[]HPD.Agent.SubAgentRunDefaults higher,System.String[]System.String lowerLayer = \u0022the lower layer\u0022,System.String[]System.String higherLayer = \u0022the higher layer\u0022,System.String[]System.String path = \u0022descendantDefaults\u0022)",
+        "System.String[]System.String[]static System.Text.Json.Nodes.JsonObject JsonSchema()"
       ],
       "Properties": [
         "System.String[]HPD.Agent.AgentContextSettingsOverrides? Context { get; init; }",
@@ -34595,8 +34671,9 @@
         "System.String[]HPD.Agent.CompactionSpecification? HandoffCompaction { get; init; }",
         "System.String[]HPD.Agent.ToolGraphConfigOverrides? ToolGraph { get; init; }",
         "System.String[]HPD.Agent.ToolOutputConfigOverrides? ToolOutputs { get; init; }",
-        "System.String[]System.Boolean AllowUserQuestions { get; init; }",
-        "System.String[]System.Collections.Generic.List\u003CHPD.Agent.HarnessRunOverride\u003E Harnesses { get; init; }"
+        "System.String[]System.Collections.Generic.List\u003CHPD.Agent.HarnessRunOverride\u003E Harnesses { get; init; }",
+        "System.String[]System.Nullable\u003CSystem.Boolean\u003E? AllowUserQuestions { get; init; }",
+        "System.String[]System.Type ConfigurationType { get; }"
       ],
       "Fields": [],
       "Events": []
@@ -39802,7 +39879,6 @@
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.BoundedSubAgentClientPropagation\u003E BoundedSubAgentClientPropagation { get; }",
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.ChatClientConfig\u003E ChatClientConfig { get; }",
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.CircuitBreakerPolicy\u003E CircuitBreakerPolicy { get; }",
-        "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.ClientFamilyInheritanceMode\u003E ClientFamilyInheritanceMode { get; }",
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.ClientTools.AgentClientInput\u003E AgentClientInput { get; }",
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.ClientTools.BinaryContent\u003E BinaryContent { get; }",
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.ClientTools.ClientAppProviderBindingPolicy\u003E ClientAppProviderBindingPolicy { get; }",

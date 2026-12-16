@@ -224,8 +224,9 @@ public sealed class WorkflowRunSettingsTests
                 },
                 new WorkflowRunConfig
                 {
+                    // Choosing the default is giving it: an empty security section gives nothing and changes nothing.
                     Target = WorkflowTarget.Node("write"),
-                    Security = new AgentSecuritySettingsOverrides()
+                    Security = new AgentSecuritySettingsOverrides { Approval = AgentApprovalPolicy.ReviewProtectedActions }
                 }
             ]).Completion.WaitAsync(Wait);
 

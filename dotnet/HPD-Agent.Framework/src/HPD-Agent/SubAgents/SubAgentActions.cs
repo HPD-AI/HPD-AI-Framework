@@ -146,107 +146,40 @@ internal static class SubAgentRunConfigurations
         return AssertUnique(target, ResolveMatches(target, catalog));
     }
 
-    internal static SubAgentRunConfig Merge(
+    /// <summary>
+    /// The configuration a child receives from the shared entry and the exact entry: the generated layering of the two (the same
+    /// as for any two run layers, so a subagent and a workflow node given the same layers resolve the same), then the members only
+    /// a subagent entry has. The exact entry's target; its handoff compaction replaces the shared one; its client propagation
+    /// replaces when given; propagation scopes append; client inheritance and descendant defaults layer member by member.
+    /// </summary>
+    internal static SubAgentRunConfig Layer(
         SubAgentRunConfig? shared,
         SubAgentRunConfig? exact,
         ProviderComposition? composition)
     {
-        if (shared is null)
-            return AgentRunConfigSnapshot.Capture(exact, composition) ?? new SubAgentRunConfig();
-        var merged = AgentRunConfigSnapshot.Capture(shared, composition) ?? new SubAgentRunConfig();
-        if (exact is null)
-            return merged;
-
-        merged.Target = exact.Target;
-        merged.Harnesses.AddRange(exact.Harnesses.Select(static value => value.Capture()));
-        merged.Middlewares.AddRange(exact.Middlewares.Select(static value => value.Capture()));
-        if (exact.RuntimeMiddleware is { Count: > 0 } middleware)
-            merged.RuntimeMiddleware = [.. merged.RuntimeMiddleware ?? [], .. middleware];
-        merged.Evaluations = exact.Evaluations ?? merged.Evaluations;
-        merged.ToolOutputs = ToolOutputSettings.Layer(merged.ToolOutputs, exact.ToolOutputs, "the shared sub-agent run config", "the exact sub-agent run config");
-        merged.AllowUserQuestions = exact.AllowUserQuestions ?? merged.AllowUserQuestions;
-        merged.EnableParentCommunication = exact.EnableParentCommunication ?? merged.EnableParentCommunication;
-        if (exact.Security is not null)
-            merged.Security = exact.Security;
-        merged.SystemInstructions = exact.SystemInstructions ?? merged.SystemInstructions;
-        merged.Tools = exact.Tools ?? merged.Tools;
-        merged.Context = exact.Context ?? merged.Context;
-        merged.Workspace = exact.Workspace ?? merged.Workspace;
-        merged.Streaming = exact.Streaming ?? merged.Streaming;
-        merged.UploadStrategy = exact.UploadStrategy ?? merged.UploadStrategy;
-        merged.Voice = VoiceSettings.Layer(merged.Voice, exact.Voice, "the shared sub-agent run config", "the exact sub-agent run config");
-        merged.FeatureRunConfigs = exact.FeatureRunConfigs ?? merged.FeatureRunConfigs;
-        merged.Compaction = CompactionSettings.Layer(merged.Compaction, exact.Compaction, "the shared sub-agent run config", "the exact sub-agent run config");
-        merged.Goals = exact.Goals ?? merged.Goals;
-        merged.Collapsing = CollapsingSettings.Layer(merged.Collapsing, exact.Collapsing, "the shared sub-agent run config", "the exact sub-agent run config");
-        merged.ToolGraph = exact.ToolGraph ?? merged.ToolGraph;
-        merged.StructuredOutput = exact.StructuredOutput ?? merged.StructuredOutput;
-        merged.HandoffCompaction = exact.HandoffCompaction ?? merged.HandoffCompaction;
-        merged.DescendantDefaults = MergeDescendantDefaults(
-            merged.DescendantDefaults,
-            exact.DescendantDefaults);
-        merged.ClientInheritance = MergeInheritance(merged.ClientInheritance, exact.ClientInheritance);
-        if (exact.ClientPropagation is not DirectSubAgentClientPropagation)
-            merged.ClientPropagation = exact.ClientPropagation;
-        merged.PropagationScopes.AddRange(exact.PropagationScopes);
-        foreach (var family in Enum.GetValues<ProviderClientFamily>())
-            if (merged.Clients.GetFamilyConfig(family) is { } below && exact.Clients.GetFamilyConfig(family) is { } above)
-                EffectiveProviderClientConfigResolver.EnsureInheritedDestinationKept(family, below, above);
-        merged.Clients = AgentClientsConfigOverrides.Layer(
-            merged.Clients, exact.Clients, "the shared sub-agent run config", "the exact sub-agent run config", nameof(AgentRunConfig.Clients));
-        merged.HarnessOverrideLayers = AgentRunConfigSnapshot.CloneHarnessOverrideLayers(
-            (merged.HarnessOverrideLayers ?? [])
-            .Concat(exact.HarnessOverrideLayers ?? [])
-            .ToList());
-        return merged;
-    }
-
-    private static AgentClientInheritance MergeInheritance(
-        AgentClientInheritance shared,
-        AgentClientInheritance exact) => shared with
-    {
-        Chat = Choose(shared.Chat, exact.Chat),
-        Realtime = Choose(shared.Realtime, exact.Realtime),
-        ImageGeneration = Choose(shared.ImageGeneration, exact.ImageGeneration),
-        Embeddings = Choose(shared.Embeddings, exact.Embeddings),
-        TextToSpeech = Choose(shared.TextToSpeech, exact.TextToSpeech),
-        SpeechToText = Choose(shared.SpeechToText, exact.SpeechToText),
-        HostedFiles = Choose(shared.HostedFiles, exact.HostedFiles),
-        VoiceActivityDetection = Choose(shared.VoiceActivityDetection, exact.VoiceActivityDetection),
-        EndOfTurnDetection = Choose(shared.EndOfTurnDetection, exact.EndOfTurnDetection),
-        Decision = Choose(shared.Decision, exact.Decision),
-        ModelCatalog = Choose(shared.ModelCatalog, exact.ModelCatalog)
-    };
-
-    private static ClientFamilyInheritanceMode Choose(
-        ClientFamilyInheritanceMode shared,
-        ClientFamilyInheritanceMode exact) =>
-        exact == ClientFamilyInheritanceMode.UseOwn ? exact : shared;
-
-    private static SubAgentRunDefaults? MergeDescendantDefaults(
-        SubAgentRunDefaults? shared,
-        SubAgentRunDefaults? exact)
-    {
-        if (shared is null)
-            return exact?.Snapshot();
-        if (exact is null)
-            return shared.Snapshot();
-        var sharedSnapshot = shared.Snapshot();
-        var exactSnapshot = exact.Snapshot();
-        return new SubAgentRunDefaults
+        var result = AgentRunConfig.LayerInto(
+            new SubAgentRunConfig(), composition,
+            ["the shared sub-agent run config", "the exact sub-agent run config"],
+            [shared, exact]);
+        result.Target = exact?.Target ?? shared?.Target ?? SubAgentTarget.All;
+        result.HandoffCompaction = exact?.HandoffCompaction ?? shared?.HandoffCompaction;
+        result.ClientPropagation = exact is { ClientPropagation: not DirectSubAgentClientPropagation }
+            ? exact.ClientPropagation
+            : shared?.ClientPropagation ?? SubAgentClientPropagation.DirectChildren;
+        result.PropagationScopes = [.. shared?.PropagationScopes ?? [], .. exact?.PropagationScopes ?? []];
+        result.ClientInheritance = shared is null ? exact?.ClientInheritance ?? new AgentClientInheritance()
+            : exact is null ? shared.ClientInheritance
+            : AgentClientInheritance.Layer(shared.ClientInheritance, exact.ClientInheritance,
+                "the shared sub-agent run config", "the exact sub-agent run config", "clientInheritance");
+        result.DescendantDefaults = (shared?.DescendantDefaults, exact?.DescendantDefaults) switch
         {
-            AllowUserQuestions = exactSnapshot.AllowUserQuestions || sharedSnapshot.AllowUserQuestions,
-            Harnesses = sharedSnapshot.Harnesses.Select(static value => value.Capture())
-                .Concat(exactSnapshot.Harnesses.Select(static value => value.Capture()))
-                .ToList(),
-            ToolOutputs = ToolOutputSettings.Layer(sharedSnapshot.ToolOutputs, exactSnapshot.ToolOutputs, "the shared sub-agent defaults", "the exact sub-agent defaults"),
-            Context = exactSnapshot.Context ?? sharedSnapshot.Context,
-            Collapsing = CollapsingSettings.Layer(sharedSnapshot.Collapsing, exactSnapshot.Collapsing, "the shared sub-agent defaults", "the exact sub-agent defaults"),
-            ToolGraph = exactSnapshot.ToolGraph ?? sharedSnapshot.ToolGraph,
-            Compaction = CompactionSettings.Layer(sharedSnapshot.Compaction, exactSnapshot.Compaction, "the shared sub-agent defaults", "the exact sub-agent defaults"),
-            HandoffCompaction = exactSnapshot.HandoffCompaction ?? sharedSnapshot.HandoffCompaction,
-            Security = exactSnapshot.Security ?? sharedSnapshot.Security
+            (null, null) => null,
+            ({ } only, null) => only.Snapshot(),
+            (null, { } only) => only.Snapshot(),
+            ({ } below, { } above) => SubAgentRunDefaults.Layer(below.Snapshot(), above.Snapshot(),
+                "the shared sub-agent defaults", "the exact sub-agent defaults", "descendantDefaults")
         };
+        return result;
     }
 
     private static IReadOnlyList<SubAgentActionDescriptor> ResolveMatches(

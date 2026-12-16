@@ -152,18 +152,5 @@ public sealed partial class FunctionExecutionContext
     }
 
     private static AgentClientInheritance UseOwn(AgentClientInheritance inheritance, ProviderClientFamily family) =>
-        family switch
-        {
-            ProviderClientFamily.Chat => inheritance with { Chat = ClientFamilyInheritanceMode.UseOwn },
-            ProviderClientFamily.Realtime => inheritance with { Realtime = ClientFamilyInheritanceMode.UseOwn },
-            ProviderClientFamily.ImageGeneration =>
-                inheritance with { ImageGeneration = ClientFamilyInheritanceMode.UseOwn },
-            ProviderClientFamily.Embeddings => inheritance with { Embeddings = ClientFamilyInheritanceMode.UseOwn },
-            ProviderClientFamily.TextToSpeech => inheritance with { TextToSpeech = ClientFamilyInheritanceMode.UseOwn },
-            ProviderClientFamily.SpeechToText => inheritance with { SpeechToText = ClientFamilyInheritanceMode.UseOwn },
-            ProviderClientFamily.HostedFiles => inheritance with { HostedFiles = ClientFamilyInheritanceMode.UseOwn },
-            ProviderClientFamily.Decision => inheritance with { Decision = ClientFamilyInheritanceMode.UseOwn },
-            ProviderClientFamily.ModelCatalog => inheritance with { ModelCatalog = ClientFamilyInheritanceMode.UseOwn },
-            _ => inheritance
-        };
+        inheritance.With(family, ClientFamilyInheritanceMode.UseOwn);
 }

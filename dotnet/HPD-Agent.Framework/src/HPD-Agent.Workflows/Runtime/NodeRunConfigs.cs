@@ -34,7 +34,14 @@ internal static class NodeRunConfigs
         var kept = AgentRunConfig.Layer(config);
         var nodes = Built.GetOrCreateValue(builder);
         nodes[nodeId] = (nodes.GetValueOrDefault(nodeId) ?? new NodeCode()) with { Run = kept };
-        return TryWrite(kept, providers: null) is { } data ? data : JsonValue.Create(InCode);
+        // What only exists in code is not part of the document: the object is kept and the graph says so.
+        if (RuntimeOnlyMember(kept) is not null)
+            return JsonValue.Create(InCode);
+        try { return Write(kept, providers: null); }
+        catch (AgentRunConfigurationException exception) when (exception.Code == AgentConfigCopies.RuntimeOnlyCode)
+        {
+            return JsonValue.Create(InCode);
+        }
     }
 
     public static JsonNode KeepSubAgents(
@@ -94,8 +101,7 @@ internal static class NodeRunConfigs
         {
             foreach (var config in configs)
             {
-                if (config.RuntimeMiddleware is { Count: > 0 } || config.FeatureRunConfigs is { Count: > 0 } ||
-                    config.Evaluations is not null || config.Tools?.Additional is { IsSpecified: true, Value.IsDefaultOrEmpty: false })
+                if (RuntimeOnlyMember(config) is not null)
                     return null;
                 written.Add(JsonNode.Parse(providers is null
                     ? HpdAgentConfigSerializer.Serialize(config)
@@ -137,51 +143,38 @@ internal static class NodeRunConfigs
         }
     }
 
-    // Null when something in the configuration exists only in code.
-    internal static JsonObject? TryWrite(AgentRunConfig config, ProviderComposition? providers)
+    /// <summary>The first member of the configuration that exists only in this process, so it has no place in a document; null when there is none.</summary>
+    internal static string? RuntimeOnlyMember(AgentRunConfig config)
     {
-        if (config.RuntimeMiddleware is { Count: > 0 } || config.FeatureRunConfigs is { Count: > 0 } ||
-            config.Evaluations is not null || config.Tools?.Additional is { IsSpecified: true, Value.IsDefaultOrEmpty: false })
-            return null;
-        try
-        {
-            // Only what differs from an untouched configuration is written, so that nothing else overrides the agent.
-            var written = JsonNode.Parse(Serialize(config, providers))!.AsObject();
-            var untouched = JsonNode.Parse(Serialize(new AgentRunConfig(), providers))!.AsObject();
-            var security = written["security"]?.DeepClone();
-            Prune(written, untouched);
-            // Security chosen to be the default still overrides what is beneath it, so it stays written.
-            if (security is not null && !written.ContainsKey("security") && ChoosesSecurity(config))
-                written["security"] = security;
-            return written;
-        }
-        catch (Exception exception) when (exception is not OperationCanceledException)
-        {
-            return null;
-        }
+        foreach (var (member, _, isSet) in AgentInputCodec.NonPortableRunConfigMembers)
+            if (isSet(config))
+                return member;
+        return null;
+    }
+
+    /// <summary>
+    /// Writes exactly the members the configuration gives, each with its own resets: a member that is not given is not written, so
+    /// nothing else overrides the agent. Choosing security is giving it, so security is written whenever it is given.
+    /// </summary>
+    /// <exception cref="AgentRunConfigurationException">The configuration has a runtime-only member, which is not part of a document.</exception>
+    internal static JsonObject Write(AgentRunConfig config, ProviderComposition? providers)
+    {
+        if (RuntimeOnlyMember(config) is { } member)
+            throw new AgentRunConfigurationException(
+                "run_config_runtime_only", "run." + member,
+                $"run.{member} exists only in this process and cannot be saved in a workflow document.");
+        var written = JsonNode.Parse(Serialize(config, providers))!.AsObject();
+        // An empty list or an unset client section is not a setting.
+        foreach (var name in new[] { "harnesses", "middlewares" })
+            if (written[name] is JsonArray { Count: 0 })
+                written.Remove(name);
+        if (written["clients"] is JsonObject { Count: 0 })
+            written.Remove("clients");
+        return written;
     }
 
     private static string Serialize(AgentRunConfig config, ProviderComposition? providers) =>
         providers is null
             ? HpdAgentConfigSerializer.Serialize(config)
             : HpdAgentConfigSerializer.Serialize(config, providers);
-
-    // Whether layering the configuration over a looser one tightens it, which only chosen security does.
-    internal static bool ChoosesSecurity(AgentRunConfig config) => config.Security is not null;
-
-    private static void Prune(JsonObject written, JsonObject untouched)
-    {
-        foreach (var name in written.Select(member => member.Key).ToList())
-        {
-            var value = written[name];
-            if (value is null || (untouched.TryGetPropertyValue(name, out var same) && JsonNode.DeepEquals(value, same)))
-            {
-                written.Remove(name);
-                continue;
-            }
-
-            if (value is JsonObject inner && untouched[name] is JsonObject other)
-                Prune(inner, other);
-        }
-    }
 }

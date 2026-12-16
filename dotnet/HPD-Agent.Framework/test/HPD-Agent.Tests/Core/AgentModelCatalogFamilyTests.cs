@@ -315,7 +315,7 @@ public sealed class AgentModelCatalogFamilyTests
         Assert.Same(catalog, clients.GetFamilyConfig(ProviderClientFamily.ModelCatalog));
         Assert.Throws<ArgumentException>(() =>
             clients.WithFamilyConfig(ProviderClientFamily.ModelCatalog, new ChatClientConfig()));
-        Assert.Equal(ClientFamilyInheritanceMode.FallbackToParent, new AgentClientInheritance().ModelCatalog);
+        Assert.Equal(ClientFamilyInheritanceMode.FallbackToParent, new AgentClientInheritance().For(ProviderClientFamily.ModelCatalog));
     }
 
     [Fact]

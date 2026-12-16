@@ -29,7 +29,7 @@ public sealed class SubAgentRunConfigMergeTests
             Evaluations = evaluation
         };
 
-        var merged = SubAgentRunConfigurations.Merge(shared, exact, composition: null);
+        var merged = SubAgentRunConfigurations.Layer(shared, exact, composition: null);
 
         Assert.Equal(2, merged.Middlewares.Count);
         Assert.Equal(new IAgentMiddleware[] { sharedMiddleware, exactMiddleware }, merged.RuntimeMiddleware);

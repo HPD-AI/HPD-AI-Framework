@@ -18,15 +18,35 @@ public partial class AgentRunConfig
     public static AgentRunConfig Layer(params AgentRunConfig?[] layers)
     {
         ArgumentNullException.ThrowIfNull(layers);
-        var result = new AgentRunConfig();
-        var index = 0;
-        foreach (var layer in layers)
+        return LayerInto(new AgentRunConfig(), composition: null, layerNames: null, layers);
+    }
+
+    /// <summary>
+    /// Stacks run settings into <paramref name="result"/>, which may be a derived configuration (a subagent or workflow entry), so
+    /// every member the layering handles reaches it by the same rules. <paramref name="layerNames"/> names the layers in errors
+    /// (for example <c>workflowRunConfigs[0]</c>); a layer without a name is called "run layer N".
+    /// </summary>
+    internal static T LayerInto<T>(
+        T result,
+        Providers.ProviderComposition? composition,
+        IReadOnlyList<string?>? layerNames,
+        IReadOnlyList<AgentRunConfig?> layers) where T : AgentRunConfig
+    {
+        ArgumentNullException.ThrowIfNull(result);
+        ArgumentNullException.ThrowIfNull(layers);
+        string NameOf(int position) => layerNames is not null && position < layerNames.Count && layerNames[position] is { } name
+            ? name
+            : $"run layer {position + 1}";
+        var earlier = new List<string>();
+        for (var position = 0; position < layers.Count; position++)
         {
-            index++;
-            if (layer is null)
+            if (layers[position] is not { } layer)
                 continue;
-            Apply(result, AgentRunConfigSnapshot.Capture(layer, composition: null)!,
-                index == 1 ? "the first run layer" : $"the run layers before layer {index}", $"run layer {index}");
+            var lower = earlier.Count == 0
+                ? "the first run layer"
+                : layerNames is not null && earlier.Count == 1 ? earlier[0] : $"the run layers before {(layerNames is null ? $"layer {position + 1}" : NameOf(position))}";
+            Apply(result, AgentRunConfigSnapshot.Capture(layer, composition)!, lower, NameOf(position));
+            earlier.Add(NameOf(position));
         }
 
         return result;

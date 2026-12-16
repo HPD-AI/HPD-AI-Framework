@@ -180,6 +180,98 @@ public class RunOverridesLayeringTests
         Assert.Equal("shell,net", lines[3]);
     }
 
+    private const string Sandboxed = """
+        using System.Collections.Immutable;
+        using HPD.Agent;
+        namespace Ns;
+        public enum Escape { Ask = 0, Deny = 1 }
+        public sealed record Sandboxed { [RunOverridable(Combine.Narrow)] public Escape Mode { get; init; } = Escape.Ask; }
+        public sealed record Holder { [RunOverridable] public Sandboxed Box { get; init; } = new(); }
+        public static class Probe
+        {
+            public static string Try(System.Func<string> action)
+            {
+                try { return action(); }
+                catch (AgentRunConfigurationException ex) { return ex.Code + "|" + ex.Message; }
+            }
+        """;
+
+    [Fact]
+    public void Narrow_OnAnEnum_KeepsTheStricterValue_AndRefusesToLiftADenial()
+    {
+        var result = Run("""
+            public static string Run()
+            {
+                var tightened = SandboxedOverrides.Layer(new SandboxedOverrides { Mode = Escape.Ask }, new SandboxedOverrides { Mode = Escape.Deny });
+                var lifted = Try(() => { SandboxedOverrides.Layer(new SandboxedOverrides { Mode = Escape.Deny }, new SandboxedOverrides { Mode = Escape.Ask }, "workflowRunConfigs[0]", "workflowRunConfigs[1]"); return "no error"; });
+                var againstDefinition = Try(() => { new SandboxedOverrides { Mode = Escape.Ask }.Apply(new Sandboxed { Mode = Escape.Deny }); return "no error"; });
+                var restated = SandboxedOverrides.Layer(new SandboxedOverrides { Mode = Escape.Deny }, new SandboxedOverrides { Mode = Escape.Deny });
+                return tightened.Mode.Value + "\n" + lifted + "\n" + againstDefinition + "\n" + restated.Mode.Value;
+            }
+            """, Sandboxed);
+        var lines = result.Split('\n');
+        Assert.Equal("Deny", lines[0]);
+        Assert.Equal("override_narrow_violation|overrides.mode would drop \"Deny\" set by workflowRunConfigs[0]; workflowRunConfigs[1] must keep it.", lines[1]);
+        Assert.StartsWith("override_narrow_violation|overrides.mode would drop \"Deny\" set by the definition", lines[2]);
+        Assert.Equal("Deny", lines[3]);
+    }
+
+    [Fact]
+    public void Narrow_CannotBeLoosenedByAReset_OnTheMemberOrItsParent()
+    {
+        var result = Run("""
+            public static string Run()
+            {
+                var denied = new SandboxedOverrides { Mode = Escape.Deny };
+                var member = Try(() => { SandboxedOverrides.Layer(denied, new SandboxedOverrides { Resets = ImmutableArray.Create("/mode") }); return "no error"; });
+                var parent = Try(() => { HolderOverrides.Layer(new HolderOverrides { Box = denied }, new HolderOverrides { Resets = ImmutableArray.Create("/box") }); return "no error"; });
+                var nothingBeneath = HolderOverrides.Layer(new HolderOverrides(), new HolderOverrides { Resets = ImmutableArray.Create("/box") });
+                return member + "\n" + parent + "\n" + nothingBeneath.Resets.Length;
+            }
+            """, Sandboxed);
+        var lines = result.Split('\n');
+        Assert.StartsWith("override_narrow_violation|overrides.mode would drop what the lower layer set", lines[0]);
+        Assert.StartsWith("override_narrow_violation|overrides.box would drop what the lower layer set", lines[1]);
+        Assert.Equal("1", lines[2]);
+    }
+
+    private const string Families = """
+        using HPD.Agent;
+        namespace Ns;
+        public enum Fam { Alpha, Beta, [FamilyDefault(Mode.Own)] Gamma }
+        public enum Mode { Inherit = 0, Own = 1, Fallback = 2 }
+        [PerFamilyOverrides(typeof(Fam), typeof(Mode), Mode.Fallback)]
+        public sealed partial record Inheritance;
+        public static class Probe
+        {
+            public static string Try(System.Func<string> action)
+            {
+                try { return action(); }
+                catch (System.Exception ex) when (ex is AgentRunConfigurationException or System.Text.Json.JsonException) { return ex.Message; }
+            }
+        """;
+
+    [Fact]
+    public void PerFamilyOverrides_GenerateOneMemberPerEnumMember_WithDefaultsAndBidirectionalLayering()
+    {
+        var result = Run("""
+            public static string Run()
+            {
+                var none = new Inheritance();
+                var own = Inheritance.Layer(none, new Inheritance { Alpha = Mode.Own });
+                var back = Inheritance.Layer(own, new Inheritance { Alpha = Mode.Fallback });
+                var reset = Inheritance.Layer(own, new Inheritance { Resets = System.Collections.Immutable.ImmutableArray.Create("/alpha") });
+                var json = Inheritance.FromJson(System.Text.Json.JsonDocument.Parse(own.With(Fam.Beta, Mode.Inherit).ToJson().GetRawText()).RootElement);
+                var unknown = Try(() => { Inheritance.FromJson(System.Text.Json.JsonDocument.Parse("{\"delta\":\"own\"}").RootElement); return "no error"; });
+                return $"{none.For(Fam.Alpha)} {none.For(Fam.Gamma)} {own.For(Fam.Alpha)} {back.For(Fam.Alpha)} {back.Gives(Fam.Alpha)} {reset.For(Fam.Alpha)} {reset.Gives(Fam.Alpha)} {json.For(Fam.Alpha)} {json.For(Fam.Beta)}\n{unknown}\n{own.ToJson().GetRawText()}";
+            }
+            """, Families);
+        var lines = result.Split('\n');
+        Assert.Equal("Fallback Own Own Fallback True Fallback False Own Inherit", lines[0]);
+        Assert.Contains("delta", lines[1]);
+        Assert.Equal("{\"alpha\":\"own\"}", lines[2]);
+    }
+
     [Fact]
     public void Subset_AddsNothing_AndNamesTheAddedItemAndLayers()
     {
