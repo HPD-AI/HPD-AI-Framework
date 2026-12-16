@@ -89,7 +89,7 @@ public sealed class AgentRunConfigSnapshotTests
                 SharedProperties = new HashSet<string> { "opaque" }
             },
             StructuredOutput = new StructuredOutputOptions { UnionTypes = [typeof(string)] },
-            Collapsing = new CollapsingRunPolicy
+            Collapsing = new CollapsingConfigOverrides
             {
                 EnableErrorRecovery = true,
                 RecoveryHistoryMode = ContainerRecoveryHistoryMode.Preserve
@@ -106,8 +106,8 @@ public sealed class AgentRunConfigSnapshotTests
         Assert.NotSame(source.Context!.Properties, snapshot.Context!.Properties);
         Assert.Same(opaque, snapshot.Context.Properties!["opaque"]);
         Assert.NotSame(source.StructuredOutput!.UnionTypes, snapshot.StructuredOutput!.UnionTypes);
-        Assert.NotSame(source.Collapsing, snapshot.Collapsing);
-        Assert.Equal(ContainerRecoveryHistoryMode.Preserve, snapshot.Collapsing!.RecoveryHistoryMode);
+        // The collapsing overrides are immutable, so the snapshot shares them.
+        Assert.Equal(ContainerRecoveryHistoryMode.Preserve, snapshot.Collapsing!.RecoveryHistoryMode.Value);
         Assert.NotSame(evaluations, snapshot.Evaluations);
     }
 

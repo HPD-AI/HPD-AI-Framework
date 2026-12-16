@@ -28,6 +28,14 @@ public sealed class RunOverridableAttribute(Combine combine = Combine.Replace) :
     public Combine Combine { get; } = combine;
 }
 
+/// <summary>
+/// Marks an immutable record that a run replaces as a whole, never member by member. For settings whose parts only make sense
+/// together, such as a policy with polymorphic triggers. The record is read and written through System.Text.Json, so it must be
+/// listed in the assembly's JSON context, and the generator does not walk its members.
+/// </summary>
+[AttributeUsage(AttributeTargets.Class)]
+public sealed class WholeValueAttribute : Attribute;
+
 /// <summary>Generated assembly evidence for a verified immutable configuration contract.</summary>
 [AttributeUsage(AttributeTargets.Assembly, AllowMultiple = true)]
 public sealed class GeneratedConfigContractAttribute(Type configurationType) : Attribute

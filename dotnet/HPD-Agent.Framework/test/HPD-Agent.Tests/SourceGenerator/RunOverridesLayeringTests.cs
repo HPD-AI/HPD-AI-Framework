@@ -104,6 +104,62 @@ public class RunOverridesLayeringTests
         Assert.Equal("zero|one|two w,x,y x,y", result);
     }
 
+    private const string WholeSettings = """
+        using System.Collections.Immutable;
+        using System.Text.Json;
+        using System.Text.Json.Serialization;
+        using HPD.Agent;
+        namespace Ns;
+        [WholeValue] public sealed record Policy { public required string Kind { get; init; } public int Turns { get; init; } }
+        [JsonConverter(typeof(ModeConverter))] public enum Mode { Off, WhenAudio }
+        public sealed class ModeConverter : JsonStringEnumConverter<Mode> { public ModeConverter() : base(JsonNamingPolicy.CamelCase, false) { } }
+        public sealed record Whole
+        {
+            [RunOverridable] public Policy? Auto { get; init; }
+            public Policy? Fork { get; init; }
+            [RunOverridable] public Mode Mode { get; init; } = Mode.Off;
+        }
+        public static class Probe
+        {
+            public static string Try(System.Func<string> action)
+            {
+                try { return action(); }
+                catch (AgentRunConfigurationException ex) { return ex.Code + "|" + ex.Message; }
+            }
+        """;
+
+    [Fact]
+    public void WholeValue_IsReplacedAsAWhole_NamedEnumsUseTheirCamelCaseNames_AndLockedMembersAreRefused()
+    {
+        var result = Run("""
+            public static string Run()
+            {
+                var lower = new WholeOverrides { Auto = new Policy { Kind = "a", Turns = 1 } };
+                var higher = new WholeOverrides { Auto = new Policy { Kind = "b" } };
+                var layered = WholeOverrides.Layer(lower, higher).Apply(new Whole());
+                var cleared = new WholeOverrides { Auto = null }.Apply(new Whole { Auto = new Policy { Kind = "z" } });
+                var reset = new WholeOverrides { Resets = ImmutableArray.Create("/auto") }.Apply(new Whole { Auto = new Policy { Kind = "z" } });
+                using var named = JsonDocument.Parse("{ \"mode\": \"whenAudio\" }");
+                using var number = JsonDocument.Parse("{ \"mode\": 1 }");
+                using var locked = JsonDocument.Parse("{ \"fork\": null }");
+                var schema = WholeOverrides.JsonSchema()["properties"]!;
+                return layered.Auto!.Kind + layered.Auto.Turns + " " + (cleared.Auto is null) + " " + reset.Auto!.Kind
+                    + "\n" + WholeOverrides.FromJson(named.RootElement).Apply(new Whole()).Mode
+                    + "\n" + new WholeOverrides { Mode = Mode.WhenAudio }.ToJson().GetRawText()
+                    + "\n" + Try(() => { WholeOverrides.FromJson(number.RootElement); return "no error"; })
+                    + "\n" + Try(() => { WholeOverrides.FromJson(locked.RootElement); return "no error"; })
+                    + "\n" + schema["mode"]!["enum"]!.ToJsonString() + " " + schema["auto"]!["x-hpd-whole"];
+            }
+            """, WholeSettings);
+        var lines = result.Split('\n');
+        Assert.Equal("b0 True z", lines[0]);
+        Assert.Equal("WhenAudio", lines[1]);
+        Assert.Equal("{\"mode\":\"whenAudio\"}", lines[2]);
+        Assert.StartsWith("override_invalid_value|overrides.mode", lines[3]);
+        Assert.StartsWith("override_not_overridable|overrides.fork", lines[4]);
+        Assert.Equal("[\"off\",\"whenAudio\"] Ns.Policy", lines[5]);
+    }
+
     [Fact]
     public void Narrow_KeepsEveryLowerItem_AndNamesTheDroppedItemAndLayers()
     {

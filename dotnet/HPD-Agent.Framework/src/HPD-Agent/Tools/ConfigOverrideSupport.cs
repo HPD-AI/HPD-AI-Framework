@@ -85,6 +85,17 @@ public static class ConfigOverrideSupport
         throw new System.Text.Json.JsonException("Invalid enum value.");
     }
 
+    /// <summary>Reads an enum that has its own camel-case string converter: by name only (any letter case), never by number.</summary>
+    public static T EnumNamed<T>(System.Text.Json.JsonElement value) where T : struct, Enum
+    {
+        if (value.ValueKind == System.Text.Json.JsonValueKind.String && Enum.TryParse<T>(value.GetString(), true, out var named) && Enum.IsDefined(named)) return named;
+        throw new System.Text.Json.JsonException("Invalid enum value.");
+    }
+
+    /// <summary>The camel-case name of an enum value, as its own converter writes it.</summary>
+    public static string EnumName<T>(T value) where T : struct, Enum
+        => System.Text.Json.JsonNamingPolicy.CamelCase.ConvertName(value.ToString());
+
     /// <summary>Widens an object schema so it also accepts null.</summary>
     public static System.Text.Json.Nodes.JsonObject NullableSchema(System.Text.Json.Nodes.JsonObject schema)
     {

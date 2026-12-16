@@ -99,7 +99,7 @@ public sealed class UploadedAudioTests
                 Messages = [Message()],
                 RunConfig = new AgentRunConfig
                 {
-                    Voice = new VoiceRunConfig { Uploads = new VoiceUploadsConfig { Handling = UploadedAudioHandling.Transcribe } }
+                    Voice = new VoiceConfigOverrides { Uploads = new VoiceUploadsConfigOverrides { Handling = UploadedAudioHandling.Transcribe } }
                 }
             });
         }

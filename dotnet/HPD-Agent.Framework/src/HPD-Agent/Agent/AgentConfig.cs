@@ -1,5 +1,6 @@
 #pragma warning disable MEAI001 // HPD pins Microsoft.Extensions.AI 11.1 while adopting its experimental realtime and media contracts.
 using System;
+using System.Collections.Immutable;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using HPD.Agent.Serialization;
@@ -676,11 +677,41 @@ public sealed class ActionRetryExclusion
 }
 
 /// <summary>Configuration for canonical thread compaction.</summary>
-public class CompactionConfig
+public sealed record CompactionConfig
 {
-    public AutomaticCompactionPolicy? Automatic { get; set; }
-    public CompactionSpecification? ForkCompaction { get; set; }
+    /// <summary>
+    /// Gets the automatic compaction policy. Null (the default) means no automatic compaction. A run may replace the policy
+    /// as a whole, or give null to turn it off for that run.
+    /// </summary>
+    [RunOverridable] public AutomaticCompactionPolicy? Automatic { get; init; }
 
+    /// <summary>Gets the compaction applied to a forked thread. Definition only: forks apply no run configuration.</summary>
+    public CompactionSpecification? ForkCompaction { get; init; }
+}
+
+/// <summary>
+/// The run-time overrides of <see cref="CompactionConfig"/>; every member is generated from the record's <c>[RunOverridable]</c> settings.
+/// This declaration exists only so the source-generated JSON contexts of this assembly can see the type; they cannot see generated code.
+/// </summary>
+[JsonConverter(typeof(ConfigOverridesJsonConverter<CompactionConfigOverrides>))]
+public sealed partial class CompactionConfigOverrides;
+
+/// <summary>Combines an agent's compaction settings with a run's overrides.</summary>
+internal static class CompactionSettings
+{
+    /// <summary>The effective settings: the run's overrides applied over the agent's value (library defaults when the agent has none).</summary>
+    internal static CompactionConfig Resolve(CompactionConfigOverrides? run, CompactionConfig? agent, string path = "RunConfig.Compaction")
+        => run is null ? agent ?? new CompactionConfig() : run.Apply(agent ?? new CompactionConfig(), path);
+
+    /// <summary>The automatic policy a run layer gives, or null when it gives none or gives null.</summary>
+    internal static AutomaticCompactionPolicy? Automatic(CompactionConfigOverrides? layer)
+        => layer is { Automatic.IsSpecified: true } ? layer.Automatic.Value : null;
+
+    /// <summary>Combines two run layers; <paramref name="higher"/> wins member by member, and either may be absent.</summary>
+    internal static CompactionConfigOverrides? Layer(CompactionConfigOverrides? lower, CompactionConfigOverrides? higher,
+        string lowerLayer = "the lower layer", string higherLayer = "the higher layer")
+        => lower is null ? higher : higher is null ? lower
+            : CompactionConfigOverrides.Layer(lower, higher, lowerLayer, higherLayer, "Compaction");
 }
 
 [JsonPolymorphic(TypeDiscriminatorPropertyName = "$type")]
@@ -805,6 +836,7 @@ public sealed record CompactionEvidenceOptions
     public int MaxEvidenceCharacters { get; init; } = 128_000;
 }
 
+[WholeValue]
 public sealed record CompactionSpecification
 {
     public required CompactionPoint Point { get; init; }
@@ -816,6 +848,7 @@ public sealed record CompactionSpecification
     public required CompactionStrategy Strategy { get; init; }
 }
 
+[WholeValue]
 public sealed record AutomaticCompactionPolicy
 {
     public required CompactionTrigger Trigger { get; init; }
@@ -851,12 +884,6 @@ public enum CompactionFailurePolicy
 
     /// <summary>The run fails with the compaction error after the Failed event is emitted.</summary>
     Fail
-}
-
-/// <summary>Per-run automatic compaction override. Null disables it for the run.</summary>
-public sealed record CompactionRunPolicy
-{
-    public AutomaticCompactionPolicy? Automatic { get; init; }
 }
 
 /// <summary>Options for an explicit thread compaction command.</summary>
@@ -963,55 +990,30 @@ public enum ContainerRecoveryHistoryMode
 }
 
 /// <summary>
-/// Per-run overrides for container recovery and model-visible history behavior.
-/// Null properties inherit their corresponding values from <see cref="CollapsingConfig"/>.
-/// </summary>
-public sealed record CollapsingRunPolicy
-{
-    /// <summary>Gets whether invalid container-related calls are automatically recovered.</summary>
-    public bool? EnableErrorRecovery { get; init; }
-
-    /// <summary>Gets how recovered interactions are recorded in durable turn history.</summary>
-    public ContainerRecoveryHistoryMode? RecoveryHistoryMode { get; init; }
-
-    /// <summary>
-    /// Gets whether ToolHarness activation and recovered interactions are hidden from later model
-    /// iterations in the same message turn.
-    /// </summary>
-    public bool? HideToolHarnessInteractionsWithinTurn { get; init; }
-
-    /// <summary>
-    /// Gets function declaration selectors that must remain directly visible.
-    /// A non-null value replaces the agent-level selector set.
-    /// </summary>
-    public IReadOnlyList<string>? NeverCollapseFunctions { get; init; }
-}
-
-/// <summary>
 /// Configuration for Collapsing feature.
 /// Controls hierarchical organization of functions to reduce token usage.
 /// </summary>
-public class CollapsingConfig
+public sealed record CollapsingConfig
 {
     /// <summary>
     /// Enable Collapsing for C# ToolHarnesses. When true, ToolHarness functions are hidden behind container functions.
     /// Default: true (enabled - ToolHarnesses with [Collapse] attribute are collapsed).
     /// </summary>
-    public bool Enabled { get; set; } = true;
+    public bool Enabled { get; init; } = true;
 
     /// <summary>
     /// Enable Collapsing for Client (AGUI) tools. When true, all Client tools are grouped in a ClientTools container.
     /// Client tools are human-in-the-loop tools executed by the UI.
     /// Default: false (Client tools always visible).
     /// </summary>
-    public bool CollapseClientTools { get; set; } = false;
+    public bool CollapseClientTools { get; init; } = false;
 
     /// <summary>
     /// Maximum number of function names to include in auto-generated container descriptions.
     /// For template descriptions like "MCP Server 'filesystem'. Contains 15 functions: ReadFile, WriteFile, ..."
     /// Default: 10.
     /// </summary>
-    public int MaxFunctionNamesInDescription { get; set; } = 10;
+    public int MaxFunctionNamesInDescription { get; init; } = 10;
 
     /// <summary>
     /// WhetherSystemPrompt injections persist across message turns.
@@ -1020,7 +1022,7 @@ public class CollapsingConfig
     /// Set to true if you need container instructions to remain in system prompt even after
     /// the message turn ends. WARNING: Can cause prompt bloat in long conversations.
     /// </summary>
-    public bool PersistSystemPromptInjections { get; set; } = false;
+    [RunOverridable] public bool PersistSystemPromptInjections { get; init; } = false;
 
     /// <summary>
     /// Enable automatic error recovery for [Collapse] containers (Container Transparency V2).
@@ -1029,14 +1031,14 @@ public class CollapsingConfig
     /// This allows smaller models to work seamlessly without understanding container mechanics.
     /// Default: true (enabled).
     /// </summary>
-    public bool EnableErrorRecovery { get; set; } = true;
+    [RunOverridable] public bool EnableErrorRecovery { get; init; } = true;
 
     /// <summary>
     /// Controls whether recovered calls and results are preserved or rewritten in durable turn history.
     /// Default: <see cref="ContainerRecoveryHistoryMode.Rewrite"/> for compatibility with the existing
     /// reinforcement behavior.
     /// </summary>
-    public ContainerRecoveryHistoryMode RecoveryHistoryMode { get; set; }
+    [RunOverridable] public ContainerRecoveryHistoryMode RecoveryHistoryMode { get; init; }
         = ContainerRecoveryHistoryMode.Rewrite;
 
     /// <summary>
@@ -1047,7 +1049,7 @@ public class CollapsingConfig
     /// can still change because tool visibility and injected instructions are dynamic. Default: true for
     /// compatibility with existing immediate-transparency behavior.
     /// </summary>
-    public bool HideToolHarnessInteractionsWithinTurn { get; set; } = true;
+    [RunOverridable] public bool HideToolHarnessInteractionsWithinTurn { get; init; } = true;
 
     /// <summary>
     /// Optional post-expansion instructions for specific MCP servers.
@@ -1055,32 +1057,54 @@ public class CollapsingConfig
     /// Value = Instructions shown to the agent after that server's container is expanded.
     /// Example: { "filesystem", "IMPORTANT: Always use absolute paths. Check FileExists before operations." }
     /// </summary>
-    public Dictionary<string, string>? McpServerInstructions { get; set; }
+    [RunOverridable] public ImmutableDictionary<string, string>? McpServerInstructions { get; init; }
 
     /// <summary>
     /// Optional post-expansion instructions for Client tools container.
     /// Shown to the agent after expanding the ClientTools container.
     /// Example: "These tools interact with the user. Use ConfirmAction for destructive operations."
     /// </summary>
-    public string? ClientToolsInstructions { get; set; }
+    [RunOverridable] public string? ClientToolsInstructions { get; init; }
 
     /// <summary>
     /// List of toolharness names that should never be collapsed, even if they have containers.
     /// This is a runtime override that works even if the toolharness was compiled with collapse support.
     /// Use this to force specific toolHarnesses to always show their functions directly.
-    /// Example: new HashSet&lt;string&gt; { "MathToolHarness", "CoreTools" }
+    /// Names are matched ignoring case. Definition only: the tool catalog is grouped once, when the agent is built.
+    /// Example: <c>["MathToolHarness", "CoreTools"]</c>
     /// </summary>
-    public HashSet<string> NeverCollapse { get; set; } = new(StringComparer.OrdinalIgnoreCase);
+    public ImmutableArray<string> NeverCollapse { get; init; } = [];
 
     /// <summary>
     /// Function declaration selectors that must remain directly visible when their
     /// parent containers are visible. Accepts OwnerHarnessIdentity-qualified
     /// selectors and collision-free ToolHarnessName.MemberName shorthand.
+    /// Names are matched ignoring case. A run that gives a list replaces the agent's.
     /// </summary>
-    public HashSet<string> NeverCollapseFunctions { get; set; }
-        = new(StringComparer.OrdinalIgnoreCase);
-
+    [RunOverridable] public ImmutableArray<string> NeverCollapseFunctions { get; init; } = [];
 }
+
+/// <summary>
+/// The run-time overrides of <see cref="CollapsingConfig"/>; every member is generated from the record's <c>[RunOverridable]</c> settings.
+/// This declaration exists only so the source-generated JSON contexts of this assembly can see the type; they cannot see generated code.
+/// </summary>
+[JsonConverter(typeof(ConfigOverridesJsonConverter<CollapsingConfigOverrides>))]
+public sealed partial class CollapsingConfigOverrides;
+
+/// <summary>Combines an agent's collapsing settings with a run's overrides.</summary>
+internal static class CollapsingSettings
+{
+    /// <summary>The effective settings: the run's overrides applied over the agent's value.</summary>
+    internal static CollapsingConfig Resolve(CollapsingConfigOverrides? run, CollapsingConfig? agent, string path = "RunConfig.Collapsing")
+        => run is null ? agent ?? new CollapsingConfig() : run.Apply(agent ?? new CollapsingConfig(), path);
+
+    /// <summary>Combines two run layers; <paramref name="higher"/> wins member by member, and either may be absent.</summary>
+    internal static CollapsingConfigOverrides? Layer(CollapsingConfigOverrides? lower, CollapsingConfigOverrides? higher,
+        string lowerLayer = "the lower layer", string higherLayer = "the higher layer")
+        => lower is null ? higher : higher is null ? lower
+            : CollapsingConfigOverrides.Layer(lower, higher, lowerLayer, higherLayer, "Collapsing");
+}
+
 /// <summary>
 /// Configuration for agent system messages.
 /// Allows customization of messages for internationalization, branding, or context-specific needs.

@@ -10,16 +10,16 @@ public sealed record SubAgentRunDefaults
     public List<HarnessRunOverride> Harnesses { get; init; } = [];
     public ToolOutputConfigOverrides? ToolOutputs { get; init; }
     public AgentContextRunConfig? Context { get; init; }
-    public CollapsingRunPolicy? Collapsing { get; init; }
+    public CollapsingConfigOverrides? Collapsing { get; init; }
     public ToolGraphRunPolicy? ToolGraph { get; init; }
-    public CompactionRunPolicy? Compaction { get; init; }
+    public CompactionConfigOverrides? Compaction { get; init; }
     public CompactionSpecification? HandoffCompaction { get; init; }
     public AgentSecurityRunConfig Security { get; init; } = new();
 
     internal SubAgentRunDefaults Snapshot()
     {
         SubAgentCompactionConfiguration.Validate(HandoffCompaction);
-        SubAgentCompactionConfiguration.Validate(Compaction?.Automatic?.Compaction);
+        SubAgentCompactionConfiguration.Validate(CompactionSettings.Automatic(Compaction)?.Compaction);
         return JsonSerializer.Deserialize(JsonSerializer.Serialize(this,
             AgentEventJsonContext.Default.SubAgentRunDefaults), AgentEventJsonContext.Default.SubAgentRunDefaults)!;
     }

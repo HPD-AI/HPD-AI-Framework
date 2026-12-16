@@ -252,7 +252,7 @@ public sealed class CompactionOverflowBackstopTests
     {
         var engine = new CompactionMiddlewareTests.ScriptedEngine();
         var run = await CreateAsync(Policy(), Small, engine,
-            runConfig: new AgentRunConfig { Compaction = new CompactionRunPolicy { Automatic = null } });
+            runConfig: new AgentRunConfig { Compaction = new CompactionConfigOverrides { Automatic = null } });
 
         await run.Middleware.BeforeIterationAsync(run.Context, default);
 

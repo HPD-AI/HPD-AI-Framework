@@ -18,7 +18,7 @@ public sealed class CompactionMiddleware : IAgentMiddleware
         BeforeIterationContext context,
         CancellationToken cancellationToken)
     {
-        var automatic = context.RunConfig.Compaction is { } runPolicy ? runPolicy.Automatic : Config.Automatic;
+        var automatic = CompactionSettings.Resolve(context.RunConfig.Compaction, Config).Automatic;
         if (automatic is null || context.Thread is null)
             return;
         if (context.Overflow is { } overflow)

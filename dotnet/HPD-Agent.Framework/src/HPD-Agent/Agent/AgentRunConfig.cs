@@ -269,16 +269,17 @@ public partial class AgentRunConfig
     /// This run's overrides of the agent's <see cref="AgentConfig.Voice"/>, such as reading one answer aloud. Null keeps
     /// the agent's settings. Providers and the voice are overridden through <see cref="Clients"/>.
     /// </summary>
-    public VoiceRunConfig? Voice { get; set; }
+    public VoiceConfigOverrides? Voice { get; set; }
 
     #endregion
 
     #region Compaction
 
     /// <summary>
-    /// Per-run compaction policy. Null means use the agent's configured compaction defaults.
+    /// Per-run compaction overrides: a replacement automatic policy, or null for none. Null here means use the agent's
+    /// configured compaction.
     /// </summary>
-    public CompactionRunPolicy? Compaction { get; set; }
+    public CompactionConfigOverrides? Compaction { get; set; }
 
     /// <summary>Optional Goal action restrictions and policy overrides for this execution.</summary>
     public Goals.GoalRunConfig? Goals { get; set; }
@@ -291,7 +292,7 @@ public partial class AgentRunConfig
     /// Gets or sets per-run overrides for container recovery and model-visible history behavior.
     /// Null means use the agent's configured collapsing defaults.
     /// </summary>
-    public CollapsingRunPolicy? Collapsing { get; set; }
+    public CollapsingConfigOverrides? Collapsing { get; set; }
 
     #endregion
 

@@ -132,12 +132,13 @@ public sealed class VoiceConfigTests
     [Fact]
     public void Json_RoundTripsTheRunOverride_AndOmitsWhatIsUnset()
     {
-        var run = new AgentRunConfig { Voice = new VoiceRunConfig { ReadAloud = ReadAloudMode.Always } };
+        var run = new AgentRunConfig { Voice = new VoiceConfigOverrides { ReadAloud = ReadAloudMode.Always } };
 
         var json = HpdAgentConfigSerializer.Serialize(run);
         var read = HpdAgentConfigSerializer.DeserializeRunConfig(json)!;
 
-        Assert.Equal(run.Voice, read.Voice);
+        Assert.Equal(run.Voice.ToJson().GetRawText(), read.Voice!.ToJson().GetRawText());
+        Assert.Matches("\"readAloud\":\\s*\"always\"", json);
         Assert.DoesNotContain("approvals", json, StringComparison.Ordinal);
         Assert.DoesNotContain("voice", HpdAgentConfigSerializer.Serialize(new AgentRunConfig()), StringComparison.Ordinal);
     }
@@ -164,22 +165,24 @@ public sealed class VoiceConfigTests
     [Fact]
     public void Json_RefusesAGreetingOnARun()
     {
-        Assert.ThrowsAny<JsonException>(() =>
+        var error = Assert.Throws<AgentRunConfigurationException>(() =>
             HpdAgentConfigSerializer.DeserializeRunConfig("""{ "voice": { "greeting": "Hi" } }"""));
+        Assert.Equal("override_not_overridable", error.Code);
+        Assert.Contains("greeting", error.Message, StringComparison.Ordinal);
     }
 
     [Fact]
     public void RunOverride_LayersMemberByMember_AndAppliesToTheAgentSettings()
     {
-        var lower = new AgentRunConfig { Voice = new VoiceRunConfig { ReadAloud = ReadAloudMode.Always, Enabled = false } };
-        var higher = new AgentRunConfig { Voice = new VoiceRunConfig { Enabled = true, Approvals = VoiceApprovals.Off } };
+        var lower = new AgentRunConfig { Voice = new VoiceConfigOverrides { ReadAloud = ReadAloudMode.Always, Enabled = false } };
+        var higher = new AgentRunConfig { Voice = new VoiceConfigOverrides { Enabled = true, Approvals = VoiceApprovals.Off } };
 
         var layered = AgentRunConfig.Layer(lower, higher).Voice!;
-        var effective = new VoiceConfig { Greeting = "Hi." }.With(layered);
+        var effective = layered.Apply(new VoiceConfig { Greeting = "Hi." });
 
-        Assert.Equal(ReadAloudMode.Always, layered.ReadAloud);
-        Assert.True(layered.Enabled);
-        Assert.Equal(VoiceApprovals.Off, layered.Approvals);
+        Assert.Equal(ReadAloudMode.Always, layered.ReadAloud.Value);
+        Assert.True(layered.Enabled.Value);
+        Assert.Equal(VoiceApprovals.Off, layered.Approvals.Value);
         Assert.Equal("Hi.", effective.Greeting);
         Assert.Equal(ReadAloudMode.Always, effective.ReadAloud);
         Assert.Equal(VoiceApprovals.Off, effective.Approvals);
@@ -275,7 +278,7 @@ public sealed class VoiceConfigTests
     [Fact]
     public void RunSnapshot_RefusesBadVoiceOverrides()
     {
-        var run = new AgentRunConfig { Voice = new VoiceRunConfig { Turn = new VoiceTurnConfig { CompleteThreshold = -1 } } };
+        var run = new AgentRunConfig { Voice = new VoiceConfigOverrides { Turn = new VoiceTurnConfigOverrides { CompleteThreshold = -1 } } };
 
         var error = Assert.Throws<InvalidOperationException>(() => AgentRunConfigSnapshot.Capture(run, null));
         Assert.Contains("Voice.Turn.CompleteThreshold", error.Message, StringComparison.Ordinal);
@@ -303,19 +306,19 @@ public sealed class VoiceConfigTests
     }
 
     [Fact]
-    public void RunOverride_ReplacesTheTurnSection_IncludingTheCommitSettings()
+    public void RunOverride_MergesTheTurnSectionMemberByMember_IncludingTheCommitSettings()
     {
         var agent = new VoiceConfig();
-        var run = VoiceRunConfig.Layer(
-            new VoiceRunConfig { Turn = new VoiceTurnConfig { CommitTimeout = TimeSpan.FromSeconds(2) } },
-            new VoiceRunConfig { Turn = new VoiceTurnConfig { Commits = VoiceTranscriptCommits.Provider } });
+        var run = VoiceConfigOverrides.Layer(
+            new VoiceConfigOverrides { Turn = new VoiceTurnConfigOverrides { CommitTimeout = TimeSpan.FromSeconds(2) } },
+            new VoiceConfigOverrides { Turn = new VoiceTurnConfigOverrides { Commits = VoiceTranscriptCommits.Provider } });
 
-        var effective = agent.With(run);
+        var effective = run.Apply(agent);
 
         Assert.Equal(VoiceTranscriptCommits.Provider, effective.Turn.Commits);
-        Assert.Equal(TimeSpan.FromSeconds(5), effective.Turn.CommitTimeout);
+        Assert.Equal(TimeSpan.FromSeconds(2), effective.Turn.CommitTimeout);
         var error = Assert.Throws<InvalidOperationException>(() => AgentRunConfigSnapshot.Capture(
-            new AgentRunConfig { Voice = new VoiceRunConfig { Turn = new VoiceTurnConfig { CommitTimeout = TimeSpan.Zero } } },
+            new AgentRunConfig { Voice = new VoiceConfigOverrides { Turn = new VoiceTurnConfigOverrides { CommitTimeout = TimeSpan.Zero } } },
             null));
         Assert.Contains("Voice.Turn.CommitTimeout", error.Message, StringComparison.Ordinal);
     }

@@ -24,7 +24,7 @@ namespace HPD.Agent;
 public sealed record VoiceConfig
 {
     /// <summary>Whether the agent answers calls and reads replies aloud at all. Default: true.</summary>
-    public bool Enabled { get; init; } = true;
+    [RunOverridable] public bool Enabled { get; init; } = true;
 
     /// <summary>
     /// A fixed line the agent says when a call starts, before the caller speaks, with no model call; null for no
@@ -41,7 +41,7 @@ public sealed record VoiceConfig
     public TimeSpan GreetingRedialWindow { get; init; } = TimeSpan.FromMinutes(2);
 
     /// <summary>How the caller answers permission requests on a call. Default: <see cref="VoiceApprovals.SpeechOrDtmf"/>.</summary>
-    public VoiceApprovals Approvals { get; init; } = VoiceApprovals.SpeechOrDtmf;
+    [RunOverridable] public VoiceApprovals Approvals { get; init; } = VoiceApprovals.SpeechOrDtmf;
 
     /// <summary>
     /// How long the caller has to answer a permission request on a call, from the end of the spoken prompt. Silence for
@@ -53,47 +53,40 @@ public sealed record VoiceConfig
     /// Whether replies are spoken in runs that are not calls, such as a chat app's read-aloud button. On a call every
     /// reply is spoken whatever this says. Default: <see cref="ReadAloudMode.Off"/>.
     /// </summary>
-    public ReadAloudMode ReadAloud { get; init; } = ReadAloudMode.Off;
+    [RunOverridable] public ReadAloudMode ReadAloud { get; init; } = ReadAloudMode.Off;
 
     /// <summary>How the caller interrupts the agent while it speaks.</summary>
-    public VoiceBargeInConfig BargeIn { get; init; } = new();
+    [RunOverridable] public VoiceBargeInConfig BargeIn { get; init; } = new();
 
     /// <summary>When the caller's turn is over and is sent to the agent.</summary>
-    public VoiceTurnConfig Turn { get; init; } = new();
+    [RunOverridable] public VoiceTurnConfig Turn { get; init; } = new();
 
     /// <summary>How reply text is cut into pieces for text-to-speech.</summary>
-    public VoiceOutputConfig Output { get; init; } = new();
+    [RunOverridable] public VoiceOutputConfig Output { get; init; } = new();
 
     /// <summary>What of a call is kept beyond its transcript.</summary>
-    public VoiceRecordingConfig Recording { get; init; } = new();
+    [RunOverridable] public VoiceRecordingConfig Recording { get; init; } = new();
 
     /// <summary>
     /// What a run does with an audio file sent in a user message (not a call): give it to the model, or a transcript of
     /// it, or a note that it was sent, or refuse it. Applies whatever <see cref="Enabled"/> says.
     /// </summary>
-    public VoiceUploadsConfig Uploads { get; init; } = new();
-
-    /// <summary>
-    /// This configuration with a run's overrides applied: every member <paramref name="run"/> sets replaces this one's.
-    /// </summary>
-    /// <param name="run">The run's overrides; null returns this configuration.</param>
-    /// <returns>The configuration the run uses.</returns>
-    public VoiceConfig With(VoiceRunConfig? run) => run is null
-        ? this
-        : this with
-        {
-            Enabled = run.Enabled ?? Enabled,
-            Approvals = run.Approvals ?? Approvals,
-            ReadAloud = run.ReadAloud ?? ReadAloud,
-            BargeIn = run.BargeIn ?? BargeIn,
-            Turn = run.Turn ?? Turn,
-            Output = run.Output ?? Output,
-            Recording = run.Recording ?? Recording,
-            Uploads = run.Uploads ?? Uploads
-        };
+    [RunOverridable] public VoiceUploadsConfig Uploads { get; init; } = new();
 
     /// <summary>The problems with these settings, each naming its member under <paramref name="path"/>.</summary>
     internal IEnumerable<string> Validate(string path)
+    {
+        foreach (var error in ValidateMembers(path))
+            yield return error;
+        foreach (var error in VoiceSections.ValidateRelations(path, BargeIn, Turn))
+            yield return error;
+    }
+
+    /// <summary>
+    /// The problems with each setting on its own. A run layer is checked this way before its agent is known, because a layer
+    /// that sets one of two related settings is valid against the agent that supplies the other (see <see cref="Validate"/>).
+    /// </summary>
+    internal IEnumerable<string> ValidateMembers(string path)
     {
         if (Greeting is not null && string.IsNullOrWhiteSpace(Greeting))
             yield return $"{path}.Greeting must have text, or be null for no greeting.";
@@ -111,75 +104,53 @@ public sealed record VoiceConfig
 }
 
 /// <summary>
-/// One run's overrides of the agent's <see cref="VoiceConfig"/>, on <see cref="AgentRunConfig.Voice"/>. A null member
-/// keeps the agent's value; a set section replaces the agent's whole section. There is no override of the greeting, its
-/// redial window or the approval time limit: they apply to calls, which take no run configuration.
+/// The run-time overrides of <see cref="VoiceConfig"/>; every member is generated from the record's <c>[RunOverridable]</c> settings.
+/// The greeting, its redial window and the approval time limit have no override: they apply to calls, which take no run configuration.
+/// This declaration exists only so the source-generated JSON contexts of this assembly can see the type; they cannot see generated code.
 /// </summary>
-public sealed record VoiceRunConfig
+[JsonConverter(typeof(ConfigOverridesJsonConverter<VoiceConfigOverrides>))]
+public sealed partial class VoiceConfigOverrides;
+
+/// <summary>Combines an agent's voice settings with a run's overrides.</summary>
+internal static class VoiceSettings
 {
-    /// <summary>Overrides <see cref="VoiceConfig.Enabled"/>.</summary>
-    public bool? Enabled { get; init; }
+    /// <summary>The effective settings: the run's overrides applied over the agent's value (library defaults when the agent has none).</summary>
+    internal static VoiceConfig Resolve(VoiceConfigOverrides? run, VoiceConfig? agent, string path = "RunConfig.Voice")
+        => run is null ? agent ?? new VoiceConfig() : run.Apply(agent ?? new VoiceConfig(), path);
 
-    /// <summary>Overrides <see cref="VoiceConfig.Approvals"/>.</summary>
-    public VoiceApprovals? Approvals { get; init; }
-
-    /// <summary>Overrides <see cref="VoiceConfig.ReadAloud"/>; for example <see cref="ReadAloudMode.Always"/> for one read-aloud request.</summary>
-    public ReadAloudMode? ReadAloud { get; init; }
-
-    /// <summary>Replaces <see cref="VoiceConfig.BargeIn"/>.</summary>
-    public VoiceBargeInConfig? BargeIn { get; init; }
-
-    /// <summary>Replaces <see cref="VoiceConfig.Turn"/>.</summary>
-    public VoiceTurnConfig? Turn { get; init; }
-
-    /// <summary>Replaces <see cref="VoiceConfig.Output"/>.</summary>
-    public VoiceOutputConfig? Output { get; init; }
-
-    /// <summary>Replaces <see cref="VoiceConfig.Recording"/>.</summary>
-    public VoiceRecordingConfig? Recording { get; init; }
-
-    /// <summary>Overrides <see cref="VoiceConfig.Uploads"/>.</summary>
-    public VoiceUploadsConfig? Uploads { get; init; }
+    /// <summary>Combines two run layers; <paramref name="higher"/> wins member by member, and either may be absent.</summary>
+    internal static VoiceConfigOverrides? Layer(VoiceConfigOverrides? lower, VoiceConfigOverrides? higher,
+        string lowerLayer = "the lower layer", string higherLayer = "the higher layer")
+        => lower is null ? higher : higher is null ? lower
+            : VoiceConfigOverrides.Layer(lower, higher, lowerLayer, higherLayer, "Voice");
 
     /// <summary>
-    /// <paramref name="lower"/> with <paramref name="higher"/> laid over it, member by member: what the higher layer
-    /// sets wins. Used when run configurations are layered.
+    /// Checks one run layer on its own: its shape, then each applied member against the library defaults. Relations between
+    /// settings wait for the agent (see <see cref="ValidateAgainst"/>).
     /// </summary>
-    /// <returns>The layered overrides; null when both are null.</returns>
-    public static VoiceRunConfig? Layer(VoiceRunConfig? lower, VoiceRunConfig? higher)
+    internal static IReadOnlyList<string> ValidateLayer(VoiceConfigOverrides layer, string path)
     {
-        if (lower is null)
-            return higher;
-        if (higher is null)
-            return lower;
-        return new VoiceRunConfig
-        {
-            Enabled = higher.Enabled ?? lower.Enabled,
-            Approvals = higher.Approvals ?? lower.Approvals,
-            ReadAloud = higher.ReadAloud ?? lower.ReadAloud,
-            BargeIn = higher.BargeIn ?? lower.BargeIn,
-            Turn = higher.Turn ?? lower.Turn,
-            Output = higher.Output ?? lower.Output,
-            Recording = higher.Recording ?? lower.Recording,
-            Uploads = higher.Uploads ?? lower.Uploads
-        };
+        layer.Validate(path);
+        return layer.Apply(new VoiceConfig(), path).ValidateMembers(path).ToArray();
     }
 
-    /// <summary>The problems with these overrides, each naming its member under <paramref name="path"/>.</summary>
-    internal IEnumerable<string> Validate(string path)
-    {
-        if (Approvals is { } approvals && !Enum.IsDefined(approvals))
-            yield return $"{path}.Approvals is not one of Off, Speech or SpeechOrDtmf.";
-        if (ReadAloud is { } readAloud && !Enum.IsDefined(readAloud))
-            yield return $"{path}.ReadAloud is not one of Off, Always or WhenInputWasAudio.";
-        foreach (var error in VoiceSections.Validate(path, BargeIn, Turn, Output, Recording, Uploads))
-            yield return error;
-    }
+    /// <summary>Checks the effective value of a run layer over the agent that will run it.</summary>
+    internal static IReadOnlyList<string> ValidateAgainst(VoiceConfigOverrides layer, VoiceConfig? agent, string path)
+        => Resolve(layer, agent, path).Validate(path).ToArray();
 }
 
-/// <summary>Checks the sections <see cref="VoiceConfig"/> and <see cref="VoiceRunConfig"/> share.</summary>
+/// <summary>Checks the sections of <see cref="VoiceConfig"/>.</summary>
 internal static class VoiceSections
 {
+    /// <summary>The rules that relate two settings, which only a complete value can be checked against.</summary>
+    internal static IEnumerable<string> ValidateRelations(string path, VoiceBargeInConfig bargeIn, VoiceTurnConfig turn)
+    {
+        if (bargeIn.ResumeAfterFalseInterruption && bargeIn.FalseInterruptionTimeout <= TimeSpan.Zero)
+            yield return $"{path}.BargeIn.FalseInterruptionTimeout must be positive when BargeIn.ResumeAfterFalseInterruption is true.";
+        if (turn.IncompleteSilence < turn.CompleteSilence)
+            yield return $"{path}.Turn.IncompleteSilence must be at least Turn.CompleteSilence.";
+    }
+
     internal static IEnumerable<string> Validate(
         string path,
         VoiceBargeInConfig? bargeIn,
@@ -194,15 +165,11 @@ internal static class VoiceSections
                 yield return $"{path}.BargeIn.MinSpeech must not be negative.";
             if (bargeIn.MinWords < 0)
                 yield return $"{path}.BargeIn.MinWords must not be negative.";
-            if (bargeIn.ResumeAfterFalseInterruption && bargeIn.FalseInterruptionTimeout <= TimeSpan.Zero)
-                yield return $"{path}.BargeIn.FalseInterruptionTimeout must be positive when BargeIn.ResumeAfterFalseInterruption is true.";
         }
         if (turn is not null)
         {
             if (turn.CompleteSilence <= TimeSpan.Zero)
                 yield return $"{path}.Turn.CompleteSilence must be positive.";
-            if (turn.IncompleteSilence < turn.CompleteSilence)
-                yield return $"{path}.Turn.IncompleteSilence must be at least Turn.CompleteSilence.";
             if (double.IsNaN(turn.CompleteThreshold) || turn.CompleteThreshold is < 0 or > 1)
                 yield return $"{path}.Turn.CompleteThreshold must be from 0 to 1.";
             if (turn.TranscriptWait < TimeSpan.Zero)

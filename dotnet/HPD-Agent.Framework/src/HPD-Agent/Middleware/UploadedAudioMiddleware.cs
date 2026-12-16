@@ -27,7 +27,7 @@ internal sealed class UploadedAudioMiddleware : IAgentMiddleware
         if (!context.UserInputMessages.Any(static message => message.Contents.Any(IsAudio)))
             return;
 
-        var uploads = (context.AgentConfig?.Voice ?? new VoiceConfig()).With(context.RunConfig.Voice).Uploads;
+        var uploads = VoiceSettings.Resolve(context.RunConfig.Voice, context.AgentConfig?.Voice).Uploads;
         ISpeechToTextClient? speechToText = null;
         var speechToTextResolved = false;
         async ValueTask<ISpeechToTextClient?> SpeechToTextAsync()

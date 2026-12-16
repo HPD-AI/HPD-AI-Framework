@@ -170,7 +170,7 @@ public class SubAgentHandoffTests
         Assert.NotNull(decodedRun.DescendantDefaults);
         var descendant = SubAgentRuntime.CreateDescendantRunConfig(decodedRun)!;
         Assert.Null(descendant.Clients.Chat);
-        Assert.True(descendant.Collapsing!.EnableErrorRecovery);
+        Assert.True(descendant.Collapsing!.EnableErrorRecovery.Value);
         Assert.Contains("workspace", descendant.Context!.Properties!.Keys);
         Assert.NotNull(descendant.DescendantDefaults);
     }
@@ -178,7 +178,7 @@ public class SubAgentHandoffTests
     private static SubAgentRunConfig Admit(SubAgentRunConfig run)
     {
         SubAgentCompactionConfiguration.Validate(run.HandoffCompaction);
-        SubAgentCompactionConfiguration.Validate(run.Compaction?.Automatic?.Compaction);
+        SubAgentCompactionConfiguration.Validate(CompactionSettings.Automatic(run.Compaction)?.Compaction);
         return run;
     }
 
@@ -189,7 +189,7 @@ public class SubAgentHandoffTests
     {
         var run = new SubAgentRunConfig();
         if (handoff) run.HandoffCompaction = SummarySpec;
-        else run.Compaction = new() { Automatic = new() { Trigger = new TurnCountCompactionTrigger(5), Compaction = SummarySpec } };
+        else run.Compaction = new() { Automatic = new AutomaticCompactionPolicy { Trigger = new TurnCountCompactionTrigger(5), Compaction = SummarySpec } };
         var error = Assert.Throws<AgentRunConfigurationException>(() => Admit(run));
         Assert.Equal("subagent_summarizer_required", error.Code);
     }
@@ -218,7 +218,7 @@ public class SubAgentHandoffTests
         var spec = SummarySpec with { Strategy = new SummarizingCompaction { Summarizer = new()
             { Provider = new() { Key = "test" }, ModelName = "summary", Override = ClientOverride<IChatClient>.Borrow(new FakeChatClient()) } } };
         Assert.Throws<InvalidOperationException>(() => Admit(new() { HandoffCompaction = spec }));
-        Assert.Throws<InvalidOperationException>(() => Admit(new() { Compaction = new() { Automatic = new() { Trigger = new TurnCountCompactionTrigger(5), Compaction = spec } } }));
+        Assert.Throws<InvalidOperationException>(() => Admit(new() { Compaction = new() { Automatic = new AutomaticCompactionPolicy { Trigger = new TurnCountCompactionTrigger(5), Compaction = spec } } }));
     }
 
     [Theory]
@@ -235,7 +235,7 @@ public class SubAgentHandoffTests
             Trigger = new TurnCountCompactionTrigger(1), Compaction = SummarySpec with { Strategy = new RemovalCompaction() }
         } }, Engine = new DetectCompactionEngine() };
         // A subagent run carries an explicit compaction policy; one without automatic compaction disables it.
-        var run = disabled ? new AgentRunConfig { Compaction = new CompactionRunPolicy() } : new AgentRunConfig();
+        var run = disabled ? new AgentRunConfig { Compaction = new CompactionConfigOverrides { Automatic = null } } : new AgentRunConfig();
         var iteration = context.AsBeforeIteration(0, messages, new(), run);
         if (disabled) await middleware.BeforeIterationAsync(iteration, default);
         else await Assert.ThrowsAsync<CompactionDetected>(() => middleware.BeforeIterationAsync(iteration, default));

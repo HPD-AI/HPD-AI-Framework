@@ -45,10 +45,10 @@ namespace HPD.Agent;
 /// <code>
 /// // Every agent built from a definition with collapsing enabled gets it.
 /// var assistant = new AgentConfig()
-///     .ConfigureHarnessCollapsing(config =>
+///     .ConfigureHarnessCollapsing(config => config with
 ///     {
-///         config.Enabled = true;
-///         config.PersistSystemPromptInjections = false;
+///         Enabled = true,
+///         PersistSystemPromptInjections = false
 ///     });
 /// </code>
 /// </example>
@@ -781,20 +781,17 @@ public class ContainerMiddleware : IAgentMiddleware
     //═════════════════════════════════════════════════════════════════════════════════════════════════
 
     private bool ResolveErrorRecoveryEnabled(AgentRunConfig runConfig)
-        => runConfig.Collapsing?.EnableErrorRecovery
-            ?? _config.EnableErrorRecovery;
+        => CollapsingSettings.Resolve(runConfig.Collapsing, _config).EnableErrorRecovery;
 
     private ContainerRecoveryHistoryMode ResolveRecoveryHistoryMode(AgentRunConfig runConfig)
-        => runConfig.Collapsing?.RecoveryHistoryMode
-            ?? _config.RecoveryHistoryMode;
+        => CollapsingSettings.Resolve(runConfig.Collapsing, _config).RecoveryHistoryMode;
 
     private bool ResolveHideToolHarnessInteractionsWithinTurn(AgentRunConfig runConfig)
-        => runConfig.Collapsing?.HideToolHarnessInteractionsWithinTurn
-            ?? _config.HideToolHarnessInteractionsWithinTurn;
+        => CollapsingSettings.Resolve(runConfig.Collapsing, _config).HideToolHarnessInteractionsWithinTurn;
 
     private IReadOnlySet<string>? ResolveNeverCollapseFunctions(AgentRunConfig runConfig)
-        => runConfig.Collapsing?.NeverCollapseFunctions is { } selectors
-            ? new HashSet<string>(selectors, StringComparer.OrdinalIgnoreCase)
+        => runConfig.Collapsing is { NeverCollapseFunctions.IsSpecified: true } collapsing
+            ? new HashSet<string>(collapsing.NeverCollapseFunctions.Value, StringComparer.OrdinalIgnoreCase)
             : null;
 
     /// <summary>

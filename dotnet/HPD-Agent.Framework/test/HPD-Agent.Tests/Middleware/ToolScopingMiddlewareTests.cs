@@ -315,7 +315,7 @@ public class ContainerMiddlewareTests
             config: new CollapsingConfig { EnableErrorRecovery = true });
         var runConfig = new AgentRunConfig
         {
-            Collapsing = new CollapsingRunPolicy { EnableErrorRecovery = false }
+            Collapsing = new CollapsingConfigOverrides { EnableErrorRecovery = false }
         };
         var context = CreateBeforeToolExecutionContext(
             toolCalls: [CreateToolCall("Add")],
@@ -428,7 +428,7 @@ public class ContainerMiddlewareTests
             messages,
             new AgentRunConfig
             {
-                Collapsing = new CollapsingRunPolicy
+                Collapsing = new CollapsingConfigOverrides
                 {
                     HideToolHarnessInteractionsWithinTurn = false
                 }
@@ -1207,7 +1207,7 @@ public class ContainerMiddlewareTests
             turnHistory,
             new AgentRunConfig
             {
-                Collapsing = new CollapsingRunPolicy
+                Collapsing = new CollapsingConfigOverrides
                 {
                     RecoveryHistoryMode = ContainerRecoveryHistoryMode.Preserve
                 }

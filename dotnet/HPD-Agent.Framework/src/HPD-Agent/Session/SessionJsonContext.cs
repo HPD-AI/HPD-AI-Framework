@@ -67,7 +67,7 @@ namespace HPD.Agent;
 // Common middleware state types that may be serialized in AgentLoopState.
 [JsonSerializable(typeof(CircuitBreakerStateData))]
 [JsonSerializable(typeof(ErrorTrackingStateData))]
-[JsonSerializable(typeof(CompactionRunPolicy))]
+[JsonSerializable(typeof(CompactionConfigOverrides))]
 [JsonSerializable(typeof(ThreadContextUsage))]
 [JsonSerializable(typeof(CompactionTrigger))]
 [JsonSerializable(typeof(TurnCountCompactionTrigger))]

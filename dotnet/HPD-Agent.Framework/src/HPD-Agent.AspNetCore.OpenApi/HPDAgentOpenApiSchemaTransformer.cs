@@ -20,7 +20,7 @@ internal sealed class HPDAgentOpenApiSchemaTransformer : IOpenApiSchemaTransform
     internal static bool IsNullableAnyJson(OpenApiSchema? schema) =>
         schema is not null && NullableAnyJson.TryGetValue(schema, out _);
 
-    public Task TransformAsync(
+    public async Task TransformAsync(
         OpenApiSchema schema,
         OpenApiSchemaTransformerContext context,
         CancellationToken cancellationToken)
@@ -31,7 +31,10 @@ internal sealed class HPDAgentOpenApiSchemaTransformer : IOpenApiSchemaTransform
             HPDAgentOpenApiPortableSchema.ApplyAuthenticationDiscriminator(schema, schemaType);
             if (typeof(IConfigOverrides).IsAssignableFrom(schemaType) && schemaType.GetMethod("JsonSchema", Type.EmptyTypes) is { IsStatic: true } describe
                 && describe.Invoke(null, null) is JsonObject described)
+            {
                 CopyGeneratedSchema(schema, described);
+                await ResolveWholeValuesAsync(schema, described, schemaType, context, cancellationToken).ConfigureAwait(false);
+            }
             if (schemaType == typeof(AgentInvocationMode))
             {
                 schema.Type = JsonSchemaType.String;
@@ -41,19 +44,41 @@ internal sealed class HPDAgentOpenApiSchemaTransformer : IOpenApiSchemaTransform
 
         var property = context.JsonPropertyInfo;
         if (property is null)
-            return Task.CompletedTask;
+            return;
 
         var isNullableValueType = Nullable.GetUnderlyingType(property.PropertyType) is not null;
         var isNullableReferenceType = !property.PropertyType.IsValueType &&
             (property.IsGetNullable || property.IsSetNullable);
         if (!isNullableValueType && !isNullableReferenceType)
-            return Task.CompletedTask;
+            return;
 
         if (schema.Type is { } type)
             schema.Type = type | JsonSchemaType.Null;
         else if (property.PropertyType == typeof(JsonElement?))
             NullableAnyJson.AddOrUpdate(schema, true);
-        return Task.CompletedTask;
+    }
+
+    /// <summary>
+    /// A setting a run replaces as a whole is described by its own record schema, which only the exporter can produce:
+    /// each property the generated schema marks <c>x-hpd-whole</c> is replaced by that record's schema (or null).
+    /// </summary>
+    private static async Task ResolveWholeValuesAsync(
+        OpenApiSchema schema, JsonObject described, Type overridesType, OpenApiSchemaTransformerContext context, CancellationToken cancellationToken)
+    {
+        if (described["properties"] is not JsonObject properties || schema.Properties is null)
+            return;
+        foreach (var (name, node) in properties)
+        {
+            if (node is not JsonObject { } member || member["x-hpd-whole"]?.GetValue<string>() is not { } typeName)
+                continue;
+            var type = overridesType.Assembly.GetType(typeName)
+                ?? throw new InvalidOperationException($"The whole-value setting '{name}' names '{typeName}', which is not in the assembly of {overridesType}.");
+            var resolved = await context.GetOrCreateSchemaAsync(type, null, cancellationToken).ConfigureAwait(false);
+            var nullable = member["type"] is JsonArray types && types.Any(static item => item?.GetValue<string>() == "null");
+            schema.Properties[name] = nullable
+                ? new OpenApiSchema { AnyOf = [new OpenApiSchema { Type = JsonSchemaType.Null }, resolved] }
+                : resolved;
+        }
     }
 
     /// <summary>

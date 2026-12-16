@@ -25,7 +25,7 @@ public class ThreadTreeV3Tests : AgentTestBase
             .WithProviderRegistry(new TestProviderRegistry(new FakeChatClient()))
             .WithSessionStore(store)
             .AddAgent("HPD-Agent", DefaultConfig()
-                .WithCompaction(config => config.ForkCompaction = specification))
+                .WithCompaction(config => config with { ForkCompaction = specification }))
             .BuildAsync(CancellationToken.None);
 
     [Fact]

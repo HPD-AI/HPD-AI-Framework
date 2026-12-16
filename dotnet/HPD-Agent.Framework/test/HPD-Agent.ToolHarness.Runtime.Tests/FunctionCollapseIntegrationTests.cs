@@ -214,9 +214,9 @@ public sealed class FunctionCollapseIntegrationTests
             ThreadId = created.ThreadId,
             RunConfig = new AgentRunConfig
             {
-                Collapsing = new CollapsingRunPolicy
+                Collapsing = new CollapsingConfigOverrides
                 {
-                    NeverCollapseFunctions = [nameof(FunctionCollapseTestHarness).ToLowerInvariant() + ".echo"]
+                    NeverCollapseFunctions = System.Collections.Immutable.ImmutableArray.Create(nameof(FunctionCollapseTestHarness).ToLowerInvariant() + ".echo")
                 }
             }
         });
@@ -370,9 +370,9 @@ public sealed class FunctionCollapseIntegrationTests
                 ThreadId = open.ThreadId,
                 RunConfig = new AgentRunConfig
                 {
-                    Collapsing = new CollapsingRunPolicy
+                    Collapsing = new CollapsingConfigOverrides
                     {
-                        NeverCollapseFunctions = [nameof(FunctionCollapseTestHarness) + ".Echo"]
+                        NeverCollapseFunctions = System.Collections.Immutable.ImmutableArray.Create(nameof(FunctionCollapseTestHarness) + ".Echo")
                     }
                 }
             }, timeout.Token).Completion,
@@ -383,9 +383,9 @@ public sealed class FunctionCollapseIntegrationTests
                 ThreadId = closed.ThreadId,
                 RunConfig = new AgentRunConfig
                 {
-                    Collapsing = new CollapsingRunPolicy
+                    Collapsing = new CollapsingConfigOverrides
                     {
-                        NeverCollapseFunctions = []
+                        NeverCollapseFunctions = System.Collections.Immutable.ImmutableArray<string>.Empty
                     }
                 }
             }, timeout.Token).Completion);

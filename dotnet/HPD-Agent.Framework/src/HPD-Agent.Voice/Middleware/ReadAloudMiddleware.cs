@@ -43,7 +43,8 @@ public sealed class ReadAloudMiddleware : IAgentMiddleware
     public async Task AfterMessageTurnAsync(AfterMessageTurnContext context, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(context);
-        var voice = (context.AgentConfig?.Voice ?? new VoiceConfig()).With(context.RunConfig.Voice);
+        var agentVoice = context.AgentConfig?.Voice ?? new VoiceConfig();
+        var voice = context.RunConfig.Voice?.Apply(agentVoice, "RunConfig.Voice") ?? agentVoice;
         if (!voice.Enabled || voice.ReadAloud == ReadAloudMode.Off)
             return;
         if (context.Channel?.GetCapability<ICallControl>() is not null)

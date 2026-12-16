@@ -114,7 +114,7 @@ namespace HPD.Agent.FFI;
 [JsonSerializable(typeof(ThreadJournalCursor))]
 [JsonSerializable(typeof(AutomaticCompactionPolicy))]
 [JsonSerializable(typeof(AgentRunConfig))]
-[JsonSerializable(typeof(CollapsingRunPolicy))]
+[JsonSerializable(typeof(CollapsingConfigOverrides))]
 [JsonSerializable(typeof(ToolGraphConfig))]
 [JsonSerializable(typeof(ToolGraphRunPolicy))]
 [JsonSerializable(typeof(ContainerRecoveryHistoryMode))]
@@ -122,10 +122,10 @@ namespace HPD.Agent.FFI;
 [JsonSerializable(typeof(AgentSandboxRunConfig))]
 [JsonSerializable(typeof(AgentApprovalPolicy))]
 [JsonSerializable(typeof(AgentSandboxEscapePolicy))]
-[JsonSerializable(typeof(CompactionRunPolicy))]
+[JsonSerializable(typeof(CompactionConfigOverrides))]
 [JsonSerializable(typeof(ThreadCompactionRequest))]
 [JsonSerializable(typeof(ThreadContextUsage))]
-[JsonSerializable(typeof(VoiceRunConfig))]
+[JsonSerializable(typeof(VoiceConfigOverrides))]
 
 // --- Reasoning contracts shared by HPD and Microsoft.Extensions.AI ---
 [JsonSerializable(typeof(HPD.Agent.ReasoningOptions), TypeInfoPropertyName = "HpdReasoningOptions")]

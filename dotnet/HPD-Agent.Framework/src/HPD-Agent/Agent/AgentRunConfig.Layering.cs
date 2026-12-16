@@ -48,10 +48,10 @@ public partial class AgentRunConfig
             result.UploadStrategy = layer.UploadStrategy;
         if (layer.FeatureRunConfigs is { Count: > 0 } features)
             result.FeatureRunConfigs = [.. result.FeatureRunConfigs ?? [], .. features];
-        result.Voice = VoiceRunConfig.Layer(result.Voice, layer.Voice);
-        result.Compaction = layer.Compaction ?? result.Compaction;
+        result.Voice = VoiceSettings.Layer(result.Voice, layer.Voice);
+        result.Compaction = CompactionSettings.Layer(result.Compaction, layer.Compaction);
         result.Goals = layer.Goals ?? result.Goals;
-        result.Collapsing = layer.Collapsing ?? result.Collapsing;
+        result.Collapsing = CollapsingSettings.Layer(result.Collapsing, layer.Collapsing);
         result.ToolGraph = layer.ToolGraph ?? result.ToolGraph;
         result.StructuredOutput = layer.StructuredOutput ?? result.StructuredOutput;
         if (layer.RuntimeTools is { Count: > 0 } tools)

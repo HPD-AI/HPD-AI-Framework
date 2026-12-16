@@ -46,6 +46,12 @@ public static class ConfigJson
     public static T EnumValue<T>(JsonElement value) where T : struct, Enum
         => value.ValueKind == JsonValueKind.String && Enum.TryParse<T>(value.GetString(), false, out var parsed) && Enum.IsDefined(parsed)
             ? parsed : throw new JsonException("Invalid enum value.");
+    /// <summary>Reads a whole-value setting (<see cref="WholeValueAttribute"/>) through the assembly's JSON context.</summary>
+    public static T Whole<T>(JsonElement value) where T : class
+        => (T?)value.Deserialize(typeof(T), Serialization.AgentEventJsonContext.Default) ?? throw new JsonException("Null value is not allowed.");
+    /// <summary>Writes a whole-value setting (<see cref="WholeValueAttribute"/>) through the assembly's JSON context.</summary>
+    public static void WriteWhole<T>(Utf8JsonWriter writer, T value) where T : class
+        => JsonSerializer.SerializeToElement(value, typeof(T), Serialization.AgentEventJsonContext.Default).WriteTo(writer);
     public static ImmutableArray<T> Array<T>(JsonElement value, Func<JsonElement, string, T> read, string path)
     {
         var builder = ImmutableArray.CreateBuilder<T>(); var index = 0;

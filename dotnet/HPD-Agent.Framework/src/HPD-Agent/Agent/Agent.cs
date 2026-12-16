@@ -3474,6 +3474,12 @@ internal sealed partial class Agent : IAsyncDisposable
             if (toolOutputErrors.Count > 0)
                 throw new AgentRunConfigurationException("tool_outputs_invalid", "RunConfig.ToolOutputs", string.Join(" ", toolOutputErrors));
         }
+        if (input.RunConfig?.Voice is { } voiceLayer)
+        {
+            var voiceErrors = VoiceSettings.ValidateAgainst(voiceLayer, Config?.Voice, "Voice");
+            if (voiceErrors.Count > 0)
+                throw new AgentRunConfigurationException("voice_invalid", "RunConfig.Voice", string.Join(" ", voiceErrors));
+        }
         if (Config?.ToolGraph is not null && ToolOutputSettings.Resolve(input.RunConfig?.ToolOutputs, Config.ToolOutputs).ShowResultShape == false)
         {
             throw new AgentRunConfigurationException(
@@ -4563,9 +4569,7 @@ internal sealed partial class Agent : IAsyncDisposable
                                     if (contextWindowFailure && !attemptYielded && !overflowRetried &&
                                         family is ProviderClientFamily.Chat && thread is not null &&
                                         request.AttemptKind is ProviderAttemptKind.Initial or ProviderAttemptKind.Retry &&
-                                        (effectiveRunConfig.Compaction is { } overflowRunPolicy
-                                            ? overflowRunPolicy.Automatic
-                                            : Config?.Compaction?.Automatic) is not null)
+                                        CompactionSettings.Resolve(effectiveRunConfig.Compaction, Config?.Compaction).Automatic is not null)
                                     {
                                         overflowFailure = failure;
                                         yield break;

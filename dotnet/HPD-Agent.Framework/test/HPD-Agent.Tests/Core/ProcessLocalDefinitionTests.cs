@@ -20,7 +20,7 @@ public sealed class ProcessLocalDefinitionTests
     {
         var parts = new Parts();
         var source = parts.CreateDefinition(chatOverride: ClientOverride<IChatClient>.Borrow(parts.Client, "test", "local", "test.chat"));
-        source.Collapsing.NeverCollapse.Add("Kept");
+        source.Collapsing = source.Collapsing with { NeverCollapse = source.Collapsing.NeverCollapse.Add("Kept") };
 
         var copy = source.Clone();
 
@@ -41,7 +41,6 @@ public sealed class ProcessLocalDefinitionTests
         Assert.Same(source.Resilience!.FunctionRetryStrategy, copy.Resilience!.FunctionRetryStrategy);
         Assert.Same(source.Resilience.ModelRetryStrategy, copy.Resilience.ModelRetryStrategy);
         Assert.Same(source.Privacy!.ExternalPIIDetector, copy.Privacy!.ExternalPIIDetector);
-        Assert.NotSame(source.Collapsing, copy.Collapsing);
         Assert.Contains("Kept", copy.Collapsing.NeverCollapse);
         Assert.Equal(source.Permissions!.Overrides, copy.Permissions!.Overrides);
         Assert.NotSame(source.Permissions.Overrides, copy.Permissions.Overrides);

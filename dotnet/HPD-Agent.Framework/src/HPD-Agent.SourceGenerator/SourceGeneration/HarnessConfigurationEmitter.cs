@@ -70,7 +70,11 @@ internal static class HarnessConfigurationEmitter
     private static bool Nullable(ITypeSymbol type) => type is INamedTypeSymbol named && named.OriginalDefinition.SpecialType == SpecialType.System_Nullable_T;
     private static bool IsNullable(ITypeSymbol type) => Nullable(type) || type.IsReferenceType && type.NullableAnnotation == NullableAnnotation.Annotated;
     private static ITypeSymbol Underlying(ITypeSymbol type) => Nullable(type) ? ((INamedTypeSymbol)type).TypeArguments[0] : type.WithNullableAnnotation(NullableAnnotation.NotAnnotated);
-    private static bool Leaf(ITypeSymbol type) => type.SpecialType is SpecialType.System_String or SpecialType.System_Boolean or SpecialType.System_Byte or SpecialType.System_SByte or SpecialType.System_Int16 or SpecialType.System_UInt16 or SpecialType.System_Int32 or SpecialType.System_UInt32 or SpecialType.System_Int64 or SpecialType.System_UInt64 or SpecialType.System_Single or SpecialType.System_Double or SpecialType.System_Decimal || type.TypeKind == TypeKind.Enum ||
+    /// <summary>A record marked <c>[WholeValue]</c>: a run replaces it as a whole and it is read and written through System.Text.Json.</summary>
+    private static bool Whole(ITypeSymbol type) => type.TypeKind == TypeKind.Class && type.GetAttributes().Any(attribute => attribute.AttributeClass?.ToDisplayString() == "HPD.Agent.WholeValueAttribute");
+    /// <summary>An enum that carries its own JSON converter, which writes camel-case names and refuses numbers.</summary>
+    private static bool NamedEnum(ITypeSymbol type) => type.TypeKind == TypeKind.Enum && type.GetAttributes().Any(attribute => attribute.AttributeClass?.ToDisplayString() == "System.Text.Json.Serialization.JsonConverterAttribute");
+    private static bool Leaf(ITypeSymbol type) => Whole(type) || type.SpecialType is SpecialType.System_String or SpecialType.System_Boolean or SpecialType.System_Byte or SpecialType.System_SByte or SpecialType.System_Int16 or SpecialType.System_UInt16 or SpecialType.System_Int32 or SpecialType.System_UInt32 or SpecialType.System_Int64 or SpecialType.System_UInt64 or SpecialType.System_Single or SpecialType.System_Double or SpecialType.System_Decimal || type.TypeKind == TypeKind.Enum ||
         new[] { "System.TimeSpan", "System.DateTime", "System.DateTimeOffset", "System.Guid", "System.Text.Json.JsonElement" }.Contains(type.ToDisplayString());
 
     internal static string? Validate(INamedTypeSymbol root, IAssemblySymbol assembly)
@@ -79,6 +83,8 @@ internal static class HarnessConfigurationEmitter
         string? Check(ITypeSymbol input)
         {
             var type = Underlying(input);
+            if (Whole(type))
+                return type is INamedTypeSymbol { IsRecord: true, IsGenericType: false } ? null : $"'{type}' is marked [WholeValue] but is not a non-generic record";
             if (Leaf(type)) return null;
             if (Array(type)) return Check(((INamedTypeSymbol)type).TypeArguments[0]);
             if (Dictionary(type)) return Check(((INamedTypeSymbol)type).TypeArguments[1]);
@@ -181,6 +187,7 @@ internal static class HarnessConfigurationEmitter
                 var propType = Underlying(property.Type); var value = "this.@" + property.Name + ".Value";
                 var write = !Leaf(propType) && !Array(propType) && !Dictionary(propType)
                     ? (IsNullable(property.Type) ? $"if ({value} is null) writer.WriteNullValue(); else " : "") + $"{value}.ToJson().WriteTo(writer);"
+                    : NamedEnum(propType) ? (IsNullable(property.Type) ? $"if ({value} is null) writer.WriteNullValue(); else " : "") + $"writer.WriteStringValue(global::HPD.Agent.ConfigOverrideSupport.EnumName({value}{(Nullable(property.Type) ? ".Value" : "")}));"
                     : Write(property.Type, value);
                 sb.AppendLine($"if (this.@{property.Name}.IsSpecified) {{ writer.WritePropertyName({Quote(JsonName(property))}); {write} }}");
             }
@@ -235,7 +242,7 @@ internal static class HarnessConfigurationEmitter
             {
                 var nullable = IsNullable(property.Type);
                 var read = underlying.TypeKind == TypeKind.Enum && !Array(underlying)
-                    ? $"{support}.EnumValue<{TypeName(underlying)}>(property.Value)"
+                    ? $"{support}.{(NamedEnum(underlying) ? "EnumNamed" : "EnumValue")}<{TypeName(underlying)}>(property.Value)"
                     : Read(underlying, "property.Value", "member");
                 var expression = nullable ? $"(property.Value.ValueKind == global::System.Text.Json.JsonValueKind.Null ? ({TypeName(property.Type)})null : {read})" : read;
                 sb.AppendLine($"v_{name} = {support}.ReadValue(() => {expression}, member);");
@@ -278,7 +285,8 @@ internal static class HarnessConfigurationEmitter
         if (Dictionary(type)) return $"{{\"type\":{Typed("object")},\"additionalProperties\":{SchemaJson(((INamedTypeSymbol)type).TypeArguments[1])}}}";
         if (type.TypeKind == TypeKind.Enum)
         {
-            var names = string.Join(",", type.GetMembers().OfType<IFieldSymbol>().Where(field => field.HasConstantValue).Select(field => "\"" + field.Name + "\""));
+            var camel = NamedEnum(type);
+            var names = string.Join(",", type.GetMembers().OfType<IFieldSymbol>().Where(field => field.HasConstantValue).Select(field => "\"" + (camel ? char.ToLowerInvariant(field.Name[0]) + field.Name.Substring(1) : field.Name) + "\""));
             return $"{{\"type\":{Typed("string")},\"enum\":[{names}{(nullable ? ",null" : "")}]}}";
         }
         switch (type.SpecialType)
@@ -290,6 +298,8 @@ internal static class HarnessConfigurationEmitter
             case SpecialType.System_Single: case SpecialType.System_Double: case SpecialType.System_Decimal: return $"{{\"type\":{Typed("number")}}}";
             case SpecialType.System_String: return $"{{\"type\":{Typed("string")}}}";
         }
+        // A whole value is described by its own record schema; the document exporter resolves the named type (x-hpd-whole).
+        if (Whole(type)) return $"{{\"type\":{Typed("object")},\"x-hpd-whole\":\"{type.ToDisplayString()}\"}}";
         return type.ToDisplayString() == "System.Text.Json.JsonElement" ? "{}" : $"{{\"type\":{Typed("string")}}}";
     }
 
@@ -491,7 +501,7 @@ internal static class HarnessConfigurationEmitter
     private static string PatchName(INamedTypeSymbol type) => "global::" + (type.ContainingNamespace.IsGlobalNamespace ? "" : type.ContainingNamespace.ToDisplayString() + ".") + type.Name + "Overrides";
     private static string Schema(ITypeSymbol input, bool run)
     {
-        var type = Underlying(input); var kind = type.ToDisplayString() == "System.Text.Json.JsonElement" ? "Json" : Leaf(type) ? "Scalar" : Array(type) ? "Array" : Dictionary(type) ? "Dictionary" : "Object";
+        var type = Underlying(input); var kind = type.ToDisplayString() == "System.Text.Json.JsonElement" || Whole(type) ? "Json" : Leaf(type) ? "Scalar" : Array(type) ? "Array" : Dictionary(type) ? "Dictionary" : "Object";
         var extra = kind == "Object" ? ", new global::System.Collections.Generic.Dictionary<string, global::HPD.Agent.ConfigSchema> { " + string.Join(", ", Properties((INamedTypeSymbol)type).Select(property => $"[{Quote(JsonName(property))}] = {Schema(property.Type, run || Run(property))}")) + " }" : "";
         return $"new global::HPD.Agent.ConfigSchema(global::HPD.Agent.ConfigKind.{kind}, {run.ToString().ToLowerInvariant()}, {IsNullable(input).ToString().ToLowerInvariant()}{extra})";
     }
@@ -501,6 +511,7 @@ internal static class HarnessConfigurationEmitter
         if (IsNullable(input)) return $"({json}.ValueKind == global::System.Text.Json.JsonValueKind.Null ? ({TypeName(input)})null : {Read(type, json, path)})";
         if (Array(type)) return $"global::HPD.Agent.ConfigJson.Array({json}, static (item, itemPath) => {Read(((INamedTypeSymbol)type).TypeArguments[0], "item", "itemPath")}, {path})";
         if (Dictionary(type)) return $"global::HPD.Agent.ConfigJson.Dictionary({json}, static (item, itemPath) => {Read(((INamedTypeSymbol)type).TypeArguments[1], "item", "itemPath")}, {path})";
+        if (Whole(type)) return $"global::HPD.Agent.ConfigJson.Whole<{TypeName(type)}>({json})";
         if (type.TypeKind == TypeKind.Enum) return $"global::HPD.Agent.ConfigJson.EnumValue<{TypeName(type)}>({json})";
         var method = type.SpecialType switch
         {
@@ -521,6 +532,7 @@ internal static class HarnessConfigurationEmitter
         if (IsNullable(input)) return $"if ({value} is null) writer.WriteNullValue(); else {{ {Write(type, Nullable(input) ? value + ".Value" : value)} }}";
         if (Array(type)) return $"global::HPD.Agent.ConfigJson.WriteArray(writer, {value}, static (writer, item) => {{ {Write(((INamedTypeSymbol)type).TypeArguments[0], "item")} }});";
         if (Dictionary(type)) return $"global::HPD.Agent.ConfigJson.WriteDictionary(writer, {value}, static (writer, item) => {{ {Write(((INamedTypeSymbol)type).TypeArguments[1], "item")} }});";
+        if (Whole(type)) return $"global::HPD.Agent.ConfigJson.WriteWhole(writer, {value});";
         if (type.TypeKind == TypeKind.Enum) return $"writer.WriteStringValue({value}.ToString());";
         if (type.SpecialType == SpecialType.System_String) return $"writer.WriteStringValue({value});";
         if (type.SpecialType == SpecialType.System_Boolean) return $"writer.WriteBooleanValue({value});";

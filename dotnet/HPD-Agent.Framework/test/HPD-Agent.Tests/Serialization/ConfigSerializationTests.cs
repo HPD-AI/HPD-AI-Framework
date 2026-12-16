@@ -82,7 +82,7 @@ public class ConfigSerializationTests
             Collapsing = new CollapsingConfig { Enabled = false }
         };
 
-        builder.ConfigureHarnessCollapsing(config => config.NeverCollapse.Add("SmallHarness"));
+        builder.ConfigureHarnessCollapsing(config => config with { NeverCollapse = config.NeverCollapse.Add("SmallHarness") });
 
         Assert.False(builder.Collapsing.Enabled);
         Assert.Contains("SmallHarness", builder.Collapsing.NeverCollapse);

@@ -51,8 +51,8 @@ public sealed class ConfigSectionDefaultsTests
     {
         var run = HpdAgentConfigSerializer.DeserializeRunConfig("""{ "voice": { "turn": { "commits": "provider" } } }""")!;
 
-        Assert.Equal(new VoiceTurnConfig { Commits = VoiceTranscriptCommits.Provider }, run.Voice!.Turn);
-        Assert.Null(run.Voice.Enabled);
+        Assert.Equal(new VoiceTurnConfig { Commits = VoiceTranscriptCommits.Provider }, run.Voice!.Apply(new VoiceConfig()).Turn);
+        Assert.False(run.Voice.Enabled.IsSpecified);
     }
 
     /// <summary>

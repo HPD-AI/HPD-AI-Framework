@@ -30,7 +30,7 @@ public class ToolVisibilityManager
     public ToolVisibilityManager(
         IEnumerable<AIFunction> allFunctions,
         ImmutableHashSet<string> explicitlyRegisteredToolHarnesses,
-        HashSet<string>? neverCollapseToolHarnesses,
+        IEnumerable<string>? neverCollapseToolHarnesses,
         ILogger<ToolVisibilityManager>? logger = null)
         : this(
             allFunctions,
@@ -44,8 +44,8 @@ public class ToolVisibilityManager
     public ToolVisibilityManager(
         IEnumerable<AIFunction> allFunctions,
         ImmutableHashSet<string> explicitlyRegisteredToolHarnesses,
-        HashSet<string>? neverCollapseToolHarnesses,
-        HashSet<string>? neverCollapseFunctions,
+        IEnumerable<string>? neverCollapseToolHarnesses,
+        IEnumerable<string>? neverCollapseFunctions,
         ILogger<ToolVisibilityManager>? logger = null)
     {
         _logger = logger;

@@ -19,6 +19,43 @@ namespace HPD.Agent.AspNetCore.OpenApi.Tests;
 
 public sealed class HPDAgentOpenApiDocumentTests
 {
+    private static OpenApiSchema OverridesOf(OpenApiDocument document, string member)
+    {
+        var agentRunConfig = Assert.IsType<OpenApiSchema>(document.Components!.Schemas!["AgentRunConfig"]);
+        var property = agentRunConfig.Properties![member];
+        IOpenApiSchema Resolve(IOpenApiSchema schema) => schema is OpenApiSchemaReference reference ? document.Components.Schemas[reference.Reference.Id!] : schema;
+        var resolved = Resolve(property);
+        if (resolved is OpenApiSchema { AnyOf: { } branches })
+            resolved = branches.Select(Resolve).Single(static branch => branch is OpenApiSchema { Properties.Count: > 0 });
+        return Assert.IsType<OpenApiSchema>(resolved);
+    }
+
+    [Fact]
+    public async Task RunConfigVoiceCompactionAndCollapsing_DescribeTheGeneratedOverrides()
+    {
+        using var server = CreateServer();
+        var provider = server.Services.GetRequiredKeyedService<IOpenApiDocumentProvider>(HPDAgentOpenApiExtensions.DefaultDocumentName);
+        var document = await provider.GetOpenApiDocumentAsync();
+
+        var voice = OverridesOf(document, "voice");
+        Assert.Equal(["approvals", "bargeIn", "enabled", "output", "readAloud", "recording", "resets", "turn", "uploads"],
+            voice.Properties!.Keys.OrderBy(static key => key, StringComparer.Ordinal));
+        Assert.Contains("commits", ((OpenApiSchema)voice.Properties["turn"]).Properties!.Keys);
+        Assert.Equal(["always", "off", "whenInputWasAudio"], ((OpenApiSchema)voice.Properties["readAloud"]).Enum!.Select(static item => item!.GetValue<string>()).Order(StringComparer.Ordinal));
+
+        var compaction = OverridesOf(document, "compaction");
+        Assert.Equal(["automatic", "resets"], compaction.Properties!.Keys.OrderBy(static key => key, StringComparer.Ordinal));
+        var automatic = Assert.IsType<OpenApiSchema>(compaction.Properties["automatic"]);
+        var policy = automatic.AnyOf!.Single(static branch => branch is not OpenApiSchema { Type: JsonSchemaType.Null });
+        var policySchema = Assert.IsType<OpenApiSchema>(policy is OpenApiSchemaReference policyReference ? document.Components!.Schemas![policyReference.Reference.Id!] : policy);
+        Assert.Contains("trigger", policySchema.Properties!.Keys);
+
+        var collapsing = OverridesOf(document, "collapsing");
+        Assert.Equal(["clientToolsInstructions", "enableErrorRecovery", "hideToolHarnessInteractionsWithinTurn", "mcpServerInstructions",
+            "neverCollapseFunctions", "persistSystemPromptInjections", "recoveryHistoryMode", "resets"],
+            collapsing.Properties!.Keys.OrderBy(static key => key, StringComparer.Ordinal));
+    }
+
     [Fact]
     public async Task RunConfigToolOutputs_DescribesTheGeneratedOverrides()
     {

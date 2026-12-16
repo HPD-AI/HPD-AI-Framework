@@ -49,7 +49,7 @@ internal static class AgentRunConfigSnapshot
         var toolOutputErrors = source.ToolOutputs is { } toolOutputs ? ToolOutputSettings.ValidateLayer(toolOutputs, "ToolOutputs").ToArray() : [];
         if (toolOutputErrors.Length > 0)
             throw new InvalidOperationException(string.Join(" ", toolOutputErrors));
-        var voiceErrors = source.Voice?.Validate("Voice").ToArray() ?? [];
+        var voiceErrors = source.Voice is { } voice ? VoiceSettings.ValidateLayer(voice, "Voice").ToArray() : [];
         if (voiceErrors.Length > 0)
             throw new InvalidOperationException(string.Join(" ", voiceErrors));
         var toolGraphErrors = source.ToolGraph?.Validate("ToolGraph").ToArray() ?? [];
@@ -297,13 +297,14 @@ internal static class AgentRunConfigSnapshot
         }
     }
 
-    internal static CompactionRunPolicy? CloneCompaction(
-        CompactionRunPolicy? source,
+    internal static CompactionConfigOverrides? CloneCompaction(
+        CompactionConfigOverrides? source,
         ProviderComposition? composition)
     {
         if (source is null)
             return null;
-        if (source.Automatic is { } policy)
+        source.Validate(nameof(AgentRunConfig.Compaction));
+        if (CompactionSettings.Automatic(source) is { } policy)
         {
             var errors = new List<string>();
             Validation.AgentConfigValidator.ValidateAutomaticCompactionPolicy(policy, errors);
@@ -314,23 +315,20 @@ internal static class AgentRunConfigSnapshot
                         : "compaction_policy_invalid",
                     $"{nameof(AgentRunConfig.Compaction)}.Automatic",
                     string.Join(' ', errors));
-        }
-        return source with
-        {
-            Automatic = source.Automatic is null ? null : source.Automatic with
+            return new CompactionConfigOverrides
             {
-                Compaction = CloneSpecification(source.Automatic.Compaction, composition)
-            }
-        };
+                Resets = source.Resets,
+                Automatic = policy with { Compaction = CloneSpecification(policy.Compaction, composition) }
+            };
+        }
+        return source;
     }
 
-    internal static CollapsingRunPolicy? CloneCollapsing(CollapsingRunPolicy? source)
-        => source is null
-            ? null
-            : source with
-            {
-                NeverCollapseFunctions = source.NeverCollapseFunctions?.ToArray()
-            };
+    internal static CollapsingConfigOverrides? CloneCollapsing(CollapsingConfigOverrides? source)
+    {
+        source?.Validate(nameof(AgentRunConfig.Collapsing));
+        return source;
+    }
 
     private static CompactionSpecification CloneSpecification(
         CompactionSpecification source,

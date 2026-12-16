@@ -176,11 +176,11 @@ internal static class SubAgentRunConfigurations
         merged.UploadStrategy = exact.UploadStrategy != UploadStrategy.Auto
             ? exact.UploadStrategy
             : merged.UploadStrategy;
-        merged.Voice = VoiceRunConfig.Layer(merged.Voice, exact.Voice);
+        merged.Voice = VoiceSettings.Layer(merged.Voice, exact.Voice, "the shared sub-agent run config", "the exact sub-agent run config");
         merged.FeatureRunConfigs = exact.FeatureRunConfigs ?? merged.FeatureRunConfigs;
-        merged.Compaction = exact.Compaction ?? merged.Compaction;
+        merged.Compaction = CompactionSettings.Layer(merged.Compaction, exact.Compaction, "the shared sub-agent run config", "the exact sub-agent run config");
         merged.Goals = exact.Goals ?? merged.Goals;
-        merged.Collapsing = exact.Collapsing ?? merged.Collapsing;
+        merged.Collapsing = CollapsingSettings.Layer(merged.Collapsing, exact.Collapsing, "the shared sub-agent run config", "the exact sub-agent run config");
         merged.ToolGraph = exact.ToolGraph ?? merged.ToolGraph;
         merged.StructuredOutput = exact.StructuredOutput ?? merged.StructuredOutput;
         merged.HandoffCompaction = exact.HandoffCompaction ?? merged.HandoffCompaction;
@@ -242,9 +242,9 @@ internal static class SubAgentRunConfigurations
                 .ToList(),
             ToolOutputs = ToolOutputSettings.Layer(sharedSnapshot.ToolOutputs, exactSnapshot.ToolOutputs, "the shared sub-agent defaults", "the exact sub-agent defaults"),
             Context = exactSnapshot.Context ?? sharedSnapshot.Context,
-            Collapsing = exactSnapshot.Collapsing ?? sharedSnapshot.Collapsing,
+            Collapsing = CollapsingSettings.Layer(sharedSnapshot.Collapsing, exactSnapshot.Collapsing, "the shared sub-agent defaults", "the exact sub-agent defaults"),
             ToolGraph = exactSnapshot.ToolGraph ?? sharedSnapshot.ToolGraph,
-            Compaction = exactSnapshot.Compaction ?? sharedSnapshot.Compaction,
+            Compaction = CompactionSettings.Layer(sharedSnapshot.Compaction, exactSnapshot.Compaction, "the shared sub-agent defaults", "the exact sub-agent defaults"),
             HandoffCompaction = exactSnapshot.HandoffCompaction ?? sharedSnapshot.HandoffCompaction,
             Security = SubAgentRuntime.IsDefaultSecurity(exactSnapshot.Security)
                 ? sharedSnapshot.Security

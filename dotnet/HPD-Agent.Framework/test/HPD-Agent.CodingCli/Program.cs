@@ -285,8 +285,7 @@ return 0;
 
 static void ConfigureDefaultCompaction(AgentConfig definition)
 {
-    definition.Compaction ??= new CompactionConfig();
-    definition.Compaction.Automatic = new AutomaticCompactionPolicy
+    definition.Compaction = (definition.Compaction ?? new CompactionConfig()) with { Automatic = new AutomaticCompactionPolicy
     {
         Trigger = new TurnCountCompactionTrigger(2),
         Compaction = new CompactionSpecification
@@ -296,7 +295,7 @@ static void ConfigureDefaultCompaction(AgentConfig definition)
             Strategy = new SummarizingCompaction()
         },
         Continuation = CompactionContinuation.Continue
-    };
+    } };
 }
 
 static bool IsCompactCommand(string prompt) =>
