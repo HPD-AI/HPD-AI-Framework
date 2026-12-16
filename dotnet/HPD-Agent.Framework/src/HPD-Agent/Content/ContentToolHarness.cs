@@ -210,9 +210,7 @@ public sealed class ContentToolHarness
     }
 
     private static ToolOutputConfig ResolvePolicy(FunctionExecutionContext context) =>
-        context.RunConfig.ToolOutputs?.Resolve(context.ParentConfig?.ToolOutputs ?? new())
-        ?? context.ParentConfig?.ToolOutputs
-        ?? new();
+        ToolOutputSettings.Resolve(context.RunConfig.ToolOutputs, context.ParentConfig?.ToolOutputs);
 
     private static ContentScope Scope(FunctionExecutionContext context) =>
         ContentScope.Create(context.SessionId ?? throw new UnauthorizedAccessException("content_session_required"));

@@ -15,7 +15,7 @@ public sealed class ContentToolTests
     {
         var store = new InMemoryContentStore();
         var info = await WriteBundleAsync(store, "line one\nline two\nline three\nline four\n");
-        var context = CreateContext(store, limits: new ContentRetrievalLimits
+        var context = CreateContext(store, limits: new ContentRetrievalLimitsOverrides
         {
             MaxReadBytesPerCall = 20,
             MaxReadBytesPerTurn = 100
@@ -34,7 +34,7 @@ public sealed class ContentToolTests
     {
         var store = new InMemoryContentStore();
         var info = await WriteBundleAsync(store, "0123456789");
-        var context = CreateContext(store, limits: new ContentRetrievalLimits
+        var context = CreateContext(store, limits: new ContentRetrievalLimitsOverrides
         {
             MaxReadBytesPerCall = 4,
             MaxReadBytesPerTurn = 100
@@ -160,7 +160,7 @@ public sealed class ContentToolTests
             CreateAgentContext(store, "main"),
             new AgentRunConfig
             {
-                ToolOutputs = new ToolOutputRunPolicy
+                ToolOutputs = new ToolOutputConfigOverrides
                 {
                     Enabled = false,
                     ContentRetrievalEnabled = false
@@ -234,13 +234,13 @@ public sealed class ContentToolTests
         IContentStore store,
         string threadId = "main",
         string? forkedFrom = null,
-        ContentRetrievalLimits? limits = null)
+        ContentRetrievalLimitsOverrides? limits = null)
     {
         var runConfig = new AgentRunConfig
         {
-            ToolOutputs = new ToolOutputRunPolicy
+            ToolOutputs = new ToolOutputConfigOverrides
             {
-                RetrievalLimits = limits ?? new ContentRetrievalLimits
+                RetrievalLimits = limits ?? new ContentRetrievalLimitsOverrides
                 {
                     MaxReadCallsPerTurn = 1,
                     MaxListCallsPerTurn = 2
@@ -273,9 +273,9 @@ public sealed class ContentToolTests
     {
         runConfig ??= new AgentRunConfig
         {
-            ToolOutputs = new ToolOutputRunPolicy
+            ToolOutputs = new ToolOutputConfigOverrides
             {
-                RetrievalLimits = new ContentRetrievalLimits
+                RetrievalLimits = new ContentRetrievalLimitsOverrides
                 {
                     MaxReadCallsPerTurn = 1,
                     MaxListCallsPerTurn = 2

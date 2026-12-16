@@ -29,6 +29,9 @@ internal sealed class HPDAgentOpenApiSchemaTransformer : IOpenApiSchemaTransform
         if (context.JsonTypeInfo?.Type is { } schemaType)
         {
             HPDAgentOpenApiPortableSchema.ApplyAuthenticationDiscriminator(schema, schemaType);
+            if (typeof(IConfigOverrides).IsAssignableFrom(schemaType) && schemaType.GetMethod("JsonSchema", Type.EmptyTypes) is { IsStatic: true } describe
+                && describe.Invoke(null, null) is JsonObject described)
+                CopyGeneratedSchema(schema, described);
             if (schemaType == typeof(AgentInvocationMode))
             {
                 schema.Type = JsonSchemaType.String;
@@ -51,5 +54,40 @@ internal sealed class HPDAgentOpenApiSchemaTransformer : IOpenApiSchemaTransform
         else if (property.PropertyType == typeof(JsonElement?))
             NullableAnyJson.AddOrUpdate(schema, true);
         return Task.CompletedTask;
+    }
+
+    /// <summary>
+    /// Copies the schema a generated overrides type describes itself with. Those types are read and written by a converter,
+    /// which the default exporter cannot look inside.
+    /// </summary>
+    private static void CopyGeneratedSchema(OpenApiSchema target, JsonObject source)
+    {
+        var converted = Convert(source);
+        target.Type = converted.Type;
+        target.Properties = converted.Properties;
+        target.AdditionalPropertiesAllowed = converted.AdditionalPropertiesAllowed;
+        target.AdditionalProperties = converted.AdditionalProperties;
+        target.Items = converted.Items;
+        target.Enum = converted.Enum;
+    }
+
+    private static OpenApiSchema Convert(JsonObject node)
+    {
+        var schema = new OpenApiSchema();
+        var types = node["type"] switch { JsonArray array => array.Select(static item => item?.GetValue<string>()), JsonValue value => [value.GetValue<string>()], _ => [] };
+        foreach (var name in types)
+            if (Enum.TryParse<JsonSchemaType>(name, ignoreCase: true, out var kind))
+                schema.Type = (schema.Type ?? 0) | kind;
+        if (node["properties"] is JsonObject properties)
+            schema.Properties = properties.ToDictionary(static pair => pair.Key, static pair => (IOpenApiSchema)Convert(pair.Value!.AsObject()));
+        if (node["items"] is JsonObject items)
+            schema.Items = Convert(items);
+        if (node["additionalProperties"] is JsonObject extra)
+            schema.AdditionalProperties = Convert(extra);
+        else if (node["additionalProperties"] is JsonValue flag && flag.TryGetValue<bool>(out var allowed))
+            schema.AdditionalPropertiesAllowed = allowed;
+        if (node["enum"] is JsonArray values)
+            schema.Enum = values.Select(static item => item?.DeepClone()).ToList()!;
+        return schema;
     }
 }

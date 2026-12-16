@@ -98,7 +98,7 @@ var config = new AgentConfig
 };
 ```
 
-`AgentRunConfig.ToolOutputs` and subagent policies use nullable overrides.
+`AgentRunConfig.ToolOutputs` and subagent defaults are a `ToolOutputConfigOverrides`, generated from the `[RunOverridable]` members of `ToolOutputConfig`. A member you leave out keeps the agent's value; an explicit `null` on a nullable member (`MaxInlineResultBytes`, `ShowResultShape`) clears it; `RetrievalLimits` is a partial layer; and `Resets` (JSON `resets`) gives a member back to the layers below. The effective value (the agent's with the run's applied) is what is validated.
 `Enabled` controls new projection only. `ContentRetrievalEnabled` independently
 controls access to existing and new references.
 
@@ -121,7 +121,7 @@ Returns: { items: { id: string, title: string, updated: datetime }[], total: int
 ```
 
 Set `ToolOutputs.ShowResultShape` on the agent. A run may override it with
-`ToolOutputRunPolicy.ShowResultShape`; the run setting wins when set.
+`ToolOutputConfigOverrides.ShowResultShape`; the run setting wins when set.
 
 | Setting | No `ToolGraph` | `ToolGraph` |
 | --- | --- | --- |

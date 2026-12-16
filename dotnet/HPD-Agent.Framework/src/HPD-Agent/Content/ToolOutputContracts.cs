@@ -97,26 +97,42 @@ public sealed record ContentReference
 public sealed record ToolOutputConfig
 {
     /// <summary>Gets whether [Offload] properties are projected.</summary>
-    public bool Enabled { get; init; } = true;
+    [RunOverridable] public bool Enabled { get; init; } = true;
     /// <summary>
     /// Gets the optional model-facing result byte cap. Null (the default) means no limit, for foreground and background
     /// results alike; a host may set a positive cap, and a foreground result above it becomes a <c>tool_output_too_large</c> error.
     /// </summary>
-    public long? MaxInlineResultBytes { get; init; }
+    [RunOverridable] public long? MaxInlineResultBytes { get; init; }
     /// <summary>Gets the failure policy for projection and inline overflow.</summary>
-    public ToolOutputFailureMode FailureMode { get; init; } = ToolOutputFailureMode.FailClosed;
+    [RunOverridable] public ToolOutputFailureMode FailureMode { get; init; } = ToolOutputFailureMode.FailClosed;
     /// <summary>Gets whether stored references may be retrieved.</summary>
-    public bool ContentRetrievalEnabled { get; init; } = true;
+    [RunOverridable] public bool ContentRetrievalEnabled { get; init; } = true;
     /// <summary>Gets retrieval limits.</summary>
-    public ContentRetrievalLimits RetrievalLimits { get; init; } = new();
+    [RunOverridable] public ContentRetrievalLimits RetrievalLimits { get; init; } = new();
     /// <summary>
     /// Gets whether the model sees each tool's result shape. When on, each tool's description ends with a
     /// <c>Returns:</c> line giving its result shape (<c>Returns: unknown</c> when it declares none). Unset (null) means on when the agent uses
     /// ToolGraph (<see cref="AgentConfig.ToolGraph"/>), otherwise off.
     /// </summary>
-    public bool? ShowResultShape { get; init; }
+    [RunOverridable] public bool? ShowResultShape { get; init; }
 
+    /// <summary>Validates every rule of this value, including the relations between the retrieval limits.</summary>
     internal IReadOnlyList<string> Validate(string path)
+    {
+        var errors = new List<string>(ValidateMembers(path));
+        if (RetrievalLimits is { } limits)
+        {
+            if (limits.MaxReadBytesPerTurn < limits.MaxReadBytesPerCall)
+                errors.Add($"{path}.RetrievalLimits.MaxReadBytesPerTurn must be at least MaxReadBytesPerCall.");
+        }
+        return errors;
+    }
+
+    /// <summary>
+    /// Validates the rules that concern one member at a time. A run layer is checked this way before an agent is known,
+    /// because a layer that sets only one of two related limits is valid against the agent that supplies the other.
+    /// </summary>
+    internal IReadOnlyList<string> ValidateMembers(string path)
     {
         var errors = new List<string>();
         if (MaxInlineResultBytes is <= 0)
@@ -133,8 +149,6 @@ public sealed record ToolOutputConfig
             errors.Add($"{path}.RetrievalLimits.MaxListResultsPerCall must be positive.");
         if (limits.MaxReadBytesPerCall <= 0)
             errors.Add($"{path}.RetrievalLimits.MaxReadBytesPerCall must be positive.");
-        if (limits.MaxReadBytesPerTurn < limits.MaxReadBytesPerCall)
-            errors.Add($"{path}.RetrievalLimits.MaxReadBytesPerTurn must be at least MaxReadBytesPerCall.");
         if (limits.MaxReadCallsPerTurn <= 0)
             errors.Add($"{path}.RetrievalLimits.MaxReadCallsPerTurn must be positive.");
         if (limits.MaxListCallsPerTurn <= 0)
@@ -142,6 +156,13 @@ public sealed record ToolOutputConfig
         return errors;
     }
 }
+
+/// <summary>
+/// The run-time overrides of <see cref="ToolOutputConfig"/>; every member is generated from the record's <c>[RunOverridable]</c> settings.
+/// This declaration exists only so the source-generated JSON contexts of this assembly can see the type; they cannot see generated code.
+/// </summary>
+[JsonConverter(typeof(ConfigOverridesJsonConverter<ToolOutputConfigOverrides>))]
+public sealed partial class ToolOutputConfigOverrides;
 
 /// <summary>Controls final result behavior after offload projection.</summary>
 public enum ToolOutputFailureMode
@@ -165,78 +186,43 @@ public sealed record ContentRetrievalLimits
     public int MaxListCallsPerTurn { get; init; } = 8;
 }
 
-/// <summary>Overrides native tool-output behavior for one execution.</summary>
-public sealed record ToolOutputRunPolicy
-{
-    /// <summary>Gets whether [Offload] is honored.</summary>
-    public bool? Enabled { get; init; }
-    /// <summary>Gets an inline result budget override.</summary>
-    public long? MaxInlineResultBytes { get; init; }
-    /// <summary>Gets a failure policy override.</summary>
-    public ToolOutputFailureMode? FailureMode { get; init; }
-    /// <summary>Gets a retrieval availability override.</summary>
-    public bool? ContentRetrievalEnabled { get; init; }
-    /// <summary>Gets retrieval limit overrides.</summary>
-    public ContentRetrievalLimits? RetrievalLimits { get; init; }
-    /// <summary>
-    /// Gets whether the model sees each tool's result shape for this execution; null keeps the agent's setting. When on, each tool's description ends with a
-    /// <c>Returns:</c> line giving its result shape (<c>Returns: unknown</c> when it declares none). Unset (null) means on when the agent uses
-    /// ToolGraph (<see cref="AgentConfig.ToolGraph"/>), otherwise off.
-    /// </summary>
-    public bool? ShowResultShape { get; init; }
-
-    internal ToolOutputConfig Resolve(ToolOutputConfig defaults)
-    {
-        ArgumentNullException.ThrowIfNull(defaults);
-        return new ToolOutputConfig
-        {
-            Enabled = Enabled ?? defaults.Enabled,
-            MaxInlineResultBytes = MaxInlineResultBytes ?? defaults.MaxInlineResultBytes,
-            FailureMode = FailureMode ?? defaults.FailureMode,
-            ContentRetrievalEnabled = ContentRetrievalEnabled ?? defaults.ContentRetrievalEnabled,
-            RetrievalLimits = RetrievalLimits ?? defaults.RetrievalLimits,
-            ShowResultShape = ShowResultShape ?? defaults.ShowResultShape
-        };
-    }
-
-    internal IReadOnlyList<string> Validate(string path)
-    {
-        var errors = new List<string>();
-        if (MaxInlineResultBytes is <= 0)
-            errors.Add($"{path}.MaxInlineResultBytes must be positive.");
-        if (FailureMode is { } failureMode && !Enum.IsDefined(failureMode))
-            errors.Add($"{path}.FailureMode is invalid.");
-        if (RetrievalLimits is { } limits)
-            errors.AddRange(ValidateLimits(limits, path + ".RetrievalLimits"));
-        return errors;
-    }
-
-    private static IReadOnlyList<string> ValidateLimits(ContentRetrievalLimits limits, string path)
-    {
-        var errors = new List<string>();
-        if (limits.MaxListResultsPerCall <= 0)
-            errors.Add($"{path}.MaxListResultsPerCall must be positive.");
-        if (limits.MaxReadBytesPerCall <= 0)
-            errors.Add($"{path}.MaxReadBytesPerCall must be positive.");
-        if (limits.MaxReadBytesPerTurn < limits.MaxReadBytesPerCall)
-            errors.Add($"{path}.MaxReadBytesPerTurn must be at least MaxReadBytesPerCall.");
-        if (limits.MaxReadCallsPerTurn <= 0)
-            errors.Add($"{path}.MaxReadCallsPerTurn must be positive.");
-        if (limits.MaxListCallsPerTurn <= 0)
-            errors.Add($"{path}.MaxListCallsPerTurn must be positive.");
-        return errors;
-    }
-}
-
 /// <summary>Resolves whether tool descriptions carry result shapes.</summary>
 internal static class ResultShapeSetting
 {
     /// <summary>
-    /// Whether the model sees result shapes: the run's <see cref="ToolOutputRunPolicy.ShowResultShape"/>, else the
+    /// Whether the model sees result shapes: the run's <see cref="ToolOutputConfigOverrides.ShowResultShape"/>, else the
     /// agent's <see cref="ToolOutputConfig.ShowResultShape"/>; unset means on exactly when the agent uses ToolGraph.
     /// </summary>
     internal static bool ResultShapesOn(AgentConfig? agent, AgentRunConfig? run)
-        => run?.ToolOutputs?.ShowResultShape ?? agent?.ToolOutputs?.ShowResultShape ?? agent?.ToolGraph is not null;
+        => ToolOutputSettings.Resolve(run?.ToolOutputs, agent?.ToolOutputs).ShowResultShape ?? agent?.ToolGraph is not null;
+}
+
+/// <summary>Combines an agent's tool-output settings with a run's overrides.</summary>
+internal static class ToolOutputSettings
+{
+    /// <summary>The effective settings: the run's overrides applied over the agent's value (library defaults when the agent has none).</summary>
+    internal static ToolOutputConfig Resolve(ToolOutputConfigOverrides? run, ToolOutputConfig? agent, string path = "RunConfig.ToolOutputs")
+        => run is null ? agent ?? new ToolOutputConfig() : run.Apply(agent ?? new ToolOutputConfig(), path);
+
+    /// <summary>Combines two run layers; <paramref name="higher"/> wins member by member, and either may be absent.</summary>
+    internal static ToolOutputConfigOverrides? Layer(ToolOutputConfigOverrides? lower, ToolOutputConfigOverrides? higher,
+        string lowerLayer = "the lower layer", string higherLayer = "the higher layer")
+        => lower is null ? higher : higher is null ? lower
+            : ToolOutputConfigOverrides.Layer(lower, higher, lowerLayer, higherLayer, "ToolOutputs");
+
+    /// <summary>
+    /// Checks one run layer on its own: its shape, then each applied member against the library defaults. Relations between
+    /// limits wait for the agent (see <see cref="ValidateAgainst"/>).
+    /// </summary>
+    internal static IReadOnlyList<string> ValidateLayer(ToolOutputConfigOverrides layer, string path)
+    {
+        layer.Validate(path);
+        return layer.Apply(new ToolOutputConfig(), path).ValidateMembers(path);
+    }
+
+    /// <summary>Checks the effective value of a run layer over the agent that will run it.</summary>
+    internal static IReadOnlyList<string> ValidateAgainst(ToolOutputConfigOverrides layer, ToolOutputConfig? agent, string path)
+        => Resolve(layer, agent, path).Validate(path);
 }
 
 /// <summary>Declares one serialized result property selected for offloading.</summary>

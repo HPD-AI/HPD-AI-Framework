@@ -1,7 +1,7 @@
 {
   "irVersion": "1.0",
   "generatorVersion": "0.1.0",
-  "sourceOpenApiSha256": "sha256:bac5efdc894e627942f4aebb51b3c64a5fcdc47c66fa8dc9cdc555cd4cfd00d0",
+  "sourceOpenApiSha256": "sha256:2dd6e6e21de12af6badf136fd70dc17700f994d3cc44b95e7ea34ded931fd05c",
   "eventDigest": "65bb3943ffa6c2495b81d28ea510a128829f6449547ca43c710920e1878d5ca8",
   "inputDigest": "sha256:6601e6f18271d0f5d8ef8d892588718b871a52a093a10a0044a8c2b63d3fe093",
   "api": {
@@ -3768,21 +3768,9 @@
             "name": "toolOutputs",
             "required": false,
             "type": {
-              "kind": "union",
+              "kind": "reference",
               "nullable": true,
-              "composition": "anyOf",
-              "branches": [
-                {
-                  "kind": "primitive",
-                  "primitive": "null",
-                  "nullable": false
-                },
-                {
-                  "kind": "reference",
-                  "nullable": false,
-                  "reference": "#/components/schemas/ToolOutputRunPolicy"
-                }
-              ]
+              "reference": "#/components/schemas/ToolOutputConfigOverrides"
             }
           },
           {
@@ -170157,20 +170145,19 @@
             "type": {
               "kind": "primitive",
               "primitive": "integer",
-              "format": "int64",
-              "nullable": true,
-              "annotations": {
-                "pattern": "^-?(?:0|[1-9]\\d*)$"
-              }
+              "nullable": true
             }
           },
           {
             "name": "failureMode",
             "required": false,
             "type": {
-              "kind": "primitive",
-              "primitive": "integer",
-              "nullable": true
+              "kind": "enum",
+              "nullable": true,
+              "enumValues": [
+                "FailClosed",
+                "PreserveInline"
+              ]
             }
           },
           {
@@ -170199,6 +170186,19 @@
               "primitive": "boolean",
               "nullable": true
             }
+          },
+          {
+            "name": "resets",
+            "required": false,
+            "type": {
+              "kind": "array",
+              "nullable": true,
+              "itemType": {
+                "kind": "primitive",
+                "primitive": "string",
+                "nullable": false
+              }
+            }
           }
         ],
         "objectModel": true
@@ -170208,7 +170208,7 @@
       "componentId": "Inline_SubAgentRunConfigCollection_Item_descendantDefaults_toolOutputs_retrievalLimits",
       "schema": {
         "kind": "object",
-        "nullable": true,
+        "nullable": false,
         "properties": [
           {
             "name": "maxListResultsPerCall",
@@ -170216,11 +170216,7 @@
             "type": {
               "kind": "primitive",
               "primitive": "integer",
-              "format": "int32",
-              "nullable": true,
-              "annotations": {
-                "pattern": "^-?(?:0|[1-9]\\d*)$"
-              }
+              "nullable": true
             }
           },
           {
@@ -170229,11 +170225,7 @@
             "type": {
               "kind": "primitive",
               "primitive": "integer",
-              "format": "int64",
-              "nullable": true,
-              "annotations": {
-                "pattern": "^-?(?:0|[1-9]\\d*)$"
-              }
+              "nullable": true
             }
           },
           {
@@ -170242,11 +170234,7 @@
             "type": {
               "kind": "primitive",
               "primitive": "integer",
-              "format": "int64",
-              "nullable": true,
-              "annotations": {
-                "pattern": "^-?(?:0|[1-9]\\d*)$"
-              }
+              "nullable": true
             }
           },
           {
@@ -170255,11 +170243,7 @@
             "type": {
               "kind": "primitive",
               "primitive": "integer",
-              "format": "int32",
-              "nullable": true,
-              "annotations": {
-                "pattern": "^-?(?:0|[1-9]\\d*)$"
-              }
+              "nullable": true
             }
           },
           {
@@ -170268,10 +170252,19 @@
             "type": {
               "kind": "primitive",
               "primitive": "integer",
-              "format": "int32",
+              "nullable": true
+            }
+          },
+          {
+            "name": "resets",
+            "required": false,
+            "type": {
+              "kind": "array",
               "nullable": true,
-              "annotations": {
-                "pattern": "^-?(?:0|[1-9]\\d*)$"
+              "itemType": {
+                "kind": "primitive",
+                "primitive": "string",
+                "nullable": false
               }
             }
           }
@@ -172424,20 +172417,19 @@
             "type": {
               "kind": "primitive",
               "primitive": "integer",
-              "format": "int64",
-              "nullable": true,
-              "annotations": {
-                "pattern": "^-?(?:0|[1-9]\\d*)$"
-              }
+              "nullable": true
             }
           },
           {
             "name": "failureMode",
             "required": false,
             "type": {
-              "kind": "primitive",
-              "primitive": "integer",
-              "nullable": true
+              "kind": "enum",
+              "nullable": true,
+              "enumValues": [
+                "FailClosed",
+                "PreserveInline"
+              ]
             }
           },
           {
@@ -172466,6 +172458,19 @@
               "primitive": "boolean",
               "nullable": true
             }
+          },
+          {
+            "name": "resets",
+            "required": false,
+            "type": {
+              "kind": "array",
+              "nullable": true,
+              "itemType": {
+                "kind": "primitive",
+                "primitive": "string",
+                "nullable": false
+              }
+            }
           }
         ],
         "objectModel": true
@@ -172475,7 +172480,7 @@
       "componentId": "Inline_SubAgentRunConfigCollection_Item_toolOutputs_retrievalLimits",
       "schema": {
         "kind": "object",
-        "nullable": true,
+        "nullable": false,
         "properties": [
           {
             "name": "maxListResultsPerCall",
@@ -172483,11 +172488,7 @@
             "type": {
               "kind": "primitive",
               "primitive": "integer",
-              "format": "int32",
-              "nullable": true,
-              "annotations": {
-                "pattern": "^-?(?:0|[1-9]\\d*)$"
-              }
+              "nullable": true
             }
           },
           {
@@ -172496,11 +172497,7 @@
             "type": {
               "kind": "primitive",
               "primitive": "integer",
-              "format": "int64",
-              "nullable": true,
-              "annotations": {
-                "pattern": "^-?(?:0|[1-9]\\d*)$"
-              }
+              "nullable": true
             }
           },
           {
@@ -172509,11 +172506,7 @@
             "type": {
               "kind": "primitive",
               "primitive": "integer",
-              "format": "int64",
-              "nullable": true,
-              "annotations": {
-                "pattern": "^-?(?:0|[1-9]\\d*)$"
-              }
+              "nullable": true
             }
           },
           {
@@ -172522,11 +172515,7 @@
             "type": {
               "kind": "primitive",
               "primitive": "integer",
-              "format": "int32",
-              "nullable": true,
-              "annotations": {
-                "pattern": "^-?(?:0|[1-9]\\d*)$"
-              }
+              "nullable": true
             }
           },
           {
@@ -172535,10 +172524,19 @@
             "type": {
               "kind": "primitive",
               "primitive": "integer",
-              "format": "int32",
+              "nullable": true
+            }
+          },
+          {
+            "name": "resets",
+            "required": false,
+            "type": {
+              "kind": "array",
               "nullable": true,
-              "annotations": {
-                "pattern": "^-?(?:0|[1-9]\\d*)$"
+              "itemType": {
+                "kind": "primitive",
+                "primitive": "string",
+                "nullable": false
               }
             }
           }
@@ -174582,10 +174580,10 @@
       }
     },
     {
-      "componentId": "Inline_ToolOutputRunPolicy_retrievalLimits",
+      "componentId": "Inline_ToolOutputConfigOverrides_retrievalLimits",
       "schema": {
         "kind": "object",
-        "nullable": true,
+        "nullable": false,
         "properties": [
           {
             "name": "maxListResultsPerCall",
@@ -174593,11 +174591,7 @@
             "type": {
               "kind": "primitive",
               "primitive": "integer",
-              "format": "int32",
-              "nullable": true,
-              "annotations": {
-                "pattern": "^-?(?:0|[1-9]\\d*)$"
-              }
+              "nullable": true
             }
           },
           {
@@ -174606,11 +174600,7 @@
             "type": {
               "kind": "primitive",
               "primitive": "integer",
-              "format": "int64",
-              "nullable": true,
-              "annotations": {
-                "pattern": "^-?(?:0|[1-9]\\d*)$"
-              }
+              "nullable": true
             }
           },
           {
@@ -174619,11 +174609,7 @@
             "type": {
               "kind": "primitive",
               "primitive": "integer",
-              "format": "int64",
-              "nullable": true,
-              "annotations": {
-                "pattern": "^-?(?:0|[1-9]\\d*)$"
-              }
+              "nullable": true
             }
           },
           {
@@ -174632,11 +174618,7 @@
             "type": {
               "kind": "primitive",
               "primitive": "integer",
-              "format": "int32",
-              "nullable": true,
-              "annotations": {
-                "pattern": "^-?(?:0|[1-9]\\d*)$"
-              }
+              "nullable": true
             }
           },
           {
@@ -174645,10 +174627,19 @@
             "type": {
               "kind": "primitive",
               "primitive": "integer",
-              "format": "int32",
+              "nullable": true
+            }
+          },
+          {
+            "name": "resets",
+            "required": false,
+            "type": {
+              "kind": "array",
               "nullable": true,
-              "annotations": {
-                "pattern": "^-?(?:0|[1-9]\\d*)$"
+              "itemType": {
+                "kind": "primitive",
+                "primitive": "string",
+                "nullable": false
               }
             }
           }
@@ -189298,15 +189289,7 @@
       }
     },
     {
-      "componentId": "ToolOutputFailureMode",
-      "schema": {
-        "kind": "primitive",
-        "primitive": "integer",
-        "nullable": false
-      }
-    },
-    {
-      "componentId": "ToolOutputRunPolicy",
+      "componentId": "ToolOutputConfigOverrides",
       "schema": {
         "kind": "object",
         "nullable": false,
@@ -189326,20 +189309,19 @@
             "type": {
               "kind": "primitive",
               "primitive": "integer",
-              "format": "int64",
-              "nullable": true,
-              "annotations": {
-                "pattern": "^-?(?:0|[1-9]\\d*)$"
-              }
+              "nullable": true
             }
           },
           {
             "name": "failureMode",
             "required": false,
             "type": {
-              "kind": "primitive",
-              "primitive": "integer",
-              "nullable": true
+              "kind": "enum",
+              "nullable": true,
+              "enumValues": [
+                "FailClosed",
+                "PreserveInline"
+              ]
             }
           },
           {
@@ -189357,7 +189339,7 @@
             "type": {
               "kind": "reference",
               "nullable": true,
-              "reference": "#/components/schemas/Inline_ToolOutputRunPolicy_retrievalLimits"
+              "reference": "#/components/schemas/Inline_ToolOutputConfigOverrides_retrievalLimits"
             }
           },
           {
@@ -189368,9 +189350,30 @@
               "primitive": "boolean",
               "nullable": true
             }
+          },
+          {
+            "name": "resets",
+            "required": false,
+            "type": {
+              "kind": "array",
+              "nullable": true,
+              "itemType": {
+                "kind": "primitive",
+                "primitive": "string",
+                "nullable": false
+              }
+            }
           }
         ],
         "objectModel": true
+      }
+    },
+    {
+      "componentId": "ToolOutputFailureMode",
+      "schema": {
+        "kind": "primitive",
+        "primitive": "integer",
+        "nullable": false
       }
     },
     {

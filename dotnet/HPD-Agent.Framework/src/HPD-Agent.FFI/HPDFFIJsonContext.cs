@@ -57,7 +57,7 @@ namespace HPD.Agent.FFI;
 [JsonSerializable(typeof(AgentConfig))]
 [JsonSerializable(typeof(VoiceConfig))]
 [JsonSerializable(typeof(ToolOutputConfig))]
-[JsonSerializable(typeof(ToolOutputRunPolicy))]
+[JsonSerializable(typeof(ToolOutputConfigOverrides))]
 [JsonSerializable(typeof(ToolOutputFailureMode))]
 [JsonSerializable(typeof(ContentRetrievalLimits))]
 [JsonSerializable(typeof(ProviderClientConfig))]

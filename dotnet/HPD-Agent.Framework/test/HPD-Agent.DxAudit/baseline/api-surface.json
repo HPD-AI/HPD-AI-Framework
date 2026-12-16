@@ -1,11 +1,11 @@
 {
-  "TypeCount": 1547,
-  "MethodCount": 5959,
-  "ConstructorCount": 1019,
-  "PropertyCount": 5399,
-  "FieldCount": 1060,
+  "TypeCount": 1554,
+  "MethodCount": 5991,
+  "ConstructorCount": 1021,
+  "PropertyCount": 5407,
+  "FieldCount": 1067,
   "EventCount": 1,
-  "Fingerprint": "1248263311ada958e77c1b584f96f8580b70309481613276566117812abfc9d7",
+  "Fingerprint": "989c172c327f01aac6336a0d1893b4c74a7956594fca48c419af8024613323ee",
   "Types": [
     {
       "FullName": "AIDescriptionAttribute",
@@ -4259,7 +4259,7 @@
         "System.String[]HPD.Agent.StructuredOutput.StructuredOutputOptions? StructuredOutput { get; set; }",
         "System.String[]HPD.Agent.SystemInstructionsRunConfig? SystemInstructions { get; set; }",
         "System.String[]HPD.Agent.ToolGraphRunPolicy? ToolGraph { get; set; }",
-        "System.String[]HPD.Agent.ToolOutputRunPolicy? ToolOutputs { get; set; }",
+        "System.String[]HPD.Agent.ToolOutputConfigOverrides? ToolOutputs { get; set; }",
         "System.String[]HPD.Agent.VoiceRunConfig? Voice { get; set; }",
         "System.String[]System.Collections.Generic.IReadOnlyList\u003CHPD.Agent.IAgentFeatureRunConfig\u003E? FeatureRunConfigs { get; set; }",
         "System.String[]System.Collections.Generic.IReadOnlyList\u003CHPD.Agent.Middleware.IAgentMiddleware\u003E? RuntimeMiddleware { get; set; }",
@@ -9055,6 +9055,28 @@
       "Events": []
     },
     {
+      "FullName": "HPD.Agent.Combine",
+      "Attributes": [],
+      "BaseType": "System.Enum",
+      "Interfaces": [
+        "System.IComparable",
+        "System.IConvertible",
+        "System.IFormattable",
+        "System.ISpanFormattable"
+      ],
+      "Constructors": [],
+      "Methods": [],
+      "Properties": [],
+      "Fields": [
+        "System.String[]System.Int32 value__",
+        "System.String[]const HPD.Agent.Combine Append = 1",
+        "System.String[]const HPD.Agent.Combine Narrow = 2",
+        "System.String[]const HPD.Agent.Combine Replace = 0",
+        "System.String[]const HPD.Agent.Combine Subset = 3"
+      ],
+      "Events": []
+    },
+    {
       "FullName": "HPD.Agent.CommittedToolBodyOperation",
       "Attributes": [],
       "BaseType": "System.Object",
@@ -9876,6 +9898,48 @@
       "Events": []
     },
     {
+      "FullName": "HPD.Agent.ConfigOverrideSupport",
+      "Attributes": [
+        "[EditorBrowsableAttribute(1)]"
+      ],
+      "BaseType": "System.Object",
+      "Interfaces": [],
+      "Constructors": [],
+      "Methods": [
+        "System.String[]System.String[]static HPD.Agent.AgentRunConfigurationException Error(System.String[]System.String code,System.String[]System.String path,System.String[]System.String message)",
+        "System.String[]System.String[]static System.Boolean HasReset(System.String[]System.Collections.Immutable.ImmutableArray\u003CSystem.String\u003E resets,System.String[]System.String pointer)",
+        "System.String[]System.String[]static System.Collections.Immutable.ImmutableArray\u003CSystem.String\u003E MergeResets(System.String[]System.Collections.Immutable.ImmutableArray\u003CSystem.String\u003E lower,System.String[]System.Collections.Immutable.ImmutableArray\u003CSystem.String\u003E higher)",
+        "System.String[]System.String[]static System.Collections.Immutable.ImmutableArray\u003CT\u003E AppendArray\u003CT\u003E(System.String[]System.Collections.Immutable.ImmutableArray\u003CT\u003E lower,System.String[]System.Collections.Immutable.ImmutableArray\u003CT\u003E higher)",
+        "System.String[]System.String[]static System.Collections.Immutable.ImmutableArray\u003CT\u003E Items\u003CT\u003E(System.String[]System.Collections.Immutable.ImmutableArray\u003CT\u003E value)",
+        "System.String[]System.String[]static System.Collections.Immutable.ImmutableArray\u003CT\u003E Narrow\u003CT\u003E(System.String[]System.Collections.Immutable.ImmutableArray\u003CT\u003E lower,System.String[]System.Collections.Immutable.ImmutableArray\u003CT\u003E higher,System.String[]System.String path,System.String[]System.String lowerLayer,System.String[]System.String higherLayer)",
+        "System.String[]System.String[]static System.Collections.Immutable.ImmutableArray\u003CT\u003E Subset\u003CT\u003E(System.String[]System.Collections.Immutable.ImmutableArray\u003CT\u003E lower,System.String[]System.Collections.Immutable.ImmutableArray\u003CT\u003E higher,System.String[]System.String path,System.String[]System.String lowerLayer,System.String[]System.String higherLayer)",
+        "System.String[]System.String[]static System.String? AppendString(System.String[]System.String? lower,System.String[]System.String? higher)",
+        "System.String[]System.String[]static System.String[] Pointer(System.String[]System.String? pointer,System.String[]System.String path)",
+        "System.String[]System.String[]static System.Text.Json.Nodes.JsonObject NullableSchema(System.String[]System.Text.Json.Nodes.JsonObject schema)",
+        "System.String[]System.String[]static T EnumValue\u003CT\u003E where T : struct,System.Enum(System.String[]System.Text.Json.JsonElement value)",
+        "System.String[]System.String[]static T? ReadValue\u003CT\u003E(System.String[]System.Func\u003CT\u003E read,System.String[]System.String path)"
+      ],
+      "Properties": [],
+      "Fields": [],
+      "Events": []
+    },
+    {
+      "FullName": "HPD.Agent.ConfigOverridesJsonConverter\u00601",
+      "Attributes": [],
+      "BaseType": "System.Text.Json.Serialization.JsonConverter\u003CT\u003E",
+      "Interfaces": [],
+      "Constructors": [
+        "System.String[].ctor()"
+      ],
+      "Methods": [
+        "System.String[]System.String[]override System.Void Write(System.String[]System.Text.Json.Utf8JsonWriter writer,System.String[]T value,System.String[]System.Text.Json.JsonSerializerOptions options)",
+        "System.String[]System.String[]override T? Read(System.String[]ref System.Text.Json.Utf8JsonReader reader,System.String[]System.Type typeToConvert,System.String[]System.Text.Json.JsonSerializerOptions options)"
+      ],
+      "Properties": [],
+      "Fields": [],
+      "Events": []
+    },
+    {
       "FullName": "HPD.Agent.ConfigSchema",
       "Attributes": [],
       "BaseType": "System.Object",
@@ -10686,6 +10750,42 @@
         "System.String[]System.Int32 MaxReadCallsPerTurn { get; init; }",
         "System.String[]System.Int64 MaxReadBytesPerCall { get; init; }",
         "System.String[]System.Int64 MaxReadBytesPerTurn { get; init; }"
+      ],
+      "Fields": [],
+      "Events": []
+    },
+    {
+      "FullName": "HPD.Agent.ContentRetrievalLimitsOverrides",
+      "Attributes": [
+        "[JsonConverterAttribute(typeof(HPD.Agent.ConfigOverridesJsonConverter\u003CHPD.Agent.ContentRetrievalLimitsOverrides\u003E))]"
+      ],
+      "BaseType": "System.Object",
+      "Interfaces": [
+        "HPD.Agent.IConfigOverrides",
+        "HPD.Agent.IConfigOverridesReader\u003CHPD.Agent.ContentRetrievalLimitsOverrides\u003E"
+      ],
+      "Constructors": [
+        "System.String[].ctor()"
+      ],
+      "Methods": [
+        "System.String[]System.String[]HPD.Agent.ContentRetrievalLimits Apply(System.String[]HPD.Agent.ContentRetrievalLimits definition,System.String[]System.String path = \u0022overrides\u0022)",
+        "System.String[]System.String[]HPD.Agent.ContentRetrievalLimitsOverrides Normalize(System.String[]System.String path = \u0022overrides\u0022,System.String[]System.Collections.Immutable.ImmutableArray\u003CSystem.String\u003E extraResets = null)",
+        "System.String[]System.String[]System.Boolean HasValues()",
+        "System.String[]System.String[]System.Text.Json.JsonElement ToJson()",
+        "System.String[]System.String[]System.Void Validate(System.String[]System.String path = \u0022overrides\u0022)",
+        "System.String[]System.String[]static HPD.Agent.ContentRetrievalLimitsOverrides FromJson(System.String[]System.Text.Json.JsonElement json,System.String[]System.String path = \u0022overrides\u0022)",
+        "System.String[]System.String[]static HPD.Agent.ContentRetrievalLimitsOverrides Layer(System.String[]HPD.Agent.ContentRetrievalLimitsOverrides lower,System.String[]HPD.Agent.ContentRetrievalLimitsOverrides higher,System.String[]System.String lowerLayer = \u0022the lower layer\u0022,System.String[]System.String higherLayer = \u0022the higher layer\u0022,System.String[]System.String path = \u0022overrides\u0022)",
+        "System.String[]System.String[]static System.Boolean CanReset(System.String[]System.String[] segments,System.String[]System.Int32 index)",
+        "System.String[]System.String[]static System.Text.Json.Nodes.JsonObject JsonSchema()"
+      ],
+      "Properties": [
+        "System.String[]HPD.Agent.OverrideValue\u003CSystem.Int32\u003E MaxListCallsPerTurn { get; init; }",
+        "System.String[]HPD.Agent.OverrideValue\u003CSystem.Int32\u003E MaxListResultsPerCall { get; init; }",
+        "System.String[]HPD.Agent.OverrideValue\u003CSystem.Int32\u003E MaxReadCallsPerTurn { get; init; }",
+        "System.String[]HPD.Agent.OverrideValue\u003CSystem.Int64\u003E MaxReadBytesPerCall { get; init; }",
+        "System.String[]HPD.Agent.OverrideValue\u003CSystem.Int64\u003E MaxReadBytesPerTurn { get; init; }",
+        "System.String[]System.Collections.Immutable.ImmutableArray\u003CSystem.String\u003E Resets { get; init; }",
+        "System.String[]System.Type ConfigurationType { get; }"
       ],
       "Fields": [],
       "Events": []
@@ -12238,6 +12338,38 @@
         "System.String[]System.TimeSpan Delay { get; init; }"
       ],
       "Fields": [],
+      "Events": []
+    },
+    {
+      "FullName": "HPD.Agent.Generated.HarnessSettings_HPD_Agent_ContentRetrievalLimits",
+      "Attributes": [],
+      "BaseType": "System.Object",
+      "Interfaces": [],
+      "Constructors": [],
+      "Methods": [
+        "System.String[]System.String[]static HPD.Agent.ContentRetrievalLimits Read(System.String[]System.Text.Json.JsonElement json,System.String[]System.String path)",
+        "System.String[]System.String[]static System.Void Write(System.String[]System.Text.Json.Utf8JsonWriter writer,System.String[]HPD.Agent.ContentRetrievalLimits value)"
+      ],
+      "Properties": [],
+      "Fields": [
+        "System.String[]static readonly HPD.Agent.ConfigContract\u003CHPD.Agent.ContentRetrievalLimits\u003E Contract"
+      ],
+      "Events": []
+    },
+    {
+      "FullName": "HPD.Agent.Generated.HarnessSettings_HPD_Agent_ToolOutputConfig",
+      "Attributes": [],
+      "BaseType": "System.Object",
+      "Interfaces": [],
+      "Constructors": [],
+      "Methods": [
+        "System.String[]System.String[]static HPD.Agent.ToolOutputConfig Read(System.String[]System.Text.Json.JsonElement json,System.String[]System.String path)",
+        "System.String[]System.String[]static System.Void Write(System.String[]System.Text.Json.Utf8JsonWriter writer,System.String[]HPD.Agent.ToolOutputConfig value)"
+      ],
+      "Properties": [],
+      "Fields": [
+        "System.String[]static readonly HPD.Agent.ConfigContract\u003CHPD.Agent.ToolOutputConfig\u003E Contract"
+      ],
       "Events": []
     },
     {
@@ -14546,6 +14678,19 @@
       "Properties": [
         "System.String[]System.Type ConfigurationType { get; }"
       ],
+      "Fields": [],
+      "Events": []
+    },
+    {
+      "FullName": "HPD.Agent.IConfigOverridesReader\u00601",
+      "Attributes": [],
+      "BaseType": null,
+      "Interfaces": [],
+      "Constructors": [],
+      "Methods": [
+        "System.String[]System.String[]static abstract TSelf FromJson(System.String[]System.Text.Json.JsonElement json,System.String[]System.String path)"
+      ],
+      "Properties": [],
       "Fields": [],
       "Events": []
     },
@@ -27705,10 +27850,12 @@
       "BaseType": "System.Attribute",
       "Interfaces": [],
       "Constructors": [
-        "System.String[].ctor()"
+        "System.String[].ctor(System.String[]HPD.Agent.Combine combine = Replace)"
       ],
       "Methods": [],
-      "Properties": [],
+      "Properties": [
+        "System.String[]HPD.Agent.Combine Combine { get; }"
+      ],
       "Fields": [],
       "Events": []
     },
@@ -29047,10 +29194,10 @@
         "[JsonSerializableAttribute(typeof(HPD.Agent.ToolCallType))]",
         "[JsonSerializableAttribute(typeof(HPD.Agent.ToolGraphConfig))]",
         "[JsonSerializableAttribute(typeof(HPD.Agent.ToolGraphRunPolicy))]",
+        "[JsonSerializableAttribute(typeof(HPD.Agent.ToolOutputConfigOverrides))]",
         "[JsonSerializableAttribute(typeof(HPD.Agent.ToolOutputFailureMode))]",
         "[JsonSerializableAttribute(typeof(HPD.Agent.ToolOutputProjectedEvent))]",
         "[JsonSerializableAttribute(typeof(HPD.Agent.ToolOutputProjectionFailedEvent))]",
-        "[JsonSerializableAttribute(typeof(HPD.Agent.ToolOutputRunPolicy))]",
         "[JsonSerializableAttribute(typeof(HPD.Agent.ToolResultPayload))]",
         "[JsonSerializableAttribute(typeof(HPD.Agent.UnboundedSubAgentClientPropagation))]",
         "[JsonSerializableAttribute(typeof(HPD.Agent.UserMessagesInputEvent))]",
@@ -29394,10 +29541,10 @@
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.ToolCallType\u003E ToolCallType { get; }",
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.ToolGraphConfig\u003E ToolGraphConfig { get; }",
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.ToolGraphRunPolicy\u003E ToolGraphRunPolicy { get; }",
+        "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.ToolOutputConfigOverrides\u003E ToolOutputConfigOverrides { get; }",
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.ToolOutputFailureMode\u003E ToolOutputFailureMode { get; }",
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.ToolOutputProjectedEvent\u003E ToolOutputProjectedEvent { get; }",
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.ToolOutputProjectionFailedEvent\u003E ToolOutputProjectionFailedEvent { get; }",
-        "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.ToolOutputRunPolicy\u003E ToolOutputRunPolicy { get; }",
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.ToolResultPayload\u003E ToolResultPayload { get; }",
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.ToolResultReduction\u003E ToolResultReduction { get; }",
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.TurnCountCompactionTrigger\u003E TurnCountCompactionTrigger { get; }",
@@ -29532,7 +29679,6 @@
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CSystem.Nullable\u003CHPD.Agent.ThreadJournalCursor\u003E\u003E NullableThreadJournalCursor { get; }",
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CSystem.Nullable\u003CHPD.Agent.ThreadKey\u003E\u003E NullableThreadKey { get; }",
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CSystem.Nullable\u003CHPD.Agent.ToolCallType\u003E\u003E NullableToolCallType { get; }",
-        "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CSystem.Nullable\u003CHPD.Agent.ToolOutputFailureMode\u003E\u003E NullableToolOutputFailureMode { get; }",
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CSystem.Nullable\u003CHPD.Agent.VoiceApprovals\u003E\u003E NullableVoiceApprovals { get; }",
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CSystem.Nullable\u003CSystem.Boolean\u003E\u003E NullableBoolean { get; }",
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CSystem.Nullable\u003CSystem.DateTime\u003E\u003E NullableDateTime { get; }",
@@ -32639,7 +32785,7 @@
         "System.String[]HPD.Agent.CompactionRunPolicy? Compaction { get; init; }",
         "System.String[]HPD.Agent.CompactionSpecification? HandoffCompaction { get; init; }",
         "System.String[]HPD.Agent.ToolGraphRunPolicy? ToolGraph { get; init; }",
-        "System.String[]HPD.Agent.ToolOutputRunPolicy? ToolOutputs { get; init; }",
+        "System.String[]HPD.Agent.ToolOutputConfigOverrides? ToolOutputs { get; init; }",
         "System.String[]System.Boolean AllowUserQuestions { get; init; }",
         "System.String[]System.Collections.Generic.List\u003CHPD.Agent.HarnessRunOverride\u003E Harnesses { get; init; }"
       ],
@@ -35738,6 +35884,43 @@
       "Events": []
     },
     {
+      "FullName": "HPD.Agent.ToolOutputConfigOverrides",
+      "Attributes": [
+        "[JsonConverterAttribute(typeof(HPD.Agent.ConfigOverridesJsonConverter\u003CHPD.Agent.ToolOutputConfigOverrides\u003E))]"
+      ],
+      "BaseType": "System.Object",
+      "Interfaces": [
+        "HPD.Agent.IConfigOverrides",
+        "HPD.Agent.IConfigOverridesReader\u003CHPD.Agent.ToolOutputConfigOverrides\u003E"
+      ],
+      "Constructors": [
+        "System.String[].ctor()"
+      ],
+      "Methods": [
+        "System.String[]System.String[]HPD.Agent.ToolOutputConfig Apply(System.String[]HPD.Agent.ToolOutputConfig definition,System.String[]System.String path = \u0022overrides\u0022)",
+        "System.String[]System.String[]HPD.Agent.ToolOutputConfigOverrides Normalize(System.String[]System.String path = \u0022overrides\u0022,System.String[]System.Collections.Immutable.ImmutableArray\u003CSystem.String\u003E extraResets = null)",
+        "System.String[]System.String[]System.Boolean HasValues()",
+        "System.String[]System.String[]System.Text.Json.JsonElement ToJson()",
+        "System.String[]System.String[]System.Void Validate(System.String[]System.String path = \u0022overrides\u0022)",
+        "System.String[]System.String[]static HPD.Agent.ToolOutputConfigOverrides FromJson(System.String[]System.Text.Json.JsonElement json,System.String[]System.String path = \u0022overrides\u0022)",
+        "System.String[]System.String[]static HPD.Agent.ToolOutputConfigOverrides Layer(System.String[]HPD.Agent.ToolOutputConfigOverrides lower,System.String[]HPD.Agent.ToolOutputConfigOverrides higher,System.String[]System.String lowerLayer = \u0022the lower layer\u0022,System.String[]System.String higherLayer = \u0022the higher layer\u0022,System.String[]System.String path = \u0022overrides\u0022)",
+        "System.String[]System.String[]static System.Boolean CanReset(System.String[]System.String[] segments,System.String[]System.Int32 index)",
+        "System.String[]System.String[]static System.Text.Json.Nodes.JsonObject JsonSchema()"
+      ],
+      "Properties": [
+        "System.String[]HPD.Agent.OverrideValue\u003CHPD.Agent.ContentRetrievalLimitsOverrides\u003E RetrievalLimits { get; init; }",
+        "System.String[]HPD.Agent.OverrideValue\u003CHPD.Agent.ToolOutputFailureMode\u003E FailureMode { get; init; }",
+        "System.String[]HPD.Agent.OverrideValue\u003CSystem.Boolean\u003E ContentRetrievalEnabled { get; init; }",
+        "System.String[]HPD.Agent.OverrideValue\u003CSystem.Boolean\u003E Enabled { get; init; }",
+        "System.String[]HPD.Agent.OverrideValue\u003CSystem.Nullable\u003CSystem.Boolean\u003E\u003E ShowResultShape { get; init; }",
+        "System.String[]HPD.Agent.OverrideValue\u003CSystem.Nullable\u003CSystem.Int64\u003E\u003E MaxInlineResultBytes { get; init; }",
+        "System.String[]System.Collections.Immutable.ImmutableArray\u003CSystem.String\u003E Resets { get; init; }",
+        "System.String[]System.Type ConfigurationType { get; }"
+      ],
+      "Fields": [],
+      "Events": []
+    },
+    {
       "FullName": "HPD.Agent.ToolOutputFailureMode",
       "Attributes": [],
       "BaseType": "System.Enum",
@@ -35827,34 +36010,6 @@
         "System.String[]System.String ErrorMessage { get; init; }",
         "System.String[]System.String? FunctionName { get; init; }",
         "System.String[]System.String? PartName { get; init; }"
-      ],
-      "Fields": [],
-      "Events": []
-    },
-    {
-      "FullName": "HPD.Agent.ToolOutputRunPolicy",
-      "Attributes": [],
-      "BaseType": "System.Object",
-      "Interfaces": [
-        "System.IEquatable\u003CHPD.Agent.ToolOutputRunPolicy\u003E"
-      ],
-      "Constructors": [
-        "System.String[].ctor()"
-      ],
-      "Methods": [
-        "System.String[]System.String[]HPD.Agent.ToolOutputRunPolicy \u003CClone\u003E$()",
-        "System.String[]System.String[]System.Boolean Equals(System.String[]HPD.Agent.ToolOutputRunPolicy? other)",
-        "System.String[]System.String[]override System.Boolean Equals(System.String[]System.Object? obj)",
-        "System.String[]System.String[]override System.Int32 GetHashCode()",
-        "System.String[]System.String[]override System.String ToString()"
-      ],
-      "Properties": [
-        "System.String[]HPD.Agent.ContentRetrievalLimits? RetrievalLimits { get; init; }",
-        "System.String[]System.Nullable\u003CHPD.Agent.ToolOutputFailureMode\u003E? FailureMode { get; init; }",
-        "System.String[]System.Nullable\u003CSystem.Boolean\u003E? ContentRetrievalEnabled { get; init; }",
-        "System.String[]System.Nullable\u003CSystem.Boolean\u003E? Enabled { get; init; }",
-        "System.String[]System.Nullable\u003CSystem.Boolean\u003E? ShowResultShape { get; init; }",
-        "System.String[]System.Nullable\u003CSystem.Int64\u003E? MaxInlineResultBytes { get; init; }"
       ],
       "Fields": [],
       "Events": []
@@ -37194,8 +37349,8 @@
         "[JsonSerializableAttribute(typeof(HPD.Agent.ToolGraphRunPolicy))]",
         "[JsonSerializableAttribute(typeof(HPD.Agent.ToolHarnessReference))]",
         "[JsonSerializableAttribute(typeof(HPD.Agent.ToolOutputConfig))]",
+        "[JsonSerializableAttribute(typeof(HPD.Agent.ToolOutputConfigOverrides))]",
         "[JsonSerializableAttribute(typeof(HPD.Agent.ToolOutputFailureMode))]",
-        "[JsonSerializableAttribute(typeof(HPD.Agent.ToolOutputRunPolicy))]",
         "[JsonSerializableAttribute(typeof(HPD.Agent.ToolResultError))]",
         "[JsonSerializableAttribute(typeof(HPD.Agent.TurnCountCompactionTrigger))]",
         "[JsonSerializableAttribute(typeof(HPD.Agent.UnboundedSubAgentClientPropagation))]",
@@ -37604,8 +37759,8 @@
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.ToolGraphRunPolicy\u003E ToolGraphRunPolicy { get; }",
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.ToolHarnessReference\u003E ToolHarnessReference { get; }",
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.ToolOutputConfig\u003E ToolOutputConfig { get; }",
+        "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.ToolOutputConfigOverrides\u003E ToolOutputConfigOverrides { get; }",
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.ToolOutputFailureMode\u003E ToolOutputFailureMode { get; }",
-        "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.ToolOutputRunPolicy\u003E ToolOutputRunPolicy { get; }",
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.ToolResultError\u003E ToolResultError { get; }",
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.ToolResultPayload\u003E ToolResultPayload { get; }",
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.ToolResultReduction\u003E ToolResultReduction { get; }",
@@ -37761,7 +37916,6 @@
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CSystem.Nullable\u003CHPD.Agent.ReasoningOutput\u003E\u003E NullableReasoningOutput { get; }",
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CSystem.Nullable\u003CHPD.Agent.ThreadKey\u003E\u003E NullableThreadKey { get; }",
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CSystem.Nullable\u003CHPD.Agent.ToolCallType\u003E\u003E NullableToolCallType { get; }",
-        "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CSystem.Nullable\u003CHPD.Agent.ToolOutputFailureMode\u003E\u003E NullableToolOutputFailureMode { get; }",
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CSystem.Nullable\u003CHPD.Agent.VoiceApprovals\u003E\u003E NullableVoiceApprovals { get; }",
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CSystem.Nullable\u003CSystem.Boolean\u003E\u003E NullableBoolean { get; }",
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CSystem.Nullable\u003CSystem.DateTime\u003E\u003E NullableDateTime { get; }",

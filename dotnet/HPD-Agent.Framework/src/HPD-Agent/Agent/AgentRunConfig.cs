@@ -140,7 +140,7 @@ public partial class AgentRunConfig
     public List<MiddlewareRunOverride> Middlewares { get; set; } = [];
 
     /// <summary>Gets or sets per-run native tool-output behavior overrides.</summary>
-    public ToolOutputRunPolicy? ToolOutputs { get; set; }
+    public ToolOutputConfigOverrides? ToolOutputs { get; set; }
 
     /// <summary>Runtime-only portable layers applied before <see cref="Harnesses"/>.</summary>
     [JsonIgnore]

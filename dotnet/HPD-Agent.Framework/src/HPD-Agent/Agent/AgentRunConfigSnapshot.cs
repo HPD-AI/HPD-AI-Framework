@@ -46,7 +46,7 @@ internal static class AgentRunConfigSnapshot
         if (source is null)
             return null;
 
-        var toolOutputErrors = source.ToolOutputs?.Validate("ToolOutputs").ToArray() ?? [];
+        var toolOutputErrors = source.ToolOutputs is { } toolOutputs ? ToolOutputSettings.ValidateLayer(toolOutputs, "ToolOutputs").ToArray() : [];
         if (toolOutputErrors.Length > 0)
             throw new InvalidOperationException(string.Join(" ", toolOutputErrors));
         var voiceErrors = source.Voice?.Validate("Voice").ToArray() ?? [];

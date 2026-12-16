@@ -3468,7 +3468,13 @@ internal sealed partial class Agent : IAsyncDisposable
                 ?? throw new AgentRunConfigurationException("goals_not_enabled", "Goals", "Run configuration cannot enable an uninstalled Goal capability.");
             goals.ValidateRunConfig(goalRunConfig);
         }
-        if (Config?.ToolGraph is not null && input.RunConfig?.ToolOutputs?.ShowResultShape == false)
+        if (input.RunConfig?.ToolOutputs is { } toolOutputs)
+        {
+            var toolOutputErrors = ToolOutputSettings.ValidateAgainst(toolOutputs, Config?.ToolOutputs, "ToolOutputs");
+            if (toolOutputErrors.Count > 0)
+                throw new AgentRunConfigurationException("tool_outputs_invalid", "RunConfig.ToolOutputs", string.Join(" ", toolOutputErrors));
+        }
+        if (Config?.ToolGraph is not null && ToolOutputSettings.Resolve(input.RunConfig?.ToolOutputs, Config.ToolOutputs).ShowResultShape == false)
         {
             throw new AgentRunConfigurationException(
                 "result_shapes_required",

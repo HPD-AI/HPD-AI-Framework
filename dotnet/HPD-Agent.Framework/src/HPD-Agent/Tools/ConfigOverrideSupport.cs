@@ -64,5 +64,33 @@ public static class ConfigOverrideSupport
         return Items(higher);
     }
 
+    /// <summary>Runs a generated reader step, reporting a mistyped or out-of-range value against its full path.</summary>
+    public static T ReadValue<T>(Func<T> read, string path)
+    {
+        try { return read(); }
+        catch (Exception ex) when (ex is System.Text.Json.JsonException or FormatException or OverflowException or InvalidOperationException or KeyNotFoundException
+            && ex is not AgentRunConfigurationException)
+        { throw Error("override_invalid_value", path, $"{path}: the value does not have the expected type."); }
+    }
+
+    /// <summary>Reads an enum from a member name or a defined numeric value (the wire formats of settings that predate generated overrides).</summary>
+    public static T EnumValue<T>(System.Text.Json.JsonElement value) where T : struct, Enum
+    {
+        if (value.ValueKind == System.Text.Json.JsonValueKind.String && Enum.TryParse<T>(value.GetString(), false, out var named) && Enum.IsDefined(named)) return named;
+        if (value.ValueKind == System.Text.Json.JsonValueKind.Number && value.TryGetInt64(out var number) && number is >= int.MinValue and <= int.MaxValue)
+        {
+            var parsed = (T)Enum.ToObject(typeof(T), number);
+            if (Enum.IsDefined(parsed)) return parsed;
+        }
+        throw new System.Text.Json.JsonException("Invalid enum value.");
+    }
+
+    /// <summary>Widens an object schema so it also accepts null.</summary>
+    public static System.Text.Json.Nodes.JsonObject NullableSchema(System.Text.Json.Nodes.JsonObject schema)
+    {
+        schema["type"] = new System.Text.Json.Nodes.JsonArray("object", "null");
+        return schema;
+    }
+
     public static AgentRunConfigurationException Error(string code, string path, string message) => new(code, path, message);
 }

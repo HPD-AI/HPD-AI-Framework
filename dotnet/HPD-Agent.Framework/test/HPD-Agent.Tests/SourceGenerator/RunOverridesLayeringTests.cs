@@ -28,7 +28,10 @@ public class RunOverridesLayeringTests
             [RunOverridable] public Paging Paging { get; init; } = new();
             [RunOverridable] public Paging? Extra { get; init; }
             public string Locked { get; init; } = "locked";
+            [RunOverridable] public long? Cap { get; init; }
+            [RunOverridable] public Level Level { get; init; } = Level.Low;
         }
+        public enum Level { Low, High }
         public static class Probe
         {
             public static string Try(System.Func<string> action)
@@ -314,6 +317,104 @@ public class RunOverridesLayeringTests
         Assert.Contains("class SettingsOverrides", generated);
         Assert.Contains("ImmutableArray<string> Resets", generated);
         Assert.Contains("public static SettingsOverrides Layer(", generated);
+    }
+
+    private const string ReadProbe = """
+            public static string Read(string json) => Try(() =>
+            {
+                using var document = System.Text.Json.JsonDocument.Parse(json);
+                var layer = SettingsOverrides.FromJson(document.RootElement, "run");
+                var applied = layer.Apply(new Settings { Cap = 9 });
+                return $"ok rows={applied.Rows} cap={applied.Cap?.ToString() ?? "null"} level={applied.Level} paging={applied.Paging.Size}/{applied.Paging.Max} extra={applied.Extra?.Size} resets={Join(layer.Resets)}";
+            });
+        """;
+
+    private static string Reads(params string[] documents) =>
+        Run("public static string Run() => " + string.Join(" + \"\\n\" + ", documents.Select(d => "Read(" + Microsoft.CodeAnalysis.CSharp.SymbolDisplay.FormatLiteral(d, true) + ")")) + ";\n" + ReadProbe);
+
+    [Fact]
+    public void FromJson_ReadsValues_NestedOverrides_NullableNulls_AndResets()
+    {
+        var lines = Reads(
+            """{ "rows": 5, "cap": 100, "level": "High", "paging": { "size": 20 } }""",
+            """{ "cap": null }""",
+            """{ "level": 1, "extra": { "size": 3 } }""",
+            """{ "resets": ["/rows", "/paging/size"] }""").Split('\n');
+        Assert.Equal("ok rows=5 cap=100 level=High paging=20/100 extra= resets=", lines[0]);
+        Assert.Equal("ok rows=100 cap=null level=Low paging=10/100 extra= resets=", lines[1]);
+        Assert.Equal("ok rows=100 cap=9 level=High paging=10/100 extra=3 resets=", lines[2]);
+        Assert.Equal("ok rows=100 cap=9 level=Low paging=10/100 extra= resets=/rows,/paging/size", lines[3]);
+    }
+
+    [Fact]
+    public void FromJson_RefusesUnknownLockedDuplicateAndMistypedMembers_WithTheirPath()
+    {
+        var lines = Reads(
+            """{ "bogus": 1 }""",
+            """{ "Rows": 1 }""",
+            """{ "locked": "x" }""",
+            """{ "rows": 1, "rows": 2 }""",
+            """{ "rows": "many" }""",
+            """{ "paging": { "size": "big" } }""",
+            """{ "paging": { "nope": 1 } }""",
+            """{ "level": "Medium" }""",
+            """[1]""").Split('\n');
+        Assert.Equal("override_unknown_member|run.bogus is not a known run-overridable setting; names are case-sensitive.", lines[0]);
+        Assert.Equal("override_unknown_member|run.Rows is not a known run-overridable setting; names are case-sensitive.", lines[1]);
+        Assert.Equal("override_not_overridable|run.locked cannot be changed for a run.", lines[2]);
+        Assert.Equal("override_duplicate_member|run.rows is given more than once.", lines[3]);
+        Assert.Equal("override_invalid_value|run.rows: the value does not have the expected type.", lines[4]);
+        Assert.Equal("override_invalid_value|run.paging.size: the value does not have the expected type.", lines[5]);
+        Assert.Equal("override_unknown_member|run.paging.nope is not a known run-overridable setting; names are case-sensitive.", lines[6]);
+        Assert.Equal("override_invalid_value|run.level: the value does not have the expected type.", lines[7]);
+        Assert.Equal("override_invalid_type|run: expected an object.", lines[8]);
+    }
+
+    [Fact]
+    public void FromJson_AllowsNullOnlyWhereTheSettingIsNullable()
+    {
+        var lines = Reads(
+            """{ "cap": null }""",
+            """{ "extra": null }""",
+            """{ "rows": null }""",
+            """{ "paging": null }""",
+            """{ "name": null }""",
+            """{ "level": null }""").Split('\n');
+        Assert.StartsWith("ok", lines[0]);
+        Assert.StartsWith("ok", lines[1]);
+        Assert.Equal("override_null_not_allowed|run.rows cannot be null.", lines[2]);
+        Assert.Equal("override_null_not_allowed|run.paging cannot be null.", lines[3]);
+        Assert.Equal("override_null_not_allowed|run.name cannot be null.", lines[4]);
+        Assert.Equal("override_null_not_allowed|run.level cannot be null.", lines[5]);
+    }
+
+    [Fact]
+    public void FromJson_ValidatesResets_AndRoundTripsThroughToJsonAndSystemTextJson()
+    {
+        var lines = Reads(
+            """{ "resets": ["/nope"] }""",
+            """{ "resets": ["rows"] }""",
+            """{ "resets": [1] }""",
+            """{ "resets": "/rows" }""",
+            """{ "rows": 4, "resets": ["/rows"] }""").Split('\n');
+        Assert.StartsWith("override_reset_unknown|run.resets: '/nope' does not name a run-overridable setting.", lines[0]);
+        Assert.StartsWith("override_reset_invalid|run.resets: 'rows' is not an RFC 6901 pointer.", lines[1]);
+        Assert.Equal("override_invalid_type|run.resets[0] must be a string pointer.", lines[2]);
+        Assert.Equal("override_invalid_type|run.resets must be an array of RFC 6901 pointers.", lines[3]);
+        Assert.StartsWith("override_reset_conflict|run.rows is both given a value and reset", lines[4]);
+
+        var roundTrip = Run("""
+            public static string Run()
+            {
+                var layer = new SettingsOverrides { Rows = 3, Cap = (long?)null, Paging = new PagingOverrides { Size = 4 }, Resets = ImmutableArray.Create("/name") };
+                var json = System.Text.Json.JsonSerializer.Serialize(layer);
+                var back = System.Text.Json.JsonSerializer.Deserialize<SettingsOverrides>(json)!;
+                return json + "\n" + System.Text.Json.JsonSerializer.Serialize(back) + "\n" + (System.Text.Json.JsonSerializer.Deserialize<SettingsOverrides>("null") is null);
+            }
+            """).Split('\n');
+        Assert.Equal("{\"rows\":3,\"paging\":{\"size\":4},\"cap\":null,\"resets\":[\"/name\"]}", roundTrip[0]);
+        Assert.Equal(roundTrip[0], roundTrip[1]);
+        Assert.Equal("True", roundTrip[2]);
     }
 
     private static string OverridesOf(string generated, string typeName)

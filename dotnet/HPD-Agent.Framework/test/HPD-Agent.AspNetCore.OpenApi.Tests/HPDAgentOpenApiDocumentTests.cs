@@ -20,6 +20,27 @@ namespace HPD.Agent.AspNetCore.OpenApi.Tests;
 public sealed class HPDAgentOpenApiDocumentTests
 {
     [Fact]
+    public async Task RunConfigToolOutputs_DescribesTheGeneratedOverrides()
+    {
+        using var server = CreateServer();
+        var provider = server.Services.GetRequiredKeyedService<IOpenApiDocumentProvider>(HPDAgentOpenApiExtensions.DefaultDocumentName);
+        var document = await provider.GetOpenApiDocumentAsync();
+
+        var agentRunConfig = Assert.IsType<OpenApiSchema>(document.Components!.Schemas!["AgentRunConfig"]);
+        var toolOutputs = agentRunConfig.Properties!["toolOutputs"];
+        var overrides = Assert.IsType<OpenApiSchema>(toolOutputs is OpenApiSchemaReference reference
+            ? document.Components.Schemas[reference.Reference.Id!]
+            : toolOutputs is OpenApiSchema { AnyOf: { } branches } ? branches.OfType<OpenApiSchemaReference>().Select(r => document.Components.Schemas[r.Reference.Id!]).Single() : toolOutputs);
+
+        Assert.Equal(
+            ["contentRetrievalEnabled", "enabled", "failureMode", "maxInlineResultBytes", "resets", "retrievalLimits", "showResultShape"],
+            overrides.Properties!.Keys.OrderBy(static key => key, StringComparer.Ordinal));
+        Assert.True(overrides.Properties["maxInlineResultBytes"] is OpenApiSchema { Type: { } type } && type.HasFlag(JsonSchemaType.Integer) && type.HasFlag(JsonSchemaType.Null));
+        Assert.True(overrides.Properties["enabled"] is OpenApiSchema { Type: JsonSchemaType.Boolean });
+        Assert.Contains("maxReadBytesPerCall", ((OpenApiSchema)overrides.Properties["retrievalLimits"]).Properties!.Keys);
+    }
+
+    [Fact]
     public async Task CanonicalDocument_DescribesHttpUploadSseAndStableOperationIds()
     {
         using var server = CreateServer();

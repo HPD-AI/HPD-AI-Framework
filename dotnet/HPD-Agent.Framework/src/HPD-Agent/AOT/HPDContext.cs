@@ -119,7 +119,7 @@ using Microsoft.Extensions.AI;
 [JsonSerializable(typeof(List<List<HarnessRunOverride>>))]
 [JsonSerializable(typeof(ToolResultError))]
 [JsonSerializable(typeof(ToolOutputConfig))]
-[JsonSerializable(typeof(ToolOutputRunPolicy))]
+[JsonSerializable(typeof(ToolOutputConfigOverrides))]
 [JsonSerializable(typeof(ToolOutputFailureMode))]
 [JsonSerializable(typeof(ContentRetrievalLimits))]
 [JsonSerializable(typeof(ContentReference))]

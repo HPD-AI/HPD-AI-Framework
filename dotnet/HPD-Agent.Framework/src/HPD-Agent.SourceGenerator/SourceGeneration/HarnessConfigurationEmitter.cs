@@ -161,7 +161,12 @@ internal static class HarnessConfigurationEmitter
             if (patchable.Count == 0) continue;
             var ns = type.ContainingNamespace.IsGlobalNamespace ? null : type.ContainingNamespace.ToDisplayString();
             if (ns is not null) sb.AppendLine($"namespace {ns} {{");
-            sb.AppendLine($"public sealed class {type.Name}Overrides : global::HPD.Agent.IConfigOverrides {{");
+            // System.Text.Json (including the source-generated contexts) reads and writes the type through the strict reader.
+            // A source generator cannot see another generator's output, so a type that a JsonSerializerContext of this assembly lists
+            // is declared once by hand as a partial stub carrying its own [JsonConverter]; this half then leaves the attribute off.
+            if (!HasHandWrittenConverter(assembly, ns, type.Name + "Overrides"))
+                sb.AppendLine($"[global::System.Text.Json.Serialization.JsonConverter(typeof(global::HPD.Agent.ConfigOverridesJsonConverter<{type.Name}Overrides>))]");
+            sb.AppendLine($"public sealed partial class {type.Name}Overrides : global::HPD.Agent.IConfigOverrides, global::HPD.Agent.IConfigOverridesReader<{type.Name}Overrides> {{");
             sb.AppendLine($"public global::System.Type ConfigurationType => typeof({fqn});");
             sb.AppendLine("public global::System.Collections.Immutable.ImmutableArray<string> Resets { get; init; } = global::System.Collections.Immutable.ImmutableArray<string>.Empty;");
             foreach (var property in patchable)
@@ -182,10 +187,115 @@ internal static class HarnessConfigurationEmitter
             sb.AppendLine("if (!this.Resets.IsDefaultOrEmpty) { writer.WritePropertyName(\"resets\"); writer.WriteStartArray(); foreach (var reset in this.Resets) writer.WriteStringValue(reset); writer.WriteEndArray(); }");
             sb.AppendLine("writer.WriteEndObject(); });");
             EmitLayering(sb, type, patchable);
-            sb.AppendLine("}"); if (ns is not null) sb.AppendLine("}");
+            EmitFromJson(sb, type, patchable);
+            EmitJsonSchema(sb, patchable);
+            sb.AppendLine("}");
+            if (ns is not null) sb.AppendLine("}");
         }
         return sb.ToString();
     }
+
+    /// <summary>Emits the strict JSON reader of one overrides type.</summary>
+    private static void EmitFromJson(StringBuilder sb, INamedTypeSymbol type, List<IPropertySymbol> patchable)
+    {
+        var self = type.Name + "Overrides";
+        const string support = "global::HPD.Agent.ConfigOverrideSupport";
+        string Error(string code, string path, string message) => $"throw {support}.Error({Quote(code)}, {path}, {message});";
+        sb.AppendLine("/// <summary>Reads one layer from JSON, refusing unknown, non-overridable, duplicate and mistyped members with their full path.</summary>");
+        sb.AppendLine($"public static {self} FromJson(global::System.Text.Json.JsonElement json, string path = \"overrides\") {{");
+        sb.AppendLine($"if (json.ValueKind != global::System.Text.Json.JsonValueKind.Object) {Error("override_invalid_type", "path", "path + \": expected an object.\"")}");
+        sb.AppendLine("var seen = new global::System.Collections.Generic.HashSet<string>(global::System.StringComparer.Ordinal); var resets = global::System.Collections.Immutable.ImmutableArray<string>.Empty;");
+        foreach (var property in patchable)
+        {
+            var patchType = IsNested(property) ? PatchName((INamedTypeSymbol)Underlying(property.Type)) + (IsNullable(property.Type) ? "?" : "") : TypeName(property.Type);
+            sb.AppendLine($"global::HPD.Agent.OverrideValue<{patchType}> v_{property.Name} = default;");
+        }
+        sb.AppendLine("foreach (var property in json.EnumerateObject()) {");
+        sb.AppendLine($"var member = path + \".\" + property.Name; if (!seen.Add(property.Name)) {Error("override_duplicate_member", "member", "member + \" is given more than once.\"")}");
+        sb.AppendLine("switch (property.Name) {");
+        sb.AppendLine("case \"resets\": {");
+        sb.AppendLine($"if (property.Value.ValueKind != global::System.Text.Json.JsonValueKind.Array) {Error("override_invalid_type", "member", "member + \" must be an array of RFC 6901 pointers.\"")}");
+        sb.AppendLine("var list = new global::System.Collections.Generic.List<string>(); var index = 0;");
+        sb.AppendLine($"foreach (var item in property.Value.EnumerateArray()) {{ if (item.ValueKind != global::System.Text.Json.JsonValueKind.String) {Error("override_invalid_type", "member + \"[\" + index + \"]\"", "member + \"[\" + index + \"] must be a string pointer.\"")} var pointer = item.GetString()!; {support}.Pointer(pointer, path); if (!list.Contains(pointer)) list.Add(pointer); index++; }}");
+        sb.AppendLine("resets = global::System.Collections.Immutable.ImmutableArray.CreateRange(list); break; }");
+        foreach (var property in patchable)
+        {
+            var name = property.Name; var json = Quote(JsonName(property)); var nested = IsNested(property); var underlying = Underlying(property.Type);
+            sb.AppendLine($"case {json}: {{");
+            if (!IsNullable(property.Type))
+                sb.AppendLine($"if (property.Value.ValueKind == global::System.Text.Json.JsonValueKind.Null) {Error("override_null_not_allowed", "member", "member + \" cannot be null.\"")}");
+            if (nested)
+            {
+                var patch = PatchName((INamedTypeSymbol)underlying);
+                sb.AppendLine(IsNullable(property.Type)
+                    ? $"if (property.Value.ValueKind == global::System.Text.Json.JsonValueKind.Null) v_{name} = ({patch}?)null; else v_{name} = {patch}.FromJson(property.Value, member);"
+                    : $"v_{name} = {patch}.FromJson(property.Value, member);");
+            }
+            else
+            {
+                var nullable = IsNullable(property.Type);
+                var read = underlying.TypeKind == TypeKind.Enum && !Array(underlying)
+                    ? $"{support}.EnumValue<{TypeName(underlying)}>(property.Value)"
+                    : Read(underlying, "property.Value", "member");
+                var expression = nullable ? $"(property.Value.ValueKind == global::System.Text.Json.JsonValueKind.Null ? ({TypeName(property.Type)})null : {read})" : read;
+                sb.AppendLine($"v_{name} = {support}.ReadValue(() => {expression}, member);");
+            }
+            sb.AppendLine("break; }");
+        }
+        var locked = Properties(type).Where(property => !patchable.Contains(property, SymbolEqualityComparer.Default)).ToList();
+        foreach (var property in locked)
+            sb.AppendLine($"case {Quote(JsonName(property))}: {Error("override_not_overridable", "member", "member + \" cannot be changed for a run.\"")}");
+        sb.AppendLine($"default: {Error("override_unknown_member", "member", "member + \" is not a known run-overridable setting; names are case-sensitive.\"")}");
+        sb.AppendLine("} }");
+        sb.AppendLine($"var result = new {self} {{ Resets = resets,");
+        foreach (var property in patchable)
+            sb.AppendLine($"@{property.Name} = v_{property.Name},");
+        sb.AppendLine("}; result.Validate(path); return result; }");
+    }
+
+    /// <summary>Emits the JSON Schema of one overrides type, for contract documents that cannot see through its converter.</summary>
+    private static void EmitJsonSchema(StringBuilder sb, List<IPropertySymbol> patchable)
+    {
+        sb.AppendLine("/// <summary>Describes the wire shape of this type as a JSON Schema.</summary>");
+        sb.AppendLine("public static global::System.Text.Json.Nodes.JsonObject JsonSchema() { var properties = new global::System.Text.Json.Nodes.JsonObject {");
+        foreach (var property in patchable)
+        {
+            var value = IsNested(property)
+                ? PatchName((INamedTypeSymbol)Underlying(property.Type)) + ".JsonSchema()"
+                : $"global::System.Text.Json.Nodes.JsonNode.Parse({Quote(SchemaJson(property.Type))})!";
+            if (IsNested(property) && IsNullable(property.Type)) value = $"global::HPD.Agent.ConfigOverrideSupport.NullableSchema({value})";
+            sb.AppendLine($"[{Quote(JsonName(property))}] = {value},");
+        }
+        sb.AppendLine("[\"resets\"] = global::System.Text.Json.Nodes.JsonNode.Parse(\"{\\\"type\\\":\\\"array\\\",\\\"items\\\":{\\\"type\\\":\\\"string\\\"}}\")! };");
+        sb.AppendLine("return new global::System.Text.Json.Nodes.JsonObject { [\"type\"] = \"object\", [\"properties\"] = properties, [\"additionalProperties\"] = false }; }");
+    }
+
+    private static string SchemaJson(ITypeSymbol input)
+    {
+        var type = Underlying(input); var nullable = IsNullable(input);
+        string Typed(string name) => nullable ? $"[\"{name}\",\"null\"]" : $"\"{name}\"";
+        if (Array(type)) return $"{{\"type\":{Typed("array")},\"items\":{SchemaJson(((INamedTypeSymbol)type).TypeArguments[0])}}}";
+        if (Dictionary(type)) return $"{{\"type\":{Typed("object")},\"additionalProperties\":{SchemaJson(((INamedTypeSymbol)type).TypeArguments[1])}}}";
+        if (type.TypeKind == TypeKind.Enum)
+        {
+            var names = string.Join(",", type.GetMembers().OfType<IFieldSymbol>().Where(field => field.HasConstantValue).Select(field => "\"" + field.Name + "\""));
+            return $"{{\"type\":{Typed("string")},\"enum\":[{names}{(nullable ? ",null" : "")}]}}";
+        }
+        switch (type.SpecialType)
+        {
+            case SpecialType.System_Boolean: return $"{{\"type\":{Typed("boolean")}}}";
+            case SpecialType.System_Byte: case SpecialType.System_SByte: case SpecialType.System_Int16: case SpecialType.System_UInt16:
+            case SpecialType.System_Int32: case SpecialType.System_UInt32: case SpecialType.System_Int64: case SpecialType.System_UInt64:
+                return $"{{\"type\":{Typed("integer")}}}";
+            case SpecialType.System_Single: case SpecialType.System_Double: case SpecialType.System_Decimal: return $"{{\"type\":{Typed("number")}}}";
+            case SpecialType.System_String: return $"{{\"type\":{Typed("string")}}}";
+        }
+        return type.ToDisplayString() == "System.Text.Json.JsonElement" ? "{}" : $"{{\"type\":{Typed("string")}}}";
+    }
+
+    private static bool HasHandWrittenConverter(IAssemblySymbol assembly, string? ns, string name) =>
+        assembly.GetTypeByMetadataName((ns is null ? "" : ns + ".") + name)?.GetAttributes()
+            .Any(attribute => attribute.AttributeClass?.ToDisplayString() == "System.Text.Json.Serialization.JsonConverterAttribute") == true;
 
     private static bool IsNested(IPropertySymbol property) { var type = Underlying(property.Type); return !Leaf(type) && !Array(type) && !Dictionary(type); }
 

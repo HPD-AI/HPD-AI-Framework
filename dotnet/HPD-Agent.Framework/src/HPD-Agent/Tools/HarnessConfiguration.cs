@@ -105,6 +105,27 @@ public interface IConfigOverrides
     JsonElement ToJson();
 }
 
+/// <summary>The strict reader every generated <c>XxxOverrides</c> type provides.</summary>
+public interface IConfigOverridesReader<TSelf> where TSelf : class, IConfigOverrides
+{
+    /// <summary>Reads one layer, refusing unknown, non-overridable, duplicate and mistyped members with their full path.</summary>
+    static abstract TSelf FromJson(JsonElement json, string path);
+}
+
+/// <summary>Reads and writes a generated <c>XxxOverrides</c> type through its strict reader and <c>ToJson</c>.</summary>
+public sealed class ConfigOverridesJsonConverter<T> : JsonConverter<T> where T : class, IConfigOverrides, IConfigOverridesReader<T>
+{
+    /// <inheritdoc />
+    public override T? Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
+    {
+        using var document = JsonDocument.ParseValue(ref reader);
+        return T.FromJson(document.RootElement, "overrides");
+    }
+
+    /// <inheritdoc />
+    public override void Write(Utf8JsonWriter writer, T value, JsonSerializerOptions options) => value.ToJson().WriteTo(writer);
+}
+
 /// <summary>Portable per-run configuration patch for one named component.</summary>
 public abstract class RunOverride
 {

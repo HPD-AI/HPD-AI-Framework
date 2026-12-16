@@ -496,7 +496,7 @@ export interface AgentProviderFamilyDefault {
 export interface AgentRunConfig {
   harnesses?: Array<null | HarnessRunOverride> | null;
   middlewares?: Array<null | MiddlewareRunOverride> | null;
-  toolOutputs?: null | ToolOutputRunPolicy;
+  toolOutputs?: ToolOutputConfigOverrides | null;
   allowUserQuestions?: boolean | null;
   enableParentCommunication?: boolean | null;
   security?: AgentSecurityRunConfig | null;
@@ -19917,10 +19917,11 @@ export interface InlineSubAgentRunConfigCollectionItemDescendantDefaultsToolGrap
 export interface InlineSubAgentRunConfigCollectionItemDescendantDefaultsToolOutputs {
   enabled?: boolean | null;
   maxInlineResultBytes?: number | null;
-  failureMode?: number | null;
+  failureMode?: "FailClosed" | "PreserveInline" | null;
   contentRetrievalEnabled?: boolean | null;
   retrievalLimits?: InlineSubAgentRunConfigCollectionItemDescendantDefaultsToolOutputsRetrievalLimits | null;
   showResultShape?: boolean | null;
+  resets?: Array<string> | null;
 }
 
 export interface InlineSubAgentRunConfigCollectionItemDescendantDefaultsToolOutputsRetrievalLimits {
@@ -19929,6 +19930,7 @@ export interface InlineSubAgentRunConfigCollectionItemDescendantDefaultsToolOutp
   maxReadBytesPerTurn?: number | null;
   maxReadCallsPerTurn?: number | null;
   maxListCallsPerTurn?: number | null;
+  resets?: Array<string> | null;
 }
 
 export interface InlineSubAgentRunConfigCollectionItemGoals {
@@ -20205,10 +20207,11 @@ export interface InlineSubAgentRunConfigCollectionItemToolGraph {
 export interface InlineSubAgentRunConfigCollectionItemToolOutputs {
   enabled?: boolean | null;
   maxInlineResultBytes?: number | null;
-  failureMode?: number | null;
+  failureMode?: "FailClosed" | "PreserveInline" | null;
   contentRetrievalEnabled?: boolean | null;
   retrievalLimits?: InlineSubAgentRunConfigCollectionItemToolOutputsRetrievalLimits | null;
   showResultShape?: boolean | null;
+  resets?: Array<string> | null;
 }
 
 export interface InlineSubAgentRunConfigCollectionItemToolOutputsRetrievalLimits {
@@ -20217,6 +20220,7 @@ export interface InlineSubAgentRunConfigCollectionItemToolOutputsRetrievalLimits
   maxReadBytesPerTurn?: number | null;
   maxReadCallsPerTurn?: number | null;
   maxListCallsPerTurn?: number | null;
+  resets?: Array<string> | null;
 }
 
 export interface InlineSubAgentRunConfigCollectionItemTools {
@@ -20477,12 +20481,13 @@ export interface InlineToolHarnessReferenceOneOf1 {
   metadata?: Record<string, unknown> | null;
 }
 
-export interface InlineToolOutputRunPolicyRetrievalLimits {
+export interface InlineToolOutputConfigOverridesRetrievalLimits {
   maxListResultsPerCall?: number | null;
   maxReadBytesPerCall?: number | null;
   maxReadBytesPerTurn?: number | null;
   maxReadCallsPerTurn?: number | null;
   maxListCallsPerTurn?: number | null;
+  resets?: Array<string> | null;
 }
 
 export interface InlineUpdateAgentRequestMetadata {
@@ -22130,13 +22135,14 @@ export interface ToolOutputConfig {
   showResultShape?: boolean | null;
 }
 
-export interface ToolOutputRunPolicy {
+export interface ToolOutputConfigOverrides {
   enabled?: boolean | null;
   maxInlineResultBytes?: number | null;
-  failureMode?: number | null;
+  failureMode?: "FailClosed" | "PreserveInline" | null;
   contentRetrievalEnabled?: boolean | null;
-  retrievalLimits?: InlineToolOutputRunPolicyRetrievalLimits | null;
+  retrievalLimits?: InlineToolOutputConfigOverridesRetrievalLimits | null;
   showResultShape?: boolean | null;
+  resets?: Array<string> | null;
 }
 
 export interface ToolResultReduction {
