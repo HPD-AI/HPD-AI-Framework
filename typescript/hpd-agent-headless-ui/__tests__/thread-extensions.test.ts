@@ -1,8 +1,10 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
   createThreadProjection,
+  groupToolParts,
   type AgentEvent,
   type ThreadEventExtension,
+  type ThreadExtensionReduceContext,
 } from '../src/index.js';
 
 interface AnalysisState {
@@ -98,5 +100,86 @@ describe('thread event extensions', () => {
     expect(() => createThreadProjection({
       extensions: [analysisExtension(), analysisExtension()],
     })).toThrow("Duplicate thread event extension 'acme:analysis-progress@1'.");
+  });
+});
+
+describe('thread extension rows and claims', () => {
+  const key = 'acme:rows@1';
+  const turn = { type: 'MESSAGE_TURN_STARTED', messageTurnId: 'turn1', agentName: 'Agent' } as unknown as AgentEvent;
+
+  function rowsExtension(onEvent: (event: AgentEvent, context: ThreadExtensionReduceContext) => void): ThreadEventExtension<number> {
+    return {
+      key,
+      initialState: 0,
+      matches: event => event.type === 'RUNTIME_AGENT_LIVE_EVENT',
+      reduce: (state, event, context) => {
+        onEvent(event, context);
+        return state + 1;
+      },
+    };
+  }
+
+  it('puts a row into the running turn and updates it in place', () => {
+    const projection = createThreadProjection({
+      extensions: [rowsExtension((_event, context) => context.items.upsert('r1', { percent: 40 }))],
+    });
+    projection.project(turn);
+    projection.project(runtimeEvent('RUNTIME_AGENT_LIVE_EVENT'));
+    projection.project(runtimeEvent('RUNTIME_AGENT_LIVE_EVENT'));
+
+    const parts = projection.getSnapshot().workGroups[0]!.parts.filter(part => part.type === 'extension');
+    expect(parts).toHaveLength(1);
+    expect(parts[0]).toMatchObject({ extensionKey: key, rowId: 'r1', payload: { percent: 40 } });
+  });
+
+  it('puts a row on the timeline when no turn is working, and removes it', () => {
+    let remove = false;
+    const projection = createThreadProjection({
+      extensions: [rowsExtension((_event, context) => remove ? context.items.remove('r1') : context.items.upsert('r1', 'x'))],
+    });
+    projection.project(runtimeEvent('RUNTIME_AGENT_LIVE_EVENT'));
+    expect(projection.getSnapshot().timeline.filter(item => item.type === 'extension')).toHaveLength(1);
+
+    remove = true;
+    projection.project(runtimeEvent('RUNTIME_AGENT_LIVE_EVENT'));
+    expect(projection.getSnapshot().timeline.filter(item => item.type === 'extension')).toHaveLength(0);
+  });
+
+  it('writes nothing when the reducer throws', () => {
+    const projection = createThreadProjection({
+      extensions: [rowsExtension((_event, context) => {
+        context.items.upsert('r1', 'x');
+        throw new Error('boom');
+      })],
+    });
+    expect(() => projection.project(runtimeEvent('RUNTIME_AGENT_LIVE_EVENT'))).toThrow('boom');
+    expect(projection.getSnapshot().timeline).toHaveLength(0);
+  });
+
+  it('keeps a claimed call in the model but leaves it out of tool groups, also when claimed before it starts', () => {
+    const projection = createThreadProjection({
+      extensions: [rowsExtension((_event, context) => context.claim('c2'))],
+    });
+    projection.project(turn);
+    projection.project({ type: 'TOOL_CALL_START', callId: 'c1', name: 'a', messageId: 'm', messageTurnId: 'turn1' } as unknown as AgentEvent);
+    projection.project(runtimeEvent('RUNTIME_AGENT_LIVE_EVENT'));
+    projection.project({ type: 'TOOL_CALL_START', callId: 'c2', name: 'b', messageId: 'm', messageTurnId: 'turn1' } as unknown as AgentEvent);
+    projection.project({ type: 'TOOL_CALL_START', callId: 'c3', name: 'c', messageId: 'm', messageTurnId: 'turn1' } as unknown as AgentEvent);
+
+    const work = projection.getSnapshot().workGroups[0]!;
+    const tools = work.parts.filter(part => part.type === 'tool').map(part => part.tool);
+    expect(tools.map(tool => [tool.callId, tool.claimedBy])).toEqual([['c1', undefined], ['c2', key], ['c3', undefined]]);
+    const grouped = groupToolParts(work.parts, { minSize: 1 });
+    expect(grouped.filter(part => part.type === 'tool-group')).toHaveLength(1);
+    const group = grouped.find(part => part.type === 'tool-group');
+    expect(group?.type === 'tool-group' && group.group.tools.map(tool => tool.callId)).toEqual(['c1', 'c3']);
+  });
+
+  it('rejects writes made outside reduce', () => {
+    let saved: ThreadExtensionReduceContext | undefined;
+    const projection = createThreadProjection({ extensions: [rowsExtension((_event, context) => { saved = context; })] });
+    projection.project(runtimeEvent('RUNTIME_AGENT_LIVE_EVENT'));
+    expect(() => saved!.items.upsert('r1', 'x')).toThrow();
+    expect(() => saved!.claim('c1')).toThrow();
   });
 });

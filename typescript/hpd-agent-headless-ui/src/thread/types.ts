@@ -113,6 +113,11 @@ export interface ToolCall {
   executionId: string | null;
   sequenceNumber?: number;
   groupKey?: string;
+  /**
+   * The key of the extension that claimed the call (`context.claim`) and shows it with its own rows; absent when no
+   * extension did. A claimed call stays in the projection, but `groupToolParts` leaves it out.
+   */
+  claimedBy?: string;
 }
 
 export type ThreadWorkStatus = 'working' | 'worked' | 'failed' | 'cancelled';
@@ -124,7 +129,8 @@ export type ThreadWorkPart =
   | ThreadWorkToolGroupPart
   | ThreadWorkProgressPart
   | ThreadWorkHookPart
-  | ThreadWorkWarningPart;
+  | ThreadWorkWarningPart
+  | ThreadWorkExtensionPart;
 
 export interface ThreadWorkReasoningPart {
   type: 'reasoning';
@@ -175,6 +181,18 @@ export interface ThreadWorkWarningPart {
   event?: AgentEvent;
 }
 
+/** A row an extension wrote during a turn (`context.items`). */
+export interface ThreadWorkExtensionPart {
+  type: 'extension';
+  /** `extension:{key length}:{key}:{rowId}`, so no two extensions' ids meet. */
+  id: string;
+  extensionKey: string;
+  /** The id the extension gave the row; unique for the extension. */
+  rowId: string;
+  /** What the row shows; a view picks how to draw it from the extension key and the payload's shape. */
+  payload: unknown;
+}
+
 export interface ThreadToolGroup {
   id: string;
   label: string;
@@ -211,7 +229,8 @@ export type ThreadTimelineItem =
   | ThreadTimelineWorkItem
   | ThreadTimelineRuntimeRequestItem
   | ThreadTimelineProgressItem
-  | ThreadTimelineWarningItem;
+  | ThreadTimelineWarningItem
+  | ThreadTimelineExtensionItem;
 
 export interface ThreadTimelineMessageItem {
   type: 'message';
@@ -250,6 +269,17 @@ export interface ThreadTimelineWarningItem {
   id: string;
   message: string;
   event?: AgentEvent;
+}
+
+/** A row an extension wrote outside a turn (`context.items`). */
+export interface ThreadTimelineExtensionItem {
+  type: 'extension';
+  id: string;
+  extensionKey: string;
+  rowId: string;
+  payload: unknown;
+  turnId: string | null;
+  executionId: string | null;
 }
 
 export type PermissionRequest = Omit<HPDAgentPermissionRequestEvent, 'type'>;
@@ -419,6 +449,30 @@ export interface ThreadExtensionEventContext {
   cursor?: Readonly<ThreadJournalCursor>;
 }
 
+/**
+ * An extension's own rows, written from `reduce` through `context.items`. A new row goes where its event arrives: into
+ * the running turn's work, as a `ThreadWorkExtensionPart`, when a turn is working, and otherwise onto the timeline, as a
+ * `ThreadTimelineExtensionItem`. Writing an id again (an event read again after a reconnect, or on rehydration) updates
+ * the row in place. Writes take effect when `reduce` returns; a reducer that throws writes nothing.
+ */
+export interface ThreadExtensionItems {
+  /** Adds the row `id`, or replaces the payload of the row with that id, keeping its place. */
+  upsert(id: string, payload: unknown): void;
+  /** Removes the row `id`, if there is one. */
+  remove(id: string): void;
+}
+
+/** What `reduce` receives: the event's context plus the extension's rows and claims. Both throw once `reduce` has returned. */
+export interface ThreadExtensionReduceContext extends ThreadExtensionEventContext {
+  readonly items: ThreadExtensionItems;
+  /**
+   * Claims a tool call, which the extension then shows with its own rows: the call stays in the projection
+   * (`ToolCall.claimedBy` names the extension) but `groupToolParts` leaves it out. A claim can come before the call
+   * starts; it applies when the call appears. The first extension to claim a call keeps it.
+   */
+  claim(callId: string): void;
+}
+
 export interface ThreadEventExtension<TState = unknown> {
   readonly key: string;
   readonly initialState: TState;
@@ -426,7 +480,7 @@ export interface ThreadEventExtension<TState = unknown> {
   reduce(
     state: TState,
     event: AgentEvent,
-    context: ThreadExtensionEventContext,
+    context: ThreadExtensionReduceContext,
   ): TState;
 }
 

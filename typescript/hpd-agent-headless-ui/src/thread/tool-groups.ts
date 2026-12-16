@@ -16,6 +16,8 @@ export interface ToolGroupOptions {
  *
  * The group's id comes from its first call, which never changes while the run grows, so a renderer keyed by part id
  * keeps the group's open or closed state as calls arrive.
+ *
+ * Calls an extension claimed (`ToolCall.claimedBy`) are dropped and do not split a run.
  */
 export function groupToolParts(parts: readonly ThreadWorkPart[], options: ToolGroupOptions = {}): ThreadWorkPart[] {
   const minSize = Math.max(1, options.minSize ?? 2);
@@ -31,7 +33,7 @@ export function groupToolParts(parts: readonly ThreadWorkPart[], options: ToolGr
   };
 
   for (const part of parts) {
-    if (isBlankDraft(part)) continue;
+    if (isBlankDraft(part) || (part.type === 'tool' && part.tool.claimedBy !== undefined)) continue;
     if (part.type === 'tool') {
       run.push(part.tool);
       runParts.push(part);

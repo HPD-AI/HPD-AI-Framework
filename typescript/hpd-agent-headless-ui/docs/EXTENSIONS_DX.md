@@ -339,8 +339,8 @@ operation twice.
 ```
 
 Ownership must match the tool harness and identity, with a generic fallback when
-the specialized projection is unavailable. This mirrors the Agent TUI's active
-tool-call handler rule.
+the specialized projection is unavailable. The C# thread extensions (`HPD-Agent.TUI`)
+follow the same rule.
 
 Do not append a second transcript message for every coding event. Use:
 
@@ -350,6 +350,26 @@ Do not append a second transcript message for every coding event. Use:
 - a side panel or inspector for full command output;
 - a diagnostics panel keyed by file path;
 - a compact progress row inside the existing work group.
+
+## Rows And Claims
+
+`reduce` receives a `ThreadExtensionReduceContext`: the event's context plus `items` and `claim`. They are valid only
+while `reduce` runs and take effect when it returns; a reducer that throws writes nothing.
+
+```ts
+reduce(state, event, context) {
+  // A row of the extension's own. Writing the same id again (replay, reconnect, rehydration) updates it in place.
+  context.items.upsert(event.callId, { path: 'src/a.ts', added: 3 });
+  // The call stays in the projection, but groupToolParts leaves it out: the extension's row is its display.
+  context.claim(event.callId);
+  return state;
+}
+```
+
+- A new row goes into the running turn's work as a `ThreadWorkExtensionPart` (`type: 'extension'`), or, when no turn is
+  working, onto the timeline as a `ThreadTimelineExtensionItem`. Its id is `extension:{key length}:{key}:{rowId}`.
+- `context.items.remove(id)` removes a row.
+- `ToolCall.claimedBy` names the claiming extension. A claim can come before the call starts; the first claim wins.
 
 ## Live And Durable Events
 

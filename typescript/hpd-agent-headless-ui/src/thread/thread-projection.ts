@@ -14,6 +14,9 @@ import type {
   ThreadContextUsage,
   ThreadEventExtension,
   ThreadExtensionEventContext,
+  ThreadExtensionReduceContext,
+  ThreadTimelineExtensionItem,
+  ThreadWorkExtensionPart,
   ThreadExtensionState,
   ThreadProjection,
   ThreadProjectionListener,
@@ -63,6 +66,10 @@ class ThreadProjectionImpl implements ThreadProjection {
   private emitRevision = 0;
   /** Messages showing live text the journal has not stored yet; their stored delta, read after a reconnect, replaces it. */
   private readonly uncommittedText = new Set<string>();
+  /** Tool calls extensions claimed, by call id, mapped to the claiming extension's key. */
+  private readonly claims = new Map<string, string>();
+  /** Rows extensions wrote, by item id; a row is placed where its first write found a place. */
+  private readonly extensionRows = new Map<string, ExtensionRowPlacement>();
 
   constructor(options: ThreadProjectionOptions) {
     for (const extension of options.extensions ?? []) {
@@ -92,6 +99,8 @@ class ThreadProjectionImpl implements ThreadProjection {
   rehydrate(snapshot: ThreadSnapshot): void {
     const threadExecution = selectThreadExecution(snapshot.activeExecution, snapshot.executions);
     this.uncommittedText.clear();
+    this.claims.clear();
+    this.extensionRows.clear();
     this.snapshot = {
       ...createInitialSnapshot(this.extensionState()),
       thread: snapshot.thread ?? this.snapshot.thread,
@@ -136,7 +145,7 @@ class ThreadProjectionImpl implements ThreadProjection {
 
   project(event: AgentEvent, context: ThreadExtensionEventContext = { phase: 'live' }): void {
     const emitRevision = this.emitRevision;
-    const extensionChanged = this.applyExtensions(event, context);
+    const extensionWrites = this.applyExtensions(event, context);
     const known = event as KnownAgentEvent;
 
     switch (known.type) {
@@ -366,7 +375,9 @@ class ThreadProjectionImpl implements ThreadProjection {
         }
         break;
     }
-    if (extensionChanged && this.emitRevision === emitRevision) {
+    // Rows go in after the event was applied, so a row an extension writes lands after what the event added.
+    this.applyExtensionRows(extensionWrites.rows, event);
+    if (extensionWrites.changed && this.emitRevision === emitRevision) {
       this.emit();
     }
   }
@@ -381,6 +392,8 @@ class ThreadProjectionImpl implements ThreadProjection {
 
   reset(): void {
     this.uncommittedText.clear();
+    this.claims.clear();
+    this.extensionRows.clear();
     this.snapshot = createInitialSnapshot(this.extensionState());
     this.emit();
   }
@@ -408,23 +421,152 @@ class ThreadProjectionImpl implements ThreadProjection {
     );
   }
 
-  private applyExtensions(event: AgentEvent, context: ThreadExtensionEventContext): boolean {
+  private applyExtensions(event: AgentEvent, context: ThreadExtensionEventContext): ExtensionWrites {
     let extensions = this.snapshot.extensions;
     let changed = false;
+    const rows: ExtensionRowWrite[] = [];
     for (const extension of this.extensions.values()) {
       if (!extension.matches(event)) continue;
-      const next = extension.reduce(
-        extensions[extension.key],
-        event,
-        context,
-      );
+      const writes: ExtensionRowWrite[] = [];
+      const claims: string[] = [];
+      let active = true;
+      const guard = () => {
+        if (!active) throw new Error('Extension rows and claims can only be written while the extension reduces an event.');
+      };
+      const reduceContext: ThreadExtensionReduceContext = {
+        ...context,
+        items: {
+          upsert: (id, payload) => {
+            guard();
+            requireRowId(id);
+            writes.push({ kind: 'upsert', key: extension.key, id, payload });
+          },
+          remove: (id) => {
+            guard();
+            requireRowId(id);
+            writes.push({ kind: 'remove', key: extension.key, id });
+          },
+        },
+        claim: (callId) => {
+          guard();
+          if (!callId.trim()) throw new Error('A claim needs a tool call id.');
+          claims.push(callId);
+        },
+      };
+      let next: unknown;
+      try {
+        next = extension.reduce(extensions[extension.key], event, reduceContext);
+      } finally {
+        active = false;
+      }
       extensions = { ...extensions, [extension.key]: next };
       changed = true;
+      // A reducer that threw wrote nothing: the writes are applied only once it returned.
+      for (const callId of claims) this.claim(extension.key, callId);
+      rows.push(...writes);
     }
     if (changed) {
       this.snapshot = refreshSnapshot({ ...this.snapshot, extensions });
     }
-    return changed;
+    return { changed, rows };
+  }
+
+  private claim(key: string, callId: string): void {
+    if (this.claims.has(callId)) return;
+    this.claims.set(callId, key);
+    const claimed = (tool: ToolCall): ToolCall => tool.claimedBy === undefined ? { ...tool, claimedBy: key } : tool;
+    const workGroups = this.snapshot.workGroups.map((work) => ({
+      ...work,
+      parts: work.parts.map((part): ThreadWorkPart => part.type === 'tool' && part.tool.callId === callId
+        ? { ...part, tool: claimed(part.tool) }
+        : part),
+    }));
+    this.snapshot = refreshSnapshot({
+      ...this.snapshot,
+      workGroups,
+      timeline: this.snapshot.timeline.map((item) => {
+        if (item.type !== 'work') return item;
+        const work = workGroups.find((candidate) => candidate.id === item.work.id);
+        return work ? { ...item, work } : item;
+      }),
+      activeTools: this.snapshot.activeTools.map((tool) => tool.callId === callId ? claimed(tool) : tool),
+    });
+  }
+
+  private applyExtensionRows(rows: readonly ExtensionRowWrite[], event: AgentEvent): void {
+    if (rows.length === 0) return;
+    for (const write of rows) {
+      const itemId = extensionItemId(write.key, write.id);
+      if (write.kind === 'remove') this.removeExtensionRow(itemId);
+      else this.upsertExtensionRow(write.key, write.id, itemId, write.payload, event);
+    }
+    this.emit();
+  }
+
+  private upsertExtensionRow(key: string, rowId: string, itemId: string, payload: unknown, event: AgentEvent): void {
+    const placed = this.extensionRows.get(itemId);
+    if (placed?.where === 'work') {
+      const work = this.snapshot.workGroups.find((candidate) => candidate.id === placed.workId);
+      if (work?.parts.some((part) => part.id === itemId)) {
+        this.replaceWorkGroup({
+          ...work,
+          parts: work.parts.map((part) => part.id === itemId && part.type === 'extension' ? { ...part, payload } : part),
+        });
+        return;
+      }
+    } else if (placed?.where === 'timeline') {
+      const item = this.snapshot.timeline.find((candidate) => candidate.id === itemId);
+      if (item?.type === 'extension') {
+        this.snapshot = refreshSnapshot({
+          ...this.snapshot,
+          timeline: this.snapshot.timeline.map((candidate) => candidate.id === itemId ? { ...item, payload } : candidate),
+        });
+        return;
+      }
+    }
+
+    const context = this.createContext(event);
+    const work = findCurrentWorkGroup(this.snapshot, context.turnId);
+    if (work && work.status === 'working') {
+      const part: ThreadWorkExtensionPart = { type: 'extension', id: itemId, extensionKey: key, rowId, payload };
+      this.replaceWorkGroup({ ...work, parts: [...work.parts.filter((candidate) => candidate.id !== itemId), part] });
+      this.extensionRows.set(itemId, { where: 'work', workId: work.id });
+      return;
+    }
+    const item: ThreadTimelineExtensionItem = {
+      type: 'extension',
+      id: itemId,
+      extensionKey: key,
+      rowId,
+      payload,
+      turnId: context.turnId,
+      executionId: context.executionId,
+    };
+    this.snapshot = refreshSnapshot({ ...this.snapshot, timeline: upsertTimelineItem(this.snapshot.timeline, item) });
+    this.extensionRows.set(itemId, { where: 'timeline' });
+  }
+
+  private removeExtensionRow(itemId: string): void {
+    const placed = this.extensionRows.get(itemId);
+    if (!placed) return;
+    this.extensionRows.delete(itemId);
+    if (placed.where === 'work') {
+      const work = this.snapshot.workGroups.find((candidate) => candidate.id === placed.workId);
+      if (work) this.replaceWorkGroup({ ...work, parts: work.parts.filter((part) => part.id !== itemId) });
+      return;
+    }
+    this.snapshot = refreshSnapshot({
+      ...this.snapshot,
+      timeline: this.snapshot.timeline.filter((item) => item.id !== itemId),
+    });
+  }
+
+  private replaceWorkGroup(work: ThreadWorkGroup): void {
+    this.snapshot = refreshSnapshot({
+      ...this.snapshot,
+      workGroups: upsertWorkGroup(this.snapshot.workGroups, work),
+      timeline: upsertTimelineItem(this.snapshot.timeline, createWorkTimelineItem(work)),
+    });
   }
 
   private startWorkGroup(context: ProjectionContext, agentName?: string, startedAt?: string): void {
@@ -823,6 +965,7 @@ class ThreadProjectionImpl implements ThreadProjection {
       executionId: context.executionId,
       sequenceNumber: context.sequenceNumber,
       groupKey: input.toolharnessName ?? input.callType ?? input.name,
+      claimedBy: this.claims.get(input.callId),
     };
 
     this.snapshot = refreshSnapshot({
@@ -869,8 +1012,8 @@ class ThreadProjectionImpl implements ThreadProjection {
 
   private onToolCallResult(event: Extract<KnownAgentEvent, { type: typeof EventTypes.TOOL_CALL_RESULT }>): void {
     const resultText = formatToolResultPayload(event.result);
-    // isError: the function threw, and the result is the error text the model was given.
-    const failed = event.isError === true;
+    // The disposition says how the call ended; the result text is only what the model was given.
+    const failed = isFailedToolDisposition(event.disposition);
     this.replaceToolCall(event.callId, (tool) => ({
       ...tool,
       name: event.name ?? tool.name,
@@ -1206,6 +1349,29 @@ function cloneSnapshot(snapshot: ThreadProjectionSnapshot): ThreadProjectionSnap
   return refreshSnapshot(cloned);
 }
 
+interface ExtensionRowWrite {
+  kind: 'upsert' | 'remove';
+  key: string;
+  id: string;
+  payload?: unknown;
+}
+
+interface ExtensionWrites {
+  changed: boolean;
+  rows: ExtensionRowWrite[];
+}
+
+type ExtensionRowPlacement = { where: 'work'; workId: string } | { where: 'timeline' };
+
+/** `extension:{key length}:{key}:{id}`, so no two extensions' ids meet. */
+function extensionItemId(key: string, id: string): string {
+  return `extension:${key.length}:${key}:${id}`;
+}
+
+function requireRowId(id: string): void {
+  if (!id.trim()) throw new Error('An extension row needs a non-empty id.');
+}
+
 function cloneExtensionState(
   extensions: ThreadExtensionState,
 ): ThreadExtensionState {
@@ -1229,6 +1395,9 @@ function cloneTimelineItem(item: ThreadTimelineItem): ThreadTimelineItem {
   }
   if (item.type === 'runtime-request') {
     return { ...item, request: cloneRuntimeRequest(item.request) };
+  }
+  if (item.type === 'extension') {
+    return { ...item, payload: cloneExtensionValue(item.payload) };
   }
   return { ...item };
 }
@@ -1312,6 +1481,9 @@ function cloneWorkPart(part: ThreadWorkPart): ThreadWorkPart {
         tools: part.group.tools.map(cloneToolCall),
       },
     };
+  }
+  if (part.type === 'extension') {
+    return { ...part, payload: cloneExtensionValue(part.payload) };
   }
   return { ...part };
 }
@@ -1737,6 +1909,15 @@ function executionStatus(status: string): ThreadExecutionView['status'] {
 function readPolicyField(event: AgentEvent, name: string, values: readonly string[]): string | undefined {
   const value = (event as unknown as Record<string, unknown>)[name];
   return typeof value === 'number' ? values[value] : typeof value === 'string' ? value : undefined;
+}
+
+/** Dispositions that count as errors: invalid input, unknown target, a failed body, a timeout or an unknown effect. Denial, short-circuit, interruption and cancellation are decisions. */
+function isFailedToolDisposition(disposition: string | undefined): boolean {
+  return disposition === 'InvalidInput'
+    || disposition === 'UnknownTarget'
+    || disposition === 'Failed'
+    || disposition === 'TimedOut'
+    || disposition === 'EffectUnknown';
 }
 
 function isErrorEvent(event: AgentEvent): event is AgentEvent & { errorMessage: string } {

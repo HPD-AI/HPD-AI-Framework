@@ -1303,6 +1303,14 @@ describe('a run that ends after its turn', () => {
 });
 
 describe('tool results that failed', () => {
+  it('does not mark a denied call as an error', () => {
+    const projection = createThreadProjection();
+    projection.project({ type: EventTypes.MESSAGE_TURN_STARTED, messageTurnId: 'turn1', agentName: 'Agent' });
+    projection.project({ type: EventTypes.TOOL_CALL_START, callId: 'd', name: 'rm', messageId: 'a1', messageTurnId: 'turn1' });
+    projection.project({ type: EventTypes.TOOL_CALL_RESULT, callId: 'd', result: { text: 'Denied' }, disposition: 'Denied', messageTurnId: 'turn1' });
+    expect(readWorkToolStatuses(projection.getSnapshot().workGroups[0]!)).toEqual(['complete']);
+  });
+
   it('marks a call whose function threw as an error, and keeps it so after TOOL_CALL_END', () => {
     const projection = createThreadProjection();
     projection.project({ type: EventTypes.MESSAGE_TURN_STARTED, messageTurnId: 'turn1', agentName: 'Agent' });
@@ -1313,7 +1321,7 @@ describe('tool results that failed', () => {
       type: EventTypes.TOOL_CALL_RESULT,
       callId: 'bad',
       result: { text: "Error invoking function 'divide': Cannot divide by zero." },
-      isError: true,
+      disposition: 'Failed',
       messageTurnId: 'turn1',
     });
     projection.project({ type: EventTypes.TOOL_CALL_END, callId: 'bad', messageId: 'a1', name: 'divide', argsJson: '{}', messageTurnId: 'turn1' });
