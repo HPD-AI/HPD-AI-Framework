@@ -44,6 +44,57 @@ public sealed class ModelCatalogTests
     }
 
     [Fact]
+    public async Task AReadyProvider_ListsItsNativeModels_NotModelsDevs()
+    {
+        var catalog = Catalog(Model("openai", "from-models-dev"));
+        var calls = new List<string>();
+        var source = Source(catalog, ready: true, native: (key, _) =>
+        {
+            calls.Add(key);
+            return Task.FromResult(new ModelListing([Model("openai", "live-a"), Model("openai", "live-b")], true, []));
+        });
+
+        var models = await source.GetModelsAsync("openai");
+
+        Assert.Equal(["live-a", "live-b"], models.Select(static model => model.Key.ModelName));
+        Assert.Equal(["openai"], calls);
+    }
+
+    [Fact]
+    public async Task AProviderWithoutACredential_ListsModelsDev_WithoutAskingTheNativeCatalog()
+    {
+        var calls = 0;
+        var source = Source(Catalog(Model("openai", "from-models-dev")), ready: false, native: (_, _) =>
+        {
+            calls++;
+            return Task.FromResult(new ModelListing([Model("openai", "live")], true, []));
+        });
+
+        var models = await source.GetModelsAsync("openai");
+
+        Assert.Equal(["from-models-dev"], models.Select(static model => model.Key.ModelName));
+        Assert.Equal(0, calls);
+    }
+
+    [Theory]
+    [InlineData("throws")]
+    [InlineData("not-native")]
+    [InlineData("empty")]
+    public async Task ANativeFailure_FallsBackToModelsDev_WithoutCrashing(string how)
+    {
+        var source = Source(Catalog(Model("openai", "from-models-dev")), ready: true, native: (_, _) => how switch
+        {
+            "throws" => throw new HttpRequestException("401 for key sk-secret-value"),
+            "not-native" => Task.FromResult(new ModelListing([Model("openai", "x")], false, [])),
+            _ => Task.FromResult(new ModelListing([], true, []))
+        });
+
+        var models = await source.GetModelsAsync("openai");
+
+        Assert.Equal(["from-models-dev"], models.Select(static model => model.Key.ModelName));
+    }
+
+    [Fact]
     public void Describe_WordsTheDescriptorsFields()
     {
         var model = Model("openrouter", "m", free: true, tools: false, context: 128_000);
@@ -51,6 +102,14 @@ public sealed class ModelCatalogTests
         Assert.Equal("m  (free, no tools, 128k context)", ModelPresentation.Describe(model));
         Assert.Equal("bare", ModelPresentation.Describe(new ModelDescriptor { Key = new ModelKey("p", "", "bare") }));
     }
+
+    private static ModelCatalog Source(
+        FakeCatalog catalog, bool ready, Func<string, CancellationToken, Task<ModelListing>> native)
+        => new(
+            catalog,
+            new StaticModelsDevProviderState(new Dictionary<string, ModelsDevProviderStatus> { ["openai"] = new(true, ready, false) }),
+            () => ["openai"],
+            listNative: native);
 
     private static FakeCatalog Catalog(params ModelDescriptor[] models) => new(models);
 

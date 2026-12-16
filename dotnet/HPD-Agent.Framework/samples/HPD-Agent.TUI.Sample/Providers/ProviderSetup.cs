@@ -13,16 +13,24 @@ namespace HPD.Agent.TUI.Sample.Providers;
 /// </summary>
 internal sealed class ProviderSetup
 {
+    private readonly Lazy<Task<AgentRuntime>> _listingRuntime;
+
     private ProviderSetup(
         IConfiguration configuration,
         IModelsDevProviderState state,
-        ModelCatalog catalog,
+        IModelCatalogClient modelsDev,
         IReadOnlyList<ProviderInfo> providers)
     {
         Configuration = configuration;
         State = state;
-        Catalog = catalog;
         Providers = providers;
+        // Listing a provider's own models needs a runtime (its credentials and provider clients), but no agent.
+        _listingRuntime = new Lazy<Task<AgentRuntime>>(() => CreateRuntimeBuilder().BuildAsync());
+        Catalog = new ModelCatalog(
+            modelsDev,
+            state,
+            () => Providers.Select(static provider => provider.Key).ToArray(),
+            listNative: ListNativeModelsAsync);
     }
 
     public IConfiguration Configuration { get; }
@@ -50,13 +58,17 @@ internal sealed class ProviderSetup
             .AddSecretResolver(new ConfigurationSecretResolver(configuration))
             .ProviderRegistry;
         var state = new HpdModelsDevProviderState(registry, secrets);
-        var providers = ListProviders(composition);
-        var catalog = new ModelCatalog(
-            new ModelsDevModelCatalogClient(new ModelsDevStore(new HttpClient())),
+        return new ProviderSetup(
+            configuration,
             state,
-            () => providers.Select(static provider => provider.Key).ToArray());
+            new ModelsDevModelCatalogClient(new ModelsDevStore(new HttpClient())),
+            ListProviders(composition));
+    }
 
-        return new ProviderSetup(configuration, state, catalog, providers);
+    private async Task<ModelListing> ListNativeModelsAsync(string providerKey, CancellationToken cancellationToken)
+    {
+        var runtime = await _listingRuntime.Value.ConfigureAwait(false);
+        return await runtime.ListModelsAsync(providerKey, cancellationToken: cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>A runtime builder that knows every provider and reads secrets from this app's configuration.</summary>

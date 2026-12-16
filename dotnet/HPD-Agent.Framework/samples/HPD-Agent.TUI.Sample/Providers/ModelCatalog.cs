@@ -3,12 +3,18 @@ using HPD.Agent.Providers;
 
 namespace HPD.Agent.TUI.Sample.Providers;
 
-/// <summary>Providers and their models, from a model catalog client (models.dev by default, which caches on disk).</summary>
+/// <summary>
+/// Providers and their models. Providers come from a model catalog client (models.dev, which caches on disk). A
+/// provider with its secrets set lists its own live models (<paramref name="listNative"/>, merged over models.dev as
+/// the runtime merges them); with no secrets, or when the provider's catalog fails or has none, the models are
+/// models.dev's.
+/// </summary>
 internal sealed class ModelCatalog(
     IModelCatalogClient catalog,
     IModelsDevProviderState state,
     Func<IReadOnlyList<string>> providerKeys,
-    string origin = "models.dev") : IModelSource
+    string origin = "models.dev",
+    Func<string, CancellationToken, Task<ModelListing>>? listNative = null) : IModelSource
 {
     public IReadOnlyList<string> ProviderKeys => providerKeys();
 
@@ -40,10 +46,31 @@ internal sealed class ModelCatalog(
     /// <summary>The provider's models: stable ones first, then free ones, then by name.</summary>
     public async Task<IReadOnlyList<ModelDescriptor>> GetModelsAsync(string providerKey, CancellationToken cancellationToken = default)
     {
+        if (await TryListNativeAsync(providerKey, cancellationToken).ConfigureAwait(false) is { } native)
+            return ModelPresentation.Order(native);
         var models = new List<ModelDescriptor>();
         await foreach (var model in catalog.ListModelsAsync(new ModelQuery { ProviderKey = providerKey }, cancellationToken).ConfigureAwait(false))
             models.Add(model);
         return ModelPresentation.Order(models);
+    }
+
+    // A failure here is never fatal and never shown with detail: the user still gets models.dev's list.
+    private async Task<IReadOnlyList<ModelDescriptor>?> TryListNativeAsync(string providerKey, CancellationToken cancellationToken)
+    {
+        if (listNative is null)
+            return null;
+        try
+        {
+            var status = await state.GetStatusAsync(providerKey, cancellationToken).ConfigureAwait(false);
+            if (!status.IsRegistered || !status.IsAuthenticated)
+                return null;
+            var listing = await listNative(providerKey, cancellationToken).ConfigureAwait(false);
+            return listing.UsedNativeCatalog && listing.Models.Count > 0 ? listing.Models : null;
+        }
+        catch (Exception exception) when (exception is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
+        {
+            return null;
+        }
     }
 
     private static string DisplayName(string providerKey) => providerKey switch

@@ -1,11 +1,11 @@
 {
-  "TypeCount": 1545,
-  "MethodCount": 5949,
-  "ConstructorCount": 1018,
-  "PropertyCount": 5396,
+  "TypeCount": 1546,
+  "MethodCount": 5956,
+  "ConstructorCount": 1019,
+  "PropertyCount": 5399,
   "FieldCount": 1060,
   "EventCount": 1,
-  "Fingerprint": "85f45d57a6c4bdc9e7ad0c22431bf7092e0fec5de74bb9d982ad43d386db06aa",
+  "Fingerprint": "20f5087c227278d82a35777ff2f996b71e8d2bc4acb0c22debdbc9030b9031b5",
   "Types": [
     {
       "FullName": "AIDescriptionAttribute",
@@ -4392,6 +4392,7 @@
         "System.String[]System.String[]System.Threading.Tasks.ValueTask\u003CHPD.Agent.AgentCapabilityInspectionSnapshot\u003E InspectCapabilitiesAsync(System.String[]System.String agentId,System.String[]System.Threading.CancellationToken cancellationToken = null)",
         "System.String[]System.String[]System.Threading.Tasks.ValueTask\u003CHPD.Agent.AgentCapabilityRefreshResult\u003E RefreshCapabilitiesAsync(System.String[]System.String agentId,System.String[]System.Threading.CancellationToken cancellationToken = null)",
         "System.String[]System.String[]System.Threading.Tasks.ValueTask\u003CHPD.Agent.AgentClientSet\u003E AcquireClientsAsync(System.String[]System.String agentId,System.String[]HPD.Agent.AgentRunConfig? run = null,System.String[]System.Threading.CancellationToken cancellationToken = null)",
+        "System.String[]System.String[]System.Threading.Tasks.ValueTask\u003CHPD.Agent.ModelListing\u003E ListModelsAsync(System.String[]System.String providerKey,System.String[]System.String? backendKey = null,System.String[]System.Threading.CancellationToken cancellationToken = null)",
         "System.String[]System.String[]System.Threading.Tasks.ValueTask\u003CHPD.Agent.Providers.ModelDescriptor\u003E GetChatModelAsync(System.String[]System.String? agentId = null,System.String[]HPD.Agent.AgentRunConfig? run = null,System.String[]System.Threading.CancellationToken cancellationToken = null)",
         "System.String[]System.String[]TFeature GetFeature\u003CTFeature\u003E where TFeature : class,HPD.Agent.IAgentRuntimeFeature()"
       ],
@@ -18768,6 +18769,32 @@
         "System.String[]const System.Int32 DefaultMaxHops = 10",
         "System.String[]const System.String TokenPropertyKey = \u0022hpd.continuation_token\u0022"
       ],
+      "Events": []
+    },
+    {
+      "FullName": "HPD.Agent.ModelListing",
+      "Attributes": [],
+      "BaseType": "System.Object",
+      "Interfaces": [
+        "System.IEquatable\u003CHPD.Agent.ModelListing\u003E"
+      ],
+      "Constructors": [
+        "System.String[].ctor(System.String[]System.Collections.Generic.IReadOnlyList\u003CHPD.Agent.Providers.ModelDescriptor\u003E Models,System.String[]System.Boolean UsedNativeCatalog,System.String[]System.Collections.Generic.IReadOnlyList\u003CHPD.Agent.Providers.ModelCatalogDiagnostic\u003E Diagnostics)"
+      ],
+      "Methods": [
+        "System.String[]System.String[]HPD.Agent.ModelListing \u003CClone\u003E$()",
+        "System.String[]System.String[]System.Boolean Equals(System.String[]HPD.Agent.ModelListing? other)",
+        "System.String[]System.String[]System.Void Deconstruct(System.String[]out System.Collections.Generic.IReadOnlyList\u003CHPD.Agent.Providers.ModelDescriptor\u003E Models,System.String[]out System.Boolean UsedNativeCatalog,System.String[]out System.Collections.Generic.IReadOnlyList\u003CHPD.Agent.Providers.ModelCatalogDiagnostic\u003E Diagnostics)",
+        "System.String[]System.String[]override System.Boolean Equals(System.String[]System.Object? obj)",
+        "System.String[]System.String[]override System.Int32 GetHashCode()",
+        "System.String[]System.String[]override System.String ToString()"
+      ],
+      "Properties": [
+        "System.String[]System.Boolean UsedNativeCatalog { get; init; }",
+        "System.String[]System.Collections.Generic.IReadOnlyList\u003CHPD.Agent.Providers.ModelCatalogDiagnostic\u003E Diagnostics { get; init; }",
+        "System.String[]System.Collections.Generic.IReadOnlyList\u003CHPD.Agent.Providers.ModelDescriptor\u003E Models { get; init; }"
+      ],
+      "Fields": [],
       "Events": []
     },
     {

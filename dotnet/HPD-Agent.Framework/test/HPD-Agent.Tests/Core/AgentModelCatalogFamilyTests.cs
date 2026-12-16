@@ -255,6 +255,55 @@ public sealed class AgentModelCatalogFamilyTests
     }
 
     [Fact]
+    public async Task ListModels_BeforeAnyAgentRuns_ListsTheNativeCatalog_MergedWithDeclaredModels()
+    {
+        var provider = new NativeTestProvider
+        {
+            Native = Describe(contextWindow: 40_960, outputTokens: 4_096).Attribute("native-test", ModelFieldConfidence.Reported)
+        };
+        await using var runtime = await BuildAsync(provider, Modeller(null), models => models.Add(new ModelDescriptor
+        {
+            Key = Model,
+            Limits = new ModelLimits(null, null, 8_192)
+        }));
+
+        var listing = await runtime.ListModelsAsync("native-test");
+
+        listing.UsedNativeCatalog.Should().BeTrue();
+        listing.Diagnostics.Should().BeEmpty();
+        var model = listing.Models.Should().ContainSingle().Subject;
+        model.Key.Should().Be(Model);
+        model.Limits.Should().Be(new ModelLimits(40_960, null, 8_192));
+        model.Sources[ModelFieldPaths.OutputTokens].Confidence.Should().Be(ModelFieldConfidence.Declared);
+        model.Sources[ModelFieldPaths.ContextWindow].Confidence.Should().Be(ModelFieldConfidence.Reported);
+    }
+
+    [Fact]
+    public async Task ListModels_AProviderWithoutACatalog_ListsNothingNative_WithADiagnostic()
+    {
+        var provider = new NativeTestProvider { ImplementsCatalog = false };
+        await using var runtime = await BuildAsync(provider, Modeller(null));
+
+        var listing = await runtime.ListModelsAsync("native-test");
+
+        listing.UsedNativeCatalog.Should().BeFalse();
+        listing.Models.Should().BeEmpty();
+        listing.Diagnostics.Should().ContainSingle().Which.Code.Should().Be("model_catalog.native_unavailable");
+        provider.Constructions.GetValueOrDefault(ProviderClientFamily.ModelCatalog).Should().Be(0);
+    }
+
+    [Fact]
+    public async Task ListModels_AnUnknownProvider_DoesNotThrow()
+    {
+        await using var runtime = await BuildAsync(new NativeTestProvider(), Modeller(null));
+
+        var listing = await runtime.ListModelsAsync("nobody");
+
+        listing.UsedNativeCatalog.Should().BeFalse();
+        listing.Models.Should().BeEmpty();
+    }
+
+    [Fact]
     public void AgentClientsConfig_StoresTheModelCatalogFamily()
     {
         var clients = new AgentClientsConfig();
