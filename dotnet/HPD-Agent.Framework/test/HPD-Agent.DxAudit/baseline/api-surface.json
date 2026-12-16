@@ -2,10 +2,10 @@
   "TypeCount": 1625,
   "MethodCount": 6936,
   "ConstructorCount": 1055,
-  "PropertyCount": 5656,
+  "PropertyCount": 5657,
   "FieldCount": 1101,
   "EventCount": 1,
-  "Fingerprint": "39f081f692870d516c77938f80412205a96d61bba3f562d7719a0b21a928aa26",
+  "Fingerprint": "f594742859c95c667181c88d111288ac85f48f1e46a04033c96c85b57011f467",
   "Types": [
     {
       "FullName": "AIDescriptionAttribute",
@@ -10181,6 +10181,7 @@
       "Properties": [
         "System.String[]HPD.Agent.ConfigSchema Schema { get; }",
         "System.String[]System.Boolean HasValidator { get; }",
+        "System.String[]System.Boolean SupportsRunOverrides { get; }",
         "System.String[]System.Type ConfigurationType { get; }"
       ],
       "Fields": [],
@@ -10240,7 +10241,7 @@
       "BaseType": "HPD.Agent.ConfigContract",
       "Interfaces": [],
       "Constructors": [
-        "System.String[].ctor(System.String[]System.Func\u003CT\u003E defaults,System.String[]System.Func\u003CSystem.Text.Json.JsonElement,T\u003E read,System.String[]System.Func\u003CT,System.Text.Json.JsonElement\u003E write,System.String[]HPD.Agent.ConfigSchema schema,System.String[]System.Action\u003CT\u003E? validate = null)"
+        "System.String[].ctor(System.String[]System.Func\u003CT\u003E defaults,System.String[]System.Func\u003CSystem.Text.Json.JsonElement,T\u003E read,System.String[]System.Func\u003CT,System.Text.Json.JsonElement\u003E write,System.String[]HPD.Agent.ConfigSchema schema,System.String[]System.Action\u003CT\u003E? validate = null,System.String[]System.Func\u003CSystem.Text.Json.JsonElement,System.String,HPD.Agent.IConfigOverrides\u003E? readRun = null,System.String[]System.Func\u003CHPD.Agent.IConfigOverrides,HPD.Agent.IConfigOverrides,System.String,System.String,System.String,HPD.Agent.IConfigOverrides\u003E? layerRun = null,System.String[]System.Func\u003CHPD.Agent.IConfigOverrides,T,System.String,T\u003E? applyRun = null)"
       ],
       "Methods": [
         "System.String[]System.String[]override System.Object CreateDefaults()",
@@ -10252,6 +10253,7 @@
       "Properties": [
         "System.String[]HPD.Agent.ConfigSchema Schema { get; }",
         "System.String[]System.Boolean HasValidator { get; }",
+        "System.String[]System.Boolean SupportsRunOverrides { get; }",
         "System.String[]System.Type ConfigurationType { get; }"
       ],
       "Fields": [],
@@ -10385,12 +10387,12 @@
         "System.IEquatable\u003CHPD.Agent.ConfigSchema\u003E"
       ],
       "Constructors": [
-        "System.String[].ctor(System.String[]HPD.Agent.ConfigKind Kind,System.String[]System.Boolean Run,System.String[]System.Boolean Nullable,System.String[]System.Collections.Generic.IReadOnlyDictionary\u003CSystem.String,HPD.Agent.ConfigSchema\u003E? Properties = null,System.String[]HPD.Agent.ConfigSchema? Element = null)"
+        "System.String[].ctor(System.String[]HPD.Agent.ConfigKind Kind,System.String[]System.Boolean Nullable,System.String[]System.Collections.Generic.IReadOnlyDictionary\u003CSystem.String,HPD.Agent.ConfigSchema\u003E? Properties = null,System.String[]HPD.Agent.ConfigSchema? Element = null)"
       ],
       "Methods": [
         "System.String[]System.String[]HPD.Agent.ConfigSchema \u003CClone\u003E$()",
         "System.String[]System.String[]System.Boolean Equals(System.String[]HPD.Agent.ConfigSchema? other)",
-        "System.String[]System.String[]System.Void Deconstruct(System.String[]out HPD.Agent.ConfigKind Kind,System.String[]out System.Boolean Run,System.String[]out System.Boolean Nullable,System.String[]out System.Collections.Generic.IReadOnlyDictionary\u003CSystem.String,HPD.Agent.ConfigSchema\u003E? Properties,System.String[]out HPD.Agent.ConfigSchema? Element)",
+        "System.String[]System.String[]System.Void Deconstruct(System.String[]out HPD.Agent.ConfigKind Kind,System.String[]out System.Boolean Nullable,System.String[]out System.Collections.Generic.IReadOnlyDictionary\u003CSystem.String,HPD.Agent.ConfigSchema\u003E? Properties,System.String[]out HPD.Agent.ConfigSchema? Element)",
         "System.String[]System.String[]override System.Boolean Equals(System.String[]System.Object? obj)",
         "System.String[]System.String[]override System.Int32 GetHashCode()",
         "System.String[]System.String[]override System.String ToString()"
@@ -10399,7 +10401,6 @@
         "System.String[]HPD.Agent.ConfigKind Kind { get; init; }",
         "System.String[]HPD.Agent.ConfigSchema? Element { get; init; }",
         "System.String[]System.Boolean Nullable { get; init; }",
-        "System.String[]System.Boolean Run { get; init; }",
         "System.String[]System.Collections.Generic.IReadOnlyDictionary\u003CSystem.String,HPD.Agent.ConfigSchema\u003E? Properties { get; init; }"
       ],
       "Fields": [],

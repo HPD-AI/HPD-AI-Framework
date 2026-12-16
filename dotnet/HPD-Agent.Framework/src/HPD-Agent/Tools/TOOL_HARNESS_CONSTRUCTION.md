@@ -40,7 +40,16 @@ Settings may contain supported scalar values, nested immutable records,
 `ImmutableArray<T>`, and `ImmutableDictionary<string,TValue>`.
 
 `[RunOverridable]` opts a property into per-run overrides. Unmarked properties
-are construction-only.
+are construction-only. The attribute takes a `Combine` rule that says how two run
+layers combine an `ImmutableArray<T>` (or string) member: `Replace` (the default),
+`Append` (the higher layer's items follow the lower one's), `Narrow` (the higher
+layer must keep every item of the lower one, for a deny list) and `Subset` (every
+item must be in the lower one, for an allow list):
+
+```csharp
+[RunOverridable(Combine.Narrow)]
+public ImmutableArray<string> DeniedHosts { get; init; } = [];
+```
 
 ## Declare a ToolHarness
 
@@ -134,9 +143,15 @@ var result = await runtime.RunAsync(
     runConfig: runConfig);
 ```
 
-Omitted fields preserve their resolved value. Nested settings merge. Arrays and
-dictionaries replace the complete collection. A reset restores the library
-default:
+Omitted fields preserve their resolved value. Nested settings merge member by
+member. A list follows the `Combine` rule of its member (`Replace` unless marked
+otherwise), and a violation of `Narrow` or `Subset` names the item and the layer
+that set it (`override_narrow_violation`, `override_subset_violation`).
+Dictionaries replace the complete collection. Several layers for the same
+component (inherited layers, then the run) combine in order by the same rules.
+A reset restores the definition, that is the value the harness declaration, the
+middleware registration or the agent configuration gives (the library default
+only where the definition gives none):
 
 ```csharp
 runConfig.Harnesses

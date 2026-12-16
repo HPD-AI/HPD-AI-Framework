@@ -25,7 +25,7 @@ public static class ConfigJson
     public static T DecodePatch<T>(ConfigContract<T> contract, JsonElement patch, string path) where T : class
     {
         var defaults = contract.CreateDefaults();
-        var merged = contract.Merge(contract.Encode(defaults), patch, false, path);
+        var merged = contract.Merge(contract.Encode(defaults), patch, path);
         var result = (T)contract.Decode(merged);
         contract.Validate(result);
         return result;

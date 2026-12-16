@@ -85,8 +85,8 @@ public static class AgentConfigToolHarnessExtensions
             {
                 var baseline = composed.Encode(composed.CreateDefaults());
                 if (reference.Config is { } existing)
-                    baseline = composed.Merge(baseline, existing, false, "config");
-                var merged = composed.Merge(baseline, composed.EncodeOwnerConfig(options.Configuration), false, "config");
+                    baseline = composed.Merge(baseline, existing, "config");
+                var merged = composed.Merge(baseline, composed.EncodeOwnerConfig(options.Configuration), "config");
                 composed.Validate(composed.Decode(merged));
                 reference = reference with { Config = merged.Clone() };
             }
@@ -247,10 +247,10 @@ public static class AgentConfigToolHarnessExtensions
         }
         var baseline = composed.Encode(composed.CreateDefaults());
         if (reference.Config is { } existing)
-            baseline = composed.Merge(baseline, existing, false, "config");
+            baseline = composed.Merge(baseline, existing, "config");
         var patch = JsonSerializer.SerializeToElement(
             new System.Text.Json.Nodes.JsonObject { ["middlewares"] = entries }, HPDJsonContext.Default.JsonObject);
-        var merged = composed.Merge(baseline, patch, false, "config");
+        var merged = composed.Merge(baseline, patch, "config");
         composed.Validate(composed.Decode(merged));
         return reference with { Config = merged.Clone() };
     }

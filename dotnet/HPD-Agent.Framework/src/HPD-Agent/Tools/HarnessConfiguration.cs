@@ -234,12 +234,12 @@ public readonly struct MiddlewareRunOverrideSelection<T>(List<MiddlewareRunOverr
             throw ConfigContract.Error("MiddlewareConfigTypeMismatch", "middlewares", "Override contract does not belong to the middleware.");
         if (overrides.Any(item => item.Name == definition.Identity))
             throw ConfigContract.Error("DuplicateMiddleware", "middlewares", "Duplicate middleware override.");
-        var patch = config.ToJson();
+        var (patch, combined) = HarnessOverrideSelection.SplitResets(config, resets, "middlewares");
         overrides.Add(new MiddlewareRunOverride
         {
             Name = definition.Identity,
-            Config = patch.ValueKind == JsonValueKind.Object && patch.EnumerateObject().Any() ? patch : null,
-            Resets = resets.Length > 0 ? resets.ToList() : null
+            Config = patch,
+            Resets = combined.Count > 0 ? combined : null
         });
     }
 }
@@ -261,17 +261,16 @@ public readonly struct HarnessRunOverrideSelection<T>(List<HarnessRunOverride> o
                 $"Override contract does not belong to harness '{typeof(T)}'.");
         var entry = HarnessOverrideSelection.GetOrCreate(overrides, factory.ActivationIdentity);
         var root = HarnessOverrideSelection.ReadPatch(entry);
-        var patch = config.ToJson();
-        if (patch.ValueKind != JsonValueKind.Object)
-            throw ConfigContract.Error("HarnessConfigInvalidType", "harnesses", "Expected an object patch.");
-        foreach (var property in patch.EnumerateObject())
-        {
-            if (root.ContainsKey(property.Name))
-                throw ConfigContract.Error("DuplicateHarness", "harnesses", "Duplicate harness override field.");
-            root[property.Name] = JsonNode.Parse(property.Value.GetRawText());
-        }
+        var (patch, combined) = HarnessOverrideSelection.SplitResets(config, resets, "harnesses");
+        if (patch is { } values)
+            foreach (var property in values.EnumerateObject())
+            {
+                if (root.ContainsKey(property.Name))
+                    throw ConfigContract.Error("DuplicateHarness", "harnesses", "Duplicate harness override field.");
+                root[property.Name] = JsonNode.Parse(property.Value.GetRawText());
+            }
         entry.Config = JsonSerializer.SerializeToElement(root, HPDJsonContext.Default.JsonObject);
-        if (resets.Length > 0) (entry.Resets ??= []).AddRange(resets);
+        if (combined.Count > 0) (entry.Resets ??= []).AddRange(combined);
     }
 
     public HarnessMiddlewareOverrideSelection<T, TMiddleware> Middleware<TMiddleware>()
@@ -294,12 +293,10 @@ public readonly struct HarnessMiddlewareOverrideSelection<THarness, TMiddleware>
             throw ConfigContract.Error("MiddlewareConfigTypeMismatch", "harnesses", "Override contract does not belong to the middleware.");
         var entry = HarnessOverrideSelection.GetOrCreate(overrides, factory.ActivationIdentity);
         var root = HarnessOverrideSelection.ReadPatch(entry);
-        var patch = config.ToJson();
-        if (patch.ValueKind != JsonValueKind.Object)
-            throw ConfigContract.Error("HarnessConfigInvalidType", "harnesses", "Expected an object patch.");
-        if (!patch.EnumerateObject().Any())
+        var (patch, combined) = HarnessOverrideSelection.SplitResets(config, resets, "harnesses");
+        if (patch is null)
         {
-            AddResets(entry, definition, resets);
+            AddResets(entry, definition, combined);
             return;
         }
         if (root["middlewares"] is not JsonArray middleware)
@@ -310,12 +307,12 @@ public readonly struct HarnessMiddlewareOverrideSelection<THarness, TMiddleware>
         }
         if (middleware.OfType<JsonObject>().Any(item => string.Equals(item["name"]?.GetValue<string>(), definition.Identity, StringComparison.Ordinal)))
             throw ConfigContract.Error("DuplicateMiddleware", "harnesses", "Duplicate middleware override.");
-        middleware.Add((JsonNode)new JsonObject { ["name"] = definition.Identity, ["config"] = JsonNode.Parse(patch.GetRawText()) });
+        middleware.Add((JsonNode)new JsonObject { ["name"] = definition.Identity, ["config"] = JsonNode.Parse(patch.Value.GetRawText()) });
         entry.Config = JsonSerializer.SerializeToElement(root, HPDJsonContext.Default.JsonObject);
-        AddResets(entry, definition, resets);
+        AddResets(entry, definition, combined);
     }
 
-    private static void AddResets(HarnessRunOverride entry, ConfigDefinition definition, string[] resets)
+    private static void AddResets(HarnessRunOverride entry, ConfigDefinition definition, List<string> resets)
     {
         var prefix = "/middlewares/" + definition.Identity.Replace("~", "~0").Replace("/", "~1");
         foreach (var reset in resets)
@@ -347,6 +344,36 @@ internal static class HarnessOverrideSelection
         return result;
     }
 
+    /// <summary>
+    /// Separates the <c>resets</c> a generated overrides type carries from its values: the run entry holds values in <c>config</c> and
+    /// pointers in <c>resets</c>. Returns the values (null when the layer gives none) and every pointer, the layer's own first.
+    /// </summary>
+    internal static (JsonElement? Config, List<string> Resets) SplitResets(IConfigOverrides config, string[] explicitResets, string path)
+    {
+        var patch = config.ToJson();
+        if (patch.ValueKind != JsonValueKind.Object)
+            throw ConfigContract.Error("HarnessConfigInvalidType", path, "Expected an object patch.");
+        var resets = new List<string>();
+        var any = false;
+        var values = ConfigJson.Encode(writer =>
+        {
+            writer.WriteStartObject();
+            foreach (var property in patch.EnumerateObject())
+            {
+                if (property.NameEquals("resets"))
+                {
+                    foreach (var pointer in property.Value.EnumerateArray()) resets.Add(pointer.GetString()!);
+                    continue;
+                }
+                any = true;
+                property.WriteTo(writer);
+            }
+            writer.WriteEndObject();
+        });
+        resets.AddRange(explicitResets);
+        return (any ? values : null, resets);
+    }
+
     internal static JsonObject ReadPatch(HarnessRunOverride entry) => entry.Config is not { } config
         ? new JsonObject()
         : JsonNode.Parse(config.GetRawText()) as JsonObject
@@ -355,21 +382,16 @@ internal static class HarnessOverrideSelection
 
 public enum ConfigKind { Scalar, Object, Array, Dictionary, Json, MiddlewareList }
 
-/// <summary>Generated data-only contract used by every configuration entry point.</summary>
-public sealed record ConfigSchema(ConfigKind Kind, bool Run, bool Nullable,
-    IReadOnlyDictionary<string, ConfigSchema>? Properties = null, ConfigSchema? Element = null)
-{
-    internal bool FullyOverridable => Run || Kind == ConfigKind.Object &&
-        Properties is { Count: > 0 } && Properties.Values.All(value => value.FullyOverridable);
-    internal bool HasRunSettings => Run || Properties?.Values.Any(value => value.HasRunSettings) == true;
-}
+/// <summary>Generated data-only description of a configuration's shape, used to merge construction documents.</summary>
+public sealed record ConfigSchema(ConfigKind Kind, bool Nullable,
+    IReadOnlyDictionary<string, ConfigSchema>? Properties = null, ConfigSchema? Element = null);
 
 public abstract class ConfigContract
 {
     public abstract Type ConfigurationType { get; }
     public abstract ConfigSchema Schema { get; }
     /// <summary>Gets whether any declared setting supports execution-scoped overrides.</summary>
-    public bool SupportsRunOverrides => Schema.HasRunSettings;
+    public virtual bool SupportsRunOverrides => false;
     /// <summary>Gets whether the generated contract installs a configuration validator.</summary>
     public virtual bool HasValidator => false;
     public abstract object CreateDefaults();
@@ -382,26 +404,36 @@ public abstract class ConfigContract
         throw new NotSupportedException("Only a generated component contract can create a middleware handle.");
     public virtual void Validate(object value) { }
 
-    internal JsonElement Merge(JsonElement baseline, JsonElement patch, bool run, string path)
+    /// <summary>Reads one run layer (<c>config</c> values and <c>resets</c> pointers) into the component's generated overrides.</summary>
+    internal virtual object ReadRun(JsonElement? config, IReadOnlyList<string>? resets, string path) =>
+        throw Error("HarnessRunOverrideNotSupported", path, "This setting is construction-only.");
+
+    /// <summary>Combines two layers read by <see cref="ReadRun"/>; the higher one wins by each setting's Combine rule.</summary>
+    internal virtual object LayerRun(object lower, object higher, string lowerLayer, string higherLayer, string path) =>
+        throw Error("HarnessRunOverrideNotSupported", path, "This setting is construction-only.");
+
+    /// <summary>Applies a layer to the definition (the agent-level value) and returns the effective value.</summary>
+    internal virtual object ApplyRun(object layer, object definition, string path) =>
+        throw Error("HarnessRunOverrideNotSupported", path, "This setting is construction-only.");
+
+    /// <summary>Merges a construction document over a baseline: nested objects merge member by member, collections and middleware entries by identity.</summary>
+    internal JsonElement Merge(JsonElement baseline, JsonElement patch, string path)
     {
         var node = JsonNode.Parse(baseline.GetRawText());
-        MergeNode(ref node, patch, Schema, run, path);
+        MergeNode(ref node, patch, Schema, path);
         return JsonSerializer.SerializeToElement(node, HPDJsonContext.Default.JsonNode);
     }
 
-    private static void MergeNode(ref JsonNode? baseline, JsonElement patch, ConfigSchema schema, bool run, string path)
+    private static void MergeNode(ref JsonNode? baseline, JsonElement patch, ConfigSchema schema, string path)
     {
-        if (run && !schema.HasRunSettings)
-            throw Error("HarnessRunOverrideNotSupported", path, "This setting is construction-only.");
         if (patch.ValueKind == JsonValueKind.Null)
         {
             if (!schema.Nullable) throw Error("HarnessConfigInvalidValue", path, "This setting cannot be null.");
-            if (run && !schema.FullyOverridable) throw Error("HarnessRunOverrideNotSupported", path, "This section cannot be replaced per run.");
             baseline = null; return;
         }
         if (schema.Kind == ConfigKind.MiddlewareList)
         {
-            MergeMiddlewareEntries(ref baseline, patch, schema, run, path);
+            MergeMiddlewareEntries(ref baseline, patch, schema, path);
             return;
         }
         if (schema.Kind == ConfigKind.Object)
@@ -417,7 +449,7 @@ public abstract class ConfigContract
                     !schema.Properties.TryGetValue(property.Name, out var childSchema))
                     throw Error("HarnessConfigUnknownProperty", fieldPath, "Unknown setting; names are case-sensitive.");
                 var child = target[property.Name]?.DeepClone();
-                MergeNode(ref child, property.Value, childSchema, run, fieldPath);
+                MergeNode(ref child, property.Value, childSchema, fieldPath);
                 target[property.Name] = child;
             }
             baseline = target;
@@ -427,13 +459,12 @@ public abstract class ConfigContract
             if (schema.Kind == ConfigKind.Array && patch.ValueKind != JsonValueKind.Array ||
                 schema.Kind == ConfigKind.Dictionary && patch.ValueKind != JsonValueKind.Object)
                 throw Error("HarnessConfigInvalidType", path, "Invalid collection type.");
-            // Elements are complete replacements, not patches. Validate their full shape on decode.
+            // A construction document gives a collection whole; its elements are validated in full on decode.
             baseline = JsonNode.Parse(patch.GetRawText());
         }
     }
 
-    private static void MergeMiddlewareEntries(ref JsonNode? baseline, JsonElement patch,
-        ConfigSchema schema, bool run, string path)
+    private static void MergeMiddlewareEntries(ref JsonNode? baseline, JsonElement patch, ConfigSchema schema, string path)
     {
         if (patch.ValueKind != JsonValueKind.Array || baseline is not JsonArray target)
             throw Error("HarnessConfigInvalidType", path, "Expected a middleware entry array.");
@@ -442,31 +473,7 @@ public abstract class ConfigContract
         foreach (var entry in patch.EnumerateArray())
         {
             var entryPath = $"{path}[{index++}]";
-            if (entry.ValueKind != JsonValueKind.Object)
-                throw Error("HarnessConfigInvalidType", entryPath, "Expected a middleware entry object.");
-            string? name = null;
-            JsonElement? config = null;
-            var fields = new HashSet<string>(StringComparer.Ordinal);
-            foreach (var property in entry.EnumerateObject())
-            {
-                if (!fields.Add(property.Name))
-                    throw Error("HarnessConfigDuplicateProperty", entryPath + "." + property.Name, "Duplicate entry property.");
-                switch (property.Name)
-                {
-                    case "name" when property.Value.ValueKind == JsonValueKind.String:
-                        name = property.Value.GetString();
-                        break;
-                    case "config":
-                        config = property.Value;
-                        break;
-                    case "name":
-                        throw Error("HarnessConfigInvalidValue", entryPath + ".name", "Middleware identity must be a string.");
-                    default:
-                        throw Error("HarnessConfigUnknownProperty", entryPath + "." + property.Name, "Unknown middleware entry property.");
-                }
-            }
-            if (string.IsNullOrWhiteSpace(name))
-                throw Error("HarnessConfigInvalidValue", entryPath + ".name", "Middleware identity is required.");
+            var (name, config) = ReadMiddlewareEntry(entry, entryPath);
             if (!seen.Add(name))
                 throw Error("DuplicateMiddleware", entryPath + ".name", "Duplicate middleware identity.");
             if (schema.Properties is null || !schema.Properties.TryGetValue(name, out var settingsSchema))
@@ -478,109 +485,91 @@ public abstract class ConfigContract
                 throw Error("HarnessConfigInvalidValue", entryPath + ".name", "Middleware defaults do not contain exactly one matching identity.");
             if (config is not { } settings) continue;
             var current = matching[0]["config"]?.DeepClone();
-            MergeNode(ref current, settings, settingsSchema, run, entryPath + ".config");
+            MergeNode(ref current, settings, settingsSchema, entryPath + ".config");
             matching[0]["config"] = current;
         }
         baseline = target;
     }
 
-    /// <summary>Applies one run override. A reset restores <paramref name="definition"/>: the value the agent config, the harness declaration or the middleware registration gives, which is the library default where the definition gives none.</summary>
-    internal JsonElement ApplyRun(JsonElement baseline, JsonElement definition, RunOverride input, string path)
+    /// <summary>Reads one middleware entry of a harness configuration: its identity and optional configuration.</summary>
+    internal static (string Name, JsonElement? Config) ReadMiddlewareEntry(JsonElement entry, string entryPath)
     {
-        var patch = input.Config ?? JsonSerializer.SerializeToElement(new JsonObject(), HPDJsonContext.Default.JsonObject);
-        if (patch.ValueKind != JsonValueKind.Object) throw Error("HarnessConfigInvalidType", path + ".config", "Expected an object.");
-        var resets = input.Resets ?? [];
-        var parsed = resets.Select(pointer => (Pointer: pointer, Parts: ParsePointer(pointer, path + ".resets"))).ToArray();
-        var supplied = new List<string[]>();
-        void Collect(JsonElement value, string[] prefix, ConfigSchema? schema)
+        if (entry.ValueKind != JsonValueKind.Object)
+            throw Error("HarnessConfigInvalidType", entryPath, "Expected a middleware entry object.");
+        string? name = null;
+        JsonElement? config = null;
+        var fields = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var property in entry.EnumerateObject())
         {
-            if (schema?.Kind == ConfigKind.MiddlewareList && value.ValueKind == JsonValueKind.Array)
+            if (!fields.Add(property.Name))
+                throw Error("HarnessConfigDuplicateProperty", entryPath + "." + property.Name, "Duplicate entry property.");
+            switch (property.Name)
             {
-                foreach (var entry in value.EnumerateArray())
-                {
-                    if (entry.ValueKind != JsonValueKind.Object || !entry.TryGetProperty("name", out var nameValue) ||
-                        nameValue.ValueKind != JsonValueKind.String || string.IsNullOrEmpty(nameValue.GetString()))
-                    {
-                        supplied.Add(prefix);
-                        continue;
-                    }
-                    var name = nameValue.GetString()!;
-                    // An empty configuration patch supplies nothing, so it cannot overlap a reset.
-                    if (entry.TryGetProperty("config", out var config) &&
-                        (config.ValueKind != JsonValueKind.Object || config.EnumerateObject().Any()))
-                    {
-                        ConfigSchema? child = null;
-                        schema.Properties?.TryGetValue(name, out child);
-                        Collect(config, [.. prefix, name], child);
-                    }
-                }
-                return;
-            }
-            if (value.ValueKind != JsonValueKind.Object || !value.EnumerateObject().Any()) { supplied.Add(prefix); return; }
-            foreach (var property in value.EnumerateObject())
-            {
-                ConfigSchema? child = null;
-                schema?.Properties?.TryGetValue(property.Name, out child);
-                Collect(property.Value, [.. prefix, property.Name], child);
+                case "name" when property.Value.ValueKind == JsonValueKind.String:
+                    name = property.Value.GetString();
+                    break;
+                case "config":
+                    config = property.Value;
+                    break;
+                case "name":
+                    throw Error("HarnessConfigInvalidValue", entryPath + ".name", "Middleware identity must be a string.");
+                default:
+                    throw Error("HarnessConfigUnknownProperty", entryPath + "." + property.Name, "Unknown middleware entry property.");
             }
         }
-        if (patch.EnumerateObject().Any()) Collect(patch, [], Schema);
-        static bool Overlap(string[] first, string[] second) => first.Take(Math.Min(first.Length, second.Length))
-            .SequenceEqual(second.Take(Math.Min(first.Length, second.Length)), StringComparer.Ordinal);
-        for (var index = 0; index < parsed.Length; index++)
-        {
-            if (parsed.Take(index).Any(other => Overlap(other.Parts, parsed[index].Parts)) ||
-                supplied.Any(other => Overlap(other, parsed[index].Parts)))
-                throw Error("HarnessResetConflict", path + ".resets", "Reset and value targets must not overlap.");
-        }
-        JsonNode BuildReset(ConfigSchema schema, JsonElement defaults, string[] parts, int index)
-        {
-            if (schema.Kind == ConfigKind.MiddlewareList)
-            {
-                var name = parts[index];
-                if (schema.Properties is null || !schema.Properties.TryGetValue(name, out var child) ||
-                    defaults.ValueKind != JsonValueKind.Array)
-                    throw Error("HarnessResetInvalid", path + ".resets", "Reset must target a declared middleware setting.");
-                var matching = defaults.EnumerateArray().Where(item => item.ValueKind == JsonValueKind.Object &&
-                    item.TryGetProperty("name", out var identity) && identity.ValueKind == JsonValueKind.String &&
-                    string.Equals(identity.GetString(), name, StringComparison.Ordinal)).ToArray();
-                if (matching.Length != 1 || !matching[0].TryGetProperty("config", out var settings))
-                    throw Error("HarnessResetInvalid", path + ".resets", "Middleware library defaults are unavailable.");
-                JsonNode? value;
-                if (index == parts.Length - 1)
-                {
-                    if (!child.FullyOverridable) throw Error("HarnessRunOverrideNotSupported", path + ".resets", "Reset targets a construction-only setting.");
-                    value = JsonNode.Parse(settings.GetRawText());
-                }
-                else value = BuildReset(child, settings, parts, index + 1);
-                return new JsonArray(new JsonObject { ["name"] = name, ["config"] = value });
-            }
-            if (schema.Properties is null || !schema.Properties.TryGetValue(parts[index], out var property) ||
-                defaults.ValueKind != JsonValueKind.Object || !defaults.TryGetProperty(parts[index], out var defaultValue))
-                throw Error("HarnessResetInvalid", path + ".resets", "Reset must target a declared setting.");
-            JsonNode? result;
-            if (index == parts.Length - 1)
-            {
-                if (!property.FullyOverridable) throw Error("HarnessRunOverrideNotSupported", path + ".resets", "Reset targets a construction-only setting.");
-                result = JsonNode.Parse(defaultValue.GetRawText());
-            }
-            else result = BuildReset(property, defaultValue, parts, index + 1);
-            return new JsonObject { [parts[index]] = result };
-        }
-        foreach (var (_, parts) in parsed)
-        {
-            var resetPatch = BuildReset(Schema, definition, parts, 0);
-            baseline = Merge(baseline, JsonSerializer.SerializeToElement(resetPatch, HPDJsonContext.Default.JsonNode), true, path + ".config");
-        }
-        return Merge(baseline, patch, true, path + ".config");
+        if (string.IsNullOrWhiteSpace(name))
+            throw Error("HarnessConfigInvalidValue", entryPath + ".name", "Middleware identity is required.");
+        return (name, config);
     }
 
-    private static string[] ParsePointer(string pointer, string path)
+    /// <summary>
+    /// Writes one run layer as the object a generated overrides type reads: the <c>config</c> values, then <c>resets</c>.
+    /// A layer is an object; the member <c>resets</c> belongs to the pointers, not to the values.
+    /// </summary>
+    internal static JsonElement RunLayerJson(JsonElement? config, IReadOnlyList<string>? resets, string path)
     {
-        if (string.IsNullOrEmpty(pointer) || pointer[0] != '/' || pointer.Split('/').Skip(1).Any(part =>
-            System.Text.RegularExpressions.Regex.IsMatch(part, "~(?![01])")))
-            throw Error("HarnessResetInvalid", path, "Expected a non-root RFC 6901 pointer.");
-        return pointer[1..].Split('/').Select(part => part.Replace("~1", "/").Replace("~0", "~")).ToArray();
+        if (config is { } value && value.ValueKind != JsonValueKind.Object)
+            throw Error("HarnessConfigInvalidType", path, "Expected an object.");
+        return ConfigJson.Encode(writer =>
+        {
+            writer.WriteStartObject();
+            if (config is { } values)
+                foreach (var property in values.EnumerateObject())
+                {
+                    if (property.NameEquals("resets"))
+                        throw Error("HarnessConfigUnknownProperty", path + ".resets", "Unknown setting; names are case-sensitive.");
+                    property.WriteTo(writer);
+                }
+            if (resets is { Count: > 0 })
+            {
+                writer.WritePropertyName("resets");
+                writer.WriteStartArray();
+                foreach (var pointer in resets) writer.WriteStringValue(pointer);
+                writer.WriteEndArray();
+            }
+            writer.WriteEndObject();
+        });
+    }
+
+    /// <summary>
+    /// Reports a generated overrides error under the stable harness and middleware codes of the run-entry wire format,
+    /// which predate generated overrides. A Combine violation keeps its generated code.
+    /// </summary>
+    internal static AgentRunConfigurationException RunError(AgentRunConfigurationException error)
+    {
+        var code = error.Code switch
+        {
+            "override_unknown_member" => "HarnessConfigUnknownProperty",
+            "override_duplicate_member" => "HarnessConfigDuplicateProperty",
+            "override_invalid_type" => "HarnessConfigInvalidType",
+            "override_invalid_value" or "override_null_not_allowed" or "override_base_missing" => "HarnessConfigInvalidValue",
+            "override_not_overridable" or "override_member_not_readable" => "HarnessRunOverrideNotSupported",
+            "override_reset_conflict" => "HarnessResetConflict",
+            "override_reset_invalid" or "override_reset_unknown" => "HarnessResetInvalid",
+            _ => error.Code
+        };
+        return ReferenceEquals(code, error.Code) ? error
+            : new(code, error.Path, error.Message, error.ProviderKey, error.ExpectedType, error.ActualType, error.LineNumber, error.ColumnNumber, error);
     }
 
     internal static AgentRunConfigurationException Error(string code, string path, string message)
@@ -588,10 +577,14 @@ public abstract class ConfigContract
 }
 
 public sealed class ConfigContract<T>(Func<T> defaults, Func<JsonElement, T> read,
-    Func<T, JsonElement> write, ConfigSchema schema, Action<T>? validate = null) : ConfigContract where T : class
+    Func<T, JsonElement> write, ConfigSchema schema, Action<T>? validate = null,
+    Func<JsonElement, string, IConfigOverrides>? readRun = null,
+    Func<IConfigOverrides, IConfigOverrides, string, string, string, IConfigOverrides>? layerRun = null,
+    Func<IConfigOverrides, T, string, T>? applyRun = null) : ConfigContract where T : class
 {
     public override Type ConfigurationType => typeof(T);
     public override ConfigSchema Schema => schema;
+    public override bool SupportsRunOverrides => readRun is not null;
     public override bool HasValidator => validate is not null;
     public override object CreateDefaults() => defaults();
     public override JsonElement Encode(object value)
@@ -601,6 +594,24 @@ public sealed class ConfigContract<T>(Func<T> defaults, Func<JsonElement, T> rea
     }
     public override object Decode(JsonElement json) => read(json);
     public override void Validate(object value) => validate?.Invoke((T)value);
+    internal override object ReadRun(JsonElement? config, IReadOnlyList<string>? resets, string path)
+    {
+        if (readRun is null) return base.ReadRun(config, resets, path);
+        try { return readRun(RunLayerJson(config, resets, path), path); }
+        catch (AgentRunConfigurationException ex) { throw RunError(ex); }
+    }
+    internal override object LayerRun(object lower, object higher, string lowerLayer, string higherLayer, string path)
+    {
+        if (layerRun is null) return base.LayerRun(lower, higher, lowerLayer, higherLayer, path);
+        try { return layerRun((IConfigOverrides)lower, (IConfigOverrides)higher, lowerLayer, higherLayer, path); }
+        catch (AgentRunConfigurationException ex) { throw RunError(ex); }
+    }
+    internal override object ApplyRun(object layer, object definition, string path)
+    {
+        if (applyRun is null) return base.ApplyRun(layer, definition, path);
+        try { return applyRun((IConfigOverrides)layer, (T)definition, path); }
+        catch (AgentRunConfigurationException ex) { throw RunError(ex); }
+    }
     public override object CreateHandle(object agentToken, string owner, object value)
         => new ConfigHandle<T>(agentToken, owner, (T)value);
     internal override object CreateMiddlewareHandle(object agentToken, string identity, object value)
@@ -711,7 +722,7 @@ internal sealed class HarnessConfigurationCatalog(object token)
             contract.Validate(baseline);
             var libraryJson = contract.Encode(baseline);
             var agentJson = configured is not null ? contract.Encode(configured)
-                : document is { } json ? contract.Merge(libraryJson, json, false, path + ".config") : libraryJson;
+                : document is { } json ? contract.Merge(libraryJson, json, path + ".config") : libraryJson;
             var defaults = contract.Decode(agentJson);
             contract.Validate(defaults);
             var handle = contract.CreateMiddlewareHandle(token, definition.Identity, defaults);
@@ -748,7 +759,7 @@ internal sealed class HarnessConfigurationCatalog(object token)
         contract.Validate(baseline);
         var libraryJson = contract.Encode(baseline);
         var agentJson = configured is not null ? contract.Encode(configured)
-            : document is { } json ? contract.Merge(libraryJson, json, false, path + ".config") : libraryJson;
+            : document is { } json ? contract.Merge(libraryJson, json, path + ".config") : libraryJson;
         var defaults = contract.Decode(agentJson);
         contract.Validate(defaults);
         var entry = new HarnessConfigurationEntry(factory, baseline, defaults, agentJson,
@@ -791,15 +802,10 @@ internal sealed class HarnessConfigurationCatalog(object token)
                 throw ConfigContract.Error("DuplicateMiddleware", path + ".name", "Duplicate middleware override.");
             try
             {
+                // One layer per middleware: read through the generated overrides, apply to the agent-level value, validate the result.
                 var contract = entry.Definition.Contract;
-                var json = contract.ApplyRun(entry.AgentJson, entry.AgentJson, input, path);
-                object value;
-                try { value = contract.Decode(json); }
-                catch (Exception ex) when (ex is JsonException or FormatException or OverflowException or
-                    InvalidOperationException && ex is not AgentRunConfigurationException)
-                {
-                    throw ConfigContract.Error("HarnessConfigInvalidValue", path + ".config", "Value does not match the generated configuration contract.");
-                }
+                var layer = contract.ReadRun(input.Config, input.Resets, path + ".config");
+                var value = contract.ApplyRun(layer, entry.AgentDefaults, path + ".config");
                 contract.Validate(value);
                 values[input.Name] = value;
             }
@@ -820,10 +826,8 @@ internal sealed class HarnessConfigurationCatalog(object token)
             static pair => pair.Key,
             static pair => pair.Value.AgentDefaults,
             StringComparer.Ordinal).ToBuilder();
-        var effectiveJson = _entries.ToDictionary(
-            static pair => pair.Key,
-            static pair => pair.Value.AgentJson,
-            StringComparer.Ordinal);
+        // The combined run layers of each harness so far, and the entries that contributed them.
+        var combined = new Dictionary<string, (object Layer, List<string> Sources)>(StringComparer.Ordinal);
         var layers = inheritedLayers?
             .Select(static layer => layer.ToList())
             .ToList() ?? [];
@@ -869,23 +873,21 @@ internal sealed class HarnessConfigurationCatalog(object token)
 
                 try
                 {
-                    var json = entry.Factory.Configuration!.ApplyRun(
-                        effectiveJson[owner], entry.AgentJson, input, path);
-                    object value;
-                    try
+                    // Layers of one harness combine by each setting's rule (later layers win, appended lists extend, narrowed
+                    // lists keep what a lower layer set). The combined layer applies to the agent-level value, so a reset
+                    // restores the definition; the effective value is validated after every layer.
+                    var contract = entry.Factory.Configuration!;
+                    var read = contract.ReadRun(input.Config, input.Resets, path + ".config");
+                    if (combined.TryGetValue(owner, out var lower))
                     {
-                        value = entry.Factory.Configuration.Decode(json);
+                        var merged = contract.LayerRun(lower.Layer, read, string.Join(", ", lower.Sources), path, path + ".config");
+                        lower.Sources.Add(path);
+                        combined[owner] = (merged, lower.Sources);
                     }
-                    catch (Exception ex) when (ex is JsonException or FormatException or OverflowException or
-                        InvalidOperationException && ex is not AgentRunConfigurationException)
-                    {
-                        throw ConfigContract.Error(
-                            "HarnessConfigInvalidValue",
-                            path + ".config",
-                            "Value does not match the generated configuration contract.");
-                    }
-                    entry.Factory.Configuration.Validate(value);
-                    effectiveJson[owner] = json;
+                    else combined[owner] = (read, [path]);
+
+                    var value = contract.ApplyRun(combined[owner].Layer, entry.AgentDefaults, path + ".config");
+                    contract.Validate(value);
                     values[owner] = value;
                 }
                 catch (AgentRunConfigurationException ex)

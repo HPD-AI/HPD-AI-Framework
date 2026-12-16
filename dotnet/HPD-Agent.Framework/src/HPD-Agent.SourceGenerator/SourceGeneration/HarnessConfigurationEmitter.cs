@@ -159,7 +159,12 @@ internal static class HarnessConfigurationEmitter
             var fqn = TypeName(type); var codec = Name(type).Replace("global::HPD.Agent.Generated.", ""); var properties = Properties(type).Where(property => !Opaque(property)).ToList();
             sb.AppendLine("namespace HPD.Agent.Generated {");
             sb.AppendLine($"public static class {codec} {{");
-            sb.AppendLine($"public static readonly global::HPD.Agent.ConfigContract<{fqn}> Contract = new(() => new {fqn}(), json => Read(json, \"config\"), value => global::HPD.Agent.ConfigJson.Encode(writer => Write(writer, value)), {Schema(type, false)}{(type.AllInterfaces.Any(value => value.ToDisplayString() == "HPD.Agent.IConfigValidator") ? ", value => ((global::HPD.Agent.IConfigValidator)value).Validate()" : "")});");
+            // The overrides type exposes only what a run may change, so a locked setting is a compile error.
+            var patchable = overrides.Patchable(type);
+            var validator = type.AllInterfaces.Any(value => value.ToDisplayString() == "HPD.Agent.IConfigValidator") ? ", validate: value => ((global::HPD.Agent.IConfigValidator)value).Validate()" : "";
+            // A component with patchable settings carries the generated run-layer operations as delegates: no reflection, no boxing of the definition.
+            var runDelegates = patchable.Count == 0 ? "" : $", readRun: static (json, path) => {PatchName(type)}.FromJson(json, path), layerRun: static (lower, higher, lowerLayer, higherLayer, path) => {PatchName(type)}.Layer(({PatchName(type)})lower, ({PatchName(type)})higher, lowerLayer, higherLayer, path), applyRun: static (layer, definition, path) => (({PatchName(type)})layer).Apply(definition, path)";
+            sb.AppendLine($"public static readonly global::HPD.Agent.ConfigContract<{fqn}> Contract = new(() => new {fqn}(), json => Read(json, \"config\"), value => global::HPD.Agent.ConfigJson.Encode(writer => Write(writer, value)), {Schema(type)}{validator}{runDelegates});");
             sb.AppendLine($"public static {fqn} Read(global::System.Text.Json.JsonElement json, string path) {{");
             sb.AppendLine($"global::HPD.Agent.ConfigJson.Object(json, new string[] {{ {string.Join(", ", properties.Select(property => Quote(JsonName(property))))} }}, path);");
             sb.AppendLine($"return new {fqn} {{");
@@ -171,8 +176,6 @@ internal static class HarnessConfigurationEmitter
             foreach (var property in properties)
                 sb.AppendLine($"writer.WritePropertyName({Quote(JsonName(property))}); {Write(property.Type, "value.@" + property.Name)}");
             sb.AppendLine("writer.WriteEndObject(); } }"); sb.AppendLine("}");
-            // The overrides type exposes only what a run may change, so a locked setting is a compile error.
-            var patchable = overrides.Patchable(type);
             if (patchable.Count == 0) continue;
             var ns = type.ContainingNamespace.IsGlobalNamespace ? null : type.ContainingNamespace.ToDisplayString();
             if (ns is not null) sb.AppendLine($"namespace {ns} {{");
@@ -572,11 +575,11 @@ internal static class HarnessConfigurationEmitter
     }
 
     private static string PatchName(INamedTypeSymbol type) => "global::" + (type.ContainingNamespace.IsGlobalNamespace ? "" : type.ContainingNamespace.ToDisplayString() + ".") + type.Name + "Overrides";
-    private static string Schema(ITypeSymbol input, bool run)
+    private static string Schema(ITypeSymbol input)
     {
         var type = Underlying(input); var kind = type.ToDisplayString() == "System.Text.Json.JsonElement" || Whole(type) ? "Json" : Leaf(type) ? "Scalar" : Array(type) ? "Array" : Dictionary(type) ? "Dictionary" : "Object";
-        var extra = kind == "Object" ? ", new global::System.Collections.Generic.Dictionary<string, global::HPD.Agent.ConfigSchema> { " + string.Join(", ", Properties((INamedTypeSymbol)type).Where(property => !Opaque(property)).Select(property => $"[{Quote(JsonName(property))}] = {Schema(property.Type, run || Run(property))}")) + " }" : "";
-        return $"new global::HPD.Agent.ConfigSchema(global::HPD.Agent.ConfigKind.{kind}, {run.ToString().ToLowerInvariant()}, {IsNullable(input).ToString().ToLowerInvariant()}{extra})";
+        var extra = kind == "Object" ? ", new global::System.Collections.Generic.Dictionary<string, global::HPD.Agent.ConfigSchema> { " + string.Join(", ", Properties((INamedTypeSymbol)type).Where(property => !Opaque(property)).Select(property => $"[{Quote(JsonName(property))}] = {Schema(property.Type)}")) + " }" : "";
+        return $"new global::HPD.Agent.ConfigSchema(global::HPD.Agent.ConfigKind.{kind}, {IsNullable(input).ToString().ToLowerInvariant()}{extra})";
     }
     private static string Read(ITypeSymbol input, string json, string path)
     {
