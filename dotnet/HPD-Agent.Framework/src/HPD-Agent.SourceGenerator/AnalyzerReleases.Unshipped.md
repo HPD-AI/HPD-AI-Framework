@@ -20,6 +20,7 @@ HPDINP006 | HPD.Agent.Serialization | Error | Agent input manifest closure valid
 HPDP016 | HPD.Provider | Warning | Application provider exclusion validation
 HPDP017 | HPD.Provider | Error | Application provider manifest validation
 HPDSKILL019 | HPD.Agent.Skills | Error | Skill model-name validation
+HPDCFG007 | HPD.Configuration | Error | Invalid run-overridable settings record
 
 ### Removed Rules
 

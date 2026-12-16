@@ -6,9 +6,27 @@ using HPD.Agent.Middleware;
 
 namespace HPD.Agent;
 
+/// <summary>How two override layers combine the value of one run-overridable setting.</summary>
+public enum Combine
+{
+    /// <summary>The higher layer's value replaces the lower one; nested records merge member by member.</summary>
+    Replace,
+    /// <summary>The higher layer's items follow the lower layer's; strings are joined by a newline.</summary>
+    Append,
+    /// <summary>The higher layer gives the whole list and must keep every item of the lower one.</summary>
+    Narrow,
+    /// <summary>The higher layer gives the whole list and every item must be in the lower one.</summary>
+    Subset
+}
+
 /// <summary>Allows this setting (or complete immutable section) to vary per execution.</summary>
+/// <param name="combine">How two layers combine this setting's value.</param>
 [AttributeUsage(AttributeTargets.Property)]
-public sealed class RunOverridableAttribute : Attribute;
+public sealed class RunOverridableAttribute(Combine combine = Combine.Replace) : Attribute
+{
+    /// <summary>Gets how two layers combine this setting's value.</summary>
+    public Combine Combine { get; } = combine;
+}
 
 /// <summary>Generated assembly evidence for a verified immutable configuration contract.</summary>
 [AttributeUsage(AttributeTargets.Assembly, AllowMultiple = true)]

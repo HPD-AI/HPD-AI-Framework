@@ -38,6 +38,33 @@ internal static class HarnessConfigurationEmitter
         return result;
     }
     private static bool Run(IPropertySymbol property) => property.GetAttributes().Any(attribute => attribute.AttributeClass?.ToDisplayString() == "HPD.Agent.RunOverridableAttribute");
+    /// <summary>The <c>Combine</c> rule of a property: 0 Replace, 1 Append, 2 Narrow, 3 Subset.</summary>
+    private static int CombineOf(IPropertySymbol property)
+    {
+        var attribute = property.GetAttributes().FirstOrDefault(value => value.AttributeClass?.ToDisplayString() == "HPD.Agent.RunOverridableAttribute");
+        return attribute is { ConstructorArguments: { Length: 1 } arguments } && arguments[0].Value is int rule ? rule : 0;
+    }
+    private static readonly string[] CombineNames = { "Replace", "Append", "Narrow", "Subset" };
+
+    /// <summary>Finds the records of an assembly that declare a run-overridable setting themselves.</summary>
+    internal static List<INamedTypeSymbol> DiscoverRoots(IAssemblySymbol assembly)
+    {
+        var result = new List<INamedTypeSymbol>();
+        void Walk(INamespaceOrTypeSymbol container)
+        {
+            foreach (var member in container.GetMembers().OrderBy(value => value.Name, StringComparer.Ordinal))
+            {
+                if (member is INamespaceSymbol child) Walk(child);
+                else if (member is INamedTypeSymbol type)
+                {
+                    if (type.IsRecord && !type.IsValueType && type.GetMembers().OfType<IPropertySymbol>().Any(Run)) result.Add(type);
+                    Walk(type);
+                }
+            }
+        }
+        Walk(assembly.GlobalNamespace);
+        return result;
+    }
     private static bool Array(ITypeSymbol type) => type is INamedTypeSymbol named && named.OriginalDefinition.ToDisplayString() == "System.Collections.Immutable.ImmutableArray<T>";
     private static bool Dictionary(ITypeSymbol type) => type is INamedTypeSymbol named && named.OriginalDefinition.ToDisplayString() == "System.Collections.Immutable.ImmutableDictionary<TKey, TValue>" && named.TypeArguments[0].SpecialType == SpecialType.System_String;
     private static bool Nullable(ITypeSymbol type) => type is INamedTypeSymbol named && named.OriginalDefinition.SpecialType == SpecialType.System_Nullable_T;
@@ -77,6 +104,14 @@ internal static class HarnessConfigurationEmitter
                     return $"'{record}.{property.Name}' must be a public init-only setting";
                 var error = Check(property.Type);
                 if (error is not null) return error;
+                if (Run(property))
+                {
+                    if (property.Name == "Resets") return $"'{record}.{property.Name}' collides with the generated Resets member of its overrides type";
+                    var rule = CombineOf(property); var propertyType = Underlying(property.Type);
+                    var valid = rule == 0 || (rule == 1 && (Array(propertyType) || propertyType.SpecialType == SpecialType.System_String)) || (rule is 2 or 3 && Array(propertyType));
+                    if (!valid)
+                        return $"'{record}.{property.Name}' uses Combine.{CombineNames[Math.Min(Math.Max(rule, 0), 3)]}, which is valid only on {(rule == 1 ? "ImmutableArray<T> or string" : "ImmutableArray<T>")} settings";
+                }
             }
             visiting.Remove(record); return null;
         }
@@ -128,6 +163,7 @@ internal static class HarnessConfigurationEmitter
             if (ns is not null) sb.AppendLine($"namespace {ns} {{");
             sb.AppendLine($"public sealed class {type.Name}Overrides : global::HPD.Agent.IConfigOverrides {{");
             sb.AppendLine($"public global::System.Type ConfigurationType => typeof({fqn});");
+            sb.AppendLine("public global::System.Collections.Immutable.ImmutableArray<string> Resets { get; init; } = global::System.Collections.Immutable.ImmutableArray<string>.Empty;");
             foreach (var property in patchable)
             {
                 var propType = Underlying(property.Type);
@@ -143,9 +179,151 @@ internal static class HarnessConfigurationEmitter
                     : Write(property.Type, value);
                 sb.AppendLine($"if (this.@{property.Name}.IsSpecified) {{ writer.WritePropertyName({Quote(JsonName(property))}); {write} }}");
             }
-            sb.AppendLine("writer.WriteEndObject(); }); }"); if (ns is not null) sb.AppendLine("}");
+            sb.AppendLine("if (!this.Resets.IsDefaultOrEmpty) { writer.WritePropertyName(\"resets\"); writer.WriteStartArray(); foreach (var reset in this.Resets) writer.WriteStringValue(reset); writer.WriteEndArray(); }");
+            sb.AppendLine("writer.WriteEndObject(); });");
+            EmitLayering(sb, type, patchable);
+            sb.AppendLine("}"); if (ns is not null) sb.AppendLine("}");
         }
         return sb.ToString();
+    }
+
+    private static bool IsNested(IPropertySymbol property) { var type = Underlying(property.Type); return !Leaf(type) && !Array(type) && !Dictionary(type); }
+
+    /// <summary>Emits Normalize, Validate, Apply and Layer for one overrides type.</summary>
+    private static void EmitLayering(StringBuilder sb, INamedTypeSymbol type, List<IPropertySymbol> patchable)
+    {
+        var self = type.Name + "Overrides"; var fqn = TypeName(type);
+        const string support = "global::HPD.Agent.ConfigOverrideSupport";
+        const string hidden = "[global::System.ComponentModel.EditorBrowsable(global::System.ComponentModel.EditorBrowsableState.Never)] ";
+        string Error(string code, string path, string message) => $"throw {support}.Error({Quote(code)}, {path}, {message});";
+        // Whether the type has a public parameterless constructor (a nested overrides base for a null definition value).
+        bool HasDefaultConstructor(ITypeSymbol value) => value is INamedTypeSymbol named && named.InstanceConstructors.Any(ctor => ctor.DeclaredAccessibility == Accessibility.Public && ctor.Parameters.Length == 0);
+
+        // Names a reset pointer may target, resolved without allocating overrides.
+        sb.AppendLine(hidden + "public static bool CanReset(string[] segments, int index) { if (index >= segments.Length) return false; switch (segments[index]) {");
+        foreach (var property in patchable)
+        {
+            var nested = IsNested(property);
+            sb.AppendLine($"case {Quote(JsonName(property))}: return index == segments.Length - 1{(nested ? $" || {PatchName((INamedTypeSymbol)Underlying(property.Type))}.CanReset(segments, index + 1)" : "")};");
+        }
+        sb.AppendLine("default: return false; } }");
+
+        // HasValues: whether the layer gives any value (resets alone do not count).
+        sb.AppendLine(hidden + "public bool HasValues() {");
+        foreach (var property in patchable)
+            sb.AppendLine($"if (this.@{property.Name}.IsSpecified{(IsNested(property) ? $" && (this.@{property.Name}.Value is null || this.@{property.Name}.Value.HasValues())" : "")}) return true;");
+        sb.AppendLine("return false; }");
+
+        // Normalize: validate pointers and move nested pointers into the nested overrides, so every object holds direct pointers only.
+        sb.AppendLine(hidden + $"public {self} Normalize(string path = \"overrides\", global::System.Collections.Immutable.ImmutableArray<string> extraResets = default) {{");
+        sb.AppendLine("var direct = new global::System.Collections.Generic.List<string>(); var deep = new global::System.Collections.Generic.Dictionary<string, global::System.Collections.Generic.List<string>>(global::System.StringComparer.Ordinal);");
+        sb.AppendLine($"foreach (var pointer in {support}.MergeResets(this.Resets, extraResets)) {{");
+        sb.AppendLine($"var segments = {support}.Pointer(pointer, path);");
+        sb.AppendLine($"if (!CanReset(segments, 0)) {Error("override_reset_unknown", "path + \".resets\"", "$\"{path}.resets: '{pointer}' does not name a run-overridable setting.\"")};");
+        sb.AppendLine("if (segments.Length == 1) { if (!direct.Contains(pointer)) direct.Add(pointer); }");
+        sb.AppendLine("else { if (!deep.TryGetValue(segments[0], out var list)) deep[segments[0]] = list = new(); list.Add(pointer.Substring(pointer.IndexOf('/', 1))); } }");
+        foreach (var property in patchable.Where(IsNested))
+        {
+            var name = property.Name; var json = Quote(JsonName(property)); var patch = PatchName((INamedTypeSymbol)Underlying(property.Type)) + (IsNullable(property.Type) ? "?" : "");
+            var plain = PatchName((INamedTypeSymbol)Underlying(property.Type));
+            sb.AppendLine($"global::HPD.Agent.OverrideValue<{patch}> v_{name} = this.@{name};");
+            sb.AppendLine($"if (deep.TryGetValue({json}, out var deep_{name}) && !direct.Contains(\"/\" + {json})) {{");
+            sb.AppendLine($"if (v_{name}.IsSpecified && v_{name}.Value is null) {Error("override_reset_conflict", $"path + \".\" + {json}", $"$\"{{path}}.\" + {json} + \" is set to null and has a nested reset in the same layer.\"")};");
+            sb.AppendLine($"var current_{name} = v_{name}.IsSpecified ? v_{name}.Value! : new {plain}(); v_{name} = current_{name}.Normalize(path + \".\" + {json}, global::System.Collections.Immutable.ImmutableArray.CreateRange(deep_{name})); }}");
+            sb.AppendLine($"else if (v_{name}.IsSpecified && v_{name}.Value is not null) v_{name} = v_{name}.Value.Normalize(path + \".\" + {json});");
+        }
+        sb.AppendLine($"return new {self} {{ Resets = global::System.Collections.Immutable.ImmutableArray.CreateRange(direct),");
+        foreach (var property in patchable) sb.AppendLine($"@{property.Name} = {(IsNested(property) ? "v_" + property.Name : "this.@" + property.Name)},");
+        sb.AppendLine("}; }");
+
+        // Validate
+        sb.AppendLine("/// <summary>Validates one layer as supplied: pointers, reset/value conflicts and nulls.</summary>");
+        sb.AppendLine("public void Validate(string path = \"overrides\") { var layer = Normalize(path);");
+        foreach (var property in patchable)
+        {
+            var name = property.Name; var json = Quote(JsonName(property)); var nested = IsNested(property);
+            sb.AppendLine($"if (layer.@{name}.IsSpecified) {{");
+            sb.AppendLine($"if ({support}.HasReset(layer.Resets, \"/\" + {json}){(nested ? $" && (layer.@{name}.Value is null || layer.@{name}.Value.HasValues())" : "")}) {Error("override_reset_conflict", $"path + \".\" + {json}", $"$\"{{path}}.\" + {json} + \" is both given a value and reset in the same layer.\"")};");
+            if (!IsNullable(property.Type) && (nested || Underlying(property.Type).IsReferenceType))
+                sb.AppendLine($"if ((object?)layer.@{name}.Value is null) {Error("override_null_not_allowed", $"path + \".\" + {json}", $"$\"{{path}}.\" + {json} + \" cannot be null.\"")};");
+            if (nested) sb.AppendLine($"if (layer.@{name}.Value is not null) layer.@{name}.Value.Validate(path + \".\" + {json});");
+            sb.AppendLine("}");
+        }
+        sb.AppendLine("}");
+
+        // Apply
+        sb.AppendLine($"/// <summary>Returns the effective settings: this layer's values combined with <paramref name=\"definition\"/>.</summary>");
+        sb.AppendLine($"public {fqn} Apply({fqn} definition, string path = \"overrides\") {{");
+        sb.AppendLine("if (definition is null) throw new global::System.ArgumentNullException(nameof(definition)); var layer = Normalize(path); var result = definition;");
+        foreach (var property in patchable)
+        {
+            var name = property.Name; var json = Quote(JsonName(property)); var rule = CombineOf(property); var nested = IsNested(property);
+            var member = $"path + \".\" + {json}";
+            sb.AppendLine($"if (layer.@{name}.IsSpecified) {{");
+            if (nested)
+            {
+                var underlying = Underlying(property.Type);
+                sb.AppendLine($"var patch = layer.@{name}.Value;");
+                sb.AppendLine("if (patch is null) {");
+                sb.AppendLine(IsNullable(property.Type) ? $"result = result with {{ @{name} = null }};" : Error("override_null_not_allowed", member, $"$\"{{path}}.\" + {json} + \" cannot be null.\""));
+                sb.AppendLine("}");
+                if (IsNullable(property.Type))
+                {
+                    sb.AppendLine($"else if (definition.@{name} is null) {{ if (patch.HasValues()) {(HasDefaultConstructor(underlying) ? $"result = result with {{ @{name} = patch.Apply(new {TypeName(underlying)}(), {member}) }};" : Error("override_base_missing", member, $"$\"{{path}}.\" + {json} + \" is not set in the definition and has no default to apply to.\"")) }; }}");
+                    sb.AppendLine($"else result = result with {{ @{name} = patch.Apply(definition.@{name}, {member}) }};");
+                }
+                else sb.AppendLine($"else result = result with {{ @{name} = patch.Apply(definition.@{name}, {member}) }};");
+            }
+            else
+            {
+                var value = $"layer.@{name}.Value";
+                if (!IsNullable(property.Type) && Underlying(property.Type).IsReferenceType)
+                    sb.AppendLine($"if ((object?){value} is null) {Error("override_null_not_allowed", member, $"$\"{{path}}.\" + {json} + \" cannot be null.\"")};");
+                var expression = rule switch
+                {
+                    1 when Array(Underlying(property.Type)) => $"{support}.AppendArray(definition.@{name}, {value})",
+                    1 => $"{support}.AppendString(definition.@{name}, {value})!",
+                    2 => $"{support}.Narrow(definition.@{name}, {value}, {member}, \"the definition\", \"the run overrides\")",
+                    3 => $"{support}.Subset(definition.@{name}, {value}, {member}, \"the definition\", \"the run overrides\")",
+                    _ => value
+                };
+                sb.AppendLine($"result = result with {{ @{name} = {expression} }};");
+            }
+            sb.AppendLine("}");
+        }
+        sb.AppendLine("return result; }");
+
+        // Layer
+        sb.AppendLine($"/// <summary>Combines two run layers into one; <paramref name=\"higher\"/> wins by each setting's rule, and its resets are kept.</summary>");
+        sb.AppendLine($"public static {self} Layer({self} lower, {self} higher, string lowerLayer = \"the lower layer\", string higherLayer = \"the higher layer\", string path = \"overrides\") {{");
+        sb.AppendLine("if (lower is null) throw new global::System.ArgumentNullException(nameof(lower)); if (higher is null) throw new global::System.ArgumentNullException(nameof(higher));");
+        sb.AppendLine("lower = lower.Normalize(path); higher = higher.Normalize(path);");
+        foreach (var property in patchable)
+        {
+            var name = property.Name; var json = Quote(JsonName(property)); var rule = CombineOf(property); var nested = IsNested(property);
+            var member = $"path + \".\" + {json}";
+            var patch = nested ? PatchName((INamedTypeSymbol)Underlying(property.Type)) + (IsNullable(property.Type) ? "?" : "") : TypeName(property.Type);
+            sb.AppendLine($"global::HPD.Agent.OverrideValue<{patch}> v_{name} = {support}.HasReset(higher.Resets, \"/\" + {json}) ? default : lower.@{name};");
+            sb.AppendLine($"if (higher.@{name}.IsSpecified) {{");
+            if (nested)
+                sb.AppendLine($"if (!v_{name}.IsSpecified || v_{name}.Value is null || higher.@{name}.Value is null) v_{name} = higher.@{name}; else v_{name} = {PatchName((INamedTypeSymbol)Underlying(property.Type))}.Layer(v_{name}.Value, higher.@{name}.Value, lowerLayer, higherLayer, {member});");
+            else
+            {
+                var combined = rule switch
+                {
+                    1 when Array(Underlying(property.Type)) => $"{support}.AppendArray(v_{name}.Value, higher.@{name}.Value)",
+                    1 => $"{support}.AppendString(v_{name}.Value, higher.@{name}.Value)!",
+                    2 => $"{support}.Narrow(v_{name}.Value, higher.@{name}.Value, {member}, lowerLayer, higherLayer)",
+                    3 => $"{support}.Subset(v_{name}.Value, higher.@{name}.Value, {member}, lowerLayer, higherLayer)",
+                    _ => $"higher.@{name}.Value"
+                };
+                sb.AppendLine($"v_{name} = v_{name}.IsSpecified ? {combined} : higher.@{name};");
+            }
+            sb.AppendLine("}");
+        }
+        sb.AppendLine($"return new {self} {{ Resets = {support}.MergeResets(lower.Resets, higher.Resets),");
+        foreach (var property in patchable) sb.AppendLine($"@{property.Name} = v_{property.Name},");
+        sb.AppendLine("}; }");
     }
     internal static string MiddlewareDefinitionName(string middlewareTypeName) =>
         // Encode the complete type name so distinct middleware cannot collide.

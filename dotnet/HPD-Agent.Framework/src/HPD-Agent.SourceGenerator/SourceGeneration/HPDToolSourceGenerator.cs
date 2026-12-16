@@ -532,6 +532,18 @@ public class HPDToolSourceGenerator : IIncrementalGenerator
                 SymbolEqualityComparer.Default.Equals(settings.ContainingAssembly, compilation.Assembly) &&
                 !settingsRoots.Any(type => SymbolEqualityComparer.Default.Equals(type, settings)))
                 settingsRoots.Add(settings);
+        // Agent-side settings records declare their run-overridable members once; any record in this assembly
+        // that marks a property is a root in its own right, with or without a harness.
+        foreach (var record in HarnessConfigurationEmitter.DiscoverRoots(compilation.Assembly))
+        {
+            if (settingsRoots.Any(type => SymbolEqualityComparer.Default.Equals(type, record))) continue;
+            var invalid = HarnessConfigurationEmitter.Validate(record, compilation.Assembly);
+            if (invalid is not null)
+                context.ReportDiagnostic(Diagnostic.Create(new DiagnosticDescriptor("HPDCFG007", "Invalid run-overridable settings record",
+                    "Settings record '{0}' declares [RunOverridable] members but is invalid: {1}", "HPD.Configuration", DiagnosticSeverity.Error, true),
+                    record.Locations.FirstOrDefault(), record.ToDisplayString(), invalid));
+            else settingsRoots.Add(record);
+        }
         if (settingsRoots.Count > 0)
             context.AddSource("HPD.Agent.Generated.HarnessSettings.g.cs", HarnessConfigurationEmitter.Generate(settingsRoots, compilation.Assembly));
 

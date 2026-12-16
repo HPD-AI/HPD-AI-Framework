@@ -1,0 +1,330 @@
+using System.Collections.Immutable;
+using System.Linq;
+using System.Reflection;
+using System.Runtime.Loader;
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
+using Xunit;
+
+namespace HPD.Agent.Tests.SourceGenerator;
+
+/// <summary>Compiles snippets through the generator, loads the result, and runs the generated Apply/Layer/Validate code.</summary>
+public class RunOverridesLayeringTests
+{
+    private const string Settings = """
+        using System.Collections.Immutable;
+        using HPD.Agent;
+        namespace Ns;
+        public sealed record Paging { public int Size { get; init; } = 10; public int Max { get; init; } = 100; }
+        public sealed record Settings
+        {
+            [RunOverridable] public int Rows { get; init; } = 100;
+            [RunOverridable] public string? Note { get; init; }
+            [RunOverridable] public string Name { get; init; } = "base";
+            [RunOverridable(Combine.Append)] public string Prompt { get; init; } = "";
+            [RunOverridable(Combine.Append)] public ImmutableArray<string> Tags { get; init; } = ImmutableArray<string>.Empty;
+            [RunOverridable(Combine.Narrow)] public ImmutableArray<string> Deny { get; init; } = ImmutableArray.Create("shell");
+            [RunOverridable(Combine.Subset)] public ImmutableArray<string> Allow { get; init; } = ImmutableArray.Create("a", "b");
+            [RunOverridable] public Paging Paging { get; init; } = new();
+            [RunOverridable] public Paging? Extra { get; init; }
+            public string Locked { get; init; } = "locked";
+        }
+        public static class Probe
+        {
+            public static string Try(System.Func<string> action)
+            {
+                try { return action(); }
+                catch (AgentRunConfigurationException ex) { return ex.Code + "|" + ex.Message; }
+            }
+            public static string Join(ImmutableArray<string> items) => string.Join(",", items);
+            public static string Describe(Settings s) => $"{s.Rows}/{s.Note}/{s.Name}/{s.Prompt}/{Join(s.Tags)}/{Join(s.Deny)}/{Join(s.Allow)}/{s.Paging.Size}/{s.Paging.Max}/{s.Extra?.Size}";
+        """;
+
+    private static (string Generated, ImmutableArray<Diagnostic> Diagnostics, Assembly? Assembly, ImmutableArray<Diagnostic> Errors) Compile(string source)
+    {
+        var parseOptions = CSharpParseOptions.Default.WithLanguageVersion(LanguageVersion.Latest);
+        var references = AppDomain.CurrentDomain.GetAssemblies()
+            .Where(a => !a.IsDynamic && !string.IsNullOrEmpty(a.Location))
+            .Select(a => (MetadataReference)MetadataReference.CreateFromFile(a.Location)).ToArray();
+        var compilation = CSharpCompilation.Create("OverridesAssembly" + Guid.NewGuid().ToString("N"),
+            new[] { CSharpSyntaxTree.ParseText(source, parseOptions) }, references,
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, nullableContextOptions: NullableContextOptions.Enable));
+        CSharpGeneratorDriver.Create(new ISourceGenerator[] { new global::HPDToolSourceGenerator().AsSourceGenerator() }, parseOptions: parseOptions)
+            .RunGeneratorsAndUpdateCompilation(compilation, out var output, out var diagnostics);
+        var generated = string.Join("\n", output.SyntaxTrees.Where(tree => tree.FilePath.Contains("g.cs")).Select(tree => tree.GetText().ToString()));
+        var errors = output.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error).ToImmutableArray();
+        if (!errors.IsEmpty || diagnostics.Any(d => d.Severity == DiagnosticSeverity.Error)) return (generated, diagnostics, null, errors);
+        using var stream = new MemoryStream();
+        var emit = output.Emit(stream);
+        Assert.True(emit.Success, string.Join("\n", emit.Diagnostics));
+        stream.Position = 0;
+        return (generated, diagnostics, AssemblyLoadContext.Default.LoadFromStream(stream), errors);
+    }
+
+    /// <summary>Runs <c>Ns.Probe.Run()</c> from a snippet whose Probe class body is <paramref name="body"/>.</summary>
+    private static string Run(string body, string settings = Settings)
+    {
+        var (_, diagnostics, assembly, errors) = Compile(settings + "\n" + body + "\n}");
+        Assert.True(assembly is not null, string.Join("\n", diagnostics.Concat(errors).Select(d => d.Id + ": " + d.GetMessage() + " @ " + (d.Location.SourceTree?.GetText().Lines[d.Location.GetLineSpan().StartLinePosition.Line] ?? default))));
+        return (string)assembly!.GetType("Ns.Probe")!.GetMethod("Run")!.Invoke(null, null)!;
+    }
+
+    [Fact]
+    public void Replace_HigherLayerWins_AndNestedRecordsMergeMemberByMember()
+    {
+        var result = Run("""
+            public static string Run()
+            {
+                var lower = new SettingsOverrides { Rows = 5, Paging = new PagingOverrides { Size = 20, Max = 200 } };
+                var higher = new SettingsOverrides { Rows = 7, Paging = new PagingOverrides { Size = 30 } };
+                var layered = SettingsOverrides.Layer(lower, higher);
+                var applied = layered.Apply(new Settings());
+                return $"{applied.Rows} {applied.Paging.Size} {applied.Paging.Max} {applied.Locked} {applied.Name}";
+            }
+            """);
+        Assert.Equal("7 30 200 locked base", result);
+    }
+
+    [Fact]
+    public void Append_JoinsStringsWithNewlineAndConcatenatesArrays_InLayerAndApply()
+    {
+        var result = Run("""
+            public static string Run()
+            {
+                var lower = new SettingsOverrides { Prompt = "one", Tags = ImmutableArray.Create("x") };
+                var higher = new SettingsOverrides { Prompt = "two", Tags = ImmutableArray.Create("y") };
+                var layered = SettingsOverrides.Layer(lower, higher);
+                var applied = layered.Apply(new Settings { Prompt = "zero", Tags = ImmutableArray.Create("w") });
+                return applied.Prompt.Replace("\n", "|") + " " + Join(applied.Tags) + " " + Join(layered.Tags.Value);
+            }
+            """);
+        Assert.Equal("zero|one|two w,x,y x,y", result);
+    }
+
+    [Fact]
+    public void Narrow_KeepsEveryLowerItem_AndNamesTheDroppedItemAndLayers()
+    {
+        var result = Run("""
+            public static string Run()
+            {
+                var kept = SettingsOverrides.Layer(new SettingsOverrides { Deny = ImmutableArray.Create("a") }, new SettingsOverrides { Deny = ImmutableArray.Create("a", "b") });
+                var dropped = Try(() => { SettingsOverrides.Layer(new SettingsOverrides { Deny = ImmutableArray.Create("a", "b") }, new SettingsOverrides { Deny = ImmutableArray.Create("a") }, "workflowRunConfigs[0]", "workflowRunConfigs[1]"); return "no error"; });
+                var againstDefinition = Try(() => { new SettingsOverrides { Deny = ImmutableArray<string>.Empty }.Apply(new Settings()); return "no error"; });
+                var widened = new SettingsOverrides { Deny = ImmutableArray.Create("shell", "net") }.Apply(new Settings());
+                return Join(kept.Deny.Value) + "\n" + dropped + "\n" + againstDefinition + "\n" + Join(widened.Deny);
+            }
+            """);
+        var lines = result.Split('\n');
+        Assert.Equal("a,b", lines[0]);
+        Assert.Equal("override_narrow_violation|overrides.deny would drop \"b\" set by workflowRunConfigs[0]; workflowRunConfigs[1] must keep it.", lines[1]);
+        Assert.StartsWith("override_narrow_violation|overrides.deny would drop \"shell\" set by the definition", lines[2]);
+        Assert.Equal("shell,net", lines[3]);
+    }
+
+    [Fact]
+    public void Subset_AddsNothing_AndNamesTheAddedItemAndLayers()
+    {
+        var result = Run("""
+            public static string Run()
+            {
+                var dropped = SettingsOverrides.Layer(new SettingsOverrides { Allow = ImmutableArray.Create("a", "b") }, new SettingsOverrides { Allow = ImmutableArray.Create("a") });
+                var added = Try(() => { SettingsOverrides.Layer(new SettingsOverrides { Allow = ImmutableArray.Create("a") }, new SettingsOverrides { Allow = ImmutableArray.Create("a", "c") }, "shared entry", "exact entry"); return "no error"; });
+                var againstDefinition = Try(() => { new SettingsOverrides { Allow = ImmutableArray.Create("z") }.Apply(new Settings(), "run"); return "no error"; });
+                return Join(dropped.Allow.Value) + "\n" + added + "\n" + againstDefinition + "\n" + Join(new SettingsOverrides { Allow = ImmutableArray.Create("b") }.Apply(new Settings()).Allow);
+            }
+            """);
+        var lines = result.Split('\n');
+        Assert.Equal("a", lines[0]);
+        Assert.Equal("override_subset_violation|overrides.allow would add \"c\", which shared entry does not allow; exact entry cannot add it.", lines[1]);
+        Assert.StartsWith("override_subset_violation|run.allow would add \"z\", which the definition does not allow", lines[2]);
+        Assert.Equal("b", lines[3]);
+    }
+
+    [Fact]
+    public void Validate_RefusesRootUnknownAndNonPatchableResets_WithTheFullPath()
+    {
+        var result = Run("""
+            public static string Run()
+            {
+                string Check(params string[] resets) => Try(() => { new SettingsOverrides { Resets = ImmutableArray.Create(resets) }.Validate("run.settings"); return "ok"; });
+                return string.Join("\n", Check(""), Check("rows"), Check("/locked"), Check("/missing"), Check("/paging/nope"), Check("/rows/deeper"), Check("/rows", "/paging/size", "/Name".Replace("N", "n")));
+            }
+            """).Split('\n');
+        Assert.StartsWith("override_reset_invalid|", result[0]); Assert.Contains("run.settings.resets", result[0]);
+        Assert.StartsWith("override_reset_invalid|", result[1]);
+        Assert.StartsWith("override_reset_unknown|run.settings.resets: '/locked' does not name", result[2]);
+        Assert.StartsWith("override_reset_unknown|", result[3]);
+        Assert.StartsWith("override_reset_unknown|", result[4]);
+        Assert.StartsWith("override_reset_unknown|", result[5]);
+        Assert.Equal("ok", result[6]);
+    }
+
+    [Fact]
+    public void Validate_RefusesAResetAndAValueForTheSameMemberOrAnAncestorAndDescendant()
+    {
+        var result = Run("""
+            public static string Run()
+            {
+                string Check(SettingsOverrides layer) => Try(() => { layer.Validate(); return "ok"; });
+                return string.Join("\n",
+                    Check(new SettingsOverrides { Rows = 1, Resets = ImmutableArray.Create("/rows") }),
+                    Check(new SettingsOverrides { Paging = new PagingOverrides { Size = 1 }, Resets = ImmutableArray.Create("/paging") }),
+                    Check(new SettingsOverrides { Paging = new PagingOverrides { Size = 1 }, Resets = ImmutableArray.Create("/paging/size") }),
+                    Check(new SettingsOverrides { Extra = null, Resets = ImmutableArray.Create("/extra/size") }),
+                    Check(new SettingsOverrides { Paging = new PagingOverrides { Size = 1 }, Resets = ImmutableArray.Create("/paging/max") }),
+                    Check(new SettingsOverrides { Rows = 1, Resets = ImmutableArray.Create("/paging") }));
+            }
+            """).Split('\n');
+        Assert.Equal("override_reset_conflict|overrides.rows is both given a value and reset in the same layer.", result[0]);
+        Assert.StartsWith("override_reset_conflict|overrides.paging ", result[1]);
+        Assert.StartsWith("override_reset_conflict|overrides.paging.size ", result[2]);
+        Assert.StartsWith("override_reset_conflict|overrides.extra is set to null", result[3]);
+        Assert.Equal("ok", result[4]);
+        Assert.Equal("ok", result[5]);
+    }
+
+    [Fact]
+    public void Validate_RefusesExplicitNullWhereTheTypeIsNotNullable_AndAllowsItWhereItIs()
+    {
+        var result = Run("""
+            public static string Run()
+            {
+                var refused = Try(() => { new SettingsOverrides { Name = null! }.Validate(); return "ok"; });
+                var refusedNested = Try(() => { new SettingsOverrides { Paging = null! }.Validate(); return "ok"; });
+                var allowed = new SettingsOverrides { Note = null, Extra = null }.Apply(new Settings { Note = "n", Extra = new Paging() });
+                return refused + "\n" + refusedNested + "\n" + (allowed.Note is null) + " " + (allowed.Extra is null);
+            }
+            """).Split('\n');
+        Assert.Equal("override_null_not_allowed|overrides.name cannot be null.", result[0]);
+        Assert.StartsWith("override_null_not_allowed|overrides.paging", result[1]);
+        Assert.Equal("True True", result[2]);
+    }
+
+    [Fact]
+    public void Layer_KeepsResets_DropsWhatLowerGave_AndApplyWithOnlyResetsIsIdentity()
+    {
+        var result = Run("""
+            public static string Run()
+            {
+                var lower = new SettingsOverrides { Rows = 5, Paging = new PagingOverrides { Size = 20, Max = 200 } };
+                var higher = new SettingsOverrides { Resets = ImmutableArray.Create("/rows", "/paging/size") };
+                var layered = SettingsOverrides.Layer(lower, higher);
+                var applied = layered.Apply(new Settings { Rows = 42 });
+                var identity = new SettingsOverrides { Resets = ImmutableArray.Create("/rows", "/paging") }.Apply(new Settings { Rows = 42 });
+                var json = layered.ToJson().GetRawText();
+                var again = SettingsOverrides.Layer(layered, new SettingsOverrides { Rows = 9 });
+                return $"{layered.Rows.IsSpecified} {Join(layered.Resets)} {applied.Rows} {applied.Paging.Size} {applied.Paging.Max} {identity.Rows} {identity.Paging.Size}\n{json}\n{Join(again.Resets)} {again.Rows.Value}";
+            }
+            """).Split('\n');
+        Assert.Equal("False /rows 42 10 200 42 10", result[0]);
+        Assert.Equal("{\"paging\":{\"max\":200,\"resets\":[\"/size\"]},\"resets\":[\"/rows\"]}", result[1]);
+        Assert.Equal("/rows 9", result[2]);
+    }
+
+    [Fact]
+    public void Layer_IsAssociative()
+    {
+        var result = Run("""
+            public static string Run()
+            {
+                var a = new SettingsOverrides { Rows = 1, Prompt = "a", Tags = ImmutableArray.Create("a"), Deny = ImmutableArray.Create("x"), Allow = ImmutableArray.Create("a", "b"), Paging = new PagingOverrides { Size = 1, Max = 1 } };
+                var b = new SettingsOverrides { Rows = 2, Prompt = "b", Tags = ImmutableArray.Create("b"), Deny = ImmutableArray.Create("x", "y"), Allow = ImmutableArray.Create("a"), Paging = new PagingOverrides { Size = 2 }, Resets = ImmutableArray.Create("/name") };
+                var c = new SettingsOverrides { Prompt = "c", Tags = ImmutableArray.Create("c"), Deny = ImmutableArray.Create("x", "y", "z"), Paging = new PagingOverrides { Resets = ImmutableArray.Create("/max") }, Resets = ImmutableArray.Create("/rows"), Name = "c2" };
+                var left = SettingsOverrides.Layer(SettingsOverrides.Layer(a, b), c);
+                var right = SettingsOverrides.Layer(a, SettingsOverrides.Layer(b, c));
+                var folded = left.Apply(new Settings { Deny = ImmutableArray.Create("x") });
+                // Without resets, folding the layers equals applying them one at a time.
+                var plainB = new SettingsOverrides { Rows = b.Rows, Prompt = b.Prompt, Tags = b.Tags, Deny = b.Deny, Allow = b.Allow, Paging = b.Paging };
+                var plainC = new SettingsOverrides { Prompt = c.Prompt, Tags = c.Tags, Deny = c.Deny, Name = c.Name };
+                var definition = new Settings { Deny = ImmutableArray.Create("x") };
+                var plainFold = SettingsOverrides.Layer(SettingsOverrides.Layer(a, plainB), plainC).Apply(definition);
+                var sequential = plainC.Apply(plainB.Apply(a.Apply(definition)));
+                return left.ToJson().GetRawText() + "\n" + right.ToJson().GetRawText() + "\n" + (Describe(plainFold) == Describe(sequential)) + "\n" + folded.Rows + folded.Name + folded.Prompt.Replace("\n", "|") + folded.Paging.Size + folded.Paging.Max;
+            }
+            """).Split('\n');
+        Assert.Equal(result[0], result[1]);
+        Assert.Equal("True", result[2]);
+        Assert.Equal("100c2a|b|c2100", result[3]);
+    }
+
+    [Fact]
+    public void RecordWithAgentSideRunOverridable_IsARootWithoutAnyHarness()
+    {
+        var source = """
+            using HPD.Agent;
+            namespace Agent;
+            public sealed record ToolOutputs
+            {
+                [RunOverridable] public bool Enabled { get; init; } = true;
+                [RunOverridable] public long MaxBytes { get; init; } = 64;
+                public string Internal { get; init; } = "x";
+            }
+            public static class Probe
+            {
+                public static string Run() => new ToolOutputsOverrides { MaxBytes = 5 }.Apply(new ToolOutputs()).MaxBytes + "," + new ToolOutputsOverrides { Enabled = false }.ToJson().GetRawText();
+            }
+            """;
+        var (generated, diagnostics, assembly, errors) = Compile(source);
+        Assert.True(assembly is not null, string.Join("\n", diagnostics.Concat(errors).Select(d => d.Message())));
+        Assert.Contains("class ToolOutputsOverrides", generated);
+        Assert.DoesNotContain("@Internal", OverridesOf(generated, "ToolOutputs"));
+        Assert.Equal("5,{\"enabled\":false}", assembly!.GetType("Agent.Probe")!.GetMethod("Run")!.Invoke(null, null));
+    }
+
+    [Fact]
+    public void RecordWithAgentSideRunOverridable_FailingImmutability_ReportsHPDCFG007NamingTheRecordAndReason()
+    {
+        var (_, diagnostics, _, _) = Compile("""
+            using HPD.Agent;
+            namespace Agent;
+            public sealed record Mutable { [RunOverridable] public int Rows { get; set; } = 1; }
+            """);
+        var error = Assert.Single(diagnostics, d => d.Id == "HPDCFG007");
+        Assert.Contains("Agent.Mutable", error.GetMessage());
+        Assert.Contains("unverified mutable", error.GetMessage());
+        Assert.Contains("Rows", error.GetMessage());
+    }
+
+    [Theory]
+    [InlineData("Narrow", "int", "ImmutableArray<T>")]
+    [InlineData("Subset", "string", "ImmutableArray<T>")]
+    [InlineData("Append", "int", "ImmutableArray<T> or string")]
+    public void CombineRuleOnAnUnsupportedType_ReportsHPDCFG007(string rule, string type, string expected)
+    {
+        var (_, diagnostics, _, _) = Compile($$"""
+            using HPD.Agent;
+            namespace Agent;
+            public sealed record Bad { [RunOverridable(Combine.{{rule}})] public {{type}} Value { get; init; } = default!; }
+            """);
+        var error = Assert.Single(diagnostics, d => d.Id == "HPDCFG007");
+        Assert.Contains($"Combine.{rule}", error.GetMessage());
+        Assert.Contains(expected, error.GetMessage());
+    }
+
+    [Fact]
+    public void ExistingHarnessRoots_StillGenerateOverrides_WithResets()
+    {
+        var (generated, diagnostics, _, _) = Compile("""
+            using HPD.Agent;
+            namespace Ns;
+            public sealed record Settings { [RunOverridable] public int MaxRows { get; init; } = 100; public string Connection { get; init; } = "d"; }
+            public partial class Harness(IConfig<Settings> config) { [AIFunction] public string Ping() => "pong"; }
+            """);
+        Assert.Empty(diagnostics.Where(d => d.Severity == DiagnosticSeverity.Error));
+        Assert.Contains("class SettingsOverrides", generated);
+        Assert.Contains("ImmutableArray<string> Resets", generated);
+        Assert.Contains("public static SettingsOverrides Layer(", generated);
+    }
+
+    private static string OverridesOf(string generated, string typeName)
+    {
+        var start = generated.IndexOf($"class {typeName}Overrides ", StringComparison.Ordinal);
+        Assert.True(start >= 0);
+        return generated[start..generated.IndexOf("ToJson()", start, StringComparison.Ordinal)];
+    }
+}
+
+internal static class DiagnosticText
+{
+    public static string Message(this Diagnostic diagnostic) => diagnostic.Id + ": " + diagnostic.GetMessage();
+}
