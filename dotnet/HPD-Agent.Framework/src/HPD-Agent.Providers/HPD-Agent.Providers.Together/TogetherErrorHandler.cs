@@ -17,12 +17,14 @@ internal class TogetherErrorHandler : IProviderErrorHandler
                 ? apiException.Message
                 : apiException.ResponseBody;
 
+            var category = ClassifyError(statusCode, message);
             return new ProviderErrorDetails
             {
                 StatusCode = statusCode,
-                Category = ClassifyError(statusCode, message),
+                Category = category,
                 Message = message,
                 ErrorCode = ExtractErrorCode(message),
+                StatedInputLimit = category == ErrorCategory.ContextWindow ? StatedLimitParser.TryParseInputLimit(message) : null,
                 RetryAfter = TryParseRetryAfter(apiException.ResponseHeaders)
             };
         }
@@ -30,12 +32,16 @@ internal class TogetherErrorHandler : IProviderErrorHandler
         if (exception is HttpRequestException httpException)
         {
             var statusCode = (int?)httpException.StatusCode;
+            var category = ClassifyError(statusCode, httpException.Message);
             return new ProviderErrorDetails
             {
                 StatusCode = statusCode,
-                Category = ClassifyError(statusCode, httpException.Message),
+                Category = category,
                 Message = httpException.Message,
-                ErrorCode = ExtractErrorCode(httpException.Message)
+                ErrorCode = ExtractErrorCode(httpException.Message),
+                StatedInputLimit = category == ErrorCategory.ContextWindow
+                    ? StatedLimitParser.TryParseInputLimit(httpException.Message)
+                    : null
             };
         }
 
@@ -91,9 +97,7 @@ internal class TogetherErrorHandler : IProviderErrorHandler
 
         return statusCode switch
         {
-            400 or 422 when message.Contains("context", StringComparison.OrdinalIgnoreCase) &&
-                            (message.Contains("length", StringComparison.OrdinalIgnoreCase) ||
-                             message.Contains("too long", StringComparison.OrdinalIgnoreCase)) => ErrorCategory.ContextWindow,
+            400 or 422 when ContextOverflowDetector.IsContextOverflow(message) => ErrorCategory.ContextWindow,
             401 or 403 => ErrorCategory.AuthError,
             404 => ErrorCategory.ModelNotFound,
             408 or 504 => ErrorCategory.Transient,

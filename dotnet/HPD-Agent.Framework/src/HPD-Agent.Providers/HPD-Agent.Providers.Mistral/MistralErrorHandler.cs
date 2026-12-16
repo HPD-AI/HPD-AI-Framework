@@ -37,7 +37,10 @@ internal partial class MistralErrorHandler : IProviderErrorHandler
                 StatusCode = statusCode,
                 Category = ClassifyError(statusCode, message),
                 Message = message,
-                ErrorCode = ExtractErrorCode(message)
+                ErrorCode = ExtractErrorCode(message),
+                StatedInputLimit = ClassifyError(statusCode, message) == ErrorCategory.ContextWindow
+                    ? StatedLimitParser.TryParseInputLimit(message)
+                    : null
             };
         }
 
@@ -66,7 +69,10 @@ internal partial class MistralErrorHandler : IProviderErrorHandler
                     StatusCode = statusCode,
                     Category = ClassifyError(statusCode, message),
                     Message = message,
-                    ErrorCode = ExtractErrorCode(message)
+                    ErrorCode = ExtractErrorCode(message),
+                    StatedInputLimit = ClassifyError(statusCode, message) == ErrorCategory.ContextWindow
+                        ? StatedLimitParser.TryParseInputLimit(message)
+                        : null
                 };
             }
         }
@@ -158,6 +164,9 @@ internal partial class MistralErrorHandler : IProviderErrorHandler
 
         return status switch
         {
+            // Context overflow: "Prompt contains N tokens, too large for model with M maximum context length"
+            400 or 422 when ContextOverflowDetector.IsContextOverflow(message) => ErrorCategory.ContextWindow,
+
             // Client errors - invalid request
             400 => ErrorCategory.ClientError,
             404 => ErrorCategory.ClientError, // Generic not found (model check done above)

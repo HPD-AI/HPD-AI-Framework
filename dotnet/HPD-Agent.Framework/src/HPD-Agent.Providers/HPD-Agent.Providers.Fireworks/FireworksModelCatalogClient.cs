@@ -93,6 +93,8 @@ internal sealed class FireworksModelCatalogClient(HttpClient http, Uri nativeRoo
         var image = Flag(entry["supportsImageInput"]);
         var deprecation = entry["deprecationDate"] as JsonObject;
         var deprecated = deprecation is not null && Number(deprecation["year"]) is not null;
+        // Fireworks documents "deprecationDate" as the date the serverless deployment of the model is taken down.
+        var shutdown = ShutdownDate(deprecation);
         var created = Text(entry["createTime"]) is { } stamp &&
             DateTimeOffset.TryParse(stamp, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out var when)
             ? when.UtcDateTime.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)
@@ -107,7 +109,7 @@ internal sealed class FireworksModelCatalogClient(HttpClient http, Uri nativeRoo
                 : new ModelCapabilities { Tools = tools, Attachments = image },
             Lifecycle = created is null && !deprecated
                 ? null
-                : new ModelLifecycle(null, created, deprecated ? "deprecated" : null, null)
+                : new ModelLifecycle(null, created, deprecated ? "deprecated" : null, null, shutdown)
         }.Attribute(SourceId, ModelFieldConfidence.Reported, time.GetUtcNow());
     }
 
@@ -158,6 +160,15 @@ internal sealed class FireworksModelCatalogClient(HttpClient http, Uri nativeRoo
 
     private static string? Text(JsonNode? node) =>
         node is JsonValue value && value.TryGetValue<string>(out var text) && !string.IsNullOrEmpty(text) ? text : null;
+
+    // A {year, month, day} date, kept only when it is a real calendar date.
+    private static string? ShutdownDate(JsonObject? date) =>
+        date is not null &&
+        Number(date["year"]) is { } year && Number(date["month"]) is { } month && Number(date["day"]) is { } day &&
+        year is >= 1 and <= 9999 && month is >= 1 and <= 12 && day is >= 1 and <= 31 &&
+        DateOnly.TryParseExact($"{year:D4}-{month:D2}-{day:D2}", "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var parsed)
+            ? parsed.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)
+            : null;
 
     private static long? Number(JsonNode? node) =>
         node is JsonValue value && value.TryGetValue<long>(out var number) && number > 0 ? number : null;

@@ -102,6 +102,13 @@ internal partial class BedrockErrorHandler : IProviderErrorHandler
 
     private static ErrorCategory ClassifyError(string exceptionTypeName, int? statusCode, string? errorCode, string message)
     {
+        // Checked before the model lookup: the wording mentions "requested model". Bedrock reports an oversized input as a ValidationException: "Input is too long for requested model."
+        if ((exceptionTypeName.Contains("ValidationException") || statusCode == 400) &&
+            ContextOverflowDetector.IsContextOverflow(message))
+        {
+            return ErrorCategory.ContextWindow;
+        }
+
         // Check for model not found errors first (Bedrock: "model identifier is invalid")
         if (ModelNotFoundDetector.IsModelNotFoundError(statusCode, message, errorCode, errorType: null))
         {

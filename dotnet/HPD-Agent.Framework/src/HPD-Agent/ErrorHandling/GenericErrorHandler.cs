@@ -112,6 +112,7 @@ public class GenericErrorHandler : IProviderErrorHandler
 
         return status switch
         {
+            400 or 413 or 422 when ContextOverflowDetector.IsContextOverflow(message) => ErrorCategory.ContextWindow,
             400 => ErrorCategory.ClientError,
             401 => ErrorCategory.AuthError,
             404 => ErrorCategory.ClientError, // Generic 404, specific model checks done above

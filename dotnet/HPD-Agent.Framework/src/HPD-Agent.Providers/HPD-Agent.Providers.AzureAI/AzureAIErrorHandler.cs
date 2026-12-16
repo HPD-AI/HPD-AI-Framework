@@ -122,6 +122,9 @@ internal partial class AzureAIErrorHandler : IProviderErrorHandler
 
         return status switch
         {
+            // Context overflow arrives as a 400 with OpenAI-style wording
+            400 or 422 when ContextOverflowDetector.IsContextOverflow(message) => ErrorCategory.ContextWindow,
+
             // Client errors - invalid request
             400 => ErrorCategory.ClientError,
             404 => ErrorCategory.ClientError, // Generic not found (model/deployment check done above)

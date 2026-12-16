@@ -57,7 +57,10 @@ internal partial class HuggingFaceErrorHandler : IProviderErrorHandler
                 StatusCode = statusCode,
                 Category = ClassifyError(statusCode, httpEx.Message),
                 Message = httpEx.Message,
-                ErrorCode = null
+                ErrorCode = null,
+                StatedInputLimit = ClassifyError(statusCode, httpEx.Message) == ErrorCategory.ContextWindow
+                    ? StatedLimitParser.TryParseInputLimit(httpEx.Message)
+                    : null
             };
         }
 
@@ -91,13 +94,17 @@ internal partial class HuggingFaceErrorHandler : IProviderErrorHandler
 
         // Use response body for classification if available
         var classificationMessage = responseBody ?? message;
+        var category = ClassifyError(statusCode, classificationMessage);
 
         return new ProviderErrorDetails
         {
             StatusCode = statusCode,
-            Category = ClassifyError(statusCode, classificationMessage),
+            Category = category,
             Message = message,
-            ErrorCode = errorCode
+            ErrorCode = errorCode,
+            StatedInputLimit = category == ErrorCategory.ContextWindow
+                ? StatedLimitParser.TryParseInputLimit(classificationMessage) ?? StatedLimitParser.TryParseInputLimit(message)
+                : null
         };
     }
 
@@ -111,6 +118,9 @@ internal partial class HuggingFaceErrorHandler : IProviderErrorHandler
 
         return status switch
         {
+            // Context overflow: TGI "`inputs` tokens + `max_new_tokens` must be <= N"
+            400 or 413 or 422 when ContextOverflowDetector.IsContextOverflow(message) => ErrorCategory.ContextWindow,
+
             // Client errors - invalid request
             400 => ErrorCategory.ClientError, // Bad request - invalid parameters
             404 => ErrorCategory.ClientError, // Generic not found (model check done above)

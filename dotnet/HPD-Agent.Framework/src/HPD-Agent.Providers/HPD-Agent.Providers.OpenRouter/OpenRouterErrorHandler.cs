@@ -89,6 +89,7 @@ internal class OpenRouterErrorHandler : IProviderErrorHandler
                 Category = category,
                 Message = message,
                 ErrorCode = errorCode,
+                StatedInputLimit = category == ErrorCategory.ContextWindow ? StatedLimitParser.TryParseInputLimit(message) : null,
                 RequestId = requestId,
                 RetryAfter = retryAfter,
                 RawDetails = rawDetails.Count > 0 ? rawDetails : null
@@ -129,6 +130,14 @@ internal class OpenRouterErrorHandler : IProviderErrorHandler
         if (ModelNotFoundDetector.IsModelNotFoundError(status, message, errorCode, errorType: null))
         {
             return ErrorCategory.ModelNotFound;
+        }
+
+        // Context overflow: a 400 whose code or wording says the request does not fit the model's context window
+        if (status is 400 or 413 or 422 or null &&
+            (errorCode?.Contains("context_length", StringComparison.OrdinalIgnoreCase) == true ||
+             ContextOverflowDetector.IsContextOverflow(message)))
+        {
+            return ErrorCategory.ContextWindow;
         }
 
         // Check error code first (more specific than status)

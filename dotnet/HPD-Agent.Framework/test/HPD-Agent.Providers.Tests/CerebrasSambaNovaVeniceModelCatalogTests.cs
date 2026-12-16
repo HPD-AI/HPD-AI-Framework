@@ -225,10 +225,27 @@ public sealed class CerebrasSambaNovaVeniceModelCatalogTests
         var offline = await catalog.GetModelAsync(new ModelKey("venice", "platform", "old-model"));
 
         Assert.Equal("deprecated", deprecated!.Lifecycle!.Status);
+        Assert.Equal("2027-01-22", deprecated.Lifecycle.ShutdownDate);
+        Assert.Null(offline!.Lifecycle!.ShutdownDate);
         Assert.Equal(6.25m, deprecated.Pricing!.CacheWritePerMillion);
         Assert.Null(deprecated.Capabilities!.ReasoningEfforts);
-        Assert.Equal("offline", offline!.Lifecycle!.Status);
+        Assert.Equal("offline", offline.Lifecycle.Status);
         Assert.Null(offline.Pricing);
+    }
+
+    [Theory]
+    [InlineData("2027-01-22T00:00:00.000Z", "2027-01-22")]
+    [InlineData("2027-02-30T00:00:00.000Z", null)]
+    [InlineData("soon", null)]
+    public void Venice_KeepsAValidatedShutdownDate_AndStillMarksTheModelDeprecated(string date, string? expected)
+    {
+        var entry = System.Text.Json.Nodes.JsonNode.Parse(
+            """{"id":"m","type":"text","model_spec":{"name":"M","deprecation":{"date":"@DATE@"}}}""".Replace("@DATE@", date))!;
+
+        var model = Venice(new FakeServer()).Describe(new ModelKey("venice", "platform", "m"), entry);
+
+        Assert.Equal("deprecated", model.Lifecycle!.Status);
+        Assert.Equal(expected, model.Lifecycle.ShutdownDate);
     }
 
     [Fact]

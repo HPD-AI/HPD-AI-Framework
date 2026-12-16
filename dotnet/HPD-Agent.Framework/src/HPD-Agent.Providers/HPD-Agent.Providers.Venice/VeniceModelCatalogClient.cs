@@ -69,6 +69,8 @@ internal sealed class VeniceModelCatalogClient(HttpClient http, Uri endpoint, st
             : null;
         var offline = Flag(spec?["offline"]) == true;
         var deprecated = spec?["deprecation"] is JsonObject deprecation && Text(deprecation["date"]) is not null;
+        // Venice documents "deprecation.date" as the day a scheduled model is removed (7-15 days' notice, then 404 or a remap).
+        var shutdown = spec?["deprecation"] is JsonObject removal ? ShutdownDate(removal["date"]) : null;
         var inputs = new List<string> { "text" };
         if (Flag(caps?["supportsVision"]) == true) inputs.Add("image");
         if (Flag(caps?["supportsAudioInput"]) == true) inputs.Add("audio");
@@ -108,7 +110,8 @@ internal sealed class VeniceModelCatalogClient(HttpClient http, Uri endpoint, st
                     null,
                     created is null ? null : DateTimeOffset.FromUnixTimeSeconds(created.Value).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
                     offline ? "offline" : deprecated ? "deprecated" : null,
-                    null)
+                    null,
+                    shutdown)
         }.Attribute(SourceId, ModelFieldConfidence.Reported, time.GetUtcNow());
     }
 
@@ -149,6 +152,13 @@ internal sealed class VeniceModelCatalogClient(HttpClient http, Uri endpoint, st
 
     private static string? Text(JsonNode? node) =>
         node is JsonValue value && value.TryGetValue<string>(out var text) && !string.IsNullOrEmpty(text) ? text : null;
+
+    // Only the leading yyyy-MM-dd of an ISO 8601 timestamp is kept, and only when it is a real calendar date.
+    private static string? ShutdownDate(JsonNode? node) =>
+        Text(node) is { Length: >= 10 } text &&
+        DateOnly.TryParseExact(text[..10], "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var date)
+            ? date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)
+            : null;
 
     private static long? Number(JsonNode? node) =>
         node is JsonValue value && value.TryGetValue<long>(out var number) && number > 0 ? number : null;

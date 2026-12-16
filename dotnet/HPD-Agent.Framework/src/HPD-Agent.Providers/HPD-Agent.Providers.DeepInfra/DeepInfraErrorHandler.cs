@@ -86,9 +86,7 @@ internal class DeepInfraErrorHandler : IProviderErrorHandler
 
         return statusCode switch
         {
-            400 or 422 when message.Contains("context", StringComparison.OrdinalIgnoreCase) &&
-                            (message.Contains("length", StringComparison.OrdinalIgnoreCase) ||
-                             message.Contains("too long", StringComparison.OrdinalIgnoreCase)) => ErrorCategory.ContextWindow,
+            400 or 422 when ContextOverflowDetector.IsContextOverflow(message) => ErrorCategory.ContextWindow,
             401 or 403 => ErrorCategory.AuthError,
             404 => ErrorCategory.ModelNotFound,
             408 or 504 => ErrorCategory.Transient,

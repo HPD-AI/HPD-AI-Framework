@@ -171,8 +171,24 @@ public sealed class DeepInfraFireworksDeepSeekModelCatalogTests
         Assert.Equal(2, server.Requests);
         Assert.Contains("pageSize=200", server.FirstQuery);
         Assert.Equal("deprecated", vision!.Lifecycle!.Status);
+        Assert.Equal("2027-03-01", vision.Lifecycle.ShutdownDate);
         Assert.True(vision.Capabilities!.Attachments);
         Assert.False(vision.Capabilities.Tools);
+    }
+
+    [Theory]
+    [InlineData(2027, 3, 1, "2027-03-01")]
+    [InlineData(2027, 2, 30, null)]
+    [InlineData(2027, 13, 1, null)]
+    public void Fireworks_KeepsAValidatedShutdownDate_AndStillMarksTheModelDeprecated(int year, int month, int day, string? expected)
+    {
+        var entry = System.Text.Json.Nodes.JsonNode.Parse(
+            """{"name":"accounts/fireworks/models/m","deprecationDate":{"year":@Y@,"month":@M@,"day":@D@}}""".Replace("@Y@", year.ToString()).Replace("@M@", month.ToString()).Replace("@D@", day.ToString()))!;
+
+        var model = Fireworks(new FakeServer()).Describe(new ModelKey("fireworks", "platform", "m"), entry);
+
+        Assert.Equal("deprecated", model.Lifecycle!.Status);
+        Assert.Equal(expected, model.Lifecycle.ShutdownDate);
     }
 
     [Fact]

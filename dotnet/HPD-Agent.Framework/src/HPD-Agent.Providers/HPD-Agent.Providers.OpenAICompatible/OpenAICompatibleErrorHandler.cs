@@ -121,9 +121,7 @@ public sealed class OpenAICompatibleErrorHandler : IProviderErrorHandler
     }
 
     private static bool IsContextWindowMessage(string message)
-        => message.Contains("context", StringComparison.OrdinalIgnoreCase) &&
-           (message.Contains("length", StringComparison.OrdinalIgnoreCase) ||
-            message.Contains("too long", StringComparison.OrdinalIgnoreCase));
+        => ContextOverflowDetector.IsContextOverflow(message);
 
     private static bool IsQuotaMessage(string message)
         => message.Contains("quota", StringComparison.OrdinalIgnoreCase) ||

@@ -204,6 +204,8 @@ public sealed class AnthropicMistralModelCatalogTests
         Assert.Equal("mistral-embed", embed!.DisplayName);
         Assert.Equal(["embedding"], embed.Capabilities!.OutputModalities);
         Assert.Equal("deprecated", embed.Lifecycle!.Status);
+        // Mistral's "deprecation" is the date the model is marked deprecated; its retirement date is a separate, unexposed one.
+        Assert.Null(embed.Lifecycle.ShutdownDate);
 
         var voxtral = await catalog.GetModelAsync(new ModelKey("mistral", "platform", "voxtral-small-latest"));
         Assert.Equal(["text", "audio"], voxtral!.Capabilities!.InputModalities);
