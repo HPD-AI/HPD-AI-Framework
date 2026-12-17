@@ -108,34 +108,34 @@ public sealed record VoiceConfig
 /// The greeting, its redial window and the approval time limit have no override: they apply to calls, which take no run configuration.
 /// This declaration exists only so the source-generated JSON contexts of this assembly can see the type; they cannot see generated code.
 /// </summary>
-[JsonConverter(typeof(ConfigOverridesJsonConverter<VoiceConfigOverrides>))]
-public sealed partial record VoiceConfigOverrides;
+[JsonConverter(typeof(ConfigOverridesJsonConverter<VoiceOverrides>))]
+public sealed partial record VoiceOverrides;
 
 /// <summary>Combines an agent's voice settings with a run's overrides.</summary>
 internal static class VoiceSettings
 {
     /// <summary>The effective settings: the run's overrides applied over the agent's value (library defaults when the agent has none).</summary>
-    internal static VoiceConfig Resolve(VoiceConfigOverrides? run, VoiceConfig? agent, string path = "RunConfig.Voice")
+    internal static VoiceConfig Resolve(VoiceOverrides? run, VoiceConfig? agent, string path = "RunConfig.Voice")
         => run is null ? agent ?? new VoiceConfig() : run.Apply(agent ?? new VoiceConfig(), path);
 
     /// <summary>Combines two run layers; <paramref name="higher"/> wins member by member, and either may be absent.</summary>
-    internal static VoiceConfigOverrides? Layer(VoiceConfigOverrides? lower, VoiceConfigOverrides? higher,
+    internal static VoiceOverrides? Layer(VoiceOverrides? lower, VoiceOverrides? higher,
         string lowerLayer = "the lower layer", string higherLayer = "the higher layer")
         => lower is null ? higher : higher is null ? lower
-            : VoiceConfigOverrides.Layer(lower, higher, lowerLayer, higherLayer, "Voice");
+            : VoiceOverrides.Layer(lower, higher, lowerLayer, higherLayer, "Voice");
 
     /// <summary>
     /// Checks one run layer on its own: its shape, then each applied member against the library defaults. Relations between
     /// settings wait for the agent (see <see cref="ValidateAgainst"/>).
     /// </summary>
-    internal static IReadOnlyList<string> ValidateLayer(VoiceConfigOverrides layer, string path)
+    internal static IReadOnlyList<string> ValidateLayer(VoiceOverrides layer, string path)
     {
         layer.Validate(path);
         return layer.Apply(new VoiceConfig(), path).ValidateMembers(path).ToArray();
     }
 
     /// <summary>Checks the effective value of a run layer over the agent that will run it.</summary>
-    internal static IReadOnlyList<string> ValidateAgainst(VoiceConfigOverrides layer, VoiceConfig? agent, string path)
+    internal static IReadOnlyList<string> ValidateAgainst(VoiceOverrides layer, VoiceConfig? agent, string path)
         => Resolve(layer, agent, path).Validate(path).ToArray();
 }
 

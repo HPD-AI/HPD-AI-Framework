@@ -123,10 +123,10 @@ public sealed class RunConcernSettingsOverridesTests
     [Fact]
     public void ToolGraph_ExcludedTools_NarrowKeepsEveryLowerItem_NamingItemAndLayer()
     {
-        var lower = new ToolGraphConfigOverrides { ExcludedTools = ImmutableArray.Create("shell.exec", "net") };
-        var higher = new ToolGraphConfigOverrides { ExcludedTools = ImmutableArray.Create("net") };
+        var lower = new ToolGraphOverrides { ExcludedTools = ImmutableArray.Create("shell.exec", "net") };
+        var higher = new ToolGraphOverrides { ExcludedTools = ImmutableArray.Create("net") };
 
-        var error = Assert.Throws<AgentRunConfigurationException>(() => ToolGraphConfigOverrides.Layer(lower, higher, "run layer 1", "run layer 2", "ToolGraph"));
+        var error = Assert.Throws<AgentRunConfigurationException>(() => ToolGraphOverrides.Layer(lower, higher, "run layer 1", "run layer 2", "ToolGraph"));
         Assert.Equal("override_narrow_violation", error.Code);
         Assert.Contains("would drop \"shell.exec\" set by run layer 1", error.Message);
         Assert.Contains("run layer 2", error.Message);
@@ -135,12 +135,12 @@ public sealed class RunConcernSettingsOverridesTests
     [Fact]
     public void ToolGraph_ReadsScalars_AndRefusesDefinitionOnlyMembers()
     {
-        var layer = ToolGraphConfigOverrides.FromJson(Parse("""{"maxSteps":4,"countApprovalWaits":true}"""), "ToolGraph");
+        var layer = ToolGraphOverrides.FromJson(Parse("""{"maxSteps":4,"countApprovalWaits":true}"""), "ToolGraph");
         var applied = layer.Apply(new ToolGraphConfig(), "ToolGraph");
         Assert.Equal(4, applied.MaxSteps);
         Assert.True(applied.CountApprovalWaits);
-        Assert.Equal("override_not_overridable", Assert.Throws<AgentRunConfigurationException>(() => ToolGraphConfigOverrides.FromJson(Parse("""{"fullSchema":true}"""), "ToolGraph")).Code);
-        Assert.Equal("override_invalid_value", Assert.Throws<AgentRunConfigurationException>(() => ToolGraphConfigOverrides.FromJson(Parse("""{"maxSteps":"x"}"""), "ToolGraph")).Code);
+        Assert.Equal("override_not_overridable", Assert.Throws<AgentRunConfigurationException>(() => ToolGraphOverrides.FromJson(Parse("""{"fullSchema":true}"""), "ToolGraph")).Code);
+        Assert.Equal("override_invalid_value", Assert.Throws<AgentRunConfigurationException>(() => ToolGraphOverrides.FromJson(Parse("""{"maxSteps":"x"}"""), "ToolGraph")).Code);
     }
 
     [Fact]
@@ -155,7 +155,7 @@ public sealed class RunConcernSettingsOverridesTests
         var second = new AgentRunConfig
         {
             SystemInstructions = new SystemInstructionsSettingsOverrides { Append = "two" },
-            ToolGraph = new ToolGraphConfigOverrides { MaxSteps = 2 },
+            ToolGraph = new ToolGraphOverrides { MaxSteps = 2 },
         };
 
         var layered = AgentRunConfig.Layer(first, second);
@@ -184,8 +184,8 @@ public sealed class RunConcernSettingsOverridesTests
     [Fact]
     public void AgentRunConfigLayer_NamesTheRunLayerWhenAToolGraphNarrowIsViolated()
     {
-        var first = new AgentRunConfig { ToolGraph = new ToolGraphConfigOverrides { ExcludedTools = ImmutableArray.Create("shell.exec") } };
-        var second = new AgentRunConfig { ToolGraph = new ToolGraphConfigOverrides { ExcludedTools = ImmutableArray<string>.Empty } };
+        var first = new AgentRunConfig { ToolGraph = new ToolGraphOverrides { ExcludedTools = ImmutableArray.Create("shell.exec") } };
+        var second = new AgentRunConfig { ToolGraph = new ToolGraphOverrides { ExcludedTools = ImmutableArray<string>.Empty } };
 
         var error = Assert.Throws<AgentRunConfigurationException>(() => AgentRunConfig.Layer(first, second));
 
@@ -199,7 +199,7 @@ public sealed class RunConcernSettingsOverridesTests
         var config = new AgentRunConfig
         {
             Security = new AgentSecuritySettingsOverrides { Approval = AgentApprovalPolicy.AutoApprove },
-            ToolGraph = new ToolGraphConfigOverrides { MaxSteps = 7 },
+            ToolGraph = new ToolGraphOverrides { MaxSteps = 7 },
             Streaming = new StreamingSettingsOverrides { CoalesceDeltas = true },
             SystemInstructions = new SystemInstructionsSettingsOverrides { Append = "x" },
         };

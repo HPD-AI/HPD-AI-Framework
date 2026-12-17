@@ -4,7 +4,7 @@ using HPD.Agent.Serialization;
 namespace HPD.Agent.Tests.Session;
 
 /// <summary>The generated run-time overrides of <see cref="CompactionConfig"/>: reading, layering, applying and validating.</summary>
-public sealed class CompactionConfigOverridesTests
+public sealed class CompactionOverridesTests
 {
     private const string PolicyJson = """
         { "trigger": { "$type": "turnCount", "turns": 3 },
@@ -17,10 +17,10 @@ public sealed class CompactionConfigOverridesTests
         Compaction = new CompactionSpecification { Point = new CompactAtCurrentHead(), Strategy = new RemovalCompaction() }
     };
 
-    private static CompactionConfigOverrides Read(string json)
+    private static CompactionOverrides Read(string json)
     {
         using var document = JsonDocument.Parse(json);
-        return CompactionConfigOverrides.FromJson(document.RootElement, "Compaction");
+        return CompactionOverrides.FromJson(document.RootElement, "Compaction");
     }
 
     private static AgentRunConfigurationException Refused(string json)
@@ -67,23 +67,23 @@ public sealed class CompactionConfigOverridesTests
     [Fact]
     public void Layer_TheHigherPolicyReplacesTheLowerOneAsAWhole_AndKeepsExplicitNull()
     {
-        var lower = new CompactionConfigOverrides { Automatic = Policy(2) };
-        var higher = new CompactionConfigOverrides { Automatic = Policy(5) };
+        var lower = new CompactionOverrides { Automatic = Policy(2) };
+        var higher = new CompactionOverrides { Automatic = Policy(5) };
 
         Assert.Equal(new TurnCountCompactionTrigger(5),
-            CompactionConfigOverrides.Layer(lower, higher).Apply(new CompactionConfig()).Automatic!.Trigger);
-        Assert.Null(CompactionConfigOverrides.Layer(lower, new CompactionConfigOverrides { Automatic = null }).Apply(new CompactionConfig { Automatic = Policy(9) }).Automatic);
+            CompactionOverrides.Layer(lower, higher).Apply(new CompactionConfig()).Automatic!.Trigger);
+        Assert.Null(CompactionOverrides.Layer(lower, new CompactionOverrides { Automatic = null }).Apply(new CompactionConfig { Automatic = Policy(9) }).Automatic);
         Assert.Equal(new TurnCountCompactionTrigger(2),
-            CompactionConfigOverrides.Layer(lower, new CompactionConfigOverrides()).Apply(new CompactionConfig()).Automatic!.Trigger);
+            CompactionOverrides.Layer(lower, new CompactionOverrides()).Apply(new CompactionConfig()).Automatic!.Trigger);
         Assert.Equal(new TurnCountCompactionTrigger(9),
-            CompactionConfigOverrides.Layer(lower, new CompactionConfigOverrides { Resets = ["/automatic"] }).Apply(new CompactionConfig { Automatic = Policy(9) }).Automatic!.Trigger);
+            CompactionOverrides.Layer(lower, new CompactionOverrides { Resets = ["/automatic"] }).Apply(new CompactionConfig { Automatic = Policy(9) }).Automatic!.Trigger);
     }
 
     [Fact]
     public void AgentRunConfigLayer_AndSubAgentMerge_CombineCompactionTheSameWay()
     {
-        var shared = new SubAgentRunConfig { Compaction = new CompactionConfigOverrides { Automatic = Policy(2) } };
-        var exact = new SubAgentRunConfig { Compaction = new CompactionConfigOverrides { Resets = ["/automatic"] } };
+        var shared = new SubAgentRunConfig { Compaction = new CompactionOverrides { Automatic = Policy(2) } };
+        var exact = new SubAgentRunConfig { Compaction = new CompactionOverrides { Resets = ["/automatic"] } };
 
         var viaLayer = AgentRunConfig.Layer(shared, exact).Compaction!.Apply(new CompactionConfig { Automatic = Policy(9) });
         var viaMerge = SubAgentRunConfigurations.Layer(shared, exact, null).Compaction!.Apply(new CompactionConfig { Automatic = Policy(9) });
@@ -97,7 +97,7 @@ public sealed class CompactionConfigOverridesTests
     {
         var run = new AgentRunConfig
         {
-            Compaction = new CompactionConfigOverrides { Automatic = Policy(1) with { Trigger = new ContextPercentageCompactionTrigger(0.7) } }
+            Compaction = new CompactionOverrides { Automatic = Policy(1) with { Trigger = new ContextPercentageCompactionTrigger(0.7) } }
         };
 
         var error = Assert.Throws<AgentRunConfigurationException>(() => AgentRunConfigSnapshot.Capture(run, composition: null));
@@ -105,7 +105,7 @@ public sealed class CompactionConfigOverridesTests
         Assert.Equal("compaction_limits_fallback_required", error.Code);
         Assert.Equal("Compaction.Automatic", error.Path);
         Assert.Equal("override_reset_unknown", Assert.Throws<AgentRunConfigurationException>(() =>
-            AgentRunConfigSnapshot.Capture(new AgentRunConfig { Compaction = new CompactionConfigOverrides { Resets = ["/nope"] } }, composition: null)).Code);
+            AgentRunConfigSnapshot.Capture(new AgentRunConfig { Compaction = new CompactionOverrides { Resets = ["/nope"] } }, composition: null)).Code);
     }
 
     [Fact]

@@ -484,22 +484,22 @@ internal sealed partial class Agent
         ProviderManifestRevision = effective.ProviderManifestRevision
     };
 
-    private static AgentClientsConfigOverrides CreateRunFamily(
+    private static AgentClientsOverrides CreateRunFamily(
         ProviderClientFamily family,
         IProviderClientConfigOverrides config) =>
-        new AgentClientsConfigOverrides().WithFamilyConfig(family, config);
+        new AgentClientsOverrides().WithFamilyConfig(family, config);
 
     private static ClientOverride<TClient>? GetOverride<TClient>(IProviderClientConfigOverrides? layer)
         where TClient : class => layer switch
     {
-        TextToSpeechClientConfigOverrides value => value.Override.GetValueOrDefault() as ClientOverride<TClient>,
-        SpeechToTextClientConfigOverrides value => value.Override.GetValueOrDefault() as ClientOverride<TClient>,
-        RealtimeClientConfigOverrides value => value.Override.GetValueOrDefault() as ClientOverride<TClient>,
-        ImageGenerationClientConfigOverrides value => value.Override.GetValueOrDefault() as ClientOverride<TClient>,
-        EmbeddingsClientConfigOverrides value => value.Override.GetValueOrDefault() as ClientOverride<TClient>,
-        HostedFilesClientConfigOverrides value => value.Override.GetValueOrDefault() as ClientOverride<TClient>,
-        DecisionClientConfigOverrides value => value.Override.GetValueOrDefault() as ClientOverride<TClient>,
-        ModelCatalogClientConfigOverrides value => value.Override.GetValueOrDefault() as ClientOverride<TClient>,
+        TextToSpeechClientOverrides value => value.Override.GetValueOrDefault() as ClientOverride<TClient>,
+        SpeechToTextClientOverrides value => value.Override.GetValueOrDefault() as ClientOverride<TClient>,
+        RealtimeClientOverrides value => value.Override.GetValueOrDefault() as ClientOverride<TClient>,
+        ImageGenerationClientOverrides value => value.Override.GetValueOrDefault() as ClientOverride<TClient>,
+        EmbeddingsClientOverrides value => value.Override.GetValueOrDefault() as ClientOverride<TClient>,
+        HostedFilesClientOverrides value => value.Override.GetValueOrDefault() as ClientOverride<TClient>,
+        DecisionClientOverrides value => value.Override.GetValueOrDefault() as ClientOverride<TClient>,
+        ModelCatalogClientOverrides value => value.Override.GetValueOrDefault() as ClientOverride<TClient>,
         _ => null
     };
 

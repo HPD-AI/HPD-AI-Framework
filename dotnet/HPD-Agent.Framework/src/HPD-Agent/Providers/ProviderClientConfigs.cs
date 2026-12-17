@@ -43,17 +43,17 @@ internal static class ProviderClientConfigs
     /// <summary>Reads a definition as one run layer: every member it gives is specified.</summary>
     internal static IProviderClientConfigOverrides FromDefinition(ProviderClientConfig config) => config switch
     {
-        ChatClientConfig value => ChatClientConfigOverrides.FromDefinition(value),
-        RealtimeClientConfig value => RealtimeClientConfigOverrides.FromDefinition(value),
-        ImageGenerationClientConfig value => ImageGenerationClientConfigOverrides.FromDefinition(value),
-        EmbeddingsClientConfig value => EmbeddingsClientConfigOverrides.FromDefinition(value),
-        TextToSpeechClientConfig value => TextToSpeechClientConfigOverrides.FromDefinition(value),
-        SpeechToTextClientConfig value => SpeechToTextClientConfigOverrides.FromDefinition(value),
-        HostedFilesClientConfig value => HostedFilesClientConfigOverrides.FromDefinition(value),
-        VoiceActivityClientConfig value => VoiceActivityClientConfigOverrides.FromDefinition(value),
-        EndOfTurnClientConfig value => EndOfTurnClientConfigOverrides.FromDefinition(value),
-        DecisionClientConfig value => DecisionClientConfigOverrides.FromDefinition(value),
-        ModelCatalogClientConfig value => ModelCatalogClientConfigOverrides.FromDefinition(value),
+        ChatClientConfig value => ChatClientOverrides.FromDefinition(value),
+        RealtimeClientConfig value => RealtimeClientOverrides.FromDefinition(value),
+        ImageGenerationClientConfig value => ImageGenerationClientOverrides.FromDefinition(value),
+        EmbeddingsClientConfig value => EmbeddingsClientOverrides.FromDefinition(value),
+        TextToSpeechClientConfig value => TextToSpeechClientOverrides.FromDefinition(value),
+        SpeechToTextClientConfig value => SpeechToTextClientOverrides.FromDefinition(value),
+        HostedFilesClientConfig value => HostedFilesClientOverrides.FromDefinition(value),
+        VoiceActivityClientConfig value => VoiceActivityClientOverrides.FromDefinition(value),
+        EndOfTurnClientConfig value => EndOfTurnClientOverrides.FromDefinition(value),
+        DecisionClientConfig value => DecisionClientOverrides.FromDefinition(value),
+        ModelCatalogClientConfig value => ModelCatalogClientOverrides.FromDefinition(value),
         _ => throw new ArgumentOutOfRangeException(nameof(config))
     };
 
@@ -67,17 +67,17 @@ internal static class ProviderClientConfigs
         definition ??= Create(family);
         return layer switch
         {
-            ChatClientConfigOverrides value => value.Apply((ChatClientConfig)definition, path),
-            RealtimeClientConfigOverrides value => value.Apply((RealtimeClientConfig)definition, path),
-            ImageGenerationClientConfigOverrides value => value.Apply((ImageGenerationClientConfig)definition, path),
-            EmbeddingsClientConfigOverrides value => value.Apply((EmbeddingsClientConfig)definition, path),
-            TextToSpeechClientConfigOverrides value => value.Apply((TextToSpeechClientConfig)definition, path),
-            SpeechToTextClientConfigOverrides value => value.Apply((SpeechToTextClientConfig)definition, path),
-            HostedFilesClientConfigOverrides value => value.Apply((HostedFilesClientConfig)definition, path),
-            VoiceActivityClientConfigOverrides value => value.Apply((VoiceActivityClientConfig)definition, path),
-            EndOfTurnClientConfigOverrides value => value.Apply((EndOfTurnClientConfig)definition, path),
-            DecisionClientConfigOverrides value => value.Apply((DecisionClientConfig)definition, path),
-            ModelCatalogClientConfigOverrides value => value.Apply((ModelCatalogClientConfig)definition, path),
+            ChatClientOverrides value => value.Apply((ChatClientConfig)definition, path),
+            RealtimeClientOverrides value => value.Apply((RealtimeClientConfig)definition, path),
+            ImageGenerationClientOverrides value => value.Apply((ImageGenerationClientConfig)definition, path),
+            EmbeddingsClientOverrides value => value.Apply((EmbeddingsClientConfig)definition, path),
+            TextToSpeechClientOverrides value => value.Apply((TextToSpeechClientConfig)definition, path),
+            SpeechToTextClientOverrides value => value.Apply((SpeechToTextClientConfig)definition, path),
+            HostedFilesClientOverrides value => value.Apply((HostedFilesClientConfig)definition, path),
+            VoiceActivityClientOverrides value => value.Apply((VoiceActivityClientConfig)definition, path),
+            EndOfTurnClientOverrides value => value.Apply((EndOfTurnClientConfig)definition, path),
+            DecisionClientOverrides value => value.Apply((DecisionClientConfig)definition, path),
+            ModelCatalogClientOverrides value => value.Apply((ModelCatalogClientConfig)definition, path),
             _ => throw new ArgumentOutOfRangeException(nameof(layer))
         };
     }
@@ -91,17 +91,17 @@ internal static class ProviderClientConfigs
         string path = "clients")
         => (lower, higher) switch
         {
-            (ChatClientConfigOverrides a, ChatClientConfigOverrides b) => ChatClientConfigOverrides.Layer(a, b, lowerLayer, higherLayer, path),
-            (RealtimeClientConfigOverrides a, RealtimeClientConfigOverrides b) => RealtimeClientConfigOverrides.Layer(a, b, lowerLayer, higherLayer, path),
-            (ImageGenerationClientConfigOverrides a, ImageGenerationClientConfigOverrides b) => ImageGenerationClientConfigOverrides.Layer(a, b, lowerLayer, higherLayer, path),
-            (EmbeddingsClientConfigOverrides a, EmbeddingsClientConfigOverrides b) => EmbeddingsClientConfigOverrides.Layer(a, b, lowerLayer, higherLayer, path),
-            (TextToSpeechClientConfigOverrides a, TextToSpeechClientConfigOverrides b) => TextToSpeechClientConfigOverrides.Layer(a, b, lowerLayer, higherLayer, path),
-            (SpeechToTextClientConfigOverrides a, SpeechToTextClientConfigOverrides b) => SpeechToTextClientConfigOverrides.Layer(a, b, lowerLayer, higherLayer, path),
-            (HostedFilesClientConfigOverrides a, HostedFilesClientConfigOverrides b) => HostedFilesClientConfigOverrides.Layer(a, b, lowerLayer, higherLayer, path),
-            (VoiceActivityClientConfigOverrides a, VoiceActivityClientConfigOverrides b) => VoiceActivityClientConfigOverrides.Layer(a, b, lowerLayer, higherLayer, path),
-            (EndOfTurnClientConfigOverrides a, EndOfTurnClientConfigOverrides b) => EndOfTurnClientConfigOverrides.Layer(a, b, lowerLayer, higherLayer, path),
-            (DecisionClientConfigOverrides a, DecisionClientConfigOverrides b) => DecisionClientConfigOverrides.Layer(a, b, lowerLayer, higherLayer, path),
-            (ModelCatalogClientConfigOverrides a, ModelCatalogClientConfigOverrides b) => ModelCatalogClientConfigOverrides.Layer(a, b, lowerLayer, higherLayer, path),
+            (ChatClientOverrides a, ChatClientOverrides b) => ChatClientOverrides.Layer(a, b, lowerLayer, higherLayer, path),
+            (RealtimeClientOverrides a, RealtimeClientOverrides b) => RealtimeClientOverrides.Layer(a, b, lowerLayer, higherLayer, path),
+            (ImageGenerationClientOverrides a, ImageGenerationClientOverrides b) => ImageGenerationClientOverrides.Layer(a, b, lowerLayer, higherLayer, path),
+            (EmbeddingsClientOverrides a, EmbeddingsClientOverrides b) => EmbeddingsClientOverrides.Layer(a, b, lowerLayer, higherLayer, path),
+            (TextToSpeechClientOverrides a, TextToSpeechClientOverrides b) => TextToSpeechClientOverrides.Layer(a, b, lowerLayer, higherLayer, path),
+            (SpeechToTextClientOverrides a, SpeechToTextClientOverrides b) => SpeechToTextClientOverrides.Layer(a, b, lowerLayer, higherLayer, path),
+            (HostedFilesClientOverrides a, HostedFilesClientOverrides b) => HostedFilesClientOverrides.Layer(a, b, lowerLayer, higherLayer, path),
+            (VoiceActivityClientOverrides a, VoiceActivityClientOverrides b) => VoiceActivityClientOverrides.Layer(a, b, lowerLayer, higherLayer, path),
+            (EndOfTurnClientOverrides a, EndOfTurnClientOverrides b) => EndOfTurnClientOverrides.Layer(a, b, lowerLayer, higherLayer, path),
+            (DecisionClientOverrides a, DecisionClientOverrides b) => DecisionClientOverrides.Layer(a, b, lowerLayer, higherLayer, path),
+            (ModelCatalogClientOverrides a, ModelCatalogClientOverrides b) => ModelCatalogClientOverrides.Layer(a, b, lowerLayer, higherLayer, path),
             _ => throw new ArgumentException("Both layers must belong to the same client family.")
         };
 
@@ -122,14 +122,14 @@ internal static class ProviderClientConfigs
     /// <summary>The provider-owned operation options a layer gives, or null.</summary>
     internal static object? ProviderOptions(IProviderClientConfigOverrides layer) => layer switch
     {
-        ChatClientConfigOverrides typed => typed.ProviderOptions.GetValueOrDefault(),
-        RealtimeClientConfigOverrides typed => typed.ProviderOptions.GetValueOrDefault(),
-        ImageGenerationClientConfigOverrides typed => typed.ProviderOptions.GetValueOrDefault(),
-        EmbeddingsClientConfigOverrides typed => typed.ProviderOptions.GetValueOrDefault(),
-        TextToSpeechClientConfigOverrides typed => typed.ProviderOptions.GetValueOrDefault(),
-        SpeechToTextClientConfigOverrides typed => typed.ProviderOptions.GetValueOrDefault(),
-        HostedFilesClientConfigOverrides typed => typed.ProviderOptions.GetValueOrDefault(),
-        DecisionClientConfigOverrides typed => typed.ProviderOptions.GetValueOrDefault(),
+        ChatClientOverrides typed => typed.ProviderOptions.GetValueOrDefault(),
+        RealtimeClientOverrides typed => typed.ProviderOptions.GetValueOrDefault(),
+        ImageGenerationClientOverrides typed => typed.ProviderOptions.GetValueOrDefault(),
+        EmbeddingsClientOverrides typed => typed.ProviderOptions.GetValueOrDefault(),
+        TextToSpeechClientOverrides typed => typed.ProviderOptions.GetValueOrDefault(),
+        SpeechToTextClientOverrides typed => typed.ProviderOptions.GetValueOrDefault(),
+        HostedFilesClientOverrides typed => typed.ProviderOptions.GetValueOrDefault(),
+        DecisionClientOverrides typed => typed.ProviderOptions.GetValueOrDefault(),
         _ => null
     };
 
@@ -165,15 +165,15 @@ internal static class ProviderClientConfigs
     /// <summary>Whether a layer carries a code-supplied client object, which wins over every portable member.</summary>
     internal static bool HasRuntimeOverride(IProviderClientConfigOverrides layer) => layer switch
     {
-        ChatClientConfigOverrides value => value.Override.GetValueOrDefault() is not null,
-        RealtimeClientConfigOverrides value => value.Override.GetValueOrDefault() is not null,
-        ImageGenerationClientConfigOverrides value => value.Override.GetValueOrDefault() is not null,
-        EmbeddingsClientConfigOverrides value => value.Override.GetValueOrDefault() is not null,
-        TextToSpeechClientConfigOverrides value => value.Override.GetValueOrDefault() is not null,
-        SpeechToTextClientConfigOverrides value => value.Override.GetValueOrDefault() is not null,
-        HostedFilesClientConfigOverrides value => value.Override.GetValueOrDefault() is not null,
-        DecisionClientConfigOverrides value => value.Override.GetValueOrDefault() is not null,
-        ModelCatalogClientConfigOverrides value => value.Override.GetValueOrDefault() is not null,
+        ChatClientOverrides value => value.Override.GetValueOrDefault() is not null,
+        RealtimeClientOverrides value => value.Override.GetValueOrDefault() is not null,
+        ImageGenerationClientOverrides value => value.Override.GetValueOrDefault() is not null,
+        EmbeddingsClientOverrides value => value.Override.GetValueOrDefault() is not null,
+        TextToSpeechClientOverrides value => value.Override.GetValueOrDefault() is not null,
+        SpeechToTextClientOverrides value => value.Override.GetValueOrDefault() is not null,
+        HostedFilesClientOverrides value => value.Override.GetValueOrDefault() is not null,
+        DecisionClientOverrides value => value.Override.GetValueOrDefault() is not null,
+        ModelCatalogClientOverrides value => value.Override.GetValueOrDefault() is not null,
         _ => false
     };
 
@@ -188,51 +188,51 @@ internal static class ProviderClientConfigs
     /// <summary>Whether the layer's authentication was inherited from a parent run (process-local).</summary>
     internal static bool IsAuthenticationInherited(IProviderClientConfigOverrides layer) => layer switch
     {
-        ChatClientConfigOverrides value => value.AuthenticationIsInherited.GetValueOrDefault(),
-        RealtimeClientConfigOverrides value => value.AuthenticationIsInherited.GetValueOrDefault(),
-        ImageGenerationClientConfigOverrides value => value.AuthenticationIsInherited.GetValueOrDefault(),
-        EmbeddingsClientConfigOverrides value => value.AuthenticationIsInherited.GetValueOrDefault(),
-        TextToSpeechClientConfigOverrides value => value.AuthenticationIsInherited.GetValueOrDefault(),
-        SpeechToTextClientConfigOverrides value => value.AuthenticationIsInherited.GetValueOrDefault(),
-        HostedFilesClientConfigOverrides value => value.AuthenticationIsInherited.GetValueOrDefault(),
-        VoiceActivityClientConfigOverrides value => value.AuthenticationIsInherited.GetValueOrDefault(),
-        EndOfTurnClientConfigOverrides value => value.AuthenticationIsInherited.GetValueOrDefault(),
-        DecisionClientConfigOverrides value => value.AuthenticationIsInherited.GetValueOrDefault(),
-        ModelCatalogClientConfigOverrides value => value.AuthenticationIsInherited.GetValueOrDefault(),
+        ChatClientOverrides value => value.AuthenticationIsInherited.GetValueOrDefault(),
+        RealtimeClientOverrides value => value.AuthenticationIsInherited.GetValueOrDefault(),
+        ImageGenerationClientOverrides value => value.AuthenticationIsInherited.GetValueOrDefault(),
+        EmbeddingsClientOverrides value => value.AuthenticationIsInherited.GetValueOrDefault(),
+        TextToSpeechClientOverrides value => value.AuthenticationIsInherited.GetValueOrDefault(),
+        SpeechToTextClientOverrides value => value.AuthenticationIsInherited.GetValueOrDefault(),
+        HostedFilesClientOverrides value => value.AuthenticationIsInherited.GetValueOrDefault(),
+        VoiceActivityClientOverrides value => value.AuthenticationIsInherited.GetValueOrDefault(),
+        EndOfTurnClientOverrides value => value.AuthenticationIsInherited.GetValueOrDefault(),
+        DecisionClientOverrides value => value.AuthenticationIsInherited.GetValueOrDefault(),
+        ModelCatalogClientOverrides value => value.AuthenticationIsInherited.GetValueOrDefault(),
         _ => false
     };
 
     /// <summary>Returns a copy of the layer that is (or is not) marked as carrying authentication inherited from a parent run.</summary>
     internal static IProviderClientConfigOverrides WithAuthenticationInherited(IProviderClientConfigOverrides layer, bool inherited) => layer switch
     {
-        ChatClientConfigOverrides value => value with { AuthenticationIsInherited = inherited },
-        RealtimeClientConfigOverrides value => value with { AuthenticationIsInherited = inherited },
-        ImageGenerationClientConfigOverrides value => value with { AuthenticationIsInherited = inherited },
-        EmbeddingsClientConfigOverrides value => value with { AuthenticationIsInherited = inherited },
-        TextToSpeechClientConfigOverrides value => value with { AuthenticationIsInherited = inherited },
-        SpeechToTextClientConfigOverrides value => value with { AuthenticationIsInherited = inherited },
-        HostedFilesClientConfigOverrides value => value with { AuthenticationIsInherited = inherited },
-        VoiceActivityClientConfigOverrides value => value with { AuthenticationIsInherited = inherited },
-        EndOfTurnClientConfigOverrides value => value with { AuthenticationIsInherited = inherited },
-        DecisionClientConfigOverrides value => value with { AuthenticationIsInherited = inherited },
-        ModelCatalogClientConfigOverrides value => value with { AuthenticationIsInherited = inherited },
+        ChatClientOverrides value => value with { AuthenticationIsInherited = inherited },
+        RealtimeClientOverrides value => value with { AuthenticationIsInherited = inherited },
+        ImageGenerationClientOverrides value => value with { AuthenticationIsInherited = inherited },
+        EmbeddingsClientOverrides value => value with { AuthenticationIsInherited = inherited },
+        TextToSpeechClientOverrides value => value with { AuthenticationIsInherited = inherited },
+        SpeechToTextClientOverrides value => value with { AuthenticationIsInherited = inherited },
+        HostedFilesClientOverrides value => value with { AuthenticationIsInherited = inherited },
+        VoiceActivityClientOverrides value => value with { AuthenticationIsInherited = inherited },
+        EndOfTurnClientOverrides value => value with { AuthenticationIsInherited = inherited },
+        DecisionClientOverrides value => value with { AuthenticationIsInherited = inherited },
+        ModelCatalogClientOverrides value => value with { AuthenticationIsInherited = inherited },
         _ => layer
     };
 
     /// <summary>Returns a copy of the layer with its provider selection replaced.</summary>
     internal static IProviderClientConfigOverrides WithProvider(IProviderClientConfigOverrides layer, ProviderReference? provider) => layer switch
     {
-        ChatClientConfigOverrides value => value with { Provider = OverrideValue<ProviderReference?>.Of(provider) },
-        RealtimeClientConfigOverrides value => value with { Provider = OverrideValue<ProviderReference?>.Of(provider) },
-        ImageGenerationClientConfigOverrides value => value with { Provider = OverrideValue<ProviderReference?>.Of(provider) },
-        EmbeddingsClientConfigOverrides value => value with { Provider = OverrideValue<ProviderReference?>.Of(provider) },
-        TextToSpeechClientConfigOverrides value => value with { Provider = OverrideValue<ProviderReference?>.Of(provider) },
-        SpeechToTextClientConfigOverrides value => value with { Provider = OverrideValue<ProviderReference?>.Of(provider) },
-        HostedFilesClientConfigOverrides value => value with { Provider = OverrideValue<ProviderReference?>.Of(provider) },
-        VoiceActivityClientConfigOverrides value => value with { Provider = OverrideValue<ProviderReference?>.Of(provider) },
-        EndOfTurnClientConfigOverrides value => value with { Provider = OverrideValue<ProviderReference?>.Of(provider) },
-        DecisionClientConfigOverrides value => value with { Provider = OverrideValue<ProviderReference?>.Of(provider) },
-        ModelCatalogClientConfigOverrides value => value with { Provider = OverrideValue<ProviderReference?>.Of(provider) },
+        ChatClientOverrides value => value with { Provider = OverrideValue<ProviderReference?>.Of(provider) },
+        RealtimeClientOverrides value => value with { Provider = OverrideValue<ProviderReference?>.Of(provider) },
+        ImageGenerationClientOverrides value => value with { Provider = OverrideValue<ProviderReference?>.Of(provider) },
+        EmbeddingsClientOverrides value => value with { Provider = OverrideValue<ProviderReference?>.Of(provider) },
+        TextToSpeechClientOverrides value => value with { Provider = OverrideValue<ProviderReference?>.Of(provider) },
+        SpeechToTextClientOverrides value => value with { Provider = OverrideValue<ProviderReference?>.Of(provider) },
+        HostedFilesClientOverrides value => value with { Provider = OverrideValue<ProviderReference?>.Of(provider) },
+        VoiceActivityClientOverrides value => value with { Provider = OverrideValue<ProviderReference?>.Of(provider) },
+        EndOfTurnClientOverrides value => value with { Provider = OverrideValue<ProviderReference?>.Of(provider) },
+        DecisionClientOverrides value => value with { Provider = OverrideValue<ProviderReference?>.Of(provider) },
+        ModelCatalogClientOverrides value => value with { Provider = OverrideValue<ProviderReference?>.Of(provider) },
         _ => layer
     };
 
@@ -244,55 +244,55 @@ internal static class ProviderClientConfigs
         IProviderClientConfigOverrides layer,
         Func<ProviderPayloadKind, object?, object?> snapshot) => layer switch
     {
-        ChatClientConfigOverrides value => value with
+        ChatClientOverrides value => value with
         {
             ProviderConfig = value.ProviderConfig.IsSpecified ? OverrideValue<IProviderConfig?>.Of(snapshot(ProviderPayloadKind.Configuration, value.ProviderConfig.Value) as IProviderConfig) : default,
             ProviderOptions = value.ProviderOptions.IsSpecified ? OverrideValue<IChatRequestOptions?>.Of(snapshot(ProviderPayloadKind.OperationOptions, value.ProviderOptions.Value) as IChatRequestOptions) : default
         },
-        RealtimeClientConfigOverrides value => value with
+        RealtimeClientOverrides value => value with
         {
             ProviderConfig = value.ProviderConfig.IsSpecified ? OverrideValue<IProviderConfig?>.Of(snapshot(ProviderPayloadKind.Configuration, value.ProviderConfig.Value) as IProviderConfig) : default,
             ProviderOptions = value.ProviderOptions.IsSpecified ? OverrideValue<IRealtimeSessionProviderOptions?>.Of(snapshot(ProviderPayloadKind.OperationOptions, value.ProviderOptions.Value) as IRealtimeSessionProviderOptions) : default
         },
-        ImageGenerationClientConfigOverrides value => value with
+        ImageGenerationClientOverrides value => value with
         {
             ProviderConfig = value.ProviderConfig.IsSpecified ? OverrideValue<IProviderConfig?>.Of(snapshot(ProviderPayloadKind.Configuration, value.ProviderConfig.Value) as IProviderConfig) : default,
             ProviderOptions = value.ProviderOptions.IsSpecified ? OverrideValue<IImageGenerationProviderOptions?>.Of(snapshot(ProviderPayloadKind.OperationOptions, value.ProviderOptions.Value) as IImageGenerationProviderOptions) : default
         },
-        EmbeddingsClientConfigOverrides value => value with
+        EmbeddingsClientOverrides value => value with
         {
             ProviderConfig = value.ProviderConfig.IsSpecified ? OverrideValue<IProviderConfig?>.Of(snapshot(ProviderPayloadKind.Configuration, value.ProviderConfig.Value) as IProviderConfig) : default,
             ProviderOptions = value.ProviderOptions.IsSpecified ? OverrideValue<IEmbeddingGenerationProviderOptions?>.Of(snapshot(ProviderPayloadKind.OperationOptions, value.ProviderOptions.Value) as IEmbeddingGenerationProviderOptions) : default
         },
-        TextToSpeechClientConfigOverrides value => value with
+        TextToSpeechClientOverrides value => value with
         {
             ProviderConfig = value.ProviderConfig.IsSpecified ? OverrideValue<IProviderConfig?>.Of(snapshot(ProviderPayloadKind.Configuration, value.ProviderConfig.Value) as IProviderConfig) : default,
             ProviderOptions = value.ProviderOptions.IsSpecified ? OverrideValue<ITextToSpeechProviderOptions?>.Of(snapshot(ProviderPayloadKind.OperationOptions, value.ProviderOptions.Value) as ITextToSpeechProviderOptions) : default
         },
-        SpeechToTextClientConfigOverrides value => value with
+        SpeechToTextClientOverrides value => value with
         {
             ProviderConfig = value.ProviderConfig.IsSpecified ? OverrideValue<IProviderConfig?>.Of(snapshot(ProviderPayloadKind.Configuration, value.ProviderConfig.Value) as IProviderConfig) : default,
             ProviderOptions = value.ProviderOptions.IsSpecified ? OverrideValue<ISpeechToTextProviderOptions?>.Of(snapshot(ProviderPayloadKind.OperationOptions, value.ProviderOptions.Value) as ISpeechToTextProviderOptions) : default
         },
-        HostedFilesClientConfigOverrides value => value with
+        HostedFilesClientOverrides value => value with
         {
             ProviderConfig = value.ProviderConfig.IsSpecified ? OverrideValue<IProviderConfig?>.Of(snapshot(ProviderPayloadKind.Configuration, value.ProviderConfig.Value) as IProviderConfig) : default,
             ProviderOptions = value.ProviderOptions.IsSpecified ? OverrideValue<IHostedFileProviderOptions?>.Of(snapshot(ProviderPayloadKind.OperationOptions, value.ProviderOptions.Value) as IHostedFileProviderOptions) : default
         },
-        DecisionClientConfigOverrides value => value with
+        DecisionClientOverrides value => value with
         {
             ProviderConfig = value.ProviderConfig.IsSpecified ? OverrideValue<IProviderConfig?>.Of(snapshot(ProviderPayloadKind.Configuration, value.ProviderConfig.Value) as IProviderConfig) : default,
             ProviderOptions = value.ProviderOptions.IsSpecified ? OverrideValue<IDecisionProviderOptions?>.Of(snapshot(ProviderPayloadKind.OperationOptions, value.ProviderOptions.Value) as IDecisionProviderOptions) : default
         },
-        VoiceActivityClientConfigOverrides value => value with
+        VoiceActivityClientOverrides value => value with
         {
             ProviderConfig = value.ProviderConfig.IsSpecified ? OverrideValue<IProviderConfig?>.Of(snapshot(ProviderPayloadKind.Configuration, value.ProviderConfig.Value) as IProviderConfig) : default
         },
-        EndOfTurnClientConfigOverrides value => value with
+        EndOfTurnClientOverrides value => value with
         {
             ProviderConfig = value.ProviderConfig.IsSpecified ? OverrideValue<IProviderConfig?>.Of(snapshot(ProviderPayloadKind.Configuration, value.ProviderConfig.Value) as IProviderConfig) : default
         },
-        ModelCatalogClientConfigOverrides value => value with
+        ModelCatalogClientOverrides value => value with
         {
             ProviderConfig = value.ProviderConfig.IsSpecified ? OverrideValue<IProviderConfig?>.Of(snapshot(ProviderPayloadKind.Configuration, value.ProviderConfig.Value) as IProviderConfig) : default
         },
@@ -308,55 +308,55 @@ internal static class ProviderClientConfigs
         IProviderConfig? providerConfig,
         object? options) => layer switch
     {
-        ChatClientConfigOverrides value => value with
+        ChatClientOverrides value => value with
         {
             ProviderConfig = providerConfig is null ? value.ProviderConfig : OverrideValue<IProviderConfig?>.Of(providerConfig),
             ProviderOptions = options is null ? value.ProviderOptions : OverrideValue<IChatRequestOptions?>.Of((IChatRequestOptions)options)
         },
-        RealtimeClientConfigOverrides value => value with
+        RealtimeClientOverrides value => value with
         {
             ProviderConfig = providerConfig is null ? value.ProviderConfig : OverrideValue<IProviderConfig?>.Of(providerConfig),
             ProviderOptions = options is null ? value.ProviderOptions : OverrideValue<IRealtimeSessionProviderOptions?>.Of((IRealtimeSessionProviderOptions)options)
         },
-        ImageGenerationClientConfigOverrides value => value with
+        ImageGenerationClientOverrides value => value with
         {
             ProviderConfig = providerConfig is null ? value.ProviderConfig : OverrideValue<IProviderConfig?>.Of(providerConfig),
             ProviderOptions = options is null ? value.ProviderOptions : OverrideValue<IImageGenerationProviderOptions?>.Of((IImageGenerationProviderOptions)options)
         },
-        EmbeddingsClientConfigOverrides value => value with
+        EmbeddingsClientOverrides value => value with
         {
             ProviderConfig = providerConfig is null ? value.ProviderConfig : OverrideValue<IProviderConfig?>.Of(providerConfig),
             ProviderOptions = options is null ? value.ProviderOptions : OverrideValue<IEmbeddingGenerationProviderOptions?>.Of((IEmbeddingGenerationProviderOptions)options)
         },
-        TextToSpeechClientConfigOverrides value => value with
+        TextToSpeechClientOverrides value => value with
         {
             ProviderConfig = providerConfig is null ? value.ProviderConfig : OverrideValue<IProviderConfig?>.Of(providerConfig),
             ProviderOptions = options is null ? value.ProviderOptions : OverrideValue<ITextToSpeechProviderOptions?>.Of((ITextToSpeechProviderOptions)options)
         },
-        SpeechToTextClientConfigOverrides value => value with
+        SpeechToTextClientOverrides value => value with
         {
             ProviderConfig = providerConfig is null ? value.ProviderConfig : OverrideValue<IProviderConfig?>.Of(providerConfig),
             ProviderOptions = options is null ? value.ProviderOptions : OverrideValue<ISpeechToTextProviderOptions?>.Of((ISpeechToTextProviderOptions)options)
         },
-        HostedFilesClientConfigOverrides value => value with
+        HostedFilesClientOverrides value => value with
         {
             ProviderConfig = providerConfig is null ? value.ProviderConfig : OverrideValue<IProviderConfig?>.Of(providerConfig),
             ProviderOptions = options is null ? value.ProviderOptions : OverrideValue<IHostedFileProviderOptions?>.Of((IHostedFileProviderOptions)options)
         },
-        DecisionClientConfigOverrides value => value with
+        DecisionClientOverrides value => value with
         {
             ProviderConfig = providerConfig is null ? value.ProviderConfig : OverrideValue<IProviderConfig?>.Of(providerConfig),
             ProviderOptions = options is null ? value.ProviderOptions : OverrideValue<IDecisionProviderOptions?>.Of((IDecisionProviderOptions)options)
         },
-        VoiceActivityClientConfigOverrides value => value with
+        VoiceActivityClientOverrides value => value with
         {
             ProviderConfig = providerConfig is null ? value.ProviderConfig : OverrideValue<IProviderConfig?>.Of(providerConfig)
         },
-        EndOfTurnClientConfigOverrides value => value with
+        EndOfTurnClientOverrides value => value with
         {
             ProviderConfig = providerConfig is null ? value.ProviderConfig : OverrideValue<IProviderConfig?>.Of(providerConfig)
         },
-        ModelCatalogClientConfigOverrides value => value with
+        ModelCatalogClientOverrides value => value with
         {
             ProviderConfig = providerConfig is null ? value.ProviderConfig : OverrideValue<IProviderConfig?>.Of(providerConfig)
         },

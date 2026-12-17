@@ -150,7 +150,7 @@ public partial class AgentRunConfig
 
     /// <summary>Gets or sets per-run native tool-output behavior overrides.</summary>
     [DescendantDefault]
-    public ToolOutputConfigOverrides? ToolOutputs { get; set; }
+    public ToolOutputOverrides? ToolOutputs { get; set; }
 
     /// <summary>Runtime-only portable layers applied before <see cref="Harnesses"/>.</summary>
     [JsonIgnore]
@@ -192,7 +192,7 @@ public partial class AgentRunConfig
     /// Provider-created client-family overrides for this run: only what a run may change, so a family's definition-only
     /// members (its middleware) are not here.
     /// </summary>
-    public AgentClientsConfigOverrides Clients { get; set; } = new();
+    public AgentClientsOverrides Clients { get; set; } = new();
 
     [JsonIgnore]
     internal SubAgentDeclarationCatalogPin? SubAgentCatalogPin { get; set; }
@@ -274,7 +274,7 @@ public partial class AgentRunConfig
     /// This run's overrides of the agent's <see cref="AgentConfig.Voice"/>, such as reading one answer aloud. Null keeps
     /// the agent's settings. Providers and the voice are overridden through <see cref="Clients"/>.
     /// </summary>
-    public VoiceConfigOverrides? Voice { get; set; }
+    public VoiceOverrides? Voice { get; set; }
 
     #endregion
 
@@ -285,7 +285,7 @@ public partial class AgentRunConfig
     /// configured compaction.
     /// </summary>
     [DescendantDefault]
-    public CompactionConfigOverrides? Compaction { get; set; }
+    public CompactionOverrides? Compaction { get; set; }
 
     /// <summary>Optional Goal action restrictions and policy overrides for this execution.</summary>
     public HPD.Agent.Goals.GoalRunSettingsOverrides? Goals { get; set; }
@@ -299,7 +299,7 @@ public partial class AgentRunConfig
     /// Null means use the agent's configured collapsing defaults.
     /// </summary>
     [DescendantDefault]
-    public CollapsingConfigOverrides? Collapsing { get; set; }
+    public CollapsingOverrides? Collapsing { get; set; }
 
     #endregion
 
@@ -310,7 +310,7 @@ public partial class AgentRunConfig
     /// <see cref="AgentConfig.ToolGraph"/>; a run of an agent that does not use ToolGraph cannot set it.
     /// </summary>
     [DescendantDefault]
-    public ToolGraphConfigOverrides? ToolGraph { get; set; }
+    public ToolGraphOverrides? ToolGraph { get; set; }
 
     #endregion
 

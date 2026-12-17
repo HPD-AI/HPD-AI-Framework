@@ -25,7 +25,7 @@ public sealed class ToolGraphConfigTests
 
         Assert.Equal(expected, ResultShapeSetting.ResultShapesOn(agent, run: null));
         Assert.Equal(expected, ResultShapeSetting.ResultShapesOn(agent, new AgentRunConfig()));
-        Assert.Equal(expected, ResultShapeSetting.ResultShapesOn(agent, new AgentRunConfig { ToolOutputs = new ToolOutputConfigOverrides() }));
+        Assert.Equal(expected, ResultShapeSetting.ResultShapesOn(agent, new AgentRunConfig { ToolOutputs = new ToolOutputOverrides() }));
     }
 
     [Theory]
@@ -36,7 +36,7 @@ public sealed class ToolGraphConfigTests
     [InlineData(true, true, false, false)]
     public void ResultShapesOn_TheRunSettingWins(bool? agentSetting, bool toolGraph, bool runSetting, bool expected)
     {
-        var run = new AgentRunConfig { ToolOutputs = new ToolOutputConfigOverrides { ShowResultShape = runSetting } };
+        var run = new AgentRunConfig { ToolOutputs = new ToolOutputOverrides { ShowResultShape = runSetting } };
 
         Assert.Equal(expected, ResultShapeSetting.ResultShapesOn(Agent(agentSetting, toolGraph), run));
     }
@@ -46,19 +46,19 @@ public sealed class ToolGraphConfigTests
     {
         Assert.False(ResultShapeSetting.ResultShapesOn(null, null));
         Assert.True(ResultShapeSetting.ResultShapesOn(null,
-            new AgentRunConfig { ToolOutputs = new ToolOutputConfigOverrides { ShowResultShape = true } }));
+            new AgentRunConfig { ToolOutputs = new ToolOutputOverrides { ShowResultShape = true } }));
     }
 
     [Fact]
-    public void ToolOutputConfigOverrides_Apply_CarriesShowResultShape()
+    public void ToolOutputOverrides_Apply_CarriesShowResultShape()
     {
         var agent = new ToolOutputConfig { ShowResultShape = true };
 
-        Assert.True(new ToolOutputConfigOverrides().Apply(agent).ShowResultShape);
-        Assert.False(new ToolOutputConfigOverrides { ShowResultShape = false }.Apply(agent).ShowResultShape);
-        Assert.Null(new ToolOutputConfigOverrides().Apply(new ToolOutputConfig()).ShowResultShape);
+        Assert.True(new ToolOutputOverrides().Apply(agent).ShowResultShape);
+        Assert.False(new ToolOutputOverrides { ShowResultShape = false }.Apply(agent).ShowResultShape);
+        Assert.Null(new ToolOutputOverrides().Apply(new ToolOutputConfig()).ShowResultShape);
         // An explicit null clears the agent's setting back to "unset" (on only when ToolGraph is used).
-        Assert.Null(new ToolOutputConfigOverrides { ShowResultShape = (bool?)null }.Apply(agent).ShowResultShape);
+        Assert.Null(new ToolOutputOverrides { ShowResultShape = (bool?)null }.Apply(agent).ShowResultShape);
     }
 
     // ── WithToolGraph ────────────────────────────────────────────────────────
@@ -130,8 +130,8 @@ public sealed class ToolGraphConfigTests
         Assert.False(HpdAgentConfigSerializer.Deserialize("""{ "name": "a", "toolGraph": { "allowBackground": false } }""")!.ToolGraph!.AllowBackground);
 
         // A run overrides limits only; the tool's definition (background or not) is the agent's.
-        Assert.False(new ToolGraphConfigOverrides { MaxSteps = 2 }.Apply(off.ToolGraph!).AllowBackground);
-        Assert.True(new ToolGraphConfigOverrides { MaxSteps = 2 }.Apply(new ToolGraphConfig()).AllowBackground);
+        Assert.False(new ToolGraphOverrides { MaxSteps = 2 }.Apply(off.ToolGraph!).AllowBackground);
+        Assert.True(new ToolGraphOverrides { MaxSteps = 2 }.Apply(new ToolGraphConfig()).AllowBackground);
     }
 
     [Fact]
@@ -139,8 +139,8 @@ public sealed class ToolGraphConfigTests
     {
         var run = new AgentRunConfig
         {
-            ToolGraph = new ToolGraphConfigOverrides { MaxConcurrency = 1 },
-            ToolOutputs = new ToolOutputConfigOverrides { ShowResultShape = true }
+            ToolGraph = new ToolGraphOverrides { MaxConcurrency = 1 },
+            ToolOutputs = new ToolOutputOverrides { ShowResultShape = true }
         };
 
         var read = HpdAgentConfigSerializer.DeserializeRunConfig(HpdAgentConfigSerializer.Serialize(run))!;
@@ -155,14 +155,14 @@ public sealed class ToolGraphConfigTests
     public void RunOverride_LayersAndIsCaptured_AndResolvesOverTheAgentSettings()
     {
         var layered = AgentRunConfig.Layer(
-            new AgentRunConfig { ToolGraph = new ToolGraphConfigOverrides { MaxSteps = 10 } },
+            new AgentRunConfig { ToolGraph = new ToolGraphOverrides { MaxSteps = 10 } },
             new AgentRunConfig(),
-            new AgentRunConfig { ToolGraph = new ToolGraphConfigOverrides { MaxConcurrency = 1 } });
+            new AgentRunConfig { ToolGraph = new ToolGraphOverrides { MaxConcurrency = 1 } });
 
         Assert.Equal(1, layered.ToolGraph!.MaxConcurrency.Value);
         Assert.Equal(10, layered.ToolGraph.MaxSteps.Value);
         Assert.Equal(10,
-            AgentRunConfig.Layer(new AgentRunConfig { ToolGraph = new ToolGraphConfigOverrides { MaxSteps = 10 } }, new AgentRunConfig()).ToolGraph!.MaxSteps.Value);
+            AgentRunConfig.Layer(new AgentRunConfig { ToolGraph = new ToolGraphOverrides { MaxSteps = 10 } }, new AgentRunConfig()).ToolGraph!.MaxSteps.Value);
 
         var snapshot = AgentRunConfigSnapshot.Capture(layered, composition: null)!;
         Assert.Same(layered.ToolGraph, snapshot.ToolGraph);
@@ -177,7 +177,7 @@ public sealed class ToolGraphConfigTests
     public void RunOverride_WithANonPositiveValue_IsRefusedAtCapture()
     {
         var refused = Assert.Throws<InvalidOperationException>(() => AgentRunConfigSnapshot.Capture(
-            new AgentRunConfig { ToolGraph = new ToolGraphConfigOverrides { MaxSteps = 0, Timeout = TimeSpan.Zero } },
+            new AgentRunConfig { ToolGraph = new ToolGraphOverrides { MaxSteps = 0, Timeout = TimeSpan.Zero } },
             composition: null));
 
         Assert.Contains("ToolGraph.MaxSteps must be positive.", refused.Message, StringComparison.Ordinal);
@@ -309,7 +309,7 @@ public sealed class ToolGraphConfigTests
         await using var runtime = TestAgentFactory.Create(Definition(), client);
 
         var refused = await Assert.ThrowsAsync<AgentRunConfigurationException>(() =>
-            runtime.RunAsync("hello", runConfig: new AgentRunConfig { ToolGraph = new ToolGraphConfigOverrides { MaxSteps = 8 } }));
+            runtime.RunAsync("hello", runConfig: new AgentRunConfig { ToolGraph = new ToolGraphOverrides { MaxSteps = 8 } }));
 
         Assert.Equal("toolgraph_not_configured", refused.Code);
         Assert.Equal("RunConfig.ToolGraph", refused.Path);
@@ -328,13 +328,13 @@ public sealed class ToolGraphConfigTests
         var builder = Builder(client).AddAgent("assistant", TestAgentFactory.CreateDefinition(Definition().WithToolGraph(), client));
         await using var runtime = await builder.BuildAsync();
 
-        await runtime.RunAsync("plan", runConfig: new AgentRunConfig { ToolGraph = new ToolGraphConfigOverrides { MaxSteps = 8 } });
+        await runtime.RunAsync("plan", runConfig: new AgentRunConfig { ToolGraph = new ToolGraphOverrides { MaxSteps = 8 } });
 
         Assert.Single(client.CapturedRequestSnapshots);
     }
 
     private static AgentRunConfig ResultShapesOff() =>
-        new() { ToolOutputs = new ToolOutputConfigOverrides { ShowResultShape = false } };
+        new() { ToolOutputs = new ToolOutputOverrides { ShowResultShape = false } };
 
     private static AgentConfig Agent(bool? showResultShape, bool toolGraph)
     {

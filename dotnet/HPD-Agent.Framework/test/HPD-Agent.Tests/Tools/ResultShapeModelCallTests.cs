@@ -117,7 +117,7 @@ public sealed class ResultShapeModelCallTests
         client.Fake.EnqueueTextResponse("done");
 
         await RunAsync(client, Definition(agentSetting),
-            new AgentRunConfig { ToolOutputs = new ToolOutputConfigOverrides { ShowResultShape = runSetting } });
+            new AgentRunConfig { ToolOutputs = new ToolOutputOverrides { ShowResultShape = runSetting } });
 
         var lookup = Function(Assert.Single(client.Tools), LookupName);
         Assert.Equal(
@@ -255,7 +255,7 @@ public sealed class ResultShapeModelCallTests
 
         // The run's setting turns it off again.
         Assert.Same(options, shapedTools.Apply(options, agent,
-            new AgentRunConfig { ToolOutputs = new ToolOutputConfigOverrides { ShowResultShape = false } }));
+            new AgentRunConfig { ToolOutputs = new ToolOutputOverrides { ShowResultShape = false } }));
     }
 
     [Fact]

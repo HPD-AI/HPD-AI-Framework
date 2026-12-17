@@ -160,7 +160,7 @@ public sealed class ContentToolTests
             CreateAgentContext(store, "main"),
             new AgentRunConfig
             {
-                ToolOutputs = new ToolOutputConfigOverrides
+                ToolOutputs = new ToolOutputOverrides
                 {
                     Enabled = false,
                     ContentRetrievalEnabled = false
@@ -238,7 +238,7 @@ public sealed class ContentToolTests
     {
         var runConfig = new AgentRunConfig
         {
-            ToolOutputs = new ToolOutputConfigOverrides
+            ToolOutputs = new ToolOutputOverrides
             {
                 RetrievalLimits = limits ?? new ContentRetrievalLimitsOverrides
                 {
@@ -273,7 +273,7 @@ public sealed class ContentToolTests
     {
         runConfig ??= new AgentRunConfig
         {
-            ToolOutputs = new ToolOutputConfigOverrides
+            ToolOutputs = new ToolOutputOverrides
             {
                 RetrievalLimits = new ContentRetrievalLimitsOverrides
                 {

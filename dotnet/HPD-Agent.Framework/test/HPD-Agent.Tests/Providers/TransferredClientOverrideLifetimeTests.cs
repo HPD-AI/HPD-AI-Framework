@@ -26,7 +26,7 @@ public sealed class TransferredClientOverrideLifetimeTests
             AgentConfig = agent,
             RunConfig = new AgentRunConfig
             {
-                Clients = new AgentClientsConfigOverrides { Chat = ChatClientConfigOverrides.FromDefinition(clone) }
+                Clients = new AgentClientsOverrides { Chat = ChatClientOverrides.FromDefinition(clone) }
             }
         }))
         {

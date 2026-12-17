@@ -352,7 +352,7 @@ public class DtoSerializationTests
             AgentId = "default",
             RunConfig = new AgentRunConfig
             {
-                Clients = new AgentClientsConfigOverrides { Chat = ChatClientConfigOverrides.FromDefinition(new ChatClientConfig
+                Clients = new AgentClientsOverrides { Chat = ChatClientOverrides.FromDefinition(new ChatClientConfig
                 {
                     Provider = new ProviderReference
                     {

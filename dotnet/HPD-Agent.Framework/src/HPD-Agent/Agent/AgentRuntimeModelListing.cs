@@ -67,9 +67,9 @@ public sealed partial class AgentRuntime
         {
             await using var clients = agent.AcquireClients(new AgentRunConfig
             {
-                Clients = new AgentClientsConfigOverrides
+                Clients = new AgentClientsOverrides
                 {
-                    ModelCatalog = new ModelCatalogClientConfigOverrides
+                    ModelCatalog = new ModelCatalogClientOverrides
                     {
                         Provider = new ProviderReference { Key = canonical, Backend = backend }
                     }

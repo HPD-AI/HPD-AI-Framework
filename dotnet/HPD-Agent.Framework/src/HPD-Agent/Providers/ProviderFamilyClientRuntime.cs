@@ -47,7 +47,7 @@ internal sealed class ProviderFamilyClientRuntime
     }
 
     private (EffectiveProviderClientConfig Effective, IProvider Provider, IProviderClientFactory<TClient> Factory) Resolve<TClient>(
-        AgentConfig agentConfig, ProviderClientFamily family, AgentClientsConfigOverrides? runClients)
+        AgentConfig agentConfig, ProviderClientFamily family, AgentClientsOverrides? runClients)
         where TClient : class
     {
         var effective = new EffectiveProviderClientConfigResolver(_composition, _services.GetService<IProviderAuthenticationDefaults>())
@@ -93,7 +93,7 @@ internal sealed class ProviderFamilyClientRuntime
     public async ValueTask<ProviderClientConstruction<TClient>> CreateAsync<TClient>(
         AgentConfig agentConfig,
         ProviderClientFamily family,
-        AgentClientsConfigOverrides? runClients = null,
+        AgentClientsOverrides? runClients = null,
         ProviderSelectionSource source = ProviderSelectionSource.BuilderLocal,
         ProviderComponentLifetimeContext? lifetime = null,
         CancellationToken cancellationToken = default)

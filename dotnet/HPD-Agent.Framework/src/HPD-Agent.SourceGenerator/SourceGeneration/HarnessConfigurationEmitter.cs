@@ -182,9 +182,9 @@ internal static class HarnessConfigurationEmitter
             // System.Text.Json (including the source-generated contexts) reads and writes the type through the strict reader.
             // A source generator cannot see another generator's output, so a type that a JsonSerializerContext of this assembly lists
             // is declared once by hand as a partial stub carrying its own [JsonConverter]; this half then leaves the attribute off.
-            if (!HasHandWrittenConverter(assembly, ns, type.Name + "Overrides"))
-                sb.AppendLine($"[global::System.Text.Json.Serialization.JsonConverter(typeof(global::HPD.Agent.ConfigOverridesJsonConverter<{type.Name}Overrides>))]");
-            sb.AppendLine($"public sealed partial record {type.Name}Overrides : global::HPD.Agent.IConfigOverrides, global::HPD.Agent.IConfigOverridesReader<{type.Name}Overrides> {{");
+            if (!HasHandWrittenConverter(assembly, ns, OverridesName(type.Name)))
+                sb.AppendLine($"[global::System.Text.Json.Serialization.JsonConverter(typeof(global::HPD.Agent.ConfigOverridesJsonConverter<{OverridesName(type.Name)}>))]");
+            sb.AppendLine($"public sealed partial record {OverridesName(type.Name)} : global::HPD.Agent.IConfigOverrides, global::HPD.Agent.IConfigOverridesReader<{OverridesName(type.Name)}> {{");
             sb.AppendLine($"public global::System.Type ConfigurationType => typeof({fqn});");
             sb.AppendLine("public global::System.Collections.Immutable.ImmutableArray<string> Resets { get; init; } = global::System.Collections.Immutable.ImmutableArray<string>.Empty;");
             foreach (var property in patchable)
@@ -220,7 +220,7 @@ internal static class HarnessConfigurationEmitter
     /// <summary>Emits the strict JSON reader of one overrides type.</summary>
     private static void EmitFromJson(StringBuilder sb, INamedTypeSymbol type, List<IPropertySymbol> patchable)
     {
-        var self = type.Name + "Overrides";
+        var self = OverridesName(type.Name);
         const string support = "global::HPD.Agent.ConfigOverrideSupport";
         string Error(string code, string path, string message) => $"throw {support}.Error({Quote(code)}, {path}, {message});";
         sb.AppendLine("/// <summary>Reads one layer from JSON, refusing unknown, non-overridable, duplicate and mistyped members with their full path.</summary>");
@@ -330,7 +330,7 @@ internal static class HarnessConfigurationEmitter
     /// <summary>Emits Normalize, Validate, Apply and Layer for one overrides type.</summary>
     private static void EmitLayering(StringBuilder sb, INamedTypeSymbol type, List<IPropertySymbol> patchable, RunOverrideShape shape)
     {
-        var self = type.Name + "Overrides"; var fqn = TypeName(type);
+        var self = OverridesName(type.Name); var fqn = TypeName(type);
         const string support = "global::HPD.Agent.ConfigOverrideSupport";
         const string hidden = "[global::System.ComponentModel.EditorBrowsable(global::System.ComponentModel.EditorBrowsableState.Never)] ";
         string Error(string code, string path, string message) => $"throw {support}.Error({Quote(code)}, {path}, {message});";
@@ -571,10 +571,15 @@ internal static class HarnessConfigurationEmitter
         private bool HasOverrides(INamedTypeSymbol type) =>
             SymbolEqualityComparer.Default.Equals(type.ContainingAssembly, _assembly)
                 ? Patchable(type).Count > 0
-                : type.ContainingNamespace.GetTypeMembers(type.Name + "Overrides").Any();
+                : type.ContainingNamespace.GetTypeMembers(OverridesName(type.Name)).Any();
     }
 
-    private static string PatchName(INamedTypeSymbol type) => "global::" + (type.ContainingNamespace.IsGlobalNamespace ? "" : type.ContainingNamespace.ToDisplayString() + ".") + type.Name + "Overrides";
+    /// <summary>The generated overrides type of a setting: the type name without a trailing "Config", then "Overrides" (<c>ToolOutputConfig</c> becomes <c>ToolOutputOverrides</c>).</summary>
+    internal static string OverridesName(string typeName) =>
+        (typeName.Length > "Config".Length && typeName.EndsWith("Config", System.StringComparison.Ordinal)
+            ? typeName.Substring(0, typeName.Length - "Config".Length) : typeName) + "Overrides";
+
+    private static string PatchName(INamedTypeSymbol type) => "global::" + (type.ContainingNamespace.IsGlobalNamespace ? "" : type.ContainingNamespace.ToDisplayString() + ".") + OverridesName(type.Name);
     private static string Schema(ITypeSymbol input)
     {
         var type = Underlying(input); var kind = type.ToDisplayString() == "System.Text.Json.JsonElement" || Whole(type) ? "Json" : Leaf(type) ? "Scalar" : Array(type) ? "Array" : Dictionary(type) ? "Dictionary" : "Object";

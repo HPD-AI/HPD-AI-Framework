@@ -16,9 +16,9 @@ public sealed partial class FunctionExecutionContext
     /// agent has no client of its own; <see cref="ClientFamilyInheritanceMode.InheritResolved"/> borrows even when it
     /// has one; <see cref="ClientFamilyInheritanceMode.UseOwn"/> never borrows.
     /// </param>
-    public async ValueTask<AgentClientsConfigOverrides> ResolveChildClientsAsync(
+    public async ValueTask<AgentClientsOverrides> ResolveChildClientsAsync(
         string agentId,
-        AgentClientsConfigOverrides requested,
+        AgentClientsOverrides requested,
         AgentClientInheritance? inheritance = null,
         CancellationToken cancellationToken = default)
     {
@@ -80,9 +80,9 @@ public sealed partial class FunctionExecutionContext
             ProviderClientConfigs.HasRuntimeOverride(parentFamily);
     }
 
-    private async ValueTask<AgentClientsConfigOverrides> LendClientObjectAsync(
+    private async ValueTask<AgentClientsOverrides> LendClientObjectAsync(
         ProviderClientFamily family,
-        AgentClientsConfigOverrides clients,
+        AgentClientsOverrides clients,
         CancellationToken cancellationToken)
     {
 #pragma warning disable MEAI001
@@ -92,7 +92,7 @@ public sealed partial class FunctionExecutionContext
             {
                 // The lent object keeps the identity the caller's turn runs it under.
                 var chatIdentity = GetEffectiveChatClientHandle()?.ExecutionIdentity;
-                Set<ChatClientConfigOverrides>(config => config with { Override = OverrideValue<ClientOverride<IChatClient>?>.Of(ClientOverride<IChatClient>.Borrow(
+                Set<ChatClientOverrides>(config => config with { Override = OverrideValue<ClientOverride<IChatClient>?>.Of(ClientOverride<IChatClient>.Borrow(
                     chat, chatIdentity?.ProviderKey, chatIdentity?.BackendKey, chatIdentity?.OperationAdapterKey)) });
             }
             return clients;
@@ -103,35 +103,35 @@ public sealed partial class FunctionExecutionContext
         {
             case ProviderClientFamily.Realtime:
                 if (await set.ResolveFamilyAsync<IRealtimeClient>(family, cancellationToken).ConfigureAwait(false) is { } realtime)
-                    Set<RealtimeClientConfigOverrides>(config => config with { Override = OverrideValue<ClientOverride<IRealtimeClient>?>.Of(Borrow(realtime, set.GetExecutionIdentity(family))) });
+                    Set<RealtimeClientOverrides>(config => config with { Override = OverrideValue<ClientOverride<IRealtimeClient>?>.Of(Borrow(realtime, set.GetExecutionIdentity(family))) });
                 break;
             case ProviderClientFamily.ImageGeneration:
                 if (await set.ResolveFamilyAsync<IImageGenerator>(family, cancellationToken).ConfigureAwait(false) is { } images)
-                    Set<ImageGenerationClientConfigOverrides>(config => config with { Override = OverrideValue<ClientOverride<IImageGenerator>?>.Of(Borrow(images, set.GetExecutionIdentity(family))) });
+                    Set<ImageGenerationClientOverrides>(config => config with { Override = OverrideValue<ClientOverride<IImageGenerator>?>.Of(Borrow(images, set.GetExecutionIdentity(family))) });
                 break;
             case ProviderClientFamily.Embeddings:
                 if (await set.ResolveFamilyAsync<IEmbeddingGenerator>(family, cancellationToken).ConfigureAwait(false) is { } embeddings)
-                    Set<EmbeddingsClientConfigOverrides>(config => config with { Override = OverrideValue<ClientOverride<IEmbeddingGenerator>?>.Of(Borrow(embeddings, set.GetExecutionIdentity(family))) });
+                    Set<EmbeddingsClientOverrides>(config => config with { Override = OverrideValue<ClientOverride<IEmbeddingGenerator>?>.Of(Borrow(embeddings, set.GetExecutionIdentity(family))) });
                 break;
             case ProviderClientFamily.TextToSpeech:
                 if (await set.ResolveFamilyAsync<ITextToSpeechClient>(family, cancellationToken).ConfigureAwait(false) is { } speech)
-                    Set<TextToSpeechClientConfigOverrides>(config => config with { Override = OverrideValue<ClientOverride<ITextToSpeechClient>?>.Of(Borrow(speech, set.GetExecutionIdentity(family))) });
+                    Set<TextToSpeechClientOverrides>(config => config with { Override = OverrideValue<ClientOverride<ITextToSpeechClient>?>.Of(Borrow(speech, set.GetExecutionIdentity(family))) });
                 break;
             case ProviderClientFamily.SpeechToText:
                 if (await set.ResolveFamilyAsync<ISpeechToTextClient>(family, cancellationToken).ConfigureAwait(false) is { } transcription)
-                    Set<SpeechToTextClientConfigOverrides>(config => config with { Override = OverrideValue<ClientOverride<ISpeechToTextClient>?>.Of(Borrow(transcription, set.GetExecutionIdentity(family))) });
+                    Set<SpeechToTextClientOverrides>(config => config with { Override = OverrideValue<ClientOverride<ISpeechToTextClient>?>.Of(Borrow(transcription, set.GetExecutionIdentity(family))) });
                 break;
             case ProviderClientFamily.HostedFiles:
                 if (await set.ResolveFamilyAsync<IHostedFileClient>(family, cancellationToken).ConfigureAwait(false) is { } files)
-                    Set<HostedFilesClientConfigOverrides>(config => config with { Override = OverrideValue<ClientOverride<IHostedFileClient>?>.Of(Borrow(files, set.GetExecutionIdentity(family))) });
+                    Set<HostedFilesClientOverrides>(config => config with { Override = OverrideValue<ClientOverride<IHostedFileClient>?>.Of(Borrow(files, set.GetExecutionIdentity(family))) });
                 break;
             case ProviderClientFamily.Decision:
                 if (await set.ResolveFamilyAsync<IDecisionClient>(family, cancellationToken).ConfigureAwait(false) is { } decisions)
-                    Set<DecisionClientConfigOverrides>(config => config with { Override = OverrideValue<ClientOverride<IDecisionClient>?>.Of(Borrow(decisions, set.GetExecutionIdentity(family))) });
+                    Set<DecisionClientOverrides>(config => config with { Override = OverrideValue<ClientOverride<IDecisionClient>?>.Of(Borrow(decisions, set.GetExecutionIdentity(family))) });
                 break;
             case ProviderClientFamily.ModelCatalog:
                 if (await set.ResolveFamilyAsync<IModelCatalogClient>(family, cancellationToken).ConfigureAwait(false) is { } catalog)
-                    Set<ModelCatalogClientConfigOverrides>(config => config with { Override = OverrideValue<ClientOverride<IModelCatalogClient>?>.Of(Borrow(catalog, set.GetExecutionIdentity(family))) });
+                    Set<ModelCatalogClientOverrides>(config => config with { Override = OverrideValue<ClientOverride<IModelCatalogClient>?>.Of(Borrow(catalog, set.GetExecutionIdentity(family))) });
                 break;
         }
 #pragma warning restore MEAI001

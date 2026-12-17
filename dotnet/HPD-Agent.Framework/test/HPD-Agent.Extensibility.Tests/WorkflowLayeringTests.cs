@@ -39,12 +39,12 @@ public sealed class WorkflowLayeringTests
     {
         var config = new AgentRunConfig
         {
-            Clients = new AgentClientsConfigOverrides
+            Clients = new AgentClientsOverrides
             {
-                Chat = new ChatClientConfigOverrides { Temperature = 0.2, Resets = ["/topP"] }
+                Chat = new ChatClientOverrides { Temperature = 0.2, Resets = ["/topP"] }
             },
             Security = new AgentSecuritySettingsOverrides(),
-            ToolOutputs = new ToolOutputConfigOverrides { Resets = ["/failureMode"] }
+            ToolOutputs = new ToolOutputOverrides { Resets = ["/failureMode"] }
         };
 
         var written = NodeRunConfigs.Write(config, providers: null);
@@ -107,12 +107,12 @@ public sealed class WorkflowLayeringTests
         var writer = ContentClient.Text("report");
         var workflow = new GraphChain(node => node.WithRunConfig(new AgentRunConfig
             {
-                Clients = new AgentClientsConfigOverrides { Chat = new ChatClientConfigOverrides { Resets = ["/temperature"] } }
+                Clients = new AgentClientsOverrides { Chat = new ChatClientOverrides { Resets = ["/temperature"] } }
             }))
             .Build()
             .WithRunConfig(new AgentRunConfig
             {
-                Clients = new AgentClientsConfigOverrides { Chat = new ChatClientConfigOverrides { Temperature = 0.9, TopP = 0.5 } }
+                Clients = new AgentClientsOverrides { Chat = new ChatClientOverrides { Temperature = 0.9, TopP = 0.5 } }
             });
         await using var runtime = await Builder(researcher, writer).AddWorkflow("report", workflow).BuildAsync();
 

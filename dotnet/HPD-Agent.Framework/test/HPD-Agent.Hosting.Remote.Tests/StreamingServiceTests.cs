@@ -279,7 +279,7 @@ public sealed class StreamingServiceTests : IAsyncLifetime
             await _server.Remote.Streaming.EstimateContextUsageAsync(session, thread, null));
         var config = new AgentRunConfig
         {
-            Clients = new AgentClientsConfigOverrides { Chat = ChatClientConfigOverrides.FromDefinition(TestChatProviderComposition.Chat()) }
+            Clients = new AgentClientsOverrides { Chat = ChatClientOverrides.FromDefinition(TestChatProviderComposition.Chat()) }
         };
         var remote = await _server.Remote.Streaming.EstimateContextUsageAsync(session, thread, config);
         Parity.Same(await _server.InProcess.Streaming.EstimateContextUsageAsync(session, thread, config), remote);

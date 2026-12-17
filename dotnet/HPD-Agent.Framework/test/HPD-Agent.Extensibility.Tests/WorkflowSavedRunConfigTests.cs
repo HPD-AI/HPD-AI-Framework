@@ -36,7 +36,7 @@ public sealed class WorkflowSavedRunConfigTests : IDisposable
     private static WorkflowRunConfig Warm(float temperature) => new()
     {
         Target = WorkflowTarget.Node("write"),
-        Clients = new AgentClientsConfigOverrides { Chat = new ChatClientConfigOverrides { Temperature = temperature } }
+        Clients = new AgentClientsOverrides { Chat = new ChatClientOverrides { Temperature = temperature } }
     };
 
     private static async Task Finished(AgentRuntime runtime)
@@ -87,7 +87,7 @@ public sealed class WorkflowSavedRunConfigTests : IDisposable
     {
         var inCode = new WorkflowRunConfig
         {
-            Clients = new AgentClientsConfigOverrides { Chat = new ChatClientConfigOverrides { Temperature = 0.3f, ConfigureOptions = OverrideValue<Action<Microsoft.Extensions.AI.ChatOptions>?>.Of(_ => { }) } }
+            Clients = new AgentClientsOverrides { Chat = new ChatClientOverrides { Temperature = 0.3f, ConfigureOptions = OverrideValue<Action<Microsoft.Extensions.AI.ChatOptions>?>.Of(_ => { }) } }
         };
         var holding = new PausingStep(hold: true);
         WorkflowRunStart start;

@@ -161,8 +161,8 @@ public sealed record ToolOutputConfig
 /// The run-time overrides of <see cref="ToolOutputConfig"/>; every member is generated from the record's <c>[RunOverridable]</c> settings.
 /// This declaration exists only so the source-generated JSON contexts of this assembly can see the type; they cannot see generated code.
 /// </summary>
-[JsonConverter(typeof(ConfigOverridesJsonConverter<ToolOutputConfigOverrides>))]
-public sealed partial record ToolOutputConfigOverrides;
+[JsonConverter(typeof(ConfigOverridesJsonConverter<ToolOutputOverrides>))]
+public sealed partial record ToolOutputOverrides;
 
 /// <summary>Controls final result behavior after offload projection.</summary>
 public enum ToolOutputFailureMode
@@ -190,7 +190,7 @@ public sealed record ContentRetrievalLimits
 internal static class ResultShapeSetting
 {
     /// <summary>
-    /// Whether the model sees result shapes: the run's <see cref="ToolOutputConfigOverrides.ShowResultShape"/>, else the
+    /// Whether the model sees result shapes: the run's <see cref="ToolOutputOverrides.ShowResultShape"/>, else the
     /// agent's <see cref="ToolOutputConfig.ShowResultShape"/>; unset means on exactly when the agent uses ToolGraph.
     /// </summary>
     internal static bool ResultShapesOn(AgentConfig? agent, AgentRunConfig? run)
@@ -201,27 +201,27 @@ internal static class ResultShapeSetting
 internal static class ToolOutputSettings
 {
     /// <summary>The effective settings: the run's overrides applied over the agent's value (library defaults when the agent has none).</summary>
-    internal static ToolOutputConfig Resolve(ToolOutputConfigOverrides? run, ToolOutputConfig? agent, string path = "RunConfig.ToolOutputs")
+    internal static ToolOutputConfig Resolve(ToolOutputOverrides? run, ToolOutputConfig? agent, string path = "RunConfig.ToolOutputs")
         => run is null ? agent ?? new ToolOutputConfig() : run.Apply(agent ?? new ToolOutputConfig(), path);
 
     /// <summary>Combines two run layers; <paramref name="higher"/> wins member by member, and either may be absent.</summary>
-    internal static ToolOutputConfigOverrides? Layer(ToolOutputConfigOverrides? lower, ToolOutputConfigOverrides? higher,
+    internal static ToolOutputOverrides? Layer(ToolOutputOverrides? lower, ToolOutputOverrides? higher,
         string lowerLayer = "the lower layer", string higherLayer = "the higher layer")
         => lower is null ? higher : higher is null ? lower
-            : ToolOutputConfigOverrides.Layer(lower, higher, lowerLayer, higherLayer, "ToolOutputs");
+            : ToolOutputOverrides.Layer(lower, higher, lowerLayer, higherLayer, "ToolOutputs");
 
     /// <summary>
     /// Checks one run layer on its own: its shape, then each applied member against the library defaults. Relations between
     /// limits wait for the agent (see <see cref="ValidateAgainst"/>).
     /// </summary>
-    internal static IReadOnlyList<string> ValidateLayer(ToolOutputConfigOverrides layer, string path)
+    internal static IReadOnlyList<string> ValidateLayer(ToolOutputOverrides layer, string path)
     {
         layer.Validate(path);
         return layer.Apply(new ToolOutputConfig(), path).ValidateMembers(path);
     }
 
     /// <summary>Checks the effective value of a run layer over the agent that will run it.</summary>
-    internal static IReadOnlyList<string> ValidateAgainst(ToolOutputConfigOverrides layer, ToolOutputConfig? agent, string path)
+    internal static IReadOnlyList<string> ValidateAgainst(ToolOutputOverrides layer, ToolOutputConfig? agent, string path)
         => Resolve(layer, agent, path).Validate(path);
 }
 

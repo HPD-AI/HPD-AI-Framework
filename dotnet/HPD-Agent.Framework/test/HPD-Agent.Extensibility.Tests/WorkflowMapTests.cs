@@ -98,7 +98,7 @@ public sealed class WorkflowMapTests
                 new WorkflowRunConfig
                 {
                     Target = WorkflowTarget.Node("review/item"),
-                    Clients = new AgentClientsConfigOverrides { Chat = new ChatClientConfigOverrides { Temperature = 0.25 } }
+                    Clients = new AgentClientsOverrides { Chat = new ChatClientOverrides { Temperature = 0.25 } }
                 }
             ]).Completion.WaitAsync(Wait);
 

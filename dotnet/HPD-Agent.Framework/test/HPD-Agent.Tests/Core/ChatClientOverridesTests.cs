@@ -7,11 +7,11 @@ using Microsoft.Extensions.AI;
 namespace HPD.Agent.Tests.Core;
 
 /// <summary>
-/// The generated run-time overrides of the client configurations (<see cref="ChatClientConfigOverrides"/>,
-/// <see cref="AgentClientsConfigOverrides"/>): reading, layering, applying, the provider-switch rule, and what stays
+/// The generated run-time overrides of the client configurations (<see cref="ChatClientOverrides"/>,
+/// <see cref="AgentClientsOverrides"/>): reading, layering, applying, the provider-switch rule, and what stays
 /// definition-only or process-local.
 /// </summary>
-public sealed class ChatClientConfigOverridesTests
+public sealed class ChatClientOverridesTests
 {
     private sealed class PayloadA : IProviderConfig { public string? Value { get; init; } }
 
@@ -21,16 +21,16 @@ public sealed class ChatClientConfigOverridesTests
         public void ApplyTo(ChatOptions options) { }
     }
 
-    private static ChatClientConfigOverrides Read(string json)
+    private static ChatClientOverrides Read(string json)
     {
         using var document = JsonDocument.Parse(json);
-        return ChatClientConfigOverrides.FromJson(document.RootElement, "run.clients.chat");
+        return ChatClientOverrides.FromJson(document.RootElement, "run.clients.chat");
     }
 
-    private static AgentClientsConfigOverrides ReadClients(string json)
+    private static AgentClientsOverrides ReadClients(string json)
     {
         using var document = JsonDocument.Parse(json);
-        return AgentClientsConfigOverrides.FromJson(document.RootElement, "run.clients");
+        return AgentClientsOverrides.FromJson(document.RootElement, "run.clients");
     }
 
     private static AgentRunConfigurationException Refused(string json)
@@ -144,7 +144,7 @@ public sealed class ChatClientConfigOverridesTests
     [Fact]
     public void ToJson_WritesOnlyThePortableMembers()
     {
-        var layer = new ChatClientConfigOverrides
+        var layer = new ChatClientOverrides
         {
             ModelName = "m",
             Temperature = 0.3,
@@ -219,7 +219,7 @@ public sealed class ChatClientConfigOverridesTests
         var lower = ReadClients("""{ "chat": { "modelName": "low", "temperature": 0.1 }, "decision": { "modelName": "d" } }""");
         var higher = ReadClients("""{ "chat": { "modelName": "high", "topP": 0.8 }, "transport": "realtime" }""");
 
-        var layered = AgentClientsConfigOverrides.Layer(lower, higher);
+        var layered = AgentClientsOverrides.Layer(lower, higher);
         var chat = layered.Chat.GetValueOrDefault()!;
 
         Assert.Equal("high", chat.ModelName.GetValueOrDefault());
@@ -232,12 +232,12 @@ public sealed class ChatClientConfigOverridesTests
     [Fact]
     public void Layer_OnMembersThatDoNotConflict_IsTheUnionInEitherOrder_AndAppliesLikeTwoSuccessiveOverlays()
     {
-        var a = new ChatClientConfigOverrides { ModelName = "m", Temperature = 0.2 };
-        var b = new ChatClientConfigOverrides { TopP = 0.9, Seed = 3 };
+        var a = new ChatClientOverrides { ModelName = "m", Temperature = 0.2 };
+        var b = new ChatClientOverrides { TopP = 0.9, Seed = 3 };
         var definition = new ChatClientConfig { MaxOutputTokens = 10 };
 
-        var ab = ChatClientConfigOverrides.Layer(a, b);
-        var ba = ChatClientConfigOverrides.Layer(b, a);
+        var ab = ChatClientOverrides.Layer(a, b);
+        var ba = ChatClientOverrides.Layer(b, a);
 
         Assert.Equal(ab.Apply(definition), ba.Apply(definition));
         Assert.Equal(b.Apply(a.Apply(definition)), ab.Apply(definition));
@@ -247,10 +247,10 @@ public sealed class ChatClientConfigOverridesTests
     [Fact]
     public void Layer_AResetInTheHigherLayer_DropsTheLowerValue()
     {
-        var lower = new ChatClientConfigOverrides { Temperature = 0.2, TopP = 0.7 };
+        var lower = new ChatClientOverrides { Temperature = 0.2, TopP = 0.7 };
         var higher = Read("""{ "resets": ["/temperature"] }""");
 
-        var effective = ChatClientConfigOverrides.Layer(lower, higher).Apply(new ChatClientConfig { Temperature = 0.9 });
+        var effective = ChatClientOverrides.Layer(lower, higher).Apply(new ChatClientConfig { Temperature = 0.9 });
 
         Assert.Equal(0.9, effective.Temperature);
         Assert.Equal(0.7, effective.TopP);
@@ -263,18 +263,18 @@ public sealed class ChatClientConfigOverridesTests
         var second = new PayloadA { Value = "second" };
         var firstOptions = new OptionsA { Value = "first" };
         var secondOptions = new OptionsA { Value = "second" };
-        var lower = new ChatClientConfigOverrides
+        var lower = new ChatClientOverrides
         {
             ProviderConfig = OverrideValue<IProviderConfig?>.Of(first),
             ProviderOptions = OverrideValue<IChatRequestOptions?>.Of(firstOptions)
         };
-        var higher = new ChatClientConfigOverrides
+        var higher = new ChatClientOverrides
         {
             ProviderConfig = OverrideValue<IProviderConfig?>.Of(second),
             ProviderOptions = OverrideValue<IChatRequestOptions?>.Of(secondOptions)
         };
 
-        var effective = ChatClientConfigOverrides.Layer(lower, higher).Apply(new ChatClientConfig());
+        var effective = ChatClientOverrides.Layer(lower, higher).Apply(new ChatClientConfig());
 
         Assert.Same(second, effective.ProviderConfig);
         Assert.Same(secondOptions, effective.ProviderOptions);
@@ -282,7 +282,7 @@ public sealed class ChatClientConfigOverridesTests
 
     // --- the provider switch -------------------------------------------------------------------------------------
 
-    private static ChatClientConfigOverrides ProviderLayer(string key, string? model = null) => new()
+    private static ChatClientOverrides ProviderLayer(string key, string? model = null) => new()
     {
         Provider = new ProviderReference { Key = key },
         ModelName = model,
@@ -296,9 +296,9 @@ public sealed class ChatClientConfigOverridesTests
     public void Layer_AHigherLayerThatSwitchesProvider_StartsTheFamilyFresh()
     {
         var lower = ProviderLayer("openai", "gpt");
-        var higher = new ChatClientConfigOverrides { Provider = new ProviderReference { Key = "anthropic" }, ModelName = "claude" };
+        var higher = new ChatClientOverrides { Provider = new ProviderReference { Key = "anthropic" }, ModelName = "claude" };
 
-        var effective = ChatClientConfigOverrides.Layer(lower, higher).Apply(new ChatClientConfig());
+        var effective = ChatClientOverrides.Layer(lower, higher).Apply(new ChatClientConfig());
 
         Assert.Equal("anthropic", effective.Provider!.Key);
         Assert.Equal("claude", effective.ModelName);
@@ -312,9 +312,9 @@ public sealed class ChatClientConfigOverridesTests
     public void Layer_ALayerThatRepeatsTheProvider_KeepsWhatTheLowerLayerGave()
     {
         var lower = ProviderLayer("openai", "gpt");
-        var higher = new ChatClientConfigOverrides { Provider = new ProviderReference { Key = "OpenAI" }, ModelName = "gpt-2" };
+        var higher = new ChatClientOverrides { Provider = new ProviderReference { Key = "OpenAI" }, ModelName = "gpt-2" };
 
-        var effective = ChatClientConfigOverrides.Layer(lower, higher).Apply(new ChatClientConfig());
+        var effective = ChatClientOverrides.Layer(lower, higher).Apply(new ChatClientConfig());
 
         Assert.Equal("gpt-2", effective.ModelName);
         Assert.Equal("https://openai.example/v1", effective.Endpoint);
@@ -327,9 +327,9 @@ public sealed class ChatClientConfigOverridesTests
     public void Layer_AHigherLayerWithNoProvider_KeepsTheEffectiveOne()
     {
         var lower = ProviderLayer("openai", "gpt");
-        var higher = new ChatClientConfigOverrides { ModelName = "gpt-2" };
+        var higher = new ChatClientOverrides { ModelName = "gpt-2" };
 
-        var effective = ChatClientConfigOverrides.Layer(lower, higher).Apply(new ChatClientConfig());
+        var effective = ChatClientOverrides.Layer(lower, higher).Apply(new ChatClientConfig());
 
         Assert.Equal("openai", effective.Provider!.Key);
         Assert.Equal("openai", Assert.IsType<PayloadA>(effective.ProviderConfig).Value);
@@ -348,7 +348,7 @@ public sealed class ChatClientConfigOverridesTests
             ProviderConfig = new PayloadA { Value = "agent" },
             ProviderOptions = new OptionsA { Value = "agent" }
         };
-        var layer = new ChatClientConfigOverrides { Provider = new ProviderReference { Key = "anthropic" } };
+        var layer = new ChatClientOverrides { Provider = new ProviderReference { Key = "anthropic" } };
 
         var effective = layer.Apply(definition);
 
@@ -371,8 +371,8 @@ public sealed class ChatClientConfigOverridesTests
             ProviderConfig = new PayloadA { Value = "agent" }
         };
 
-        var same = new ChatClientConfigOverrides { Provider = new ProviderReference { Key = "openai" }, ModelName = "x" }.Apply(definition);
-        var none = new ChatClientConfigOverrides { ModelName = "y" }.Apply(definition);
+        var same = new ChatClientOverrides { Provider = new ProviderReference { Key = "openai" }, ModelName = "x" }.Apply(definition);
+        var none = new ChatClientOverrides { ModelName = "y" }.Apply(definition);
 
         Assert.Equal("https://openai.example/v1", same.Endpoint);
         Assert.Equal("agent", Assert.IsType<PayloadA>(same.ProviderConfig).Value);
@@ -402,10 +402,10 @@ public sealed class ChatClientConfigOverridesTests
     public void Layer_ARuntimeOverride_IsLayeredLikeAnyMember_AndWinsOverTheProviderSelection()
     {
         var client = new TestChatClients.Probe();
-        var lower = new ChatClientConfigOverrides { Override = ClientOverride<IChatClient>.Borrow(client, "t", "local", "t.chat") };
-        var higher = new ChatClientConfigOverrides { Provider = new ProviderReference { Key = "anthropic" }, ModelName = "claude" };
+        var lower = new ChatClientOverrides { Override = ClientOverride<IChatClient>.Borrow(client, "t", "local", "t.chat") };
+        var higher = new ChatClientOverrides { Provider = new ProviderReference { Key = "anthropic" }, ModelName = "claude" };
 
-        var layered = ChatClientConfigOverrides.Layer(lower, higher);
+        var layered = ChatClientOverrides.Layer(lower, higher);
         var effective = layered.Apply(new ChatClientConfig());
 
         // The switch drops provider-bound members; it does not drop the code-supplied client, which wins over them.
@@ -421,9 +421,9 @@ public sealed class ChatClientConfigOverridesTests
         var first = ClientOverride<IChatClient>.Borrow(new TestChatClients.Probe(), "t", "local", "t.one");
         var second = ClientOverride<IChatClient>.Borrow(new TestChatClients.Probe(), "t", "local", "t.two");
 
-        var effective = ChatClientConfigOverrides.Layer(
-            new ChatClientConfigOverrides { Override = first },
-            new ChatClientConfigOverrides { Override = second }).Apply(new ChatClientConfig());
+        var effective = ChatClientOverrides.Layer(
+            new ChatClientOverrides { Override = first },
+            new ChatClientOverrides { Override = second }).Apply(new ChatClientConfig());
 
         Assert.Same(second, effective.Override);
     }
@@ -440,7 +440,7 @@ public sealed class ChatClientConfigOverridesTests
             ProviderConfig = new PayloadA { Value = "p" }
         };
 
-        var layer = ChatClientConfigOverrides.FromDefinition(definition);
+        var layer = ChatClientOverrides.FromDefinition(definition);
 
         Assert.Equal(definition, layer.Apply(new ChatClientConfig()));
         Assert.True(layer.ModelName.IsSpecified);
@@ -455,10 +455,10 @@ public sealed class ChatClientConfigOverridesTests
     {
         var run = new AgentRunConfig
         {
-            Clients = new AgentClientsConfigOverrides
+            Clients = new AgentClientsOverrides
             {
                 Transport = AgentModelTransportMode.Realtime,
-                Chat = new ChatClientConfigOverrides
+                Chat = new ChatClientOverrides
                 {
                     Provider = new ProviderReference { Key = "openai", Backend = "platform" },
                     ModelName = "gpt",
@@ -498,8 +498,8 @@ public sealed class ChatClientConfigOverridesTests
     [Fact]
     public void AgentRunConfig_Layer_CombinesClientsWithTheGeneratedLayer()
     {
-        var lower = new AgentRunConfig { Clients = new AgentClientsConfigOverrides { Chat = new ChatClientConfigOverrides { ModelName = "low", Temperature = 0.1 } } };
-        var higher = new AgentRunConfig { Clients = new AgentClientsConfigOverrides { Chat = new ChatClientConfigOverrides { ModelName = "high" } } };
+        var lower = new AgentRunConfig { Clients = new AgentClientsOverrides { Chat = new ChatClientOverrides { ModelName = "low", Temperature = 0.1 } } };
+        var higher = new AgentRunConfig { Clients = new AgentClientsOverrides { Chat = new ChatClientOverrides { ModelName = "high" } } };
 
         var layered = AgentRunConfig.Layer(lower, higher).Clients.Chat.GetValueOrDefault()!;
 

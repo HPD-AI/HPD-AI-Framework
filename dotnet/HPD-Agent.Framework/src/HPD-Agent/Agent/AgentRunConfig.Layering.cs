@@ -55,15 +55,15 @@ public partial class AgentRunConfig
     private static void Apply(AgentRunConfig result, AgentRunConfig layer, string lowerName, string higherName)
     {
         // Settings concerns: the generated Layer of each type, so a rule is written once on its record.
-        result.ToolOutputs = Both(layer.ResetsMember("toolOutputs") ? null : result.ToolOutputs, layer.ToolOutputs, (lower, higher) => ToolOutputConfigOverrides.Layer(lower, higher, lowerName, higherName, nameof(ToolOutputs)));
-        result.Voice = Both(layer.ResetsMember("voice") ? null : result.Voice, layer.Voice, (lower, higher) => VoiceConfigOverrides.Layer(lower, higher, lowerName, higherName, nameof(Voice)));
-        result.Compaction = Both(layer.ResetsMember("compaction") ? null : result.Compaction, layer.Compaction, (lower, higher) => CompactionConfigOverrides.Layer(lower, higher, lowerName, higherName, nameof(Compaction)));
-        result.Collapsing = Both(layer.ResetsMember("collapsing") ? null : result.Collapsing, layer.Collapsing, (lower, higher) => CollapsingConfigOverrides.Layer(lower, higher, lowerName, higherName, nameof(Collapsing)));
+        result.ToolOutputs = Both(layer.ResetsMember("toolOutputs") ? null : result.ToolOutputs, layer.ToolOutputs, (lower, higher) => ToolOutputOverrides.Layer(lower, higher, lowerName, higherName, nameof(ToolOutputs)));
+        result.Voice = Both(layer.ResetsMember("voice") ? null : result.Voice, layer.Voice, (lower, higher) => VoiceOverrides.Layer(lower, higher, lowerName, higherName, nameof(Voice)));
+        result.Compaction = Both(layer.ResetsMember("compaction") ? null : result.Compaction, layer.Compaction, (lower, higher) => CompactionOverrides.Layer(lower, higher, lowerName, higherName, nameof(Compaction)));
+        result.Collapsing = Both(layer.ResetsMember("collapsing") ? null : result.Collapsing, layer.Collapsing, (lower, higher) => CollapsingOverrides.Layer(lower, higher, lowerName, higherName, nameof(Collapsing)));
         // Credentials a lower layer inherited from a parent cannot be moved by a higher layer that names no provider of its own.
         foreach (var family in Enum.GetValues<Providers.ProviderClientFamily>())
             if (result.Clients.GetFamilyConfig(family) is { } below && layer.Clients.GetFamilyConfig(family) is { } above)
                 Providers.EffectiveProviderClientConfigResolver.EnsureInheritedDestinationKept(family, below, above);
-        result.Clients = AgentClientsConfigOverrides.Layer(layer.ResetsMember("clients") ? new() : result.Clients, layer.Clients, lowerName, higherName, nameof(Clients));
+        result.Clients = AgentClientsOverrides.Layer(layer.ResetsMember("clients") ? new() : result.Clients, layer.Clients, lowerName, higherName, nameof(Clients));
         result.SystemInstructions = Both(layer.ResetsMember("systemInstructions") ? null : result.SystemInstructions, layer.SystemInstructions, (lower, higher) => SystemInstructionsSettingsOverrides.Layer(lower, higher, lowerName, higherName, nameof(SystemInstructions)));
         result.Tools = Both(layer.ResetsMember("tools") ? null : result.Tools, layer.Tools, (lower, higher) => AgentToolsSettingsOverrides.Layer(lower, higher, lowerName, higherName, nameof(Tools)));
         result.Context = Both(layer.ResetsMember("context") ? null : result.Context, layer.Context, (lower, higher) => AgentContextSettingsOverrides.Layer(lower, higher, lowerName, higherName, nameof(Context)));
@@ -72,7 +72,7 @@ public partial class AgentRunConfig
             ConfigOverrideSupport.RefuseReset(nameof(Security), lowerName, higherName);
         result.Security = Both(layer.ResetsMember("security") ? null : result.Security, layer.Security, (lower, higher) => AgentSecuritySettingsOverrides.Layer(lower, higher, lowerName, higherName, nameof(Security)));
         result.Goals = Both(layer.ResetsMember("goals") ? null : result.Goals, layer.Goals, (lower, higher) => HPD.Agent.Goals.GoalRunSettingsOverrides.Layer(lower, higher, lowerName, higherName, nameof(Goals)));
-        result.ToolGraph = Both(layer.ResetsMember("toolGraph") ? null : result.ToolGraph, layer.ToolGraph, (lower, higher) => ToolGraphConfigOverrides.Layer(lower, higher, lowerName, higherName, nameof(ToolGraph)));
+        result.ToolGraph = Both(layer.ResetsMember("toolGraph") ? null : result.ToolGraph, layer.ToolGraph, (lower, higher) => ToolGraphOverrides.Layer(lower, higher, lowerName, higherName, nameof(ToolGraph)));
 
         // Single-value settings: the last layer that gives one wins; an unset (null) member leaves the layer beneath.
         result.AllowUserQuestions = layer.ResetsMember("allowUserQuestions") ? layer.AllowUserQuestions : layer.AllowUserQuestions ?? result.AllowUserQuestions;

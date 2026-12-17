@@ -48,7 +48,7 @@ public static class AgentRunConfigProviderExtensions
                 nameof(authentication));
         }
 
-        runConfig.Clients = runConfig.Clients with { Chat = new ChatClientConfigOverrides
+        runConfig.Clients = runConfig.Clients with { Chat = new ChatClientOverrides
         {
             Provider = new ProviderReference
             {

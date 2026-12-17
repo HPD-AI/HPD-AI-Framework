@@ -182,10 +182,10 @@ public sealed class SubAgentLayeringTests
     {
         var shared = new SubAgentRunDefaults
         {
-            ToolOutputs = new ToolOutputConfigOverrides { MaxInlineResultBytes = 1000L, FailureMode = ToolOutputFailureMode.FailClosed },
+            ToolOutputs = new ToolOutputOverrides { MaxInlineResultBytes = 1000L, FailureMode = ToolOutputFailureMode.FailClosed },
             Security = Security(escape: AgentSandboxEscapePolicy.Deny)
         };
-        var exact = new SubAgentRunDefaults { ToolOutputs = new ToolOutputConfigOverrides { MaxInlineResultBytes = 2000L } };
+        var exact = new SubAgentRunDefaults { ToolOutputs = new ToolOutputOverrides { MaxInlineResultBytes = 2000L } };
 
         var layered = SubAgentRunDefaults.Layer(shared, exact);
         var descendant = SubAgentRuntime.CreateDescendantRunConfig(new SubAgentRunConfig { DescendantDefaults = layered })!;

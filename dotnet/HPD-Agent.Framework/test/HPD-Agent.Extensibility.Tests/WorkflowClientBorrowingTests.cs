@@ -63,7 +63,7 @@ public sealed class WorkflowClientBorrowingTests
             .BuildAsync();
         var overrides = new WorkflowRunConfig { ClientInheritance = inheritance };
         if (chat is not null)
-            overrides.Clients = overrides.Clients with { Chat = ChatClientConfigOverrides.FromDefinition(chat) };
+            overrides.Clients = overrides.Clients with { Chat = ChatClientOverrides.FromDefinition(chat) };
 
         var turn = await runtime.RunAsync(
             "Write the report.",

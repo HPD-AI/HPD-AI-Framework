@@ -54,12 +54,12 @@ public sealed class WorkflowRunSettingsTests
         var writer = ContentClient.Text("report");
         var workflow = Chain(node => node.WithRunConfig(new AgentRunConfig
             {
-                Clients = new AgentClientsConfigOverrides { Chat = new ChatClientConfigOverrides { Temperature = 0.2 } },
+                Clients = new AgentClientsOverrides { Chat = new ChatClientOverrides { Temperature = 0.2 } },
                 SystemInstructions = new SystemInstructionsSettingsOverrides { Append = "Write plainly." }
             }))
             .WithRunConfig(new AgentRunConfig
             {
-                Clients = new AgentClientsConfigOverrides { Chat = new ChatClientConfigOverrides { Temperature = 0.9, TopP = 0.5 } },
+                Clients = new AgentClientsOverrides { Chat = new ChatClientOverrides { Temperature = 0.9, TopP = 0.5 } },
                 SystemInstructions = new SystemInstructionsSettingsOverrides { Append = "Be brief." }
             });
         await using var runtime = await Builder(("researcher", researcher), ("writer", writer))
@@ -68,11 +68,11 @@ public sealed class WorkflowRunSettingsTests
 
         var result = await runtime.RunWorkflowAsync("report", "go", runConfigs:
             [
-                new WorkflowRunConfig { Clients = new AgentClientsConfigOverrides { Chat = new ChatClientConfigOverrides { MaxOutputTokens = 100, Seed = 1 } } },
+                new WorkflowRunConfig { Clients = new AgentClientsOverrides { Chat = new ChatClientOverrides { MaxOutputTokens = 100, Seed = 1 } } },
                 new WorkflowRunConfig
                 {
                     Target = WorkflowTarget.Node("write"),
-                    Clients = new AgentClientsConfigOverrides { Chat = new ChatClientConfigOverrides { Seed = 7 } },
+                    Clients = new AgentClientsOverrides { Chat = new ChatClientOverrides { Seed = 7 } },
                     SystemInstructions = new SystemInstructionsSettingsOverrides { Append = "Today only." }
                 }
             ]).Completion.WaitAsync(Wait);
@@ -115,7 +115,7 @@ public sealed class WorkflowRunSettingsTests
             .BuildAsync();
 
         var result = await runtime.RunWorkflowAsync("report", "go", runConfigs:
-            [new WorkflowRunConfig { ToolGraph = new ToolGraphConfigOverrides { MaxSteps = 8 } }]).Completion.WaitAsync(Wait);
+            [new WorkflowRunConfig { ToolGraph = new ToolGraphOverrides { MaxSteps = 8 } }]).Completion.WaitAsync(Wait);
 
         Assert.True(result.Success, result.Error);
         Assert.Single(researcher.Calls);
@@ -402,7 +402,7 @@ public sealed class WorkflowRunSettingsTests
             EnableParentCommunication = true,
             Security = new AgentSecuritySettingsOverrides { Approval = AgentApprovalPolicy.AutoApprove },
             SystemInstructions = new SystemInstructionsSettingsOverrides { Override = "base", Append = "one" },
-            Clients = new AgentClientsConfigOverrides { Chat = new ChatClientConfigOverrides { Temperature = 0.3 } }
+            Clients = new AgentClientsOverrides { Chat = new ChatClientOverrides { Temperature = 0.3 } }
         };
 
         var layered = AgentRunConfig.Layer(

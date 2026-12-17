@@ -353,7 +353,7 @@ public sealed record AgentConfig
 
     public ProviderClientConfig? ResolveClientConfig(
         HPD.Agent.Providers.ProviderClientFamily family,
-        AgentClientsConfigOverrides? runClients = null)
+        AgentClientsOverrides? runClients = null)
     {
         var agent = Clients.GetFamilyConfig(family);
         return runClients?.GetFamilyConfig(family) is { } layer
@@ -400,7 +400,7 @@ public sealed record AgentConfig
 /// payloads. Every family configuration is an immutable record; change one with <c>with</c>.
 /// </summary>
 /// <remarks>
-/// A run changes a family through <see cref="ChatClientConfigOverrides"/> and its siblings, which are generated from the
+/// A run changes a family through <see cref="ChatClientOverrides"/> and its siblings, which are generated from the
 /// members marked <see cref="RunOverridableAttribute"/>. A run layer that names a different provider starts the family
 /// fresh: the endpoint, headers and provider payloads of the lower layers are dropped, not carried to the new provider.
 /// </remarks>
@@ -546,8 +546,8 @@ public sealed record AgentClientsConfig
 /// The run-time overrides of <see cref="AgentClientsConfig"/>; every member is generated from the record's <c>[RunOverridable]</c> settings.
 /// This declaration exists only so the source-generated JSON contexts of this assembly can see the type; they cannot see generated code.
 /// </summary>
-[JsonConverter(typeof(ConfigOverridesJsonConverter<AgentClientsConfigOverrides>))]
-public sealed partial record AgentClientsConfigOverrides
+[JsonConverter(typeof(ConfigOverridesJsonConverter<AgentClientsOverrides>))]
+public sealed partial record AgentClientsOverrides
 {
     /// <summary>Gets the overrides of one client family, or <see langword="null"/> when this layer gives none.</summary>
     /// <param name="family">The family to inspect.</param>
@@ -571,20 +571,20 @@ public sealed partial record AgentClientsConfigOverrides
     /// <summary>Returns a copy with the overrides of one client family replaced (or removed when <paramref name="overrides"/> is null).</summary>
     /// <param name="family">The family to update.</param>
     /// <param name="overrides">The new overrides, whose type must be the family's.</param>
-    public AgentClientsConfigOverrides WithFamilyConfig(HPD.Agent.Providers.ProviderClientFamily family, IProviderClientConfigOverrides? overrides) =>
+    public AgentClientsOverrides WithFamilyConfig(HPD.Agent.Providers.ProviderClientFamily family, IProviderClientConfigOverrides? overrides) =>
         family switch
         {
-            HPD.Agent.Providers.ProviderClientFamily.Chat => this with { Chat = Typed<ChatClientConfigOverrides>(overrides, family) },
-            HPD.Agent.Providers.ProviderClientFamily.TextToSpeech => this with { TextToSpeech = Typed<TextToSpeechClientConfigOverrides>(overrides, family) },
-            HPD.Agent.Providers.ProviderClientFamily.SpeechToText => this with { SpeechToText = Typed<SpeechToTextClientConfigOverrides>(overrides, family) },
-            HPD.Agent.Providers.ProviderClientFamily.Realtime => this with { Realtime = Typed<RealtimeClientConfigOverrides>(overrides, family) },
-            HPD.Agent.Providers.ProviderClientFamily.ImageGeneration => this with { ImageGeneration = Typed<ImageGenerationClientConfigOverrides>(overrides, family) },
-            HPD.Agent.Providers.ProviderClientFamily.Embeddings => this with { Embeddings = Typed<EmbeddingsClientConfigOverrides>(overrides, family) },
-            HPD.Agent.Providers.ProviderClientFamily.HostedFiles => this with { HostedFiles = Typed<HostedFilesClientConfigOverrides>(overrides, family) },
-            HPD.Agent.Providers.ProviderClientFamily.VoiceActivityDetection => this with { VoiceActivity = Typed<VoiceActivityClientConfigOverrides>(overrides, family) },
-            HPD.Agent.Providers.ProviderClientFamily.EndOfTurnDetection => this with { EndOfTurn = Typed<EndOfTurnClientConfigOverrides>(overrides, family) },
-            HPD.Agent.Providers.ProviderClientFamily.Decision => this with { Decision = Typed<DecisionClientConfigOverrides>(overrides, family) },
-            HPD.Agent.Providers.ProviderClientFamily.ModelCatalog => this with { ModelCatalog = Typed<ModelCatalogClientConfigOverrides>(overrides, family) },
+            HPD.Agent.Providers.ProviderClientFamily.Chat => this with { Chat = Typed<ChatClientOverrides>(overrides, family) },
+            HPD.Agent.Providers.ProviderClientFamily.TextToSpeech => this with { TextToSpeech = Typed<TextToSpeechClientOverrides>(overrides, family) },
+            HPD.Agent.Providers.ProviderClientFamily.SpeechToText => this with { SpeechToText = Typed<SpeechToTextClientOverrides>(overrides, family) },
+            HPD.Agent.Providers.ProviderClientFamily.Realtime => this with { Realtime = Typed<RealtimeClientOverrides>(overrides, family) },
+            HPD.Agent.Providers.ProviderClientFamily.ImageGeneration => this with { ImageGeneration = Typed<ImageGenerationClientOverrides>(overrides, family) },
+            HPD.Agent.Providers.ProviderClientFamily.Embeddings => this with { Embeddings = Typed<EmbeddingsClientOverrides>(overrides, family) },
+            HPD.Agent.Providers.ProviderClientFamily.HostedFiles => this with { HostedFiles = Typed<HostedFilesClientOverrides>(overrides, family) },
+            HPD.Agent.Providers.ProviderClientFamily.VoiceActivityDetection => this with { VoiceActivity = Typed<VoiceActivityClientOverrides>(overrides, family) },
+            HPD.Agent.Providers.ProviderClientFamily.EndOfTurnDetection => this with { EndOfTurn = Typed<EndOfTurnClientOverrides>(overrides, family) },
+            HPD.Agent.Providers.ProviderClientFamily.Decision => this with { Decision = Typed<DecisionClientOverrides>(overrides, family) },
+            HPD.Agent.Providers.ProviderClientFamily.ModelCatalog => this with { ModelCatalog = Typed<ModelCatalogClientOverrides>(overrides, family) },
             _ => throw new ArgumentOutOfRangeException(nameof(family), family, "Unknown provider client family.")
         };
 
@@ -778,25 +778,25 @@ public sealed record CompactionConfig
 /// The run-time overrides of <see cref="CompactionConfig"/>; every member is generated from the record's <c>[RunOverridable]</c> settings.
 /// This declaration exists only so the source-generated JSON contexts of this assembly can see the type; they cannot see generated code.
 /// </summary>
-[JsonConverter(typeof(ConfigOverridesJsonConverter<CompactionConfigOverrides>))]
-public sealed partial record CompactionConfigOverrides;
+[JsonConverter(typeof(ConfigOverridesJsonConverter<CompactionOverrides>))]
+public sealed partial record CompactionOverrides;
 
 /// <summary>Combines an agent's compaction settings with a run's overrides.</summary>
 internal static class CompactionSettings
 {
     /// <summary>The effective settings: the run's overrides applied over the agent's value (library defaults when the agent has none).</summary>
-    internal static CompactionConfig Resolve(CompactionConfigOverrides? run, CompactionConfig? agent, string path = "RunConfig.Compaction")
+    internal static CompactionConfig Resolve(CompactionOverrides? run, CompactionConfig? agent, string path = "RunConfig.Compaction")
         => run is null ? agent ?? new CompactionConfig() : run.Apply(agent ?? new CompactionConfig(), path);
 
     /// <summary>The automatic policy a run layer gives, or null when it gives none or gives null.</summary>
-    internal static AutomaticCompactionPolicy? Automatic(CompactionConfigOverrides? layer)
+    internal static AutomaticCompactionPolicy? Automatic(CompactionOverrides? layer)
         => layer is { Automatic.IsSpecified: true } ? layer.Automatic.Value : null;
 
     /// <summary>Combines two run layers; <paramref name="higher"/> wins member by member, and either may be absent.</summary>
-    internal static CompactionConfigOverrides? Layer(CompactionConfigOverrides? lower, CompactionConfigOverrides? higher,
+    internal static CompactionOverrides? Layer(CompactionOverrides? lower, CompactionOverrides? higher,
         string lowerLayer = "the lower layer", string higherLayer = "the higher layer")
         => lower is null ? higher : higher is null ? lower
-            : CompactionConfigOverrides.Layer(lower, higher, lowerLayer, higherLayer, "Compaction");
+            : CompactionOverrides.Layer(lower, higher, lowerLayer, higherLayer, "Compaction");
 }
 
 [JsonPolymorphic(TypeDiscriminatorPropertyName = "$type")]
@@ -1173,21 +1173,21 @@ public sealed record CollapsingConfig
 /// The run-time overrides of <see cref="CollapsingConfig"/>; every member is generated from the record's <c>[RunOverridable]</c> settings.
 /// This declaration exists only so the source-generated JSON contexts of this assembly can see the type; they cannot see generated code.
 /// </summary>
-[JsonConverter(typeof(ConfigOverridesJsonConverter<CollapsingConfigOverrides>))]
-public sealed partial record CollapsingConfigOverrides;
+[JsonConverter(typeof(ConfigOverridesJsonConverter<CollapsingOverrides>))]
+public sealed partial record CollapsingOverrides;
 
 /// <summary>Combines an agent's collapsing settings with a run's overrides.</summary>
 internal static class CollapsingSettings
 {
     /// <summary>The effective settings: the run's overrides applied over the agent's value.</summary>
-    internal static CollapsingConfig Resolve(CollapsingConfigOverrides? run, CollapsingConfig? agent, string path = "RunConfig.Collapsing")
+    internal static CollapsingConfig Resolve(CollapsingOverrides? run, CollapsingConfig? agent, string path = "RunConfig.Collapsing")
         => run is null ? agent ?? new CollapsingConfig() : run.Apply(agent ?? new CollapsingConfig(), path);
 
     /// <summary>Combines two run layers; <paramref name="higher"/> wins member by member, and either may be absent.</summary>
-    internal static CollapsingConfigOverrides? Layer(CollapsingConfigOverrides? lower, CollapsingConfigOverrides? higher,
+    internal static CollapsingOverrides? Layer(CollapsingOverrides? lower, CollapsingOverrides? higher,
         string lowerLayer = "the lower layer", string higherLayer = "the higher layer")
         => lower is null ? higher : higher is null ? lower
-            : CollapsingConfigOverrides.Layer(lower, higher, lowerLayer, higherLayer, "Collapsing");
+            : CollapsingOverrides.Layer(lower, higher, lowerLayer, higherLayer, "Collapsing");
 }
 
 /// <summary>

@@ -164,7 +164,7 @@ internal static class AgentRunConfigSnapshot
         => layers?.Select(static layer => layer.Select(static value => value.Capture()).ToList()).ToList();
 
     /// <summary>The run's client layers with every provider-owned payload replaced by its snapshot; everything else is immutable and shared.</summary>
-    private static AgentClientsConfigOverrides SnapshotClients(AgentClientsConfigOverrides source, ProviderComposition? composition)
+    private static AgentClientsOverrides SnapshotClients(AgentClientsOverrides source, ProviderComposition? composition)
     {
         var result = source;
         foreach (var family in Enum.GetValues<ProviderClientFamily>())
@@ -220,8 +220,8 @@ internal static class AgentRunConfigSnapshot
         }
     }
 
-    internal static CompactionConfigOverrides? CloneCompaction(
-        CompactionConfigOverrides? source,
+    internal static CompactionOverrides? CloneCompaction(
+        CompactionOverrides? source,
         ProviderComposition? composition)
     {
         if (source is null)
@@ -238,7 +238,7 @@ internal static class AgentRunConfigSnapshot
                         : "compaction_policy_invalid",
                     $"{nameof(AgentRunConfig.Compaction)}.Automatic",
                     string.Join(' ', errors));
-            return new CompactionConfigOverrides
+            return new CompactionOverrides
             {
                 Resets = source.Resets,
                 Automatic = policy with { Compaction = CloneSpecification(policy.Compaction, composition) }
@@ -247,7 +247,7 @@ internal static class AgentRunConfigSnapshot
         return source;
     }
 
-    internal static CollapsingConfigOverrides? CloneCollapsing(CollapsingConfigOverrides? source)
+    internal static CollapsingOverrides? CloneCollapsing(CollapsingOverrides? source)
     {
         source?.Validate(nameof(AgentRunConfig.Collapsing));
         return source;

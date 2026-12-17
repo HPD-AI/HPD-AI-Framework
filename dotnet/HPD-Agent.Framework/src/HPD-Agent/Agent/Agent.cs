@@ -3580,7 +3580,7 @@ internal sealed partial class Agent : IAsyncDisposable
     private static void SetRuntimeResponseFormat(AgentRunConfig runConfig, ChatResponseFormat format)
         => runConfig.Clients = runConfig.Clients with
         {
-            Chat = (runConfig.Clients.Chat.GetValueOrDefault() ?? new ChatClientConfigOverrides()) with { RuntimeResponseFormat = format }
+            Chat = (runConfig.Clients.Chat.GetValueOrDefault() ?? new ChatClientOverrides()) with { RuntimeResponseFormat = format }
         };
 
     private void ApplyCommunicationDefaults(AgentRunConfig runConfig)
@@ -7357,7 +7357,7 @@ internal sealed partial class Agent : IAsyncDisposable
         return instructions;
     }
 
-    private static AgentClientsConfigOverrides? CreateRunClientOverrides(AgentRunConfig? options) => options?.Clients;
+    private static AgentClientsOverrides? CreateRunClientOverrides(AgentRunConfig? options) => options?.Clients;
 
     /// <summary>
     /// Applies system instruction overrides from AgentRunConfig to ChatOptions.

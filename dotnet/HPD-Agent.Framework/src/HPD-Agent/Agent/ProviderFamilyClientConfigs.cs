@@ -292,7 +292,7 @@ public sealed record ModelCatalogClientConfig : ProviderClientConfig
 
 // The generated override layers of the client families. The partial declarations only add the shared interface; the members are generated.
 /// <summary>The run-time overrides of <see cref="ChatClientConfig"/>.</summary>
-public sealed partial record ChatClientConfigOverrides : IProviderClientConfigOverrides
+public sealed partial record ChatClientOverrides : IProviderClientConfigOverrides
 {
     /// <summary>Compiles this layer's request settings into MEAI options over <paramref name="baseOptions"/>; the layer wins.</summary>
     /// <param name="baseOptions">The options the layer is applied to; may be null.</param>
@@ -300,22 +300,22 @@ public sealed partial record ChatClientConfigOverrides : IProviderClientConfigOv
         Apply(new ChatClientConfig(), "run.clients.chat").MergeWith(baseOptions);
 }
 /// <summary>The run-time overrides of <see cref="TextToSpeechClientConfig"/>.</summary>
-public sealed partial record TextToSpeechClientConfigOverrides : IProviderClientConfigOverrides;
+public sealed partial record TextToSpeechClientOverrides : IProviderClientConfigOverrides;
 /// <summary>The run-time overrides of <see cref="SpeechToTextClientConfig"/>.</summary>
-public sealed partial record SpeechToTextClientConfigOverrides : IProviderClientConfigOverrides;
+public sealed partial record SpeechToTextClientOverrides : IProviderClientConfigOverrides;
 /// <summary>The run-time overrides of <see cref="RealtimeClientConfig"/>.</summary>
-public sealed partial record RealtimeClientConfigOverrides : IProviderClientConfigOverrides;
+public sealed partial record RealtimeClientOverrides : IProviderClientConfigOverrides;
 /// <summary>The run-time overrides of <see cref="ImageGenerationClientConfig"/>.</summary>
-public sealed partial record ImageGenerationClientConfigOverrides : IProviderClientConfigOverrides;
+public sealed partial record ImageGenerationClientOverrides : IProviderClientConfigOverrides;
 /// <summary>The run-time overrides of <see cref="EmbeddingsClientConfig"/>.</summary>
-public sealed partial record EmbeddingsClientConfigOverrides : IProviderClientConfigOverrides;
+public sealed partial record EmbeddingsClientOverrides : IProviderClientConfigOverrides;
 /// <summary>The run-time overrides of <see cref="HostedFilesClientConfig"/>.</summary>
-public sealed partial record HostedFilesClientConfigOverrides : IProviderClientConfigOverrides;
+public sealed partial record HostedFilesClientOverrides : IProviderClientConfigOverrides;
 /// <summary>The run-time overrides of <see cref="VoiceActivityClientConfig"/>.</summary>
-public sealed partial record VoiceActivityClientConfigOverrides : IProviderClientConfigOverrides;
+public sealed partial record VoiceActivityClientOverrides : IProviderClientConfigOverrides;
 /// <summary>The run-time overrides of <see cref="EndOfTurnClientConfig"/>.</summary>
-public sealed partial record EndOfTurnClientConfigOverrides : IProviderClientConfigOverrides;
+public sealed partial record EndOfTurnClientOverrides : IProviderClientConfigOverrides;
 /// <summary>The run-time overrides of <see cref="DecisionClientConfig"/>.</summary>
-public sealed partial record DecisionClientConfigOverrides : IProviderClientConfigOverrides;
+public sealed partial record DecisionClientOverrides : IProviderClientConfigOverrides;
 /// <summary>The run-time overrides of <see cref="ModelCatalogClientConfig"/>.</summary>
-public sealed partial record ModelCatalogClientConfigOverrides : IProviderClientConfigOverrides;
+public sealed partial record ModelCatalogClientOverrides : IProviderClientConfigOverrides;

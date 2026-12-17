@@ -1059,7 +1059,7 @@ internal static class SubAgentRuntime
             runConfig.ToolGraph = null;
         runConfig.HarnessOverridePath = "subAgentRunConfig.harnesses";
         // A child compacts automatically only when its run configuration says how; null here turns the agent's own policy off.
-        runConfig.Compaction ??= new CompactionConfigOverrides { Automatic = null };
+        runConfig.Compaction ??= new CompactionOverrides { Automatic = null };
         SubAgentCompactionConfiguration.Validate(CompactionSettings.Automatic(runConfig.Compaction)?.Compaction);
         runConfig.Clients = controllingContext is null
             ? ResolveRuntimeClients(childAgent.Config, runConfig.Clients, null)
@@ -1618,7 +1618,7 @@ internal static class SubAgentRuntime
     /// client (the runtime's client for a top-level parent), then the child's definition, then the caller's
     /// subagent run selection. Nothing is snapshotted; literal credentials stay in memory.
     /// </summary>
-    internal static AgentClientsConfigOverrides ResolveChildClients(
+    internal static AgentClientsOverrides ResolveChildClients(
         AgentConfig? childConfig,
         SubAgentRunConfig? childRun,
         FunctionExecutionContext context)
@@ -1626,7 +1626,7 @@ internal static class SubAgentRuntime
         var composition = context.ProviderComposition;
         var resolver = composition is null ? null : new EffectiveProviderClientConfigResolver(composition,
             context.Services?.GetService(typeof(IProviderAuthenticationDefaults)) as IProviderAuthenticationDefaults);
-        var clients = new AgentClientsConfigOverrides
+        var clients = new AgentClientsOverrides
         {
             // The transport is the child's own: its run selection here, then its definition and the runtime
             // default when its run starts. The parent's transport is never inherited.
@@ -1673,9 +1673,9 @@ internal static class SubAgentRuntime
     /// Resolves a child's clients when no parent run is in flight: the runtime's default agent supplies
     /// any family the child's definition and the input's run configuration leave unset.
     /// </summary>
-    internal static AgentClientsConfigOverrides ResolveRuntimeClients(
+    internal static AgentClientsOverrides ResolveRuntimeClients(
         AgentConfig? childConfig,
-        AgentClientsConfigOverrides requested,
+        AgentClientsOverrides requested,
         AgentConfig? runtimeConfig)
     {
         var clients = requested;
@@ -1861,9 +1861,9 @@ internal static class SubAgentRuntime
             return result;
         result ??= new SubAgentRunConfig();
         result.PropagationScopes = scopes;
-        result.Clients = new AgentClientsConfigOverrides
+        result.Clients = new AgentClientsOverrides
         {
-            Chat = ChatClientConfigOverrides.FromDefinition(scopes[^1].Client)
+            Chat = ChatClientOverrides.FromDefinition(scopes[^1].Client)
         };
         result.ClientPropagation = SubAgentClientPropagation.DirectChildren;
         return result;

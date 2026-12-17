@@ -101,8 +101,8 @@ public class ContentLifecycleMiddlewareTests
         var runConfig = new AgentRunConfig
         {
             UploadStrategy = UploadStrategy.Hosted,
-            Clients = new AgentClientsConfigOverrides {
-                HostedFiles = HostedFilesClientConfigOverrides.FromDefinition(new HostedFilesClientConfig
+            Clients = new AgentClientsOverrides {
+                HostedFiles = HostedFilesClientOverrides.FromDefinition(new HostedFilesClientConfig
                 {
                     Override = ClientOverride<IHostedFileClient>.Borrow(
                         hostedClient,

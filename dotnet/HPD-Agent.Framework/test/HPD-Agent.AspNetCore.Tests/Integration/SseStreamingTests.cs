@@ -116,7 +116,7 @@ public class SseStreamingTests : IClassFixture<TestWebApplicationFactory>
 
         var response = await PostInputAsync(sessionId, threadId, CreateInputJson("Test with config", new AgentRunConfig
         {
-            Clients = new AgentClientsConfigOverrides { Chat = ChatClientConfigOverrides.FromDefinition(new ChatClientConfig
+            Clients = new AgentClientsOverrides { Chat = ChatClientOverrides.FromDefinition(new ChatClientConfig
             {
                 Temperature = 0.7,
                 MaxOutputTokens = 1000

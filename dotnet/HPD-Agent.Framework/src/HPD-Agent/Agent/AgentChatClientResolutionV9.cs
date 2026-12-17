@@ -248,7 +248,7 @@ internal sealed class AgentChatClientResolver : IAsyncDisposable
                 return request.ParentResolved.AcquireLease();
             return await CreateProviderLeaseAsync(
                 request.AgentConfig,
-                new AgentClientsConfigOverrides { Chat = ChatClientConfigOverrides.FromDefinition(specialized) },
+                new AgentClientsOverrides { Chat = ChatClientOverrides.FromDefinition(specialized) },
                 specialized,
                 AgentChatClientSource.SpecializedRole,
                 cancellationToken).ConfigureAwait(false);
@@ -344,7 +344,7 @@ internal sealed class AgentChatClientResolver : IAsyncDisposable
 
     private async ValueTask<AgentChatClientLease> CreateProviderLeaseAsync(
         AgentConfig agent,
-        AgentClientsConfigOverrides? runClients,
+        AgentClientsOverrides? runClients,
         ProviderClientConfig? authoringConfig,
         AgentChatClientSource source,
         CancellationToken cancellationToken)

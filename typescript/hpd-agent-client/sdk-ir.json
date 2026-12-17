@@ -1,7 +1,7 @@
 {
   "irVersion": "1.0",
   "generatorVersion": "0.1.0",
-  "sourceOpenApiSha256": "sha256:67f94b67596a8ad729ec51d66763cb38619f11d69849cddf4030a1d223912f33",
+  "sourceOpenApiSha256": "sha256:7cbcee5665aaa5ce3ab51fcf0e0d2cb50a3a4cb71a2d2153c0ebdd72253cedb1",
   "eventDigest": "65bb3943ffa6c2495b81d28ea510a128829f6449547ca43c710920e1878d5ca8",
   "inputDigest": "sha256:6601e6f18271d0f5d8ef8d892588718b871a52a093a10a0044a8c2b63d3fe093",
   "api": {
@@ -2348,7 +2348,7 @@
       }
     },
     {
-      "componentId": "AgentClientsConfigOverrides",
+      "componentId": "AgentClientsOverrides",
       "schema": {
         "kind": "object",
         "nullable": false,
@@ -2371,7 +2371,7 @@
             "type": {
               "kind": "reference",
               "nullable": true,
-              "reference": "#/components/schemas/Inline_AgentClientsConfigOverrides_chat"
+              "reference": "#/components/schemas/Inline_AgentClientsOverrides_chat"
             }
           },
           {
@@ -2380,7 +2380,7 @@
             "type": {
               "kind": "reference",
               "nullable": true,
-              "reference": "#/components/schemas/Inline_AgentClientsConfigOverrides_textToSpeech"
+              "reference": "#/components/schemas/Inline_AgentClientsOverrides_textToSpeech"
             }
           },
           {
@@ -2389,7 +2389,7 @@
             "type": {
               "kind": "reference",
               "nullable": true,
-              "reference": "#/components/schemas/Inline_AgentClientsConfigOverrides_speechToText"
+              "reference": "#/components/schemas/Inline_AgentClientsOverrides_speechToText"
             }
           },
           {
@@ -2398,7 +2398,7 @@
             "type": {
               "kind": "reference",
               "nullable": true,
-              "reference": "#/components/schemas/Inline_AgentClientsConfigOverrides_realtime"
+              "reference": "#/components/schemas/Inline_AgentClientsOverrides_realtime"
             }
           },
           {
@@ -2407,7 +2407,7 @@
             "type": {
               "kind": "reference",
               "nullable": true,
-              "reference": "#/components/schemas/Inline_AgentClientsConfigOverrides_imageGeneration"
+              "reference": "#/components/schemas/Inline_AgentClientsOverrides_imageGeneration"
             }
           },
           {
@@ -2416,7 +2416,7 @@
             "type": {
               "kind": "reference",
               "nullable": true,
-              "reference": "#/components/schemas/Inline_AgentClientsConfigOverrides_embeddings"
+              "reference": "#/components/schemas/Inline_AgentClientsOverrides_embeddings"
             }
           },
           {
@@ -2425,7 +2425,7 @@
             "type": {
               "kind": "reference",
               "nullable": true,
-              "reference": "#/components/schemas/Inline_AgentClientsConfigOverrides_hostedFiles"
+              "reference": "#/components/schemas/Inline_AgentClientsOverrides_hostedFiles"
             }
           },
           {
@@ -2434,7 +2434,7 @@
             "type": {
               "kind": "reference",
               "nullable": true,
-              "reference": "#/components/schemas/Inline_AgentClientsConfigOverrides_voiceActivity"
+              "reference": "#/components/schemas/Inline_AgentClientsOverrides_voiceActivity"
             }
           },
           {
@@ -2443,7 +2443,7 @@
             "type": {
               "kind": "reference",
               "nullable": true,
-              "reference": "#/components/schemas/Inline_AgentClientsConfigOverrides_endOfTurn"
+              "reference": "#/components/schemas/Inline_AgentClientsOverrides_endOfTurn"
             }
           },
           {
@@ -2452,7 +2452,7 @@
             "type": {
               "kind": "reference",
               "nullable": true,
-              "reference": "#/components/schemas/Inline_AgentClientsConfigOverrides_decision"
+              "reference": "#/components/schemas/Inline_AgentClientsOverrides_decision"
             }
           },
           {
@@ -2461,7 +2461,7 @@
             "type": {
               "kind": "reference",
               "nullable": true,
-              "reference": "#/components/schemas/Inline_AgentClientsConfigOverrides_modelCatalog"
+              "reference": "#/components/schemas/Inline_AgentClientsOverrides_modelCatalog"
             }
           },
           {
@@ -3986,7 +3986,7 @@
             "type": {
               "kind": "reference",
               "nullable": true,
-              "reference": "#/components/schemas/ToolOutputConfigOverrides"
+              "reference": "#/components/schemas/ToolOutputOverrides"
             }
           },
           {
@@ -4022,7 +4022,7 @@
             "type": {
               "kind": "reference",
               "nullable": true,
-              "reference": "#/components/schemas/AgentClientsConfigOverrides"
+              "reference": "#/components/schemas/AgentClientsOverrides"
             }
           },
           {
@@ -4097,7 +4097,7 @@
             "type": {
               "kind": "reference",
               "nullable": true,
-              "reference": "#/components/schemas/VoiceConfigOverrides"
+              "reference": "#/components/schemas/VoiceOverrides"
             }
           },
           {
@@ -4106,7 +4106,7 @@
             "type": {
               "kind": "reference",
               "nullable": true,
-              "reference": "#/components/schemas/CompactionConfigOverrides"
+              "reference": "#/components/schemas/CompactionOverrides"
             }
           },
           {
@@ -4124,7 +4124,7 @@
             "type": {
               "kind": "reference",
               "nullable": true,
-              "reference": "#/components/schemas/CollapsingConfigOverrides"
+              "reference": "#/components/schemas/CollapsingOverrides"
             }
           },
           {
@@ -4133,7 +4133,7 @@
             "type": {
               "kind": "reference",
               "nullable": true,
-              "reference": "#/components/schemas/ToolGraphConfigOverrides"
+              "reference": "#/components/schemas/ToolGraphOverrides"
             }
           },
           {
@@ -6519,7 +6519,7 @@
       }
     },
     {
-      "componentId": "CollapsingConfigOverrides",
+      "componentId": "CollapsingOverrides",
       "schema": {
         "kind": "object",
         "nullable": false,
@@ -6669,50 +6669,6 @@
       }
     },
     {
-      "componentId": "CompactionConfigOverrides",
-      "schema": {
-        "kind": "object",
-        "nullable": false,
-        "properties": [
-          {
-            "name": "automatic",
-            "required": false,
-            "type": {
-              "kind": "union",
-              "nullable": true,
-              "composition": "anyOf",
-              "branches": [
-                {
-                  "kind": "primitive",
-                  "primitive": "null",
-                  "nullable": false
-                },
-                {
-                  "kind": "reference",
-                  "nullable": false,
-                  "reference": "#/components/schemas/Inline_CompactionConfigOverrides_automatic_anyOf_1"
-                }
-              ]
-            }
-          },
-          {
-            "name": "resets",
-            "required": false,
-            "type": {
-              "kind": "array",
-              "nullable": true,
-              "itemType": {
-                "kind": "primitive",
-                "primitive": "string",
-                "nullable": false
-              }
-            }
-          }
-        ],
-        "objectModel": true
-      }
-    },
-    {
       "componentId": "CompactionContinuation",
       "schema": {
         "kind": "primitive",
@@ -6789,6 +6745,50 @@
         "kind": "primitive",
         "primitive": "integer",
         "nullable": false
+      }
+    },
+    {
+      "componentId": "CompactionOverrides",
+      "schema": {
+        "kind": "object",
+        "nullable": false,
+        "properties": [
+          {
+            "name": "automatic",
+            "required": false,
+            "type": {
+              "kind": "union",
+              "nullable": true,
+              "composition": "anyOf",
+              "branches": [
+                {
+                  "kind": "primitive",
+                  "primitive": "null",
+                  "nullable": false
+                },
+                {
+                  "kind": "reference",
+                  "nullable": false,
+                  "reference": "#/components/schemas/Inline_CompactionOverrides_automatic_anyOf_1"
+                }
+              ]
+            }
+          },
+          {
+            "name": "resets",
+            "required": false,
+            "type": {
+              "kind": "array",
+              "nullable": true,
+              "itemType": {
+                "kind": "primitive",
+                "primitive": "string",
+                "nullable": false
+              }
+            }
+          }
+        ],
+        "objectModel": true
       }
     },
     {
@@ -43595,7 +43595,7 @@
       }
     },
     {
-      "componentId": "Inline_AgentClientsConfigOverrides_chat",
+      "componentId": "Inline_AgentClientsOverrides_chat",
       "schema": {
         "kind": "object",
         "nullable": true,
@@ -43682,7 +43682,7 @@
             "type": {
               "kind": "reference",
               "nullable": true,
-              "reference": "#/components/schemas/Inline_AgentClientsConfigOverrides_chat_reasoning"
+              "reference": "#/components/schemas/Inline_AgentClientsOverrides_chat_reasoning"
             }
           },
           {
@@ -43701,7 +43701,7 @@
                 {
                   "kind": "reference",
                   "nullable": false,
-                  "reference": "#/components/schemas/Inline_AgentClientsConfigOverrides_chat_provider_anyOf_1"
+                  "reference": "#/components/schemas/Inline_AgentClientsOverrides_chat_provider_anyOf_1"
                 }
               ]
             }
@@ -43756,7 +43756,7 @@
       }
     },
     {
-      "componentId": "Inline_AgentClientsConfigOverrides_chat_provider_anyOf_1",
+      "componentId": "Inline_AgentClientsOverrides_chat_provider_anyOf_1",
       "schema": {
         "kind": "object",
         "nullable": false,
@@ -43791,22 +43791,22 @@
                 {
                   "kind": "reference",
                   "nullable": false,
-                  "reference": "#/components/schemas/Inline_AgentClientsConfigOverrides_chat_provider_anyOf_1_authentication_anyOf_0"
+                  "reference": "#/components/schemas/Inline_AgentClientsOverrides_chat_provider_anyOf_1_authentication_anyOf_0"
                 },
                 {
                   "kind": "reference",
                   "nullable": false,
-                  "reference": "#/components/schemas/Inline_AgentClientsConfigOverrides_chat_provider_anyOf_1_authentication_anyOf_1"
+                  "reference": "#/components/schemas/Inline_AgentClientsOverrides_chat_provider_anyOf_1_authentication_anyOf_1"
                 },
                 {
                   "kind": "reference",
                   "nullable": false,
-                  "reference": "#/components/schemas/Inline_AgentClientsConfigOverrides_chat_provider_anyOf_1_authentication_anyOf_2"
+                  "reference": "#/components/schemas/Inline_AgentClientsOverrides_chat_provider_anyOf_1_authentication_anyOf_2"
                 },
                 {
                   "kind": "reference",
                   "nullable": false,
-                  "reference": "#/components/schemas/Inline_AgentClientsConfigOverrides_chat_provider_anyOf_1_authentication_anyOf_3"
+                  "reference": "#/components/schemas/Inline_AgentClientsOverrides_chat_provider_anyOf_1_authentication_anyOf_3"
                 }
               ],
               "annotations": {
@@ -43830,7 +43830,7 @@
       }
     },
     {
-      "componentId": "Inline_AgentClientsConfigOverrides_chat_provider_anyOf_1_authentication_anyOf_0",
+      "componentId": "Inline_AgentClientsOverrides_chat_provider_anyOf_1_authentication_anyOf_0",
       "schema": {
         "kind": "object",
         "nullable": false,
@@ -43864,7 +43864,7 @@
       }
     },
     {
-      "componentId": "Inline_AgentClientsConfigOverrides_chat_provider_anyOf_1_authentication_anyOf_1",
+      "componentId": "Inline_AgentClientsOverrides_chat_provider_anyOf_1_authentication_anyOf_1",
       "schema": {
         "kind": "object",
         "nullable": false,
@@ -43929,7 +43929,7 @@
       }
     },
     {
-      "componentId": "Inline_AgentClientsConfigOverrides_chat_provider_anyOf_1_authentication_anyOf_2",
+      "componentId": "Inline_AgentClientsOverrides_chat_provider_anyOf_1_authentication_anyOf_2",
       "schema": {
         "kind": "object",
         "nullable": false,
@@ -43963,7 +43963,7 @@
       }
     },
     {
-      "componentId": "Inline_AgentClientsConfigOverrides_chat_provider_anyOf_1_authentication_anyOf_3",
+      "componentId": "Inline_AgentClientsOverrides_chat_provider_anyOf_1_authentication_anyOf_3",
       "schema": {
         "kind": "object",
         "nullable": false,
@@ -43987,7 +43987,7 @@
       }
     },
     {
-      "componentId": "Inline_AgentClientsConfigOverrides_chat_reasoning",
+      "componentId": "Inline_AgentClientsOverrides_chat_reasoning",
       "schema": {
         "kind": "object",
         "nullable": true,
@@ -44038,7 +44038,7 @@
       }
     },
     {
-      "componentId": "Inline_AgentClientsConfigOverrides_decision",
+      "componentId": "Inline_AgentClientsOverrides_decision",
       "schema": {
         "kind": "object",
         "nullable": true,
@@ -44059,7 +44059,7 @@
                 {
                   "kind": "reference",
                   "nullable": false,
-                  "reference": "#/components/schemas/Inline_AgentClientsConfigOverrides_decision_provider_anyOf_1"
+                  "reference": "#/components/schemas/Inline_AgentClientsOverrides_decision_provider_anyOf_1"
                 }
               ]
             }
@@ -44114,7 +44114,7 @@
       }
     },
     {
-      "componentId": "Inline_AgentClientsConfigOverrides_decision_provider_anyOf_1",
+      "componentId": "Inline_AgentClientsOverrides_decision_provider_anyOf_1",
       "schema": {
         "kind": "object",
         "nullable": false,
@@ -44149,22 +44149,22 @@
                 {
                   "kind": "reference",
                   "nullable": false,
-                  "reference": "#/components/schemas/Inline_AgentClientsConfigOverrides_decision_provider_anyOf_1_authentication_anyOf_0"
+                  "reference": "#/components/schemas/Inline_AgentClientsOverrides_decision_provider_anyOf_1_authentication_anyOf_0"
                 },
                 {
                   "kind": "reference",
                   "nullable": false,
-                  "reference": "#/components/schemas/Inline_AgentClientsConfigOverrides_decision_provider_anyOf_1_authentication_anyOf_1"
+                  "reference": "#/components/schemas/Inline_AgentClientsOverrides_decision_provider_anyOf_1_authentication_anyOf_1"
                 },
                 {
                   "kind": "reference",
                   "nullable": false,
-                  "reference": "#/components/schemas/Inline_AgentClientsConfigOverrides_decision_provider_anyOf_1_authentication_anyOf_2"
+                  "reference": "#/components/schemas/Inline_AgentClientsOverrides_decision_provider_anyOf_1_authentication_anyOf_2"
                 },
                 {
                   "kind": "reference",
                   "nullable": false,
-                  "reference": "#/components/schemas/Inline_AgentClientsConfigOverrides_decision_provider_anyOf_1_authentication_anyOf_3"
+                  "reference": "#/components/schemas/Inline_AgentClientsOverrides_decision_provider_anyOf_1_authentication_anyOf_3"
                 }
               ],
               "annotations": {
@@ -44188,7 +44188,7 @@
       }
     },
     {
-      "componentId": "Inline_AgentClientsConfigOverrides_decision_provider_anyOf_1_authentication_anyOf_0",
+      "componentId": "Inline_AgentClientsOverrides_decision_provider_anyOf_1_authentication_anyOf_0",
       "schema": {
         "kind": "object",
         "nullable": false,
@@ -44222,7 +44222,7 @@
       }
     },
     {
-      "componentId": "Inline_AgentClientsConfigOverrides_decision_provider_anyOf_1_authentication_anyOf_1",
+      "componentId": "Inline_AgentClientsOverrides_decision_provider_anyOf_1_authentication_anyOf_1",
       "schema": {
         "kind": "object",
         "nullable": false,
@@ -44287,7 +44287,7 @@
       }
     },
     {
-      "componentId": "Inline_AgentClientsConfigOverrides_decision_provider_anyOf_1_authentication_anyOf_2",
+      "componentId": "Inline_AgentClientsOverrides_decision_provider_anyOf_1_authentication_anyOf_2",
       "schema": {
         "kind": "object",
         "nullable": false,
@@ -44321,7 +44321,7 @@
       }
     },
     {
-      "componentId": "Inline_AgentClientsConfigOverrides_decision_provider_anyOf_1_authentication_anyOf_3",
+      "componentId": "Inline_AgentClientsOverrides_decision_provider_anyOf_1_authentication_anyOf_3",
       "schema": {
         "kind": "object",
         "nullable": false,
@@ -44345,7 +44345,7 @@
       }
     },
     {
-      "componentId": "Inline_AgentClientsConfigOverrides_embeddings",
+      "componentId": "Inline_AgentClientsOverrides_embeddings",
       "schema": {
         "kind": "object",
         "nullable": true,
@@ -44375,7 +44375,7 @@
                 {
                   "kind": "reference",
                   "nullable": false,
-                  "reference": "#/components/schemas/Inline_AgentClientsConfigOverrides_embeddings_provider_anyOf_1"
+                  "reference": "#/components/schemas/Inline_AgentClientsOverrides_embeddings_provider_anyOf_1"
                 }
               ]
             }
@@ -44430,7 +44430,7 @@
       }
     },
     {
-      "componentId": "Inline_AgentClientsConfigOverrides_embeddings_provider_anyOf_1",
+      "componentId": "Inline_AgentClientsOverrides_embeddings_provider_anyOf_1",
       "schema": {
         "kind": "object",
         "nullable": false,
@@ -44465,22 +44465,22 @@
                 {
                   "kind": "reference",
                   "nullable": false,
-                  "reference": "#/components/schemas/Inline_AgentClientsConfigOverrides_embeddings_provider_anyOf_1_authentication_anyOf_0"
+                  "reference": "#/components/schemas/Inline_AgentClientsOverrides_embeddings_provider_anyOf_1_authentication_anyOf_0"
                 },
                 {
                   "kind": "reference",
                   "nullable": false,
-                  "reference": "#/components/schemas/Inline_AgentClientsConfigOverrides_embeddings_provider_anyOf_1_authentication_anyOf_1"
+                  "reference": "#/components/schemas/Inline_AgentClientsOverrides_embeddings_provider_anyOf_1_authentication_anyOf_1"
                 },
                 {
                   "kind": "reference",
                   "nullable": false,
-                  "reference": "#/components/schemas/Inline_AgentClientsConfigOverrides_embeddings_provider_anyOf_1_authentication_anyOf_2"
+                  "reference": "#/components/schemas/Inline_AgentClientsOverrides_embeddings_provider_anyOf_1_authentication_anyOf_2"
                 },
                 {
                   "kind": "reference",
                   "nullable": false,
-                  "reference": "#/components/schemas/Inline_AgentClientsConfigOverrides_embeddings_provider_anyOf_1_authentication_anyOf_3"
+                  "reference": "#/components/schemas/Inline_AgentClientsOverrides_embeddings_provider_anyOf_1_authentication_anyOf_3"
                 }
               ],
               "annotations": {
@@ -44504,7 +44504,7 @@
       }
     },
     {
-      "componentId": "Inline_AgentClientsConfigOverrides_embeddings_provider_anyOf_1_authentication_anyOf_0",
+      "componentId": "Inline_AgentClientsOverrides_embeddings_provider_anyOf_1_authentication_anyOf_0",
       "schema": {
         "kind": "object",
         "nullable": false,
@@ -44538,7 +44538,7 @@
       }
     },
     {
-      "componentId": "Inline_AgentClientsConfigOverrides_embeddings_provider_anyOf_1_authentication_anyOf_1",
+      "componentId": "Inline_AgentClientsOverrides_embeddings_provider_anyOf_1_authentication_anyOf_1",
       "schema": {
         "kind": "object",
         "nullable": false,
@@ -44603,7 +44603,7 @@
       }
     },
     {
-      "componentId": "Inline_AgentClientsConfigOverrides_embeddings_provider_anyOf_1_authentication_anyOf_2",
+      "componentId": "Inline_AgentClientsOverrides_embeddings_provider_anyOf_1_authentication_anyOf_2",
       "schema": {
         "kind": "object",
         "nullable": false,
@@ -44637,7 +44637,7 @@
       }
     },
     {
-      "componentId": "Inline_AgentClientsConfigOverrides_embeddings_provider_anyOf_1_authentication_anyOf_3",
+      "componentId": "Inline_AgentClientsOverrides_embeddings_provider_anyOf_1_authentication_anyOf_3",
       "schema": {
         "kind": "object",
         "nullable": false,
@@ -44661,7 +44661,7 @@
       }
     },
     {
-      "componentId": "Inline_AgentClientsConfigOverrides_endOfTurn",
+      "componentId": "Inline_AgentClientsOverrides_endOfTurn",
       "schema": {
         "kind": "object",
         "nullable": true,
@@ -44682,7 +44682,7 @@
                 {
                   "kind": "reference",
                   "nullable": false,
-                  "reference": "#/components/schemas/Inline_AgentClientsConfigOverrides_endOfTurn_provider_anyOf_1"
+                  "reference": "#/components/schemas/Inline_AgentClientsOverrides_endOfTurn_provider_anyOf_1"
                 }
               ]
             }
@@ -44737,7 +44737,7 @@
       }
     },
     {
-      "componentId": "Inline_AgentClientsConfigOverrides_endOfTurn_provider_anyOf_1",
+      "componentId": "Inline_AgentClientsOverrides_endOfTurn_provider_anyOf_1",
       "schema": {
         "kind": "object",
         "nullable": false,
@@ -44772,22 +44772,22 @@
                 {
                   "kind": "reference",
                   "nullable": false,
-                  "reference": "#/components/schemas/Inline_AgentClientsConfigOverrides_endOfTurn_provider_anyOf_1_authentication_anyOf_0"
+                  "reference": "#/components/schemas/Inline_AgentClientsOverrides_endOfTurn_provider_anyOf_1_authentication_anyOf_0"
                 },
                 {
                   "kind": "reference",
                   "nullable": false,
-                  "reference": "#/components/schemas/Inline_AgentClientsConfigOverrides_endOfTurn_provider_anyOf_1_authentication_anyOf_1"
+                  "reference": "#/components/schemas/Inline_AgentClientsOverrides_endOfTurn_provider_anyOf_1_authentication_anyOf_1"
                 },
                 {
                   "kind": "reference",
                   "nullable": false,
-                  "reference": "#/components/schemas/Inline_AgentClientsConfigOverrides_endOfTurn_provider_anyOf_1_authentication_anyOf_2"
+                  "reference": "#/components/schemas/Inline_AgentClientsOverrides_endOfTurn_provider_anyOf_1_authentication_anyOf_2"
                 },
                 {
                   "kind": "reference",
                   "nullable": false,
-                  "reference": "#/components/schemas/Inline_AgentClientsConfigOverrides_endOfTurn_provider_anyOf_1_authentication_anyOf_3"
+                  "reference": "#/components/schemas/Inline_AgentClientsOverrides_endOfTurn_provider_anyOf_1_authentication_anyOf_3"
                 }
               ],
               "annotations": {
@@ -44811,7 +44811,7 @@
       }
     },
     {
-      "componentId": "Inline_AgentClientsConfigOverrides_endOfTurn_provider_anyOf_1_authentication_anyOf_0",
+      "componentId": "Inline_AgentClientsOverrides_endOfTurn_provider_anyOf_1_authentication_anyOf_0",
       "schema": {
         "kind": "object",
         "nullable": false,
@@ -44845,7 +44845,7 @@
       }
     },
     {
-      "componentId": "Inline_AgentClientsConfigOverrides_endOfTurn_provider_anyOf_1_authentication_anyOf_1",
+      "componentId": "Inline_AgentClientsOverrides_endOfTurn_provider_anyOf_1_authentication_anyOf_1",
       "schema": {
         "kind": "object",
         "nullable": false,
@@ -44910,7 +44910,7 @@
       }
     },
     {
-      "componentId": "Inline_AgentClientsConfigOverrides_endOfTurn_provider_anyOf_1_authentication_anyOf_2",
+      "componentId": "Inline_AgentClientsOverrides_endOfTurn_provider_anyOf_1_authentication_anyOf_2",
       "schema": {
         "kind": "object",
         "nullable": false,
@@ -44944,7 +44944,7 @@
       }
     },
     {
-      "componentId": "Inline_AgentClientsConfigOverrides_endOfTurn_provider_anyOf_1_authentication_anyOf_3",
+      "componentId": "Inline_AgentClientsOverrides_endOfTurn_provider_anyOf_1_authentication_anyOf_3",
       "schema": {
         "kind": "object",
         "nullable": false,
@@ -44968,7 +44968,7 @@
       }
     },
     {
-      "componentId": "Inline_AgentClientsConfigOverrides_hostedFiles",
+      "componentId": "Inline_AgentClientsOverrides_hostedFiles",
       "schema": {
         "kind": "object",
         "nullable": true,
@@ -45016,7 +45016,7 @@
                 {
                   "kind": "reference",
                   "nullable": false,
-                  "reference": "#/components/schemas/Inline_AgentClientsConfigOverrides_hostedFiles_provider_anyOf_1"
+                  "reference": "#/components/schemas/Inline_AgentClientsOverrides_hostedFiles_provider_anyOf_1"
                 }
               ]
             }
@@ -45071,7 +45071,7 @@
       }
     },
     {
-      "componentId": "Inline_AgentClientsConfigOverrides_hostedFiles_provider_anyOf_1",
+      "componentId": "Inline_AgentClientsOverrides_hostedFiles_provider_anyOf_1",
       "schema": {
         "kind": "object",
         "nullable": false,
@@ -45106,22 +45106,22 @@
                 {
                   "kind": "reference",
                   "nullable": false,
-                  "reference": "#/components/schemas/Inline_AgentClientsConfigOverrides_hostedFiles_provider_anyOf_1_authentication_anyOf_0"
+                  "reference": "#/components/schemas/Inline_AgentClientsOverrides_hostedFiles_provider_anyOf_1_authentication_anyOf_0"
                 },
                 {
                   "kind": "reference",
                   "nullable": false,
-                  "reference": "#/components/schemas/Inline_AgentClientsConfigOverrides_hostedFiles_provider_anyOf_1_authentication_anyOf_1"
+                  "reference": "#/components/schemas/Inline_AgentClientsOverrides_hostedFiles_provider_anyOf_1_authentication_anyOf_1"
                 },
                 {
                   "kind": "reference",
                   "nullable": false,
-                  "reference": "#/components/schemas/Inline_AgentClientsConfigOverrides_hostedFiles_provider_anyOf_1_authentication_anyOf_2"
+                  "reference": "#/components/schemas/Inline_AgentClientsOverrides_hostedFiles_provider_anyOf_1_authentication_anyOf_2"
                 },
                 {
                   "kind": "reference",
                   "nullable": false,
-                  "reference": "#/components/schemas/Inline_AgentClientsConfigOverrides_hostedFiles_provider_anyOf_1_authentication_anyOf_3"
+                  "reference": "#/components/schemas/Inline_AgentClientsOverrides_hostedFiles_provider_anyOf_1_authentication_anyOf_3"
                 }
               ],
               "annotations": {
@@ -45145,7 +45145,7 @@
       }
     },
     {
-      "componentId": "Inline_AgentClientsConfigOverrides_hostedFiles_provider_anyOf_1_authentication_anyOf_0",
+      "componentId": "Inline_AgentClientsOverrides_hostedFiles_provider_anyOf_1_authentication_anyOf_0",
       "schema": {
         "kind": "object",
         "nullable": false,
@@ -45179,7 +45179,7 @@
       }
     },
     {
-      "componentId": "Inline_AgentClientsConfigOverrides_hostedFiles_provider_anyOf_1_authentication_anyOf_1",
+      "componentId": "Inline_AgentClientsOverrides_hostedFiles_provider_anyOf_1_authentication_anyOf_1",
       "schema": {
         "kind": "object",
         "nullable": false,
@@ -45244,7 +45244,7 @@
       }
     },
     {
-      "componentId": "Inline_AgentClientsConfigOverrides_hostedFiles_provider_anyOf_1_authentication_anyOf_2",
+      "componentId": "Inline_AgentClientsOverrides_hostedFiles_provider_anyOf_1_authentication_anyOf_2",
       "schema": {
         "kind": "object",
         "nullable": false,
@@ -45278,7 +45278,7 @@
       }
     },
     {
-      "componentId": "Inline_AgentClientsConfigOverrides_hostedFiles_provider_anyOf_1_authentication_anyOf_3",
+      "componentId": "Inline_AgentClientsOverrides_hostedFiles_provider_anyOf_1_authentication_anyOf_3",
       "schema": {
         "kind": "object",
         "nullable": false,
@@ -45302,7 +45302,7 @@
       }
     },
     {
-      "componentId": "Inline_AgentClientsConfigOverrides_imageGeneration",
+      "componentId": "Inline_AgentClientsOverrides_imageGeneration",
       "schema": {
         "kind": "object",
         "nullable": true,
@@ -45322,7 +45322,7 @@
             "type": {
               "kind": "reference",
               "nullable": true,
-              "reference": "#/components/schemas/Inline_AgentClientsConfigOverrides_imageGeneration_imageSize"
+              "reference": "#/components/schemas/Inline_AgentClientsOverrides_imageGeneration_imageSize"
             }
           },
           {
@@ -45359,7 +45359,7 @@
                 {
                   "kind": "reference",
                   "nullable": false,
-                  "reference": "#/components/schemas/Inline_AgentClientsConfigOverrides_imageGeneration_provider_anyOf_1"
+                  "reference": "#/components/schemas/Inline_AgentClientsOverrides_imageGeneration_provider_anyOf_1"
                 }
               ]
             }
@@ -45414,7 +45414,7 @@
       }
     },
     {
-      "componentId": "Inline_AgentClientsConfigOverrides_imageGeneration_imageSize",
+      "componentId": "Inline_AgentClientsOverrides_imageGeneration_imageSize",
       "schema": {
         "kind": "object",
         "nullable": true,
@@ -45455,7 +45455,7 @@
       }
     },
     {
-      "componentId": "Inline_AgentClientsConfigOverrides_imageGeneration_provider_anyOf_1",
+      "componentId": "Inline_AgentClientsOverrides_imageGeneration_provider_anyOf_1",
       "schema": {
         "kind": "object",
         "nullable": false,
@@ -45490,22 +45490,22 @@
                 {
                   "kind": "reference",
                   "nullable": false,
-                  "reference": "#/components/schemas/Inline_AgentClientsConfigOverrides_imageGeneration_provider_anyOf_1_authentication_anyOf_0"
+                  "reference": "#/components/schemas/Inline_AgentClientsOverrides_imageGeneration_provider_anyOf_1_authentication_anyOf_0"
                 },
                 {
                   "kind": "reference",
                   "nullable": false,
-                  "reference": "#/components/schemas/Inline_AgentClientsConfigOverrides_imageGeneration_provider_anyOf_1_authentication_anyOf_1"
+                  "reference": "#/components/schemas/Inline_AgentClientsOverrides_imageGeneration_provider_anyOf_1_authentication_anyOf_1"
                 },
                 {
                   "kind": "reference",
                   "nullable": false,
-                  "reference": "#/components/schemas/Inline_AgentClientsConfigOverrides_imageGeneration_provider_anyOf_1_authentication_anyOf_2"
+                  "reference": "#/components/schemas/Inline_AgentClientsOverrides_imageGeneration_provider_anyOf_1_authentication_anyOf_2"
                 },
                 {
                   "kind": "reference",
                   "nullable": false,
-                  "reference": "#/components/schemas/Inline_AgentClientsConfigOverrides_imageGeneration_provider_anyOf_1_authentication_anyOf_3"
+                  "reference": "#/components/schemas/Inline_AgentClientsOverrides_imageGeneration_provider_anyOf_1_authentication_anyOf_3"
                 }
               ],
               "annotations": {
@@ -45529,7 +45529,7 @@
       }
     },
     {
-      "componentId": "Inline_AgentClientsConfigOverrides_imageGeneration_provider_anyOf_1_authentication_anyOf_0",
+      "componentId": "Inline_AgentClientsOverrides_imageGeneration_provider_anyOf_1_authentication_anyOf_0",
       "schema": {
         "kind": "object",
         "nullable": false,
@@ -45563,7 +45563,7 @@
       }
     },
     {
-      "componentId": "Inline_AgentClientsConfigOverrides_imageGeneration_provider_anyOf_1_authentication_anyOf_1",
+      "componentId": "Inline_AgentClientsOverrides_imageGeneration_provider_anyOf_1_authentication_anyOf_1",
       "schema": {
         "kind": "object",
         "nullable": false,
@@ -45628,7 +45628,7 @@
       }
     },
     {
-      "componentId": "Inline_AgentClientsConfigOverrides_imageGeneration_provider_anyOf_1_authentication_anyOf_2",
+      "componentId": "Inline_AgentClientsOverrides_imageGeneration_provider_anyOf_1_authentication_anyOf_2",
       "schema": {
         "kind": "object",
         "nullable": false,
@@ -45662,7 +45662,7 @@
       }
     },
     {
-      "componentId": "Inline_AgentClientsConfigOverrides_imageGeneration_provider_anyOf_1_authentication_anyOf_3",
+      "componentId": "Inline_AgentClientsOverrides_imageGeneration_provider_anyOf_1_authentication_anyOf_3",
       "schema": {
         "kind": "object",
         "nullable": false,
@@ -45686,7 +45686,7 @@
       }
     },
     {
-      "componentId": "Inline_AgentClientsConfigOverrides_modelCatalog",
+      "componentId": "Inline_AgentClientsOverrides_modelCatalog",
       "schema": {
         "kind": "object",
         "nullable": true,
@@ -45707,7 +45707,7 @@
                 {
                   "kind": "reference",
                   "nullable": false,
-                  "reference": "#/components/schemas/Inline_AgentClientsConfigOverrides_modelCatalog_provider_anyOf_1"
+                  "reference": "#/components/schemas/Inline_AgentClientsOverrides_modelCatalog_provider_anyOf_1"
                 }
               ]
             }
@@ -45762,7 +45762,7 @@
       }
     },
     {
-      "componentId": "Inline_AgentClientsConfigOverrides_modelCatalog_provider_anyOf_1",
+      "componentId": "Inline_AgentClientsOverrides_modelCatalog_provider_anyOf_1",
       "schema": {
         "kind": "object",
         "nullable": false,
@@ -45797,22 +45797,22 @@
                 {
                   "kind": "reference",
                   "nullable": false,
-                  "reference": "#/components/schemas/Inline_AgentClientsConfigOverrides_modelCatalog_provider_anyOf_1_authentication_anyOf_0"
+                  "reference": "#/components/schemas/Inline_AgentClientsOverrides_modelCatalog_provider_anyOf_1_authentication_anyOf_0"
                 },
                 {
                   "kind": "reference",
                   "nullable": false,
-                  "reference": "#/components/schemas/Inline_AgentClientsConfigOverrides_modelCatalog_provider_anyOf_1_authentication_anyOf_1"
+                  "reference": "#/components/schemas/Inline_AgentClientsOverrides_modelCatalog_provider_anyOf_1_authentication_anyOf_1"
                 },
                 {
                   "kind": "reference",
                   "nullable": false,
-                  "reference": "#/components/schemas/Inline_AgentClientsConfigOverrides_modelCatalog_provider_anyOf_1_authentication_anyOf_2"
+                  "reference": "#/components/schemas/Inline_AgentClientsOverrides_modelCatalog_provider_anyOf_1_authentication_anyOf_2"
                 },
                 {
                   "kind": "reference",
                   "nullable": false,
-                  "reference": "#/components/schemas/Inline_AgentClientsConfigOverrides_modelCatalog_provider_anyOf_1_authentication_anyOf_3"
+                  "reference": "#/components/schemas/Inline_AgentClientsOverrides_modelCatalog_provider_anyOf_1_authentication_anyOf_3"
                 }
               ],
               "annotations": {
@@ -45836,7 +45836,7 @@
       }
     },
     {
-      "componentId": "Inline_AgentClientsConfigOverrides_modelCatalog_provider_anyOf_1_authentication_anyOf_0",
+      "componentId": "Inline_AgentClientsOverrides_modelCatalog_provider_anyOf_1_authentication_anyOf_0",
       "schema": {
         "kind": "object",
         "nullable": false,
@@ -45870,7 +45870,7 @@
       }
     },
     {
-      "componentId": "Inline_AgentClientsConfigOverrides_modelCatalog_provider_anyOf_1_authentication_anyOf_1",
+      "componentId": "Inline_AgentClientsOverrides_modelCatalog_provider_anyOf_1_authentication_anyOf_1",
       "schema": {
         "kind": "object",
         "nullable": false,
@@ -45935,7 +45935,7 @@
       }
     },
     {
-      "componentId": "Inline_AgentClientsConfigOverrides_modelCatalog_provider_anyOf_1_authentication_anyOf_2",
+      "componentId": "Inline_AgentClientsOverrides_modelCatalog_provider_anyOf_1_authentication_anyOf_2",
       "schema": {
         "kind": "object",
         "nullable": false,
@@ -45969,7 +45969,7 @@
       }
     },
     {
-      "componentId": "Inline_AgentClientsConfigOverrides_modelCatalog_provider_anyOf_1_authentication_anyOf_3",
+      "componentId": "Inline_AgentClientsOverrides_modelCatalog_provider_anyOf_1_authentication_anyOf_3",
       "schema": {
         "kind": "object",
         "nullable": false,
@@ -45993,7 +45993,7 @@
       }
     },
     {
-      "componentId": "Inline_AgentClientsConfigOverrides_realtime",
+      "componentId": "Inline_AgentClientsOverrides_realtime",
       "schema": {
         "kind": "object",
         "nullable": true,
@@ -46004,7 +46004,7 @@
             "type": {
               "kind": "reference",
               "nullable": true,
-              "reference": "#/components/schemas/Inline_AgentClientsConfigOverrides_realtime_outputAudioFormat"
+              "reference": "#/components/schemas/Inline_AgentClientsOverrides_realtime_outputAudioFormat"
             }
           },
           {
@@ -46044,7 +46044,7 @@
             "type": {
               "kind": "reference",
               "nullable": true,
-              "reference": "#/components/schemas/Inline_AgentClientsConfigOverrides_realtime_transcription"
+              "reference": "#/components/schemas/Inline_AgentClientsOverrides_realtime_transcription"
             }
           },
           {
@@ -46063,7 +46063,7 @@
                 {
                   "kind": "reference",
                   "nullable": false,
-                  "reference": "#/components/schemas/Inline_AgentClientsConfigOverrides_realtime_provider_anyOf_1"
+                  "reference": "#/components/schemas/Inline_AgentClientsOverrides_realtime_provider_anyOf_1"
                 }
               ]
             }
@@ -46118,7 +46118,7 @@
       }
     },
     {
-      "componentId": "Inline_AgentClientsConfigOverrides_realtime_outputAudioFormat",
+      "componentId": "Inline_AgentClientsOverrides_realtime_outputAudioFormat",
       "schema": {
         "kind": "object",
         "nullable": true,
@@ -46159,7 +46159,7 @@
       }
     },
     {
-      "componentId": "Inline_AgentClientsConfigOverrides_realtime_provider_anyOf_1",
+      "componentId": "Inline_AgentClientsOverrides_realtime_provider_anyOf_1",
       "schema": {
         "kind": "object",
         "nullable": false,
@@ -46194,22 +46194,22 @@
                 {
                   "kind": "reference",
                   "nullable": false,
-                  "reference": "#/components/schemas/Inline_AgentClientsConfigOverrides_realtime_provider_anyOf_1_authentication_anyOf_0"
+                  "reference": "#/components/schemas/Inline_AgentClientsOverrides_realtime_provider_anyOf_1_authentication_anyOf_0"
                 },
                 {
                   "kind": "reference",
                   "nullable": false,
-                  "reference": "#/components/schemas/Inline_AgentClientsConfigOverrides_realtime_provider_anyOf_1_authentication_anyOf_1"
+                  "reference": "#/components/schemas/Inline_AgentClientsOverrides_realtime_provider_anyOf_1_authentication_anyOf_1"
                 },
                 {
                   "kind": "reference",
                   "nullable": false,
-                  "reference": "#/components/schemas/Inline_AgentClientsConfigOverrides_realtime_provider_anyOf_1_authentication_anyOf_2"
+                  "reference": "#/components/schemas/Inline_AgentClientsOverrides_realtime_provider_anyOf_1_authentication_anyOf_2"
                 },
                 {
                   "kind": "reference",
                   "nullable": false,
-                  "reference": "#/components/schemas/Inline_AgentClientsConfigOverrides_realtime_provider_anyOf_1_authentication_anyOf_3"
+                  "reference": "#/components/schemas/Inline_AgentClientsOverrides_realtime_provider_anyOf_1_authentication_anyOf_3"
                 }
               ],
               "annotations": {
@@ -46233,7 +46233,7 @@
       }
     },
     {
-      "componentId": "Inline_AgentClientsConfigOverrides_realtime_provider_anyOf_1_authentication_anyOf_0",
+      "componentId": "Inline_AgentClientsOverrides_realtime_provider_anyOf_1_authentication_anyOf_0",
       "schema": {
         "kind": "object",
         "nullable": false,
@@ -46267,7 +46267,7 @@
       }
     },
     {
-      "componentId": "Inline_AgentClientsConfigOverrides_realtime_provider_anyOf_1_authentication_anyOf_1",
+      "componentId": "Inline_AgentClientsOverrides_realtime_provider_anyOf_1_authentication_anyOf_1",
       "schema": {
         "kind": "object",
         "nullable": false,
@@ -46332,7 +46332,7 @@
       }
     },
     {
-      "componentId": "Inline_AgentClientsConfigOverrides_realtime_provider_anyOf_1_authentication_anyOf_2",
+      "componentId": "Inline_AgentClientsOverrides_realtime_provider_anyOf_1_authentication_anyOf_2",
       "schema": {
         "kind": "object",
         "nullable": false,
@@ -46366,7 +46366,7 @@
       }
     },
     {
-      "componentId": "Inline_AgentClientsConfigOverrides_realtime_provider_anyOf_1_authentication_anyOf_3",
+      "componentId": "Inline_AgentClientsOverrides_realtime_provider_anyOf_1_authentication_anyOf_3",
       "schema": {
         "kind": "object",
         "nullable": false,
@@ -46390,7 +46390,7 @@
       }
     },
     {
-      "componentId": "Inline_AgentClientsConfigOverrides_realtime_transcription",
+      "componentId": "Inline_AgentClientsOverrides_realtime_transcription",
       "schema": {
         "kind": "object",
         "nullable": true,
@@ -46440,7 +46440,7 @@
       }
     },
     {
-      "componentId": "Inline_AgentClientsConfigOverrides_speechToText",
+      "componentId": "Inline_AgentClientsOverrides_speechToText",
       "schema": {
         "kind": "object",
         "nullable": true,
@@ -46488,7 +46488,7 @@
                 {
                   "kind": "reference",
                   "nullable": false,
-                  "reference": "#/components/schemas/Inline_AgentClientsConfigOverrides_speechToText_provider_anyOf_1"
+                  "reference": "#/components/schemas/Inline_AgentClientsOverrides_speechToText_provider_anyOf_1"
                 }
               ]
             }
@@ -46543,7 +46543,7 @@
       }
     },
     {
-      "componentId": "Inline_AgentClientsConfigOverrides_speechToText_provider_anyOf_1",
+      "componentId": "Inline_AgentClientsOverrides_speechToText_provider_anyOf_1",
       "schema": {
         "kind": "object",
         "nullable": false,
@@ -46578,22 +46578,22 @@
                 {
                   "kind": "reference",
                   "nullable": false,
-                  "reference": "#/components/schemas/Inline_AgentClientsConfigOverrides_speechToText_provider_anyOf_1_authentication_anyOf_0"
+                  "reference": "#/components/schemas/Inline_AgentClientsOverrides_speechToText_provider_anyOf_1_authentication_anyOf_0"
                 },
                 {
                   "kind": "reference",
                   "nullable": false,
-                  "reference": "#/components/schemas/Inline_AgentClientsConfigOverrides_speechToText_provider_anyOf_1_authentication_anyOf_1"
+                  "reference": "#/components/schemas/Inline_AgentClientsOverrides_speechToText_provider_anyOf_1_authentication_anyOf_1"
                 },
                 {
                   "kind": "reference",
                   "nullable": false,
-                  "reference": "#/components/schemas/Inline_AgentClientsConfigOverrides_speechToText_provider_anyOf_1_authentication_anyOf_2"
+                  "reference": "#/components/schemas/Inline_AgentClientsOverrides_speechToText_provider_anyOf_1_authentication_anyOf_2"
                 },
                 {
                   "kind": "reference",
                   "nullable": false,
-                  "reference": "#/components/schemas/Inline_AgentClientsConfigOverrides_speechToText_provider_anyOf_1_authentication_anyOf_3"
+                  "reference": "#/components/schemas/Inline_AgentClientsOverrides_speechToText_provider_anyOf_1_authentication_anyOf_3"
                 }
               ],
               "annotations": {
@@ -46617,7 +46617,7 @@
       }
     },
     {
-      "componentId": "Inline_AgentClientsConfigOverrides_speechToText_provider_anyOf_1_authentication_anyOf_0",
+      "componentId": "Inline_AgentClientsOverrides_speechToText_provider_anyOf_1_authentication_anyOf_0",
       "schema": {
         "kind": "object",
         "nullable": false,
@@ -46651,7 +46651,7 @@
       }
     },
     {
-      "componentId": "Inline_AgentClientsConfigOverrides_speechToText_provider_anyOf_1_authentication_anyOf_1",
+      "componentId": "Inline_AgentClientsOverrides_speechToText_provider_anyOf_1_authentication_anyOf_1",
       "schema": {
         "kind": "object",
         "nullable": false,
@@ -46716,7 +46716,7 @@
       }
     },
     {
-      "componentId": "Inline_AgentClientsConfigOverrides_speechToText_provider_anyOf_1_authentication_anyOf_2",
+      "componentId": "Inline_AgentClientsOverrides_speechToText_provider_anyOf_1_authentication_anyOf_2",
       "schema": {
         "kind": "object",
         "nullable": false,
@@ -46750,7 +46750,7 @@
       }
     },
     {
-      "componentId": "Inline_AgentClientsConfigOverrides_speechToText_provider_anyOf_1_authentication_anyOf_3",
+      "componentId": "Inline_AgentClientsOverrides_speechToText_provider_anyOf_1_authentication_anyOf_3",
       "schema": {
         "kind": "object",
         "nullable": false,
@@ -46774,7 +46774,7 @@
       }
     },
     {
-      "componentId": "Inline_AgentClientsConfigOverrides_textToSpeech",
+      "componentId": "Inline_AgentClientsOverrides_textToSpeech",
       "schema": {
         "kind": "object",
         "nullable": true,
@@ -46849,7 +46849,7 @@
                 {
                   "kind": "reference",
                   "nullable": false,
-                  "reference": "#/components/schemas/Inline_AgentClientsConfigOverrides_textToSpeech_provider_anyOf_1"
+                  "reference": "#/components/schemas/Inline_AgentClientsOverrides_textToSpeech_provider_anyOf_1"
                 }
               ]
             }
@@ -46904,7 +46904,7 @@
       }
     },
     {
-      "componentId": "Inline_AgentClientsConfigOverrides_textToSpeech_provider_anyOf_1",
+      "componentId": "Inline_AgentClientsOverrides_textToSpeech_provider_anyOf_1",
       "schema": {
         "kind": "object",
         "nullable": false,
@@ -46939,22 +46939,22 @@
                 {
                   "kind": "reference",
                   "nullable": false,
-                  "reference": "#/components/schemas/Inline_AgentClientsConfigOverrides_textToSpeech_provider_anyOf_1_authentication_anyOf_0"
+                  "reference": "#/components/schemas/Inline_AgentClientsOverrides_textToSpeech_provider_anyOf_1_authentication_anyOf_0"
                 },
                 {
                   "kind": "reference",
                   "nullable": false,
-                  "reference": "#/components/schemas/Inline_AgentClientsConfigOverrides_textToSpeech_provider_anyOf_1_authentication_anyOf_1"
+                  "reference": "#/components/schemas/Inline_AgentClientsOverrides_textToSpeech_provider_anyOf_1_authentication_anyOf_1"
                 },
                 {
                   "kind": "reference",
                   "nullable": false,
-                  "reference": "#/components/schemas/Inline_AgentClientsConfigOverrides_textToSpeech_provider_anyOf_1_authentication_anyOf_2"
+                  "reference": "#/components/schemas/Inline_AgentClientsOverrides_textToSpeech_provider_anyOf_1_authentication_anyOf_2"
                 },
                 {
                   "kind": "reference",
                   "nullable": false,
-                  "reference": "#/components/schemas/Inline_AgentClientsConfigOverrides_textToSpeech_provider_anyOf_1_authentication_anyOf_3"
+                  "reference": "#/components/schemas/Inline_AgentClientsOverrides_textToSpeech_provider_anyOf_1_authentication_anyOf_3"
                 }
               ],
               "annotations": {
@@ -46978,7 +46978,7 @@
       }
     },
     {
-      "componentId": "Inline_AgentClientsConfigOverrides_textToSpeech_provider_anyOf_1_authentication_anyOf_0",
+      "componentId": "Inline_AgentClientsOverrides_textToSpeech_provider_anyOf_1_authentication_anyOf_0",
       "schema": {
         "kind": "object",
         "nullable": false,
@@ -47012,7 +47012,7 @@
       }
     },
     {
-      "componentId": "Inline_AgentClientsConfigOverrides_textToSpeech_provider_anyOf_1_authentication_anyOf_1",
+      "componentId": "Inline_AgentClientsOverrides_textToSpeech_provider_anyOf_1_authentication_anyOf_1",
       "schema": {
         "kind": "object",
         "nullable": false,
@@ -47077,7 +47077,7 @@
       }
     },
     {
-      "componentId": "Inline_AgentClientsConfigOverrides_textToSpeech_provider_anyOf_1_authentication_anyOf_2",
+      "componentId": "Inline_AgentClientsOverrides_textToSpeech_provider_anyOf_1_authentication_anyOf_2",
       "schema": {
         "kind": "object",
         "nullable": false,
@@ -47111,7 +47111,7 @@
       }
     },
     {
-      "componentId": "Inline_AgentClientsConfigOverrides_textToSpeech_provider_anyOf_1_authentication_anyOf_3",
+      "componentId": "Inline_AgentClientsOverrides_textToSpeech_provider_anyOf_1_authentication_anyOf_3",
       "schema": {
         "kind": "object",
         "nullable": false,
@@ -47135,7 +47135,7 @@
       }
     },
     {
-      "componentId": "Inline_AgentClientsConfigOverrides_voiceActivity",
+      "componentId": "Inline_AgentClientsOverrides_voiceActivity",
       "schema": {
         "kind": "object",
         "nullable": true,
@@ -47156,7 +47156,7 @@
                 {
                   "kind": "reference",
                   "nullable": false,
-                  "reference": "#/components/schemas/Inline_AgentClientsConfigOverrides_voiceActivity_provider_anyOf_1"
+                  "reference": "#/components/schemas/Inline_AgentClientsOverrides_voiceActivity_provider_anyOf_1"
                 }
               ]
             }
@@ -47211,7 +47211,7 @@
       }
     },
     {
-      "componentId": "Inline_AgentClientsConfigOverrides_voiceActivity_provider_anyOf_1",
+      "componentId": "Inline_AgentClientsOverrides_voiceActivity_provider_anyOf_1",
       "schema": {
         "kind": "object",
         "nullable": false,
@@ -47246,22 +47246,22 @@
                 {
                   "kind": "reference",
                   "nullable": false,
-                  "reference": "#/components/schemas/Inline_AgentClientsConfigOverrides_voiceActivity_provider_anyOf_1_authentication_anyOf_0"
+                  "reference": "#/components/schemas/Inline_AgentClientsOverrides_voiceActivity_provider_anyOf_1_authentication_anyOf_0"
                 },
                 {
                   "kind": "reference",
                   "nullable": false,
-                  "reference": "#/components/schemas/Inline_AgentClientsConfigOverrides_voiceActivity_provider_anyOf_1_authentication_anyOf_1"
+                  "reference": "#/components/schemas/Inline_AgentClientsOverrides_voiceActivity_provider_anyOf_1_authentication_anyOf_1"
                 },
                 {
                   "kind": "reference",
                   "nullable": false,
-                  "reference": "#/components/schemas/Inline_AgentClientsConfigOverrides_voiceActivity_provider_anyOf_1_authentication_anyOf_2"
+                  "reference": "#/components/schemas/Inline_AgentClientsOverrides_voiceActivity_provider_anyOf_1_authentication_anyOf_2"
                 },
                 {
                   "kind": "reference",
                   "nullable": false,
-                  "reference": "#/components/schemas/Inline_AgentClientsConfigOverrides_voiceActivity_provider_anyOf_1_authentication_anyOf_3"
+                  "reference": "#/components/schemas/Inline_AgentClientsOverrides_voiceActivity_provider_anyOf_1_authentication_anyOf_3"
                 }
               ],
               "annotations": {
@@ -47285,7 +47285,7 @@
       }
     },
     {
-      "componentId": "Inline_AgentClientsConfigOverrides_voiceActivity_provider_anyOf_1_authentication_anyOf_0",
+      "componentId": "Inline_AgentClientsOverrides_voiceActivity_provider_anyOf_1_authentication_anyOf_0",
       "schema": {
         "kind": "object",
         "nullable": false,
@@ -47319,7 +47319,7 @@
       }
     },
     {
-      "componentId": "Inline_AgentClientsConfigOverrides_voiceActivity_provider_anyOf_1_authentication_anyOf_1",
+      "componentId": "Inline_AgentClientsOverrides_voiceActivity_provider_anyOf_1_authentication_anyOf_1",
       "schema": {
         "kind": "object",
         "nullable": false,
@@ -47384,7 +47384,7 @@
       }
     },
     {
-      "componentId": "Inline_AgentClientsConfigOverrides_voiceActivity_provider_anyOf_1_authentication_anyOf_2",
+      "componentId": "Inline_AgentClientsOverrides_voiceActivity_provider_anyOf_1_authentication_anyOf_2",
       "schema": {
         "kind": "object",
         "nullable": false,
@@ -47418,7 +47418,7 @@
       }
     },
     {
-      "componentId": "Inline_AgentClientsConfigOverrides_voiceActivity_provider_anyOf_1_authentication_anyOf_3",
+      "componentId": "Inline_AgentClientsOverrides_voiceActivity_provider_anyOf_1_authentication_anyOf_3",
       "schema": {
         "kind": "object",
         "nullable": false,
@@ -48342,7 +48342,7 @@
       }
     },
     {
-      "componentId": "Inline_CompactionConfigOverrides_automatic_anyOf_1",
+      "componentId": "Inline_CompactionOverrides_automatic_anyOf_1",
       "schema": {
         "kind": "object",
         "nullable": false,
@@ -48359,17 +48359,17 @@
                 {
                   "kind": "reference",
                   "nullable": false,
-                  "reference": "#/components/schemas/Inline_CompactionConfigOverrides_automatic_anyOf_1_trigger_anyOf_0"
+                  "reference": "#/components/schemas/Inline_CompactionOverrides_automatic_anyOf_1_trigger_anyOf_0"
                 },
                 {
                   "kind": "reference",
                   "nullable": false,
-                  "reference": "#/components/schemas/Inline_CompactionConfigOverrides_automatic_anyOf_1_trigger_anyOf_1"
+                  "reference": "#/components/schemas/Inline_CompactionOverrides_automatic_anyOf_1_trigger_anyOf_1"
                 },
                 {
                   "kind": "reference",
                   "nullable": false,
-                  "reference": "#/components/schemas/Inline_CompactionConfigOverrides_automatic_anyOf_1_trigger_anyOf_2"
+                  "reference": "#/components/schemas/Inline_CompactionOverrides_automatic_anyOf_1_trigger_anyOf_2"
                 }
               ],
               "annotations": {
@@ -48396,17 +48396,17 @@
                 {
                   "kind": "reference",
                   "nullable": false,
-                  "reference": "#/components/schemas/Inline_CompactionConfigOverrides_automatic_anyOf_1_whenLimitsUnknown_anyOf_0"
+                  "reference": "#/components/schemas/Inline_CompactionOverrides_automatic_anyOf_1_whenLimitsUnknown_anyOf_0"
                 },
                 {
                   "kind": "reference",
                   "nullable": false,
-                  "reference": "#/components/schemas/Inline_CompactionConfigOverrides_automatic_anyOf_1_whenLimitsUnknown_anyOf_1"
+                  "reference": "#/components/schemas/Inline_CompactionOverrides_automatic_anyOf_1_whenLimitsUnknown_anyOf_1"
                 },
                 {
                   "kind": "reference",
                   "nullable": false,
-                  "reference": "#/components/schemas/Inline_CompactionConfigOverrides_automatic_anyOf_1_whenLimitsUnknown_anyOf_2"
+                  "reference": "#/components/schemas/Inline_CompactionOverrides_automatic_anyOf_1_whenLimitsUnknown_anyOf_2"
                 }
               ],
               "annotations": {
@@ -48433,7 +48433,7 @@
                 {
                   "kind": "reference",
                   "nullable": false,
-                  "reference": "#/components/schemas/Inline_CompactionConfigOverrides_automatic_anyOf_1_target_anyOf_0"
+                  "reference": "#/components/schemas/Inline_CompactionOverrides_automatic_anyOf_1_target_anyOf_0"
                 }
               ],
               "annotations": {
@@ -48452,7 +48452,7 @@
             "type": {
               "kind": "reference",
               "nullable": false,
-              "reference": "#/components/schemas/Inline_CompactionConfigOverrides_automatic_anyOf_1_compaction"
+              "reference": "#/components/schemas/Inline_CompactionOverrides_automatic_anyOf_1_compaction"
             }
           },
           {
@@ -48482,7 +48482,7 @@
       }
     },
     {
-      "componentId": "Inline_CompactionConfigOverrides_automatic_anyOf_1_compaction",
+      "componentId": "Inline_CompactionOverrides_automatic_anyOf_1_compaction",
       "schema": {
         "kind": "object",
         "nullable": false,
@@ -48499,17 +48499,17 @@
                 {
                   "kind": "reference",
                   "nullable": false,
-                  "reference": "#/components/schemas/Inline_CompactionConfigOverrides_automatic_anyOf_1_compaction_point_anyOf_0"
+                  "reference": "#/components/schemas/Inline_CompactionOverrides_automatic_anyOf_1_compaction_point_anyOf_0"
                 },
                 {
                   "kind": "reference",
                   "nullable": false,
-                  "reference": "#/components/schemas/Inline_CompactionConfigOverrides_automatic_anyOf_1_compaction_point_anyOf_1"
+                  "reference": "#/components/schemas/Inline_CompactionOverrides_automatic_anyOf_1_compaction_point_anyOf_1"
                 },
                 {
                   "kind": "reference",
                   "nullable": false,
-                  "reference": "#/components/schemas/Inline_CompactionConfigOverrides_automatic_anyOf_1_compaction_point_anyOf_2"
+                  "reference": "#/components/schemas/Inline_CompactionOverrides_automatic_anyOf_1_compaction_point_anyOf_2"
                 }
               ],
               "annotations": {
@@ -48536,17 +48536,17 @@
                 {
                   "kind": "reference",
                   "nullable": false,
-                  "reference": "#/components/schemas/Inline_CompactionConfigOverrides_automatic_anyOf_1_compaction_preservation_anyOf_0"
+                  "reference": "#/components/schemas/Inline_CompactionOverrides_automatic_anyOf_1_compaction_preservation_anyOf_0"
                 },
                 {
                   "kind": "reference",
                   "nullable": false,
-                  "reference": "#/components/schemas/Inline_CompactionConfigOverrides_automatic_anyOf_1_compaction_preservation_anyOf_1"
+                  "reference": "#/components/schemas/Inline_CompactionOverrides_automatic_anyOf_1_compaction_preservation_anyOf_1"
                 },
                 {
                   "kind": "reference",
                   "nullable": false,
-                  "reference": "#/components/schemas/Inline_CompactionConfigOverrides_automatic_anyOf_1_compaction_preservation_anyOf_2"
+                  "reference": "#/components/schemas/Inline_CompactionOverrides_automatic_anyOf_1_compaction_preservation_anyOf_2"
                 }
               ],
               "annotations": {
@@ -48567,7 +48567,7 @@
             "type": {
               "kind": "reference",
               "nullable": true,
-              "reference": "#/components/schemas/Inline_CompactionConfigOverrides_automatic_anyOf_1_compaction_toolResults"
+              "reference": "#/components/schemas/Inline_CompactionOverrides_automatic_anyOf_1_compaction_toolResults"
             }
           },
           {
@@ -48582,12 +48582,12 @@
                 {
                   "kind": "reference",
                   "nullable": false,
-                  "reference": "#/components/schemas/Inline_CompactionConfigOverrides_automatic_anyOf_1_compaction_strategy_anyOf_0"
+                  "reference": "#/components/schemas/Inline_CompactionOverrides_automatic_anyOf_1_compaction_strategy_anyOf_0"
                 },
                 {
                   "kind": "reference",
                   "nullable": false,
-                  "reference": "#/components/schemas/Inline_CompactionConfigOverrides_automatic_anyOf_1_compaction_strategy_anyOf_1"
+                  "reference": "#/components/schemas/Inline_CompactionOverrides_automatic_anyOf_1_compaction_strategy_anyOf_1"
                 }
               ],
               "annotations": {
@@ -48610,7 +48610,7 @@
       }
     },
     {
-      "componentId": "Inline_CompactionConfigOverrides_automatic_anyOf_1_compaction_point_anyOf_0",
+      "componentId": "Inline_CompactionOverrides_automatic_anyOf_1_compaction_point_anyOf_0",
       "schema": {
         "kind": "object",
         "nullable": false,
@@ -48631,7 +48631,7 @@
       }
     },
     {
-      "componentId": "Inline_CompactionConfigOverrides_automatic_anyOf_1_compaction_point_anyOf_1",
+      "componentId": "Inline_CompactionOverrides_automatic_anyOf_1_compaction_point_anyOf_1",
       "schema": {
         "kind": "object",
         "nullable": false,
@@ -48664,7 +48664,7 @@
       }
     },
     {
-      "componentId": "Inline_CompactionConfigOverrides_automatic_anyOf_1_compaction_point_anyOf_2",
+      "componentId": "Inline_CompactionOverrides_automatic_anyOf_1_compaction_point_anyOf_2",
       "schema": {
         "kind": "object",
         "nullable": false,
@@ -48697,7 +48697,7 @@
       }
     },
     {
-      "componentId": "Inline_CompactionConfigOverrides_automatic_anyOf_1_compaction_preservation_anyOf_0",
+      "componentId": "Inline_CompactionOverrides_automatic_anyOf_1_compaction_preservation_anyOf_0",
       "schema": {
         "kind": "object",
         "nullable": false,
@@ -48718,7 +48718,7 @@
       }
     },
     {
-      "componentId": "Inline_CompactionConfigOverrides_automatic_anyOf_1_compaction_preservation_anyOf_1",
+      "componentId": "Inline_CompactionOverrides_automatic_anyOf_1_compaction_preservation_anyOf_1",
       "schema": {
         "kind": "object",
         "nullable": false,
@@ -48769,7 +48769,7 @@
       }
     },
     {
-      "componentId": "Inline_CompactionConfigOverrides_automatic_anyOf_1_compaction_preservation_anyOf_2",
+      "componentId": "Inline_CompactionOverrides_automatic_anyOf_1_compaction_preservation_anyOf_2",
       "schema": {
         "kind": "object",
         "nullable": false,
@@ -48797,12 +48797,12 @@
                 {
                   "kind": "reference",
                   "nullable": false,
-                  "reference": "#/components/schemas/Inline_CompactionConfigOverrides_automatic_anyOf_1_compaction_preservation_anyOf_2_limit_anyOf_0"
+                  "reference": "#/components/schemas/Inline_CompactionOverrides_automatic_anyOf_1_compaction_preservation_anyOf_2_limit_anyOf_0"
                 },
                 {
                   "kind": "reference",
                   "nullable": false,
-                  "reference": "#/components/schemas/Inline_CompactionConfigOverrides_automatic_anyOf_1_compaction_preservation_anyOf_2_limit_anyOf_1"
+                  "reference": "#/components/schemas/Inline_CompactionOverrides_automatic_anyOf_1_compaction_preservation_anyOf_2_limit_anyOf_1"
                 }
               ],
               "annotations": {
@@ -48824,7 +48824,7 @@
       }
     },
     {
-      "componentId": "Inline_CompactionConfigOverrides_automatic_anyOf_1_compaction_preservation_anyOf_2_limit_anyOf_0",
+      "componentId": "Inline_CompactionOverrides_automatic_anyOf_1_compaction_preservation_anyOf_2_limit_anyOf_0",
       "schema": {
         "kind": "object",
         "nullable": false,
@@ -48861,7 +48861,7 @@
       }
     },
     {
-      "componentId": "Inline_CompactionConfigOverrides_automatic_anyOf_1_compaction_preservation_anyOf_2_limit_anyOf_1",
+      "componentId": "Inline_CompactionOverrides_automatic_anyOf_1_compaction_preservation_anyOf_2_limit_anyOf_1",
       "schema": {
         "kind": "object",
         "nullable": false,
@@ -48898,7 +48898,7 @@
       }
     },
     {
-      "componentId": "Inline_CompactionConfigOverrides_automatic_anyOf_1_compaction_strategy_anyOf_0",
+      "componentId": "Inline_CompactionOverrides_automatic_anyOf_1_compaction_strategy_anyOf_0",
       "schema": {
         "kind": "object",
         "nullable": false,
@@ -48919,7 +48919,7 @@
       }
     },
     {
-      "componentId": "Inline_CompactionConfigOverrides_automatic_anyOf_1_compaction_strategy_anyOf_1",
+      "componentId": "Inline_CompactionOverrides_automatic_anyOf_1_compaction_strategy_anyOf_1",
       "schema": {
         "kind": "object",
         "nullable": false,
@@ -48941,7 +48941,7 @@
             "type": {
               "kind": "reference",
               "nullable": true,
-              "reference": "#/components/schemas/Inline_CompactionConfigOverrides_automatic_anyOf_1_compaction_strategy_anyOf_1_summarizer"
+              "reference": "#/components/schemas/Inline_CompactionOverrides_automatic_anyOf_1_compaction_strategy_anyOf_1_summarizer"
             }
           },
           {
@@ -48959,7 +48959,7 @@
             "type": {
               "kind": "reference",
               "nullable": true,
-              "reference": "#/components/schemas/Inline_CompactionConfigOverrides_automatic_anyOf_1_compaction_strategy_anyOf_1_evidence"
+              "reference": "#/components/schemas/Inline_CompactionOverrides_automatic_anyOf_1_compaction_strategy_anyOf_1_evidence"
             }
           }
         ],
@@ -48967,7 +48967,7 @@
       }
     },
     {
-      "componentId": "Inline_CompactionConfigOverrides_automatic_anyOf_1_compaction_strategy_anyOf_1_evidence",
+      "componentId": "Inline_CompactionOverrides_automatic_anyOf_1_compaction_strategy_anyOf_1_evidence",
       "schema": {
         "kind": "object",
         "nullable": false,
@@ -49030,7 +49030,7 @@
       }
     },
     {
-      "componentId": "Inline_CompactionConfigOverrides_automatic_anyOf_1_compaction_strategy_anyOf_1_summarizer",
+      "componentId": "Inline_CompactionOverrides_automatic_anyOf_1_compaction_strategy_anyOf_1_summarizer",
       "schema": {
         "kind": "object",
         "nullable": true,
@@ -49145,7 +49145,7 @@
             "type": {
               "kind": "reference",
               "nullable": true,
-              "reference": "#/components/schemas/Inline_CompactionConfigOverrides_automatic_anyOf_1_compaction_strategy_anyOf_1_summarizer_reasoning"
+              "reference": "#/components/schemas/Inline_CompactionOverrides_automatic_anyOf_1_compaction_strategy_anyOf_1_summarizer_reasoning"
             }
           },
           {
@@ -49154,7 +49154,7 @@
             "type": {
               "kind": "reference",
               "nullable": true,
-              "reference": "#/components/schemas/Inline_CompactionConfigOverrides_automatic_anyOf_1_compaction_strategy_anyOf_1_summarizer_provider"
+              "reference": "#/components/schemas/Inline_CompactionOverrides_automatic_anyOf_1_compaction_strategy_anyOf_1_summarizer_provider"
             }
           },
           {
@@ -49194,7 +49194,7 @@
       }
     },
     {
-      "componentId": "Inline_CompactionConfigOverrides_automatic_anyOf_1_compaction_strategy_anyOf_1_summarizer_provider",
+      "componentId": "Inline_CompactionOverrides_automatic_anyOf_1_compaction_strategy_anyOf_1_summarizer_provider",
       "schema": {
         "kind": "object",
         "nullable": true,
@@ -49229,22 +49229,22 @@
                 {
                   "kind": "reference",
                   "nullable": false,
-                  "reference": "#/components/schemas/Inline_CompactionConfigOverrides_automatic_anyOf_1_compaction_strategy_anyOf_1_summarizer_provider_authentication_anyOf_0"
+                  "reference": "#/components/schemas/Inline_CompactionOverrides_automatic_anyOf_1_compaction_strategy_anyOf_1_summarizer_provider_authentication_anyOf_0"
                 },
                 {
                   "kind": "reference",
                   "nullable": false,
-                  "reference": "#/components/schemas/Inline_CompactionConfigOverrides_automatic_anyOf_1_compaction_strategy_anyOf_1_summarizer_provider_authentication_anyOf_1"
+                  "reference": "#/components/schemas/Inline_CompactionOverrides_automatic_anyOf_1_compaction_strategy_anyOf_1_summarizer_provider_authentication_anyOf_1"
                 },
                 {
                   "kind": "reference",
                   "nullable": false,
-                  "reference": "#/components/schemas/Inline_CompactionConfigOverrides_automatic_anyOf_1_compaction_strategy_anyOf_1_summarizer_provider_authentication_anyOf_2"
+                  "reference": "#/components/schemas/Inline_CompactionOverrides_automatic_anyOf_1_compaction_strategy_anyOf_1_summarizer_provider_authentication_anyOf_2"
                 },
                 {
                   "kind": "reference",
                   "nullable": false,
-                  "reference": "#/components/schemas/Inline_CompactionConfigOverrides_automatic_anyOf_1_compaction_strategy_anyOf_1_summarizer_provider_authentication_anyOf_3"
+                  "reference": "#/components/schemas/Inline_CompactionOverrides_automatic_anyOf_1_compaction_strategy_anyOf_1_summarizer_provider_authentication_anyOf_3"
                 }
               ],
               "annotations": {
@@ -49268,7 +49268,7 @@
       }
     },
     {
-      "componentId": "Inline_CompactionConfigOverrides_automatic_anyOf_1_compaction_strategy_anyOf_1_summarizer_provider_authentication_anyOf_0",
+      "componentId": "Inline_CompactionOverrides_automatic_anyOf_1_compaction_strategy_anyOf_1_summarizer_provider_authentication_anyOf_0",
       "schema": {
         "kind": "object",
         "nullable": false,
@@ -49302,7 +49302,7 @@
       }
     },
     {
-      "componentId": "Inline_CompactionConfigOverrides_automatic_anyOf_1_compaction_strategy_anyOf_1_summarizer_provider_authentication_anyOf_1",
+      "componentId": "Inline_CompactionOverrides_automatic_anyOf_1_compaction_strategy_anyOf_1_summarizer_provider_authentication_anyOf_1",
       "schema": {
         "kind": "object",
         "nullable": false,
@@ -49367,7 +49367,7 @@
       }
     },
     {
-      "componentId": "Inline_CompactionConfigOverrides_automatic_anyOf_1_compaction_strategy_anyOf_1_summarizer_provider_authentication_anyOf_2",
+      "componentId": "Inline_CompactionOverrides_automatic_anyOf_1_compaction_strategy_anyOf_1_summarizer_provider_authentication_anyOf_2",
       "schema": {
         "kind": "object",
         "nullable": false,
@@ -49401,7 +49401,7 @@
       }
     },
     {
-      "componentId": "Inline_CompactionConfigOverrides_automatic_anyOf_1_compaction_strategy_anyOf_1_summarizer_provider_authentication_anyOf_3",
+      "componentId": "Inline_CompactionOverrides_automatic_anyOf_1_compaction_strategy_anyOf_1_summarizer_provider_authentication_anyOf_3",
       "schema": {
         "kind": "object",
         "nullable": false,
@@ -49425,7 +49425,7 @@
       }
     },
     {
-      "componentId": "Inline_CompactionConfigOverrides_automatic_anyOf_1_compaction_strategy_anyOf_1_summarizer_reasoning",
+      "componentId": "Inline_CompactionOverrides_automatic_anyOf_1_compaction_strategy_anyOf_1_summarizer_reasoning",
       "schema": {
         "kind": "object",
         "nullable": true,
@@ -49453,7 +49453,7 @@
       }
     },
     {
-      "componentId": "Inline_CompactionConfigOverrides_automatic_anyOf_1_compaction_toolResults",
+      "componentId": "Inline_CompactionOverrides_automatic_anyOf_1_compaction_toolResults",
       "schema": {
         "kind": "object",
         "nullable": true,
@@ -49489,7 +49489,7 @@
       }
     },
     {
-      "componentId": "Inline_CompactionConfigOverrides_automatic_anyOf_1_target_anyOf_0",
+      "componentId": "Inline_CompactionOverrides_automatic_anyOf_1_target_anyOf_0",
       "schema": {
         "kind": "object",
         "nullable": false,
@@ -49526,7 +49526,7 @@
       }
     },
     {
-      "componentId": "Inline_CompactionConfigOverrides_automatic_anyOf_1_trigger_anyOf_0",
+      "componentId": "Inline_CompactionOverrides_automatic_anyOf_1_trigger_anyOf_0",
       "schema": {
         "kind": "object",
         "nullable": false,
@@ -49563,7 +49563,7 @@
       }
     },
     {
-      "componentId": "Inline_CompactionConfigOverrides_automatic_anyOf_1_trigger_anyOf_1",
+      "componentId": "Inline_CompactionOverrides_automatic_anyOf_1_trigger_anyOf_1",
       "schema": {
         "kind": "object",
         "nullable": false,
@@ -49600,7 +49600,7 @@
       }
     },
     {
-      "componentId": "Inline_CompactionConfigOverrides_automatic_anyOf_1_trigger_anyOf_2",
+      "componentId": "Inline_CompactionOverrides_automatic_anyOf_1_trigger_anyOf_2",
       "schema": {
         "kind": "object",
         "nullable": false,
@@ -49637,7 +49637,7 @@
       }
     },
     {
-      "componentId": "Inline_CompactionConfigOverrides_automatic_anyOf_1_whenLimitsUnknown_anyOf_0",
+      "componentId": "Inline_CompactionOverrides_automatic_anyOf_1_whenLimitsUnknown_anyOf_0",
       "schema": {
         "kind": "object",
         "nullable": false,
@@ -49674,7 +49674,7 @@
       }
     },
     {
-      "componentId": "Inline_CompactionConfigOverrides_automatic_anyOf_1_whenLimitsUnknown_anyOf_1",
+      "componentId": "Inline_CompactionOverrides_automatic_anyOf_1_whenLimitsUnknown_anyOf_1",
       "schema": {
         "kind": "object",
         "nullable": false,
@@ -49711,7 +49711,7 @@
       }
     },
     {
-      "componentId": "Inline_CompactionConfigOverrides_automatic_anyOf_1_whenLimitsUnknown_anyOf_2",
+      "componentId": "Inline_CompactionOverrides_automatic_anyOf_1_whenLimitsUnknown_anyOf_2",
       "schema": {
         "kind": "object",
         "nullable": false,
@@ -170110,7 +170110,7 @@
       }
     },
     {
-      "componentId": "Inline_ToolOutputConfigOverrides_retrievalLimits",
+      "componentId": "Inline_ToolOutputOverrides_retrievalLimits",
       "schema": {
         "kind": "object",
         "nullable": false,
@@ -170186,7 +170186,7 @@
       }
     },
     {
-      "componentId": "Inline_VoiceConfigOverrides_bargeIn",
+      "componentId": "Inline_VoiceOverrides_bargeIn",
       "schema": {
         "kind": "object",
         "nullable": false,
@@ -170254,7 +170254,7 @@
       }
     },
     {
-      "componentId": "Inline_VoiceConfigOverrides_output",
+      "componentId": "Inline_VoiceOverrides_output",
       "schema": {
         "kind": "object",
         "nullable": false,
@@ -170319,7 +170319,7 @@
       }
     },
     {
-      "componentId": "Inline_VoiceConfigOverrides_recording",
+      "componentId": "Inline_VoiceOverrides_recording",
       "schema": {
         "kind": "object",
         "nullable": false,
@@ -170360,7 +170360,7 @@
       }
     },
     {
-      "componentId": "Inline_VoiceConfigOverrides_turn",
+      "componentId": "Inline_VoiceOverrides_turn",
       "schema": {
         "kind": "object",
         "nullable": false,
@@ -170437,7 +170437,7 @@
             "type": {
               "kind": "reference",
               "nullable": true,
-              "reference": "#/components/schemas/Inline_VoiceConfigOverrides_turn_preemptive"
+              "reference": "#/components/schemas/Inline_VoiceOverrides_turn_preemptive"
             }
           },
           {
@@ -170458,7 +170458,7 @@
       }
     },
     {
-      "componentId": "Inline_VoiceConfigOverrides_turn_preemptive",
+      "componentId": "Inline_VoiceOverrides_turn_preemptive",
       "schema": {
         "kind": "object",
         "nullable": false,
@@ -170517,7 +170517,7 @@
       }
     },
     {
-      "componentId": "Inline_VoiceConfigOverrides_uploads",
+      "componentId": "Inline_VoiceOverrides_uploads",
       "schema": {
         "kind": "object",
         "nullable": false,
@@ -183446,7 +183446,7 @@
       }
     },
     {
-      "componentId": "ToolGraphConfigOverrides",
+      "componentId": "ToolGraphOverrides",
       "schema": {
         "kind": "object",
         "nullable": false,
@@ -183851,7 +183851,15 @@
       }
     },
     {
-      "componentId": "ToolOutputConfigOverrides",
+      "componentId": "ToolOutputFailureMode",
+      "schema": {
+        "kind": "primitive",
+        "primitive": "integer",
+        "nullable": false
+      }
+    },
+    {
+      "componentId": "ToolOutputOverrides",
       "schema": {
         "kind": "object",
         "nullable": false,
@@ -183901,7 +183909,7 @@
             "type": {
               "kind": "reference",
               "nullable": true,
-              "reference": "#/components/schemas/Inline_ToolOutputConfigOverrides_retrievalLimits"
+              "reference": "#/components/schemas/Inline_ToolOutputOverrides_retrievalLimits"
             }
           },
           {
@@ -183928,14 +183936,6 @@
           }
         ],
         "objectModel": true
-      }
-    },
-    {
-      "componentId": "ToolOutputFailureMode",
-      "schema": {
-        "kind": "primitive",
-        "primitive": "integer",
-        "nullable": false
       }
     },
     {
@@ -184611,7 +184611,57 @@
       }
     },
     {
-      "componentId": "VoiceConfigOverrides",
+      "componentId": "VoiceOutputConfig",
+      "schema": {
+        "kind": "object",
+        "nullable": false,
+        "properties": [
+          {
+            "name": "chunking",
+            "required": false,
+            "type": {
+              "kind": "reference",
+              "nullable": true,
+              "reference": "#/components/schemas/VoiceTextChunking"
+            }
+          },
+          {
+            "name": "transcriptTiming",
+            "required": false,
+            "type": {
+              "kind": "reference",
+              "nullable": true,
+              "reference": "#/components/schemas/VoiceTranscriptTiming"
+            }
+          },
+          {
+            "name": "maxChunkCharacters",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "integer",
+              "format": "int32",
+              "nullable": true,
+              "annotations": {
+                "pattern": "^-?(?:0|[1-9]\\d*)$"
+              }
+            }
+          },
+          {
+            "name": "stripMarkdown",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "boolean",
+              "nullable": true
+            }
+          }
+        ],
+        "objectModel": true
+      }
+    },
+    {
+      "componentId": "VoiceOverrides",
       "schema": {
         "kind": "object",
         "nullable": false,
@@ -184657,7 +184707,7 @@
             "type": {
               "kind": "reference",
               "nullable": true,
-              "reference": "#/components/schemas/Inline_VoiceConfigOverrides_bargeIn"
+              "reference": "#/components/schemas/Inline_VoiceOverrides_bargeIn"
             }
           },
           {
@@ -184666,7 +184716,7 @@
             "type": {
               "kind": "reference",
               "nullable": true,
-              "reference": "#/components/schemas/Inline_VoiceConfigOverrides_turn"
+              "reference": "#/components/schemas/Inline_VoiceOverrides_turn"
             }
           },
           {
@@ -184675,7 +184725,7 @@
             "type": {
               "kind": "reference",
               "nullable": true,
-              "reference": "#/components/schemas/Inline_VoiceConfigOverrides_output"
+              "reference": "#/components/schemas/Inline_VoiceOverrides_output"
             }
           },
           {
@@ -184684,7 +184734,7 @@
             "type": {
               "kind": "reference",
               "nullable": true,
-              "reference": "#/components/schemas/Inline_VoiceConfigOverrides_recording"
+              "reference": "#/components/schemas/Inline_VoiceOverrides_recording"
             }
           },
           {
@@ -184693,7 +184743,7 @@
             "type": {
               "kind": "reference",
               "nullable": true,
-              "reference": "#/components/schemas/Inline_VoiceConfigOverrides_uploads"
+              "reference": "#/components/schemas/Inline_VoiceOverrides_uploads"
             }
           },
           {
@@ -184707,56 +184757,6 @@
                 "primitive": "string",
                 "nullable": false
               }
-            }
-          }
-        ],
-        "objectModel": true
-      }
-    },
-    {
-      "componentId": "VoiceOutputConfig",
-      "schema": {
-        "kind": "object",
-        "nullable": false,
-        "properties": [
-          {
-            "name": "chunking",
-            "required": false,
-            "type": {
-              "kind": "reference",
-              "nullable": true,
-              "reference": "#/components/schemas/VoiceTextChunking"
-            }
-          },
-          {
-            "name": "transcriptTiming",
-            "required": false,
-            "type": {
-              "kind": "reference",
-              "nullable": true,
-              "reference": "#/components/schemas/VoiceTranscriptTiming"
-            }
-          },
-          {
-            "name": "maxChunkCharacters",
-            "required": false,
-            "type": {
-              "kind": "primitive",
-              "primitive": "integer",
-              "format": "int32",
-              "nullable": true,
-              "annotations": {
-                "pattern": "^-?(?:0|[1-9]\\d*)$"
-              }
-            }
-          },
-          {
-            "name": "stripMarkdown",
-            "required": false,
-            "type": {
-              "kind": "primitive",
-              "primitive": "boolean",
-              "nullable": true
             }
           }
         ],

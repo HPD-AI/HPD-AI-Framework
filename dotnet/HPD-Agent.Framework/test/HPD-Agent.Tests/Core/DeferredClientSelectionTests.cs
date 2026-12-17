@@ -105,7 +105,7 @@ public sealed class DeferredClientSelectionTests
             .AddAgent("HPD-Agent", new AgentConfig())
             .BuildAsync();
         var exception = await Assert.ThrowsAsync<ClientSetupException>(async () => await agent.RunAsync(
-            "hello", runConfig: new AgentRunConfig { Clients = new AgentClientsConfigOverrides { Chat = ChatClientConfigOverrides.FromDefinition(unknown) } }));
+            "hello", runConfig: new AgentRunConfig { Clients = new AgentClientsOverrides { Chat = ChatClientOverrides.FromDefinition(unknown) } }));
 
         Assert.Equal("provider.not_registered", exception.Diagnostic.Code);
         Assert.Equal("not-installed", exception.Diagnostic.ProviderKey);
@@ -125,8 +125,8 @@ public sealed class DeferredClientSelectionTests
 
         var result = await agent.RunAsync("hello", runConfig: new AgentRunConfig
         {
-            Clients = new AgentClientsConfigOverrides {
-                Chat = ChatClientConfigOverrides.FromDefinition(new ChatClientConfig
+            Clients = new AgentClientsOverrides {
+                Chat = ChatClientOverrides.FromDefinition(new ChatClientConfig
                 {
                     Override = ClientOverride<IChatClient>.Borrow(client, "test", "local", "test.chat")
                 })

@@ -121,7 +121,7 @@ public sealed class SubAgentRunTimeResolutionTests
 
     private static SubAgentRunConfig RunModel(string model) => new()
     {
-        Clients = new AgentClientsConfigOverrides { Chat = ChatClientConfigOverrides.FromDefinition(new ChatClientConfig { ModelName = model }) }
+        Clients = new AgentClientsOverrides { Chat = ChatClientOverrides.FromDefinition(new ChatClientConfig { ModelName = model }) }
     };
 
     private sealed record ModelCall(string Agent, string? Model, string? Key);

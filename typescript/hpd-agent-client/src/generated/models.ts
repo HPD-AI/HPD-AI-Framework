@@ -371,19 +371,19 @@ export interface AgentClientsConfig {
   modelCatalog?: null | ModelCatalogClientConfig;
 }
 
-export interface AgentClientsConfigOverrides {
+export interface AgentClientsOverrides {
   transport?: "chat" | "realtime" | null;
-  chat?: InlineAgentClientsConfigOverridesChat | null;
-  textToSpeech?: InlineAgentClientsConfigOverridesTextToSpeech | null;
-  speechToText?: InlineAgentClientsConfigOverridesSpeechToText | null;
-  realtime?: InlineAgentClientsConfigOverridesRealtime | null;
-  imageGeneration?: InlineAgentClientsConfigOverridesImageGeneration | null;
-  embeddings?: InlineAgentClientsConfigOverridesEmbeddings | null;
-  hostedFiles?: InlineAgentClientsConfigOverridesHostedFiles | null;
-  voiceActivity?: InlineAgentClientsConfigOverridesVoiceActivity | null;
-  endOfTurn?: InlineAgentClientsConfigOverridesEndOfTurn | null;
-  decision?: InlineAgentClientsConfigOverridesDecision | null;
-  modelCatalog?: InlineAgentClientsConfigOverridesModelCatalog | null;
+  chat?: InlineAgentClientsOverridesChat | null;
+  textToSpeech?: InlineAgentClientsOverridesTextToSpeech | null;
+  speechToText?: InlineAgentClientsOverridesSpeechToText | null;
+  realtime?: InlineAgentClientsOverridesRealtime | null;
+  imageGeneration?: InlineAgentClientsOverridesImageGeneration | null;
+  embeddings?: InlineAgentClientsOverridesEmbeddings | null;
+  hostedFiles?: InlineAgentClientsOverridesHostedFiles | null;
+  voiceActivity?: InlineAgentClientsOverridesVoiceActivity | null;
+  endOfTurn?: InlineAgentClientsOverridesEndOfTurn | null;
+  decision?: InlineAgentClientsOverridesDecision | null;
+  modelCatalog?: InlineAgentClientsOverridesModelCatalog | null;
   resets?: Array<string> | null;
 }
 
@@ -535,22 +535,22 @@ export interface AgentProviderFamilyDefault {
 export interface AgentRunConfig {
   harnesses?: Array<null | HarnessRunOverride> | null;
   middlewares?: Array<null | MiddlewareRunOverride> | null;
-  toolOutputs?: ToolOutputConfigOverrides | null;
+  toolOutputs?: ToolOutputOverrides | null;
   allowUserQuestions?: boolean | null;
   enableParentCommunication?: boolean | null;
   security?: AgentSecuritySettingsOverrides | null;
-  clients?: AgentClientsConfigOverrides | null;
+  clients?: AgentClientsOverrides | null;
   systemInstructions?: SystemInstructionsSettingsOverrides | null;
   tools?: AgentToolsSettingsOverrides | null;
   context?: AgentContextSettingsOverrides | null;
   workspace?: null | AgentWorkspaceReference;
   streaming?: StreamingSettingsOverrides | null;
   uploadStrategy?: number | null;
-  voice?: VoiceConfigOverrides | null;
-  compaction?: CompactionConfigOverrides | null;
+  voice?: VoiceOverrides | null;
+  compaction?: CompactionOverrides | null;
   goals?: GoalRunSettingsOverrides | null;
-  collapsing?: CollapsingConfigOverrides | null;
-  toolGraph?: ToolGraphConfigOverrides | null;
+  collapsing?: CollapsingOverrides | null;
+  toolGraph?: ToolGraphOverrides | null;
   structuredOutput?: null | StructuredOutputOptions;
   resets?: Array<string | null> | null;
 }
@@ -813,7 +813,7 @@ export interface CollapsingConfig {
   neverCollapseFunctions?: Array<string> | null;
 }
 
-export interface CollapsingConfigOverrides {
+export interface CollapsingOverrides {
   persistSystemPromptInjections?: boolean | null;
   enableErrorRecovery?: boolean | null;
   recoveryHistoryMode?: "Preserve" | "Rewrite" | null;
@@ -829,17 +829,17 @@ export interface CompactionConfig {
   forkCompaction?: null | CompactionSpecification;
 }
 
-export interface CompactionConfigOverrides {
-  automatic?: null | InlineCompactionConfigOverridesAutomaticAnyOf1;
-  resets?: Array<string> | null;
-}
-
 export interface CompactionEvidenceOptions {
   includeToolCalls?: boolean | null;
   includeToolResults?: boolean | null;
   includeErrors?: boolean | null;
   maxContentCharacters?: number | null;
   maxEvidenceCharacters?: number | null;
+}
+
+export interface CompactionOverrides {
+  automatic?: null | InlineCompactionOverridesAutomaticAnyOf1;
+  resets?: Array<string> | null;
 }
 
 export interface CompactionPointCompactAtCurrentHead {
@@ -4667,7 +4667,7 @@ export interface ImageSizeRunConfig {
   height?: number | null;
 }
 
-export interface InlineAgentClientsConfigOverridesChat {
+export interface InlineAgentClientsOverridesChat {
   temperature?: number | null;
   topP?: number | null;
   topK?: number | null;
@@ -4676,26 +4676,26 @@ export interface InlineAgentClientsConfigOverridesChat {
   presencePenalty?: number | null;
   seed?: number | null;
   stopSequences?: Array<string> | null;
-  reasoning?: InlineAgentClientsConfigOverridesChatReasoning | null;
-  provider?: null | InlineAgentClientsConfigOverridesChatProviderAnyOf1;
+  reasoning?: InlineAgentClientsOverridesChatReasoning | null;
+  provider?: null | InlineAgentClientsOverridesChatProviderAnyOf1;
   modelName?: string | null;
   endpoint?: string | null;
   customHeaders?: Record<string, string> | null;
   resets?: Array<string> | null;
 }
 
-export interface InlineAgentClientsConfigOverridesChatProviderAnyOf1 {
+export interface InlineAgentClientsOverridesChatProviderAnyOf1 {
   key: string;
   backend?: string | null;
-  authentication?: InlineAgentClientsConfigOverridesChatProviderAnyOf1AuthenticationAnyOf0 | InlineAgentClientsConfigOverridesChatProviderAnyOf1AuthenticationAnyOf1 | InlineAgentClientsConfigOverridesChatProviderAnyOf1AuthenticationAnyOf2 | InlineAgentClientsConfigOverridesChatProviderAnyOf1AuthenticationAnyOf3 | null;
+  authentication?: InlineAgentClientsOverridesChatProviderAnyOf1AuthenticationAnyOf0 | InlineAgentClientsOverridesChatProviderAnyOf1AuthenticationAnyOf1 | InlineAgentClientsOverridesChatProviderAnyOf1AuthenticationAnyOf2 | InlineAgentClientsOverridesChatProviderAnyOf1AuthenticationAnyOf3 | null;
 }
 
-export interface InlineAgentClientsConfigOverridesChatProviderAnyOf1AuthenticationAnyOf0 {
+export interface InlineAgentClientsOverridesChatProviderAnyOf1AuthenticationAnyOf0 {
   type: "api-key";
   secretKey: string;
 }
 
-export interface InlineAgentClientsConfigOverridesChatProviderAnyOf1AuthenticationAnyOf1 {
+export interface InlineAgentClientsOverridesChatProviderAnyOf1AuthenticationAnyOf1 {
   type: "oauth";
   accountId: string;
   scopes?: Array<string> | null;
@@ -4703,41 +4703,41 @@ export interface InlineAgentClientsConfigOverridesChatProviderAnyOf1Authenticati
   storeKey?: string | null;
 }
 
-export interface InlineAgentClientsConfigOverridesChatProviderAnyOf1AuthenticationAnyOf2 {
+export interface InlineAgentClientsOverridesChatProviderAnyOf1AuthenticationAnyOf2 {
   type: "external-identity";
   credentialName: string;
 }
 
-export interface InlineAgentClientsConfigOverridesChatProviderAnyOf1AuthenticationAnyOf3 {
+export interface InlineAgentClientsOverridesChatProviderAnyOf1AuthenticationAnyOf3 {
   type: "anonymous";
 }
 
-export interface InlineAgentClientsConfigOverridesChatReasoning {
+export interface InlineAgentClientsOverridesChatReasoning {
   effort?: "None" | "Low" | "Medium" | "High" | "ExtraHigh" | null;
   output?: "None" | "Summary" | "Full" | null;
   resets?: Array<string> | null;
 }
 
-export interface InlineAgentClientsConfigOverridesDecision {
-  provider?: null | InlineAgentClientsConfigOverridesDecisionProviderAnyOf1;
+export interface InlineAgentClientsOverridesDecision {
+  provider?: null | InlineAgentClientsOverridesDecisionProviderAnyOf1;
   modelName?: string | null;
   endpoint?: string | null;
   customHeaders?: Record<string, string> | null;
   resets?: Array<string> | null;
 }
 
-export interface InlineAgentClientsConfigOverridesDecisionProviderAnyOf1 {
+export interface InlineAgentClientsOverridesDecisionProviderAnyOf1 {
   key: string;
   backend?: string | null;
-  authentication?: InlineAgentClientsConfigOverridesDecisionProviderAnyOf1AuthenticationAnyOf0 | InlineAgentClientsConfigOverridesDecisionProviderAnyOf1AuthenticationAnyOf1 | InlineAgentClientsConfigOverridesDecisionProviderAnyOf1AuthenticationAnyOf2 | InlineAgentClientsConfigOverridesDecisionProviderAnyOf1AuthenticationAnyOf3 | null;
+  authentication?: InlineAgentClientsOverridesDecisionProviderAnyOf1AuthenticationAnyOf0 | InlineAgentClientsOverridesDecisionProviderAnyOf1AuthenticationAnyOf1 | InlineAgentClientsOverridesDecisionProviderAnyOf1AuthenticationAnyOf2 | InlineAgentClientsOverridesDecisionProviderAnyOf1AuthenticationAnyOf3 | null;
 }
 
-export interface InlineAgentClientsConfigOverridesDecisionProviderAnyOf1AuthenticationAnyOf0 {
+export interface InlineAgentClientsOverridesDecisionProviderAnyOf1AuthenticationAnyOf0 {
   type: "api-key";
   secretKey: string;
 }
 
-export interface InlineAgentClientsConfigOverridesDecisionProviderAnyOf1AuthenticationAnyOf1 {
+export interface InlineAgentClientsOverridesDecisionProviderAnyOf1AuthenticationAnyOf1 {
   type: "oauth";
   accountId: string;
   scopes?: Array<string> | null;
@@ -4745,36 +4745,36 @@ export interface InlineAgentClientsConfigOverridesDecisionProviderAnyOf1Authenti
   storeKey?: string | null;
 }
 
-export interface InlineAgentClientsConfigOverridesDecisionProviderAnyOf1AuthenticationAnyOf2 {
+export interface InlineAgentClientsOverridesDecisionProviderAnyOf1AuthenticationAnyOf2 {
   type: "external-identity";
   credentialName: string;
 }
 
-export interface InlineAgentClientsConfigOverridesDecisionProviderAnyOf1AuthenticationAnyOf3 {
+export interface InlineAgentClientsOverridesDecisionProviderAnyOf1AuthenticationAnyOf3 {
   type: "anonymous";
 }
 
-export interface InlineAgentClientsConfigOverridesEmbeddings {
+export interface InlineAgentClientsOverridesEmbeddings {
   dimensions?: number | null;
-  provider?: null | InlineAgentClientsConfigOverridesEmbeddingsProviderAnyOf1;
+  provider?: null | InlineAgentClientsOverridesEmbeddingsProviderAnyOf1;
   modelName?: string | null;
   endpoint?: string | null;
   customHeaders?: Record<string, string> | null;
   resets?: Array<string> | null;
 }
 
-export interface InlineAgentClientsConfigOverridesEmbeddingsProviderAnyOf1 {
+export interface InlineAgentClientsOverridesEmbeddingsProviderAnyOf1 {
   key: string;
   backend?: string | null;
-  authentication?: InlineAgentClientsConfigOverridesEmbeddingsProviderAnyOf1AuthenticationAnyOf0 | InlineAgentClientsConfigOverridesEmbeddingsProviderAnyOf1AuthenticationAnyOf1 | InlineAgentClientsConfigOverridesEmbeddingsProviderAnyOf1AuthenticationAnyOf2 | InlineAgentClientsConfigOverridesEmbeddingsProviderAnyOf1AuthenticationAnyOf3 | null;
+  authentication?: InlineAgentClientsOverridesEmbeddingsProviderAnyOf1AuthenticationAnyOf0 | InlineAgentClientsOverridesEmbeddingsProviderAnyOf1AuthenticationAnyOf1 | InlineAgentClientsOverridesEmbeddingsProviderAnyOf1AuthenticationAnyOf2 | InlineAgentClientsOverridesEmbeddingsProviderAnyOf1AuthenticationAnyOf3 | null;
 }
 
-export interface InlineAgentClientsConfigOverridesEmbeddingsProviderAnyOf1AuthenticationAnyOf0 {
+export interface InlineAgentClientsOverridesEmbeddingsProviderAnyOf1AuthenticationAnyOf0 {
   type: "api-key";
   secretKey: string;
 }
 
-export interface InlineAgentClientsConfigOverridesEmbeddingsProviderAnyOf1AuthenticationAnyOf1 {
+export interface InlineAgentClientsOverridesEmbeddingsProviderAnyOf1AuthenticationAnyOf1 {
   type: "oauth";
   accountId: string;
   scopes?: Array<string> | null;
@@ -4782,35 +4782,35 @@ export interface InlineAgentClientsConfigOverridesEmbeddingsProviderAnyOf1Authen
   storeKey?: string | null;
 }
 
-export interface InlineAgentClientsConfigOverridesEmbeddingsProviderAnyOf1AuthenticationAnyOf2 {
+export interface InlineAgentClientsOverridesEmbeddingsProviderAnyOf1AuthenticationAnyOf2 {
   type: "external-identity";
   credentialName: string;
 }
 
-export interface InlineAgentClientsConfigOverridesEmbeddingsProviderAnyOf1AuthenticationAnyOf3 {
+export interface InlineAgentClientsOverridesEmbeddingsProviderAnyOf1AuthenticationAnyOf3 {
   type: "anonymous";
 }
 
-export interface InlineAgentClientsConfigOverridesEndOfTurn {
-  provider?: null | InlineAgentClientsConfigOverridesEndOfTurnProviderAnyOf1;
+export interface InlineAgentClientsOverridesEndOfTurn {
+  provider?: null | InlineAgentClientsOverridesEndOfTurnProviderAnyOf1;
   modelName?: string | null;
   endpoint?: string | null;
   customHeaders?: Record<string, string> | null;
   resets?: Array<string> | null;
 }
 
-export interface InlineAgentClientsConfigOverridesEndOfTurnProviderAnyOf1 {
+export interface InlineAgentClientsOverridesEndOfTurnProviderAnyOf1 {
   key: string;
   backend?: string | null;
-  authentication?: InlineAgentClientsConfigOverridesEndOfTurnProviderAnyOf1AuthenticationAnyOf0 | InlineAgentClientsConfigOverridesEndOfTurnProviderAnyOf1AuthenticationAnyOf1 | InlineAgentClientsConfigOverridesEndOfTurnProviderAnyOf1AuthenticationAnyOf2 | InlineAgentClientsConfigOverridesEndOfTurnProviderAnyOf1AuthenticationAnyOf3 | null;
+  authentication?: InlineAgentClientsOverridesEndOfTurnProviderAnyOf1AuthenticationAnyOf0 | InlineAgentClientsOverridesEndOfTurnProviderAnyOf1AuthenticationAnyOf1 | InlineAgentClientsOverridesEndOfTurnProviderAnyOf1AuthenticationAnyOf2 | InlineAgentClientsOverridesEndOfTurnProviderAnyOf1AuthenticationAnyOf3 | null;
 }
 
-export interface InlineAgentClientsConfigOverridesEndOfTurnProviderAnyOf1AuthenticationAnyOf0 {
+export interface InlineAgentClientsOverridesEndOfTurnProviderAnyOf1AuthenticationAnyOf0 {
   type: "api-key";
   secretKey: string;
 }
 
-export interface InlineAgentClientsConfigOverridesEndOfTurnProviderAnyOf1AuthenticationAnyOf1 {
+export interface InlineAgentClientsOverridesEndOfTurnProviderAnyOf1AuthenticationAnyOf1 {
   type: "oauth";
   accountId: string;
   scopes?: Array<string> | null;
@@ -4818,38 +4818,38 @@ export interface InlineAgentClientsConfigOverridesEndOfTurnProviderAnyOf1Authent
   storeKey?: string | null;
 }
 
-export interface InlineAgentClientsConfigOverridesEndOfTurnProviderAnyOf1AuthenticationAnyOf2 {
+export interface InlineAgentClientsOverridesEndOfTurnProviderAnyOf1AuthenticationAnyOf2 {
   type: "external-identity";
   credentialName: string;
 }
 
-export interface InlineAgentClientsConfigOverridesEndOfTurnProviderAnyOf1AuthenticationAnyOf3 {
+export interface InlineAgentClientsOverridesEndOfTurnProviderAnyOf1AuthenticationAnyOf3 {
   type: "anonymous";
 }
 
-export interface InlineAgentClientsConfigOverridesHostedFiles {
+export interface InlineAgentClientsOverridesHostedFiles {
   scope?: string | null;
   purpose?: string | null;
   limit?: number | null;
-  provider?: null | InlineAgentClientsConfigOverridesHostedFilesProviderAnyOf1;
+  provider?: null | InlineAgentClientsOverridesHostedFilesProviderAnyOf1;
   modelName?: string | null;
   endpoint?: string | null;
   customHeaders?: Record<string, string> | null;
   resets?: Array<string> | null;
 }
 
-export interface InlineAgentClientsConfigOverridesHostedFilesProviderAnyOf1 {
+export interface InlineAgentClientsOverridesHostedFilesProviderAnyOf1 {
   key: string;
   backend?: string | null;
-  authentication?: InlineAgentClientsConfigOverridesHostedFilesProviderAnyOf1AuthenticationAnyOf0 | InlineAgentClientsConfigOverridesHostedFilesProviderAnyOf1AuthenticationAnyOf1 | InlineAgentClientsConfigOverridesHostedFilesProviderAnyOf1AuthenticationAnyOf2 | InlineAgentClientsConfigOverridesHostedFilesProviderAnyOf1AuthenticationAnyOf3 | null;
+  authentication?: InlineAgentClientsOverridesHostedFilesProviderAnyOf1AuthenticationAnyOf0 | InlineAgentClientsOverridesHostedFilesProviderAnyOf1AuthenticationAnyOf1 | InlineAgentClientsOverridesHostedFilesProviderAnyOf1AuthenticationAnyOf2 | InlineAgentClientsOverridesHostedFilesProviderAnyOf1AuthenticationAnyOf3 | null;
 }
 
-export interface InlineAgentClientsConfigOverridesHostedFilesProviderAnyOf1AuthenticationAnyOf0 {
+export interface InlineAgentClientsOverridesHostedFilesProviderAnyOf1AuthenticationAnyOf0 {
   type: "api-key";
   secretKey: string;
 }
 
-export interface InlineAgentClientsConfigOverridesHostedFilesProviderAnyOf1AuthenticationAnyOf1 {
+export interface InlineAgentClientsOverridesHostedFilesProviderAnyOf1AuthenticationAnyOf1 {
   type: "oauth";
   accountId: string;
   scopes?: Array<string> | null;
@@ -4857,45 +4857,45 @@ export interface InlineAgentClientsConfigOverridesHostedFilesProviderAnyOf1Authe
   storeKey?: string | null;
 }
 
-export interface InlineAgentClientsConfigOverridesHostedFilesProviderAnyOf1AuthenticationAnyOf2 {
+export interface InlineAgentClientsOverridesHostedFilesProviderAnyOf1AuthenticationAnyOf2 {
   type: "external-identity";
   credentialName: string;
 }
 
-export interface InlineAgentClientsConfigOverridesHostedFilesProviderAnyOf1AuthenticationAnyOf3 {
+export interface InlineAgentClientsOverridesHostedFilesProviderAnyOf1AuthenticationAnyOf3 {
   type: "anonymous";
 }
 
-export interface InlineAgentClientsConfigOverridesImageGeneration {
+export interface InlineAgentClientsOverridesImageGeneration {
   count?: number | null;
-  imageSize?: InlineAgentClientsConfigOverridesImageGenerationImageSize | null;
+  imageSize?: InlineAgentClientsOverridesImageGenerationImageSize | null;
   mediaType?: string | null;
   streamingCount?: number | null;
-  provider?: null | InlineAgentClientsConfigOverridesImageGenerationProviderAnyOf1;
+  provider?: null | InlineAgentClientsOverridesImageGenerationProviderAnyOf1;
   modelName?: string | null;
   endpoint?: string | null;
   customHeaders?: Record<string, string> | null;
   resets?: Array<string> | null;
 }
 
-export interface InlineAgentClientsConfigOverridesImageGenerationImageSize {
+export interface InlineAgentClientsOverridesImageGenerationImageSize {
   width?: number | null;
   height?: number | null;
   resets?: Array<string> | null;
 }
 
-export interface InlineAgentClientsConfigOverridesImageGenerationProviderAnyOf1 {
+export interface InlineAgentClientsOverridesImageGenerationProviderAnyOf1 {
   key: string;
   backend?: string | null;
-  authentication?: InlineAgentClientsConfigOverridesImageGenerationProviderAnyOf1AuthenticationAnyOf0 | InlineAgentClientsConfigOverridesImageGenerationProviderAnyOf1AuthenticationAnyOf1 | InlineAgentClientsConfigOverridesImageGenerationProviderAnyOf1AuthenticationAnyOf2 | InlineAgentClientsConfigOverridesImageGenerationProviderAnyOf1AuthenticationAnyOf3 | null;
+  authentication?: InlineAgentClientsOverridesImageGenerationProviderAnyOf1AuthenticationAnyOf0 | InlineAgentClientsOverridesImageGenerationProviderAnyOf1AuthenticationAnyOf1 | InlineAgentClientsOverridesImageGenerationProviderAnyOf1AuthenticationAnyOf2 | InlineAgentClientsOverridesImageGenerationProviderAnyOf1AuthenticationAnyOf3 | null;
 }
 
-export interface InlineAgentClientsConfigOverridesImageGenerationProviderAnyOf1AuthenticationAnyOf0 {
+export interface InlineAgentClientsOverridesImageGenerationProviderAnyOf1AuthenticationAnyOf0 {
   type: "api-key";
   secretKey: string;
 }
 
-export interface InlineAgentClientsConfigOverridesImageGenerationProviderAnyOf1AuthenticationAnyOf1 {
+export interface InlineAgentClientsOverridesImageGenerationProviderAnyOf1AuthenticationAnyOf1 {
   type: "oauth";
   accountId: string;
   scopes?: Array<string> | null;
@@ -4903,35 +4903,35 @@ export interface InlineAgentClientsConfigOverridesImageGenerationProviderAnyOf1A
   storeKey?: string | null;
 }
 
-export interface InlineAgentClientsConfigOverridesImageGenerationProviderAnyOf1AuthenticationAnyOf2 {
+export interface InlineAgentClientsOverridesImageGenerationProviderAnyOf1AuthenticationAnyOf2 {
   type: "external-identity";
   credentialName: string;
 }
 
-export interface InlineAgentClientsConfigOverridesImageGenerationProviderAnyOf1AuthenticationAnyOf3 {
+export interface InlineAgentClientsOverridesImageGenerationProviderAnyOf1AuthenticationAnyOf3 {
   type: "anonymous";
 }
 
-export interface InlineAgentClientsConfigOverridesModelCatalog {
-  provider?: null | InlineAgentClientsConfigOverridesModelCatalogProviderAnyOf1;
+export interface InlineAgentClientsOverridesModelCatalog {
+  provider?: null | InlineAgentClientsOverridesModelCatalogProviderAnyOf1;
   modelName?: string | null;
   endpoint?: string | null;
   customHeaders?: Record<string, string> | null;
   resets?: Array<string> | null;
 }
 
-export interface InlineAgentClientsConfigOverridesModelCatalogProviderAnyOf1 {
+export interface InlineAgentClientsOverridesModelCatalogProviderAnyOf1 {
   key: string;
   backend?: string | null;
-  authentication?: InlineAgentClientsConfigOverridesModelCatalogProviderAnyOf1AuthenticationAnyOf0 | InlineAgentClientsConfigOverridesModelCatalogProviderAnyOf1AuthenticationAnyOf1 | InlineAgentClientsConfigOverridesModelCatalogProviderAnyOf1AuthenticationAnyOf2 | InlineAgentClientsConfigOverridesModelCatalogProviderAnyOf1AuthenticationAnyOf3 | null;
+  authentication?: InlineAgentClientsOverridesModelCatalogProviderAnyOf1AuthenticationAnyOf0 | InlineAgentClientsOverridesModelCatalogProviderAnyOf1AuthenticationAnyOf1 | InlineAgentClientsOverridesModelCatalogProviderAnyOf1AuthenticationAnyOf2 | InlineAgentClientsOverridesModelCatalogProviderAnyOf1AuthenticationAnyOf3 | null;
 }
 
-export interface InlineAgentClientsConfigOverridesModelCatalogProviderAnyOf1AuthenticationAnyOf0 {
+export interface InlineAgentClientsOverridesModelCatalogProviderAnyOf1AuthenticationAnyOf0 {
   type: "api-key";
   secretKey: string;
 }
 
-export interface InlineAgentClientsConfigOverridesModelCatalogProviderAnyOf1AuthenticationAnyOf1 {
+export interface InlineAgentClientsOverridesModelCatalogProviderAnyOf1AuthenticationAnyOf1 {
   type: "oauth";
   accountId: string;
   scopes?: Array<string> | null;
@@ -4939,46 +4939,46 @@ export interface InlineAgentClientsConfigOverridesModelCatalogProviderAnyOf1Auth
   storeKey?: string | null;
 }
 
-export interface InlineAgentClientsConfigOverridesModelCatalogProviderAnyOf1AuthenticationAnyOf2 {
+export interface InlineAgentClientsOverridesModelCatalogProviderAnyOf1AuthenticationAnyOf2 {
   type: "external-identity";
   credentialName: string;
 }
 
-export interface InlineAgentClientsConfigOverridesModelCatalogProviderAnyOf1AuthenticationAnyOf3 {
+export interface InlineAgentClientsOverridesModelCatalogProviderAnyOf1AuthenticationAnyOf3 {
   type: "anonymous";
 }
 
-export interface InlineAgentClientsConfigOverridesRealtime {
-  outputAudioFormat?: InlineAgentClientsConfigOverridesRealtimeOutputAudioFormat | null;
+export interface InlineAgentClientsOverridesRealtime {
+  outputAudioFormat?: InlineAgentClientsOverridesRealtimeOutputAudioFormat | null;
   voice?: string | null;
   maxOutputTokens?: number | null;
   outputModalities?: Array<string> | null;
-  transcription?: InlineAgentClientsConfigOverridesRealtimeTranscription | null;
-  provider?: null | InlineAgentClientsConfigOverridesRealtimeProviderAnyOf1;
+  transcription?: InlineAgentClientsOverridesRealtimeTranscription | null;
+  provider?: null | InlineAgentClientsOverridesRealtimeProviderAnyOf1;
   modelName?: string | null;
   endpoint?: string | null;
   customHeaders?: Record<string, string> | null;
   resets?: Array<string> | null;
 }
 
-export interface InlineAgentClientsConfigOverridesRealtimeOutputAudioFormat {
+export interface InlineAgentClientsOverridesRealtimeOutputAudioFormat {
   mediaType?: string | null;
   sampleRate?: number | null;
   resets?: Array<string> | null;
 }
 
-export interface InlineAgentClientsConfigOverridesRealtimeProviderAnyOf1 {
+export interface InlineAgentClientsOverridesRealtimeProviderAnyOf1 {
   key: string;
   backend?: string | null;
-  authentication?: InlineAgentClientsConfigOverridesRealtimeProviderAnyOf1AuthenticationAnyOf0 | InlineAgentClientsConfigOverridesRealtimeProviderAnyOf1AuthenticationAnyOf1 | InlineAgentClientsConfigOverridesRealtimeProviderAnyOf1AuthenticationAnyOf2 | InlineAgentClientsConfigOverridesRealtimeProviderAnyOf1AuthenticationAnyOf3 | null;
+  authentication?: InlineAgentClientsOverridesRealtimeProviderAnyOf1AuthenticationAnyOf0 | InlineAgentClientsOverridesRealtimeProviderAnyOf1AuthenticationAnyOf1 | InlineAgentClientsOverridesRealtimeProviderAnyOf1AuthenticationAnyOf2 | InlineAgentClientsOverridesRealtimeProviderAnyOf1AuthenticationAnyOf3 | null;
 }
 
-export interface InlineAgentClientsConfigOverridesRealtimeProviderAnyOf1AuthenticationAnyOf0 {
+export interface InlineAgentClientsOverridesRealtimeProviderAnyOf1AuthenticationAnyOf0 {
   type: "api-key";
   secretKey: string;
 }
 
-export interface InlineAgentClientsConfigOverridesRealtimeProviderAnyOf1AuthenticationAnyOf1 {
+export interface InlineAgentClientsOverridesRealtimeProviderAnyOf1AuthenticationAnyOf1 {
   type: "oauth";
   accountId: string;
   scopes?: Array<string> | null;
@@ -4986,45 +4986,45 @@ export interface InlineAgentClientsConfigOverridesRealtimeProviderAnyOf1Authenti
   storeKey?: string | null;
 }
 
-export interface InlineAgentClientsConfigOverridesRealtimeProviderAnyOf1AuthenticationAnyOf2 {
+export interface InlineAgentClientsOverridesRealtimeProviderAnyOf1AuthenticationAnyOf2 {
   type: "external-identity";
   credentialName: string;
 }
 
-export interface InlineAgentClientsConfigOverridesRealtimeProviderAnyOf1AuthenticationAnyOf3 {
+export interface InlineAgentClientsOverridesRealtimeProviderAnyOf1AuthenticationAnyOf3 {
   type: "anonymous";
 }
 
-export interface InlineAgentClientsConfigOverridesRealtimeTranscription {
+export interface InlineAgentClientsOverridesRealtimeTranscription {
   modelName?: string | null;
   speechLanguage?: string | null;
   prompt?: string | null;
   resets?: Array<string> | null;
 }
 
-export interface InlineAgentClientsConfigOverridesSpeechToText {
+export interface InlineAgentClientsOverridesSpeechToText {
   speechLanguage?: string | null;
   speechSampleRate?: number | null;
   textLanguage?: string | null;
-  provider?: null | InlineAgentClientsConfigOverridesSpeechToTextProviderAnyOf1;
+  provider?: null | InlineAgentClientsOverridesSpeechToTextProviderAnyOf1;
   modelName?: string | null;
   endpoint?: string | null;
   customHeaders?: Record<string, string> | null;
   resets?: Array<string> | null;
 }
 
-export interface InlineAgentClientsConfigOverridesSpeechToTextProviderAnyOf1 {
+export interface InlineAgentClientsOverridesSpeechToTextProviderAnyOf1 {
   key: string;
   backend?: string | null;
-  authentication?: InlineAgentClientsConfigOverridesSpeechToTextProviderAnyOf1AuthenticationAnyOf0 | InlineAgentClientsConfigOverridesSpeechToTextProviderAnyOf1AuthenticationAnyOf1 | InlineAgentClientsConfigOverridesSpeechToTextProviderAnyOf1AuthenticationAnyOf2 | InlineAgentClientsConfigOverridesSpeechToTextProviderAnyOf1AuthenticationAnyOf3 | null;
+  authentication?: InlineAgentClientsOverridesSpeechToTextProviderAnyOf1AuthenticationAnyOf0 | InlineAgentClientsOverridesSpeechToTextProviderAnyOf1AuthenticationAnyOf1 | InlineAgentClientsOverridesSpeechToTextProviderAnyOf1AuthenticationAnyOf2 | InlineAgentClientsOverridesSpeechToTextProviderAnyOf1AuthenticationAnyOf3 | null;
 }
 
-export interface InlineAgentClientsConfigOverridesSpeechToTextProviderAnyOf1AuthenticationAnyOf0 {
+export interface InlineAgentClientsOverridesSpeechToTextProviderAnyOf1AuthenticationAnyOf0 {
   type: "api-key";
   secretKey: string;
 }
 
-export interface InlineAgentClientsConfigOverridesSpeechToTextProviderAnyOf1AuthenticationAnyOf1 {
+export interface InlineAgentClientsOverridesSpeechToTextProviderAnyOf1AuthenticationAnyOf1 {
   type: "oauth";
   accountId: string;
   scopes?: Array<string> | null;
@@ -5032,41 +5032,41 @@ export interface InlineAgentClientsConfigOverridesSpeechToTextProviderAnyOf1Auth
   storeKey?: string | null;
 }
 
-export interface InlineAgentClientsConfigOverridesSpeechToTextProviderAnyOf1AuthenticationAnyOf2 {
+export interface InlineAgentClientsOverridesSpeechToTextProviderAnyOf1AuthenticationAnyOf2 {
   type: "external-identity";
   credentialName: string;
 }
 
-export interface InlineAgentClientsConfigOverridesSpeechToTextProviderAnyOf1AuthenticationAnyOf3 {
+export interface InlineAgentClientsOverridesSpeechToTextProviderAnyOf1AuthenticationAnyOf3 {
   type: "anonymous";
 }
 
-export interface InlineAgentClientsConfigOverridesTextToSpeech {
+export interface InlineAgentClientsOverridesTextToSpeech {
   voiceId?: string | null;
   language?: string | null;
   audioFormat?: string | null;
   speed?: number | null;
   pitch?: number | null;
   volume?: number | null;
-  provider?: null | InlineAgentClientsConfigOverridesTextToSpeechProviderAnyOf1;
+  provider?: null | InlineAgentClientsOverridesTextToSpeechProviderAnyOf1;
   modelName?: string | null;
   endpoint?: string | null;
   customHeaders?: Record<string, string> | null;
   resets?: Array<string> | null;
 }
 
-export interface InlineAgentClientsConfigOverridesTextToSpeechProviderAnyOf1 {
+export interface InlineAgentClientsOverridesTextToSpeechProviderAnyOf1 {
   key: string;
   backend?: string | null;
-  authentication?: InlineAgentClientsConfigOverridesTextToSpeechProviderAnyOf1AuthenticationAnyOf0 | InlineAgentClientsConfigOverridesTextToSpeechProviderAnyOf1AuthenticationAnyOf1 | InlineAgentClientsConfigOverridesTextToSpeechProviderAnyOf1AuthenticationAnyOf2 | InlineAgentClientsConfigOverridesTextToSpeechProviderAnyOf1AuthenticationAnyOf3 | null;
+  authentication?: InlineAgentClientsOverridesTextToSpeechProviderAnyOf1AuthenticationAnyOf0 | InlineAgentClientsOverridesTextToSpeechProviderAnyOf1AuthenticationAnyOf1 | InlineAgentClientsOverridesTextToSpeechProviderAnyOf1AuthenticationAnyOf2 | InlineAgentClientsOverridesTextToSpeechProviderAnyOf1AuthenticationAnyOf3 | null;
 }
 
-export interface InlineAgentClientsConfigOverridesTextToSpeechProviderAnyOf1AuthenticationAnyOf0 {
+export interface InlineAgentClientsOverridesTextToSpeechProviderAnyOf1AuthenticationAnyOf0 {
   type: "api-key";
   secretKey: string;
 }
 
-export interface InlineAgentClientsConfigOverridesTextToSpeechProviderAnyOf1AuthenticationAnyOf1 {
+export interface InlineAgentClientsOverridesTextToSpeechProviderAnyOf1AuthenticationAnyOf1 {
   type: "oauth";
   accountId: string;
   scopes?: Array<string> | null;
@@ -5074,35 +5074,35 @@ export interface InlineAgentClientsConfigOverridesTextToSpeechProviderAnyOf1Auth
   storeKey?: string | null;
 }
 
-export interface InlineAgentClientsConfigOverridesTextToSpeechProviderAnyOf1AuthenticationAnyOf2 {
+export interface InlineAgentClientsOverridesTextToSpeechProviderAnyOf1AuthenticationAnyOf2 {
   type: "external-identity";
   credentialName: string;
 }
 
-export interface InlineAgentClientsConfigOverridesTextToSpeechProviderAnyOf1AuthenticationAnyOf3 {
+export interface InlineAgentClientsOverridesTextToSpeechProviderAnyOf1AuthenticationAnyOf3 {
   type: "anonymous";
 }
 
-export interface InlineAgentClientsConfigOverridesVoiceActivity {
-  provider?: null | InlineAgentClientsConfigOverridesVoiceActivityProviderAnyOf1;
+export interface InlineAgentClientsOverridesVoiceActivity {
+  provider?: null | InlineAgentClientsOverridesVoiceActivityProviderAnyOf1;
   modelName?: string | null;
   endpoint?: string | null;
   customHeaders?: Record<string, string> | null;
   resets?: Array<string> | null;
 }
 
-export interface InlineAgentClientsConfigOverridesVoiceActivityProviderAnyOf1 {
+export interface InlineAgentClientsOverridesVoiceActivityProviderAnyOf1 {
   key: string;
   backend?: string | null;
-  authentication?: InlineAgentClientsConfigOverridesVoiceActivityProviderAnyOf1AuthenticationAnyOf0 | InlineAgentClientsConfigOverridesVoiceActivityProviderAnyOf1AuthenticationAnyOf1 | InlineAgentClientsConfigOverridesVoiceActivityProviderAnyOf1AuthenticationAnyOf2 | InlineAgentClientsConfigOverridesVoiceActivityProviderAnyOf1AuthenticationAnyOf3 | null;
+  authentication?: InlineAgentClientsOverridesVoiceActivityProviderAnyOf1AuthenticationAnyOf0 | InlineAgentClientsOverridesVoiceActivityProviderAnyOf1AuthenticationAnyOf1 | InlineAgentClientsOverridesVoiceActivityProviderAnyOf1AuthenticationAnyOf2 | InlineAgentClientsOverridesVoiceActivityProviderAnyOf1AuthenticationAnyOf3 | null;
 }
 
-export interface InlineAgentClientsConfigOverridesVoiceActivityProviderAnyOf1AuthenticationAnyOf0 {
+export interface InlineAgentClientsOverridesVoiceActivityProviderAnyOf1AuthenticationAnyOf0 {
   type: "api-key";
   secretKey: string;
 }
 
-export interface InlineAgentClientsConfigOverridesVoiceActivityProviderAnyOf1AuthenticationAnyOf1 {
+export interface InlineAgentClientsOverridesVoiceActivityProviderAnyOf1AuthenticationAnyOf1 {
   type: "oauth";
   accountId: string;
   scopes?: Array<string> | null;
@@ -5110,12 +5110,12 @@ export interface InlineAgentClientsConfigOverridesVoiceActivityProviderAnyOf1Aut
   storeKey?: string | null;
 }
 
-export interface InlineAgentClientsConfigOverridesVoiceActivityProviderAnyOf1AuthenticationAnyOf2 {
+export interface InlineAgentClientsOverridesVoiceActivityProviderAnyOf1AuthenticationAnyOf2 {
   type: "external-identity";
   credentialName: string;
 }
 
-export interface InlineAgentClientsConfigOverridesVoiceActivityProviderAnyOf1AuthenticationAnyOf3 {
+export interface InlineAgentClientsOverridesVoiceActivityProviderAnyOf1AuthenticationAnyOf3 {
   type: "anonymous";
 }
 
@@ -5240,73 +5240,73 @@ export interface InlineAgentToolsSettingsOverridesClientInputAnyOf1ContextItem {
   valueText?: string | null;
 }
 
-export interface InlineCompactionConfigOverridesAutomaticAnyOf1 {
-  trigger: InlineCompactionConfigOverridesAutomaticAnyOf1TriggerAnyOf0 | InlineCompactionConfigOverridesAutomaticAnyOf1TriggerAnyOf1 | InlineCompactionConfigOverridesAutomaticAnyOf1TriggerAnyOf2;
-  whenLimitsUnknown?: InlineCompactionConfigOverridesAutomaticAnyOf1WhenLimitsUnknownAnyOf0 | InlineCompactionConfigOverridesAutomaticAnyOf1WhenLimitsUnknownAnyOf1 | InlineCompactionConfigOverridesAutomaticAnyOf1WhenLimitsUnknownAnyOf2 | null;
-  target?: InlineCompactionConfigOverridesAutomaticAnyOf1TargetAnyOf0 | null;
-  compaction: InlineCompactionConfigOverridesAutomaticAnyOf1Compaction;
+export interface InlineCompactionOverridesAutomaticAnyOf1 {
+  trigger: InlineCompactionOverridesAutomaticAnyOf1TriggerAnyOf0 | InlineCompactionOverridesAutomaticAnyOf1TriggerAnyOf1 | InlineCompactionOverridesAutomaticAnyOf1TriggerAnyOf2;
+  whenLimitsUnknown?: InlineCompactionOverridesAutomaticAnyOf1WhenLimitsUnknownAnyOf0 | InlineCompactionOverridesAutomaticAnyOf1WhenLimitsUnknownAnyOf1 | InlineCompactionOverridesAutomaticAnyOf1WhenLimitsUnknownAnyOf2 | null;
+  target?: InlineCompactionOverridesAutomaticAnyOf1TargetAnyOf0 | null;
+  compaction: InlineCompactionOverridesAutomaticAnyOf1Compaction;
   continuation?: number | null;
   onFailure?: number | null;
 }
 
-export interface InlineCompactionConfigOverridesAutomaticAnyOf1Compaction {
-  point: InlineCompactionConfigOverridesAutomaticAnyOf1CompactionPointAnyOf0 | InlineCompactionConfigOverridesAutomaticAnyOf1CompactionPointAnyOf1 | InlineCompactionConfigOverridesAutomaticAnyOf1CompactionPointAnyOf2;
-  preservation?: InlineCompactionConfigOverridesAutomaticAnyOf1CompactionPreservationAnyOf0 | InlineCompactionConfigOverridesAutomaticAnyOf1CompactionPreservationAnyOf1 | InlineCompactionConfigOverridesAutomaticAnyOf1CompactionPreservationAnyOf2 | null;
-  toolResults?: InlineCompactionConfigOverridesAutomaticAnyOf1CompactionToolResults | null;
-  strategy: InlineCompactionConfigOverridesAutomaticAnyOf1CompactionStrategyAnyOf0 | InlineCompactionConfigOverridesAutomaticAnyOf1CompactionStrategyAnyOf1;
+export interface InlineCompactionOverridesAutomaticAnyOf1Compaction {
+  point: InlineCompactionOverridesAutomaticAnyOf1CompactionPointAnyOf0 | InlineCompactionOverridesAutomaticAnyOf1CompactionPointAnyOf1 | InlineCompactionOverridesAutomaticAnyOf1CompactionPointAnyOf2;
+  preservation?: InlineCompactionOverridesAutomaticAnyOf1CompactionPreservationAnyOf0 | InlineCompactionOverridesAutomaticAnyOf1CompactionPreservationAnyOf1 | InlineCompactionOverridesAutomaticAnyOf1CompactionPreservationAnyOf2 | null;
+  toolResults?: InlineCompactionOverridesAutomaticAnyOf1CompactionToolResults | null;
+  strategy: InlineCompactionOverridesAutomaticAnyOf1CompactionStrategyAnyOf0 | InlineCompactionOverridesAutomaticAnyOf1CompactionStrategyAnyOf1;
 }
 
-export interface InlineCompactionConfigOverridesAutomaticAnyOf1CompactionPointAnyOf0 {
+export interface InlineCompactionOverridesAutomaticAnyOf1CompactionPointAnyOf0 {
   $type?: "currentHead" | null;
 }
 
-export interface InlineCompactionConfigOverridesAutomaticAnyOf1CompactionPointAnyOf1 {
+export interface InlineCompactionOverridesAutomaticAnyOf1CompactionPointAnyOf1 {
   $type?: "message" | null;
   messageId: string;
 }
 
-export interface InlineCompactionConfigOverridesAutomaticAnyOf1CompactionPointAnyOf2 {
+export interface InlineCompactionOverridesAutomaticAnyOf1CompactionPointAnyOf2 {
   $type?: "turn" | null;
   turnId: string;
 }
 
-export interface InlineCompactionConfigOverridesAutomaticAnyOf1CompactionPreservationAnyOf0 {
+export interface InlineCompactionOverridesAutomaticAnyOf1CompactionPreservationAnyOf0 {
   $type?: "none" | null;
 }
 
-export interface InlineCompactionConfigOverridesAutomaticAnyOf1CompactionPreservationAnyOf1 {
+export interface InlineCompactionOverridesAutomaticAnyOf1CompactionPreservationAnyOf1 {
   $type?: "previousTurns" | null;
   count: number;
   recentToolCallGroups?: number | null;
 }
 
-export interface InlineCompactionConfigOverridesAutomaticAnyOf1CompactionPreservationAnyOf2 {
+export interface InlineCompactionOverridesAutomaticAnyOf1CompactionPreservationAnyOf2 {
   $type?: "previousUserMessages" | null;
-  limit: InlineCompactionConfigOverridesAutomaticAnyOf1CompactionPreservationAnyOf2LimitAnyOf0 | InlineCompactionConfigOverridesAutomaticAnyOf1CompactionPreservationAnyOf2LimitAnyOf1;
+  limit: InlineCompactionOverridesAutomaticAnyOf1CompactionPreservationAnyOf2LimitAnyOf0 | InlineCompactionOverridesAutomaticAnyOf1CompactionPreservationAnyOf2LimitAnyOf1;
 }
 
-export interface InlineCompactionConfigOverridesAutomaticAnyOf1CompactionPreservationAnyOf2LimitAnyOf0 {
+export interface InlineCompactionOverridesAutomaticAnyOf1CompactionPreservationAnyOf2LimitAnyOf0 {
   $type?: "count" | null;
   count: number;
 }
 
-export interface InlineCompactionConfigOverridesAutomaticAnyOf1CompactionPreservationAnyOf2LimitAnyOf1 {
+export interface InlineCompactionOverridesAutomaticAnyOf1CompactionPreservationAnyOf2LimitAnyOf1 {
   $type?: "tokenBudget" | null;
   tokens: number;
 }
 
-export interface InlineCompactionConfigOverridesAutomaticAnyOf1CompactionStrategyAnyOf0 {
+export interface InlineCompactionOverridesAutomaticAnyOf1CompactionStrategyAnyOf0 {
   $type?: "removal" | null;
 }
 
-export interface InlineCompactionConfigOverridesAutomaticAnyOf1CompactionStrategyAnyOf1 {
+export interface InlineCompactionOverridesAutomaticAnyOf1CompactionStrategyAnyOf1 {
   $type?: "summarizing" | null;
-  summarizer?: InlineCompactionConfigOverridesAutomaticAnyOf1CompactionStrategyAnyOf1Summarizer | null;
+  summarizer?: InlineCompactionOverridesAutomaticAnyOf1CompactionStrategyAnyOf1Summarizer | null;
   instructions?: string | null;
-  evidence?: InlineCompactionConfigOverridesAutomaticAnyOf1CompactionStrategyAnyOf1Evidence | null;
+  evidence?: InlineCompactionOverridesAutomaticAnyOf1CompactionStrategyAnyOf1Evidence | null;
 }
 
-export interface InlineCompactionConfigOverridesAutomaticAnyOf1CompactionStrategyAnyOf1Evidence {
+export interface InlineCompactionOverridesAutomaticAnyOf1CompactionStrategyAnyOf1Evidence {
   includeToolCalls?: boolean | null;
   includeToolResults?: boolean | null;
   includeErrors?: boolean | null;
@@ -5314,7 +5314,7 @@ export interface InlineCompactionConfigOverridesAutomaticAnyOf1CompactionStrateg
   maxEvidenceCharacters?: number | null;
 }
 
-export interface InlineCompactionConfigOverridesAutomaticAnyOf1CompactionStrategyAnyOf1Summarizer {
+export interface InlineCompactionOverridesAutomaticAnyOf1CompactionStrategyAnyOf1Summarizer {
   temperature?: number | null;
   topP?: number | null;
   topK?: number | null;
@@ -5323,25 +5323,25 @@ export interface InlineCompactionConfigOverridesAutomaticAnyOf1CompactionStrateg
   presencePenalty?: number | null;
   seed?: number | null;
   stopSequences?: Array<string> | null;
-  reasoning?: InlineCompactionConfigOverridesAutomaticAnyOf1CompactionStrategyAnyOf1SummarizerReasoning | null;
-  provider?: InlineCompactionConfigOverridesAutomaticAnyOf1CompactionStrategyAnyOf1SummarizerProvider | null;
+  reasoning?: InlineCompactionOverridesAutomaticAnyOf1CompactionStrategyAnyOf1SummarizerReasoning | null;
+  provider?: InlineCompactionOverridesAutomaticAnyOf1CompactionStrategyAnyOf1SummarizerProvider | null;
   modelName?: string | null;
   endpoint?: string | null;
   customHeaders?: Record<string, string> | null;
 }
 
-export interface InlineCompactionConfigOverridesAutomaticAnyOf1CompactionStrategyAnyOf1SummarizerProvider {
+export interface InlineCompactionOverridesAutomaticAnyOf1CompactionStrategyAnyOf1SummarizerProvider {
   key: string;
   backend?: string | null;
-  authentication?: InlineCompactionConfigOverridesAutomaticAnyOf1CompactionStrategyAnyOf1SummarizerProviderAuthenticationAnyOf0 | InlineCompactionConfigOverridesAutomaticAnyOf1CompactionStrategyAnyOf1SummarizerProviderAuthenticationAnyOf1 | InlineCompactionConfigOverridesAutomaticAnyOf1CompactionStrategyAnyOf1SummarizerProviderAuthenticationAnyOf2 | InlineCompactionConfigOverridesAutomaticAnyOf1CompactionStrategyAnyOf1SummarizerProviderAuthenticationAnyOf3 | null;
+  authentication?: InlineCompactionOverridesAutomaticAnyOf1CompactionStrategyAnyOf1SummarizerProviderAuthenticationAnyOf0 | InlineCompactionOverridesAutomaticAnyOf1CompactionStrategyAnyOf1SummarizerProviderAuthenticationAnyOf1 | InlineCompactionOverridesAutomaticAnyOf1CompactionStrategyAnyOf1SummarizerProviderAuthenticationAnyOf2 | InlineCompactionOverridesAutomaticAnyOf1CompactionStrategyAnyOf1SummarizerProviderAuthenticationAnyOf3 | null;
 }
 
-export interface InlineCompactionConfigOverridesAutomaticAnyOf1CompactionStrategyAnyOf1SummarizerProviderAuthenticationAnyOf0 {
+export interface InlineCompactionOverridesAutomaticAnyOf1CompactionStrategyAnyOf1SummarizerProviderAuthenticationAnyOf0 {
   type: "api-key";
   secretKey: string;
 }
 
-export interface InlineCompactionConfigOverridesAutomaticAnyOf1CompactionStrategyAnyOf1SummarizerProviderAuthenticationAnyOf1 {
+export interface InlineCompactionOverridesAutomaticAnyOf1CompactionStrategyAnyOf1SummarizerProviderAuthenticationAnyOf1 {
   type: "oauth";
   accountId: string;
   scopes?: Array<string> | null;
@@ -5349,56 +5349,56 @@ export interface InlineCompactionConfigOverridesAutomaticAnyOf1CompactionStrateg
   storeKey?: string | null;
 }
 
-export interface InlineCompactionConfigOverridesAutomaticAnyOf1CompactionStrategyAnyOf1SummarizerProviderAuthenticationAnyOf2 {
+export interface InlineCompactionOverridesAutomaticAnyOf1CompactionStrategyAnyOf1SummarizerProviderAuthenticationAnyOf2 {
   type: "external-identity";
   credentialName: string;
 }
 
-export interface InlineCompactionConfigOverridesAutomaticAnyOf1CompactionStrategyAnyOf1SummarizerProviderAuthenticationAnyOf3 {
+export interface InlineCompactionOverridesAutomaticAnyOf1CompactionStrategyAnyOf1SummarizerProviderAuthenticationAnyOf3 {
   type: "anonymous";
 }
 
-export interface InlineCompactionConfigOverridesAutomaticAnyOf1CompactionStrategyAnyOf1SummarizerReasoning {
+export interface InlineCompactionOverridesAutomaticAnyOf1CompactionStrategyAnyOf1SummarizerReasoning {
   effort?: number | null;
   output?: number | null;
 }
 
-export interface InlineCompactionConfigOverridesAutomaticAnyOf1CompactionToolResults {
+export interface InlineCompactionOverridesAutomaticAnyOf1CompactionToolResults {
   recentToolCallGroups?: number | null;
   maxResultTokens?: number | null;
 }
 
-export interface InlineCompactionConfigOverridesAutomaticAnyOf1TargetAnyOf0 {
+export interface InlineCompactionOverridesAutomaticAnyOf1TargetAnyOf0 {
   $type?: "contextPercentage" | null;
   percentage: number;
 }
 
-export interface InlineCompactionConfigOverridesAutomaticAnyOf1TriggerAnyOf0 {
+export interface InlineCompactionOverridesAutomaticAnyOf1TriggerAnyOf0 {
   $type?: "turnCount" | null;
   turns: number;
 }
 
-export interface InlineCompactionConfigOverridesAutomaticAnyOf1TriggerAnyOf1 {
+export interface InlineCompactionOverridesAutomaticAnyOf1TriggerAnyOf1 {
   $type?: "inputTokens" | null;
   inputTokens: number;
 }
 
-export interface InlineCompactionConfigOverridesAutomaticAnyOf1TriggerAnyOf2 {
+export interface InlineCompactionOverridesAutomaticAnyOf1TriggerAnyOf2 {
   $type?: "contextPercentage" | null;
   percentage: number;
 }
 
-export interface InlineCompactionConfigOverridesAutomaticAnyOf1WhenLimitsUnknownAnyOf0 {
+export interface InlineCompactionOverridesAutomaticAnyOf1WhenLimitsUnknownAnyOf0 {
   $type?: "turnCount" | null;
   turns: number;
 }
 
-export interface InlineCompactionConfigOverridesAutomaticAnyOf1WhenLimitsUnknownAnyOf1 {
+export interface InlineCompactionOverridesAutomaticAnyOf1WhenLimitsUnknownAnyOf1 {
   $type?: "inputTokens" | null;
   inputTokens: number;
 }
 
-export interface InlineCompactionConfigOverridesAutomaticAnyOf1WhenLimitsUnknownAnyOf2 {
+export interface InlineCompactionOverridesAutomaticAnyOf1WhenLimitsUnknownAnyOf2 {
   $type?: "contextPercentage" | null;
   percentage: number;
 }
@@ -19852,7 +19852,7 @@ export interface InlineToolHarnessReferenceOneOf1 {
   metadata?: Record<string, unknown> | null;
 }
 
-export interface InlineToolOutputConfigOverridesRetrievalLimits {
+export interface InlineToolOutputOverridesRetrievalLimits {
   maxListResultsPerCall?: number | null;
   maxReadBytesPerCall?: number | null;
   maxReadBytesPerTurn?: number | null;
@@ -19864,7 +19864,7 @@ export interface InlineToolOutputConfigOverridesRetrievalLimits {
 export interface InlineUpdateAgentRequestMetadata {
 }
 
-export interface InlineVoiceConfigOverridesBargeIn {
+export interface InlineVoiceOverridesBargeIn {
   enabled?: boolean | null;
   minSpeech?: string | null;
   minWords?: number | null;
@@ -19873,7 +19873,7 @@ export interface InlineVoiceConfigOverridesBargeIn {
   resets?: Array<string> | null;
 }
 
-export interface InlineVoiceConfigOverridesOutput {
+export interface InlineVoiceOverridesOutput {
   chunking?: "sentence" | "phrase" | null;
   transcriptTiming?: "spoken" | "generated" | null;
   maxChunkCharacters?: number | null;
@@ -19881,13 +19881,13 @@ export interface InlineVoiceConfigOverridesOutput {
   resets?: Array<string> | null;
 }
 
-export interface InlineVoiceConfigOverridesRecording {
+export interface InlineVoiceOverridesRecording {
   callAudio?: boolean | null;
   replyAudio?: boolean | null;
   resets?: Array<string> | null;
 }
 
-export interface InlineVoiceConfigOverridesTurn {
+export interface InlineVoiceOverridesTurn {
   completeSilence?: string | null;
   incompleteSilence?: string | null;
   completeThreshold?: number | null;
@@ -19895,11 +19895,11 @@ export interface InlineVoiceConfigOverridesTurn {
   commits?: "local" | "provider" | null;
   commitTimeout?: string | null;
   ignoreBackchannels?: boolean | null;
-  preemptive?: InlineVoiceConfigOverridesTurnPreemptive | null;
+  preemptive?: InlineVoiceOverridesTurnPreemptive | null;
   resets?: Array<string> | null;
 }
 
-export interface InlineVoiceConfigOverridesTurnPreemptive {
+export interface InlineVoiceOverridesTurnPreemptive {
   enabled?: boolean | null;
   maxAttempts?: number | null;
   maxSpeechDuration?: string | null;
@@ -19907,7 +19907,7 @@ export interface InlineVoiceConfigOverridesTurnPreemptive {
   resets?: Array<string> | null;
 }
 
-export interface InlineVoiceConfigOverridesUploads {
+export interface InlineVoiceOverridesUploads {
   handling?: "transcribe" | "referenceOnly" | "reject" | "sendToModel" | null;
   resets?: Array<string> | null;
 }
@@ -21320,7 +21320,7 @@ export interface ToolGraphConfig {
   excludedTools?: Array<string> | null;
 }
 
-export interface ToolGraphConfigOverrides {
+export interface ToolGraphOverrides {
   maxSteps?: number | null;
   maxConcurrency?: number | null;
   timeout?: string | null;
@@ -21364,12 +21364,12 @@ export interface ToolOutputConfig {
   showResultShape?: boolean | null;
 }
 
-export interface ToolOutputConfigOverrides {
+export interface ToolOutputOverrides {
   enabled?: boolean | null;
   maxInlineResultBytes?: number | null;
   failureMode?: "FailClosed" | "PreserveInline" | null;
   contentRetrievalEnabled?: boolean | null;
-  retrievalLimits?: InlineToolOutputConfigOverridesRetrievalLimits | null;
+  retrievalLimits?: InlineToolOutputOverridesRetrievalLimits | null;
   showResultShape?: boolean | null;
   resets?: Array<string> | null;
 }
@@ -21457,23 +21457,23 @@ export interface VoiceConfig {
   uploads?: VoiceUploadsConfig | null;
 }
 
-export interface VoiceConfigOverrides {
-  enabled?: boolean | null;
-  approvals?: "off" | "speech" | "speechOrDtmf" | null;
-  readAloud?: "off" | "always" | "whenInputWasAudio" | null;
-  bargeIn?: InlineVoiceConfigOverridesBargeIn | null;
-  turn?: InlineVoiceConfigOverridesTurn | null;
-  output?: InlineVoiceConfigOverridesOutput | null;
-  recording?: InlineVoiceConfigOverridesRecording | null;
-  uploads?: InlineVoiceConfigOverridesUploads | null;
-  resets?: Array<string> | null;
-}
-
 export interface VoiceOutputConfig {
   chunking?: VoiceTextChunking | null;
   transcriptTiming?: VoiceTranscriptTiming | null;
   maxChunkCharacters?: number | null;
   stripMarkdown?: boolean | null;
+}
+
+export interface VoiceOverrides {
+  enabled?: boolean | null;
+  approvals?: "off" | "speech" | "speechOrDtmf" | null;
+  readAloud?: "off" | "always" | "whenInputWasAudio" | null;
+  bargeIn?: InlineVoiceOverridesBargeIn | null;
+  turn?: InlineVoiceOverridesTurn | null;
+  output?: InlineVoiceOverridesOutput | null;
+  recording?: InlineVoiceOverridesRecording | null;
+  uploads?: InlineVoiceOverridesUploads | null;
+  resets?: Array<string> | null;
 }
 
 export interface VoicePreemptiveConfig {

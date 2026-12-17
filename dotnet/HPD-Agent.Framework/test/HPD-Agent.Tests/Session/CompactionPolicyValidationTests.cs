@@ -102,7 +102,7 @@ public sealed class CompactionPolicyValidationTests
     {
         var run = new AgentRunConfig
         {
-            Compaction = new CompactionConfigOverrides { Automatic = Policy(new ContextPercentageCompactionTrigger(0.7)) }
+            Compaction = new CompactionOverrides { Automatic = Policy(new ContextPercentageCompactionTrigger(0.7)) }
         };
 
         var act = () => AgentRunConfigSnapshot.CloneCompaction(run.Compaction, null);

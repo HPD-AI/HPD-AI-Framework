@@ -16,7 +16,7 @@ public sealed class RunConfigResetsTests
         => Assert.Throws<AgentRunConfigurationException>(() => Read(json));
 
     private static AgentRunConfig Voice(ReadAloudMode mode, params string[] resets)
-        => new() { Voice = new VoiceConfigOverrides { ReadAloud = mode }, Resets = [.. resets] };
+        => new() { Voice = new VoiceOverrides { ReadAloud = mode }, Resets = [.. resets] };
 
     [Fact]
     public void ValidResets_AreReadAndWrittenBack()
@@ -105,7 +105,7 @@ public sealed class RunConfigResetsTests
     [Fact]
     public void Layer_ResetsAMemberOfAClientFamily_ToTheDefinition()
     {
-        var lower = new AgentRunConfig { Clients = new AgentClientsConfigOverrides { Chat = new ChatClientConfigOverrides { Temperature = 0.2 } } };
+        var lower = new AgentRunConfig { Clients = new AgentClientsOverrides { Chat = new ChatClientOverrides { Temperature = 0.2 } } };
         var higher = new AgentRunConfig { Resets = ["/clients/chat"] };
 
         var layered = AgentRunConfig.Layer(lower, higher);
@@ -151,7 +151,7 @@ public sealed class RunConfigResetsTests
     {
         var shared = new SubAgentRunConfig
         {
-            Voice = new VoiceConfigOverrides { ReadAloud = ReadAloudMode.Always },
+            Voice = new VoiceOverrides { ReadAloud = ReadAloudMode.Always },
             AllowUserQuestions = true
         };
         var exact = new SubAgentRunConfig { Resets = ["/voice", "/allowUserQuestions", "/handoffCompaction"] };

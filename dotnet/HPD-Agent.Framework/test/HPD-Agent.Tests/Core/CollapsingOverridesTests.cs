@@ -4,12 +4,12 @@ using HPD.Agent.Serialization;
 namespace HPD.Agent.Tests.Core;
 
 /// <summary>The generated run-time overrides of <see cref="CollapsingConfig"/>: reading, layering, applying and validating.</summary>
-public sealed class CollapsingConfigOverridesTests
+public sealed class CollapsingOverridesTests
 {
-    private static CollapsingConfigOverrides Read(string json)
+    private static CollapsingOverrides Read(string json)
     {
         using var document = JsonDocument.Parse(json);
-        return CollapsingConfigOverrides.FromJson(document.RootElement, "Collapsing");
+        return CollapsingOverrides.FromJson(document.RootElement, "Collapsing");
     }
 
     private static AgentRunConfigurationException Refused(string json)
@@ -80,7 +80,7 @@ public sealed class CollapsingConfigOverridesTests
 
         var lower = Read("""{ "enableErrorRecovery": true, "persistSystemPromptInjections": true, "neverCollapseFunctions": ["X.Y"] }""");
         var higher = Read("""{ "persistSystemPromptInjections": false, "neverCollapseFunctions": ["Z.W"], "resets": ["/enableErrorRecovery"] }""");
-        var effective = CollapsingConfigOverrides.Layer(lower, higher).Apply(agent);
+        var effective = CollapsingOverrides.Layer(lower, higher).Apply(agent);
 
         Assert.False(effective.EnableErrorRecovery);
         Assert.False(effective.PersistSystemPromptInjections);
@@ -90,8 +90,8 @@ public sealed class CollapsingConfigOverridesTests
     [Fact]
     public void AgentRunConfigLayer_AndSubAgentMerge_CombineCollapsingTheSameWay()
     {
-        var shared = new SubAgentRunConfig { Collapsing = new CollapsingConfigOverrides { EnableErrorRecovery = false, PersistSystemPromptInjections = true } };
-        var exact = new SubAgentRunConfig { Collapsing = new CollapsingConfigOverrides { PersistSystemPromptInjections = false } };
+        var shared = new SubAgentRunConfig { Collapsing = new CollapsingOverrides { EnableErrorRecovery = false, PersistSystemPromptInjections = true } };
+        var exact = new SubAgentRunConfig { Collapsing = new CollapsingOverrides { PersistSystemPromptInjections = false } };
 
         var viaLayer = AgentRunConfig.Layer(shared, exact).Collapsing!.Apply(new CollapsingConfig());
         var viaMerge = SubAgentRunConfigurations.Layer(shared, exact, null).Collapsing!.Apply(new CollapsingConfig());
@@ -152,7 +152,7 @@ public sealed class CollapsingConfigOverridesTests
     [Fact]
     public void JsonSchema_ListsOnlyTheRunOverridableMembers()
     {
-        var properties = CollapsingConfigOverrides.JsonSchema()["properties"]!.AsObject().Select(static pair => pair.Key).Order().ToArray();
+        var properties = CollapsingOverrides.JsonSchema()["properties"]!.AsObject().Select(static pair => pair.Key).Order().ToArray();
 
         Assert.Equal(["clientToolsInstructions", "enableErrorRecovery", "hideToolHarnessInteractionsWithinTurn", "mcpServerInstructions",
             "neverCollapseFunctions", "persistSystemPromptInjections", "recoveryHistoryMode", "resets"], properties);

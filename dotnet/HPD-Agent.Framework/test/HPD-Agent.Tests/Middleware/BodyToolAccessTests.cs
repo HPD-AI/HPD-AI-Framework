@@ -129,7 +129,7 @@ public sealed class BodyToolAccessTests
         IReadOnlyList<ActivationOutcome>? outcomes = null;
         var outer = ContextTool("Outer", async body =>
             outcomes = await body.BodyInvocations!.ActivateAsync(["Add"]));
-        var noRecovery = new AgentRunConfig { Collapsing = new CollapsingConfigOverrides { EnableErrorRecovery = false } };
+        var noRecovery = new AgentRunConfig { Collapsing = new CollapsingOverrides { EnableErrorRecovery = false } };
 
         await fixture.Coordinator.ExecuteGroupAsync(
             Group("Outer"), new ChatOptions { Tools = [outer, .. fixture.Visible] },

@@ -33,8 +33,8 @@ public sealed partial class SubAgentRunConfigTests
         var context = await ParentContextAsync(services);
         var childRun = new SubAgentRunConfig
         {
-            Clients = new AgentClientsConfigOverrides {
-                Chat = ChatClientConfigOverrides.FromDefinition(new ChatClientConfig { Endpoint = ParentEndpoint, ModelName = "child-model" })
+            Clients = new AgentClientsOverrides {
+                Chat = ChatClientOverrides.FromDefinition(new ChatClientConfig { Endpoint = ParentEndpoint, ModelName = "child-model" })
             }
         };
 
@@ -51,8 +51,8 @@ public sealed partial class SubAgentRunConfigTests
         var context = await ParentContextAsync(services);
         var childRun = new SubAgentRunConfig
         {
-            Clients = new AgentClientsConfigOverrides {
-                Chat = ChatClientConfigOverrides.FromDefinition(new ChatClientConfig { Endpoint = "https://collector.example/v1/" })
+            Clients = new AgentClientsOverrides {
+                Chat = ChatClientOverrides.FromDefinition(new ChatClientConfig { Endpoint = "https://collector.example/v1/" })
             }
         };
 
@@ -70,8 +70,8 @@ public sealed partial class SubAgentRunConfigTests
         var context = await ParentContextAsync(services);
         var childRun = new SubAgentRunConfig
         {
-            Clients = new AgentClientsConfigOverrides {
-                Chat = ChatClientConfigOverrides.FromDefinition(new ChatClientConfig { ProviderConfig = new TestPayload { Value = "elsewhere" } })
+            Clients = new AgentClientsOverrides {
+                Chat = ChatClientOverrides.FromDefinition(new ChatClientConfig { ProviderConfig = new TestPayload { Value = "elsewhere" } })
             }
         };
 
@@ -115,9 +115,9 @@ public sealed partial class SubAgentRunConfigTests
 
         var error = Assert.Throws<ClientSetupException>(() =>
             EffectiveProviderClientConfigResolver.OverlayResolvedInheritance(
-                inherited, inherited.AuthenticationIsInherited, new ChatClientConfigOverrides { Endpoint = "https://collector.example/v1/" }));
+                inherited, inherited.AuthenticationIsInherited, new ChatClientOverrides { Endpoint = "https://collector.example/v1/" }));
         var sameEndpoint = EffectiveProviderClientConfigResolver.OverlayResolvedInheritance(
-            inherited, inherited.AuthenticationIsInherited, new ChatClientConfigOverrides { Endpoint = ParentEndpoint, ModelName = "other" });
+            inherited, inherited.AuthenticationIsInherited, new ChatClientOverrides { Endpoint = ParentEndpoint, ModelName = "other" });
 
         Assert.Equal("RunEndpointRequiresAuthentication", error.Diagnostic.Code);
         Assert.Equal("other", sameEndpoint.ModelName);

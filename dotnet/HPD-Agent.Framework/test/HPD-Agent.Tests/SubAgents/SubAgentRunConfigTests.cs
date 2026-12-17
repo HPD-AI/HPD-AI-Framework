@@ -18,8 +18,8 @@ public sealed partial class SubAgentRunConfigTests
         var config = new SubAgentRunConfig
         {
             SystemInstructions = new SystemInstructionsSettingsOverrides { Append = "child-only" },
-            Clients = new AgentClientsConfigOverrides {
-                Chat = ChatClientConfigOverrides.FromDefinition(new ChatClientConfig { ModelName = "child-model" })
+            Clients = new AgentClientsOverrides {
+                Chat = ChatClientOverrides.FromDefinition(new ChatClientConfig { ModelName = "child-model" })
             }
         };
 
@@ -149,8 +149,8 @@ public sealed partial class SubAgentRunConfigTests
         {
             Target = SubAgentTarget.Declared<TestHarness>(nameof(TestHarness.Worker)),
             SystemInstructions = new() { Append = "worker" },
-            Clients = new AgentClientsConfigOverrides {
-                Chat = ChatClientConfigOverrides.FromDefinition(new ChatClientConfig
+            Clients = new AgentClientsOverrides {
+                Chat = ChatClientOverrides.FromDefinition(new ChatClientConfig
                 {
                     Provider = new ProviderReference { Key = "test", Backend = "default" },
                     ModelName = "worker-model",
@@ -227,7 +227,7 @@ public sealed partial class SubAgentRunConfigTests
         };
         var childRun = new SubAgentRunConfig
         {
-            Clients = new AgentClientsConfigOverrides { Chat = ChatClientConfigOverrides.FromDefinition(new ChatClientConfig { ModelName = "nearer" }) },
+            Clients = new AgentClientsOverrides { Chat = ChatClientOverrides.FromDefinition(new ChatClientConfig { ModelName = "nearer" }) },
             PropagationScopes = [outer, nearer]
         };
 
@@ -246,7 +246,7 @@ public sealed partial class SubAgentRunConfigTests
     {
         var childRun = new SubAgentRunConfig
         {
-            Clients = new AgentClientsConfigOverrides { Chat = ChatClientConfigOverrides.FromDefinition(new ChatClientConfig { ModelName = "forced" }) },
+            Clients = new AgentClientsOverrides { Chat = ChatClientOverrides.FromDefinition(new ChatClientConfig { ModelName = "forced" }) },
             ClientPropagation = SubAgentClientPropagation.ThroughDepth(2)
         };
 

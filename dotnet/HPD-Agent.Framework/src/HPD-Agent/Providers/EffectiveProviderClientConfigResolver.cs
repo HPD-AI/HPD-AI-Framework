@@ -28,7 +28,7 @@ internal sealed class EffectiveProviderClientConfigResolver
     public EffectiveProviderClientConfig Resolve(
         AgentConfig agent,
         ProviderClientFamily family,
-        AgentClientsConfigOverrides? runClients = null,
+        AgentClientsOverrides? runClients = null,
         AgentProviderProfileIndex? profileIndex = null)
     {
         ArgumentNullException.ThrowIfNull(agent);

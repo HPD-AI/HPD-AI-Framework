@@ -28,7 +28,7 @@ public sealed class RunEvalsTests
         var dataset = SingleCaseDataset("hello");
         var baseConfig = new AgentRunConfig
         {
-            Clients = new AgentClientsConfigOverrides { Chat = ChatClientConfigOverrides.FromDefinition(new ChatClientConfig
+            Clients = new AgentClientsOverrides { Chat = ChatClientOverrides.FromDefinition(new ChatClientConfig
             {
                 Provider = TestProviderSelections.Anonymous("openai"),
                 Override = ClientOverride<IChatClient>.Borrow(agent.Client),
@@ -135,7 +135,7 @@ public sealed class RunEvalsTests
             {
                 BaseRunConfig = new AgentRunConfig
                 {
-                    Clients = new AgentClientsConfigOverrides { Chat = ChatClientConfigOverrides.FromDefinition(new ChatClientConfig
+                    Clients = new AgentClientsOverrides { Chat = ChatClientOverrides.FromDefinition(new ChatClientConfig
                     {
                         Provider = TestProviderSelections.Anonymous("openai"),
                         Override = ClientOverride<IChatClient>.Borrow(agent.Client),
@@ -289,7 +289,7 @@ public sealed class RunEvalsTests
             {
                 BaseRunConfig = new AgentRunConfig
                 {
-                    Clients = new AgentClientsConfigOverrides { Chat = ChatClientConfigOverrides.FromDefinition(new ChatClientConfig
+                    Clients = new AgentClientsOverrides { Chat = ChatClientOverrides.FromDefinition(new ChatClientConfig
                     {
                         Provider = TestProviderSelections.Anonymous("openai"),
                         Override = ClientOverride<IChatClient>.Borrow(agent.Client),

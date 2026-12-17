@@ -30,8 +30,8 @@ public sealed class GeneratedProviderCompositionIntegrationTests
         var composition = services.GetRequiredService<ProviderComposition>();
         var input = new AgentRunConfig
         {
-            Clients = new AgentClientsConfigOverrides {
-                Chat = ChatClientConfigOverrides.FromDefinition(new ChatClientConfig
+            Clients = new AgentClientsOverrides {
+                Chat = ChatClientOverrides.FromDefinition(new ChatClientConfig
                 {
                     Provider = new ProviderReference
                     {

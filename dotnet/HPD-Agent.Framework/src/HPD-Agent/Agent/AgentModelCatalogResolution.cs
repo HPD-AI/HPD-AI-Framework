@@ -37,9 +37,9 @@ internal sealed partial class Agent
             return null;
 
         // The run's provider selection, when it made one, stays the run's: it is authorized as a run selection.
-        ModelCatalogClientConfigOverrides? runCatalog = runFamily?.Provider.GetValueOrDefault() is { } runProvider &&
+        ModelCatalogClientOverrides? runCatalog = runFamily?.Provider.GetValueOrDefault() is { } runProvider &&
             Matches(runProvider, identity.ProviderKey)
-                ? CarryRun(runFamily, new ModelCatalogClientConfigOverrides
+                ? CarryRun(runFamily, new ModelCatalogClientOverrides
                 {
                     Provider = Retarget(runProvider, identity),
                     AuthenticationIsInherited = ProviderClientConfigs.IsAuthenticationInherited(runFamily)
@@ -89,7 +89,7 @@ internal sealed partial class Agent
             return carried;
         }
 
-        ModelCatalogClientConfigOverrides CarryRun(IProviderClientConfigOverrides source, ModelCatalogClientConfigOverrides target)
+        ModelCatalogClientOverrides CarryRun(IProviderClientConfigOverrides source, ModelCatalogClientOverrides target)
         {
             var carried = target with { Endpoint = source.Endpoint, CustomHeaders = source.CustomHeaders };
             if (source.ProviderConfig.GetValueOrDefault() is not null &&

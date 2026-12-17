@@ -78,7 +78,7 @@ public sealed class AgentClientAcquisitionTests
             Override = ClientOverride<ITextToSpeechClient>.Transfer(agentClient, owner, RuntimeOverrideLifetime.Agent)
         } } };
         var run = new AgentRunConfig();
-        run.Clients = run.Clients with { SpeechToText = SpeechToTextClientConfigOverrides.FromDefinition(new SpeechToTextClientConfig
+        run.Clients = run.Clients with { SpeechToText = SpeechToTextClientOverrides.FromDefinition(new SpeechToTextClientConfig
         {
             Override = ClientOverride<ISpeechToTextClient>.Borrow(new FakeSpeechToText(), "mine")
         }) };
@@ -120,7 +120,7 @@ public sealed class AgentClientAcquisitionTests
         var runClient = new FakeTextToSpeech();
         var owner = new CountingOwner();
         var run = new AgentRunConfig();
-        run.Clients = run.Clients with { TextToSpeech = TextToSpeechClientConfigOverrides.FromDefinition(new TextToSpeechClientConfig
+        run.Clients = run.Clients with { TextToSpeech = TextToSpeechClientOverrides.FromDefinition(new TextToSpeechClientConfig
         {
             Override = ClientOverride<ITextToSpeechClient>.Transfer(
                 runClient, owner, RuntimeOverrideLifetime.Run, "run", "local", "run/tts")
@@ -191,7 +191,7 @@ public sealed class AgentClientAcquisitionTests
         await using var runtime = await BuildAsync(provider, Voice());
         var runChat = new FakeChatClient();
         var run = new AgentRunConfig();
-        run.Clients = run.Clients with { Chat = ChatClientConfigOverrides.FromDefinition(new ChatClientConfig
+        run.Clients = run.Clients with { Chat = ChatClientOverrides.FromDefinition(new ChatClientConfig
         {
             Override = ClientOverride<IChatClient>.Borrow(runChat, "run", "local", "run/chat")
         }) };

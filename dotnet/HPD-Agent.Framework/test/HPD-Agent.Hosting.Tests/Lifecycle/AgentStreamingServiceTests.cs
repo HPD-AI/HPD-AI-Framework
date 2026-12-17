@@ -52,7 +52,7 @@ public sealed class AgentStreamingServiceTests : IAsyncLifetime
         };
         var runConfig = new AgentRunConfig
         {
-            Clients = new AgentClientsConfigOverrides { Chat = ChatClientConfigOverrides.FromDefinition(new ChatClientConfig
+            Clients = new AgentClientsOverrides { Chat = ChatClientOverrides.FromDefinition(new ChatClientConfig
             {
                 Provider = new ProviderReference
                 {
@@ -100,7 +100,7 @@ public sealed class AgentStreamingServiceTests : IAsyncLifetime
     {
         var runConfig = new AgentRunConfig
         {
-            Clients = new AgentClientsConfigOverrides { Chat = ChatClientConfigOverrides.FromDefinition(new ChatClientConfig
+            Clients = new AgentClientsOverrides { Chat = ChatClientOverrides.FromDefinition(new ChatClientConfig
             {
                 Provider = new ProviderReference
                 {
@@ -399,7 +399,7 @@ public sealed class AgentStreamingServiceTests : IAsyncLifetime
         // A chat client the run config names but the runtime cannot build.
         var run = new AgentRunConfig
         {
-            Clients = new AgentClientsConfigOverrides { Chat = ChatClientConfigOverrides.FromDefinition(new ChatClientConfig
+            Clients = new AgentClientsOverrides { Chat = ChatClientOverrides.FromDefinition(new ChatClientConfig
             {
                 Provider = new ProviderReference { Key = "no-such-provider", Backend = "platform" },
                 ModelName = "model-1"

@@ -375,7 +375,7 @@ public sealed class HPDAgentOpenApiDocumentTests
             document.Components.Schemas["AgentRunConfig"]);
         var runClients = Assert.IsType<OpenApiSchemaReference>(
             agentRunConfig.Properties["clients"]);
-        Assert.Equal("AgentClientsConfigOverrides", runClients.Reference.Id);
+        Assert.Equal("AgentClientsOverrides", runClients.Reference.Id);
         Assert.DoesNotContain(document.Components.Schemas.Keys, static key =>
             key.StartsWith("Inline_AgentRunConfig_clients", StringComparison.Ordinal));
 

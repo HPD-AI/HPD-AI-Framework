@@ -65,7 +65,7 @@ public sealed class AgentDecisionClientFamilyTests
         await using var runtime = await BuildAsync(new DecisionTestProvider(), Decider());
         var runClient = new FakeDecisionClient();
         var run = new AgentRunConfig();
-        run.Clients = run.Clients with { Decision = DecisionClientConfigOverrides.FromDefinition(new DecisionClientConfig
+        run.Clients = run.Clients with { Decision = DecisionClientOverrides.FromDefinition(new DecisionClientConfig
         {
             Override = ClientOverride<IDecisionClient>.Borrow(runClient, "run", "local", "run/decision")
         }) };

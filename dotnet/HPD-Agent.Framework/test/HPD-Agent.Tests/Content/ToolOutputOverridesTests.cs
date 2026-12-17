@@ -4,12 +4,12 @@ using HPD.Agent.Serialization;
 namespace HPD.Agent.Tests.Content;
 
 /// <summary>The generated run-time overrides of <see cref="ToolOutputConfig"/>: reading, layering, applying and validating.</summary>
-public sealed class ToolOutputConfigOverridesTests
+public sealed class ToolOutputOverridesTests
 {
-    private static ToolOutputConfigOverrides Read(string json)
+    private static ToolOutputOverrides Read(string json)
     {
         using var document = JsonDocument.Parse(json);
-        return ToolOutputConfigOverrides.FromJson(document.RootElement, "ToolOutputs");
+        return ToolOutputOverrides.FromJson(document.RootElement, "ToolOutputs");
     }
 
     private static AgentRunConfigurationException Refused(string json)
@@ -92,7 +92,7 @@ public sealed class ToolOutputConfigOverridesTests
         var lower = Read("""{ "enabled": false, "maxInlineResultBytes": 100, "retrievalLimits": { "maxReadBytesPerCall": 10, "maxListCallsPerTurn": 3 } }""");
         var higher = Read("""{ "maxInlineResultBytes": null, "retrievalLimits": { "maxReadBytesPerCall": 20 }, "showResultShape": true }""");
 
-        var layered = ToolOutputConfigOverrides.Layer(lower, higher);
+        var layered = ToolOutputOverrides.Layer(lower, higher);
         var effective = layered.Apply(new ToolOutputConfig { MaxInlineResultBytes = 5 });
 
         Assert.False(effective.Enabled);
@@ -108,7 +108,7 @@ public sealed class ToolOutputConfigOverridesTests
         var lower = Read("""{ "maxInlineResultBytes": 100 }""");
         var higher = Read("""{ "resets": ["/maxInlineResultBytes"] }""");
 
-        var effective = ToolOutputConfigOverrides.Layer(lower, higher).Apply(new ToolOutputConfig { MaxInlineResultBytes = 5 });
+        var effective = ToolOutputOverrides.Layer(lower, higher).Apply(new ToolOutputConfig { MaxInlineResultBytes = 5 });
 
         Assert.Equal(5, effective.MaxInlineResultBytes);
     }
@@ -118,7 +118,7 @@ public sealed class ToolOutputConfigOverridesTests
     {
         var agent = new ToolOutputConfig { MaxInlineResultBytes = 7, ShowResultShape = true, FailureMode = ToolOutputFailureMode.PreserveInline };
 
-        var effective = new ToolOutputConfigOverrides { Enabled = false }.Apply(agent);
+        var effective = new ToolOutputOverrides { Enabled = false }.Apply(agent);
 
         Assert.Equal(agent with { Enabled = false }, effective);
     }
@@ -126,7 +126,7 @@ public sealed class ToolOutputConfigOverridesTests
     [Fact]
     public void Validation_RunsOnTheEffectiveValue_WithTheMessagesOfTheRecord()
     {
-        var zero = new ToolOutputConfigOverrides { MaxInlineResultBytes = 0L };
+        var zero = new ToolOutputOverrides { MaxInlineResultBytes = 0L };
         var capture = Assert.Throws<InvalidOperationException>(() =>
             AgentRunConfigSnapshot.Capture(new AgentRunConfig { ToolOutputs = zero }, composition: null));
         Assert.Equal("ToolOutputs.MaxInlineResultBytes must be positive.", capture.Message);
@@ -134,14 +134,14 @@ public sealed class ToolOutputConfigOverridesTests
         var limits = Assert.Throws<InvalidOperationException>(() =>
             AgentRunConfigSnapshot.Capture(new AgentRunConfig
             {
-                ToolOutputs = new ToolOutputConfigOverrides { RetrievalLimits = new ContentRetrievalLimitsOverrides { MaxListResultsPerCall = 0 } }
+                ToolOutputs = new ToolOutputOverrides { RetrievalLimits = new ContentRetrievalLimitsOverrides { MaxListResultsPerCall = 0 } }
             }, composition: null));
         Assert.Equal("ToolOutputs.RetrievalLimits.MaxListResultsPerCall must be positive.", limits.Message);
 
         var badShape = Assert.Throws<AgentRunConfigurationException>(() =>
             AgentRunConfigSnapshot.Capture(new AgentRunConfig
             {
-                ToolOutputs = new ToolOutputConfigOverrides { Resets = ["/nope"] }
+                ToolOutputs = new ToolOutputOverrides { Resets = ["/nope"] }
             }, composition: null));
         Assert.Equal("override_reset_unknown", badShape.Code);
     }
@@ -149,7 +149,7 @@ public sealed class ToolOutputConfigOverridesTests
     [Fact]
     public void Validation_ChecksRelatedLimitsAgainstTheAgentThatSuppliesTheOtherHalf()
     {
-        var layer = new ToolOutputConfigOverrides
+        var layer = new ToolOutputOverrides
         {
             RetrievalLimits = new ContentRetrievalLimitsOverrides { MaxReadBytesPerCall = 1024 * 1024 }
         };
@@ -212,7 +212,7 @@ public sealed class ToolOutputConfigOverridesTests
     {
         var defaults = new SubAgentRunDefaults
         {
-            ToolOutputs = new ToolOutputConfigOverrides { MaxInlineResultBytes = 64L, ShowResultShape = (bool?)null }
+            ToolOutputs = new ToolOutputOverrides { MaxInlineResultBytes = 64L, ShowResultShape = (bool?)null }
         };
 
         var copy = defaults.Snapshot();
@@ -226,8 +226,8 @@ public sealed class ToolOutputConfigOverridesTests
     public void AgentRunConfigLayer_CombinesToolOutputsMemberByMember()
     {
         var layered = AgentRunConfig.Layer(
-            new AgentRunConfig { ToolOutputs = new ToolOutputConfigOverrides { Enabled = false, MaxInlineResultBytes = 10L } },
-            new AgentRunConfig { ToolOutputs = new ToolOutputConfigOverrides { MaxInlineResultBytes = 20L } });
+            new AgentRunConfig { ToolOutputs = new ToolOutputOverrides { Enabled = false, MaxInlineResultBytes = 10L } },
+            new AgentRunConfig { ToolOutputs = new ToolOutputOverrides { MaxInlineResultBytes = 20L } });
 
         var effective = layered.ToolOutputs!.Apply(new ToolOutputConfig());
         Assert.False(effective.Enabled);

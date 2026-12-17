@@ -4,12 +4,12 @@ using HPD.Agent.Serialization;
 namespace HPD.Agent.Tests.Core;
 
 /// <summary>The generated run-time overrides of <see cref="VoiceConfig"/>: reading, layering, applying and validating.</summary>
-public sealed class VoiceConfigOverridesTests
+public sealed class VoiceOverridesTests
 {
-    private static VoiceConfigOverrides Read(string json)
+    private static VoiceOverrides Read(string json)
     {
         using var document = JsonDocument.Parse(json);
-        return VoiceConfigOverrides.FromJson(document.RootElement, "Voice");
+        return VoiceOverrides.FromJson(document.RootElement, "Voice");
     }
 
     private static AgentRunConfigurationException Refused(string json)
@@ -92,7 +92,7 @@ public sealed class VoiceConfigOverridesTests
         var lower = Read("""{ "readAloud": "always", "enabled": false, "turn": { "commitTimeout": "00:00:02", "commits": "local" } }""");
         var higher = Read("""{ "enabled": true, "approvals": "off", "turn": { "commits": "provider" }, "resets": ["/readAloud"] }""");
 
-        var layered = VoiceConfigOverrides.Layer(lower, higher);
+        var layered = VoiceOverrides.Layer(lower, higher);
         var effective = layered.Apply(new VoiceConfig { ReadAloud = ReadAloudMode.WhenInputWasAudio });
 
         Assert.True(effective.Enabled);
@@ -105,8 +105,8 @@ public sealed class VoiceConfigOverridesTests
     [Fact]
     public void AgentRunConfigLayer_AndSubAgentMerge_CombineVoiceTheSameWay()
     {
-        var shared = new SubAgentRunConfig { Voice = new VoiceConfigOverrides { ReadAloud = ReadAloudMode.Always, Enabled = false } };
-        var exact = new SubAgentRunConfig { Voice = new VoiceConfigOverrides { Enabled = true } };
+        var shared = new SubAgentRunConfig { Voice = new VoiceOverrides { ReadAloud = ReadAloudMode.Always, Enabled = false } };
+        var exact = new SubAgentRunConfig { Voice = new VoiceOverrides { Enabled = true } };
 
         var viaLayer = AgentRunConfig.Layer(shared, exact).Voice!.Apply(new VoiceConfig());
         var viaMerge = SubAgentRunConfigurations.Layer(shared, exact, null).Voice!.Apply(new VoiceConfig());
@@ -120,10 +120,10 @@ public sealed class VoiceConfigOverridesTests
     public void Validation_RunsOnTheEffectiveValue_WithTheMessagesOfTheRecord()
     {
         var bad = Assert.Throws<InvalidOperationException>(() => AgentRunConfigSnapshot.Capture(
-            new AgentRunConfig { Voice = new VoiceConfigOverrides { Turn = new VoiceTurnConfigOverrides { CompleteThreshold = 2 } } }, composition: null));
+            new AgentRunConfig { Voice = new VoiceOverrides { Turn = new VoiceTurnOverrides { CompleteThreshold = 2 } } }, composition: null));
         Assert.Equal("Voice.Turn.CompleteThreshold must be from 0 to 1.", bad.Message);
 
-        var layer = new VoiceConfigOverrides { Turn = new VoiceTurnConfigOverrides { CompleteSilence = TimeSpan.FromSeconds(2) } };
+        var layer = new VoiceOverrides { Turn = new VoiceTurnOverrides { CompleteSilence = TimeSpan.FromSeconds(2) } };
         var roomy = new VoiceConfig { Turn = new VoiceTurnConfig { IncompleteSilence = TimeSpan.FromSeconds(5) } };
 
         // Alone the layer is fine: the related silence belongs to the agent that supplies it.
@@ -158,7 +158,7 @@ public sealed class VoiceConfigOverridesTests
     [Fact]
     public void JsonSchema_ListsOnlyTheRunOverridableMembers()
     {
-        var properties = VoiceConfigOverrides.JsonSchema()["properties"]!.AsObject().Select(static pair => pair.Key).Order().ToArray();
+        var properties = VoiceOverrides.JsonSchema()["properties"]!.AsObject().Select(static pair => pair.Key).Order().ToArray();
 
         Assert.Equal(["approvals", "bargeIn", "enabled", "output", "readAloud", "recording", "resets", "turn", "uploads"], properties);
     }

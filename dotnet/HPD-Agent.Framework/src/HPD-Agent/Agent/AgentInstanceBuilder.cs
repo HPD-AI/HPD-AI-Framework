@@ -2370,7 +2370,7 @@ internal sealed partial class AgentInstanceBuilder
         return HPDCapabilityKind.Function;
     }
 
-    private static AgentClientsConfigOverrides? CreateRunClientOverrides(AgentRunConfig? options) => options?.Clients;
+    private static AgentClientsOverrides? CreateRunClientOverrides(AgentRunConfig? options) => options?.Clients;
 
     /// <summary>
     /// Builds all dependencies needed for agent construction.

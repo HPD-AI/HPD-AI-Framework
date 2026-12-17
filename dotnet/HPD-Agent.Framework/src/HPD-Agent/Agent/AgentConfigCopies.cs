@@ -90,7 +90,7 @@ internal static class AgentConfigCopies
     }
 
     /// <summary>Throws when any process-local member of a run's client layers is set.</summary>
-    internal static void ThrowIfProcessLocal(string path, AgentClientsConfigOverrides clients)
+    internal static void ThrowIfProcessLocal(string path, AgentClientsOverrides clients)
     {
         foreach (var part in ProcessLocalParts(path, clients))
             throw RuntimeOnly(part.Path, part.Description);
@@ -189,7 +189,7 @@ internal static class AgentConfigCopies
     }
 
     /// <summary>Describes every process-local member that a run's client layers set.</summary>
-    internal static IEnumerable<ProcessLocalPart> ProcessLocalParts(string path, AgentClientsConfigOverrides? clients)
+    internal static IEnumerable<ProcessLocalPart> ProcessLocalParts(string path, AgentClientsOverrides? clients)
     {
         if (clients is null)
             yield break;

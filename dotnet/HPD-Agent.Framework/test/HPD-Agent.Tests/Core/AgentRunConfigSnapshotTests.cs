@@ -74,8 +74,8 @@ public sealed class AgentRunConfigSnapshotTests
         var evaluations = new SnapshottingEvaluationConfig();
         var source = new AgentRunConfig
         {
-            Clients = new AgentClientsConfigOverrides {
-                Chat = ChatClientConfigOverrides.FromDefinition(new ChatClientConfig
+            Clients = new AgentClientsOverrides {
+                Chat = ChatClientOverrides.FromDefinition(new ChatClientConfig
                 {
                     Provider = new HPD.Agent.Providers.ProviderReference { Key = "test" },
                     ModelName = "model",
@@ -88,7 +88,7 @@ public sealed class AgentRunConfigSnapshotTests
                 SharedProperties = new HashSet<string> { "opaque" }
             },
             StructuredOutput = new StructuredOutputOptions { UnionTypes = [typeof(string)] },
-            Collapsing = new CollapsingConfigOverrides
+            Collapsing = new CollapsingOverrides
             {
                 EnableErrorRecovery = true,
                 RecoveryHistoryMode = ContainerRecoveryHistoryMode.Preserve

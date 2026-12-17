@@ -296,7 +296,7 @@ public sealed class DefaultPipelineTests
 
         await runtime.RunAsync(
             "Hi", thread.SessionId, thread.ThreadId,
-            runConfig: runMode is null ? null : new AgentRunConfig { Voice = new VoiceConfigOverrides { ReadAloud = runMode.Value } });
+            runConfig: runMode is null ? null : new AgentRunConfig { Voice = new VoiceOverrides { ReadAloud = runMode.Value } });
 
         var captured = (await Journal(runtime, thread)).OfType<SpeechOutputArtifactCapturedEvent>().ToArray();
         Assert.Equal(runMode is ReadAloudMode.Always ? 1 : 0, captured.Length);

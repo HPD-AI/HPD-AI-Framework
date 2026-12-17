@@ -256,7 +256,7 @@ public sealed class RealtimeProviderProtocolParticipantV1Tests
         {
             RunConfig = new AgentRunConfig
             {
-                Clients = new AgentClientsConfigOverrides { Realtime = RealtimeClientConfigOverrides.FromDefinition(new RealtimeClientConfig
+                Clients = new AgentClientsOverrides { Realtime = RealtimeClientOverrides.FromDefinition(new RealtimeClientConfig
                 {
                     Transcription = new RealtimeTranscriptionRunConfig
                     {
@@ -366,7 +366,7 @@ public sealed class RealtimeProviderProtocolParticipantV1Tests
             ],
             new AgentRunConfig
             {
-                Clients = new AgentClientsConfigOverrides { Realtime = RealtimeClientConfigOverrides.FromDefinition(new RealtimeClientConfig
+                Clients = new AgentClientsOverrides { Realtime = RealtimeClientOverrides.FromDefinition(new RealtimeClientConfig
                 {
                     Transcription = new RealtimeTranscriptionRunConfig { ModelName = "whisper-1" }
                 }) }

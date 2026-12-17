@@ -119,7 +119,7 @@ public sealed class AgentInputCodec
                         HpdAgentConfigSerializer.Serialize(
                         new AgentRunConfig
                         {
-                            Clients = new AgentClientsConfigOverrides { Chat = ChatClientConfigOverrides.FromDefinition(scope.Client) }
+                            Clients = new AgentClientsOverrides { Chat = ChatClientOverrides.FromDefinition(scope.Client) }
                         },
                         ProviderComposition),
                         AgentEventJsonContext.Default.String)));

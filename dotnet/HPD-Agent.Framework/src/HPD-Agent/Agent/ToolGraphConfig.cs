@@ -4,7 +4,7 @@ namespace HPD.Agent;
 
 /// <summary>
 /// How an agent runs ToolGraph plans: the limits of one plan. Set it with
-/// <see cref="AgentConfigToolGraphExtensions.WithToolGraph"/>; override its run-overridable limits per run with <see cref="AgentRunConfig.ToolGraph"/> (<see cref="ToolGraphConfigOverrides"/>).
+/// <see cref="AgentConfigToolGraphExtensions.WithToolGraph"/>; override its run-overridable limits per run with <see cref="AgentRunConfig.ToolGraph"/> (<see cref="ToolGraphOverrides"/>).
 /// </summary>
 /// <remarks>
 /// Plain serializable data: the <c>toolGraph</c> section of an agent definition.
@@ -79,5 +79,5 @@ public sealed record ToolGraphConfig
 /// Generated from the <c>[RunOverridable]</c> members of the record. A run of an agent that does not use ToolGraph cannot set it.
 /// </summary>
 /// <remarks>This declaration exists only so the source-generated JSON contexts of this assembly can see the type.</remarks>
-[System.Text.Json.Serialization.JsonConverter(typeof(ConfigOverridesJsonConverter<ToolGraphConfigOverrides>))]
-public sealed partial record ToolGraphConfigOverrides;
+[System.Text.Json.Serialization.JsonConverter(typeof(ConfigOverridesJsonConverter<ToolGraphOverrides>))]
+public sealed partial record ToolGraphOverrides;

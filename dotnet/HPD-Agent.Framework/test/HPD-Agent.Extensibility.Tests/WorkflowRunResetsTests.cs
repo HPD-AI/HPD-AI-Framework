@@ -31,7 +31,7 @@ public sealed class WorkflowRunResetsTests
     [Fact]
     public void ANodesReset_IgnoresTheWorkflowWideEntries_AndKeepsWhatItGivesItself()
     {
-        var workflowWide = new AgentRunConfig { Voice = new VoiceConfigOverrides { ReadAloud = ReadAloudMode.Always }, AllowUserQuestions = true };
+        var workflowWide = new AgentRunConfig { Voice = new VoiceOverrides { ReadAloud = ReadAloudMode.Always }, AllowUserQuestions = true };
         var node = new AgentRunConfig { Resets = ["/voice"], AllowUserQuestions = false };
 
         var effective = AgentRunConfig.Layer(workflowWide, node);

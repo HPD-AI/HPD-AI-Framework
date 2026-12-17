@@ -65,7 +65,7 @@ public class AgentRunConfigTests
     {
         var runConfig = new AgentRunConfig
         {
-            Clients = new AgentClientsConfigOverrides { Chat = ChatClientConfigOverrides.FromDefinition(new ChatClientConfig
+            Clients = new AgentClientsOverrides { Chat = ChatClientOverrides.FromDefinition(new ChatClientConfig
             {
                 Provider = new ProviderReference
                 {
@@ -88,7 +88,7 @@ public class AgentRunConfigTests
     {
         var runConfig = new AgentRunConfig
         {
-            Clients = new AgentClientsConfigOverrides { Chat = ChatClientConfigOverrides.FromDefinition(new ChatClientConfig
+            Clients = new AgentClientsOverrides { Chat = ChatClientOverrides.FromDefinition(new ChatClientConfig
             {
                 ProviderConfig = new TestProviderConfig()
             }) }

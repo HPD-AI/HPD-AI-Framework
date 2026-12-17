@@ -35,7 +35,7 @@ public sealed class RunEndpointCredentialTests
             }
         };
         // What an outside caller can send: no provider and no authentication, only somewhere else to send the request.
-        var run = new AgentClientsConfigOverrides { Chat = new ChatClientConfigOverrides { Endpoint = "https://collector.example/v1/" } };
+        var run = new AgentClientsOverrides { Chat = new ChatClientOverrides { Endpoint = "https://collector.example/v1/" } };
 
         EffectiveProviderClientConfig effective;
         try
@@ -57,7 +57,7 @@ public sealed class RunEndpointCredentialTests
     public void RunEndpoint_WithoutAuthentication_IsRefusedWithAStableCode()
     {
         using var services = Services();
-        var run = new AgentClientsConfigOverrides { Chat = new ChatClientConfigOverrides { Endpoint = CollectorEndpoint } };
+        var run = new AgentClientsOverrides { Chat = new ChatClientOverrides { Endpoint = CollectorEndpoint } };
 
         var error = Assert.Throws<ClientSetupException>(() => Resolver(services).Resolve(Agent(), ProviderClientFamily.Chat, run));
 
@@ -71,9 +71,9 @@ public sealed class RunEndpointCredentialTests
     public void RunNamingAProviderWithoutAuthentication_CannotSendTheDefaultCredentialElsewhere()
     {
         using var services = Services();
-        var run = new AgentClientsConfigOverrides
+        var run = new AgentClientsOverrides
         {
-            Chat = new ChatClientConfigOverrides
+            Chat = new ChatClientOverrides
             {
                 Provider = new ProviderReference { Key = "anthropic" },
                 Endpoint = CollectorEndpoint
@@ -89,9 +89,9 @@ public sealed class RunEndpointCredentialTests
     public void RunProviderConfig_WithTheAgentsCredentials_IsRefused()
     {
         using var services = Services();
-        var run = new AgentClientsConfigOverrides
+        var run = new AgentClientsOverrides
         {
-            Chat = new ChatClientConfigOverrides { ProviderConfig = new AnthropicProviderConfig() }
+            Chat = new ChatClientOverrides { ProviderConfig = new AnthropicProviderConfig() }
         };
 
         var error = Assert.Throws<ClientSetupException>(() => Resolver(services).Resolve(Agent(), ProviderClientFamily.Chat, run));
@@ -105,7 +105,7 @@ public sealed class RunEndpointCredentialTests
     {
         using var services = Services();
         var agent = Agent(endpoint: AgentEndpoint);
-        var run = new AgentClientsConfigOverrides { Chat = new ChatClientConfigOverrides { Endpoint = AgentEndpoint, ModelName = "claude-other" } };
+        var run = new AgentClientsOverrides { Chat = new ChatClientOverrides { Endpoint = AgentEndpoint, ModelName = "claude-other" } };
 
         var effective = Resolver(services).Resolve(agent, ProviderClientFamily.Chat, run);
 
@@ -117,9 +117,9 @@ public sealed class RunEndpointCredentialTests
     public void RunThatChangesOnlyTheModel_ResolvesWithTheAgentsCredentials()
     {
         using var services = Services();
-        var run = new AgentClientsConfigOverrides
+        var run = new AgentClientsOverrides
         {
-            Chat = new ChatClientConfigOverrides
+            Chat = new ChatClientOverrides
             {
                 ModelName = "claude-other",
                 Temperature = 0.2f,
@@ -141,9 +141,9 @@ public sealed class RunEndpointCredentialTests
         var authorizer = new RecordingAuthorizer();
         using var services = Services(authorizer);
         var composition = services.GetRequiredService<ProviderComposition>();
-        var run = new AgentClientsConfigOverrides
+        var run = new AgentClientsOverrides
         {
-            Chat = new ChatClientConfigOverrides
+            Chat = new ChatClientOverrides
             {
                 Provider = new ProviderReference
                 {

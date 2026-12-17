@@ -274,7 +274,7 @@ public static class HpdAgentConfigSerializer
                 ? (client.ProviderConfig is not null || GetOperationOptions(client) is not null)
                 : false);
 
-    private static void EnsureProviderCompositionNotRequired(string path, AgentClientsConfigOverrides clients)
+    private static void EnsureProviderCompositionNotRequired(string path, AgentClientsOverrides clients)
         => EnsureProviderCompositionNotRequired(
             path,
             family => clients.GetFamilyConfig(family) is { } layer && ProviderClientConfigs.HasProviderPayload(layer));
@@ -559,7 +559,7 @@ public static class HpdAgentConfigSerializer
             ValidateNoRuntimeResponseFormat($"providerProfiles[{index}].clients", config.ProviderProfiles[index].Clients);
     }
 
-    private static void ValidatePortableClients(string path, AgentClientsConfigOverrides clients)
+    private static void ValidatePortableClients(string path, AgentClientsOverrides clients)
     {
         ArgumentNullException.ThrowIfNull(clients);
         AgentConfigCopies.ThrowIfProcessLocal(path, clients);
@@ -582,8 +582,8 @@ public static class HpdAgentConfigSerializer
         _ => throw new ArgumentOutOfRangeException(nameof(format), format, null)
     };
 
-    private static AgentClientsConfigOverrides BindFamilies(
-        AgentClientsConfigOverrides clients,
+    private static AgentClientsOverrides BindFamilies(
+        AgentClientsOverrides clients,
         IEnumerable<ExtractedPayload> payloads,
         ProviderComposition composition)
     {
@@ -659,7 +659,7 @@ public static class HpdAgentConfigSerializer
 
     private static void InjectFamilies(
         JsonObject owner,
-        AgentClientsConfigOverrides clients,
+        AgentClientsOverrides clients,
         ProviderComposition composition,
         string path)
     {

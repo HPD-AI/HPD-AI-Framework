@@ -80,11 +80,11 @@ public sealed class ComposedMiddlewareConfigTests
         Assert.Equal((2, "agent"), (current.Limit, current.Label));
 
         var typed = new AgentRunConfig();
-        typed.Middlewares.For<GlobalLimitMiddleware>().Override(new GlobalLimitConfigOverrides { Limit = 3 });
+        typed.Middlewares.For<GlobalLimitMiddleware>().Override(new GlobalLimitOverrides { Limit = 3 });
         Assert.Equal(3, middleware.Config.For(Context(agent, agent.CaptureRunConfig(typed))).Limit);
 
         var reset = new AgentRunConfig();
-        reset.Middlewares.For<GlobalLimitMiddleware>().Override(new GlobalLimitConfigOverrides(), "/limit");
+        reset.Middlewares.For<GlobalLimitMiddleware>().Override(new GlobalLimitOverrides(), "/limit");
         Assert.Equal(7, middleware.Config.For(Context(agent, agent.CaptureRunConfig(reset))).Limit);
 
         // The instance spans runs; only its configuration varies per run.

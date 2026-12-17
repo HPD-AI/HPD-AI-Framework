@@ -13,7 +13,7 @@ public sealed class SubAgentTransportTests
         var parentConfig = new AgentConfig { Name = "parent" }.WithTransport(AgentModelTransportMode.Realtime);
         var parentRun = new AgentRunConfig
         {
-            Clients = new AgentClientsConfigOverrides { Transport = AgentModelTransportMode.Realtime }
+            Clients = new AgentClientsOverrides { Transport = AgentModelTransportMode.Realtime }
         };
         var context = ParentContext(parentConfig, parentRun);
 
@@ -31,7 +31,7 @@ public sealed class SubAgentTransportTests
             new AgentRunConfig());
         var childRun = new SubAgentRunConfig
         {
-            Clients = new AgentClientsConfigOverrides { Transport = AgentModelTransportMode.Realtime }
+            Clients = new AgentClientsOverrides { Transport = AgentModelTransportMode.Realtime }
         };
 
         var clients = SubAgentRuntime.ResolveChildClients(new AgentConfig { Name = "worker" }, childRun, context);

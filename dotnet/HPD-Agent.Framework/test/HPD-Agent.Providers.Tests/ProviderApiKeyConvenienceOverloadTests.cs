@@ -108,7 +108,7 @@ public sealed class ProviderApiKeyConvenienceOverloadTests
         var runConfig = new AgentRunConfig()
             .WithProvider("custom-provider", "custom-model");
 
-        var chat = Assert.IsType<ChatClientConfigOverrides>(runConfig.Clients.Chat.GetValueOrDefault());
+        var chat = Assert.IsType<ChatClientOverrides>(runConfig.Clients.Chat.GetValueOrDefault());
         var selection = Assert.IsType<ProviderReference>(chat.Provider.GetValueOrDefault());
         Assert.Equal("custom-provider", selection.Key);
         var authentication = Assert.IsType<ApiKeyProviderAuthentication>(selection.Authentication);
