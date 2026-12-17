@@ -23,6 +23,11 @@
       "review_status": "unreviewed"
     },
     {
+      "project": "../HPD-Agent.Framework/src/HPD-Agent.Analyzers/HPD-Agent.Analyzers.csproj",
+      "candidate_role": "source-generator-candidate",
+      "review_status": "unreviewed"
+    },
+    {
       "project": "../HPD-Agent.Framework/src/HPD-Agent.AspNetCore/HPD-Agent.AspNetCore.csproj",
       "candidate_role": "runtime-library-candidate",
       "review_status": "unreviewed"

@@ -6,11 +6,13 @@
   <PropertyGroup>
     <HpdAgentApplication Condition="'$(HpdAgentApplication)' == ''">true</HpdAgentApplication>
     <HpdAgentSourceGeneratorPath Condition="'$(HpdAgentSourceGeneratorPath)' == ''">$(MSBuildThisFileDirectory)..\..\HPD-Agent.SourceGenerator\bin\$(Configuration)\netstandard2.0\HPD-Agent.SourceGenerator.dll</HpdAgentSourceGeneratorPath>
+    <HpdAgentAnalyzersPath Condition="'$(HpdAgentAnalyzersPath)' == ''">$(MSBuildThisFileDirectory)..\..\HPD-Agent.Analyzers\bin\$(Configuration)\netstandard2.0\HPD-Agent.Analyzers.dll</HpdAgentAnalyzersPath>
   </PropertyGroup>
 
   <ItemGroup>
     <CompilerVisibleProperty Include="HpdAgentApplication" />
     <CompilerVisibleProperty Include="HpdAgentExcludeProviders" />
     <Analyzer Include="$(HpdAgentSourceGeneratorPath)" />
+    <Analyzer Include="$(HpdAgentAnalyzersPath)" />
   </ItemGroup>
 </Project>

@@ -17,6 +17,10 @@
       <HpdCandidateRole>runtime-library-candidate</HpdCandidateRole>
       <HpdReviewStatus>unreviewed</HpdReviewStatus>
     </HpdFrameworkComponent>
+    <HpdFrameworkComponent Include="../HPD-Agent.Framework/src/HPD-Agent.Analyzers/HPD-Agent.Analyzers.csproj">
+      <HpdCandidateRole>source-generator-candidate</HpdCandidateRole>
+      <HpdReviewStatus>unreviewed</HpdReviewStatus>
+    </HpdFrameworkComponent>
     <HpdFrameworkComponent Include="../HPD-Agent.Framework/src/HPD-Agent.AspNetCore/HPD-Agent.AspNetCore.csproj">
       <HpdCandidateRole>runtime-library-candidate</HpdCandidateRole>
       <HpdReviewStatus>unreviewed</HpdReviewStatus>

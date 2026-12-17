@@ -1,5 +1,5 @@
 using System.Collections.Immutable;
-using HPD.Agent.SourceGenerator;
+using HPD.Agent.Analyzers;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.Diagnostics;

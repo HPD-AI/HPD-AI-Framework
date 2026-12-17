@@ -9,6 +9,7 @@
     <Project Path="src/HPD-Agent/HPD-Agent.csproj" />
     <Project Path="src/HPD-Agent.Workflows/HPD-Agent.Workflows.csproj" />
     <Project Path="src/HPD-Agent.SourceGenerator/HPD-Agent.SourceGenerator.csproj" />
+    <Project Path="src/HPD-Agent.Analyzers/HPD-Agent.Analyzers.csproj" />
   </Folder>
   <Folder Name="/Engineering/">
     <Project Path="eng/HPD-Agent.DebugProtocol.CodeGen/HPD-Agent.DebugProtocol.CodeGen.csproj" />

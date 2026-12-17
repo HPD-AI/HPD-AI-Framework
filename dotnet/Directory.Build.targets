@@ -17,16 +17,18 @@
 
   <!--
     HPDCFG008 and HPDCFG009 (a discarded AgentConfig builder result, a discarded immutable collection result) come from
-    the source generator's analyzer. Framework tests, samples and benchmarks do not all reference the generator, so a
-    discarded result there would silently do nothing; give them the analyzer. Shipped projects get it by their own reference. The generator's other generators come
-    with it, so a project they cannot compile in sets HpdAgentConfigAnalyzer to false.
+    HPD-Agent.Analyzers, which holds only analyzers. Framework tests, samples and benchmarks do not all reference
+    HPD-Agent, so a discarded result there would silently do nothing; give them the analyzers. Shipped projects that
+    reference the source generator get them as well, as they did when the generator carried them. HPD-Agent references
+    the analyzers itself and ships them in its package.
   -->
   <ItemGroup>
     <HpdProjectsReferencingGenerator Include="@(ProjectReference->WithMetadataValue('Filename', 'HPD-Agent.SourceGenerator'))" />
+    <HpdProjectsReferencingAnalyzers Include="@(ProjectReference->WithMetadataValue('Filename', 'HPD-Agent.Analyzers'))" />
   </ItemGroup>
 
-  <ItemGroup Condition="'$(IsHpdAgentFrameworkProject)' == 'true' And '$(MSBuildProjectName)' != 'HPD-Agent.SourceGenerator' And '$(HpdAgentConfigAnalyzer)' != 'false' And '@(HpdProjectsReferencingGenerator)' == '' And ($([System.String]::Copy('$(MSBuildProjectDirectory)').Contains('/HPD-Agent.Framework/test/')) Or $([System.String]::Copy('$(MSBuildProjectDirectory)').Contains('/HPD-Agent.Framework/samples/')) Or $([System.String]::Copy('$(MSBuildProjectDirectory)').Contains('/HPD-Agent.Framework/perf/')))">
-    <ProjectReference Include="$(MSBuildThisFileDirectory)HPD-Agent.Framework/src/HPD-Agent.SourceGenerator/HPD-Agent.SourceGenerator.csproj"
+  <ItemGroup Condition="'$(IsHpdAgentFrameworkProject)' == 'true' And '$(MSBuildProjectName)' != 'HPD-Agent.SourceGenerator' And '$(MSBuildProjectName)' != 'HPD-Agent.Analyzers' And '@(HpdProjectsReferencingAnalyzers)' == '' And ('@(HpdProjectsReferencingGenerator)' != '' Or $([System.String]::Copy('$(MSBuildProjectDirectory)').Contains('/HPD-Agent.Framework/test/')) Or $([System.String]::Copy('$(MSBuildProjectDirectory)').Contains('/HPD-Agent.Framework/samples/')) Or $([System.String]::Copy('$(MSBuildProjectDirectory)').Contains('/HPD-Agent.Framework/perf/')))">
+    <ProjectReference Include="$(MSBuildThisFileDirectory)HPD-Agent.Framework/src/HPD-Agent.Analyzers/HPD-Agent.Analyzers.csproj"
                       OutputItemType="Analyzer"
                       ReferenceOutputAssembly="false"
                       GlobalPropertiesToRemove="PublishAot;SelfContained;RuntimeIdentifier"

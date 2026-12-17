@@ -36,7 +36,8 @@ Agent definitions and per-run overrides use the generated
 `AgentConfig`, `AgentConfigUpdate`, and `AgentRunConfig` objects.
 `ToolHarnessReference` and `MiddlewareReference` support string and rich
 object forms. The `model(...)` helper returns a generated
-`ChatClientConfig` fragment.
+`ChatClientConfig` fragment, and `runModel(...)` returns the
+`RunChatClientConfig` override for `AgentRunConfig.clients.chat`.
 
 ```ts
 const config = {

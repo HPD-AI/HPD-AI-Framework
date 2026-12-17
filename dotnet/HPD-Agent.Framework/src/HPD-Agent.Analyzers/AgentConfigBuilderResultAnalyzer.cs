@@ -3,7 +3,7 @@ using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.Diagnostics;
 using Microsoft.CodeAnalysis.Operations;
 
-namespace HPD.Agent.SourceGenerator;
+namespace HPD.Agent.Analyzers;
 
 /// <summary>
 /// Reports a call whose <c>AgentConfig</c> result is discarded. An agent definition is immutable and its builders

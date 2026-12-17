@@ -1,8 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
-    <!-- The generator's composition and tool generators do not compile in this project, so it does not get HPDCFG008/HPDCFG009. -->
-    <HpdAgentConfigAnalyzer>false</HpdAgentConfigAnalyzer>
     <TargetFrameworks>net11.0;net10.0</TargetFrameworks>
     <RootNamespace>HPD.Agent.ToolHarness.Coding.Tests</RootNamespace>
     <ImplicitUsings>enable</ImplicitUsings>
