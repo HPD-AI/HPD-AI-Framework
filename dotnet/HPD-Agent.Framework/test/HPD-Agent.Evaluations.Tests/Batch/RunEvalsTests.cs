@@ -797,10 +797,10 @@ public sealed class RunEvalsTests
                     ModelName = "gpt-test",
                     Override = HPD.Agent.Providers.ClientOverride<IChatClient>.Borrow(_chatClient),
                 } },
+                Functions = [HPDAIFunctionFactory.Import(
+                    AIFunctionFactory.Create((string path) => "contents", "ReadFile"),
+                    explicitlyUngoverned: true)],
             };
-            definition.Functions.Add(HPDAIFunctionFactory.Import(
-                AIFunctionFactory.Create((string path) => "contents", "ReadFile"),
-                explicitlyUngoverned: true));
             _runtime = await new AgentRuntimeBuilder()
                 .WithProviderRegistry(new CapturingProviderRegistry(_chatClient))
                 .WithEventComposition(HPD.Agent.Serialization.CoreAgentEventComposition.Instance)

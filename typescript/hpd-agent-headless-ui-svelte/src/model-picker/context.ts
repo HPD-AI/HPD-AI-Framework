@@ -1,11 +1,11 @@
 import { getContext, setContext } from 'svelte';
-import type { ChatClientConfig } from '@hpd-research/hpd-agent-client';
+import type { RunChatClientConfig } from '@hpd-research/hpd-agent-client';
 import type { ModelPickerActions } from './types.js';
 
 const rootKey = Symbol('hpd-model-picker-root');
 
 export interface ModelPickerRootContext extends ModelPickerActions {
-  getChat(): ChatClientConfig | undefined;
+  getChat(): RunChatClientConfig | undefined;
 }
 
 export function setModelPickerRootContext(context: ModelPickerRootContext): void {

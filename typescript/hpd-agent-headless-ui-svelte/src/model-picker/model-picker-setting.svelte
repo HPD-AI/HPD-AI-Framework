@@ -1,7 +1,7 @@
 <svelte:options runes={true} />
 
-<script lang="ts" generics="K extends keyof ChatClientConfig">
-  import type { ChatClientConfig } from '@hpd-research/hpd-agent-client';
+<script lang="ts" generics="K extends keyof RunChatClientConfig">
+  import type { RunChatClientConfig } from '@hpd-research/hpd-agent-client';
   import { getModelPickerRootContext } from './context.js';
   import { createModelPickerSettingElementProps } from './props.js';
   import type { ModelPickerSettingProps } from './types.js';
@@ -15,12 +15,12 @@
   const value = $derived(root.getChat()?.[key] ?? undefined);
   const elementProps = $derived(createModelPickerSettingElementProps({ key, set: value !== undefined }));
 
-  function set(next: ChatClientConfig[K]): void {
-    root.patchChat({ [key]: next } as ChatClientConfig);
+  function set(next: RunChatClientConfig[K]): void {
+    root.patchChat({ [key]: next } as RunChatClientConfig);
   }
 
   function clear(): void {
-    root.patchChat({ [key]: undefined } as ChatClientConfig);
+    root.patchChat({ [key]: undefined } as RunChatClientConfig);
   }
 </script>
 

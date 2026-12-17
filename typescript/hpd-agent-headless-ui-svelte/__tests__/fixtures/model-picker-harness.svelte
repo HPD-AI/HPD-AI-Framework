@@ -1,5 +1,5 @@
 <script lang="ts">
-  import type { AgentRunConfig, ChatClientConfig } from '@hpd-research/hpd-agent-client';
+  import type { AgentRunConfig, RunChatClientConfig } from '@hpd-research/hpd-agent-client';
   import {
     ModelPickerClear,
     ModelPickerItem,
@@ -12,7 +12,7 @@
     items,
   }: {
     initial?: AgentRunConfig;
-    items: ChatClientConfig[];
+    items: RunChatClientConfig[];
   } = $props();
 
   // svelte-ignore state_referenced_locally

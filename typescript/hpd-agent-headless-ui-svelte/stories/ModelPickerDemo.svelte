@@ -1,5 +1,5 @@
 <script lang="ts">
-  import type { AgentRunConfig, ChatClientConfig, ProviderReference } from '@hpd-research/hpd-agent-client';
+  import type { AgentRunConfig, RunChatClientConfig, ProviderReference } from '@hpd-research/hpd-agent-client';
   import {
     ModelPickerClear,
     ModelPickerItem,
@@ -37,7 +37,7 @@
   let providerKey = $state('openai');
   const provider = $derived(providers.find((entry) => entry.reference.key === providerKey) ?? providers[0]);
 
-  function value(reference: ProviderReference, modelName: string): ChatClientConfig {
+  function value(reference: ProviderReference, modelName: string): RunChatClientConfig {
     return { provider: reference, modelName };
   }
 </script>

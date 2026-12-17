@@ -1,11 +1,11 @@
 import { flushSync, mount, unmount } from 'svelte';
 import { describe, expect, it } from 'vitest';
-import type { AgentRunConfig, ChatClientConfig } from '@hpd-research/hpd-agent-client';
+import type { AgentRunConfig, RunChatClientConfig } from '@hpd-research/hpd-agent-client';
 import ModelPickerHarness from './fixtures/model-picker-harness.svelte';
 
 const openai = { key: 'openai', authentication: { type: 'api-key' as const, secretKey: 'OpenAI:ApiKey' } };
 const anthropic = { key: 'anthropic' };
-const items: ChatClientConfig[] = [
+const items: RunChatClientConfig[] = [
   { provider: openai, modelName: 'gpt-5' },
   { provider: anthropic, modelName: 'claude-opus-5-5' },
 ];

@@ -15,6 +15,24 @@
                       AdditionalProperties="PublishAot=false;SelfContained=false;RuntimeIdentifier=" />
   </ItemGroup>
 
+  <!--
+    HPDCFG008 and HPDCFG009 (a discarded AgentConfig builder result, a discarded immutable collection result) come from
+    the source generator's analyzer. Framework tests, samples and benchmarks do not all reference the generator, so a
+    discarded result there would silently do nothing; give them the analyzer. Shipped projects get it by their own reference. The generator's other generators come
+    with it, so a project they cannot compile in sets HpdAgentConfigAnalyzer to false.
+  -->
+  <ItemGroup>
+    <HpdProjectsReferencingGenerator Include="@(ProjectReference->WithMetadataValue('Filename', 'HPD-Agent.SourceGenerator'))" />
+  </ItemGroup>
+
+  <ItemGroup Condition="'$(IsHpdAgentFrameworkProject)' == 'true' And '$(MSBuildProjectName)' != 'HPD-Agent.SourceGenerator' And '$(HpdAgentConfigAnalyzer)' != 'false' And '@(HpdProjectsReferencingGenerator)' == '' And ($([System.String]::Copy('$(MSBuildProjectDirectory)').Contains('/HPD-Agent.Framework/test/')) Or $([System.String]::Copy('$(MSBuildProjectDirectory)').Contains('/HPD-Agent.Framework/samples/')) Or $([System.String]::Copy('$(MSBuildProjectDirectory)').Contains('/HPD-Agent.Framework/perf/')))">
+    <ProjectReference Include="$(MSBuildThisFileDirectory)HPD-Agent.Framework/src/HPD-Agent.SourceGenerator/HPD-Agent.SourceGenerator.csproj"
+                      OutputItemType="Analyzer"
+                      ReferenceOutputAssembly="false"
+                      GlobalPropertiesToRemove="PublishAot;SelfContained;RuntimeIdentifier"
+                      AdditionalProperties="PublishAot=false;SelfContained=false;RuntimeIdentifier=" />
+  </ItemGroup>
+
   <PropertyGroup Condition="'$(TargetFramework)' != '' AND '$(EnableLegacySupport)' == 'true' AND '$(TargetFrameworks)' == '$(TargetFrameworksModern);$(TargetFrameworksLegacy)'">
     <TargetFrameworks></TargetFrameworks>
   </PropertyGroup>

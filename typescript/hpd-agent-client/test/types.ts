@@ -3,6 +3,7 @@ import {
   ClientToolRegistry,
   createExpandedToolHarness,
   model,
+  type RunChatClientConfig,
   type AgentConfig,
   type AgentConfigUpdate,
   type AgentDefinitionDto,
@@ -150,7 +151,7 @@ const patch = {
 void patch;
 
 const runConfig = {
-  clients: { chat: model("anthropic", "claude-sonnet-4.5") },
+  clients: { chat: model<RunChatClientConfig>("anthropic", "claude-sonnet-4.5") },
   systemInstructions: { append: "Use a concise diagnostic style." },
 } satisfies AgentRunConfig;
 void runConfig;

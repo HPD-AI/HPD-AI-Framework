@@ -1,6 +1,6 @@
 import type { Snippet } from 'svelte';
 import type { SvelteHTMLElements } from 'svelte/elements';
-import type { ChatClientConfig } from '@hpd-research/hpd-agent-client';
+import type { RunChatClientConfig } from '@hpd-research/hpd-agent-client';
 import type { ThreadComposerRunConfig } from '../thread-composer/index.js';
 
 type DivProps = Omit<SvelteHTMLElements['div'], 'children'>;
@@ -31,12 +31,12 @@ export interface ModelPickerClearElementProps extends ButtonProps {
 }
 
 export interface ModelPickerActions {
-  patchChat(patch: ChatClientConfig): void;
-  setChat(chat: ChatClientConfig | undefined): void;
+  patchChat(patch: RunChatClientConfig): void;
+  setChat(chat: RunChatClientConfig | undefined): void;
 }
 
 export interface ModelPickerRootChildProps extends ModelPickerActions {
-  chat: ChatClientConfig | undefined;
+  chat: RunChatClientConfig | undefined;
   props: ModelPickerRootElementProps;
   runConfig: ThreadComposerRunConfig;
 }
@@ -50,25 +50,25 @@ export interface ModelPickerItemChildProps {
   props: ModelPickerItemElementProps;
   select(): void;
   selected: boolean;
-  value: ChatClientConfig;
+  value: RunChatClientConfig;
 }
 
 export interface ModelPickerItemProps extends ButtonProps {
   /** Replaces the button; spread `props` on your own element. */
   children?: Snippet<[ModelPickerItemChildProps]>;
   /** The chat fields this item sets, usually `{ provider, modelName }`. */
-  value: ChatClientConfig;
+  value: RunChatClientConfig;
 }
 
-export interface ModelPickerSettingChildProps<K extends keyof ChatClientConfig> {
+export interface ModelPickerSettingChildProps<K extends keyof RunChatClientConfig> {
   clear(): void;
   key: K;
   props: ModelPickerSettingElementProps;
-  set(value: ChatClientConfig[K]): void;
-  value: ChatClientConfig[K] | undefined;
+  set(value: RunChatClientConfig[K]): void;
+  value: RunChatClientConfig[K] | undefined;
 }
 
-export interface ModelPickerSettingProps<K extends keyof ChatClientConfig> {
+export interface ModelPickerSettingProps<K extends keyof RunChatClientConfig> {
   children: Snippet<[ModelPickerSettingChildProps<K>]>;
   key: K;
 }
