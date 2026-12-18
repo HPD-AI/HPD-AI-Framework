@@ -12,6 +12,8 @@
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="../../src/HPD-Agent.Client/HPD-Agent.Client.csproj" />
+    <!-- The server's reader, to prove what the writer emits is accepted. -->
+    <ProjectReference Include="../../src/HPD-Agent/HPD-Agent.csproj" />
   </ItemGroup>
   <ItemGroup>
     <Content Include="../../sdk/conformance/fixtures/*.json"

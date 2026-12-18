@@ -3,23 +3,32 @@ using System.Text.Json;
 namespace HPD.Agent.Client;
 
 /// <summary>
-/// AOT-safe builder for the stable per-run fields shared by HPD input events.
-/// Complex extension policies remain lossless JSON.
+/// AOT-safe builder for the run settings an input event carries. It writes the server's run wire shape: one section per
+/// setting (<c>clients.chat</c>, <c>systemInstructions</c>, <c>security</c>, <c>streaming</c>, ...), the object the
+/// server's <c>AgentRunConfig</c> reader accepts. A section left unset is not written. A section this builder has no
+/// typed form for is passed as lossless JSON.
 /// </summary>
 public sealed record HpdAgentRunConfig
 {
-    public string? ProviderKey { get; init; }
-    public string? ModelId { get; init; }
-    public string? AdditionalSystemInstructions { get; init; }
+    /// <summary>The chat client's provider, model and sampling options: <c>clients.chat</c>.</summary>
     public HpdAgentRunChatConfig? Chat { get; init; }
-    public IReadOnlyDictionary<string, bool>? PermissionOverrides { get; init; }
+
+    /// <summary>Replaces or adds to the agent's system instructions: <c>systemInstructions</c>.</summary>
+    public HpdAgentRunSystemInstructions? SystemInstructions { get; init; }
+
+    /// <summary>The agent's tool approval, sandbox and per-tool permission decisions: <c>security</c>.</summary>
+    public HpdAgentRunSecurity? Security { get; init; }
+
+    /// <summary>Whether the stream coalesces text deltas: <c>streaming.coalesceDeltas</c>.</summary>
     public bool? CoalesceDeltas { get; init; }
-    public bool? SkipTools { get; init; }
-    public string? RunTimeout { get; init; }
-    public JsonElement? Security { get; init; }
-    public JsonElement? Sandbox { get; init; }
+
+    /// <summary>The <c>compaction</c> section as JSON.</summary>
     public JsonElement? Compaction { get; init; }
+
+    /// <summary>The <c>goals</c> section as JSON.</summary>
     public JsonElement? Goals { get; init; }
+
+    /// <summary>The <c>structuredOutput</c> member as JSON.</summary>
     public JsonElement? StructuredOutput { get; init; }
 
     /// <summary>Serializes only fields explicitly set by the caller.</summary>
@@ -29,30 +38,31 @@ public sealed record HpdAgentRunConfig
         using (var writer = new Utf8JsonWriter(stream))
         {
             writer.WriteStartObject();
-            WriteString(writer, "providerKey", ProviderKey);
-            WriteString(writer, "modelId", ModelId);
-            WriteString(
-                writer,
-                "additionalSystemInstructions",
-                AdditionalSystemInstructions);
             if (Chat is not null)
             {
+                writer.WritePropertyName("clients");
+                writer.WriteStartObject();
                 writer.WritePropertyName("chat");
                 Chat.WriteTo(writer);
-            }
-            if (PermissionOverrides is not null)
-            {
-                writer.WritePropertyName("permissionOverrides");
-                writer.WriteStartObject();
-                foreach (var item in PermissionOverrides)
-                    writer.WriteBoolean(item.Key, item.Value);
                 writer.WriteEndObject();
             }
-            WriteBoolean(writer, "coalesceDeltas", CoalesceDeltas);
-            WriteBoolean(writer, "skipTools", SkipTools);
-            WriteString(writer, "runTimeout", RunTimeout);
-            WriteElement(writer, "security", Security);
-            WriteElement(writer, "sandbox", Sandbox);
+            if (SystemInstructions is not null)
+            {
+                writer.WritePropertyName("systemInstructions");
+                SystemInstructions.WriteTo(writer);
+            }
+            if (Security is not null)
+            {
+                writer.WritePropertyName("security");
+                Security.WriteTo(writer);
+            }
+            if (CoalesceDeltas is { } coalesce)
+            {
+                writer.WritePropertyName("streaming");
+                writer.WriteStartObject();
+                writer.WriteBoolean("coalesceDeltas", coalesce);
+                writer.WriteEndObject();
+            }
             WriteElement(writer, "compaction", Compaction);
             WriteElement(writer, "goals", Goals);
             WriteElement(writer, "structuredOutput", StructuredOutput);
@@ -60,18 +70,6 @@ public sealed record HpdAgentRunConfig
         }
         using var document = JsonDocument.Parse(stream.ToArray());
         return document.RootElement.Clone();
-    }
-
-    private static void WriteString(Utf8JsonWriter writer, string name, string? value)
-    {
-        if (value is not null)
-            writer.WriteString(name, value);
-    }
-
-    private static void WriteBoolean(Utf8JsonWriter writer, string name, bool? value)
-    {
-        if (value is { } boolean)
-            writer.WriteBoolean(name, boolean);
     }
 
     private static void WriteElement(Utf8JsonWriter writer, string name, JsonElement? value)
@@ -83,9 +81,12 @@ public sealed record HpdAgentRunConfig
     }
 }
 
-/// <summary>Stable chat sampling options nested under RunConfig.chat.</summary>
+/// <summary>The chat client of a run, written as <c>clients.chat</c>.</summary>
 public sealed record HpdAgentRunChatConfig
 {
+    /// <summary>The provider's key (<c>clients.chat.provider.key</c>).</summary>
+    public string? ProviderKey { get; init; }
+    public string? ModelName { get; init; }
     public double? Temperature { get; init; }
     public int? MaxOutputTokens { get; init; }
     public double? TopP { get; init; }
@@ -95,6 +96,15 @@ public sealed record HpdAgentRunChatConfig
     internal void WriteTo(Utf8JsonWriter writer)
     {
         writer.WriteStartObject();
+        if (ProviderKey is not null)
+        {
+            writer.WritePropertyName("provider");
+            writer.WriteStartObject();
+            writer.WriteString("key", ProviderKey);
+            writer.WriteEndObject();
+        }
+        if (ModelName is not null)
+            writer.WriteString("modelName", ModelName);
         if (Temperature is { } temperature)
             writer.WriteNumber("temperature", temperature);
         if (MaxOutputTokens is { } maxOutputTokens)
@@ -105,6 +115,95 @@ public sealed record HpdAgentRunChatConfig
             writer.WriteNumber("frequencyPenalty", frequencyPenalty);
         if (PresencePenalty is { } presencePenalty)
             writer.WriteNumber("presencePenalty", presencePenalty);
+        writer.WriteEndObject();
+    }
+}
+
+/// <summary>A run's system instructions, written as <c>systemInstructions</c>.</summary>
+public sealed record HpdAgentRunSystemInstructions
+{
+    /// <summary>Replaces the agent's instructions.</summary>
+    public string? Text { get; init; }
+
+    /// <summary>Is added after the instructions.</summary>
+    public string? Append { get; init; }
+
+    internal void WriteTo(Utf8JsonWriter writer)
+    {
+        writer.WriteStartObject();
+        if (Text is not null)
+            writer.WriteString("text", Text);
+        if (Append is not null)
+            writer.WriteString("append", Append);
+        writer.WriteEndObject();
+    }
+}
+
+/// <summary>Whether protected actions are reviewed, or approved without asking.</summary>
+public enum HpdAgentApprovalPolicy
+{
+    ReviewProtectedActions,
+    AutoApprove
+}
+
+/// <summary>What the sandbox does when an action asks to leave it.</summary>
+public enum HpdAgentSandboxEscape
+{
+    Ask,
+    Deny
+}
+
+/// <summary>One decision about whether calling a tool needs permission.</summary>
+/// <param name="FunctionName">The tool the decision is for.</param>
+/// <param name="RequiresPermission">Whether calling it asks for permission.</param>
+public sealed record HpdAgentPermissionOverride(string FunctionName, bool RequiresPermission);
+
+/// <summary>A run's security settings, written as <c>security</c>.</summary>
+public sealed record HpdAgentRunSecurity
+{
+    public HpdAgentApprovalPolicy? Approval { get; init; }
+    public HpdAgentSandboxEscape? SandboxEscape { get; init; }
+
+    /// <summary>
+    /// Written as <c>security.permissionOverrides</c>. A run that sets the list must restate the overrides the agent
+    /// already has: it can add to them, never drop one.
+    /// </summary>
+    public IReadOnlyList<HpdAgentPermissionOverride>? PermissionOverrides { get; init; }
+
+    internal void WriteTo(Utf8JsonWriter writer)
+    {
+        writer.WriteStartObject();
+        if (Approval is { } approval)
+        {
+            writer.WriteString("approval", approval switch
+            {
+                HpdAgentApprovalPolicy.AutoApprove => "autoApprove",
+                _ => "reviewProtectedActions"
+            });
+        }
+        if (SandboxEscape is { } escape)
+        {
+            writer.WritePropertyName("sandbox");
+            writer.WriteStartObject();
+            writer.WriteString("escape", escape == HpdAgentSandboxEscape.Deny ? "deny" : "ask");
+            writer.WriteEndObject();
+        }
+        if (PermissionOverrides is not null)
+        {
+            writer.WritePropertyName("permissionOverrides");
+            writer.WriteStartArray();
+            foreach (var item in PermissionOverrides)
+            {
+                writer.WriteStartObject();
+                writer.WritePropertyName("selector");
+                writer.WriteStartObject();
+                writer.WriteString("functionName", item.FunctionName);
+                writer.WriteEndObject();
+                writer.WriteBoolean("requiresPermission", item.RequiresPermission);
+                writer.WriteEndObject();
+            }
+            writer.WriteEndArray();
+        }
         writer.WriteEndObject();
     }
 }
